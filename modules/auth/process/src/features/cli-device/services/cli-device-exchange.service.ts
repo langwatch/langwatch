@@ -119,6 +119,10 @@ async function activeMemberOf({
     throw refused("server_error", "User or organization no longer exists", 500);
   });
 
+  // A login across organizations re-checks membership per organization when it
+  // mints, and anchors in another part when the approving one is gone (ADR-210).
+  if (record.reach && record.login_plan) return { user, organization };
+
   // Membership is re-derived HERE, not trusted from approval time: an admin
   // can disable the seat between approve and exchange. Refused, the device
   // code is consumed and answered with the same fatal 410 a removed member's

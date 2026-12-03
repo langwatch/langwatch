@@ -93,7 +93,7 @@ function applyRefreshResult(
   }
 }
 
-/** Take the persisted organization parts, so a save of `cfg` keeps what the other process stored. */
+/** Take the persisted organization parts, so saving `cfg` keeps what the other process stored. */
 function adoptPersistedOrganizations(cfg: GovernanceConfig, onDisk: GovernanceConfig): void {
   if (onDisk.organizations) cfg.organizations = onDisk.organizations;
   if (onDisk.removed_organizations) cfg.removed_organizations = onDisk.removed_organizations;

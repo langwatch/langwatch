@@ -39,6 +39,20 @@ const refusal = async (request: LoginTargetRequest): Promise<LoginTargetError> =
 
 const fullText = (error: LoginTargetError): string => [error.message, ...error.lines].join("\n");
 
+/** A lister that refuses ACME and answers the rest from the fixture. */
+const failingAcme = () => {
+  const lister = fixtureLister();
+  const failing = (async (org: LoginOrganization) => {
+    if (org.id === ACME.id) {
+      lister.calls.push(org.id);
+      throw new Error("offline");
+    }
+    return lister(org);
+  }) as typeof lister;
+  failing.calls = lister.calls;
+  return failing;
+};
+
 describe("resolveLoginTarget()", () => {
   describe("given a login that reaches only one project", () => {
     /** @scenario "A login that reaches one project uses it" */
@@ -337,19 +351,6 @@ describe("resolveLoginTarget()", () => {
   });
 
   describe("given ACME's project listing fails", () => {
-    /** A lister that refuses ACME and answers the rest from the fixture. */
-    const failingAcme = () => {
-      const lister = fixtureLister();
-      const failing = (async (org: LoginOrganization) => {
-        if (org.id === ACME.id) {
-          lister.calls.push(org.id);
-          throw new Error("offline");
-        }
-        return lister(org);
-      }) as typeof lister;
-      failing.calls = lister.calls;
-      return failing;
-    };
     const unlistedAcme = () =>
       multiOrgConfig({ organizations: [LANGWATCH, PERSONAL, { ...ACME, projects: undefined }] });
 
@@ -431,7 +432,18 @@ describe("resolveLoginTarget()", () => {
 
       expect(error.code).toBe("project_ambiguous");
       expect(error.message).toContain("langwatch/langy, acme/langy");
-      expect([...lister.calls].sort()).toEqual([ACME.id, PERSONAL.id].sort());
+      expect([...lister.calls].toSorted()).toEqual([ACME.id, PERSONAL.id].toSorted());
+    });
+
+    it("refuses the slug when another organization cannot be listed again, even with a cached index", async () => {
+      const error = await refusal({
+        cfg: multiOrgConfig({ organizations: [LANGWATCH, PERSONAL, { ...ACME, projects: [] }] }),
+        project: "langy",
+        scope: "project",
+        listProjects: failingAcme(),
+      });
+
+      expect(error.code).toBe("project_index_unknown");
     });
 
     it("answers an exact project id from the index without listing", async () => {

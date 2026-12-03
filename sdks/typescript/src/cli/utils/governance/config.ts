@@ -265,7 +265,7 @@ function isWellFormedCliKeyScope(scope: GovernanceConfig["cli_api_key_scope"]): 
   return true;
 }
 
-/** A project index lookups can read: every entry an object with a string id. Else it is re-listed. */
+/** A project index lookups can read: each entry has a string id. Else it is re-listed. */
 function isWellFormedProjectIndex(projects: unknown): boolean {
   return (
     Array.isArray(projects) &&

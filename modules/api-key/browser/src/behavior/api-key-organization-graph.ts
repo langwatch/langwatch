@@ -42,6 +42,9 @@ type GraphOrganization = {
   teams: GraphTeam[];
 };
 
+/** The release flag the CLI login approval checks per organization on the server. */
+const GOVERNANCE_FLAG = "release_ui_ai_governance_enabled";
+
 /** The one place this family narrows the borrowed procedure's `unknown` output. */
 function asOrganizationGraph(data: unknown): GraphOrganization[] | undefined {
   return data as GraphOrganization[] | undefined;
@@ -97,6 +100,12 @@ export function useApiKeyOrganizationGraph(input: {
     { enabled: !!session.currentUser() },
   );
   const graph = asOrganizationGraph(graphQuery.data);
+  const organizationIds = useMemo(() => graph?.map((entry) => entry.id) ?? [], [graph]);
+  const governanceQuery = apiKeyApi.featureFlag.isEnabledForEachOrganization.useQuery(
+    { flag: GOVERNANCE_FLAG, organizationIds },
+    { enabled: organizationIds.length > 0 },
+  );
+  const governanceByOrganization = governanceQuery.data?.enabledByOrganizationId;
 
   return useMemo(() => {
     const organization = graph?.find((candidate) => candidate.id === input.organizationId);
@@ -114,8 +123,9 @@ export function useApiKeyOrganizationGraph(input: {
       name: entry.name,
       slug: entry.slug ?? null,
       role: entry.members?.find((member) => member.userId === currentUserId)?.role ?? null,
+      governanceEnabled: governanceByOrganization?.[entry.id] ?? null,
       teams: toHostTeams(entry),
     }));
     return { organization, activeProject, availableScopes, hostOrganizations };
-  }, [graph, input.organizationId, input.projectId, currentUserId]);
+  }, [graph, governanceByOrganization, input.organizationId, input.projectId, currentUserId]);
 }

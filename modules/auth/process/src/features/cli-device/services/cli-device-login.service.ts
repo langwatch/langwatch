@@ -420,11 +420,8 @@ export class CliDeviceLoginService {
     organizationId: string;
     sessionAnchorMs: number;
   }): Promise<{ part: CliLoginPart; minted: CliLoginMintedKey } | null> {
-    // A login older than the organization's session limit never gets a key there.
-    const maxDays = await this.flow.directory().maxSessionDurationDays(organizationId);
-    if (maxDays > 0 && nowInstant().epochMilliseconds - sessionAnchorMs > maxDays * DAY_MS) {
-      return null;
-    }
+    const userId = record.user_id;
+    if (!(await this.plans.canGrowInto({ userId, organizationId, sessionAnchorMs }))) return null;
     const management = login.management
       ? await this.plans.managementHeld({ userId: record.user_id, organizationId })
       : [];

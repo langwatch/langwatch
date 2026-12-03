@@ -11,6 +11,8 @@ export type ReachOrganization = {
   name: string;
   slug: string;
   role: string | null;
+  /** False where AI governance is off: the server leaves it out of the login. */
+  governed: boolean;
   projects: ReachProject[];
 };
 
@@ -36,6 +38,7 @@ export function reachOrganizationsFrom({
       name: organization.name,
       slug: organization.slug ?? organization.id,
       role: organization.role ?? null,
+      governed: organization.governanceEnabled !== false,
       projects: offered.map(({ id, name, slug }) => ({ id, name, slug })),
     };
   });
@@ -58,6 +61,11 @@ export function roleLabel(role: string | null): string | null {
 export function joinNames(names: string[]): string {
   if (names.length <= 1) return names[0] ?? "";
   return `${names.slice(0, -1).join(", ")} and ${names[names.length - 1]}`;
+}
+
+/** The organizations a login may reach: those with AI governance on. */
+export function governedOrganizations(organizations: ReachOrganization[]): ReachOrganization[] {
+  return organizations.filter((organization) => organization.governed);
 }
 
 function plural({ count, one, many }: { count: number; one: string; many: string }): string {
@@ -88,7 +96,9 @@ export function reachedNames({
   reach: CliLoginReach;
   organizations: ReachOrganization[];
 }): string[] {
-  if (reach.kind === "all") return organizations.map((organization) => organization.name);
+  if (reach.kind === "all") {
+    return governedOrganizations(organizations).map((organization) => organization.name);
+  }
   if (reach.kind === "organizations") {
     const picked = new Set(reach.organizationIds);
     return organizations.filter((o) => picked.has(o.id)).map((o) => o.name);
@@ -110,9 +120,14 @@ export function reachSummary({
 }): ReachSummary {
   const names = reachedNames({ reach, organizations });
   if (reach.kind === "all") {
+    const skipped = organizations.filter((organization) => !organization.governed);
+    const skippedLine =
+      skipped.length > 0
+        ? ` Leaves out ${joinNames(skipped.map((organization) => organization.name))}, where AI governance is off.`
+        : "";
     return {
       title: "All your organizations",
-      detail: `${organizations.length} today, and any you join later. Your role in each one decides what it can do.`,
+      detail: `${names.length} today, and any you join later. Your role in each one decides what it can do.${skippedLine}`,
       chips: names,
     };
   }
@@ -167,7 +182,9 @@ function organizationsReached({
   reach: CliLoginReach;
   organizations: ReachOrganization[];
 }): string[] {
-  if (reach.kind === "all") return organizations.map((organization) => organization.id);
+  if (reach.kind === "all") {
+    return governedOrganizations(organizations).map((organization) => organization.id);
+  }
   if (reach.kind === "organizations") {
     return reach.organizationIds.filter((id) => organizations.some((each) => each.id === id));
   }

@@ -123,7 +123,7 @@ const switchProject = async ({
   });
 };
 
-/** A bare name is a project first; when no project matches, an organization, as `--org` takes it. */
+/** A bare name is a project first; if no project matches, an organization, as `--org` takes it. */
 const switchProjectOrOrganization = async ({
   cfg,
   selector,

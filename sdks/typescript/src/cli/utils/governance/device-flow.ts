@@ -188,6 +188,14 @@ export class DeviceFlowError extends Error {
   }
 }
 
+/** The server kept the session because a key could not be retired yet; logout again finishes it. */
+export class LogoutUnfinishedError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = "LogoutUnfinishedError";
+  }
+}
+
 export interface DeviceFlowOptions {
   /** Control-plane base URL (e.g. https://app.langwatch.ai). */
   baseUrl: string;
@@ -603,6 +611,7 @@ export async function logout(
   // 401/404 mean "already gone" — that's success for logout.
   if (res.status === 200 || res.status === 401 || res.status === 404) return;
   const text = await res.text().catch(() => "");
+  if (res.status === 503) throw new LogoutUnfinishedError(text.slice(0, 256));
   throw new DeviceFlowError("other", `logout failed (${res.status}): ${text.slice(0, 256)}`);
 }
 

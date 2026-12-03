@@ -48,6 +48,8 @@ export type ApiKeyOrganization = {
   slug?: string | null;
   /** The reader's own seat role here (ADMIN, MEMBER, EXTERNAL, DEVELOPER), when known. */
   role?: string | null;
+  /** Whether AI governance is on here; false keeps it out of a multi-organization login. */
+  governanceEnabled?: boolean | null;
   teams?: ApiKeyOrganizationTeam[] | null;
 };
 

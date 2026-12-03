@@ -7,6 +7,7 @@ import { type ReactNode, useState } from "react";
 
 import type { ApiKeyHostApi, ApiKeyOrganization, CliLoginReach } from "../../model/api-key-host.ts";
 import {
+  governedOrganizations,
   homeOrganizationFor,
   joinNames,
   reachedNames,
@@ -58,7 +59,7 @@ export function CliMultiOrgApproval({
   if (isEditing) {
     return (
       <CliLoginReachPicker
-        organizations={reachable}
+        organizations={governedOrganizations(reachable)}
         reach={reach}
         management={management}
         onCancel={() => setIsEditing(false)}

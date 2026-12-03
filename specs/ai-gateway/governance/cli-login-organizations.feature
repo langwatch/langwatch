@@ -271,6 +271,16 @@ Feature: One CLI login reaches every organization you can access
     When he approves a login for all his organizations
     Then the login leaves "ACME" out
     And approving a login that picks "ACME" is refused as needing governance
+    And the approval page says "ACME" is left out and does not offer it
+    And a refresh after he joins an organization with governance off mints no key there
+
+  @integration @cli
+  Scenario: Losing the approving organization before the exchange keeps the others
+    Given he approved a login for all his organizations from "LangWatch"
+    And he is removed from "LangWatch" before the CLI exchanges the code
+    When the CLI exchanges the code
+    Then the login reaches the organizations he still belongs to
+    And no key is minted in "LangWatch"
 
   @integration @cli @security
   Scenario: A refresh for another project can't widen a login narrowed to projects
@@ -363,6 +373,12 @@ Feature: One CLI login reaches every organization you can access
     When he approves a login for all his organizations
     Then the audit log of each of the three organizations has the CLI login approval at once
     And when the CLI on device "box" exchanges the code, each has the login started with device "box"
+
+  @unit @security
+  Scenario: A refresh during a revoke from devices is revoked too
+    Given the CLI refreshes its token while he revokes the login from the devices page
+    When the revoke finishes
+    Then the token that refresh minted is revoked as well
 
   @unit @security
   Scenario: A failed revoke from devices keeps the device listed to try again

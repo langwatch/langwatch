@@ -5,29 +5,41 @@
  * Spec: specs/ai-gateway/governance/cli-login-organizations.feature
  */
 
+import { createUiQueryClient } from "@langwatch/browser/query-client";
+import { answeringUiTransport, type UiProcedureCall } from "@langwatch/browser/testing-transport";
 import { nowInstant } from "@langwatch/time";
 import { cleanup, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it } from "vitest";
 
+import { apiKeyApi } from "../../../behavior/api-key-api.ts";
 import type { ApiKeyOrganization, CliDeviceCodeLookup } from "../../../model/api-key-host.ts";
 import { FakeApiKeyHost, renderWithApiKeyHost } from "../../../testing.tsx";
 import CliAuthScreen from "../cli-auth-screen.tsx";
-import { cliAuthState as state, resetCliAuthState } from "./support/cli-auth-doubles.tsx";
 import { ORG_WITH_TEAMS } from "./support/cli-auth-fixtures.ts";
 
-vi.mock("../../../behavior/use-grantable-permissions.ts", async () =>
-  (await import("./support/cli-auth-doubles.tsx")).grantablePermissionsModule(),
-);
-vi.mock("../../../behavior/api-key-api.ts", async () =>
-  (await import("./support/cli-auth-doubles.tsx")).apiKeyApiModule(),
-);
-vi.mock("@langwatch/trace-client", async () =>
-  (await import("./support/cli-auth-doubles.tsx")).traceClientModule(),
-);
-vi.mock("@langwatch/design-system/scope-chip-picker", async () =>
-  (await import("./support/cli-auth-doubles.tsx")).scopeChipPickerModule(),
-);
+/** The server's answers to the page's own reads; any other read fails the test. */
+async function answer({ path }: UiProcedureCall): Promise<unknown> {
+  switch (path) {
+    case "apiKey.myBindings":
+      return [{ scopeType: "ORGANIZATION", scopeId: "org-1", role: "ADMIN" }];
+    case "apiKey.grantablePermissions":
+      return ["project:view", "traces:view"];
+    case "project.getHasFirstMessage":
+      return { firstMessage: true };
+    default:
+      throw new Error(`unexpected read: ${path}`);
+  }
+}
+
+function renderPage(host: FakeApiKeyHost) {
+  return renderWithApiKeyHost(
+    <apiKeyApi.Provider client={answeringUiTransport(answer)} queryClient={createUiQueryClient()}>
+      <CliAuthScreen />
+    </apiKeyApi.Provider>,
+    host,
+  );
+}
 
 const ORGANIZATIONS: ApiKeyOrganization[] = [
   {
@@ -109,10 +121,12 @@ function lookupFor({
   };
 }
 
-function multiOrgHost(options: { management?: boolean } = {}) {
+function multiOrgHost(
+  options: { management?: boolean; organizations?: ApiKeyOrganization[] } = {},
+) {
   return new FakeApiKeyHost({
     query: { user_code: "WDJB-MJHT" },
-    organizations: ORGANIZATIONS,
+    organizations: options.organizations ?? ORGANIZATIONS,
     scope: { organizationId: "org-lw", organizationName: "LangWatch" },
     lookup: lookupFor({ multiOrganization: true, management: options.management }),
     approve: {
@@ -133,14 +147,10 @@ async function openApproval({
   user: ReturnType<typeof userEvent.setup>;
   host: FakeApiKeyHost;
 }) {
-  renderWithApiKeyHost(<CliAuthScreen />, host);
+  renderPage(host);
   await user.click(await screen.findByRole("button", { name: "Confirm" }));
   return screen.findByTestId("cli-login-reach-card");
 }
-
-beforeEach(() => {
-  resetCliAuthState();
-});
 
 afterEach(() => cleanup());
 
@@ -169,7 +179,7 @@ describe("given a code from a CLI that reaches every organization", () => {
     });
 
     it("still asks for the code check before showing what the login reaches", async () => {
-      renderWithApiKeyHost(<CliAuthScreen />, multiOrgHost());
+      renderPage(multiOrgHost());
       expect(await screen.findByRole("button", { name: "Confirm" })).toBeInTheDocument();
       expect(screen.queryByTestId("cli-login-reach-card")).toBeNull();
     });
@@ -180,6 +190,30 @@ describe("given a code from a CLI that reaches every organization", () => {
       expect(
         within(card).getByText("Includes managing teams, members and keys where you are an admin."),
       ).toBeInTheDocument();
+    });
+  });
+
+  describe("when AI governance is off in one of his organizations", () => {
+    /** @scenario "A login reaches only organizations with governance" */
+    it("leaves it out of the login and says so, and does not offer to pick it", async () => {
+      const user = userEvent.setup();
+      const organizations = ORGANIZATIONS.map((organization) =>
+        organization.id === "org-acme"
+          ? { ...organization, governanceEnabled: false }
+          : organization,
+      );
+      const card = await openApproval({ user, host: multiOrgHost({ organizations }) });
+
+      expect(within(card).getByText(/^2 today, and any you join later\./)).toHaveTextContent(
+        "Leaves out ACME, where AI governance is off.",
+      );
+      expect(within(card).queryByText("ACME")).toBeNull();
+
+      await user.click(screen.getByRole("button", { name: "Change" }));
+      const picker = await screen.findByTestId("cli-login-reach-picker");
+      await user.click(within(picker).getByRole("radio", { name: "Only some organizations" }));
+      expect(within(picker).getByRole("checkbox", { name: "LangWatch" })).toBeInTheDocument();
+      expect(within(picker).queryByRole("checkbox", { name: "ACME" })).toBeNull();
     });
   });
 
@@ -326,17 +360,15 @@ describe("given a code from a CLI that signs in to one organization", () => {
   /** @scenario "An older CLI gets the one-organization approval page" */
   it("asks him to pick one organization and the access, as before", async () => {
     const user = userEvent.setup();
-    state.bindings = [{ scopeType: "ORGANIZATION", scopeId: "org-1", role: "ADMIN" }];
     const host = new FakeApiKeyHost({
       query: { user_code: "WDJB-MJHT" },
       organizations: [...ORG_WITH_TEAMS, { id: "org-2", name: "Globex", teams: [] }],
       lookup: lookupFor({ multiOrganization: false }),
     });
-    renderWithApiKeyHost(<CliAuthScreen />, host);
+    renderPage(host);
     await user.click(await screen.findByRole("button", { name: "Confirm" }));
 
     expect(await screen.findByText("What the CLI can access")).toBeInTheDocument();
-    expect(screen.getByText("Organization")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Globex" })).toBeInTheDocument();
     expect(screen.queryByTestId("cli-login-reach-card")).toBeNull();
   });

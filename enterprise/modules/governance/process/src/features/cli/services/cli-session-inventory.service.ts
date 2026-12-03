@@ -54,7 +54,9 @@ export class DefaultGovernanceCliSessionInventoryService {
         const fresh = bucket.records.reduce((left, right) =>
           left.issuedAtMs >= right.issuedAtMs ? left : right,
         );
-        const login = fresh.login;
+        const login = bucket.records
+          .toSorted((left, right) => right.issuedAtMs - left.issuedAtMs)
+          .find((record) => record.login)?.login;
 
         return {
           sessionStartedAtMs,
@@ -99,6 +101,42 @@ export class DefaultGovernanceCliSessionInventoryService {
       userId: parsed.userId,
       tokenKeys: target.tokenKeys,
     });
+    const late = await this.revokeLateRefresh({ userId: parsed.userId, revoked: target });
+    return {
+      revokedTokens: revokedCount + late.revokedTokens,
+      revokedKeys: revokedKeys + late.revokedKeys,
+    };
+  }
+
+  /**
+   * A refresh that landed while the session was being revoked minted tokens, and maybe a key,
+   * the first listing did not hold: a second pass over the same session retires those too.
+   */
+  private async revokeLateRefresh({
+    userId,
+    revoked,
+  }: {
+    userId: string;
+    revoked: CliSession;
+  }): Promise<SessionRevocation> {
+    const again = (await this.listForUser({ userId })).find(
+      ({ sessionStartedAtMs }) => sessionStartedAtMs === revoked.sessionStartedAtMs,
+    );
+    const tokenKeys = (again?.tokenKeys ?? []).filter((key) => !revoked.tokenKeys.includes(key));
+    const keyIds = new Set((revoked.loginKeys ?? []).map(({ apiKeyId }) => apiKeyId));
+    keyIds.add(revoked.cliApiKeyId ?? "");
+    const loginKeys = (again?.loginKeys ?? []).filter(({ apiKeyId }) => !keyIds.has(apiKeyId));
+    if (!again || (tokenKeys.length === 0 && loginKeys.length === 0)) {
+      return { revokedTokens: 0, revokedKeys: 0 };
+    }
+    const revokedKeys = await this.revokeLoginKey({
+      userId,
+      session: { ...again, loginKeys, cliApiKeyId: null },
+    });
+    const { revokedCount } =
+      tokenKeys.length > 0
+        ? await this.auth.revokeCliTokens({ userId, tokenKeys })
+        : { revokedCount: 0 };
     return { revokedTokens: revokedCount, revokedKeys };
   }
 

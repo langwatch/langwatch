@@ -14,6 +14,11 @@ vi.mock("@langwatch/browser-host/capabilities", () => ({
 
 vi.mock("../api-key-api.ts", () => ({
   apiKeyApi: {
+    featureFlag: {
+      isEnabledForEachOrganization: {
+        useQuery: () => ({ data: { enabledByOrganizationId: { "org-1": false } } }),
+      },
+    },
     organization: {
       getAll: {
         useQuery: () => ({
@@ -57,6 +62,15 @@ describe("given a user who owns a personal workspace", () => {
           organizationId: "org-1",
         }),
       ).toEqual({ id: "proj-personal", slug: "jane-personal" });
+    });
+
+    /** @scenario "A login reaches only organizations with governance" */
+    it("marks an organization where AI governance is off", () => {
+      const { result } = renderHook(() =>
+        useApiKeyOrganizationGraph({ organizationId: "org-1", projectId: void 0 }),
+      );
+
+      expect(result.current.hostOrganizations?.[0]?.governanceEnabled).toBe(false);
     });
   });
 });

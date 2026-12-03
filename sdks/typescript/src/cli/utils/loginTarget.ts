@@ -129,11 +129,12 @@ const locateUnqualified = async ({
   const cached = findEverywhere(cfg, wanted);
   if (cached.length > 1) throw ambiguousProjectError({ wanted, matches: cached });
   const holder = cached[0]?.organization.id;
-  await refreshProjectIndex({ cfg, listProjects, only: (org) => org.id !== holder });
+  const failed = await refreshProjectIndex({ cfg, listProjects, only: (org) => org.id !== holder });
 
   const matches = findEverywhere(cfg, wanted);
   if (matches.length > 1) throw ambiguousProjectError({ wanted, matches });
-  const unknown = unindexedOrganizations(cfg);
+  // An organization that could not be listed again may hold the slug by now, cached or not.
+  const unknown = [...new Set([...unindexedOrganizations(cfg), ...failed])];
   const match = matches[0];
   if (match && (match.project.id === wanted || unknown.length === 0)) return match;
   if (unknown.length > 0) throw projectIndexUnknownError({ organizations: unknown, wanted });

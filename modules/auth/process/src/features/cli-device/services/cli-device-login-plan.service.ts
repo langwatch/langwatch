@@ -6,7 +6,9 @@
 
 import { AggregateProjectHasNoCredentialError } from "@langwatch/api-key-contract";
 import { CliDeviceFlowRefusedError, type CliLoginReach } from "@langwatch/auth-contract";
+import type { FeatureFlagKey } from "@langwatch/feature-flag-contract";
 import { isAggregateProjectKind } from "@langwatch/project-contract";
+import { nowInstant } from "@langwatch/time";
 
 import {
   cliLoginSelection,
@@ -15,6 +17,9 @@ import {
 } from "../rules/cli-login.rules.ts";
 import type { CliBrowserSession, CliDeviceFlowCollaborators } from "./cli-device-flow.service.ts";
 import type { CliDeviceKeysService } from "./cli-device-keys.service.ts";
+
+const DAY_MS = 24 * 60 * 60 * 1000;
+const GOVERNANCE_RELEASE_FLAG: FeatureFlagKey = "release_ui_ai_governance_enabled";
 
 /** One OAuth refusal, in the two-field shape RFC 8628 clients parse. */
 function refused(error: string, description: string, status: number): CliDeviceFlowRefusedError {
@@ -176,6 +181,29 @@ export class CliDeviceLoginPlanService {
       if (error instanceof CliDeviceFlowRefusedError) return [];
       throw error;
     }
+  }
+
+  /**
+   * Whether a login for all organizations may grow into one joined since: it has governance, and
+   * the login is not older than that organization's session limit.
+   */
+  async canGrowInto({
+    userId,
+    organizationId,
+    sessionAnchorMs,
+  }: {
+    userId: string;
+    organizationId: string;
+    sessionAnchorMs: number;
+  }): Promise<boolean> {
+    const maxDays = await this.flow.directory().maxSessionDurationDays(organizationId);
+    if (maxDays > 0 && nowInstant().epochMilliseconds - sessionAnchorMs > maxDays * DAY_MS) {
+      return false;
+    }
+    return this.flow
+      .featureFlags()
+      .isEnabled(GOVERNANCE_RELEASE_FLAG, { kind: "organization", userId, organizationId })
+      .catch(() => true);
   }
 
   async organizationOf(organizationId: string): Promise<CliLoginOrganization> {

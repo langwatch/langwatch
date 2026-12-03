@@ -60,7 +60,7 @@ export const indexedProjects = (cfg: GovernanceConfig): LocatedProject[] =>
 export const unindexedOrganizations = (cfg: GovernanceConfig): LoginOrganization[] =>
   (cfg.organizations ?? []).filter((org) => org.projects === undefined);
 
-/** Re-list every organization (or the named ones) and store the index on `cfg`. */
+/** Re-list every organization (or the named ones), store the index, return those that failed. */
 export const refreshProjectIndex = async ({
   cfg,
   listProjects,
@@ -69,15 +69,18 @@ export const refreshProjectIndex = async ({
   cfg: GovernanceConfig;
   listProjects: ListOrganizationProjects;
   only?: (org: LoginOrganization) => boolean;
-}): Promise<void> => {
+}): Promise<LoginOrganization[]> => {
+  const failed: LoginOrganization[] = [];
   for (const org of cfg.organizations ?? []) {
     if (only && !only(org)) continue;
     try {
       org.projects = await listProjects(org);
     } catch {
       // A refused or offline listing keeps what was known; never known stays unknown, not empty.
+      failed.push(org);
     }
   }
+  return failed;
 };
 
 /** Lists the organizations never listed yet. */

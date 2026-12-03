@@ -153,6 +153,25 @@ describe("the governance CLI session inventory", () => {
       ]);
     });
 
+    it("still revokes every organization's key when a newer project fork token has no login", async () => {
+      const fork: CliTokenRecordEntry = {
+        tokenKey: "lwcli:access:fork",
+        organizationId: "org-acme",
+        issuedAtMs: 300,
+        expiresAtMs: 1_000,
+        clientInfo: { deviceLabel: "box", sessionStartedAtMs: 100 },
+      };
+      const { service, loginKeyRevoke } = inventory(undefined, [login, fork]);
+
+      await service.revokeSession({ userId: "sam", sessionStartedAtMs: 100 });
+
+      expect(loginKeyRevoke.mock.calls.map(([input]) => input.apiKeyId)).toEqual([
+        "ak_langwatch",
+        "ak_personal",
+        "ak_acme",
+      ]);
+    });
+
     /** @scenario "Revoking from devices is in each organization's audit log" */
     it("writes the revoke into each organization's audit log, naming the device", async () => {
       const { service, auditRecord } = inventory(undefined, [login]);
@@ -206,6 +225,23 @@ describe("the governance CLI session inventory", () => {
       userId: "user",
       organizationId: "org",
     });
+  });
+
+  /** @scenario "A refresh during a revoke from devices is revoked too" */
+  it("revokes a token a refresh minted while the session was being revoked", async () => {
+    const { service, findCliTokenRecordsForUser, revokeCliTokens } = inventory();
+    const minted = { ...records[0]!, tokenKey: "lwcli:refresh:late", issuedAtMs: 150 };
+    findCliTokenRecordsForUser
+      .mockResolvedValueOnce(records)
+      .mockResolvedValueOnce([...records, minted]);
+
+    const revoked = await service.revokeSession({ userId: "user", sessionStartedAtMs: 100 });
+
+    expect(revokeCliTokens).toHaveBeenLastCalledWith({
+      userId: "user",
+      tokenKeys: ["lwcli:refresh:late"],
+    });
+    expect(revoked.revokedTokens).toBe(3);
   });
 
   /** @scenario "A failed revoke from devices keeps the device listed to try again" */
