@@ -7,7 +7,6 @@
  */
 import { createHash, randomBytes } from "node:crypto";
 
-import { API_KEY_PREFIX } from "@langwatch/api-key-contract";
 import { AUTHZ_ENGINE_MIGRATION_NAME } from "@langwatch/authz-contract";
 import { generate } from "@langwatch/ksuid";
 import { createLogger } from "@langwatch/observability";
@@ -147,7 +146,7 @@ async function seedKey({
     },
   });
 
-  return `${API_KEY_PREFIX}${lookupId}_${secret}`;
+  return `sk-lw-${lookupId}_${secret}`;
 }
 
 /** The organization, team and project the keys bind to; seeded once the first boot migrated. */
