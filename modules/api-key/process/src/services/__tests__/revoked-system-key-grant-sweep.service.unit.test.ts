@@ -104,6 +104,19 @@ describe("RevokedSystemKeyGrantSweepService.releaseLeftGrants", () => {
     });
   });
 
+  describe("given more revoked system keys than one page holds", () => {
+    /** @scenario A background step releases the grants revoked system keys still hold */
+    it("saves its place after 50 keys and never waits to read a role's deletion back", async () => {
+      for (let count = keys.released.length; count < 51; count++)
+        await world.key({ revoked: true });
+
+      await run();
+
+      expect(saved.map((report) => report.scanned)).toEqual([50, 51]);
+      expect(world.roleDeletionWaits).toEqual(Array.from({ length: 51 }, () => false));
+    });
+  });
+
   describe("given authz fails one write part-way", () => {
     /** @scenario A background step releases the grants revoked system keys still hold */
     it.each(["deleteRole", "revokeBindingsWhere"] as const)(

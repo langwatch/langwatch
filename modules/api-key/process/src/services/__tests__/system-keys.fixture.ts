@@ -40,11 +40,13 @@ type FailingCall = {
 /** The real authz, where the next call named by `failNext` fails before it reaches authz. */
 function withOutages(authz: AuthzApi) {
   let failing: FailingCall | null = null;
+  const roleDeletionWaits: unknown[] = [];
   const outages = new Proxy(authz, {
     get(target, property) {
       const member: unknown = Reflect.get(target, property);
       if (typeof member !== "function") return member;
-      return (...args: { organizationId?: string }[]) => {
+      return (...args: { organizationId?: string; awaitProjection?: boolean }[]) => {
+        if (property === "deleteRole") roleDeletionWaits.push(args[0]?.awaitProjection);
         if (failing?.operation === property && failing.organizationId === args[0]?.organizationId) {
           failing = null;
           return Promise.reject(new Error("authz unavailable"));
@@ -55,6 +57,7 @@ function withOutages(authz: AuthzApi) {
   });
   return {
     authz: outages,
+    roleDeletionWaits,
     failNext: (call: FailingCall) => {
       failing = call;
     },
@@ -86,7 +89,7 @@ async function realAuthz() {
 
 export async function systemKeysOverMemory() {
   const { authz: real, stop } = await realAuthz();
-  const { authz, failNext } = withOutages(real);
+  const { authz, failNext, roleDeletionWaits } = withOutages(real);
   const repositories = MemoryApiKeyRepositories.create();
   const app = await ApiKeyModule.create({
     repositories,
@@ -171,6 +174,8 @@ export async function systemKeysOverMemory() {
   return {
     authz,
     failNext,
+    /** The `awaitProjection` each `deleteRole` was sent with, in call order. */
+    roleDeletionWaits,
     repositories,
     app,
     key,
