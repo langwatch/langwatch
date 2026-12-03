@@ -41,6 +41,7 @@ export async function composedAuth({ repositories }: { repositories: AuthReposit
         microsoft: undefined,
       },
       cliRefreshTokenTtlSeconds: undefined,
+      turnstileSiteKey: undefined,
       isSaas: false,
       signInProviders: NO_SIGN_IN_PROVIDERS,
       signUpMode: "open",
@@ -88,7 +89,7 @@ export async function composedAuth({ repositories }: { repositories: AuthReposit
         record: async () => ({ id: "audit", occurredAt: 0 }),
       }),
     },
-    channels: MemoryAuthChannels.create({
+    channels: await MemoryAuthChannels.create({
       bound: { notifications: createApiFixture<NotificationService>() },
     }),
     resources: { own: () => undefined } as never,

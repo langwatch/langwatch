@@ -92,6 +92,18 @@ const registry = {
       "Signing in through single sign-on, a social provider or a passkey is not affected",
     ],
   },
+  auth_sign_up_challenge_failed: {
+    tips: [
+      "Each check works once: wait for the new check to finish, then press the button again",
+      "If the check never finishes, let your browser load challenges.cloudflare.com or try another browser",
+    ],
+  },
+  auth_sign_up_challenge_unavailable: {
+    tips: [
+      "Wait a minute, then complete the check and press the button again",
+      "Signing in to an account you already have is not affected",
+    ],
+  },
 
   // ---- dataset storage ----
   stored_object_write_conflict: {
@@ -142,6 +154,13 @@ const registry = {
     tips: [
       "Ask someone with subscription:manage in the organization to set this length; it adds a storage line to the subscription",
       "Or pick 90 days or less, which the plan includes",
+    ],
+    docsPath: "/platform/data-retention",
+  },
+  data_retention_length_above_plan_maximum: {
+    tips: [
+      "Pick 1 year or less, the longest length a paid cloud plan below Enterprise keeps",
+      "Contact us about Enterprise to keep data longer",
     ],
     docsPath: "/platform/data-retention",
   },
@@ -1517,7 +1536,10 @@ const registry = {
     tips: ["Check the account in Ops: suspensions"],
   },
   account_suspension_decision_changed: {
-    tips: ["Reload Ops: suspensions, check the account and sign again"],
+    tips: [
+      "Reload Ops: suspensions, check the account and sign again",
+      "An agent asks again with a new request for its operator to approve",
+    ],
   },
   account_suspension_decision_expired: {
     tips: ["Start the suspension again and sign with your passkey"],

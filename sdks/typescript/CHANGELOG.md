@@ -1,5 +1,18 @@
 # Changelog
 
+## [2.5.0](https://github.com/langwatch/langwatch/compare/typescript-sdk@v2.4.0...typescript-sdk@v2.5.0) (2026-12-02)
+
+
+### Features
+
+* **account-suspension:** suspend an abusive account in one step, and undo it ([#10135](https://github.com/langwatch/langwatch/issues/10135)) ([324f78f](https://github.com/langwatch/langwatch/commit/324f78f6775fbfbb491b45445afc41f59babfdfe))
+
+
+### Bug Fixes
+
+* **coding-agent:** name Claude Code sessions by the person or rush and keep tool runs off the Sessions list ([#10217](https://github.com/langwatch/langwatch/issues/10217)) ([6b6626f](https://github.com/langwatch/langwatch/commit/6b6626f189c211f3b9bf0b1af8735c59cf3f709c))
+* **security:** fix 7 advisories (cross-spawn, mysql2) ([#10151](https://github.com/langwatch/langwatch/issues/10151)) ([66eaf6e](https://github.com/langwatch/langwatch/commit/66eaf6ea08e29c458ed43e7b3e1adc5c92df3451))
+
 ## [2.4.0](https://github.com/langwatch/langwatch/compare/typescript-sdk@v2.3.0...typescript-sdk@v2.4.0) (2026-12-01)
 
 

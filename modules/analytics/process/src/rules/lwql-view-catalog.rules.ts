@@ -671,6 +671,13 @@ const EVALUATIONS: UngatedViewDefinition = {
       description: "The payload the evaluator was given.",
       sourceColumns: ["Inputs"],
     },
+    {
+      name: "EvaluatorVersion",
+      type: "Nullable(UInt32)",
+      description:
+        "Version of the evaluator that judged the run. Null when the evaluator has no versions, or the run was written before this column existed.",
+      sourceColumns: ["EvaluatorVersion"],
+    },
   ],
 };
 
@@ -3071,6 +3078,7 @@ export const LWQL_CLICKHOUSE_CATALOGUE = defineLwqlCatalog({
       NextAttemptAt: "omit",
       LastProcessedEventId: "omit",
       LastEventOccurredAt: "omit",
+      EvaluatorVersion: "inherit",
       _retention_days: "omit",
       _size_bytes: "omit",
       CapturedInputs: { source: "Inputs", content: "input" },

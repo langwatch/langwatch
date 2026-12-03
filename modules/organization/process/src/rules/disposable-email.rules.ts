@@ -6,11 +6,16 @@
 import type { SignUpDisposableEmails } from "@langwatch/organization-contract";
 
 import DISPOSABLE_EMAIL_DOMAINS from "./disposable-email-domains.generated.json" with { type: "json" };
+import { isReservedEmailDomain } from "./reserved-email-domains.rules.ts";
 
 const DISPOSABLE_EMAIL_DOMAIN_SET: ReadonlySet<string> = new Set(DISPOSABLE_EMAIL_DOMAINS);
 
-/** True when the domain, or any parent of it, is listed; case and a trailing dot are ignored. */
+/**
+ * True when the domain, or any parent of it, is listed or reserved.
+ * Case and a trailing dot are ignored.
+ */
 export function isDisposableEmailDomain({ domain }: { domain: string }): boolean {
+  if (isReservedEmailDomain({ domain })) return true;
   const labels = domain.trim().toLowerCase().replace(/\.$/, "").split(".");
   // Stops before the last label: a bare suffix such as `com` is never a listed domain.
   for (let start = 0; start < labels.length - 1; start++) {

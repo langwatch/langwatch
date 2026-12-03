@@ -88,13 +88,14 @@ export class AccountSuspensionService {
     userIds: readonly string[];
     reason: string;
     actor: AccountSuspensionActor;
-    signedBases?: readonly { userId: string; basis: string }[];
+    signedBases?: readonly { userId: string; basis: string; liftUnfinished?: boolean }[];
   }): Promise<AccountSuspensionBatchResult> {
     const outcomes: AccountSuspensionBatchResult["outcomes"] = [];
     for (const userId of new Set(userIds)) {
       try {
-        const signedBasis = signedBases?.find((signed) => signed.userId === userId)?.basis;
-        const result = await this.suspendOne({ userId, reason, actor, signedBasis });
+        const signed = signedBases?.find((basis) => basis.userId === userId);
+        if (signed?.liftUnfinished === true) throw new AccountSuspensionLiftUnfinishedError();
+        const result = await this.suspendOne({ userId, reason, actor, signedBasis: signed?.basis });
         outcomes.push({ userId, outcome: "suspended", result });
       } catch (error) {
         const refusal = refusalOf({ userId, error });

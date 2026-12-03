@@ -5,6 +5,7 @@
 import {
   AccountNotSuspendedError,
   AccountSuspensionDecisionExpiredError,
+  type AccountSuspensionBasis,
   type AccountSuspensionCeremony,
   type AccountSuspensionDecided,
   type AccountSuspensionDecision,
@@ -26,7 +27,12 @@ import type { AccountSuspensionService } from "./account-suspension.service.ts";
 
 const RECENT_SHOWN = 50;
 
-type Basis = { userId: string; suspensionId: string | undefined; basis: string };
+type Basis = {
+  userId: string;
+  suspensionId: string | undefined;
+  basis: string;
+  liftUnfinished: boolean;
+};
 
 type Deps = Readonly<{
   suspensions: AccountSuspensionRepository;
@@ -104,7 +110,11 @@ export class AccountSuspensionDecisionService {
         userIds,
         reason,
         actor: { kind: "operator", operatorUserId },
-        signedBases: bases.map(({ userId, basis }) => ({ userId, basis })),
+        signedBases: bases.map(({ userId, basis, liftUnfinished }) => ({
+          userId,
+          basis,
+          liftUnfinished,
+        })),
       });
       return { action: "suspend", outcomes };
     }
@@ -140,13 +150,28 @@ export class AccountSuspensionDecisionService {
     return this.challengeOver({ operatorUserId, decision, issuedAtMs, bases });
   }
 
+  /** Each person's basis, in the order named, for an agent approval to sign and check again. */
+  async findSuspensionBases({
+    userIds,
+  }: {
+    userIds: readonly string[];
+  }): Promise<AccountSuspensionBasis[]> {
+    const bases = await this.basesOf({ userIds });
+    return bases.map(({ userId, basis, liftUnfinished }) => ({ userId, basis, liftUnfinished }));
+  }
+
   /** Each person's unlifted suspension, else their newest: what is signed and a lift claims. */
   private async basesOf({ userIds }: { userIds: readonly string[] }): Promise<Basis[]> {
     return Promise.all(
       userIds.map(async (userId) => {
         const [unlifted] = await this.deps.suspensions.findUnlifted({ userId });
         const [newest] = unlifted ? [unlifted] : await this.deps.suspensions.findNewest({ userId });
-        return { userId, suspensionId: newest?.id, basis: suspensionBasisOf(newest) };
+        return {
+          userId,
+          suspensionId: newest?.id,
+          basis: suspensionBasisOf(newest),
+          liftUnfinished: newest?.status === "lifting",
+        };
       }),
     );
   }
@@ -164,7 +189,7 @@ export class AccountSuspensionDecisionService {
   }): string {
     return decisionChallengeOf({
       action: decision.action,
-      bases: bases.map(({ userId, basis }) => ({ userId, basis })),
+      bases: bases.map(({ userId, basis, liftUnfinished }) => ({ userId, basis, liftUnfinished })),
       reason: decision.reason,
       operatorUserId,
       issuedAtMs,

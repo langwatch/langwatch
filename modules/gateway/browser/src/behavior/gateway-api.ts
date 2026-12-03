@@ -164,6 +164,8 @@ export type GatewayOrganizationGraph = {
   teams: {
     id: string;
     name: string;
+    isPersonal: boolean;
+    ownerUserId: string | null;
     projects: { id: string; name: string; slug: string; kind?: string }[];
   }[];
 };

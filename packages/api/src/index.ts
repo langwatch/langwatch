@@ -33,6 +33,7 @@ export {
   PlatformPermissionDeniedError,
   PlatformSurfaceHiddenError,
   RateLimitedError,
+  promoteStoreFailure,
   retryAfterOf,
   ScopeInputMismatchError,
   setLedgerCurrent,
