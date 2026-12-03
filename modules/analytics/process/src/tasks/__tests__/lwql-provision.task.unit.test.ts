@@ -12,6 +12,7 @@ import {
   LangWatchQLProductionProvisioningService,
   LWQL_POSTGRES_READER_ROLE,
 } from "../../features/provisioning/services/langwatch-ql-production-provisioning.service.ts";
+import { LangWatchQLRemovalsGrantService } from "../../features/provisioning/services/langwatch-ql-removals-grant.service.ts";
 import {
   type LwqlAppOwnedDrift,
   LangWatchQLSelfProvisioningService,
@@ -54,6 +55,7 @@ vi.mock("@langwatch/observability", async (importActual) => {
 });
 
 const selfProvisioning = LangWatchQLSelfProvisioningService.create();
+const removalsGrant = LangWatchQLRemovalsGrantService.create();
 
 const collectionBinding = LangWatchQLCollectionBindingService.create();
 const READER_PASSWORD = "reader-unit-secret";
@@ -1322,7 +1324,7 @@ describe("findLwqlAppOwnedDrift", () => {
 });
 
 describe("when the LangWatchQL reader may or may not read the trace removals (ADR-217 §4)", () => {
-  const reading = selfProvisioning.removalReadingViews({
+  const reading = removalsGrant.removalReadingViews({
     names: NAMES,
     sourceDatabase: NAMES.database,
   });

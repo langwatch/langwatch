@@ -158,6 +158,7 @@ export class ClickHouseTraceRemovalRepository extends TraceRemovalRepository {
     const result = await this.#clickhouse.query<OccurredRow>({
       tenantId,
       table: SUMMARIES,
+      // ID_BOUND_SKIP: the earliest row of any age sets the erase date; ids lead the sort key.
       sql: `
         SELECT TraceId AS traceId, toUnixTimestamp64Milli(min(OccurredAt)) AS occurredAt
         FROM ${SUMMARIES}
@@ -181,6 +182,7 @@ export class ClickHouseTraceRemovalRepository extends TraceRemovalRepository {
     const result = await this.#clickhouse.query<OccurredRow>({
       tenantId,
       table: SUMMARIES,
+      // ID_BOUND_SKIP: the earliest row of any age sets the floor; ids lead the sort key.
       sql: `
         SELECT TraceId AS traceId,
           toUnixTimestamp64Milli(least(min(OccurredAt), min(CreatedAt))) AS occurredAt

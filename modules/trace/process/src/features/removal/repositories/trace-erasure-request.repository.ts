@@ -5,8 +5,22 @@ import type { TraceErasureRequestState } from "../rules/trace-erasure-request.ru
 /** One folded request, with the id of the last event it applied (the row's version). */
 export type TraceErasureRequestRecord = TraceErasureRequestState & { lastAppliedEventId: string };
 
+/** What a service reads of the requests; only the projection writes them. */
+export interface TraceErasureRequestReader {
+  /** Newest first. */
+  listByOrganization(params: {
+    organizationId: string;
+    limit: number;
+  }): Promise<TraceErasureRequestRecord[]>;
+
+  findById(params: {
+    organizationId: string;
+    requestId: string;
+  }): Promise<TraceErasureRequestRecord | null>;
+}
+
 /** The `trace_erasure` aggregate's Postgres projection rows (`TraceErasureRequest`). */
-export abstract class TraceErasureRequestRepository {
+export abstract class TraceErasureRequestRepository implements TraceErasureRequestReader {
   abstract getProjection(params: {
     requestId: string;
   }): Promise<StoredProjectionRead<TraceErasureRequestState>>;
@@ -15,7 +29,6 @@ export abstract class TraceErasureRequestRepository {
     projection: StoredProjection<TraceErasureRequestState>;
   }): Promise<void>;
 
-  /** Newest first. */
   abstract listByOrganization(params: {
     organizationId: string;
     limit: number;

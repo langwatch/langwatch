@@ -12,7 +12,7 @@ import {
 } from "@langwatch/trace-contract";
 
 import { TRACE_CONTENT_MEDIA } from "../../media/services/trace-media-store.service.ts";
-import type { TraceErasureRequestRepository } from "../repositories/trace-erasure-request.repository.ts";
+import type { TraceErasureRequestReader } from "../repositories/trace-erasure-request.repository.ts";
 import type { TraceErasureStorageRepository } from "../repositories/trace-erasure-storage.repository.ts";
 import { isErasureComplete } from "../rules/trace-erasure-request.rules.ts";
 import type { TraceRemovalCommandsService } from "./trace-removal-commands.service.ts";
@@ -34,7 +34,7 @@ export class TraceErasureRequestBehindError extends Error {
 
 type TraceErasureJobServiceDeps = {
   storage: TraceErasureStorageRepository;
-  requests: TraceErasureRequestRepository;
+  requests: TraceErasureRequestReader;
   commands: TraceRemovalCommandsService;
   storedObjects: Pick<StoredObjectApi, "deleteOwnerObjects">;
 };

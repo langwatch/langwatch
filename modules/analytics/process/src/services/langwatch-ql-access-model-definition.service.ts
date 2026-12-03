@@ -11,6 +11,7 @@ import {
 import { TRACE_REMOVAL_READ_COLUMNS, TRACE_REMOVALS_TABLE } from "@langwatch/clickhouse-markers";
 
 import type { PostgresNamedCollection } from "../features/provisioning/services/langwatch-ql-postgres-mapping.service.ts";
+import { LangWatchQLRemovedTracesService } from "../features/provisioning/services/langwatch-ql-removed-traces.service.ts";
 import { LangWatchQLViewProvisioningService } from "../features/provisioning/services/langwatch-ql-view-provisioning.service.ts";
 import { LangWatchQLViewStatementsService } from "../features/provisioning/services/langwatch-ql-view-statements.service.ts";
 import { clickHouseLiteral } from "../rules/langwatch-ql-sql-literal.rules.ts";
@@ -31,6 +32,7 @@ const accessModel = LangWatchQLAccessModelService.create();
 const catalogShapes = LangWatchQLCatalogShapesService.create();
 const sqlText = LangWatchQLSqlTextService.create();
 const viewProvisioning = LangWatchQLViewProvisioningService.create();
+const removedTraces = LangWatchQLRemovedTracesService.create();
 const viewStatements = LangWatchQLViewStatementsService.create();
 
 const LWQL_CUSTOM_SETTINGS_PREFIX = "custom_";
@@ -358,7 +360,7 @@ export class LangWatchQLAccessModelDefinitionService {
         ],
       });
     }
-    if (views.some((view) => viewStatements.readsTraceRemovals(view))) {
+    if (views.some((view) => removedTraces.readsTraceRemovals(view))) {
       grants.push({
         database: sourceDatabase,
         table: TRACE_REMOVALS_TABLE,

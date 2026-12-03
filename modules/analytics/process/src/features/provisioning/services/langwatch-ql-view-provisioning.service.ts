@@ -19,10 +19,12 @@ import {
   LangWatchQLCatalogShapesService,
   type LangWatchQLViewDefinition,
 } from "../../../services/langwatch-ql-catalog-shapes.service.ts";
+import { LangWatchQLRemovedTracesService } from "./langwatch-ql-removed-traces.service.ts";
 import { LangWatchQLViewStatementsService } from "./langwatch-ql-view-statements.service.ts";
 import { LangWatchQLViewTwinStatementsService } from "./langwatch-ql-view-twin-statements.service.ts";
 
 const catalogShapes = LangWatchQLCatalogShapesService.create();
+const removedTraces = LangWatchQLRemovedTracesService.create();
 const viewStatements = LangWatchQLViewStatementsService.create();
 const twinStatements = LangWatchQLViewTwinStatementsService.create();
 
@@ -80,7 +82,7 @@ export class LangWatchQLViewProvisioningService {
       }
     }
     // The removals table every trace-bearing view reads to leave removed traces out (ADR-217 §4).
-    if (views.some((view) => viewStatements.readsTraceRemovals(view))) {
+    if (views.some((view) => removedTraces.readsTraceRemovals(view))) {
       byTable.set(`${sourceDatabase}.${TRACE_REMOVALS_TABLE}`, {
         table: TRACE_REMOVALS_TABLE,
         tenantColumn: TENANT_COLUMN,

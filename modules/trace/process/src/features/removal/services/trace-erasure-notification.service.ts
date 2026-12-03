@@ -4,14 +4,14 @@ import { createLogger } from "@langwatch/observability";
 import type { TraceErasureCompletedEventData } from "@langwatch/trace-contract";
 import type { UserApi } from "@langwatch/user-contract";
 
-import type { TraceErasureRequestRepository } from "../repositories/trace-erasure-request.repository.ts";
+import type { TraceErasureRequestReader } from "../repositories/trace-erasure-request.repository.ts";
 import { erasureRecordPath, erasureRequestLabel } from "../rules/trace-removal.rules.ts";
 import { TraceErasureRequestBehindError } from "./trace-erasure-job.service.ts";
 
 const logger = createLogger("langwatch:trace:erasure-notification");
 
 type TraceErasureNotificationServiceDeps = {
-  requests: Pick<TraceErasureRequestRepository, "findById">;
+  requests: Pick<TraceErasureRequestReader, "findById">;
   users: Pick<UserApi, "getProfiles">;
   mail: Pick<NotificationService, "sendEmail">;
   renderer: Pick<MailRender, "renderTraceErasureCompleted">;

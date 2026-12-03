@@ -20,6 +20,7 @@ import {
   createShareTestStoredObjects,
 } from "../../app/__tests__/share.fixture.ts";
 import { MemoryShareRepositories } from "../../repositories/memory/memory.share.repositories.ts";
+import { ShareRemovedTraceService } from "../../services/share-removed-trace.service.ts";
 import { ShareService } from "../../services/share.service.ts";
 import { buildShareTraceRemovalHoldsPipeline } from "../share-trace-removal-holds.pipeline.ts";
 
@@ -81,7 +82,12 @@ async function holdsLanes(): Promise<{
     tokens[resourceId] = link.token;
     await shares.cachePayload({ token: link.token, protections: PROTECTIONS, payload: PAYLOAD });
   }
-  const pipeline = buildShareTraceRemovalHoldsPipeline({ shares });
+  const pipeline = buildShareTraceRemovalHoldsPipeline({
+    shares: ShareRemovedTraceService.create({
+      repository: repositories.shares,
+      cache: repositories.cache,
+    }),
+  });
   const lanes = new Map<string, EventSubscriberDefinition>();
   const registry = createApiFixture<
     Parameters<NonNullable<typeof pipeline.globalProjections>[number]["register"]>[0]

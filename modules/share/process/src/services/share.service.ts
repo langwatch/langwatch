@@ -1,4 +1,4 @@
-import { createHash, randomBytes } from "node:crypto";
+import { createHash } from "node:crypto";
 
 import { UnauthorizedError } from "@langwatch/api/rest";
 import type { AuthzApi } from "@langwatch/authz-contract";
@@ -40,25 +40,9 @@ import { fromDate, type Instant, nowInstant, toEpochMs } from "@langwatch/time";
 
 import type { ShareCacheRepository } from "../repositories/share-cache.repository.ts";
 import type { ShareRepository } from "../repositories/share.repository.ts";
+import { generateShareToken } from "../rules/share-token.rules.ts";
 
 const logger = createLogger("langwatch:share-service");
-const SHARE_TOKEN_ALPHABET = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz";
-const SHARE_TOKEN_CHARS = 32;
-
-/** Unbiased: a byte is masked to six bits and redrawn when it falls past the alphabet. */
-function generateShareToken(): string {
-  let token = "";
-  while (token.length < SHARE_TOKEN_CHARS) {
-    for (const byte of randomBytes(SHARE_TOKEN_CHARS)) {
-      const index = byte & 63;
-      if (index < SHARE_TOKEN_ALPHABET.length && token.length < SHARE_TOKEN_CHARS) {
-        token += SHARE_TOKEN_ALPHABET[index];
-      }
-    }
-  }
-  return token;
-}
-
 /**
  * The project peer, narrowed to the one answer a mint is refused by. The
  * project module owns the row both trace-sharing switches sit on.
@@ -372,33 +356,6 @@ export class ShareService {
     }
 
     await this.#options.repository.deleteAllTraceShares(projectId);
-  }
-
-  /**
-   * Stops serving the cached payloads of links to archived, restored or erased traces, so the
-   * next open reads the trace's state now (ADR-217 §4). The links themselves stay.
-   */
-  async holdRemovedTracePayloads({
-    projectId,
-    traceIds,
-  }: {
-    projectId: string;
-    traceIds: readonly string[];
-  }): Promise<void> {
-    const shared = new Set(await this.#options.repository.findAllTraceShareResourceIds(projectId));
-    const links = await Promise.all(
-      traceIds
-        .filter((traceId) => shared.has(traceId))
-        .map((resourceId) =>
-          this.#options.repository.findAllByResource({
-            projectId,
-            resourceType: "TRACE",
-            resourceId,
-          }),
-        ),
-    );
-    const tokens = links.flat().map((link) => link.token);
-    if (tokens.length > 0) await this.#options.cache.holdPayloads(tokens);
   }
 
   async unpinTrace(input: TracePinInput): Promise<void> {

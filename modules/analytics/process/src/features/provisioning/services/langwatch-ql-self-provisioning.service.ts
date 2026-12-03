@@ -7,8 +7,6 @@
 
 import { createHash } from "node:crypto";
 
-import { TRACE_REMOVAL_READ_COLUMNS, TRACE_REMOVALS_TABLE } from "@langwatch/clickhouse-markers";
-
 import type { LangWatchQLConnection } from "../../../repositories/langwatch-ql-executor.repository.ts";
 import type { LwqlCollectionState } from "../../../repositories/langwatch-ql-provisioning.repository.ts";
 import { flooredViewName, flooredViewNames } from "../../../rules/lwql-dedup-floor.rules.ts";
@@ -380,61 +378,6 @@ export class LangWatchQLSelfProvisioningService {
         traceRemovalsGranted,
       }),
     ];
-  }
-
-  /** The grant the reader must hold before any view body reads the removals (ADR-217 §4). */
-  traceRemovalsGrant({
-    names,
-    sourceDatabase,
-  }: {
-    names: LangWatchQLNames;
-    sourceDatabase: string;
-  }): {
-    user: string;
-    database: string;
-    table: string;
-    columns: readonly string[];
-  } {
-    return {
-      user: names.restrictedUser,
-      database: sourceDatabase,
-      table: TRACE_REMOVALS_TABLE,
-      columns: TRACE_REMOVAL_READ_COLUMNS,
-    };
-  }
-
-  /** The views, twins included, whose body reads the removals once the grant is held. */
-  removalReadingViews({
-    names,
-    sourceDatabase,
-  }: {
-    names: LangWatchQLNames;
-    sourceDatabase: string;
-  }): string[] {
-    return viewProvisioning.removalReadingViewNames({
-      names,
-      sourceDatabase,
-      dedup: SHIPPED_LWQL_DEDUP,
-    });
-  }
-
-  /**
-   * Views on the wrong side of the removals grant: held, a present view that should read the
-   * removals and does not; not held, any view that reads them, which the reader cannot run.
-   */
-  removalDrift({
-    granted,
-    reading,
-    present,
-    naming,
-  }: {
-    granted: boolean;
-    reading: readonly string[];
-    present: readonly string[];
-    naming: readonly string[];
-  }): string[] {
-    if (!granted) return [...naming];
-    return reading.filter((name) => present.includes(name) && !naming.includes(name));
   }
 
   /** Every table a row policy must guard for this access model, as `database.table`. */

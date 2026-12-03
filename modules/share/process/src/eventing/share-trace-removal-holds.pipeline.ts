@@ -21,7 +21,7 @@ import {
 
 import type { ShareModule } from "../app/share.app.ts";
 import type { ShareRepositories } from "../repositories/share.repositories.ts";
-import type { ShareService } from "../services/share.service.ts";
+import type { ShareRemovedTraceService } from "../services/share-removed-trace.service.ts";
 
 const SHARE_TRACE_REMOVAL_HOLDS_PIPELINE_NAME = "share_trace_removal_holds" as const;
 
@@ -30,7 +30,7 @@ export type ShareTraceRemovalHoldsPipeline = StaticPipelineDefinition<never>;
 export function buildShareTraceRemovalHoldsPipeline({
   shares,
 }: {
-  shares: Pick<ShareService, "holdRemovedTracePayloads">;
+  shares: Pick<ShareRemovedTraceService, "holdRemovedTracePayloads">;
 }): ShareTraceRemovalHoldsPipeline {
   return (
     definePipeline({

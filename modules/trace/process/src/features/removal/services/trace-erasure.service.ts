@@ -18,7 +18,7 @@ import type { UserApi } from "@langwatch/user-contract";
 
 import type {
   TraceErasureRequestRecord,
-  TraceErasureRequestRepository,
+  TraceErasureRequestReader,
 } from "../repositories/trace-erasure-request.repository.ts";
 import type { TraceRemovalRepository } from "../repositories/trace-removal.repository.ts";
 import {
@@ -38,7 +38,7 @@ const ERASURE_HISTORY_LIMIT = 200;
 
 type TraceErasureServiceDeps = {
   removals: TraceRemovalRepository;
-  requests: TraceErasureRequestRepository;
+  requests: TraceErasureRequestReader;
   projects: Pick<
     ProjectApi,
     "getOrganizationId" | "findLiveNonGovernanceIdsByOrganization" | "listNamesByIds"

@@ -51,6 +51,12 @@ Feature: Archive traces and delete them forever (GDPR)
     And the trace's spans, evaluations and analytics rows are no longer read
 
   @integration
+  Scenario: An archived trace's Instant Evals results are hidden with it
+    Given a trace with an Instant Evals result
+    When Ana archives it
+    Then the result is no longer read for that trace
+
+  @integration
   Scenario: Archiving several traces from the selection bar archives each of them
     Given three test traces selected in the traces table
     When Ana archives the selection

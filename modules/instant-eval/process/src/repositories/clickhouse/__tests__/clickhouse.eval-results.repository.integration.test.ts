@@ -265,7 +265,7 @@ describe.skipIf(!clickHouseUrl)("eval_results (real ClickHouse)", () => {
       });
     });
 
-    /** @scenario A removed trace does not appear in lists, search, counts, charts, exports, topics or evals */
+    /** @scenario An archived trace's Instant Evals results are hidden with it */
     it("hides a removed trace's results before they are erased", async () => {
       const traceId = `${tag}-archived`;
       await results.insert([row({ TenantId: removal, TraceId: traceId })]);

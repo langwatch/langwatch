@@ -38,6 +38,7 @@ import {
   LangWatchQLProductionProvisioningService,
   LWQL_POSTGRES_READER_ROLE,
 } from "../features/provisioning/services/langwatch-ql-production-provisioning.service.ts";
+import { LangWatchQLRemovalsGrantService } from "../features/provisioning/services/langwatch-ql-removals-grant.service.ts";
 import {
   LangWatchQLSelfProvisioningService,
   type LwqlAppOwnedDrift,
@@ -81,6 +82,7 @@ import {
 const lwqlProvisioning = LangWatchQLProductionProvisioningService.create();
 const clusterGuard = LangWatchQLSqlModeClusterGuardService.create();
 const selfProvisioning = LangWatchQLSelfProvisioningService.create();
+const removalsGrant = LangWatchQLRemovalsGrantService.create();
 const collectionBinding = LangWatchQLCollectionBindingService.create();
 const postgresGaps = LangWatchQLPostgresGapsService.create();
 
@@ -248,7 +250,7 @@ async function traceRemovalsGrantedOn({
 }): Promise<boolean> {
   try {
     return await repository.holdsSelectGrant(
-      selfProvisioning.traceRemovalsGrant({ names, sourceDatabase }),
+      removalsGrant.traceRemovalsGrant({ names, sourceDatabase }),
     );
   } catch (error) {
     logger.warn(
@@ -275,7 +277,7 @@ async function upgradeOnceGranted({
   rerun: (reading: string[]) => Promise<SkippedProvisioningStatement[]>;
 }): Promise<SkippedProvisioningStatement[]> {
   if (granted || !(await traceRemovalsGrantedOn({ repository, names, sourceDatabase }))) return [];
-  return rerun(selfProvisioning.removalReadingViews({ names, sourceDatabase }));
+  return rerun(removalsGrant.removalReadingViews({ names, sourceDatabase }));
 }
 
 /**
@@ -925,15 +927,15 @@ async function removalDriftOn({
 }): Promise<string[]> {
   // The LangWatchQL views live in the application's own database (ADR-159).
   const sourceDatabase = names.database;
-  const reading = selfProvisioning.removalReadingViews({ names, sourceDatabase });
-  const grant = selfProvisioning.traceRemovalsGrant({ names, sourceDatabase });
+  const reading = removalsGrant.removalReadingViews({ names, sourceDatabase });
+  const grant = removalsGrant.traceRemovalsGrant({ names, sourceDatabase });
   const granted = await repository.holdsSelectGrant(grant);
   const naming = await repository.findViewsNaming({
     database: names.database,
     views: reading,
     relation: grant.table,
   });
-  return selfProvisioning.removalDrift({ granted, reading, present, naming });
+  return removalsGrant.removalDrift({ granted, reading, present, naming });
 }
 
 /**

@@ -12,14 +12,18 @@ import {
 import { LangWatchQLAccessModelDefinitionService } from "../../../../services/langwatch-ql-access-model-definition.service.ts";
 import type { LangWatchQLNames } from "../../../../services/langwatch-ql-access-model.service.ts";
 import type { LangWatchQLViewDefinition } from "../../../../services/langwatch-ql-catalog-shapes.service.ts";
+import {
+  LangWatchQLRemovedTracesService,
+  LWQL_SPEND_VIEWS,
+} from "../langwatch-ql-removed-traces.service.ts";
 import { LangWatchQLViewProvisioningService } from "../langwatch-ql-view-provisioning.service.ts";
 import {
   LangWatchQLViewStatementsService,
-  LWQL_SPEND_VIEWS,
   SHIPPED_LWQL_DEDUP,
 } from "../langwatch-ql-view-statements.service.ts";
 import { LangWatchQLViewTwinStatementsService } from "../langwatch-ql-view-twin-statements.service.ts";
 
+const removedTraces = LangWatchQLRemovedTracesService.create();
 const viewStatements = LangWatchQLViewStatementsService.create();
 const twinStatements = LangWatchQLViewTwinStatementsService.create();
 const viewProvisioning = LangWatchQLViewProvisioningService.create();
@@ -144,7 +148,7 @@ describe("given the shipped spend views over trace-bearing tables", () => {
 
   it("names only views the catalogue ships over a source carrying TraceId", () => {
     for (const name of LWQL_SPEND_VIEWS) {
-      expect(viewStatements.readsTraceRemovals(shipped(name)), name).toBe(true);
+      expect(removedTraces.readsTraceRemovals(shipped(name)), name).toBe(true);
     }
   });
 });

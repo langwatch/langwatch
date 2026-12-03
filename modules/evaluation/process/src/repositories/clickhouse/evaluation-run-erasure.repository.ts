@@ -37,6 +37,7 @@ export class EvaluationRunClickHouseErasureRepository {
     const found = await clickhouse.query<{ key: string; sha256: string }>({
       tenantId,
       table: "evaluation_runs",
+      // ID_BOUND_SKIP: an erasure must see every row, indexed or not.
       sql: `
         SELECT DISTINCT ${marker}, 'key') AS key, ${marker}, 'sha256') AS sha256
         FROM evaluation_runs
@@ -72,6 +73,7 @@ export class EvaluationRunClickHouseErasureRepository {
     const found = await clickhouse.query<{ evaluationId: string }>({
       tenantId,
       table: "evaluation_runs",
+      // ID_BOUND_SKIP: an erasure must see every row, indexed or not.
       sql: `
         SELECT DISTINCT EvaluationId AS evaluationId
         FROM evaluation_runs
