@@ -25,7 +25,12 @@ import {
   SessionReader,
   type TransportSelection,
 } from "@langwatch/api/hosting";
-import { ClientAddress, SecurityHeaders, servesPlainHttp } from "@langwatch/api/policy";
+import {
+  ClientAddress,
+  type OriginCheck,
+  SecurityHeaders,
+  servesPlainHttp,
+} from "@langwatch/api/policy";
 import {
   BrowserSessionIdentity,
   canonicalErrorAnswer,
@@ -60,6 +65,7 @@ import type { ExposedSurface } from "../process-supply.ts";
 import type { ApiUiBundle } from "./bundle-config.ts";
 import { docsCrossOrigin } from "./docs-cross-origin.ts";
 import { idempotencyReceiptsOn } from "./idempotency-receipts.ts";
+import { originGuarded } from "./origin-door.ts";
 
 export type ApiSurfaceComposition = Readonly<{
   members: ProcessMemberSource;
@@ -70,6 +76,8 @@ export type ApiSurfaceComposition = Readonly<{
   trustedProxies: readonly string[] | undefined;
   /** TRUST_CLOUDFLARE_CLIENT_IP: honour CF-Connecting-IP from a peer inside `trustedProxies`. */
   trustCloudflare: boolean;
+  /** The optional origin check (ORIGIN_AUTH_*); absent when its mode is off. */
+  originCheck?: OriginCheck | undefined;
   executionProxyBaseUrl: string | undefined;
   /** The deployment's public address, which a proxy in front of the API may hide from it. */
   publicBaseUrl: string | undefined;
@@ -256,9 +264,14 @@ class ApiSurface {
       );
     const listener = composition.doors.ahead(mux.route("/", page).handler);
     // A raw door (hosted MCP) answers ahead of the mux, so it reads the same resolved address.
+    const guarded = originGuarded({
+      check: composition.originCheck,
+      logger: composition.logger,
+      listener,
+    });
     return (request, response) => {
       clientAddress.handleIncoming(request);
-      return listener(request, response);
+      return guarded(request, response);
     };
   }
 

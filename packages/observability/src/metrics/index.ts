@@ -12,6 +12,7 @@ export {
   UNMATCHED_ROUTE,
   noteRouteTemplate,
   recordHttpServerRequest,
+  recordOriginCheck,
   routeTemplateOf,
   type HttpServerRequest,
 } from "./http-server.ts";

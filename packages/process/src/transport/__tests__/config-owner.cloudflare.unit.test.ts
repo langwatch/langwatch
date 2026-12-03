@@ -1,7 +1,7 @@
 import { parseProcessConfig } from "@langwatch/config";
 import { describe, expect, it } from "vitest";
 
-import { apiOwner, cloudflareTrustOf } from "../config-owner.ts";
+import { apiOwner, cloudflareTrustOf, originCheckOf } from "../config-owner.ts";
 
 describe("cloudflareTrustOf", () => {
   describe("when TRUST_CLOUDFLARE_CLIENT_IP is on and no trusted proxy is declared", () => {
@@ -75,6 +75,52 @@ describe("TRUSTED_PROXY_ADDRESSES", () => {
       "::ffff:10.0.0.0/64",
     ])("refuses the configuration (%s)", (entry) => {
       expect(() => parsed(`10.0.0.0/8,${entry}`)).toThrow(entry);
+    });
+  });
+});
+
+describe("ORIGIN_AUTH_*", () => {
+  const parsed = (environment: Record<string, string>) =>
+    parseProcessConfig({ owners: [apiOwner], environment }).http;
+
+  describe("when nothing is set", () => {
+    /** @scenario "No mode set means no check" */
+    it("leaves the check off with the default header", () => {
+      expect(parsed({})).toMatchObject({
+        originMode: "off",
+        originHeader: "x-langwatch-origin-auth",
+        originExempt: [],
+      });
+    });
+  });
+
+  describe("when the exempt list is read", () => {
+    it("reads addresses and ranges", () => {
+      expect(
+        parsed({ ORIGIN_AUTH_MODE: "log", ORIGIN_AUTH_EXEMPT_ADDRESSES: "10.0.0.0/16, 192.0.2.1" }),
+      ).toMatchObject({ originMode: "log", originExempt: ["10.0.0.0/16", "192.0.2.1"] });
+    });
+
+    /** @scenario "An unreadable exempt entry refuses to boot" */
+    it("refuses a hostname", () => {
+      expect(() => parsed({ ORIGIN_AUTH_EXEMPT_ADDRESSES: "ingress.internal" })).toThrow(
+        "ingress.internal",
+      );
+    });
+  });
+
+  describe("when the mode is not off and no secret is set", () => {
+    /** @scenario "log or enforce with no secret is a configuration error" */
+    it.each(["log", "enforce"] as const)("refuses %s naming both settings", (mode) => {
+      expect(() => originCheckOf({ originMode: mode, originHeader: "x", originExempt: [] }, undefined)).toThrow(
+        expect.objectContaining({ code: "config_refused" }),
+      );
+    });
+
+    it("accepts off without a secret", () => {
+      expect(originCheckOf({ originMode: "off", originHeader: "x", originExempt: [] }, undefined)).toBe(
+        undefined,
+      );
     });
   });
 });

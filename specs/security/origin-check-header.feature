@@ -1,0 +1,74 @@
+Feature: An optional origin check header
+  As an operator whose public address sits behind a CDN
+  I want the API process to look for a shared header value that only my CDN adds
+  So that a request which reached the process by another route can be counted, or refused.
+
+  The check is off unless ORIGIN_AUTH_MODE is log or enforce, so a self-hosted
+  deployment is unaffected. ORIGIN_AUTH_SECRET holds the value, ORIGIN_AUTH_HEADER
+  names the header, and ORIGIN_AUTH_EXEMPT_ADDRESSES lists the peers (addresses or
+  CIDR ranges, such as a private network) that need no header.
+
+  Rule: Off by default
+
+    @unit
+    Scenario: No mode set means no check
+      Given ORIGIN_AUTH_MODE is not set
+      When a request arrives without the header
+      Then it is served and nothing is counted
+
+  Rule: The value is compared in constant time
+
+    @unit
+    Scenario: A request carrying the value is valid
+      Given the mode is enforce and the secret is set
+      When a request from a public peer carries the header with the secret
+      Then it is served
+
+    @unit
+    Scenario: A request carrying another value is refused
+      Given the mode is enforce and the secret is set
+      When a request from a public peer carries the header with a different value of the same length or another length
+      Then it is refused with 403
+
+    @unit
+    Scenario: A request without the header is refused
+      Given the mode is enforce and the secret is set
+      When a request from a public peer carries no header
+      Then it is refused with 403
+
+  Rule: Exempt peers need no header
+
+    @unit
+    Scenario: A peer inside an exempt range is served without the header
+      Given the mode is enforce and 10.0.0.0/16 is exempt
+      When a request from 10.0.3.7 carries no header
+      Then it is served
+
+    @unit
+    Scenario: A forged forwarding header does not make a public peer exempt
+      Given the mode is enforce and 10.0.0.0/16 is exempt
+      When a request from a public peer carries X-Forwarded-For 10.0.3.7 and no header
+      Then it is refused with 403
+
+  Rule: Log mode counts and serves
+
+    @unit
+    Scenario: A request that would be refused is counted and served in log mode
+      Given the mode is log and the secret is set
+      When a request from a public peer carries no header
+      Then it is served
+      And one log line and one metric increment record it, without the value or the header
+
+  Rule: A mode without a secret refuses to boot
+
+    @unit
+    Scenario: log or enforce with no secret is a configuration error
+      Given ORIGIN_AUTH_MODE is log or enforce and ORIGIN_AUTH_SECRET is not set
+      When the process reads its configuration
+      Then it refuses to start, naming both settings
+
+    @unit
+    Scenario: An unreadable exempt entry refuses to boot
+      Given ORIGIN_AUTH_EXEMPT_ADDRESSES holds a hostname
+      When the process reads its configuration
+      Then it refuses to start
