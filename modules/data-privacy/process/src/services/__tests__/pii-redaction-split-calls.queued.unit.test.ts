@@ -21,7 +21,7 @@ const TEXT = filler(12_000);
 const flush = () => new Promise<void>((done) => setTimeout(done, 0));
 
 /** Split calls over one slot another task holds until `free`, on a model finding nothing. */
-function busyProcess() {
+function busyProcess({ maxQueued = 100 }: { maxQueued?: number } = {}) {
   const sent: PiiDetectionRequest[] = [];
   const channel: SplittingPresidioChannel = {
     splits: true,
@@ -36,7 +36,7 @@ function busyProcess() {
       };
     },
   };
-  const slots = new ConcurrencyLimiter({ maxConcurrent: 1, maxQueued: 100 });
+  const slots = new ConcurrencyLimiter({ maxConcurrent: 1, maxQueued });
   let release: () => void = () => undefined;
   const holder = slots.run({ task: () => new Promise<void>((done) => (release = done)) });
   const splitCalls = PiiRedactionSplitCallsService.create({
@@ -95,6 +95,18 @@ describe("PiiRedactionSplitCallsService.runQueued, an evaluator text waiting for
     await flush();
 
     expect(outcome).toEqual({ kind: "failed", reason: "deadline" });
+    expect(process.sent).toEqual([]);
+    expect(unavailable).toBe(0);
+  });
+
+  it("fails as busy, calling nothing and blaming nothing on the model, when the queue is full", async () => {
+    process = busyProcess({ maxQueued: 0 });
+
+    const outcome = await check();
+    await process.free();
+    await flush();
+
+    expect(outcome).toMatchObject({ kind: "failed", reason: "busy" });
     expect(process.sent).toEqual([]);
     expect(unavailable).toBe(0);
   });

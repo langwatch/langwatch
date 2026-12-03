@@ -17,8 +17,32 @@ import { isPythonSpace } from "./python-whitespace.rules.ts";
 /** One text through an analysis service: its redacted form, or left as it was. */
 export type PiiClearing = { kind: "redacted"; text: string } | { kind: "unchanged" };
 
-/** How much of one text an analysis service reads; the remainder is carried through untouched. */
-export const PII_ANALYSIS_TEXT_BUDGET = 250_000;
+/** The most of one text an analysis service reads at once; a longer text is read in windows. */
+const PII_ANALYSIS_WINDOW_CHARACTERS = 250_000;
+
+/** How far back from a window's end a cut looks for whitespace, so no word is cut in two. */
+const PII_ANALYSIS_CUT_LOOKBACK = 1_000;
+
+/** `text` as consecutive windows that join back to it, cut after whitespace when one is near. */
+export function analysisWindowsOf(text: string): string[] {
+  const windows: string[] = [];
+  let start = 0;
+  while (text.length - start > PII_ANALYSIS_WINDOW_CHARACTERS) {
+    const limit = start + PII_ANALYSIS_WINDOW_CHARACTERS;
+    let end = limit;
+    while (end > limit - PII_ANALYSIS_CUT_LOOKBACK && !isPythonSpace(text[end - 1])) end--;
+    if (!isPythonSpace(text[end - 1])) end = isLowSurrogate(text, limit) ? limit - 1 : limit;
+    windows.push(text.slice(start, end));
+    start = end;
+  }
+  windows.push(text.slice(start));
+  return windows;
+}
+
+function isLowSurrogate(text: string, at: number): boolean {
+  const code = text.charCodeAt(at);
+  return code >= 0xdc00 && code <= 0xdfff;
+}
 
 /** The most characters one Presidio request carries, so it answers inside the gateway timeout. */
 const PRESIDIO_REQUEST_CHARACTERS = 400_000;
@@ -28,15 +52,14 @@ export function presidioRequestsOf(texts: readonly string[]): { start: number; e
   const requests: { start: number; end: number }[] = [];
   let characters = 0;
   texts.forEach((text, index) => {
-    const size = Math.min(text.length, PII_ANALYSIS_TEXT_BUDGET);
     const current = requests.at(-1);
-    if (current && characters + size <= PRESIDIO_REQUEST_CHARACTERS) {
+    if (current && characters + text.length <= PRESIDIO_REQUEST_CHARACTERS) {
       current.end = index + 1;
-      characters += size;
+      characters += text.length;
       return;
     }
     requests.push({ start: index, end: index + 1 });
-    characters = size;
+    characters = text.length;
   });
   return requests;
 }
@@ -203,6 +226,21 @@ export function codepointToCodeUnitConverter(text: string): (cp: number) => numb
   }
   offsets.push(codeUnit);
   return (cp) => offsets[Math.max(0, Math.min(cp, offsets.length - 1))] ?? codeUnit;
+}
+
+/** The way back: a UTF-16 offset of `text` as the code points before it. */
+export function codeUnitToCodepointConverter(text: string): (at: number) => number {
+  if (!/[\uD800-\uDFFF]/.test(text)) return (at) => at;
+  const before = new Uint32Array(text.length + 1);
+  let codePoint = 0;
+  let codeUnit = 0;
+  for (const char of text) {
+    before.fill(codePoint, codeUnit, codeUnit + char.length);
+    codeUnit += char.length;
+    codePoint++;
+  }
+  before[text.length] = codePoint;
+  return (at) => before[Math.max(0, Math.min(at, text.length))] ?? codePoint;
 }
 
 /**

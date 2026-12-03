@@ -11,6 +11,7 @@ import {
 import { generate } from "@langwatch/ksuid";
 
 import {
+  isPiiModelFindings,
   piiEvaluationRecordKey,
   piiModelAnonymizedOf,
   piiModelFindingsOf,
@@ -148,6 +149,7 @@ export class PiiEvaluationModelService {
       ? AbortSignal.any([input.signal, evaluatorTimeout])
       : evaluatorTimeout;
     const plan = planEvaluationText({ text });
+    if (plan.kind === "blank") return { kind: "answered", findings: [], anonymized: text };
     const answered =
       plan.kind === "split"
         ? await this.#evaluateSplit({ input, call, calls: plan.calls, deadline })
@@ -271,9 +273,11 @@ export class PiiEvaluationModelService {
     const durationMs = elapsedSince(startedAt);
     late.settled = true;
     if (outcome.kind === "failed") {
-      const unavailable = outcome.reason === "timeout" || outcome.reason === "throttled";
-      if (outcome.reason !== "deadline")
+      // The caller's deadline or a full queue says nothing about the model.
+      if (outcome.reason !== "deadline" && outcome.reason !== "busy") {
+        const unavailable = outcome.reason !== "error";
         this.breakers.settle({ kind: "split", admission, unavailable });
+      }
       return this.#evaluationFailed({
         call: spanCall,
         reason: outcome.reason === "deadline" ? "timeout" : outcome.reason,
@@ -282,8 +286,8 @@ export class PiiEvaluationModelService {
       });
     }
     this.breakers.settle({ kind: "split", admission, unavailable: false });
-    const unlisted = outcome.answers.find((answer) => !Array.isArray(answer.findings));
-    if (unlisted) {
+    // As the single call: an answer without a readable list is never a clean text.
+    if (!outcome.answers.every((answer) => isPiiModelFindings(answer.findings))) {
       return this.#evaluationFailed({ call: spanCall, reason: "error", durationMs });
     }
     const { findings, anonymized } = splitEvaluationOf({

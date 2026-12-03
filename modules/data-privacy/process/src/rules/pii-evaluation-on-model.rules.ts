@@ -17,6 +17,11 @@ const findingSchema = z.object({
 /** No list is no answer: a check never reads a missing list as a clean text. */
 const findingsSchema = z.array(findingSchema);
 
+/** Whether the model sent a readable list of findings, an empty one included. */
+export function isPiiModelFindings(raw: unknown): boolean {
+  return findingsSchema.safeParse(raw).success;
+}
+
 /** The model's findings for one text; throws when the answer holds no list of them. */
 export function piiModelFindingsOf(raw: unknown): PiiModelFinding[] {
   const parsed = findingsSchema.safeParse(raw);

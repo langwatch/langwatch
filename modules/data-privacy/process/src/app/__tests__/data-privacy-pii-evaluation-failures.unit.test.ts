@@ -1,0 +1,80 @@
+/**
+ * @vitest-environment node
+ * An evaluator's text the PII model does not answer: failed by reason, not billed, not Presidio.
+ * Spec: modules/evaluation/specs/pii-evaluator-on-model.feature
+ */
+import { describe, expect, it } from "vitest";
+
+import { dataPrivacyOverMemory } from "../../__tests__/testing.ts";
+
+/** 40 characters, holding one email address. */
+const TEXT = "Reach me at ana@example.com any weekday.";
+
+const CHECK = {
+  projectId: "project-1",
+  text: TEXT,
+  entities: ["email_address", "phone_number"],
+  minThreshold: 0.5,
+} as const;
+
+describe("given an evaluator text checked on the PII model", () => {
+  describe("when the model does not answer", () => {
+    /** @scenario "A model failure ends the check in error and is not billed" */
+    it("answers failed, records nothing and never calls Presidio", async () => {
+      const org = await dataPrivacyOverMemory({ failures: ["refused"] });
+
+      const answer = await org.app.evaluatePiiOnModel(CHECK);
+
+      expect(answer).toEqual({ kind: "failed", reason: "error" });
+      expect(org.modelCalls()).toHaveLength(1);
+      expect(org.presidioCalls()).toEqual([]);
+      expect(await org.priced()).toEqual([]);
+    });
+
+    /** @scenario "A timeout opens the breaker, so the next check fails without a call" */
+    it("fails the next check without a call after the model timed out", async () => {
+      const org = await dataPrivacyOverMemory({ failures: ["aborted"] });
+
+      const first = await org.app.evaluatePiiOnModel(CHECK);
+      const next = await org.app.evaluatePiiOnModel(CHECK);
+
+      expect(first).toEqual({ kind: "failed", reason: "timeout" });
+      expect(next).toEqual({ kind: "failed", reason: "breaker_open" });
+      expect(org.modelCalls()).toHaveLength(1);
+      expect(org.presidioCalls()).toEqual([]);
+    });
+
+    /** @scenario "A check past the caller's deadline fails as a timeout and leaves the breaker alone" */
+    it("fails a check past the caller's deadline as a timeout and keeps calling the model", async () => {
+      const org = await dataPrivacyOverMemory({ failures: ["aborted"] });
+      const cancelled = new AbortController();
+      cancelled.abort();
+
+      const first = await org.app.evaluatePiiOnModel({ ...CHECK, signal: cancelled.signal });
+      const next = await org.app.evaluatePiiOnModel(CHECK);
+
+      expect(first).toEqual({ kind: "failed", reason: "timeout" });
+      expect(next.kind).toBe("answered");
+      expect(org.modelCalls()).toHaveLength(2);
+    });
+
+    it("answers failed when the model sends no list of findings", async () => {
+      const org = await dataPrivacyOverMemory({ failures: ["unlisted"] });
+
+      const answer = await org.app.evaluatePiiOnModel(CHECK);
+
+      expect(answer).toEqual({ kind: "failed", reason: "error" });
+      expect(await org.priced()).toEqual([]);
+    });
+
+    /** @scenario "A deployment without the model fails the check" */
+    it("answers failed as not configured when the deployment names no model", async () => {
+      const org = await dataPrivacyOverMemory({ modelConfigured: false });
+
+      const answer = await org.app.evaluatePiiOnModel(CHECK);
+
+      expect(answer).toEqual({ kind: "failed", reason: "not_configured" });
+      expect(org.presidioCalls()).toEqual([]);
+    });
+  });
+});

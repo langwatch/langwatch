@@ -133,8 +133,7 @@ describe("PresidioRedactionService", () => {
 
   describe("when it sends a batch", () => {
     /** @scenario "The analysis request is the one the service expects" */
-    it("asks for the level's entities, scans within the budget and puts the rest back", async () => {
-      const tail = "y".repeat(5);
+    it("asks for the level's entities and sends every text whole", async () => {
       const { requests, metrics, service } = setup(async () => ({
         kind: "detected",
         results: [
@@ -144,14 +143,14 @@ describe("PresidioRedactionService", () => {
       }));
 
       const cleared = await service.clear({
-        texts: [`hi Ana${" ".repeat(250_000 - 6)}${tail}`, "nothing"],
+        texts: ["hi Ana", "nothing"],
         piiRedactionLevel: "ESSENTIAL",
         projectId: "project-1",
       });
 
-      expect(cleared).toEqual([`hi [PERSON]${tail}`, null]);
+      expect(cleared).toEqual(["hi [PERSON]", null]);
       expect(requests[0]!.projectId).toBe("project-1");
-      expect(requests[0]!.texts[0]).toHaveLength(250_000);
+      expect(requests[0]!.texts).toEqual(["hi Ana", "nothing"]);
       expect(requests[0]!.entities).toContain("US_SSN");
       expect(requests[0]!.entities).not.toContain("PERSON");
       expect(metrics.called).toEqual(["presidio"]);

@@ -3,7 +3,11 @@ import { createLogger } from "@langwatch/observability";
 import { nowInstant } from "@langwatch/time";
 import type { PIIRedactionLevel } from "@langwatch/trace-contract";
 
-import { type PiiClearing, presidioRequestsOf } from "../rules/pii-analysis.rules.ts";
+import {
+  analysisWindowsOf,
+  type PiiClearing,
+  presidioRequestsOf,
+} from "../rules/pii-analysis.rules.ts";
 import type { GoogleDlpRedactionService } from "./google-dlp-redaction.service.ts";
 import type { PiiAnalysisMetricsOtelService } from "./pii-analysis-metrics-otel.service.ts";
 import type { PiiRedactionModelService } from "./pii-redaction-model.service.ts";
@@ -97,16 +101,37 @@ export class PiiAnalysisService {
         projectId: input.projectId,
       });
     }
-    const presidioCleared: (string | null)[] = [];
-    for (const { start, end } of presidioRequestsOf(input.texts)) {
-      const part = await this.deps.presidio.clear({
+    return this.#clearInWindows(input);
+  }
+
+  /** Every character read: a text longer than one window goes as several and is joined back. */
+  async #clearInWindows(input: {
+    texts: string[];
+    piiRedactionLevel: PIIRedactionLevel;
+    entities?: readonly string[] | undefined;
+    projectId?: string | undefined;
+    spareNamesAndPlaces?: readonly boolean[] | undefined;
+  }): Promise<(string | null)[]> {
+    const windows = input.texts.flatMap((text, index) =>
+      analysisWindowsOf(text).map((window) => ({ index, window })),
+    );
+    const joined = input.texts.map(() => ({ text: "", redacted: false }));
+    for (const { start, end } of presidioRequestsOf(windows.map(({ window }) => window))) {
+      const sent = windows.slice(start, end);
+      const cleared = await this.deps.presidio.clear({
         ...input,
-        texts: input.texts.slice(start, end),
-        spareNamesAndPlaces: input.spareNamesAndPlaces?.slice(start, end),
+        texts: sent.map(({ window }) => window),
+        spareNamesAndPlaces: sent.map(({ index }) => input.spareNamesAndPlaces?.[index] ?? false),
       });
-      presidioCleared.push(...part);
+      sent.forEach(({ index, window }, i) => {
+        const whole = joined[index];
+        if (!whole) return;
+        const redacted = cleared[i] ?? null;
+        whole.text += redacted ?? window;
+        whole.redacted ||= redacted !== null;
+      });
     }
-    return presidioCleared;
+    return joined.map(({ text, redacted }) => (redacted ? text : null));
   }
 
   isPresidioConfigured(): Promise<boolean> {

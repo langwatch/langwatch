@@ -6,7 +6,6 @@ import type { PIIRedactionLevel } from "@langwatch/trace-contract";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { DataPrivacyResolutionFake } from "../../app/__tests__/data-privacy.fixture.ts";
-import { PII_ANALYSIS_TEXT_BUDGET } from "../../rules/pii-analysis.rules.ts";
 import type { PiiClearing } from "../../rules/pii-analysis.rules.ts";
 import { OtlpSpanPiiRedactionService } from "../otlp-span-pii-redaction.service.ts";
 import type { PIICheckOptions } from "../pii-redaction-policy.service.ts";
@@ -651,59 +650,15 @@ describe("OtlpSpanPiiRedactionService", () => {
       span.attributes.find((a) => a.key === "langwatch.reserved.pii_redaction_status")?.value
         .stringValue;
 
-    /** @scenario "A value longer than one analysis pass leaves the span partly scanned" */
-    it("marks the span partial although the value fitted the per-span budget", async () => {
+    /** @scenario "A value longer than one analysis pass is scanned in several" */
+    it("sends the whole value and leaves the span unmarked", async () => {
       const { service: budgeted, batchSpy } = budgetedService();
-      const span = createMockOtlpSpan([
-        {
-          key: "gen_ai.prompt",
-          value: { stringValue: "x".repeat(PII_ANALYSIS_TEXT_BUDGET + 1) },
-        },
-      ]);
+      const value = "x".repeat(250_001);
+      const span = createMockOtlpSpan([{ key: "gen_ai.prompt", value: { stringValue: value } }]);
 
       await budgeted.redactSpan({ span, resource: null, piiRedactionLevel: "STRICT" });
 
-      expect(batchSpy).toHaveBeenCalledTimes(1);
-      expect(span.attributes[0]!.value.stringValue).toBe("[REDACTED]");
-      expect(statusOf(span)).toBe("partial");
-    });
-
-    /** @scenario "A value longer than one analysis pass leaves the span partly scanned" */
-    it("marks the span partial for an oversized status message", async () => {
-      const { service: budgeted } = budgetedService();
-      const span = createMockOtlpSpan([]);
-      span.status = { message: "m".repeat(PII_ANALYSIS_TEXT_BUDGET + 1) };
-
-      await budgeted.redactSpan({ span, resource: null, piiRedactionLevel: "STRICT" });
-
-      expect(statusOf(span)).toBe("partial");
-    });
-
-    /** @scenario "A value longer than one analysis pass leaves the span partly scanned" */
-    it("marks the span partial for an oversized resource attribute", async () => {
-      const { service: budgeted } = budgetedService();
-      const span = createMockOtlpSpan([]);
-      const resource = createMockResource([
-        {
-          key: "langwatch.metadata.custom",
-          value: { stringValue: "r".repeat(PII_ANALYSIS_TEXT_BUDGET + 1) },
-        },
-      ]);
-
-      await budgeted.redactSpan({ span, resource, piiRedactionLevel: "STRICT" });
-
-      expect(statusOf(span)).toBe("partial");
-    });
-
-    /** @scenario "A value longer than one analysis pass leaves the span partly scanned" */
-    it("leaves a value at exactly one analysis pass unmarked", async () => {
-      const { service: budgeted } = budgetedService();
-      const span = createMockOtlpSpan([
-        { key: "gen_ai.prompt", value: { stringValue: "x".repeat(PII_ANALYSIS_TEXT_BUDGET) } },
-      ]);
-
-      await budgeted.redactSpan({ span, resource: null, piiRedactionLevel: "STRICT" });
-
+      expect(batchSpy.mock.calls[0]![0]).toEqual([value]);
       expect(span.attributes[0]!.value.stringValue).toBe("[REDACTED]");
       expect(statusOf(span)).toBeUndefined();
     });

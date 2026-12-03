@@ -56,6 +56,29 @@ describe("given redaction batches the PII model did not clear", () => {
     });
   });
 
+  describe("when one value is longer than one analysis pass", () => {
+    /** @scenario "A value longer than one analysis pass is scanned in several" */
+    it("analyses every part and joins the value back", async () => {
+      const service = setup();
+      service.presidio.answerWith({
+        kind: "detected",
+        results: [
+          { status: "skipped" },
+          { status: "processed", raw_response: { anonymized: "call <PHONE_NUMBER>" } },
+        ],
+      });
+      const first = `${"x".repeat(249_999)} `;
+
+      const cleared = await service.clear([`${first}call +31 6 1234 5678`], {
+        effectivePiiLevel: "strict",
+      });
+
+      const sent = service.presidioCalls().flatMap((call) => call.texts);
+      expect(sent.join("")).toBe(`${first}call +31 6 1234 5678`);
+      expect(cleared).toEqual([`${first}call [PHONE_NUMBER]`]);
+    });
+  });
+
   describe("when one holds more characters than a Presidio request carries", () => {
     /** @scenario "A large batch reaches Presidio in requests of bounded size" */
     it("sends it in bounded requests and returns every text's result in order", async () => {

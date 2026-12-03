@@ -22,7 +22,6 @@ import {
 import { ATTR_KEYS } from "@langwatch/span-normalisation";
 import type { PIIRedactionLevel } from "@langwatch/trace-contract";
 
-import { PII_ANALYSIS_TEXT_BUDGET } from "../rules/pii-analysis.rules.ts";
 import {
   type BudgetedText,
   budgetedTextOf,
@@ -259,12 +258,6 @@ export class OtlpSpanPiiRedactionService {
     const entries = this.collectSpanEntries(span, resource);
     const sent = entries.filter((entry) => entry.budgeted.sent.length > 0);
 
-    // One analysis pass reads a bounded head of each text; a longer value sent whole comes
-    // back with its tail unscanned, so the span reads "partial".
-    if (sent.some((entry) => entry.budgeted.sent.length > PII_ANALYSIS_TEXT_BUDGET)) {
-      this.markRedactionStatus(span, "partial");
-    }
-
     const results =
       sent.length === 0
         ? []
@@ -331,25 +324,6 @@ export class OtlpSpanPiiRedactionService {
     });
     used.characters += budgeted.sent.length;
     return { owner, field, budgeted, isNameExempt };
-  }
-
-  /**
-   * Record that the batch scanned only part of the span. Written
-   * once per span: a second pass overwrites the value rather than appending a
-   * second attribute, or a reader would see two contradictory answers.
-   */
-  private markRedactionStatus(span: OtlpSpan, statusValue: "partial"): void {
-    const existingIdx = span.attributes.findIndex(
-      (a) => a.key === ATTR_KEYS.LANGWATCH_RESERVED_PII_REDACTION_STATUS,
-    );
-    if (existingIdx !== -1) {
-      span.attributes[existingIdx]!.value = { stringValue: statusValue };
-    } else {
-      span.attributes.push({
-        key: ATTR_KEYS.LANGWATCH_RESERVED_PII_REDACTION_STATUS,
-        value: { stringValue: statusValue },
-      });
-    }
   }
 
   private collectAllAttributeSets(span: OtlpSpan): OtlpKeyValue[][] {

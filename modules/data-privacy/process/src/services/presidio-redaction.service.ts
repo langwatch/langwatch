@@ -2,11 +2,7 @@ import { LangevalsPiiDetectionError } from "@langwatch/evaluation-contract";
 import type { PIIRedactionLevel } from "@langwatch/trace-contract";
 
 import { canSplit, type PresidioChannel } from "../channels/presidio.channel.ts";
-import {
-  clearingOfAnswer,
-  PII_ANALYSIS_TEXT_BUDGET,
-  presidioEntitiesFor,
-} from "../rules/pii-analysis.rules.ts";
+import { clearingOfAnswer, presidioEntitiesFor } from "../rules/pii-analysis.rules.ts";
 import type {
   PiiAnalysisMethod,
   PiiAnalysisMetricsOtelService,
@@ -77,12 +73,8 @@ export class PresidioRedactionService {
     if (input.texts.length === 0) return { cleared: [], findings: 0 };
 
     this.deps.metrics.analysisCalled(this.deps.method);
-    const truncated = input.texts.map((text) => ({
-      input: text.slice(0, PII_ANALYSIS_TEXT_BUDGET),
-      remaining: text.slice(PII_ANALYSIS_TEXT_BUDGET),
-    }));
     const startedAt = performance.now();
-    const outcome = await this.#detect({ ...input, texts: truncated.map((t) => t.input) });
+    const outcome = await this.#detect(input);
     this.deps.metrics.analysisObserved(performance.now() - startedAt, this.deps.method);
 
     if (outcome.kind === "not_configured") {
@@ -90,7 +82,7 @@ export class PresidioRedactionService {
     }
 
     let findings = 0;
-    const cleared = truncated.map((entry, i) => {
+    const cleared = input.texts.map((text, i) => {
       const result = outcome.results[i];
       if (!result) throw new Error(`Presidio returned no result for text ${i}`);
       this.deps.metrics.analysisFinished(result.status, this.deps.method);
@@ -98,11 +90,11 @@ export class PresidioRedactionService {
       if (result.status !== "processed") return null;
       findings += findingsIn(result.raw_response);
       const clearing = clearingOfAnswer({
-        input: entry.input,
+        input: text,
         rawResponse: result.raw_response,
         spareNamesAndPlaces: input.spareNamesAndPlaces?.[i] ?? false,
       });
-      return clearing.kind === "redacted" ? clearing.text + entry.remaining : null;
+      return clearing.kind === "redacted" ? clearing.text : null;
     });
     return { cleared, findings };
   }
@@ -159,9 +151,13 @@ export class PresidioRedactionService {
     minThreshold?: number | undefined;
     projectId?: string | undefined;
     signal: AbortSignal;
+    /** The caller may run its calls one at a time, so a channel that cannot split takes them. */
+    oneAtATime?: boolean | undefined;
   }): Promise<{ piece: Piece; findings: unknown; anonymized: unknown }[]> {
     const channel = this.deps.presidio;
-    if (!canSplit(channel)) throw new Error("the model's channel takes no split calls");
+    if (!canSplit(channel) && !input.oneAtATime) {
+      throw new Error("the model's channel takes no split calls");
+    }
     this.deps.metrics.analysisCalled(this.deps.method);
     const startedAt = performance.now();
     const outcome = await this.#detect({
@@ -171,7 +167,8 @@ export class PresidioRedactionService {
       minThreshold: input.minThreshold,
       projectId: input.projectId,
       signal: input.signal,
-      send: (request) => channel.detect(request, { context: "split" }),
+      send: (request) =>
+        canSplit(channel) ? channel.detect(request, { context: "split" }) : channel.detect(request),
     });
     this.deps.metrics.analysisObserved(performance.now() - startedAt, this.deps.method);
     if (outcome.kind === "not_configured") throw new Error("the model is not configured");

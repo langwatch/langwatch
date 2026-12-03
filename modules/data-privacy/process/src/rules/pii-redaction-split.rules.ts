@@ -7,6 +7,7 @@ import { formatPiiMarker } from "@langwatch/redaction";
 import {
   clearingOfAnswer,
   codepointToCodeUnitConverter,
+  codeUnitToCodepointConverter,
   mergeOverlapping,
   NAME_AND_PLACE_ENTITIES,
   type PresidioFinding,
@@ -38,6 +39,11 @@ type SpanPlan =
   | Readonly<{ kind: "single" }>
   | Readonly<{ kind: "split"; calls: readonly SplitCall[] }>
   | Readonly<{ kind: "too_long" }>;
+
+/** How an evaluator text reaches the model; `blank`: only characters the model trims, no call. */
+type EvaluationPlan =
+  | Readonly<{ kind: "single" | "blank" }>
+  | Readonly<{ kind: "split"; calls: readonly SplitCall[] }>;
 
 /** The model's answer for one piece, as its Presidio route returns it. */
 export type PieceAnswer = Readonly<{ piece: SplitPiece; findings: unknown; anonymized: unknown }>;
@@ -96,15 +102,12 @@ export function planSpan({
  * The plan for one evaluator text (ADR-213): one call up to 8,000 characters, else cut as a span
  * text is, whatever its length: a check waits for slots rather than refusing a long text.
  */
-export function planEvaluationText({
-  text,
-}: {
-  text: string;
-}): Readonly<{ kind: "single" }> | Readonly<{ kind: "split"; calls: readonly SplitCall[] }> {
+export function planEvaluationText({ text }: { text: string }): EvaluationPlan {
   if (batchCharactersOf([text]) <= PII_REDACTION_MODEL_MAX_BATCH_CHARACTERS) {
     return { kind: "single" };
   }
-  return { kind: "split", calls: packCalls(cutText({ text, index: 0 })) };
+  const calls = packCalls(cutText({ text, index: 0 }));
+  return calls.length === 0 ? { kind: "blank" } : { kind: "split", calls };
 }
 
 /**
@@ -322,9 +325,9 @@ export function splitFindingsCount({
 }
 
 /**
- * One evaluator text's findings from its pieces' answers (ADR-213), in the text's offsets, the
- * overlap's repeats merged, and the text masked as the model masks it. A check counts what was
- * found; nothing is stored from it, so it does not need the placement guards a clearing does.
+ * One evaluator text's findings from its pieces' answers (ADR-213), in the text's code points as
+ * the model gives them, the overlap's repeats merged. Every finding counts, but the masked text
+ * is left out when a piece's offsets may not index its raw characters.
  */
 export function splitEvaluationOf({
   text,
@@ -332,12 +335,21 @@ export function splitEvaluationOf({
 }: {
   text: string;
   answers: readonly PieceAnswer[];
-}): { findings: PresidioFinding[]; anonymized: string } {
-  const findings = mergeOverlapping(shiftedFindings({ texts: [text], answers })[0] ?? []);
-  return { findings, anonymized: maskedEvaluationText({ text, findings }) };
+}): { findings: PresidioFinding[]; anonymized: string | undefined } {
+  const merged = mergeOverlapping(shiftedFindings({ texts: [text], answers })[0] ?? []);
+  const toCodePoint = codeUnitToCodepointConverter(text);
+  const findings = merged.map((finding) => ({
+    ...finding,
+    start: toCodePoint(finding.start),
+    end: toCodePoint(finding.end),
+  }));
+  const placeable = answers.every(({ piece }) =>
+    isPlaceablePiece(pieceTextOf({ texts: [text], piece })),
+  );
+  return { findings, anonymized: placeable ? maskedEvaluationText({ text, findings }) : undefined };
 }
 
-/** An evaluator text masked as the model masks it: each finding replaced by `<ENTITY>`. */
+/** An evaluator text masked from code-point findings, as the model masks it: `<ENTITY>` each. */
 export function maskedEvaluationText({
   text,
   findings,
@@ -345,7 +357,13 @@ export function maskedEvaluationText({
   text: string;
   findings: readonly PresidioFinding[];
 }): string {
-  return masked({ text, findings, marker: (entity) => `<${entity}>` });
+  const toCodeUnit = codepointToCodeUnitConverter(text);
+  const placed = findings.map((finding) => ({
+    ...finding,
+    start: toCodeUnit(finding.start),
+    end: toCodeUnit(finding.end),
+  }));
+  return masked({ text, findings: placed, marker: (entity) => `<${entity}>` });
 }
 
 /** Each text's findings from its pieces' answers, shifted into the text's UTF-16 offsets. */

@@ -8,10 +8,14 @@ import {
  * Open: none does until `until`; the first call after that tries it alone and pushes `until` one
  * cool-down on, so a try that never settles cannot keep the model skipped for good.
  */
-type ModelBreaker = Readonly<{ kind: "closed" }> | Readonly<{ kind: "open"; until: number }>;
+type ModelBreaker =
+  | Readonly<{ kind: "closed" }>
+  | Readonly<{ kind: "open"; until: number; window: number }>;
 
-/** How one call was let through the breaker: as usual, or as the one try after a cool-down. */
-export type BreakerAdmission = "call" | "probe";
+/** How one call was let through: as usual, or as the one try of the cool-down `window` it opened. */
+export type BreakerAdmission =
+  | Readonly<{ kind: "call" }>
+  | Readonly<{ kind: "probe"; window: number }>;
 
 /**
  * The model's breakers, one per call context (ADR-207). Per process, not per organization: the
@@ -27,6 +31,7 @@ export class PiiRedactionModelBreakersService {
     single: { kind: "closed" },
     split: { kind: "closed" },
   };
+  #windows = 0;
   private readonly now: () => number;
 
   private constructor(now: () => number) {
@@ -36,16 +41,15 @@ export class PiiRedactionModelBreakersService {
   /** Whether a call may go to the model now, and how; `refused` while the breaker is open. */
   admit(kind: ModelCallContext): BreakerAdmission | "refused" {
     const breaker = this.#breakers[kind];
-    if (breaker.kind === "closed") return "call";
+    if (breaker.kind === "closed") return { kind: "call" };
     if (this.now() < breaker.until) return "refused";
-    this.open(kind);
-    return "probe";
+    return { kind: "probe", window: this.open(kind) };
   }
 
   /**
-   * A timeout or a throttle opens the breaker, whichever call saw it. Only the probe closes it:
-   * a call that set off before the breaker opened and answers late says nothing about now. Any
-   * other answer to the probe, even a refusal, shows the model is reachable in time.
+   * A timeout or a throttle opens the breaker, whichever call saw it. Only the probe of the
+   * current window closes it: a call or probe from before it opened says nothing about now. Any
+   * other answer to that probe, even a refusal, shows the model is reachable in time.
    */
   settle({
     kind,
@@ -56,14 +60,28 @@ export class PiiRedactionModelBreakersService {
     admission: BreakerAdmission;
     unavailable: boolean;
   }): void {
-    if (unavailable) this.open(kind);
-    else if (admission === "probe") this.#breakers[kind] = { kind: "closed" };
+    if (unavailable) {
+      this.open(kind);
+      return;
+    }
+    const breaker = this.#breakers[kind];
+    if (
+      admission.kind === "probe" &&
+      breaker.kind === "open" &&
+      breaker.window === admission.window
+    ) {
+      this.#breakers[kind] = { kind: "closed" };
+    }
   }
 
-  open(kind: ModelCallContext): void {
+  /** Opens the breaker for one cool-down from now; answers that cool-down's window. */
+  open(kind: ModelCallContext): number {
+    const window = ++this.#windows;
     this.#breakers[kind] = {
       kind: "open",
       until: this.now() + PII_REDACTION_MODEL_BREAKER_COOLDOWN_MS,
+      window,
     };
+    return window;
   }
 }

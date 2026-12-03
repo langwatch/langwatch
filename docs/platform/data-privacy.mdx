@@ -69,7 +69,7 @@ PII redaction masks personal data in stored content and replaces each value with
 
 Card numbers and Brazilian CPF are checksum-validated before redaction. Strict checks the first 1,000,000 characters of each span, log record or metric point. The value that crosses that limit keeps its start followed by `[TRUNCATED]`, and each value after it is stored as `[TRUNCATED]`.
 
-When the rule-based detector checks a span, it reads the first 250,000 characters of each value, and a span with a longer value is marked `langwatch.reserved.pii_redaction_status: partial`. When the deep detection service cannot be reached, LangWatch applies the Essential level and marks the span with `langwatch.privacy.pii_incomplete`.
+When the deep detection service cannot be reached, LangWatch applies the Essential level and marks the span with `langwatch.privacy.pii_incomplete`.
 
 ### Strict with the LangWatch PII Redaction Model
 

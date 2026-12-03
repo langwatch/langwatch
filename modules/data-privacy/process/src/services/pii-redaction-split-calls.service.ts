@@ -64,6 +64,11 @@ export class PiiRedactionSplitCallsService {
   private readonly model: PresidioRedactionService;
   /** Per process: the split calls in flight, the same slots for every span (decision 9). */
   private readonly slots: ConcurrencyLimiter;
+  /** A channel that cannot split (ADR-207 decision 8) takes an evaluator's calls one by one. */
+  private readonly oneAtATime = new ConcurrencyLimiter({
+    maxConcurrent: 1,
+    maxQueued: SPLIT_QUEUE,
+  });
 
   private constructor(input: { model: PresidioRedactionService; slots: ConcurrencyLimiter }) {
     this.model = input.model;
@@ -95,9 +100,10 @@ export class PiiRedactionSplitCallsService {
     const settled = run.settled.finally(() => deadline.removeEventListener("abort", onDeadline));
     if (deadline.aborted) onDeadline();
     else deadline.addEventListener("abort", onDeadline, { once: true });
+    const slots = this.canSplit() ? this.slots : this.oneAtATime;
     for (const splitCall of calls) {
       const task = () => (run.ended ? Promise.resolve(true) : runSplitCall({ run, splitCall }));
-      this.slots.run({ task, signal: run.signal }).catch((error: unknown) => {
+      slots.run({ task, signal: run.signal }).catch((error: unknown) => {
         if (error instanceof QueueFullError) run.end({ kind: "failed", reason: "busy", error });
       });
     }
@@ -136,6 +142,7 @@ export class PiiRedactionSplitCallsService {
           minThreshold: input.minThreshold,
           projectId: input.projectId,
           signal: abort.signal,
+          oneAtATime: true,
         }),
       end: (outcome) => {
         if (run.ended) return;

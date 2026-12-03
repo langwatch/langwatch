@@ -142,16 +142,13 @@ Feature: Redacting personal data out of a span at ingestion
     Then no request with several texts carries more than 400,000 characters
     And every text gets its own result, in order
 
-  # Fitting the per-span batch is not the same as fitting one analysis pass: a
-  # pass reads a bounded prefix of a single text and puts the remainder back
-  # untouched. Saying nothing would store that unread tail as if it were clean,
-  # so a value longer than one pass marks the span even though it was sent.
+  # One pass reads 250,000 characters. A longer value is cut after whitespace, so no word is
+  # split between two passes.
   @unit
-  Scenario: A value longer than one analysis pass leaves the span partly scanned
-    Given a span carrying one value longer than a single analysis pass may read
+  Scenario: A value longer than one analysis pass is scanned in several
+    Given a span carrying one value longer than a single analysis pass reads
     When a process redacts it
-    Then the value is analysed and written back
-    And the span records that only part of it was scanned
+    Then every part of the value is analysed and written back in order
 
   @unit
   Scenario: A batch answered with the wrong number of results is refused
