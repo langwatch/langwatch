@@ -39,6 +39,7 @@ import type {
   ModelProviderListOrganizationInput,
   CodexTokenKeys,
   ModelProviderListProjectInput,
+  ModelProviderRequester,
   ModelProviderResolution,
   ModelProviderSummary,
   TranslateInput,
@@ -263,7 +264,9 @@ export interface ModelProviderApi {
    * it to and no person to authorize it against: the key's own project
    * permission is the whole gate. Answers the row with its credentials masked.
    */
-  upsertUnattributed(input: ModelProviderWriteRequest): Promise<ModelProviderSave>;
+  upsertUnattributed(
+    input: ModelProviderWriteRequest & { requestedBy: ModelProviderRequester },
+  ): Promise<ModelProviderSave>;
   delete(input: ModelProviderDeleteRequest, by: ModelProviderCaller): Promise<void>;
   /**
    * Probes a credential the caller supplied, after checking they may write

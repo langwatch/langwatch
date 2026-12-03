@@ -297,6 +297,7 @@ allowBuilds:
 overrides:
   '@ai-sdk/provider-utils@>=4.0.0-beta.10 <4.0.33': '>=4.0.33 <5'
   '@aws-sdk/xml-builder>fast-xml-parser': ^5.7.0
+  '@babel/generator@<7.29.15': '>=7.29.15 <8'
   '@better-auth/core': 1.7.28
   '@better-auth/utils': 0.5.1
   '@elastic/elasticsearch': '-'
