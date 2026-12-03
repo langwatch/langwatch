@@ -202,7 +202,7 @@ export function copyCatalog() {
       version: index + 1,
       versionId: fresh("version"),
       versionCreatedAt: AT,
-      model: "openai/gpt-5-mini",
+      model,
       prompt: text,
       projectId,
       organizationId,
