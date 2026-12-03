@@ -31499,6 +31499,15 @@
           "documentation": "The people an `account:suspend` request names; the passkey signs them (ADR-209)."
         },
         {
+          "name": "bannedDomains",
+          "columnName": "bannedDomains",
+          "type": "String",
+          "kind": "scalar",
+          "isList": true,
+          "isOptional": false,
+          "documentation": "The domains a `signup:ban-domain` request names; the passkey signs them (ADR-218)."
+        },
+        {
           "name": "reason",
           "columnName": "reason",
           "type": "String",
@@ -32568,6 +32577,79 @@
           "isList": false,
           "isOptional": true,
           "documentation": "The lift attempt that may finish the row; a newer attempt overtakes it (ADR-209)."
+        }
+      ]
+    },
+    {
+      "name": "BannedEmailDomain",
+      "tableName": "BannedEmailDomain",
+      "documentation": "A sign-up email domain a platform operator banned (ADR-218): it and every subdomain are refused\nat sign-up as a throwaway address. Platform-wide; owned by the organization module.",
+      "primaryKey": [
+        "id"
+      ],
+      "fields": [
+        {
+          "name": "id",
+          "columnName": "id",
+          "type": "String",
+          "kind": "scalar",
+          "isList": false,
+          "isOptional": false,
+          "documentation": ""
+        },
+        {
+          "name": "domain",
+          "columnName": "domain",
+          "type": "String",
+          "kind": "scalar",
+          "isList": false,
+          "isOptional": false,
+          "documentation": "Lowercase, no leading `@` or dot, at least two labels."
+        },
+        {
+          "name": "reason",
+          "columnName": "reason",
+          "type": "String",
+          "kind": "scalar",
+          "isList": false,
+          "isOptional": true,
+          "documentation": ""
+        },
+        {
+          "name": "bannedById",
+          "columnName": "bannedById",
+          "type": "String",
+          "kind": "scalar",
+          "isList": false,
+          "isOptional": false,
+          "documentation": "The operator who banned it, or who approved the agent that did."
+        },
+        {
+          "name": "via",
+          "columnName": "via",
+          "type": "String",
+          "kind": "scalar",
+          "isList": false,
+          "isOptional": false,
+          "documentation": "`ops` (the Ops screen) or `agent` (an approved staff access session)."
+        },
+        {
+          "name": "staffAccessRequestId",
+          "columnName": "staffAccessRequestId",
+          "type": "String",
+          "kind": "scalar",
+          "isList": false,
+          "isOptional": true,
+          "documentation": "The staff access request an agent's ban ran under."
+        },
+        {
+          "name": "createdAt",
+          "columnName": "createdAt",
+          "type": "DateTime",
+          "kind": "scalar",
+          "isList": false,
+          "isOptional": false,
+          "documentation": ""
         }
       ]
     }

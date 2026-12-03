@@ -37,4 +37,15 @@ export class PrismaOrganizationUserDirectoryRepository extends OrganizationUserD
     });
     return row?.emailVerified ? (row.email ?? null) : null;
   }
+
+  async findEmailsByIds(
+    input: Readonly<{ userIds: readonly string[] }>,
+  ): Promise<{ userId: string; email: string | null }[]> {
+    if (input.userIds.length === 0) return [];
+    const rows = await this.database.user.findMany({
+      where: { id: { in: [...input.userIds] } },
+      select: { id: true, email: true },
+    });
+    return rows.map((row) => ({ userId: row.id, email: row.email }));
+  }
 }
