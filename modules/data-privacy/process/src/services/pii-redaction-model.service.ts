@@ -199,10 +199,7 @@ export class PiiRedactionModelService {
     if (routing.kind === "not_licensed" || routing.kind === "not_accepted") {
       this.metrics.modelFellBack(routing.kind, { organizationId: routing.organizationId });
       if (routing.firstInAMinute) {
-        this.log.info(
-          { ...call, findings: 0, outcome: routing.kind, durationMs: 0 },
-          PII_REDACTION_MODEL_USAGE_MESSAGE,
-        );
+        this.#logUnsent({ ...call, outcome: routing.kind });
       }
       return null;
     }
@@ -213,10 +210,7 @@ export class PiiRedactionModelService {
       (await this.#isSplitting({ organizationId, projectId }));
     if (isTooLongForModel({ characters: call.characters, splitting })) {
       this.metrics.modelFellBack("too_long", { organizationId });
-      this.log.info(
-        { ...call, findings: 0, outcome: "too_long", durationMs: 0 },
-        PII_REDACTION_MODEL_USAGE_MESSAGE,
-      );
+      this.#logUnsent({ ...call, outcome: "too_long" });
       return null;
     }
     const scope = {
@@ -233,10 +227,7 @@ export class PiiRedactionModelService {
       // Every text is held: priced as the batch, with no call of ours to cost.
       this.metrics.modelRepeatsHeld(input.texts.length);
       this.metrics.modelCleared({ organizationId, outcome: "held" });
-      this.log.info(
-        { ...call, held, findings: 0, outcome: "held", durationMs: 0 },
-        PII_REDACTION_MODEL_USAGE_MESSAGE,
-      );
+      this.#logUnsent({ ...call, held, outcome: "held" });
       await this.spend.record({
         organizationId,
         projectId,
@@ -261,6 +252,11 @@ export class PiiRedactionModelService {
     const sentScope = { ...scope, spareNamesAndPlaces: sent.spareNamesAndPlaces };
     this.repeats.remember({ scope: sentScope, texts: sent.texts, cleared });
     return recall.merge(cleared);
+  }
+
+  /** The usage line of a batch that made no call of ours. */
+  #logUnsent(batch: Omit<PiiRedactionModelUsage, "findings" | "durationMs">): void {
+    this.log.info({ ...batch, findings: 0, durationMs: 0 }, PII_REDACTION_MODEL_USAGE_MESSAGE);
   }
 
   /** One evaluator or guardrail text on the model (ADR-213); see `PiiEvaluationModelService`. */
