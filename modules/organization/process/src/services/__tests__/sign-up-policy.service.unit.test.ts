@@ -365,6 +365,7 @@ describe("SignUpPolicyService", () => {
         "Sam@TempInbox.XYZ",
         "sam@mx.tempinbox.xyz",
         "sam@ripelane.com",
+        "sam@temp-mail.cc",
       ]) {
         await expect(policy().checkSignUp({ email, hasAnyAccount: accounts > 0 })).resolves.toEqual(
           { allowed: false, reason: "disposable_email" },

@@ -63,10 +63,12 @@ describe("isDisposableEmailDomain", () => {
         "mx.tempinbox.xyz",
         "ripelane.com",
         "mail.ripelane.com",
+        "temp-mail.cc",
+        "mail.temp-mail.cc",
       ]) {
         expect(isDisposableEmailDomain({ domain }), domain).toBe(true);
       }
-      for (const domain of ["nottempinbox.xyz", "notripelane.com"]) {
+      for (const domain of ["nottempinbox.xyz", "notripelane.com", "nottemp-mail.cc"]) {
         expect(isDisposableEmailDomain({ domain }), domain).toBe(false);
       }
     });

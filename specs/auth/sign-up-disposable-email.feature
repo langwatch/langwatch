@@ -43,8 +43,8 @@ Feature: Sign-up refuses disposable email addresses
   @unit
   Scenario: A domain on the hand-maintained supplement is refused like a listed one
     Given the installation refuses disposable email addresses
-    And the supplement lists "tempinbox.xyz" and "ripelane.com"
-    When "sam@tempinbox.xyz", "sam@mx.tempinbox.xyz" or "sam@ripelane.com" signs up
+    And the supplement lists "tempinbox.xyz", "ripelane.com" and "temp-mail.cc"
+    When "sam@tempinbox.xyz", "sam@mx.tempinbox.xyz", "sam@ripelane.com" or "sam@temp-mail.cc" signs up
     Then the sign-up is refused as a disposable address
     But "sam@nottempinbox.xyz" is admitted
 
