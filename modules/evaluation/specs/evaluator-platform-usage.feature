@@ -27,7 +27,7 @@ Feature: Evaluation counts evaluator usage across the platform for a staff inves
   Scenario: One evaluator type is counted per project
     Given runs of one evaluator type in two projects within the range, one of them as a guardrail
     When evaluation counts that type's runs per project over the range
-    Then each project carries its runs, errors, guardrail runs, last run time and the evaluator ids behind them
+    Then each project carries its runs, errors, last run time and the evaluator ids behind them, each marked guardrail or not
     And no error message
 
   @integration

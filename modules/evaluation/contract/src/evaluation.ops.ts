@@ -99,8 +99,6 @@ const evaluatorProjectUsageSchemaDefinition = z.object({
   projectId: z.string(),
   runs: z.number().int().nonnegative(),
   errors: z.number().int().nonnegative(),
-  /** Runs that judged a guardrail call rather than a stored trace. */
-  guardrailRuns: z.number().int().nonnegative(),
   lastRunAt: z.number().int(),
   /** The evaluators behind the runs (a monitor id, for online evaluations), at most 20. */
   evaluators: z.array(z.object({ evaluatorId: z.string(), guardrail: z.boolean() })),

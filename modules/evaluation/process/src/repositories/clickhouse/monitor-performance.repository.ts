@@ -423,7 +423,6 @@ export class ClickHouseMonitorPerformanceRepository extends MonitorPerformanceRe
     TenantId,
     count() AS Runs,
     countIf(Status = 'error') AS Errors,
-    countIf(IsGuardrail = 1) AS GuardrailRuns,
     toUnixTimestamp64Milli(max(ScheduledAt)) AS LastRunAt,
     groupUniqArray({evaluatorsPerRow:UInt32})(tuple(EvaluatorId, IsGuardrail)) AS Evaluators
   FROM (
@@ -472,7 +471,6 @@ export class ClickHouseMonitorPerformanceRepository extends MonitorPerformanceRe
       tenantId: row.TenantId,
       runs: Number(row.Runs),
       errors: Number(row.Errors),
-      guardrailRuns: Number(row.GuardrailRuns),
       lastRunAt: Number(row.LastRunAt),
       evaluators: evaluatorsOf(row.Evaluators),
     }));
@@ -483,7 +481,6 @@ type ClickHouseTypeProjectRow = {
   TenantId: string;
   Runs: string | number;
   Errors: string | number;
-  GuardrailRuns: string | number;
   LastRunAt: string | number;
   Evaluators: [string, number | string][];
 };

@@ -38,7 +38,6 @@ class ProjectRowsRepository extends MonitorPerformanceRepository {
       tenantId: `project_${String(index).padStart(5, "0")}`,
       runs: 1,
       errors: 0,
-      guardrailRuns: 0,
       lastRunAt: 0,
       evaluators: [],
     }));

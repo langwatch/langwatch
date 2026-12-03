@@ -151,14 +151,12 @@ function foldTypeProjectRun({
     tenantId,
     runs: 0,
     errors: 0,
-    guardrailRuns: 0,
     lastRunAt: scheduledAt,
     evaluators: [],
     seen: new Set<string>(),
   };
   row.runs += 1;
   if (run.status === "error") row.errors += 1;
-  if (run.isGuardrail) row.guardrailRuns += 1;
   row.lastRunAt = Math.max(row.lastRunAt, scheduledAt);
   const key = `${run.evaluatorId}\u0000${run.isGuardrail}`;
   if (!row.seen.has(key) && row.seen.size < input.evaluatorsPerRow) {

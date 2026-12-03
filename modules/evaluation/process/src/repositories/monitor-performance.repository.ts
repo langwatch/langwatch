@@ -70,7 +70,6 @@ export type EvaluatorProjectUsageRow = {
   tenantId: string;
   runs: number;
   errors: number;
-  guardrailRuns: number;
   lastRunAt: number;
   /** Each evaluator behind the runs, once as a guardrail and once not where it ran both ways. */
   evaluators: { evaluatorId: string; guardrail: boolean }[];

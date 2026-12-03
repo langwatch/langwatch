@@ -85,7 +85,7 @@ function run({
 
 describe.each(backends)("given the $name monitor performance repository", ({ given }) => {
   describe("when one evaluator type is counted per project (findTypeProjectRows)", () => {
-    it("counts each project's runs, errors, guardrail runs, last run and evaluator ids", async () => {
+    it("counts each project's runs, errors, last run and evaluator ids", async () => {
       const guardrail = run({ tenantId: FIRST, status: "processed", scheduledAt: SINCE + HOUR_MS });
       const repository = await given([
         run({ tenantId: FIRST, status: "error", scheduledAt: SINCE + 2 * HOUR_MS, error: "x" }),
@@ -113,7 +113,6 @@ describe.each(backends)("given the $name monitor performance repository", ({ giv
           tenantId: FIRST,
           runs: 2,
           errors: 1,
-          guardrailRuns: 1,
           lastRunAt: SINCE + 2 * HOUR_MS,
           evaluators: [
             { evaluatorId: "guardrail", guardrail: true },
@@ -124,7 +123,6 @@ describe.each(backends)("given the $name monitor performance repository", ({ giv
           tenantId: SECOND,
           runs: 1,
           errors: 0,
-          guardrailRuns: 0,
           lastRunAt: SINCE + 3 * HOUR_MS,
           evaluators: [{ evaluatorId: `${SECOND}-monitor`, guardrail: false }],
         },

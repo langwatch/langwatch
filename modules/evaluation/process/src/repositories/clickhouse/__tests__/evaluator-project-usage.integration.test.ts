@@ -178,7 +178,7 @@ describe.skipIf(!clickHouseUrl)("one evaluator type's runs per project", () => {
   });
 
   /** @scenario "One evaluator type is counted per project" */
-  it("answers each project's runs, errors, guardrail runs, last run and evaluators", async () => {
+  it("answers each project's runs, errors, last run and evaluators", async () => {
     const projects = await suiteProjects(evaluatorType);
 
     expect(projects).toEqual([
@@ -186,7 +186,6 @@ describe.skipIf(!clickHouseUrl)("one evaluator type's runs per project", () => {
         projectId: firstProjectId,
         runs: 3,
         errors: 1,
-        guardrailRuns: 1,
         lastRunAt: since + 3 * HOUR_MS,
         evaluators: [
           { evaluatorId: "guardrail-b", guardrail: true },
@@ -197,7 +196,6 @@ describe.skipIf(!clickHouseUrl)("one evaluator type's runs per project", () => {
         projectId: secondProjectId,
         runs: 1,
         errors: 0,
-        guardrailRuns: 0,
         lastRunAt: since + 4 * HOUR_MS,
         evaluators: [{ evaluatorId: "monitor-c", guardrail: false }],
       },
