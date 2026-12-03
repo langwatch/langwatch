@@ -23,6 +23,7 @@ import type { GatewayScopeResolutionService } from "../../../services/gateway-sc
 import { VirtualKeyBudgetService } from "./virtual-key-budget.service.ts";
 import type { GatewayVirtualKeyCrypto } from "./virtual-key-crypto.service.ts";
 import { VirtualKeyLangwatchModelsService } from "./virtual-key-langwatch-models.service.ts";
+import { VirtualKeyLineageService } from "./virtual-key-lineage.service.ts";
 import { VirtualKeyProvisioningService } from "./virtual-key-provisioning.service.ts";
 import { VirtualKeyRotationService } from "./virtual-key-rotation.service.ts";
 import { VirtualKeyStatusService } from "./virtual-key-status.service.ts";
