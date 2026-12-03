@@ -25,6 +25,7 @@ Feature: Revoking a key the platform minted for itself releases its grants
     Given a system key revoked in the last two days whose grants were not released
     When the hourly sweep runs
     Then its grants and custom role are released, though the key was already revoked
+    And a key whose mint never finished keeps its grants until it can no longer be activated, then loses them
     And a key whose release fails does not stop the others
     And the run fails, so it is retried and the next hourly run tries the key again
 

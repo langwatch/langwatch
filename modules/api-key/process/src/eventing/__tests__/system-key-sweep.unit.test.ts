@@ -9,6 +9,7 @@ import {
   WORKFLOW_RUN_API_KEY_NAME,
 } from "@langwatch/api-key-contract";
 import { InMemoryProcessStore } from "@langwatch/eventing";
+import { nowInstant } from "@langwatch/time";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import {
@@ -118,6 +119,19 @@ describe("given the hourly system key sweep over the real app and authz", () => 
       await tick();
 
       expect(await world.heldBy(interrupted)).toEqual(NOTHING_HELD);
+    });
+  });
+
+  describe("when a mint wrote its key and grants but never activated it", () => {
+    /** @scenario A release the hourly sweep could not finish is tried again */
+    it("keeps the grants while activation is still possible and releases them after", async () => {
+      const unfinished = await world.key({ pending: true });
+
+      await tick();
+      expect(await world.heldBy(unfinished)).toEqual(world.allOf(unfinished));
+
+      await world.app.releaseRecentlyRevokedGrants({ now: nowInstant().add({ hours: 25 }) });
+      expect(await world.heldBy(unfinished)).toEqual(NOTHING_HELD);
     });
   });
 });
