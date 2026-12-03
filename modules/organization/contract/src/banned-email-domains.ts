@@ -50,66 +50,20 @@ const PUBLIC_SUFFIXES: ReadonlySet<string> = new Set(
   ].flatMap((group) => group.split(" ")),
 );
 
-/** A domain's ASCII form, each non-ASCII label punycoded (RFC 3492), as bans store and match it. */
+type HostnameOf = new (url: string) => { hostname: string };
+
+/**
+ * A domain's ASCII form through the platform's UTS-46 mapping (`URL`, in Node and the browser), so
+ * `ｓpam-one。example` matches `spam-one.example`. A name with URL syntax in it is left as it is.
+ */
 export function asciiDomain({ domain }: { domain: string }): string {
-  if (/^[\x20-\x7e]*$/.test(domain)) return domain;
-  return domain
-    .normalize("NFC")
-    .toLowerCase()
-    .split(".")
-    .map((label) => (/^[\x20-\x7e]*$/.test(label) ? label : `xn--${punycode(label)}`))
-    .join(".");
-}
-
-function punycode(label: string): string {
-  const input = Array.from(label, (char) => char.codePointAt(0) ?? 0);
-  const basic = input.filter((code) => code < 0x80);
-  let output = String.fromCodePoint(...basic) + (basic.length > 0 ? "-" : "");
-  let [n, delta, bias, handled] = [0x80, 0, 72, basic.length];
-  while (handled < input.length) {
-    const next = Math.min(...input.filter((code) => code >= n));
-    delta += (next - n) * (handled + 1);
-    n = next;
-    for (const code of input) {
-      if (code < n) delta++;
-      if (code !== n) continue;
-      output += punycodeDelta({ delta, bias });
-      bias = punycodeBias({ delta, points: handled + 1, first: handled === basic.length });
-      delta = 0;
-      handled++;
-    }
-    delta++;
-    n++;
+  if (/^[\x20-\x7e]*$/.test(domain) || /[\s/?#@:\\%]/.test(domain)) return domain;
+  const Url = (globalThis as { URL?: HostnameOf }).URL;
+  try {
+    return Url ? new Url(`http://${domain}`).hostname : domain;
+  } catch {
+    return domain;
   }
-  return output;
-}
-
-/** One delta as RFC 3492's variable-length integer. */
-function punycodeDelta({ delta, bias }: { delta: number; bias: number }): string {
-  let output = "";
-  let q = delta;
-  for (let k = 36; ; k += 36) {
-    const t = Math.min(26, Math.max(1, k - bias));
-    if (q < t) break;
-    output += punycodeDigit(t + ((q - t) % (36 - t)));
-    q = Math.floor((q - t) / (36 - t));
-  }
-  return output + punycodeDigit(q);
-}
-
-function punycodeDigit(digit: number): string {
-  return String.fromCharCode(digit < 26 ? 97 + digit : 22 + digit);
-}
-
-function punycodeBias({ delta, points, first }: { delta: number; points: number; first: boolean }) {
-  let scaled = first ? Math.floor(delta / 700) : delta >> 1;
-  scaled += Math.floor(scaled / points);
-  let k = 0;
-  while (scaled > 455) {
-    scaled = Math.floor(scaled / 35);
-    k += 36;
-  }
-  return k + Math.floor((36 * scaled) / (scaled + 38));
 }
 
 /**

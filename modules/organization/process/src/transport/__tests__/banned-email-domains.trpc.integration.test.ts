@@ -9,40 +9,50 @@ import type { Authorize } from "@langwatch/api/access";
 import { SessionReader } from "@langwatch/api/hosting";
 import { composeTrpcRouters, TrpcHost } from "@langwatch/api/trpc";
 import { createApiFixture } from "@langwatch/test-harness/api-fixture";
-import type { UserApi, UserFullProfile } from "@langwatch/user-contract";
 import { fetchRequestHandler } from "@trpc/server/adapters/fetch";
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it } from "vitest";
 
 import { organizationModuleSetup } from "../../app/__tests__/support/organization-module-setup.ts";
+import { bootUsers } from "../../app/__tests__/support/user-peer.ts";
 import { OrganizationModule } from "../../app/organization.app.ts";
 import { bannedEmailDomainsTrpcTransport } from "../banned-email-domains.trpc.ts";
 
 /** Who holds which platform permission, as authorization would answer the door. */
 const HELD: Record<string, readonly string[]> = {
-  user_operator: ["ops:view", "ops:manage"],
-  user_viewer: ["ops:view"],
-  user_member: [],
+  operator: ["ops:view", "ops:manage"],
+  viewer: ["ops:view"],
+  member: [],
 };
+
+const stops: (() => Promise<void>)[] = [];
+afterEach(async () => {
+  for (const stop of stops.splice(0)) await stop();
+});
 
 type Answer = { code: string; data: unknown };
 
 async function served() {
-  const users = createApiFixture<UserApi>({
-    getProfiles: async ({ userIds }) =>
-      userIds.includes("user_operator")
-        ? [{ id: "user_operator", email: "olivia@acme.example" } as UserFullProfile]
-        : [],
-  });
+  const { users, stop } = await bootUsers();
+  stops.push(stop);
+  const operatorId = (await users.create({ name: "Olivia", email: "olivia@acme.example" })).id;
+  /** Each role's user id: the operator is a real account, the others hold no profile. */
+  const idOf: Record<string, string> = {
+    operator: operatorId,
+    viewer: "user_viewer",
+    member: "user_member",
+  };
+  const roleOf = (userId: string) => Object.keys(idOf).find((role) => idOf[role] === userId) ?? "";
   const organizations = await OrganizationModule.create(organizationModuleSetup({ users }));
 
-  const as = (userId: string) => {
+  const as = (role: string) => {
+    const userId = idOf[role] ?? role;
     const trpc = TrpcHost.create({
       sessions: SessionReader.create({
         verify: async () => ({ userId, name: userId, email: `${userId}@acme.example` }),
       }),
       authz: createApiFixture<Authorize>({
         getPlatformDecision: async ({ userId: asked, permission }) => ({
-          permitted: (HELD[asked] ?? []).includes(permission),
+          permitted: (HELD[roleOf(asked)] ?? []).includes(permission),
         }),
       }),
       entitlements: { holds: async () => true },
@@ -77,7 +87,7 @@ async function served() {
   const listed = async () =>
     (await organizations.findBannedEmailDomains()).map(({ domain }) => domain);
 
-  return { as, organizations, listed };
+  return { as, organizations, listed, operatorId };
 }
 
 const SPAM = { domain: "spam-one.example", reason: "Sign-up wave" };
@@ -86,13 +96,13 @@ describe("the banned email domain procedures behind the tRPC door", () => {
   describe("when a member without a platform permission calls them", () => {
     /** @scenario "The banned domain procedures declare their platform permission" */
     it("refuses list, ban and unban as not found, and changes nothing", async () => {
-      const { as, organizations, listed } = await served();
+      const { as, organizations, listed, operatorId } = await served();
       await organizations.banEmailDomains({
         domains: ["kept.example"],
         reason: null,
-        by: { kind: "operator", userId: "user_operator" },
+        by: { kind: "operator", userId: operatorId },
       });
-      const member = as("user_member");
+      const member = as("member");
 
       await expect(member("find")).resolves.toMatchObject({ code: "NOT_FOUND" });
       await expect(member("ban", SPAM)).resolves.toMatchObject({ code: "NOT_FOUND" });
@@ -106,7 +116,7 @@ describe("the banned email domain procedures behind the tRPC door", () => {
   describe("when a viewer holds ops:view only", () => {
     it("lists, and is refused ban and unban", async () => {
       const { as, listed } = await served();
-      const viewer = as("user_viewer");
+      const viewer = as("viewer");
 
       await expect(viewer("find")).resolves.toEqual({ code: "OK", data: [] });
       await expect(viewer("ban", SPAM)).resolves.toMatchObject({ code: "NOT_FOUND" });
@@ -116,8 +126,8 @@ describe("the banned email domain procedures behind the tRPC door", () => {
 
   describe("when a platform operator bans and unbans", () => {
     it("lists the ban as theirs, from the Ops screen, and unban lifts it", async () => {
-      const { as } = await served();
-      const operator = as("user_operator");
+      const { as, operatorId } = await served();
+      const operator = as("operator");
 
       await expect(operator("ban", SPAM)).resolves.toMatchObject({ code: "OK" });
       const found = await operator("find");
@@ -125,7 +135,7 @@ describe("the banned email domain procedures behind the tRPC door", () => {
         {
           domain: "spam-one.example",
           reason: "Sign-up wave",
-          bannedBy: { userId: "user_operator", email: "olivia@acme.example" },
+          bannedBy: { userId: operatorId, email: "olivia@acme.example" },
           via: "ops",
           staffAccessRequestId: null,
         },

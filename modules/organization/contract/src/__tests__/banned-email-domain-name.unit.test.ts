@@ -34,6 +34,8 @@ describe("normaliseBannedDomain", () => {
     expect(normaliseBannedDomain({ raw: "例え.テスト.example" })).toBe(
       "xn--r8jz45g.xn--zckzah.example",
     );
+    expect(normaliseBannedDomain({ raw: "ｓpam-one.example" })).toBe("spam-one.example");
+    expect(normaliseBannedDomain({ raw: "spam-one。example" })).toBe("spam-one.example");
   });
 
   it("looks a stored domain up without the ban's refusals", () => {

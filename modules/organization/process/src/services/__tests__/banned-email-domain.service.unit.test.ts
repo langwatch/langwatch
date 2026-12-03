@@ -2,43 +2,35 @@
  * @vitest-environment node
  * @see modules/organization/specs/banned-email-domains.feature
  */
-import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import { Temporal } from "@langwatch/time";
-import type { UserApi, UserFullProfile } from "@langwatch/user-contract";
-import { beforeEach, describe, expect, it } from "vitest";
+import type { UserApi } from "@langwatch/user-contract";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
+import { bootUsers } from "../../app/__tests__/support/user-peer.ts";
 import { MemoryBannedEmailDomainRepository } from "../../repositories/memory/memory.banned-email-domain.repository.ts";
 import { BannedEmailDomainService } from "../banned-email-domain.service.ts";
+import { unreachableDatabase } from "./support/unreachable-database.ts";
 
 const AT = Temporal.Instant.from("2026-12-02T16:42:00Z");
-
-const OLIVIA: UserFullProfile = {
-  id: "user_olivia",
-  name: "Olivia",
-  email: "olivia@acme.example",
-  emailVerified: true,
-  image: null,
-  pendingSsoSetup: false,
-  createdAt: new Date(AT.epochMilliseconds),
-  updatedAt: new Date(AT.epochMilliseconds),
-  lastLoginAt: null,
-  deactivatedAt: null,
-  lastHomePath: null,
-  tracesExplorerTourDismissedAt: null,
-};
-
-/** The user module as organization asks it: each known operator's profile by id. */
-const users = createApiFixture<UserApi>({
-  getProfiles: async ({ userIds }) => (userIds.includes(OLIVIA.id) ? [OLIVIA] : []),
-});
 
 describe("BannedEmailDomainService", () => {
   let repository: MemoryBannedEmailDomainRepository;
   let service: BannedEmailDomainService;
 
-  beforeEach(() => {
+  let users: UserApi;
+  let stop: () => Promise<void>;
+  /** Olivia's id, as the real user module gave it when she was created. */
+  let olivia: string;
+
+  beforeEach(async () => {
+    ({ users, stop } = await bootUsers());
+    olivia = (await users.create({ name: "Olivia", email: "olivia@acme.example" })).id;
     repository = MemoryBannedEmailDomainRepository.create();
     service = BannedEmailDomainService.create({ repository, users, now: () => AT });
+  });
+
+  afterEach(async () => {
+    await stop();
   });
 
   const codeOf = async (promise: Promise<unknown>): Promise<string | undefined> => {
@@ -56,14 +48,14 @@ describe("BannedEmailDomainService", () => {
       await service.ban({
         domains: ["spam-one.example"],
         reason: "Sign-up wave",
-        by: { kind: "operator", userId: "user_olivia" },
+        by: { kind: "operator", userId: olivia },
       });
 
       await expect(service.find()).resolves.toEqual([
         {
           domain: "spam-one.example",
           reason: "Sign-up wave",
-          bannedBy: { userId: "user_olivia", email: "olivia@acme.example" },
+          bannedBy: { userId: olivia, email: "olivia@acme.example" },
           via: "ops",
           staffAccessRequestId: null,
           createdAt: AT.epochMilliseconds,
@@ -76,7 +68,7 @@ describe("BannedEmailDomainService", () => {
       const [banned] = await service.ban({
         domains: [" @Spam-One.EXAMPLE. "],
         reason: null,
-        by: { kind: "operator", userId: "user_olivia" },
+        by: { kind: "operator", userId: olivia },
       });
 
       expect(banned?.domain).toBe("spam-one.example");
@@ -89,7 +81,7 @@ describe("BannedEmailDomainService", () => {
           service.ban({
             domains: ["fine.example", "not a domain"],
             reason: null,
-            by: { kind: "operator", userId: "user_olivia" },
+            by: { kind: "operator", userId: olivia },
           }),
         ),
       ).resolves.toBe("banned_email_domain_invalid");
@@ -102,7 +94,7 @@ describe("BannedEmailDomainService", () => {
           service.ban({
             domains: ["com"],
             reason: null,
-            by: { kind: "operator", userId: "user_olivia" },
+            by: { kind: "operator", userId: olivia },
           }),
         ),
       ).resolves.toBe("banned_email_domain_bare_suffix");
@@ -110,7 +102,7 @@ describe("BannedEmailDomainService", () => {
 
     /** @scenario "A domain already banned is refused" */
     it("refuses a domain already banned, whatever its case", async () => {
-      const by = { kind: "operator", userId: "user_olivia" } as const;
+      const by = { kind: "operator", userId: olivia } as const;
       await service.ban({ domains: ["spam-one.example"], reason: null, by });
 
       await expect(
@@ -123,11 +115,10 @@ describe("BannedEmailDomainService", () => {
   describe("when the operator's email cannot be read", () => {
     /** @scenario "A ban that cannot read its operator's email writes nothing" */
     it("refuses before writing, so no committed ban answers with a failure", async () => {
+      const unreachable = await bootUsers({ prisma: unreachableDatabase() });
       const failing = BannedEmailDomainService.create({
         repository,
-        users: createApiFixture<UserApi>({
-          getProfiles: () => Promise.reject(new Error("the user module is unreachable")),
-        }),
+        users: unreachable.users,
         now: () => AT,
       });
 
@@ -135,10 +126,11 @@ describe("BannedEmailDomainService", () => {
         failing.ban({
           domains: ["spam-one.example"],
           reason: null,
-          by: { kind: "agent", operatorUserId: "user_olivia", requestId: "req_1" },
+          by: { kind: "agent", operatorUserId: olivia, requestId: "req_1" },
         }),
-      ).rejects.toThrow(/unreachable/);
+      ).rejects.toThrow(/Can't reach database server|connect|ECONNREFUSED/i);
       await expect(repository.findAll()).resolves.toEqual([]);
+      await unreachable.stop();
     });
   });
 
@@ -148,7 +140,7 @@ describe("BannedEmailDomainService", () => {
       await service.ban({
         domains: ["spam-one.example"],
         reason: null,
-        by: { kind: "operator", userId: "user_olivia" },
+        by: { kind: "operator", userId: olivia },
       });
 
       await service.unban({ domain: "Spam-One.example" });
@@ -164,7 +156,7 @@ describe("BannedEmailDomainService", () => {
             id: "bannedemaildomain_old",
             domain: "gmail.com",
             reason: null,
-            bannedById: "user_olivia",
+            bannedById: olivia,
             via: "ops",
             staffAccessRequestId: null,
             createdAt: AT,
@@ -191,13 +183,13 @@ describe("BannedEmailDomainService", () => {
       await service.ban({
         domains: ["a.example"],
         reason: null,
-        by: { kind: "operator", userId: "user_olivia" },
+        by: { kind: "operator", userId: olivia },
       });
 
       const written = await service.ban({
         domains: ["a.example", "b.example"],
         reason: "Sign-up wave",
-        by: { kind: "agent", operatorUserId: "user_olivia", requestId: "req_1" },
+        by: { kind: "agent", operatorUserId: olivia, requestId: "req_1" },
         onListed: "skip",
       });
 
@@ -214,7 +206,7 @@ describe("BannedEmailDomainService", () => {
       await service.ban({
         domains: ["spam-two.example", "spam-four.example"],
         reason: "Sign-up wave",
-        by: { kind: "agent", operatorUserId: "user_olivia", requestId: "req_1" },
+        by: { kind: "agent", operatorUserId: olivia, requestId: "req_1" },
       });
 
       const listed = await service.find();
@@ -224,7 +216,7 @@ describe("BannedEmailDomainService", () => {
       ]);
       for (const row of listed) {
         expect(row).toMatchObject({
-          bannedBy: { userId: "user_olivia", email: "olivia@acme.example" },
+          bannedBy: { userId: olivia, email: "olivia@acme.example" },
           via: "agent",
           staffAccessRequestId: "req_1",
         });

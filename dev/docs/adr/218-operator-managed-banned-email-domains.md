@@ -151,7 +151,8 @@ model BannedEmailDomain {
   full Public Suffix List: a safety net on an operator-only, reversible action, not a boundary.
   Renumbered from 210, which main took for credential lineage.
 - v5 (2026-12-03), review follow-ups: a failed read still fails the sign-up closed, now as an
-  unknown error with its trace rather than a `disposable_email` refusal. Unban looks a row up by
+  unknown error with its trace rather than a `disposable_email` refusal, and only after the
+  `ADMIN_EMAILS` and invitation exemptions have answered. Unban looks a row up by
   its stored name without the ban's refusals. An agent's ban skips a listed domain in the write
   itself and answers which were already banned; operator emails come from `UserApi`, and a
-  Unicode domain is stored and matched in its ASCII form.
+  Unicode domain is stored and matched in its UTS-46 ASCII form.
