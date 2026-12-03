@@ -116,6 +116,7 @@ async function mountedKeyWrites() {
       actor: { kind: "legacyProjectKey" },
       actorUserId: "svc_project_1",
       projectId: PROJECT_ID,
+      requestedBy: { apiKeyId: null, userId: null },
     }),
     authorizeVirtualKeyOperation: (input) =>
       real.getExistingVirtualKey({ organizationId: input.organizationId, id: input.id }),
