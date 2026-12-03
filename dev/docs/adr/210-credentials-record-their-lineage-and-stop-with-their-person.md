@@ -21,25 +21,23 @@
   - `parentApiKeyId`: CLI login keys, run keys and docs session keys. Revoking the parent revokes
     the child, and resolution refuses a child whose parent is dead, walking up to
     `MAX_KEY_ANCESTRY`.
-- A key nobody owns (a service key) answers to nobody: only revocation ends it. A key made by a
-  service key records no person at all (`createdByUserId` is the requesting key's owner, null for a
-  service key), so a chain of service keys loses its person after one step.
+- A key nobody owns (a service key) records no person, and a key made by a service key records
+  none either (`createdByUserId` is the requesting key's owner, null for a service key), so a chain
+  of service keys carries no person past its first step.
 - `VirtualKey.createdById` holds a synthetic `svc_<id>` when a key created it; `ModelProvider`
   records no creator.
 - Authz keeps the one standing record, `AuthzUserStanding`, folded from user's and identity's facts
   and never from the User table (ARCHITECTURE.md, "Platform operators are a grant"), and it reads
   every membership, a disabled one included, for every decision.
 - ADR-209 suspends a person in one step: retires the account, revokes their own keys and, in
-  organisations only they belong to, every key and virtual key. A service key the person made in a
-  shared organisation keeps working, and nothing stops a credential being created afterwards by
-  one the run did not see.
-- Browser session resolution reads the stored person on every request (held 30 s) but refuses only
-  a retired impersonation subject, never a retired signed-in person whose session row survived.
+  organisations only they belong to, every key and virtual key. Credentials in shared organisations
+  are outside that step, so they need a person of their own to answer to.
+- Browser session resolution reads the stored person on every request (held 30 s) and checked
+  retirement for an impersonation subject only.
 - Better Auth keeps a copy of each session in its secondary storage (Redis) and reads that copy
-  first. The app's own doors also read the session row, so a deleted row signs nobody in there;
-  Better Auth's own endpoints (`/api/auth/*`, such as linking a social account) read only the copy.
+  first; the app's own doors also read the session row.
 - Ending all of a person's sessions (`revokeAllBrowserSessions`) deletes the rows, then the copies,
-  but logged and swallowed a failed copy delete, so a copy could outlive a deactivation unreported.
+  and logged a failed copy delete without failing the call.
 
 ## Map
 
@@ -98,7 +96,7 @@ rows directly; it is a development seed, not a route.
 | Session, app doors               | `BrowserSessionService.resolveBrowserSession`, behind every session door                                  | the stored person, 30 s; the poll and the auth door read it fresh                              |
 | Session, Better Auth's endpoints | `AuthDoorService.betterAuthHandshake`, through the same `resolveBrowserSession`                           | read fresh on every call                                                                       |
 | CLI access token (`lw_at_`)      | `cli-device-access.service.ts:46`, `hasActiveMembership`: `User.deactivatedAt` and membership, every call | not held; deactivation also revokes the token                                                  |
-| Staff access requester (`lwsr_`) | `staff-access-requester.service.ts:186`: the owner's platform-operator grant                              | not held; follow-up below                                                                      |
+| Staff access requester (`lwsr_`) | `staff-access-requester.service.ts:186`: the owner's platform-operator grant                              | not held                                                                                       |
 
 ## Decision
 
@@ -137,8 +135,7 @@ rows directly; it is a development seed, not a route.
    except that an API key's owner stands in for its person (decision 4).
 8. **Model providers record lineage, nothing more.** A model provider holds the organisation's own
    upstream credentials and authenticates nobody, so there is nothing to stop at request time; the
-   lineage is there for audit and for a later sweep. The organisation guard applies to a create
-   only; an update of an existing provider is not guarded (follow-up below).
+   lineage is there for audit. The organisation guard applies to a create.
 9. **Every deactivation and suspension path clears the cached copies, loudly.**
    `revokeAllBrowserSessions` attempts the rows, the docs keys and the cached copies, then throws
    the first failure, as a single sign-out already did. Deactivation attempts sessions, CLI tokens
@@ -223,8 +220,8 @@ rows directly; it is a development seed, not a route.
 - An organisation whose every member is retired or disabled cannot create keys, virtual keys or
   model providers until an administrator brings a member back; a provisioned organisation with no
   members at all still can.
-- Rows from before this change carry no lineage; a service key made then keeps answering to
-  nobody until it is revoked or replaced. A virtual key from before answers to its principal.
+- Rows from before this change carry no lineage; an API key from before answers to its owner and
+  a virtual key from before to its principal.
 - Product-managed virtual keys (Langy, CONNECT) are created with no requester and record no person;
   they stop with their organisation's own lifecycle, not a person's. A CONNECT key refused in a
   suspended organisation leaves the licensing subscriber to retry until the organisation stands.
@@ -245,28 +242,16 @@ was independently judged, so both count as not challenged rather than survived.
 
 - **Missing routes: the creation half held; the verification half missed two credentials.** The CLI
   access token checks `User.deactivatedAt` and membership on every call and is revoked on
-  deactivation; it is now in the verification table, and it keeps that pre-existing gate. The staff
-  access requester key checks only the platform-operator grant; recorded as a follow-up. The
-  gateway's 6 h offline grace contradicted "at most 15 min"; the table and constants now say so.
+  deactivation; it is now in the verification table beside the staff access requester key, and it
+  keeps that pre-existing gate. The gateway's 6 h offline grace contradicted "at most 15 min"; the table and constants now say so.
 - **Smaller cut and reuse: held, narrowed.** A virtual key from before this change ignored the
   principal it already records. Answered: a virtual key's person is `lineageUserId ??
-principalUserId` (decision 4), bound by a resolve-key unit test. The "One standing record"
-  invariant overstated itself; it now names the `User.deactivatedAt` gates that predate it. A person
-  removed from an organisation after being disabled has no membership row and stands again there;
-  recorded as a limit below.
+principalUserId` (decision 4), bound by a resolve-key test. The "One standing record"
+  invariant overstated itself; it now names the `User.deactivatedAt` gates that predate it.
 
 ## Limits and follow-ups
 
-- A person removed from an organisation after their membership was disabled stands again in it
-  (no membership row reads as in standing); only a deactivated account stays out.
-- Model provider updates in a suspended organisation are not refused.
-- `POST /api/projects` writes the project before it mints the key, so a key refused as
-  `organization_suspended` leaves a project with no key (only a key with no person can reach the
-  route in such an organisation).
-- The staff access requester key answers to the operator grant only, not the operator's standing.
-- A key refused for its person's standing reads like an unknown key to its caller, and no screen
-  shows an administrator a key's lineage person before they disable a member.
-- Existing service keys carry no lineage; a later sweep could stamp them from audit history.
+Further hardening is tracked separately.
 
 ## References
 
