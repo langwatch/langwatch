@@ -100,7 +100,7 @@ langwatch run-plan run --label canary \
   --name "Canary: production vs local" --wait
 ```
 
-A run against `production` runs on real data. Give the `canary` label only to scenarios that only read data: a label selects scenarios, and LangWatch does not check what they do. Setup and teardown hooks and per-conversation seeding run for every scenario, so leave them out of that process.
+A run against `production` runs on real data, so give the `canary` label only to scenarios that only read data. [Build a scenario suite](/agent-testing/build-a-scenario-suite#run-a-smoke-set-on-every-change-and-the-full-suite-on-a-schedule) says what to leave out of that process.
 
 The same shape compares two deployed environments, `staging` against `production`, or one environment against another model:
 

@@ -13,7 +13,7 @@ If your agent changes data (a refund, a booking, a dashboard edit), a reply such
 
 The tool call span shows what the agent tried, not what changed, so to test the result you need to report the data after the agent acts.
 
-This page shows two levels. Both work with a [connected agent](/agent-testing/connect-your-agent) today, with no extra setup on the platform.
+This page shows two levels. Both work with a [connected agent](/agent-testing/connect-your-agent), with no extra setup on the platform.
 
 | Level | Who writes it | What it adds |
 |---|---|---|
@@ -92,7 +92,7 @@ async def support_agent(
     charges: int = 2,
     amount: float = 49.95,
 ):
-    if session is None:  # first turn: build the data for this conversation
+    if session is None:  # first turn: build the data for this conversation (development or staging only)
         customer = payments.find_customer(namespace=thread_id) or payments.create_customer(
             tier=customer_tier, namespace=thread_id, test=True
         )
