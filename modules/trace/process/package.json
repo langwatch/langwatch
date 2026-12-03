@@ -106,6 +106,7 @@
     "@langwatch/clickhouse-migrations": "workspace:*",
     "@langwatch/dataset-contract": "workspace:*",
     "@langwatch/notification-process": "workspace:*",
+    "@langwatch/stored-object-process": "workspace:*",
     "@langwatch/test-harness": "workspace:*",
     "@langwatch/user-process": "workspace:*",
     "@types/papaparse": "catalog:",

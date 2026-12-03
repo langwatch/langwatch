@@ -5,6 +5,7 @@ import type { OwnEventStore } from "../../pipeline/feature-eventing.ts";
 import { EventStoreMemory } from "../../stores/eventStoreMemory.ts";
 import { PipelineEventStore } from "../../stores/pipelineEventStore.ts";
 import { EventRepositoryMemory } from "../../stores/repositories/eventRepositoryMemory.ts";
+import { SteppedQueue } from "./steppedQueue.ts";
 import { createTestEvent } from "./testHelpers.ts";
 
 /** One aggregate's stream in the log. */
@@ -40,12 +41,25 @@ export class MemoryEventing {
     return new MemoryEventing(MemoryEventRecords.createForTesting());
   }
 
+  /** The same runtime whose jobs wait for `queue.drain`, so a test sees what lags and retries. */
+  static createStepped(): MemoryEventing & { readonly queue: SteppedQueue } {
+    const queue = new SteppedQueue();
+    const eventing = new MemoryEventing(MemoryEventRecords.createForTesting(), queue);
+    return Object.assign(eventing, { queue });
+  }
+
   readonly log: EventStoreMemory;
   readonly runtime: EventSourcing;
 
-  private constructor(readonly records: MemoryEventRecords) {
+  private constructor(
+    readonly records: MemoryEventRecords,
+    queue?: SteppedQueue,
+  ) {
     this.log = EventStoreMemory.createForTesting(records);
-    this.runtime = new EventSourcing({ eventStore: this.log });
+    this.runtime = new EventSourcing({
+      eventStore: this.log,
+      ...(queue && { queueFactory: (definition) => queue.serve(definition) }),
+    });
   }
 
   /** The store a pipeline's module is handed at install: its own aggregate's streams only. */

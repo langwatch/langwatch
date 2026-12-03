@@ -17039,6 +17039,9 @@ importers:
       '@langwatch/notification-process':
         specifier: workspace:*
         version: link:../../notification/process
+      '@langwatch/stored-object-process':
+        specifier: workspace:*
+        version: link:../../stored-object/process
       '@langwatch/test-harness':
         specifier: workspace:*
         version: link:../../../packages/test-harness

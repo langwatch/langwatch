@@ -1,10 +1,11 @@
 /**
  * @vitest-environment node
- * Archive, restore and GDPR erasure end to end over ClickHouse and each requests tier: services,
- * commands, projections, the erase job and the rows they leave. Spec: trace-removal.feature
+ * Archive, restore and GDPR erasure on the built pipelines, over ClickHouse and each requests tier,
+ * with the queue's lag and retries stepped by the test. Who may ask is proven over the live api
+ * (apps/api/src/__tests__/trace-removal.integration.test.ts). Spec: trace-removal.feature
  */
 import type { ClickHouseClient } from "@clickhouse/client";
-import type { AuthzApi } from "@langwatch/authz-contract";
+import { generate } from "@langwatch/ksuid";
 import { createLogger } from "@langwatch/observability";
 import {
   PrismaConfigService,
@@ -12,16 +13,13 @@ import {
   PrismaTenancyGuardService,
 } from "@langwatch/prisma-client";
 import type { PrismaClient } from "@langwatch/prisma-client/generated";
-import type { ProjectApi } from "@langwatch/project-contract";
-import type { StoredObjectApi } from "@langwatch/stored-object-contract";
 import {
   TRACE_ERASURE_CHUNK_ATTEMPTS,
   TRACE_ERASURE_OWNERS,
-  type TraceErasureTracesMarkedEventData,
+  TRACE_REMOVAL_EVENT_CHUNK_SIZE,
 } from "@langwatch/trace-contract";
-import type { UserApi } from "@langwatch/user-contract";
 import { nanoid } from "nanoid";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 
 import { traceQueryClientFor } from "../../../repositories/clickhouse/__tests__/support/authorized-clickhouse.support.ts";
 import {
@@ -32,341 +30,44 @@ import { ClickHouseTraceErasureStorageRepository } from "../../../repositories/c
 import { ClickHouseTraceRemovalRepository } from "../../../repositories/clickhouse/clickhouse.trace-removal.repository.ts";
 import { MemoryTraceErasureRequestRepository } from "../../../repositories/memory/memory.trace-erasure-request.repository.ts";
 import { PrismaTraceErasureRequestRepository } from "../../../repositories/prisma/prisma.trace-erasure-request.repository.ts";
-import type { TraceErasureRequestRepository } from "../repositories/trace-erasure-request.repository.ts";
-import type { TraceErasureStorageRepository } from "../repositories/trace-erasure-storage.repository.ts";
-import { TraceErasureService } from "../services/trace-erasure.service.ts";
+import type {
+  TraceErasureRequestRecord,
+  TraceErasureRequestRepository,
+} from "../repositories/trace-erasure-request.repository.ts";
+import type { TraceRemovalRepository } from "../repositories/trace-removal.repository.ts";
+import { chunkTraceIds, TRACE_ERASURE_KSUID_RESOURCE } from "../rules/trace-removal.rules.ts";
 import { TraceRemovalService } from "../services/trace-removal.service.ts";
-import { TraceRemovalDriver } from "./support/trace-removal.driver.ts";
+import { TraceRemovalStorage } from "./support/trace-removal.clickhouse.ts";
+import { traceRemovalHarness, type TraceRemovalHarness } from "./support/trace-removal.harness.ts";
 
 const DB_URL = process.env.LANGWATCH_TEST_DATABASE_URL;
-const clickHouseConfigured = testClickHouseConfigured();
 
 const run = nanoid(8).toLowerCase();
 const ORG = `org-removal-${run}`;
 const SUPPORT = `support-agent-${run}`;
 const TRIAGE = `triage-${run}`;
-const CONTENT = `content-${run}`;
 const ANA = "user-ana";
-const BEN = "user-ben";
-const DEC_2_2026 = Date.UTC(2026, 11, 2, 9, 30);
-const MAR_2_2027 = Date.UTC(2027, 2, 2, 9, 30);
-
-const NAMES: Record<string, string> = {
-  [SUPPORT]: "support-agent",
-  [TRIAGE]: "triage",
-  [CONTENT]: "content",
-};
-
-let ch: ClickHouseClient;
-let prisma: PrismaClient;
-/** The tier under test holds the erasure requests; both run the same cases. */
-let requestsTier: TraceErasureRequestRepository;
-/** Who holds traces:delete where; Ben holds it nowhere. */
-let removers: Map<string, Set<string>>;
-let failNextErase = 0;
-let failNextMediaErase = 0;
-/** Trace's own successful deletes, so a retry for another owner shows it does not run again. */
-let storageErases = 0;
-/** What Stored Object was asked to erase; its own erasure is proven in its package. */
-const erasedMedia: { projectId: string; ownerKind: string; ownerIds: readonly string[] }[] = [];
-const storedObjects: Pick<StoredObjectApi, "deleteOwnerObjects"> = {
-  deleteOwnerObjects: async (input) => {
-    if (failNextMediaErase > 0) {
-      failNextMediaErase -= 1;
-      throw new Error("the object store refused the delete");
-    }
-    erasedMedia.push(input);
-    return { deletedObjects: input.ownerIds.length };
-  },
-};
-
-const projects: Pick<
-  ProjectApi,
-  "getOrganizationId" | "findLiveNonGovernanceIdsByOrganization" | "listNamesByIds"
-> = {
-  getOrganizationId: async () => ORG,
-  findLiveNonGovernanceIdsByOrganization: async () => [SUPPORT, TRIAGE, CONTENT],
-  listNamesByIds: async ({ projectIds }) =>
-    projectIds.map((id) => ({
-      id,
-      name: NAMES[id] ?? id,
-      slug: NAMES[id] ?? id,
-      teamId: `team-${run}`,
-      organizationId: ORG,
-      isPersonal: false,
-      ownerUserId: null,
-      kind: "application",
-    })),
-};
-
-const authz: Pick<AuthzApi, "canBatchByIds"> = {
-  canBatchByIds: async ({ principal, projects: asked }) => ({
-    teams: new Map(),
-    organizationRole: null,
-    projects: new Map(
-      asked.map(({ projectId }) => [
-        projectId,
-        principal.type === "user" && (removers.get(principal.id)?.has(projectId) ?? false),
-      ]),
-    ),
-  }),
-};
-
-const users: Pick<UserApi, "getProfiles"> = {
-  getProfiles: async ({ userIds }) =>
-    userIds.map(
-      (id) =>
-        ({
-          id,
-          name: id === ANA ? "Ana" : "Ben",
-          email: `${id}@acme.test`,
-        }) as never,
-    ),
-};
-
-function compose({
-  peerOwners = {},
-}: {
-  peerOwners?: ConstructorParameters<typeof TraceRemovalDriver>[0]["peerOwners"];
-} = {}) {
-  const queryClient = traceQueryClientFor(ch);
-  const removals = ClickHouseTraceRemovalRepository.create(queryClient);
-  const requests = requestsTier;
-  const realStorage = ClickHouseTraceErasureStorageRepository.create(queryClient);
-  const storage: TraceErasureStorageRepository = {
-    eraseTraces: async (input) => {
-      if (failNextErase > 0) {
-        failNextErase -= 1;
-        throw new Error("ClickHouse refused the delete");
-      }
-      storageErases += 1;
-      await realStorage.eraseTraces(input);
-    },
-  };
-  const driver = new TraceRemovalDriver({
-    removals,
-    requests,
-    storage,
-    storedObjects,
-    peerOwners,
-  });
-  const removal = TraceRemovalService.create({
-    removals,
-    retention: { getRetentionDays: async () => 90 },
-    users,
-    commands: driver.commands,
-  });
-  const erasure = TraceErasureService.create({
-    removals,
-    requests,
-    projects,
-    authz,
-    users,
-    commands: driver.commands,
-    recovery: driver.recovery,
-  });
-  return { driver, removal, erasure, requests };
-}
-
-/** A peer owner whose delete fails its first `failures` deliveries; keeps each marking's owners. */
-function failingOwner({ failures }: { failures: number }) {
-  let left = failures;
-  const asked: (readonly string[] | undefined)[] = [];
-  const erase = async (marked: TraceErasureTracesMarkedEventData): Promise<void> => {
-    asked.push(marked.owners);
-    if (left <= 0) return;
-    left -= 1;
-    throw new Error("evaluation_runs refused the delete");
-  };
-  return { erase, asked };
-}
-
-async function insert(table: string, values: Record<string, unknown>[]): Promise<void> {
-  await ch.insert({
-    table,
-    values,
-    format: "JSONEachRow",
-    clickhouse_settings: {
-      async_insert: 0,
-      wait_for_async_insert: 0,
-      date_time_input_format: "best_effort",
-    },
-  });
-}
-
-/** One trace as ingestion leaves it: its summary, a span and its own event. */
-async function seedTrace({
-  projectId,
-  traceId,
-  userId = "someone-else",
-  occurredAt = Date.now(),
-}: {
-  projectId: string;
-  traceId: string;
-  userId?: string;
-  occurredAt?: number;
-}): Promise<void> {
-  const at = new Date(occurredAt).toISOString();
-  await insert("trace_summaries", [
-    {
-      ProjectionId: `proj-${nanoid()}`,
-      TenantId: projectId,
-      TraceId: traceId,
-      Version: "v1",
-      Attributes: { "langwatch.user_id": userId },
-      OccurredAt: at,
-      CreatedAt: at,
-      UpdatedAt: at,
-      ComputedInput: `Find the order for jane@acme.com (${traceId})`,
-      ComputedOutput: "Here is the order",
-      SpanCount: 1,
-      LastEventOccurredAt: at,
-    },
-  ]);
-  await insert("stored_spans", [
-    {
-      ProjectionId: `proj-${nanoid()}`,
-      TenantId: projectId,
-      TraceId: traceId,
-      SpanId: `span-${traceId}`,
-      StartTime: at,
-      EndTime: at,
-      DurationMs: 1,
-      SpanName: "llm",
-      SpanKind: 1,
-      ServiceName: "test",
-      StatusCode: 1,
-      ScopeName: "test",
-      CreatedAt: at,
-      UpdatedAt: at,
-    },
-  ]);
-  await insert("event_log", [
-    eventRow({ tenantId: projectId, aggregateType: "trace", aggregateId: traceId, occurredAt }),
-  ]);
-}
-
-function eventRow({
-  tenantId,
-  aggregateType,
-  aggregateId,
-  occurredAt,
-}: {
-  tenantId: string;
-  aggregateType: string;
-  aggregateId: string;
-  occurredAt: number;
-}) {
-  return {
-    TenantId: tenantId,
-    IdempotencyKey: `key-${nanoid()}`,
-    AggregateType: aggregateType,
-    AggregateId: aggregateId,
-    EventId: `event-${nanoid()}`,
-    EventType: `lw.test.${aggregateType}`,
-    EventVersion: "v1",
-    EventTimestamp: occurredAt,
-    EventOccurredAt: occurredAt,
-    EventPayload: "{}",
-  };
-}
-
-async function countRows({
-  table,
-  tenantId,
-  traceIds,
-}: {
-  table: string;
-  tenantId: string;
-  traceIds: string[];
-}): Promise<number> {
-  const result = await ch.query({
-    query: `SELECT count() AS n FROM ${table} WHERE TenantId = {tenantId:String} AND TraceId IN {traceIds:Array(String)}`,
-    query_params: { tenantId, traceIds },
-    format: "JSONEachRow",
-  });
-  const [row] = await result.json<{ n: string }>();
-  return Number(row?.n ?? 0);
-}
-
-async function countEvents({
-  tenantId,
-  aggregateType,
-  aggregateIds,
-}: {
-  tenantId: string;
-  aggregateType: string;
-  aggregateIds: string[];
-}): Promise<number> {
-  const result = await ch.query({
-    query: `SELECT count() AS n FROM event_log WHERE TenantId = {tenantId:String} AND AggregateType = {aggregateType:String} AND AggregateId IN {aggregateIds:Array(String)}`,
-    query_params: { tenantId, aggregateType, aggregateIds },
-    format: "JSONEachRow",
-  });
-  const [row] = await result.json<{ n: string }>();
-  return Number(row?.n ?? 0);
-}
-
-/** Meters each trace as ingestion does, under an organization of its own. */
-async function billTraces({
-  projectId,
-  traceIds,
-}: {
-  projectId: string;
-  traceIds: string[];
-}): Promise<string> {
-  const organizationId = `org-billed-${nanoid()}`;
-  const at = new Date().toISOString();
-  const keys = { OrganizationId: organizationId, TenantId: projectId };
-  await insert(
-    "billable_events",
-    traceIds.map((traceId) => ({
-      ...keys,
-      EventId: `event-${nanoid()}`,
-      EventType: "lw.obs.trace.span_received",
-      DeduplicationKey: `${projectId}:${traceId}`,
-      EventTimestamp: at,
-    })),
-  );
-  await insert(
-    "usage_trace_meter",
-    traceIds.map((TraceId) => ({ ...keys, Month: `${at.slice(0, 7)}-01`, TraceId })),
-  );
-  return organizationId;
-}
-
-/** What the invoice and the usage page count: entitlement's two meter tables. */
-async function billedUsage(organizationId: string): Promise<{ events: number; traces: number }> {
-  const count = async (query: string) => {
-    const result = await ch.query({
-      query: `${query} WHERE OrganizationId = {organizationId:String}`,
-      query_params: { organizationId },
-      format: "JSONEachRow",
-    });
-    const [row] = await result.json<{ n: string }>();
-    return Number(row?.n ?? 0);
-  };
-  return {
-    events: await count("SELECT countDistinct(DeduplicationKeyHash) AS n FROM billable_events"),
-    traces: await count("SELECT countDistinct(TenantId, TraceId) AS n FROM usage_trace_meter"),
-  };
-}
+/** Enough rounds for two steps of one request, which wait for each other, to spend every retry. */
+const ALL_RETRIES = 2 * TRACE_ERASURE_CHUNK_ATTEMPTS + 4;
 
 const trace = (name: string) => `${name}-${run}-${nanoid(6)}`;
 
-async function requestCount(): Promise<number> {
-  return (await requestsTier.findByOrganization({ organizationId: ORG, limit: 1_000 })).length;
-}
-
-const TIERS = ["postgres", "memory"] as const;
-
-describe.skipIf(!DB_URL || !clickHouseConfigured).each(TIERS)(
-  "given ACME's traces in three projects, requests kept in %s",
+describe.skipIf(!DB_URL || !testClickHouseConfigured()).each(["postgres", "memory"] as const)(
+  "given ACME's traces, requests kept in %s",
   (tier) => {
+    let ch: ClickHouseClient;
+    let prisma: PrismaClient | undefined;
+    let requests: TraceErasureRequestRepository;
+    let removals: TraceRemovalRepository;
+    let storage: TraceRemovalStorage;
+    const open: TraceRemovalHarness[] = [];
+
     beforeAll(async () => {
       ch = await startMigratedTraceClickHouse();
+      storage = new TraceRemovalStorage(ch);
+      removals = ClickHouseTraceRemovalRepository.create(traceQueryClientFor(ch));
       if (tier === "memory") {
-        requestsTier = MemoryTraceErasureRequestRepository.create();
+        requests = MemoryTraceErasureRequestRepository.create();
         return;
       }
       prisma = PrismaConnectionService.create({
@@ -375,168 +76,224 @@ describe.skipIf(!DB_URL || !clickHouseConfigured).each(TIERS)(
       }).connect(
         PrismaConfigService.create().resolve({ databaseUrl: DB_URL ?? "", log: ["error"] }),
       ).client as PrismaClient;
-      requestsTier = PrismaTraceErasureRequestRepository.create(prisma);
+      requests = PrismaTraceErasureRequestRepository.create(prisma);
+    });
+
+    afterEach(async () => {
+      await Promise.all(open.splice(0).map((harness) => harness.close()));
     });
 
     afterAll(async () => {
-      if (tier === "memory") return;
       await prisma?.traceErasureRequest.deleteMany({ where: { organizationId: ORG } });
       await prisma?.$disconnect();
     });
 
-    const asAdminEverywhere = () => {
-      removers = new Map([[ANA, new Set([SUPPORT, TRIAGE, CONTENT])]]);
-    };
+    function compose() {
+      const harness = traceRemovalHarness({
+        removals,
+        requests,
+        storage: ClickHouseTraceErasureStorageRepository.create(traceQueryClientFor(ch)),
+      });
+      open.push(harness);
+      const { commands, queue } = harness;
+      const removal = TraceRemovalService.create({
+        removals,
+        retention: { getRetentionDays: async () => 90 },
+        users: { getProfiles: async () => [] },
+        commands,
+      });
+      const admin = { projectId: SUPPORT, callerUserId: ANA };
+      const recordOf = async (requestId: string): Promise<TraceErasureRequestRecord> => {
+        const record = await requests.findById({ organizationId: ORG, requestId });
+        if (!record) throw new Error(`no record of ${requestId}`);
+        return record;
+      };
+      return {
+        ...harness,
+        recordOf,
+        archive: (traceIds: string[]) => removal.archiveTraces({ ...admin, traceIds }),
+        restore: (traceIds: string[]) => removal.restoreTraces({ ...admin, traceIds }),
+        stateOf: async (traceId: string) =>
+          (await removal.traceRemovalState({ projectId: SUPPORT, traceId })).state,
+        /** Files a request as the api does: selected traces are marked with it. */
+        deleteForever: async (traceIds: string[]): Promise<string> => {
+          const requestId = generate(TRACE_ERASURE_KSUID_RESOURCE).toString();
+          const chunks = chunkTraceIds(traceIds);
+          await commands.erasure.requestErasure.send({
+            tenantId: ORG,
+            requestId,
+            organizationId: ORG,
+            requestedByUserId: ANA,
+            reference: "DSR-2291",
+            subject: { kind: "traces", userId: null },
+            source: "drawer",
+            projectIds: [SUPPORT],
+            traceCount: traceIds.length,
+            selected: chunks.map((chunk, index) => ({
+              projectId: SUPPORT,
+              traceIds: chunk,
+              chunk: { index, count: chunks.length },
+            })),
+          });
+          return requestId;
+        },
+        /** Files a person's request, whose traces the worker marks. */
+        deletePerson: async ({
+          userId,
+          projectIds,
+          traceCount,
+        }: {
+          userId: string;
+          projectIds: string[];
+          traceCount: number;
+        }): Promise<string> => {
+          const requestId = generate(TRACE_ERASURE_KSUID_RESOURCE).toString();
+          await commands.erasure.requestErasure.send({
+            tenantId: ORG,
+            requestId,
+            organizationId: ORG,
+            requestedByUserId: ANA,
+            reference: "DSR-3001",
+            subject: { kind: "user_id", userId },
+            source: "settings",
+            projectIds,
+            traceCount,
+            selected: [],
+          });
+          return requestId;
+        },
+        retry: async (requestId: string) =>
+          harness.recovery.retryFailedChunks({
+            record: await recordOf(requestId),
+            callerUserId: ANA,
+          }),
+        /** The owners whose rows the request's events say are erased. */
+        erasedOwners: async (requestId: string): Promise<string[]> => {
+          const events = await harness.eventsOf({ organizationId: ORG, requestId });
+          return events
+            .filter((event) => event.type === "lw.trace_erasure.traces_erased")
+            .map((event) => (event.data as { owner: string }).owner);
+        },
+        settle: () => queue.drain({ rounds: ALL_RETRIES }),
+      };
+    }
+
+    async function seeded(name: string, count = 1): Promise<string[]> {
+      const traceIds = Array.from({ length: count }, () => trace(name));
+      await storage.seedTraces({ projectId: SUPPORT, traceIds });
+      return traceIds;
+    }
+
+    const inSupport = (traceIds: readonly string[]) => ({ projectId: SUPPORT, traceIds });
+    const summariesLeft = (traceIds: readonly string[]) =>
+      storage.countRows({ table: "trace_summaries", ...inSupport(traceIds) });
+    const kindsOf = (record: TraceErasureRequestRecord) =>
+      record.timeline.map((entry) => entry.kind);
 
     describe("when Ana archives three traces from the selection bar", () => {
       /** @scenario Archiving several traces from the selection bar archives each of them */
       /** @scenario Archives are not listed as erasure requests */
-      it("archives each of them and files no erasure request", async () => {
-        asAdminEverywhere();
-        const { removal, erasure } = compose();
-        const traceIds = [trace("test"), trace("test"), trace("test")];
-        for (const traceId of traceIds) await seedTrace({ projectId: SUPPORT, traceId });
-        const before = await erasure.listErasureRequests({
-          organizationId: ORG,
-          callerUserId: ANA,
-        });
+      it("hides each of them and files no erasure request", async () => {
+        const { archive, settle } = compose();
+        const traceIds = await seeded("test", 3);
+        const listed = () => requests.findByOrganization({ organizationId: ORG, limit: 1_000 });
+        const before = await listed();
 
-        const answer = await removal.archiveTraces({
-          projectId: SUPPORT,
-          traceIds,
-          callerUserId: ANA,
-        });
+        expect((await archive(traceIds)).archived).toBe(3);
+        await settle();
 
-        expect(answer.archived).toBe(3);
-        for (const traceId of traceIds) {
-          const state = await removal.traceRemovalState({ projectId: SUPPORT, traceId });
-          expect(state.state).toBe("archived");
-        }
-        const after = await erasure.listErasureRequests({ organizationId: ORG, callerUserId: ANA });
-        expect(after.requests).toEqual(before.requests);
+        expect(await storage.readable(inSupport(traceIds))).toEqual([]);
+        expect(await listed()).toEqual(before);
       });
     });
 
-    describe("when Ana archives a trace that arrived on Dec 2, 2026 in a project kept 90 days", () => {
-      /** @scenario An archived trace is answered with when it will be erased */
-      /** @scenario A link to an archived trace says when it will be erased */
-      it("answers that it is erased on Mar 2, 2027, and a link says who archived it and when", async () => {
-        asAdminEverywhere();
-        const { removal } = compose();
-        const traceId = trace("dec2");
-        await seedTrace({ projectId: SUPPORT, traceId, occurredAt: DEC_2_2026 });
+    describe("when Ana undoes an archive the worker has not written yet", () => {
+      /** @scenario Undo right after an archive keeps the trace visible */
+      it.each([
+        ["archive first", false],
+        ["restore first", true],
+      ])("keeps the trace visible when the worker runs the %s", async (_order, newestFirst) => {
+        const { archive, restore, queue, stateOf } = compose();
+        const [traceId] = (await seeded("undo")) as [string];
 
-        const answer = await removal.archiveTraces({
-          projectId: SUPPORT,
-          traceIds: [traceId],
-          callerUserId: ANA,
-        });
+        await archive([traceId]);
+        // Undo is a click of a person, later than the archive by the clock.
+        await new Promise((resolve) => setTimeout(resolve, 5));
+        expect(await restore([traceId])).toEqual({ restored: 1 });
+        await queue.drain({ newestFirst });
 
-        expect(answer.eraseAt).toBe(MAR_2_2027);
-        const state = await removal.traceRemovalState({ projectId: SUPPORT, traceId });
-        expect(state).toMatchObject({
-          state: "archived",
-          removedBy: { id: ANA, name: "Ana" },
-          eraseAt: MAR_2_2027,
-          requestId: null,
-        });
-        expect(state.removedAt).toEqual(expect.any(Number));
+        expect(await stateOf(traceId)).toBe("visible");
+        expect(await storage.readable(inSupport([traceId]))).toEqual([traceId]);
       });
     });
 
-    describe("when Ana restores a trace she archived", () => {
-      it("reads it as visible again", async () => {
-        asAdminEverywhere();
-        const { removal } = compose();
-        const traceId = trace("restore");
-        await seedTrace({ projectId: SUPPORT, traceId });
-        await removal.archiveTraces({ projectId: SUPPORT, traceIds: [traceId], callerUserId: ANA });
-
-        const answer = await removal.restoreTraces({
-          projectId: SUPPORT,
-          traceIds: [traceId],
-          callerUserId: ANA,
-        });
-
-        expect(answer.restored).toBe(1);
-        expect((await removal.traceRemovalState({ projectId: SUPPORT, traceId })).state).toBe(
-          "visible",
-        );
-      });
-    });
-
-    describe("when Ana deletes a trace forever (GDPR) with a reference", () => {
+    describe("when Ana deletes a trace forever (GDPR) and the worker has marked it", () => {
       /** @scenario Deleting a trace forever hides it at once and records an erasure request */
-      /** @scenario A link to a trace deleted forever shows only that it is gone */
       /** @scenario A trace already deleted forever cannot be restored */
-      it("hides it at once, records the request as marked, and refuses to restore it", async () => {
-        asAdminEverywhere();
-        const { removal, erasure } = compose();
-        const traceId = trace("jane");
-        await seedTrace({ projectId: SUPPORT, traceId });
+      it("hides it, records the request, and refuses to restore it", async () => {
+        const { deleteForever, queue, recordOf, restore, stateOf, faults } = compose();
+        const [traceId] = (await seeded("jane")) as [string];
+        faults.storageErase = 1;
 
-        const filed = await erasure.requestTraceErasure({
-          projectId: SUPPORT,
-          traceIds: [traceId],
-          reference: "DSR-2291",
-          source: "drawer",
-          callerUserId: ANA,
-        });
+        const requestId = await deleteForever([traceId]);
+        await queue.drain();
 
-        expect(filed.traceCount).toBe(1);
-        const state = await removal.traceRemovalState({ projectId: SUPPORT, traceId });
-        expect(state).toMatchObject({
-          state: "deleted",
-          eraseAt: null,
-          requestId: filed.requestId,
-        });
-        const record = await erasure.getErasureRequest({
-          organizationId: ORG,
-          requestId: filed.requestId,
-          callerUserId: ANA,
-        });
-        expect(record).toMatchObject({
+        expect(await summariesLeft([traceId])).toBe(1);
+        expect(await storage.readable(inSupport([traceId]))).toEqual([]);
+        expect(await stateOf(traceId)).toBe("deleted");
+        expect(await recordOf(requestId)).toMatchObject({
           traceCount: 1,
           reference: "DSR-2291",
-          status: "marked",
-          requestedBy: { id: ANA, name: "Ana", email: `${ANA}@acme.test` },
-          subject: { kind: "traces", userId: null, source: "drawer" },
-          projects: [{ id: SUPPORT, name: "support-agent" }],
+          requestedByUserId: ANA,
+          projectIds: [SUPPORT],
         });
-        await expect(
-          removal.restoreTraces({ projectId: SUPPORT, traceIds: [traceId], callerUserId: ANA }),
-        ).rejects.toMatchObject({ code: "trace_deleted" });
+        await expect(restore([traceId])).rejects.toMatchObject({ code: "trace_deleted" });
+      });
+    });
+
+    describe("when a restore is handled after the trace was deleted forever", () => {
+      /** @scenario A restore handled after a delete never brings the trace back */
+      it("stays hidden and deleted, also once ClickHouse merged its rows", async () => {
+        const { archive, deleteForever, restore, settle, queue, stateOf, faults } = compose();
+        const [traceId] = (await seeded("raced")) as [string];
+        await archive([traceId]);
+        await settle();
+        faults.storageErase = ALL_RETRIES;
+
+        // The mark is still queued, so the restore reads an archived trace and is accepted.
+        await deleteForever([traceId]);
+        await new Promise((resolve) => setTimeout(resolve, 5));
+        expect(await restore([traceId])).toEqual({ restored: 1 });
+        await queue.drain();
+
+        for (const merge of [async () => {}, () => storage.mergeRemovals()]) {
+          await merge();
+          expect(await stateOf(traceId)).toBe("deleted");
+          expect(await storage.readable(inSupport([traceId]))).toEqual([]);
+          expect(
+            await removals.findErasedTraceIds({ tenantId: SUPPORT, traceIds: [traceId] }),
+          ).toEqual(new Set([traceId]));
+        }
+        expect(await archive([traceId])).toEqual({ archived: 0, eraseAt: null });
       });
     });
 
     describe("when Ana archives 3 of the month's 10 traces and deletes 2 forever (GDPR)", () => {
       /** @scenario Removed traces stay on usage and the invoice */
       it("still counts all 10 traces on both billing meters after the erase", async () => {
-        asAdminEverywhere();
-        const { removal, erasure, driver } = compose();
-        const traceIds = Array.from({ length: 10 }, () => trace("billed"));
-        for (const traceId of traceIds) await seedTrace({ projectId: SUPPORT, traceId });
-        const organizationId = await billTraces({ projectId: SUPPORT, traceIds });
-        expect(await billedUsage(organizationId)).toEqual({ events: 10, traces: 10 });
+        const { archive, deleteForever, settle } = compose();
+        const traceIds = await seeded("billed", 10);
+        const organizationId = await storage.billTraces(inSupport(traceIds));
+        expect(await storage.billedUsage(organizationId)).toEqual({ events: 10, traces: 10 });
         const deleted = traceIds.slice(3, 5);
 
-        await removal.archiveTraces({
-          projectId: SUPPORT,
-          traceIds: traceIds.slice(0, 3),
-          callerUserId: ANA,
-        });
-        await erasure.requestTraceErasure({
-          projectId: SUPPORT,
-          traceIds: deleted,
-          source: "table",
-          callerUserId: ANA,
-        });
-        await driver.drain({ rounds: 3 });
+        await archive(traceIds.slice(0, 3));
+        await deleteForever(deleted);
+        await settle();
 
-        const left = { table: "trace_summaries", tenantId: SUPPORT };
-        expect(await countRows({ ...left, traceIds: deleted })).toBe(0);
-        expect(await countRows({ ...left, traceIds })).toBe(8);
-        expect(await billedUsage(organizationId)).toEqual({ events: 10, traces: 10 });
+        expect(await summariesLeft(deleted)).toBe(0);
+        expect(await summariesLeft(traceIds)).toBe(8);
+        expect(await storage.billedUsage(organizationId)).toEqual({ events: 10, traces: 10 });
       });
     });
 
@@ -544,62 +301,35 @@ describe.skipIf(!DB_URL || !clickHouseConfigured).each(TIERS)(
       /** @scenario The background job erases the trace's rows from storage */
       /** @scenario The erasure moves through its statuses in order */
       it("erases the trace's rows and events, keeps the rest, and finishes as done", async () => {
-        asAdminEverywhere();
-        const { erasure, driver } = compose();
-        const traceId = trace("erase");
-        const kept = trace("kept");
-        await seedTrace({ projectId: SUPPORT, traceId });
-        await seedTrace({ projectId: SUPPORT, traceId: kept });
-        const projectEvents = () =>
-          countEvents({
-            tenantId: SUPPORT,
-            aggregateType: "trace_project",
-            aggregateIds: [SUPPORT],
-          });
-        const projectEventsBefore = await projectEvents();
-        // The project's usage milestones and the request's own record live on other aggregates.
-        await insert("event_log", [
-          eventRow({
-            tenantId: SUPPORT,
-            aggregateType: "trace_project",
-            aggregateId: SUPPORT,
-            occurredAt: Date.now(),
-          }),
-        ]);
+        const { deleteForever, settle, recordOf, erasedOwners } = compose();
+        const [traceId, kept] = (await seeded("erase", 2)) as [string, string];
+        // The project's usage milestones live on another aggregate of the same log.
+        const milestones = { aggregateType: "trace_project", aggregateIds: [SUPPORT] };
+        await storage.seedEvents({ tenantId: SUPPORT, ...milestones });
+        const milestonesBefore = await storage.countEvents({ tenantId: SUPPORT, ...milestones });
 
-        const filed = await erasure.requestTraceErasure({
-          projectId: SUPPORT,
-          traceIds: [traceId],
-          source: "table",
-          callerUserId: ANA,
-        });
-        await driver.drain({ rounds: 3 });
+        const requestId = await deleteForever([traceId]);
+        await settle();
 
-        for (const table of ["trace_summaries", "stored_spans"]) {
-          expect(await countRows({ table, tenantId: SUPPORT, traceIds: [traceId] })).toBe(0);
-          expect(await countRows({ table, tenantId: SUPPORT, traceIds: [kept] })).toBe(1);
+        for (const table of ["trace_summaries", "stored_spans"] as const) {
+          expect(await storage.countRows({ table, ...inSupport([traceId]) })).toBe(0);
+          expect(await storage.countRows({ table, ...inSupport([kept]) })).toBe(1);
         }
-        const traceEvents = (ids: string[]) =>
-          countEvents({ tenantId: SUPPORT, aggregateType: "trace", aggregateIds: ids });
+        const traceEvents = (aggregateIds: string[]) =>
+          storage.countEvents({ tenantId: SUPPORT, aggregateType: "trace", aggregateIds });
         expect(await traceEvents([traceId])).toBe(0);
         expect(await traceEvents([kept])).toBe(1);
-        expect(await projectEvents()).toBe(projectEventsBefore + 1);
-        const statuses = driver.events.map((event) => event.type);
-        expect(statuses.indexOf("lw.trace_erasure.traces_marked")).toBeLessThan(
-          statuses.indexOf("lw.trace_erasure.erasing_started"),
+        expect(await storage.countEvents({ tenantId: SUPPORT, ...milestones })).toBe(
+          milestonesBefore,
         );
-        expect(statuses.indexOf("lw.trace_erasure.erasing_started")).toBeLessThan(
-          statuses.indexOf("lw.trace_erasure.completed"),
-        );
-        const record = await erasure.getErasureRequest({
-          organizationId: ORG,
-          requestId: filed.requestId,
-          callerUserId: ANA,
+        expect(new Set(await erasedOwners(requestId))).toEqual(new Set(TRACE_ERASURE_OWNERS));
+        const record = await recordOf(requestId);
+        expect(record).toMatchObject({
+          status: "done",
+          erasedTraceCount: 1,
+          finishedAt: expect.any(Number),
         });
-        expect(record.status).toBe("done");
-        expect(record.finishedAt).toEqual(expect.any(Number));
-        expect(record.progressPercent).toBe(100);
-        expect(record.timeline.map((entry) => entry.kind)).toEqual([
+        expect(kindsOf(record)).toEqual([
           "requested",
           "marked",
           "erasing_started",
@@ -612,42 +342,23 @@ describe.skipIf(!DB_URL || !clickHouseConfigured).each(TIERS)(
     describe("when the storage delete fails once", () => {
       /** @scenario A failed erasure is retried and never reported done */
       it("stays unfinished after the failure and is done only after the retry erased it", async () => {
-        asAdminEverywhere();
-        const { erasure, driver } = compose();
-        const traceId = trace("retry");
-        await seedTrace({ projectId: TRIAGE, traceId });
-        failNextErase = 1;
+        const { deleteForever, queue, recordOf, faults, settle } = compose();
+        const traceIds = await seeded("retry");
+        faults.storageErase = 1;
 
-        const filed = await erasure.requestTraceErasure({
-          projectId: TRIAGE,
-          traceIds: [traceId],
-          source: "drawer",
-          callerUserId: ANA,
-        });
-        await driver.drain({ rounds: 1 });
+        const requestId = await deleteForever(traceIds);
+        await queue.drain();
 
-        expect(driver.failures.map((failure) => failure.job)).toContain("eraseMarkedTraces");
-        const failed = await erasure.getErasureRequest({
-          organizationId: ORG,
-          requestId: filed.requestId,
-          callerUserId: ANA,
-        });
-        expect(failed.status).not.toBe("done");
-        expect(
-          await countRows({ table: "trace_summaries", tenantId: TRIAGE, traceIds: [traceId] }),
-        ).toBe(1);
+        expect(queue.failures.map(({ error }) => String(error))).toContain(
+          "Error: ClickHouse refused the delete",
+        );
+        expect((await recordOf(requestId)).status).toBe("erasing");
+        expect(await summariesLeft(traceIds)).toBe(1);
 
-        await driver.drain({ rounds: 3 });
+        await settle();
 
-        const done = await erasure.getErasureRequest({
-          organizationId: ORG,
-          requestId: filed.requestId,
-          callerUserId: ANA,
-        });
-        expect(done.status).toBe("done");
-        expect(
-          await countRows({ table: "trace_summaries", tenantId: TRIAGE, traceIds: [traceId] }),
-        ).toBe(0);
+        expect((await recordOf(requestId)).status).toBe("done");
+        expect(await summariesLeft(traceIds)).toBe(0);
       });
     });
 
@@ -655,50 +366,27 @@ describe.skipIf(!DB_URL || !clickHouseConfigured).each(TIERS)(
       /** @scenario Deleting forever also erases the traces' stored media */
       /** @scenario The request is done only when every owner erased every chunk */
       it("stays erasing with trace's part recorded, and is done once the media are erased", async () => {
-        asAdminEverywhere();
-        const { erasure, driver } = compose();
-        const traceId = trace("media");
-        await seedTrace({ projectId: CONTENT, traceId });
-        failNextMediaErase = 1;
+        const { deleteForever, queue, recordOf, media, erasedOwners, settle } = compose();
+        const [traceId, kept] = (await seeded("media", 2)) as [string, string];
+        const own = { projectId: SUPPORT, objectId: `own-${traceId}` };
+        const shared = { projectId: SUPPORT, objectId: `shared-${traceId}` };
+        await media.storePicture({ ...own, traceIds: [traceId] });
+        await media.storePicture({ ...shared, traceIds: [traceId, kept] });
+        media.refuseDeletes(1);
 
-        const filed = await erasure.requestTraceErasure({
-          projectId: CONTENT,
-          traceIds: [traceId],
-          source: "drawer",
-          callerUserId: ANA,
-        });
-        await driver.drain({ rounds: 1 });
+        const requestId = await deleteForever([traceId]);
+        await queue.drain();
 
-        const erasedBy = () =>
-          driver.events
-            .filter((event) => event.type === "lw.trace_erasure.traces_erased")
-            .map((event) => (event.data as { owner: string }).owner);
-        expect(erasedBy()).toContain("trace");
-        expect(erasedBy()).not.toContain("stored-object");
-        const waiting = await erasure.getErasureRequest({
-          organizationId: ORG,
-          requestId: filed.requestId,
-          callerUserId: ANA,
-        });
-        expect(waiting.status).toBe("erasing");
-        expect(
-          await countRows({ table: "trace_summaries", tenantId: CONTENT, traceIds: [traceId] }),
-        ).toBe(0);
+        expect(await erasedOwners(requestId)).toContain("trace");
+        expect(await erasedOwners(requestId)).not.toContain("stored-object");
+        expect((await recordOf(requestId)).status).toBe("erasing");
+        expect(await summariesLeft([traceId])).toBe(0);
 
-        await driver.drain({ rounds: 3 });
+        await settle();
 
-        expect(erasedMedia).toContainEqual({
-          projectId: CONTENT,
-          ownerKind: "trace",
-          ownerIds: [traceId],
-        });
-        expect(new Set(erasedBy())).toEqual(new Set(TRACE_ERASURE_OWNERS));
-        const done = await erasure.getErasureRequest({
-          organizationId: ORG,
-          requestId: filed.requestId,
-          callerUserId: ANA,
-        });
-        expect(done.status).toBe("done");
+        expect(await media.holdsBytes(own)).toBe(false);
+        expect(await media.holdsBytes(shared)).toBe(true);
+        expect((await recordOf(requestId)).status).toBe("done");
       });
     });
 
@@ -706,58 +394,36 @@ describe.skipIf(!DB_URL || !clickHouseConfigured).each(TIERS)(
       /** @scenario An owner that keeps failing marks the request failed, naming the owner */
       /** @scenario Retrying a request failed by one owner asks only that owner again */
       it("reads failed naming evaluation, and a retry asks evaluation alone and finishes", async () => {
-        asAdminEverywhere();
-        const evaluation = failingOwner({ failures: TRACE_ERASURE_CHUNK_ATTEMPTS });
-        const { erasure, driver, requests } = compose({
-          peerOwners: { evaluation: evaluation.erase },
-        });
-        const traceId = trace("evaluation-stuck");
-        await seedTrace({ projectId: CONTENT, traceId });
+        const harness = compose();
+        const { deleteForever, recordOf, faults, settle, retry, queue } = harness;
+        const traceIds = await seeded("evaluation-stuck");
+        faults.owners.evaluation = TRACE_ERASURE_CHUNK_ATTEMPTS;
 
-        const filed = await erasure.requestTraceErasure({
-          projectId: CONTENT,
-          traceIds: [traceId],
-          source: "drawer",
-          callerUserId: ANA,
-        });
-        await driver.drain({ rounds: TRACE_ERASURE_CHUNK_ATTEMPTS + 2 });
+        const requestId = await deleteForever(traceIds);
+        await settle();
 
-        expect(driver.pendingJobs).toBe(0);
-        const failed = await erasure.getErasureRequest({
-          organizationId: ORG,
-          requestId: filed.requestId,
-          callerUserId: ANA,
-        });
+        expect(queue.stagedCount).toBe(0);
+        const failed = await recordOf(requestId);
         expect(failed.status).toBe("failed");
         expect(failed.timeline.at(-1)).toMatchObject({
           kind: "failed",
-          projectId: CONTENT,
-          detail: "evaluation_runs refused the delete",
+          projectId: SUPPORT,
+          owner: "evaluation",
+          detail: "evaluation refused the delete",
         });
-        const record = await requests.findById({ organizationId: ORG, requestId: filed.requestId });
-        const chunk = record?.progress[CONTENT]?.chunks["0"];
+        const chunk = failed.progress[SUPPORT]?.chunks["0"];
         expect(chunk?.failure?.owners).toEqual(["evaluation"]);
         expect(new Set(chunk?.erasedBy)).toEqual(
           new Set(TRACE_ERASURE_OWNERS.filter((owner) => owner !== "evaluation")),
         );
-        const trailBefore = { storage: storageErases, media: erasedMedia.length };
+        const asked = harness.askedOwners.length;
 
-        const retried = await erasure.retryErasureRequest({
-          organizationId: ORG,
-          requestId: filed.requestId,
-          callerUserId: ANA,
-        });
-        expect(retried.retriedChunkCount).toBe(1);
-        await driver.drain({ rounds: 3 });
+        expect((await retry(requestId)).retriedChunkCount).toBe(1);
+        await settle();
 
-        expect(evaluation.asked.at(-1)).toEqual(["evaluation"]);
-        expect({ storage: storageErases, media: erasedMedia.length }).toEqual(trailBefore);
-        const done = await erasure.getErasureRequest({
-          organizationId: ORG,
-          requestId: filed.requestId,
-          callerUserId: ANA,
-        });
-        expect(done.status).toBe("done");
+        expect(harness.askedOwners.slice(asked)).toEqual(["evaluation"]);
+        expect(harness.erasedByTrace).toEqual([traceIds]);
+        expect((await recordOf(requestId)).status).toBe("done");
       });
     });
 
@@ -765,57 +431,31 @@ describe.skipIf(!DB_URL || !clickHouseConfigured).each(TIERS)(
       /** @scenario An erasure whose retries run out reads Failed */
       /** @scenario Retrying a failed erasure marks its failed traces again and finishes it */
       it("records the request failed, then a retry erases the traces and finishes it", async () => {
-        asAdminEverywhere();
-        const { erasure, driver } = compose();
-        const traceId = trace("stuck");
-        await seedTrace({ projectId: CONTENT, traceId });
-        failNextErase = TRACE_ERASURE_CHUNK_ATTEMPTS;
+        const { deleteForever, recordOf, faults, settle, retry, queue } = compose();
+        const traceIds = await seeded("stuck");
+        faults.storageErase = TRACE_ERASURE_CHUNK_ATTEMPTS;
 
-        const filed = await erasure.requestTraceErasure({
-          projectId: CONTENT,
-          traceIds: [traceId],
-          source: "drawer",
-          callerUserId: ANA,
-        });
-        await driver.drain({ rounds: TRACE_ERASURE_CHUNK_ATTEMPTS + 2 });
+        const requestId = await deleteForever(traceIds);
+        await settle();
 
-        expect(driver.pendingJobs).toBe(0);
-        const failed = await erasure.getErasureRequest({
-          organizationId: ORG,
-          requestId: filed.requestId,
-          callerUserId: ANA,
-        });
+        expect(queue.stagedCount).toBe(0);
+        const failed = await recordOf(requestId);
         expect(failed.status).toBe("failed");
         expect(failed.timeline.at(-1)).toMatchObject({
           kind: "failed",
-          projectId: CONTENT,
+          projectId: SUPPORT,
           detail: "ClickHouse refused the delete",
         });
-        expect(
-          await countRows({ table: "trace_summaries", tenantId: CONTENT, traceIds: [traceId] }),
-        ).toBe(1);
+        expect(await summariesLeft(traceIds)).toBe(1);
+        expect(await storage.readable(inSupport(traceIds))).toEqual([]);
 
-        const retried = await erasure.retryErasureRequest({
-          organizationId: ORG,
-          requestId: filed.requestId,
-          callerUserId: ANA,
-        });
-        expect(retried.retriedChunkCount).toBe(1);
-        const again = await erasure.retryErasureRequest({
-          organizationId: ORG,
-          requestId: filed.requestId,
-          callerUserId: ANA,
-        });
-        expect(again.retriedChunkCount).toBe(0);
-        await driver.drain({ rounds: 3 });
+        expect((await retry(requestId)).retriedChunkCount).toBe(1);
+        await queue.drain();
+        expect((await retry(requestId)).retriedChunkCount).toBe(0);
+        await settle();
 
-        const done = await erasure.getErasureRequest({
-          organizationId: ORG,
-          requestId: filed.requestId,
-          callerUserId: ANA,
-        });
-        expect(done.status).toBe("done");
-        expect(done.timeline.map((entry) => entry.kind)).toEqual([
+        const done = await recordOf(requestId);
+        expect(kindsOf(done)).toEqual([
           "requested",
           "marked",
           "erasing_started",
@@ -824,262 +464,147 @@ describe.skipIf(!DB_URL || !clickHouseConfigured).each(TIERS)(
           "project_erased",
           "done",
         ]);
-        expect(
-          await countRows({ table: "trace_summaries", tenantId: CONTENT, traceIds: [traceId] }),
-        ).toBe(0);
+        expect(await summariesLeft(traceIds)).toBe(0);
       });
     });
 
-    describe("given traces with one user ID in support-agent and triage", () => {
-      const userId = `Cust_${run}_${tier}`;
-      const supportTraces = [trace("u"), trace("u"), trace("u")];
-      const triageTraces = [trace("u"), trace("u")];
+    describe("given a person with more traces than one page in support-agent and one in triage", () => {
+      const supportCount = TRACE_REMOVAL_EVENT_CHUNK_SIZE + 2;
 
-      beforeAll(async () => {
-        for (const traceId of supportTraces)
-          await seedTrace({ projectId: SUPPORT, traceId, userId });
-        for (const traceId of triageTraces) await seedTrace({ projectId: TRIAGE, traceId, userId });
-      });
-
-      /** @scenario Finding a person's traces counts them per project before anything happens */
-      it("counts them per project, listing every project, and hides nothing", async () => {
-        asAdminEverywhere();
-        const { erasure, removal } = compose();
-
-        const found = await erasure.listTracesByUser({
-          organizationId: ORG,
+      async function seedPerson() {
+        const userId = `Cust_${nanoid(6)}`;
+        const support = Array.from({ length: supportCount }, () => trace("person"));
+        const triage = trace("person");
+        await storage.seedTraces({ projectId: SUPPORT, traceIds: support, userId });
+        await storage.seedTraces({ projectId: TRIAGE, traceIds: [triage], userId });
+        const filing = {
           userId,
-          callerUserId: ANA,
-        });
+          projectIds: [SUPPORT, TRIAGE],
+          traceCount: supportCount + 1,
+        };
+        return { filing, support, triage };
+      }
+      const hiddenInSupport = async (support: string[]) =>
+        support.length - (await storage.readable(inSupport(support))).length;
 
-        expect(found.total).toBe(5);
-        expect(found.projects).toEqual([
-          { projectId: SUPPORT, projectName: "support-agent", count: 3 },
-          { projectId: TRIAGE, projectName: "triage", count: 2 },
-          { projectId: CONTENT, projectName: "content", count: 0 },
-        ]);
-        const [first] = supportTraces;
-        expect(
-          (await removal.traceRemovalState({ projectId: SUPPORT, traceId: first! })).state,
-        ).toBe("visible");
-      });
-
-      /** @scenario Projects the requester cannot remove traces from are left out */
-      it("leaves out the projects where Ana is only a member", async () => {
-        removers = new Map([[ANA, new Set([SUPPORT])]]);
-        const { erasure, removal } = compose();
-        const partialUser = `${userId}-partial`;
-        const supportTrace = trace("p");
-        const triageTrace = trace("p");
-        await seedTrace({ projectId: SUPPORT, traceId: supportTrace, userId: partialUser });
-        await seedTrace({ projectId: TRIAGE, traceId: triageTrace, userId: partialUser });
-
-        const found = await erasure.listTracesByUser({
-          organizationId: ORG,
-          userId: partialUser,
-          callerUserId: ANA,
-        });
-        const filed = await erasure.requestUserErasure({
-          organizationId: ORG,
-          userId: partialUser,
-          callerUserId: ANA,
-        });
-
-        expect(found.projects.map((project) => project.projectId)).toEqual([SUPPORT]);
-        expect(filed.traceCount).toBe(1);
-        expect(
-          (await removal.traceRemovalState({ projectId: SUPPORT, traceId: supportTrace })).state,
-        ).toBe("deleted");
-        expect(
-          (await removal.traceRemovalState({ projectId: TRIAGE, traceId: triageTrace })).state,
-        ).toBe("visible");
-      });
-
-      /** @scenario Erasing a person covers every project in the organization by default */
+      /** @scenario A person's traces are marked by the worker, page by page */
       /** @scenario The erasure record keeps the user ID as typed and no trace content */
-      it("hides every trace with that user ID in both projects and records one request", async () => {
-        asAdminEverywhere();
-        const { erasure, removal } = compose();
+      it("marks and erases every page of both projects under one request", async () => {
+        const { deletePerson, settle, recordOf } = compose();
+        const { filing, support, triage } = await seedPerson();
 
-        const filed = await erasure.requestUserErasure({
-          organizationId: ORG,
-          userId,
-          reference: "DSR-3001",
-          callerUserId: ANA,
-        });
+        const requestId = await deletePerson(filing);
+        await settle();
 
-        expect(filed.traceCount).toBe(5);
-        for (const traceId of supportTraces) {
-          expect((await removal.traceRemovalState({ projectId: SUPPORT, traceId })).state).toBe(
-            "deleted",
-          );
-        }
-        for (const traceId of triageTraces) {
-          expect((await removal.traceRemovalState({ projectId: TRIAGE, traceId })).state).toBe(
-            "deleted",
-          );
-        }
-        const record = await erasure.getErasureRequest({
-          organizationId: ORG,
-          requestId: filed.requestId,
-          callerUserId: ANA,
-        });
+        const record = await recordOf(requestId);
         expect(record).toMatchObject({
-          subject: { kind: "user_id", userId, source: "settings" },
-          traceCount: 5,
-          requestedBy: { id: ANA },
-          reference: "DSR-3001",
+          status: "done",
+          subjectUserId: filing.userId,
+          traceCount: supportCount + 1,
+          erasedTraceCount: supportCount + 1,
         });
-        expect(record.projects.map((project) => project.name).toSorted()).toEqual([
-          "support-agent",
-          "triage",
-        ]);
-        expect(record.timeline.map((entry) => entry.kind)).toEqual(["requested", "marked"]);
-        const stored = await requestsTier.findById({
-          organizationId: ORG,
-          requestId: filed.requestId,
-        });
+        expect(kindsOf(record)).toContain("marked");
+        expect(kindsOf(record).at(0)).toBe("requested");
+        expect(kindsOf(record).at(-1)).toBe("done");
+        expect(await summariesLeft(support)).toBe(0);
         expect(
-          JSON.stringify(stored, (_key, value) =>
+          await storage.countRows({
+            table: "trace_summaries",
+            projectId: TRIAGE,
+            traceIds: [triage],
+          }),
+        ).toBe(0);
+        expect(
+          JSON.stringify(record, (_key, value) =>
             typeof value === "bigint" ? String(value) : value,
           ),
         ).not.toMatch(/jane@acme\.com|Here is the order|span-/);
-      });
+      }, 60_000);
 
+      /** @scenario Marking that stops part way goes on from the page it stopped at */
+      it("goes on from the failed page on its next delivery", async () => {
+        const { deletePerson, settle, queue, recordOf, faults } = compose();
+        const { filing, support } = await seedPerson();
+        faults.userPage = 1;
+
+        const requestId = await deletePerson(filing);
+        await queue.drain();
+
+        expect(await hiddenInSupport(support)).toBe(TRACE_REMOVAL_EVENT_CHUNK_SIZE);
+        expect((await recordOf(requestId)).status).not.toBe("done");
+
+        await settle();
+
+        expect(await hiddenInSupport(support)).toBe(supportCount);
+        expect((await recordOf(requestId)).status).toBe("done");
+      }, 60_000);
+
+      /** @scenario Marking that keeps failing reads Failed, and Retry marks the rest */
+      it("reads failed once its retries are spent, and a retry marks and erases the rest", async () => {
+        const { deletePerson, settle, recordOf, faults, retry, queue } = compose();
+        const { filing, support } = await seedPerson();
+        // Both projects read a second page, and each must fail every time.
+        faults.userPage = 2 * TRACE_ERASURE_CHUNK_ATTEMPTS;
+
+        const requestId = await deletePerson(filing);
+        await settle();
+
+        expect(queue.stagedCount).toBe(0);
+        const failed = await recordOf(requestId);
+        expect(failed.status).toBe("failed");
+        expect(failed.timeline.at(-1)).toMatchObject({
+          kind: "failed",
+          owner: "marking",
+          detail: "ClickHouse refused the read",
+        });
+        expect(await storage.readable(inSupport(support))).toHaveLength(2);
+
+        expect((await retry(requestId)).retriedChunkCount).toBe(2);
+        await settle();
+
+        expect(await summariesLeft(support)).toBe(0);
+        const done = await recordOf(requestId);
+        expect(done).toMatchObject({ status: "done", traceCount: supportCount + 1 });
+      }, 60_000);
+    });
+
+    describe("given a project whose last trace of the person left before marking began", () => {
+      /** @scenario A person's traces are marked by the worker, page by page */
+      it("finishes with the traces the other project holds", async () => {
+        const { deletePerson, settle, recordOf } = compose();
+        const userId = `Cust_${nanoid(6)}`;
+        const traceIds = [trace("alone")];
+        await storage.seedTraces({ projectId: SUPPORT, traceIds, userId });
+
+        const requestId = await deletePerson({
+          userId,
+          projectIds: [SUPPORT, TRIAGE],
+          traceCount: 2,
+        });
+        await settle();
+
+        expect(await recordOf(requestId)).toMatchObject({ status: "done", traceCount: 1 });
+        expect(await summariesLeft(traceIds)).toBe(0);
+      });
+    });
+
+    describe("given a finished erasure request for a person", () => {
       /** @scenario Traces that arrive later with the same user ID are kept */
-      it("keeps a trace that arrives with that user ID after the request finished", async () => {
-        asAdminEverywhere();
-        const { erasure, removal, driver } = compose();
-        const laterUser = `${userId}-later`;
-        const erased = trace("before");
-        await seedTrace({ projectId: SUPPORT, traceId: erased, userId: laterUser });
-        const filed = await erasure.requestUserErasure({
-          organizationId: ORG,
-          userId: laterUser,
-          callerUserId: ANA,
-        });
-        await driver.drain({ rounds: 3 });
-        const finished = await erasure.getErasureRequest({
-          organizationId: ORG,
-          requestId: filed.requestId,
-          callerUserId: ANA,
-        });
-        expect(finished.status).toBe("done");
+      it("keeps a trace that arrives with that user ID afterwards", async () => {
+        const { deletePerson, settle, recordOf } = compose();
+        const userId = `Cust_${nanoid(6)}`;
+        await storage.seedTraces({ projectId: SUPPORT, traceIds: [trace("before")], userId });
+        const requestId = await deletePerson({ userId, projectIds: [SUPPORT], traceCount: 1 });
+        await settle();
+        expect((await recordOf(requestId)).status).toBe("done");
 
         const arrived = trace("after");
-        await seedTrace({ projectId: SUPPORT, traceId: arrived, userId: laterUser });
+        await storage.seedTraces({ projectId: SUPPORT, traceIds: [arrived], userId });
+        await settle();
 
-        expect(
-          (await removal.traceRemovalState({ projectId: SUPPORT, traceId: arrived })).state,
-        ).toBe("visible");
-        expect(
-          await countRows({ table: "trace_summaries", tenantId: SUPPORT, traceIds: [arrived] }),
-        ).toBe(1);
-        const found = await erasure.listTracesByUser({
-          organizationId: ORG,
-          userId: laterUser,
-          callerUserId: ANA,
-        });
-        expect(found.total).toBe(1);
-      });
-    });
-
-    describe("given two erasure requests and one archive", () => {
-      /** @scenario The request history lists only GDPR erasure requests, newest first */
-      it("lists the two requests, newest first", async () => {
-        asAdminEverywhere();
-        const { erasure, removal } = compose();
-        const [first, second, archived] = [trace("h"), trace("h"), trace("h")];
-        for (const traceId of [first!, second!, archived!]) {
-          await seedTrace({ projectId: CONTENT, traceId });
-        }
-
-        const older = await erasure.requestTraceErasure({
-          projectId: CONTENT,
-          traceIds: [first!],
-          source: "drawer",
-          callerUserId: ANA,
-        });
-        await new Promise((resolve) => setTimeout(resolve, 20));
-        const newer = await erasure.requestTraceErasure({
-          projectId: CONTENT,
-          traceIds: [second!],
-          source: "drawer",
-          callerUserId: ANA,
-        });
-        await removal.archiveTraces({
-          projectId: CONTENT,
-          traceIds: [archived!],
-          callerUserId: ANA,
-        });
-
-        const { requests } = await erasure.listErasureRequests({
-          organizationId: ORG,
-          callerUserId: ANA,
-        });
-        const ids = requests.map((request) => request.id);
-        expect(ids.indexOf(newer.requestId)).toBeLessThan(ids.indexOf(older.requestId));
-        expect(ids.indexOf(older.requestId)).toBeGreaterThanOrEqual(0);
-        for (const request of requests) {
-          expect(request.subject.kind === "traces" || request.subject.kind === "user_id").toBe(
-            true,
-          );
-        }
-        expect(
-          requests.every(
-            (request, index) =>
-              index === 0 || request.requestedAt <= requests[index - 1]!.requestedAt,
-          ),
-        ).toBe(true);
-      });
-    });
-
-    describe("given Ben, who holds traces:delete in no project", () => {
-      /** @scenario A member does not see the request history */
-      it("is refused the history as forbidden", async () => {
-        asAdminEverywhere();
-        const { erasure } = compose();
-
-        await expect(
-          erasure.listErasureRequests({ organizationId: ORG, callerUserId: BEN }),
-        ).rejects.toMatchObject({ code: "forbidden" });
-      });
-
-      /** @scenario A requester who can remove traces in no project is refused */
-      it("is refused a person's trace count and erasure as forbidden, filing nothing", async () => {
-        asAdminEverywhere();
-        const { erasure } = compose();
-        const before = await requestCount();
-
-        await expect(
-          erasure.listTracesByUser({ organizationId: ORG, userId: "cust_8812", callerUserId: BEN }),
-        ).rejects.toMatchObject({ code: "forbidden" });
-        await expect(
-          erasure.requestUserErasure({
-            organizationId: ORG,
-            userId: "cust_8812",
-            callerUserId: BEN,
-          }),
-        ).rejects.toMatchObject({ code: "forbidden" });
-        expect(await requestCount()).toBe(before);
-      });
-    });
-
-    describe("given no trace carries user ID cust_0000", () => {
-      /** @scenario A person with no traces files nothing */
-      it("refuses because no trace matches and records no request", async () => {
-        asAdminEverywhere();
-        const { erasure } = compose();
-        const before = await requestCount();
-
-        await expect(
-          erasure.requestUserErasure({
-            organizationId: ORG,
-            userId: `cust_0000_${run}`,
-            callerUserId: ANA,
-          }),
-        ).rejects.toMatchObject({ code: "no_matching_traces" });
-        expect(await requestCount()).toBe(before);
+        expect(await storage.readable(inSupport([arrived]))).toEqual([arrived]);
+        const [found] = await removals.countByUserId({ tenantIds: [SUPPORT], userId });
+        expect(found?.count).toBe(1);
       });
     });
   },

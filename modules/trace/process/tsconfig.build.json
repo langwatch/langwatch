@@ -198,6 +198,7 @@
         "@langwatch/monitor-contract",
         "@langwatch/notification-process",
         "@langwatch/redaction",
+        "@langwatch/stored-object-process",
         "@langwatch/test-harness",
         "@langwatch/user-process"
       ]
