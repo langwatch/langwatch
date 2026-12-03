@@ -1,0 +1,229 @@
+/**
+ * OpenTelemetry's `gen_ai.evaluation.result`, sent as an exporter sends it, read back as the
+ * trace's evaluation. The worker is booted wholly live over the test Postgres, Redis and
+ * ClickHouse (§7); exports go in through the receivers behind the OTLP doors.
+ * @vitest-environment node
+ * @see modules/evaluation/specs/otel-evaluation-result.feature
+ */
+import { randomBytes } from "node:crypto";
+
+import { EvaluationApi } from "@langwatch/evaluation-contract";
+import { generate } from "@langwatch/ksuid";
+import { LogApi } from "@langwatch/log-contract";
+import { OrganizationApi } from "@langwatch/organization-contract";
+import { parseOtlpTraces } from "@langwatch/otlp";
+import { ProjectApi } from "@langwatch/project-contract";
+import { TraceApi } from "@langwatch/trace-contract";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+
+import { bootLiveWorker, liveStoresConfigured, type LiveWorker } from "./worker-live.fixture.ts";
+
+/** Its own Redis database keeps this worker's jobs from every other test process. */
+const REDIS_DB_INDEX = "11";
+
+const EVENT_NAME = "gen_ai.evaluation.result";
+
+const RESULT_ATTRIBUTES = [
+  { key: "gen_ai.evaluation.name", value: { stringValue: "studio.probe" } },
+  { key: "gen_ai.evaluation.score.value", value: { doubleValue: 0.5 } },
+  { key: "gen_ai.evaluation.score.label", value: { stringValue: "relevant" } },
+  { key: "gen_ai.evaluation.explanation", value: { stringValue: "It answers the question." } },
+];
+
+const EXPECTED_RUN = {
+  evaluatorName: "studio.probe",
+  status: "processed",
+  score: 0.5,
+  passed: null,
+  label: "relevant",
+  details: "It answers the question.",
+};
+
+type Target = { traceId: string; spanId: string };
+
+function newTarget(): Target {
+  return { traceId: randomBytes(16).toString("hex"), spanId: randomBytes(8).toString("hex") };
+}
+
+function varint(value: number): number[] {
+  const out: number[] = [];
+  let rest = value;
+  while (rest >= 0x80) {
+    out.push((rest & 0x7f) | 0x80);
+    rest = Math.floor(rest / 128);
+  }
+  return [...out, rest];
+}
+
+function field(number: number, payload: Iterable<number>): number[] {
+  const bytes = [...payload];
+  return [...varint(number * 8 + 2), ...varint(bytes.length), ...bytes];
+}
+
+function fixed64(number: number, value: bigint | number): number[] {
+  const bytes = Buffer.alloc(8);
+  if (typeof value === "bigint") bytes.writeBigUInt64LE(value);
+  else bytes.writeDoubleLE(value);
+  return [...varint(number * 8 + 1), ...bytes];
+}
+
+/** The wire bytes the SDKs send; the pinned encoder predates `event_name` (field 12). */
+function protobufLogs({ traceId, spanId }: Target): Uint8Array {
+  const attributes = RESULT_ATTRIBUTES.flatMap(({ key, value }) =>
+    field(6, [
+      ...field(1, Buffer.from(key)),
+      ...field(
+        2,
+        value.stringValue === undefined
+          ? fixed64(4, value.doubleValue)
+          : field(1, Buffer.from(value.stringValue)),
+      ),
+    ]),
+  );
+  const record = [
+    ...fixed64(1, BigInt(Date.now()) * 1_000_000n),
+    ...attributes,
+    ...field(9, Buffer.from(traceId, "hex")),
+    ...field(10, Buffer.from(spanId, "hex")),
+    ...field(12, Buffer.from(EVENT_NAME)),
+  ];
+  return Uint8Array.from(field(1, field(2, field(2, record))));
+}
+
+function jsonLogs(target: Target): Uint8Array {
+  const logRecord = {
+    ...target,
+    timeUnixNano: `${Date.now()}000000`,
+    eventName: EVENT_NAME,
+    attributes: RESULT_ATTRIBUTES,
+  };
+  return new TextEncoder().encode(
+    JSON.stringify({ resourceLogs: [{ scopeLogs: [{ logRecords: [logRecord] }] }] }),
+  );
+}
+
+describe.skipIf(!liveStoresConfigured)("given a project sends evaluations over OTLP", () => {
+  let worker: LiveWorker;
+  let projectId: string;
+  let organizationId: string;
+  let teamId: string;
+
+  beforeAll(async () => {
+    worker = await bootLiveWorker({ environment: { REDIS_DB_INDEX } });
+    const { organization, team } = await worker.application
+      .service(OrganizationApi)
+      .createForProvisioning({ name: `OTel Evaluations ${generate("test").toString()}` });
+    const project = await worker.application.service(ProjectApi).create(
+      {
+        organizationId: organization.id,
+        teamId: team.id,
+        name: "OTel Evaluations Project",
+        language: "python",
+        framework: "openai",
+      },
+      { id: "user-otel-evaluations" },
+    );
+    organizationId = organization.id;
+    teamId = team.id;
+    projectId = project.id;
+  });
+
+  afterAll(async () => {
+    await worker?.close();
+  });
+
+  async function sendSpan({ traceId, spanId }: Target, events: unknown[] = []) {
+    const now = Date.now();
+    const span = {
+      traceId,
+      spanId,
+      name: "chat gpt-5-mini",
+      kind: 3,
+      startTimeUnixNano: `${now - 1000}000000`,
+      endTimeUnixNano: `${now}000000`,
+      attributes: [{ key: "gen_ai.operation.name", value: { stringValue: "chat" } }],
+      events,
+    };
+    const body = JSON.stringify({ resourceSpans: [{ scopeSpans: [{ spans: [span] }] }] });
+    const parsed = parseOtlpTraces(new TextEncoder().encode(body).buffer, "application/json");
+    if (!parsed.ok) throw new Error(parsed.error);
+    await worker.application
+      .service(TraceApi)
+      .otlpTraces({ tenantId: projectId, traceRequest: parsed.request });
+  }
+
+  function sendLogs({ body, contentType }: { body: Uint8Array; contentType: string }) {
+    return worker.application.service(LogApi).receiveOtlpLogs({
+      request: {
+        method: "POST",
+        path: "/api/otel/v1/logs",
+        headers: { "content-type": contentType },
+        body,
+      },
+      credential: {
+        project: { id: projectId, teamId, organizationId },
+        identity: {
+          apiKeyId: null,
+          organizationId,
+          ingestSourceType: null,
+          ingestionTemplateId: null,
+        },
+      },
+    });
+  }
+
+  function runsOf({ traceId }: Target) {
+    return worker.application
+      .service(EvaluationApi)
+      .findRunsByTraceId({ tenantId: projectId, traceId });
+  }
+
+  describe.each([
+    { encoding: "protobuf", contentType: "application/x-protobuf", encode: protobufLogs },
+    { encoding: "JSON", contentType: "application/json", encode: jsonLogs },
+  ])("when the result is an OTLP $encoding log record", ({ contentType, encode }) => {
+    /** @scenario "A log record named gen_ai.evaluation.result becomes an evaluation on its trace" */
+    it("shows one evaluation on the span's trace and keeps the log, also when sent twice", async () => {
+      const target = newTarget();
+      await sendSpan(target);
+      const body = encode(target);
+
+      const answers = [
+        await sendLogs({ body, contentType }),
+        await sendLogs({ body, contentType }),
+      ];
+
+      expect(answers).toMatchObject([
+        { outcome: "collected", acceptedLogRecords: 1, rejectedLogRecords: 0 },
+        { outcome: "collected", acceptedLogRecords: 1, rejectedLogRecords: 0 },
+      ]);
+      await expect
+        .poll(() => runsOf(target), { timeout: 60_000, interval: 500 })
+        .toMatchObject([EXPECTED_RUN]);
+      await expect
+        .poll(
+          () =>
+            worker.application
+              .service(TraceApi)
+              .readTraceLogRecords({ projectId, traceId: target.traceId }),
+          { timeout: 60_000, interval: 500 },
+        )
+        .toHaveLength(1);
+    });
+  });
+
+  describe("when the result is an event on the span", () => {
+    /** @scenario "A span event named gen_ai.evaluation.result becomes an evaluation on its trace" */
+    it("shows one evaluation on the trace", async () => {
+      const target = newTarget();
+
+      await sendSpan(target, [
+        { name: EVENT_NAME, timeUnixNano: `${Date.now()}000000`, attributes: RESULT_ATTRIBUTES },
+      ]);
+
+      await expect
+        .poll(() => runsOf(target), { timeout: 60_000, interval: 500 })
+        .toMatchObject([EXPECTED_RUN]);
+    });
+  });
+});

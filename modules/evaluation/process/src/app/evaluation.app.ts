@@ -55,10 +55,12 @@ import { ExecuteEvaluationCommand } from "../eventing/evaluation-execution.inten
 import type { EvaluationLifecyclePipeline } from "../eventing/evaluation-lifecycle.pipeline.ts";
 import {
   EvaluationProcessingPipelineAdapter,
+  type EvaluationLogReactions,
   type EvaluationProcessingPipeline,
   type EvaluationTraceReactions,
 } from "../eventing/evaluation-processing-definition.pipeline.ts";
 import { EvaluationProcessingStoresAdapter } from "../eventing/evaluation-processing-stores.pipeline.ts";
+import { createLogEvaluationResultReport } from "../eventing/log-evaluation-result.subscriber.ts";
 import { createTraceCollectorEvaluationReport } from "../eventing/trace-collector-evaluation.subscriber.ts";
 import { createTraceCustomEvaluationSync } from "../eventing/trace-custom-evaluation-sync.subscriber.ts";
 import { createTraceEvaluationTrigger } from "../eventing/trace-evaluation-trigger.subscriber.ts";
@@ -305,6 +307,7 @@ export class EvaluationModule implements EvaluationApiContract {
   readonly #eventing: EvaluationProcessingStoresAdapter;
   readonly #lifecycle: EvaluationLifecycleService | undefined;
   readonly #traceReactions: EvaluationTraceReactions;
+  readonly #logReactions: EvaluationLogReactions;
 
   private constructor({
     service,
@@ -369,6 +372,12 @@ export class EvaluationModule implements EvaluationApiContract {
       }),
       collectorEvaluation: createTraceCollectorEvaluationReport({
         reportEvaluation: (data) => this.reportEvaluation(data),
+      }),
+    };
+    this.#logReactions = {
+      evaluationResult: createLogEvaluationResultReport({
+        reportEvaluation: (data) => this.reportEvaluation(data),
+        deriveEvaluatorId: (name) => deriveEvaluatorId({ name }),
       }),
     };
   }
@@ -607,6 +616,7 @@ export class EvaluationModule implements EvaluationApiContract {
       executeEvaluationCommand: ExecuteEvaluationCommand.create(this.#executionIntent),
       ...(this.#lifecycle ? { lifecycle: this.#lifecycle } : {}),
       traceReactions: this.#traceReactions,
+      logReactions: this.#logReactions,
     });
   }
 

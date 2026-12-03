@@ -23,6 +23,7 @@ import {
   type RetentionPolicyResolver,
   type StaticPipelineDefinition,
 } from "@langwatch/eventing";
+import { CANONICAL_LOG_RECORD_RECEIVED_EVENT_TYPE } from "@langwatch/log-contract";
 import {
   COLLECTOR_EVALUATION_RECEIVED_EVENT_TYPE,
   ORIGIN_RESOLVED_EVENT_TYPE,
@@ -39,6 +40,12 @@ import {
 import type { EvaluationAnalyticsData } from "./evaluation-analytics-row.projection.ts";
 import { ExecuteEvaluationCommand } from "./evaluation-execution.intent.ts";
 import { EvaluationRunFoldProjection } from "./evaluation-run.projection.ts";
+import {
+  type createLogEvaluationResultReport,
+  isLogEvaluationResult,
+  LOG_EVALUATION_RESULT_DEDUP_TTL_MS,
+  logEvaluationResultSchema,
+} from "./log-evaluation-result.subscriber.ts";
 import {
   type createTraceCollectorEvaluationReport,
   traceCollectorEvaluationSchema,
@@ -86,6 +93,13 @@ interface EvaluationProcessingPipelineDeps {
   retention?: RetentionPolicyResolver;
   /** Evaluation's reactions to trace's span facts (PC-3); absent where no trace pipeline runs. */
   traceReactions?: EvaluationTraceReactions;
+  /** Evaluation's reaction to log's records; absent where no log pipeline runs. */
+  logReactions?: EvaluationLogReactions;
+}
+
+/** The evaluations OpenTelemetry log records carry, as evaluation's own. */
+export interface EvaluationLogReactions {
+  evaluationResult: ReturnType<typeof createLogEvaluationResultReport>;
 }
 
 /** The on-message trigger and the SDK- and collector-reported evaluations, as evaluation's own. */
@@ -210,7 +224,7 @@ export class EvaluationProcessingPipelineAdapter {
       .withCommand("reportEvaluation", commands.report, {
         serializeByAggregate: true,
       });
-    const { retention, traceReactions } = this.deps;
+    const { retention, traceReactions, logReactions } = this.deps;
     const reacting =
       traceReactions === undefined
         ? pipeline
@@ -281,7 +295,24 @@ export class EvaluationProcessingPipelineAdapter {
                 traceReactions.collectorEvaluation({ ...data, tenantId: String(context.tenantId) }),
             })
             .withLaneAliases(MAIN_TRACE_REACTION_LANE_ALIASES);
-    return (retention === undefined ? reacting : reacting.withRetention(retention)).build();
+    const logReacting =
+      logReactions === undefined
+        ? reacting
+        : reacting.withPeerSubscriber("logEvaluationResult", {
+            eventType: CANONICAL_LOG_RECORD_RECEIVED_EVENT_TYPE,
+            data: logEvaluationResultSchema,
+            options: {
+              deduplication: {
+                makeId: (event) =>
+                  `subscriber:logEvaluationResult:${event.tenantId}:${String(event.aggregateId)}`,
+                ttlMs: LOG_EVALUATION_RESULT_DEDUP_TTL_MS,
+              },
+              enqueue: { filter: isLogEvaluationResult },
+            },
+            handle: (record, context) =>
+              logReactions.evaluationResult({ tenantId: String(context.tenantId), record }),
+          });
+    return (retention === undefined ? logReacting : logReacting.withRetention(retention)).build();
   }
 }
 
