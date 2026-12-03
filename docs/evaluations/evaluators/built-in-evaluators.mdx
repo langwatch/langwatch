@@ -31,6 +31,15 @@ The evaluators are grouped in the same five categories the platform shows:
 
 [Browse all evaluators →](/evaluations/evaluators/list)
 
+### PII Detection
+
+`presidio/pii_detection` finds personal data such as names, emails, phone numbers and addresses in the input and output. It runs on the LangWatch PII Redaction Model, the same model as the Strict level of [PII redaction](/platform/data-privacy#pii-redaction), and works as a guardrail.
+
+- **LangWatch Cloud:** needs a paid plan. Each check is billed by the characters it reads, at the Strict PII price. An organization that has PII redaction included pays nothing, on any plan.
+- **Self-hosted:** needs an Enterprise license and the PII model endpoint, `PII_REDACTION_MODEL_ENDPOINT`, see [PII redaction model](/self-hosting/configuration/sizing-and-scaling#pii-redaction-model).
+- **Length:** up to 1,000,000 characters per check, input and output together. A longer one is refused with `pii_text_too_long` and status 413.
+- **When the model fails:** an error, a timeout or a missing endpoint returns an error result, not a pass, and is not billed. A gateway guardrail then follows its [failure mode](/ai-gateway/guardrails#failure-modes).
+
 ### API Keys & Secrets Detection
 
 `langwatch/api_keys_and_secrets_detection` flags leaked credentials in trace content: provider and cloud API keys, tokens, private keys, and database connection strings. It uses the same detection rules as secrets redaction and works as a guardrail.

@@ -6,7 +6,6 @@ import {
 import type { TenantId } from "@langwatch/eventing";
 import type { FeatureFlagApi } from "@langwatch/feature-flag-contract";
 import { type OtlpResource, type OtlpSpan } from "@langwatch/otlp/trace-request";
-import { ATTR_KEYS } from "@langwatch/span-normalisation";
 import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import { describe, expect, it } from "vitest";
 

@@ -120,9 +120,9 @@ export class PiiEvaluationModelService {
   }
 
   /**
-   * One evaluator or guardrail text on the model (ADR-213): `PiiModelPlanRequiredError` unless paid,
-   * licensed or free-listed, `PiiTextTooLongError` over the limit. Split calls wait for slots until
-   * the deadline. Priced as routed when answered; any failure is `failed`, unpriced, no Presidio.
+   * One evaluator or guardrail text on the model (ADR-213): `PiiModelPlanRequiredError` unless
+   * paid, licensed or free-listed, `PiiTextTooLongError` over the limit. Split calls wait until the
+   * deadline. Priced as routed when answered; any failure is `failed`, unpriced, no Presidio.
    */
   async evaluate(input: PiiEvaluationOnModelInput): Promise<PiiEvaluationOnModel> {
     const { projectId, text } = input;

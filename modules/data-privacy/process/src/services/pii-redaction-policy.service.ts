@@ -69,7 +69,7 @@ export interface OtlpSpanPiiRedactionServiceDependencies {
   isLangevalsConfigured: () => Promise<boolean>;
   isProduction: boolean;
   nativePolicyEnforced: boolean;
-  /** Characters of one record a Strict pass sends; the rest is replaced by the truncation marker. */
+  /** Characters of one record a Strict pass sends; the truncation marker replaces the rest. */
   piiRedactionMaxAttributeLength: number;
   /**
    * Resolves the scoped data-privacy policy for the native passes. Optional and
