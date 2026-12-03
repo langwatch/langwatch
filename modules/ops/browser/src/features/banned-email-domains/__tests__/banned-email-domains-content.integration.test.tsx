@@ -99,7 +99,7 @@ describe("Banned email domains", () => {
 
   describe("when an operator bans a domain", () => {
     /** @scenario "An operator bans a domain with a reason and sees it listed" */
-    it("lists it from a fresh read, with who, when and the Ops screen, and clears the form", async () => {
+    it("lists it with who, when and the Ops screen, and clears the form", async () => {
       renderPage();
       await screen.findByText("No domain is banned.");
 
@@ -112,9 +112,30 @@ describe("Banned email domains", () => {
       expect(within(row).getByText("Sign-up wave")).toBeInTheDocument();
       expect(within(row).getByText("olivia@acme.example")).toBeInTheDocument();
       expect(within(row).getByText("Ops screen")).toBeInTheDocument();
-      expect(finds()).toBe(2);
       await waitFor(() => expect(screen.getByLabelText("Domain to ban")).toHaveValue(""));
       expect(screen.getByLabelText("Reason (optional)")).toHaveValue("");
+    });
+  });
+
+  describe("when a ban and an unban are confirmed", () => {
+    /** @scenario "A confirmed ban or unban shows without another read" */
+    it("shows each server answer in the table and never reads the list again", async () => {
+      backend.rows = [banned({})];
+      renderPage();
+      await screen.findByRole("button", { name: "Unban spam-one.example" });
+      backend.refuseListWith = "forbidden";
+
+      await userEvent.type(screen.getByLabelText("Domain to ban"), "spam-two.example");
+      await userEvent.click(screen.getByRole("button", { name: "Ban domain" }));
+      expect(await screen.findByText("spam-two.example")).toBeInTheDocument();
+
+      await userEvent.click(screen.getByRole("button", { name: "Unban spam-one.example" }));
+      const dialog = await screen.findByRole("alertdialog");
+      await userEvent.click(within(dialog).getByRole("button", { name: "Unban" }));
+
+      await waitFor(() => expect(screen.queryByText("spam-one.example")).not.toBeInTheDocument());
+      expect(screen.getAllByTestId("banned-email-domain-row")).toHaveLength(1);
+      expect(finds()).toBe(1);
     });
   });
 

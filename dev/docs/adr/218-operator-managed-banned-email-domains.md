@@ -147,4 +147,6 @@ model BannedEmailDomain {
   request and the ban itself; a look-alike such as `spam-gmail.com` can still be banned, and Ops
   has no override. An agent's ban skips a signed domain an operator banned in Ops meanwhile and
   bans the rest, so the approval is not spent. The other operators' approval mail names the
-  domains. Renumbered from 210, which main took for credential lineage.
+  domains. The public-suffix guard covers common suffixes only, a hand-kept list rather than the
+  full Public Suffix List: a safety net on an operator-only, reversible action, not a boundary.
+  Renumbered from 210, which main took for credential lineage.

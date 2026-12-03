@@ -26,7 +26,7 @@ Feature: Platform operators keep the list of banned sign-up email domains
     Then it is refused with "banned_email_domain_bare_suffix"
 
   @unit
-  Scenario: A public suffix is refused
+  Scenario: A common public suffix is refused
     When an operator bans "co.uk" or "com.au"
     Then it is refused with "banned_email_domain_bare_suffix"
     But "spam-one.co.uk" is a domain that can be banned

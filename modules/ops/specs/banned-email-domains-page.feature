@@ -17,6 +17,13 @@ Feature: The Ops page for banned sign-up email domains
     And the form is cleared
 
   @integration
+  Scenario: A confirmed ban or unban shows without another read
+    Given the list was read once
+    When an operator bans "spam-two.example" and unbans "spam-one.example"
+    Then the table shows the server's answer to each write
+    And the page does not read the list again
+
+  @integration
   Scenario: A refused ban shows its reason under the form
     When the server refuses a ban with "banned_email_domain_bare_suffix", "banned_email_domain_duplicate", "banned_email_domain_invalid" or "banned_email_domain_mail_provider"
     Then the form shows the refusal inline and keeps what was typed

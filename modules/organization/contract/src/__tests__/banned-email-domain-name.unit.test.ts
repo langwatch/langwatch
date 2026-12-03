@@ -47,8 +47,8 @@ describe("normaliseBannedDomain", () => {
     expect(codeOf("EXAMPLE.")).toBe("banned_email_domain_bare_suffix");
   });
 
-  /** @scenario "A public suffix is refused" */
-  it("refuses a two-label public suffix, and admits a domain below it", () => {
+  /** @scenario "A common public suffix is refused" */
+  it("refuses a common two-label public suffix, and admits a domain below it", () => {
     for (const raw of ["co.uk", "*.CO.UK", "com.au", "co.jp", "com.br"]) {
       expect(codeOf(raw), raw).toBe("banned_email_domain_bare_suffix");
     }

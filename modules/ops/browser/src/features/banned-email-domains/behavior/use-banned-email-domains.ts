@@ -13,15 +13,20 @@ export function useBannedEmailDomains({
   const showErrorToast = useShowErrorToast();
   const list = api.bannedEmailDomains.find.useQuery();
   const ban = api.bannedEmailDomains.ban.useMutation({
-    onSuccess: async () => {
+    onSuccess: (rows) => {
       onBanned();
-      await utils.bannedEmailDomains.find.invalidate();
+      const added = new Set(rows.map(({ domain }) => domain));
+      utils.bannedEmailDomains.find.setData(undefined, (old) =>
+        old ? [...rows, ...old.filter(({ domain }) => !added.has(domain))] : old,
+      );
     },
   });
   const unban = api.bannedEmailDomains.unban.useMutation({
-    onSuccess: async () => {
+    onSuccess: (_answer, { domain }) => {
       onUnbanned();
-      await utils.bannedEmailDomains.find.invalidate();
+      utils.bannedEmailDomains.find.setData(undefined, (old) =>
+        old?.filter((row) => row.domain !== domain),
+      );
     },
     onError: (error: unknown) =>
       showErrorToast({ error, fallbackTitle: "Couldn't unban the domain" }),

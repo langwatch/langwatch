@@ -54,7 +54,7 @@ export class StaffAccessBanDomainService {
    * The domains an approval signs, as the ban will store them, checked before anyone is asked:
    * an approval is never spent on a domain the ban would refuse.
    * @throws {BannedEmailDomainInvalidError} for a name that is not a domain
-   * @throws {BannedEmailDomainBareSuffixError} for a bare or public suffix
+   * @throws {BannedEmailDomainBareSuffixError} for a bare or common public suffix
    * @throws {BannedEmailDomainDuplicateError} for a domain already banned
    */
   async signableDomains({ domains }: { domains: readonly string[] }): Promise<string[]> {

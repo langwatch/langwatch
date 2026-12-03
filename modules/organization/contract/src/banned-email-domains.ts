@@ -53,7 +53,7 @@ const PUBLIC_SUFFIXES: ReadonlySet<string> = new Set(
 /**
  * The domain as stored: trimmed, lowercased, without a leading `@`, `*.` or dot or a trailing dot.
  * @throws {BannedEmailDomainInvalidError} for anything that is not a domain name
- * @throws {BannedEmailDomainBareSuffixError} for one label alone or a public suffix like `co.uk`
+ * @throws {BannedEmailDomainBareSuffixError} for one label or a common public suffix (`co.uk`)
  * @throws {BannedEmailDomainMailProviderError} for a consumer mail provider like `gmail.com`
  */
 export function normaliseBannedDomain({ raw }: { raw: string }): string {
