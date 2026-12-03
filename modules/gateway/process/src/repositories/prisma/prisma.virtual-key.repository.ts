@@ -195,6 +195,45 @@ export class PrismaGatewayVirtualKeyRepository extends GatewayVirtualKeyReposito
     );
   }
 
+  async findUnrevokedInOrganization(organizationId: string): Promise<VirtualKeyWithScopes[]> {
+    return toVirtualKeyRecordsFrom(
+      this.client().virtualKey.findMany({
+        where: { organizationId, revokedAt: null },
+        include: {
+          scopes: true,
+          principalUser: { select: { id: true, name: true, email: true } },
+          routingPolicy: { select: gatewayRoutingPolicySelect },
+        },
+        orderBy: { createdAt: "desc" },
+      }),
+    );
+  }
+
+  async findUnrevokedOfUser(input: {
+    organizationIds: readonly string[];
+    userId: string;
+  }): Promise<VirtualKeyWithScopes[]> {
+    return toVirtualKeyRecordsFrom(
+      this.client().virtualKey.findMany({
+        where: {
+          organizationId: { in: [...input.organizationIds] },
+          revokedAt: null,
+          OR: [
+            { createdById: input.userId },
+            { principalUserId: input.userId },
+            { lineageUserId: input.userId },
+          ],
+        },
+        include: {
+          scopes: true,
+          principalUser: { select: { id: true, name: true, email: true } },
+          routingPolicy: { select: gatewayRoutingPolicySelect },
+        },
+        orderBy: { createdAt: "desc" },
+      }),
+    );
+  }
+
   /**
    * Live keys held by a person (any person when unnamed), newest first: main's
    * personal-key reads.
@@ -286,6 +325,8 @@ export class PrismaGatewayVirtualKeyRepository extends GatewayVirtualKeyReposito
           hashedSecret: data.hashedSecret,
           displayPrefix: data.displayPrefix,
           principalUserId: data.principalUserId ?? null,
+          lineageUserId: data.lineageUserId ?? null,
+          lineageApiKeyId: data.lineageApiKeyId ?? null,
           traceProjectId: data.traceProjectId ?? null,
           expiresAt: data.expiresAt ? toDate(data.expiresAt) : null,
           config: jsonInput(data.config),

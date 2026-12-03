@@ -3,7 +3,7 @@ import type { Named } from "@langwatch/module";
 import { z } from "zod";
 
 import type { OrganizationUserRole } from "./organization.rows.ts";
-import { auditChannelSchema } from "./organization.ts";
+import { auditChannelSchema, auditStaffAccessMetadataSchema } from "./organization.ts";
 
 /** A write with nothing else to report. */
 const organizationWriteAckSchemaDefinition = z.object({ success: z.literal(true) }).strict();
@@ -320,7 +320,9 @@ const organizationDirectoryCountsSchemaDefinition = z
     openInvites: z.number().int().nonnegative(),
     joinRequests: z.number().int().nonnegative(),
     groups: z.number().int().nonnegative(),
+    /** Shared teams only; personal workspaces are counted apart. */
     teams: z.number().int().nonnegative(),
+    personalWorkspaces: z.number().int().nonnegative(),
   })
   .strict();
 export interface OrganizationDirectoryCountsSchema extends Named<
@@ -379,6 +381,7 @@ const organizationAuditLogEntrySchema = z
       .nullable(),
     channel: auditChannelSchema.nullable(),
     apiKeyId: z.string().nullable(),
+    staffAccess: auditStaffAccessMetadataSchema.nullable(),
   })
   .strict();
 

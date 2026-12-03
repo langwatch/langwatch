@@ -40,6 +40,8 @@ import type {
   SimulationLastResultSummariesInput,
   SimulationLastUpdatedInput,
   SimulationProjectDateRangeInput,
+  SimulationProjectRunCount,
+  SimulationRunCountsInput,
   SimulationScenarioRunInput,
   SimulationUpdateWatchInput,
   SimulationScenarioSetRunsInput,
@@ -55,6 +57,7 @@ import type {
   SimulationStreamFrame,
   SimulationSetData,
 } from "./features/simulation/simulation.ts";
+import type { JudgePreviewChatCompletion, JudgePreviewChatInput } from "./judge-preview-chat.ts";
 import type {
   CodeScenario,
   ResultAtom,
@@ -68,7 +71,7 @@ import type {
   ScenarioGenerateResponse,
 } from "./scenario-generate.schemas.ts";
 import type { ScenarioTabPresence, ScenarioTabRegistration } from "./scenario-tab-presence.ts";
-import type { RunParameterValues } from "./scenario.parameters.ts";
+import type { RunParameterValues, ScenarioParameterDefinition } from "./scenario.parameters.ts";
 import type { RunConfigurationEntryResponse, ScenarioRunScheduled } from "./scenario.responses.ts";
 import type { scenarioTrpcRunSchema } from "./scenario.trpc.ts";
 import type {
@@ -135,11 +138,18 @@ export interface CancelScenarioBatchInput {
   batchRunId: string;
 }
 
+/** What the run's target agent declares on its own, read after the scenario's declarations. */
+export type RunTargetDeclarations = {
+  targetDefinitions?: readonly ScenarioParameterDefinition[];
+  /** What the target is called, for a refusal that names it. */
+  targetLabel?: string;
+};
+
 export type ResolveScenarioRunParametersInput = {
   projectId: string;
   scenarioId: string;
   values?: RunParameterValues;
-};
+} & RunTargetDeclarations;
 
 export type ResolvedScenarioRunParameters = {
   parameters: RunParameterValues;
@@ -253,6 +263,11 @@ export type ScenarioLaunchRunInput = z.infer<typeof scenarioTrpcRunSchema> &
  * features such as Suite reach it by. */
 export interface ScenarioApi {
   generateScenario(input: ScenarioGenerateRequest): Promise<ScenarioGenerateResponse>;
+  /**
+   * One call of the scenario judge on LangWatch Judge (preview): its verdict or its turn decision,
+   * answered as the tool call the judge asked for. Throws when the judge may not or cannot answer.
+   */
+  completeJudgePreviewChat(input: JudgePreviewChatInput): Promise<JudgePreviewChatCompletion>;
   reportScenarioEvent(input: ScenarioEventReportInput): Promise<ScenarioEventReportResult>;
   offerScenarioBrowserTab(
     input: ScenarioEventBrowserTabOfferInput,
@@ -285,10 +300,12 @@ export interface ScenarioApi {
   resolveRunParameters(
     input: ResolveScenarioRunParametersInput,
   ): Promise<ResolvedScenarioRunParameters>;
-  resolveRunParametersForScenarios(input: {
-    scenarios: ScenarioRunConfig[];
-    values?: RunParameterValues;
-  }): Promise<ResolvedScenarioRunParametersForScenario[]>;
+  resolveRunParametersForScenarios(
+    input: {
+      scenarios: ScenarioRunConfig[];
+      values?: RunParameterValues;
+    } & RunTargetDeclarations,
+  ): Promise<ResolvedScenarioRunParametersForScenario[]>;
   getNamesByIds(input: {
     ids: string[];
     projectId: string;
@@ -462,6 +479,8 @@ export interface ScenarioApi {
   }): Promise<SimulationBatchSummary | null>;
   /** The usage report's figures (ADR-156, section 10). */
   countUsage(input: { projectIds: readonly string[]; since?: number }): Promise<ScenarioUsageCount>;
+  /** Runs started in `[since, until)` per project of one organization; counts only. */
+  findRunCountsByProject(input: SimulationRunCountsInput): Promise<SimulationProjectRunCount[]>;
 }
 
 export const ScenarioApi = moduleApi<ScenarioApi>()("scenario");

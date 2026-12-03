@@ -6,7 +6,7 @@ The server half of [auth](../README.md). Signing in and staying signed in: the b
 
 ## Installation
 
-`defineProcessModule("auth").withRepositories(authRepositories).withChannels(authChannels).withApi(AuthModule).withTransports(authTrpcTransport, signInSecurityTrpcTransport, authCliDeviceFlowRest, authRest).withEventing(authEventing).withEventing(authLifecycleEventing).provideMiddlewareContext(…).withTasks(…).provideMiddlewareBindings(…)`, `src/auth.module.ts:26`.
+`defineProcessModule("auth").withRepositories(authRepositories).withChannels(authChannels).withApi(AuthModule).withTransports(authTrpcTransport, signInSecurityTrpcTransport, authCliDeviceFlowRest, authRest).withEventing(authEventing).withEventing(authLifecycleEventing).withEventing(impersonationExpiryEventing).provideMiddlewareContext(…).withTasks(…).provideMiddlewareBindings(…)`, `src/auth.module.ts:27`.
 
 Installed by api, worker, tasks, from each app's generated module list (`pnpm generate:modules`).
 
@@ -14,7 +14,7 @@ Installed by api, worker, tasks, from each app's generated module list (`pnpm ge
 
 Everything the auth module does for a caller: the signed-in browser session, and the signed-out front door that stands before they have one — one interface because it is one module, meeting at the same person.
 
-Peers call these through the token, declared at `../contract/src/auth.api.ts:105`; nothing else in this package is public.
+Peers call these through the token, declared at `../contract/src/auth.api.ts:117`; nothing else in this package is public.
 
 #### `offersPasskeys`
 
@@ -30,6 +30,14 @@ Whether this deployment offers two-step verification (`MFA_ENROLLMENT_OPEN`, own
 
 ```typescript
 offersTwoStepVerification(): boolean;
+```
+
+#### `offersSignUpChallenge`
+
+Whether sign-up's Turnstile check runs: both keys resolved (ADR-211). The page is handed the site key only when it does, so the widget never shows with nothing checking it.
+
+```typescript
+offersSignUpChallenge(): boolean;
 ```
 
 #### `getSignedInWith`
@@ -86,6 +94,38 @@ Clears the claims, returning the session to its own user without ending it; idem
 
 ```typescript
 stopImpersonation(input: { sessionId: string }): Promise<void>;
+```
+
+#### `hasPasskey`
+
+Whether this person has registered at least one passkey.
+
+```typescript
+hasPasskey(input: { userId: string }): Promise<boolean>;
+```
+
+#### `findSignInFacts`
+
+The accounts behind exactly one address, matched the way sign-in matches it: ids, method codes, counts, flags and times for a staff investigation (ADR-202). Empty when there is none.
+
+```typescript
+findSignInFacts(input: Readonly<{ email: string }>): Promise<SignInFacts[]>;
+```
+
+#### `passkeyAssertionOptions`
+
+The WebAuthn request options for this person's own passkeys over a caller-chosen base64url challenge, user verification required. Refuses `unknown_credential` when they hold none.
+
+```typescript
+passkeyAssertionOptions(input: { userId: string; challenge: string; }): Promise<PasskeyAssertionOptions>;
+```
+
+#### `verifyPasskeyAssertion`
+
+Verifies a signature over exactly that challenge by one of this person's passkeys, with user verification, and advances its counter. Throws `passkey_assertion_refused` otherwise.
+
+```typescript
+verifyPasskeyAssertion(input: { userId: string; challenge: string; response: PasskeyAssertionResponse; }): Promise<{ credentialId: string }>;
 ```
 
 #### `verifyBrowserSession`
@@ -292,10 +332,10 @@ requestSignUpVerification(input: Readonly<{ email: string }>): Promise<void>;
 
 #### `requestNewAccountVerification`
 
-Mails a sign-up confirmation link, refusing an address that already has an account. Where the installation has no email at all, it mails nothing and answers an unconfirmed proof.
+Mails a sign-up confirmation link, refusing an address that already has an account. Where the installation has no email at all, it mails nothing and answers an unconfirmed proof. Where a Turnstile challenge is configured, every request passes it first (ADR-211).
 
 ```typescript
-requestNewAccountVerification(input: Readonly<{ email: string; callbackUrl?: string }>): Promise<SignUpVerificationRequest>;
+requestNewAccountVerification(input: Readonly<{ email: string; callbackUrl?: string; captchaToken?: string }>): Promise<SignUpVerificationRequest>;
 ```
 
 #### `sendMyAddressConfirmation`
@@ -536,7 +576,7 @@ Public: the device flow authenticates the caller inside its own handlers (the CL
 Answers at `/api/auth/cli/lookup`, `/api/v1/auth/cli/lookup`.
 
 ```typescript
-// Query: lookupQuerySchema, ../contract/src/auth-cli-device-flow.schemas.ts:83
+// Query: lookupQuerySchema, ../contract/src/auth-cli-device-flow.schemas.ts:106
 interface Query {
   user_code?: string;
 }
@@ -587,7 +627,7 @@ Public: the device flow authenticates the caller inside its own handlers (the CL
 Answers at `/api/auth/cli/device-approval`, `/api/v1/auth/cli/device-approval`.
 
 ```typescript
-// Query: deviceApprovalQuerySchema, ../contract/src/auth-cli-device-flow.schemas.ts:91
+// Query: deviceApprovalQuerySchema, ../contract/src/auth-cli-device-flow.schemas.ts:114
 interface Query {
   device_code: string;
 }
@@ -690,7 +730,7 @@ Contract `../contract/src/auth.trpc.ts:42`, router `src/transport/auth.trpc.ts:8
 
 ```typescript
 // auth.signUpEnrollment
-// Input: signUpEnrollmentInputSchema, ../contract/src/front-door.schemas.ts:88
+// Input: signUpEnrollmentInputSchema, ../contract/src/front-door.schemas.ts:90
 interface Input {
   email: string;
   addressProof: string;
@@ -706,10 +746,11 @@ interface Input {
 type Output = z.infer<typeof routingDecisionSchema>; // ../../identity/contract/src/features/signin/signin-routing.ts:155
 
 // auth.requestSignUpVerification
-// Input: signUpVerificationInputSchema, ../contract/src/front-door.schemas.ts:45
+// Input: signUpVerificationInputSchema, ../contract/src/front-door.schemas.ts:47
 interface Input {
   email: string;
   callbackUrl?: string;
+  captchaToken?: string;
 }
 // Output: signUpVerificationRequestSchema, ../contract/src/front-door.responses.ts:25
 type Output =
@@ -722,7 +763,7 @@ type Output =
     };
 
 // auth.inviteLanding
-// Input: frontDoorInviteCodeInputSchema, ../contract/src/front-door.schemas.ts:76
+// Input: frontDoorInviteCodeInputSchema, ../contract/src/front-door.schemas.ts:78
 interface Input {
   inviteCode: string;
 }
@@ -734,7 +775,7 @@ interface Output {
 }
 
 // auth.requestFreshInvite
-type Input = z.infer<typeof frontDoorInviteCodeInputSchema>; // ../contract/src/front-door.schemas.ts:76
+type Input = z.infer<typeof frontDoorInviteCodeInputSchema>; // ../contract/src/front-door.schemas.ts:78
 // Output: frontDoorAskedSchema, ../contract/src/front-door.responses.ts:42
 interface Output {
   asked: boolean;
@@ -751,7 +792,7 @@ interface Output {
 }
 
 // auth.sendMyAddressConfirmation
-// Input: frontDoorOwnAddressInputSchema, ../contract/src/front-door.schemas.ts:58
+// Input: frontDoorOwnAddressInputSchema, ../contract/src/front-door.schemas.ts:60
 interface Input {
   codeChallenge: string;
 }
@@ -790,11 +831,11 @@ type Input = Record<string, unknown>;
 // Output: browserSessionInventoryEntrySchema.array() (inline, ../contract/src/auth.trpc.ts:93)
 
 // auth.endBrowserSession
-// Input: endBrowserSessionInputSchema, ../contract/src/browser-session.ts:128
+// Input: endBrowserSessionInputSchema, ../contract/src/browser-session.ts:131
 interface Input {
   sessionId: string;
 }
-// Output: browserSessionsEndedSchema, ../contract/src/browser-session.ts:138
+// Output: browserSessionsEndedSchema, ../contract/src/browser-session.ts:141
 interface Output {
   ended: number;
 }
@@ -908,14 +949,14 @@ None: this module declares no websocket, rawsocket or rawhttp door.
 
 ### Pipeline `auth_lifecycle` (aggregate `user`)
 
-Declared at `src/eventing/auth-lifecycle.pipeline.ts:31`. Events: `sessionStartedEventSchema`, `ssoAutoAddedEventSchema`, `signedUpEventSchema`, `appPageOpenedEventSchema`.
+Declared at `src/eventing/auth-lifecycle.pipeline.ts:34`. Events: `sessionStartedEventSchema`, `ssoAutoAddedEventSchema`, `signedUpEventSchema`, `appPageOpenedEventSchema`.
 
 | Kind    | Name                   | Handles | Declared at                                  |
 | ------- | ---------------------- | ------- | -------------------------------------------- |
-| command | `recordSessionStarted` | –       | `src/eventing/auth-lifecycle.pipeline.ts:41` |
-| command | `recordSsoAutoAdded`   | –       | `src/eventing/auth-lifecycle.pipeline.ts:42` |
-| command | `recordSignedUp`       | –       | `src/eventing/auth-lifecycle.pipeline.ts:43` |
-| command | `recordAppPageOpened`  | –       | `src/eventing/auth-lifecycle.pipeline.ts:44` |
+| command | `recordSessionStarted` | –       | `src/eventing/auth-lifecycle.pipeline.ts:44` |
+| command | `recordSsoAutoAdded`   | –       | `src/eventing/auth-lifecycle.pipeline.ts:45` |
+| command | `recordSignedUp`       | –       | `src/eventing/auth-lifecycle.pipeline.ts:46` |
+| command | `recordAppPageOpened`  | –       | `src/eventing/auth-lifecycle.pipeline.ts:47` |
 
 ### Pipeline `sign_in_lock_maintenance` (aggregate `global`)
 
@@ -924,6 +965,14 @@ Declared at `src/eventing/auth.pipeline.ts:33`.
 | Kind            | Name             | Handles                                                                               | Declared at                        |
 | --------------- | ---------------- | ------------------------------------------------------------------------------------- | ---------------------------------- |
 | process manager | `signInLockReap` | every 1 h (`SIGN_IN_LOCK_REAP_INTERVAL_MS = 60 * 60 * 1000`); intents `reap` (outbox) | `src/eventing/auth.pipeline.ts:38` |
+
+### Pipeline `impersonation_maintenance` (aggregate `global`)
+
+Declared at `src/eventing/impersonation-expiry.pipeline.ts:37`.
+
+| Kind            | Name                  | Handles                                                                                      | Declared at                                        |
+| --------------- | --------------------- | -------------------------------------------------------------------------------------------- | -------------------------------------------------- |
+| process manager | `impersonationExpiry` | every 10 min (`IMPERSONATION_EXPIRY_INTERVAL_MS = 10 * 60 * 1000`); intents `sweep` (outbox) | `src/eventing/impersonation-expiry.pipeline.ts:42` |
 
 ### Tasks
 
@@ -938,7 +987,7 @@ Run by the tasks process, before serve.
 
 | Kind   | Leaf                          | Environment variable                      | Declared at                                          |
 | ------ | ----------------------------- | ----------------------------------------- | ---------------------------------------------------- |
-| secret | `session`                     | `NEXTAUTH_SECRET`                         | `src/app/auth.app.ts:285`                            |
+| secret | `session`                     | `NEXTAUTH_SECRET`                         | `src/app/auth.app.ts:292`                            |
 | secret | `googleClientSecret`          | `GOOGLE_CLIENT_SECRET`                    | `../../../packages/secrets/src/shared-secrets.ts:80` |
 | secret | `githubClientSecret`          | `GITHUB_CLIENT_SECRET`                    | `../../../packages/secrets/src/shared-secrets.ts:81` |
 | secret | `gitlabClientSecret`          | `GITLAB_CLIENT_SECRET`                    | `../../../packages/secrets/src/shared-secrets.ts:82` |
@@ -948,20 +997,22 @@ Run by the tasks process, before serve.
 | secret | `cognitoClientSecret`         | `COGNITO_CLIENT_SECRET`                   | `../../../packages/secrets/src/shared-secrets.ts:86` |
 | secret | `oneLoginClientSecret`        | `ONELOGIN_CLIENT_SECRET`                  | `../../../packages/secrets/src/shared-secrets.ts:87` |
 | secret | `oidcClientSecret`            | `OIDC_CLIENT_SECRET`                      | `../../../packages/secrets/src/shared-secrets.ts:88` |
-| secret | `internalSlackSignupsWebhook` | `SLACK_CHANNEL_SIGNUPS`                   | `src/app/auth.app.ts:288`                            |
-| config | `sessionUrl`                  | `NEXTAUTH_URL`                            | `../contract/src/auth.config.ts:40`                  |
-| config | `mfaEnrollmentOpen`           | `MFA_ENROLLMENT_OPEN`                     | `../contract/src/auth.config.ts:42`                  |
-| config | `passkeysEnabled`             | `PASSKEYS_ENABLED`                        | `../contract/src/auth.config.ts:43`                  |
-| config | `passkeyHandleSecret`         | `PASSKEY_HANDLE_SECRET`                   | `../contract/src/auth.config.ts:45`                  |
-| config | `trustedIdpOrigins`           | `SSO_TRUSTED_IDP_ORIGINS`                 | `../contract/src/auth.config.ts:47`                  |
-| config | `idpSimulatorUrl`             | `LANGWATCH_IDPSIM_URL`                    | `../contract/src/auth.config.ts:48`                  |
-| config | `localPasswords`              | `LOCAL_PASSWORDS_ENABLED`                 | `../contract/src/auth.config.ts:50`                  |
-| config | `signInProviders`             | `AUTH_PROVIDER`                           | `../contract/src/auth.config.ts:52`                  |
-| config | `socialProviderBases`         | `GOOGLE_SIGN_IN_BASE`                     | `../contract/src/auth.config.ts:53`                  |
-| config | `isSaas`                      | `IS_SAAS`                                 | `../contract/src/auth.config.ts:55`                  |
-| config | `signUpMode`                  | `SIGN_UP_MODE`                            | `../contract/src/auth.config.ts:57`                  |
-| config | `publicBaseUrl`               | `BASE_HOST`                               | `../contract/src/auth.config.ts:59`                  |
-| config | `nodeEnvironment`             | `NODE_ENV`                                | `../contract/src/auth.config.ts:60`                  |
-| config | `cliRefreshTokenTtlSeconds`   | `LANGWATCH_CLI_REFRESH_TOKEN_TTL_SECONDS` | `../contract/src/auth.config.ts:65`                  |
+| secret | `internalSlackSignupsWebhook` | `SLACK_CHANNEL_SIGNUPS`                   | `src/app/auth.app.ts:295`                            |
+| secret | `turnstileSecretKey`          | `TURNSTILE_SECRET_KEY`                    | `src/app/auth.app.ts:297`                            |
+| config | `sessionUrl`                  | `NEXTAUTH_URL`                            | `../contract/src/auth.config.ts:48`                  |
+| config | `mfaEnrollmentOpen`           | `MFA_ENROLLMENT_OPEN`                     | `../contract/src/auth.config.ts:50`                  |
+| config | `passkeysEnabled`             | `PASSKEYS_ENABLED`                        | `../contract/src/auth.config.ts:51`                  |
+| config | `passkeyHandleSecret`         | `PASSKEY_HANDLE_SECRET`                   | `../contract/src/auth.config.ts:53`                  |
+| config | `trustedIdpOrigins`           | `SSO_TRUSTED_IDP_ORIGINS`                 | `../contract/src/auth.config.ts:55`                  |
+| config | `idpSimulatorUrl`             | `LANGWATCH_IDPSIM_URL`                    | `../contract/src/auth.config.ts:56`                  |
+| config | `localPasswords`              | `LOCAL_PASSWORDS_ENABLED`                 | `../contract/src/auth.config.ts:58`                  |
+| config | `signInProviders`             | `AUTH_PROVIDER`                           | `../contract/src/auth.config.ts:60`                  |
+| config | `socialProviderBases`         | `GOOGLE_SIGN_IN_BASE`                     | `../contract/src/auth.config.ts:61`                  |
+| config | `isSaas`                      | `IS_SAAS`                                 | `../contract/src/auth.config.ts:63`                  |
+| config | `signUpMode`                  | `SIGN_UP_MODE`                            | `../contract/src/auth.config.ts:65`                  |
+| config | `publicBaseUrl`               | `BASE_HOST`                               | `../contract/src/auth.config.ts:67`                  |
+| config | `nodeEnvironment`             | `NODE_ENV`                                | `../contract/src/auth.config.ts:68`                  |
+| config | `cliRefreshTokenTtlSeconds`   | `LANGWATCH_CLI_REFRESH_TOKEN_TTL_SECONDS` | `../contract/src/auth.config.ts:73`                  |
+| config | `turnstileSiteKey`            | `TURNSTILE_SITE_KEY`                      | `../contract/src/auth.config.ts:81`                  |
 
 <!-- readme:generated:end -->

@@ -3,10 +3,11 @@
 import type {
   BillingSubscriptionRecord,
   BillingSubscriptionWithOrganization,
+  LiveUnlinkedSubscription,
+  SupersededSubscription,
 } from "./subscription.repository.ts";
 
 export type SubscriptionWithOrg = BillingSubscriptionWithOrganization;
-export type CancelledSubscription = { stripeSubscriptionId: string | null };
 
 /** Outcome names the why; never collapses to null. */
 export type SubscriptionMutationResult<T> =
@@ -55,10 +56,25 @@ export abstract class BillingWebhookSubscriptionRepository {
 
   abstract cancelTrialSubscriptions(organizationId: string): Promise<void>;
 
-  abstract migrateToSeatEvent(input: {
+  abstract findSupersededBySeatEvent(input: {
     organizationId: string;
     excludeSubscriptionId: string;
-  }): Promise<CancelledSubscription[]>;
+  }): Promise<SupersededSubscription[]>;
+
+  abstract findLiveUnlinkedBeside(input: {
+    pendingId: string;
+  }): Promise<LiveUnlinkedSubscription[]>;
+
+  abstract findLiveLinkedBeside(input: { pendingId: string }): Promise<BillingSubscriptionRecord[]>;
+
+  abstract adoptCheckout(input: {
+    pendingId: string;
+    liveId: string;
+    stripeSubscriptionId: string;
+  }): Promise<void>;
+
+  /** Cancels the row only while its checkout is still PENDING; answers the rows it cancelled. */
+  abstract cancelPendingCheckout(input: { id: string }): Promise<BillingSubscriptionRecord[]>;
 
   abstract updateQuantities(input: {
     id: string;

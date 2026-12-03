@@ -10,6 +10,8 @@ export const FRONTEND_FEATURE_FLAGS = [
   "release_ui_ai_gateway_menu_enabled",
   "release_ui_beta_annotations_trained_enabled",
   "release_voice_agents_enabled",
+  // The Scenario Connector agent card and editor; runs check the same flag (ADR-194).
+  "release_scenario_connector_steps",
   // Governance: gates personal-keys / admin oversight / RoutingPolicy /
   // IngestionSource UI. On by default (ADR-038 Decision 7); SaaS rollout
   // and per-org kill switches are operator-store rules. Distinct from
@@ -58,11 +60,16 @@ export const FRONTEND_FEATURE_FLAGS = [
   // bar says Instant Evals are not enabled instead of starting a run
   // (specs/traces-v2/instant-eval-search.feature).
   "release_instant_evals",
+  // Instant Evals results kept on their trace and recalled before judging (ADR-189).
+  "release_instant_eval_results",
   // The own decision models in the Instant Evals column of Default models (ADR-182).
   "release_instant_evals_own_decision_model",
   // The judge picker names the hosted model LangWatch Evals (preview), the LangWatch Judge router
   // (ADR-190).
   "release_instant_evals_judge_router",
+  // The Judge column and the scenario judge pickers offer LangWatch Judge (preview)
+  // (modules/scenario/specs/judge-preview.feature).
+  "release_langwatch_judge_preview",
   // The Data Privacy page's Essential or Strict organization picker, Strict's
   // price and its example (modules/data-privacy/specs/pii-redaction-level-picker.feature).
   "release_pii_redaction_model_enabled",
@@ -74,6 +81,8 @@ export const FRONTEND_FEATURE_FLAGS = [
   // The guided onboarding variant, read on the welcome flow with the user's
   // id, which the percentage rollout buckets on (guided-onboarding-variant.feature).
   "experiment_onboarding_langy_guided",
+  // The ops console offers Agent access only while this system flag is on (ADR-202).
+  "ops_agent_access_enabled",
 ] as const;
 
 /** One `ReleaseFlagToken` per browser-visible flag; screens and readers name these. */

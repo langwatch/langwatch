@@ -7,6 +7,7 @@ import { Alert, Box, Card, HStack, Text, VStack } from "@langwatch/design-system
 import type React from "react";
 import { useCallback, useMemo, useState } from "react";
 
+import { LIVE_RUN_READ_META } from "../../../behavior/batch-evaluation-results/live-run-read.ts";
 import {
   RUN_COLORS,
   type RunWithColor,
@@ -203,6 +204,7 @@ const useSelectedRunData = ({
   const runDataQuery = experimentApi.experiments.getExperimentBatchEvaluationRun.useQuery(
     { projectId: projectId ?? "", experimentId: experimentId ?? "", runId: selectedRunId ?? "" },
     {
+      meta: LIVE_RUN_READ_META,
       enabled: !!projectId && !!experimentId && !!selectedRunId,
     },
   );

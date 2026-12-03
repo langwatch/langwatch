@@ -299,6 +299,7 @@ export class ProjectService {
     projectIds?: string[];
     includeGovernance?: boolean;
     hiddenKinds?: ProjectKind[];
+    personalWorkspacesOf?: string;
   }): Promise<PaginatedProjects> {
     return this.repository.listAllByOrganization(projectPaginationSchema.parse(input));
   }

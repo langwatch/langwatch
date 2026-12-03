@@ -14,6 +14,7 @@ import {
   type AuthApi,
   InvalidAuthOriginError,
   NoAddressToConfirmError,
+  SignUpChallengeUnavailableError,
 } from "@langwatch/auth-contract";
 import { EmailAlreadyRegisteredError } from "@langwatch/user-contract";
 import { initTRPC } from "@trpc/server";
@@ -50,6 +51,7 @@ const door: AuthApi = {
   countUsageForMembers: vi.fn(),
   offersPasskeys: () => false,
   offersTwoStepVerification: () => false,
+  offersSignUpChallenge: () => false,
   getSignedInWith: () => unreached("getSignedInWith"),
   findDialableIdentityProviderOrigins: () => unreached("findDialableIdentityProviderOrigins"),
   findMountedSocialMethodIds: () => unreached("findMountedSocialMethodIds"),
@@ -57,6 +59,10 @@ const door: AuthApi = {
   findSessionUsersSince: () => unreached("findSessionUsersSince"),
   startImpersonation: () => unreached("startImpersonation"),
   stopImpersonation: () => unreached("stopImpersonation"),
+  hasPasskey: () => unreached("hasPasskey"),
+  findSignInFacts: () => unreached("findSignInFacts"),
+  passkeyAssertionOptions: () => unreached("passkeyAssertionOptions"),
+  verifyPasskeyAssertion: () => unreached("verifyPasskeyAssertion"),
   isWithinBudget,
   route,
   addressIsRegistered,
@@ -402,6 +408,36 @@ describe("the signed-out front door", () => {
         sent: true,
       });
       expect(requestNewAccountVerification).toHaveBeenCalledWith({ email: "ana@acme.com" });
+    });
+
+    /** @scenario "The sign-up request carries the challenge token to auth" */
+    it("hands auth the challenge token the page sent with the address", async () => {
+      requestNewAccountVerification.mockResolvedValue({ sent: true });
+
+      await visitor.requestSignUpVerification({
+        email: "ana@acme.com",
+        captchaToken: "XXXX.DUMMY.TOKEN.XXXX",
+      });
+
+      expect(requestNewAccountVerification).toHaveBeenCalledWith({
+        email: "ana@acme.com",
+        captchaToken: "XXXX.DUMMY.TOKEN.XXXX",
+      });
+    });
+
+    /** @scenario "A sign-up Cloudflare cannot check is answered 503 with its own code" */
+    it("answers a challenge Cloudflare could not check as unavailable, with its own code", async () => {
+      requestNewAccountVerification.mockRejectedValueOnce(new SignUpChallengeUnavailableError());
+
+      await expect(
+        visitor.requestSignUpVerification({
+          email: "ana@acme.com",
+          captchaToken: "XXXX.DUMMY.TOKEN.XXXX",
+        }),
+      ).rejects.toMatchObject({
+        code: "SERVICE_UNAVAILABLE",
+        cause: { code: "auth_sign_up_challenge_unavailable", httpStatus: 503 },
+      });
     });
 
     it("hands the screen the unconfirmed proof where no link could be sent", async () => {

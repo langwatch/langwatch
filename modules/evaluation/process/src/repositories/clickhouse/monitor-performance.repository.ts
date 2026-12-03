@@ -2,8 +2,17 @@ import { EventUtils } from "@langwatch/eventing";
 import { createLogger } from "@langwatch/observability";
 import { Temporal, toDate } from "@langwatch/time";
 
+import { evaluatorErrorCodeSql } from "../../rules/evaluator-error-code.rules.ts";
+import { compareProjectEvaluators } from "../../rules/evaluator-project-usage.rules.ts";
 import {
+  EvaluatorOutcomeReadOverLimitError,
   MonitorPerformanceRepository,
+  type EvaluatorOutcomeRow,
+  type EvaluatorOutcomeRowQuery,
+  type EvaluatorProjectUsageRow,
+  type EvaluatorProjectUsageRowQuery,
+  type EvaluatorTypeUsageRow,
+  type EvaluatorTypeUsageRowQuery,
   type MonitorPerformanceBucket,
   type MonitorPerformanceBucketQuery,
 } from "../monitor-performance.repository.ts";
@@ -92,6 +101,88 @@ const queryForTimeZone = (timeZone: string): string => `
   ORDER BY EvaluatorId, Period, Day
 `;
 
+const outcomeErrorCode = evaluatorErrorCodeSql({ column: "Error" });
+
+/** Each run at its latest revision; the error text becomes its code inside ClickHouse. */
+const OUTCOME_QUERY = `
+  SELECT
+    TenantId,
+    EvaluatorId,
+    any(EvaluatorType) AS EvaluatorType,
+    ErrorCode,
+    count() AS Runs,
+    countIf(Status = 'error') AS Errors,
+    countIf(Status = 'skipped') AS Skipped,
+    maxIf(toUnixTimestamp64Milli(SettledAt), Status = 'error') AS LastErrorAt
+  FROM (
+    SELECT
+      TenantId,
+      tupleElement(Latest, 1) AS EvaluatorId,
+      tupleElement(Latest, 2) AS EvaluatorType,
+      tupleElement(Latest, 3) AS Status,
+      tupleElement(Latest, 4) AS ErrorCode,
+      tupleElement(Latest, 5) AS SettledAt
+    FROM (
+      SELECT
+        TenantId,
+        EvaluationId,
+        argMax(
+          tuple(
+            EvaluatorId,
+            EvaluatorType,
+            Status,
+            if(Status = 'error', ${outcomeErrorCode.sql}, ''),
+            coalesce(CompletedAt, UpdatedAt)
+          ),
+          UpdatedAt
+        ) AS Latest
+      FROM evaluation_runs
+      WHERE TenantId IN ({tenantIds:Array(String)})
+        AND ScheduledAt >= {since:DateTime64(3)}
+        AND ScheduledAt < {until:DateTime64(3)}
+      GROUP BY TenantId, EvaluationId
+    )
+  )
+  GROUP BY TenantId, EvaluatorId, ErrorCode
+  ORDER BY TenantId, EvaluatorId, ErrorCode
+  LIMIT {limit:UInt32} BY TenantId
+`;
+
+/** A statement stopped at its time (159, 160 when estimated) or memory (241) limit. */
+const OVER_LIMIT_CODES = new Set(["159", "160", "241"]);
+const OVER_LIMIT_TYPES = /TIMEOUT_EXCEEDED|TOO_SLOW|MEMORY_LIMIT_EXCEEDED/;
+
+function isOverLimit(error: unknown): boolean {
+  if (!(error instanceof Error)) return false;
+  const code = "code" in error ? String(error.code) : "";
+  const type = "type" in error ? String(error.type) : "";
+  return (
+    OVER_LIMIT_CODES.has(code) ||
+    OVER_LIMIT_TYPES.test(type) ||
+    OVER_LIMIT_TYPES.test(error.message)
+  );
+}
+
+type ClickHouseTypeUsageRow = {
+  EvaluatorType: string;
+  Projects: string;
+  Runs: string;
+  Errors: string;
+  Skipped: string;
+  ErrorCodes: [string[], (number | string)[]];
+};
+
+type ClickHouseOutcomeRow = {
+  TenantId: string;
+  EvaluatorId: string;
+  EvaluatorType: string;
+  ErrorCode: string;
+  Runs: string;
+  Errors: string;
+  Skipped: string;
+  LastErrorAt: string;
+};
+
 type ClickHouseMonitorPerformanceRow = {
   EvaluatorId: string;
   Period: "current" | "previous";
@@ -116,15 +207,21 @@ const toLabelCounts = (
   );
 };
 
+type MonitorPerformanceClickHouseOptions = {
+  resolveClient: EvaluationClickHouseResolver;
+  /** The organizations with a private ClickHouse; the shared one is always read too. */
+  privateOrganizations?: () => readonly string[];
+};
+
 /** Private parity query for the online-evaluation performance chart. */
 export class ClickHouseMonitorPerformanceRepository extends MonitorPerformanceRepository {
-  static create(options: {
-    resolveClient: EvaluationClickHouseResolver;
-  }): ClickHouseMonitorPerformanceRepository {
+  static create(
+    options: MonitorPerformanceClickHouseOptions,
+  ): ClickHouseMonitorPerformanceRepository {
     return new ClickHouseMonitorPerformanceRepository(options);
   }
 
-  private constructor(private readonly options: { resolveClient: EvaluationClickHouseResolver }) {
+  private constructor(private readonly options: MonitorPerformanceClickHouseOptions) {
     super();
   }
 
@@ -172,4 +269,259 @@ export class ClickHouseMonitorPerformanceRepository extends MonitorPerformanceRe
       throw error;
     }
   }
+
+  /** One statement over the set, a declared tenant set as `findProjectsHoldingTrace` reads one. */
+  async findOutcomeRows(input: EvaluatorOutcomeRowQuery): Promise<EvaluatorOutcomeRow[]> {
+    const tenantIds = [...new Set(input.tenantIds)];
+    const [firstTenantId] = tenantIds;
+    if (firstTenantId === undefined || input.until <= input.since) return [];
+    for (const tenantId of tenantIds) {
+      EventUtils.validateTenantId(
+        { tenantId },
+        "ClickHouseMonitorPerformanceRepository.findOutcomeRows",
+      );
+    }
+    const client = await this.options.resolveClient(firstTenantId);
+    let rows: ClickHouseOutcomeRow[];
+    try {
+      const result = await client.query({
+        query: OUTCOME_QUERY,
+        query_params: {
+          ...outcomeErrorCode.params,
+          tenantIds,
+          since: clickHouseMomentOf(input.since),
+          until: clickHouseMomentOf(input.until),
+          limit: input.limitPerTenant,
+        },
+        format: "JSONEachRow",
+        clickhouse_settings: ANALYTICS_CLICKHOUSE_SETTINGS,
+        tenantIds,
+        // A set that times out is read again in halves, so retrying it whole only waits longer.
+        ...(tenantIds.length > 1 ? { retryOnTimeout: false as const } : {}),
+      });
+      rows = await result.json<ClickHouseOutcomeRow>();
+    } catch (error) {
+      if (tenantIds.length < 2 || !isOverLimit(error)) throw error;
+      throw new EvaluatorOutcomeReadOverLimitError({ tenantCount: tenantIds.length, cause: error });
+    }
+    return rows.map((row): EvaluatorOutcomeRow => {
+      const lastErrorAt = Number(row.LastErrorAt);
+      return {
+        tenantId: row.TenantId,
+        evaluatorId: row.EvaluatorId,
+        evaluatorType: row.EvaluatorType,
+        errorCode: row.ErrorCode,
+        runs: Number(row.Runs),
+        errors: Number(row.Errors),
+        skipped: Number(row.Skipped),
+        lastErrorAt: lastErrorAt > 0 ? lastErrorAt : null,
+      };
+    });
+  }
+
+  /** Every placement holding `evaluation_runs` read once; a tenant's rows live on one of them. */
+  async findTypeUsageRows(input: EvaluatorTypeUsageRowQuery): Promise<EvaluatorTypeUsageRow[]> {
+    if (input.until <= input.since) return [];
+    const placements = [undefined, ...(this.options.privateOrganizations?.() ?? [])];
+    const perPlacement = await Promise.all(
+      placements.map((organizationId) => this.findTypeUsageRowsOn({ input, organizationId })),
+    );
+    return mergeTypeUsageRows({ rows: perPlacement.flat(), limit: input.limit });
+  }
+
+  private async findTypeUsageRowsOn({
+    input,
+    organizationId,
+  }: {
+    input: EvaluatorTypeUsageRowQuery;
+    organizationId: string | undefined;
+  }): Promise<EvaluatorTypeUsageRow[]> {
+    const client = await this.options.resolveClient("");
+    const result = await client.query({
+      ...(organizationId === undefined ? {} : { organizationId }),
+      // Every tenant's runs at their latest revision, per evaluator type.
+      query: `
+  SELECT
+    EvaluatorType,
+    uniqExact(TenantId) AS Projects,
+    count() AS Runs,
+    countIf(Status = 'error') AS Errors,
+    countIf(Status = 'skipped') AS Skipped,
+    sumMapIf([ErrorCode], [toUInt64(1)], Status = 'error') AS ErrorCodes
+  FROM (
+    SELECT
+      TenantId,
+      tupleElement(Latest, 1) AS EvaluatorType,
+      tupleElement(Latest, 2) AS Status,
+      tupleElement(Latest, 3) AS ErrorCode
+    FROM (
+      SELECT
+        TenantId,
+        EvaluationId,
+        argMax(
+          tuple(EvaluatorType, Status, if(Status = 'error', ${outcomeErrorCode.sql}, '')),
+          UpdatedAt
+        ) AS Latest
+      FROM evaluation_runs
+      WHERE ScheduledAt >= {since:DateTime64(3)}
+        AND ScheduledAt < {until:DateTime64(3)}
+      GROUP BY TenantId, EvaluationId
+    )
+  )
+  GROUP BY EvaluatorType
+  ORDER BY Runs DESC, EvaluatorType
+  LIMIT {limit:UInt32}
+`,
+      query_params: {
+        ...outcomeErrorCode.params,
+        since: clickHouseMomentOf(input.since),
+        until: clickHouseMomentOf(input.until),
+        limit: input.limit,
+      },
+      format: "JSONEachRow",
+      clickhouse_settings: ANALYTICS_CLICKHOUSE_SETTINGS,
+      // A staff platform report (ADR-202): counts per evaluator type over every tenant at once.
+      SKIP_TENANT_CHECK: true,
+    });
+    return (await result.json<ClickHouseTypeUsageRow>()).map((row): EvaluatorTypeUsageRow => ({
+      evaluatorType: row.EvaluatorType,
+      projects: Number(row.Projects),
+      runs: Number(row.Runs),
+      errors: Number(row.Errors),
+      skipped: Number(row.Skipped),
+      errorsByCode: toLabelCounts(row.ErrorCodes),
+    }));
+  }
+
+  async findTypeProjectRows(
+    input: EvaluatorProjectUsageRowQuery,
+  ): Promise<EvaluatorProjectUsageRow[]> {
+    if (input.until <= input.since) return [];
+    const placements = [undefined, ...(this.options.privateOrganizations?.() ?? [])];
+    const perPlacement = await Promise.all(
+      placements.map((organizationId) => this.findTypeProjectRowsOn({ input, organizationId })),
+    );
+    return perPlacement
+      .flat()
+      .toSorted((a, b) => b.runs - a.runs || (a.tenantId < b.tenantId ? -1 : 1))
+      .slice(0, input.limit);
+  }
+
+  private async findTypeProjectRowsOn({
+    input,
+    organizationId,
+  }: {
+    input: EvaluatorProjectUsageRowQuery;
+    organizationId: string | undefined;
+  }): Promise<EvaluatorProjectUsageRow[]> {
+    const client = await this.options.resolveClient("");
+    const result = await client.query({
+      ...(organizationId === undefined ? {} : { organizationId }),
+      // Every tenant's runs whose latest revision is of the evaluator type, per tenant.
+      query: `
+  SELECT
+    TenantId,
+    count() AS Runs,
+    countIf(Status = 'error') AS Errors,
+    toUnixTimestamp64Milli(max(ScheduledAt)) AS LastRunAt,
+    groupUniqArray({evaluatorsPerRow:UInt32})(tuple(EvaluatorId, IsGuardrail)) AS Evaluators
+  FROM (
+    SELECT
+      TenantId,
+      tupleElement(Latest, 1) AS Status,
+      tupleElement(Latest, 2) AS IsGuardrail,
+      tupleElement(Latest, 3) AS EvaluatorId,
+      tupleElement(Latest, 4) AS ScheduledAt
+    FROM (
+      SELECT
+        TenantId,
+        EvaluationId,
+        argMax(tuple(Status, IsGuardrail, EvaluatorId, ScheduledAt, EvaluatorType), UpdatedAt) AS Latest
+      FROM evaluation_runs
+      WHERE ScheduledAt >= {since:DateTime64(3)}
+        AND ScheduledAt < {until:DateTime64(3)}
+        AND (TenantId, EvaluationId) IN (
+          SELECT TenantId, EvaluationId
+          FROM evaluation_runs
+          WHERE ScheduledAt >= {since:DateTime64(3)}
+            AND ScheduledAt < {until:DateTime64(3)}
+            AND EvaluatorType = {evaluatorType:String}
+        )
+      GROUP BY TenantId, EvaluationId
+      HAVING tupleElement(Latest, 5) = {evaluatorType:String}
+    )
+  )
+  GROUP BY TenantId
+  ORDER BY Runs DESC, TenantId
+  LIMIT {limit:UInt32}
+`,
+      query_params: {
+        evaluatorType: input.evaluatorType,
+        evaluatorsPerRow: input.evaluatorsPerRow,
+        since: clickHouseMomentOf(input.since),
+        until: clickHouseMomentOf(input.until),
+        limit: input.limit,
+      },
+      format: "JSONEachRow",
+      clickhouse_settings: ANALYTICS_CLICKHOUSE_SETTINGS,
+      // A staff platform report (ADR-202): one evaluator type's runs over every tenant at once.
+      SKIP_TENANT_CHECK: true,
+    });
+    return (await result.json<ClickHouseTypeProjectRow>()).map((row): EvaluatorProjectUsageRow => ({
+      tenantId: row.TenantId,
+      runs: Number(row.Runs),
+      errors: Number(row.Errors),
+      lastRunAt: Number(row.LastRunAt),
+      evaluators: evaluatorsOf(row.Evaluators),
+    }));
+  }
+}
+
+type ClickHouseTypeProjectRow = {
+  TenantId: string;
+  Runs: string | number;
+  Errors: string | number;
+  LastRunAt: string | number;
+  Evaluators: [string, number | string][];
+};
+
+/** Stored (id, guardrail) pairs, by id and then non-guardrail first. */
+function evaluatorsOf(
+  pairs: readonly [string, number | string][],
+): EvaluatorProjectUsageRow["evaluators"] {
+  return pairs
+    .map(([evaluatorId, guardrail]) => ({ evaluatorId, guardrail: Number(guardrail) === 1 }))
+    .toSorted(compareProjectEvaluators);
+}
+/** Per-placement rows summed per evaluator type: no tenant sits on two placements. */
+function mergeTypeUsageRows({
+  rows,
+  limit,
+}: {
+  rows: readonly EvaluatorTypeUsageRow[];
+  limit: number;
+}): EvaluatorTypeUsageRow[] {
+  const byType = new Map<string, EvaluatorTypeUsageRow>();
+  for (const row of rows) {
+    const known = byType.get(row.evaluatorType);
+    if (known === undefined) {
+      byType.set(row.evaluatorType, row);
+      continue;
+    }
+    const codes = new Map(Object.entries(known.errorsByCode));
+    for (const [code, count] of Object.entries(row.errorsByCode)) {
+      codes.set(code, (codes.get(code) ?? 0) + count);
+    }
+    byType.set(row.evaluatorType, {
+      evaluatorType: row.evaluatorType,
+      projects: known.projects + row.projects,
+      runs: known.runs + row.runs,
+      errors: known.errors + row.errors,
+      skipped: known.skipped + row.skipped,
+      errorsByCode: Object.fromEntries(codes),
+    });
+  }
+  return [...byType.values()]
+    .toSorted((a, b) => b.runs - a.runs || (a.evaluatorType < b.evaluatorType ? -1 : 1))
+    .slice(0, limit);
 }

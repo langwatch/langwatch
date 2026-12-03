@@ -9,6 +9,7 @@ import {
   resolveClickHouseMigrationTaskConfig,
 } from "@langwatch/clickhouse-migrations";
 import { createLogger } from "@langwatch/observability";
+import { privateRouteNameOf } from "@langwatch/process-stores";
 import { PROJECT_ID_PAGE_LIMIT, type ProjectApi } from "@langwatch/project-contract";
 import { Task } from "@langwatch/task";
 
@@ -62,13 +63,18 @@ import {
 import {
   classifyLwqlSetupFailure,
   findKeyPeppers,
-  LWQL_CREDENTIAL_SECRETS,
+  type LwqlSecretFamilyLookup,
+  type LwqlSecretLookup,
   resolveLwqlSource,
+  withChainedSecrets,
 } from "../rules/lwql-default-credentials.rules.ts";
+import { parsePrivateReaderPasswords } from "../rules/lwql-private-reader.rules.ts";
 import type { LangWatchQLNames } from "../services/langwatch-ql-access-model.service.ts";
 import { LangWatchQLSqlModeClusterGuardService } from "../services/langwatch-ql-sql-mode-cluster-guard.service.ts";
 import {
+  assertRenderedPrivateServer,
   type LwqlPrivateEndpoint,
+  LwqlPrivateReplicasUnreachableError,
   provisionLwqlPrivateTargets,
 } from "./lwql-private-targets.task.ts";
 
@@ -901,26 +907,6 @@ function connectionLimitFields(databaseUrl: string | undefined): { connectionLim
   }
 }
 
-/** Reads one secret through the runner's chain: the sources the api and worker boot with. */
-export type LwqlSecretLookup = (id: string) => Promise<string | undefined>;
-
-/** The environment with each credential secret the chain answers laid over it. */
-async function withChainedSecrets({
-  environment,
-  lookup,
-}: {
-  environment: Record<string, string | undefined>;
-  lookup: LwqlSecretLookup | undefined;
-}): Promise<Record<string, string | undefined>> {
-  if (!lookup) return environment;
-  const resolved = { ...environment };
-  for (const id of LWQL_CREDENTIAL_SECRETS) {
-    const value = await lookup(id);
-    if (value !== undefined) resolved[id] = value;
-  }
-  return resolved;
-}
-
 /** The private routes, or none: a malformed route variable warns and never fails the upgrade. */
 function privateEndpointsOf({
   source,
@@ -943,6 +929,7 @@ async function runLwqlProvisioningTask({
   database,
   source: environment,
   lookup,
+  lookupFamily,
   failOnError,
 }: {
   database: LwqlProvisioningDatabase;
@@ -950,9 +937,10 @@ async function runLwqlProvisioningTask({
   /** The environment the launching process was configured with. */
   source: Record<string, string | undefined>;
   lookup: LwqlSecretLookup | undefined;
+  lookupFamily: LwqlSecretFamilyLookup | undefined;
 }): Promise<void> {
   const { source, isDerived } = resolveLwqlSource(
-    await withChainedSecrets({ environment, lookup }),
+    await withChainedSecrets({ environment, lookup, lookupFamily }),
   );
   const selfProvision = selfProvisioning.request({ source });
   if (!selfProvision.requested) {
@@ -990,6 +978,7 @@ async function runLwqlProvisioningTask({
     endpoints: privateEndpointsOf({ source }),
     sharedUrl: source.CLICKHOUSE_URL,
     keyPepper: findKeyPeppers(source)[0],
+    readerPasswords: parsePrivateReaderPasswords({ source, nameOf: privateRouteNameOf }),
     shared: plan,
     converge: (privatePlan) => convergeLwqlPrivateClickHouse({ database, plan: privatePlan }),
   });
@@ -998,7 +987,7 @@ async function runLwqlProvisioningTask({
 /**
  * One private server's ClickHouse half, after the shared converge and under its lock, so two
  * replicas never interleave; no PostgreSQL work. Config's `lwql_postgres` holds the login, and
- * a server without it stays refused.
+ * a server without it stays refused. The access model follows the shared run's mode (ADR-200).
  */
 export async function convergeLwqlPrivateClickHouse({
   database,
@@ -1018,6 +1007,41 @@ export async function convergeLwqlPrivateClickHouse({
   });
 }
 
+/**
+ * Private servers hide the named-collection list (`show_named_collections = 0`), so an empty
+ * list proves nothing; a read of the project-keys view through it, on every replica, proves it.
+ * Refuses replicas its widest cluster misses; a failed read throws the absent error caused by it.
+ */
+async function proveRenderedCollectionUsable({
+  repository,
+}: {
+  repository: LangWatchQLProvisioningRepository;
+}): Promise<void> {
+  // Each replica mounts its own collection; the cluster name is infra's, not the database's.
+  const query = (sql: string) => repository.queryRows(sql);
+  const own = await clusterGuard.widestOwnCluster(query);
+  // system.replicas can see replicas system.clusters does not;
+  // a read through fewer hosts would skip them.
+  const replicaCount = await clusterGuard.maxReplicaHostCount(query);
+  const reached = own.cluster === undefined ? 1 : own.hosts;
+  if (replicaCount > reached) {
+    throw new LwqlPrivateReplicasUnreachableError({ replicaCount, reached });
+  }
+  try {
+    await repository.probePostgresCollection({
+      collection: LWQL_RENDERED_NAMED_COLLECTION,
+      relation: LWQL_PROJECT_KEYS_VIEW,
+      schema: LWQL_SCOPED_SCHEMA,
+      cluster: own.cluster,
+    });
+  } catch (error) {
+    throw new LwqlPrivateCollectionAbsentError({
+      collection: LWQL_RENDERED_NAMED_COLLECTION,
+      cause: error,
+    });
+  }
+}
+
 export async function convergeLwqlPrivateRepository({
   repository,
   plan,
@@ -1031,14 +1055,20 @@ export async function convergeLwqlPrivateRepository({
     candidates: [LWQL_RENDERED_NAMED_COLLECTION],
   });
   if (!server.available.includes(LWQL_RENDERED_NAMED_COLLECTION)) {
-    throw new LwqlPrivateCollectionAbsentError({ collection: LWQL_RENDERED_NAMED_COLLECTION });
+    await proveRenderedCollectionUsable({ repository });
   }
   const configStoreEntities = await repository.inventoryConfigStore({ names });
   const includeAppFunctions = await appFunctionsProvisionable(repository);
-  await clusterGuard.assertSafe({
-    query: (sql) => repository.queryRows(sql),
-    source: plan.settings,
-  });
+  // Rendered: the reader comes from the server's users.d, so no access entity is written here.
+  const mode = selfProvisioning.accessModelMode({ source: plan.settings });
+  if (mode === "sql") {
+    await clusterGuard.assertSafe({
+      query: (sql) => repository.queryRows(sql),
+      source: plan.settings,
+    });
+  } else {
+    await assertRenderedPrivateServer({ repository, names });
+  }
   const statements = selfProvisioning.clickHouseStatements({
     names,
     restrictedPassword: request.connection.password,
@@ -1047,6 +1077,7 @@ export async function convergeLwqlPrivateRepository({
     // The scoped copies are the only relation the per-customer login reads.
     schema: LWQL_SCOPED_SCHEMA,
     includeAppFunctions,
+    mode,
     externalCollection: LWQL_RENDERED_NAMED_COLLECTION,
     postgresKeyMap: true,
   });
@@ -1067,6 +1098,7 @@ export class LwqlProvisionTask extends Task {
       database: () => LwqlProvisioningDatabase;
       source: Record<string, string | undefined>;
       lookup: LwqlSecretLookup | undefined;
+      lookupFamily: LwqlSecretFamilyLookup | undefined;
       skipped: boolean;
       failOnError: boolean;
     },
@@ -1083,6 +1115,7 @@ export class LwqlProvisionTask extends Task {
     database,
     source,
     lookup,
+    lookupFamily,
     skipped = false,
     failOnError = false,
   }: {
@@ -1091,11 +1124,20 @@ export class LwqlProvisionTask extends Task {
     source: Record<string, string | undefined>;
     /** The runner's secrets chain, so the passwords match what the api and worker derive. */
     lookup?: LwqlSecretLookup;
+    /** The same chain's families, so each private reader's own password is the api's. */
+    lookupFamily?: LwqlSecretFamilyLookup;
     skipped?: boolean;
     /** The upgrade's reconciler fails its run on a refusal; boot keeps the default. */
     failOnError?: boolean;
   }): LwqlProvisionTask {
-    return new LwqlProvisionTask({ database, source, lookup, skipped, failOnError });
+    return new LwqlProvisionTask({
+      database,
+      source,
+      lookup,
+      lookupFamily,
+      skipped,
+      failOnError,
+    });
   }
 
   async run(_input: { args: readonly string[]; signal: AbortSignal }): Promise<void> {
@@ -1107,6 +1149,7 @@ export class LwqlProvisionTask extends Task {
       database: this.inputs.database(),
       source: this.inputs.source,
       lookup: this.inputs.lookup,
+      lookupFamily: this.inputs.lookupFamily,
       failOnError: this.inputs.failOnError,
     });
   }

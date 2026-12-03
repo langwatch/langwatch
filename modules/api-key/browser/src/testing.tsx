@@ -184,6 +184,7 @@ export class FakeApiKeyHost extends ApiKeyHostApi {
         credentialType: "device_session",
         management: false,
         client: null,
+        multiOrganization: false,
       },
     );
   }

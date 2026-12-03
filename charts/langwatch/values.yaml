@@ -1440,6 +1440,22 @@ langevals:
     requests: { cpu: 1000m, memory: 6Gi }
     limits: { cpu: 2000m, memory: 8Gi }
 
+  # Outbound policy for the model calls LLM evaluators make to a caller-supplied
+  # base URL, the same policy and variable names the NLP service and the gateway
+  # read. On by default: an evaluator only needs public model providers, and a
+  # model server on your own network is reached by naming it in
+  # allowedProxyHosts. Cloud metadata is refused either way.
+  #
+  # Upgrading: this differs from langwatch_nlp and gateway, which default to
+  # false. An evaluator whose model server sits on a private address stops
+  # reaching it until you list that host in allowedProxyHosts (or set this
+  # false); helm upgrade prints a note while this is on.
+  ## @param langevals.security.blockLocalHTTPCalls [default: true] Refuse evaluator model calls to private, loopback and link-local addresses.
+  ## @param langevals.security.allowedProxyHosts [array, default: []] Hostnames evaluators may reach even when blockLocalHTTPCalls is on. Matched literally, case-insensitive, port ignored. Cloud metadata is never allow-listed.
+  security:
+    blockLocalHTTPCalls: true
+    allowedProxyHosts: []
+
   # =============================================================================
   # Kubernetes Pass-Through Configuration
   # =============================================================================
@@ -1800,10 +1816,10 @@ ingress:
   # another way needs its own restriction. To disable, set `[]` in a values file
   # or `--set-json` (plain `--set` assigns a string and is rejected).
   #
-  # `/api/cron`, `/metrics` and `/api/ops` are internal-only in the default
-  # topology but are NOT blocked by default — some installs drive cron
-  # externally, federate metrics, or run ops tooling from outside. Add them here
-  # if yours does not.
+  # `/api/cron`, `/metrics` and the ops-key routes (`/api/ops`,
+  # `/api/digest/owner-tests`) are internal-only in the default topology but are
+  # NOT blocked by default — some installs drive cron externally, federate
+  # metrics, or run ops tooling from outside. Add them here if yours does not.
   #
   # Full operator guide, including the AWS/GKE caveat: docs/self-hosting/security
   ## @param ingress.blockedPaths [array] Path prefixes this ingress hard-blocks by routing them to a no-endpoints blackhole Service. Defaults to ["/api/internal"], the private control-plane surface. Set to an empty list to disable.
@@ -1937,10 +1953,10 @@ prometheus:
     # Image configuration (prometheus-community default: prom/prometheus)
     ## @extra prometheus.server.image Image configuration.
     ## @param prometheus.server.image.repository [string, default: quay.io/prometheus/prometheus] Image repository.
-    ## @param prometheus.server.image.tag [string, default: v3.5.5] Image tag.
+    ## @param prometheus.server.image.tag [string, default: v3.16.0] Image tag.
     image:
       repository: quay.io/prometheus/prometheus
-      tag: v3.5.5
+      tag: v3.16.0
 
     # Number of Prometheus replicas
     # See: https://kubespec.dev/apps/v1/Deployment#spec.replicas

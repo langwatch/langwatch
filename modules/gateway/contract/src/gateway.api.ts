@@ -70,6 +70,7 @@ import type { GatewayInternalSpendCommandRecord } from "./gateway-internal.schem
 import type {
   GatewayAuthorizedKeyCaller,
   GatewayAuthorizedVirtualKeyCaller,
+  GatewayCredentialRequester,
   GatewayKeyCaller,
   GatewayVirtualKeyCaller,
   gatewayRequestCredentialSchema,
@@ -165,6 +166,8 @@ export type GatewayVirtualKeyCreateCommand = Readonly<{
   purpose?: "USER" | "LANGY" | "CONNECT";
   /** Also park the secret under a one-time reveal id, for a reader other than this caller. */
   revealOnce?: boolean;
+  /** The API key and person the create came in as; absent records the principal alone (ADR-210). */
+  requestedBy?: GatewayCredentialRequester;
 }>;
 
 /** Editing a key: an absent field is left alone, null clears it. */
@@ -189,6 +192,19 @@ export type GatewayVirtualKeyUpdateCommand = Readonly<{
 export type GatewayVirtualKeyCommand = Readonly<{
   id: string;
   organizationId: string;
+  actorUserId: string;
+}>;
+
+/** Every key of one organization, by the operator suspending its only member (ADR-209). */
+export type GatewayOrganizationVirtualKeysRevokeCommand = Readonly<{
+  organizationId: string;
+  actorUserId: string;
+}>;
+
+/** One person's keys in these organizations, by the operator suspending them (ADR-209). */
+export type GatewayUserVirtualKeysRevokeCommand = Readonly<{
+  organizationIds: readonly string[];
+  userId: string;
   actorUserId: string;
 }>;
 
@@ -532,8 +548,13 @@ export type GatewayPresentedVirtualKey = GatewayVirtualKeyRecord & {
   presentedPreviousSecret: boolean;
 };
 
+/** How a /changes long-poll's wait ended: the organization's feed moved, or time ran out. */
+export type GatewayChangeWait = { outcome: "moved"; head: bigint } | { outcome: "timed_out" };
+
 export interface GatewayInternalProtocol {
   findVirtualKeyBySecret(secret: string): Promise<GatewayPresentedVirtualKey | null>;
+  /** Whether the person a key descends from is in standing in its organisation (ADR-210). */
+  getPersonStanding(input: { organizationId: string; userId: string }): Promise<boolean>;
   /** Resolves an `lwl_` token by the facts licensing wrote onto its managed key. */
   resolveLicenseToken(input: {
     token: string;
@@ -548,6 +569,12 @@ export interface GatewayInternalProtocol {
   materialiseConfig(input: VirtualKeyWithScopes): Promise<unknown>;
   listChanges(organizationId: string, since: bigint, limit: number): Promise<GatewayChangeFeed>;
   currentRevision(organizationId: string): Promise<bigint>;
+  /** Waits until the organization's feed passes `after`, or until the deadline. */
+  awaitChange(input: {
+    organizationId: string;
+    after: bigint;
+    deadline: Instant;
+  }): Promise<GatewayChangeWait>;
   checkGuardrails(input: GatewayGuardrailCheckInput): Promise<GatewayGuardrailCheckResult>;
   budgetBucketSpend(input: GatewayBucketSpendInput): Promise<GatewayBucketSpendResult>;
   submitSpendCommands(
@@ -574,6 +601,21 @@ export interface GatewayUsageCount {
   readonly requests: number;
   readonly spendUsd: number;
   readonly firstRequestAt?: number;
+}
+
+/**
+ * One project's gateway requests on one UTC day, per virtual key and provider row, for staff
+ * investigation reads (ADR-202): ids, counts and USD only. `day` is the day's start, epoch ms.
+ */
+export interface GatewayDailyKeySpend {
+  readonly projectId: string;
+  readonly day: number;
+  readonly virtualKeyId: string;
+  /** The model provider row the gateway dispatched to; empty when unresolved. */
+  readonly providerId: string;
+  readonly requests: number;
+  readonly failedRequests: number;
+  readonly spendUsd: number;
 }
 
 /** One UTC day of the metered lane: charged requests at their latest status, nano-USD. */
@@ -822,6 +864,18 @@ export interface GatewayApi extends GatewayInternalProtocol {
   updateVirtualKey(input: GatewayVirtualKeyUpdateCommand): Promise<GatewayVirtualKeyRecord>;
   rotateVirtualKey(input: GatewayVirtualKeyCommand): Promise<GatewayMintedVirtualKey>;
   revokeVirtualKey(input: GatewayVirtualKeyCommand): Promise<GatewayVirtualKeyRecord>;
+  /**
+   * Suspension (ADR-209): every unrevoked key of the organization, product-managed ones too,
+   * each through `revokeVirtualKey`'s path. Answers how many this call revoked; a rerun, 0.
+   */
+  revokeOrganizationVirtualKeys(
+    input: GatewayOrganizationVirtualKeysRevokeCommand,
+  ): Promise<{ revoked: number }>;
+  /**
+   * Revokes the live virtual keys in these organizations created by or attributed to this
+   * person (ADR-209), each through `revokeVirtualKey`'s path. A rerun answers 0.
+   */
+  revokeVirtualKeysOfUser(input: GatewayUserVirtualKeysRevokeCommand): Promise<{ revoked: number }>;
 
   disableVirtualKey(input: GatewayVirtualKeyDisableCommand): Promise<GatewayVirtualKeyRecord>;
   enableVirtualKey(input: GatewayVirtualKeyCommand): Promise<GatewayVirtualKeyRecord>;
@@ -1001,6 +1055,15 @@ export interface GatewayApi extends GatewayInternalProtocol {
   }): Promise<GatewaySpendDay[]>;
   /** The usage report's figures (ADR-156, section 10). */
   countUsage(input: { projectIds: readonly string[]; since?: number }): Promise<GatewayUsageCount>;
+  /**
+   * Requests in `[since, until)` per project, UTC day, virtual key and provider row.
+   * The projects are one organization's, read as one set.
+   */
+  findDailyKeySpend(input: {
+    projectIds: readonly string[];
+    since: number;
+    until: number;
+  }): Promise<GatewayDailyKeySpend[]>;
   /** One user's principal-scope ledger totals and most-used model (main's personal usage). */
   getPrincipalSpendSummary(input: {
     projectId: string;

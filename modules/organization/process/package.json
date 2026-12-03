@@ -24,7 +24,8 @@
   "scripts": {
     "typecheck": "GOMAXPROCS=2 GOMEMLIMIT=2GiB tsc -b",
     "test": "vitest run",
-    "test:integration": "vitest run --config vitest.integration.config.ts"
+    "test:integration": "vitest run --config vitest.integration.config.ts",
+    "generate:disposable-email-domains": "cd ../../.. && go run ./cmd/disposabledomains"
   },
   "dependencies": {
     "@langwatch/api": "workspace:*",
@@ -66,6 +67,7 @@
   "devDependencies": {
     "@langwatch/process-stores": "workspace:*",
     "@langwatch/test-harness": "workspace:*",
+    "@langwatch/user-process": "workspace:*",
     "@langwatch/vitest-config": "workspace:*",
     "@types/node": "catalog:",
     "typescript": "catalog:",

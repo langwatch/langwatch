@@ -30,6 +30,8 @@ import type {
   UpdateProjectInput,
   UpdateProjectMetadataInput,
   ProjectKind,
+  LegacyApiKeysRetired,
+  RevokeLegacyApiKeysForSuspensionInput,
 } from "./project.ts";
 
 export type ProjectPath = { projectId: string; fullPath: string };
@@ -135,6 +137,8 @@ export interface ProjectApi {
     includeGovernance?: boolean;
     /** Kinds left out as well, e.g. `projectKindsHiddenFrom(role)` for a non-admin caller. */
     hiddenKinds?: ProjectKind[];
+    /** Leaves out personal workspaces of anyone but this user; absent lists them all. */
+    personalWorkspacesOf?: string;
   }): Promise<PaginatedProjects>;
   listByTeam(input: {
     organizationId: string;
@@ -197,6 +201,13 @@ export interface ProjectApi {
   archive(input: Readonly<{ projectId: string }>): Promise<{ alreadyArchived: boolean }>;
   /** The live project a legacy `apiKey` column names, or nothing. */
   findIdByLegacyApiKey(input: Readonly<{ token: string }>): Promise<string | null>;
+  /**
+   * Rotates each live legacy key of these projects to a value no door resolves, and answers the
+   * keys it retired (ADR-209). Already revoked and governance projects are skipped; idempotent.
+   */
+  revokeLegacyApiKeysForSuspension(
+    input: RevokeLegacyApiKeysForSuspensionInput,
+  ): Promise<LegacyApiKeysRetired>;
   /** Stamps when the project's legacy `apiKey` last authenticated a request. */
   markLegacyApiKeyUsed(input: Readonly<{ projectId: string }>): Promise<void>;
   /**

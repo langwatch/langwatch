@@ -41,6 +41,10 @@ export const reads = {
     "modules/dashboard/process/src/**/*",
     "modules/topic/process/src/**/*",
   ],
+  "@langwatch/scenario-child": [
+    "modules/instant-eval-judge/process/src/__tests__/support/scenario-sdk-finish-test.json",
+    "modules/scenario/process/src/__tests__/support/scenario-sdk-verdict-request.json",
+  ],
   "@langwatch/scenario-process": ["infra/docker/Dockerfile", "infra/docker/prune-runtime-tree.sh"],
   "@langwatch/stored-object-process": [
     "modules/stored-object/**/*",
@@ -85,6 +89,7 @@ export const reads = {
     "plugins/langwatch/**/*",
     "modules/agent/contract/src/connected-agent.protocol.ts",
     "infra/docker/Dockerfile.langyagent",
+    "docs/api-reference/openapiLangWatch.json",
   ],
   "@langwatch/evaluation-process": ["charts/langwatch/**/*", "docs/self-hosting/**/*"],
   "@langwatch/auth-process": ["charts/langwatch/**/*", "docs/self-hosting/**/*"],
@@ -106,7 +111,17 @@ export const reads = {
     "services/langyagent/internal/assets/skills/daily-insights/SKILL.md",
     "pnpm-workspace.yaml",
   ],
-  "@langwatch/enterprise-billing-process": ["docs/pricing/**/*", "docs/pricing.mdx"],
+  "@langwatch/enterprise-billing-process": [
+    "docs/pricing/**/*",
+    "docs/pricing.mdx",
+    "cmd/paymentsim/**/*",
+    "services/sims/paymentsim/**/*",
+    "services/sims/simconsole/**/*",
+    "pkg/**/*",
+    "*/go.{mod,sum}",
+    "go.work",
+    "go.work.sum",
+  ],
   "@langwatch/trace-process": [
     "modules/analytics/process/src/repositories/clickhouse/clickhouse.aggregation-builder.mapper.ts",
     "modules/scenario/process/src/repositories/clickhouse/simulation-clickhouse.repository.ts",
@@ -124,7 +139,11 @@ export const reads = {
   "@langwatch/automation-contract": ["modules/automation/**/*"],
   "@langwatch/config": ["packages/browser/src/wire/public-config.ts"],
   "@langwatch/mail": ["skills/tracing/SKILL.mdx"],
-  "@langwatch/mcp-server": ["feature-map.json", "docs/features/querying-your-data.mdx"],
+  "@langwatch/mcp-server": [
+    "feature-map.json",
+    "docs/features/querying-your-data.mdx",
+    "docs/api-reference/openapiLangWatch.json",
+  ],
   "@langwatch/plans": ["packages/prisma-client/prisma/schema.prisma"],
   "@langwatch/langy-process": [
     "specs/langy/langy-frame-auth.vectors.json",
@@ -134,6 +153,9 @@ export const reads = {
   "@langwatch/ui": [
     "modules/auth/browser/src/ui/elements/auth-front-door.css",
     "packages/design-system/src/components/brand/langy-theme.css",
+    // The installed-list test looks for every browser half, installed or not.
+    "modules/*/browser/package.json",
+    "enterprise/modules/*/browser/package.json",
   ],
   "@langwatch/analytics-browser": [
     "apps/ui/public/images/dashboards/templates/**/*",
@@ -218,6 +240,7 @@ export const reads = {
     "dev/dogfood/langy/package.json",
     "dev/dogfood/acme-support/typescript/package.json",
     "dev/scripts/**/*",
+    "dev/nx/executors/package.json",
     "dev/tests/*/package.json",
     "dev/tsconfig*.json",
     "package.json",
@@ -236,10 +259,12 @@ export const reads = {
   "@langwatch/analytics-contract": [
     "dev/scripts/build-charts-lib.mjs",
     "docs/features/querying-your-data.mdx",
+    "services/langyagent/internal/assets/skills/dashboard-widgets/SKILL.md",
+    "skills/recipes/dashboard-widgets/SKILL.mdx",
   ],
   "@langwatch/clickhouse-migrations": ["packages/upgrade/releases/image/code-steps.json"],
   "@langwatch/seedgen-runner": ["tools/seedgen/**/*"],
-  "@langwatch/docs-site": ["docs/**/*", "skills/_compiled/**/*"],
+  "@langwatch/docs-site": ["docs/**/*", "skills/_compiled/**/*", "CHANGELOG.md"],
 };
 
 const members = memberPatterns(new URL("../..", import.meta.url).pathname);

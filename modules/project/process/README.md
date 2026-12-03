@@ -12,7 +12,7 @@ Installed by api, worker, tasks, from each app's generated module list (`pnpm ge
 
 ## Module API (`ProjectApi`)
 
-Peers call these through the token, declared at `../contract/src/project.api.ts:96`; nothing else in this package is public.
+Peers call these through the token, declared at `../contract/src/project.api.ts:98`; nothing else in this package is public.
 
 #### `listPaths`
 
@@ -95,7 +95,7 @@ findWithTeam(id: string): Promise<ProjectWithTeam | null>;
 #### `listByOrganization`
 
 ```typescript
-listByOrganization(input: { organizationId: string; page: number; limit: number; projectIds?: string[]; /** The organization's hidden governance project is left out unless this is true. */ includeGovernance?: boolean; /** Kinds left out as well, e.g. `projectKindsHiddenFrom(role)` for a non-admin caller. */ hiddenKinds?: ProjectKind[]; }): Promise<PaginatedProjects>;
+listByOrganization(input: { organizationId: string; page: number; limit: number; projectIds?: string[]; /** The organization's hidden governance project is left out unless this is true. */ includeGovernance?: boolean; /** Kinds left out as well, e.g. `projectKindsHiddenFrom(role)` for a non-admin caller. */ hiddenKinds?: ProjectKind[]; /** Leaves out personal workspaces of anyone but this user; absent lists them all. */ personalWorkspacesOf?: string; }): Promise<PaginatedProjects>;
 ```
 
 #### `listByTeam`
@@ -182,6 +182,14 @@ The live project a legacy `apiKey` column names, or nothing.
 
 ```typescript
 findIdByLegacyApiKey(input: Readonly<{ token: string }>): Promise<string | null>;
+```
+
+#### `revokeLegacyApiKeysForSuspension`
+
+Rotates each live legacy key of these projects to a value no door resolves, and answers the keys it retired (ADR-209). Already revoked and governance projects are skipped; idempotent.
+
+```typescript
+revokeLegacyApiKeysForSuspension(input: RevokeLegacyApiKeysForSuspensionInput): Promise<LegacyApiKeysRetired>;
 ```
 
 #### `markLegacyApiKeyUsed`
@@ -425,7 +433,7 @@ Permission `project:view`. Declared at `src/transport/project.rest.ts:115`.
 Answers at `/api/projects/:id`, `/api/v1/projects/:id`; also, undocumented, `/api/projects/2026-08-07/:id`, `/api/v1/projects/2026-08-07/:id`, `/api/projects/latest/:id`, `/api/v1/projects/latest/:id`.
 
 ```typescript
-// Params: projectRestParamsSchema, ../contract/src/project.ts:395
+// Params: projectRestParamsSchema, ../contract/src/project.ts:415
 interface Params {
   id: string;
 }
@@ -452,8 +460,8 @@ Permission `project:update`. Declared at `src/transport/project.rest.ts:139`.
 Answers at `/api/projects/:id`, `/api/v1/projects/:id`; also, undocumented, `/api/projects/2026-08-07/:id`, `/api/v1/projects/2026-08-07/:id`, `/api/projects/latest/:id`, `/api/v1/projects/latest/:id`.
 
 ```typescript
-type Params = z.infer<typeof projectRestParamsSchema>; // ../contract/src/project.ts:395
-// Body: projectRestUpdateSchema, ../contract/src/project.ts:391
+type Params = z.infer<typeof projectRestParamsSchema>; // ../contract/src/project.ts:415
+// Body: projectRestUpdateSchema, ../contract/src/project.ts:411
 interface Body {
   name?: string;
   language?: string;
@@ -473,7 +481,7 @@ Permission `project:delete`. Declared at `src/transport/project.rest.ts:168`.
 Answers at `/api/projects/:id`, `/api/v1/projects/:id`; also, undocumented, `/api/projects/2026-08-07/:id`, `/api/v1/projects/2026-08-07/:id`, `/api/projects/latest/:id`, `/api/v1/projects/latest/:id`.
 
 ```typescript
-type Params = z.infer<typeof projectRestParamsSchema>; // ../contract/src/project.ts:395
+type Params = z.infer<typeof projectRestParamsSchema>; // ../contract/src/project.ts:415
 // Response: projectRestArchivedSchema, ../contract/src/project.responses.ts:127
 interface Response {
   id: string;
@@ -491,7 +499,7 @@ Authenticated: the base key is never handed to an API token, so there is no perm
 Answers at `/api/projects/:id/api-key`, `/api/v1/projects/:id/api-key`; also, undocumented, `/api/projects/2026-08-07/:id/api-key`, `/api/v1/projects/2026-08-07/:id/api-key`, `/api/projects/latest/:id/api-key`, `/api/v1/projects/latest/:id/api-key`.
 
 ```typescript
-type Params = z.infer<typeof projectRestParamsSchema>; // ../contract/src/project.ts:395
+type Params = z.infer<typeof projectRestParamsSchema>; // ../contract/src/project.ts:415
 // Response: projectApiKeyRotationSchema, ../contract/src/project.responses.ts:56
 interface Response {
   apiKey: string;
@@ -507,8 +515,8 @@ Authenticated: the base key is never handed to an API token, so there is no perm
 Answers at `/api/projects/:id/regenerate-api-key`, `/api/v1/projects/:id/regenerate-api-key`; also, undocumented, `/api/projects/2026-08-07/:id/regenerate-api-key`, `/api/v1/projects/2026-08-07/:id/regenerate-api-key`, `/api/projects/latest/:id/regenerate-api-key`, `/api/v1/projects/latest/:id/regenerate-api-key`.
 
 ```typescript
-type Params = z.infer<typeof projectRestParamsSchema>; // ../contract/src/project.ts:395
-// Body: projectRestRegenerateApiKeyInputSchema, ../contract/src/project.ts:403
+type Params = z.infer<typeof projectRestParamsSchema>; // ../contract/src/project.ts:415
+// Body: projectRestRegenerateApiKeyInputSchema, ../contract/src/project.ts:423
 type Body = Record<string, unknown>;
 type Response = z.infer<typeof projectApiKeyRotationSchema>; // ../contract/src/project.responses.ts:56
 ```

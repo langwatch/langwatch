@@ -789,6 +789,8 @@ npx @bitnami/readme-generator-for-helm --readme ./README.md --values values.yaml
 | `langevals.resources.requests.memory`       | Requested memory.                                                                                                                                                                                                       | `6Gi`       |
 | `langevals.resources.limits.cpu`            | CPU limit.                                                                                                                                                                                                              | `2000m`     |
 | `langevals.resources.limits.memory`         | Memory limit.                                                                                                                                                                                                           | `8Gi`       |
+| `langevals.security.blockLocalHTTPCalls`    | Refuse evaluator model calls to private, loopback and link-local addresses.                                                                                                                                             | `true`      |
+| `langevals.security.allowedProxyHosts`      | Hostnames evaluators may reach even when blockLocalHTTPCalls is on. Matched literally, case-insensitive, port ignored. Cloud metadata is never allow-listed.                                                            | `[]`        |
 | `langevals.podSecurityContext`              | Pod security context overrides.                                                                                                                                                                                         | `{}`        |
 | `langevals.containerSecurityContext`        | Container security context overrides.                                                                                                                                                                                   | `{}`        |
 | `langevals.podDisruptionBudget`             | PodDisruptionBudget spec overrides.                                                                                                                                                                                     | `{}`        |
@@ -927,7 +929,7 @@ npx @bitnami/readme-generator-for-helm --readme ./README.md --values values.yaml
 | `prometheus.server.configMapOverrideName`         | Override ConfigMap name for scrape config. | `""`                            |
 | `prometheus.server.image`                         | Image configuration.                       |                                 |
 | `prometheus.server.image.repository`              | Image repository.                          | `quay.io/prometheus/prometheus` |
-| `prometheus.server.image.tag`                     | Image tag.                                 | `v3.5.5`                        |
+| `prometheus.server.image.tag`                     | Image tag.                                 | `v3.16.0`                       |
 | `prometheus.server.replicaCount`                  | Number of Prometheus replicas.             | `1`                             |
 | `prometheus.server.global`                        | Global scrape/evaluation intervals.        |                                 |
 | `prometheus.server.global.scrape_interval`        | Scrape interval.                           | `15s`                           |

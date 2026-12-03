@@ -733,6 +733,7 @@
 /guardrails/setting-up-guardrails
 /hybrid-setup
 /hybrid-setup/overview
+/hybrid-setup/dashboards
 /improve-your-agent
 /improve-your-agent/algorithms
 /improve-your-agent/fix-tool-calls

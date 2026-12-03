@@ -780,8 +780,11 @@ Feature: LangWatchQL analytics SQL API — read-only native ClickHouse SQL over 
   # Organizations with a private ClickHouse (issue #9248). The placement gate
   # (specs/lwql/isolation.feature) admits a routed organization only where its
   # own server is provisioned, probed as that organization's derived reader. The
-  # upgrade creates the reader, its profile, grants and row policies on each
-  # server, signing in as the route URL's admin; queries use only the reader.
+  # upgrade creates the database, app functions, views and engine tables on
+  # each server, signing in as the route URL's admin; the reader, its profile,
+  # grants and row policies come from a users.d file the render task writes
+  # (rendered mode, the default) or from statements (sql mode), the same mode
+  # as the shared run. Queries use only the reader.
   # ---------------------------------------------------------------------------
 
   @unit
@@ -796,7 +799,7 @@ Feature: LangWatchQL analytics SQL API — read-only native ClickHouse SQL over 
   @unit
   Scenario: A private route with no key pepper to derive a reader from is refused
     Given an organization routed to its own ClickHouse
-    And this deployment has no key pepper
+    And this deployment has no key pepper and no reader password of that organization's own
     When a LangWatchQL query reads that organization's projects
     Then the query layer refuses it with error code lwql_unavailable before any client is built for that route
     And neither the route URL's login nor the shared LangWatchQL user and password is sent to the route's server
@@ -808,11 +811,57 @@ Feature: LangWatchQL analytics SQL API — read-only native ClickHouse SQL over 
     Then each reader has a different lower-case login name and a different password
     And the same organization always derives the same reader
 
+  # A private instance's own reader password (ADR-200): the platform keeps it, the instance's
+  # server gets only its sha256, so no platform secret, nor anything derived from one, reaches it.
+  @unit
+  Scenario: A private ClickHouse's reader signs in with the instance's own password where one is set
+    Given LWQL_PRIVATE_READER_PASSWORD__<label>__<organization id> holds a password for an organization routed to its own ClickHouse
+    When a LangWatchQL query reads that organization's projects, or the upgrade provisions its server
+    Then the reader signs in and is provisioned with that password, whether or not a key pepper is set
+    And its login name is still the one derived from the organization id
+    And no password derived from the key pepper is used for that organization
+
+  @unit
+  Scenario: Without its own password a private reader falls back to the key pepper and warns
+    Given an organization routed to its own ClickHouse with no LWQL_PRIVATE_READER_PASSWORD__<label>__<organization id>
+    And a key pepper is set
+    When the upgrade provisions its server, or the render task renders its reader
+    Then the reader's password is derived from the key pepper and the organization id, as before
+    And a warning names the organization and the variable to set, never a password
+
+  @unit
+  Scenario: A blank or doubled private reader password is refused, never derived
+    Given an organization's LWQL_PRIVATE_READER_PASSWORD__<label>__<organization id> is empty or holds only whitespace, or two such variables name it
+    And the empty value may come from the environment or the .env file the secrets chain reads
+    When a LangWatchQL query reads its projects, the upgrade provisions its server, or the render task renders its reader
+    Then the organization gets no reader: its queries are refused, its server is not converged and the render fails naming the variable
+    And no password derived from the key pepper stands in for it
+
+  @unit
+  Scenario: A short or shared private reader password is refused, never derived
+    Given an organization's LWQL_PRIVATE_READER_PASSWORD__<label>__<organization id> holds fewer than 32 characters once trimmed, or the same value as another organization's
+    When its reader password is read
+    Then each such organization is refused as a blank one is, naming its variable
+    And no password derived from the key pepper stands in for it
+
+  @unit
+  Scenario: A private reader password variable naming no organization is ignored
+    Given a LWQL_PRIVATE_READER_PASSWORD__ variable with no organization id after its last "__", or one starting with "_"
+    When the reader passwords are read
+    Then it gives no organization a password and refuses none
+
+  @unit
+  Scenario: The upgrade and render tasks read private reader passwords through the secrets chain
+    Given LWQL_PRIVATE_READER_PASSWORD__<label>__<organization id> is held by a source the secrets chain reads, such as the workspace .env file, and not by the task's environment
+    When the upgrade provisions that organization's server, or the render task renders its reader
+    Then the reader uses that password, as the api's does
+    And a blank value the task's environment carries is still refused
+
   @unit
   Scenario: Each private ClickHouse is provisioned with its own derived reader
     Given a deployment with a private ClickHouse route for an organization
     When the upgrade provisions LangWatchQL
-    Then the LangWatchQL views, the reader's profile, grants and row policies are created on that server, in the route's database
+    Then the LangWatchQL views are created on that server, in the route's database, and in sql mode the reader's profile, grants and row policies too
     And the reader is the organization's derived reader, with the tenant setting the router sends
     And the PostgreSQL statements run once, not once per private server
 
@@ -858,6 +907,122 @@ Feature: LangWatchQL analytics SQL API — read-only native ClickHouse SQL over 
     Then every PostgreSQL-backed engine table binds to that lwql_postgres collection
     And no statement creates or alters a named collection
     And no statement contains the shared PostgreSQL reader password
+
+  @unit
+  Scenario: In rendered mode a private ClickHouse gets its views and engine tables but no access entity
+    Given the shared run's access model is rendered, as it is with LWQL_ACCESS_MODEL_MODE unset
+    And a private ClickHouse of two replicas on local access storage, whose admin cannot manage access, that mounts lwql_postgres
+    And its source database uses the Replicated engine, so a plain CREATE reaches every replica
+    When the upgrade provisions LangWatchQL on it
+    Then no statement creates a user, settings profile, row policy or grant
+    And the sql-mode cluster guard is not asked, so the replicas do not refuse it
+    And the key map and every PostgreSQL-backed engine table bind to lwql_postgres, and the views are created
+
+  @unit
+  Scenario: In rendered mode a private ClickHouse of several hosts whose database is not Replicated is not converged
+    Given the shared run's access model is rendered
+    And a private ClickHouse of more than one host whose source database does not use the Replicated engine
+    When the upgrade provisions LangWatchQL on it
+    Then no statement runs, since a plain CREATE would reach one host only
+    And a warning names the organization, the database and its engine, and the organization's queries stay refused
+
+  @unit
+  Scenario: In rendered mode a private ClickHouse holding a SQL-created reader is not converged
+    Given the shared run's access model is rendered
+    And a private ClickHouse whose access storage already holds the organization's reader created by an earlier sql-mode upgrade
+    When the upgrade provisions LangWatchQL on it
+    Then no statement runs, since rendered mode never updates that reader
+    And any access store other than users_xml counts, whatever its name and wherever it is listed among the reader's entries
+    And a warning names the reader and its storage, never a password, and says to drop it so the users.d file takes over
+
+  @unit
+  Scenario: A rendered private ClickHouse whose reader is not loaded yet says so, not that it is not isolated
+    Given the shared run's access model is rendered
+    And a private ClickHouse provisioned without error that does not hold the organization's reader yet
+    When the post-provisioning check reads the server
+    Then a warning says the reader is not loaded yet and the organization's queries stay refused until the users.d file is mounted
+    And no warning says its queries are not isolated
+
+  @unit
+  Scenario: In sql mode a private ClickHouse keeps the SQL access entities and the cluster guard
+    Given the shared run's access model is sql
+    When the upgrade provisions LangWatchQL on a private ClickHouse
+    Then a server of several replicas without replicated access storage is refused before any statement runs
+    And a single-host server gets the reader, its profile, row policies and grants by statement
+
+  @unit
+  Scenario: The render task renders a private ClickHouse's reader as a users.d file, offline
+    Given LWQL_RENDER_PRIVATE_ORGANIZATION_ID names an organization and a key pepper is set
+    And LWQL_RENDER_PRIVATE_DATABASE names the private database, or is unset for langwatch
+    When lwql-render-access-config runs with no ClickHouse or PostgreSQL connection
+    Then it writes users.d/lwql-access.yaml under LWQL_RENDER_OUT_DIR and no named-collection file
+    And the file is readable by its owner only, even where an earlier file had a broader mode
+    And it is written to an owner-only file beside it and renamed into place, so it is never readable at a looser mode
+    And the file holds the organization's derived reader, its settings profile and the sha256 of its password, never the password or the pepper
+    And its profile, row policies and grants are exactly those the private sql path would create, over the private database, the key map being the project-keys engine table
+    And every grant is a SELECT, with no POSTGRES or NAMED COLLECTION grant
+
+  @unit
+  Scenario: The private render target fails by name without a key pepper
+    Given LWQL_RENDER_PRIVATE_ORGANIZATION_ID is set
+    And none of API_KEY_PEPPER, CREDENTIALS_SECRET or NEXTAUTH_SECRET is set, nor a password hash or the organization's own password
+    When lwql-render-access-config runs
+    Then it fails naming those inputs and writes no file
+    And with a later pepper in that chain set it derives the same reader the upgrade does
+
+  @unit
+  Scenario: A blank private organization id fails rather than render the shared target
+    Given LWQL_RENDER_PRIVATE_ORGANIZATION_ID is set but holds only whitespace
+    When lwql-render-access-config runs
+    Then it fails naming LWQL_RENDER_PRIVATE_ORGANIZATION_ID
+    And it writes no file, so the shared PostgreSQL reader's password never reaches a private server's config
+
+  @unit
+  Scenario: The private render reads the key pepper through the upgrade's secrets chain
+    Given LWQL_RENDER_PRIVATE_ORGANIZATION_ID is set
+    And the runner's secrets chain answers a key pepper
+    When lwql-render-access-config runs
+    Then the reader is derived from the chain's pepper, as the upgrade derives it, over any environment value
+    And with no chain the environment's pepper is used
+
+  @unit
+  Scenario: The private render logs the reader and database it rendered, never a secret
+    Given LWQL_RENDER_PRIVATE_ORGANIZATION_ID is set with surrounding whitespace
+    When lwql-render-access-config runs
+    Then the reader is derived from the trimmed organization id
+    And it logs the reader's login name and the database, never the password, its hash or the pepper
+
+  @unit
+  Scenario: The private render writes a given password hash and needs no key pepper
+    Given LWQL_RENDER_PRIVATE_ORGANIZATION_ID names an organization
+    And LWQL_RENDER_PRIVATE_READER_PASSWORD_SHA256 holds the sha256 of its reader password as 64 lower-case hex characters
+    And no key pepper is set
+    When lwql-render-access-config runs
+    Then users.d/lwql-access.yaml holds that hash as the organization's reader password_sha256_hex
+    And with a key pepper or the organization's own password also set, the given hash still wins
+    And the render with the organization's own password and no hash writes that password's sha256
+
+  @unit
+  Scenario: The private render refuses a malformed password hash
+    Given LWQL_RENDER_PRIVATE_READER_PASSWORD_SHA256 is blank, is not 64 lower-case hex characters, or is set without LWQL_RENDER_PRIVATE_ORGANIZATION_ID
+    When lwql-render-access-config runs
+    Then it fails naming LWQL_RENDER_PRIVATE_READER_PASSWORD_SHA256 and writes no file
+    And it never falls back to the key pepper or to the shared target
+
+  @unit
+  Scenario: A given password hash never stands in for a refused private reader password
+    Given LWQL_RENDER_PRIVATE_ORGANIZATION_ID names an organization and LWQL_RENDER_PRIVATE_READER_PASSWORD_SHA256 holds a well-formed hash
+    And that organization's LWQL_PRIVATE_READER_PASSWORD__<label>__<organization id> is refused: empty, blank, short or shared, or two such variables name it
+    When lwql-render-access-config runs
+    Then it fails naming the refused variable and writes no file
+    And the given hash does not stand in for it, as the api and the upgrade refuse that organization too
+
+  @unit
+  Scenario: A private ClickHouse whose rendered reader is not loaded yet stays refused as not provisioned
+    Given a private ClickHouse whose views were provisioned but whose users.d does not hold the organization's reader yet
+    When the placement gate probes it as that reader
+    Then the server's refusal of the login is read as LangWatchQL not set up there
+    And the probe answers not provisioned, so the organization's queries are refused with error code lwql_not_provisioned
 
   @unit
   Scenario: A private ClickHouse without lwql_postgres is left unprovisioned and warns
@@ -914,6 +1079,45 @@ Feature: LangWatchQL analytics SQL API — read-only native ClickHouse SQL over 
     Then it warns without the route text, skips the private servers and the upgrade completes
 
   @unit
+  Scenario: A private ClickHouse that hides its named-collection list is proven by a read through the collection
+    Given a private ClickHouse whose named-collection list is empty because show_named_collections is 0
+    And a read through the lwql_postgres collection succeeds
+    When the private converge runs
+    Then setup continues and the private statements run
+
+  @unit
+  Scenario: A failed read through the collection stops setup with the absent-collection error
+    Given a private ClickHouse that hides its named-collection list
+    And a read through the lwql_postgres collection fails
+    When the private converge runs
+    Then it stops with the absent-collection error carrying the read's error as its cause
+    And no private statement runs
+    And the warning names both causes, the collection is absent or PostgreSQL is unreachable or refusing the login
+
+  @unit
+  Scenario: The read goes through every replica of the widest cluster, under its discovered name
+    Given a private ClickHouse whose host belongs to a cluster of more than one host
+    And the cluster's name in system.clusters differs from the database name
+    When the collection is read
+    Then the read goes through every replica under the discovered cluster name
+
+  @unit
+  Scenario: A single-host private ClickHouse is read on that host
+    Given a private ClickHouse whose widest cluster has one host or none
+    When the collection is read
+    Then the read runs on that host with no cluster name
+
+  @unit
+  Scenario: A private ClickHouse reporting more replicas than its widest cluster reaches is refused before any read
+    Given a private ClickHouse that hides its named-collection list
+    And system.replicas reports more replicas than the widest cluster holding this host reaches
+    And that cluster has one host or none, or several hosts but fewer than the replicas
+    When the private converge runs
+    Then it stops with the unreachable-replicas error before any read through the collection
+    And no private statement runs
+    And the warning names the replica count and the hosts reached
+
+  @unit
   Scenario: The project-keys copy is written and granted on every scoped converge
     Given the scoped-reader group exists
     When a full converge or a drift repair writes the scoped copies
@@ -923,6 +1127,7 @@ Feature: LangWatchQL analytics SQL API — read-only native ClickHouse SQL over 
   @unit
   Scenario: A private ClickHouse with a source table not policed for the reader after provisioning warns
     Given a private ClickHouse provisioned without error
+    And the server holds the organization's reader
     And a source table or the key map has no row policy for the organization's reader, or one applying to all or all but some
     When the post-provisioning check reads the server
     Then a warning names the tables and says its queries are not isolated

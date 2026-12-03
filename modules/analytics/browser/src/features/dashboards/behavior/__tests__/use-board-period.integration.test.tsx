@@ -86,6 +86,36 @@ describe("given a member picking a custom range", () => {
   });
 });
 
+/** A host whose writes the router has not drawn yet: the address now is the last one written. */
+class UndrawnWritesHost extends StubAnalyticsHost {
+  override addressNow(): AnalyticsRouteReading {
+    const drawn = this.route();
+    return { params: drawn.params, query: this.lastQuery ?? drawn.query };
+  }
+}
+
+describe("given a grain picked and a range picked before the board draws again", () => {
+  /** @scenario "AC19b A grain that does not fit the range cannot be picked" */
+  it("sets the grain just picked back to auto for Live", () => {
+    const latest: { current?: ReturnType<typeof useBoardPeriod> } = {};
+    function Probe() {
+      latest.current = useBoardPeriod();
+      return null;
+    }
+    const route = { params: {}, query: { range: "24h", grain: "auto" } };
+    const host = new UndrawnWritesHost({ flags: { release_dashboards: true }, route });
+    renderDashboards({ element: <Probe />, host, answer: NO_PROCEDURES });
+    const { setGrain, setRange } = latest.current!;
+
+    act(() => {
+      setGrain("1h");
+      setRange("live");
+    });
+
+    expect(host.queries.at(-1)).toEqual({ range: "live", grain: "auto" });
+  });
+});
+
 describe("given a board on a custom range that has ended", () => {
   /** @scenario "AC19f Refresh does not apply to a custom range that has ended" */
   it("does not poll, and keeps the member's pick for the next range", () => {

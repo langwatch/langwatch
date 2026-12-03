@@ -149,7 +149,9 @@ model Session {
   impersonationReason    String?   @db.Text
   /// When the borrowed access lapses. A session outlives its impersonation
   /// window: past this the claims are ignored and the operator is themselves
-  /// again, with nothing ended.
+  /// again, with nothing ended. The expiry sweep reads it through a partial
+  /// index (20261126190001_session_impersonation_expiry_index), raw SQL since
+  /// Prisma cannot express one.
   impersonationExpiresAt DateTime?
   /// When this session was last used, for the idle timeout an organization
   /// may set (GAC-10, specs/identity/org-session-lifetime.feature).
@@ -219,6 +221,9 @@ model User {
   updatedAt                     DateTime                 @default(now()) @updatedAt
   lastLoginAt                   DateTime?
   deactivatedAt                 DateTime?
+  /// Set while an account suspension holds the account: no path but lifting it reactivates (ADR-209).
+  suspensionHeldAt              DateTime?
+  suspensionHeldBy              String?
   // User-level pin for the persona-resolver redirect target. NULL = use
   // auto-detection. When set, wins over auto-detected persona destination.
   // Spec: specs/ai-gateway/governance/persona-home-content.feature
@@ -1103,6 +1108,16 @@ model OrganizationUser {
   /// seat-reconciliation.feature.
   disabledAt DateTime?
 
+  /// Moved by one on every role write. A role change waiting on a seat payment keeps the
+  /// version it was asked at and applies only while it still holds, so a later role
+  /// write always wins. See role-change-seat.feature.
+  roleVersion Int @default(0)
+
+  /// The paid role change the newest role write applied, written with the version bump; null
+  /// after a direct role write. A retry that finds the version moved by its own change
+  /// settles it applied. See role-change-seat.feature.
+  lastRoleChangeId String?
+
   /// Stable grant intent for an unfinished automatic SSO admission.
   /// Cleared after the authoritative grant is observed; never inferred from missing access.
   pendingSsoGrantId String?
@@ -1160,8 +1175,11 @@ model SeatRequest {
   name             String?
   /// OPEN | APPROVED | DECLINED
   status           String
-  /// pending | lite | idp_refused: how the person was left when the request opened.
+  /// pending | lite | idp_refused | requested: how the person was left when the request opened,
+  /// or `requested` when a Lite Member pressed Request access.
   source           String
+  /// What a member who pressed Request access was trying to do; null for arrivals.
+  reason           String?
   /// The identity provider also refused this person's sign-in.
   idpRefused       Boolean   @default(false)
   /// okta | entra | google | onelogin | jumpcloud | ping | auth0 | oidc | saml
@@ -1415,6 +1433,13 @@ model Organization {
   /// The member who switched them on, so the audit trail names a person and
   /// not just a moment.
   instantEvalsEnabledByUserId String?
+  /// When an organization admin accepted the PII Redaction Model's price, the
+  /// organization's consent to be billed for it on LangWatch Cloud (ADR-201
+  /// decision 15). Null until then: Strict stays on the rule-based detector,
+  /// unbilled, and billing counts no PII redaction spend from before it.
+  piiRedactionModelAcceptedAt DateTime?
+  /// The admin who accepted it, so the record names a person.
+  piiRedactionModelAcceptedByUserId String?
   /// When the last license sync succeeded.
   connectLastSyncAt       DateTime?
   /// The code of the failure the last sync ended on, cleared on the next
@@ -2729,6 +2754,49 @@ model InsightDailyScheduleProjection {
   @@unique([projectId, userId, boardKind, boardId], map: "InsightDailySchedule_projectId_userId_board_key")
 }
 
+/// A daily insights schedule's last run that started, folded from its run events (modules/insight,
+/// ADR-004): in flight until it settles, then the last run: its start and how it ended.
+model InsightRunInFlightProjection {
+  /// The schedule id, which is also its aggregate id.
+  id                      String  @id
+  projectId               String
+  /// The last run that started, its Langy conversation and when. NULL until one started.
+  runId                   String?
+  conversationId          String?
+  startedAt               Float?
+  /// The last run that settled, started or not, and how it ended. NULL until one did.
+  lastSettledRunId        String?
+  lastRunAt               Float?
+  /// filed | nothing | failed | skipped
+  lastRunOutcome          String?
+  lastRunReason           String?
+  lastRunFiled            Int?
+  /// How many insights the run found still true and renewed.
+  lastRunRenewed          Int?
+  lastRunConversationId   String?
+  /// The newest run the row took, started or settled: its id, its slot and when it started
+  /// (NULL on a run that did not carry it). An older run's event leaves the row. NULL until one.
+  newestRunId             String?
+  newestRunSlot           Float?
+  newestRunSince          Float?
+  /// The last settled run's slot and when it started (NULL on a run that did not carry it). An
+  /// outcome of a run older than it leaves the row. NULL until one settled.
+  lastSettledRunSlot      Float?
+  lastSettledRunSince     Float?
+  /// When the last settled run's turn started. NULL on a run that never started.
+  lastSettledRunStartedAt Float?
+  /// The run a newer run's start took the place of before it settled, and when its turn
+  /// started, so its own outcome still reads its start. NULL until a start took one's place.
+  overtakenRunId          String?
+  overtakenRunStartedAt   Float?
+  createdAt               Float
+  updatedAt               Float
+  occurredAt              Float
+  acceptedAt              Float
+  lastEventId             String
+  projectionVersion       String
+}
+
 model SavedView {
   id        String   @id @default(nanoid())
   projectId String
@@ -3327,6 +3395,11 @@ model ModelProvider {
   createdAt  DateTime             @default(now())
   updatedAt  DateTime             @default(now()) @updatedAt
   scopes     ModelProviderScope[]
+
+  // The person and the API key the provider was created through, written once at creation
+  // (ADR-210). Null on rows written before it.
+  lineageUserId   String?
+  lineageApiKeyId String?
 
   // Single-organization tenancy anchor (ADR-021). Every scope of a given
   // provider resolves to the same organization, so this column is that org.
@@ -4034,6 +4107,16 @@ model TraceIngestSourceBilling {
   @@id([organizationId, sourceType])
 }
 
+/// Ingestion batches refused for the plan limit, one row per project and UTC day, owned by trace.
+model TracePlanLimitRefusal {
+  projectId String
+  day       DateTime @db.Date
+  refusals  Int      @default(0)
+  updatedAt DateTime @updatedAt
+
+  @@id([projectId, day])
+}
+
 enum RetentionPolicyScopeType {
   ORGANIZATION
   TEAM
@@ -4075,6 +4158,8 @@ model RetentionApplyStatus {
   appliedAt         Float?
   raisedAt          Float?
   shortenedAt       Float?
+  /// Per category, the latest change that kept fewer days; null on rows folded before it existed.
+  shortenedAtByCategory Json?
   createdAt         Float
   updatedAt         Float
   occurredAt        Float
@@ -4879,6 +4964,9 @@ model Subscription {
   organization Organization @relation(fields: [organizationId], references: [id])
   invoices     Invoice[]
 
+  // One live Stripe-backed plan per organization, raw SQL in
+  // 20261127180500_subscription_one_live_stripe_plan because Prisma cannot
+  // express a partial unique index: "Subscription_one_live_stripe_plan_key".
   @@index([organizationId])
 }
 
@@ -5259,6 +5347,13 @@ model ApiKey {
   /// sign-out filters by the indexed `userId` first.
   createdByBrowserSessionId String?
 
+  /// The person this key descends from, written once at creation: its owner, else the person of
+  /// the key or session that created it. Resolution refuses the key while that person is out of
+  /// standing (ADR-210). NULL on keys written before it and on keys nobody asked for.
+  lineageUserId   String?
+  /// The API key whose request created this one, else the CLI parent; never cascades (ADR-210).
+  lineageApiKeyId String?
+
   createdAt DateTime @default(now())
   updatedAt DateTime @default(now()) @updatedAt
   // DELIBERATELY UNINDEXED: the Langy session-key reaper sweeps on
@@ -5528,6 +5623,8 @@ model BillingMeterCheckpoint {
   meter                String   @default("langwatch_billable_events")
   lastReportedTotal    Int      @default(0)
   pendingReportedTotal Int? // non-null = in-flight Stripe call
+  // When the in-flight total was written; an older replay is checked against Stripe first.
+  pendingSince         DateTime?
   consecutiveFailures  Int      @default(0)
   // The newest usage month_counted event id applied (k-sortable); an older one is stale.
   lastCountedEventId   String?
@@ -5823,6 +5920,12 @@ model VirtualKey {
   licenseExpiresAt  DateTime?
   // The licence a CONNECT key serves; gateway finds the key by it before minting one (C3b).
   licenseId         String?
+
+  // The person this key descends from (its principal, else the creating credential's person) and
+  // the API key whose request created it, written once at creation. Resolve-key refuses the key
+  // while that person is out of standing (ADR-210). Null on keys written before it.
+  lineageUserId   String?
+  lineageApiKeyId String?
 
   @@unique([hashedSecret])
   @@unique([organizationId, externalId])
@@ -8018,6 +8121,23 @@ model LicenseRenewalClaim {
   licenseId            String?
 }
 
+/// A seat change billing refused because the organization held two live subscriptions,
+/// kept until the admin who tried is told once that billing works again.
+model BlockedSeatChange {
+  id             String    @id @default(nanoid())
+  organizationId String
+  userId         String
+  /// What was tried: { kind: "role_change", memberName, role } or { kind: "seat_purchase", seats }.
+  attempt        Json
+  /// The seats the change needs beyond the plan's current ones.
+  seats          Int
+  createdAt      DateTime  @default(now())
+  /// When the admin was emailed; null while the change still waits.
+  notifiedAt     DateTime?
+
+  @@index([organizationId])
+}
+
 /// The identity this install presents to LangWatch (ADR-139, section 2).
 ///
 /// Exactly one row, minted on first use and never rewritten. It survives
@@ -8245,6 +8365,106 @@ model SignInProviderMount {
   updatedAt          DateTime @default(now()) @updatedAt
 }
 
+/// An operator's enrolled coding agent (ADR-202, staff-access module). Its key `lwsr_<lookupId>_<secret>`
+/// can only create, poll, redeem and end its own staff access requests; the secret is stored as its SHA-256 hash.
+model StaffAccessRequester {
+  id           String    @id
+  ownerUserId  String
+  name         String
+  lookupId     String    @unique
+  hashedSecret String
+  expiresAt    DateTime
+  revokedAt    DateTime?
+  lastUsedAt   DateTime?
+  createdAt    DateTime  @default(now())
+
+  @@index([ownerUserId])
+}
+
+/// A single-use WebAuthn challenge staff access issued to one person, for one purpose.
+model StaffAccessChallenge {
+  id        String    @id
+  userId    String
+  purpose   String
+  challenge String
+  expiresAt DateTime
+  usedAt    DateTime?
+  createdAt DateTime  @default(now())
+
+  @@index([userId, purpose])
+}
+
+/// One staff access request and, once redeemed, the one-hour session it became.
+model StaffAccessRequest {
+  id                   String    @id
+  requesterId          String
+  ownerUserId          String
+  scopes               String[]
+  /// The ops functions the approval named; the passkey signed this list.
+  functions            String[]  @default([])
+  organizationId       String?
+  organizationName     String?
+  /// A copy side's other organization, signed with the approval (staff-access module ADR-002).
+  counterpartOrganizationId   String?
+  counterpartOrganizationName String?
+  /// What a copy target may create, fixed when asked; shown, signed and enforced as stored.
+  copyGrant            String[]  @default([])
+  /// The people an `account:suspend` request names; the passkey signs them (ADR-209).
+  subjectUserIds       String[]  @default([])
+  /// The domains a `signup:ban-domain` request names; the passkey signs them (ADR-218).
+  bannedDomains        String[]  @default([])
+  reason               String
+  codeChallenge        String
+  machine              String
+  requestIp            String?
+  status               String
+  expiresAt            DateTime
+  approvedAt           DateTime?
+  spendApproved        Boolean   @default(false)
+  approvalCredentialId String?
+  approvalSignature    String?
+  signedHash           String?
+  redeemedAt           DateTime?
+  pinnedIp             String?
+  apiKeyId             String?   @unique
+  hashedOpsToken       String?
+  opsTokenLookupId     String?   @unique
+  accessExpiresAt      DateTime?
+  revokedAt            DateTime?
+  revokedByUserId      String?
+  revokeCause          String?
+  endAuditedAt         DateTime?
+  createdAt            DateTime  @default(now())
+
+  @@index([requesterId, createdAt])
+  @@index([status, accessExpiresAt])
+  @@index([createdAt])
+}
+
+/// The trail: one row per call a staff session made, written before its handler ran.
+model StaffAccessEvent {
+  id             String   @id
+  requestId      String
+  at             DateTime @default(now())
+  method         String
+  path           String
+  operation      String
+  /// The ops function called, its input as JSON, and how many rows it answered.
+  functionName   String?
+  functionInput  String?
+  rowCount       Int?
+  permissions    String[]
+  organizationId String?
+  projectId      String?
+  status         Int?
+  errorCode      String?
+  durationMs     Int?
+  ipAddress      String?
+  userAgent      String?
+
+  @@index([requestId, at])
+}
+
 // ── Weekly digest (enterprise/modules/digest) ────────────────────────────────
 // Ids and numbers only: names and addresses stay with the user module and are
 // read when an email is rendered, never stored here.
@@ -8260,7 +8480,8 @@ model DigestCohortOrganization {
 model DigestSubscription {
   userId                 String    @id
   unsubscribedAt         DateTime?
-  /// The send whose unsubscribe link or one-click header the person used.
+  /// The send whose unsubscribe link or one-click header the person used; the Profile switch writes
+  /// `settings` here.
   unsubscribedFromSendId String?
   updatedAt              DateTime  @updatedAt
 }
@@ -8271,7 +8492,7 @@ model DigestProjectWeek {
   projectId         String
   organizationId    String
   isoWeek           String
-  /// The fold state: counts, sums, a fixed-bucket latency histogram, capped model and evaluator maps.
+  /// The fold state: evaluator and scenario outcome counts only; trace numbers are read from analytics.
   state             Json
   occurredAt        DateTime
   lastEventId       String
@@ -8304,7 +8525,8 @@ model DigestUserWeek {
   @@index([userId])
 }
 
-/// One person's digest for one ISO week, accepted by our own mailer. The id is `userId:isoWeek`.
+/// One person's digest for one organisation for one ISO week, accepted by our own mailer. The id is
+/// `{userId}:{organizationId}:{isoWeek}`.
 model DigestSend {
   id             String   @id
   userId         String
@@ -8323,4 +8545,95 @@ model DigestSettings {
   armed           Boolean  @default(false)
   lastPlannedWeek String?
   updatedAt       DateTime @updatedAt
+}
+
+/// The organization copy ledger (staff-access module ADR-002): which source object a copy made
+/// which target object from, so a rerun into the same organization adds only what is new.
+model StaffAccessCopyLedger {
+  id                   String   @id
+  requestId            String
+  sourceOrganizationId String
+  targetOrganizationId String
+  kind                 String
+  sourceId             String
+  /// Null while the source is reserved and its target is not made yet.
+  targetId             String?
+  sourceProjectId      String
+  targetProjectId      String?
+  /// Why the made target is short of its source, e.g. a prompt missing later versions.
+  incomplete           String?
+  createdAt            DateTime @default(now())
+
+  @@unique([targetOrganizationId, kind, sourceId])
+  @@index([sourceOrganizationId, targetOrganizationId], map: "StaffAccessCopyLedger_pair_idx")
+}
+
+/// One suspension of one person (account-suspension module, ADR-209): what it changed, so a rerun
+/// finishes it and an unsuspend gives back exactly what it took. At most one open row per person
+/// (a partial unique index in the migration).
+model AccountSuspension {
+  id                      String    @id
+  userId                  String
+  /// suspending, active, failed (out of sweep retries), lifting or lifted.
+  status                  String
+  reason                  String
+  /// Who ran it: { kind: "operator" | "agent", operatorUserId, requesterId?, requestId? }.
+  actor                   Json
+  /// The steps the last run could not finish; empty once every step is done.
+  failedSteps             String[]  @default([])
+  /// Sweep reruns since the last operator run; at 5 the suspension is failed.
+  retries                 Int       @default(0)
+  /// When the last run ended, or a sweep claimed a rerun.
+  lastRunAt               DateTime?
+  /// What the runs changed, summed.
+  counts                  Json
+  /// Organizations shared with another enabled member, left for a person.
+  needsHuman              Json      @default("[]")
+  /// Whether the account was already retired before the suspension, so a lift leaves it so.
+  wasDeactivated          Boolean   @default(false)
+  /// Memberships this suspension disabled, written before each change; a lift re-enables these.
+  disabledOrganizationIds String[]  @default([])
+  /// Projects whose workflow runners this suspension stopped.
+  stoppedProjectIds       String[]  @default([])
+  suspendedAt             DateTime  @default(now())
+  updatedAt               DateTime  @updatedAt
+  liftedAt                DateTime?
+  liftedByUserId          String?
+  liftReason              String?
+  /// The lift attempt that may finish the row; a newer attempt overtakes it (ADR-209).
+  liftAttemptId           String?
+
+  @@index([userId])
+  @@index([suspendedAt])
+  @@index([status])
+}
+
+/// A sign-up email domain a platform operator banned (ADR-218): it and every subdomain are refused
+/// at sign-up as a throwaway address. Platform-wide; owned by the organization module.
+model BannedEmailDomain {
+  id                   String   @id
+  /// Lowercase, no leading `@` or dot, at least two labels.
+  domain               String   @unique
+  reason               String?
+  /// The operator who banned it, or who approved the agent that did.
+  bannedById           String
+  /// `ops` (the Ops screen) or `agent` (an approved staff access session).
+  via                  String   @default("ops")
+  /// The staff access request an agent's ban ran under.
+  staffAccessRequestId String?
+  createdAt            DateTime @default(now())
+
+  @@index([createdAt])
+}
+
+/// Strict batches routed to the PII redaction model, per UTC day, organization and outcome, owned
+/// by data-privacy: "ok" or "held" when the model answered, else the reason it fell back to Presidio.
+model PiiRedactionDailyOutcome {
+  day            DateTime @db.Date
+  organizationId String
+  outcome        String
+  batches        Int      @default(0)
+  updatedAt      DateTime @updatedAt
+
+  @@id([day, organizationId, outcome])
 }
