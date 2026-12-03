@@ -216,6 +216,19 @@ Feature: Resolve a feature flag, roll it out, and let people opt into experiment
       Then the flag resolves to on again
 
     @unit
+    Scenario: The operator list shows a renamed flag's old row under its new key
+      Given a flag was renamed and its operator row is still stored under the old key
+      When an operator lists the flags
+      Then the flag shows the old row's value
+      And the old key is not listed on its own
+
+    @unit
+    Scenario: A rule saved on a renamed flag keeps the old row's value for everyone else
+      Given a flag was renamed and its old row switches it on
+      When an operator saves a rule for one project
+      Then the flag stays on for every other project
+
+    @unit
     Scenario: Clearing a renamed flag clears the row stored under its old key
       Given a flag was renamed and its operator row is still stored under the old key
       When an operator clears the flag

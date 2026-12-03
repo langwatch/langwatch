@@ -369,6 +369,21 @@ export class FeatureFlagService {
     return definition?.legacyStoredKey ? [definition.legacyStoredKey] : [];
   }
 
+  /** Copies a renamed flag's old row to its new key, so a first write keeps the rest of it. */
+  private async adoptLegacyRow({ key, lastEditedBy }: FeatureFlagWrite): Promise<void> {
+    const [legacyKey] = this.legacyStoredKeysOf(key);
+    if (!legacyKey) return;
+    const stored = await this.repository.findAll();
+    const legacy = stored.find((row) => row.key === legacyKey);
+    if (!legacy || stored.some((row) => row.key === key)) return;
+    await this.repository.upsertRules({
+      key,
+      rules: legacy.rules,
+      seedEnabled: legacy.enabled,
+      lastEditedBy,
+    });
+  }
+
   private async resolveStoredValue(
     flagKey: string,
     context: RuleEvaluationContext = {},
@@ -457,6 +472,7 @@ export class FeatureFlagService {
   }: FeatureFlagWrite & { enabled: boolean }): Promise<void> {
     this.registry.getDefinition(key);
 
+    await this.adoptLegacyRow({ key, lastEditedBy });
     await this.repository.upsertEnabled({ key, enabled, lastEditedBy });
     await this.rows.invalidate(key);
   }
@@ -468,6 +484,7 @@ export class FeatureFlagService {
   }: FeatureFlagWrite & { rules: FeatureFlagRules }): Promise<void> {
     const definition = this.registry.getDefinition(key);
 
+    await this.adoptLegacyRow({ key, lastEditedBy });
     await this.repository.upsertRules({
       key,
       rules,

@@ -179,6 +179,38 @@ describe("given a flag was renamed and an operator row exists only under its old
     });
   });
 
+  describe("when an operator lists the flags", () => {
+    /** @scenario "The operator list shows a renamed flag's old row under its new key" */
+    it("shows the old row's value under the new key, and no orphaned row", async () => {
+      const { service, repository } = buildGraph();
+      await repository.upsertEnabled({ key: OLD_KEY, enabled: true, lastEditedBy: "operator-1" });
+
+      const { flags } = await service.listOperatorCatalogue();
+
+      expect(flags.find(({ key }) => key === RENAMED)).toMatchObject({
+        storedValue: true,
+        effective: true,
+      });
+      expect(flags.map(({ key }) => key)).not.toContain(OLD_KEY);
+    });
+  });
+
+  describe("when an operator saves a rule", () => {
+    /** @scenario "A rule saved on a renamed flag keeps the old row's value for everyone else" */
+    it("keeps the old row's value for a project the rule does not name", async () => {
+      const { service, repository } = buildGraph();
+      await repository.upsertEnabled({ key: OLD_KEY, enabled: true, lastEditedBy: "operator-1" });
+
+      await service.setRules({
+        key: RENAMED,
+        rules: [{ match: { projectId: "another-project" }, enabled: false }],
+        lastEditedBy: "operator-1",
+      });
+
+      await expect(service.isEnabled(RENAMED, TARGET)).resolves.toBe(true);
+    });
+  });
+
   describe("when an operator clears the flag", () => {
     /** @scenario "Clearing a renamed flag clears the row stored under its old key" */
     it("deletes the old key's row, so the flag resolves to its default", async () => {
