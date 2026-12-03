@@ -21,10 +21,10 @@ const SWEPT_KEY_NAMES: readonly string[] = [
 const DEFAULT_PAGE_SIZE = 500;
 
 /**
- * How far back the hourly run looks for grants a revoke left. Twice the activation window, so a key
- * that window hid still gets a day of hourly tries.
+ * How far back the hourly run looks for grants a revoke left. Seven activation windows, a week, so
+ * a worker or authz outage of several days still leaves time to release them.
  */
-const RECENT_WINDOW_MS = 2 * API_KEY_PENDING_WINDOW_MS;
+const RECENT_WINDOW_MS = 7 * API_KEY_PENDING_WINDOW_MS;
 
 /** How far the release has walked: the last key id read, keys read, keys found holding grants. */
 export const revokedKeyGrantSweepReportSchema = z.object({

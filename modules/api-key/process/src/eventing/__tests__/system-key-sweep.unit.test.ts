@@ -120,6 +120,17 @@ describe("given the hourly system key sweep over the real app and authz", () => 
 
       expect(await world.heldBy(interrupted)).toEqual(NOTHING_HELD);
     });
+
+    /** @scenario A release the hourly sweep could not finish is tried again */
+    it("releases them when the worker only comes back six days later", async () => {
+      const interrupted = await world.key({ revoked: true });
+      const unfinished = await world.key({ pending: true });
+
+      await world.app.releaseRecentlyRevokedGrants({ now: nowInstant().add({ hours: 6 * 24 }) });
+
+      expect(await world.heldBy(interrupted)).toEqual(NOTHING_HELD);
+      expect(await world.heldBy(unfinished)).toEqual(NOTHING_HELD);
+    });
   });
 
   describe("when a mint wrote its key and grants but never activated it", () => {
