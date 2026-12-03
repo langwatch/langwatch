@@ -1,58 +1,48 @@
-// A model provider records, once at creation, the person and API key it descends from, and a
-// suspended organisation creates none (ADR-210).
+// A model provider records, once at creation, the person and API key it descends from (ADR-210).
+// The module is composed as production composes it over memory repositories; authz and API key are
+// doubles, so the suspension cases are wiring. apps/api credential-standing covers the real authz.
 // Spec: modules/model-provider/specs/model-provider-lineage.feature
 
-import type { ApiKey, ApiKeyApi } from "@langwatch/api-key-contract";
-import type { AuthzApi } from "@langwatch/authz-contract";
 import { HandledError } from "@langwatch/handled-error";
-import { ProjectNotFoundError } from "@langwatch/project-contract";
-import { createApiFixture } from "@langwatch/test-harness/api-fixture";
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it } from "vitest";
 
-import { UnavailableModelProviderCredentialProbeService } from "../../features/credential-probe/services/unavailable-model-provider-credential-probe.service.ts";
+import {
+  createModelProviderTestApiKey,
+  createModelProviderTestApiKeys,
+  createModelProviderTestApp,
+  createModelProviderTestPermissions,
+  createModelProviderTestRepositories,
+} from "../../app/__tests__/model-provider.fixture.ts";
 import { MemoryModelProviderDatabase } from "../../repositories/memory/memory.model-provider.database.ts";
-import { MemoryModelProviderRepository } from "../../repositories/memory/memory.model-provider.repository.ts";
-import { ModelProviderCommandService } from "../model-provider-command.service.ts";
-import { ModelProviderKeysService } from "../model-provider-keys.service.ts";
-import { RegistryModelProviderCatalogService } from "../registry-model-provider-catalog.service.ts";
-import { UnmanagedModelProviderGatewayService } from "../unmanaged-model-provider-gateway.service.ts";
 
-const SERVICE_KEY = { id: "key_service", userId: null, lineageUserId: "alice" } as ApiKey;
-const PROJECT_SCOPE = [{ scopeType: "PROJECT" as const, scopeId: "project-1" }];
+const ORGANIZATION_ID = "organization-1";
+const PROJECT_ID = "project-1";
+const SERVICE_KEY = createModelProviderTestApiKey({
+  id: "key_service",
+  organizationId: ORGANIZATION_ID,
+  lineageUserId: "alice",
+});
+const OPENAI = {
+  projectId: PROJECT_ID,
+  provider: "openai",
+  enabled: true,
+  customKeys: { OPENAI_API_KEY: "sk-invented" },
+};
 
-function harness({ organization = true }: { organization?: boolean } = {}) {
-  const repository = MemoryModelProviderRepository.create({
-    database: MemoryModelProviderDatabase.create(),
-  });
-  const create = vi.spyOn(repository, "create");
-  const update = vi.spyOn(repository, "update");
-  const getStanding = vi.fn<AuthzApi["getStanding"]>(async () => ({ person: true, organization }));
-  const service = ModelProviderCommandService.create({
-    repository,
-    scopes: {
-      getProjectScopes: async () => {
-        throw new ProjectNotFoundError();
-      },
-      getAnchorOrganizationId: async () => "organization-1",
-      getOrganizationIdForScopes: async () => "organization-1",
+function harness({ suspendedOrganizationIds = ["organization-elsewhere"] } = {}) {
+  const database = MemoryModelProviderDatabase.create();
+  const app = createModelProviderTestApp({
+    repositories: createModelProviderTestRepositories(database),
+    dependencies: {
+      permissions: createModelProviderTestPermissions({
+        writerIds: ["bob"],
+        suspendedOrganizationIds,
+      }),
+      apiKeys: createModelProviderTestApiKeys([SERVICE_KEY]),
     },
-    catalog: RegistryModelProviderCatalogService.create({
-      managed: UnmanagedModelProviderGatewayService.create(),
-      probe: UnavailableModelProviderCredentialProbeService.create(),
-      systemProviderEnvironment: {},
-      isSaas: false,
-    }),
-    ids: { generate: () => "provider-1" },
-    onboardingDefaults: { seed: async () => {} },
-    writeAuthorization: { assertCanWrite: async () => {} },
-    credentialPolicy: ModelProviderKeysService.create(),
-    standing: createApiFixture<AuthzApi>({ getStanding }),
-    apiKeys: createApiFixture<ApiKeyApi>({
-      findById: async ({ id }) => (id === SERVICE_KEY.id ? SERVICE_KEY : null),
-    }),
-  } as never);
+  });
 
-  return { service, create, update, getStanding };
+  return { app, database };
 }
 
 async function codeOf(run: () => Promise<unknown>): Promise<unknown> {
@@ -68,18 +58,15 @@ describe("a model provider's lineage", () => {
   describe("when an API key creates a model provider", () => {
     /** @scenario A model provider made through an API key records that key and its person */
     it("records the key's person and the key", async () => {
-      const { service, create } = harness();
+      const { app, database } = harness();
 
-      await service.upsert({
-        projectId: "project-1",
-        provider: "openai",
-        enabled: true,
-        scopes: PROJECT_SCOPE,
-        customKeys: { OPENAI_API_KEY: "sk-invented" },
+      const saved = await app.upsertUnattributed({
+        ...OPENAI,
         requestedBy: { apiKeyId: SERVICE_KEY.id, userId: null },
       });
 
-      expect(create).toHaveBeenCalledWith(expect.objectContaining({ id: "provider-1" }), {
+      expect(database.providers.get(saved.id)?.organizationId).toBe(ORGANIZATION_ID);
+      expect(database.lineages.get(saved.id)).toEqual({
         userId: "alice",
         apiKeyId: SERVICE_KEY.id,
       });
@@ -89,69 +76,60 @@ describe("a model provider's lineage", () => {
   describe("when a signed-in person creates a model provider", () => {
     /** @scenario A model provider made by a signed-in person records that person */
     it("records that person and no requesting key", async () => {
-      const { service, create } = harness();
+      const { app, database } = harness();
 
-      await service.upsert({
-        projectId: "project-1",
-        provider: "openai",
-        enabled: true,
-        scopes: PROJECT_SCOPE,
-        customKeys: { OPENAI_API_KEY: "sk-invented" },
-        actorId: "bob",
-      });
+      const saved = await app.upsert(OPENAI, { id: "bob" });
 
-      expect(create).toHaveBeenCalledWith(expect.anything(), { userId: "bob", apiKeyId: null });
+      expect(database.providers.has(saved.id)).toBe(true);
+      expect(database.lineages.get(saved.id)).toEqual({ userId: "bob", apiKeyId: null });
     });
   });
 
   describe("when an existing model provider is updated", () => {
     /** @scenario An update leaves a model provider's lineage alone */
-    it("writes no lineage", async () => {
-      const { service, create, update } = harness();
-      await service.upsert({
-        projectId: "project-1",
-        provider: "openai",
-        enabled: true,
-        scopes: PROJECT_SCOPE,
-        customKeys: { OPENAI_API_KEY: "sk-invented" },
-        actorId: "bob",
-      });
+    it("keeps the lineage it was created with", async () => {
+      const { app, database } = harness();
+      const created = await app.upsert(OPENAI, { id: "bob" });
 
-      await service.upsert({
-        id: "provider-1",
-        projectId: "project-1",
+      await app.upsertUnattributed({
+        projectId: PROJECT_ID,
         provider: "openai",
         enabled: false,
         requestedBy: { apiKeyId: SERVICE_KEY.id, userId: null },
       });
 
-      expect(create).toHaveBeenCalledTimes(1);
-      expect(update).toHaveBeenCalledTimes(1);
-      expect(update.mock.calls[0]).toHaveLength(1);
+      expect(database.providers.size).toBe(1);
+      expect(database.providers.get(created.id)?.enabled).toBe(false);
+      expect(database.lineages.get(created.id)).toEqual({ userId: "bob", apiKeyId: null });
     });
   });
 });
 
-describe("a suspended organisation", () => {
-  describe("when a model provider is created where nobody stands", () => {
-    /** @scenario A suspended organisation creates no model provider by any route */
+describe("model provider creation asking authz whether the organisation stands", () => {
+  describe("when a signed-in person creates one where authz answers the organisation suspended", () => {
     it("refuses with organization_suspended and writes nothing", async () => {
-      const { service, create, getStanding } = harness({ organization: false });
+      const { app, database } = harness({ suspendedOrganizationIds: [ORGANIZATION_ID] });
+
+      expect(await codeOf(() => app.upsert(OPENAI, { id: "bob" }))).toBe("organization_suspended");
+      expect(database.providers.size).toBe(0);
+      expect(database.lineages.size).toBe(0);
+    });
+  });
+
+  describe("when an API key creates one where authz answers the organisation suspended", () => {
+    it("refuses with organization_suspended and writes nothing", async () => {
+      const { app, database } = harness({ suspendedOrganizationIds: [ORGANIZATION_ID] });
 
       expect(
         await codeOf(() =>
-          service.upsert({
-            projectId: "project-1",
-            provider: "openai",
-            enabled: true,
-            scopes: PROJECT_SCOPE,
-            customKeys: { OPENAI_API_KEY: "sk-invented" },
-            actorId: "bob",
+          app.upsertUnattributed({
+            ...OPENAI,
+            requestedBy: { apiKeyId: SERVICE_KEY.id, userId: null },
           }),
         ),
       ).toBe("organization_suspended");
-      expect(create).not.toHaveBeenCalled();
-      expect(getStanding).toHaveBeenCalledWith({ organizationId: "organization-1", userId: null });
+      expect(database.providers.size).toBe(0);
+      expect(database.lineages.size).toBe(0);
     });
   });
 });

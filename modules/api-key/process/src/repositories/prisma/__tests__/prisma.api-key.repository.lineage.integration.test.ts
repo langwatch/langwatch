@@ -1,7 +1,7 @@
 /**
  * @vitest-environment node
- * A chain of keys on real Postgres (ADR-210): each row stores the person and the requesting key
- * it descends from, and the chain stops with that person.
+ * A chain of keys on real Postgres (ADR-210) stores each row's person and requesting key. Standing
+ * cases are wiring over an authz double; apps/api credential-standing runs the real authz module.
  * Spec: modules/api-key/specs/credential-lineage.feature
  */
 import { randomUUID } from "node:crypto";
@@ -36,13 +36,15 @@ describe.skipIf(!DB_URL)("a chain of keys on Postgres", () => {
   const prisma = connection.client;
   const repository = PrismaApiKeyRepository.create({ prisma });
   const person = `person-${ns}`;
+  /** Keyed `organisation/person`, so the standing double answers only the arguments it is asked. */
   const outOfStanding = new Set<string>();
+  const suspended = new Set<string>();
   let organizationId = "";
 
   const authz = createApiFixture<AuthzApi>({
-    getStanding: async ({ userId }) => ({
-      person: userId === null || !outOfStanding.has(userId),
-      organization: true,
+    getStanding: async ({ organizationId: asked, userId }) => ({
+      person: userId === null || !outOfStanding.has(`${asked}/${userId}`),
+      organization: !suspended.has(asked),
     }),
     hasPermission: async () => true,
     findPermissionsBeyondCaller: async () => [],
@@ -118,15 +120,14 @@ describe.skipIf(!DB_URL)("a chain of keys on Postgres", () => {
     });
   });
 
-  /** @scenario A key stops when the person it descends from loses standing */
-  it("stops the whole chain once its person is out of standing", async () => {
+  it("stops the whole chain once authz answers its person out of standing", async () => {
     const first = await service("stop-first");
     const second = await service("stop-second", first.apiKey.id);
     await expect(resolution.findVerifiedToken({ token: second.token })).resolves.toMatchObject({
       id: second.apiKey.id,
     });
 
-    outOfStanding.add(person);
+    outOfStanding.add(`${organizationId}/${person}`);
     const fresh = ApiKeyTokenResolutionService.create({
       ...dependencies,
       repository,
@@ -135,6 +136,20 @@ describe.skipIf(!DB_URL)("a chain of keys on Postgres", () => {
 
     await expect(fresh.findVerifiedToken({ token: first.token })).resolves.toBeNull();
     await expect(fresh.findVerifiedToken({ token: second.token })).resolves.toBeNull();
-    outOfStanding.delete(person);
+    outOfStanding.delete(`${organizationId}/${person}`);
+  });
+
+  it("writes no row once authz answers the organisation suspended", async () => {
+    suspended.add(organizationId);
+    try {
+      await expect(service("suspended")).rejects.toMatchObject({ code: "organization_suspended" });
+    } finally {
+      suspended.delete(organizationId);
+    }
+
+    const rows = await prisma.apiKey.count({
+      where: { organizationId, name: `suspended-${ns}` },
+    });
+    expect(rows).toBe(0);
   });
 });

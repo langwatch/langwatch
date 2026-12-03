@@ -59,6 +59,7 @@ var (
 		"tools/herrgen",
 		"tools/ciguard",
 		"tools/waitcontainers",
+		"tools/apipostgres",
 		"tools/deployimpact",
 		"tools/operatornotes",
 		"tools/cachesweep",

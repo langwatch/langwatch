@@ -1,7 +1,7 @@
 /**
- * A key records the person and the key it descends from, stops with that person, and a
- * suspended organisation mints none (ADR-210).
- * Spec: modules/api-key/specs/credential-lineage.feature
+ * A key records the person and key it descends from (ADR-210). Standing and suspension cases are
+ * wiring over an authz double keyed by organisation and person; apps/api credential-standing runs
+ * them over the real authz module. Spec: modules/api-key/specs/credential-lineage.feature
  */
 import { STAFF_READ_KEY_NAME } from "@langwatch/api-key-contract";
 import type { AuthzApi, AuthzStanding } from "@langwatch/authz-contract";
@@ -9,7 +9,7 @@ import { HandledError } from "@langwatch/handled-error";
 import type { OrganizationApi } from "@langwatch/organization-contract";
 import type { ProjectApi } from "@langwatch/project-contract";
 import { createApiFixture } from "@langwatch/test-harness/api-fixture";
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it } from "vitest";
 
 import { MemoryApiKeyAnswerCacheRepository } from "../../repositories/memory/memory.api-key-answer-cache.repository.ts";
 import { MemoryApiKeyDatabase } from "../../repositories/memory/memory.api-key.database.ts";
@@ -22,28 +22,39 @@ import { ApiKeyTokenService } from "../api-key-token.service.ts";
 const ORG_ID = "org_1";
 const ORG_ADMIN = [{ role: "ADMIN" as const, scopeType: "ORGANIZATION" as const, scopeId: ORG_ID }];
 
+/** Who stands where, keyed `organisation/person`, and the keys that hold nothing as a ceiling. */
+type Standing = { outOfStanding: Set<string>; suspended: Set<string>; emptyKeys: Set<string> };
+
+const standingOf =
+  ({ outOfStanding, suspended }: Standing): AuthzApi["getStanding"] =>
+  async ({ organizationId, userId }): Promise<AuthzStanding> => ({
+    person: userId === null || !outOfStanding.has(`${organizationId}/${userId}`),
+    organization: !suspended.has(organizationId),
+  });
+
+const beyondCallerOf =
+  ({ emptyKeys }: Standing): AuthzApi["findPermissionsBeyondCaller"] =>
+  async ({ caller, permissions }) =>
+    caller.type === "apiKey" && emptyKeys.has(caller.id ?? "") ? permissions : [];
+
 function harness({
   outOfStanding = [],
-  organization = true,
+  suspended = [],
 }: {
   outOfStanding?: string[];
-  organization?: boolean;
+  suspended?: string[];
 } = {}) {
-  const repository = MemoryApiKeyRepository.create({ memory: MemoryApiKeyDatabase.create() });
-  const create = vi.spyOn(repository, "create");
-  const getStanding = vi.fn<AuthzApi["getStanding"]>(
-    async ({ userId }): Promise<AuthzStanding> => ({
-      person: userId === null || !outOfStanding.includes(userId),
-      organization,
-    }),
-  );
-  const findPermissionsBeyondCaller = vi.fn<AuthzApi["findPermissionsBeyondCaller"]>(
-    async () => [],
-  );
+  const standing: Standing = {
+    outOfStanding: new Set(outOfStanding.map((userId) => `${ORG_ID}/${userId}`)),
+    suspended: new Set(suspended),
+    emptyKeys: new Set(),
+  };
+  const database = MemoryApiKeyDatabase.create();
+  const repository = MemoryApiKeyRepository.create({ memory: database });
   const authz = createApiFixture<AuthzApi>({
-    getStanding,
+    getStanding: standingOf(standing),
     hasPermission: async () => true,
-    findPermissionsBeyondCaller,
+    findPermissionsBeyondCaller: beyondCallerOf(standing),
     listApiKeyBindings: async () => [],
   });
   const dependencies = {
@@ -63,8 +74,17 @@ function harness({
   const lifecycle = ApiKeyLifecycleService.create({ ...dependencies, repository }, policy, {
     forget: async () => void 0,
   });
+  const putOutOfStanding = (userId: string) => standing.outOfStanding.add(`${ORG_ID}/${userId}`);
+  const emptyCeiling = (apiKeyId: string) => standing.emptyKeys.add(apiKeyId);
 
-  return { lifecycle, resolution, repository, create, getStanding, findPermissionsBeyondCaller };
+  return {
+    lifecycle,
+    resolution,
+    repository,
+    rows: () => database.keys(),
+    putOutOfStanding,
+    emptyCeiling,
+  };
 }
 
 async function codeOf(run: () => Promise<unknown>): Promise<unknown> {
@@ -80,9 +100,9 @@ describe("a key's lineage", () => {
   describe("when a person creates a service key through their session", () => {
     /** @scenario A key made by a person records that person */
     it("records the person who asked as the key's person", async () => {
-      const { lifecycle, create } = harness();
+      const { lifecycle, rows } = harness();
 
-      await lifecycle.writeDisabled({
+      const written = await lifecycle.writeDisabled({
         name: "service",
         userId: null,
         createdByUserId: "alice",
@@ -91,18 +111,18 @@ describe("a key's lineage", () => {
         bindings: ORG_ADMIN,
       });
 
-      expect(create).toHaveBeenCalledWith(
-        expect.objectContaining({ lineageUserId: "alice", lineageApiKeyId: null }),
-      );
+      expect(rows()).toEqual([
+        expect.objectContaining({ id: written.id, lineageUserId: "alice", lineageApiKeyId: null }),
+      ]);
     });
   });
 
   describe("when a personal key is created for its owner", () => {
     /** @scenario A key made by a person records that person */
     it("records the owner as the key's person", async () => {
-      const { lifecycle, create } = harness();
+      const { lifecycle, rows } = harness();
 
-      await lifecycle.writeDisabled({
+      const written = await lifecycle.writeDisabled({
         name: "personal",
         userId: "bob",
         createdByUserId: "alice",
@@ -111,7 +131,9 @@ describe("a key's lineage", () => {
         bindings: ORG_ADMIN,
       });
 
-      expect(create).toHaveBeenCalledWith(expect.objectContaining({ lineageUserId: "bob" }));
+      expect(rows()).toEqual([
+        expect.objectContaining({ id: written.id, lineageUserId: "bob", lineageApiKeyId: null }),
+      ]);
     });
   });
 
@@ -154,7 +176,7 @@ describe("a key's lineage", () => {
   describe("when a key names its requesting key for lineage only", () => {
     /** @scenario A project key provisioned through an API key descends from that key */
     it("records that key's person and the key, and bounds the grants by nobody but the person", async () => {
-      const { lifecycle, repository, findPermissionsBeyondCaller } = harness();
+      const { lifecycle, repository, emptyCeiling } = harness();
       const service = await lifecycle.create({
         name: "service",
         userId: null,
@@ -163,7 +185,7 @@ describe("a key's lineage", () => {
         permissionMode: "all",
         bindings: ORG_ADMIN,
       });
-      findPermissionsBeyondCaller.mockClear();
+      emptyCeiling(service.apiKey.id);
 
       const project = await lifecycle.create({
         name: "project key",
@@ -177,8 +199,6 @@ describe("a key's lineage", () => {
 
       const stored = await repository.findById({ id: project.apiKey.id });
       expect(stored).toMatchObject({ lineageUserId: "alice", lineageApiKeyId: service.apiKey.id });
-      const principals = findPermissionsBeyondCaller.mock.calls.map(([args]) => args.caller);
-      expect(principals).not.toContainEqual(expect.objectContaining({ type: "apiKey" }));
     });
   });
 
@@ -210,12 +230,10 @@ describe("a key's lineage", () => {
   });
 });
 
-describe("a key held to its person's standing", () => {
-  describe("when the person a service key descends from is out of standing", () => {
-    /** @scenario A key stops when the person it descends from loses standing */
+describe("key resolution asking authz about the person a key descends from", () => {
+  describe("when authz answers the service key's person out of standing", () => {
     it("refuses the key, and every key it made", async () => {
-      const outOfStanding: string[] = [];
-      const { lifecycle, resolution, getStanding } = harness({ outOfStanding });
+      const { lifecycle, resolution, putOutOfStanding } = harness();
       const parent = await lifecycle.create({
         name: "parent",
         userId: null,
@@ -232,18 +250,16 @@ describe("a key held to its person's standing", () => {
         permissionMode: "all",
         bindings: ORG_ADMIN,
       });
-      outOfStanding.push("alice");
+      putOutOfStanding("alice");
 
       await expect(resolution.findVerifiedToken({ token: parent.token })).resolves.toBeNull();
       await expect(resolution.findVerifiedToken({ token: child.token })).resolves.toBeNull();
-      expect(getStanding).toHaveBeenCalledWith({ organizationId: ORG_ID, userId: "alice" });
     });
   });
 
-  describe("when the person a key descends from is in standing", () => {
-    /** @scenario A key whose person is in standing keeps working */
+  describe("when authz answers only another person out of standing", () => {
     it("resolves the key", async () => {
-      const { lifecycle, resolution } = harness();
+      const { lifecycle, resolution } = harness({ outOfStanding: ["erin"] });
       const key = await lifecycle.create({
         name: "service",
         userId: null,
@@ -259,9 +275,8 @@ describe("a key held to its person's standing", () => {
     });
   });
 
-  describe("when a key written before lineage has an owner out of standing", () => {
-    /** @scenario A key with no lineage keeps today's behaviour */
-    it("holds the owner to standing in the person's place", async () => {
+  describe("when a key written before lineage has an owner authz answers out of standing", () => {
+    it("asks about the owner in the person's place and refuses the key", async () => {
       const { resolution, repository } = harness({ outOfStanding: ["carol"] });
       const tokens = ApiKeyTokenService.create("test-pepper");
       const generated = tokens.generate();
@@ -286,11 +301,10 @@ describe("a key held to its person's standing", () => {
   });
 });
 
-describe("a suspended organisation", () => {
-  describe("when a key is created in an organisation where nobody stands", () => {
-    /** @scenario A suspended organisation creates no API key by any route */
+describe("key creation asking authz whether the organisation stands", () => {
+  describe("when authz answers the organisation suspended", () => {
     it("refuses with organization_suspended and writes nothing", async () => {
-      const { lifecycle, create } = harness({ organization: false });
+      const { lifecycle, rows } = harness({ suspended: [ORG_ID] });
 
       expect(
         await codeOf(() =>
@@ -304,16 +318,16 @@ describe("a suspended organisation", () => {
           }),
         ),
       ).toBe("organization_suspended");
-      expect(create).not.toHaveBeenCalled();
+      expect(rows()).toEqual([]);
     });
   });
 
-  describe("when a platform operator's staff access key is minted there", () => {
+  describe("when a platform operator's staff access key is minted where authz answers suspended", () => {
     /** @scenario A staff access key is still minted in a suspended organisation */
     it("writes the key", async () => {
-      const { lifecycle, create } = harness({ organization: false });
+      const { lifecycle, rows } = harness({ suspended: [ORG_ID] });
 
-      await lifecycle.writeDisabled({
+      const written = await lifecycle.writeDisabled({
         name: STAFF_READ_KEY_NAME,
         isSystemManaged: true,
         userId: null,
@@ -324,7 +338,9 @@ describe("a suspended organisation", () => {
         bindings: [{ role: "CUSTOM", scopeType: "ORGANIZATION", scopeId: ORG_ID }],
       });
 
-      expect(create).toHaveBeenCalled();
+      expect(rows()).toEqual([
+        expect.objectContaining({ id: written.id, name: STAFF_READ_KEY_NAME }),
+      ]);
     });
   });
 });

@@ -31,25 +31,25 @@ Feature: An API key records its lineage and stops with its person
     Then the project's service key records Alice and that service key as its lineage
     And the service key bounds none of the new key's grants
 
-  @unit @integration
+  @integration
   Scenario: A key stops when the person it descends from loses standing
     Given a service key Alice created, and a key that service key created
     When Alice is deactivated, erased or her membership is disabled
     Then neither key resolves
 
-  @unit
+  @integration
   Scenario: A key whose person is in standing keeps working
     Given a service key Alice created
     When it is presented while Alice is in standing
     Then it resolves
 
-  @unit
+  @integration
   Scenario: A key with no lineage keeps today's behaviour
     Given a key written before lineage was recorded, owned by Carol
     When Carol is out of standing
     Then the key does not resolve, its owner standing in for its person
 
-  @unit
+  @integration
   Scenario: A suspended organisation creates no API key by any route
     Given an organisation where no member is in standing
     When anyone creates an API key there
