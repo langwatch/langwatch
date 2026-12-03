@@ -1,7 +1,6 @@
 /**
- * The platform ops functions (ADR-202): what each service runs, which upgrade steps fail, which
- * evaluators run across the platform and where, PII redaction fallbacks, an org's retention and
- * the banned sign-up domains.
+ * The platform ops functions (ADR-202): releases, upgrade failures, evaluator use, PII redaction
+ * fallbacks, an org's retention and the banned sign-up domains.
  * Spec: modules/staff-access/specs/staff-access-functions-platform.feature
  */
 import { z } from "zod";

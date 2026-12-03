@@ -375,10 +375,10 @@ describe("the platform ops function reads", () => {
       });
 
       expect(page.items).toHaveLength(3);
-      expect(store.read.traceReads.toSorted()).toEqual([
-        ["project_a1", "project_a2"],
-        ["project_b1"],
-      ]);
+      expect(store.read.traceReads).toHaveLength(2);
+      expect(store.read.traceReads).toEqual(
+        expect.arrayContaining([["project_a1", "project_a2"], ["project_b1"]]),
+      );
     });
   });
 

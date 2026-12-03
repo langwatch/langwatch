@@ -30,7 +30,7 @@ import {
 } from "../rules/pii-redaction-split.rules.ts";
 import type { DataPrivacyProjectScopeService } from "./data-privacy-project-scope.service.ts";
 import type {
-  PiiAnalysisMetricsOtelService,
+  PiiModelMetrics,
   PiiRedactionModelFallbackReason,
 } from "./pii-analysis-metrics-otel.service.ts";
 import { PiiRedactionModelRoutingService } from "./pii-redaction-model-routing.service.ts";
@@ -72,12 +72,6 @@ export type PiiRedactionModelUsage = Readonly<{
 }>;
 
 const USAGE_MESSAGE = "PII redaction model call";
-
-/** What the service counts: its fallbacks to Presidio and the texts it did not send again. */
-type ModelMetrics = Pick<
-  PiiAnalysisMetricsOtelService,
-  "modelFellBack" | "modelRepeatsHeld" | "modelCleared"
->;
 
 /**
  * Whether this process sends routed batches to the model. Closed: every batch tries it. Open:
@@ -122,7 +116,7 @@ export class PiiRedactionModelService {
     selfHosted: boolean;
     entitlements: Pick<EntitlementApi, "getActivePlan">;
     spend: PiiRedactionSpendService;
-    metrics: ModelMetrics;
+    metrics: PiiModelMetrics;
     log?: UsageLogger;
     now?: () => number;
   }): PiiRedactionModelService {
@@ -151,7 +145,7 @@ export class PiiRedactionModelService {
   private readonly repeats: PiiRedactionRepeatsService;
   private readonly featureFlags: FeatureFlagApi;
   private readonly spend: PiiRedactionSpendService;
-  private readonly metrics: ModelMetrics;
+  private readonly metrics: PiiModelMetrics;
   private readonly log: UsageLogger;
   private readonly now: () => number;
 
@@ -164,7 +158,7 @@ export class PiiRedactionModelService {
     selfHosted: boolean;
     entitlements: Pick<EntitlementApi, "getActivePlan">;
     spend: PiiRedactionSpendService;
-    metrics: ModelMetrics;
+    metrics: PiiModelMetrics;
     log: UsageLogger;
     now: () => number;
   }) {

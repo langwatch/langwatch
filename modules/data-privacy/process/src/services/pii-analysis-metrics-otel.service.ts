@@ -119,3 +119,9 @@ export class PiiAnalysisMetricsOtelService {
     this.outcomes?.record(batch);
   }
 }
+
+/** What the model service counts: its fallbacks, the batches it cleared and the texts it held. */
+export type PiiModelMetrics = Pick<
+  PiiAnalysisMetricsOtelService,
+  "modelFellBack" | "modelRepeatsHeld" | "modelCleared"
+>;
