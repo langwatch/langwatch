@@ -152,7 +152,7 @@ export class PresidioRedactionService {
     });
   }
 
-  /** The service's raw answer for one whole text, sent as a single call; any refusal throws. */
+  /** One whole text's raw answer in one call; a model refusal throws LangevalsPiiDetectionError. */
   async answer(input: {
     text: string;
     piiRedactionLevel: PIIRedactionLevel;
@@ -163,11 +163,13 @@ export class PresidioRedactionService {
     const startedAt = performance.now();
     const outcome = await this.#detect({ ...input, texts: [input.text] });
     this.deps.metrics.analysisObserved(performance.now() - startedAt, this.deps.method);
-    if (outcome.kind === "not_configured") throw new Error("the model is not configured");
+    if (outcome.kind === "not_configured") {
+      throw new LangevalsPiiDetectionError("the model is not configured");
+    }
     const result = outcome.results[0];
-    if (!result) throw new Error("the model returned no result");
+    if (!result) throw new LangevalsPiiDetectionError("the model returned no result");
     this.deps.metrics.analysisFinished(result.status, this.deps.method);
-    if (result.status === "error") throw new Error(result.details);
+    if (result.status === "error") throw new LangevalsPiiDetectionError(result.details);
     const response =
       result.status === "processed" && typeof result.raw_response === "object"
         ? (result.raw_response ?? {})

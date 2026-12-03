@@ -118,8 +118,11 @@ async function bundleFor(key: VirtualKeyWithScopes) {
   return JSON.parse(JSON.stringify(await materialiser.materialise(key))) as Record<string, unknown>;
 }
 
-/** A project with its own provider (and a key for it), an organization budget and an agent. */
-async function bundleInReachingProject(key: VirtualKeyWithScopes) {
+/** A project with its own provider (and a key for it), a budget and an agent. */
+async function bundleInReachingProject(
+  key: VirtualKeyWithScopes,
+  { budgetOn = "organization" }: { budgetOn?: "organization" | "project" } = {},
+) {
   const store = MemoryGatewayStore.create({
     modelProviders: [
       memoryGatewayModelProvider({
@@ -131,16 +134,28 @@ async function bundleInReachingProject(key: VirtualKeyWithScopes) {
       }),
     ],
   });
-  const budget = memoryBudgetSeed({
-    id: "b_org",
-    organizationId: "org-1",
-    scopeType: "ORGANIZATION",
-    scopeId: "org-1",
-  });
+  const budget =
+    budgetOn === "project"
+      ? memoryBudgetSeed({
+          id: "b_project",
+          organizationId: "org-1",
+          scopeType: "PROJECT",
+          scopeId: "project-1",
+          onBreach: "BLOCK",
+        })
+      : memoryBudgetSeed({
+          id: "b_org",
+          organizationId: "org-1",
+          scopeType: "ORGANIZATION",
+          scopeId: "org-1",
+        });
   store.budgets.set(budget.id, budget);
   const projects = createApiFixture<ProjectApi>({
     listNamesByIds: async () => [],
-    findTraceDestination: async () => null,
+    findTraceDestination: async (projectId) =>
+      key.traceProjectId === projectId
+        ? { id: projectId, teamId: "team-1", archivedAt: null, kind: "standard" }
+        : null,
   });
   const a2aTargets = GatewayA2aTargetService.create({
     repository: MemoryGatewayA2aTargetRepository.create(),
@@ -222,12 +237,23 @@ describe("the configuration of a project's managed model key", () => {
     });
 
     /** @scenario "The project's gateway budgets stop LangWatch models calls" */
-    it("keeps the project's budget on the managed model key, so the gateway can refuse a spent one", async () => {
-      const { wire } = await bundleInReachingProject(
-        keyOf({ id: "lwm_project-1", purpose: "LANGWATCH_MODELS" }),
-      );
+    it("keeps the project's blocking budget on the managed model key, so the gateway can refuse a spent one", async () => {
+      const managed = {
+        ...keyOf({ id: "lwm_project-1", purpose: "LANGWATCH_MODELS" }),
+        traceProjectId: "project-1",
+      };
 
-      expect(wire.budgets).toHaveLength(1);
+      const { wire } = await bundleInReachingProject(managed, { budgetOn: "project" });
+
+      expect(wire.budgets).toEqual([
+        expect.objectContaining({
+          id: "b_project",
+          scope: "project",
+          scope_id: "project-1",
+          limit_micro_usd: 100_000_000,
+          on_breach: "block",
+        }),
+      ]);
     });
   });
 

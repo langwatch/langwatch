@@ -79,7 +79,11 @@ func (c *Client) CallHostedService(ctx context.Context, call domain.HostedServic
 		return domain.HostedServiceResponse{}, herr.New(ctx, domain.ErrHostedServiceUnavailable, unansweredMeta(call.Operation), err)
 	}
 	defer func() { _ = resp.Body.Close() }()
-	answer, _ := io.ReadAll(io.LimitReader(resp.Body, hostedServiceMaxResponseBytes))
+	answer, err := io.ReadAll(io.LimitReader(resp.Body, hostedServiceMaxResponseBytes))
+	if err != nil {
+		// A cut-off answer is no answer: never relay part of one as the call's result.
+		return domain.HostedServiceResponse{}, herr.New(ctx, domain.ErrHostedServiceUnavailable, unansweredMeta(call.Operation), err)
+	}
 
 	if resp.StatusCode >= http.StatusInternalServerError && !isChargedModelsRefusal(call.Operation, answer) {
 		return domain.HostedServiceResponse{}, herr.New(ctx, domain.ErrHostedServiceUnavailable, nil,

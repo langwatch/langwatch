@@ -211,3 +211,24 @@ func TestCallHostedService_ModelsCallUnanswered_TellsTheCallerToCheckUsage(t *te
 	require.ErrorAs(t, err, &refused)
 	assert.Contains(t, refused.Meta["message"], "check usage before retrying")
 }
+
+// supports: "The gateway names the failure when the LangWatch models door is down"
+func TestCallHostedService_ModelsAnswerCutOff_IsNotRelayed(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Length", "100")
+		w.WriteHeader(http.StatusOK)
+		_, _ = w.Write([]byte(`{"verdicts":[`))
+	}))
+	defer srv.Close()
+	cp := NewClient(ClientOptions{BaseURL: srv.URL, Sign: func(_ *http.Request, _ []byte) {}, HTTPClient: srv.Client()})
+
+	_, err := cp.CallHostedService(context.Background(), domain.HostedServiceRequest{
+		Operation: domain.HostedModelsSystemOne,
+		Body:      []byte(`{"model":"langwatch/evals-preview"}`),
+	})
+
+	require.ErrorIs(t, err, domain.ErrHostedServiceUnavailable, "part of an answer is never relayed as the result")
+	var refused herr.E
+	require.ErrorAs(t, err, &refused)
+	assert.Contains(t, refused.Meta["message"], "check usage before retrying")
+}

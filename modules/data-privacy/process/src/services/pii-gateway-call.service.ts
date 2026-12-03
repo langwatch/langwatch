@@ -8,10 +8,13 @@ import {
   type PiiDetection,
   type PiiEntity,
   PiiModelUnansweredError,
+  piiEntitySchema,
   PiiPriceNotAcceptedError,
   type PiiRedaction,
 } from "@langwatch/data-privacy-contract";
+import { LangevalsPiiDetectionError } from "@langwatch/evaluation-contract";
 import type { FeatureFlagApi } from "@langwatch/feature-flag-contract";
+import { z } from "zod";
 
 import { presidioFindingsSchema } from "../rules/pii-analysis.rules.ts";
 import {
@@ -40,6 +43,31 @@ type PiiGatewayCallDependencies = {
 
 type AnsweredCall<Text> = { entities: PiiEntity[]; text: Text; usage: PiiDetection["usage"] };
 type ModelAnswer = { findings: unknown; anonymized: unknown };
+
+const piiEntitiesSchema = z.array(piiEntitySchema);
+
+/** The model's findings as public entities, or no answer when they break the public shape. */
+function entitiesOf(findings: unknown): PiiEntity[] {
+  const parsed = presidioFindingsSchema.safeParse(findings);
+  if (!parsed.success)
+    throw new PiiModelUnansweredError("The PII model answered unreadable findings.");
+  const entities = parsed.data.map(({ entity_type, start, end, score }) => ({
+    type: entity_type,
+    start,
+    end,
+    score,
+  }));
+  if (!piiEntitiesSchema.validate(entities)) {
+    throw new PiiModelUnansweredError("The PII model answered unreadable findings.");
+  }
+  return entities;
+}
+
+/** A model failure or timeout, which the caller may retry; anything else is not the model's. */
+function isModelFailure(error: unknown): boolean {
+  if (error instanceof LangevalsPiiDetectionError) return true;
+  return error instanceof Error && (error.name === "AbortError" || error.name === "TimeoutError");
+}
 
 /** A detect's findings list: an empty list is a clean text, none is no answer. */
 function getFindings(answer: ModelAnswer): unknown {
@@ -80,7 +108,8 @@ export class PiiGatewayCallService {
         entities: input.entities,
         projectId,
       });
-    } catch {
+    } catch (error) {
+      if (!isModelFailure(error)) throw error;
       throw new PiiModelUnansweredError("The PII model failed on this call; retry it.");
     }
   }
@@ -116,7 +145,7 @@ export class PiiGatewayCallService {
     const answer = await this.#answer({ input, projectId });
     const durationMs = this.deps.now() - startedAt;
     const text = readText(answer);
-    const findings = presidioFindingsSchema.parse(answer.findings ?? []);
+    const entities = entitiesOf(answer.findings ?? []);
 
     await this.deps.spend.record({
       organizationId,
@@ -128,12 +157,7 @@ export class PiiGatewayCallService {
     });
     const characters = input.text.length;
     return {
-      entities: findings.map(({ entity_type, start, end, score }) => ({
-        type: entity_type,
-        start,
-        end,
-        score,
-      })),
+      entities,
       text,
       usage: {
         characters,
