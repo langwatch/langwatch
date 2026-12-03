@@ -43,14 +43,46 @@ type egressProxy struct {
 }
 
 // egressPolicy is the destination policy of a code block: globally routable
-// addresses only, plus the hosts the operator named and the LangWatch
-// endpoint the run was given.
-func egressPolicy(opts Options) httpblock.SSRFOptions {
-	hosts := append([]string{}, opts.EgressAllowedHosts...)
-	if u, err := url.Parse(opts.SandboxEndpoint); err == nil && u.Hostname() != "" {
-		hosts = append(hosts, u.Hostname())
-	}
+// addresses only, plus the hosts the operator named. The operator opts a
+// non-public host in through the allow-list; the LangWatch endpoint the run
+// was given is admitted separately, on its own host and port only.
+func egressPolicy(opts Options, extraHosts ...string) httpblock.SSRFOptions {
+	hosts := append(append([]string{}, opts.EgressAllowedHosts...), extraHosts...)
 	return httpblock.SSRFOptions{AllowedHosts: hosts, StrictPublicOnly: true, Logger: opts.Logger}
+}
+
+// endpointAddress is the host and port of the sandbox endpoint, or "" when
+// there is none to admit.
+func endpointAddress(endpoint string) (host, address string) {
+	u, err := url.Parse(endpoint)
+	if err != nil || u.Hostname() == "" {
+		return "", ""
+	}
+	port := u.Port()
+	if port == "" {
+		port = "80"
+		if u.Scheme == "https" {
+			port = "443"
+		}
+	}
+	return u.Hostname(), net.JoinHostPort(u.Hostname(), port)
+}
+
+// dialerFor routes the sandbox endpoint's own address through a policy that
+// admits it, and every other destination through the operator's.
+func dialerFor(opts Options) func(ctx context.Context, network, addr string) (net.Conn, error) {
+	general := httpblock.SafeDialer(egressPolicy(opts))
+	host, address := endpointAddress(opts.SandboxEndpoint)
+	if host == "" {
+		return general
+	}
+	endpoint := httpblock.SafeDialer(egressPolicy(opts, host))
+	return func(ctx context.Context, network, addr string) (net.Conn, error) {
+		if strings.EqualFold(addr, address) {
+			return endpoint(ctx, network, addr)
+		}
+		return general(ctx, network, addr)
+	}
 }
 
 func newEgressProxy(opts Options) (*egressProxy, error) {
@@ -63,7 +95,7 @@ func newEgressProxy(opts Options) (*egressProxy, error) {
 	if err != nil {
 		return nil, fmt.Errorf("codeblock: egress proxy: %w", err)
 	}
-	proxy := &egressProxy{name: name, listener: listener, dial: httpblock.SafeDialer(egressPolicy(opts))}
+	proxy := &egressProxy{name: name, listener: listener, dial: dialerFor(opts)}
 	go proxy.serve()
 	return proxy, nil
 }

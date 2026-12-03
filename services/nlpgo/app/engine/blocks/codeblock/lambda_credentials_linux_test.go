@@ -15,6 +15,9 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"go.uber.org/zap"
+	"go.uber.org/zap/zapcore"
+	"go.uber.org/zap/zaptest/observer"
 
 	"github.com/langwatch/langwatch/pkg/health"
 	"github.com/langwatch/langwatch/services/nlpgo/adapters/httpapi"
@@ -271,8 +274,11 @@ func TestLambdaCredentials_ARunThatCannotBeConfinedReadsNoCredential(t *testing.
 // allowed, and the process in it is gone once the run returns or times out.
 func runCageRefused(t *testing.T, timesOut bool) {
 	t.Helper()
-	exe, err := codeblock.New(codeblock.Options{Python: os.Getenv(lambdaPythonEnv), EgressAllowedHosts: []string{"127.0.0.1"}})
+	core, logs := observer.New(zapcore.WarnLevel)
+	exe, err := codeblock.New(codeblock.Options{Python: os.Getenv(lambdaPythonEnv), Logger: zap.New(core), EgressAllowedHosts: []string{"127.0.0.1"}})
 	require.NoError(t, err)
+	require.Equal(t, 1, logs.FilterMessage("codeblock_network_unconfined").Len(),
+		"a platform that refuses the filter must be reported once at start-up")
 	spool := filepath.Join(t.TempDir(), "pid")
 	code, timeout := leftBehind, 30*time.Second
 	if timesOut {
@@ -290,6 +296,15 @@ func runCageRefused(t *testing.T, timesOut bool) {
 	} else {
 		require.Nil(t, res.Error, "a run the platform will not confine must still run: %+v\nstderr: %s", res.Error, res.Stderr)
 		assert.Equal(t, "session", res.Outputs["how"], "with no filter to refuse it, user code gets its new session")
+	}
+	if !timesOut {
+		probe, err := exe.Execute(context.Background(), codeblock.Request{
+			Code:            "import socket\ndef execute():\n    return {'cls': socket.socket.__name__}\n",
+			DeclaredOutputs: []string{"cls"},
+		})
+		require.NoError(t, err)
+		require.Nil(t, probe.Error, "%+v", probe.Error)
+		assert.Equal(t, "socket", probe.Outputs["cls"], "with no filter to hold it, the runner must not route through the proxy")
 	}
 	pid := spooledPid(t, spool)
 	assert.Eventually(t, func() bool { return !processRunsNow(pid) }, 5*time.Second, 20*time.Millisecond,

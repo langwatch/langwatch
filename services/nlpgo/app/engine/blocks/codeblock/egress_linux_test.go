@@ -132,3 +132,14 @@ func TestCodeBlock_AcceptsBytesHostnames(t *testing.T) {
 	res := runCode(t, codeblock.Options{EgressAllowedHosts: []string{"127.0.0.1"}}, code, map[string]any{"port": n}, "ok", "n")
 	assert.Equal(t, true, res.Outputs["ok"])
 }
+
+// @scenario "a code block reaches the LangWatch endpoint it was given"
+func TestCodeBlock_EndpointIsAdmittedOnlyOnItsOwnPort(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {}))
+	defer srv.Close()
+	other, err := net.Listen("tcp", "127.0.0.1:0")
+	require.NoError(t, err)
+	defer other.Close()
+	res := runCode(t, codeblock.Options{SandboxEndpoint: srv.URL}, dialsFrom, map[string]any{"target": other.Addr().String()}, "result")
+	assert.Equal(t, "refused: PermissionError", res.Outputs["result"])
+}

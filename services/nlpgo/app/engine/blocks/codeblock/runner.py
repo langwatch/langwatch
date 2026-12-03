@@ -420,13 +420,27 @@ def route_network_through(channel: str) -> None:
     def getaddrinfo(host, port, family=0, type=0, proto=0, flags=0):
         # The proxy resolves the name, so the address it checks is the one it dials.
         host = _text(host)
-        number = int(port) if not isinstance(port, str) or port.isdigit() else _socket.getservbyname(port)
+        if port is None:
+            number = 0
+        else:
+            number = int(port) if not isinstance(port, str) or port.isdigit() else _socket.getservbyname(port)
         v6 = host is not None and ":" in host
         return [(_socket.AF_INET6 if v6 else _socket.AF_INET, type or _socket.SOCK_STREAM,
                  6, "", (host, number, 0, 0) if v6 else (host, number))]
 
+    def gethostbyname(host):
+        host = _text(host)
+        if host.replace(".", "").isdigit():
+            return host
+        raise _socket.gaierror(_socket.EAI_FAIL, "name lookups are not available in a code block; connect by name instead")
+
+    def gethostbyname_ex(host):
+        return (_text(host), [], [gethostbyname(host)])
+
     _socket.socket = Socket
     _socket.getaddrinfo = getaddrinfo
+    _socket.gethostbyname = gethostbyname
+    _socket.gethostbyname_ex = gethostbyname_ex
 
 
 def read_payload() -> str:

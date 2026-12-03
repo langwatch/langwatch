@@ -16,7 +16,7 @@ import (
 // logger: these tests are about which operator knob reaches which option, and
 // the logger only ever reports a teardown that did not finish.
 func newCodeExecutorForTest(engineCfg nlpgo.EngineConfig, getenv func(string) string) (*codeblock.Executor, error) {
-	return newCodeExecutor(engineCfg, getenv, zap.NewNop())
+	return newCodeExecutor(&nlpgo.Config{Engine: engineCfg}, getenv, zap.NewNop())
 }
 
 // TestResolveLangWatchBaseURL_FallsBackToLangwatchEndpoint pins the
@@ -320,5 +320,18 @@ func TestCodeBlockTimeout_ReachesTheExecutorFromTheEnvironment(t *testing.T) {
 
 	if got, want := exec.DefaultTimeout(), 7*time.Second; got != want {
 		t.Errorf("DefaultTimeout() = %v; want %v (NLPGO_ENGINE_CODE_BLOCK_TIMEOUT_SECONDS=7)", got, want)
+	}
+}
+
+// @scenario "a code block reaches a host the operator allow-listed"
+func TestCodeBlock_OperatorAllowListReachesTheExecutor(t *testing.T) {
+	cfg := &nlpgo.Config{AllowedProxyHosts: "internal.example, other.example"}
+	got := resolveAllowedProxyHosts(cfg)
+	exec, err := newCodeExecutor(cfg, os.Getenv, zap.NewNop())
+	if err != nil {
+		t.Fatalf("newCodeExecutor: %v", err)
+	}
+	if exec == nil || len(got) != 2 || got[0] != "internal.example" {
+		t.Errorf("allow-list = %v; want the two configured hosts", got)
 	}
 }

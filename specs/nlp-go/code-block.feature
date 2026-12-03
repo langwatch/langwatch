@@ -346,11 +346,17 @@ Feature: Code block — execute user Python with isolated subprocess and structu
       And the listener never sees a connection
 
     @integration
-    Scenario: a code block cannot open a socket to the instance metadata address
-      Given a code node whose body opens a TCP connection to "169.254.169.254:80"
-      Or to "10.0.0.1:80", "[fd00:ec2::254]:80" or "metadata.google.internal:80"
+    Scenario Outline: a code block cannot open a socket to the instance metadata address
+      Given a code node whose body opens a TCP connection to "<target>"
       When I POST /go/studio/execute_sync
-      Then each connection is refused with a permission error
+      Then the connection is refused with a permission error
+
+      Examples:
+        | target                      |
+        | 169.254.169.254:80          |
+        | 10.0.0.1:80                 |
+        | [fd00:ec2::254]:80          |
+        | metadata.google.internal:80 |
 
     @integration
     Scenario: a code block cannot create an IP socket by any API
