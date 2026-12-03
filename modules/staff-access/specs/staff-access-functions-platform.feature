@@ -20,6 +20,16 @@ Feature: Platform ops functions
     And no process id or host
 
   @integration
+  Scenario: releases.state names the upgrade steps that are not finished
+    Given a redeemed "ops:read" session naming "releases.state"
+    And one step failed, one waits on a process of an older image and one is done
+    When the agent calls "releases.state"
+    Then the failed and the waiting step are answered with their state, attempt and times
+    And the waiting step says how many processes it waits on
+    And the done step is left out
+    And no error text, report or log line is answered
+
+  @integration
   Scenario: releases.state answers only allowlisted settings
     Given a redeemed "ops:read" session naming "releases.state"
     And the Langy mirror project id is set

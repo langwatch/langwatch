@@ -96,9 +96,10 @@ export class StaffAccessPlatformFunctionReadsService {
   }: {
     input: StaffAccessFunctionInput<"releases.state">;
   }): Promise<StaffAccessFunctionOutput<"releases.state">> {
-    const [status, processes] = await Promise.all([
+    const [status, processes, steps] = await Promise.all([
       this.deps.ops.getUpgradeStatus(),
       this.deps.ops.findServingProcesses(),
+      this.deps.ops.listUpgradeSteps({}),
     ]);
     const mirror = this.deps.langy.getMirrorSettings();
     const version = status.version;
@@ -110,6 +111,11 @@ export class StaffAccessPlatformFunctionReadsService {
         version.kind === "development" && version.commit ? commitOf(version.commit) : null,
       upgradeState: plainWordOf(status.state),
       stepsByStatus: countsByPlainWord(status.counts),
+      unfinishedSteps: pageOf({
+        rows: unfinishedStepsOf(steps.items),
+        keyOf: (row) => row.stepId,
+        name: "releases.state.unfinishedSteps",
+      }),
       failedTargets: status.failedTargets,
       lastRunOutcome: status.lastRun?.outcome ? plainWordOf(status.lastRun.outcome) : null,
       lastRunFinishedAt: status.lastRun?.finishedAt ? isoTextOf(status.lastRun.finishedAt) : null,
@@ -382,6 +388,23 @@ function evaluatorUsageKeyOf(value: string): string {
 
 function commitOf(value: string): string {
   return COMMIT.test(value) ? value : "other";
+}
+
+const FINISHED_STEP_STATUSES: ReadonlySet<string> = new Set(["done", "not-needed"]);
+
+/** The steps still to finish, without their reports, log lines or error text. */
+function unfinishedStepsOf(steps: readonly OpsUpgradeStep[]) {
+  return steps
+    .filter((step) => !FINISHED_STEP_STATUSES.has(step.status))
+    .map((step) => ({
+      stepId: step.id,
+      mode: plainWordOf(step.mode),
+      state: plainWordOf(step.status),
+      attempt: step.attempt,
+      waitingOnProcesses: step.waitingOn.length,
+      startedAt: step.startedAt ? isoTextOf(step.startedAt) : null,
+      updatedAt: step.updatedAt ? isoTextOf(step.updatedAt) : null,
+    }));
 }
 
 /** One row per role, release and image tag: how many processes, since when, last seen. */
