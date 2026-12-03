@@ -29470,11 +29470,11 @@ Three things have to be in place for a pull request to show its cost: the agent 
 
 ## What `langwatch instrument` does
 
-The command takes one tool name: `claude`, `codex`, `gemini`, `opencode`, `copilot` or `code` (the GitHub Copilot extension in VS Code). It runs these steps in order:
+The command takes one tool name: `claude`, `codex`, `gemini`, `opencode`, `copilot`, `code` (the GitHub Copilot extension in VS Code), `grok` (Grok CLI) or `pi`. It runs these steps in order:
 
 1. Checks that your organization allows the tool to send telemetry directly. If it does not, the command stops before it writes anything and tells you to use `langwatch <tool>` instead.
 2. Picks the destination. With no flag, that is the project this tool is already pinned to, if it has one. Otherwise it is your personal workspace, using the ingest key cached for this machine or a new one. `--project <id-or-slug>` mints a key for a team project, `--key <ingest-key>` uses a key you paste (or `LANGWATCH_INGEST_KEY`), and `--personal` clears a project pin. You can pass only one of the three.
-3. Warns you if the endpoint is plain `http`, because the ingest key then crosses the network unencrypted.
+3. Warns you if the endpoint is plain `http`, because the ingest key then crosses the network unencrypted. For a local instance it warns instead that the tool's global configuration file is about to be rewritten.
 4. Writes the wiring for that tool, listed in the table below.
 5. Prints `wired <tool>: plain <tool> runs now send telemetry to <destination> at <endpoint>`.
 
@@ -29485,17 +29485,21 @@ The command takes one tool name: `claude`, `codex`, `gemini`, `opencode`, `copil
 | `claude`   | The OpenTelemetry variables into the `env` block of `~/.claude/settings.json` (or `$CLAUDE_CONFIG_DIR/settings.json`), plus a `SessionStart` and a `Stop` hook in the same file. With the LangWatch Claude Code plugin installed, the plugin runs the hooks instead. |
 | `codex`    | An `[otel]` block and a `notify` program in `$CODEX_HOME/config.toml`, plus an instruction block in `$CODEX_HOME/AGENTS.md` (`~/.codex` by default). Your own `notify` program keeps running after the LangWatch one. If your `notify` cannot be moved safely, the command prints a warning that the conversation will not be recorded and installs no `notify` program, so a plain `codex` session reports tokens but no conversation, and no repository unless `langwatch ingest context` runs and the declaration reaches LangWatch. To fix it, remove your `notify` setting and run the command again. |
 | `gemini`   | A `gemini` shell function in `~/.zshrc`, `~/.bashrc` or `~/.config/fish/config.fish`.                                                                                                                                           |
-| `opencode` | An `opencode` shell function in the same file, plus `experimental.openTelemetry: true` in `~/.config/opencode/opencode.jsonc`.                                                                                                 |
+| `opencode` | An `opencode` shell function in the same file, plus `experimental.openTelemetry: true` in `~/.config/opencode/opencode.jsonc`. If you set that flag to `false` yourself, the command fails and asks you to remove the line.                                                                                                 |
 | `copilot`  | A `copilot` shell function in the same file, plus a `sessionStart` and an `agentStop` hook in `~/.copilot/hooks/langwatch.json` (or `$COPILOT_HOME/hooks/langwatch.json`). |
 | `code`     | A `code` shell function in the same file, the same Copilot hook file, plus a VS Code setting that clears the telemetry variables from its integrated terminals, so the key does not leak into every command you run there. |
+| `grok`     | A `grok` shell function in the same file, plus a `SessionStart`, a `Stop` and a `SubagentStart` hook in `~/.grok/hooks/langwatch.json` (or `$GROK_HOME/hooks/langwatch.json`). If a file of yours is already at that path, the command leaves it alone and warns that Grok sessions will not report their repository. |
+| `pi`       | A `pi` shell function in the same file, plus the LangWatch extension `~/.pi/agent/extensions/langwatch-pi-telemetry.ts` (or under `$PI_CODING_AGENT_DIR/extensions/`). The extension sends the telemetry and reports the repository. If a file of yours is already at that path, the command fails. |
 
 The shell function sets the variables only for that one tool run, so other commands you start from the parent shell do not see the ingest key.
 
 ## Which agents report their pull requests
 
-Claude Code, Codex, GitHub Copilot and GitHub Copilot in VS Code (`code`) report the repository and branch after `langwatch instrument`, which is what joins a session to a pull request. Both Copilot tools read the same hook file.
+Claude Code, Codex, GitHub Copilot, GitHub Copilot in VS Code (`code`), Grok CLI and pi report the repository and branch after `langwatch instrument`, which is what joins a session to a pull request. Both Copilot tools read the same hook file. pi has no hooks of its own, so its LangWatch extension reports the repository each time the agent starts work.
 
 A `langwatch <tool>` wrapper run can also set this up. For Codex, a run that sends telemetry directly installs the `notify` program. For Claude Code and both Copilot tools, a direct run writes the reporting hooks only when you accept its prompt to keep the plain command reporting, or when that wiring is already there. A gateway-route run writes none.
+
+Grok CLI and pi only run directly. A `langwatch grok` run writes the Grok hook file every time, with no prompt, and a `langwatch pi` run writes or refreshes the pi extension every time.
 
 For Claude Code and both Copilot tools, if a direct run leaves no hooks in the file [the table above](#what-langwatch-instrument-does) names, and no LangWatch plugin runs them, run `langwatch instrument <tool>`: with no hooks, a session does not report its repository by itself.
 
@@ -29553,7 +29557,16 @@ A removal on your machine may not last: `langwatch instrument`, a `langwatch <to
 langwatch logout
 ```
 
-`langwatch logout` signs this machine out and removes what LangWatch wrote: the Claude Code variables and hooks, the LangWatch Claude Code plugin, the Codex `[otel]` and `notify` blocks, its profile file and the `AGENTS.md` instruction, the shell functions, the Copilot hook file, and the VS Code setting that clears the telemetry variables. In a file you also edit, it leaves the rest as it was.
+`langwatch logout` signs this machine out and removes what LangWatch wrote:
+
+- for Claude Code: the telemetry variables and hooks, the LangWatch plugin and its marketplace entry, and the project pin in the current folder;
+- for Codex: the `[otel]`, `notify` and gateway blocks, its profile file, the `AGENTS.md` instruction and its entries in `~/.codex/hooks.json`;
+- the Copilot, Grok and opencode session hook files or plugins, and the pi extension;
+- the capture agent of the GitHub Copilot app;
+- the shell functions, and an older gateway block in your shell file;
+- the VS Code setting that clears the telemetry variables.
+
+In a file you also edit, it leaves the rest as it was.
 
 It reads a Claude Code project pin (`.claude/settings.local.json`) only in the current folder, so run it from each folder where you ran `langwatch claude`, linked worktrees included.
 
