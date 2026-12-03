@@ -1,5 +1,8 @@
+import type { ApiKeyApi } from "@langwatch/api-key-contract";
+import type { AuthzApi } from "@langwatch/authz-contract";
 import type { PrismaClient } from "@langwatch/prisma-client/generated";
 import type { ProjectApi } from "@langwatch/project-contract";
+import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 
 import { VirtualKeyCryptoService } from "../../features/virtual-key/services/virtual-key-crypto.service.ts";
 import { VirtualKeyService } from "../../features/virtual-key/services/virtual-key.service.ts";
@@ -27,6 +30,10 @@ const NO_PLATFORM_PROVIDERS: GatewayPlatformProviders = {
 function createVirtualKeyServiceForTest(
   prisma: PrismaClient,
   projects: ProjectApi,
+  lineage: Readonly<{
+    standing?: Pick<AuthzApi, "getStanding">;
+    apiKeys?: Pick<ApiKeyApi, "findById">;
+  }> = {},
 ): VirtualKeyService {
   return VirtualKeyService.create({
     transactions: PrismaGatewayTransactionRepository.create({ database: prisma }),
@@ -41,6 +48,12 @@ function createVirtualKeyServiceForTest(
     changeEvents: PrismaGatewayChangeEventsRepository.create(prisma),
     auditLog: PrismaGatewayAuditRepository.create(prisma),
     crypto: VirtualKeyCryptoService.create({ pepper: "test-virtual-key-pepper" }),
+    standing:
+      lineage.standing ??
+      createApiFixture<AuthzApi>({
+        getStanding: async () => ({ person: true, organization: true }),
+      }),
+    apiKeys: lineage.apiKeys ?? createApiFixture<ApiKeyApi>({ findById: async () => null }),
   });
 }
 

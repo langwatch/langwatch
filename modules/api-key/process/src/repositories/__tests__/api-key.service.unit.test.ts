@@ -27,6 +27,7 @@ import {
   type ApiKeyCreateRecord,
   type ApiKeyRow,
   type ApiKeyUpdateRecord,
+  type KeyLiveness,
 } from "../api-key.repository.ts";
 import { MemoryApiKeyAnswerCacheRepository } from "../memory/memory.api-key-answer-cache.repository.ts";
 
@@ -83,6 +84,9 @@ class MemoryApiKeys extends ApiKeyRepository {
   findLiveBySessions(): Promise<{ id: string; organizationId: string }[]> {
     return Promise.resolve([]);
   }
+  findLiveSystemManagedByName(): Promise<{ id: string }[]> {
+    return Promise.resolve([]);
+  }
   create(input: ApiKeyCreateRecord): Promise<ApiKeyRow> {
     const now = toDate(nowInstant());
     const { grants, startsDisabled, ...record } = input;
@@ -105,7 +109,16 @@ class MemoryApiKeys extends ApiKeyRepository {
   activate({ id }: { id: string }): Promise<ApiKeyRow> {
     return this.update({ id, revokedAt: null });
   }
-  revokeExpiredByName({ name, now }: { name: string; now: Instant }): Promise<number> {
+  revokeForSuspension(): Promise<{ id: string; organizationId: string; lookupId: string }[]> {
+    return Promise.resolve([]);
+  }
+  revokeExpiredByName({
+    name,
+    now,
+  }: {
+    name: string;
+    now: Instant;
+  }): Promise<{ id: string; organizationId: string; lookupId: string }[]> {
     const matched = this.rows.filter(
       (row) =>
         row.name === name &&
@@ -114,7 +127,14 @@ class MemoryApiKeys extends ApiKeyRepository {
         row.expiresAt.getTime() <= now.epochMilliseconds,
     );
     for (const row of matched) row.revokedAt = toDate(now);
-    return Promise.resolve(matched.length);
+    return Promise.resolve(
+      matched.map(({ id, organizationId, lookupId }) => ({ id, organizationId, lookupId })),
+    );
+  }
+  findRevokedSystemKeysAfter(): Promise<
+    { id: string; organizationId: string; lookupId: string }[]
+  > {
+    return Promise.resolve([]);
   }
   findByLookupId({ lookupId }: { lookupId: string }): Promise<ApiKeyRow | null> {
     return Promise.resolve(this.rows.find((row) => row.lookupId === lookupId) ?? null);
@@ -154,6 +174,9 @@ class MemoryApiKeys extends ApiKeyRepository {
       this.rows.filter((row) => row.organizationId === organizationId && row.revokedAt === null),
     );
   }
+  findEveryKeyInOrganization({ organizationId }: { organizationId: string }): Promise<ApiKeyRow[]> {
+    return Promise.resolve(this.rows.filter((row) => row.organizationId === organizationId));
+  }
   update(input: ApiKeyUpdateRecord): Promise<ApiKeyRow> {
     const row = this.rows.find((candidate) => candidate.id === input.id);
     if (!row) throw new Error("missing");
@@ -176,6 +199,20 @@ class MemoryApiKeys extends ApiKeyRepository {
   }
   async upgradeHash({ id, hashedSecret }: { id: string; hashedSecret: string }): Promise<void> {
     await this.update({ id, hashedSecret });
+  }
+  async rotateSecret(input: {
+    id: string;
+    organizationId: string;
+    lookupId: string;
+    hashedSecret: string;
+  }): Promise<ApiKeyRow> {
+    const row = await this.findByIdInOrganization(input);
+    if (!row || row.revokedAt) throw new Error("not live");
+    return this.update({
+      id: input.id,
+      lookupId: input.lookupId,
+      hashedSecret: input.hashedSecret,
+    });
   }
   get(id: string): ApiKeyRow | undefined {
     return this.rows.find((row) => row.id === id);
@@ -204,15 +241,17 @@ class MemoryApiKeys extends ApiKeyRepository {
         .map(({ id }) => ({ id })),
     );
   }
-  findLivenessById(input: {
-    id: string;
-  }): Promise<{ revokedAt: Instant | null; expiresAt: Instant | null } | null> {
+  findLivenessById(input: { id: string }): Promise<KeyLiveness | null> {
     const row = this.rows.find(({ id }) => id === input.id);
     return Promise.resolve(
       row
         ? {
             revokedAt: row.revokedAt ? fromDate(row.revokedAt) : null,
             expiresAt: row.expiresAt ? fromDate(row.expiresAt) : null,
+            createdAt: fromDate(row.createdAt),
+            name: row.name,
+            isSystemManaged: row.isSystemManaged === true,
+            parentApiKeyId: row.parentApiKeyId ?? null,
           }
         : null,
     );
@@ -365,6 +404,7 @@ function projectPeer(memory: MemoryProjects): ProjectApi {
 function dependencies(overrides: Partial<ApiKeyDependencies> = {}): ApiKeyDependencies {
   return {
     authz: createApiFixture<AuthzApi>({
+      getStanding: async () => ({ person: true, organization: true }),
       listApiKeyBindings,
       can: vi.fn().mockResolvedValue(true),
       findPermissionsBeyondCaller: vi.fn().mockResolvedValue([]),
@@ -375,6 +415,7 @@ function dependencies(overrides: Partial<ApiKeyDependencies> = {}): ApiKeyDepend
       listUserCreatedRoles: vi.fn().mockResolvedValue([]),
     }),
     grants: createApiFixture<AuthzApi>({
+      getStanding: async () => ({ person: true, organization: true }),
       attachBindings: vi.fn().mockResolvedValue({ attached: [], duplicates: [] }),
       revokeBindingsWhere: vi.fn().mockResolvedValue(0),
       defineRole: vi.fn().mockResolvedValue(undefined),
@@ -658,6 +699,7 @@ describe("API-key service", () => {
   it("validates the owner ceiling at the resolved project scope", async () => {
     const findPermissionsBeyondCaller = vi.fn().mockResolvedValue([]);
     const authz = createApiFixture<AuthzApi>({
+      getStanding: async () => ({ person: true, organization: true }),
       listApiKeyBindings,
       can: vi.fn().mockResolvedValue(true),
       findPermissionsBeyondCaller,
@@ -750,6 +792,7 @@ describe("API-key service", () => {
       organizationRole: null,
     });
     const authz = createApiFixture<AuthzApi>({
+      getStanding: async () => ({ person: true, organization: true }),
       listApiKeyBindings,
       can: vi.fn().mockResolvedValue(false),
       canBatchByIds,
@@ -816,6 +859,7 @@ describe("API-key service", () => {
   it("refuses to silently truncate a visibility decision", async () => {
     const repository = new MemoryApiKeys();
     const authz = createApiFixture<AuthzApi>({
+      getStanding: async () => ({ person: true, organization: true }),
       listApiKeyBindings,
       can: vi.fn().mockResolvedValue(false),
       hasPermission: vi.fn().mockResolvedValue(true),
@@ -906,6 +950,7 @@ describe("API keys on a credential's behalf", () => {
       new MemoryApiKeys(),
       dependencies({
         authz: createApiFixture<AuthzApi>({
+          getStanding: async () => ({ person: true, organization: true }),
           listApiKeyBindings,
           hasApiKeyPermission,
           can: vi.fn().mockResolvedValue(true),
@@ -1000,6 +1045,7 @@ describe("a restricted key read back by id", () => {
       new MemoryApiKeys(),
       dependencies({
         authz: createApiFixture<AuthzApi>({
+          getStanding: async () => ({ person: true, organization: true }),
           listApiKeyBindings,
           can: vi.fn().mockResolvedValue(true),
           hasPermission: vi.fn().mockResolvedValue(true),

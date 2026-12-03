@@ -13,6 +13,7 @@ import {
   type GatewayProject,
   type GatewayTeam,
 } from "../model/gateway-host.ts";
+import { pickerTeamsOf } from "../model/picker-teams.ts";
 
 export type GatewayScopeReading = {
   organization: GatewayOrganization | undefined;
@@ -30,6 +31,14 @@ export function useOrganizationTeamProject(): GatewayScopeReading {
     }),
     [host],
   );
+}
+
+/** The teams a scope picker offers: shared teams and the reader's own personal workspace. */
+export function usePickerTeams(): GatewayTeam[] {
+  const host = useGatewayHost();
+  const teams = host.organization()?.teams;
+  const userId = host.currentUser()?.id;
+  return useMemo(() => pickerTeamsOf(teams ?? [], userId), [teams, userId]);
 }
 
 /** Who is signed in, for the surfaces that stamp a key with its owner. */

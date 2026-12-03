@@ -1,12 +1,21 @@
 // SPDX-License-Identifier: LicenseRef-LangWatch-Enterprise
 
+import {
+  holdsLivePlanSlot,
+  isTieredPlan,
+  type PlanSlotRow,
+  SubscriptionAlreadyActiveError,
+} from "@langwatch/enterprise-billing-contract";
 import { generate } from "@langwatch/ksuid";
-import { nowInstant } from "@langwatch/time";
+import { type Instant, nowInstant } from "@langwatch/time";
 
+import { refuseSecondLivePlan } from "../../rules/one-live-plan.rules.ts";
 import {
   type BillingSubscriptionRecord,
   type BillingSubscriptionWithOrganization,
   BillingSubscriptionRepository,
+  type LiveUnlinkedSubscription,
+  type SupersededSubscription,
 } from "../subscription.repository.ts";
 import type { MemoryBillingOrganization, MemoryBillingStore } from "./memory.billing.store.ts";
 
@@ -15,16 +24,6 @@ const ACTIVE = "ACTIVE";
 const CANCELLED = "CANCELLED";
 const FAILED = "FAILED";
 const PENDING = "PENDING";
-
-/** The tiered plans a seat-event migration cancels, as the Prisma twin lists them. */
-const TIERED_PLANS: readonly string[] = [
-  "LAUNCH",
-  "ACCELERATE",
-  "LAUNCH_ANNUAL",
-  "ACCELERATE_ANNUAL",
-  "PRO",
-  "GROWTH",
-];
 
 /**
  * The subscription aggregate, held in the shared store. Ordering matches the
@@ -53,6 +52,28 @@ export class MemoryBillingSubscriptionRepository extends BillingSubscriptionRepo
     );
   }
 
+  async findForOrganization(organizationId: string): Promise<BillingSubscriptionRecord[]> {
+    return this.store.subscriptions
+      .filter((subscription) => subscription.organizationId === organizationId)
+      .toSorted(newestFirst);
+  }
+
+  async findCreatedBetween({
+    since,
+    until,
+  }: {
+    since: Instant;
+    until: Instant;
+  }): Promise<BillingSubscriptionRecord[]> {
+    return this.store.subscriptions
+      .filter(
+        ({ createdAt }) =>
+          createdAt.epochMilliseconds >= since.epochMilliseconds &&
+          createdAt.epochMilliseconds < until.epochMilliseconds,
+      )
+      .toSorted((left, right) => newestFirst(right, left));
+  }
+
   async hasAnyForOrganization(organizationId: string): Promise<boolean> {
     return this.store.subscriptions.some(
       (subscription) => subscription.organizationId === organizationId,
@@ -74,8 +95,11 @@ export class MemoryBillingSubscriptionRepository extends BillingSubscriptionRepo
       endDate: null,
       maxMembers: null,
       maxMembersLite: null,
+      maxMembersDeveloper: null,
       maxMessagesPerMonth: null,
       lastPaymentFailedDate: null,
+      seatsKept: null,
+      seatsKeptUntil: null,
     };
     this.store.subscriptions.push(created);
     return created;
@@ -108,10 +132,15 @@ export class MemoryBillingSubscriptionRepository extends BillingSubscriptionRepo
 
     const subscription = this.store.subscriptions[index];
     if (!subscription) return { count: 0 };
-    this.store.subscriptions[index] = {
-      ...subscription,
-      stripeSubscriptionId: input.stripeSubscriptionId,
-    };
+    if (
+      subscription.stripeSubscriptionId !== null &&
+      subscription.stripeSubscriptionId !== input.stripeSubscriptionId
+    ) {
+      throw new SubscriptionAlreadyActiveError();
+    }
+    const linked = { ...subscription, stripeSubscriptionId: input.stripeSubscriptionId };
+    refuseSecondLivePlan({ rows: this.store.subscriptions, written: linked });
+    this.store.subscriptions[index] = linked;
     return { count: 1 };
   }
 
@@ -144,7 +173,11 @@ export class MemoryBillingSubscriptionRepository extends BillingSubscriptionRepo
       endDate: nowInstant(),
       maxMembers: null,
       maxMembersLite: null,
+      maxMembersDeveloper: null,
       maxMessagesPerMonth: null,
+      paymentRecoveryInvoiceId: null,
+      paymentRecoveryStartedAt: null,
+      paymentRecoveryNoticeDay: null,
     }));
   }
 
@@ -152,27 +185,111 @@ export class MemoryBillingSubscriptionRepository extends BillingSubscriptionRepo
     // No-op, as the Prisma twin is: the `isTrial` column does not exist yet.
   }
 
-  async migrateToSeatEvent(input: {
+  async findSupersededBySeatEvent(input: {
     organizationId: string;
     excludeSubscriptionId: string;
-  }): Promise<{ stripeSubscriptionId: string | null }[]> {
-    const superseded = this.store.subscriptions.filter(
-      (subscription) =>
-        subscription.organizationId === input.organizationId &&
-        subscription.id !== input.excludeSubscriptionId &&
-        subscription.status !== CANCELLED &&
-        subscription.stripeSubscriptionId !== null &&
-        TIERED_PLANS.includes(subscription.plan),
+  }): Promise<SupersededSubscription[]> {
+    return this.store.subscriptions.flatMap(
+      ({ id, organizationId, status, plan, stripeSubscriptionId }) => {
+        if (organizationId !== input.organizationId || id === input.excludeSubscriptionId)
+          return [];
+        if (!isTieredPlan(plan) || stripeSubscriptionId === null) return [];
+        return [{ id, stripeSubscriptionId, cancelledInRecords: status === CANCELLED }];
+      },
     );
+  }
 
-    for (const subscription of superseded) await this.cancel({ id: subscription.id });
+  async findLiveUnlinkedBeside({
+    pendingId,
+  }: {
+    pendingId: string;
+  }): Promise<LiveUnlinkedSubscription[]> {
+    const pending = this.store.subscriptions.find((subscription) => subscription.id === pendingId);
+    if (!pending) return [];
+    return this.store.subscriptions
+      .filter(
+        (subscription) =>
+          subscription.organizationId === pending.organizationId &&
+          subscription.id !== pendingId &&
+          subscription.status === ACTIVE &&
+          subscription.stripeSubscriptionId === null,
+      )
+      .toSorted((a, b) => b.createdAt.epochMilliseconds - a.createdAt.epochMilliseconds)
+      .map((subscription) => ({
+        ...subscription,
+        customLimits: this.store.customLimitSubscriptions.has(subscription.id),
+      }));
+  }
 
-    return superseded.map(({ stripeSubscriptionId }) => ({ stripeSubscriptionId }));
+  async findLiveLinkedBeside({
+    pendingId,
+  }: {
+    pendingId: string;
+  }): Promise<BillingSubscriptionRecord[]> {
+    const pending = this.store.subscriptions.find((subscription) => subscription.id === pendingId);
+    if (!pending) return [];
+    return this.store.subscriptions
+      .filter(
+        (subscription) =>
+          subscription.organizationId === pending.organizationId &&
+          subscription.id !== pendingId &&
+          holdsLivePlanSlot(subscription),
+      )
+      .toSorted((a, b) => b.createdAt.epochMilliseconds - a.createdAt.epochMilliseconds);
+  }
+
+  async findPlanSlots({ ids }: { ids: readonly string[] }): Promise<PlanSlotRow[]> {
+    return this.store.subscriptions.filter((subscription) => ids.includes(subscription.id));
+  }
+
+  async findLivePlanHolders({
+    organizationIds,
+  }: {
+    organizationIds: readonly string[];
+  }): Promise<PlanSlotRow[]> {
+    return this.store.subscriptions.filter(
+      (subscription) =>
+        organizationIds.includes(subscription.organizationId) && holdsLivePlanSlot(subscription),
+    );
+  }
+
+  async adoptCheckout({
+    pendingId,
+    liveId,
+    stripeSubscriptionId,
+  }: {
+    pendingId: string;
+    liveId: string;
+    stripeSubscriptionId: string;
+  }): Promise<void> {
+    const pending = this.store.subscriptions.find((subscription) => subscription.id === pendingId);
+    if (!pending) throw new Error(`No checkout subscription ${pendingId}`);
+    const live = this.store.subscriptions.find((subscription) => subscription.id === liveId);
+    if (
+      live?.stripeSubscriptionId !== null &&
+      live?.stripeSubscriptionId !== stripeSubscriptionId
+    ) {
+      throw new SubscriptionAlreadyActiveError();
+    }
+    this.update(liveId, (subscription) => ({
+      ...subscription,
+      plan: pending.plan,
+      maxMembers: pending.maxMembers,
+      maxRetentionDays: pending.maxRetentionDays ?? subscription.maxRetentionDays ?? null,
+      stripeSubscriptionId,
+    }));
+    this.update(pendingId, (subscription) => ({
+      ...subscription,
+      status: CANCELLED,
+      endDate: nowInstant(),
+    }));
   }
 
   async updateQuantities(input: {
     id: string;
     maxMembers: number | null;
+    /** Undefined leaves the stored cap alone: only a seat-priced subscription states it. */
+    maxMembersDeveloper?: number;
     maxMessagesPerMonth: number | null;
   }): Promise<BillingSubscriptionWithOrganization> {
     const updated = this.update(input.id, (subscription) => ({
@@ -180,6 +297,7 @@ export class MemoryBillingSubscriptionRepository extends BillingSubscriptionRepo
       status: ACTIVE,
       lastPaymentFailedDate: null,
       maxMembers: input.maxMembers,
+      maxMembersDeveloper: input.maxMembersDeveloper ?? subscription.maxMembersDeveloper,
       maxMessagesPerMonth: input.maxMessagesPerMonth,
     }));
 
@@ -189,12 +307,15 @@ export class MemoryBillingSubscriptionRepository extends BillingSubscriptionRepo
   private newestOf(
     matches: (subscription: BillingSubscriptionRecord) => boolean,
   ): BillingSubscriptionRecord | null {
-    const found = this.store.subscriptions.filter(matches);
-    found.sort((left, right) => {
-      const byCreated = right.createdAt.epochMilliseconds - left.createdAt.epochMilliseconds;
-      return byCreated === 0 ? right.id.localeCompare(left.id) : byCreated;
-    });
-    return found[0] ?? null;
+    return this.store.subscriptions.filter(matches).toSorted(newestFirst)[0] ?? null;
+  }
+
+  async cancelPendingCheckout({ id }: { id: string }): Promise<BillingSubscriptionRecord[]> {
+    const row = this.store.subscriptions.find((subscription) => subscription.id === id);
+    if (row?.status !== PENDING) return [];
+    return [
+      this.update(id, (current) => ({ ...current, status: CANCELLED, endDate: nowInstant() })),
+    ];
   }
 
   private update(
@@ -206,6 +327,7 @@ export class MemoryBillingSubscriptionRepository extends BillingSubscriptionRepo
     if (!current) throw new Error(`No subscription "${id}" exists.`);
 
     const updated = change(current);
+    refuseSecondLivePlan({ rows: this.store.subscriptions, written: updated });
     this.store.subscriptions[index] = updated;
     return updated;
   }
@@ -220,6 +342,12 @@ export class MemoryBillingSubscriptionRepository extends BillingSubscriptionRepo
 
     return { ...subscription, organization: organizationRecordOf(organization) };
   }
+}
+
+/** Newest created first, id breaking ties, as the Prisma twin orders. */
+function newestFirst(left: BillingSubscriptionRecord, right: BillingSubscriptionRecord): number {
+  const byCreated = right.createdAt.epochMilliseconds - left.createdAt.epochMilliseconds;
+  return byCreated === 0 ? right.id.localeCompare(left.id) : byCreated;
 }
 
 /** The three organization facts a subscription answer carries. */

@@ -82,6 +82,7 @@ export class OrganizationTeamMembersService {
     await this.deps.teams.getOrganizationMembers({
       organizationId: parsed.organizationId,
       userIds: [parsed.userId],
+      grantingAccess: true,
     });
     await this.deps.grants.attachBindings({
       organizationId: parsed.organizationId,
@@ -176,9 +177,10 @@ export class OrganizationTeamMembersService {
     input: ListOrganizationTeamsWithMembersInput,
   ): Promise<OrganizationTeamWithMembers[]> {
     const parsed = listOrganizationTeamsWithMembersInputSchema.parse(input);
+    // Somebody else's personal workspace is theirs alone, an administrator's listing included.
     const teams = await this.deps.teams.findActive({
       organizationId: parsed.organizationId,
-      visibleToUserId: parsed.callerCanManage ? undefined : parsed.callerUserId,
+      visibleToUserId: parsed.callerUserId,
     });
     const bindings = await this.deps.authz.listTeamMemberBindings({
       organizationId: parsed.organizationId,
@@ -367,6 +369,7 @@ export class OrganizationTeamMembersService {
     await this.deps.teams.getOrganizationMembers({
       organizationId,
       userIds: [...new Set(members.map(({ userId }) => userId))],
+      grantingAccess: true,
     });
     const customMembers = members.filter(({ role }) => role.startsWith("custom:"));
     if (customMembers.length === 0) {

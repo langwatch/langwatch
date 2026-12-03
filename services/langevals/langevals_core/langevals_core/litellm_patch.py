@@ -1,17 +1,30 @@
 import copy
+import inspect
 import os
 from tempfile import mkdtemp
 from typing import Optional
+from urllib.parse import urlsplit
 import warnings
 
+import anyio
 import langevals_core.offline_defaults  # noqa: F401  (before litellm, see module)
 import litellm
 import litellm.cost_calculator
 from openai import OpenAI, AzureOpenAI
 import json
 
+from langevals_core.egress import (
+    EgressDestinationRefusedError,
+    Fence,
+    bare_host,
+    egress_refusal,
+    install_egress_fence,
+    server_egress_policy,
+)
+from langevals_core.model_capabilities import output_tokens_parameter
 from langevals_core.model_pricing import register_langwatch_model_pricing
 from langevals_core.request_env import current_request_env
+from langevals_core.usage_ledger import record_usage
 
 # Necessary for running DSPy on AWS lambdas
 os.environ["DSP_CACHEDIR"] = mkdtemp()
@@ -455,6 +468,30 @@ def apply_anthropic_sampling_compatibility(kwargs: dict) -> dict:
     return kwargs
 
 
+def apply_output_tokens_parameter(
+    kwargs: dict, requested_model: Optional[str] = None
+) -> dict:
+    """
+    Send the output token limit under the name the catalog records for the
+    model. OpenAI's reasoning models refuse `max_tokens`, and litellm renames it
+    only for the models it recognises by name.
+
+    Looked up by the model the caller named, before any Azure deployment
+    rewrite, since a deployment name says nothing about the model behind it. A
+    limit the caller already sent as `max_completion_tokens` is kept.
+    """
+    if kwargs.get("max_tokens") is None:
+        return kwargs
+    model = requested_model or kwargs.get("model")
+    if output_tokens_parameter(model) != "max_completion_tokens":
+        return kwargs
+
+    limit = kwargs.pop("max_tokens")
+    if kwargs.get("max_completion_tokens") is None:
+        kwargs["max_completion_tokens"] = limit
+    return kwargs
+
+
 def convert_param_type(key: str, value: str):
     """Convert string env var value to proper type for litellm params."""
     if key in INT_PARAMS:
@@ -561,13 +598,17 @@ def _key_arguments(model: str) -> tuple:
     return ("api_key",)
 
 
+def _chosen_by_request(kwargs: dict, env: dict, argument: str) -> bool:
+    value = kwargs.get(argument)
+    supplied = {value for value in env.values() if isinstance(value, str)}
+    return isinstance(value, str) and value != "" and value in supplied
+
+
 def refuse_request_endpoint_without_key(kwargs: dict, env: dict) -> None:
     """The server's own credentials only ever go to endpoints the server chose."""
-    supplied = {value for value in env.values() if isinstance(value, str)}
 
     def from_request(argument: str) -> bool:
-        value = kwargs.get(argument)
-        return isinstance(value, str) and value != "" and value in supplied
+        return _chosen_by_request(kwargs, env, argument)
 
     if not any(from_request(argument) for argument in ENDPOINT_ARGUMENTS):
         return
@@ -578,7 +619,84 @@ def refuse_request_endpoint_without_key(kwargs: dict, env: dict) -> None:
     )
 
 
+# litellm falls back to server variables named like these (OPENAI_BASE_URL,
+# AZURE_API_BASE, AWS_BEDROCK_RUNTIME_ENDPOINT, ...) when a call names no endpoint.
+_SERVER_ENDPOINT_SUFFIXES = ("_API_BASE", "_BASE_URL", "_ENDPOINT")
+
+
+def _endpoint_host(url: str) -> str:
+    """An http(s) endpoint's host as the fence compares it, or "" for anything else."""
+    try:
+        parts = urlsplit(url.strip())
+        host = parts.hostname or ""
+    except ValueError:
+        return ""
+    return bare_host(host) if parts.scheme.lower() in ("http", "https") else ""
+
+
+def _server_endpoint_hosts() -> set:
+    """The hosts of the endpoints the server's own environment names."""
+    return {
+        _endpoint_host(value)
+        for name, value in os.environ.items()
+        if name.upper().endswith(_SERVER_ENDPOINT_SUFFIXES)
+    }
+
+
+def egress_fence(kwargs: dict, env: dict) -> Fence:
+    """The fence one call runs under; a request-chosen endpoint is judged up front.
+
+    A server-chosen endpoint is admitted by host: the one the call names, or,
+    for a call that names none, those the server's environment names, which
+    litellm falls back to. Every connection, redirects included, is judged again."""
+    request_fence = Fence(policy=server_egress_policy())
+    endpoints = [
+        (argument, kwargs[argument])
+        for argument in ENDPOINT_ARGUMENTS
+        if isinstance(kwargs.get(argument), str) and kwargs[argument] != ""
+    ]
+    admitted = set() if endpoints else _server_endpoint_hosts()
+    for argument, value in endpoints:
+        if _chosen_by_request(kwargs, env, argument):
+            request_fence.judge_url(value)
+        else:
+            admitted.add(_endpoint_host(value))
+    return Fence(policy=request_fence.policy, admitted_hosts=frozenset(admitted - {""}))
+
+
+def fenced_lazy_stream(response, fence: Fence):
+    """A stream litellm opens on first read opens under the call's fence too."""
+    make_call = getattr(response, "make_call", None)
+    if make_call is None or getattr(response, "completion_stream", None) is not None:
+        return response
+    if inspect.iscoroutinefunction(make_call):
+
+        async def fenced_make_call(*args, **kwargs):
+            with fence.active():
+                return await make_call(*args, **kwargs)
+
+    else:
+
+        def fenced_make_call(*args, **kwargs):
+            with fence.active():
+                return make_call(*args, **kwargs)
+
+    response.make_call = fenced_make_call
+    return response
+
+
+def _raise_egress_refusal(exception: Exception) -> None:
+    """A refusal a client library wrapped as a connection error, raised as itself."""
+    refusal = egress_refusal(exception)
+    if refusal is not None and refusal is not exception:
+        raise EgressDestinationRefusedError(refusal.code, str(refusal)) from exception
+
+
 def patch_litellm_params(kwargs):
+    return _patch_litellm_params(kwargs)[0]
+
+
+def _patch_litellm_params(kwargs) -> tuple[dict, Fence]:
     kwargs["drop_params"] = True
     # Caching on disk is timing out for some reason, disable it
     kwargs["cache"] = {"no-cache": True, "no-store": True}
@@ -615,6 +733,8 @@ def patch_litellm_params(kwargs):
     if "extra_headers" in kwargs and isinstance(kwargs["extra_headers"], str):
         kwargs["extra_headers"] = json.loads(kwargs["extra_headers"])
     refuse_request_endpoint_without_key(kwargs, request_env)
+    # Before the azure rewrite below, which moves api_base into a client object.
+    fence = egress_fence(kwargs, request_env)
 
     # Azure patches. Kept before the rewrite: a deployment name is arbitrary
     # ("prod-judge"), so after this block there is nothing left in the model
@@ -664,11 +784,18 @@ def patch_litellm_params(kwargs):
     # each came from — an evaluator argument or a request's X_LITELLM_*
     # setting — so this is the first point the conflict is even visible.
     kwargs = apply_anthropic_sampling_compatibility(kwargs)
+    # The limit can arrive from an evaluator argument or a request's
+    # X_LITELLM_max_tokens, so this too waits until both have landed.
+    kwargs = apply_output_tokens_parameter(kwargs, requested_model=requested_model)
 
-    return kwargs
+    return kwargs, fence
 
 
 def patch_litellm_embedding_params(kwargs):
+    return _patch_litellm_embedding_params(kwargs)[0]
+
+
+def _patch_litellm_embedding_params(kwargs) -> tuple[dict, Fence]:
     kwargs["drop_params"] = True
 
     request_env = current_request_env()
@@ -693,7 +820,7 @@ def patch_litellm_embedding_params(kwargs):
         kwargs["extra_headers"] = json.loads(kwargs["extra_headers"])
     refuse_request_endpoint_without_key(kwargs, request_env)
 
-    return kwargs
+    return kwargs, egress_fence(kwargs, request_env)
 
 
 # The unpatched litellm entry points. Tests replace these to capture the
@@ -705,6 +832,10 @@ originals: dict = {}
 def patch_litellm():
     if originals:
         return
+    install_egress_fence()
+    # aiohttp keeps its own DNS cache and connection pool, which the fence cannot
+    # judge; httpx connections are pinned and judged before every write.
+    litellm.disable_aiohttp_transport = True
     register_langwatch_model_pricing()
     originals["completion"] = litellm.completion
     originals["acompletion"] = litellm.acompletion
@@ -767,11 +898,16 @@ def patch_litellm():
             return await acomplete_with_auto_tool_choice(args, kwargs)
 
     def patched_completion(*args, **kwargs):
-        kwargs = patch_litellm_params(kwargs)
+        requested_model = kwargs.get("model")
+        kwargs, fence = _patch_litellm_params(kwargs)
         while True:
             try:
-                return complete(args, kwargs)
+                with fence.active():
+                    response = complete(args, kwargs)
+                record_usage(requested_model, response)
+                return fenced_lazy_stream(response, fence)
             except Exception as exception:
+                _raise_egress_refusal(exception)
                 adjusted = adjusted_after_refusal(kwargs, exception)
                 if adjusted is None:
                     conflict = tool_reasoning_conflict(kwargs, exception)
@@ -783,11 +919,17 @@ def patch_litellm():
     litellm.completion = patched_completion
 
     async def patched_acompletion(*args, **kwargs):
-        kwargs = patch_litellm_params(kwargs)
+        requested_model = kwargs.get("model")
+        # Judging a request-chosen endpoint may look its name up: off the event loop.
+        kwargs, fence = await anyio.to_thread.run_sync(_patch_litellm_params, kwargs)
         while True:
             try:
-                return await acomplete(args, kwargs)
+                with fence.active():
+                    response = await acomplete(args, kwargs)
+                record_usage(requested_model, response)
+                return fenced_lazy_stream(response, fence)
             except Exception as exception:
+                _raise_egress_refusal(exception)
                 adjusted = adjusted_after_refusal(kwargs, exception)
                 if adjusted is None:
                     conflict = tool_reasoning_conflict(kwargs, exception)
@@ -799,8 +941,16 @@ def patch_litellm():
     litellm.acompletion = patched_acompletion
 
     def patched_embedding(*args, **kwargs):
-        kwargs = patch_litellm_embedding_params(kwargs)
-        return originals["embedding"](*args, **kwargs)
+        requested_model = kwargs.get("model")
+        kwargs, fence = _patch_litellm_embedding_params(kwargs)
+        try:
+            with fence.active():
+                response = originals["embedding"](*args, **kwargs)
+        except Exception as exception:
+            _raise_egress_refusal(exception)
+            raise
+        record_usage(requested_model, response)
+        return response
 
     litellm.embedding = patched_embedding
 

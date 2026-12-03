@@ -54,12 +54,14 @@ async function boot({
   modelProviders = createApiFixture<ModelProviderApi>(),
   workflows = createApiFixture<WorkflowApi>(),
   datasets = createApiFixture<DatasetApi>(),
+  featureFlags = createApiFixture<FeatureFlagApi>(),
 }: {
   monitors?: MonitorApi;
   evaluators?: EvaluatorApi;
   modelProviders?: ModelProviderApi;
   workflows?: WorkflowApi;
   datasets?: DatasetApi;
+  featureFlags?: FeatureFlagApi;
 } = {}) {
   const runtime = await bootInstalledProcess({
     role: "api",
@@ -71,7 +73,7 @@ async function boot({
       testPeer({ token: WorkflowApi, instance: workflows }),
       testPeer({ token: TraceApi, instance: createApiFixture<TraceApi>() }),
       testPeer({ token: ModelProviderApi, instance: modelProviders }),
-      testPeer({ token: FeatureFlagApi, instance: createApiFixture<FeatureFlagApi>() }),
+      testPeer({ token: FeatureFlagApi, instance: featureFlags }),
       testPeer({ token: EvaluatorApi, instance: evaluators }),
       testPeer({ token: MonitorApi, instance: monitors }),
       testPeer({ token: DatasetApi, instance: datasets }),
@@ -110,6 +112,7 @@ describe("given an evaluate call names a monitor by slug", () => {
           checkType: "azure/content_safety",
           parameters: { severity: 3 },
           enabled: false,
+          evaluatorVersion: null,
         });
       } finally {
         await runtime.stop();
@@ -133,6 +136,113 @@ describe("given an evaluate call names a monitor by slug", () => {
   });
 });
 
+describe("given an evaluate call names a monitor that runs a saved evaluator", () => {
+  function monitorOn({
+    slug,
+    evaluatorLabel,
+    config = { evaluatorType: "langevals/exact_match", settings: { case_sensitive: true } },
+  }: {
+    slug: string;
+    evaluatorLabel: string | null;
+    config?: NonNullable<MonitorWithEvaluator["evaluator"]>["config"];
+  }): MonitorWithEvaluator {
+    return {
+      ...TOXICITY_MONITOR,
+      slug,
+      checkType: "openai/moderation",
+      parameters: { severity: 3 },
+      evaluatorId: "evaluator-1",
+      evaluatorLabel,
+      evaluator: {
+        id: "evaluator-1",
+        projectId: PROJECT_ID,
+        name: "Pinned",
+        slug: "pinned-evaluator",
+        type: "evaluator",
+        config,
+        workflowId: null,
+        copiedFromEvaluatorId: null,
+        archivedAt: null,
+        createdAt: new Date(0),
+        updatedAt: new Date(0),
+        version: 2,
+      },
+    };
+  }
+  const bySlug = {
+    pinned: monitorOn({ slug: "pinned", evaluatorLabel: "production" }),
+    latest: monitorOn({ slug: "latest", evaluatorLabel: null }),
+    // Settings saved at the top of config, which only an active recovery hands the judge.
+    recovered: monitorOn({
+      slug: "recovered",
+      evaluatorLabel: "production",
+      config: { evaluatorType: "langevals/exact_match", case_sensitive: true },
+    }),
+  };
+  const monitors = createApiFixture<MonitorApi>({
+    findBySlug: async ({ slug }) => {
+      const monitor = bySlug[slug as keyof typeof bySlug];
+      return monitor ? [monitor] : [];
+    },
+  });
+  const featureFlags = createApiFixture<FeatureFlagApi>({ isEnabled: async () => false });
+  const resolvedVersion = {
+    checkType: "langevals/exact_match",
+    parameters: { case_sensitive: true },
+    evaluatorVersion: 2,
+  };
+
+  describe("when the label points at a version with another engine and settings", () => {
+    /** @scenario "An evaluate call by monitor slug runs the labelled or latest evaluator version" */
+    it("answers the labelled version's engine, settings and number", async () => {
+      const { runtime, evaluation } = await boot({ monitors, featureFlags });
+
+      try {
+        await expect(
+          evaluation.findMonitorBySlug({ projectId: PROJECT_ID, slug: "pinned" }),
+        ).resolves.toMatchObject(resolvedVersion);
+      } finally {
+        await runtime.stop();
+      }
+    });
+  });
+
+  describe("when the monitor follows the evaluator's latest version", () => {
+    /** @scenario "An evaluate call by monitor slug runs the labelled or latest evaluator version" */
+    it("answers the latest version's engine, settings and number, as an online run does", async () => {
+      const { runtime, evaluation } = await boot({ monitors, featureFlags });
+
+      try {
+        await expect(
+          evaluation.findMonitorBySlug({ projectId: PROJECT_ID, slug: "latest" }),
+        ).resolves.toMatchObject(resolvedVersion);
+      } finally {
+        await runtime.stop();
+      }
+    });
+  });
+
+  describe("when the settings-recovery flag cannot be read", () => {
+    /** @scenario "An evaluate call by monitor slug still answers when the settings-recovery flag cannot be read" */
+    it("answers the resolved version with recovery left active", async () => {
+      const unreadable = createApiFixture<FeatureFlagApi>({
+        isEnabled: async () => {
+          throw new Error("flag store unreachable");
+        },
+      });
+      const { runtime, evaluation } = await boot({ monitors, featureFlags: unreadable });
+
+      try {
+        await expect(
+          evaluation.findMonitorBySlug({ projectId: PROJECT_ID, slug: "recovered" }),
+        ).resolves.toMatchObject(resolvedVersion);
+      } finally {
+        await runtime.stop();
+      }
+    });
+  });
+});
+
 describe("given an evaluate call names a saved evaluator", () => {
   const evaluators = createApiFixture<EvaluatorApi>({
     resolveForExecution: async ({ idOrSlug, projectId }) => {
@@ -145,6 +255,7 @@ describe("given an evaluate call names a saved evaluator", () => {
         name: "My judge",
         checkType: "custom/workflow-1",
         requiredFields: ["input"],
+        version: 3,
       };
     },
   });
@@ -162,6 +273,7 @@ describe("given an evaluate call names a saved evaluator", () => {
           settings: {},
           name: "My judge",
           evaluatorId: "evaluator-1",
+          evaluatorVersion: 3,
           requiredFields: ["input"],
         });
       } finally {

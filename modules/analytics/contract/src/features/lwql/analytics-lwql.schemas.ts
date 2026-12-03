@@ -3,12 +3,14 @@
  * workbench's tRPC mutation and `POST /api/v1/query`. The ceiling and the
  * accepted steps ARE the published contract, so both doors read one copy.
  */
-import { authzPermissionSchema, type RestKeyCredentialPrincipal } from "@langwatch/authorization";
+import { authzPermissionSchema, type RestKeyDoorPrincipal } from "@langwatch/authorization";
 import { defineMiddlewareContext, type Named } from "@langwatch/module";
 import { z } from "zod";
 
 import {
   isLangWatchQLSurfaceParameter,
+  isLangWatchQLTimeZone,
+  isLangWatchQLTimeZoneName,
   LWQL_ACCEPTED_GRANULARITY_STEPS,
 } from "./analytics.lwql-time-window.ts";
 import {
@@ -47,11 +49,11 @@ export const langWatchQLCallerProtections = defineMiddlewareContext(
 );
 
 /**
- * Who an API key is, as the key door resolved it: a legacy project key IS its own project; any
- * other key reaches the projects of its organization it holds `analytics:view` on. Annotated with
- * the framework's type, so the two stop compiling together rather than drifting apart.
+ * Who the key door resolved: a legacy project key IS its own project, an access token is its
+ * person on its bound project alone, and any other key reaches the projects of its organization
+ * it holds `analytics:view` on. Annotated with the framework's type, so the two cannot drift.
  */
-export type LangWatchQLKeyReach = RestKeyCredentialPrincipal;
+export type LangWatchQLKeyReach = RestKeyDoorPrincipal;
 export const langWatchQLKeyReachSchema: z.ZodType<LangWatchQLKeyReach> = z.discriminatedUnion(
   "kind",
   [
@@ -67,6 +69,17 @@ export const langWatchQLKeyReachSchema: z.ZodType<LangWatchQLKeyReach> = z.discr
           .strict()
           .optional(),
         isLangySessionKey: z.boolean().optional(),
+        isStaffAccessKey: z.boolean().optional(),
+        staffSpendApproved: z.boolean().optional(),
+      })
+      .strict(),
+    z
+      .object({
+        kind: z.literal("cliAccessToken"),
+        userId: z.string().min(1),
+        organizationId: z.string().min(1),
+        projectId: z.string().min(1),
+        teamId: z.string().min(1),
       })
       .strict(),
   ],
@@ -76,6 +89,19 @@ export const langWatchQLKeyReachSchema: z.ZodType<LangWatchQLKeyReach> = z.discr
 export const langWatchQLKeyReach = defineMiddlewareContext(
   "langWatchQLKeyReach",
   langWatchQLKeyReachSchema,
+);
+
+/**
+ * The client a key's query came from, named by its identity headers: the CLI, an MCP server
+ * (local or hosted), or anything else, which stays `rest_api` so the label stays bounded.
+ */
+export const LWQL_KEY_DOORS = ["rest_api", "cli", "mcp"] as const;
+/** One client a key's query can come from. */
+export type LangWatchQLKeyDoor = (typeof LWQL_KEY_DOORS)[number];
+/** The key door's client, resolved by the process from the request rather than by the handler. */
+export const langWatchQLKeyDoor = defineMiddlewareContext(
+  "langWatchQLKeyDoor",
+  z.enum(LWQL_KEY_DOORS),
 );
 
 export { MAX_LWQL_LENGTH };
@@ -127,6 +153,31 @@ export interface LwqlGranularityStepSchema extends Named<
 export const lwqlGranularityStepSchema: LwqlGranularityStepSchema =
   lwqlGranularityStepSchemaDefinition;
 
+const TIME_ZONE_REFUSAL = 'timeZone must be an IANA time zone name, such as "Europe/Amsterdam"';
+
+/**
+ * The zone a browser reports, sent on every run whether the statement reads it or not. One this
+ * server's tzdata does not know yet runs as UTC, so a browser ahead of it still gets its rows.
+ */
+const lwqlReaderTimeZoneSchemaDefinition = z
+  .string()
+  .refine(isLangWatchQLTimeZoneName, TIME_ZONE_REFUSAL);
+export interface LwqlReaderTimeZoneSchema extends Named<
+  typeof lwqlReaderTimeZoneSchemaDefinition
+> {}
+export const lwqlReaderTimeZoneSchema: LwqlReaderTimeZoneSchema =
+  lwqlReaderTimeZoneSchemaDefinition;
+
+/** The zone a key's caller chose: a name this server does not know is refused at the door. */
+const lwqlTimeZoneSchemaDefinition = z
+  .string()
+  .refine(isLangWatchQLTimeZone, TIME_ZONE_REFUSAL)
+  .describe(
+    "The IANA time zone {dashboard_context_timezone:String} is bound to, such as America/Los_Angeles; UTC when absent.",
+  );
+export interface LwqlTimeZoneSchema extends Named<typeof lwqlTimeZoneSchemaDefinition> {}
+export const lwqlTimeZoneSchema: LwqlTimeZoneSchema = lwqlTimeZoneSchemaDefinition;
+
 /** One submitted statement, as both doors accept it. */
 const lwqlStatementSchemaDefinition = z.object({
   // Deliberately not `.trim()`: the statement the database runs must be the one
@@ -145,6 +196,8 @@ const lwqlStatementSchemaDefinition = z.object({
    * `{period_granularity_seconds:UInt32}`, in seconds.
    */
   granularitySeconds: lwqlGranularityStepSchema.optional(),
+  /** The reader's zone, for a statement that declares `{dashboard_context_timezone:String}`. */
+  timeZone: lwqlReaderTimeZoneSchema.optional(),
 });
 export interface LwqlStatementSchema extends Named<typeof lwqlStatementSchemaDefinition> {}
 export const lwqlStatementSchema: LwqlStatementSchema = lwqlStatementSchemaDefinition;
@@ -233,6 +286,7 @@ export const lwqlMemberProjectsRequestSchema: LwqlMemberProjectsRequestSchema =
  */
 const lwqlKeyStatementSchemaDefinition = z.object({
   ...lwqlStatementSchema.shape,
+  timeZone: lwqlTimeZoneSchema.optional(),
   projectId: z
     .string()
     .min(1)

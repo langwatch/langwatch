@@ -31,7 +31,9 @@ const CREATE_TABLE = `
     CompletedAt Nullable(DateTime64(3)), CostId Nullable(String),
     Attempts UInt16 DEFAULT 0, LastAttemptAt Nullable(DateTime64(3)),
     LastAttemptError Nullable(String), NextAttemptAt Nullable(DateTime64(3)),
-    LastProcessedEventId String, LastEventOccurredAt Nullable(DateTime64(3))
+    LastProcessedEventId String, LastEventOccurredAt Nullable(DateTime64(3)),
+    IdLayout LowCardinality(Nullable(String)) DEFAULT NULL,
+    EvaluatorVersion Nullable(UInt32) DEFAULT NULL
   ) ENGINE = ReplacingMergeTree(UpdatedAt)
   PARTITION BY toYearWeek(ScheduledAt)
   ORDER BY (TenantId, EvaluationId)

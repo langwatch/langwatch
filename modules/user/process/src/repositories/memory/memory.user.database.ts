@@ -21,6 +21,9 @@ export type MemoryUserRow = {
   updatedAt: Instant;
   lastLoginAt: Instant | null;
   deactivatedAt: Instant | null;
+  /** Set while a suspension holds the account (ADR-209). */
+  suspensionHeldAt?: Instant | null;
+  suspensionHeldBy?: string | null;
   lastHomePath: string | null;
   tracesExplorerTourDismissedAt: Instant | null;
   langyCodeAccessPreference?: string | null;
@@ -52,6 +55,7 @@ export class MemoryUserDatabase {
   #users = new Map<string, MemoryUserRow>();
   #accounts = new Map<string, MemoryUserAccountRow>();
   #passkeys = new Map<string, MemoryUserPasskeyRow>();
+  #erasedAccountsCreatedAt: Instant[] = [];
 
   private constructor(private readonly processStore: InMemoryProcessStore) {}
 
@@ -97,6 +101,15 @@ export class MemoryUserDatabase {
     this.#users.delete(id);
     for (const account of this.accountsOf(id)) this.#accounts.delete(account.id);
     this.deletePasskeysOf(id);
+  }
+
+  /** An erased account's creation time, all the erasure keeps of it, as `UserErasure` does. */
+  recordErasure({ accountCreatedAt }: Readonly<{ accountCreatedAt: Instant }>): void {
+    this.#erasedAccountsCreatedAt.push(accountCreatedAt);
+  }
+
+  erasedAccountsCreatedAt(): readonly Instant[] {
+    return this.#erasedAccountsCreatedAt;
   }
 
   accountsOf(userId: string): MemoryUserAccountRow[] {

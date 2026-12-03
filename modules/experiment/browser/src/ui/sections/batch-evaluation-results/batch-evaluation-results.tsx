@@ -7,6 +7,7 @@ import { Alert, Box, Card, HStack, Text, VStack } from "@langwatch/design-system
 import type React from "react";
 import { useCallback, useMemo, useState } from "react";
 
+import { LIVE_RUN_READ_META } from "../../../behavior/batch-evaluation-results/live-run-read.ts";
 import {
   RUN_COLORS,
   type RunWithColor,
@@ -97,6 +98,9 @@ const sidebarRunsOf = (runs: BatchRunSummary[] | undefined): BatchRunSummary[] =
     timestamps: run.timestamps,
     progress: run.progress,
     total: run.total,
+    concurrency: run.concurrency,
+    repeat: run.repeat,
+    targets: run.targets,
     summary: {
       datasetCost: run.summary.datasetCost,
       evaluationsCost: run.summary.evaluationsCost,
@@ -200,6 +204,7 @@ const useSelectedRunData = ({
   const runDataQuery = experimentApi.experiments.getExperimentBatchEvaluationRun.useQuery(
     { projectId: projectId ?? "", experimentId: experimentId ?? "", runId: selectedRunId ?? "" },
     {
+      meta: LIVE_RUN_READ_META,
       enabled: !!projectId && !!experimentId && !!selectedRunId,
     },
   );
@@ -469,7 +474,15 @@ export function BatchEvaluationResults({
   }
 
   return (
-    <HStack align="stretch" width="full" height="full" gap={0} overflow="hidden">
+    <HStack
+      align="stretch"
+      width="full"
+      height="full"
+      flex={1}
+      minHeight={0}
+      gap={0}
+      overflow="hidden"
+    >
       {/* Sidebar - fixed width, doesn't shrink */}
       <Box flexShrink={0}>
         <BatchRunsSidebar
@@ -495,6 +508,8 @@ export function BatchEvaluationResults({
           project={project}
           experiment={experiment}
           shownRunId={sidebarSelectedRun?.runId}
+          shownRunConcurrency={sidebarSelectedRun?.concurrency}
+          shownRunRepeat={sidebarSelectedRun?.repeat}
           data={transformedData}
           charts={{ available: canShowCharts, visible: chartsVisible, onChange: setChartsVisible }}
           displayControls={

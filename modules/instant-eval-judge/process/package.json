@@ -23,6 +23,7 @@
   "dependencies": {
     "@langwatch/enterprise-billing-contract": "workspace:*",
     "@langwatch/eventing": "workspace:*",
+    "@langwatch/gateway-contract": "workspace:*",
     "@langwatch/instant-eval-judge-contract": "workspace:*",
     "@langwatch/ksuid": "workspace:*",
     "@langwatch/observability": "workspace:*",
@@ -37,6 +38,7 @@
   "devDependencies": {
     "@langwatch/test-harness": "workspace:*",
     "@langwatch/vitest-config": "workspace:*",
+    "ioredis": "catalog:",
     "typescript": "catalog:",
     "vitest": "catalog:"
   }

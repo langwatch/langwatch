@@ -178,10 +178,23 @@ export const TOPIC_CLUSTERING_PROCESS_INTENT_TYPES = {
  * The clustering run intent payload. `searchAfter` is null for the first
  * page; continuation intents carry the cursor the previous page returned.
  */
+export const topicClusteringRunWindowSchema = z.object({
+  /** The previous finished run's `untilMs`; null reads the whole hot tier. */
+  sinceMs: z.number().nullable(),
+  untilMs: z.number(),
+});
+export type TopicClusteringRunWindow = z.infer<typeof topicClusteringRunWindowSchema>;
+
+/** `window` is absent on intents recorded before runs carried one; those read the whole tier. */
 export const topicClusteringRunIntentSchema = z.object({
   runId: z.string(),
   page: z.number(),
   searchAfter: topicClusteringSearchAfterSchema.nullable(),
+  window: topicClusteringRunWindowSchema.nullable().optional(),
+  /** An earlier page of this run recorded topics; absent on an intent from before the marker. */
+  topicsRecorded: z.boolean().optional(),
+  /** When the latest page of this run that recorded topics was requested; its record came later. */
+  recordedSinceMs: z.number().optional(),
 });
 export type TopicClusteringRunIntent = z.infer<typeof topicClusteringRunIntentSchema>;
 
@@ -240,6 +253,9 @@ export interface TopicClusteringRun {
     /** Logical run identity; keys the recordTopics dedupe per page. */
     runId: string;
     page: number;
+    window?: TopicClusteringRunWindow | null;
+    topicsRecorded?: boolean;
+    recordedSinceMs?: number;
   }): Promise<TopicClusteringPageOutcome>;
 }
 
@@ -426,6 +442,25 @@ async function recordClusteringSuccess(params: {
   }
 }
 
+/** The run port's page from an intent, carrying only the run facts the intent holds. */
+function clusteringPageOf({
+  payload,
+  projectId,
+}: {
+  payload: TopicClusteringRunIntent;
+  projectId: string;
+}): Parameters<TopicClusteringRun["runClusteringPage"]>[0] {
+  return {
+    projectId,
+    searchAfter: payload.searchAfter,
+    runId: payload.runId,
+    page: payload.page,
+    ...(payload.window ? { window: payload.window } : {}),
+    ...(payload.topicsRecorded === undefined ? {} : { topicsRecorded: payload.topicsRecorded }),
+    ...(payload.recordedSinceMs === undefined ? {} : { recordedSinceMs: payload.recordedSinceMs }),
+  };
+}
+
 // The `run` intent executor (ADR-051 §4): one clustering page per dispatch.
 // At-least-once + idempotent; outcome commands carry deterministic idempotency keys.
 export function createTopicClusteringRunHandler(
@@ -448,12 +483,9 @@ export function createTopicClusteringRunHandler(
     const pageStartedAtMs = clock();
     let outcome: TopicClusteringPageOutcome;
     try {
-      outcome = await deps.runPort.runClusteringPage({
-        projectId: context.projectId,
-        searchAfter: payload.searchAfter,
-        runId: payload.runId,
-        page: payload.page,
-      });
+      outcome = await deps.runPort.runClusteringPage(
+        clusteringPageOf({ payload, projectId: context.projectId }),
+      );
     } catch (error) {
       // A user-actionable failure (no model configured, rejected credentials)
       // cannot be fixed by retrying — only the customer changing their

@@ -15,6 +15,8 @@ export type {
 
 export {
   appliedMigrationVersions,
+  DIMENSION_COMPAT_PROBE,
+  dimensionCompatSettingFor,
   getMigrateStatus,
   getMigrateVersion,
   migrateDown,
@@ -25,6 +27,8 @@ export {
   runMigrations,
 } from "./goose.migration-runner.ts";
 export type { ClickHouseConfig, GooseOptions } from "./goose.migration-runner.ts";
+
+export { shippedMigrationsDigest } from "./migrations-digest.ts";
 
 export {
   buildDesiredTTLExpression,

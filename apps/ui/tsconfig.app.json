@@ -12,6 +12,9 @@
       "path": "../../modules/workflow/browser/tsconfig.build.json"
     },
     {
+      "path": "../../modules/user/contract/tsconfig.build.json"
+    },
+    {
       "path": "../../modules/user/browser/tsconfig.build.json"
     },
     {
@@ -27,6 +30,9 @@
       "path": "../../modules/suite/browser/tsconfig.build.json"
     },
     {
+      "path": "../../modules/staff-access/browser/tsconfig.build.json"
+    },
+    {
       "path": "../../modules/slack/browser/tsconfig.build.json"
     },
     {
@@ -37,6 +43,9 @@
     },
     {
       "path": "../../modules/scenario/browser/tsconfig.build.json"
+    },
+    {
+      "path": "../../packages/react-rum/tsconfig.build.json"
     },
     {
       "path": "../../modules/prompt/browser/tsconfig.build.json"
@@ -159,6 +168,9 @@
       "path": "../../packages/browser/tsconfig.build.json"
     },
     {
+      "path": "../../modules/automation/contract/tsconfig.build.json"
+    },
+    {
       "path": "../../modules/automation/browser/tsconfig.build.json"
     },
     {
@@ -181,6 +193,9 @@
     },
     {
       "path": "../../modules/agent/browser/tsconfig.build.json"
+    },
+    {
+      "path": "../../modules/account-suspension/browser/tsconfig.build.json"
     },
     {
       "path": "../../modules/organization/contract/tsconfig.build.json"

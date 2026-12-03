@@ -77,6 +77,7 @@ describe("ClickHouseTraceClusteringSampleRepository", () => {
       fetchWindowStartMs: 49,
       topicIds: ["__none__"],
       subtopicIds: ["__none__"],
+      pageLimit: 2000,
     });
     expect(request?.clickhouse_settings).toEqual({ max_threads: "2" });
   });
@@ -88,6 +89,18 @@ describe("ClickHouseTraceClusteringSampleRepository", () => {
 
     // An outer ORDER BY ... LIMIT buffers every ComputedInput at once; only the page CTE sorts.
     expect(clickhouse.requests[0]?.query.match(/ORDER BY/gi)).toHaveLength(1);
+  });
+
+  /** @scenario "A finished run moves the clustering watermark so the next run skips what it read" */
+  it("ends the page at the run's window end instead of now when given one", async () => {
+    const { repository, clickhouse } = repositoryOver([]);
+
+    await repository.findPageRows({ tenantId: "project-1", windowStartMs: 49, windowEndMs: 90 });
+
+    const request = clickhouse.requests[0];
+    expect(request?.query).not.toContain("now64(3)");
+    expect(request?.query.match(/fetchWindowEndMs:UInt64/g)).toHaveLength(3);
+    expect(request?.query_params).toMatchObject({ fetchWindowEndMs: 90 });
   });
 
   it("keeps an incremental page to traces outside the known topics, after the cursor", async () => {
@@ -109,6 +122,29 @@ describe("ClickHouseTraceClusteringSampleRepository", () => {
       subtopicIds: ["__none__"],
       lastTs: 4_000,
       lastTraceId: "trace-9",
+    });
+  });
+
+  it("reads only labels naming a missing topic, never the empty repair mark, up to the limit", async () => {
+    const { repository, clickhouse } = repositoryOver([]);
+
+    await repository.findPageRows({
+      tenantId: "project-1",
+      windowStartMs: 49,
+      danglingFrom: { topicIds: ["topic-1"], subtopicIds: [] },
+      limit: 500,
+    });
+
+    const request = clickhouse.requests[0];
+    expect(request?.query).toContain("argMax(TopicId, UpdatedAt) != ''");
+    expect(request?.query).toContain(
+      "argMax(TopicId, UpdatedAt) NOT IN ({topicIds:Array(String)})",
+    );
+    expect(request?.query).not.toContain("IS NULL");
+    expect(request?.query_params).toMatchObject({
+      topicIds: ["topic-1"],
+      subtopicIds: ["__none__"],
+      pageLimit: 500,
     });
   });
 });

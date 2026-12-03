@@ -50,6 +50,7 @@ function repository(overrides: Partial<EvaluatorRepository> = {}): EvaluatorRepo
     findCopies: vi.fn().mockResolvedValue([]),
     updateNameAndConfig: vi.fn().mockResolvedValue(undefined),
     latestVersionNumbers: vi.fn().mockResolvedValue(new Map()),
+    findVersion: vi.fn().mockResolvedValue(undefined),
     ...overrides,
   } as EvaluatorRepository;
 }
@@ -89,6 +90,7 @@ function service(
         record: async () => ({ id: "audit", occurredAt: 0 }),
         listEntityHistory: async () => [],
         findByTargetKind: async () => [],
+        findForOrganization: async () => [],
         hasRecordedSince: async () => false,
       },
       users: createApiFixture<UserApi>({ getProfiles: async () => [] }),
@@ -208,6 +210,7 @@ describe("EvaluatorService", () => {
       name: "Exact",
       checkType: "langevals/exact_match",
       settings: { case_sensitive: true },
+      version: null,
     });
   });
 

@@ -137,7 +137,11 @@ describe("the real-browser test lane", () => {
       // declaring the script IS being in CI. This asserts the packages that
       // declare it today are visible to that rule rather than to a list.
       expect(BROWSER_LANE.map((m) => m.dir)).toEqual([
+        "enterprise/modules/billing/browser",
         "modules/analytics/browser",
+        "modules/api-key/browser",
+        "modules/auth/browser",
+        "modules/authz/browser",
         "modules/experiment/browser",
         "modules/model-provider/browser",
         "modules/navigation/browser",
@@ -188,6 +192,18 @@ describe("the real-browser test lane", () => {
         const script = m.manifest.scripts?.[BROWSER_TEST_SCRIPT] ?? "";
         return !/playwright install\b/.test(script);
       }).map((m) => m.dir);
+      expect(offenders).toEqual([]);
+    });
+
+    /** @scenario "The browser lane installs no system packages" */
+    it("leaves apt out of its own script", () => {
+      // The runner image carries Chromium's libraries; `--with-deps` adds only fonts,
+      // through apt, so an Ubuntu mirror outage would fail the lane.
+      const offenders = BROWSER_LANE.filter((m) =>
+        /--with-deps|\bapt(-get)?\b|install-deps/.test(
+          m.manifest.scripts?.[BROWSER_TEST_SCRIPT] ?? "",
+        ),
+      ).map((m) => m.dir);
       expect(offenders).toEqual([]);
     });
 

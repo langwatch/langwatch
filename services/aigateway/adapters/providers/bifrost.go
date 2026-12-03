@@ -33,6 +33,8 @@ import (
 	"go.uber.org/zap"
 
 	"github.com/langwatch/langwatch/pkg/herr"
+	"github.com/langwatch/langwatch/pkg/ssrf"
+	"github.com/langwatch/langwatch/services/aigateway/adapters/egress"
 	"github.com/langwatch/langwatch/services/aigateway/app/pipeline"
 	"github.com/langwatch/langwatch/services/aigateway/domain"
 )
@@ -42,6 +44,8 @@ import (
 type BifrostRouter struct {
 	bf     *bifrost.Bifrost
 	logger *zap.Logger
+	// egressProxy carries Bifrost's provider connections (see account).
+	egressProxy *egress.ConnectProxy
 	// voyageClient is the single HTTP client reused for every direct
 	// Voyage request so connection pooling actually works. Building a
 	// new http.Client per request would defeat keep-alive and risk
@@ -109,15 +113,13 @@ type BifrostOptions struct {
 	// provider, so tests can drive the real Responses stream pipeline against
 	// a local server.
 	OpenAIBackendURL string
+	// lookup replaces the system resolver for the endpoint check and the
+	// egress proxy alike (tests only).
+	lookup ssrf.Lookup
 }
 
-// allowsPrivateNetwork reports whether bifrost may dial private addresses:
-// only with the guard off. Bifrost's setting is per provider, and every
-// custom endpoint shares one, so ALLOWED_PROXY_HOSTS cannot be applied here
-// without lifting the refusal for hosts outside it too.
-func (o BifrostOptions) allowsPrivateNetwork() bool {
-	return !o.BlockLocalHTTPCalls
-}
+// egressProxyDialTimeout bounds one provider connection through the proxy.
+const egressProxyDialTimeout = 30 * time.Second
 
 // NewBifrostRouter creates a provider router backed by bifrost.
 func NewBifrostRouter(ctx context.Context, opts BifrostOptions) (*BifrostRouter, error) {
@@ -126,17 +128,30 @@ func NewBifrostRouter(ctx context.Context, opts BifrostOptions) (*BifrostRouter,
 		pool = 1000
 	}
 	compatEndpoints := newAnthropicCompatRegistry(anthropicCompatMaxEndpoints)
+	endpointPolicy := newCustomerEndpointPolicy(
+		opts.BlockLocalHTTPCalls,
+		opts.RequireHTTPSCustomerEndpoints,
+		opts.AllowedEndpointHosts,
+	)
+	if opts.lookup != nil {
+		endpointPolicy = endpointPolicy.withLookup(opts.lookup)
+	}
+	egressProxy, err := egress.StartConnectProxy(endpointPolicy.egress.Dialer(egressProxyDialTimeout), opts.Logger)
+	if err != nil {
+		return nil, fmt.Errorf("egress proxy: %w", err)
+	}
 	bf, err := bifrost.Init(ctx, bfschemas.BifrostConfig{
 		Account: &account{
-			anthropicCompat:     compatEndpoints,
-			openAIBaseURL:       opts.OpenAIBackendURL,
-			logger:              opts.Logger,
-			allowPrivateNetwork: opts.allowsPrivateNetwork(),
+			anthropicCompat: compatEndpoints,
+			openAIBaseURL:   opts.OpenAIBackendURL,
+			logger:          opts.Logger,
+			egressProxy:     egressProxy,
 		},
 		InitialPoolSize: pool,
 		Logger:          &bifrostLogger{logger: opts.Logger},
 	})
 	if err != nil {
+		egressProxy.Close()
 		return nil, fmt.Errorf("bifrost init: %w", err)
 	}
 	// Assigned after Init because the callback needs the bifrost instance;
@@ -159,13 +174,9 @@ func NewBifrostRouter(ctx context.Context, opts BifrostOptions) (*BifrostRouter,
 	if codexURL == "" {
 		codexURL = codexBackendDefaultURL
 	}
-	endpointPolicy := newCustomerEndpointPolicy(
-		opts.BlockLocalHTTPCalls,
-		opts.RequireHTTPSCustomerEndpoints,
-		opts.AllowedEndpointHosts,
-	)
 	return &BifrostRouter{
 		bf:              bf,
+		egressProxy:     egressProxy,
 		logger:          opts.Logger,
 		voyageClient:    newVoyageClient(),
 		endpointPolicy:  endpointPolicy,
@@ -196,6 +207,7 @@ func (r *BifrostRouter) Close() {
 		return
 	}
 	r.bf.Shutdown()
+	r.egressProxy.Close()
 }
 
 func (r *BifrostRouter) validateCredentialEndpoints(ctx context.Context, cred domain.Credential) error {
@@ -1242,12 +1254,13 @@ func usageFromRawJSON(body []byte, reqType domain.RequestType) domain.Usage {
 		if isImage {
 			return domain.Usage{ImageCount: imageCountFromRawJSON(body)}
 		}
-		return domain.Usage{}
+		return domain.Usage{WebSearchRequests: webSearchRequestsFromRawJSON(body)}
 	}
 	u := domain.Usage{
-		PromptTokens:     firstInt(usage, "input_tokens", "prompt_tokens"),
-		CompletionTokens: firstInt(usage, "output_tokens", "completion_tokens"),
-		TotalTokens:      int(usage.Get("total_tokens").Int()),
+		WebSearchRequests: webSearchRequestsFromRawJSON(body),
+		PromptTokens:      firstInt(usage, "input_tokens", "prompt_tokens"),
+		CompletionTokens:  firstInt(usage, "output_tokens", "completion_tokens"),
+		TotalTokens:       int(usage.Get("total_tokens").Int()),
 		CacheReadTokens: firstInt(usage,
 			"input_tokens_details.cached_tokens", "prompt_tokens_details.cached_tokens"),
 		ReasoningTokens: firstInt(usage,
@@ -1286,6 +1299,17 @@ func imageCountFromRawJSON(body []byte) int {
 		return 0
 	}
 	return len(data.Array())
+}
+
+// webSearchRequestsFromRawJSON counts the server-side web searches a raw
+// provider body reports: Anthropic states the count in
+// usage.server_tool_use.web_search_requests, an OpenAI Responses answer
+// carries one web_search_call item per search in its output.
+func webSearchRequestsFromRawJSON(body []byte) int {
+	if n := gjson.GetBytes(body, "usage.server_tool_use.web_search_requests"); n.Type == gjson.Number {
+		return max(int(n.Int()), 0)
+	}
+	return int(gjson.GetBytes(body, `output.#(type=="web_search_call")#`).Get("#").Int())
 }
 
 // firstInt returns the first of the paths that resolves to a number under
@@ -1333,9 +1357,10 @@ type account struct {
 	// number of distinct Azure credential IDs seen over this process's
 	// lifetime, not by request volume.
 	warnedAzureAPIVersionIDs sync.Map
-	// allowPrivateNetwork lifts bifrost's own dial-time private-IP refusal
-	// (see BifrostOptions.allowsPrivateNetwork); link-local stays refused.
-	allowPrivateNetwork bool
+	// egressProxy carries every provider connection. Bifrost's own dialer
+	// resolves the host again and always admits loopback; a proxy dial
+	// replaces it, so the egress policy is the only rule (allowlist included).
+	egressProxy *egress.ConnectProxy
 }
 
 func (a *account) GetConfiguredProviders() ([]bfschemas.ModelProvider, error) {
@@ -1431,10 +1456,10 @@ func (a *account) GetConfigForProvider(provider bfschemas.ModelProvider) (*bfsch
 	// anything.
 	cfg.NetworkConfig.DefaultRequestTimeoutInSeconds = ProviderRequestTimeoutSeconds
 	cfg.NetworkConfig.StreamIdleTimeoutInSeconds = ProviderRequestTimeoutSeconds
-	cfg.NetworkConfig.AllowPrivateNetwork = a.allowPrivateNetwork
 	if provider == bfschemas.OpenAI && a.openAIBaseURL != "" {
 		cfg.NetworkConfig.BaseURL = a.openAIBaseURL
 	}
+	cfg.ProxyConfig = a.egressProxyConfig()
 	if proxyURL := os.Getenv("LW_GATEWAY_OUTBOUND_PROXY"); proxyURL != "" {
 		// Debug-only: route outbound provider traffic through an HTTP proxy
 		// (e.g. `http://localhost:8888` for mitmproxy). Lets operators
@@ -1451,6 +1476,16 @@ func (a *account) GetConfigForProvider(provider bfschemas.ModelProvider) (*bfsch
 	}
 	cfg.CheckAndSetDefaults()
 	return cfg, nil
+}
+
+// egressProxyConfig points Bifrost at the in-process egress proxy; nil (bare
+// test accounts) leaves Bifrost's own dialer.
+func (a *account) egressProxyConfig() *bfschemas.ProxyConfig {
+	if a.egressProxy == nil {
+		return nil
+	}
+	proxyURL, user, password := envVar(a.egressProxy.URL()), envVar(a.egressProxy.Username()), envVar(a.egressProxy.Password())
+	return &bfschemas.ProxyConfig{Type: bfschemas.HTTPProxy, URL: &proxyURL, Username: &user, Password: &password}
 }
 
 // warnIgnoredAzureAPIVersion logs when a caller supplied an Azure api_version
@@ -2086,13 +2121,17 @@ func extractUsage(resp *bfschemas.BifrostChatResponse) domain.Usage {
 // input/output/total_tokens (not prompt/completion) — same numeric
 // content, different names.
 func extractResponsesUsage(resp *bfschemas.BifrostResponsesResponse) domain.Usage {
-	if resp == nil || resp.Usage == nil {
+	if resp == nil {
 		return domain.Usage{}
 	}
+	if resp.Usage == nil {
+		return domain.Usage{WebSearchRequests: countWebSearchCalls(resp.Output)}
+	}
 	u := domain.Usage{
-		PromptTokens:     resp.Usage.InputTokens,
-		CompletionTokens: resp.Usage.OutputTokens,
-		TotalTokens:      resp.Usage.TotalTokens,
+		PromptTokens:      resp.Usage.InputTokens,
+		CompletionTokens:  resp.Usage.OutputTokens,
+		TotalTokens:       resp.Usage.TotalTokens,
+		WebSearchRequests: countWebSearchCalls(resp.Output),
 	}
 	var split domain.AudioTokenSplit
 	if d := resp.Usage.InputTokensDetails; d != nil {
@@ -2110,6 +2149,18 @@ func extractResponsesUsage(resp *bfschemas.BifrostResponsesResponse) domain.Usag
 		split.OutputText = d.TextTokens
 	}
 	return u.ReconcileCacheWrites().SplitAudioTokens(split)
+}
+
+// countWebSearchCalls is how many web searches a Responses answer ran: one
+// web_search_call output item per query, which is what OpenAI bills.
+func countWebSearchCalls(output []bfschemas.ResponsesMessage) int {
+	count := 0
+	for _, item := range output {
+		if item.Type != nil && *item.Type == bfschemas.ResponsesMessageTypeWebSearchCall {
+			count++
+		}
+	}
+	return count
 }
 
 // extractEmbeddingUsage maps Bifrost's embedding usage block. Embedding
@@ -2263,6 +2314,7 @@ func (it *bifrostStreamIterator) mergePassthroughUsage(u domain.Usage) {
 	keepNonZero(&it.usage.InputAudioTokens, u.InputAudioTokens)
 	keepNonZero(&it.usage.OutputAudioTokens, u.OutputAudioTokens)
 	keepNonZero(&it.usage.ReasoningTokens, u.ReasoningTokens)
+	keepNonZero(&it.usage.WebSearchRequests, u.WebSearchRequests)
 	// Prefer the parser's total: Gemini's totalTokenCount can exceed
 	// prompt+completion (thinking tokens). Anthropic reports none on the wire.
 	if u.TotalTokens > 0 {
@@ -2424,6 +2476,7 @@ func parseAnthropicPassthroughUsage(body []byte) (domain.Usage, bool) {
 				// Present only when the request asked for the extended
 				// TTL; absent leaves it zero and they price short-lived.
 				usage.CacheCreation1hTokens = int(m.Get("cache_creation.ephemeral_1h_input_tokens").Int())
+				usage.WebSearchRequests = int(m.Get("server_tool_use.web_search_requests").Int())
 				usage.TotalTokens = usage.PromptTokens + usage.CompletionTokens
 				matched = true
 			}
@@ -2433,6 +2486,12 @@ func parseAnthropicPassthroughUsage(body []byte) (domain.Usage, bool) {
 				// message_delta only updates output_tokens; preserve the
 				// input-side counters captured at message_start (carried
 				// in the caller's it.usage via last-seen semantics).
+				// The searches run while the answer streams, so the
+				// running count arrives on message_delta.
+				if searches := int(u.Get("server_tool_use.web_search_requests").Int()); searches > 0 {
+					usage.WebSearchRequests = searches
+					matched = true
+				}
 				out := int(u.Get("output_tokens").Int())
 				if out > 0 {
 					usage.CompletionTokens = out

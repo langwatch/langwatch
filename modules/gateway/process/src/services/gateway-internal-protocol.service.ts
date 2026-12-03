@@ -1,8 +1,10 @@
+import type { AuthzApi } from "@langwatch/authz-contract";
 import {
   attributedUserBucketScopeId,
   computeBucketPeriodFloorMs,
   bucketScopeIdFor,
   type GatewayBudget,
+  type GatewayChangeWait,
   type GatewayInternalCodexRefreshResult,
   type GatewayInternalSpendCommandRecord,
   type GatewayGuardrailCheckInput,
@@ -20,10 +22,12 @@ import {
   type GatewayLicenseTokenRefusal,
   type GatewayLicenseTokenResolution,
   type GatewayPricedSpend,
+  type GatewayProviderUsage,
+  type GatewayProviderUsageResult,
   type GatewayPricedSpendResult,
   type GatewayInternalSpendSubmission,
   type VirtualKeyWithScopes,
-  type GatewayVirtualKeyRecord,
+  type GatewayPresentedVirtualKey,
 } from "@langwatch/gateway-contract";
 import type { ModelProviderApi } from "@langwatch/model-provider-contract";
 import type { ProjectApi } from "@langwatch/project-contract";
@@ -40,7 +44,9 @@ import type { VirtualKeyService } from "../features/virtual-key/services/virtual
 import type { GatewayBudgetSpendRepository } from "../repositories/gateway-budget-spend.repository.ts";
 import type { GatewayChangeEventsRepository } from "../repositories/gateway-change-event.repository.ts";
 import type { GatewayInternalStoreRepository } from "../repositories/gateway-internal-store.repository.ts";
+import { GatewayChangeFeedWatchService } from "./gateway-change-feed-watch.service.ts";
 import type { GatewayConfigMaterialiserService } from "./gateway-config-materialisation.service.ts";
+import type { GatewayGovernanceEventsService } from "./gateway-governance-events.service.ts";
 import type { GatewayGuardrailEvaluationService } from "./gateway-guardrail-evaluation.service.ts";
 import type { GatewayJwtService } from "./gateway-jwt.service.ts";
 
@@ -65,6 +71,8 @@ export type GatewayInternalProtocolMembers = Readonly<{
   virtualKeys: VirtualKeyService;
   /** The project directory a key's trace destination is resolved through. */
   projects: ProjectApi;
+  /** The one standing record a key's person is held to (ADR-210). */
+  standing: Pick<AuthzApi, "getStanding">;
   /** Mints the short-lived credential the data plane presents onward. */
   jwt: GatewayJwtService | undefined;
   /** The row reads no service on this package owns. */
@@ -77,18 +85,23 @@ export type GatewayInternalProtocolMembers = Readonly<{
   budgetSpend: GatewayBudgetSpendRepository | undefined;
   /** Owns the Codex session a 401 on a Codex-backed provider is recovered through. */
   modelProviders: Pick<ModelProviderApi, "refreshCodexForGateway">;
+  /** The stored row a platform call ran on; absent leaves an unnamed row empty. */
+  providerRows?: Pick<ModelProviderApi, "findRowServingModel" | "getExecutionProviders">;
   /** All-or-nothing; a guardrail that cannot verdict must refuse, never answer allow. */
   guardrails: GatewayGuardrailEvaluationService;
   /** Absent with no spend pipeline registered; /spend-commands then answers 503. */
   spend: GatewayInternalSpendPipeline | undefined;
   /** Absent with no spend confirmation path; a booked session would then never bill. */
   realtimeSessions: GatewayRealtimeSessionCollaborators | undefined;
+  /** Records a key's first admitted request for nurturing; absent records none. */
+  firstRequests?: Pick<GatewayGovernanceEventsService, "recordVkFirstRequest">;
 }>;
 
 /** Callable boundary for the deployment-internal gateway protocol. */
 export class GatewayInternalProtocolService implements GatewayInternalProtocol {
   #members: GatewayInternalProtocolMembers;
   #spendCommands: GatewaySpendCommandIngestService;
+  #changeWatch: GatewayChangeFeedWatchService | undefined;
 
   private constructor(members: GatewayInternalProtocolMembers) {
     this.#members = members;
@@ -99,8 +112,12 @@ export class GatewayInternalProtocolService implements GatewayInternalProtocol {
     return new GatewayInternalProtocolService(members);
   }
 
-  findVirtualKeyBySecret(secret: string): Promise<GatewayVirtualKeyRecord | null> {
+  findVirtualKeyBySecret(secret: string): Promise<GatewayPresentedVirtualKey | null> {
     return this.#members.virtualKeys.findBySecretInternal(secret);
+  }
+
+  async getPersonStanding(input: { organizationId: string; userId: string }): Promise<boolean> {
+    return (await this.#members.standing.getStanding(input)).person;
   }
 
   /**
@@ -201,6 +218,16 @@ export class GatewayInternalProtocolService implements GatewayInternalProtocol {
     return this.#members.changes.currentRevision(organizationId);
   }
 
+  awaitChange(input: {
+    organizationId: string;
+    after: bigint;
+    deadline: Instant;
+  }): Promise<GatewayChangeWait> {
+    // Built on first wait: one scan per process, started only once a long-poll waits.
+    this.#changeWatch ??= GatewayChangeFeedWatchService.create({ changes: this.#members.changes });
+    return this.#changeWatch.waitForChange(input);
+  }
+
   async checkGuardrails(input: GatewayGuardrailCheckInput): Promise<GatewayGuardrailCheckResult> {
     return this.#members.guardrails.check(input);
   }
@@ -249,6 +276,11 @@ export class GatewayInternalProtocolService implements GatewayInternalProtocol {
   /** Appends one outcome the caller priced itself (see the ingest service). */
   recordPricedSpend(input: GatewayPricedSpend): Promise<GatewayPricedSpendResult> {
     return this.#spendCommands.recordPricedSpend(input);
+  }
+
+  /** Appends one call made with stored provider credentials (see the ingest service). */
+  recordProviderUsage(input: GatewayProviderUsage): Promise<GatewayProviderUsageResult> {
+    return this.#spendCommands.recordProviderUsage(input);
   }
 
   async reserveRealtimeSession(

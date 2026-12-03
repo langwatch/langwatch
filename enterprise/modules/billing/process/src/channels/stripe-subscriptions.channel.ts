@@ -12,6 +12,7 @@ import type {
   BillingPurchasedLineItem,
   BillingSubscription,
   BillingSubscriptionChange,
+  BillingSubscriptionCheckout,
   BillingSubscriptionPreviewChange,
 } from "../rules/billing-stripe-shapes.rules.ts";
 
@@ -19,9 +20,14 @@ export abstract class StripeSubscriptionsChannel {
   /** Throws the provider's `resource_missing` refusal for a subscription it never held. */
   abstract getSubscription(input: { subscriptionId: string }): Promise<BillingSubscription>;
 
+  /** The customer's subscriptions in every status, with their lines. */
+  abstract listCustomerSubscriptions(input: { customerId: string }): Promise<BillingSubscription[]>;
+
+  /** `timeoutMs` bounds each attempt of the request; absent uses the client's own timeout. */
   abstract updateSubscription(input: {
     subscriptionId: string;
     change: BillingSubscriptionChange;
+    timeoutMs?: number;
   }): Promise<BillingSubscription>;
 
   /** `prorate` for a superseded plan; absent cancels as the provider defaults. */
@@ -36,6 +42,28 @@ export abstract class StripeSubscriptionsChannel {
   abstract listCheckoutLineItems(input: {
     checkoutSessionId: string;
   }): Promise<BillingPurchasedLineItem[]>;
+
+  /** The checkout session that created the subscription; empty when none did. */
+  abstract findSubscriptionCheckouts(input: {
+    subscriptionId: string;
+  }): Promise<BillingSubscriptionCheckout[]>;
+
+  /**
+   * Expires the customer's open checkout sessions whose client reference is one of
+   * `clientReferenceIds`, so they can no longer be paid. Answers the expired session ids.
+   */
+  abstract expireOpenCheckouts(input: {
+    customerId: string;
+    clientReferenceIds: string[];
+  }): Promise<string[]>;
+
+  /**
+   * Gives back what the subscription's latest invoice took: voids it while open, refunds its
+   * payment once paid. Answers which, or `nothing` when there was nothing to give back.
+   */
+  abstract refundLatestInvoice(input: {
+    subscriptionId: string;
+  }): Promise<"voided" | "refunded" | "nothing">;
 
   abstract createBillingPortalSession(input: {
     customerId: string;

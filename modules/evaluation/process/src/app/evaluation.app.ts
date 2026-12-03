@@ -44,6 +44,7 @@ import { ModelProviderApi } from "@langwatch/model-provider-contract";
 import { MonitorApi } from "@langwatch/monitor-contract";
 import { createLogger } from "@langwatch/observability";
 import type { FeatureSetup } from "@langwatch/process";
+import { ProjectApi } from "@langwatch/project-contract";
 import { openAiApiKey, Secret } from "@langwatch/secrets";
 import { nowInstant } from "@langwatch/time";
 import { TraceApi } from "@langwatch/trace-contract";
@@ -55,9 +56,10 @@ import type { EvaluationLifecyclePipeline } from "../eventing/evaluation-lifecyc
 import {
   EvaluationProcessingPipelineAdapter,
   type EvaluationProcessingPipeline,
-  type EvaluationTraceReactions,
+  type EvaluationPeerReactions,
 } from "../eventing/evaluation-processing-definition.pipeline.ts";
 import { EvaluationProcessingStoresAdapter } from "../eventing/evaluation-processing-stores.pipeline.ts";
+import { createLogEvaluationResultReport } from "../eventing/log-evaluation-result.subscriber.ts";
 import { createTraceCollectorEvaluationReport } from "../eventing/trace-collector-evaluation.subscriber.ts";
 import { createTraceCustomEvaluationSync } from "../eventing/trace-custom-evaluation-sync.subscriber.ts";
 import { createTraceEvaluationTrigger } from "../eventing/trace-evaluation-trigger.subscriber.ts";
@@ -68,6 +70,7 @@ import { EvaluatorModelEnvService } from "../features/evaluators/services/evalua
 import { LangevalsClusteringService } from "../features/evaluators/services/langevals-clustering.service.ts";
 import { LangevalsEvaluatorService } from "../features/evaluators/services/langevals-evaluator.service.ts";
 import { LangevalsPiiDetectionService } from "../features/evaluators/services/langevals-pii-detection.service.ts";
+import { LangevalsProviderSpendService } from "../features/evaluators/services/langevals-provider-spend.service.ts";
 import { WorkflowEvaluationService } from "../features/evaluators/services/workflow-evaluation.service.ts";
 import { EvaluationCostService } from "../features/execution/services/evaluation-cost.service.ts";
 import { EvaluationExecutionIntentService } from "../features/execution/services/evaluation-execution-intent.service.ts";
@@ -81,8 +84,10 @@ import {
   EVAL_INPUTS_PREVIEW_BYTES,
   EvaluationInputsOffloadService,
 } from "../features/execution/services/evaluation-inputs-offload.service.ts";
+import { EvaluationJudgeRoutingService } from "../features/execution/services/evaluation-judge-routing.service.ts";
 import { EvaluationLoopMetricsService } from "../features/execution/services/evaluation-loop-metrics.service.ts";
 import { EvaluationModelCascadeService } from "../features/execution/services/evaluation-model-cascade.service.ts";
+import { EvaluationMonitorJudgmentsService } from "../features/execution/services/evaluation-monitor-judgments.service.ts";
 import { EvaluationSettingsRecoverySwitchService } from "../features/execution/services/evaluation-settings-recovery-switch.service.ts";
 import { EvaluationSpanDigestService } from "../features/execution/services/evaluation-span-digest.service.ts";
 import { EvaluationMonitorLookupService } from "../features/monitors/services/evaluation-monitor-lookup.service.ts";
@@ -271,6 +276,8 @@ export class EvaluationModule implements EvaluationApiContract {
     judges: InstantEvalJudgeApi,
     /** Mints the own-only proof each evaluation_runs read is fenced by; a leaf (AGG-EVAL-PROOF). */
     authz: AuthzApi,
+    /** A project's organization, so the judge router and kept-results flags read its rules. */
+    projects: ProjectApi,
   };
   static readonly secrets = {
     openAi: openAiApiKey,
@@ -299,7 +306,7 @@ export class EvaluationModule implements EvaluationApiContract {
   readonly #executionIntent: Pick<EvaluationExecutionIntentService, "execute">;
   readonly #eventing: EvaluationProcessingStoresAdapter;
   readonly #lifecycle: EvaluationLifecycleService | undefined;
-  readonly #traceReactions: EvaluationTraceReactions;
+  readonly #peerReactions: EvaluationPeerReactions;
 
   private constructor({
     service,
@@ -350,7 +357,7 @@ export class EvaluationModule implements EvaluationApiContract {
     });
     this.#commands = commands;
     this.#filterMatching = EvaluationFilterMatchingService.create();
-    this.#traceReactions = {
+    this.#peerReactions = {
       evaluationTrigger: createTraceEvaluationTrigger({
         findSummary: (input) => dependencies.traces.findSummary(input),
         featureFlags: dependencies.featureFlags,
@@ -364,6 +371,10 @@ export class EvaluationModule implements EvaluationApiContract {
       }),
       collectorEvaluation: createTraceCollectorEvaluationReport({
         reportEvaluation: (data) => this.reportEvaluation(data),
+      }),
+      logEvaluationResult: createLogEvaluationResultReport({
+        reportEvaluation: (data) => this.reportEvaluation(data),
+        deriveEvaluatorId: (name) => deriveEvaluatorId({ name }),
       }),
     };
   }
@@ -396,10 +407,14 @@ export class EvaluationModule implements EvaluationApiContract {
       },
     });
     const { langevals } = channels;
+    const providerSpend = LangevalsProviderSpendService.create({ spend: channels.spend });
     const staging = repositories.langevalsStaging;
     const telemetry = EvaluationExecutionMetricsService.create();
     const unavailable = createUnavailableEvaluationInfrastructure(EVALUATION_PROCESS_NAME);
-    const monitorLookup = EvaluationMonitorLookupService.create(dependencies.monitors);
+    const monitorLookup = EvaluationMonitorLookupService.create({
+      monitors: dependencies.monitors,
+      settingsRecovery: EvaluationSettingsRecoverySwitchService.create(dependencies.featureFlags),
+    });
     const datasets = EvaluationDatasetLookupService.create(dependencies.datasets);
     const costs = EvaluationCostService.create({ repository: repositories.costs });
     const azureSafety = AzureSafetyCredentialsService.create(dependencies.modelProviders);
@@ -431,11 +446,18 @@ export class EvaluationModule implements EvaluationApiContract {
           timeoutMs: LANGEVALS_TIMEOUT_MS,
         },
         telemetry,
+        spend: providerSpend,
       }),
       evaluators: dependencies.evaluators,
       workflowExecutor: WorkflowEvaluationService.create(dependencies.workflows),
       judges: dependencies.judges,
       decisionModels: dependencies.modelProviders,
+      judgeRouting: EvaluationJudgeRoutingService.create({ flags: dependencies.featureFlags }),
+      monitorJudgments: EvaluationMonitorJudgmentsService.create({
+        results: channels.instantEvalResults,
+        flags: dependencies.featureFlags,
+      }),
+      projects: dependencies.projects,
       installEnvironment: environment.read(),
       telemetry,
     });
@@ -490,6 +512,7 @@ export class EvaluationModule implements EvaluationApiContract {
         endpoint: config.langevalsEndpoint,
         langevals,
         staging,
+        spend: providerSpend,
       }),
       piiDetection: LangevalsPiiDetectionService.create({
         endpoint: config.langevalsEndpoint,
@@ -591,7 +614,7 @@ export class EvaluationModule implements EvaluationApiContract {
       ...this.#eventing.buildStores(),
       executeEvaluationCommand: ExecuteEvaluationCommand.create(this.#executionIntent),
       ...(this.#lifecycle ? { lifecycle: this.#lifecycle } : {}),
-      traceReactions: this.#traceReactions,
+      peerReactions: this.#peerReactions,
     });
   }
 
@@ -629,10 +652,18 @@ export class EvaluationModule implements EvaluationApiContract {
   findRunsByTraceId: EvaluationApiContract["findRunsByTraceId"] = (input) =>
     this.#service.findRunsByTraceId(input);
   findInputs: EvaluationApiContract["findInputs"] = (input) => this.#service.findInputs(input);
+  listEvaluationOutcomes: EvaluationApiContract["listEvaluationOutcomes"] = (input) =>
+    this.#service.listEvaluationOutcomes(input);
   getMonitorPerformance: EvaluationApiContract["getMonitorPerformance"] = (input) =>
     this.#service.getMonitorPerformance(input);
   findMonitorPerformance: EvaluationApiContract["findMonitorPerformance"] = (input) =>
     this.#monitorTrend.findForProject(input);
+  countEvaluatorOutcomes: EvaluationApiContract["countEvaluatorOutcomes"] = (input) =>
+    this.#service.countEvaluatorOutcomes(input);
+  countEvaluatorUsageByType: EvaluationApiContract["countEvaluatorUsageByType"] = (input) =>
+    this.#service.countEvaluatorUsageByType(input);
+  countEvaluatorRunsByProject: EvaluationApiContract["countEvaluatorRunsByProject"] = (input) =>
+    this.#service.countEvaluatorRunsByProject(input);
 
   runEvaluator: EvaluationApiContract["runEvaluator"] = (input) =>
     this.#runner.runEvaluation(input);

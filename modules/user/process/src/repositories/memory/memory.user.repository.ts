@@ -9,6 +9,7 @@ import {
   userProfileSchema,
   userTourPreferenceSchema,
   UserNotFoundError,
+  UserSuspendedError,
   USER_ACCOUNT_KSUID_RESOURCE,
   USER_KSUID_RESOURCE,
   type AdoptUnconfirmedAccountOutcome,
@@ -69,6 +70,25 @@ export class MemoryUserRepository implements UserRepository {
     return { emailDomains: domainCounts(this.#database.rows().filter((row) => among.has(row.id))) };
   }
 
+  async findSignedInSince({
+    userIds,
+    since,
+  }: {
+    userIds: readonly string[];
+    since: number;
+  }): Promise<string[]> {
+    const among = new Set(userIds);
+    return this.#database
+      .rows()
+      .filter(
+        (row) =>
+          among.has(row.id) &&
+          row.lastLoginAt !== null &&
+          row.lastLoginAt.epochMilliseconds >= since,
+      )
+      .map((row) => row.id);
+  }
+
   async hasAccountOnDomain(domain: string): Promise<boolean> {
     return this.#database
       .rows()
@@ -77,6 +97,21 @@ export class MemoryUserRepository implements UserRepository {
 
   async hasAnyAccount(): Promise<boolean> {
     return this.#database.rows().length > 0;
+  }
+
+  async findFirstCreatedId(): Promise<string | null> {
+    const [oldest] = this.#database
+      .rows()
+      .toSorted(
+        (a, b) =>
+          a.createdAt.epochMilliseconds - b.createdAt.epochMilliseconds ||
+          Number(a.id > b.id) - Number(a.id < b.id),
+      );
+    if (!oldest) return null;
+    const erasedFirst = this.#database
+      .erasedAccountsCreatedAt()
+      .some((createdAt) => createdAt.epochMilliseconds <= oldest.createdAt.epochMilliseconds);
+    return erasedFirst ? null : oldest.id;
   }
 
   async findBackfillPage({
@@ -139,6 +174,22 @@ export class MemoryUserRepository implements UserRepository {
     return row ? userProfileSchema.parse(profileOf(row)) : null;
   }
 
+  async searchProfiles({ query, limit }: { query: string; limit: number }): Promise<UserProfile[]> {
+    const needle = query.toLowerCase();
+
+    return this.#database
+      .rows()
+      .filter((row) =>
+        [row.id, row.name, row.email].some((value) => value?.toLowerCase().includes(needle)),
+      )
+      .toSorted(
+        (left, right) =>
+          (left.email ?? "").localeCompare(right.email ?? "") || left.id.localeCompare(right.id),
+      )
+      .slice(0, limit)
+      .map((row) => userProfileSchema.parse(profileOf(row)));
+  }
+
   async findByEmail(email: string): Promise<UserProfile[]> {
     return this.#database
       .usersWithEmail(email)
@@ -163,6 +214,10 @@ export class MemoryUserRepository implements UserRepository {
     await this.#appendMintFacts({ row });
 
     return userProfileSchema.parse(profileOf(row));
+  }
+
+  async appendCreatedFact(id: string): Promise<void> {
+    await this.#appendMintFacts({ row: this.#require(id) });
   }
 
   async createCredentialUser(input: CreateCredentialUserRow): Promise<CreatedCredentialUser> {
@@ -418,6 +473,38 @@ export class MemoryUserRepository implements UserRepository {
     this.#database.writeUser(updated);
 
     return userProfileSchema.parse(profileOf(updated));
+  }
+
+  async holdForSuspension(input: {
+    id: string;
+    suspensionId: string;
+    heldAt: Instant;
+    from?: string;
+  }): Promise<void> {
+    const row = this.#require(input.id);
+    if (input.from !== undefined && (row.suspensionHeldBy ?? null) !== input.from) return;
+    this.#database.writeUser({
+      ...row,
+      suspensionHeldAt: row.suspensionHeldAt ?? input.heldAt,
+      suspensionHeldBy: input.suspensionId,
+    });
+  }
+
+  async releaseSuspensionHold(input: { id: string; suspensionId: string }): Promise<void> {
+    const row = this.#require(input.id);
+    const owner = row.suspensionHeldBy ?? null;
+    if (owner !== null && owner !== input.suspensionId) return;
+    this.#database.writeUser({ ...row, suspensionHeldAt: null, suspensionHeldBy: null });
+  }
+
+  async reactivateUnlessHeld(input: { id: string }): Promise<UserProfile> {
+    const row = this.#require(input.id);
+    if ((row.suspensionHeldAt ?? null) !== null) throw new UserSuspendedError(input.id);
+    return this.setDeactivatedAt({ id: input.id, deactivatedAt: null });
+  }
+
+  async isSuspensionHeld(id: string): Promise<boolean> {
+    return (this.#database.usersById([id])[0]?.suspensionHeldAt ?? null) !== null;
   }
 
   async setAvatar(input: { id: string; image: string | null }): Promise<void> {

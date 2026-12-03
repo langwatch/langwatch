@@ -5,9 +5,11 @@ import { HandledError } from "@langwatch/handled-error";
  * failure has to name it: a bare throw reaches the customer as a generic
  * "unknown error". @see specs/npx-installer/07-lean-install.feature
  */
+import type { ProjectApi } from "@langwatch/project-contract";
 import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import { describe, expect, it, vi } from "vitest";
 
+import { notKeptMonitorJudgments } from "../../../../__tests__/support/instant-eval-monitor.fixtures.ts";
 import {
   EvaluationExecutionService,
   type EvaluationExecutionDeps,
@@ -52,6 +54,9 @@ function run() {
       },
     },
     decisionModels: { resolveDecisionModel: async () => ({ kind: "langwatch" }) },
+    judgeRouting: { isRouted: async () => false, isHostedOff: async () => false },
+    monitorJudgments: notKeptMonitorJudgments(),
+    projects: createApiFixture<ProjectApi>({ findOrganizationId: async () => "organization-1" }),
     installEnvironment: {},
   };
 

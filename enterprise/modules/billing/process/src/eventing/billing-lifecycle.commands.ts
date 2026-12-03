@@ -9,6 +9,8 @@ import {
   PRICING_MODEL_CHANGED_EVENT_TYPE,
   SEAT_CHECKOUT_PAID_EVENT_TYPE,
   SEAT_CHECKOUTS_ABANDONED_EVENT_TYPE,
+  SEAT_INVOICE_PAID_EVENT_TYPE,
+  OVER_PLAN_CHANGED_EVENT_TYPE,
   SUBSCRIPTION_CHANGED_EVENT_TYPE,
   SUBSCRIPTION_STARTED_EVENT_TYPE,
   USAGE_BILLING_CHANGED_EVENT_TYPE,
@@ -57,6 +59,14 @@ import {
   type SeatCheckoutsAbandonedEvent,
   type RecordSeatCheckoutsAbandonedCommandData,
   recordSeatCheckoutsAbandonedCommandDataSchema,
+  RECORD_SEAT_INVOICE_PAID_COMMAND_TYPE,
+  type SeatInvoicePaidEvent,
+  type RecordSeatInvoicePaidCommandData,
+  recordSeatInvoicePaidCommandDataSchema,
+  RECORD_OVER_PLAN_CHANGED_COMMAND_TYPE,
+  type OverPlanChangedEvent,
+  type RecordOverPlanChangedCommandData,
+  recordOverPlanChangedCommandDataSchema,
 } from "./billing-lifecycle.events.ts";
 
 /** Records that an organization's subscription state changed. */
@@ -82,7 +92,7 @@ export class RecordSubscriptionChangedCommand implements CommandHandler<
         data,
         metadata: {},
         occurredAt: data.occurredAt,
-        idempotencyKey: `${data.organizationId}:subscription:${data.hasSubscription}:${data.occurredAt}`,
+        idempotencyKey: subscriptionChangedKeyOf(data),
       }),
     ];
   }
@@ -90,6 +100,18 @@ export class RecordSubscriptionChangedCommand implements CommandHandler<
   static getAggregateId(payload: RecordSubscriptionChangedCommandData): string {
     return payload.organizationId;
   }
+}
+
+/** A catch-up fact is keyed by its read instant, so a re-run of the resync is a new fact. */
+export function subscriptionChangedKeyOf({
+  organizationId,
+  hasSubscription,
+  occurredAt,
+  fromCatchUp,
+}: RecordSubscriptionChangedCommandData): string {
+  return fromCatchUp
+    ? `${organizationId}:subscription:catch-up:${occurredAt}`
+    : `${organizationId}:subscription:${hasSubscription}:${occurredAt}`;
 }
 
 /** Records that a subscription became active; one event per transition, keyed by its instant. */
@@ -372,6 +394,39 @@ export class RecordSeatCheckoutPaidCommand implements CommandHandler<
   }
 }
 
+/** Records that a seat invoice was paid; one event per invoice, however often it is sent. */
+export class RecordSeatInvoicePaidCommand implements CommandHandler<
+  Command<RecordSeatInvoicePaidCommandData>,
+  SeatInvoicePaidEvent
+> {
+  static readonly schema = defineCommandSchema(
+    RECORD_SEAT_INVOICE_PAID_COMMAND_TYPE,
+    recordSeatInvoicePaidCommandDataSchema,
+    "Record that a seat invoice was paid",
+  );
+
+  handle(command: Command<RecordSeatInvoicePaidCommandData>): SeatInvoicePaidEvent[] {
+    const data = command.data;
+    return [
+      EventUtils.createEvent<SeatInvoicePaidEvent>({
+        aggregateType: BILLING_LIFECYCLE_AGGREGATE_TYPE,
+        aggregateId: data.organizationId,
+        tenantId: createTenantId(command.tenantId),
+        type: SEAT_INVOICE_PAID_EVENT_TYPE,
+        version: BILLING_LIFECYCLE_EVENT_VERSION,
+        data,
+        metadata: {},
+        occurredAt: data.occurredAt,
+        idempotencyKey: `${data.organizationId}:seat_invoice_paid:${data.invoiceId}`,
+      }),
+    ];
+  }
+
+  static getAggregateId(payload: RecordSeatInvoicePaidCommandData): string {
+    return payload.organizationId;
+  }
+}
+
 /** Records that seat checkouts were abandoned; keyed by the subscription rows they left. */
 export class RecordSeatCheckoutsAbandonedCommand implements CommandHandler<
   Command<RecordSeatCheckoutsAbandonedCommandData>,
@@ -401,6 +456,39 @@ export class RecordSeatCheckoutsAbandonedCommand implements CommandHandler<
   }
 
   static getAggregateId(payload: RecordSeatCheckoutsAbandonedCommandData): string {
+    return payload.organizationId;
+  }
+}
+
+/** Records that an organization went over its plan or came back within it; keyed by the mark. */
+export class RecordOverPlanChangedCommand implements CommandHandler<
+  Command<RecordOverPlanChangedCommandData>,
+  OverPlanChangedEvent
+> {
+  static readonly schema = defineCommandSchema(
+    RECORD_OVER_PLAN_CHANGED_COMMAND_TYPE,
+    recordOverPlanChangedCommandDataSchema,
+    "Record that an organization went over its plan or came back within it",
+  );
+
+  handle(command: Command<RecordOverPlanChangedCommandData>): OverPlanChangedEvent[] {
+    const data = command.data;
+    return [
+      EventUtils.createEvent<OverPlanChangedEvent>({
+        aggregateType: BILLING_LIFECYCLE_AGGREGATE_TYPE,
+        aggregateId: data.organizationId,
+        tenantId: createTenantId(command.tenantId),
+        type: OVER_PLAN_CHANGED_EVENT_TYPE,
+        version: BILLING_LIFECYCLE_EVENT_VERSION,
+        data,
+        metadata: {},
+        occurredAt: data.occurredAt,
+        idempotencyKey: `${data.organizationId}:over_plan_${data.state}:${data.subscriptionId}:${data.since}`,
+      }),
+    ];
+  }
+
+  static getAggregateId(payload: RecordOverPlanChangedCommandData): string {
     return payload.organizationId;
   }
 }

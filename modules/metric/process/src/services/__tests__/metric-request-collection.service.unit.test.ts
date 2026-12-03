@@ -6,6 +6,7 @@ import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import type { RecordMetricCorrelationCommandData, TraceApi } from "@langwatch/trace-contract";
 import { describe, expect, it, vi } from "vitest";
 
+import { MemoryMetricRepositories } from "../../repositories/memory/memory.metric.repositories.ts";
 import { CanonicalMetricService } from "../canonical-metric.service.ts";
 import type { MetricRedaction } from "../metric-redaction.service.ts";
 import { MetricRequestCollectionService } from "../metric-request-collection.service.ts";
@@ -36,6 +37,7 @@ function makeService(
     preparation: CanonicalMetricService.create({
       redaction: disabledRedaction,
     }),
+    cumulativeIncreases: MemoryMetricRepositories.create().cumulativeIncreases,
   });
   const service = MetricRequestCollectionService.create({
     traces: createApiFixture<TraceApi>({ recordMetricCorrelations }),

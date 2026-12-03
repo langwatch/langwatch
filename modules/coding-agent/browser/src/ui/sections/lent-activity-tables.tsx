@@ -20,7 +20,7 @@ export function LentPullRequestsTable({ projectId, host }: CodingAgentPullReques
 export function LentSessionsTable({ projectId, projectSlug, host }: CodingAgentSessionsTableProps) {
   return (
     <CodingAgentActivityHostProvider value={host}>
-      <SessionsTable projectId={projectId} projectSlug={projectSlug} />
+      <SessionsTable key={projectId} projectId={projectId} projectSlug={projectSlug} />
     </CodingAgentActivityHostProvider>
   );
 }

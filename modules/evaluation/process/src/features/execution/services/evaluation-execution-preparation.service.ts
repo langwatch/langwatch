@@ -1,6 +1,7 @@
 import {
   AZURE_SAFETY_NOT_CONFIGURED_MESSAGE,
   isAzureEvaluatorType,
+  resolveEvaluatorEngine,
   type ExecuteEvaluationCommandData,
 } from "@langwatch/evaluation-contract";
 import { HandledError } from "@langwatch/handled-error";
@@ -8,6 +9,7 @@ import type { MonitorWithEvaluator } from "@langwatch/monitor-contract";
 import { createLogger } from "@langwatch/observability";
 import type { EvaluationTraceEvent } from "@langwatch/trace-contract";
 
+import { isEvaluationSampled } from "../../../rules/evaluation-sampling.rules.ts";
 import type { AzureSafetyCredentialsService } from "../../evaluators/services/azure-safety-credentials.service.ts";
 import {
   EvaluatorSettingsService,
@@ -23,14 +25,34 @@ type Monitor = MonitorWithEvaluator;
 
 export type PreparedEvaluation = {
   monitor: Monitor;
+  /** The engine the resolved evaluator version names, else the monitor's own. */
+  evaluatorType: string;
+  /** The version number the monitor resolved; null when the evaluator has no versions. */
+  evaluatorVersion: number | null;
   settings: Record<string, unknown> | null | undefined;
   source: EvaluatorSettingsSource;
 };
 
+/** The engine and version a monitor that was read resolved; absent before the monitor is read. */
+export type ResolvedEvaluatorVersion = { evaluatorType: string; evaluatorVersion: number | null };
+
+type ReportedSkip = { kind: "reported-skip"; details: string; resolved?: ResolvedEvaluatorVersion };
+
 export type EvaluationPreparationResult =
   | { kind: "ready"; value: PreparedEvaluation }
-  | { kind: "reported-skip"; details: string }
-  | { kind: "drop"; reason: string };
+  | ReportedSkip
+  | { kind: "drop"; reason: string; resolved?: ResolvedEvaluatorVersion };
+
+/** The engine and version number of the evaluator version the monitor read. */
+function resolvedVersionOf(monitor: Monitor): ResolvedEvaluatorVersion {
+  return {
+    evaluatorType: resolveEvaluatorEngine({
+      config: monitor.evaluator?.config,
+      checkType: monitor.checkType,
+    }),
+    evaluatorVersion: monitor.evaluator?.version ?? null,
+  };
+}
 
 export class EvaluationExecutionPreparationService {
   static create(input: {
@@ -74,13 +96,16 @@ export class EvaluationExecutionPreparationService {
       return { kind: "reported-skip", details: "Monitor not found" };
     }
 
-    const azureSkip = await this.azureSkip(data, monitor);
+    const resolvedVersion = resolvedVersionOf(monitor);
+    const { evaluatorType, evaluatorVersion } = resolvedVersion;
+    const drop = (reason: string) => ({ kind: "drop" as const, reason, resolved: resolvedVersion });
+    const azureSkip = await this.azureSkip({ data, resolved: resolvedVersion });
     if (azureSkip) {
       return azureSkip;
     }
 
     if (!this.isSampled(data, monitor.sample)) {
-      return { kind: "drop", reason: "Excluded by sampling" };
+      return drop("Excluded by sampling");
     }
 
     const spans = await this.deps.traces.getEvaluationSpans({
@@ -88,7 +113,7 @@ export class EvaluationExecutionPreparationService {
       traceId: data.traceId,
       occurredAtMs: data.occurredAt,
     });
-    if (!this.preconditions.requiredFieldsArePresent({ evaluatorType: monitor.checkType, spans })) {
+    if (!this.preconditions.requiredFieldsArePresent({ evaluatorType, spans })) {
       logger.debug(
         {
           tenantId: data.tenantId,
@@ -98,7 +123,7 @@ export class EvaluationExecutionPreparationService {
         "Evaluator required fields not met — skipping evaluation",
       );
 
-      return { kind: "drop", reason: "Evaluator required fields not met" };
+      return drop("Evaluator required fields not met");
     }
 
     const events = await this.loadEvents(data, monitor.preconditions);
@@ -119,59 +144,60 @@ export class EvaluationExecutionPreparationService {
         "Preconditions not met — skipping evaluation",
       );
 
-      return { kind: "drop", reason: "Preconditions not met" };
+      return drop("Preconditions not met");
     }
 
     const resolved = this.settings.resolve({
       config: monitor.evaluator?.config as Record<string, unknown> | null,
       parameters: monitor.parameters as Record<string, unknown> | null,
       evaluatorRecordType: monitor.evaluator?.type,
-      recoveryDisabled: await this.readSettingsRecoveryFlag(),
+      recoveryDisabled: await this.deps.settingsRecovery.isDisabled(),
     });
     this.logRecovery(data, resolved.source, resolved.settings);
 
-    return { kind: "ready", value: { monitor, ...resolved } };
+    return { kind: "ready", value: { monitor, evaluatorType, evaluatorVersion, ...resolved } };
   }
 
-  private async azureSkip(
-    data: ExecuteEvaluationCommandData,
-    monitor: Monitor,
-  ): Promise<{ kind: "reported-skip"; details: string } | null> {
-    if (!isAzureEvaluatorType(monitor.checkType)) {
+  private async azureSkip({
+    data,
+    resolved,
+  }: {
+    data: ExecuteEvaluationCommandData;
+    resolved: ResolvedEvaluatorVersion;
+  }): Promise<ReportedSkip | null> {
+    if (!isAzureEvaluatorType(resolved.evaluatorType)) {
       return null;
     }
 
     const credentials = await this.deps.azureSafetyCredentials.resolveForTenant({
       tenantId: data.tenantId,
     });
+    if (credentials.kind === "configured") return null;
 
-    return credentials.kind === "configured" ? null : this.reportAzureSkip(data, monitor);
-  }
-
-  private reportAzureSkip(
-    data: ExecuteEvaluationCommandData,
-    monitor: Monitor,
-  ): { kind: "reported-skip"; details: string } {
     logger.warn(
       {
         tenantId: data.tenantId,
         evaluatorId: data.evaluatorId,
-        evaluatorType: monitor.checkType,
+        evaluatorType: resolved.evaluatorType,
       },
       "Azure Safety provider not configured — skipping evaluation",
     );
 
-    return { kind: "reported-skip", details: AZURE_SAFETY_NOT_CONFIGURED_MESSAGE };
+    return { kind: "reported-skip", details: AZURE_SAFETY_NOT_CONFIGURED_MESSAGE, resolved };
   }
 
   private isSampled(data: ExecuteEvaluationCommandData, sample: number): boolean {
-    // A retry was already picked by the first attempt's roll; rolling again could drop it.
+    // A retry was already picked by the first attempt; keep it even if the rate changed since.
     if ((data.attempt ?? 1) > 1) return true;
 
-    const sampled = Math.random() <= sample;
+    const sampled = isEvaluationSampled({
+      traceId: data.traceId,
+      monitorId: data.evaluatorId,
+      sample,
+    });
     if (!sampled) {
       logger.debug(
-        { tenantId: data.tenantId, evaluatorId: data.evaluatorId, sample },
+        { tenantId: data.tenantId, evaluatorId: data.evaluatorId, traceId: data.traceId, sample },
         "Evaluation excluded by sampling",
       );
     }
@@ -191,19 +217,6 @@ export class EvaluationExecutionPreparationService {
       tenantId: data.tenantId,
       traceId: data.traceId,
     });
-  }
-
-  private async readSettingsRecoveryFlag(): Promise<boolean> {
-    try {
-      return await this.deps.settingsRecovery.isDisabled();
-    } catch (error) {
-      logger.warn(
-        { error: error instanceof Error ? error.message : String(error) },
-        "Settings-recovery rollback flag could not be read — leaving recovery active",
-      );
-
-      return false;
-    }
   }
 
   private logRecovery(
