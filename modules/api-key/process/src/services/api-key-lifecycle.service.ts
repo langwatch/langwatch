@@ -204,9 +204,7 @@ export class ApiKeyLifecycleService {
     if (!parsed.isSystemManaged && RESERVED_NAMES.has(parsed.name)) {
       throw new ApiKeyReservedNameError(parsed.name);
     }
-    if (!isStaffAccessApiKey(parsed)) {
-      await this.lineages.refuseInSuspendedOrganization({ organizationId: parsed.organizationId });
-    }
+    if (!isStaffAccessApiKey(parsed)) await this.lineages.refuseInSuspendedOrganization(parsed);
 
     const bindings = parsed.bindings;
     const permissions = this.grants.findValidatedPermissions({
