@@ -25,9 +25,10 @@ describe("analysisWindowsOf", () => {
     expect(windows.every((window) => window.length <= 250_000 && window.endsWith(" "))).toBe(true);
   });
 
-  /** @scenario "A value at the end of one pass is not split between two" */
+  /** @scenario "A pass ends at the best separator before its limit" */
   it.each([
     ["an email address in JSON without spaces", '","email":"', "ana@example.com", '"}'],
+    ["an email address in a list without spaces", ",", "ana@example.com", ",next"],
     ["a name in prose", "and then he left. ", "Ana Silva", " said so"],
   ])("keeps %s in one window", (_what, before, value, after) => {
     const padding = "x".repeat(249_995 - before.length);

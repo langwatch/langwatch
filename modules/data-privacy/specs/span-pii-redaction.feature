@@ -150,8 +150,9 @@ Feature: Redacting personal data out of a span at ingestion
     Then every part of the value is analysed and written back in order
 
   @unit
-  Scenario: A value at the end of one pass is not split between two
+  Scenario: A pass ends at the best separator before its limit
     Given a text whose 250,000th character falls inside an email address or a name
+    And a quote, a comma or the end of a sentence comes before it
     When the text is cut into passes
     Then the cut falls before the address or the name
 

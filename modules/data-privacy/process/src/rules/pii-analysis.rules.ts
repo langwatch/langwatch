@@ -23,12 +23,20 @@ const PII_ANALYSIS_WINDOW_CHARACTERS = 250_000;
 /** How far back from a window's end a cut is looked for. */
 const PII_ANALYSIS_CUT_LOOKBACK = 1_000;
 
-/** Where a window may end, best first: what no name, address or number holds, then any space. */
-const PII_ANALYSIS_CUTS = [/[\n\r"{}[\]<>|;]/g, /[.!?:]\s/g, /\s/g];
+/**
+ * Where a window may end, best first: what no name, address or number holds, the end of a sentence,
+ * a space, then any character an email address or a number does not hold.
+ */
+const PII_ANALYSIS_CUTS = [
+  /[\n\r"{}[\]<>|;]/g,
+  /[.!?:]\s/g,
+  /\s/g,
+  /[^\p{L}\p{M}\p{N}\p{Cs}._%+@-]/gu,
+];
 
 /**
- * `text` as consecutive windows that join back to it. Each ends at the last best cut of its last
- * 1,000 characters, so a name or a number is not split between two.
+ * `text` as consecutive windows that join back to it, each ending at the last best cut of its last
+ * 1,000 characters. With no better cut there than a space, a name or a number may still be split.
  */
 export function analysisWindowsOf(text: string): string[] {
   const windows: string[] = [];
