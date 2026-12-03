@@ -25,7 +25,7 @@
 #
 #   - Claude Code: settings hooks. SessionStart, Stop and SessionEnd, session id and working
 #     directory on stdin, and on Stop the live trace context in the environment.
-#     A `claude` new enough to take a plugin gets the same two hooks from the
+#     A `claude` new enough to take a plugin gets the same hooks from the
 #     LangWatch plugin instead, which carries its own copy of the command and so
 #     never depends on the version of the CLI that happens to be on PATH. The
 #     entries written straight into the settings file are what a `claude` without
