@@ -217,6 +217,7 @@ describe("Banned email domains", () => {
   });
 
   describe("when a ban is still running", () => {
+    /** @scenario "The ban form is read-only while a ban runs" */
     it("keeps both fields read-only, so a success cannot clear a later edit", () => {
       renderWithOpsHost(
         <BanDomainForm

@@ -28,6 +28,13 @@ Feature: The Ops page for banned sign-up email domains
     Then the refusal is cleared and what was typed is kept
 
   @integration
+  Scenario: The ban form is read-only while a ban runs
+    Given an operator has asked to ban "spam-one.example"
+    When the ban is still running
+    Then the domain and reason fields are read-only
+    And a ban that succeeds can only clear what was submitted
+
+  @integration
   Scenario: An operator unbans a domain after confirming
     Given "spam-one.example" is banned
     When an operator chooses Unban on its row
