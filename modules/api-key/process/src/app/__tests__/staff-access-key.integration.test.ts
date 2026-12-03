@@ -109,6 +109,7 @@ describe.skipIf(!DB_URL)("staff access keys on Postgres", () => {
       findPermissionsBeyondCaller: async () => [],
       listUserBindings: async () => [],
       hasPermission: async () => true,
+      getStanding: async () => ({ person: true, organization: true }),
     });
     const resolver = SecretsResolver.over(
       SecretsChain.start({ environment: { API_KEY_PEPPER: "pepper" } }).withEnv(),

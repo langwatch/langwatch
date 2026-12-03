@@ -1231,6 +1231,8 @@ export interface LwqlPrismaRows {
     readonly disabledAt: "DateTime?";
     readonly createdAt: "DateTime";
     readonly updatedAt: "DateTime";
+    readonly lineageUserId: "String?";
+    readonly lineageApiKeyId: "String?";
     readonly organizationId: "String";
   };
   readonly ModelProviderScope: {
@@ -2069,6 +2071,8 @@ export interface LwqlPrismaRows {
     readonly createdByDeviceLabel: "String?";
     readonly isSystemManaged: "Boolean";
     readonly createdByBrowserSessionId: "String?";
+    readonly lineageUserId: "String?";
+    readonly lineageApiKeyId: "String?";
     readonly createdAt: "DateTime";
     readonly updatedAt: "DateTime";
   };
@@ -2240,6 +2244,8 @@ export interface LwqlPrismaRows {
     readonly licenseInstanceId: "String?";
     readonly licenseExpiresAt: "DateTime?";
     readonly licenseId: "String?";
+    readonly lineageUserId: "String?";
+    readonly lineageApiKeyId: "String?";
   };
   readonly VirtualKeyScope: {
     readonly id: "String";

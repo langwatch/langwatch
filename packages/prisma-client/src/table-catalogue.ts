@@ -1647,6 +1647,8 @@ export const prismaModelFieldCatalogue = {
     "createdAt",
     "updatedAt",
     "scopes",
+    "lineageUserId",
+    "lineageApiKeyId",
     "organizationId"
   ],
   "ModelProviderScope": [
@@ -2595,6 +2597,8 @@ export const prismaModelFieldCatalogue = {
     "createdByDeviceLabel",
     "isSystemManaged",
     "createdByBrowserSessionId",
+    "lineageUserId",
+    "lineageApiKeyId",
     "createdAt",
     "updatedAt"
   ],
@@ -2769,7 +2773,9 @@ export const prismaModelFieldCatalogue = {
     "licenseTokenHash",
     "licenseInstanceId",
     "licenseExpiresAt",
-    "licenseId"
+    "licenseId",
+    "lineageUserId",
+    "lineageApiKeyId"
   ],
   "VirtualKeyScope": [
     "id",
