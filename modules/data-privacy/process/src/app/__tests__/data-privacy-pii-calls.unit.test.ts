@@ -39,21 +39,25 @@ async function piiCaller({
   modelOn = true,
   answer,
   failure,
+  thrown,
 }: {
   accepted?: boolean;
   modelOn?: boolean;
-  answer: { anonymized?: string; results?: Finding[] | null };
+  answer: { anonymized?: string; results?: unknown[] | null };
   failure?: string;
+  thrown?: Error;
 }) {
   const model = MemoryPresidioChannel.create({ endpoint: "http://pii-redaction-model:8080" });
-  model.answerWith({
-    kind: "detected",
-    results: [
-      failure
-        ? { status: "error", error_type: "EVALUATOR_ERROR", details: failure, traceback: [] }
-        : { status: "processed", raw_response: answer },
-    ],
-  });
+  if (thrown) model.failWith(thrown);
+  else
+    model.answerWith({
+      kind: "detected",
+      results: [
+        failure
+          ? { status: "error", error_type: "EVALUATOR_ERROR", details: failure, traceback: [] }
+          : { status: "processed", raw_response: answer },
+      ],
+    });
   const app = await createDataPrivacyTestApp({
     dependencies: {
       featureFlags: createApiFixture<FeatureFlagApi>({
@@ -228,6 +232,50 @@ describe("given a public PII redact call the model fails on", () => {
       httpStatus: 503,
     });
     await expect(refused).rejects.not.toMatchObject({ message: expect.stringContaining("Maria") });
+    expect(await priced()).toEqual([]);
+  });
+});
+
+describe("given a public PII detect call the model answers unreadable findings for", () => {
+  // supports: "A detect call the model could not answer is not charged"
+  it.each([
+    ["a fractional offset", [{ entity_type: "PERSON", start: 0.5, end: 4, score: 0.9 }]],
+    ["an empty entity type", [{ entity_type: "", start: 0, end: 4, score: 0.9 }]],
+    ["a negative offset", [{ entity_type: "PERSON", start: -1, end: 4, score: 0.9 }]],
+  ])("refuses %s with hosted_service_unavailable and charges nothing", async (_, results) => {
+    const text = "Maria Lopez asked about her order.";
+    const { app, priced } = await piiCaller({ answer: { anonymized: "x", results } });
+
+    await expect(
+      app.detectPii({ ...caller, requestKey: "detect-unreadable", text }),
+    ).rejects.toMatchObject({ code: "hosted_service_unavailable", httpStatus: 503 });
+    expect(await priced()).toEqual([]);
+  });
+});
+
+describe("given a public PII redact call whose model call times out", () => {
+  // supports: "A PII call the model failed on is not charged"
+  it("refuses with hosted_service_unavailable and charges nothing", async () => {
+    const text = "Maria Lopez asked about her order.";
+    const timedOut = new DOMException("the model took too long", "TimeoutError");
+    const { app, priced } = await piiCaller({ answer: {}, thrown: timedOut });
+
+    await expect(
+      app.redactPii({ ...caller, requestKey: "redact-timeout", text }),
+    ).rejects.toMatchObject({ code: "hosted_service_unavailable", httpStatus: 503 });
+    expect(await priced()).toEqual([]);
+  });
+});
+
+describe("given a public PII redact call that fails for a reason not the model's", () => {
+  // supports: "A PII call the model failed on is not charged"
+  it("lets the original failure through unchanged and charges nothing", async () => {
+    const outage = new Error("connection pool exhausted");
+    const { app, priced } = await piiCaller({ answer: {}, thrown: outage });
+
+    await expect(
+      app.redactPii({ ...caller, requestKey: "redact-outage", text: "Maria Lopez" }),
+    ).rejects.toBe(outage);
     expect(await priced()).toEqual([]);
   });
 });
