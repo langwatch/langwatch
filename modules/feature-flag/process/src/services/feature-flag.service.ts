@@ -38,11 +38,13 @@ import {
 } from "../rules/feature-flag-registry.rules.ts";
 import type { FeatureFlagRowStore } from "./cached-feature-flag-row.service.ts";
 import type { OrganizationCreatedAtCacheService } from "./organization-created-at-cache.service.ts";
+import { RenamedFeatureFlagRowService } from "./renamed-feature-flag-row.service.ts";
 
 /** Resolution, experiments and the operator store, over this feature's own repositories. */
 export class FeatureFlagService {
   private readonly rows: FeatureFlagRowStore;
   private readonly repository: FeatureFlagRepository;
+  private readonly renamed: RenamedFeatureFlagRowService;
   private readonly experiments: FeatureFlagExperimentRepository;
   private readonly config: FeatureFlagConfig;
   private readonly registry: FeatureFlagRegistry;
@@ -65,6 +67,7 @@ export class FeatureFlagService {
   }) {
     this.rows = rows;
     this.repository = repository;
+    this.renamed = RenamedFeatureFlagRowService.create({ rows, repository, registry });
     this.experiments = experiments;
     this.config = config;
     this.registry = registry;
@@ -363,33 +366,11 @@ export class FeatureFlagService {
     };
   }
 
-  /** The key a renamed flag's operator row may still be stored under. */
-  private legacyStoredKeysOf(flagKey: string): string[] {
-    const definition = this.registry.definitions.find(({ key }) => key === flagKey);
-    return definition?.legacyStoredKey ? [definition.legacyStoredKey] : [];
-  }
-
-  /** Copies a renamed flag's old row to its new key, so a first write keeps the rest of it. */
-  private async adoptLegacyRow({ key, lastEditedBy }: FeatureFlagWrite): Promise<void> {
-    const [legacyKey] = this.legacyStoredKeysOf(key);
-    if (!legacyKey) return;
-    const legacy = await this.repository.findByKey(legacyKey);
-    if (!legacy) return;
-    await this.repository.insertIfAbsent({
-      key,
-      enabled: legacy.enabled,
-      rules: legacy.rules,
-      lastEditedBy,
-    });
-  }
-
   private async resolveStoredValue(
     flagKey: string,
     context: RuleEvaluationContext = {},
   ): Promise<boolean | null> {
-    const [legacyKey] = this.legacyStoredKeysOf(flagKey);
-    const row =
-      (await this.rows.findRow(flagKey)) ?? (legacyKey ? await this.rows.findRow(legacyKey) : null);
+    const row = await this.renamed.findRow(flagKey);
     if (row === null) {
       return null;
     }
@@ -471,7 +452,7 @@ export class FeatureFlagService {
   }: FeatureFlagWrite & { enabled: boolean }): Promise<void> {
     this.registry.getDefinition(key);
 
-    await this.adoptLegacyRow({ key, lastEditedBy });
+    await this.renamed.adopt({ key, lastEditedBy });
     await this.repository.upsertEnabled({ key, enabled, lastEditedBy });
     await this.rows.invalidate(key);
   }
@@ -483,7 +464,7 @@ export class FeatureFlagService {
   }: FeatureFlagWrite & { rules: FeatureFlagRules }): Promise<void> {
     const definition = this.registry.getDefinition(key);
 
-    await this.adoptLegacyRow({ key, lastEditedBy });
+    await this.renamed.adopt({ key, lastEditedBy });
     await this.repository.upsertRules({
       key,
       rules,
@@ -494,10 +475,6 @@ export class FeatureFlagService {
   }
 
   async clearStoredFlag({ key }: FeatureFlagWrite): Promise<void> {
-    // Old row first: the current one answers until it is gone, so the old value never returns.
-    for (const storedKey of [...this.legacyStoredKeysOf(key), key]) {
-      await this.repository.deleteByKey(storedKey);
-      await this.rows.invalidate(storedKey);
-    }
+    await this.renamed.clear(key);
   }
 }
