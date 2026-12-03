@@ -594,3 +594,75 @@ describe("given 26.8's refusal whose scope text echoes the appended SETTINGS cla
     });
   });
 });
+
+describe("given the server refuses a statement for reading more bytes than its ceiling", () => {
+  describe("when the refusal reaches the caller", () => {
+    /** @scenario "A statement over the scan ceiling is refused with a coded, actionable error" */
+    it("is query_scan_limit_exceeded, and its tips name the wide captured columns", async () => {
+      queryMock.mockRejectedValueOnce(
+        Object.assign(
+          new Error(
+            "Code: 307. DB::Exception: Limit for (total) bytes to read exceeded, max bytes: 27.94 GiB, current bytes: 27.95 GiB. (TOO_MANY_BYTES)",
+          ),
+          { code: "307", type: "TOO_MANY_BYTES" },
+        ),
+      );
+
+      const refusal = await executor
+        .execute({
+          sql: "SELECT 1",
+          projectIds: PROJECT_IDS,
+          tenantCapability: TENANT_A_CAPABILITY,
+        })
+        .then(
+          () => ({ code: "none", tips: [] as readonly string[] }),
+          (error: { code?: string; tips?: readonly string[] }) => ({
+            code: error.code,
+            tips: error.tips ?? [],
+          }),
+        );
+
+      expect(refusal.code).toBe("query_scan_limit_exceeded");
+      expect(refusal.tips.some((tip) => /captured input and output/i.test(tip))).toBe(true);
+    });
+  });
+});
+
+describe("given the server fails a statement with POSTGRESQL_CONNECTION_FAILURE", () => {
+  describe("when the refusal reaches the caller", () => {
+    /** @scenario "A lost PostgreSQL connection is a named, retryable refusal" */
+    it("refuses with lwql_source_unavailable, a retryable platform fault", async () => {
+      queryMock.mockRejectedValueOnce(
+        Object.assign(
+          new Error(
+            "Code: 614. DB::Exception: Try 2. Connection to `x` failed. (POSTGRESQL_CONNECTION_FAILURE)",
+          ),
+          { code: "614", type: "POSTGRESQL_CONNECTION_FAILURE" },
+        ),
+      );
+
+      const refusal = await executor
+        .execute({
+          sql: "SELECT 1",
+          projectIds: PROJECT_IDS,
+          tenantCapability: TENANT_A_CAPABILITY,
+        })
+        .then(
+          () => ({}),
+          (error: { code?: string; fault?: string; httpStatus?: number; retryable?: boolean }) => ({
+            code: error.code,
+            fault: error.fault,
+            httpStatus: error.httpStatus,
+            retryable: error.retryable,
+          }),
+        );
+
+      expect(refusal).toEqual({
+        code: "lwql_source_unavailable",
+        fault: "platform",
+        httpStatus: 503,
+        retryable: true,
+      });
+    });
+  });
+});

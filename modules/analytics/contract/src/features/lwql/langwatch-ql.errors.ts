@@ -606,3 +606,22 @@ export class LangWatchQLBusyError extends HandledError {
     this.name = "LangWatchQLBusyError";
   }
 }
+
+/**
+ * A table the statement reads from the application database could not be reached
+ * (POSTGRESQL_CONNECTION_FAILURE): a connection was not free in time, or the database refused
+ * one. Nothing is wrong with the query, so the caller's retry is the remedy.
+ */
+export class LangWatchQLSourceUnavailableError extends HandledError {
+  declare readonly code: "lwql_source_unavailable";
+
+  constructor(options: { reasons?: readonly Error[] } = {}) {
+    super("lwql_source_unavailable", "A table this query reads could not be reached right now.", {
+      httpStatus: 503,
+      retryable: true,
+      fault: "platform",
+      ...options,
+    });
+    this.name = "LangWatchQLSourceUnavailableError";
+  }
+}

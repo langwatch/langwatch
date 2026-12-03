@@ -2,6 +2,8 @@
  * LangWatchQL analytics SQL — the PostgreSQL-resident half of the catalog.
  * @see ./langwatch-ql-view-statements.service.ts — the ClickHouse views over them
  */
+import { DEFAULT_LWQL_RESOURCE_LIMITS } from "@langwatch/analytics-contract/langwatch-ql-limits";
+
 import { LWQL_VIEW_CATALOG } from "../../../rules/lwql-view-catalog.rules.ts";
 import type { LangWatchQLNames } from "../../../services/langwatch-ql-access-model.service.ts";
 import {
@@ -17,10 +19,15 @@ import {
   scopedCopiesWritableCondition,
 } from "../rules/lwql-scoped-view.rules.ts";
 import {
-  DEFAULT_POSTGRES_ENGINE_POOL_SIZE,
   LangWatchQLPostgresMappingService,
   POSTGRES_BASE_ALIAS,
 } from "./langwatch-ql-postgres-mapping.service.ts";
+
+/** ClickHouse replicas a deployment runs; each builds its own engine-table pools. */
+const LWQL_CLICKHOUSE_REPLICAS = 2;
+
+/** Engine-table references one statement is sized for, repeats of a table counted each time. */
+const LWQL_ENGINE_REFERENCES_PER_STATEMENT = 8;
 
 const postgresMapping = LangWatchQLPostgresMappingService.create();
 const sqlText = LangWatchQLSqlTextService.create();
@@ -205,25 +212,26 @@ export class LangWatchQLPostgresViewsService {
   }
 
   /**
-   * Connections to allow the reader role, derived from the catalog rather than chosen.
+   * Connections to allow the reader role: what the engine tables can have in flight (they close a
+   * connection on release), not what their pools could hold (analytics ADR-008).
    */
   readerConnectionLimit({
-    views = LWQL_VIEW_CATALOG,
-    connectionPoolSize = DEFAULT_POSTGRES_ENGINE_POOL_SIZE,
     concurrentCatalogs = 1,
+    replicas = LWQL_CLICKHOUSE_REPLICAS,
     headroom = 3,
   }: {
-    views?: readonly LangWatchQLViewDefinition[];
-    connectionPoolSize?: number;
     /**
      * ClickHouse deployments mapping this PostgreSQL role at once. One in production — a
      * LangWatchQL database per deployment.
      */
     concurrentCatalogs?: number;
+    /** Replicas of each deployment: every one builds its own pools and takes its own cap. */
+    replicas?: number;
     headroom?: number;
   } = {}): number {
+    const statements = DEFAULT_LWQL_RESOURCE_LIMITS.maxConcurrentQueriesForUser;
     return (
-      catalogShapes.postgresViews(views).length * connectionPoolSize * concurrentCatalogs + headroom
+      concurrentCatalogs * replicas * statements * LWQL_ENGINE_REFERENCES_PER_STATEMENT + headroom
     );
   }
 

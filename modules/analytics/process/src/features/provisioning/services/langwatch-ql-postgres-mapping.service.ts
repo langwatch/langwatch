@@ -6,6 +6,8 @@
 
 import { scryptSync } from "node:crypto";
 
+import { DEFAULT_LWQL_RESOURCE_LIMITS } from "@langwatch/analytics-contract/langwatch-ql-limits";
+
 import {
   clickHouseLiteral,
   postgresLiteral,
@@ -40,11 +42,12 @@ interface LangWatchQLColumn {
 }
 
 /**
- * Connections one mapped table may hold open against the primary. The demand on the primary is
- * *per mapped table*, not per deployment: ClickHouse builds a connection pool for each
- * PostgreSQL-engine storage, so a catalog of six datasets asks for six pools.
+ * Connections one mapped table may hold open: one more than the identity's concurrency cap. A
+ * statement naming a table twice holds two connections for its whole run, so at the cap every
+ * statement can hold its first and the last still gets a second (analytics ADR-008).
  */
-export const DEFAULT_POSTGRES_ENGINE_POOL_SIZE = 2;
+export const DEFAULT_POSTGRES_ENGINE_POOL_SIZE =
+  DEFAULT_LWQL_RESOURCE_LIMITS.maxConcurrentQueriesForUser + 1;
 
 /** Starts the engine-table comment that names the collection values the table was built on. */
 const CREDENTIAL_COMMENT_PREFIX = "lwql-credentials=";
@@ -218,13 +221,24 @@ export class LangWatchQLPostgresMappingService {
   credentialFingerprint({
     connection,
     schema,
+    connectionPoolSize = DEFAULT_POSTGRES_ENGINE_POOL_SIZE,
   }: {
     connection: Omit<PostgresNamedCollection, "collection">;
-    /** Part of the digest: a table built before the schema was pinned reads as stale. */
+    /** The pool the tables are built with: a table on another size reads as stale. */
+    connectionPoolSize?: number;
+    /** Part of the digest, with the pool size: a table built before either was pinned is stale. */
     schema: string;
   }): string {
     const { host, port, database, user, password } = connection;
-    const material = JSON.stringify([host, port, database, user, password, schema]);
+    const material = JSON.stringify([
+      host,
+      port,
+      database,
+      user,
+      password,
+      schema,
+      connectionPoolSize,
+    ]);
 
     return scryptSync(material, CREDENTIAL_FINGERPRINT_SALT, 8).toString("hex");
   }
@@ -287,7 +301,8 @@ export class LangWatchQLPostgresMappingService {
     return (
       `CREATE OR REPLACE TABLE ${accessModel.qualified(names, table)} (${columnList}) ` +
       `ENGINE = PostgreSQL(${collection}, table=${clickHouseLiteral(postgresRelation)}, schema=${clickHouseLiteral(schema)}) ` +
-      `SETTINGS postgresql_connection_pool_size = ${connectionPoolSize}` +
+      `SETTINGS postgresql_connection_pool_size = ${connectionPoolSize}, ` +
+      `postgresql_connection_pool_auto_close_connection = 1` +
       comment
     );
   }
