@@ -445,7 +445,24 @@ describe("the projects collection, served by api-key", () => {
         limit: 100,
         hiddenKinds: ["internal_governance", "internal_checkup"],
         projectIds: ["project_1", "project_9"],
+        personalWorkspacesOf: USER_ID,
       });
+    });
+
+    it("lists only the key owner's own personal workspace, and every one for a service key", async () => {
+      const personKey = vi.fn(async () => page([], 0));
+      await mount({ projects: { listByOrganization: personKey } }).send("/api/projects");
+      const serviceKey = vi.fn(async () => page([], 0));
+      await mount({ projects: { listByOrganization: serviceKey }, ownerUserId: null }).send(
+        "/api/projects",
+      );
+
+      expect(personKey).toHaveBeenCalledWith(
+        expect.objectContaining({ personalWorkspacesOf: USER_ID }),
+      );
+      expect(serviceKey).toHaveBeenCalledWith(
+        expect.not.objectContaining({ personalWorkspacesOf: expect.anything() }),
+      );
     });
 
     /** @scenario "a key without project:view gets an empty list, not a refusal" */
@@ -466,7 +483,7 @@ describe("the projects collection, served by api-key", () => {
     });
 
     /** @scenario "org-scoped key lists every project in the organization" */
-    it("leaves the query unfiltered for a key that reaches the organization", async () => {
+    it("leaves the query unfiltered by project for a key that reaches the organization", async () => {
       const listByOrganization = vi.fn(async () => page([project()]));
       const { send } = mount({ projects: { listByOrganization } });
 
@@ -477,6 +494,7 @@ describe("the projects collection, served by api-key", () => {
         page: 1,
         limit: 50,
         hiddenKinds: ["internal_governance", "internal_checkup"],
+        personalWorkspacesOf: USER_ID,
       });
     });
 

@@ -14,7 +14,7 @@ Installed by api, worker, tasks, from each app's generated module list (`pnpm ge
 
 The complete callable Evaluation capability shared by process peers.
 
-Peers call these through the token, declared at `../contract/src/evaluation.api.ts:60`; nothing else in this package is public.
+Peers call these through the token, declared at `../contract/src/evaluation.api.ts:62`; nothing else in this package is public.
 
 #### `listEvaluators`
 
@@ -128,6 +128,14 @@ Every tenant's runs in `[since, until)` per evaluator type, busiest first (ADR-2
 
 ```typescript
 countEvaluatorUsageByType(input: EvaluatorTypeUsageQuery): Promise<EvaluatorTypeUsage[]>;
+```
+
+#### `countEvaluatorRunsByProject`
+
+Every tenant's runs of one evaluator type in `[since, until)` per project, busiest first, up to a cap; `truncated` when more projects ran it.
+
+```typescript
+countEvaluatorRunsByProject(input: EvaluatorProjectUsageQuery): Promise<EvaluatorProjectUsageList>;
 ```
 
 #### `runEvaluator`

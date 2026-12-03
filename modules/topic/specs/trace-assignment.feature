@@ -96,6 +96,13 @@ Feature: Topic clustering writes trace assignments via the AssignTopic command q
     And when that never happens it fails without clustering or recording anything, so the page is retried
 
   @unit
+  Scenario: A rebuild's later page is not released by the seed of a project's first run
+    Given a project whose topics predate event-sourced ownership and whose first run seeds them on page 1
+    When a later page of that run starts while only the seed is stored
+    Then it keeps waiting, because the seed carries the time of the newest pre-ownership topic, which is before any page was requested
+    And it places its conversations in the topics page 1 recorded once they are stored
+
+  @unit
   Scenario: An incremental run's later page waits for the topics its earlier page created
     Given an incremental run whose earlier page created new topics
     When a later page of the same run starts

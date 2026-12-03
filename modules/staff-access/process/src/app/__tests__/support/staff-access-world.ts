@@ -15,6 +15,7 @@ import {
 } from "@langwatch/auth-contract";
 import { namesOrganization, type StaffAccessScope } from "@langwatch/authz-contract";
 import type { CodingAgentApi } from "@langwatch/coding-agent-contract";
+import type { DataPrivacyApi } from "@langwatch/data-privacy-contract";
 import type { BillingApi } from "@langwatch/enterprise-billing-contract";
 import type { EntitlementApi } from "@langwatch/entitlement-contract";
 import type { EvaluationApi } from "@langwatch/evaluation-contract";
@@ -293,6 +294,10 @@ export function staffAccessWorld({
         : (summaries.find((summary) => summary.id === id) ?? null),
     listProvisioningSummaries: async () => summaries,
     getAllMembers: async () => [{ id: "member_1" }, { id: "member_2" }] as never,
+    findForOperators: async ({ organizationIds }) =>
+      summaries
+        .filter((summary) => organizationIds.includes(summary.id))
+        .map((summary) => ({ ...summary, memberCount: 2, administratorEmails: [] })),
     getOpsSnapshot: async ({ organizationId }) => ({
       organizationId,
       createdAt: Date.parse("2025-01-01T00:00:00Z"),
@@ -312,6 +317,7 @@ export function staffAccessWorld({
     findById: copy.projects.findById as never,
     createInOrganization: copy.projects.createInOrganization as never,
     listIdsByOrganization: async ({ organizationId }) => [`${organizationId}_project`],
+    ...platformPeers.projectNames(state.platform),
   });
 
   let keyCounter = 0;
@@ -443,13 +449,18 @@ export function staffAccessWorld({
       }),
       traces: createApiFixture<TraceApi>({
         countUsage: async () => ({ traces: 42, spans: 300 }),
-        countIngestionByProject: async ({ projectIds }) =>
-          projectIds.map((projectId) => ({
+        countIngestionByProject: async ({ projectIds }) => {
+          // The trace store refuses a read over projects of more than one organization.
+          if (new Set(projectIds.map((id) => id.split("_project")[0])).size > 1) {
+            throw new Error("a trace count spans organizations");
+          }
+          return projectIds.map((projectId) => ({
             projectId,
             traces: 42,
             lastTraceAt: Date.parse("2026-11-02T09:30:00Z"),
             planLimitRefusals: 3,
-          })),
+          }));
+        },
         findTracePresence: async ({ projectId, traceId }) =>
           traceId === "trace_stored"
             ? [
@@ -486,7 +497,9 @@ export function staffAccessWorld({
             lastErrorAt: Date.parse("2026-11-02T08:00:00Z"),
           })),
         ...platformPeers.evaluatorUsage(state.platform),
+        ...platformPeers.typeRuns(state.platform),
       }),
+      dataPrivacy: createApiFixture<DataPrivacyApi>(platformPeers.piiOutcomes(state.platform)),
       instantEvals: activityPeers.instantEvals(state.activityAsks),
       scenarios: activityPeers.scenarios(state.activityAsks, [ACME.id]),
       experiments: experimentPeer(state.experiments),
@@ -494,7 +507,8 @@ export function staffAccessWorld({
       evaluators: copy.evaluators,
       monitors: createApiFixture<MonitorApi>({
         getAllByIds: (input) => platformMonitors.getAllByIds(input),
-        list: (input) => copy.monitors.list(input),
+        list: async (input) =>
+          (state.platform.typeMonitors[input.projectId] as never) ?? copy.monitors.list(input),
         create: (input) => copy.monitors.create(input),
       }),
       prompts: copy.prompts,
@@ -816,10 +830,17 @@ function peopleProfiles({ userIds }: { userIds: readonly string[] }) {
 /** ACME on a seat plan it went over; everybody else on Free with unlimited Lite seats. */
 function peoplePlan({ organizationId }: { organizationId: string }) {
   if (organizationId !== ACME.id) {
-    return { type: "FREE", maxMembers: 2, maxMembersLite: Number.MAX_SAFE_INTEGER, overPlan: null };
+    return {
+      type: "FREE",
+      free: true,
+      maxMembers: 2,
+      maxMembersLite: Number.MAX_SAFE_INTEGER,
+      overPlan: null,
+    };
   }
   return {
     type: "GROWTH_SEAT_EUR_MONTHLY",
+    free: false,
     maxMembers: 10,
     maxMembersLite: 2,
     overPlan: { sinceMs: Date.parse("2026-10-15T00:00:00Z"), members: 12, maxMembers: 10 },

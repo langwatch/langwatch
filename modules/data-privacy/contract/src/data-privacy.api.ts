@@ -12,6 +12,8 @@ import type {
   DataPrivacyPiiRedactionLevel,
   DataPrivacyPolicy,
   DataPrivacyScope,
+  PiiRedactionOutcomeCount,
+  PiiRedactionOutcomeQuery,
   PrivacyPolicyRequestMemo,
   ResolvedDataPrivacy,
 } from "./data-privacy.ts";
@@ -129,6 +131,8 @@ export interface DataPrivacyApi {
    * media, so bytes are never stored for content the policy will discard.
    */
   dropsAnyContent(input: { projectId: string }): Promise<boolean>;
+  /** Every organization's tallied PII redaction model outcomes per UTC day over the range. */
+  countPiiRedactionOutcomes(input: PiiRedactionOutcomeQuery): Promise<PiiRedactionOutcomeCount[]>;
 
   redactLog(
     input: DataPrivacyLogRecord,

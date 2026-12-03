@@ -34,7 +34,7 @@ import {
 } from "../rules/pii-redaction-split.rules.ts";
 import type { DataPrivacyProjectScopeService } from "./data-privacy-project-scope.service.ts";
 import type {
-  PiiAnalysisMetricsOtelService,
+  PiiModelMetrics,
   PiiRedactionModelFallbackReason,
 } from "./pii-analysis-metrics-otel.service.ts";
 import {
@@ -83,12 +83,6 @@ export type PiiRedactionModelUsage = Readonly<{
   errorName?: string;
 }>;
 
-/** What the service counts: its fallbacks to Presidio and the texts it did not send again. */
-type ModelMetrics = Pick<
-  PiiAnalysisMetricsOtelService,
-  "modelFellBack" | "modelRepeatsHeld" | "evaluationFailed"
->;
-
 /** One strict-analysis batch, as the redaction pass hands it to Presidio. */
 type ModelClearInput = {
   texts: readonly string[];
@@ -122,7 +116,7 @@ export class PiiRedactionModelService {
     selfHosted: boolean;
     entitlements: Pick<EntitlementApi, "getActivePlan">;
     spend: PiiRedactionSpendService;
-    metrics: ModelMetrics;
+    metrics: PiiModelMetrics;
     log?: UsageLogger;
     now?: () => number;
   }): PiiRedactionModelService {
@@ -146,7 +140,7 @@ export class PiiRedactionModelService {
   private readonly repeats: PiiRedactionRepeatsService;
   private readonly featureFlags: FeatureFlagApi;
   private readonly spend: PiiRedactionSpendService;
-  private readonly metrics: ModelMetrics;
+  private readonly metrics: PiiModelMetrics;
   private readonly log: UsageLogger;
 
   private constructor(input: {
@@ -158,7 +152,7 @@ export class PiiRedactionModelService {
     selfHosted: boolean;
     entitlements: Pick<EntitlementApi, "getActivePlan">;
     spend: PiiRedactionSpendService;
-    metrics: ModelMetrics;
+    metrics: PiiModelMetrics;
     log: UsageLogger;
     now: () => number;
   }) {
@@ -203,7 +197,7 @@ export class PiiRedactionModelService {
       characters: batchCharactersOf(input.texts),
     };
     if (routing.kind === "not_licensed" || routing.kind === "not_accepted") {
-      this.metrics.modelFellBack(routing.kind);
+      this.metrics.modelFellBack(routing.kind, { organizationId: routing.organizationId });
       if (routing.firstInAMinute) {
         this.log.info(
           { ...call, findings: 0, outcome: routing.kind, durationMs: 0 },
@@ -218,7 +212,7 @@ export class PiiRedactionModelService {
       call.characters > PII_REDACTION_MODEL_MAX_BATCH_CHARACTERS &&
       (await this.#isSplitting({ organizationId, projectId }));
     if (isTooLongForModel({ characters: call.characters, splitting })) {
-      this.metrics.modelFellBack("too_long");
+      this.metrics.modelFellBack("too_long", { organizationId });
       this.log.info(
         { ...call, findings: 0, outcome: "too_long", durationMs: 0 },
         PII_REDACTION_MODEL_USAGE_MESSAGE,
@@ -238,6 +232,7 @@ export class PiiRedactionModelService {
     if (sent.texts.length === 0) {
       // Every text is held: priced as the batch, with no call of ours to cost.
       this.metrics.modelRepeatsHeld(input.texts.length);
+      this.metrics.modelCleared({ organizationId, outcome: "held" });
       this.log.info(
         { ...call, held, findings: 0, outcome: "held", durationMs: 0 },
         PII_REDACTION_MODEL_USAGE_MESSAGE,
@@ -262,6 +257,7 @@ export class PiiRedactionModelService {
     });
     if (!cleared || cleared.length !== sent.texts.length) return null;
     this.metrics.modelRepeatsHeld(input.texts.length - sent.texts.length);
+    this.metrics.modelCleared({ organizationId, outcome: "ok" });
     const sentScope = { ...scope, spareNamesAndPlaces: sent.spareNamesAndPlaces };
     this.repeats.remember({ scope: sentScope, texts: sent.texts, cleared });
     return recall.merge(cleared);
@@ -325,7 +321,7 @@ export class PiiRedactionModelService {
   }): Promise<(string | null)[] | null> {
     const admission = this.breakers.admit("single");
     if (admission === "refused") {
-      this.metrics.modelFellBack("breaker_open");
+      this.metrics.modelFellBack("breaker_open", { organizationId });
       this.log.info(
         { ...call, findings: 0, outcome: "breaker_open", durationMs: 0 },
         PII_REDACTION_MODEL_USAGE_MESSAGE,
@@ -354,7 +350,7 @@ export class PiiRedactionModelService {
     } catch (error) {
       const outcome = failureOutcomeOf(error);
       this.breakers.settle({ kind: "single", admission, unavailable: outcome !== "error" });
-      this.metrics.modelFellBack(outcome);
+      this.metrics.modelFellBack(outcome, { organizationId });
       this.log.warn(
         {
           ...call,
@@ -393,7 +389,7 @@ export class PiiRedactionModelService {
       outcome: Exclude<PiiRedactionModelUsage["outcome"], "ok" | "held">,
       durationMs = 0,
     ) => {
-      this.metrics.modelFellBack(outcome);
+      this.metrics.modelFellBack(outcome, { organizationId });
       this.log.info(
         { ...call, findings: 0, outcome, durationMs, calls: calls.length },
         PII_REDACTION_MODEL_USAGE_MESSAGE,
@@ -423,7 +419,7 @@ export class PiiRedactionModelService {
     if (outcome.kind === "failed") {
       const unavailable = outcome.reason !== "error" || late.unavailable;
       this.breakers.settle({ kind: "split", admission, unavailable });
-      this.metrics.modelFellBack(outcome.reason);
+      this.metrics.modelFellBack(outcome.reason, { organizationId });
       this.log.warn(
         {
           ...call,

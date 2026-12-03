@@ -25,7 +25,9 @@ import { CliDeviceApproveService } from "./cli-device-approve.service.ts";
 import type { CliDeviceDirectory } from "./cli-device-directory.service.ts";
 import { CliDeviceExchangeService } from "./cli-device-exchange.service.ts";
 import { CliDeviceKeysService } from "./cli-device-keys.service.ts";
-import { CliDeviceRotationService, type CliRotatedSession } from "./cli-device-rotation.service.ts";
+import type { CliRotatedSession } from "./cli-device-login-rotation.service.ts";
+import { CliDeviceLoginService } from "./cli-device-login.service.ts";
+import { CliDeviceRotationService } from "./cli-device-rotation.service.ts";
 import {
   DEVICE_CODE_TTL_SECONDS,
   MIN_POLL_INTERVAL_SECONDS,
@@ -41,6 +43,15 @@ function refused(error: string, description: string, status: number): CliDeviceF
     httpStatus: status,
   });
 }
+
+/** One row a login leaves in one organization's audit log; a key row names its key. */
+export type CliLoginAuditEntry = Readonly<{
+  organizationId: string;
+  userId: string;
+  action: "auth.cli_login.approved" | "auth.cli_login.started" | "auth.cli_login.ended";
+  details: Readonly<Record<string, string | boolean>>;
+  apiKeyId?: string;
+}>;
 
 /** Who is signed in, as this process resolves a browser session. */
 export type CliBrowserSession = Readonly<{
@@ -82,7 +93,11 @@ export interface CliDeviceFlowCollaborators {
     | "revokeCliLoginKeyForLogout"
     | "revokeCliSessionKey"
     | "extendCliLoginKeyExpiry"
+    | "revokeCliLoginKeysForDevice"
+    | "findById"
   >;
+  /** Appends to an organization's audit log: a login's approval and end, per organization. */
+  audit: (entry: CliLoginAuditEntry) => Promise<void>;
   /** Resolves or creates the caller's personal workspace. */
   ensurePersonalWorkspace: (input: {
     organizationId: string;
@@ -111,10 +126,11 @@ export class CliDeviceFlowService {
     this.#flow = flow;
     this.#approvals = CliDeviceApprovalService.create({ sessions: flow.sessions });
     const keys = CliDeviceKeysService.create({ flow });
-    this.#exchange = CliDeviceExchangeService.create({ flow, keys });
-    this.#rotation = CliDeviceRotationService.create({ flow });
+    const logins = CliDeviceLoginService.create({ flow, keys });
+    this.#exchange = CliDeviceExchangeService.create({ flow, keys, logins });
+    this.#rotation = CliDeviceRotationService.create({ flow, logins });
     this.#access = CliDeviceAccessService.create({ flow });
-    this.#approve = CliDeviceApproveService.create({ flow, keys });
+    this.#approve = CliDeviceApproveService.create({ flow, keys, logins });
   }
 
   static create({
@@ -212,6 +228,8 @@ async function startDeviceFlow({
     credentialType: parsed.data.credential_type,
     management: parsed.data.management,
     client: parsed.data.client,
+    multiOrganization:
+      parsed.data.multi_organization && parsed.data.credential_type === "device_session",
   });
   const verificationUri = verificationUriOf(flow);
 
@@ -270,6 +288,8 @@ async function lookupDeviceFlow({
     management: record.management === true,
     // The known app connecting a project, which the approval page names; null for the CLI.
     client: record.client ?? null,
+    // A CLI that keeps one key per organization: the page offers every organization (ADR-212).
+    multi_organization: record.multi_organization === true,
   });
 }
 

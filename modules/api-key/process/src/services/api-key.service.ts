@@ -354,6 +354,7 @@ export class ApiKeyService {
     sessionStartedAtMs?: number;
     maxSessionDurationDays?: number;
     refreshWindowMs?: number;
+    followsOwner?: boolean;
   }): Promise<{ token: string; apiKeyId: string; scope: CliKeyScopeSummary }> {
     return this.cli.mintCliLoginKey(input);
   }

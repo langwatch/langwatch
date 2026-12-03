@@ -38,6 +38,7 @@ Anything else staff-access needs belongs to another module and is reached throug
 | `auth`               | `AuthApi`              | [auth](../auth/README.md)                             |
 | `billing`            | `BillingApi`           | [billing](../../enterprise/modules/billing/README.md) |
 | `codingAgents`       | `CodingAgentApi`       | [coding-agent](../coding-agent/README.md)             |
+| `dataPrivacy`        | `DataPrivacyApi`       | [data-privacy](../data-privacy/README.md)             |
 | `dataRetention`      | `DataRetentionApi`     | [data-retention](../data-retention/README.md)         |
 | `datasets`           | `DatasetApi`           | [dataset](../dataset/README.md)                       |
 | `entitlements`       | `EntitlementApi`       | [entitlement](../entitlement/README.md)               |

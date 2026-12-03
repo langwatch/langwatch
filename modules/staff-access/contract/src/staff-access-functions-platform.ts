@@ -1,6 +1,6 @@
 /**
- * The platform ops functions (ADR-202): what each service runs, which upgrade steps fail, which
- * evaluators run across the platform, one organization's retention and the banned sign-up domains.
+ * The platform ops functions (ADR-202): releases, upgrade failures, evaluator use, PII redaction
+ * fallbacks, an org's retention and the banned sign-up domains.
  * Spec: modules/staff-access/specs/staff-access-functions-platform.feature
  */
 import { z } from "zod";
@@ -119,6 +119,88 @@ export const STAFF_ACCESS_PLATFORM_FUNCTIONS = {
         })
         .strict(),
     ),
+  }),
+  "evaluators.projects_by_type": entry({
+    title: "Each project that ran one evaluator type: kind, monitors, runs, plan, traces, members",
+    scope: "platform",
+    answers:
+      "Who runs an evaluator type and whether they still use it: each project with runs in the " +
+      "range, its organization, how it runs it, its plan, its traces and its members' sessions.",
+    input: z
+      .object({
+        evaluatorType: z
+          .string()
+          .min(1)
+          .max(100)
+          .regex(/^[a-z0-9_.-]+(\/[a-z0-9_.-]+)*$/i),
+        ...rangeInput,
+        ...pageInput,
+      })
+      .strict(),
+    output: staffAccessPageSchema(
+      z
+        .object({
+          /** Null, with the organization's facts, when the project no longer exists. */
+          organizationId: z.string().nullable(),
+          projectId: z.string(),
+          /** How the project ran it: from a monitor, a guardrail, an experiment, or the API. */
+          kinds: z.array(z.enum(["monitor", "guardrail", "experiment", "api"])),
+          /** False when 20 or more evaluators ran the type: `kinds` may then miss one. */
+          kindsComplete: z.boolean(),
+          /** The project's monitors of this type, and how many of them are on. */
+          monitors: z.number().int(),
+          enabledMonitors: z.number().int(),
+          runs: z.number().int(),
+          errors: z.number().int(),
+          lastRunAt: isoTime,
+          plan: z.string().nullable(),
+          paid: z.boolean().nullable(),
+          traces: z.number().int(),
+          lastTraceAt: isoTime.nullable(),
+          members: z.number().int().nullable(),
+          /** Members with a browser session at or after `since`, `until` not applied. */
+          membersActiveSince: z.number().int().nullable(),
+        })
+        .strict(),
+    ),
+  }),
+  "pii.redaction_fallbacks": entry({
+    title: "Strict PII redaction fallbacks to Presidio per day and reason, beside model batches",
+    scope: "platform",
+    answers:
+      "How often batches routed to the PII redaction model fell back to Presidio, why, on " +
+      "which days and for which organizations. Days are UTC; organizations page with the input.",
+    input: z.object({ ...rangeInput, ...pageInput }).strict(),
+    output: z
+      .object({
+        fallbacks: z.number().int(),
+        modelBatches: z.number().int(),
+        organizationsAffected: z.number().int(),
+        days: staffAccessPageSchema(
+          z
+            .object({
+              day: isoTime,
+              /** Batches the model answered, or held from an earlier answer. */
+              modelBatches: z.number().int(),
+              fallbacks: z.number().int(),
+              fallbacksByReason: countsByCode,
+              /** Organizations with at least one fallback that day. */
+              organizations: z.number().int(),
+            })
+            .strict(),
+        ),
+        organizations: staffAccessPageSchema(
+          z
+            .object({
+              organizationId: z.string(),
+              fallbacks: z.number().int(),
+              fallbacksByReason: countsByCode,
+              modelBatches: z.number().int(),
+            })
+            .strict(),
+        ),
+      })
+      .strict(),
   }),
   "signup.banned_domains": entry({
     title: "The sign-up email domains operators banned, with who, when and how",

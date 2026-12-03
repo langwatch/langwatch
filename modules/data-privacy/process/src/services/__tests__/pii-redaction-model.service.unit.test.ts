@@ -252,6 +252,7 @@ function setup({
 
   const fallbacks: PiiRedactionModelFallbackReason[] = [];
   const held: number[] = [];
+  const clearedBatches: string[] = [];
   const usage: { level: "info" | "warn"; fields: PiiRedactionModelUsage; message: string }[] = [];
   const priced: PiiRedactionSpendPricedEventData[] = [];
   const spend = PiiRedactionSpendService.create({
@@ -284,6 +285,7 @@ function setup({
         modelFellBack: (reason) => fallbacks.push(reason),
         modelRepeatsHeld: (texts) => held.push(texts),
         evaluationFailed: () => {},
+        modelCleared: ({ outcome }) => clearedBatches.push(outcome),
       },
       log: {
         info: (fields, message) =>
@@ -321,6 +323,7 @@ function setup({
     sent,
     fallbacks,
     held,
+    clearedBatches,
     usage,
     priced,
   };
@@ -408,7 +411,7 @@ describe("PiiRedactionModelService", () => {
 
     /** @scenario "A long text sent again is cleared from the first answer, not sent to the model again" */
     it("leaves one usage line per span, naming and counting the texts it held", async () => {
-      const { analysis, memoryModel, held, usage } = setup();
+      const { analysis, memoryModel, held, clearedBatches, usage } = setup();
       memoryModel.answerWith(answered(prompt, "call <PERSON>"));
       await analysis.clearPresidio(batch("call Ana"));
       memoryModel.answerWith(answered("ask <PERSON>"));
@@ -424,6 +427,7 @@ describe("PiiRedactionModelService", () => {
       ]);
       expect(usage[2]?.fields).toMatchObject({ characters: prompt.length, durationMs: 0 });
       expect(held).toEqual([0, 1, 1]);
+      expect(clearedBatches).toEqual(["ok", "ok", "held"]);
     });
 
     /** @scenario "A held text is reused only in the same scope and for ten minutes" */

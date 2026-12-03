@@ -158,6 +158,7 @@ function analysisOver({
         modelFellBack: (reason) => seen.fallbacks.push(reason),
         modelRepeatsHeld: () => {},
         evaluationFailed: () => {},
+        modelCleared: () => {},
       },
       log: {
         info: (fields) => seen.usage.push(fields as PiiRedactionModelUsage),
