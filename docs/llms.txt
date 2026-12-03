@@ -741,7 +741,7 @@ For agents: if anything in these docs is wrong, confusing, or fails when you try
 - [Data and telemetry: every outbound connection](https://langwatch.ai/docs/self-hosting/data-and-telemetry.md): Every connection a self-hosted install can open to LangWatch and to third parties, what each one carries, and the switch that stops it
 - [Usage report dictionary: every field an install sends](https://langwatch.ai/docs/self-hosting/usage-report-dictionary.md): The fields of the daily usage report, their category, their window, why each is collected, and what is never collected. Generated from the dictionary the install reports from.
 - [Hybrid Setup](https://langwatch.ai/docs/hybrid-setup/overview.md): Use LangWatch Cloud with your own data plane, keep full data ownership while using LangWatch's managed control plane.
-- [Dashboards on your own ClickHouse (hybrid install)](https://langwatch.ai/docs/hybrid-setup/dashboards.md): Set up the read-only ClickHouse user that dashboards use in a hybrid install, and check that it only sees your projects
+- [Dashboards on your own ClickHouse (hybrid install)](https://langwatch.ai/docs/hybrid-setup/dashboards.md): Run dashboards on your own ClickHouse in a hybrid install, set up together with the LangWatch team
 - [Checkup](https://langwatch.ai/docs/self-hosting/checkup.md): Check that a self-hosted install is wired correctly, and see what it sends to LangWatch
 - [Troubleshooting & FAQ](https://langwatch.ai/docs/self-hosting/troubleshooting.md): Common issues and solutions for LangWatch self-hosting
 

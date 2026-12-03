@@ -8665,9 +8665,24 @@ importers:
       '@langwatch/clickhouse-migrations':
         specifier: workspace:*
         version: link:../../../packages/clickhouse-migrations
+      '@langwatch/evaluator-process':
+        specifier: workspace:*
+        version: link:../../evaluator/process
+      '@langwatch/monitor-process':
+        specifier: workspace:*
+        version: link:../../monitor/process
       '@langwatch/test-harness':
         specifier: workspace:*
         version: link:../../../packages/test-harness
+      '@opentelemetry/api':
+        specifier: 'catalog:'
+        version: 1.9.1
+      '@opentelemetry/sdk-trace-base':
+        specifier: 'catalog:'
+        version: 2.10.0(@opentelemetry/api@1.9.1)
+      '@opentelemetry/sdk-trace-node':
+        specifier: 'catalog:'
+        version: 2.10.0(@opentelemetry/api@1.9.1)
       typescript:
         specifier: 'catalog:'
         version: 7.0.2(patch_hash=3d59b42edf9ca773087e214683a851a88d7f0a6bcdda81663de148b9878822c2)
@@ -12091,6 +12106,9 @@ importers:
       '@langwatch/clickhouse-client':
         specifier: workspace:*
         version: link:../../../packages/clickhouse-client
+      '@langwatch/evaluator-process':
+        specifier: workspace:*
+        version: link:../../evaluator/process
       '@langwatch/process-stores':
         specifier: workspace:*
         version: link:../../../packages/process-stores

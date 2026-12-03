@@ -1564,6 +1564,31 @@ describe("a board with the organization's library released", () => {
       expect(rememberScopeMock).not.toHaveBeenCalled();
     });
 
+    /** @scenario "A Coding agents board stored in my personal project opens in Coding agents" */
+    it("draws Coding agents and leaves the project in view for a board in my personal project", async () => {
+      open({
+        homeProduct: "me",
+        scope: "PRIVATE",
+        project: { id: "project_personal", slug: "personal-ada-abc123" },
+      });
+
+      expect(screen.getByRole("button", { name: "Switch product" })).toHaveTextContent(
+        "Coding agents",
+      );
+      expect(screen.getByTestId("page-body")).toBeInTheDocument();
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      expect(rememberScopeMock).not.toHaveBeenCalled();
+    });
+
+    /** @scenario "A Coding agents board stored in my personal project opens in Coding agents" */
+    it("draws Coding agents for a board moved there from a project", () => {
+      open({ homeProduct: "me", scope: "PRIVATE", project: supportBot });
+
+      expect(screen.getByRole("button", { name: "Switch product" })).toHaveTextContent(
+        "Coding agents",
+      );
+    });
+
     /** @scenario "A board only its project lists switches the app to that project" */
     it("leaves the project in view when its owner is already in view", () => {
       open({
