@@ -23,6 +23,7 @@ on:
       - "sdks/go/**"
       - "infra/clickhouse-serverless/**"
       - "packages/handled-error/**"
+      - "packages/architecture-enforcer/src/tools/check-feature-parity.ts"
       - "modules/*/process/src/*.module.ts"
       - "enterprise/modules/*/process/src/*.module.ts"
       - "modules/*/process/src/migrations/*.ts"
@@ -117,6 +118,8 @@ jobs:
               - 'sdks/go/**'
               - 'infra/clickhouse-serverless/**'
               - 'packages/handled-error/**'
+              # tools/featureparity keeps a Go copy of this file's lists and tests that they match.
+              - 'packages/architecture-enforcer/src/tools/check-feature-parity.ts'
               - '*/go.mod'
               - '*/go.sum'
               - '.golangci.yml'
