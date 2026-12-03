@@ -5,35 +5,44 @@
  * held by a sleep, so the check answers 202 until it ends. Spec: specs/clickhouse/boot-wait.feature
  */
 import { type ClickHouseClient, createClient } from "@clickhouse/client";
+import { startTestClickHouseEndpoints } from "@langwatch/clickhouse-client/testing";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import { waitForClickHouse } from "../goose.migration-runner.ts";
 
-const BASE_URL = process.env.LANGWATCH_TEST_CLICKHOUSE_URL;
 const RUN = `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
 const USER = `lw_boot_busy_${RUN}`;
 const PASSWORD = `pw_${RUN}`;
 
+let baseUrl: string;
+
 function userUrl(): string {
-  const url = new URL(BASE_URL ?? "");
+  const url = new URL(baseUrl);
   url.username = USER;
   url.password = PASSWORD;
   url.pathname = "/default";
   return url.toString();
 }
 
-describe.skipIf(!BASE_URL)("the migrations' connection check on a busy ClickHouse", () => {
+describe("the migrations' connection check on a busy ClickHouse", () => {
   let root: ClickHouseClient;
   let holder: ClickHouseClient;
 
   beforeAll(async () => {
-    root = createClient({ url: BASE_URL });
+    const [endpoint] = await startTestClickHouseEndpoints({
+      suite: "boot-wait-busy",
+      names: ["shared"],
+      environment: process.env,
+    });
+    if (!endpoint) throw new Error("no ClickHouse endpoint started");
+    baseUrl = endpoint.url;
+    root = createClient({ url: baseUrl });
     await root.command({
       query: `CREATE USER ${USER} IDENTIFIED WITH plaintext_password BY '${PASSWORD}'
         SETTINGS max_concurrent_queries_for_user = 1`,
     });
     holder = createClient({ url: userUrl() });
-  });
+  }, 180_000);
 
   afterAll(async () => {
     await holder?.close();
