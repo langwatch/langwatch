@@ -58,7 +58,7 @@ describe("given the PII redaction outcome tally", () => {
     /** @scenario "Each routed batch is tallied per day, organization and outcome" */
     it("holds 1 ok and 1 timeout in ACME's row for the day once flushed", async () => {
       const { tally, metrics } = setup();
-      metrics.modelRepeatsHeld(0, { organizationId: ACME, outcome: "ok" });
+      metrics.modelCleared({ organizationId: ACME, outcome: "ok" });
       metrics.modelFellBack("timeout", { organizationId: ACME });
 
       await tally.flush();
@@ -75,7 +75,7 @@ describe("given the PII redaction outcome tally", () => {
     it("adds 100 ok to ACME's row in one write", async () => {
       const { repository, tally, metrics } = setup();
       for (let batch = 0; batch < 100; batch++) {
-        metrics.modelRepeatsHeld(0, { organizationId: ACME, outcome: "ok" });
+        metrics.modelCleared({ organizationId: ACME, outcome: "ok" });
       }
 
       await tally.flush();

@@ -74,7 +74,10 @@ export type PiiRedactionModelUsage = Readonly<{
 const USAGE_MESSAGE = "PII redaction model call";
 
 /** What the service counts: its fallbacks to Presidio and the texts it did not send again. */
-type ModelMetrics = Pick<PiiAnalysisMetricsOtelService, "modelFellBack" | "modelRepeatsHeld">;
+type ModelMetrics = Pick<
+  PiiAnalysisMetricsOtelService,
+  "modelFellBack" | "modelRepeatsHeld" | "modelCleared"
+>;
 
 /**
  * Whether this process sends routed batches to the model. Closed: every batch tries it. Open:
@@ -227,7 +230,8 @@ export class PiiRedactionModelService {
     const held = input.texts.length - sent.texts.length || undefined;
     if (sent.texts.length === 0) {
       // Every text is held: priced as the batch, with no call of ours to cost.
-      this.metrics.modelRepeatsHeld(input.texts.length, { organizationId, outcome: "held" });
+      this.metrics.modelRepeatsHeld(input.texts.length);
+      this.metrics.modelCleared({ organizationId, outcome: "held" });
       this.log.info({ ...call, held, findings: 0, outcome: "held", durationMs: 0 }, USAGE_MESSAGE);
       await this.spend.record({
         organizationId,
@@ -248,7 +252,8 @@ export class PiiRedactionModelService {
       call: { ...call, texts: sent.texts.length, characters: batchCharactersOf(sent.texts), held },
     });
     if (!cleared || cleared.length !== sent.texts.length) return null;
-    this.metrics.modelRepeatsHeld(held ?? 0, { organizationId, outcome: "ok" });
+    this.metrics.modelRepeatsHeld(input.texts.length - sent.texts.length);
+    this.metrics.modelCleared({ organizationId, outcome: "ok" });
     const sentScope = { ...scope, spareNamesAndPlaces: sent.spareNamesAndPlaces };
     this.repeats.remember({ scope: sentScope, texts: sent.texts, cleared });
     return recall.merge(cleared);

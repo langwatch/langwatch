@@ -31,8 +31,8 @@ const EVALUATOR_TYPE_BY_METHOD: Readonly<Record<PiiAnalysisMethod, string>> = {
   pii_redaction_model: PII_REDACTION_MODEL_EVALUATOR_TYPE,
 };
 
-/** A span the model cleared, answered now ("ok") or wholly from earlier answers ("held"). */
-type ClearedSpan = Readonly<{ organizationId: string; outcome: "ok" | "held" }>;
+/** A batch the model cleared, answered now ("ok") or wholly from earlier answers ("held"). */
+type ClearedBatch = Readonly<{ organizationId: string; outcome: "ok" | "held" }>;
 
 /** Why a batch routed to the PII redaction model went to Presidio instead. */
 export type PiiRedactionModelFallbackReason =
@@ -54,7 +54,7 @@ export class PiiAnalysisMetricsOtelService {
   static create(
     input: { outcomes?: Pick<PiiRedactionOutcomeTallyService, "record"> } = {},
   ): PiiAnalysisMetricsOtelService {
-    const metrics = new PiiAnalysisMetricsOtelService({
+    const series = {
       checks: counter({
         name: PII_CHECKS_METRIC_NAME,
         description: "Number of PII checks for the given method",
@@ -76,9 +76,8 @@ export class PiiAnalysisMetricsOtelService {
         description:
           "Texts the PII redaction model cleared from an earlier answer, in a cleared span",
       }),
-    });
-    metrics.#outcomes = input.outcomes;
-    return metrics;
+    };
+    return new PiiAnalysisMetricsOtelService(series, input.outcomes);
   }
 
   private constructor(
@@ -89,6 +88,7 @@ export class PiiAnalysisMetricsOtelService {
       modelFallbacks: CounterHandle;
       modelRepeatsHeld: CounterHandle;
     },
+    private readonly outcomes: Pick<PiiRedactionOutcomeTallyService, "record"> | undefined,
   ) {}
 
   analysisCalled(method: string): void {
@@ -106,14 +106,16 @@ export class PiiAnalysisMetricsOtelService {
   /** With its organization, a fallback is also tallied for staff to read per day. */
   modelFellBack(reason: PiiRedactionModelFallbackReason, scope?: { organizationId: string }): void {
     this.series.modelFallbacks.inc({ reason });
-    if (scope) this.#outcomes?.record({ organizationId: scope.organizationId, outcome: reason });
+    if (scope) this.outcomes?.record({ organizationId: scope.organizationId, outcome: reason });
   }
 
   /** A span that held none adds nothing, so every cleared span may report its count. */
-  modelRepeatsHeld(texts: number, cleared?: ClearedSpan): void {
+  modelRepeatsHeld(texts: number): void {
     if (texts > 0) this.series.modelRepeatsHeld.inc({}, texts);
-    if (cleared) this.#outcomes?.record(cleared);
   }
 
-  #outcomes: Pick<PiiRedactionOutcomeTallyService, "record"> | undefined;
+  /** A batch the model cleared, tallied for staff to read per day beside the fallbacks. */
+  modelCleared(batch: ClearedBatch): void {
+    this.outcomes?.record(batch);
+  }
 }
