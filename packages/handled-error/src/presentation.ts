@@ -2772,6 +2772,10 @@ const presentations = {
     describe: () =>
       "A lease never bans a domain an account in a shared or paying organization uses.",
   },
+  staff_lease_target_failed: {
+    title: "This target was not changed",
+    describe: () => "The change failed for this target only. Try it again in a new call.",
+  },
   staff_suspend_subject_mismatch: {
     title: "This approval suspends someone else",
     describe: () =>

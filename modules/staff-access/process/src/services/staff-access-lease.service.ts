@@ -67,6 +67,8 @@ const BAN = {
 } as const;
 
 const RECENT_SIGNUPS_READ = 500;
+/** Organizations shown per account in `signups.recent`; the page total counts the rest. */
+const ORGANIZATIONS_SHOWN = 10;
 const DEFAULT_SINCE_HOURS = 24;
 const NEWEST_FIRST_BASE = 10 ** 15;
 
@@ -203,7 +205,12 @@ export class StaffAccessLeaseService {
         email: account.email,
         createdAt: isoOfMs(account.createdAt.getTime()),
         deactivated: account.deactivatedAt !== null,
-        organizations: read.organizations,
+        organizations: {
+          items: read.organizations.slice(0, ORGANIZATIONS_SHOWN),
+          total: read.organizations.length,
+          truncated: read.organizations.length > ORGANIZATIONS_SHOWN,
+          nextCursor: null,
+        },
         leaseRefusal: read.verdict === LEASE_ALLOWED ? null : read.verdict,
       });
     }

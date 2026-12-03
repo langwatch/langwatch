@@ -239,6 +239,7 @@ export const STAFF_ACCESS_PLATFORM_FUNCTIONS = {
     title: "Accounts created in the last hours, with their organizations and what a lease may do",
     scope: "platform",
     lease: true,
+    signupIdentity: true,
     answers:
       "Which new accounts a lease may suspend: each with its email, creation time, organizations " +
       "and the lease's refusal code, null when a lease may act on it (ADR-219). It reads the " +
@@ -258,7 +259,8 @@ export const STAFF_ACCESS_PLATFORM_FUNCTIONS = {
           email: z.string().nullable(),
           createdAt: isoTime,
           deactivated: z.boolean(),
-          organizations: z.array(
+          /** The first 10 organizations; total counts them all. */
+          organizations: staffAccessPageSchema(
             z
               .object({
                 organizationId: z.string(),

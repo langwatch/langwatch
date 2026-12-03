@@ -82,6 +82,8 @@
    last 1 to 48 hours, newest first, each with its email, creation time, organizations (name and
    other enabled members) and the guard's answer (null when a lease may suspend it). `ops:lease`
    reaches `signups.recent`, `signup.banned_domains` and `users.find`, and no other function.
+   It is the one registry function declared `signupIdentity`, the only output allowed an email
+   and an organization name; each account's organizations are a page of the first 10.
 10. **CLI.** `langwatch ops access request --scope ops:lease --duration 4h --reason <text>`
     asks for the lease and, with `--wait`, keeps its token in the ops session file.
     `langwatch ops suspend <ids>` and `langwatch ops ban-domain <domains>` use a live lease from
