@@ -31,4 +31,6 @@ export interface TraceTopicClusteringPage {
   returnedCount: number;
   /** Each returned trace's own OccurredAt, so its topic assignment folds at the trace's time. */
   occurredAtMsByTraceId: Record<string, number>;
+  /** Traces whose stored label names a topic that no longer exists, by which side is missing. */
+  danglingByTraceId: Record<string, { topic: boolean; subtopic: boolean }>;
 }

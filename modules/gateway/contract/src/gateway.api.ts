@@ -70,6 +70,7 @@ import type { GatewayInternalSpendCommandRecord } from "./gateway-internal.schem
 import type {
   GatewayAuthorizedKeyCaller,
   GatewayAuthorizedVirtualKeyCaller,
+  GatewayCredentialRequester,
   GatewayKeyCaller,
   GatewayVirtualKeyCaller,
   gatewayRequestCredentialSchema,
@@ -165,6 +166,8 @@ export type GatewayVirtualKeyCreateCommand = Readonly<{
   purpose?: "USER" | "LANGY" | "CONNECT";
   /** Also park the secret under a one-time reveal id, for a reader other than this caller. */
   revealOnce?: boolean;
+  /** The API key and person the create came in as; absent records the principal alone (ADR-210). */
+  requestedBy?: GatewayCredentialRequester;
 }>;
 
 /** Editing a key: an absent field is left alone, null clears it. */
@@ -550,6 +553,8 @@ export type GatewayChangeWait = { outcome: "moved"; head: bigint } | { outcome: 
 
 export interface GatewayInternalProtocol {
   findVirtualKeyBySecret(secret: string): Promise<GatewayPresentedVirtualKey | null>;
+  /** Whether the person a key descends from is in standing in its organisation (ADR-210). */
+  getPersonStanding(input: { organizationId: string; userId: string }): Promise<boolean>;
   /** Resolves an `lwl_` token by the facts licensing wrote onto its managed key. */
   resolveLicenseToken(input: {
     token: string;
