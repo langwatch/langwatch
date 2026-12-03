@@ -66,7 +66,31 @@ describe("originGuarded", () => {
       expect(response.status).toBe(200);
       expect(warn).toHaveBeenCalledOnce();
       expect(JSON.stringify(warn.mock.calls)).not.toContain("not-the-secret");
-      expect(warn.mock.calls[0]?.[0]).toEqual({ verdict: "wrong", mode: "log" });
+      expect(warn.mock.calls[0]?.[0]).toMatchObject({ verdict: "wrong", mode: "log" });
+    });
+
+    /** @scenario "A refused or flagged request is logged with who it says it came from" */
+    it("logs the Worker zone, ray id, path and user agent, and no query or secret", async () => {
+      const { url, warn } = await serve("log");
+      await fetch(`${url}?token=hunter2`, {
+        headers: { "cf-worker": "evil.example", "cf-ray": "8a1b2c3d4e5f-AMS", "user-agent": "probe/1" },
+      });
+      expect(warn.mock.calls[0]?.[0]).toEqual({
+        verdict: "missing",
+        mode: "log",
+        path: "/api/health",
+        userAgent: "probe/1",
+        cfWorker: "evil.example",
+        cfRay: "8a1b2c3d4e5f-AMS",
+      });
+      expect(JSON.stringify(warn.mock.calls)).not.toContain("hunter2");
+    });
+
+    it("bounds and cleans what the caller chose", async () => {
+      const { url, warn } = await serve("log");
+      await fetch(url, { headers: { "cf-worker": "a".repeat(500), "user-agent": "x\ty" } });
+      const logged = warn.mock.calls[0]?.[0] as { cfWorker: string; userAgent: string };
+      expect([logged.cfWorker.length, logged.userAgent]).toEqual([200, "x y"]);
     });
   });
 

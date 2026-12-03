@@ -31,7 +31,10 @@ export function originGuarded(options: {
 
     if (verdict === "missing" || verdict === "wrong") {
       recordOriginCheck({ verdict, mode: check.mode === "enforce" ? "enforce" : "log" });
-      logger.warn({ verdict, mode: check.mode }, "a request lacked a valid origin header");
+      logger.warn(
+        { verdict, mode: check.mode, ...whoItSaysItIs(request) },
+        "a request lacked a valid origin header",
+      );
     }
 
     if (!refuse) return listener(request, response);
@@ -39,5 +42,33 @@ export function originGuarded(options: {
     response.statusCode = 403;
     response.setHeader("content-length", "0");
     response.end();
+  };
+}
+
+/** What a caller chose to say, bounded and stripped of control characters. */
+function said(value: string | string[] | undefined): string | undefined {
+  if (value === undefined) return void 0;
+  const text = Array.isArray(value) ? value.join(",") : value;
+
+  const clean = Array.from(text, (char) => {
+    const code = char.charCodeAt(0);
+    return code < 32 || code === 127 ? " " : char;
+  });
+
+  return clean.slice(0, 200).join("");
+}
+
+/**
+ * Enough to report a caller to Cloudflare: the zone a Worker call names (cf-worker), the ray id,
+ * the path without its query, and the user agent. Never the origin header.
+ */
+function whoItSaysItIs(request: IncomingMessage) {
+  const path = (request.url ?? "").split("?")[0] ?? "";
+
+  return {
+    path: said(path),
+    userAgent: said(request.headers["user-agent"]),
+    cfWorker: said(request.headers["cf-worker"]),
+    cfRay: said(request.headers["cf-ray"]),
   };
 }

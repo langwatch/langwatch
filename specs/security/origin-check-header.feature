@@ -72,3 +72,13 @@ Feature: An optional origin check header
       Given ORIGIN_AUTH_EXEMPT_ADDRESSES holds a hostname
       When the process reads its configuration
       Then it refuses to start
+
+  Rule: A flagged request says who it claims to be
+
+    @unit
+    Scenario: A refused or flagged request is logged with who it says it came from
+      Given the mode is log or enforce
+      When a request without a valid header carries cf-worker, cf-ray and a user agent
+      Then the log line holds the Worker zone name, the ray id, the path without its query and the user agent
+      And it holds neither the origin header nor the secret
+      And each value is cut to 200 characters with control characters replaced
