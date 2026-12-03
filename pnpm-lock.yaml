@@ -2567,6 +2567,9 @@ importers:
       '@langwatch/langy-contract':
         specifier: workspace:*
         version: link:../../modules/langy/contract
+      '@langwatch/log-contract':
+        specifier: workspace:*
+        version: link:../../modules/log/contract
       '@langwatch/module':
         specifier: workspace:*
         version: link:../../packages/module
@@ -8606,6 +8609,9 @@ importers:
       '@langwatch/ksuid':
         specifier: workspace:*
         version: link:../../../packages/ksuid
+      '@langwatch/log-contract':
+        specifier: workspace:*
+        version: link:../../log/contract
       '@langwatch/model-provider-contract':
         specifier: workspace:*
         version: link:../../model-provider/contract
