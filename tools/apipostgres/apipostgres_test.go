@@ -58,7 +58,7 @@ func TestSelectOnTheRepositoryPicksTheCredentialStandingSuite(t *testing.T) {
 	picked, err := Select(filepath.Join(root, "apps", "api", "src", "__tests__"))
 
 	require.NoError(t, err)
-	assert.Contains(t, picked, "credential-standing.integration.test.ts")
+	assert.Contains(t, picked, "credential-standing-removal.integration.test.ts")
 }
 
 func TestTallyCountsThePassedTestsOfEachFile(t *testing.T) {

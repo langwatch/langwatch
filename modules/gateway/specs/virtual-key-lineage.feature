@@ -59,7 +59,7 @@ Feature: A virtual key records its lineage and stops with its person
     When it is presented to resolve-key
     Then it resolves and no standing is asked
 
-  @unit
+  @unit @integration
   Scenario: A virtual key create asks the organisation again inside its write
     Given an organisation that stops standing after a create has passed its first check
     When the create reaches its write

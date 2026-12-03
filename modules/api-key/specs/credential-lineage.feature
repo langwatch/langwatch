@@ -62,7 +62,7 @@ Feature: An API key records its lineage and stops with its person
     When a platform operator's approved staff access key is minted there
     Then the key is written
 
-  @unit
+  @unit @integration
   Scenario: A project provisioned in a suspended organisation is not written
     Given an organisation where no member is in standing
     When a key provisions a project there through the projects API
