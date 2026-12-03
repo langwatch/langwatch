@@ -257,6 +257,19 @@ describe("explainHandledError", () => {
     });
 
     /** @scenario "meta is read only where the client knows its shape" */
+    it("names a retention plan's numeric maximum, and falls back without it", () => {
+      const named = explainHandledError(
+        shape({ code: "data_retention_length_above_plan_maximum", meta: { maximumDays: 371 } }),
+      );
+      const bare = explainHandledError(
+        shape({ code: "data_retention_length_above_plan_maximum", meta: {} }),
+      );
+
+      expect(named.description).toContain("371 days");
+      expect(bare.description).toContain("Pick a shorter retention length");
+    });
+
+    /** @scenario "meta is read only where the client knows its shape" */
     it("ignores meta of the wrong type rather than rendering it", () => {
       const { description } = explainHandledError(
         shape({ code: "filter_field_unknown", meta: { field: { nope: 1 } } }),

@@ -21,6 +21,7 @@ export class TopicClusteringManualRunService {
     // instead of appending a fresh topics_recorded chain on every re-run.
     const runId = `manual-task-${nowInstant().epochMilliseconds}`;
     let page = 1;
+    let topicsRecorded = false;
     let searchAfter: TopicClusteringPageOutcome["nextSearchAfter"];
     do {
       const outcome = await this.runner.runClusteringPage({
@@ -28,7 +29,9 @@ export class TopicClusteringManualRunService {
         searchAfter: searchAfter ?? null,
         runId,
         page,
+        topicsRecorded,
       });
+      topicsRecorded ||= outcome.topicsCount > 0;
       logger.info(
         {
           mode: outcome.mode,

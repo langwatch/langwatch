@@ -85,5 +85,6 @@ export function tracePage(count: number, now = Date.now()): TraceTopicClustering
     occurredAtMsByTraceId: Object.fromEntries(
       traces.map((trace, i) => [trace.trace_id, now - i * 1000]),
     ),
+    danglingByTraceId: {},
   };
 }
