@@ -6,10 +6,12 @@ import type { EvaluatorApi } from "@langwatch/evaluator-contract";
  * whole trace (tool calls and results included), every other evaluator keeps
  * the trace's own fields. Spec: specs/evaluators/judges-read-tool-evidence.feature
  */
+import type { ProjectApi } from "@langwatch/project-contract";
 import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import type { Trace } from "@langwatch/trace-contract";
 import { describe, expect, it } from "vitest";
 
+import { notKeptMonitorJudgments } from "../../../../__tests__/support/instant-eval-monitor.fixtures.ts";
 import type { LangevalsEvaluatorService } from "../../../evaluators/services/langevals-evaluator.service.ts";
 import {
   EvaluationExecutionService,
@@ -76,6 +78,8 @@ function buildService() {
     },
     decisionModels: { resolveDecisionModel: async () => ({ kind: "langwatch" }) },
     judgeRouting: { isRouted: async () => false, isHostedOff: async () => false },
+    monitorJudgments: notKeptMonitorJudgments(),
+    projects: createApiFixture<ProjectApi>({ findOrganizationId: async () => "organization-1" }),
     installEnvironment: {},
     privacy: createApiFixture<DataPrivacyApi>(),
   };
