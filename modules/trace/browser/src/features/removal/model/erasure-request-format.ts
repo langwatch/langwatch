@@ -9,7 +9,14 @@ import {
   type TraceErasureStatus,
 } from "@langwatch/trace-contract";
 
-import { formatDayTime, requestLabel, tracesCount } from "./removal-copy.ts";
+import {
+  BILLING_LINE_PAGE,
+  formatDayTime,
+  KEPT_AFTER_DELETION_LINE,
+  RECORD_KEEPS_LINE,
+  requestLabel,
+  tracesCount,
+} from "./removal-copy.ts";
 
 export type ErasureStatus = TraceErasureStatus;
 export type ErasureRow = ErasureRequestRow;
@@ -119,7 +126,14 @@ export function recordFields({ detail }: { detail: ErasureDetail }): [string, st
   ];
 }
 
-/** One record as CSV: its key values, then its timeline. */
+/** What is kept after the deletion, as the record and both of its downloads end. */
+export const RECORD_NOTES: readonly string[] = [
+  RECORD_KEEPS_LINE,
+  BILLING_LINE_PAGE,
+  KEPT_AFTER_DELETION_LINE,
+];
+
+/** One record as CSV: its key values, its timeline, then what is kept. */
 export function recordCsv({ detail }: { detail: ErasureDetail }): string {
   return csv([
     ["Field", "Value"],
@@ -130,6 +144,9 @@ export function recordCsv({ detail }: { detail: ErasureDetail }): string {
       formatDayTime({ at: entry.at }),
       describeTimelineEntry({ entry, detail }),
     ]),
+    [],
+    ["Kept after the deletion"],
+    ...RECORD_NOTES.map((note) => [note]),
   ]);
 }
 
@@ -145,10 +162,11 @@ const ERASURE_OWNER_LABELS: Readonly<Record<string, string>> = {
   annotation: "annotations",
   "data-retention": "pinned traces",
   automation: "trigger history",
-  gateway: "gateway sessions",
+  gateway: "gateway sessions and spend details",
   governance: "governance events",
   scenario: "simulation runs",
   experiment: "experiment results",
+  webhook: "webhook deliveries",
 };
 
 export function erasureOwnerLabel(owner: string): string {

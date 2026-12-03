@@ -230,6 +230,7 @@ import {
 import { GatewayRealtimeSessionSweepService } from "../features/realtime-session/services/gateway-realtime-session-sweep.service.ts";
 import type { GatewayRealtimeSessionCollaborators } from "../features/realtime-session/services/gateway-realtime-session.service.ts";
 import { FixedGatewaySettlementPolicyService } from "../features/spend/services/fixed-gateway-settlement-policy.service.ts";
+import { GatewayErasedSpendService } from "../features/spend/services/gateway-erased-spend.service.ts";
 import { GatewayInstantEvalJudgeSpendService } from "../features/spend/services/gateway-instant-eval-judge-spend.service.ts";
 import { GatewayPiiRedactionSpendService } from "../features/spend/services/gateway-pii-redaction-spend.service.ts";
 import { GatewaySpendDebitService } from "../features/spend/services/gateway-spend-debit.service.ts";
@@ -763,6 +764,7 @@ type GatewaySpendPipelineParts = Readonly<{
   foldCache: GatewaySpendFoldCacheRepository;
   /** Absent without the ClickHouse budget ledger, the only store a debit lands in. */
   debits: GatewaySpendDebitService | undefined;
+  erasedSpend: GatewayErasedSpendService;
 }>;
 
 type GatewaySpendDefinition = StaticPipelineDefinition<
@@ -1257,6 +1259,23 @@ export class GatewayModule implements GatewayApi, GatewayInternalDoorApi, Gatewa
     // `LW_SPEND_SETTLEMENT_GRACE_MS` string, so the reconciliation door and the
     // sweeper carry one answer. `setup.config` is undefined only in a test stub.
     const graceMs = settlementGraceMs(setup.config?.spendSettlementGraceMs);
+    const spendDebits = controlPlane.budgetSpend
+      ? GatewaySpendDebitService.create({
+          budgets: controlPlane.budgetDecisions,
+          spend: controlPlane.budgetSpend,
+          dedupe: GatewayBudgetChangeDedupeService.create(repositories.budgetChangeDedupe),
+          changes: controlPlane.changeEvents,
+          crossings: GatewayBudgetCrossingService.create({
+            budgets: controlPlane.budgetDecisions,
+            spend: controlPlane.budgetSpend,
+            facts: governanceEvents,
+          }),
+        })
+      : void 0;
+    const erasedSpend = GatewayErasedSpendService.create({
+      traces: setup.dependencies.traces,
+      debits: spendDebits,
+    });
     const connectUpstream = GatewayConnectUpstreamService.create({
       repository: repositories.connectUpstream,
       licensing: setup.dependencies.licensing,
@@ -1269,6 +1288,7 @@ export class GatewayModule implements GatewayApi, GatewayInternalDoorApi, Gatewa
     const realtimeSessions: GatewayRealtimeSessionCollaborators = {
       sessions: repositories.realtimeSessions,
       spendRating: spend.rating,
+      erasedSpend,
       // The senders `connectSpend` fills once the pipeline registers, read at call time.
       spendConfirmation: {
         confirmSpend: async (data) => {
@@ -1379,19 +1399,8 @@ export class GatewayModule implements GatewayApi, GatewayInternalDoorApi, Gatewa
         openAdmissions: controlPlane.openAdmissions,
         settlementGraceMs: graceMs,
         foldCache: repositories.spendFoldCache,
-        debits: controlPlane.budgetSpend
-          ? GatewaySpendDebitService.create({
-              budgets: controlPlane.budgetDecisions,
-              spend: controlPlane.budgetSpend,
-              dedupe: GatewayBudgetChangeDedupeService.create(repositories.budgetChangeDedupe),
-              changes: controlPlane.changeEvents,
-              crossings: GatewayBudgetCrossingService.create({
-                budgets: controlPlane.budgetDecisions,
-                spend: controlPlane.budgetSpend,
-                facts: governanceEvents,
-              }),
-            })
-          : void 0,
+        debits: spendDebits,
+        erasedSpend,
       },
       spend: {
         spendScope: repositories.spendScope,
@@ -1539,10 +1548,11 @@ export class GatewayModule implements GatewayApi, GatewayInternalDoorApi, Gatewa
       });
     }
     if (!parts) throw this.spendStoreUnavailable();
-    const { openAdmissions, foldCache, debits } = parts;
+    const { openAdmissions, foldCache, debits, erasedSpend } = parts;
     const processing = EventingGatewaySpendAdapter.create({
       spendEvents: parts.ledger,
       cacheStore: (inner) => foldCache.cached(inner),
+      erasedSpend,
       gatewayDebits: debits
         ? {
             name: GATEWAY_DEBITS_PROCESS_NAME,

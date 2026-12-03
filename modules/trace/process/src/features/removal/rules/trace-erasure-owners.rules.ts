@@ -52,6 +52,10 @@ import {
   SCENARIO_TRACE_ROWS_ERASED_EVENT_TYPE,
 } from "@langwatch/scenario-contract";
 import type { TraceErasureOwner } from "@langwatch/trace-contract";
+import {
+  WEBHOOK_TRACE_ROWS_ERASE_FAILED_EVENT_TYPE,
+  WEBHOOK_TRACE_ROWS_ERASED_EVENT_TYPE,
+} from "@langwatch/webhook-contract";
 
 /** Owners trace reports for itself: its own tables, and Stored Object through its API. */
 type DirectTraceErasureOwner = "trace" | "stored-object";
@@ -106,6 +110,10 @@ export const TRACE_ERASURE_OWNER_FACTS: Readonly<
   gateway: {
     erased: GATEWAY_TRACE_ROWS_ERASED_EVENT_TYPE,
     failed: GATEWAY_TRACE_ROWS_ERASE_FAILED_EVENT_TYPE,
+  },
+  webhook: {
+    erased: WEBHOOK_TRACE_ROWS_ERASED_EVENT_TYPE,
+    failed: WEBHOOK_TRACE_ROWS_ERASE_FAILED_EVENT_TYPE,
   },
 };
 

@@ -14,6 +14,12 @@ export const BILLING_LINE_ONE =
 export const BILLING_LINE_PAGE =
   "Deleted traces stay on your usage and invoice. They were billed when they arrived.";
 
+/** What a GDPR deletion leaves, said on the page, on the record and in both of its downloads. */
+export const KEPT_AFTER_DELETION_LINE =
+  "If you set a budget per end user, the user ID stays in that budget: in its running total, in its alerts, and in the list of requests charged to it (request ID, model, token counts, amount and time). None of these holds trace content. A queued budget update can also hold the ID for up to 30 days, or until someone handles it if it failed for good.";
+export const RECORD_KEEPS_LINE =
+  "This record keeps the user ID, counts and times. It holds no trace content.";
+
 export const MEMBER_REMOVE_LINE = "Only project admins can remove traces.";
 export const MEMBER_RESTORE_LINE = "Only project admins can restore it.";
 

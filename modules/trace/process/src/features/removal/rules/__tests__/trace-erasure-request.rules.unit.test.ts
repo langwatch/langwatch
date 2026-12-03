@@ -7,8 +7,11 @@ import { createTenantId, EventUtils } from "@langwatch/eventing";
 import {
   TRACE_ERASURE_COMPLETED_EVENT_TYPE,
   TRACE_ERASURE_ERASING_STARTED_EVENT_TYPE,
+  TRACE_ERASURE_MARKING_FAILED_EVENT_TYPE,
+  TRACE_ERASURE_MARKING_FINISHED_EVENT_TYPE,
   TRACE_ERASURE_OWNERS,
   TRACE_ERASURE_REQUESTED_EVENT_TYPE,
+  TRACE_ERASURE_RETRIED_EVENT_TYPE,
   TRACE_ERASURE_TRACES_ERASED_EVENT_TYPE,
   TRACE_ERASURE_TRACES_MARKED_EVENT_TYPE,
 } from "@langwatch/trace-contract";
@@ -22,6 +25,7 @@ import {
 import {
   applyErasureRequestEvent,
   erasureProgressPercent,
+  failedMarkings,
   initialErasureRequestState,
   isErasureComplete,
   type TraceErasureRequestState,
@@ -202,5 +206,87 @@ describe("given the record of a request for a user ID", () => {
       reference: "DSR-2291",
     });
     expect(JSON.stringify(state)).not.toMatch(/input|output|span/i);
+  });
+});
+
+describe("given a person's traces marked page by page, in two projects", () => {
+  const page = (projectId: string, index: number, traceIds: string[]) =>
+    event(TRACE_ERASURE_TRACES_MARKED_EVENT_TYPE, {
+      requestId: REQUEST,
+      organizationId: "organization-1",
+      projectId,
+      requestedByUserId: "user-ana",
+      traceIds,
+      chunk: { index },
+      forUserId: "cust_8812",
+    });
+  const finished = (projectId: string, chunkCount: number) =>
+    event(TRACE_ERASURE_MARKING_FINISHED_EVENT_TYPE, { requestId: REQUEST, projectId, chunkCount });
+  const kindsOf = (state: TraceErasureRequestState) => state.timeline.map((entry) => entry.kind);
+
+  describe("when the first page is erased while the next is still being marked", () => {
+    /** @scenario The erasure moves through its statuses in order */
+    it("stays marked until every project is, then logs the statuses in order", () => {
+      const firstPageErased = [
+        requested,
+        page("support-agent", 0, ["t1", "t2"]),
+        started("support-agent"),
+        erased("support-agent", 0, 2),
+        finished("triage", 0),
+      ];
+      const marking = fold(firstPageErased);
+      expect(marking.status).toBe("marked");
+      expect(kindsOf(marking)).toEqual(["requested"]);
+
+      const allMarked = fold([
+        ...firstPageErased,
+        page("support-agent", 1, ["t3", "t4"]),
+        finished("support-agent", 2),
+      ]);
+      expect(allMarked.status).toBe("erasing");
+      expect(allMarked.traceCount).toBe(4);
+      expect(kindsOf(allMarked)).toEqual([
+        "requested",
+        "marked",
+        "erasing_started",
+        "project_erased",
+      ]);
+      const times = allMarked.timeline.map((entry) => entry.at);
+      expect(times).toEqual(times.toSorted((a, b) => a - b));
+    });
+  });
+
+  describe("when marking one project gives up", () => {
+    /** @scenario Marking that keeps failing reads Failed, and Retry marks the rest */
+    it("reads failed where it stopped, and marked again once retried", () => {
+      const stopped = fold([
+        requested,
+        page("support-agent", 0, ["t1"]),
+        started("support-agent"),
+        event(TRACE_ERASURE_MARKING_FAILED_EVENT_TYPE, {
+          requestId: REQUEST,
+          projectId: "support-agent",
+          nextChunkIndex: 1,
+          afterTraceId: "t1",
+          reason: "ClickHouse refused the read",
+        }),
+      ]);
+      expect(stopped.status).toBe("failed");
+      const cursor = { projectId: "support-agent", nextChunkIndex: 1, afterTraceId: "t1" };
+      expect(failedMarkings({ progress: stopped.progress })).toEqual([cursor]);
+
+      const retried = applyErasureRequestEvent(
+        stopped,
+        event(TRACE_ERASURE_RETRIED_EVENT_TYPE, {
+          requestId: REQUEST,
+          retriedByUserId: "user-ana",
+          retry: 1,
+          chunks: [],
+          markings: [cursor],
+        }),
+      );
+      expect(retried.status).toBe("marked");
+      expect(failedMarkings({ progress: retried.progress })).toEqual([]);
+    });
   });
 });

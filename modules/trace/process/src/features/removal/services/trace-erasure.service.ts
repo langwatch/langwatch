@@ -46,7 +46,7 @@ type TraceErasureServiceDeps = {
   recovery: Pick<TraceErasureRecoveryService, "retryFailedChunks">;
 };
 
-type PermittedProject = { id: string; name: string };
+type PermittedProject = { id: string; name: string; isPersonal: boolean };
 
 type ErasureFiling = Omit<RequestTraceErasureCommandData, "tenantId" | "requestId">;
 
@@ -54,7 +54,7 @@ type ErasureFiling = Omit<RequestTraceErasureCommandData, "tenantId" | "requestI
  * GDPR erasure requests (ADR-217). Filing records the request, with the marks of selected traces;
  * the worker marks a person's page by page. A mark hides its traces and each owner then erases its
  * rows. Organization reads and filings keep only the projects where the caller holds
- * `traces:delete`, and refuse when none is left.
+ * `traces:delete`, and refuse when no shared one is left: everyone administers their own workspace.
  */
 export class TraceErasureService {
   private constructor(private readonly deps: TraceErasureServiceDeps) {}
@@ -110,7 +110,7 @@ export class TraceErasureService {
     userId: string;
     callerUserId: string;
   }): Promise<TracesByUser> {
-    const projects = await this.permittedProjects({ organizationId, callerUserId });
+    const projects = await this.administeredProjects({ organizationId, callerUserId });
     const counts = await this.deps.removals.countByUserId({
       tenantIds: projects.map((project) => project.id),
       userId,
@@ -118,11 +118,15 @@ export class TraceErasureService {
     const byProject = new Map(counts.map((count) => [count.tenantId, count]));
     const firsts = counts.flatMap((count) => count.firstOccurredAt ?? []);
     const lasts = counts.flatMap((count) => count.lastOccurredAt ?? []);
+    // A personal workspace shows only when it holds the person's traces: there is one per member.
+    const listed = projects.filter(
+      (project) => !project.isPersonal || (byProject.get(project.id)?.count ?? 0) > 0,
+    );
     return {
       total: counts.reduce((sum, count) => sum + count.count, 0),
       firstOccurredAt: firsts.length === 0 ? null : Math.min(...firsts),
       lastOccurredAt: lasts.length === 0 ? null : Math.max(...lasts),
-      projects: projects.map((project) => ({
+      projects: listed.map((project) => ({
         projectId: project.id,
         projectName: project.name,
         count: byProject.get(project.id)?.count ?? 0,
@@ -143,7 +147,7 @@ export class TraceErasureService {
     reference?: string | undefined;
     callerUserId: string;
   }): Promise<TraceErasureFiled> {
-    const permitted = await this.permittedProjects({ organizationId, callerUserId });
+    const permitted = await this.administeredProjects({ organizationId, callerUserId });
     const named = projectIds === undefined ? null : new Set(projectIds);
     const kept = permitted.filter((project) => named === null || named.has(project.id));
     if (kept.length === 0) throw new TraceRemovalForbiddenError();
@@ -174,7 +178,7 @@ export class TraceErasureService {
     organizationId: string;
     callerUserId: string;
   }): Promise<ErasureRequestList> {
-    const permitted = await this.permittedProjects({ organizationId, callerUserId });
+    const permitted = await this.administeredProjects({ organizationId, callerUserId });
     const permittedIds = new Set(permitted.map((project) => project.id));
     const records = await this.deps.requests.findByOrganization({
       organizationId,
@@ -231,6 +235,16 @@ export class TraceErasureService {
     return record;
   }
 
+  /** The permitted projects, personal workspaces included, of a caller who administers a shared one. */
+  private async administeredProjects(input: {
+    organizationId: string;
+    callerUserId: string;
+  }): Promise<PermittedProject[]> {
+    const permitted = await this.permittedProjects(input);
+    if (permitted.every((project) => project.isPersonal)) throw new TraceRemovalForbiddenError();
+    return permitted;
+  }
+
   /** The organization's live projects where the caller holds `traces:delete`; refuses when none. */
   private async permittedProjects({
     organizationId,
@@ -257,7 +271,7 @@ export class TraceErasureService {
     });
     const permitted = inOrganization
       .filter((project) => decision.projects.get(project.id) === true)
-      .map((project) => ({ id: project.id, name: project.name }));
+      .map(({ id, name, isPersonal }) => ({ id, name, isPersonal }));
     if (permitted.length === 0) throw new TraceRemovalForbiddenError();
     return permitted;
   }

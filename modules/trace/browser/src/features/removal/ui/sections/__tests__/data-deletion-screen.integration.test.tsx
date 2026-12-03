@@ -8,7 +8,8 @@ import { renderWithDesignSystem } from "@langwatch/design-system/testing";
 import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import { erasureRequestListSchema } from "@langwatch/trace-contract";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { cleanup, screen } from "@testing-library/react";
+import { cleanup, screen, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { httpLink } from "@trpc/client";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import "@testing-library/jest-dom/vitest";
@@ -16,11 +17,12 @@ import "@testing-library/jest-dom/vitest";
 import { traceApi } from "../../../../../behavior/trace-api.ts";
 import { type TraceHostApi, TraceHostProvider } from "../../../../../behavior/trace-host.ts";
 import { traceRemovalApi } from "../../../behavior/trace-removal-api.ts";
-import { BILLING_LINE_PAGE } from "../../../model/removal-copy.ts";
+import { BILLING_LINE_PAGE, KEPT_AFTER_DELETION_LINE } from "../../../model/removal-copy.ts";
 import DataDeletionScreen from "../data-deletion.screen.tsx";
 
 const TRPC_URL = "http://ui.test/api/trpc";
 const LIST = "traceRemoval.listErasureRequests";
+const DETAIL = "traceRemoval.getErasureRequest";
 const SCOPE_GRAPH = "organization.getScopeGraph";
 
 const REQUESTS = erasureRequestListSchema.parse({
@@ -69,6 +71,7 @@ function server({ list }: { list: () => Response | Promise<Response> }) {
   const calls: { path: string; input: unknown }[] = [];
   const answers: Record<string, () => Response | Promise<Response>> = {
     [LIST]: list,
+    [DETAIL]: () => answered({ ...REQUESTS.requests[0], timeline: [] }),
     [SCOPE_GRAPH]: () => answered(ORGANIZATIONS),
   };
   const fetch: typeof globalThis.fetch = async (request) => {
@@ -82,20 +85,25 @@ function server({ list }: { list: () => Response | Promise<Response> }) {
   return { calls, links: [httpLink({ url: TRPC_URL, fetch })] };
 }
 
-function hostFor({
-  canRemove,
-  organizationRole = "MEMBER",
-}: {
+type Reader = {
   canRemove: boolean;
   organizationRole?: "ADMIN" | "MEMBER";
-}): TraceHostApi {
+  /** The request whose record the address opens. */
+  openRequestId?: string;
+};
+
+function hostFor({ canRemove, organizationRole = "MEMBER", openRequestId }: Reader): TraceHostApi {
   return createApiFixture<TraceHostApi>(
     {
       hasPermission: (permission: string) => (permission === "traces:delete" ? canRemove : true),
       organizationRole: () => organizationRole,
       isLoading: () => false,
       organization: () => ({ id: "org-acme", name: "ACME" }),
-      route: () => ({ params: {}, query: {}, pathname: "/settings/data-deletion" }),
+      route: () => ({
+        params: {},
+        query: openRequestId ? { request: openRequestId } : {},
+        pathname: "/settings/data-deletion",
+      }),
       setQuery: vi.fn(),
     },
     "TraceHostApi fixture",
@@ -105,9 +113,7 @@ function hostFor({
 function renderPage({
   list = () => answered(REQUESTS),
   ...reader
-}: {
-  canRemove: boolean;
-  organizationRole?: "ADMIN" | "MEMBER";
+}: Reader & {
   list?: () => Response | Promise<Response>;
 }) {
   const { calls, links } = server({ list });
@@ -129,7 +135,10 @@ function renderPage({
   return { calls };
 }
 
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  vi.restoreAllMocks();
+});
 
 describe("given Ana, an admin, opens Settings, Data deletion", () => {
   it("offers to find a person's traces across all projects, and lists the requests", async () => {
@@ -151,6 +160,36 @@ describe("given Ana, an admin, opens Settings, Data deletion", () => {
     renderPage({ canRemove: true });
 
     expect(await screen.findByText(BILLING_LINE_PAGE)).toBeInTheDocument();
+  });
+});
+
+describe("given a deletion leaves the user ID in a budget per end user", () => {
+  /** @scenario "The page, the record and its downloads say what a deletion keeps" */
+  it("says so on the page, on the record, in the CSV and in the PDF", async () => {
+    const saved: Blob[] = [];
+    const printed: string[] = [];
+    Object.assign(URL, {
+      createObjectURL: (blob: Blob) => `blob:${saved.push(blob)}`,
+      revokeObjectURL: () => void 0,
+    });
+    vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => void 0);
+    vi.spyOn(window, "open").mockReturnValue({
+      document: { write: (html: string) => void printed.push(html), close: () => void 0 },
+      focus: () => void 0,
+      print: () => void 0,
+    } as unknown as Window);
+    renderPage({ canRemove: true, openRequestId: REQUESTS.requests[0]?.id ?? "" });
+
+    expect(await screen.findByTestId("removal-kept-line")).toHaveTextContent(
+      KEPT_AFTER_DELETION_LINE,
+    );
+    const note = within(await screen.findByTestId("erasure-kept-note"));
+    expect(note.getByText(KEPT_AFTER_DELETION_LINE)).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "CSV" }));
+    expect(await saved[0]?.text()).toContain(KEPT_AFTER_DELETION_LINE);
+    await userEvent.click(screen.getByRole("button", { name: "Download PDF" }));
+    const pdf = new DOMParser().parseFromString(printed.join(""), "text/html");
+    expect(pdf.body.textContent).toContain(KEPT_AFTER_DELETION_LINE);
   });
 });
 

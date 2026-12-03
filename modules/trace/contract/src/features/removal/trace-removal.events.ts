@@ -31,6 +31,7 @@ export const TRACE_ERASURE_OWNERS = [
   "data-retention",
   "automation",
   "gateway",
+  "webhook",
 ] as const;
 export type TraceErasureOwner = (typeof TRACE_ERASURE_OWNERS)[number];
 

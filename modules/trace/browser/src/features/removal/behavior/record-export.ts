@@ -5,6 +5,7 @@
 import {
   describeTimelineEntry,
   type ErasureDetail,
+  RECORD_NOTES,
   recordFields,
 } from "../model/erasure-request-format.ts";
 import { formatDayTime, requestLabel } from "../model/removal-copy.ts";
@@ -38,6 +39,7 @@ export function printRecord({ detail }: { detail: ErasureDetail }) {
         `<li><time>${escapeHtml(formatDayTime({ at: entry.at }))}</time> ${escapeHtml(describeTimelineEntry({ entry, detail }))}</li>`,
     )
     .join("");
+  const notes = RECORD_NOTES.map((note) => `<p>${escapeHtml(note)}</p>`).join("");
   const page = window.open("", "_blank", "noopener=no,width=800,height=900");
   if (!page) return;
   page.document.write(
@@ -46,7 +48,7 @@ export function printRecord({ detail }: { detail: ErasureDetail }) {
       "th{text-align:left;padding:4px 16px 4px 0;opacity:.7;font-weight:500}td{padding:4px 0}" +
       "ol{padding-left:18px}li{margin:6px 0}time{opacity:.7;margin-right:8px}p{opacity:.7}</style>" +
       `</head><body><h1>${escapeHtml(title)}</h1><table>${fields}</table><h2>Timeline</h2>` +
-      `<ol>${timeline}</ol><p>The record keeps the user ID, counts and times. No trace content is kept.</p>` +
+      `<ol>${timeline}</ol><h2>Kept after the deletion</h2>${notes}` +
       "</body></html>",
   );
   page.document.close();

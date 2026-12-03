@@ -24,8 +24,6 @@ export class MemoryGatewayRealtimeSessionRepository extends GatewayRealtimeSessi
 
   readonly rows = new Map<string, GatewayRealtimeSession>();
   readonly reports: GatewayRealtimeSessionReport[] = [];
-  /** Tombstones of sessions whose trace was erased; the sweep deletes them (ADR-217 §10). */
-  readonly erasurePending = new Set<string>();
 
   protected constructor(private readonly maxOpenSessions: Readonly<Record<string, number>>) {
     super();
@@ -47,8 +45,8 @@ export class MemoryGatewayRealtimeSessionRepository extends GatewayRealtimeSessi
         traceId: null,
         vendorCostRaw: null,
         endUserId: row.status === "OPEN" ? row.endUserId : null,
+        erasurePending: true,
       });
-      this.erasurePending.add(id);
       erased += 1;
     }
     return erased;
@@ -88,6 +86,7 @@ export class MemoryGatewayRealtimeSessionRepository extends GatewayRealtimeSessi
       lastReportAt: null,
       reportedCostNanoUsd: 0,
       reportCount: 0,
+      erasurePending: false,
       createdAt: now,
       updatedAt: now,
     });
@@ -126,7 +125,7 @@ export class MemoryGatewayRealtimeSessionRepository extends GatewayRealtimeSessi
       status: input.status,
       closedAt: now,
       closeReason: input.closeReason,
-      endUserId: this.erasurePending.has(row.id) ? null : row.endUserId,
+      endUserId: row.erasurePending ? null : row.endUserId,
       updatedAt: now,
     });
 
@@ -220,7 +219,7 @@ export class MemoryGatewayRealtimeSessionRepository extends GatewayRealtimeSessi
       closeReason: input.closeReason,
       vendorCostRaw:
         input.vendorCostRaw === undefined ? row.vendorCostRaw : toJson(input.vendorCostRaw),
-      endUserId: this.erasurePending.has(row.id) ? null : row.endUserId,
+      endUserId: row.erasurePending ? null : row.endUserId,
       updatedAt: nowInstant(),
     });
 
@@ -229,7 +228,7 @@ export class MemoryGatewayRealtimeSessionRepository extends GatewayRealtimeSessi
 
   async deleteErasedEndedBefore(input: { endedBefore: Instant; limit: number }): Promise<number> {
     const due = this.all()
-      .filter((row) => this.erasurePending.has(row.id))
+      .filter((row) => row.erasurePending)
       .filter(
         (row) =>
           (row.closedAt ?? row.mintedAt).epochMilliseconds < input.endedBefore.epochMilliseconds,
@@ -237,7 +236,6 @@ export class MemoryGatewayRealtimeSessionRepository extends GatewayRealtimeSessi
       .slice(0, input.limit);
     for (const row of due) {
       this.rows.delete(row.id);
-      this.erasurePending.delete(row.id);
     }
     return due.length;
   }
@@ -252,7 +250,7 @@ export class MemoryGatewayRealtimeSessionRepository extends GatewayRealtimeSessi
       .filter((row) => {
         const closedAt = row.closedAt?.epochMilliseconds;
         return (
-          this.erasurePending.has(row.id) &&
+          row.erasurePending &&
           closedAt !== undefined &&
           closedAt >= input.closedFrom.epochMilliseconds &&
           closedAt < input.closedBefore.epochMilliseconds &&
@@ -384,7 +382,7 @@ export class MemoryGatewayRealtimeSessionRepository extends GatewayRealtimeSessi
         status: "EXPIRED",
         closedAt: input.now,
         closeReason: input.closeReason,
-        endUserId: this.erasurePending.has(row.id) ? null : row.endUserId,
+        endUserId: row.erasurePending ? null : row.endUserId,
         updatedAt: nowInstant(),
       });
     }

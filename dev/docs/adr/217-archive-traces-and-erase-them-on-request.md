@@ -26,8 +26,15 @@ read fence (`{{tenantScope:<column>}}`, ADR-177), the analytics rollups, and Lan
    in to the screens does.
 3. **The marker is a read model, the fact is an event.** Archive, restore and an erasure request
    are events on trace's own pipelines. A trace-owned ClickHouse table `trace_removals`, keyed by
-   `(TenantId, TraceId)` and versioned by `UpdatedAt`, holds each trace's latest removal state. The
-   erasure request's status and timeline are folded into a trace-owned Postgres row.
+   `(TenantId, TraceId, State)` and versioned by `UpdatedAt`, holds each trace's latest archive,
+   restore and deletion. `deleted` is final: every read takes it first, so a restore handled after a
+   deletion changes nothing. An archive and a restore are ordered by the time the admin acted, so
+   Undo works before the archive reached storage. The erasure request's status and timeline are
+   folded into a trace-owned Postgres row.
+   Selected traces are marked in the same commit as their request. A person's traces are marked by
+   the worker, page by page, in one lane per project. A page that fails is tried again, then the
+   request reads Failed and Retry goes on from that page. The status reads Marked for deletion until
+   every page of every project is marked, although the first pages are erased meanwhile.
 4. **Hidden at the read side.** The fence's expansion of a trace-bearing marker (`OccurredAt`,
    `StartTime`, `ScheduledAt`) adds an anti-join on `trace_removals` for the fence's tenants, so
    every converted read honours removals without each repository knowing. Rollup tables carry no
@@ -39,8 +46,13 @@ read fence (`{{tenantScope:<column>}}`, ADR-177), the analytics rollups, and Lan
    only of the columns and attribute keys a chart groups by. Known limit: the check reads names, so it
    does not look inside the analytics builders' packed rows (`__latest`, `bucket`) or at which event
    attribute a lambda returns; our own builders write those, never a caller. LangWatch
-   SQL views over a trace id leave removed traces out; spend views keep every row and blank the
-   trace id. A view reads `trace_removals` only once its reader
+   SQL views over a trace id leave removed traces out. A view names its traces by the columns it
+   declares, and one that holds spend, or a session over several traces, keeps the row without the
+   removed ids. The `simulations` view leaves a run out as soon as one of its traces is removed,
+   because its columns hold text that no single trace answers for. Reads of log content carry the
+   anti-join themselves, on `CorrelationTraceId` and `WireTraceId` of `log_records`; a log that names
+   no trace stays. While the store of held-back charts is unreadable, a cached chart is served for at
+   most 10 seconds. A view reads `trace_removals` only once its reader
    holds SELECT on it; until then it keeps its old body, and the next pass (the same sql-mode run,
    the 5-minute reconvergence, a private server's next deploy) replaces it. Provisioning alters the
    reader and its profile in place and replaces its grants in one `GRANT ... WITH REPLACE OPTION`.
@@ -53,6 +65,9 @@ read fence (`{{tenantScope:<column>}}`, ADR-177), the analytics rollups, and Lan
    Evaluation also removes the offloaded inputs objects only those traces' runs name; an object
    another trace's run names is the same bytes and stays. Instant Eval's run events stay: they
    hold counts, a page cursor (a trace id) and the run's own statement, no trace content.
+   `governance_kpis` rows stay untouched: they hold spend and no content, and the view blanks the id.
+   The PII outcome table holds a day, an organization, an outcome and a count, so it has nothing to
+   erase. Evaluations reported over OpenTelemetry are ordinary runs carrying the trace id.
 6. **What the record keeps.** The user ID as typed, the projects, the trace count, who asked, when,
    the optional reference and each status change. No trace content. Archives go to the audit log
    only; the request history lists GDPR requests only.
@@ -102,15 +117,63 @@ run to rebuild. It holds run ids only, never a trace id or content, and expires 
 experiment retention; the erased and failed facts beside it never expire. It erases the
 verdicts first and the events naming the traces after them. A retry finds the runs in the event
 log until those events are gone, and by that record afterwards, so a run is still rebuilt when an
-attempt stopped between the erase and the rebuild. 13. **The rebuild runs in the aggregate's own queue slot.** After the erase the owner calls
-`OwnEventStore.rebuild`. Eventing queues one refold job per unkeyed fold under the aggregate's
-group key, so no live event folds at the same time. The job deletes the fold row and its Redis
-cache entry, folds again from the events left and writes the row, or leaves it deleted when none
-are left. Deleting first means no older row version keeps erased content until a merge. The
-call returns once the jobs ran, and only then does the owner record "erased". The fold's store
-needs `delete`; without it a rebuild with no events left is refused by name. A refold runs no
-projection subscriber. Waiting for the next live event instead was rejected: a finished session
-gets none, so its totals would stay wrong.
+attempt stopped between the erase and the rebuild.
+
+13. **The rebuild runs in the aggregate's own queue slot.** After the erase the owner calls
+    `OwnEventStore.rebuild`. Eventing queues one refold job per unkeyed fold under the aggregate's
+    group key, so no live event folds at the same time. The job deletes the fold row and its Redis
+    cache entry, folds again from the events left and writes the row, or leaves it deleted when none
+    are left. Deleting first means no older row version keeps erased content until a merge. The
+    call returns once the jobs ran, and only then does the owner record "erased". The fold's store
+    needs `delete`; without it a rebuild with no events left is refused by name. A refold runs no
+    projection subscriber. Waiting for the next live event instead was rejected: a finished session
+    gets none, so its totals would stay wrong.
+
+14. **Gateway keeps the spend and drops the person.** Gateway keeps its spend rows and their amounts,
+    because billing and budgets never go down. It clears the end user ID, labels and metadata on
+    them and deletes the events of those requests. It never rebuilds a spend row after an erase,
+    because the events can expire before the row. The spend row keeps the trace ID: it names a
+    trace that no longer exists, and a retry finds the rows by it. A voice call still open at the
+    erasure keeps its end user on its session row until it closes, only to debit that person's budget.
+    The spend it confirms after the erasure names no end user, labels or metadata, and the hourly
+    sweep remains as a second check.
+15. **Data that arrives after a deletion.** Gateway, evaluation and log ask trace which traces are
+    deleted forever (`findErasedTraceIds`) before they record and again before they store. Late spend
+    keeps its amounts and drops the end user, labels and metadata. Late evaluations and log records
+    are not kept. A process may believe for 30 seconds that a project has no erasure, so owners start
+    60 seconds after the mark and erase what was stored in between. A failed lookup admits the data,
+    as it does for late spans.
+16. **A budget per end user keeps the end user ID.** Three things hold it. The running total
+    (`gateway_budget_scope_totals`) holds the ID, amounts, token and request counts and the period.
+    The list of requests charged to the budget (`gateway_budget_ledger_events`) holds the ID with each
+    request's ID, model, provider, virtual key, status, token counts, amount, duration and time. The
+    budget's alerts hold the ID, the limit, the amount spent and the top model. None of them holds a
+    trace ID, trace content, names or metadata. A queued debit holds the ID for 24 hours once sent and
+    30 days once discarded. One that failed for good keeps it until someone delivers or discards it.
+    The deletion record, its downloads, the Data deletion page and the public docs say so.
+
+    They stay because the ID is part of the key that finds and sums the budget, and the total covers
+    all of the person's traces, not only the erased ones. The later change stores a keyed hash of the
+    ID instead. It has to find the person's budget from an incoming request, which carries the plain
+    ID, and to move the totals, requests and alerts stored under the plain ID without losing a debit.
+
+17. **Webhook is an owner too.** It clears the end user, labels and metadata from the deliveries it
+    keeps of the erased traces (request state, queued and sent batches, receivers' stored answers) and
+    deletes the delivery events. A delivery not sent yet still goes out with its amounts, without the
+    person. The process store has two rewrite methods for this, because a module may not write
+    eventing's tables. A delivery being sent makes the owner retry, and the events go last so a retry
+    still finds the requests. A budget alert's delivery holds an end user ID and no trace ID, so it is
+    not cleared. Webhook also asks trace before it keeps a delivery, so one that was still queued at the
+    erasure is sent without the person, and its stored state, queued rows and events are cleared then. Governance clears the person from the OCSF pushes it
+    keeps of the erased traces, and writes no OCSF event of a trace already deleted.
+18. **Simulation runs and coding-agent sessions follow their traces.** One is hidden when every trace
+    it names is archived or deleted. One that names no trace is never hidden. When only some of its
+    traces are removed, it stays listed without their turns, and text that cannot be tied to one
+    trace, such as a title, a verdict's reasoning or a call recording, is not shown. The filter is
+    applied when reading: stored rows do not change, so restoring an archived trace brings everything
+    back. A deletion is final. Usage, cost and pull-request totals ignore removals. A pull-request cost
+    row keeps the session's numbers and loses its title. A session row stores at most 50 trace IDs;
+    beyond that, `coding_agent_trace_sessions` decides whether any trace is left.
 
 ## Consequences
 
@@ -120,8 +183,8 @@ exact. For §9 each process probes a project that ingests once per 30 seconds wh
 'deleted' row, and remembers it once it holds one; only such a project then pays one primary-key
 lookup over `(TenantId, TraceId)` per batch of up to 100 spans. A lookup
 that fails admits the spans, which stay hidden by the fence, so ClickHouse never gates ingest. A
-trace erased under 30 seconds ago can still take a span on a process that probed just before. A
-trace's `trace_removals` row outlives an erasure so late-arriving spans of that trace stay
+trace erased under 30 seconds ago can still take a span on a process that probed just before; owners
+start 60 seconds after the mark, so they erase it too. A trace's `trace_removals` row outlives an erasure so late-arriving spans of that trace stay
 hidden. LangWatch SQL may list removed traces for up to 5 minutes after a release first grants its
 reader `trace_removals`. Once a trace is deleted forever, a grouped or filtered cost chart no longer
 counts its cost, so it sums lower than the ungrouped total, which the rollup keeps.
@@ -131,6 +194,13 @@ keeps totals for the newer ones only. Its row is missing for the moment between 
 
 Each marked chunk reads the payloads of the project's experiment run events once, from the chunk's
 floor on. A chunk marked without a floor reads them from the project's first one.
+
+A project's removals are never pruned. A TTL could bring an archived trace back when its retention is
+extended or a late span arrives, and a `deleted` row has to outlive the trace. A row holds ids and
+times only, about 17 bytes on disk. Measured over 2 million traces on a busy 12-core server, the
+anti-join added about 0.2 seconds to a read with 1,000 removed traces, 0.4 seconds and 37 MB with
+100,000, and 2 to 3 seconds and 290 MB with 1 million. A project that removes a million traces needs
+the removed ids kept beside the trace rows, which is a later change.
 
 ## References
 

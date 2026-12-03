@@ -1223,6 +1223,9 @@ importers:
       '@langwatch/test-harness':
         specifier: workspace:*
         version: link:../../packages/test-harness
+      '@langwatch/trace-contract':
+        specifier: workspace:*
+        version: link:../../modules/trace/contract
       '@langwatch/vitest-config':
         specifier: workspace:*
         version: link:../../packages/vitest-config
@@ -16993,6 +16996,9 @@ importers:
       '@langwatch/user-contract':
         specifier: workspace:*
         version: link:../../user/contract
+      '@langwatch/webhook-contract':
+        specifier: workspace:*
+        version: link:../../webhook/contract
       '@opentelemetry/api':
         specifier: 'catalog:'
         version: 1.9.1
@@ -17473,6 +17479,9 @@ importers:
       '@langwatch/time':
         specifier: workspace:*
         version: link:../../../packages/time
+      '@langwatch/trace-contract':
+        specifier: workspace:*
+        version: link:../../trace/contract
       '@langwatch/webhook-contract':
         specifier: workspace:*
         version: link:../contract
@@ -17495,6 +17504,9 @@ importers:
       '@langwatch/clickhouse-client':
         specifier: workspace:*
         version: link:../../../packages/clickhouse-client
+      '@langwatch/clickhouse-migrations':
+        specifier: workspace:*
+        version: link:../../../packages/clickhouse-migrations
       '@langwatch/test-harness':
         specifier: workspace:*
         version: link:../../../packages/test-harness

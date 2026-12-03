@@ -111,7 +111,7 @@ describe("given a request whose second chunk failed after its retries", () => {
       owner: "trace",
       detail: "ClickHouse refused the delete",
     });
-    expect(fold([...filed, erased(0), failed, failed]).timeline).toEqual(failedState.timeline);
+    expect(applyErasureRequestEvent(failedState, failed)).toEqual(failedState);
     expect(failedChunks({ progress: failedState.progress })).toEqual([
       {
         projectId: "support-agent",

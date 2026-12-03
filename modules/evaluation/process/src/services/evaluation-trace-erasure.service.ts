@@ -9,7 +9,10 @@ import {
 } from "@langwatch/trace-contract";
 
 import type { EvaluationInputRepository } from "../repositories/evaluation-input.repository.ts";
-import type { EvaluationRunRepository } from "../repositories/evaluation.repository.ts";
+import type {
+  EvaluationRunRepository,
+  TraceRunsErasure,
+} from "../repositories/evaluation.repository.ts";
 import { offloadedInputKeysOf } from "../rules/evaluation-input-object.rules.ts";
 
 /** The owner name trace waits for (TRACE_ERASURE_OWNERS). */
@@ -50,7 +53,7 @@ export class EvaluationTraceErasureService {
     if (!isMarkedForOwner({ marked, owner: EVALUATION_ERASURE_OWNER })) return;
     const { requestId, organizationId, projectId, traceIds, chunk } = marked;
     try {
-      await this.eraseRows({ tenantId: projectId, traceIds });
+      await this.eraseTraces({ tenantId: projectId, traceIds });
     } catch (error) {
       if (hasErasureAttemptsLeft({ deliveryAttempt })) throw error;
       logger.error(
@@ -77,20 +80,17 @@ export class EvaluationTraceErasureService {
     });
   }
 
-  /** The objects first: once the runs are gone, nothing names them for a retry to find. */
-  private async eraseRows({
-    tenantId,
-    traceIds,
-  }: {
-    tenantId: string;
-    traceIds: readonly string[];
-  }): Promise<void> {
+  /**
+   * The objects first: once the runs are gone, nothing names them for a retry to find.
+   * `evaluationIds` adds runs written just now, which a replica may not read back yet.
+   */
+  async eraseTraces({ tenantId, traceIds, evaluationIds }: TraceRunsErasure): Promise<void> {
     const objects = await this.deps.runs.findInputObjectsOnlyOfTraces({ tenantId, traceIds });
     for (const object of objects) {
       for (const key of offloadedInputKeysOf({ tenantId, ...object })) {
         await this.deps.inputs.remove({ tenantId, key });
       }
     }
-    await this.deps.runs.eraseTraces({ tenantId, traceIds });
+    await this.deps.runs.eraseTraces({ tenantId, traceIds, evaluationIds });
   }
 }

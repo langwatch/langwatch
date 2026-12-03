@@ -11,9 +11,9 @@ import { api } from "../../../../behavior/trace-api.ts";
 import { useTraceHost } from "../../../../behavior/trace-host.ts";
 import { traceRemovalApi } from "../../behavior/trace-removal-api.ts";
 import { useCanRemoveTraces } from "../../behavior/use-trace-removal.ts";
-import { BILLING_LINE_PAGE } from "../../model/removal-copy.ts";
+import { BILLING_LINE_PAGE, KEPT_AFTER_DELETION_LINE } from "../../model/removal-copy.ts";
 import { MemberLockedPanel } from "../blocks/member-locked-panel.tsx";
-import { BillingLine } from "../elements/billing-line.tsx";
+import { BillingLine, KeptLine } from "../elements/billing-line.tsx";
 import { ErasureRequestsSection } from "./erasure-requests-section.tsx";
 import { PersonErasureCard } from "./person-erasure-card.tsx";
 
@@ -89,7 +89,10 @@ function AdminView({
         {INTRO} Each request is recorded below with who asked, when, what and how many traces.
       </Text>
       <PersonErasureCard organizationId={organizationId} projects={projects} />
-      <BillingLine text={BILLING_LINE_PAGE} />
+      <VStack align="stretch" gap={2}>
+        <BillingLine text={BILLING_LINE_PAGE} />
+        <KeptLine text={KEPT_AFTER_DELETION_LINE} />
+      </VStack>
       <ErasureRequestsSection
         organizationId={organizationId}
         organizationName={organizationName}

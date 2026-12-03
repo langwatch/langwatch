@@ -48,6 +48,7 @@ import {
   traceErasureRetriedEventSchema,
   traceErasureTracesErasedEventSchema,
   traceErasureTracesMarkedEventSchema,
+  type TraceErasureEvent,
   traceRestoredEventSchema,
 } from "./trace-removal.events.ts";
 import {
@@ -63,6 +64,18 @@ const ERASE_MARKED_TRACE_MEDIA_SUBSCRIBER = "eraseMarkedTraceMedia";
 const MARK_PERSONS_TRACES_SUBSCRIBER = "markPersonsTraces";
 const COMPLETE_MARKED_REQUEST_SUBSCRIBER = "completeMarkedRequest";
 const NOTIFY_ERASURE_COMPLETED_SUBSCRIBER = "notifyErasureCompleted";
+
+/**
+ * The request's row skips an event accepted before the last one it folded, so every command of a
+ * request runs in one lane: owners finish at the same moment, and a skipped one never reaches Done.
+ */
+const IN_ORDER = { serializeByAggregate: true } as const;
+
+function markingLane(event: TraceErasureEvent): string {
+  const request = `${event.aggregateType}:${String(event.aggregateId)}`;
+  if (event.type !== traceErasureTracesMarkedEventSchema.shape.type.value) return request;
+  return `${request}:${event.data.projectId}`;
+}
 
 type TraceRemovalPipelineDeps = {
   store: TraceRemovalsStore;
@@ -131,15 +144,15 @@ function erasurePipeline({
       traceErasureMarkingFinishedEventSchema,
       traceErasureMarkingFailedEventSchema,
     ])
-    .withCommand("requestErasure", RequestTraceErasureCommand)
-    .withCommand("markTraces", MarkErasureTracesCommand)
-    .withCommand("recordErasingStarted", RecordErasingStartedCommand)
-    .withCommand("recordTracesErased", RecordTracesErasedCommand)
-    .withCommand("completeErasure", CompleteTraceErasureCommand)
-    .withCommand("recordErasureFailed", RecordErasureFailedCommand)
-    .withCommand("retryErasure", RetryTraceErasureCommand)
-    .withCommand("finishMarking", FinishErasureMarkingCommand)
-    .withCommand("recordMarkingFailed", RecordMarkingFailedCommand)
+    .withCommand("requestErasure", RequestTraceErasureCommand, IN_ORDER)
+    .withCommand("markTraces", MarkErasureTracesCommand, IN_ORDER)
+    .withCommand("recordErasingStarted", RecordErasingStartedCommand, IN_ORDER)
+    .withCommand("recordTracesErased", RecordTracesErasedCommand, IN_ORDER)
+    .withCommand("completeErasure", CompleteTraceErasureCommand, IN_ORDER)
+    .withCommand("recordErasureFailed", RecordErasureFailedCommand, IN_ORDER)
+    .withCommand("retryErasure", RetryTraceErasureCommand, IN_ORDER)
+    .withCommand("finishMarking", FinishErasureMarkingCommand, IN_ORDER)
+    .withCommand("recordMarkingFailed", RecordMarkingFailedCommand, IN_ORDER)
     .withClickHouseMapProjection(TraceErasureMarksMapProjection.create({ store }))
     .withPostgresProjection(traceErasureRequestProjection({ requests }))
     .withEventSubscriber(MARK_PERSONS_TRACES_SUBSCRIBER, {
@@ -163,6 +176,8 @@ function erasurePipeline({
           await marking.markRetried({ organizationId, retried: event.data, delivery });
         }
       },
+      // A lane per project, so one project's failing page never holds back the others' marking.
+      options: { groupKeyFn: markingLane },
     })
     .withEventSubscriber(COMPLETE_MARKED_REQUEST_SUBSCRIBER, {
       events: [traceErasureMarkingFinishedEventSchema.shape.type.value],

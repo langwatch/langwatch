@@ -17,11 +17,13 @@ import {
 import { nowInstant } from "@langwatch/time";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 
+import { ErasedTraces } from "../../__tests__/support/erased-traces.fixture.ts";
 import {
   GATEWAY_SPEND_AGGREGATE_TYPE,
   GATEWAY_SPEND_PIPELINE_NAME,
 } from "../../eventing/gateway-spend-commands.process.ts";
 import { EventingGatewaySpendAdapter } from "../../eventing/gateway-spend.pipeline.ts";
+import { GatewayErasedSpendService } from "../../features/spend/services/gateway-erased-spend.service.ts";
 import {
   type MigratedClickHouse,
   startMigratedGatewayClickHouse,
@@ -93,8 +95,12 @@ describe.skipIf(!enabled)("erasing the end user from gateway spend (real ClickHo
       retention,
     });
     const runtime = new EventSourcing({ eventStore: log });
+    const erasedTraces = new ErasedTraces();
     const pipeline = runtime.register(
-      EventingGatewaySpendAdapter.create({ spendEvents: spend }).buildProcessing(),
+      EventingGatewaySpendAdapter.create({
+        spendEvents: spend,
+        erasedSpend: GatewayErasedSpendService.create({ traces: erasedTraces.api }),
+      }).buildProcessing(),
     );
     const spendEvents = PipelineEventStore.create({
       pipeline: GATEWAY_SPEND_PIPELINE_NAME,
@@ -108,11 +114,14 @@ describe.skipIf(!enabled)("erasing the end user from gateway spend (real ClickHo
       { tenantId, requestId: "request-2", traceId: "trace-erased", endUserId: END_USER, at },
       { tenantId, requestId: "request-kept", traceId: "trace-kept", endUserId: END_USER, at },
     ];
-    for (const request of requests) {
+    const charge = async (request: SpendRequest) => {
       await pipeline.commands.admitSpend?.send(admission(request));
       await vi.waitFor(async () => expect(await statusOf(request)).toBe("admitted"), 20_000);
       await pipeline.commands.confirmSpend?.send(confirmation(request));
       await vi.waitFor(async () => expect(await statusOf(request)).toBe("confirmed"), 20_000);
+    };
+    for (const request of requests) {
+      await charge(request);
       await budgets.insertDebit([
         {
           tenantId,
@@ -151,6 +160,9 @@ describe.skipIf(!enabled)("erasing the end user from gateway spend (real ClickHo
       tenantId,
       spend,
       runtime,
+      chargeLate: () => charge({ ...requests[0]!, requestId: "request-late" }),
+      markDeleted: () =>
+        erasedTraces.deleteForever({ projectId: tenantId, traceId: "trace-erased" }),
       erase: () => service.eraseTraces({ tenantId, traceIds: ["trace-erased"] }),
       /** Every stored version of every row, merged or not, that names the person anywhere. */
       rowsNaming: async () => {
@@ -217,6 +229,22 @@ describe.skipIf(!enabled)("erasing the end user from gateway spend (real ClickHo
       expect(await gateway.eventsNaming()).toEqual(["request-kept"]);
       expect(await gateway.figures()).toEqual(before);
       expect((await gateway.personSpend()).requestCount).toBe(1);
+      await gateway.close();
+    }, 120_000);
+
+    /** @scenario A request that ends after its trace was deleted keeps its cost and not its end user */
+    it("stores a request that ends afterwards with its cost and without the person", async () => {
+      const gateway = await seeded();
+      gateway.markDeleted();
+      await gateway.erase();
+
+      await gateway.chargeLate();
+
+      expect(await gateway.rowsNaming()).toEqual(["request-kept"]);
+      expect(await gateway.eventsNaming()).toEqual(["request-kept"]);
+      expect((await gateway.figures()).byKey).toMatchObject([
+        { eventCount: 4, costNanoUsd: 4 * REQUEST_COST_NANO_USD },
+      ]);
       await gateway.close();
     }, 120_000);
 

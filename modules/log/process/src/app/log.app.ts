@@ -23,6 +23,7 @@ import type { LogTraceErasurePipeline } from "../eventing/log-trace-erasure.pipe
 import { LogProcessingAdapter, type LogProcessingPipeline } from "../eventing/log.pipeline.ts";
 import type { LogRepositories } from "../repositories/log.repositories.ts";
 import { CanonicalLogService } from "../services/canonical-log.service.ts";
+import { LogErasedTraceService } from "../services/log-erased-trace.service.ts";
 import { LogRequestCollectionService } from "../services/log-request-collection.service.ts";
 import { LogTraceErasureService } from "../services/log-trace-erasure.service.ts";
 import { OtlpLogReceiverService } from "../services/otlp-log-receiver.service.ts";
@@ -69,8 +70,12 @@ export class LogModule implements LogApiContract {
   static create({ dependencies, repositories, config }: LogSetup): LogModule {
     const repository = repositories.logRecords;
     const service = CanonicalLogService.create({ redaction: dependencies.dataPrivacy });
+    const erasedTraces = LogErasedTraceService.create({ traces: dependencies.traces });
+    const traceErasure = LogTraceErasureService.create({ rows: repository });
     const pipeline = LogProcessingAdapter.create({
       repository,
+      erasedTraces,
+      erasure: traceErasure,
       defaultRetentionDays: LOG_DEFAULT_RETENTION_DAYS,
       logCommandShardCount: CanonicalLogService.resolveLogCommandShardCount(
         config.processingShards,
@@ -83,6 +88,7 @@ export class LogModule implements LogApiContract {
     const collection = LogRequestCollectionService.create({
       traces: dependencies.traces,
       logs: service,
+      erasedTraces,
       recordLogRecords: (records) => app.recordCanonicalLogRecords(records),
     });
     const app: LogModule = new LogModule({
@@ -90,7 +96,7 @@ export class LogModule implements LogApiContract {
       pipeline,
       receiver: OtlpLogReceiverService.create({ traces: dependencies.traces, collection }),
       collection,
-      traceErasure: LogTraceErasureService.create({ rows: repository }),
+      traceErasure,
     });
     return app;
   }

@@ -2,7 +2,7 @@ import type { OwnEventStore } from "@langwatch/eventing";
 
 import { GATEWAY_SPEND_PIPELINE_NAME } from "../eventing/gateway-spend-commands.process.ts";
 import type { GatewaySpendEventsRepository } from "../repositories/gateway-spend-events.repository.ts";
-import type { GatewaySpendFoldCacheRepository } from "../repositories/gateway-spend-fold-cache.repository.ts";
+import type { GatewaySpendFoldEvictionRepository } from "../repositories/gateway-spend-fold-cache.repository.ts";
 
 /** Where a spend event names its trace; it is empty on an admission whose trace was not known. */
 const SPEND_EVENT_TRACE_ID_PATH = ["trace_id"] as const;
@@ -22,7 +22,7 @@ export class GatewaySpendErasureService {
 
   private constructor(
     private readonly rows: SpendRows,
-    private readonly foldCache: Pick<GatewaySpendFoldCacheRepository, "evict">,
+    private readonly foldCache: GatewaySpendFoldEvictionRepository,
   ) {}
 
   static create({
@@ -30,7 +30,7 @@ export class GatewaySpendErasureService {
     foldCache,
   }: {
     rows: SpendRows;
-    foldCache: Pick<GatewaySpendFoldCacheRepository, "evict">;
+    foldCache: GatewaySpendFoldEvictionRepository;
   }): GatewaySpendErasureService {
     return new GatewaySpendErasureService(rows, foldCache);
   }

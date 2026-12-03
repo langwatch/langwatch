@@ -214,6 +214,11 @@ describe("classifyEventLogRowRetention", () => {
         "lw.gateway.trace_rows_erased",
         "lw.gateway.trace_rows_erase_failed",
       ],
+      [
+        "webhook_trace_erasure",
+        "lw.webhook.trace_rows_erased",
+        "lw.webhook.trace_rows_erase_failed",
+      ],
     ])("keeps both of %s forever", (aggregateType, erased, failed) => {
       for (const eventType of [erased, failed]) {
         expect(

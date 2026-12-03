@@ -3,6 +3,7 @@
  * What the erased-trace gate costs the ingest path: one probe per tenant while it holds no
  * erasure, a lookup per batch once it does, and admission when the store cannot answer (ADR-217).
  */
+import { TRACE_ERASURE_OWNER_DELAY_MS } from "@langwatch/trace-contract";
 import { describe, expect, it } from "vitest";
 
 import { MemoryTraceRemovalRepository } from "../../../../repositories/memory/memory.trace-removal.repository.ts";
@@ -72,6 +73,18 @@ describe("TraceErasedIngestService", () => {
 
       expect(removals.probes).toBe(2);
       expect(removals.lookups).toBe(0);
+    });
+  });
+
+  describe("given a project's first erasure, while its last answer is still believed", () => {
+    it("answers the erased trace before any owner starts erasing", async () => {
+      const { removals, erasures, advance } = gate();
+      await ask(erasures, ["trace-gone"]);
+      await removals.insertRows({ tenantId: "project-1", rows: [deletedRow("trace-gone")] });
+
+      advance(TRACE_ERASURE_OWNER_DELAY_MS);
+
+      expect([...(await ask(erasures, ["trace-gone"]))]).toEqual(["trace-gone"]);
     });
   });
 

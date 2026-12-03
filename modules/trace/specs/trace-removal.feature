@@ -112,6 +112,18 @@ Feature: Archive traces and delete them forever (GDPR)
     Then the Data deletion request history is unchanged
 
   @integration
+  Scenario: Undo right after an archive keeps the trace visible
+    Given Ana archives a trace
+    When she clicks Undo before the archive reached storage
+    Then the trace is visible once both are handled, in whichever order
+
+  @integration
+  Scenario: A restore handled after a delete never brings the trace back
+    Given a trace that is archived
+    When Ana asks to restore it and it is deleted forever (GDPR) before the restore is handled
+    Then the trace stays hidden
+
+  @integration
   Scenario: A trace already deleted forever cannot be restored
     Given a trace deleted forever (GDPR)
     When Ana asks to restore it
@@ -212,6 +224,12 @@ Feature: Archive traces and delete them forever (GDPR)
     Then the inputs object only the erased trace's runs named is deleted from file storage
     And the shared inputs object stays for the trace that is kept
 
+  @unit
+  Scenario: Owners that finish at the same moment are all counted
+    Given every owner of an erasure request finishes within the same second on several workers
+    When they report it
+    Then the request counts every one of them and reads "Done"
+
   @integration
   Scenario: A failed erasure is retried and never reported done
     Given an erasure request whose storage delete fails once
@@ -288,6 +306,28 @@ Feature: Archive traces and delete them forever (GDPR)
     And one erasure request is recorded for user ID "cust_8812" with 1,284 traces
 
   @integration
+  Scenario: A person's traces are marked by the worker, page by page
+    Given a person with more traces than one page in "support-agent" and one in "triage"
+    When Ana deletes that person's data forever (GDPR)
+    Then filing the request marks no trace itself
+    And the worker marks every page of both projects under one request
+    And the record reads "Marked for deletion" until every page is marked, then "Erasing", then "Done"
+
+  @integration
+  Scenario: Marking that stops part way goes on from the page it stopped at
+    Given the second page of a person's traces cannot be read once
+    When the worker tries it again
+    Then it marks that page and the ones after it, and no page twice
+
+  @integration
+  Scenario: Marking that keeps failing reads Failed, and Retry marks the rest
+    Given the second page of a person's traces cannot be read on any try
+    When the worker has used all its retries
+    Then the request's status is "Failed" and the record says marking stopped, in which project and why
+    And the traces already marked are erased and the rest stay visible
+    And once Ana retries it, the rest is marked and the request is "Done"
+
+  @integration
   Scenario: Projects the requester cannot remove traces from are left out
     Given Ana is an Admin of "support-agent" but only a Member of "triage"
     When Ana deletes the data of user ID "cust_8812" forever (GDPR)
@@ -295,7 +335,7 @@ Feature: Archive traces and delete them forever (GDPR)
 
   @integration
   Scenario: A requester who can remove traces in no project is refused
-    Given Ben is a Member of every project
+    Given Ben is a Member of every project and has only his own personal workspace to himself
     When Ben finds traces by user ID "cust_8812" or deletes that person's data forever (GDPR)
     Then the request is refused as forbidden
     And no erasure request is recorded
@@ -314,6 +354,38 @@ Feature: Archive traces and delete them forever (GDPR)
     And the archived trace's span is ingested as before
 
   @integration
+  Scenario: Erasing a trace removes the evaluations OpenTelemetry reported on it
+    Given a trace with one evaluation from a log record and one from a span event
+    When the trace's evaluations are erased
+    Then no run or event of either is left
+    And another trace's evaluations stay
+
+  @unit
+  Scenario: An evaluation that finishes after its trace was deleted stores nothing
+    Given a trace was deleted forever
+    When an evaluation of it finishes or is reported
+    Then no run, event or input of it is stored
+
+  @unit
+  Scenario: An evaluation still queued when its trace was deleted is erased as it is stored
+    Given an evaluation was recorded before its trace was deleted forever
+    When it is stored after the deletion
+    Then its run and its event are erased
+
+  @unit
+  Scenario: A log record that arrives after its trace was deleted is dropped
+    Given a trace was deleted forever
+    When a log record correlated to it or naming it arrives
+    Then the sender is answered as accepted
+    And the record and its media are not stored
+
+  @unit
+  Scenario: A log record still queued when its trace was deleted is not stored
+    Given a log record was queued before its trace was deleted forever
+    When it is processed after the deletion
+    Then no row or event of it is left
+
+  @integration
   Scenario: The erasure record keeps the user ID as typed and no trace content
     When Ana reads the record of an erasure request for user ID "cust_8812"
     Then it names the user ID "cust_8812", the projects, the trace count, who asked, when and each status change
@@ -329,6 +401,12 @@ Feature: Archive traces and delete them forever (GDPR)
   Scenario: A member does not see the request history
     When Ben asks for the Data deletion request history
     Then the request is refused as forbidden
+
+  @integration
+  Scenario: The page, the record and its downloads say what a deletion keeps
+    Given a budget per end user keeps the user ID in its running total, its alerts and the requests charged to it
+    When Ana opens Data deletion, a request's record, or downloads the record as PDF or CSV
+    Then each says the user ID stays in that budget, and how long a queued budget update can hold it
 
   @integration
   Scenario: The confirm button stays off until the confirmation word matches
@@ -354,6 +432,202 @@ Feature: Archive traces and delete them forever (GDPR)
     When Ana tries to delete that person's data forever (GDPR)
     Then the request is refused because no trace matches
     And no erasure request is recorded
+
+  # ── Gateway spend ───────────────────────────────────────────────────────
+
+  @integration
+  Scenario: The erasure job clears the end user from the gateway's spend and keeps the amounts
+    Given a person's requests through the gateway were billed on two traces
+    When one of the traces is deleted forever
+    Then the spend rows and events of that trace hold no end user ID, label or metadata
+    And the rows of the other trace keep them
+    And every amount, token count and budget total is the same as before
+
+  @integration
+  Scenario: Erasing the gateway's spend a second time changes nothing
+    Given the gateway's spend of a trace was already erased
+    When the same chunk is delivered again
+    Then no row, event or total changes
+
+  @integration
+  Scenario: Replaying the gateway's spend does not bring an erased end user back
+    Given the gateway's spend of a trace was already erased
+    When the spend projection reads or refolds one of its requests again
+    Then the row keeps its amount and holds no end user ID
+
+  @integration
+  Scenario: The erasure sweep clears the end user from the spend of a call that closed later
+    Given a voice call was open when its trace was deleted forever
+    When the call has been closed for an hour and the erasure sweep runs
+    Then the spend it billed after the erasure holds no end user ID
+    And its amounts are unchanged
+
+  @unit
+  Scenario: A voice call that settles after its trace was deleted names no end user
+    Given a voice call was open when its trace was deleted forever
+    And its end user has their own budget
+    When the call reports usage and then settles
+    Then each event that webhook deliveries are built from holds its amount and no end user, labels or metadata
+    And that budget and the project's budget are each debited once
+
+  @unit
+  Scenario: A request that ends after its trace was deleted keeps its cost and not its end user
+    Given a trace was deleted forever while one of its gateway requests was running
+    When the request ends
+    Then its cost is recorded
+    And no row or event of it holds the end user, labels or metadata
+
+  @unit
+  Scenario: A late request still counts once against its end user's own budget
+    Given a trace was deleted forever while one of its gateway requests was running
+    And its end user has their own budget
+    When the request's outcome is delivered twice
+    Then that budget and the project's budget are each debited once
+
+  @unit
+  Scenario: Spend still queued when its trace was deleted is stored without its end user
+    Given a request was recorded before its trace was deleted forever
+    When its row is written after the deletion
+    Then the row holds its cost and no end user, labels or metadata
+
+  # ── Webhook deliveries ──────────────────────────────────────────────────
+
+  @integration
+  Scenario: The erasure job clears the end user from webhook deliveries
+    Given webhook deliveries of an erased trace and of other traces of the same person
+    And some were sent, some were refused by the receiver and some wait in a batch
+    When the erasure job runs
+    Then no kept delivery, event or receiver answer of the erased trace holds the end user, labels or metadata
+    And the deliveries of the person's other traces and of other projects are unchanged
+    And running the job again changes nothing
+
+  @integration
+  Scenario: A webhook delivery not sent yet goes out without the end user of its erased trace
+    Given a webhook delivery of a trace is queued or waits for a retry
+    When the trace is erased before it is sent
+    Then the delivery still goes out with the same event id, trace id, usage and cost
+    And it holds no end user, labels or metadata
+
+  @unit
+  Scenario: The erasure waits for a webhook delivery that is being sent
+    Given a webhook delivery of an erased trace is being sent
+    When the erasure job reaches it
+    Then the job is retried until the send is over
+    And only then is the webhook part recorded as erased
+
+  @unit
+  Scenario: A webhook delivery that arrives after its trace was deleted holds no end user
+    Given a trace was deleted forever
+    When a spend event or an OCSF event of that trace reaches webhook afterwards
+    Then the delivery is kept and sent without the end user, labels, metadata or actor
+    And its ids, usage and cost are unchanged
+    And a delivery of the same trace id in another project is unchanged
+
+  @unit
+  Scenario: A webhook delivery handled after the erasure finished leaves no end user behind
+    Given a webhook delivery event of a trace was queued before the trace was deleted
+    When it is handled after the webhook part of the erasure finished
+    Then the delivery goes out without the end user, labels and metadata
+    And the request's stored state, its queued rows and its events hold none of them
+
+  @unit
+  Scenario: The erasure job clears the person from queued OCSF pushes
+    Given OCSF events of an erased trace and of other traces wait to be pushed to a SIEM endpoint
+    When the erasure job runs
+    Then no kept push of the erased trace holds its actor or end user
+    And its trace id and cost stay, and the pushes of other traces and projects are unchanged
+    And running the job again changes nothing
+
+  @unit
+  Scenario: An OCSF event that arrives after its trace was deleted is not written or pushed
+    Given a trace was deleted forever
+    When governance is about to write an OCSF event of that trace
+    Then the event is neither stored nor queued for a SIEM endpoint
+    And the other events of the same batch are stored and queued
+
+  # ── Simulation runs and coding-agent sessions ───────────────────────────
+
+  @integration
+  Scenario: A simulation run keeps the turns of its remaining traces
+    Given a simulation run with two traces
+    When one of them is archived or deleted
+    Then the run is still listed with its status, scores and costs
+    And the turns of the removed trace are not shown
+    And text that cannot be tied to one trace is not shown
+
+  @integration
+  Scenario: A simulation run is hidden once all its traces are removed
+    Given a simulation run with two traces
+    When both are archived or deleted
+    Then no Simulations page, summary or export shows the run
+    And opening it by id finds nothing
+
+  @integration
+  Scenario: A restored trace brings its simulation run back
+    Given a simulation run hidden because its traces were archived
+    When the traces are restored
+    Then the run shows all its turns and its reasoning again
+
+  @integration
+  Scenario: A hidden simulation run still counts as usage
+    Given a simulation run hidden because its traces were removed
+    When usage is counted
+    Then the run is included
+
+  @integration
+  Scenario: A page of simulation runs stays full when runs are hidden
+    Given more simulation runs than fit on one page
+    And some of the newest are hidden
+    When the first page is read
+    Then it holds a full page of visible runs
+    And the next page continues without gaps or repeats
+
+  @integration
+  Scenario: A simulation run that names no trace is untouched
+    Given a simulation run with no trace ids
+    When other traces in the project are removed
+    Then the run is shown unchanged
+
+  @integration
+  Scenario: The recording of a run with a removed trace does not play
+    Given a voice run with a recording
+    When one of its traces is archived or deleted
+    Then the recording is reported as unavailable
+
+  @integration
+  Scenario: A coding-agent session keeps the turns of its remaining traces
+    Given a coding-agent session with two traces
+    When one of them is archived or deleted
+    Then the session is still listed with its tokens and costs
+    And the events of the removed trace are not shown
+    And its title and other content that cannot be tied to one trace are not shown
+
+  @integration
+  Scenario: A coding-agent session is hidden once all its traces are removed
+    Given a coding-agent session with two traces
+    When both are archived or deleted
+    Then the session is not listed
+    And opening it by id finds nothing
+
+  @integration
+  Scenario: A restored trace brings its coding-agent session back
+    Given a coding-agent session hidden because its traces were archived
+    When the traces are restored
+    Then the session shows its title and all its events again
+
+  @integration
+  Scenario: A page of coding-agent sessions stays full when sessions are hidden
+    Given more coding-agent sessions than fit on one page
+    And some of the newest are hidden
+    When the first page is read
+    Then it holds a full page of visible sessions
+
+  @integration
+  Scenario: Session costs still count hidden sessions
+    Given a coding-agent session hidden because its traces were removed
+    When usage totals and pull-request costs are read
+    Then its tokens and costs are included
+    And its title is not shown
 
   # ── Billing ─────────────────────────────────────────────────────────────
 

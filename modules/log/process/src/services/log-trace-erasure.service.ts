@@ -96,15 +96,25 @@ export class LogTraceErasureService {
     tenantId: string;
     traceIds: readonly string[];
   }): Promise<void> {
-    const aggregateIds = await this.rows.findRecordIdsOfTraces({ tenantId, traceIds });
-    if (aggregateIds.length > 0) {
-      const events = this.#recordEvents;
-      if (!events?.erase) {
-        throw new Error("log_processing was installed without an event store that erases");
-      }
-      await events.erase({ tenantId, aggregateIds });
-    }
+    const recordIds = await this.rows.findRecordIdsOfTraces({ tenantId, traceIds });
+    await this.eraseRecordEvents({ tenantId, recordIds });
     await this.rows.eraseTraces({ tenantId, traceIds });
+  }
+
+  /** The records' events alone: one still queued when its trace was erased has no row to find. */
+  async eraseRecordEvents({
+    tenantId,
+    recordIds,
+  }: {
+    tenantId: string;
+    recordIds: readonly string[];
+  }): Promise<void> {
+    if (recordIds.length === 0) return;
+    const events = this.#recordEvents;
+    if (!events?.erase) {
+      throw new Error("log_processing was installed without an event store that erases");
+    }
+    await events.erase({ tenantId, aggregateIds: recordIds });
   }
 
   #senders(): EventingCommands<LogTraceErasurePipeline> {

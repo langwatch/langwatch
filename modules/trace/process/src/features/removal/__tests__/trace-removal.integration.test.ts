@@ -47,8 +47,8 @@ const ORG = `org-removal-${run}`;
 const SUPPORT = `support-agent-${run}`;
 const TRIAGE = `triage-${run}`;
 const ANA = "user-ana";
-/** Enough rounds for two steps of one request, which wait for each other, to spend every retry. */
-const ALL_RETRIES = 2 * TRACE_ERASURE_CHUNK_ATTEMPTS + 4;
+/** Enough rounds for every retry to be spent and the facts they leave to fold. */
+const ALL_RETRIES = TRACE_ERASURE_CHUNK_ATTEMPTS + 3;
 
 const trace = (name: string) => `${name}-${run}-${nanoid(6)}`;
 
@@ -503,9 +503,16 @@ describe.skipIf(!DB_URL || !testClickHouseConfigured()).each(["postgres", "memor
           traceCount: supportCount + 1,
           erasedTraceCount: supportCount + 1,
         });
-        expect(kindsOf(record)).toContain("marked");
-        expect(kindsOf(record).at(0)).toBe("requested");
-        expect(kindsOf(record).at(-1)).toBe("done");
+        expect(kindsOf(record)).toEqual([
+          "requested",
+          "marked",
+          "erasing_started",
+          "project_erased",
+          "project_erased",
+          "done",
+        ]);
+        const times = record.timeline.map((entry) => entry.at);
+        expect(times).toEqual(times.toSorted((a, b) => a - b));
         expect(await summariesLeft(support)).toBe(0);
         expect(
           await storage.countRows({

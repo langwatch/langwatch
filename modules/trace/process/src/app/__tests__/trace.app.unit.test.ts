@@ -175,6 +175,7 @@ function harness(
     spanCostSuggestions: createApiFixture<TraceSpanCostSuggestion>(),
     traces: {
       braidReads: MemoryNullTraceBraidReadsRepository.create(),
+      erasedIngest: { erasedTraceIds: async () => new Set() },
       existence: {
         findProjectsHoldingTrace: async () => [],
         findProjectsHoldingRemovedTraces: async () => [],

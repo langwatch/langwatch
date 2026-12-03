@@ -7,6 +7,7 @@ import { Info, RotateCcw } from "lucide-react";
 import {
   describeTimelineEntry,
   type ErasureDetail,
+  RECORD_NOTES,
   recordFields,
 } from "../../model/erasure-request-format.ts";
 import { FAILED_REQUEST_NOTE, formatDayTime, requestLabel } from "../../model/removal-copy.ts";
@@ -102,12 +103,16 @@ export function ErasureRecordDrawer({
               ))}
             </List.Root>
           </VStack>
-          <Alert.Root status="neutral" size="sm">
+          <Alert.Root status="neutral" size="sm" data-testid="erasure-kept-note">
             <Alert.Indicator>
               <Info size={14} />
             </Alert.Indicator>
             <Alert.Title fontWeight="normal">
-              The record keeps the user ID, counts and times. No trace content is kept.
+              <VStack align="start" gap={2}>
+                {RECORD_NOTES.map((note) => (
+                  <Text key={note}>{note}</Text>
+                ))}
+              </VStack>
             </Alert.Title>
           </Alert.Root>
         </VStack>

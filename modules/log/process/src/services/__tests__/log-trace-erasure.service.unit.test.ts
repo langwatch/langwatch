@@ -18,8 +18,10 @@ import {
 } from "@langwatch/trace-contract";
 import { describe, expect, it } from "vitest";
 
+import { ErasedTraces } from "../../__tests__/support/erased-traces.fixture.ts";
 import { LogProcessingAdapter } from "../../eventing/log.pipeline.ts";
 import { MemoryCanonicalLogRecordAppendRepository } from "../../repositories/memory/memory.canonical-log-record-append.repository.ts";
+import { LogErasedTraceService } from "../log-erased-trace.service.ts";
 import { LogTraceErasureService } from "../log-trace-erasure.service.ts";
 
 const marked: TraceErasureTracesMarkedEventData = {
@@ -114,15 +116,18 @@ async function received({
   records = MemoryCanonicalLogRecordAppendRepository.create(),
 }: { records?: MemoryCanonicalLogRecordAppendRepository } = {}) {
   const eventing = MemoryEventing.create();
+  const erasedTraces = new ErasedTraces();
+  const service = LogTraceErasureService.create({ rows: records });
   const processing = LogProcessingAdapter.create({
     repository: records,
+    erasure: service,
     defaultRetentionDays: 30,
+    erasedTraces: LogErasedTraceService.create({ traces: erasedTraces.api }),
     logCommandShardCount: 1,
   }).build();
   const { commands } = eventing.runtime.register(processing);
   for (const seeded of SEEDED) await commands.recordLogRecord.send(logRecord(seeded));
 
-  const service = LogTraceErasureService.create({ rows: records });
   service.bindRecordEvents(eventing.ownEventStore(processing.metadata));
   service.connect(eventing.runtime.register(service.pipeline).commands);
 
@@ -150,7 +155,12 @@ async function received({
       aggregateType: LOG_TRACE_ERASURE_AGGREGATE_TYPE,
       aggregateId: "request-1",
     });
-  return { service, left, facts };
+  /** A record whose command was already queued at the deletion, folded after it. */
+  const receiveLate = async () => {
+    erasedTraces.deleteForever({ projectId: "project-1", traceId: "trace-erased" });
+    await commands.recordLogRecord.send(logRecord(SEEDED[0]!));
+  };
+  return { service, left, facts, receiveLate };
 }
 
 const erasedFact = {
@@ -185,6 +195,18 @@ describe("LogTraceErasureService", () => {
 
       expect(await left()).toEqual({ records: OTHERS, events: OTHERS });
       expect(await facts()).toMatchObject([erasedFact]);
+    });
+  });
+
+  describe("when a record was still queued at the deletion", () => {
+    /** @scenario A log record still queued when its trace was deleted is not stored */
+    it("leaves no row and no event of it after the erasure", async () => {
+      const { service, left, receiveLate } = await received();
+      await service.eraseMarkedTraces(delivery);
+
+      await receiveLate();
+
+      expect(await left()).toEqual({ records: OTHERS, events: OTHERS });
     });
   });
 

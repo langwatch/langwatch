@@ -84,6 +84,7 @@
     "@langwatch/trace-contract": "workspace:*",
     "@langwatch/upgrade": "workspace:*",
     "@langwatch/user-contract": "workspace:*",
+    "@langwatch/webhook-contract": "workspace:*",
     "@opentelemetry/api": "catalog:",
     "@opentelemetry/core": "catalog:",
     "@opentelemetry/otlp-transformer": "catalog:",

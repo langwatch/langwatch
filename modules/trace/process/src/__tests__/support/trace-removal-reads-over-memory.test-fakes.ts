@@ -6,6 +6,7 @@ import { nowInstant } from "@langwatch/time";
 import type { TraceRemovalReadsApi } from "@langwatch/trace-contract";
 
 import type { TraceRemovalRowState } from "../../features/removal/rules/trace-removal.rules.ts";
+import { TraceErasedIngestService } from "../../features/removal/services/trace-erased-ingest.service.ts";
 import { MemoryTraceExistenceRepository } from "../../repositories/memory/memory.trace-existence.repository.ts";
 import { MemoryTraceRemovalRepository } from "../../repositories/memory/memory.trace-removal.repository.ts";
 import { MemoryTraceSpanStore } from "../../repositories/memory/memory.trace-span.store.ts";
@@ -18,12 +19,19 @@ export type TraceRemovalReadsOverMemory = {
 
 export function traceRemovalReadsOverMemory(): TraceRemovalReadsOverMemory {
   const removals = MemoryTraceRemovalRepository.create();
-  const api = MemoryTraceExistenceRepository.create({
+  const existence = MemoryTraceExistenceRepository.create({
     spans: MemoryTraceSpanStore.create(),
     removals,
   });
+  const erasedIngest = TraceErasedIngestService.create({ removals });
   return {
-    api,
+    api: {
+      findProjectsHoldingRemovedTraces: (input) =>
+        existence.findProjectsHoldingRemovedTraces(input),
+      findErasedTraceIds: async ({ projectId, traceIds }) => [
+        ...(await erasedIngest.erasedTraceIds({ tenantId: projectId, traceIds })),
+      ],
+    },
     record: async ({ projectId, traceId, state }) => {
       const at = nowInstant().epochMilliseconds;
       await removals.insertRows({

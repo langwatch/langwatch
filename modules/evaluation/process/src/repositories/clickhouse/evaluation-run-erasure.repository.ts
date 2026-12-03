@@ -2,7 +2,7 @@ import type { ClickHouseClientResolver } from "@langwatch/clickhouse-client";
 import { EVENT_LOG_ERASURE_MAX_AGGREGATES, EventLogErasure } from "@langwatch/eventing/server";
 
 import { OFFLOADED_INPUTS_MARKER_KEY } from "../../rules/evaluation-input-object.rules.ts";
-import type { OffloadedInputObject } from "../evaluation.repository.ts";
+import type { OffloadedInputObject, TraceRunsErasure } from "../evaluation.repository.ts";
 
 /** The evaluation aggregate's type in the event log; its id is the evaluation id. */
 const EVALUATION_AGGREGATE_TYPE = "evaluation";
@@ -63,10 +63,8 @@ export class EvaluationRunClickHouseErasureRepository {
   async eraseTraces({
     tenantId,
     traceIds,
-  }: {
-    tenantId: string;
-    traceIds: readonly string[];
-  }): Promise<void> {
+    evaluationIds: knownIds = [],
+  }: TraceRunsErasure): Promise<void> {
     if (traceIds.length === 0) return;
     const clickhouse = await this.options.resolveQueryClient(tenantId);
     const params = { tenantId, traceIds: [...traceIds] };
@@ -81,7 +79,7 @@ export class EvaluationRunClickHouseErasureRepository {
       `,
       params,
     });
-    const evaluationIds = found.rows.map((row) => row.evaluationId);
+    const evaluationIds = [...new Set([...knownIds, ...found.rows.map((row) => row.evaluationId)])];
     const eventLog = EventLogErasure.create({ client: clickhouse });
     for (let at = 0; at < evaluationIds.length; at += EVENT_LOG_ERASURE_MAX_AGGREGATES) {
       await eventLog.eraseAggregates({

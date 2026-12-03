@@ -12,6 +12,7 @@ import {
   type EvaluationInputsRead,
   type EvaluationRunFloorLookup,
   type OffloadedInputObject,
+  type TraceRunsErasure,
 } from "../evaluation.repository.ts";
 import type { EvaluationClickHouseResolver } from "./clickhouse.evaluation-session.store.ts";
 import { EvaluationRunClickHouseErasureRepository } from "./evaluation-run-erasure.repository.ts";
@@ -51,7 +52,7 @@ export class ClickHouseEvaluationRepository extends EvaluationRunRepository {
     });
   }
 
-  eraseTraces(input: { tenantId: string; traceIds: readonly string[] }): Promise<void> {
+  eraseTraces(input: TraceRunsErasure): Promise<void> {
     return this.erasure.eraseTraces(input);
   }
 

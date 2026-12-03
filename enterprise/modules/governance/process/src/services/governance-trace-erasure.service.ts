@@ -13,6 +13,7 @@ import {
   type GovernanceMarkedTraceErasure,
   type GovernanceTraceErasurePipeline,
 } from "../eventing/governance-trace-erasure.pipeline.ts";
+import type { OcsfPushErasureService } from "../features/ocsf/services/ocsf-push-erasure.service.ts";
 import type { RollupErasureRepository } from "../repositories/rollup-erasure.repository.ts";
 
 const OWNER = "governance";
@@ -20,14 +21,17 @@ const logger = createLogger("langwatch:governance:trace-erasure");
 
 /**
  * Governance's part of a GDPR erasure (ADR-217, ARCHITECTURE §9.1): on trace's marked chunk it erases
- * its own OCSF events, then records the fact trace folds as its progress. A failure throws to be
- * retried; on the last delivery it records the chunk failed instead.
+ * its OCSF events, clears the pushes it keeps of them, then records the fact trace folds as its
+ * progress. A failure throws to be retried; on the last delivery it records the chunk failed.
  */
 export class GovernanceTraceErasureService {
   readonly pipeline: GovernanceTraceErasurePipeline;
   #commands: EventingCommands<GovernanceTraceErasurePipeline> | undefined;
 
-  private constructor(private readonly rows: Pick<RollupErasureRepository, "eraseTraces">) {
+  private constructor(
+    private readonly rows: Pick<RollupErasureRepository, "eraseTraces">,
+    private readonly pushes: Pick<OcsfPushErasureService, "eraseTraces">,
+  ) {
     this.pipeline = buildGovernanceTraceErasurePipeline({
       eraseMarkedTraces: (input) => this.eraseMarkedTraces(input),
     });
@@ -35,10 +39,12 @@ export class GovernanceTraceErasureService {
 
   static create({
     rows,
+    pushes,
   }: {
     rows: Pick<RollupErasureRepository, "eraseTraces">;
+    pushes: Pick<OcsfPushErasureService, "eraseTraces">;
   }): GovernanceTraceErasureService {
-    return new GovernanceTraceErasureService(rows);
+    return new GovernanceTraceErasureService(rows, pushes);
   }
 
   /** Binds the pipeline's own senders. */
@@ -52,10 +58,11 @@ export class GovernanceTraceErasureService {
     deliveryAttempt,
   }: GovernanceMarkedTraceErasure): Promise<void> {
     if (!isMarkedForOwner({ marked, owner: OWNER })) return;
-    const { requestId, organizationId, projectId, traceIds, chunk } = marked;
+    const { requestId, organizationId, projectId, traceIds, chunk, tracesFromMs } = marked;
     const commands = this.#senders();
     try {
       await this.rows.eraseTraces({ tenantId: projectId, traceIds });
+      await this.pushes.eraseTraces({ organizationId, projectId, traceIds, tracesFromMs });
     } catch (error) {
       if (hasErasureAttemptsLeft({ deliveryAttempt })) throw error;
       logger.error(

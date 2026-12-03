@@ -138,7 +138,9 @@ export function traceRemovalHarness({ removals, requests, storage }: TraceRemova
     markedEventId,
   }: {
     type: string;
-    data: { requestId: string; organizationId: string };
+    data: z.input<
+      typeof traceRowsErasedEventDataSchema | typeof traceRowsEraseFailedEventDataSchema
+    >;
     markedEventId: string;
   }): Promise<void> {
     const tenantId = createTenantId(data.organizationId);

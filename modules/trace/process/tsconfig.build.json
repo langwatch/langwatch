@@ -39,6 +39,9 @@
   ],
   "references": [
     {
+      "path": "../../webhook/contract/tsconfig.build.json"
+    },
+    {
       "path": "../../../sdks/typescript"
     },
     {

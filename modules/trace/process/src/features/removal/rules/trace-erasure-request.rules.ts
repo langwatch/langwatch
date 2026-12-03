@@ -155,12 +155,11 @@ function applyMarked(
     ? project.chunks
     : { ...project.chunks, [key]: { traceCount: traceIds.length, erasedBy: [] } };
   const chunkCount = chunk.count ?? project.chunkCount;
-  return afterMarking({
+  return withReached({
     state: {
       ...state,
       progress: { ...state.progress, [projectId]: { ...project, chunkCount, chunks } },
     },
-    projectId,
     at: event.occurredAt,
   });
 }
@@ -172,12 +171,11 @@ function applyMarkingFinished(
   const { projectId, chunkCount } = event.data;
   const project = projectProgress(state.progress, projectId);
   if (project.chunkCount !== null) return state;
-  return afterMarking({
+  return withReached({
     state: {
       ...state,
       progress: { ...state.progress, [projectId]: { ...project, chunkCount } },
     },
-    projectId,
     at: event.occurredAt,
   });
 }
@@ -207,44 +205,65 @@ function applyMarkingFailed(
 }
 
 /**
- * What a marking step changes besides its project: an erased chunk may have folded first, and once
- * every project is marked the count is the traces marked, which the filing only estimated.
+ * The status and timeline the progress has reached, always in the order marked, erasing, done. The
+ * first pages are erased while later ones are still being marked, so erasing is read and logged only
+ * once every project is marked. The count is then the traces marked, which the filing estimated.
  */
-function afterMarking({
+function withReached({
   state,
-  projectId,
   at,
 }: {
   state: TraceErasureRequestState;
-  projectId: string;
   at: number;
 }): TraceErasureRequestState {
-  const marked = isMarkingFinished(state)
-    ? {
-        ...state,
-        traceCount: countMarkedTraces(state.progress),
-        timeline: withEntry(state.timeline, { at, kind: "marked" }),
-      }
-    : state;
-  return withProjectErased({ state: marked, projectId, at });
+  if (state.status === "done") return state;
+  const failed = hasFailure(state.progress);
+  if (!isMarkingFinished(state)) return { ...state, status: failed ? "failed" : "marked" };
+  const marked = withEntry(state.timeline, { at, kind: "marked" });
+  const reached = { ...state, traceCount: countMarkedTraces(state.progress), timeline: marked };
+  if (state.erasingStartedAt === null) return { ...reached, status: failed ? "failed" : "marked" };
+  const markedAt = marked.find((entry) => entry.kind === "marked")?.at ?? at;
+  return withProjectsErased({
+    state: {
+      ...reached,
+      status: failed ? "failed" : "erasing",
+      timeline: withEntry(marked, {
+        at: Math.max(markedAt, state.erasingStartedAt),
+        kind: "erasing_started",
+      }),
+    },
+    at,
+  });
 }
 
-/** Logs a project as erased once, when its last chunk is. */
-function withProjectErased({
+/** Logs each project as erased once, when its last chunk is. */
+function withProjectsErased({
   state,
-  projectId,
   at,
 }: {
   state: TraceErasureRequestState;
-  projectId: string;
   at: number;
 }): TraceErasureRequestState {
-  const project = state.progress[projectId];
-  if (!project || project.erasedLogged || !isProjectErased(project)) return state;
+  const erased = state.projectIds.filter((projectId) => {
+    const project = state.progress[projectId];
+    return project !== undefined && !project.erasedLogged && isProjectErased(project);
+  });
+  if (erased.length === 0) return state;
   return {
     ...state,
-    progress: { ...state.progress, [projectId]: { ...project, erasedLogged: true } },
-    timeline: [...state.timeline, { at, kind: "project_erased", projectId }],
+    progress: {
+      ...state.progress,
+      ...Object.fromEntries(
+        erased.map((projectId) => [
+          projectId,
+          { ...projectProgress(state.progress, projectId), erasedLogged: true },
+        ]),
+      ),
+    },
+    timeline: [
+      ...state.timeline,
+      ...erased.map((projectId) => ({ at, kind: "project_erased" as const, projectId })),
+    ],
   };
 }
 
@@ -252,15 +271,8 @@ function applyErasingStarted(
   state: TraceErasureRequestState,
   event: EventOf<typeof TRACE_ERASURE_ERASING_STARTED_EVENT_TYPE>,
 ): TraceErasureRequestState {
-  // Another owner's fact can fold first and already read the request as erasing.
-  if (state.status !== "marked" && state.status !== "erasing") return state;
   const at = event.occurredAt;
-  return {
-    ...state,
-    status: "erasing",
-    erasingStartedAt: Math.min(state.erasingStartedAt ?? at, at),
-    timeline: withEntry(state.timeline, { at, kind: "erasing_started" }),
-  };
+  return withReached({ state: { ...state, erasingStartedAt: earliest(state, at) }, at });
 }
 
 function applyTracesErased(
@@ -279,15 +291,13 @@ function applyTracesErased(
   });
   const updated = { ...project, chunks: { ...project.chunks, [key]: erasedChunk } };
   const progress = { ...state.progress, [projectId]: updated };
-  return withProjectErased({
+  return withReached({
     state: {
       ...state,
-      status: statusAfterProgress({ status: state.status, progress }),
-      erasingStartedAt: state.erasingStartedAt ?? at,
+      erasingStartedAt: earliest(state, at),
       progress,
       erasedTraceCount: countErasedTraces(progress),
     },
-    projectId,
     at,
   });
 }
@@ -307,15 +317,23 @@ function applyFailed(
     reason,
     traceIds: [...traceIds],
   };
-  return {
-    ...state,
-    status: "failed",
-    progress: {
-      ...state.progress,
-      [projectId]: { ...project, chunks: { ...project.chunks, [key]: { ...chunk, failure } } },
+  const at = event.occurredAt;
+  // An owner that gave up had started, whether or not the started fact folded first.
+  const reached = withReached({
+    state: {
+      ...state,
+      erasingStartedAt: earliest(state, at),
+      progress: {
+        ...state.progress,
+        [projectId]: { ...project, chunks: { ...project.chunks, [key]: { ...chunk, failure } } },
+      },
     },
-    timeline: withFailure(state.timeline, {
-      at: event.occurredAt,
+    at,
+  });
+  return {
+    ...reached,
+    timeline: withFailure(reached.timeline, {
+      at,
       kind: "failed",
       projectId,
       owner,
@@ -333,12 +351,11 @@ function applyRetried(
     withoutMarkingFailure,
     event.data.chunks.reduce(withoutFailure, state.progress),
   );
-  return {
-    ...state,
-    status: hasFailure(progress) ? "failed" : "erasing",
-    progress,
-    timeline: [...state.timeline, { at: event.occurredAt, kind: "retried" }],
-  };
+  const at = event.occurredAt;
+  return withReached({
+    state: { ...state, progress, timeline: [...state.timeline, { at, kind: "retried" }] },
+    at,
+  });
 }
 
 function applyCompleted(
@@ -356,17 +373,8 @@ function applyCompleted(
   };
 }
 
-/** Done stays done; a failed request stays failed while any chunk still names a failure. */
-function statusAfterProgress({
-  status,
-  progress,
-}: {
-  status: TraceErasureStatus;
-  progress: ErasureProgress;
-}): TraceErasureStatus {
-  if (status === "done") return "done";
-  if (status === "failed" && hasFailure(progress)) return "failed";
-  return "erasing";
+function earliest({ erasingStartedAt }: TraceErasureRequestState, at: number): number {
+  return Math.min(erasingStartedAt ?? at, at);
 }
 
 /** Clears one chunk's failure, as a retry that marks it again does. */

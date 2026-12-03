@@ -351,6 +351,7 @@ import {
   requestOcsfPushDelivery,
 } from "../features/ocsf/eventing/ocsf-push-delivery.intent.ts";
 import type { OcsfPushIntent } from "../features/ocsf/eventing/ocsf-push-delivery.process.ts";
+import { OcsfPushErasureService } from "../features/ocsf/services/ocsf-push-erasure.service.ts";
 import { OcsfSiemExportService } from "../features/ocsf/services/ocsf-siem-export.service.ts";
 import { OcsfSiemIngestService } from "../features/ocsf/services/ocsf-siem-ingest.service.ts";
 import { OcsfSiemPushService } from "../features/ocsf/services/ocsf-siem-push.service.ts";
@@ -462,6 +463,7 @@ interface GovernanceAppDependencies {
     | "hasTraceWithAttribute"
     | "findTraceCountsByAttribute"
     | "findAgentsSeen"
+    | "findErasedTraceIds"
     | "compileLangWatchQLTraceFilter"
     | "listTraceSummaries"
     | keyof ActivityMonitorTraces
@@ -711,7 +713,10 @@ export class GovernanceModule implements GovernanceRestApi {
     bedrockAgentEndpoint: string | undefined;
     isSaas: boolean;
   }) {
-    this.#traceErasure = GovernanceTraceErasureService.create({ rows: repositories.rollupErasure });
+    this.#traceErasure = GovernanceTraceErasureService.create({
+      rows: repositories.rollupErasure,
+      pushes: this.#ocsfPushErasure,
+    });
     this.deploymentAwsIdentity = deploymentAwsIdentity;
     this.dependencies = dependencies;
     this.vendorBases = vendorBases;
@@ -729,6 +734,7 @@ export class GovernanceModule implements GovernanceRestApi {
       events: repositories.ocsfEvents,
       projects: dependencies.projects,
       webhooks: dependencies.webhooks,
+      traces: dependencies.traces,
       entitlements: {
         hasEnterprisePlan: async (organizationId) =>
           isEnterpriseTier(
@@ -1377,6 +1383,7 @@ export class GovernanceModule implements GovernanceRestApi {
   private readonly ocsfSiemExport: OcsfSiemExportService;
   private readonly ocsfSiemIngest: OcsfSiemIngestService;
 
+  readonly #ocsfPushErasure = OcsfPushErasureService.create();
   readonly #traceErasure: GovernanceTraceErasureService;
 
   /** governance_trace_erasure: this owner's part of a GDPR erasure (ADR-217). */
@@ -1392,9 +1399,10 @@ export class GovernanceModule implements GovernanceRestApi {
   connectOcsfPushOutbox({
     processStore,
   }: {
-    processStore: Pick<ProcessStore, "appendIntents">;
+    processStore: Pick<ProcessStore, "appendIntents" | "rewriteOutboxPayloads">;
   }): void {
     this.#ocsfPushOutbox = OutboxOcsfPushDelivery.create(processStore);
+    this.#ocsfPushErasure.bindOutbox(processStore);
   }
 
   /** The OCSF push intent's handler: one WebhookApi.requestDelivery per batch and endpoint. */

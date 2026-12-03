@@ -93,6 +93,7 @@ export const RETENTION_CLASS_BY_AGGREGATE_TYPE: Record<string, EventLogRetention
   governance_trace_erasure: "indefinite",
   automation_trace_erasure: "indefinite",
   gateway_trace_erasure: "indefinite",
+  webhook_trace_erasure: "indefinite",
   billing_lifecycle: "indefinite",
   billing_report: "indefinite",
   coding_assistant_billing: "indefinite",

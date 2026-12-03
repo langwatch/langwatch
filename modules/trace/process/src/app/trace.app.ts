@@ -58,6 +58,7 @@ import { nowInstant, toEpochMs } from "@langwatch/time";
 import {
   TraceCapabilityUnavailableError,
   traceRecordSchema,
+  type ErasedTraceIdsInput,
   type ErasureOrganizationInput,
   type ErasureRequestDetail,
   type ErasureRequestInput,
@@ -836,6 +837,7 @@ export interface TraceAppDependencies {
   annotationCommands?: TraceAnnotationCommands;
   traces: Readonly<{
     existence: TraceExistenceRepository;
+    erasedIngest: Pick<TraceErasedIngestService, "erasedTraceIds">;
     /** The braid dialog's, Braids page's and header's reads (ADR-201 §7). */
     braidReads: TraceBraidReadsRepository;
     /** The legacy trace read the `traces.*` and `spans.*` surfaces call. */
@@ -1405,6 +1407,7 @@ export class TraceModule implements TraceApi, CollectorApp {
     return {
       traces: {
         existence: options.repositories.existence,
+        erasedIngest,
         braidReads: options.repositories.braidReads,
         read,
         list,
@@ -2917,6 +2920,14 @@ export class TraceModule implements TraceApi, CollectorApp {
 
   findProjectsHoldingRemovedTraces(input: { projectIds: readonly string[] }): Promise<string[]> {
     return this.#dependencies.traces.existence.findProjectsHoldingRemovedTraces(input);
+  }
+
+  async findErasedTraceIds({ projectId, traceIds }: ErasedTraceIdsInput): Promise<string[]> {
+    const erased = await this.#dependencies.traces.erasedIngest.erasedTraceIds({
+      tenantId: projectId,
+      traceIds,
+    });
+    return [...erased];
   }
 
   findTraceCosts(input: {

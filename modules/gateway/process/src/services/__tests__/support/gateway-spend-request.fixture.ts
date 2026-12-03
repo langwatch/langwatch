@@ -16,7 +16,7 @@ export interface SpendRequest {
   at: number;
 }
 
-/** An admission as the gateway sends it, before it knows the trace. */
+/** An admission as the gateway sends it, naming its trace like the outcome does. */
 export function admission(request: SpendRequest): AdmitSpendCommandData {
   return admitSpendCommandDataSchema.parse({
     gateway_request_id: request.requestId,
@@ -27,11 +27,12 @@ export function admission(request: SpendRequest): AdmitSpendCommandData {
     principal_user_id: "key-owner",
     model: "openai/gpt-5-mini",
     request_type: "chat",
+    trace_id: request.traceId,
     ...callerData(request),
   });
 }
 
-/** Its priced outcome, naming the trace. */
+/** Its priced outcome. */
 export function confirmation(request: SpendRequest): ConfirmSpendCommandData {
   return confirmSpendCommandDataSchema.parse({
     gateway_request_id: request.requestId,

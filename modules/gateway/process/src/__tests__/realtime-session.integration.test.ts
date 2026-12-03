@@ -33,6 +33,7 @@ import {
   type GatewayRealtimeSessionCollaborators,
 } from "../features/realtime-session/services/gateway-realtime-session.service.ts";
 import type { GatewaySpanIngestion } from "../features/realtime-session/services/gateway-realtime-settlement-span.service.ts";
+import { GatewayErasedSpendService } from "../features/spend/services/gateway-erased-spend.service.ts";
 import { GatewaySpendDebitService } from "../features/spend/services/gateway-spend-debit.service.ts";
 import { ModelCatalogGatewaySpendRatingService } from "../features/spend/services/model-catalog-gateway-spend-rating.service.ts";
 import {
@@ -47,6 +48,7 @@ import { PrismaGatewayRealtimeSessionRepository } from "../repositories/prisma/p
 import { EMPTY_SPEND_USAGE } from "../rules/gateway-spend-projection.rules.ts";
 import { GatewayElevenLabsCredentialService } from "../services/gateway-elevenlabs-credential.service.ts";
 import type { GatewayService } from "../services/gateway.service.ts";
+import { ErasedTraces } from "./support/erased-traces.fixture.ts";
 import { PrismaGatewayAdapter } from "./support/postgres.gateway-service.ts";
 import { organizationApiOver } from "./support/prisma-organization-api.ts";
 
@@ -98,6 +100,7 @@ const collaborators: GatewayRealtimeSessionCollaborators = {
   }),
   spendRating: ModelCatalogGatewaySpendRatingService.create(),
   spendConfirmation: new RecordingSpendConfirmation(),
+  erasedSpend: GatewayErasedSpendService.create({ traces: new ErasedTraces().api }),
   spanIngestion: new RecordingSpanIngestion(),
 };
 
@@ -899,6 +902,7 @@ const meteredCollaborators: GatewayRealtimeSessionCollaborators = {
   }),
   spendRating: rating,
   spendConfirmation: new DebitingSpendConfirmation(),
+  erasedSpend: GatewayErasedSpendService.create({ traces: new ErasedTraces().api }),
   spanIngestion: new MeteredSpanIngestion(),
   attribution: {
     findSessionAttribution: async ({ virtualKeyId, projectId }) => {
