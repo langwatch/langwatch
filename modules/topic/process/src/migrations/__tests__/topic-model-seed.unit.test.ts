@@ -170,6 +170,33 @@ function makeMigration(prisma: PrismaClient, recordTopics = vi.fn().mockResolved
   return { migration, recordTopics };
 }
 
+describe("seedProjectTopicModel", () => {
+  describe("given a project whose topics predate ownership and no projected model", () => {
+    /** @scenario "A rebuild's later page is not released by the seed of a project's first run" */
+    it("stamps the seed with its newest topic's creation time, before any page was requested", async () => {
+      const { prisma } = guardedPrismaStub({
+        topicPages: [[]],
+        topicsByProject: {
+          p1: [
+            { ...topicRow("t1", "p1"), createdAt: new Date("2026-01-01T00:00:00Z") },
+            { ...topicRow("t2", "p1"), createdAt: new Date("2026-02-01T00:00:00Z") },
+          ],
+        },
+      });
+      const { migration, recordTopics } = makeMigration(prisma);
+
+      await migration.seedProjectTopicModel("p1");
+
+      expect(recordTopics).toHaveBeenCalledWith(
+        expect.objectContaining({
+          source: "seed",
+          occurredAt: Date.parse("2026-02-01T00:00:00Z"),
+        }),
+      );
+    });
+  });
+});
+
 describe("seedTopicModelHistory", () => {
   describe("given projects still hold pre-ownership Topic rows", () => {
     describe("when the boot seed pass runs", () => {

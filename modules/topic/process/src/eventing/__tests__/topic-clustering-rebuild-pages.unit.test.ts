@@ -2,6 +2,10 @@ import { Temporal } from "@langwatch/time";
 import { CLUSTERING_ERROR_CODES } from "@langwatch/topic-contract";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
+import { LegacyImportTopicClusteringMigration } from "../../migrations/legacy-import.topic-clustering.migration.ts";
+import { MemoryTopicClusteringClaimRepository } from "../../repositories/memory/memory.topic-clustering-claim.repository.ts";
+import { MemoryTopicClusteringRepository } from "../../repositories/memory/memory.topic-clustering.repository.ts";
+import { TopicMemoryStore } from "../../repositories/memory/topic-memory.store.ts";
 import { TopicClusteringManualRunService } from "../../services/topic-clustering-manual-run.service.ts";
 import {
   clusterTopicsForProject,
@@ -232,6 +236,100 @@ describe("a batch rebuild that walks several pages", () => {
 
     expect(await failure).toMatchObject({ code: CLUSTERING_ERROR_CODES.INTERNAL });
     expect(deps.evaluations.requestTopicClustering).not.toHaveBeenCalled();
+  });
+
+  /** @scenario "A rebuild's later page is not released by the seed of a project's first run" */
+  it("keeps page 2 waiting while only page 1's pre-ownership seed is stored", async () => {
+    vi.useFakeTimers({ now: RUN_STARTED_AT_MS + 1_000 });
+    const { deps, model, cursor } = depsOverAStoredModel({ assigned: 1_100 });
+    const legacyCreatedAtMs = RUN_STARTED_AT_MS - 30 * 86_400_000;
+    model.set("legacy-login", {
+      id: "legacy-login",
+      name: "Login",
+      parentId: null,
+      createdAtMs: legacyCreatedAtMs,
+    });
+    const store = TopicMemoryStore.create();
+    store.clustering.set("proj-1", {
+      exists: true,
+      eligible: true,
+      topicModelCursorId: null,
+      topicIndex: [],
+      modelTopics: [],
+      modelSubtopics: [],
+      seedTopics: [
+        {
+          id: "legacy-login",
+          name: "Login",
+          parentId: null,
+          embeddingsModel: "text-embedding-3-small",
+          centroid: [0],
+          p95Distance: 1,
+          automaticallyGenerated: true,
+          createdAt: Temporal.Instant.fromEpochMilliseconds(legacyCreatedAtMs),
+        },
+      ],
+    });
+    // The seed folds at once; page 1's own record is still queued behind it.
+    let owned = false;
+    const pendingRecords: (() => Promise<void>)[] = [];
+    const foldRecord = deps.commands.recordTopics.getMockImplementation();
+    deps.commands.recordTopics.mockImplementation(
+      async (command: { source: string; occurredAt: number }) => {
+        if (command.source === "seed") {
+          owned = true;
+          cursor.occurredAtMs = Math.max(cursor.occurredAtMs, command.occurredAt);
+          return;
+        }
+        pendingRecords.push(async () => {
+          await foldRecord?.(command);
+        });
+      },
+    );
+    deps.repository.findTopicModelCursor.mockImplementation(async () =>
+      owned ? { id: "topicmodel_1", occurredAtMs: cursor.occurredAtMs } : null,
+    );
+    const migration = LegacyImportTopicClusteringMigration.create({
+      repository: MemoryTopicClusteringRepository.create(store),
+      claims: MemoryTopicClusteringClaimRepository.create(),
+      commands: deps.commands,
+      schedule: { findNextWakeAt: vi.fn().mockResolvedValue(null) },
+    });
+    deps.migration.seedProjectTopicModel.mockImplementation(async (projectId: string) =>
+      migration.seedProjectTopicModel(projectId),
+    );
+
+    const first = await clusterTopicsForProject(deps, {
+      projectId: "proj-1",
+      runContext: { runId: "run-1", page: 1 },
+    });
+    setTimeout(() => {
+      for (const fold of pendingRecords) void fold();
+    }, 2_500);
+    const second = clusterTopicsForProject(deps, {
+      projectId: "proj-1",
+      searchAfter: first.nextSearchAfter!,
+      runContext: {
+        runId: "run-1",
+        page: 2,
+        topicsRecorded: true,
+        recordedSinceMs: RUN_STARTED_AT_MS,
+      },
+    });
+    await vi.advanceTimersByTimeAsync(5_000);
+
+    await expect(second).resolves.toMatchObject({ mode: "incremental" });
+    expect(deps.evaluations.requestTopicClustering).not.toHaveBeenCalledWith(
+      expect.objectContaining({
+        mode: "incremental",
+        params: expect.objectContaining({
+          topics: expect.arrayContaining([expect.objectContaining({ id: "legacy-login" })]),
+        }),
+      }),
+    );
+    expect(deps.traces.assignTopic).toHaveBeenCalledWith(
+      expect.objectContaining({ traceId: "trace-0", topicId: "billing-1" }),
+    );
   });
 
   /** @scenario "An incremental run's later page waits for the topics its earlier page created" */
