@@ -116,11 +116,14 @@ function typeStore({ evaluationTruncated = false }: { evaluationTruncated?: bool
     projectId,
     runs,
     errors: 0,
-    guardrailRuns: 0,
     lastRunAt: Date.parse("2026-11-01T00:00:00Z"),
     evaluators: [{ evaluatorId: `monitor_${projectId}`, guardrail: false }],
   });
-  const read = { projects: [] as string[], organizations: [] as string[] };
+  const read = {
+    projects: [] as string[],
+    organizations: [] as string[],
+    traceReads: [] as string[][],
+  };
   const reads = StaffAccessPlatformFunctionReadsService.create({
     ops: createApiFixture({}),
     langy: createApiFixture({}),
@@ -143,6 +146,7 @@ function typeStore({ evaluationTruncated = false }: { evaluationTruncated?: bool
     traces: createApiFixture<Pick<TraceApi, "countIngestionByProject">>({
       countIngestionByProject: async ({ projectIds }) => {
         read.projects.push(...projectIds.map((id) => `traces:${id}`));
+        read.traceReads.push([...projectIds]);
         return [];
       },
     }),
@@ -154,18 +158,7 @@ function typeStore({ evaluationTruncated = false }: { evaluationTruncated?: bool
         truncated: evaluationTruncated,
       }),
     }),
-    organizations: createApiFixture<Pick<OrganizationApi, "findForOperators" | "getAllMembers">>({
-      findForOperators: async ({ organizationIds }) => {
-        read.organizations.push(...organizationIds.map((id) => `summary:${id}`));
-        return organizationIds.map((id) => ({
-          id,
-          name: id,
-          slug: id,
-          createdAt: AT,
-          memberCount: 1,
-          administratorEmails: [],
-        }));
-      },
+    organizations: createApiFixture<Pick<OrganizationApi, "getAllMembers">>({
       getAllMembers: async ({ organizationId }) => {
         read.organizations.push(`members:${organizationId}`);
         return [{ id: `user_${organizationId}` }] as never;
@@ -350,11 +343,7 @@ describe("the platform ops function reads", () => {
         "names:project_a1",
         "traces:project_a1",
       ]);
-      expect(store.read.organizations.toSorted()).toEqual([
-        "members:org_a",
-        "plan:org_a",
-        "summary:org_a",
-      ]);
+      expect(store.read.organizations.toSorted()).toEqual(["members:org_a", "plan:org_a"]);
 
       const second = await call({ limit: 1, cursor: first.nextCursor ?? "" });
       store.read.projects.length = 0;
@@ -368,10 +357,25 @@ describe("the platform ops function reads", () => {
         "names:project_b1",
         "traces:project_b1",
       ]);
-      expect(store.read.organizations.toSorted()).toEqual([
-        "members:org_b",
-        "plan:org_b",
-        "summary:org_b",
+      expect(store.read.organizations.toSorted()).toEqual(["members:org_b", "plan:org_b"]);
+    });
+  });
+
+  describe("when one page holds projects of 2 organizations", () => {
+    /** @scenario "evaluators.projects_by_type counts traces one organization at a time" */
+    it("names one organization's projects in each trace read", async () => {
+      const store = typeStore();
+
+      const page = await store.reads["evaluators.projects_by_type"]({
+        input: { evaluatorType: "presidio/pii_detection", since: "2026-10-30T10:00:00Z" },
+        organizationId: "",
+        at: AT,
+      });
+
+      expect(page.items).toHaveLength(3);
+      expect(store.read.traceReads.toSorted()).toEqual([
+        ["project_a1", "project_a2"],
+        ["project_b1"],
       ]);
     });
   });

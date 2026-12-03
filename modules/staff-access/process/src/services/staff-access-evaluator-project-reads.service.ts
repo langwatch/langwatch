@@ -15,7 +15,7 @@ import type {
   StaffAccessFunctionOutput,
 } from "@langwatch/staff-access-contract";
 import type { Instant } from "@langwatch/time";
-import type { TraceApi } from "@langwatch/trace-contract";
+import type { TraceApi, TraceIngestionCount } from "@langwatch/trace-contract";
 
 import {
   isoOfMs,
@@ -31,7 +31,7 @@ import {
 
 type EvaluatorProjectReadsDeps = Readonly<{
   projects: Pick<ProjectApi, "listNamesByIds">;
-  organizations: Pick<OrganizationApi, "findForOperators" | "getAllMembers">;
+  organizations: Pick<OrganizationApi, "getAllMembers">;
   monitors: Pick<MonitorApi, "list">;
   entitlements: Pick<EntitlementApi, "getActivePlan">;
   auth: Pick<AuthApi, "findSessionUsersSince">;
@@ -41,7 +41,6 @@ type EvaluatorProjectReadsDeps = Readonly<{
 
 /** One organization's facts beside a project that ran an evaluator type. */
 type OrganizationFacts = Readonly<{
-  slug: string;
   plan: string;
   paid: boolean;
   members: number;
@@ -89,32 +88,55 @@ export class StaffAccessEvaluatorProjectReadsService {
     const page = { ...paged, truncated: paged.truncated || usage.truncated };
     if (page.items.length === 0) return { ...page, items: [] };
     const projectIds = page.items.map((row) => row.projectId);
-    const [identities, traces] = await Promise.all([
-      this.deps.projects.listNamesByIds({ projectIds }),
-      this.deps.traces.countIngestionByProject({ projectIds, ...window }),
-    ]);
+    const identities = await this.deps.projects.listNamesByIds({ projectIds });
     const projects = new Map(identities.map((project) => [project.id, project]));
-    const [organizations, monitors] = await Promise.all([
+    const [traces, organizations, monitors] = await Promise.all([
+      this.tracesOf({ projects: identities, ...window }),
       this.organizationFactsOf({
         organizationIds: [...new Set(identities.map((project) => project.organizationId))],
         since: window.since,
       }),
       this.typeMonitorsOf({ projectIds: [...projects.keys()], evaluatorType: input.evaluatorType }),
     ]);
-    const tracesByProject = new Map(traces.map((count) => [count.projectId, count]));
     const items = page.items.map((row) =>
       projectRowOf({
         row,
         project: projects.get(row.projectId),
         organizations,
         monitors: monitors.get(row.projectId) ?? [],
-        traces: tracesByProject.get(row.projectId),
+        traces: traces.get(row.projectId),
       }),
     );
     return { ...page, items };
   }
 
-  /** Each organization's slug, plan, members and members with a session since `since`. */
+  /** Each project's traces, one read per organization: a read never spans two of them. */
+  private async tracesOf({
+    projects,
+    since,
+    until,
+  }: {
+    projects: readonly { id: string; organizationId: string }[];
+    since: number;
+    until: number;
+  }): Promise<Map<string, TraceIngestionCount>> {
+    const counts = new Map<string, TraceIngestionCount>();
+    const byOrganization = new Map<string, string[]>();
+    for (const { id, organizationId } of projects) {
+      byOrganization.set(organizationId, [...(byOrganization.get(organizationId) ?? []), id]);
+    }
+    await pMapLimited({
+      items: [...byOrganization.values()],
+      concurrency: PROJECT_READS_IN_FLIGHT,
+      fn: async (projectIds) => {
+        const read = await this.deps.traces.countIngestionByProject({ projectIds, since, until });
+        for (const count of read) counts.set(count.projectId, count);
+      },
+    });
+    return counts;
+  }
+
+  /** Each organization's plan, members and members with a session since `since`. */
   private async organizationFactsOf({
     organizationIds,
     since,
@@ -123,12 +145,10 @@ export class StaffAccessEvaluatorProjectReadsService {
     since: number;
   }): Promise<Map<string, OrganizationFacts>> {
     const facts = new Map<string, OrganizationFacts>();
-    if (organizationIds.length === 0) return facts;
-    const summaries = await this.deps.organizations.findForOperators({ organizationIds });
     await pMapLimited({
-      items: [...summaries],
+      items: organizationIds,
       concurrency: PROJECT_READS_IN_FLIGHT,
-      fn: async ({ id: organizationId, slug }) => {
+      fn: async (organizationId) => {
         const [plan, members] = await Promise.all([
           this.deps.entitlements.getActivePlan({ organizationId }),
           this.deps.organizations.getAllMembers({ organizationId }),
@@ -139,7 +159,6 @@ export class StaffAccessEvaluatorProjectReadsService {
             ? []
             : await this.deps.auth.findSessionUsersSince({ userIds, since });
         facts.set(organizationId, {
-          slug,
           plan: plan.type,
           paid: !plan.free,
           members: userIds.length,
@@ -190,7 +209,7 @@ function projectRowOf({
   traces,
 }: {
   row: EvaluatorProjectUsage;
-  project: { organizationId: string; slug: string } | undefined;
+  project: { organizationId: string } | undefined;
   organizations: ReadonlyMap<string, OrganizationFacts>;
   monitors: readonly TypeMonitor[];
   traces: { traces: number; lastTraceAt: number | null } | undefined;
@@ -198,9 +217,7 @@ function projectRowOf({
   const organization = project ? organizations.get(project.organizationId) : undefined;
   return {
     organizationId: project?.organizationId ?? null,
-    organizationSlug: organization?.slug ?? null,
     projectId: row.projectId,
-    projectSlug: project?.slug ?? null,
     kinds: evaluatorKindsOf({ evaluators: row.evaluators, monitors }),
     monitors: monitors.length,
     enabledMonitors: monitors.filter((monitor) => monitor.enabled).length,
@@ -215,6 +232,6 @@ function projectRowOf({
         ? null
         : isoOfMs(traces.lastTraceAt),
     members: organization?.members ?? null,
-    membersActiveInRange: organization?.membersActive ?? null,
+    membersActiveSince: organization?.membersActive ?? null,
   };
 }

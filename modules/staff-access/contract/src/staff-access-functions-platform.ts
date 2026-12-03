@@ -142,9 +142,7 @@ export const STAFF_ACCESS_PLATFORM_FUNCTIONS = {
         .object({
           /** Null, with the organization's facts, when the project no longer exists. */
           organizationId: z.string().nullable(),
-          organizationSlug: z.string().nullable(),
           projectId: z.string(),
-          projectSlug: z.string().nullable(),
           /** How the project ran it: from a monitor, a guardrail, an experiment, or the API. */
           kinds: z.array(z.enum(["monitor", "guardrail", "experiment", "api"])),
           /** The project's monitors of this type, and how many of them are on. */
@@ -158,8 +156,8 @@ export const STAFF_ACCESS_PLATFORM_FUNCTIONS = {
           traces: z.number().int(),
           lastTraceAt: isoTime.nullable(),
           members: z.number().int().nullable(),
-          /** Members with a browser session at or after `since`. */
-          membersActiveInRange: z.number().int().nullable(),
+          /** Members with a browser session at or after `since`, `until` not applied. */
+          membersActiveSince: z.number().int().nullable(),
         })
         .strict(),
     ),

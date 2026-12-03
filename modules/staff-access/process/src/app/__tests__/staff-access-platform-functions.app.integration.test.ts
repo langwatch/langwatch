@@ -269,9 +269,7 @@ describe("the platform ops functions", () => {
         items: [
           {
             organizationId: ACME.id,
-            organizationSlug: ACME.slug,
             projectId: ACME_PROJECT,
-            projectSlug: "acme-support",
             kinds: ["guardrail", "monitor"],
             monitors: 2,
             enabledMonitors: 1,
@@ -283,11 +281,11 @@ describe("the platform ops functions", () => {
             traces: 42,
             lastTraceAt: "2026-11-02T09:30:00.000Z",
             members: 2,
-            membersActiveInRange: 1,
+            membersActiveSince: 1,
           },
           expect.objectContaining({
             organizationId: GLOBEX.id,
-            projectSlug: "globex-support",
+            projectId: "org_globex_project",
             kinds: ["api"],
             monitors: 0,
             plan: "FREE",
@@ -298,7 +296,9 @@ describe("the platform ops functions", () => {
         truncated: false,
         total: 2,
       });
-      expect(JSON.stringify(answered.output)).not.toContain(ACME.name);
+      const text = JSON.stringify(answered.output);
+      expect(text).not.toContain(ACME.name);
+      expect(text).not.toContain("acme-support");
       expect(w.state.platform.typeRunAsks).toEqual([
         {
           evaluatorType: "presidio/pii_detection",

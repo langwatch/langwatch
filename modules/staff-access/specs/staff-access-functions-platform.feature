@@ -121,11 +121,18 @@ Feature: Platform ops functions
     Given a redeemed "ops:read" session naming "evaluators.projects_by_type"
     And "acme-support" ran "presidio/pii_detection" from an enabled monitor and as a guardrail
     When the agent calls "evaluators.projects_by_type" for "presidio/pii_detection" over the last 7 days
-    Then the row carries ACME's id and slug and the project's id and slug
+    Then the row carries ACME's id and the project's id
     And the kinds "guardrail" and "monitor", one enabled monitor, its runs, errors and last run time
     And ACME's plan, whether it pays, the project's traces in the range and its last trace time
-    And ACME's member count and how many members had a session in the range
-    And no organization name, error message or evaluator setting
+    And ACME's member count and how many members had a session since the range started
+    And no organization or project name or slug, error message or evaluator setting
+
+  @integration
+  Scenario: evaluators.projects_by_type answers projects of several organizations on one page
+    Given projects of ACME and Globex, and a project since deleted, ran one evaluator type
+    When the agent calls "evaluators.projects_by_type" for it on the live api
+    Then one page carries ACME's and Globex's projects with their own traces, plan and members
+    And the deleted project reads no organization and no traces
 
   @integration
   Scenario: evaluators.projects_by_type leaves out projects that ran other evaluator types
@@ -146,6 +153,12 @@ Feature: Platform ops functions
     When the agent calls "evaluators.projects_by_type" with a limit of 1, then with the cursor it answered
     Then each call reads monitors, plan, traces and members for its one project and its organization only
     And it still counts all 3 projects in total
+
+  @unit
+  Scenario: evaluators.projects_by_type counts traces one organization at a time
+    Given 3 projects in 2 organizations ran the evaluator type
+    When the agent reads them on one page
+    Then each trace read names the projects of one organization only
 
   @unit
   Scenario: evaluators.projects_by_type says when evaluation answered only the busiest projects

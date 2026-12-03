@@ -49,7 +49,7 @@ type PlatformReadsDeps = Readonly<{
   >;
   langy: Pick<LangyApi, "getMirrorSettings">;
   projects: Pick<ProjectApi, "listIdsByOrganization" | "listNamesByIds">;
-  organizations: Pick<OrganizationApi, "findForOperators" | "getAllMembers">;
+  organizations: Pick<OrganizationApi, "getAllMembers">;
   monitors: Pick<MonitorApi, "list">;
   entitlements: Pick<EntitlementApi, "getActivePlan">;
   auth: Pick<AuthApi, "findSessionUsersSince">;

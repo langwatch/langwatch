@@ -54,7 +54,6 @@ function piiTypeRuns(): EvaluatorProjectUsage[] {
       projectId: "org_acme_project",
       runs: 120,
       errors: 6,
-      guardrailRuns: 20,
       lastRunAt: Date.parse("2026-11-02T09:00:00Z"),
       evaluators: [
         { evaluatorId: "guardrail_acme", guardrail: true },
@@ -65,7 +64,6 @@ function piiTypeRuns(): EvaluatorProjectUsage[] {
       projectId: "org_globex_project",
       runs: 30,
       errors: 0,
-      guardrailRuns: 0,
       lastRunAt: Date.parse("2026-11-01T09:00:00Z"),
       evaluators: [{ evaluatorId: "evaluator_globex", guardrail: false }],
     },
