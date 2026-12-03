@@ -2330,7 +2330,7 @@ export class OrganizationModule implements OrganizationApi, TeamManagementApi {
       this.listPendingInvitations({ organizationId }),
       this.#joinRequests.pendingForOrganization({ organizationId }),
       this.listGroups({ organizationId, page: 1, limit: 1 }),
-      this.listTeams({ organizationId, page: 1, limit: 1 }),
+      this.#dependencies.organizations.teamService.countTeams({ organizationId }),
     ]);
 
     return {
@@ -2340,7 +2340,8 @@ export class OrganizationModule implements OrganizationApi, TeamManagementApi {
       ).length,
       joinRequests: requests.length,
       groups: groups.pagination.total,
-      teams: teams.pagination.total,
+      teams: teams.shared,
+      personalWorkspaces: teams.personal,
     };
   }
 

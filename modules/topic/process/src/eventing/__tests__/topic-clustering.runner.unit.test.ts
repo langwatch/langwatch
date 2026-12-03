@@ -42,6 +42,7 @@ describe("clusterTopicsForProject", () => {
           lastSort: [1_700_000_000_000, "trace-14"],
           returnedCount: 15,
           occurredAtMsByTraceId: {},
+          danglingByTraceId: {},
         },
       });
 
@@ -168,5 +169,46 @@ describe("clusterTopicsForProject", () => {
         subtopicIds: ["sub-1"],
       });
     });
+  });
+  describe("when a full rebuild walks several pages", () => {
+    function depsClusteringATopic() {
+      const deps = depsReading({ page: tracePage(12) });
+      deps.evaluations.requestTopicClustering.mockResolvedValue({
+        kind: "clustered",
+        response: {
+          topics: [{ id: "topic-a", name: "A", centroid: [0], p95_distance: 1 }],
+          subtopics: [],
+          traces: [],
+          cost: null,
+        },
+      });
+      return deps;
+    }
+
+    /** @scenario "A rebuild replaces the project's topics on the first page that records any" */
+    it.each([
+      [1, undefined, "replace"],
+      [2, undefined, "merge"],
+      [3, undefined, "merge"],
+      [2, false, "replace"],
+      [3, true, "merge"],
+    ] as const)(
+      "page %i, earlier pages recorded %s: saves with mode %s",
+      async (page, recorded, mode) => {
+        const deps = depsClusteringATopic();
+
+        await clusterTopicsForProject(deps, {
+          projectId: "proj-1",
+          runContext: {
+            runId: "run-1",
+            page,
+            ...(recorded === undefined ? {} : { topicsRecorded: recorded }),
+          },
+          ...(page > 1 ? { searchAfter: [1, "trace-1"] as [number, string] } : {}),
+        });
+
+        expect(deps.commands.recordTopics).toHaveBeenCalledWith(expect.objectContaining({ mode }));
+      },
+    );
   });
 });

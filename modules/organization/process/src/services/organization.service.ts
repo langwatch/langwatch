@@ -122,7 +122,8 @@ export class OrganizationService {
 
   private readonly personalWorkspaces: PersonalWorkspaceService;
 
-  private readonly teamService: OrganizationTeamService;
+  /** Read directly by the app where a team read needs no organization-level wrapping. */
+  readonly teamService: OrganizationTeamService;
 
   private readonly settingsService: OrganizationSettingsService;
 
