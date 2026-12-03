@@ -1,12 +1,16 @@
 /** The deploy task's own admin connection waits out a server with every query slot taken. */
+import type { ClickHouseClient } from "@clickhouse/client";
+import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { ClickHouseLangWatchQLProvisioningRepository } from "../clickhouse.langwatch-ql-provisioning.repository.ts";
 
 const { vendor } = vi.hoisted(() => ({
-  vendor: { command: vi.fn(), query: vi.fn(), insert: vi.fn(), close: vi.fn() },
+  vendor: { command: vi.fn(), query: vi.fn() },
 }));
-vi.mock("@clickhouse/client", () => ({ createClient: () => vendor }));
+vi.mock("@clickhouse/client", () => ({
+  createClient: () => createApiFixture<ClickHouseClient>(vendor),
+}));
 
 const busy = () =>
   Object.assign(new Error("Too many simultaneous queries. Maximum: 50."), {
@@ -56,6 +60,21 @@ describe("ClickHouseLangWatchQLProvisioningRepository.open", () => {
       await open().readInventory({ database: "langwatch", relations: [], functions: [] });
 
       expect(vendor.query.mock.calls.length).toBeGreaterThanOrEqual(2);
+    });
+  });
+
+  describe("given a statement whose answer was lost after the server may have run it", () => {
+    it("fails it instead of running it twice", async () => {
+      vendor.command.mockRejectedValue(
+        Object.assign(new Error("socket hang up"), { code: "ECONNRESET" }),
+      );
+
+      await expect(
+        open().runStatements({
+          statements: ["CREATE TABLE langwatch.t (a UInt8) ENGINE = Memory"],
+        }),
+      ).rejects.toMatchObject({ code: "ECONNRESET" });
+      expect(vendor.command).toHaveBeenCalledTimes(1);
     });
   });
 

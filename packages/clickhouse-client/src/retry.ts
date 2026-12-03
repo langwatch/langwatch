@@ -81,6 +81,9 @@ export interface RunWithRetryOptions extends Omit<
 > {
   transientMessageFragments?: readonly string[] | undefined;
   onRetry?: ((notice: RetryAttemptNotice) => void) | undefined;
+  /** Narrows what is retried; defaults to every transient failure. A write that is not safe to
+   * run twice passes `isServerBusy`, which the server answers before running anything. */
+  isRetryable?: ((error: unknown) => boolean) | undefined;
   /** Stop retrying once this reports true. Nobody is waiting any more. */
   isAborted?: (() => boolean) | undefined;
 }
@@ -100,6 +103,7 @@ export async function runWithRetry<T>(
     sleep = realSleep,
     random,
     onRetry,
+    isRetryable = (error) => isTransientClickHouseError({ error, transientMessageFragments }),
     isAborted,
   }: RunWithRetryOptions = {},
 ): Promise<T> {
@@ -119,13 +123,9 @@ export async function runWithRetry<T>(
       lastError = error;
 
       const isLastAttempt = attempt === maxAttempts - 1;
-      const transient = isTransientClickHouseError({
-        error,
-        transientMessageFragments,
-      });
       // An aborted caller is not waiting for the answer any more, so spending
       // the rest of the budget only adds load.
-      if (!transient || isLastAttempt || isAborted?.() === true) {
+      if (!isRetryable(error) || isLastAttempt || isAborted?.() === true) {
         throw error;
       }
 

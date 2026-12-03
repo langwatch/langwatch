@@ -1,5 +1,5 @@
 import { createClient } from "@clickhouse/client";
-import { DEPLOY_TASK_RETRY, runWithRetry } from "@langwatch/clickhouse-client";
+import { DEPLOY_TASK_RETRY, isServerBusy, runWithRetry } from "@langwatch/clickhouse-client";
 import { createLogger } from "@langwatch/observability";
 
 import {
@@ -283,8 +283,8 @@ export class ClickHouseLangWatchQLProvisioningRepository extends LangWatchQLProv
   }
 
   /**
-   * The deploy task's own admin connection, from its resolved `CLICKHOUSE_URL`. Statements and
-   * reads are idempotent, so a busy server (202) or a dropped connection is retried with backoff.
+   * The deploy task's own admin connection, from its resolved `CLICKHOUSE_URL`. A read is
+   * retried on any transient failure; a statement only when the server refused it unrun (202).
    */
   static open({
     url,
@@ -305,7 +305,10 @@ export class ClickHouseLangWatchQLProvisioningRepository extends LangWatchQLProv
     return new ClickHouseLangWatchQLProvisioningRepository(
       {
         async command(statement) {
-          await runWithRetry(() => client.command({ query: statement }), policy);
+          await runWithRetry(() => client.command({ query: statement }), {
+            ...policy,
+            isRetryable: isServerBusy,
+          });
         },
         async rows(sql, params) {
           return runWithRetry(async () => {
