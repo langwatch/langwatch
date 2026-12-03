@@ -107,10 +107,12 @@ export {
   MAX_POOL_SIZE,
   MIN_POOL_SIZE,
   poolSizingFromEnv,
+  RESTRICTED_READ_CONNECTIONS_PER_PROCESS,
   resolvePoolSize,
 } from "./pool.ts";
 export type { BackoffInput, TransientClassificationInput } from "./resilience.ts";
 export {
+  isServerBusy,
   isTransientClickHouseError,
   jitteredBackoffMs,
   QUERY_CAUSE_FIELD,
@@ -125,7 +127,7 @@ export type {
   RetryOptions,
   RunWithRetryOptions,
 } from "./retry.ts";
-export { RetryPolicy, runWithRetry } from "./retry.ts";
+export { DEPLOY_TASK_RETRY, RetryPolicy, runWithRetry } from "./retry.ts";
 export type {
   PrivateRouteProblem,
   PrivateRouteRefusal,

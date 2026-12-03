@@ -1,6 +1,9 @@
 import { describe, expect, it } from "vitest";
 
+import { ClickHouseConfigService } from "../config.ts";
 import {
+  FLEET_SAFETY_FACTOR,
+  RESTRICTED_READ_CONNECTIONS_PER_PROCESS,
   DEFAULT_CLIENTS_PER_PROCESS,
   DEFAULT_SERVER_MAX_CONCURRENT_QUERIES,
   DEFAULT_SERVER_NODES,
@@ -463,6 +466,47 @@ describe("cluster-wide budget derivation", () => {
         expect(decision.exceedsBudget).toBe(true);
         expect(decision.derivedCeiling).toBe(8);
       });
+    });
+  });
+});
+
+describe("a process's other pools on the same server", () => {
+  describe("given the bundled 2-CPU server (50 slots) and three processes", () => {
+    /** @scenario "the derived pool keeps a process inside its share of the server's slots" */
+    it("takes the restricted-read pool off each process's share", () => {
+      const decision = resolvePoolSize({
+        replicas: 3,
+        serverMaxConcurrentQueries: 50,
+        reservedPerProcess: RESTRICTED_READ_CONNECTIONS_PER_PROCESS,
+      });
+
+      // floor(50 * 0.7 / 3 - 4) = 7; with the 4 restricted reads, 3 * 11 = 33 of 50.
+      expect(decision.size).toBe(7);
+      expect(3 * (decision.size + RESTRICTED_READ_CONNECTIONS_PER_PROCESS)).toBeLessThanOrEqual(
+        50 * FLEET_SAFETY_FACTOR,
+      );
+    });
+  });
+
+  describe("given the configuration service resolves the pool", () => {
+    it("reserves the restricted-read pool without being asked", () => {
+      const configuration = ClickHouseConfigService.create().resolve({
+        privateRoutes: [],
+        poolSizing: { replicas: 3, serverMaxConcurrentQueries: 50 },
+      });
+
+      expect(configuration.poolSizing.size).toBe(7);
+    });
+  });
+
+  describe("given the fleet size is unknown but the server cap is stated", () => {
+    it("still leaves the restricted-read pool its room", () => {
+      const decision = resolvePoolSize({
+        serverMaxConcurrentQueries: 50,
+        reservedPerProcess: RESTRICTED_READ_CONNECTIONS_PER_PROCESS,
+      });
+
+      expect(decision.size).toBe(31);
     });
   });
 });
