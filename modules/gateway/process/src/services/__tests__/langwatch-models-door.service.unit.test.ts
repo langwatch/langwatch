@@ -311,6 +311,8 @@ describe("the LangWatch models door", () => {
     it.each([
       ["a skip", "skip"],
       ["a stop at the deadline before any paid leg", "stop"],
+      ["a real deadline signal's TimeoutError", "timeout"],
+      ["a stopped judge that paid nothing", "unpaid-stop"],
     ])("answers 503 hosted_service_unavailable for %s, with no usage", async (_, kind) => {
       const judge = judgeDouble(() => ({
         outcome: "judged",
@@ -324,6 +326,16 @@ describe("the LangWatch models door", () => {
       }));
       if (kind === "stop")
         judge.judge.mockRejectedValueOnce(new DOMException("deadline", "AbortError"));
+      if (kind === "timeout") {
+        const deadline = AbortSignal.timeout(1);
+        await new Promise((resolve) => deadline.addEventListener("abort", resolve));
+        judge.judge.mockRejectedValueOnce(deadline.reason);
+      }
+      if (kind === "unpaid-stop") {
+        const cause = new DOMException("deadline", "TimeoutError");
+        const stopped = { inputTokens: 0, costNanoUsd: 0, priceUsd: 0, cause };
+        judge.judge.mockRejectedValueOnce(new InstantEvalJudgeStoppedError(stopped));
+      }
       const { call } = doorOver({ judge });
 
       const answered = await call(

@@ -370,8 +370,15 @@ function stoppedAnswer(error: unknown): LangwatchModelsDoorAnswer {
     };
     return incompleteAnswer(usage);
   }
-  if (error instanceof Error && error.name === "AbortError") return publicRefusal(NOT_ANSWERED);
+  if (error instanceof InstantEvalJudgeStoppedError || isStopSignal(error)) {
+    return publicRefusal(NOT_ANSWERED);
+  }
   throw error;
+}
+
+/** `AbortSignal.timeout` aborts with a TimeoutError, a plain abort with an AbortError. */
+function isStopSignal(error: unknown): boolean {
+  return error instanceof Error && (error.name === "AbortError" || error.name === "TimeoutError");
 }
 
 function usageWireOf(usage: { characters: number; costUsd: number }) {
