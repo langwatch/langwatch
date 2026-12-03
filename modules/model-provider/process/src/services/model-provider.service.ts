@@ -1,3 +1,4 @@
+import type { ApiKeyApi } from "@langwatch/api-key-contract";
 import type { AuthzApi } from "@langwatch/authz-contract";
 import { HandledError } from "@langwatch/handled-error";
 import {
@@ -101,6 +102,8 @@ interface ModelProviderServiceOptions {
   isJudgePreviewAllowed: OwnDecisionModelGate;
   /** Imports an OpenAI-compatible provider's listed models on save; absent imports nothing. */
   modelImport?: ModelProviderModelImportService;
+  /** The requesting key a new row's person is read from (ADR-210). */
+  apiKeys: Pick<ApiKeyApi, "findById">;
 }
 
 /**
@@ -165,6 +168,8 @@ export class ModelProviderService {
       ids: options.ids,
       scopes,
       modelImport: options.modelImport,
+      standing: options.authorization,
+      apiKeys: options.apiKeys,
     });
     this.costs = ModelProviderCostsService.create({
       costs: options.costs,

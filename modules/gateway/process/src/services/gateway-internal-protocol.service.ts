@@ -1,3 +1,4 @@
+import type { AuthzApi } from "@langwatch/authz-contract";
 import {
   attributedUserBucketScopeId,
   computeBucketPeriodFloorMs,
@@ -70,6 +71,8 @@ export type GatewayInternalProtocolMembers = Readonly<{
   virtualKeys: VirtualKeyService;
   /** The project directory a key's trace destination is resolved through. */
   projects: ProjectApi;
+  /** The one standing record a key's person is held to (ADR-210). */
+  standing: Pick<AuthzApi, "getStanding">;
   /** Mints the short-lived credential the data plane presents onward. */
   jwt: GatewayJwtService | undefined;
   /** The row reads no service on this package owns. */
@@ -111,6 +114,10 @@ export class GatewayInternalProtocolService implements GatewayInternalProtocol {
 
   findVirtualKeyBySecret(secret: string): Promise<GatewayPresentedVirtualKey | null> {
     return this.#members.virtualKeys.findBySecretInternal(secret);
+  }
+
+  async getPersonStanding(input: { organizationId: string; userId: string }): Promise<boolean> {
+    return (await this.#members.standing.getStanding(input)).person;
   }
 
   /**

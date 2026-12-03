@@ -567,6 +567,12 @@ const registry = {
       "Organization slugs are unique across the instance; pick a different slug, or omit it to derive one from the name",
     ],
   },
+  organization_suspended: {
+    tips: [
+      "Re-enable a member, or reactivate a member's account, then create the credential again",
+      "Keys and virtual keys made before stay as they are; revoke the ones you no longer need",
+    ],
+  },
   workflow_result_too_large: {
     tips: [
       "The workflow ran, but its result is over the 6 MB one synchronous answer can carry",

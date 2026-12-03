@@ -1,3 +1,8 @@
+import {
+  authzStandingInputSchema,
+  type AuthzStanding,
+  type AuthzStandingInput,
+} from "@langwatch/authz-contract";
 import { Temporal, type Instant } from "@langwatch/time";
 
 import type { AuthzUserStandingRepository } from "../repositories/authz-user-standing.repository.ts";
@@ -29,6 +34,11 @@ export class AuthzUserStandingService {
 
   reactivated({ userId, occurredAt }: StandingFact): Promise<void> {
     return this.standings.recordReactivated({ userId, at: instantOf(occurredAt) });
+  }
+
+  /** The one standing question a credential is held to (ADR-210); never a second record. */
+  getStanding(input: AuthzStandingInput): Promise<AuthzStanding> {
+    return this.standings.getStanding(authzStandingInputSchema.parse(input));
   }
 
   async erased({ userId, occurredAt }: StandingFact): Promise<void> {

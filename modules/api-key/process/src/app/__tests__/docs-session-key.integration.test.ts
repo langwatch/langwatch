@@ -132,6 +132,7 @@ async function appOver(
       ),
     ),
     hasPermission: vi.fn(async () => true),
+    getStanding: async () => ({ person: true, organization: true }),
     defineRole: vi.fn<AuthzApi["defineRole"]>(async ({ permissions }) => {
       definedRoles.push([...permissions]);
     }),

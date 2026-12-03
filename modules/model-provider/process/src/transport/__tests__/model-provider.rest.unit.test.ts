@@ -3,7 +3,11 @@
  * What `/api/model-providers` publishes, and what it makes of a refusal.
  * @see specs/model-providers/provider-configuration.feature
  */
-import { createRestRuntime, canonicalErrorResponse } from "@langwatch/api/rest";
+import {
+  bindMiddlewareContext,
+  createRestRuntime,
+  canonicalErrorResponse,
+} from "@langwatch/api/rest";
 import {
   isSecretCredentialField,
   MASKED_KEY_PLACEHOLDER,
@@ -16,6 +20,7 @@ import { restTestAuthorization } from "@langwatch/test-harness/trpc-members";
 import { describe, expect, it, vi } from "vitest";
 
 import { ModelProviderKeysService } from "../../services/model-provider-keys.service.ts";
+import { modelDefaultsRestCredential } from "../model-defaults.rest.ts";
 import { modelProviderRest } from "../model-provider.rest.ts";
 import { mountableModelProviderApp } from "./model-provider.harness.ts";
 
@@ -84,7 +89,20 @@ function summary(
   };
 }
 
-function mount(modelProviders: Partial<ModelProviderApi>) {
+/** The key a request came in on, as the module's middleware context names it. */
+type KeyCredential = Readonly<{
+  principal: { type: "apiKey"; id: string } | { type: "user"; id: string };
+  userId: string | null;
+  organizationId: string;
+}> | null;
+
+const SERVICE_KEY: KeyCredential = {
+  principal: { type: "apiKey", id: "key_service" },
+  userId: null,
+  organizationId: "organization-1",
+};
+
+function mount(modelProviders: Partial<ModelProviderApi>, credential: KeyCredential = null) {
   const { app } = mountableModelProviderApp({ modelProviders });
   const hono = createRestRuntime({
     audit: { record: async () => {} },
@@ -99,6 +117,7 @@ function mount(modelProviders: Partial<ModelProviderApi>) {
     app: () => app,
     credential: "project",
     onError: canonicalErrorResponse,
+    middlewareContext: [bindMiddlewareContext(modelDefaultsRestCredential, () => credential)],
   });
 
   const send = (method: string, path: string, body?: unknown) =>
@@ -209,6 +228,43 @@ describe("the model-providers read route", () => {
 });
 
 describe("the model-providers upsert route", () => {
+  describe("when an API key writes one provider", () => {
+    /** @scenario The model provider key route names the key a create came in on */
+    it("tells the application the key and its owner it came in as", async () => {
+      const upsert = vi.fn(async () => undefined);
+      const { put } = mount(
+        { upsertUnattributed: upsert as never, getForProject: (async () => ({})) as never },
+        SERVICE_KEY,
+      );
+
+      await put("/api/model-providers/openai", { enabled: false });
+
+      expect(upsert).toHaveBeenCalledWith(
+        expect.objectContaining({
+          provider: "openai",
+          requestedBy: { apiKeyId: "key_service", userId: null },
+        }),
+      );
+    });
+  });
+
+  describe("when a legacy project key writes one provider", () => {
+    /** @scenario The model provider key route names the key a create came in on */
+    it("names nobody as the requester", async () => {
+      const upsert = vi.fn(async () => undefined);
+      const { put } = mount({
+        upsertUnattributed: upsert as never,
+        getForProject: (async () => ({})) as never,
+      });
+
+      await put("/api/model-providers/openai", { enabled: false });
+
+      expect(upsert).toHaveBeenCalledWith(
+        expect.objectContaining({ requestedBy: { apiKeyId: null, userId: null } }),
+      );
+    });
+  });
+
   describe("when a project writes one provider", () => {
     /** @scenario "PUT /api/model-providers/:provider upserts provider config" */
     it("upserts it and answers with the re-read, masked list", async () => {
