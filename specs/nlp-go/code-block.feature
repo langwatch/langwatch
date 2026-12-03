@@ -384,6 +384,12 @@ Feature: Code block — execute user Python with isolated subprocess and structu
       Then it runs without the egress proxy and the engine logs codeblock_network_unconfined
 
     @integration
+    Scenario: one code block cannot hold more than its share of the engine's connections
+      Given a code node whose body opens 400 connections to a host it may reach
+      When I POST /go/studio/execute_sync
+      Then the first 256 connect and the next one fails with EMFILE
+
+    @integration
     Scenario: a code block reaches the LangWatch endpoint it was given
       Given a code node whose body fetches the run's LangWatch endpoint with urllib
       When I POST /go/studio/execute_sync

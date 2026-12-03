@@ -408,6 +408,8 @@ def route_network_through(channel: str) -> None:
                 return None
             if reply.strip() == b"ERR blocked":
                 raise PermissionError(errno.EPERM, f"{host}:{port} is not reachable from a code block")
+            if reply.strip() == b"ERR busy":
+                raise OSError(errno.EMFILE, "this code block has too many open connections")
             raise ConnectionRefusedError(errno.ECONNREFUSED, f"{host}:{port} is unreachable")
 
         def connect_ex(self, target):

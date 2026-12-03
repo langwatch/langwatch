@@ -120,9 +120,10 @@ type Options struct {
 	// an endpoint with no key, gives agent code half a credential and one
 	// failure it cannot read.
 	SandboxEndpoint string
-	// EgressAllowedHosts names hosts a code block may reach although they are
-	// not globally routable (an operator's ALLOWED_PROXY_HOSTS). The sandbox
-	// endpoint is always among them; link-local and metadata never are.
+	// EgressAllowedHosts names hosts a code block may reach on any port although
+	// they are not globally routable (an operator's ALLOWED_PROXY_HOSTS).
+	// SandboxEndpoint is admitted separately, on its own port only; link-local
+	// and metadata never are.
 	EgressAllowedHosts []string
 	// Logger reports what teardown could not finish. Optional: a nil logger
 	// discards those reports rather than failing an execution.

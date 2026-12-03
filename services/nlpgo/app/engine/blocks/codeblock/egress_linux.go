@@ -20,6 +20,8 @@ import (
 	"net/url"
 	"os"
 	"strings"
+	"sync"
+	"syscall"
 	"time"
 
 	"github.com/langwatch/langwatch/services/nlpgo/app/engine/blocks/httpblock"
@@ -31,7 +33,14 @@ const egressLineLimit = 512
 
 // egressDrainGrace is how long a target may keep answering after the runner
 // has stopped sending, so a run that ended does not hold a descriptor open.
-const egressDrainGrace = time.Minute
+const egressDrainGrace = 10 * time.Second
+
+// Each proxied connection holds two descriptors in the engine, which every run
+// shares, so one run may hold egressPerRunLimit and all runs egressTotalLimit.
+const (
+	egressPerRunLimit = 256
+	egressTotalLimit  = 2048
+)
 
 // egressRequestBudget bounds the time a peer may take to name its destination.
 const egressRequestBudget = 10 * time.Second
@@ -40,6 +49,10 @@ type egressProxy struct {
 	name     string
 	listener *net.UnixListener
 	dial     func(ctx context.Context, network, addr string) (net.Conn, error)
+
+	mu    sync.Mutex
+	open  map[int]int // by the peer's process group, which is its run's
+	total int
 }
 
 // egressPolicy is the destination policy of a code block: globally routable
@@ -95,7 +108,7 @@ func newEgressProxy(opts Options) (*egressProxy, error) {
 	if err != nil {
 		return nil, fmt.Errorf("codeblock: egress proxy: %w", err)
 	}
-	proxy := &egressProxy{name: name, listener: listener, dial: dialerFor(opts)}
+	proxy := &egressProxy{name: name, listener: listener, dial: dialerFor(opts), open: map[int]int{}}
 	go proxy.serve()
 	return proxy, nil
 }
@@ -127,9 +140,40 @@ func (p *egressProxy) serve() {
 	}
 }
 
+// admit counts a connection against its run and the engine, or refuses it.
+func (p *egressProxy) admit(conn *net.UnixConn) (release func(), ok bool) {
+	group := -1
+	if pid, found := peerPid(conn); found {
+		if pgid, err := syscall.Getpgid(pid); err == nil {
+			group = pgid
+		}
+	}
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if p.total >= egressTotalLimit || p.open[group] >= egressPerRunLimit {
+		return nil, false
+	}
+	p.total++
+	p.open[group]++
+	return func() {
+		p.mu.Lock()
+		defer p.mu.Unlock()
+		p.total--
+		if p.open[group]--; p.open[group] == 0 {
+			delete(p.open, group)
+		}
+	}, true
+}
+
 // handle reads one "host:port" line, answers OK or ERR, and joins the two ends.
 func (p *egressProxy) handle(conn *net.UnixConn) {
 	defer func() { _ = conn.Close() }()
+	release, admitted := p.admit(conn)
+	if !admitted {
+		_, _ = conn.Write([]byte("ERR busy\n"))
+		return
+	}
+	defer release()
 	_ = conn.SetReadDeadline(time.Now().Add(egressRequestBudget))
 	reader := bufio.NewReaderSize(conn, egressLineLimit)
 	line, err := reader.ReadSlice('\n')

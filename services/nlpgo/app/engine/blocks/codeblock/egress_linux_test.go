@@ -143,3 +143,44 @@ func TestCodeBlock_EndpointIsAdmittedOnlyOnItsOwnPort(t *testing.T) {
 	res := runCode(t, codeblock.Options{SandboxEndpoint: srv.URL}, dialsFrom, map[string]any{"target": other.Addr().String()}, "result")
 	assert.Equal(t, "refused: PermissionError", res.Outputs["result"])
 }
+
+// @scenario "one code block cannot hold more than its share of the engine's connections"
+func TestCodeBlock_ConnectionsPerRunAreCapped(t *testing.T) {
+	l, err := net.Listen("tcp", "127.0.0.1:0")
+	require.NoError(t, err)
+	defer l.Close()
+	held := make(chan net.Conn, 512)
+	defer func() {
+		for {
+			select {
+			case c := <-held:
+				_ = c.Close()
+			default:
+				return
+			}
+		}
+	}()
+	go func() {
+		for {
+			c, err := l.Accept()
+			if err != nil {
+				return
+			}
+			held <- c
+		}
+	}()
+	code := "import socket, errno\n" +
+		"def execute(target: str):\n" +
+		"    host, port = target.rsplit(':', 1)\n" +
+		"    keep, refusal = [], 'none'\n" +
+		"    for _ in range(400):\n" +
+		"        try:\n" +
+		"            keep.append(socket.create_connection((host, int(port)), timeout=5))\n" +
+		"        except OSError as e:\n" +
+		"            refusal = errno.errorcode.get(e.errno, str(e.errno))\n" +
+		"            break\n" +
+		"    return {'held': len(keep), 'refusal': refusal}\n"
+	res := runCode(t, codeblock.Options{EgressAllowedHosts: []string{"127.0.0.1"}}, code, map[string]any{"target": l.Addr().String()}, "held", "refusal")
+	assert.InDelta(t, 256, res.Outputs["held"], 0)
+	assert.Equal(t, "EMFILE", res.Outputs["refusal"])
+}
