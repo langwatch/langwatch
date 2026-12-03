@@ -56,6 +56,8 @@ describe.skipIf(!liveStoresConfigured)("given an ops:lease on the live api", () 
   let closePrisma: () => Promise<void>;
   let oliviaId = "";
   let flagBefore: { enabled: boolean } | null = null;
+  /** Set once this suite turned the flag on; teardown touches the flag only then. */
+  let flagChanged = false;
   const ns = generate("test").toString().toLowerCase().slice(-12);
   const domainOf = (label: string) => `acme-${label}-${ns}.example`;
   const userIds: string[] = [];
@@ -210,12 +212,16 @@ describe.skipIf(!liveStoresConfigured)("given an ops:lease on the live api", () 
         occurredAt: new Date(),
       },
     });
-    flagBefore = await prisma.featureFlag.findUnique({ where: { key: FLAG } });
+    flagBefore = await prisma.featureFlag.findUnique({
+      where: { key: FLAG },
+      select: { enabled: true },
+    });
     await prisma.featureFlag.upsert({
       where: { key: FLAG },
       create: { key: FLAG, enabled: true },
       update: { enabled: true },
     });
+    flagChanged = true;
 
     await signUp({ key: "sam", email: `sam@${domainOf("new")}` });
     const shared = await signUp({ key: "pat", email: `pat@${domainOf("shared")}` });
@@ -261,9 +267,9 @@ describe.skipIf(!liveStoresConfigured)("given an ops:lease on the live api", () 
         where: { organizationId: PLATFORM_TENANT_ID, principalId: oliviaId },
       });
     }
-    if (flagBefore) {
+    if (flagChanged && flagBefore) {
       await prisma.featureFlag.update({ where: { key: FLAG }, data: flagBefore });
-    } else {
+    } else if (flagChanged) {
       await prisma.featureFlag.deleteMany({ where: { key: FLAG } });
     }
     await prisma.accountSuspension.deleteMany({ where: { userId: { in: userIds } } });
