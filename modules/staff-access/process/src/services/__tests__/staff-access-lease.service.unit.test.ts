@@ -149,6 +149,32 @@ describe("StaffAccessLeaseService guard reads", () => {
     ]);
   });
 
+  /** @scenario "The agent reads recent sign-ups with what a lease may do to each" */
+  it("shows the first 10 of 11 organizations and says the rest were cut", async () => {
+    const peers = peersOf();
+    const owned = Array.from({ length: 11 }, (_, index) => ({
+      organizationId: `org_${String(index).padStart(2, "0")}`,
+      organizationName: `ACME ${index}`,
+    }));
+    peers.accountSuspensions.previewSuspension = async () =>
+      ({
+        accounts: [
+          {
+            userId: SAM.id,
+            outcome: "previewed",
+            preview: { ownOrganizations: owned, sharedOrganizations: [] },
+          },
+        ],
+      }) as never;
+
+    const signup = await firstSignupOf({ peers });
+
+    expect(signup?.organizations).toMatchObject({ total: 11, truncated: true, nextCursor: null });
+    expect(signup?.organizations.items.map(({ organizationId }) => organizationId)).toEqual(
+      owned.slice(0, 10).map(({ organizationId }) => organizationId),
+    );
+  });
+
   /** @scenario "The domain guard sees subdomains, Unicode names and busy domains" */
   it("reads the accounts on the widest domain a ban could name, once per domain", async () => {
     const peers = peersOf();
