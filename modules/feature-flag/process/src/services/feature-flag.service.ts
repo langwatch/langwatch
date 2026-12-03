@@ -363,11 +363,17 @@ export class FeatureFlagService {
     };
   }
 
+  /** The key a renamed flag's operator row may still be stored under. */
+  private legacyStoredKeysOf(flagKey: string): string[] {
+    const definition = this.registry.definitions.find(({ key }) => key === flagKey);
+    return definition?.legacyStoredKey ? [definition.legacyStoredKey] : [];
+  }
+
   private async resolveStoredValue(
     flagKey: string,
     context: RuleEvaluationContext = {},
   ): Promise<boolean | null> {
-    const legacyKey = this.registry.definitions.find(({ key }) => key === flagKey)?.legacyStoredKey;
+    const [legacyKey] = this.legacyStoredKeysOf(flagKey);
     const row =
       (await this.rows.findRow(flagKey)) ?? (legacyKey ? await this.rows.findRow(legacyKey) : null);
     if (row === null) {
@@ -472,7 +478,9 @@ export class FeatureFlagService {
   }
 
   async clearStoredFlag({ key }: FeatureFlagWrite): Promise<void> {
-    await this.repository.deleteByKey(key);
-    await this.rows.invalidate(key);
+    for (const storedKey of [key, ...this.legacyStoredKeysOf(key)]) {
+      await this.repository.deleteByKey(storedKey);
+      await this.rows.invalidate(storedKey);
+    }
   }
 }

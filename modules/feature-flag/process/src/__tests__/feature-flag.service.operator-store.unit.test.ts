@@ -178,4 +178,18 @@ describe("given a flag was renamed and an operator row exists only under its old
       await expect(service.isEnabled(RENAMED, TARGET)).resolves.toBe(false);
     });
   });
+
+  describe("when an operator clears the flag", () => {
+    /** @scenario "Clearing a renamed flag clears the row stored under its old key" */
+    it("deletes the old key's row, so the flag resolves to its default", async () => {
+      const { service, repository } = buildGraph();
+      await repository.upsertEnabled({ key: OLD_KEY, enabled: true, lastEditedBy: "operator-1" });
+      await expect(service.isEnabled(RENAMED, TARGET)).resolves.toBe(true);
+
+      await service.clearStoredFlag({ key: RENAMED, lastEditedBy: "operator-1" });
+
+      await expect(service.isEnabled(RENAMED, TARGET)).resolves.toBe(false);
+      expect((await repository.findAll()).map(({ key }) => key)).not.toContain(OLD_KEY);
+    });
+  });
 });

@@ -215,6 +215,12 @@ Feature: Resolve a feature flag, roll it out, and let people opt into experiment
       When the operator clears the row
       Then the flag resolves to on again
 
+    @unit
+    Scenario: Clearing a renamed flag clears the row stored under its old key
+      Given a flag was renamed and its operator row is still stored under the old key
+      When an operator clears the flag
+      Then the old row is deleted and the flag resolves to its registry default
+
   Rule: The public surface discloses only the flags meant to be public
 
     @unit
