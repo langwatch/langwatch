@@ -107,15 +107,20 @@ function challengeOf(response: PasskeyAssertionResponse): string {
 
 export type StaffAccessWorld = ReturnType<typeof staffAccessWorld>;
 
+type BannedDomainsPeer = Pick<OrganizationApi, "findBannedEmailDomains" | "banEmailDomains">;
+
 export function staffAccessWorld({
   repositories,
   publicBaseUrl = "https://app.langwatch.test",
   billing = createApiFixture<BillingApi>({}),
+  bans = createApiFixture<BannedDomainsPeer>({}),
 }: {
   repositories: StaffAccessRepositories;
   publicBaseUrl?: string;
   /** Billing as the billing functions read it; every operation is unconfigured by default. */
   billing?: BillingApi;
+  /** Organization's banned domains: the real module in the ban suite, unconfigured elsewhere. */
+  bans?: BannedDomainsPeer;
 }) {
   const state = {
     at: Temporal.Instant.from("2026-11-02T10:00:00Z") as Instant,
@@ -294,6 +299,8 @@ export function staffAccessWorld({
       projectIds: [`${organizationId}_project`],
     }),
     listTeams: copy.organizations.listTeams as never,
+    findBannedEmailDomains: () => bans.findBannedEmailDomains(),
+    banEmailDomains: (input) => bans.banEmailDomains(input),
   });
 
   const projects = createApiFixture<ProjectApi>({
@@ -573,6 +580,7 @@ export function requestBody({
   reason = "fix ACME's broken evaluator",
   functions,
   subjectUserIds,
+  bannedDomains,
 }: {
   scopes: StaffAccessScope[];
   organization?: string;
@@ -580,6 +588,7 @@ export function requestBody({
   reason?: string;
   functions?: string[];
   subjectUserIds?: string[];
+  bannedDomains?: string[];
 }) {
   const metadataOnly =
     scopes.includes("org:metadata") &&
@@ -592,6 +601,7 @@ export function requestBody({
     ...(namesOrganization(scopes) ? { organization } : {}),
     ...(counterpartOrganization ? { counterpartOrganization } : {}),
     ...(subjectUserIds ? { subjectUserIds } : {}),
+    ...(bannedDomains ? { bannedDomains } : {}),
     reason,
     codeChallenge: CHALLENGE,
     codeChallengeMethod: "S256" as const,

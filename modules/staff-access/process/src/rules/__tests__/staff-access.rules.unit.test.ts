@@ -21,6 +21,7 @@ const fields = {
   copyGrant: [] as string[],
   subjectUserIds: [] as string[],
   subjectBases: [] as { userId: string; basis: string; liftUnfinished: boolean }[],
+  bannedDomains: [] as string[],
   reason: "fix the evaluator",
   machine: "laptop",
   requestIp: "203.0.113.7",
@@ -30,6 +31,25 @@ const fields = {
 };
 
 describe("approvalChallengeOf", () => {
+  /** @scenario "The passkey signs every domain to ban" */
+  it("signs every domain a ban-domain request names, in any order, and leaves other hashes unchanged", () => {
+    const ban = {
+      ...fields,
+      scopes: ["signup:ban-domain"],
+      bannedDomains: ["a.example", "b.example"],
+    };
+    const signed = approvalChallengeOf(ban);
+    expect(approvalChallengeOf({ ...ban, bannedDomains: ["b.example", "a.example"] })).toBe(signed);
+    for (const bannedDomains of [
+      ["a.example", "c.example"],
+      ["a.example"],
+      ["a.example", "b.example", "c.example"],
+    ]) {
+      expect(approvalChallengeOf({ ...ban, bannedDomains })).not.toBe(signed);
+    }
+    expect(approvalChallengeOf({ ...fields, bannedDomains: [] })).toBe(approvalChallengeOf(fields));
+  });
+
   /** @scenario "The passkey signs every person to suspend" */
   it("signs every person a suspend request names, in any order, and leaves other hashes unchanged", () => {
     const suspend = {

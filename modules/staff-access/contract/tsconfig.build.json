@@ -38,6 +38,9 @@
     },
     {
       "path": "../../auth/contract/tsconfig.build.json"
+    },
+    {
+      "path": "../../organization/contract/tsconfig.build.json"
     }
   ]
 }

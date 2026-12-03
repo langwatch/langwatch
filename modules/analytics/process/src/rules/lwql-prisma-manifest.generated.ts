@@ -3136,6 +3136,7 @@ export interface LwqlPrismaRows {
     readonly counterpartOrganizationName: "String?";
     readonly copyGrant: "String[]";
     readonly subjectUserIds: "String[]";
+    readonly bannedDomains: "String[]";
     readonly reason: "String";
     readonly codeChallenge: "String";
     readonly machine: "String";
@@ -3263,5 +3264,14 @@ export interface LwqlPrismaRows {
     readonly liftedByUserId: "String?";
     readonly liftReason: "String?";
     readonly liftAttemptId: "String?";
+  };
+  readonly BannedEmailDomain: {
+    readonly id: "String";
+    readonly domain: "String";
+    readonly reason: "String?";
+    readonly bannedById: "String";
+    readonly via: "String";
+    readonly staffAccessRequestId: "String?";
+    readonly createdAt: "DateTime";
   };
 }
