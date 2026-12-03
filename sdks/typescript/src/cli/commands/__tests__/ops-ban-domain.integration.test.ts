@@ -28,6 +28,8 @@ let banCall: { auth: string; body: Record<string, unknown> } | null = null;
 let functionCall: { auth: string; name: string } | null = null;
 let calls = 0;
 let listTruncated = false;
+/** The signed domains the server reports as already banned. */
+let listed: string[] = [];
 
 const run = (
   args: string[],
@@ -73,7 +75,13 @@ const route = ({ req, body }: { req: http.IncomingMessage; body: string }) => {
   if (req.method === "POST" && url === "/api/staff-access/ops/banned-email-domains") {
     banCall = { auth, body: JSON.parse(body) as Record<string, unknown> };
     const domains = (banCall.body.domains as string[]) ?? [];
-    return { status: 200, payload: { banned: domains.map((d) => bannedRow(d, "agent")) } };
+    return {
+      status: 200,
+      payload: {
+        banned: domains.filter((d) => !listed.includes(d)).map((d) => bannedRow(d, "agent")),
+        alreadyBanned: domains.filter((d) => listed.includes(d)),
+      },
+    };
   }
   if (req.method === "POST" && url.startsWith("/api/staff-access/functions/")) {
     functionCall = { auth, name: decodeURIComponent(url.split("/").at(-1) ?? "") };
@@ -150,6 +158,7 @@ beforeEach(() => {
   functionCall = null;
   calls = 0;
   listTruncated = false;
+  listed = [];
 });
 
 afterEach(() => {
@@ -185,6 +194,21 @@ describe("langwatch ops ban-domain", () => {
     });
     expect(result.stdout).toContain("Banned: a.example, b.example");
     expect(result.stdout).not.toContain(OPS_TOKEN);
+  });
+
+  /** @scenario "The CLI says which signed domains were already banned" */
+  it("prints what it banned and what was already banned, and only that when none was new", async () => {
+    listed = ["a.example"];
+    const some = await run(["ops", "ban-domain", "a.example", "b.example", "--reason", "Wave"]);
+    expect(some.exitCode).toBe(0);
+    expect(some.stdout).toContain("Banned: b.example");
+    expect(some.stdout).toContain("Already banned, left as it was: a.example");
+
+    listed = ["a.example", "b.example"];
+    const none = await run(["ops", "ban-domain", "a.example", "b.example", "--reason", "Wave"]);
+    expect(none.exitCode).toBe(0);
+    expect(none.stdout).not.toContain("Banned:");
+    expect(none.stdout).toContain("Already banned, left as it was: a.example, b.example");
   });
 
   /** @scenario "The CLI refuses a ban-domain with no reason or no domain before asking" */

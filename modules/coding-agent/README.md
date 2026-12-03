@@ -37,6 +37,7 @@ Anything else coding-agent needs belongs to another module and is reached throug
 | `authz`         | `AuthzApi`          | [authz](../authz/README.md)                                 |
 | `github`        | `GithubApi`         | [github](../github/README.md)                               |
 | `governance`    | `GovernanceRestApi` | [governance](../../enterprise/modules/governance/README.md) |
+| `metrics`       | `MetricApi`         | [metric](../metric/README.md)                               |
 | `organizations` | `OrganizationApi`   | [organization](../organization/README.md)                   |
 | `projects`      | `ProjectApi`        | [project](../project/README.md)                             |
 | `retention`     | `DataRetentionApi`  | [data-retention](../data-retention/README.md)               |

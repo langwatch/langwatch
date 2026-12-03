@@ -5,7 +5,8 @@
  * @see specs/auth/sign-up-banned-domains.feature
  */
 import type { AuthzApi } from "@langwatch/authz-contract";
-import { createTestLogger, type TestLogLines } from "@langwatch/test-harness";
+import { HandledError } from "@langwatch/handled-error";
+import { normaliseBannedDomain } from "@langwatch/organization-contract";
 import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import { nowInstant } from "@langwatch/time";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -60,7 +61,6 @@ describe("SignUpPolicyService", () => {
   let repository: CountingRepository;
   let banned: MemoryBannedEmailDomainRepository;
   let bannedSource: Pick<BannedEmailDomainRepository, "findAnyOf">;
-  let log: TestLogLines;
   let settings: SignUpPolicySettings;
   let accounts: number;
   let operators: Set<string>;
@@ -72,7 +72,6 @@ describe("SignUpPolicyService", () => {
       settings,
       repository,
       bannedDomains: bannedSource,
-      logger,
       authorization: createApiFixture<AuthzApi>({
         can: async ({ principal, permission, scope }) => {
           reads++;
@@ -90,13 +89,10 @@ describe("SignUpPolicyService", () => {
       },
     });
 
-  let logger: ReturnType<typeof createTestLogger>["logger"];
-
   beforeEach(() => {
     repository = new CountingRepository();
     banned = MemoryBannedEmailDomainRepository.create();
     bannedSource = banned;
-    ({ logger, lines: log } = createTestLogger());
     settings = {
       mode: "open",
       allowedDomains: [],
@@ -439,6 +435,33 @@ describe("SignUpPolicyService", () => {
       ).resolves.toEqual({ allowed: true, via: "open" });
     });
 
+    /** @scenario "A ban typed in full-width letters refuses the ASCII address" */
+    it("refuses an ASCII address on a domain banned in full-width letters", async () => {
+      await banOn({
+        repository: banned,
+        domain: normaliseBannedDomain({ raw: "ｓｐａｍ-two.example" }),
+      });
+
+      await expect(
+        policy().checkSignUp({ email: "sam@spam-two.example", hasAnyAccount: accounts > 0 }),
+      ).resolves.toEqual({ allowed: false, reason: "disposable_email" });
+    });
+
+    /** @scenario "A Unicode address is matched against its domain's ASCII form" */
+    it("refuses a Unicode address on a domain banned in its ASCII form", async () => {
+      await banOn({ repository: banned, domain: "xn--bcher-kva.example" });
+
+      await expect(
+        policy().checkSignUp({ email: "sam@mail.Bücher.example", hasAnyAccount: accounts > 0 }),
+      ).resolves.toEqual({ allowed: false, reason: "disposable_email" });
+      for (const email of ["sam@ｓpam-one.example", "sam@spam-one。example"]) {
+        await expect(
+          policy().checkSignUp({ email, hasAnyAccount: accounts > 0 }),
+          email,
+        ).resolves.toEqual({ allowed: false, reason: "disposable_email" });
+      }
+    });
+
     /** @scenario "A banned domain is refused when the installation allows disposable addresses" */
     it("refuses it whatever SIGN_UP_DISPOSABLE_EMAILS says", async () => {
       expect(settings.refuseDisposableEmails).toBe(false);
@@ -501,12 +524,30 @@ describe("SignUpPolicyService", () => {
       bannedSource = PrismaBannedEmailDomainRepository.create(unreachableDatabase());
     });
 
-    /** @scenario "A sign-up is refused when the banned domains cannot be read" */
-    it("refuses the sign-up and logs the failure as an error", async () => {
+    /** @scenario "A sign-up fails as an unknown error when the banned domains cannot be read" */
+    it("fails with the store's own error, never a handled refusal of the address", async () => {
+      const failure = await policy()
+        .checkSignUp({ email: "sam@acme.io", hasAnyAccount: accounts > 0 })
+        .then(
+          () => null,
+          (error: unknown) => error,
+        );
+
+      expect(failure).toBeInstanceOf(Error);
+      expect(HandledError.isHandled(failure)).toBe(false);
+    });
+
+    /** @scenario "An exempt address still signs up when the banned domains cannot be read" */
+    it("admits an ADMIN_EMAILS address and an invited one, as before the read", async () => {
+      settings = { ...settings, adminEmails: ["Ops@acme.io"] };
+      repository.invited.add("contractor@acme.io");
+
       await expect(
-        policy().checkSignUp({ email: "sam@acme.io", hasAnyAccount: accounts > 0 }),
-      ).resolves.toEqual({ allowed: false, reason: "disposable_email" });
-      expect(log.findLine("error", "banned email domains")).toBeDefined();
+        policy().checkSignUp({ email: "ops@acme.io", hasAnyAccount: accounts > 0 }),
+      ).resolves.toEqual({ allowed: true, via: "instance_admin" });
+      await expect(
+        policy().checkSignUp({ email: "contractor@acme.io", hasAnyAccount: accounts > 0 }),
+      ).resolves.toEqual({ allowed: true, via: "invitation" });
     });
   });
 });

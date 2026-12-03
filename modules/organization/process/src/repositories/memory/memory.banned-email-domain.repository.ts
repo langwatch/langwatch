@@ -40,6 +40,16 @@ export class MemoryBannedEmailDomainRepository extends BannedEmailDomainReposito
     return { created: true };
   }
 
+  async createUnlisted({
+    rows,
+  }: {
+    rows: readonly BannedEmailDomainRow[];
+  }): Promise<BannedEmailDomainRow[]> {
+    const written = rows.filter((row) => !this.rows.has(row.domain));
+    for (const row of written) this.rows.set(row.domain, row);
+    return written;
+  }
+
   async deleteByDomain({ domain }: { domain: string }): Promise<boolean> {
     return this.rows.delete(domain);
   }

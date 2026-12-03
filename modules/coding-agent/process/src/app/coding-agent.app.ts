@@ -39,6 +39,7 @@ import { GovernanceRestApi } from "@langwatch/enterprise-governance-contract";
 import type { EventingCommands, OwnEventStore, RetentionPolicyResolver } from "@langwatch/eventing";
 import { GithubApi, GithubPullRequestNotMappedError } from "@langwatch/github-contract";
 import { ValidationError } from "@langwatch/handled-error";
+import { MetricApi } from "@langwatch/metric-contract";
 import { OrganizationApi } from "@langwatch/organization-contract";
 import type { FeatureSetup } from "@langwatch/process";
 import { ProjectApi } from "@langwatch/project-contract";
@@ -139,6 +140,7 @@ type CodingAgentDependencies = {
   projects: typeof ProjectApi;
   github: typeof GithubApi;
   traces: typeof TraceApi;
+  metrics: typeof MetricApi;
   retention: typeof DataRetentionApi;
   authz: typeof AuthzApi;
   organizations: typeof OrganizationApi;
@@ -166,6 +168,8 @@ export class CodingAgentModule implements CodingAgentApi {
     github: GithubApi,
     /** Claude-call classification the session fold prices cache writes by; Sessions lens pages. */
     traces: TraceApi,
+    /** What a session's cumulative metrics added inside a picked period. */
+    metrics: MetricApi,
     /** Owns the platform default retention a session's rows are stamped with, read lazily. */
     retention: DataRetentionApi,
     /** Decides both project cuts of a cross-project read in one batched ask. */
@@ -193,6 +197,7 @@ export class CodingAgentModule implements CodingAgentApi {
       sessions: repositories.sessions,
       traceSessions: repositories.traceSessions,
       metricSeries: repositories.metricSeries,
+      cumulativeMetrics: dependencies.metrics,
       sessionEvents: repositories.sessionEvents,
       storedTraces: dependencies.traces,
       github: dependencies.github,

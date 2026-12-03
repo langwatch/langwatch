@@ -35,7 +35,16 @@ Feature: An agent bans sign-up email domains after its operator approves them wi
     And Pedro banned "a.example" on the Ops screen before the agent ran its ban
     When the agent posts both domains
     Then "b.example" is banned and "a.example" stays as Pedro banned it
+    And the answer names "a.example" as already banned
     And the session ends after that one write
+
+  @integration
+  Scenario: An Ops ban landing while the agent's ban writes does not spend the approval
+    Given Olivia approved banning "a.example" and "b.example"
+    And Pedro bans "a.example" on the Ops screen just as the agent's ban writes
+    When the agent posts both domains
+    Then "b.example" is banned under the agent and "a.example" stays as Pedro banned it
+    And the answer names "a.example" as already banned
 
   @integration
   Scenario: A body naming a domain the passkey did not sign is refused
@@ -98,6 +107,14 @@ Feature: An agent bans sign-up email domains after its operator approves them wi
     When the agent runs "langwatch ops ban-domain a.example b.example --reason 'Sign-up wave'"
     Then it asks one "signup:ban-domain" approval naming both domains
     And once approved it posts exactly those domains with the ops token and prints them as banned
+
+  @integration
+  Scenario: The CLI says which signed domains were already banned
+    Given "a.example" was banned in Ops after Olivia approved banning "a.example" and "b.example"
+    When the agent runs the ban
+    Then the CLI prints "Banned: b.example"
+    And it prints that "a.example" was already banned
+    And when every signed domain was already banned it prints only that line
 
   @integration
   Scenario: The CLI refuses a ban-domain with no reason or no domain before asking

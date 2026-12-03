@@ -67,6 +67,7 @@
     "@langwatch/process-stores": "workspace:*",
     "@langwatch/secrets": "workspace:*",
     "@langwatch/test-harness": "workspace:*",
+    "@langwatch/user-process": "workspace:*",
     "@langwatch/vitest-config": "workspace:*",
     "@langwatch/workflow-contract": "workspace:*",
     "@types/node": "catalog:",

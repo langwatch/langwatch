@@ -280,9 +280,41 @@ function scenarios(backend: Backend): void {
       const result = await w.app.banEmailDomains({ session, body: { domains } });
 
       expect(result.banned.map(({ domain }) => domain)).toEqual(["b.example"]);
+      expect(result.alreadyBanned).toEqual(["a.example"]);
       expect((await bannedNames()).toSorted()).toEqual(domains);
       const [row] = await w.repositories.requests.findById({ id: requestId });
       expect(row?.revokedAt).not.toBeNull();
+    });
+
+    /** @scenario "An Ops ban landing while the agent's ban writes does not spend the approval" */
+    it("bans the rest when an Ops ban lands just as the agent's ban writes", async () => {
+      const real = organizations();
+      const w = staffAccessWorld({
+        repositories: backend.repositories(),
+        bans: {
+          findBannedEmailDomains: () => real.findBannedEmailDomains(),
+          findListedBannedEmailDomains: (input) => real.findListedBannedEmailDomains(input),
+          banEmailDomains: async (input) => {
+            if (input.by.kind === "agent") {
+              await real.banEmailDomains({
+                domains: ["a.example"],
+                reason: "Banned by hand meanwhile",
+                by: { kind: "operator", userId: PEDRO },
+              });
+            }
+            return real.banEmailDomains(input);
+          },
+        },
+      });
+      const domains = ["a.example", "b.example"];
+      const { session } = await liveBan({ w, agent: await w.enrol(), domains });
+
+      const result = await w.app.banEmailDomains({ session, body: { domains } });
+
+      expect(result.banned).toMatchObject([{ domain: "b.example", via: "agent" }]);
+      expect(result.alreadyBanned).toEqual(["a.example"]);
+      const listed = await real.findBannedEmailDomains();
+      expect(listed.find(({ domain }) => domain === "a.example")).toMatchObject({ via: "ops" });
     });
 
     /** @scenario "A body naming a domain the passkey did not sign is refused" */

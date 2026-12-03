@@ -16,4 +16,11 @@ describe("bannedDomainCandidates", () => {
     expect(bannedDomainCandidates({ domain: "Acme.EXAMPLE." })).toEqual(["acme.example"]);
     expect(bannedDomainCandidates({ domain: "localhost" })).toEqual([]);
   });
+
+  it("asks for a Unicode domain and its parents in ASCII", () => {
+    expect(bannedDomainCandidates({ domain: "mail.Bücher.example" })).toEqual([
+      "mail.xn--bcher-kva.example",
+      "xn--bcher-kva.example",
+    ]);
+  });
 });

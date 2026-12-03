@@ -1,6 +1,6 @@
 /**
- * The organization module installed for real, over the Postgres test database (a fleet scan pages
- * ids in its collation, ADR-202) or over its memory repositories (an agent's ban runs, ADR-218).
+ * The organization module installed for real with the user module as its peer, over the Postgres
+ * test database (a fleet scan pages ids in its collation, ADR-202) or over memory (ADR-218).
  */
 import { randomBytes } from "node:crypto";
 
@@ -24,6 +24,7 @@ import { createTestLogger } from "@langwatch/test-harness";
 import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import { clickHouseQueryClientDouble } from "@langwatch/test-harness/client-doubles/clickhouse";
 import { memoryRedisDouble } from "@langwatch/test-harness/client-doubles/redis";
+import { userProcessModule } from "@langwatch/user-process";
 
 /** The organization module's `OrganizationApi`, booted over `prisma`; stop the runtime after. */
 export function organizationsOver({ prisma }: { prisma: PrismaClient }) {
@@ -51,7 +52,7 @@ async function organizationsOn({ stores }: { stores: StoresMemberSource }) {
     role: "api",
     secrets: (owner, declared) => secrets.scopeTo(owner, declared),
   })
-    .withModules([organizationProcessModule])
+    .withModules([organizationProcessModule, userProcessModule])
     .withStores(stores)
     .withEventing(
       new EventSourcing({
@@ -67,6 +68,12 @@ async function organizationsOn({ stores }: { stores: StoresMemberSource }) {
         publicBaseUrl: undefined,
         isSaas: false,
       },
+      user: {
+        publicBaseUrl: undefined,
+        passkeysEnabled: false,
+        mfaEnrollmentOpen: false,
+        localPasswords: false,
+      },
     })
     .provide({
       authz: createApiFixture<AuthzApi>(),
@@ -75,6 +82,8 @@ async function organizationsOn({ stores }: { stores: StoresMemberSource }) {
       identity: createApiFixture(),
       notification: createApiFixture<NotificationService>(),
       role: createApiFixture(),
+      auth: createApiFixture(),
+      "stored-object": createApiFixture(),
     })
     .boot();
   return { organizations: runtime.service(OrganizationApi), stop: () => runtime.stop() };

@@ -41,11 +41,11 @@ Feature: Sign-up refuses domains a platform operator banned
     And the account can be created
 
   @unit
-  Scenario: A sign-up is refused when the banned domains cannot be read
+  Scenario: A sign-up fails as an unknown error when the banned domains cannot be read
     Given the banned domain list cannot be read
     When "sam@acme.io" signs up
-    Then the sign-up is refused as a disposable address
-    And the failure is logged as an error
+    Then no account can be created
+    And the failure is an unknown error with its trace, not a refusal of the address
 
   @unit
   Scenario: An invited address on a banned domain is admitted
@@ -66,6 +66,24 @@ Feature: Sign-up refuses domains a platform operator banned
     Given an operator banned "spam-one.example" and then unbanned it
     When "sam@spam-one.example" signs up
     Then the account can be created
+
+  @unit
+  Scenario: An exempt address still signs up when the banned domains cannot be read
+    Given the banned domain list cannot be read
+    When "ops@acme.io", listed in ADMIN_EMAILS, or "contractor@acme.io", holding an invitation, signs up
+    Then the account can be created, as when the list is readable
+
+  @unit
+  Scenario: A ban typed in full-width letters refuses the ASCII address
+    Given an operator banned "ｓｐａｍ-two.example", stored as "spam-two.example"
+    When "sam@spam-two.example" signs up
+    Then the sign-up is refused as a disposable address
+
+  @unit
+  Scenario: A Unicode address is matched against its domain's ASCII form
+    Given an operator banned "bücher.example", stored as "xn--bcher-kva.example"
+    When "sam@mail.Bücher.example" signs up
+    Then the sign-up is refused as a disposable address
 
   @integration
   Scenario: The banned domain read finds a domain by any of its parents
