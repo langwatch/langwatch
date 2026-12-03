@@ -1036,7 +1036,6 @@ export class TraceAnalyticsFoldProjection
       unpricedModels: next.unpricedModels ?? [],
       totalPromptTokenCount: next.totalPromptTokenCount,
       totalCompletionTokenCount: next.totalCompletionTokenCount,
-      tokensPerSecond: next.tokensPerSecond,
       attributes: next.attributes,
     };
   }

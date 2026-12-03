@@ -1,4 +1,8 @@
-import { describe, expect, it } from "vitest";
+import type {
+  CodingAgentSessionEventRecord,
+  CodingAgentSessionMetricSeriesRecord,
+} from "@langwatch/coding-agent-contract";
+import { describe, expect, it, vi } from "vitest";
 
 import {
   TEST_NOW_MS,
@@ -10,17 +14,20 @@ import {
   createTestProjects,
   type TestProjects,
   TestSessions,
+  cumulativeMetricsFixture,
   storedTracesFixture,
   TestTraceSessions,
   aggregateProof,
   ownProof,
   pullRequest,
   session,
+  sessionEventRecord,
 } from "../../__tests__/fixtures/coding-agent.fixture.ts";
 import {
   SESSIONS_LIST_LIMIT,
   SESSIONS_LIST_WINDOW_MS,
 } from "../../features/pull-requests/services/coding-agent-pull-request-read.service.ts";
+import { MemoryCodingAgentRepositories } from "../../repositories/memory/memory.coding-agent.repositories.ts";
 import { CodingAgentFeatureService } from "../coding-agent.service.ts";
 import { ModelCatalogCostEstimatorService } from "../model-catalog-cost-estimator.service.ts";
 
@@ -35,6 +42,7 @@ function serviceWith(input: {
   return CodingAgentFeatureService.create({
     sessions: input.sessions,
     traceSessions: new TestTraceSessions(),
+    cumulativeMetrics: cumulativeMetricsFixture(),
     storedTraces: storedTracesFixture(),
     metricSeries: new TestMetricSeries(),
     sessionEvents: new TestEvents(),
@@ -46,33 +54,11 @@ function serviceWith(input: {
   });
 }
 
-function modelTotal(over: {
-  sessionId: string;
-  model?: string;
-  inputTokens?: number;
-  outputTokens?: number;
-  cacheReadTokens?: number;
-  cacheCreationTokens?: number;
-  costUsd?: number;
-}) {
-  return {
-    tenantId: PROJECT,
-    model: "claude-opus-5-5",
-    repositoryHost: "",
-    repositoryOwner: "",
-    repositoryName: "",
-    branch: "",
-    inputTokens: 0,
-    outputTokens: 0,
-    cacheReadTokens: 0,
-    cacheCreationTokens: 0,
-    costUsd: 0,
-    ...over,
-  };
-}
-
 describe("Coding Agent sessions list for a picked period", () => {
   const window = { fromMs: TEST_NOW_MS - 7 * 24 * HOUR_MS, toMs: TEST_NOW_MS };
+  const BEFORE_MS = window.fromMs - HOUR_MS;
+  const INSIDE_MS = window.fromMs + HOUR_MS;
+  const AFTER_MS = window.toMs + HOUR_MS;
 
   function longRunningSessions() {
     const sessions = new TestSessions();
@@ -99,54 +85,131 @@ describe("Coding Agent sessions list for a picked period", () => {
     return sessions;
   }
 
+  function oneSession(sessionId: string) {
+    const sessions = new TestSessions();
+    sessions.rows = [
+      session({
+        sessionId,
+        startedAtMs: TEST_NOW_MS - 30 * 24 * HOUR_MS,
+        lastEventOccurredAt: TEST_NOW_MS - HOUR_MS,
+        inputTokens: 0,
+        outputTokens: 0,
+        cacheReadTokens: 0,
+        cacheCreationTokens: 0,
+        costUsd: 0,
+      }),
+    ];
+    return sessions;
+  }
+
+  /** The read service over the memory event and metric stores, with one page read per call. */
+  function listOver(input: {
+    sessions: TestSessions;
+    cumulativeMetrics?: Parameters<typeof cumulativeMetricsFixture>[0];
+  }) {
+    const { sessionEvents, metricSeries } = MemoryCodingAgentRepositories.create();
+    const service = CodingAgentFeatureService.create({
+      sessions: input.sessions,
+      traceSessions: new TestTraceSessions(),
+      cumulativeMetrics: cumulativeMetricsFixture(input.cumulativeMetrics),
+      storedTraces: storedTracesFixture(),
+      metricSeries,
+      sessionEvents,
+      github: new TestGithubService(),
+      projects: createTestProjects(),
+      billing: new TestBillingPolicy(),
+      clock: new TestClock(),
+      modelProviders: ModelCatalogCostEstimatorService.create(),
+    });
+    const list = async (usageWindow?: typeof window) => {
+      const rows = await service.listForProject({
+        projectId: PROJECT,
+        usageWindow,
+        authorization: ownProof({ projectId: PROJECT }),
+      });
+      return new Map(rows.map((row) => [row.sessionId, row]));
+    };
+    return { list, sessionEvents, metricSeries };
+  }
+
+  function modelCall(over: Partial<CodingAgentSessionEventRecord>) {
+    return sessionEventRecord({
+      tenantId: PROJECT,
+      recordId: `call-${over.sessionId}-${over.timeUnixMs}-${over.model}`,
+      inputTokens: 0,
+      outputTokens: 0,
+      cacheReadTokens: 0,
+      cacheCreationTokens: 0,
+      costUsd: 0,
+      ...over,
+    });
+  }
+
+  function metric(over: Partial<CodingAgentSessionMetricSeriesRecord> & { seriesId: string }) {
+    return {
+      tenantId: PROJECT,
+      sessionId: "metric-only",
+      metricName: "claude_code.token.usage",
+      metricUnit: "tokens",
+      agent: "claude_code",
+      attributes: { type: "input" },
+      value: 0,
+      dataPointCount: 1,
+      asOfUnixMs: INSIDE_MS,
+      ...over,
+    };
+  }
+
   /**
    * @scenario "A row's totals count only the model calls inside the picked period"
    * @scenario "A session with no model call inside the picked period reads zero"
    */
   it("sums each row's model calls inside the period in one read", async () => {
-    const sessions = longRunningSessions();
-    const events = new TestEvents();
-    events.modelTotals = [
-      modelTotal({
-        sessionId: "content-agent",
-        inputTokens: 400_000,
-        outputTokens: 300_000_000,
-        cacheReadTokens: 780_000_000,
-        cacheCreationTokens: 50_000_000,
-        costUsd: 700,
-      }),
-      modelTotal({
-        sessionId: "content-agent",
-        model: "claude-sonnet-5",
-        inputTokens: 100_000,
-        cacheReadTokens: 2_000_000,
-        costUsd: 77,
-      }),
-    ];
-    const service = serviceWithEvents({ sessions, events });
+    const { list, sessionEvents } = listOver({ sessions: longRunningSessions() });
+    await sessionEvents.ensure(
+      [
+        modelCall({
+          sessionId: "content-agent",
+          timeUnixMs: BEFORE_MS,
+          inputTokens: 9,
+          costUsd: 9,
+        }),
+        modelCall({ sessionId: "content-agent", timeUnixMs: AFTER_MS, inputTokens: 9, costUsd: 9 }),
+        modelCall({ sessionId: "quiet-agent", timeUnixMs: BEFORE_MS, inputTokens: 9, costUsd: 9 }),
+        modelCall({
+          sessionId: "content-agent",
+          timeUnixMs: INSIDE_MS,
+          model: "claude-opus-5-5",
+          inputTokens: 400_000,
+          outputTokens: 300_000_000,
+          cacheReadTokens: 780_000_000,
+          cacheCreationTokens: 50_000_000,
+          costUsd: 700,
+        }),
+        modelCall({
+          sessionId: "content-agent",
+          timeUnixMs: INSIDE_MS,
+          model: "claude-sonnet-5",
+          inputTokens: 100_000,
+          cacheReadTokens: 2_000_000,
+          costUsd: 77,
+        }),
+      ],
+      30,
+    );
+    const reads = vi.spyOn(sessionEvents, "sumTokensByModelPerSession");
 
-    const rows = await service.listForProject({
-      projectId: PROJECT,
-      usageWindow: window,
-      authorization: ownProof({ projectId: PROJECT }),
-    });
+    const rows = await list(window);
 
-    expect(events.modelTotalInputs).toEqual([
-      {
-        tenantIds: [PROJECT],
-        sessionIds: ["content-agent", "quiet-agent"],
-        fromMs: window.fromMs,
-        toMs: window.toMs,
-      },
-    ]);
-    expect(rows.find((row) => row.sessionId === "content-agent")).toMatchObject({
+    expect(reads).toHaveBeenCalledOnce();
+    expect(rows.get("content-agent")).toMatchObject({
       inputTokens: 500_000,
       outputTokens: 300_000_000,
       cacheReadTokens: 782_000_000,
       cacheCreationTokens: 50_000_000,
       costUsd: 777,
     });
-    expect(rows.find((row) => row.sessionId === "quiet-agent")).toMatchObject({
+    expect(rows.get("quiet-agent")).toMatchObject({
       inputTokens: 0,
       outputTokens: 0,
       cacheReadTokens: 0,
@@ -157,118 +220,126 @@ describe("Coding Agent sessions list for a picked period", () => {
 
   /** @scenario "A session reported only through metrics keeps its usage for the picked period" */
   it("fills a metric-only session from its metrics inside the exact period", async () => {
-    const sessions = new TestSessions();
-    sessions.rows = [
-      session({ sessionId: "metric-only", lastEventOccurredAt: TEST_NOW_MS - HOUR_MS }),
-    ];
-    const metricSeries = new TestMetricSeries();
-    metricSeries.totals = [
-      { sessionId: "metric-only", metricName: "claude_code.cost.usage", bucket: "", total: 4 },
-      {
-        sessionId: "metric-only",
-        metricName: "claude_code.token.usage",
-        bucket: "input",
-        total: 1_200,
+    const { list, metricSeries } = listOver({ sessions: oneSession("metric-only") });
+    await metricSeries.ensure(
+      [
+        metric({ seriesId: "before", value: 500, asOfUnixMs: BEFORE_MS }),
+        metric({ seriesId: "inside-1", value: 1_000 }),
+        metric({ seriesId: "inside-2", value: 200 }),
+        metric({ seriesId: "after", value: 700, asOfUnixMs: AFTER_MS }),
+      ],
+      30,
+    );
+
+    const rows = await list(window);
+
+    expect(rows.get("metric-only")).toMatchObject({ inputTokens: 1_200 });
+  });
+
+  /** @scenario "A cumulative metric counts only what it grew by inside the picked period" */
+  it("shows what a running total grew by, not the total itself", async () => {
+    const asked: unknown[] = [];
+    const { list, metricSeries } = listOver({
+      sessions: oneSession("metric-only"),
+      cumulativeMetrics: {
+        findCumulativeIncreases: async (input) => {
+          asked.push(input);
+          return [
+            {
+              seriesId: "cost",
+              metricName: "claude_code.cost.usage",
+              resourceAttributesJson: "[]",
+              pointAttributesJson: JSON.stringify([
+                { key: "session.id", value: { type: "string", value: "metric-only" } },
+              ]),
+              increase: 4,
+            },
+          ];
+        },
       },
-    ];
-    const service = serviceWithEvents({ sessions, events: new TestEvents(), metricSeries });
-
-    const rows = await service.listForProject({
-      projectId: PROJECT,
-      usageWindow: window,
-      authorization: ownProof({ projectId: PROJECT }),
     });
+    await metricSeries.ensure(
+      [
+        metric({
+          seriesId: "cost",
+          metricName: "claude_code.cost.usage",
+          attributes: {},
+          value: 104,
+        }),
+        metric({ seriesId: "delta-tokens", value: 1_200 }),
+      ],
+      30,
+    );
 
-    expect(metricSeries.inputs).toEqual([
-      { tenantId: PROJECT, sessionIds: ["metric-only"], fromMs: window.fromMs, toMs: window.toMs },
+    const rows = await list(window);
+
+    expect(asked).toEqual([
+      {
+        tenantId: PROJECT,
+        attributeValues: ["metric-only"],
+        sinceMs: TEST_NOW_MS - 30 * 24 * HOUR_MS - HOUR_MS,
+        ...window,
+      },
     ]);
-    expect(rows[0]).toMatchObject({ costUsd: 4, inputTokens: 1_200 });
+    expect(rows.get("metric-only")).toMatchObject({ costUsd: 4, inputTokens: 1_200 });
   });
 
   /** @scenario "A cost the model calls did not carry is filled from the period's metrics" */
   it("keeps the model calls' tokens and takes a missing cost from the metrics", async () => {
-    const sessions = new TestSessions();
-    sessions.rows = [
-      session({ sessionId: "uncosted", lastEventOccurredAt: TEST_NOW_MS - HOUR_MS }),
-    ];
-    const events = new TestEvents();
-    events.modelTotals = [modelTotal({ sessionId: "uncosted", inputTokens: 500 })];
-    const metricSeries = new TestMetricSeries();
-    metricSeries.totals = [
-      { sessionId: "uncosted", metricName: "claude_code.cost.usage", bucket: "", total: 4 },
-      {
-        sessionId: "uncosted",
-        metricName: "claude_code.token.usage",
-        bucket: "input",
-        total: 1_200,
-      },
-    ];
-    const service = serviceWithEvents({ sessions, events, metricSeries });
+    const { list, sessionEvents, metricSeries } = listOver({ sessions: oneSession("uncosted") });
+    await sessionEvents.ensure(
+      [modelCall({ sessionId: "uncosted", timeUnixMs: INSIDE_MS, inputTokens: 500 })],
+      30,
+    );
+    await metricSeries.ensure(
+      [
+        metric({
+          sessionId: "uncosted",
+          seriesId: "cost",
+          metricName: "claude_code.cost.usage",
+          attributes: {},
+          value: 4,
+        }),
+        metric({ sessionId: "uncosted", seriesId: "tokens", value: 1_200 }),
+      ],
+      30,
+    );
 
-    const rows = await service.listForProject({
-      projectId: PROJECT,
-      usageWindow: window,
-      authorization: ownProof({ projectId: PROJECT }),
-    });
+    const rows = await list(window);
 
-    expect(rows[0]).toMatchObject({ costUsd: 4, inputTokens: 500 });
+    expect(rows.get("uncosted")).toMatchObject({ costUsd: 4, inputTokens: 500 });
   });
 
   /** @scenario "A failed metrics read for a picked period fails the list" */
   it("fails rather than answering zero when the period's metrics cannot be read", async () => {
-    const sessions = new TestSessions();
-    sessions.rows = [
-      session({ sessionId: "metric-only", lastEventOccurredAt: TEST_NOW_MS - HOUR_MS }),
-    ];
-    const metricSeries = new TestMetricSeries();
-    metricSeries.findTotalsBySessionIds = () => Promise.reject(new Error("metrics unavailable"));
-    const service = serviceWithEvents({ sessions, events: new TestEvents(), metricSeries });
+    const { list } = listOver({
+      sessions: oneSession("metric-only"),
+      cumulativeMetrics: {
+        findCumulativeIncreases: () => Promise.reject(new Error("metrics unavailable")),
+      },
+    });
 
-    await expect(
-      service.listForProject({
-        projectId: PROJECT,
-        usageWindow: window,
-        authorization: ownProof({ projectId: PROJECT }),
-      }),
-    ).rejects.toThrow("metrics unavailable");
+    await expect(list(window)).rejects.toThrow("metrics unavailable");
   });
 
   /** @scenario "Without a picked period a row carries the session's lifetime totals" */
   it("keeps the stored totals and reads no model calls without a period", async () => {
-    const events = new TestEvents();
-    const service = serviceWithEvents({ sessions: longRunningSessions(), events });
+    const { list, sessionEvents } = listOver({ sessions: longRunningSessions() });
+    await sessionEvents.ensure(
+      [modelCall({ sessionId: "content-agent", timeUnixMs: INSIDE_MS, costUsd: 5 })],
+      30,
+    );
+    const reads = vi.spyOn(sessionEvents, "sumTokensByModelPerSession");
 
-    const rows = await service.listForProject({
-      projectId: PROJECT,
-      authorization: ownProof({ projectId: PROJECT }),
-    });
+    const rows = await list();
 
-    expect(events.modelTotalInputs).toEqual([]);
-    expect(rows.find((row) => row.sessionId === "content-agent")).toMatchObject({
+    expect(reads).not.toHaveBeenCalled();
+    expect(rows.get("content-agent")).toMatchObject({
       costUsd: 1_199,
       cacheReadTokens: 1_600_000_000,
     });
   });
 });
-
-function serviceWithEvents(input: {
-  sessions: TestSessions;
-  events: TestEvents;
-  metricSeries?: TestMetricSeries;
-}) {
-  return CodingAgentFeatureService.create({
-    sessions: input.sessions,
-    traceSessions: new TestTraceSessions(),
-    storedTraces: storedTracesFixture(),
-    metricSeries: input.metricSeries ?? new TestMetricSeries(),
-    sessionEvents: input.events,
-    github: new TestGithubService(),
-    projects: createTestProjects(),
-    billing: new TestBillingPolicy(),
-    clock: new TestClock(),
-    modelProviders: ModelCatalogCostEstimatorService.create(),
-  });
-}
 
 describe("Coding Agent sessions list", () => {
   /**

@@ -41,6 +41,7 @@ import type { Instant } from "@langwatch/time";
 import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import type { CodingAgentBillingPolicy } from "../../services/coding-agent-cost-attribution.service.ts";
 import type { CodingAgentClock } from "../../services/coding-agent-clock.service.ts";
+import type { CodingAgentCumulativeMetrics } from "../../services/coding-agent-session-period-usage.service.ts";
 import type { CodingAgentStoredTraces } from "../../services/coding-agent-session-read.service.ts";
 import { CODING_AGENT_ID_INDEXES } from "../../repositories/clickhouse/clickhouse.coding-agent-id-indexes.database.ts";
 import { CodingAgentSessionEventRepository } from "../../repositories/coding-agent-session-event.repository.ts";
@@ -495,6 +496,13 @@ export function storedTracesFixture(
   overrides: Partial<CodingAgentStoredTraces> = {},
 ): CodingAgentStoredTraces {
   return createApiFixture<CodingAgentStoredTraces>(overrides, "storedTraces");
+}
+
+/** The metrics peer of a project with no cumulative series, unless a test names some. */
+export function cumulativeMetricsFixture(
+  overrides: Partial<CodingAgentCumulativeMetrics> = {},
+): CodingAgentCumulativeMetrics {
+  return { findCumulativeIncreases: async () => [], ...overrides };
 }
 
 export class TestTraceSessions extends CodingAgentTraceSessionRepository {

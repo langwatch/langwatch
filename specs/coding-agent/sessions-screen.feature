@@ -120,6 +120,13 @@ Rule: A picked period scopes a row's tokens and cost
     Then the row's totals come from the metrics inside that exact period
 
   @unit
+  Scenario: A cumulative metric counts only what it grew by inside the picked period
+    Given a session reported only through metrics that repeat a running total
+    And its running total already held usage before the period began
+    When the sessions list is read for that period
+    Then the row's totals are what the running total grew by inside the period
+
+  @unit
   Scenario: A cost the model calls did not carry is filled from the period's metrics
     Given a session whose model calls inside the period carry tokens but no cost
     And its metrics carry a cost inside that period

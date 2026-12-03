@@ -89,8 +89,8 @@ function accumulateReservedTokenSums(
 
 /**
  * A span past MAX_PROCESSED_SPANS: counted, and its usage and models still added, but IO, name,
- * status and attributes stay frozen. Tokens per second reads the frozen duration, and the model
- * lists hold at most MAX_PROCESSED_SPANS names. Synthetic spans are only counted.
+ * status, duration and tokens per second stay frozen, and the model lists hold at most
+ * MAX_PROCESSED_SPANS names. Synthetic spans are only counted.
  */
 export function foldSpanUsageIntoTrace({
   state,
@@ -133,7 +133,6 @@ export function foldSpanUsageIntoTrace({
     totalPromptTokenCount: tokens.totalPromptTokenCount,
     totalCompletionTokenCount: tokens.totalCompletionTokenCount,
     tokensEstimated: tokens.tokensEstimated,
-    tokensPerSecond: tokens.tokensPerSecond,
     attributes,
   };
 }

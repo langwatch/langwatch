@@ -69,6 +69,7 @@ Feature: Oversized traces are processed lighter, never dropped
       When a span with a different input, output and root name arrives for that trace
       Then the trace summary keeps the input, output and name it had at the cap
       And it adds the span's model to the trace's models
+      And its duration and tokens per second stay what they were at the cap
 
     @unit
     Scenario: The model list stops growing past the cap while usage keeps adding up

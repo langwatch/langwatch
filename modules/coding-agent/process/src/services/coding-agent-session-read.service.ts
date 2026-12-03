@@ -14,19 +14,19 @@ import {
   type CodingAgentUsageTotalsInput,
   codingAgentUsageTotalsSchema,
   MAX_CODING_AGENT_SESSION_EVENTS_PAGE_SIZE,
-  normalizeMetricName,
-  normalizeTokenType,
 } from "@langwatch/coding-agent-contract";
 import type { TraceApi } from "@langwatch/trace-contract";
 
 import type { CodingAgentSessionEventRepository } from "../repositories/coding-agent-session-event.repository.ts";
 import type { CodingAgentSessionRepository } from "../repositories/coding-agent-session.repository.ts";
 import type { CodingAgentTraceSessionRepository } from "../repositories/coding-agent-trace-session.repository.ts";
+import type { SessionMetricSeriesRepository } from "../repositories/session-metric-series.repository.ts";
 import {
-  type SessionMetricSeriesRepository,
-  type SessionMetricTotal,
-} from "../repositories/session-metric-series.repository.ts";
+  fillUsageFromMetrics,
+  rowsMissingUsage,
+} from "../rules/coding-agent-session-usage.rules.ts";
 import type { CodingAgentClock } from "./coding-agent-clock.service.ts";
+import type { CodingAgentSessionPeriodUsageService } from "./coding-agent-session-period-usage.service.ts";
 
 /** Which of a project's traces were stored: a mapped trace id can name a trace that never was. */
 export type CodingAgentStoredTraces = Pick<TraceApi, "findExistingTraceIds">;
@@ -43,6 +43,7 @@ export class CodingAgentSessionReadService {
     sessions: CodingAgentSessionRepository;
     traceSessions: CodingAgentTraceSessionRepository;
     metricSeries: SessionMetricSeriesRepository;
+    periodUsage: CodingAgentSessionPeriodUsageService;
     sessionEvents: CodingAgentSessionEventRepository;
     storedTraces: CodingAgentStoredTraces;
     clock: CodingAgentClock;
@@ -55,6 +56,7 @@ export class CodingAgentSessionReadService {
       sessions: CodingAgentSessionRepository;
       traceSessions: CodingAgentTraceSessionRepository;
       metricSeries: SessionMetricSeriesRepository;
+      periodUsage: CodingAgentSessionPeriodUsageService;
       sessionEvents: CodingAgentSessionEventRepository;
       storedTraces: CodingAgentStoredTraces;
       clock: CodingAgentClock;
@@ -220,27 +222,13 @@ export class CodingAgentSessionReadService {
     usageWindow?: { fromMs: number; toMs: number };
   }): Promise<CodingAgentSession[]> {
     const { usageWindow, ...listInput } = input;
-    const listed = await this.dependencies.sessions.findManyRecentFenced(listInput);
-    const rows =
-      usageWindow === undefined ? listed : await this.withModelCallsIn(listed, usageWindow);
-    const byTenant = new Map<string, CodingAgentSession[]>();
-    for (const row of rows) {
-      byTenant.set(row.tenantId, [...(byTenant.get(row.tenantId) ?? []), row]);
-    }
-    const filled = await Promise.all(
-      [...byTenant].map(([tenantId, tenantRows]) =>
-        usageWindow === undefined
-          ? this.withMetricTotals({ projectId: tenantId, rows: tenantRows, range: input })
-          : this.withMetricTotals({
-              projectId: tenantId,
-              rows: tenantRows,
-              range: usageWindow,
-              exact: true,
-            }),
-      ),
-    );
+    const rows = await this.dependencies.sessions.findManyRecentFenced(listInput);
+    const filled =
+      usageWindow === undefined
+        ? await this.withMetricTotalsPerTenant({ rows, range: input })
+        : await this.dependencies.periodUsage.replaceWithPeriodUsage({ rows, period: usageWindow });
 
-    return filled.flat().toSorted((a, b) => b.startedAtMs - a.startedAtMs);
+    return filled.toSorted((a, b) => b.startedAtMs - a.startedAtMs);
   }
 
   /** The usage report's figures (ADR-156, section 10). */
@@ -309,127 +297,60 @@ export class CodingAgentSessionReadService {
       : CodingAgentSessionReadService.readWindowAround(row.startedAtMs);
   }
 
-  /**
-   * Each row's tokens and cost replaced by its model calls inside `window`, in one grouped
-   * read: a session kept open for months otherwise shows its lifetime under a narrow period.
-   */
-  private async withModelCallsIn(
-    rows: CodingAgentSession[],
-    window: { fromMs: number; toMs: number },
-  ): Promise<CodingAgentSession[]> {
-    if (rows.length === 0) return rows;
-    const totals = await this.dependencies.sessionEvents.sumTokensByModelPerSession({
-      tenantIds: [...new Set(rows.map((row) => row.tenantId))],
-      sessionIds: [...new Set(rows.map((row) => row.sessionId))],
-      fromMs: window.fromMs,
-      toMs: window.toMs,
-    });
-    const bySession = new Map<string, ReturnType<typeof emptyUsage>>();
-    for (const total of totals) {
-      const key = `${total.tenantId}:${total.sessionId}`;
-      const usage = bySession.get(key) ?? emptyUsage();
-      usage.costUsd += total.costUsd;
-      usage.inputTokens += total.inputTokens;
-      usage.outputTokens += total.outputTokens;
-      usage.cacheReadTokens += total.cacheReadTokens;
-      usage.cacheCreationTokens += total.cacheCreationTokens;
-      bySession.set(key, usage);
+  private async withMetricTotalsPerTenant({
+    rows,
+    range,
+  }: {
+    rows: CodingAgentSession[];
+    range: { fromMs: number; toMs: number };
+  }): Promise<CodingAgentSession[]> {
+    const byTenant = new Map<string, CodingAgentSession[]>();
+    for (const row of rows) {
+      byTenant.set(row.tenantId, [...(byTenant.get(row.tenantId) ?? []), row]);
     }
+    const filled = await Promise.all(
+      [...byTenant].map(([projectId, tenantRows]) =>
+        this.withMetricTotals({ projectId, rows: tenantRows, range }),
+      ),
+    );
 
-    return rows.map((row) => ({
-      ...row,
-      ...(bySession.get(`${row.tenantId}:${row.sessionId}`) ?? emptyUsage()),
-    }));
+    return filled.flat();
   }
 
-  /** Overlays metric-series totals on zero fields; `exact` reads the range without padding. */
+  /** Overlays metric-series totals on zero fields; a failed read leaves the stored totals. */
   private async withMetricTotals({
     projectId,
     rows,
     range,
-    exact = false,
   }: {
     projectId: string;
     rows: CodingAgentSession[];
     range?: { fromMs: number; toMs: number };
-    exact?: boolean;
   }): Promise<CodingAgentSession[]> {
-    const needy = rows.filter(
-      (row) => row.costUsd === 0 || row.inputTokens + row.outputTokens === 0,
-    );
+    const needy = rowsMissingUsage(rows);
     if (needy.length === 0) {
       return rows;
     }
 
-    const totals = await this.readMetricTotals({ projectId, needy, range, exact });
-    if (totals.length === 0) {
-      return rows;
-    }
-
-    const bySession = new Map<string, SessionMetricTotal[]>();
-    for (const total of totals) {
-      const sessionTotals = bySession.get(total.sessionId) ?? [];
-      sessionTotals.push(total);
-      bySession.set(total.sessionId, sessionTotals);
-    }
-
-    return rows.map((row) => {
-      const sessionTotals = bySession.get(row.sessionId);
-      if (sessionTotals === undefined) {
-        return row;
-      }
-
-      const filled = CodingAgentSessionReadService.foldTokenAndCostTotals(sessionTotals);
-
-      return {
-        ...row,
-        costUsd: row.costUsd || filled.costUsd,
-        inputTokens: row.inputTokens || filled.inputTokens,
-        outputTokens: row.outputTokens || filled.outputTokens,
-        cacheReadTokens: row.cacheReadTokens || filled.cacheReadTokens,
-        cacheCreationTokens: row.cacheCreationTokens || filled.cacheCreationTokens,
-      };
-    });
-  }
-
-  /**
-   * A failed read answers none for lifetime rows, which still hold their stored totals, and
-   * fails for an `exact` period, whose rows would otherwise show a zero that was never read.
-   */
-  private async readMetricTotals({
-    projectId,
-    needy,
-    range,
-    exact,
-  }: {
-    projectId: string;
-    needy: CodingAgentSession[];
-    range?: { fromMs: number; toMs: number };
-    exact: boolean;
-  }): Promise<SessionMetricTotal[]> {
     const startedAts = needy.map((row) => row.startedAtMs).filter((ms) => ms > 0);
-    const padding = exact
-      ? { beforeMs: 0, afterMs: 0 }
-      : { beforeMs: 60 * 60 * 1000, afterMs: 7 * 24 * 60 * 60 * 1000 };
     const fromMs =
       (range?.fromMs ??
         (startedAts.length > 0 ? Math.min(...startedAts) : this.dependencies.clock.nowMs())) -
-      padding.beforeMs;
+      60 * 60 * 1000;
     const toMs =
       (range?.toMs ??
         (startedAts.length > 0 ? Math.max(...startedAts) : this.dependencies.clock.nowMs())) +
-      padding.afterMs;
-    try {
-      return await this.dependencies.metricSeries.findTotalsBySessionIds({
+      7 * 24 * 60 * 60 * 1000;
+    const totals = await this.dependencies.metricSeries
+      .findTotalsBySessionIds({
         tenantId: projectId,
         sessionIds: needy.map((row) => row.sessionId),
         fromMs,
         toMs,
-      });
-    } catch (error) {
-      if (exact) throw error;
-      return [];
-    }
+      })
+      .catch(() => []);
+
+    return fillUsageFromMetrics({ rows, totals });
   }
 
   private static readWindowAround(anchorMs: number): { fromMs: number; toMs: number } {
@@ -446,53 +367,4 @@ export class CodingAgentSessionReadService {
 
     return Math.min(Math.max(Math.trunc(limit), 1), MAX_CODING_AGENT_SESSION_EVENTS_PAGE_SIZE);
   }
-
-  private static foldTokenAndCostTotals(totals: SessionMetricTotal[]) {
-    const folded = {
-      costUsd: 0,
-      inputTokens: 0,
-      outputTokens: 0,
-      cacheReadTokens: 0,
-      cacheCreationTokens: 0,
-    };
-    for (const total of totals) {
-      const metric = normalizeMetricName(total.metricName);
-      if (metric === "cost_usage") {
-        folded.costUsd += total.total;
-        continue;
-      }
-
-      if (metric !== "token_usage") {
-        continue;
-      }
-
-      switch (normalizeTokenType(total.bucket)) {
-        case "input":
-          folded.inputTokens += total.total;
-          break;
-        case "output":
-          folded.outputTokens += total.total;
-          break;
-        case "cache_read":
-          folded.cacheReadTokens += total.total;
-          break;
-        case "cache_creation":
-          folded.cacheCreationTokens += total.total;
-          break;
-      }
-    }
-
-    return folded;
-  }
-}
-
-/** A session's tokens and cost before any model call is counted. */
-function emptyUsage() {
-  return {
-    costUsd: 0,
-    inputTokens: 0,
-    outputTokens: 0,
-    cacheReadTokens: 0,
-    cacheCreationTokens: 0,
-  };
 }

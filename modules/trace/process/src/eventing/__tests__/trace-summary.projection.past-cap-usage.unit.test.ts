@@ -199,6 +199,7 @@ describe("trace folds past the processing cap", () => {
       computedOutput: "frozen output",
       models: [MODEL],
       totalDurationMs: 2_000,
+      tokensPerSecond: 5,
     };
 
     /** @scenario "The trace summary keeps its input, output and name frozen past the cap" */
@@ -229,7 +230,7 @@ describe("trace folds past the processing cap", () => {
       expect(next.models).toEqual(["gpt-5-mini", MODEL]);
       expect(next.totalPromptTokenCount).toBe(10);
       expect(next.totalCompletionTokenCount).toBe(20);
-      expect(next.tokensPerSecond).toBe(10);
+      expect(next.tokensPerSecond).toBe(5);
     });
 
     /** @scenario "The model list stops growing past the cap while usage keeps adding up" */
