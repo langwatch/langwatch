@@ -1,8 +1,9 @@
 import type {
+  CodingAgentSession,
   CodingAgentSessionEventRecord,
   CodingAgentSessionMetricSeriesRecord,
 } from "@langwatch/coding-agent-contract";
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it, onTestFinished, vi } from "vitest";
 
 import {
   TEST_NOW_MS,
@@ -23,11 +24,13 @@ import {
   session,
   sessionEventRecord,
 } from "../../__tests__/fixtures/coding-agent.fixture.ts";
+import { installMetrics } from "../../__tests__/fixtures/installed-metrics.fixture.ts";
 import {
   SESSIONS_LIST_LIMIT,
   SESSIONS_LIST_WINDOW_MS,
 } from "../../features/pull-requests/services/coding-agent-pull-request-read.service.ts";
 import { MemoryCodingAgentRepositories } from "../../repositories/memory/memory.coding-agent.repositories.ts";
+import type { CodingAgentCumulativeMetrics } from "../coding-agent-session-period-usage.service.ts";
 import { CodingAgentFeatureService } from "../coding-agent.service.ts";
 import { ModelCatalogCostEstimatorService } from "../model-catalog-cost-estimator.service.ts";
 
@@ -61,9 +64,9 @@ describe("Coding Agent sessions list for a picked period", () => {
   const AFTER_MS = window.toMs + HOUR_MS;
 
   function longRunningSessions() {
-    const sessions = new TestSessions();
-    sessions.rows = [
+    return [
       session({
+        tenantId: PROJECT,
         sessionId: "content-agent",
         startedAtMs: TEST_NOW_MS - 60 * 24 * HOUR_MS,
         lastEventOccurredAt: TEST_NOW_MS - HOUR_MS,
@@ -74,6 +77,7 @@ describe("Coding Agent sessions list for a picked period", () => {
         costUsd: 1_199,
       }),
       session({
+        tenantId: PROJECT,
         sessionId: "quiet-agent",
         startedAtMs: TEST_NOW_MS - 30 * 24 * HOUR_MS,
         lastEventOccurredAt: TEST_NOW_MS - 2 * HOUR_MS,
@@ -82,13 +86,12 @@ describe("Coding Agent sessions list for a picked period", () => {
         costUsd: 3,
       }),
     ];
-    return sessions;
   }
 
   function oneSession(sessionId: string) {
-    const sessions = new TestSessions();
-    sessions.rows = [
+    return [
       session({
+        tenantId: PROJECT,
         sessionId,
         startedAtMs: TEST_NOW_MS - 30 * 24 * HOUR_MS,
         lastEventOccurredAt: TEST_NOW_MS - HOUR_MS,
@@ -99,19 +102,20 @@ describe("Coding Agent sessions list for a picked period", () => {
         costUsd: 0,
       }),
     ];
-    return sessions;
   }
 
-  /** The read service over the memory event and metric stores, with one page read per call. */
-  function listOver(input: {
-    sessions: TestSessions;
-    cumulativeMetrics?: Parameters<typeof cumulativeMetricsFixture>[0];
+  /** The read service over the memory session, event and metric stores. */
+  async function listOver(input: {
+    sessions: CodingAgentSession[];
+    cumulativeMetrics?: CodingAgentCumulativeMetrics;
   }) {
-    const { sessionEvents, metricSeries } = MemoryCodingAgentRepositories.create();
+    const { sessions, traceSessions, sessionEvents, metricSeries } =
+      MemoryCodingAgentRepositories.create();
+    for (const row of input.sessions) await sessions.upsert(row, 30, []);
     const service = CodingAgentFeatureService.create({
-      sessions: input.sessions,
-      traceSessions: new TestTraceSessions(),
-      cumulativeMetrics: cumulativeMetricsFixture(input.cumulativeMetrics),
+      sessions,
+      traceSessions,
+      cumulativeMetrics: input.cumulativeMetrics ?? cumulativeMetricsFixture(),
       storedTraces: storedTracesFixture(),
       metricSeries,
       sessionEvents,
@@ -165,7 +169,7 @@ describe("Coding Agent sessions list for a picked period", () => {
    * @scenario "A session with no model call inside the picked period reads zero"
    */
   it("sums each row's model calls inside the period in one read", async () => {
-    const { list, sessionEvents } = listOver({ sessions: longRunningSessions() });
+    const { list, sessionEvents } = await listOver({ sessions: longRunningSessions() });
     await sessionEvents.ensure(
       [
         modelCall({
@@ -220,7 +224,7 @@ describe("Coding Agent sessions list for a picked period", () => {
 
   /** @scenario "A session reported only through metrics keeps its usage for the picked period" */
   it("fills a metric-only session from its metrics inside the exact period", async () => {
-    const { list, metricSeries } = listOver({ sessions: oneSession("metric-only") });
+    const { list, metricSeries } = await listOver({ sessions: oneSession("metric-only") });
     await metricSeries.ensure(
       [
         metric({ seriesId: "before", value: 500, asOfUnixMs: BEFORE_MS }),
@@ -238,34 +242,26 @@ describe("Coding Agent sessions list for a picked period", () => {
 
   /** @scenario "A cumulative metric counts only what it grew by inside the picked period" */
   it("shows what a running total grew by, not the total itself", async () => {
-    const asked: unknown[] = [];
-    const { list, metricSeries } = listOver({
+    const { metrics, recordRunningCost, stop } = await installMetrics();
+    onTestFinished(stop);
+    const seriesId = await recordRunningCost({
+      tenantId: PROJECT,
+      sessionId: "metric-only",
+      totals: [
+        { atMs: TEST_NOW_MS - 30 * 24 * HOUR_MS, costUsd: 60 },
+        { atMs: BEFORE_MS, costUsd: 100 },
+        { atMs: INSIDE_MS, costUsd: 101 },
+        { atMs: INSIDE_MS + HOUR_MS, costUsd: 104 },
+        { atMs: AFTER_MS, costUsd: 190 },
+      ],
+    });
+    const { list, metricSeries } = await listOver({
       sessions: oneSession("metric-only"),
-      cumulativeMetrics: {
-        findCumulativeIncreases: async (input) => {
-          asked.push(input);
-          return [
-            {
-              seriesId: "cost",
-              metricName: "claude_code.cost.usage",
-              resourceAttributesJson: "[]",
-              pointAttributesJson: JSON.stringify([
-                { key: "session.id", value: { type: "string", value: "metric-only" } },
-              ]),
-              increase: 4,
-            },
-          ];
-        },
-      },
+      cumulativeMetrics: metrics,
     });
     await metricSeries.ensure(
       [
-        metric({
-          seriesId: "cost",
-          metricName: "claude_code.cost.usage",
-          attributes: {},
-          value: 104,
-        }),
+        metric({ seriesId, metricName: "claude_code.cost.usage", attributes: {}, value: 104 }),
         metric({ seriesId: "delta-tokens", value: 1_200 }),
       ],
       30,
@@ -273,20 +269,14 @@ describe("Coding Agent sessions list for a picked period", () => {
 
     const rows = await list(window);
 
-    expect(asked).toEqual([
-      {
-        tenantId: PROJECT,
-        attributeValues: ["metric-only"],
-        sinceMs: TEST_NOW_MS - 30 * 24 * HOUR_MS - HOUR_MS,
-        ...window,
-      },
-    ]);
     expect(rows.get("metric-only")).toMatchObject({ costUsd: 4, inputTokens: 1_200 });
   });
 
   /** @scenario "A cost the model calls did not carry is filled from the period's metrics" */
   it("keeps the model calls' tokens and takes a missing cost from the metrics", async () => {
-    const { list, sessionEvents, metricSeries } = listOver({ sessions: oneSession("uncosted") });
+    const { list, sessionEvents, metricSeries } = await listOver({
+      sessions: oneSession("uncosted"),
+    });
     await sessionEvents.ensure(
       [modelCall({ sessionId: "uncosted", timeUnixMs: INSIDE_MS, inputTokens: 500 })],
       30,
@@ -312,11 +302,11 @@ describe("Coding Agent sessions list for a picked period", () => {
 
   /** @scenario "A failed metrics read for a picked period fails the list" */
   it("fails rather than answering zero when the period's metrics cannot be read", async () => {
-    const { list } = listOver({
+    const { list } = await listOver({
       sessions: oneSession("metric-only"),
-      cumulativeMetrics: {
+      cumulativeMetrics: cumulativeMetricsFixture({
         findCumulativeIncreases: () => Promise.reject(new Error("metrics unavailable")),
-      },
+      }),
     });
 
     await expect(list(window)).rejects.toThrow("metrics unavailable");
@@ -324,7 +314,7 @@ describe("Coding Agent sessions list for a picked period", () => {
 
   /** @scenario "Without a picked period a row carries the session's lifetime totals" */
   it("keeps the stored totals and reads no model calls without a period", async () => {
-    const { list, sessionEvents } = listOver({ sessions: longRunningSessions() });
+    const { list, sessionEvents } = await listOver({ sessions: longRunningSessions() });
     await sessionEvents.ensure(
       [modelCall({ sessionId: "content-agent", timeUnixMs: INSIDE_MS, costUsd: 5 })],
       30,
