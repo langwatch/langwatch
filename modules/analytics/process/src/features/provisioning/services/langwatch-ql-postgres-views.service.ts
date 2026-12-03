@@ -23,10 +23,10 @@ import {
   POSTGRES_BASE_ALIAS,
 } from "./langwatch-ql-postgres-mapping.service.ts";
 
-/** ClickHouse replicas a deployment runs; each builds its own engine-table pools. */
+/** Replicas a deployment runs, as in production; each builds its own pools (ADR-008). */
 const LWQL_CLICKHOUSE_REPLICAS = 2;
 
-/** Engine-table references one statement is sized for, repeats of a table counted each time. */
+/** References one statement is sized for, repeats counted; a chosen figure (ADR-008). */
 const LWQL_ENGINE_REFERENCES_PER_STATEMENT = 8;
 
 const postgresMapping = LangWatchQLPostgresMappingService.create();

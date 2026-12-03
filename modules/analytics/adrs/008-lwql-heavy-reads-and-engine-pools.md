@@ -74,6 +74,16 @@ statement named its table twice is inferred from this reproduction, not read fro
 
 ## Consequences
 
+- **Rolling deploy.** A worker still on the old code computes the stamp without the pool size, so its
+  periodic converge reads the rebuilt tables as stale and rebuilds them with a pool of 2, and old and
+  new workers can take turns until the old ones are gone. The pool size only holds once the rollout has
+  finished; it is not a data risk, and a rebuild is `CREATE OR REPLACE`.
+- **Where the sizing numbers come from.** The pool covers two references to a table at the cap. The role
+  cap uses 8 references per statement, a chosen figure for the widest statements seen, and 2 replicas, as
+  run in production today; neither is read from deployment config yet, and a statement past 8 tables, or
+  a deployment with more replicas, needs both raised. Enforcing a reference count in validation would
+  change which statements are accepted, so it is left for its own change.
+
 - The deployed ClickHouse profile and reader role are owned by infrastructure: the 30 GB ceiling and the
   role's connection limit must be rolled there too. Check PostgreSQL `max_connections` has room for 163
   from this role beside the application's own pools before the role limit is raised.

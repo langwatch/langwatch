@@ -211,10 +211,10 @@ const registry = {
   },
   query_scan_limit_exceeded: {
     tips: [
+      "Leave out the captured input and output columns until the rows are narrowed: they are the widest",
       "Narrow the time range so fewer partitions are read",
       "Add filters to reduce the amount of data scanned",
       "Aggregate in the query rather than reading raw rows",
-      "Leave out the captured input and output columns until the rows are narrowed: they are the widest",
     ],
   },
   filter_too_complex: {
