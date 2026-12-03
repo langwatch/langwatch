@@ -157,6 +157,13 @@ const registry = {
     ],
     docsPath: "/platform/data-retention",
   },
+  data_retention_length_above_plan_maximum: {
+    tips: [
+      "Pick 1 year or less, the longest length a paid cloud plan below Enterprise keeps",
+      "Contact us about Enterprise to keep data longer",
+    ],
+    docsPath: "/platform/data-retention",
+  },
 
   // ---- automations ----
   automation_dataset_unavailable: {
