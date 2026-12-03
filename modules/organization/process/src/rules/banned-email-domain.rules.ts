@@ -1,5 +1,5 @@
 /**
- * Which listed domains a sign-up address falls under (ADR-210): a listed domain bans itself and
+ * Which listed domains a sign-up address falls under (ADR-218): a listed domain bans itself and
  * every subdomain, so sign-up asks for the domain and its parents. The normaliser lives in the
  * contract, shared with staff access. Spec: modules/organization/specs/banned-email-domains.feature
  */

@@ -123,7 +123,7 @@ export const STAFF_ACCESS_PLATFORM_FUNCTIONS = {
   "signup.banned_domains": entry({
     title: "The sign-up email domains operators banned, with who, when and how",
     scope: "platform",
-    answers: "Whether a domain is already banned before asking to ban it (ADR-210).",
+    answers: "Whether a domain is already banned before asking to ban it (ADR-218).",
     input: z.object({ ...pageInput }).strict(),
     output: staffAccessPageSchema(
       z

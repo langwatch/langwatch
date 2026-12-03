@@ -124,6 +124,7 @@ describe("Banned email domains", () => {
       ["banned_email_domain_bare_suffix", "That is a bare suffix"],
       ["banned_email_domain_duplicate", "That domain is already banned"],
       ["banned_email_domain_invalid", "That is not a valid domain name"],
+      ["banned_email_domain_mail_provider", "That is a consumer mail provider"],
     ])("shows %s inline and keeps what was typed", async (code, title) => {
       backend.refuseBanWith = code;
       renderPage();

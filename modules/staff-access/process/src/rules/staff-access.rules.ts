@@ -116,7 +116,7 @@ export type StaffAccessApprovalFields = Readonly<{
   subjectUserIds: readonly string[];
   /** Each named person's suspension basis when signed (ADR-209 decision 12); none: left out. */
   subjectBases: readonly SubjectBasis[];
-  /** The domains a ban-domain request names (ADR-210); left out of the hash when there are none. */
+  /** The domains a ban-domain request names (ADR-218); left out of the hash when there are none. */
   bannedDomains: readonly string[];
   reason: string;
   machine: string;
@@ -164,19 +164,29 @@ export function approvalChallengeOf(fields: StaffAccessApprovalFields): string {
   return createHash("sha256").update(JSON.stringify(canonical)).digest("base64url");
 }
 
-/** The owner's mail lines naming who a suspend request suspends and what a ban request bans. */
+/** The mail lines naming the accounts a suspend request suspends. */
 export function namedTargetLines({
   subjects,
-  bannedDomains,
 }: {
   subjects: readonly string[];
-  bannedDomains: readonly string[];
 }): { label: string; value: string }[] {
+  return subjects.length > 0 ? [{ label: "Accounts to suspend", value: subjects.join(", ") }] : [];
+}
+
+/** The mail lines naming where a request reaches: its organization, or the domains it bans. */
+export function organizationLines({
+  organizationName,
+  bannedDomains,
+}: Readonly<{ organizationName: string | null; bannedDomains: readonly string[] }>): {
+  label: string;
+  value: string;
+}[] {
+  if (bannedDomains.length === 0) {
+    return [{ label: "Organization", value: organizationName ?? "None (ops read only)" }];
+  }
   return [
-    ...(subjects.length > 0 ? [{ label: "Accounts to suspend", value: subjects.join(", ") }] : []),
-    ...(bannedDomains.length > 0
-      ? [{ label: "Sign-up domains to ban", value: bannedDomains.join(", ") }]
-      : []),
+    { label: "Organization", value: "None. A ban refuses new sign-ups across the installation." },
+    { label: "Sign-up domains to ban", value: bannedDomains.join(", ") },
   ];
 }
 

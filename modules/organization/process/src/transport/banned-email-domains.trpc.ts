@@ -1,5 +1,5 @@
 /**
- * The server half of `bannedEmailDomains.*` (ADR-210): the Ops page's list, ban and unban. The
+ * The server half of `bannedEmailDomains.*` (ADR-218): the Ops page's list, ban and unban. The
  * door asks the platform permission and hides the surface from everyone else; each mutation keeps
  * the generic audit row.
  */

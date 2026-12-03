@@ -1,6 +1,6 @@
 /**
  * The organization module installed for real, over the Postgres test database (a fleet scan pages
- * ids in its collation, ADR-202) or over its memory repositories (an agent's ban runs, ADR-210).
+ * ids in its collation, ADR-202) or over its memory repositories (an agent's ban runs, ADR-218).
  */
 import { randomBytes } from "node:crypto";
 

@@ -1,4 +1,4 @@
-/** The page's read and its two writes, through organization's `bannedEmailDomains.*` (ADR-210). */
+/** The page's read and its two writes, through organization's `bannedEmailDomains.*` (ADR-218). */
 import { api } from "../../../behavior/ops-api.ts";
 import { useShowErrorToast } from "../../../behavior/ops-feedback.ts";
 

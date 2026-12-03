@@ -12,7 +12,7 @@ Feature: Sign-up refuses disposable email addresses
   # sign-up and a first sign-in through an identity provider. It is asked of a
   # new address only, so an existing account is never affected. Domains a
   # platform operator bans at runtime are refused the same way, whatever this
-  # setting says: specs/auth/sign-up-banned-domains.feature (ADR-210).
+  # setting says: specs/auth/sign-up-banned-domains.feature (ADR-218).
 
   @unit
   Scenario: A new address on a disposable email domain is refused

@@ -31505,7 +31505,7 @@
           "kind": "scalar",
           "isList": true,
           "isOptional": false,
-          "documentation": "The domains a `signup:ban-domain` request names; the passkey signs them (ADR-210)."
+          "documentation": "The domains a `signup:ban-domain` request names; the passkey signs them (ADR-218)."
         },
         {
           "name": "reason",
@@ -32583,7 +32583,7 @@
     {
       "name": "BannedEmailDomain",
       "tableName": "BannedEmailDomain",
-      "documentation": "A sign-up email domain a platform operator banned (ADR-210): it and every subdomain are refused\nat sign-up as a throwaway address. Platform-wide; owned by the organization module.",
+      "documentation": "A sign-up email domain a platform operator banned (ADR-218): it and every subdomain are refused\nat sign-up as a throwaway address. Platform-wide; owned by the organization module.",
       "primaryKey": [
         "id"
       ],

@@ -16,7 +16,7 @@ Feature: Restricting who can sign up on a self-hosted installation
   # SCIM provisioning and an organization's own SSO connection are the
   # organization's decision, not a self sign-up, and are not restricted here.
   # Every new address is also checked against the domains a platform operator
-  # banned: specs/auth/sign-up-banned-domains.feature (ADR-210).
+  # banned: specs/auth/sign-up-banned-domains.feature (ADR-218).
 
   Background:
     Given a self-hosted installation

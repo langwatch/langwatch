@@ -1,5 +1,5 @@
 /**
- * An approved agent bans exactly the sign-up email domains its operator's passkey signed (ADR-210):
+ * An approved agent bans exactly the sign-up email domains its operator's passkey signed (ADR-218):
  * the trail row first, then the session ends, then the ban runs through organization's API.
  * Spec: modules/staff-access/specs/staff-access-ban-domain.feature
  */
@@ -133,11 +133,7 @@ export class StaffAccessBanDomainService {
       if (!(await this.deps.sessions.endSession({ row, byUserId: null, cause: "ban_ran" }))) {
         throw new StaffAccessRevokedError();
       }
-      const banned = await this.deps.organizations.banEmailDomains({
-        domains: row.bannedDomains,
-        reason: row.reason,
-        by: { kind: "agent", operatorUserId: row.ownerUserId, requestId: row.id },
-      });
+      const banned = await this.banUnlisted({ row });
       await finish(200, null);
       return { banned };
     } catch (error) {
@@ -146,6 +142,24 @@ export class StaffAccessBanDomainService {
       this.deps.refusals.markWritten(error);
       throw error;
     }
+  }
+
+  /** A signed domain banned in Ops since the approval is already the result the operator signed. */
+  private async banUnlisted({
+    row,
+  }: {
+    row: Readonly<{ id: string; ownerUserId: string; reason: string; bannedDomains: string[] }>;
+  }) {
+    const listed = new Set(
+      (await this.deps.organizations.findBannedEmailDomains()).map(({ domain }) => domain),
+    );
+    const domains = row.bannedDomains.filter((domain) => !listed.has(domain));
+    if (domains.length === 0) return [];
+    return this.deps.organizations.banEmailDomains({
+      domains,
+      reason: row.reason,
+      by: { kind: "agent", operatorUserId: row.ownerUserId, requestId: row.id },
+    });
   }
 }
 

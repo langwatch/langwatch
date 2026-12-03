@@ -140,6 +140,7 @@ export const APP_ERROR_CODES = [
   "banned_email_domain_bare_suffix",
   "banned_email_domain_duplicate",
   "banned_email_domain_invalid",
+  "banned_email_domain_mail_provider",
   "banned_email_domain_not_found",
   "batch_run_not_found",
   "billing_currency_unsupported",

@@ -1,6 +1,6 @@
 /**
  * Who may create an account here, and who may found an organization, from the sign-up settings,
- * `ADMIN_EMAILS` and the banned domains (ADR-210). Specs: specs/auth/sign-up-restriction.feature,
+ * `ADMIN_EMAILS` and the banned domains (ADR-218). Specs: specs/auth/sign-up-restriction.feature,
  * sign-up-disposable-email.feature and sign-up-banned-domains.feature
  */
 import type { AuthzApi } from "@langwatch/authz-contract";
@@ -31,7 +31,7 @@ export interface SignUpPolicySettings {
 interface SignUpPolicyDependencies {
   settings: SignUpPolicySettings;
   repository: SignUpPolicyRepository;
-  /** The domains platform operators banned (ADR-210), read once per sign-up. */
+  /** The domains platform operators banned (ADR-218), read once per sign-up. */
   bannedDomains: Pick<BannedEmailDomainRepository, "findAnyOf">;
   logger: Logger;
   /** Whether an account holds the platform-operator grant: `ops:manage` on the platform. */
@@ -72,7 +72,7 @@ export class SignUpPolicyService {
       refuseDisposableEmails &&
       !allowedDomains.includes(domain) &&
       isDisposableEmailDomain({ domain });
-    // Past the code floor, an operator's ban applies whatever the throwaway setting (ADR-210).
+    // Past the code floor, an operator's ban applies whatever the throwaway setting (ADR-218).
     const disposable = floor || (allowedDomains.length === 0 && (await this.isBanned({ domain })));
 
     // The default configuration answers a permanent address after the one banned-domain read.

@@ -1,7 +1,7 @@
 /**
  * The agent's wire under `/api/staff-access` (ADR-202), behind the `staff_access` door. A
  * requester key asks, checks, withdraws, redeems and ends; an ops token reads, calls its
- * functions, copies, suspends accounts and bans sign-up email domains (ADR-209, ADR-210).
+ * functions, copies, suspends accounts and bans sign-up email domains (ADR-209, ADR-218).
  */
 import { anyAuthenticated } from "@langwatch/api/access";
 import { defineRestRouter, MANAGEMENT_API_VERSION } from "@langwatch/api/rest";

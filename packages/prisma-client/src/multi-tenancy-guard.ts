@@ -149,7 +149,7 @@ const GLOBAL_MODELS = [
   // An account suspension (ADR-209): keyed by userId alone and platform-wide, like
   // AuthzUserStanding; one person's suspension spans every organization they belong to.
   "AccountSuspension",
-  // The sign-up email domains a platform operator banned (ADR-210): platform-wide, read on the
+  // The sign-up email domains a platform operator banned (ADR-218): platform-wide, read on the
   // sign-up path before any tenant exists, like FeatureFlag.
   "BannedEmailDomain",
 ] as const;

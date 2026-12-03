@@ -1,4 +1,4 @@
-# ADR-210: Operators ban sign-up email domains at runtime, by hand or through an approved agent
+# ADR-218: Operators ban sign-up email domains at runtime, by hand or through an approved agent
 
 **Date:** 2026-12-02
 
@@ -142,3 +142,9 @@ model BannedEmailDomain {
   ban's own code before anyone is asked, so no approval is spent on a ban that would be refused.
   The request signs and the approval page shows the names as they will be stored (`*.a.example`
   becomes `a.example`). An Ops ban refuses the same public suffixes.
+- v4 (2026-12-03), from review: a consumer mail provider (identity's `isPublicEmailDomain`, such
+  as `gmail.com`) is refused with `banned_email_domain_mail_provider` on the Ops ban, the agent's
+  request and the ban itself; a look-alike such as `spam-gmail.com` can still be banned, and Ops
+  has no override. An agent's ban skips a signed domain an operator banned in Ops meanwhile and
+  bans the rest, so the approval is not spent. The other operators' approval mail names the
+  domains. Renumbered from 210, which main took for credential lineage.

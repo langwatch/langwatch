@@ -1,5 +1,5 @@
 /**
- * The sign-up email domains a platform operator banned (ADR-210). Platform-wide: the sign-up
+ * The sign-up email domains a platform operator banned (ADR-218). Platform-wide: the sign-up
  * policy reads it before any tenant exists, and only platform operators change it.
  */
 import type { Instant } from "@langwatch/time";

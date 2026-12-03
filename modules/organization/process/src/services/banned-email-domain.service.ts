@@ -1,5 +1,5 @@
 /**
- * The sign-up email domains platform operators ban (ADR-210): list, ban 1 to 25 at once, unban.
+ * The sign-up email domains platform operators ban (ADR-218): list, ban 1 to 25 at once, unban.
  * An approved agent's ban arrives through staff access naming the operator who approved it.
  * Spec: modules/organization/specs/banned-email-domains.feature
  */

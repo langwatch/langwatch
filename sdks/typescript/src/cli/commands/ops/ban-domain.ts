@@ -35,7 +35,7 @@ interface BannedListRow {
   bannedAt: string;
 }
 
-/** One approval names at most this many domains (ADR-210). */
+/** One approval names at most this many domains (ADR-218). */
 const BATCH_MAX = 25;
 
 const validationError = (message: string): Error =>
@@ -134,7 +134,7 @@ const approvedOpsToken = async ({
 
 /**
  * `langwatch ops ban-domain <domain...> --reason <text>`: one `signup:ban-domain` approval naming
- * 1 to 25 domains, signed by the operator's passkey, then the one ban on its ops token (ADR-210).
+ * 1 to 25 domains, signed by the operator's passkey, then the one ban on its ops token (ADR-218).
  * The token is never written to disk and the session ends after the one call.
  */
 export const opsBanDomainCommand = async (input: {

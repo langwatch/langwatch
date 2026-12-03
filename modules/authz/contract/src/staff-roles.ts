@@ -31,7 +31,7 @@ export const STAFF_ACCESS_COPY_SCOPES: readonly StaffAccessScope[] = ["copy:sour
 /** An agent's ask to suspend 1 to 25 people (ADR-209); it names them, never an organization. */
 export const STAFF_ACCESS_SUSPEND_SCOPE = "account:suspend" as const satisfies StaffAccessScope;
 
-/** An agent's ask to ban 1 to 25 sign-up email domains (ADR-210); it names them, nothing else. */
+/** An agent's ask to ban 1 to 25 sign-up email domains (ADR-218); it names them, nothing else. */
 export const STAFF_ACCESS_BAN_DOMAIN_SCOPE =
   "signup:ban-domain" as const satisfies StaffAccessScope;
 

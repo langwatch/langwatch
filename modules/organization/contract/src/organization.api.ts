@@ -940,7 +940,7 @@ export interface OrganizationApi {
    * (ADR-002). For our own team on the ops console; `counted: false` until counting opened.
    */
   getSeatPeak(input: Readonly<{ organizationId: string }>): Promise<OrganizationSeatPeak>;
-  /** Every email domain a platform operator banned from signing up, newest first (ADR-210). */
+  /** Every email domain a platform operator banned from signing up, newest first (ADR-218). */
   findBannedEmailDomains(): Promise<BannedEmailDomain[]>;
   /**
    * Bans 1 to 25 domains from signing up, all or none; each bans its subdomains too.
@@ -956,7 +956,7 @@ export interface OrganizationApi {
     }>,
   ): Promise<BannedEmailDomain[]>;
   /**
-   * Lets a banned domain sign up again; never reached by an agent (ADR-210, decision 6).
+   * Lets a banned domain sign up again; never reached by an agent (ADR-218, decision 6).
    * @throws {BannedEmailDomainNotFoundError} when the domain is not banned
    */
   unbanEmailDomain(input: Readonly<{ domain: string }>): Promise<void>;

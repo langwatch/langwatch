@@ -3,7 +3,7 @@ Feature: Sign-up refuses domains a platform operator banned
   I want to ban an email domain at runtime, without a code change or a deploy
   So that new accounts from that domain are refused within minutes
 
-  # ADR-210. The organization module owns the BannedEmailDomain table and the
+  # ADR-218. The organization module owns the BannedEmailDomain table and the
   # sign-up policy reads it. A listed domain bans itself and every subdomain.
   # The order of the check: a domain in SIGN_UP_ALLOWED_DOMAINS is the
   # installation's own choice; then the code floor (reserved names and the

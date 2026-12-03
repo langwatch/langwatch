@@ -170,7 +170,7 @@ suspendAccount(input: StaffAccessAgent & { body: StaffAccessSuspendBody }): Prom
 
 #### `banEmailDomains`
 
-Bans exactly the sign-up email domains the bearer session's passkey signed (ADR-210), ending the session first: one approval runs one ban. No operation unbans for an agent.
+Bans exactly the sign-up email domains the bearer session's passkey signed (ADR-218), ending the session first: one approval runs one ban. No operation unbans for an agent.
 
 ```typescript
 banEmailDomains(input: StaffAccessAgent & { body: StaffAccessBanDomainBody }): Promise<StaffAccessBanDomainAnswer>;

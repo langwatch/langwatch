@@ -1565,6 +1565,11 @@ const registry = {
   banned_email_domain_invalid: {
     tips: ["Enter only the domain, such as spam-domain.example"],
   },
+  banned_email_domain_mail_provider: {
+    tips: [
+      "Consumer mail providers such as gmail.com cannot be banned; ban the throwaway domain instead",
+    ],
+  },
   banned_email_domain_bare_suffix: {
     tips: ["Enter a domain with at least two labels, such as spam-domain.example"],
   },

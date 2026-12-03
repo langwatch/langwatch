@@ -2687,6 +2687,11 @@ const presentations = {
     title: "That is not a valid domain name",
     describe: () => "Enter a domain such as spam-domain.example, without an address or a path.",
   },
+  banned_email_domain_mail_provider: {
+    title: "That is a consumer mail provider",
+    describe: () =>
+      "Banning it would refuse everyone who signs up with an address there. Ban only domains used for throwaway sign-ups.",
+  },
   banned_email_domain_bare_suffix: {
     title: "That is a bare suffix",
     describe: () =>

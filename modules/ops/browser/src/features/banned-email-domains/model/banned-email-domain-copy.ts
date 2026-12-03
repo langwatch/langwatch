@@ -1,4 +1,4 @@
-/** The words the Banned email domains page uses for how a ban arrived (ADR-210). */
+/** The words the Banned email domains page uses for how a ban arrived (ADR-218). */
 import type { BannedEmailDomainVia } from "@langwatch/organization-contract";
 
 export const VIA_LABEL: Readonly<Record<BannedEmailDomainVia, string>> = {

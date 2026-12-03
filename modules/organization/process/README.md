@@ -1072,7 +1072,7 @@ getSeatPeak(input: Readonly<{ organizationId: string }>): Promise<OrganizationSe
 
 #### `findBannedEmailDomains`
 
-Every email domain a platform operator banned from signing up, newest first (ADR-210).
+Every email domain a platform operator banned from signing up, newest first (ADR-218).
 
 ```typescript
 findBannedEmailDomains(): Promise<BannedEmailDomain[]>;
@@ -1088,7 +1088,7 @@ banEmailDomains(input: Readonly<{ domains: readonly string[]; reason: string | n
 
 #### `unbanEmailDomain`
 
-Lets a banned domain sign up again; never reached by an agent (ADR-210, decision 6).
+Lets a banned domain sign up again; never reached by an agent (ADR-218, decision 6).
 
 ```typescript
 unbanEmailDomain(input: Readonly<{ domain: string }>): Promise<void>;
@@ -1931,7 +1931,7 @@ interface Response {
 
 ### `bannedEmailDomains`
 
-Contract `../contract/src/banned-email-domains.ts:124`, router `src/transport/banned-email-domains.trpc.ts:17`.
+Contract `../contract/src/banned-email-domains.ts:127`, router `src/transport/banned-email-domains.trpc.ts:17`.
 
 | Procedure                  | Kind     | Gate                             | Input                         | Output |
 | -------------------------- | -------- | -------------------------------- | ----------------------------- | ------ |
@@ -1941,27 +1941,8 @@ Contract `../contract/src/banned-email-domains.ts:124`, router `src/transport/ba
 
 ```typescript
 // bannedEmailDomains.find
-// Input: inline, ../contract/src/banned-email-domains.ts:126
+// Input: inline, ../contract/src/banned-email-domains.ts:129
 type Input = unknown;
-// Output: inline, ../contract/src/banned-email-domains.ts:127
-type Output = {
-  domain: string;
-  reason: string | null;
-  bannedBy: {
-    userId: string;
-    email: string | null;
-  };
-  via: "ops" | "agent";
-  staffAccessRequestId: string | null;
-  createdAt: number;
-}[];
-
-// bannedEmailDomains.ban
-// Input: banEmailDomainInputSchema, ../contract/src/banned-email-domains.ts:109
-interface Input {
-  domain: string;
-  reason?: string;
-}
 // Output: inline, ../contract/src/banned-email-domains.ts:130
 type Output = {
   domain: string;
@@ -1975,12 +1956,31 @@ type Output = {
   createdAt: number;
 }[];
 
+// bannedEmailDomains.ban
+// Input: banEmailDomainInputSchema, ../contract/src/banned-email-domains.ts:112
+interface Input {
+  domain: string;
+  reason?: string;
+}
+// Output: inline, ../contract/src/banned-email-domains.ts:133
+type Output = {
+  domain: string;
+  reason: string | null;
+  bannedBy: {
+    userId: string;
+    email: string | null;
+  };
+  via: "ops" | "agent";
+  staffAccessRequestId: string | null;
+  createdAt: number;
+}[];
+
 // bannedEmailDomains.unban
-// Input: unbanEmailDomainInputSchema, ../contract/src/banned-email-domains.ts:116
+// Input: unbanEmailDomainInputSchema, ../contract/src/banned-email-domains.ts:119
 interface Input {
   domain: string;
 }
-// Output: inline, ../contract/src/banned-email-domains.ts:133
+// Output: inline, ../contract/src/banned-email-domains.ts:136
 interface Output {
   ok: true;
 }

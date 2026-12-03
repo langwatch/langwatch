@@ -1,6 +1,6 @@
 /**
  * `langwatch ops ban-domain`, `banned-domains` and `unban-domain` end to end against the REAL
- * built CLI and a local HTTP server faking the staff-access routes (ADR-210).
+ * built CLI and a local HTTP server faking the staff-access routes (ADR-218).
  * @see modules/staff-access/specs/staff-access-ban-domain.feature
  */
 import { spawn } from "node:child_process";

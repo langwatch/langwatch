@@ -54,4 +54,12 @@ describe("normaliseBannedDomain", () => {
     }
     expect(normaliseBannedDomain({ raw: "spam-one.co.uk" })).toBe("spam-one.co.uk");
   });
+
+  /** @scenario "A consumer mail provider is refused" */
+  it("refuses a consumer mail provider, and admits a look-alike of one", () => {
+    for (const raw of ["gmail.com", "Outlook.com", "@icloud.com", "*.yahoo.co.uk"]) {
+      expect(codeOf(raw), raw).toBe("banned_email_domain_mail_provider");
+    }
+    expect(normaliseBannedDomain({ raw: "spam-gmail.com" })).toBe("spam-gmail.com");
+  });
 });

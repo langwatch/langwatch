@@ -344,7 +344,7 @@ export class StaffCopyDirectionMismatchError extends HandledError {
   }
 }
 
-/** A ban-domain approval's ops token names other domains than its passkey signed (ADR-210). */
+/** A ban-domain approval's ops token names other domains than its passkey signed (ADR-218). */
 export class StaffBanDomainMismatchError extends HandledError {
   declare readonly code: "staff_ban_domain_mismatch";
 

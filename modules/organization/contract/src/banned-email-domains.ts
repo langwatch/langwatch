@@ -1,9 +1,10 @@
 /**
- * The email domains a platform operator banned from signing up (ADR-210). A listed domain bans
+ * The email domains a platform operator banned from signing up (ADR-218). A listed domain bans
  * itself and every subdomain; sign-up refuses it as a throwaway address.
  * Spec: modules/organization/specs/banned-email-domains.feature
  */
 import { HandledError, remediation } from "@langwatch/handled-error";
+import { isPublicEmailDomain } from "@langwatch/identity-contract";
 import { defineTrpcContract, type Named } from "@langwatch/module";
 import { z } from "zod";
 
@@ -53,6 +54,7 @@ const PUBLIC_SUFFIXES: ReadonlySet<string> = new Set(
  * The domain as stored: trimmed, lowercased, without a leading `@`, `*.` or dot or a trailing dot.
  * @throws {BannedEmailDomainInvalidError} for anything that is not a domain name
  * @throws {BannedEmailDomainBareSuffixError} for one label alone or a public suffix like `co.uk`
+ * @throws {BannedEmailDomainMailProviderError} for a consumer mail provider like `gmail.com`
  */
 export function normaliseBannedDomain({ raw }: { raw: string }): string {
   const domain = raw
@@ -73,6 +75,7 @@ export function normaliseBannedDomain({ raw }: { raw: string }): string {
   if (labels.length < 2 || PUBLIC_SUFFIXES.has(domain)) {
     throw new BannedEmailDomainBareSuffixError({ domain });
   }
+  if (isPublicEmailDomain(domain)) throw new BannedEmailDomainMailProviderError({ domain });
   return domain;
 }
 
@@ -145,6 +148,21 @@ export class BannedEmailDomainInvalidError extends HandledError {
       meta: { domain: domain.slice(0, BANNED_EMAIL_DOMAIN_MAX_LENGTH) },
     });
     this.name = "BannedEmailDomainInvalidError";
+  }
+}
+
+/** A consumer mail provider, such as `gmail.com`: banning it would refuse its every user. */
+export class BannedEmailDomainMailProviderError extends HandledError {
+  declare readonly code: "banned_email_domain_mail_provider";
+
+  constructor({ domain }: { domain: string }) {
+    super("banned_email_domain_mail_provider", `${domain} is a consumer mail provider.`, {
+      httpStatus: 422,
+      fault: "customer",
+      ...remediation("banned_email_domain_mail_provider"),
+      meta: { domain },
+    });
+    this.name = "BannedEmailDomainMailProviderError";
   }
 }
 

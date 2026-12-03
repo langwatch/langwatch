@@ -1,7 +1,7 @@
 Feature: The Ops page for banned sign-up email domains
   A platform operator lists, bans and unbans sign-up email domains on "Banned email domains",
   beside Operators. The page calls the organization module's procedures; ops owns no table.
-  ADR-210.
+  ADR-218.
 
   @integration
   Scenario: The page says no domain is banned yet
@@ -18,7 +18,7 @@ Feature: The Ops page for banned sign-up email domains
 
   @integration
   Scenario: A refused ban shows its reason under the form
-    When the server refuses a ban with "banned_email_domain_bare_suffix", "banned_email_domain_duplicate" or "banned_email_domain_invalid"
+    When the server refuses a ban with "banned_email_domain_bare_suffix", "banned_email_domain_duplicate", "banned_email_domain_invalid" or "banned_email_domain_mail_provider"
     Then the form shows the refusal inline and keeps what was typed
 
   @integration

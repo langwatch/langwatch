@@ -14,7 +14,7 @@ import { BanDomainForm } from "../blocks/ban-domain-form.tsx";
 import { BannedDomainsTable } from "../blocks/banned-domains-table.tsx";
 
 /**
- * Which email domains may not sign up (ADR-210): ban with an optional reason, list, unban after a
+ * Which email domains may not sign up (ADR-218): ban with an optional reason, list, unban after a
  * confirmation that stays open until the unban lands. A failed refresh keeps the rows it holds.
  */
 export function BannedEmailDomainsContent() {

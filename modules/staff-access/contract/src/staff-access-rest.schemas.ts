@@ -52,7 +52,7 @@ const staffAccessRequestBodySchemaDefinition = z
       .optional(),
     /** The 1 to 25 people an `account:suspend` request names, and only it (ADR-209). */
     subjectUserIds: accountSuspensionUserIdsSchema.optional(),
-    /** The 1 to 25 domains a `signup:ban-domain` request names, and only it (ADR-210). */
+    /** The 1 to 25 domains a `signup:ban-domain` request names, and only it (ADR-218). */
     bannedDomains: bannedEmailDomainListSchema.optional(),
   })
   .strict()
@@ -94,7 +94,7 @@ const staffAccessRequestBodySchemaDefinition = z
     refineSuspend({ body, context });
     refineBanDomain({ body, context });
   });
-/** A ban-domain request is approved alone and names its domains, nothing else (ADR-210). */
+/** A ban-domain request is approved alone and names its domains, nothing else (ADR-218). */
 function refineBanDomain({
   body,
   context,
@@ -500,7 +500,7 @@ export const staffAccessBanDomainBodySchema: StaffAccessBanDomainBodySchema =
   staffAccessBanDomainBodySchemaDefinition;
 export type StaffAccessBanDomainBody = z.infer<typeof staffAccessBanDomainBodySchema>;
 
-/** The ban's answer: each domain as now listed, with the approving operator (ADR-210). */
+/** The ban's answer: each domain as now listed, with the approving operator (ADR-218). */
 const staffAccessBanDomainAnswerSchemaDefinition = z.object({
   banned: z.array(bannedEmailDomainSchema),
 });

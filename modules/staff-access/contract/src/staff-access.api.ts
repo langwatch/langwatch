@@ -134,7 +134,7 @@ export interface StaffAccessApi {
   ): Promise<AccountSuspensionBatchResult>;
 
   /**
-   * Bans exactly the sign-up email domains the bearer session's passkey signed (ADR-210), ending
+   * Bans exactly the sign-up email domains the bearer session's passkey signed (ADR-218), ending
    * the session first: one approval runs one ban. No operation unbans for an agent.
    */
   banEmailDomains(

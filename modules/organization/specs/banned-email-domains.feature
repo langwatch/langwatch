@@ -1,5 +1,5 @@
 Feature: Platform operators keep the list of banned sign-up email domains
-  The organization module owns the BannedEmailDomain table (ADR-210). A platform operator lists,
+  The organization module owns the BannedEmailDomain table (ADR-218). A platform operator lists,
   bans and unbans domains through three OrganizationApi operations; each refusal is a coded
   HandledError. The tRPC procedures declare their permission at the platform and leave the
   generic audit row; no handler writes audit by hand.
@@ -30,6 +30,12 @@ Feature: Platform operators keep the list of banned sign-up email domains
     When an operator bans "co.uk" or "com.au"
     Then it is refused with "banned_email_domain_bare_suffix"
     But "spam-one.co.uk" is a domain that can be banned
+
+  @unit
+  Scenario: A consumer mail provider is refused
+    When an operator bans "gmail.com", "outlook.com" or "icloud.com"
+    Then it is refused with "banned_email_domain_mail_provider"
+    But "spam-gmail.com" is a domain that can be banned
 
   @unit
   Scenario: A domain already banned is refused

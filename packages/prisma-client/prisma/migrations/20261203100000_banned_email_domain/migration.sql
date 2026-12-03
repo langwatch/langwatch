@@ -1,6 +1,6 @@
 -- IRREVERSIBLE: creates "BannedEmailDomain". A rollback leaves it in place: the previous release
 -- never reads it, and it holds the bans operators made. Dropping it is an operator step confirmed
--- in Ops. Organization module, ADR-210.
+-- in Ops. Organization module, ADR-218.
 CREATE TABLE IF NOT EXISTS "BannedEmailDomain" (
     "id" TEXT NOT NULL,
     "domain" TEXT NOT NULL,

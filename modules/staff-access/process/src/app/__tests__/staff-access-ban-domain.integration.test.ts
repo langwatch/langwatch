@@ -1,5 +1,5 @@
 /**
- * An agent bans sign-up email domains after its operator approved them with a passkey (ADR-210),
+ * An agent bans sign-up email domains after its operator approved them with a passkey (ADR-218),
  * through the real organization module, on Postgres when `LANGWATCH_TEST_DATABASE_URL` names one
  * and on the memory twins always.
  * @see modules/staff-access/specs/staff-access-ban-domain.feature
@@ -201,6 +201,7 @@ function scenarios(backend: Backend): void {
       ["co.uk", "banned_email_domain_bare_suffix"],
       ["spam_one.example", "banned_email_domain_invalid"],
       ["already.example", "banned_email_domain_duplicate"],
+      ["gmail.com", "banned_email_domain_mail_provider"],
     ])("refuses %s with %s and asks nobody", async (domain, code) => {
       const w = world();
       await organizations().banEmailDomains({
@@ -216,6 +217,27 @@ function scenarios(backend: Backend): void {
       await expect(
         w.repositories.requests.countSince({ requesterId: agent.requester.id, since: w.state.at }),
       ).resolves.toBe(0);
+    });
+
+    /** @scenario "The other operators' approval mail names the domains to ban" */
+    it("tells the other operators which domains were approved, not an ops read", async () => {
+      const w = world();
+      const created = await pendingBan({
+        w,
+        agent: await w.enrol(),
+        domains: ["a.example", "b.example"],
+      });
+      w.state.mail.length = 0;
+
+      await w.approve({ choice: { requestId: created.requestId, spendApproved: false } });
+
+      const approved = w.state.mail.find(
+        (mail) => mail.subject === "An operator approved staff access",
+      );
+      expect(approved?.to).toBe(`${PEDRO}@langwatch.test`);
+      expect(approved?.html).toContain("a.example, b.example");
+      expect(approved?.html).toContain("A ban refuses new sign-ups across the installation");
+      expect(approved?.html).not.toContain("ops read only");
     });
 
     /** @scenario "The approved session bans exactly the signed domains and ends" */
@@ -242,6 +264,25 @@ function scenarios(backend: Backend): void {
       const trail = await w.repositories.events.findByRequest({ requestId });
       expect(trail.map((event) => event.permissions)).toEqual([["opsBanDomain:create"]]);
       expect(trail.map((event) => [event.status, event.errorCode])).toEqual([[200, null]]);
+    });
+
+    /** @scenario "A domain banned in Ops after approval does not spend the approval" */
+    it("bans the other signed domain when one was banned in Ops meanwhile", async () => {
+      const w = world();
+      const domains = ["a.example", "b.example"];
+      const { session, requestId } = await liveBan({ w, agent: await w.enrol(), domains });
+      await organizations().banEmailDomains({
+        domains: ["a.example"],
+        reason: "Banned by hand first",
+        by: { kind: "operator", userId: PEDRO },
+      });
+
+      const result = await w.app.banEmailDomains({ session, body: { domains } });
+
+      expect(result.banned.map(({ domain }) => domain)).toEqual(["b.example"]);
+      expect((await bannedNames()).toSorted()).toEqual(domains);
+      const [row] = await w.repositories.requests.findById({ id: requestId });
+      expect(row?.revokedAt).not.toBeNull();
     });
 
     /** @scenario "A body naming a domain the passkey did not sign is refused" */

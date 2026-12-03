@@ -37,7 +37,7 @@ export interface OrganizationRepositories {
   readonly scopeGraph: OrganizationScopeGraphReader;
   /** The installation-wide reads the sign-up policy decides over. */
   readonly signUpPolicy: SignUpPolicyRepository;
-  /** The sign-up email domains a platform operator banned (ADR-210). */
+  /** The sign-up email domains a platform operator banned (ADR-218). */
   readonly bannedEmailDomains: BannedEmailDomainRepository;
   /** The fixed-window counter both invitation throttles spend. */
   readonly inviteRateLimit: OrganizationInviteRateLimitRepository;

@@ -2,7 +2,7 @@ Feature: An agent bans sign-up email domains after its operator approves them wi
   An operator's agent may ask to ban one to 25 email domains from signing up. The request names
   the domains and the reason, the operator's passkey signs exactly those domains, and the approved
   session runs that one write and ends. The agent may read the banned list through an ops
-  function; it may never unban. ADR-210, ADR-202, ADR-209.
+  function; it may never unban. ADR-218, ADR-202, ADR-209.
 
   Background:
     Given cloud ops is on and the system flag "ops_agent_access_enabled" is on
@@ -28,6 +28,14 @@ Feature: An agent bans sign-up email domains after its operator approves them wi
     When the agent posts "a.example" with the session's ops token
     Then "a.example" is banned, recorded with Olivia as the operator and "agent" as the way it came
     And the session is ended, with a trail row for the call
+
+  @integration
+  Scenario: A domain banned in Ops after approval does not spend the approval
+    Given Olivia approved banning "a.example" and "b.example"
+    And Pedro banned "a.example" on the Ops screen before the agent ran its ban
+    When the agent posts both domains
+    Then "b.example" is banned and "a.example" stays as Pedro banned it
+    And the session ends after that one write
 
   @integration
   Scenario: A body naming a domain the passkey did not sign is refused
@@ -66,6 +74,13 @@ Feature: An agent bans sign-up email domains after its operator approves them wi
     And it says the agent cannot ban any other domain with this approval, nor unban
 
   @integration
+  Scenario: The other operators' approval mail names the domains to ban
+    Given a pending "signup:ban-domain" request naming "a.example" and "b.example"
+    When Olivia approves it
+    Then Pedro's mail names "a.example, b.example" as the sign-up domains to ban
+    And it says a ban refuses new sign-ups across the installation, not an ops read
+
+  @integration
   Scenario: The approval signs the domains as the ban will store them
     Given an agent asks to ban "*.Spam-One.example.", "SPAM-ONE.EXAMPLE" and "b.example"
     Then the request signs "spam-one.example" and "b.example"
@@ -74,8 +89,8 @@ Feature: An agent bans sign-up email domains after its operator approves them wi
   @integration
   Scenario: A request naming a domain the ban would refuse is refused before approval
     Given "already.example" is banned
-    When an agent asks to ban "fine.example" with "com", "co.uk", "spam_one.example" or "already.example"
-    Then the request is refused with "banned_email_domain_bare_suffix", "banned_email_domain_invalid" or "banned_email_domain_duplicate"
+    When an agent asks to ban "fine.example" with "com", "co.uk", "spam_one.example", "already.example" or "gmail.com"
+    Then the request is refused with "banned_email_domain_bare_suffix", "banned_email_domain_invalid", "banned_email_domain_duplicate" or "banned_email_domain_mail_provider"
     And no approval is asked for, so none is spent on a domain that cannot be banned
 
   @integration
