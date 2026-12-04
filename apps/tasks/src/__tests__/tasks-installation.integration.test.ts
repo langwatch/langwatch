@@ -165,6 +165,7 @@ describe("the tasks process installation", () => {
         "grant-platform-operator",
         "system-migrations-pass",
         "request-system-migrations-pass",
+        "scenario-run-metrics-recompute",
         "topic-clustering-run",
         "user-data-erase",
         "webhook-signature-vectors",
