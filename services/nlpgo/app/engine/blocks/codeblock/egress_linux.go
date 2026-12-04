@@ -58,13 +58,19 @@ type egressRun struct {
 	count int
 }
 
-// egressPolicy is the destination policy of a code block: globally routable
-// addresses only, plus the hosts the operator named. The operator opts a
-// non-public host in through the allow-list; the LangWatch endpoint the run
-// was given is admitted separately, on its own host and port only.
+// egressPolicy is the destination policy of a code block, the operator's own
+// HTTP-block policy: public addresses, private ones where the operator allows
+// local calls, and the hosts the operator named. Without that permission only
+// globally routable addresses pass. The run's LangWatch endpoint is admitted
+// separately, on its own host and port only.
 func egressPolicy(opts Options, extraHosts ...string) httpblock.SSRFOptions {
 	hosts := append(append([]string{}, opts.EgressAllowedHosts...), extraHosts...)
-	return httpblock.SSRFOptions{AllowedHosts: hosts, StrictPublicOnly: true, Logger: opts.Logger}
+	return httpblock.SSRFOptions{
+		AllowedHosts:     hosts,
+		AllowLocal:       opts.EgressAllowLocal,
+		StrictPublicOnly: opts.EgressStrictPublicOnly || !opts.EgressAllowLocal,
+		Logger:           opts.Logger,
+	}
 }
 
 // endpointAddress is the host and port of the sandbox endpoint, or "" when
