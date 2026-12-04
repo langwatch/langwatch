@@ -1,9 +1,4 @@
-import {
-  BillingPriceCatalogue,
-  getStripeEnvironmentFromNodeEnv,
-  type BillingApi,
-  type BillingServerConfig,
-} from "@langwatch/enterprise-billing-contract";
+import type { BillingApi, BillingServerConfig } from "@langwatch/enterprise-billing-contract";
 import { defineProcessModule, type PublishedProcessModule } from "@langwatch/process";
 import { defineMigrationStep } from "@langwatch/upgrade/step";
 
@@ -34,7 +29,6 @@ import {
   type UsageReportingService,
 } from "./services/usage-reporting.service.ts";
 import { CustomerIoPlanResyncTask } from "./tasks/customer-io-plan-resync.task.ts";
-import { MeterReconciliationReportTask } from "./tasks/meter-reconciliation-report.task.ts";
 import { detectEnvironment, StripePricesSyncTask } from "./tasks/stripe-prices-sync.task.ts";
 import { TieredFreeToSeatEventMigrateTask } from "./tasks/tiered-free-to-seat-event.task.ts";
 import { billingStripeWebhookRest } from "./transport/billing-stripe-webhook.rest.ts";
@@ -139,23 +133,6 @@ export const billingProcessModule: PublishedProcessModule<
             apiBase: config.stripeApiBase,
           });
           return { environment: detectEnvironment(secretKey), prices, meters };
-        },
-      }),
-    ),
-    // Hand-run, read-only: Stripe's meter totals reconciled with billing's recorded totals.
-    await secrets.into(BillingModule.secrets.stripeSecretKey, (secretKey) =>
-      MeterReconciliationReportTask.create({
-        checkpoints: repositories.checkpoints,
-        organizations: repositories.organizations,
-        stripe: () => {
-          if (!secretKey) return void 0;
-          const { meters } = composeHttpBillingStripe({
-            secretKey,
-            nodeEnvironment: config.nodeEnvironment,
-            apiBase: config.stripeApiBase,
-          });
-          const environment = getStripeEnvironmentFromNodeEnv(config.nodeEnvironment);
-          return { meters, meterIds: BillingPriceCatalogue.create(environment).meters };
         },
       }),
     ),

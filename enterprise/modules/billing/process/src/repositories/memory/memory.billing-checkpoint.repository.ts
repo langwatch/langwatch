@@ -1,11 +1,8 @@
 // SPDX-License-Identifier: LicenseRef-LangWatch-Enterprise
 
-import type { OrganizationIdPage, OrganizationIdPageInput } from "@langwatch/organization-contract";
-
 import {
   type BillingCheckpoint,
   BillingCheckpointRepository,
-  type BillingCheckpointRow,
 } from "../billing-checkpoint.repository.ts";
 import { MemoryBillingStore } from "./memory.billing.store.ts";
 
@@ -37,30 +34,6 @@ export class MemoryBillingCheckpointRepository extends BillingCheckpointReposito
     meter: string;
   }): Promise<BillingCheckpoint | null> {
     return this.store.checkpoints.get(MemoryBillingStore.checkpointKey(params)) ?? null;
-  }
-
-  async listOrganizationIds({
-    after,
-    limit,
-  }: OrganizationIdPageInput): Promise<OrganizationIdPage> {
-    const ids = [...new Set(this.rows().map((row) => row.organizationId))]
-      .toSorted()
-      .filter((id) => after === undefined || id > after);
-    if (limit === undefined || ids.length <= limit) return { ids, next: null };
-    const page = ids.slice(0, limit);
-    return { ids: page, next: page.at(-1) ?? null };
-  }
-
-  async findCheckpointsOfOrganization({
-    organizationId,
-  }: {
-    organizationId: string;
-  }): Promise<BillingCheckpointRow[]> {
-    return this.rows()
-      .filter((row) => row.organizationId === organizationId)
-      .toSorted(
-        (a, b) => a.billingMonth.localeCompare(b.billingMonth) || a.meter.localeCompare(b.meter),
-      );
   }
 
   async writeIntent(params: {
@@ -138,13 +111,6 @@ export class MemoryBillingCheckpointRepository extends BillingCheckpointReposito
         params.pendingReportedTotal === null ? null : (current?.pendingSinceMs ?? null),
       consecutiveFailures: params.consecutiveFailures,
     });
-  }
-
-  private rows(): BillingCheckpointRow[] {
-    return [...this.store.checkpoints.entries()].map(([key, checkpoint]) => ({
-      ...MemoryBillingStore.checkpointKeyParts(key),
-      ...checkpoint,
-    }));
   }
 
   /** Keeps the stored month_counted cursor unless the write names a new one. */

@@ -1,5 +1,3 @@
-import type { OrganizationIdPage, OrganizationIdPageInput } from "@langwatch/organization-contract";
-
 /** Checkpoint data for the two-phase billing meter protocol. */
 export interface BillingCheckpoint {
   lastReportedTotal: number;
@@ -10,13 +8,6 @@ export interface BillingCheckpoint {
   /** When the pending total was written, or null when none is pending or it predates the field. */
   pendingSinceMs: number | null;
 }
-
-/** One stored checkpoint with the organization, month and meter it is kept under. */
-export type BillingCheckpointRow = BillingCheckpoint & {
-  organizationId: string;
-  billingMonth: string;
-  meter: string;
-};
 
 /**
  * Durable two-phase checkpoint: writeIntent before Stripe, confirm after, with
@@ -29,14 +20,6 @@ export abstract class BillingCheckpointRepository {
     billingMonth: string;
     meter: string;
   }): Promise<BillingCheckpoint | null>;
-
-  /** A page of the organizations holding any checkpoint, in id order. */
-  abstract listOrganizationIds(input: OrganizationIdPageInput): Promise<OrganizationIdPage>;
-
-  /** Every checkpoint the organization holds, on every meter, oldest month first. */
-  abstract findCheckpointsOfOrganization(input: {
-    organizationId: string;
-  }): Promise<BillingCheckpointRow[]>;
 
   abstract writeIntent(params: {
     organizationId: string;

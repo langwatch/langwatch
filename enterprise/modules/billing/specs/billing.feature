@@ -495,15 +495,3 @@ Feature: Enterprise billing compatibility
     Given two organizations with subscriptions created in October and in November
     When the subscriptions created in November are read
     Then both organizations' November subscriptions are answered and no October one
-
-  # Read-only operator report: Stripe's summaries cannot tell months apart, so each organization's
-  # meter is compared over every month it was reported for.
-  @unit
-  Scenario: The meter reconciliation report lists meters where Stripe holds more than billing recorded, and changes nothing
-    Given organizations with checkpoints on Stripe meters, and Stripe's summaries of each customer's usage
-    When the meter reconciliation report runs
-    Then a meter where Stripe's total is above billing's recorded total is listed with both totals and the difference, in the meter's own unit
-    And a meter where Stripe's total equals billing's recorded total is not listed
-    And a meter with a send still in flight is listed to recheck, naming the pending month
-    And an organization with no Stripe customer is skipped and counted
-    And no checkpoint is written and nothing is sent to Stripe
