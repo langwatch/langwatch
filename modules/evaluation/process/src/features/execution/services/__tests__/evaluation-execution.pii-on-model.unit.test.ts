@@ -166,7 +166,7 @@ describe("given the PII evaluator on the PII model", () => {
   describe("when data-privacy answers that the check failed", () => {
     /** @scenario "A failed check ends the evaluation in error status" */
     it("ends in error status naming the reason and never calls langevals", async () => {
-      const run = await executionOver({ failures: ["aborted"] });
+      const run = await executionOver({ failures: ["aborted", "aborted"] });
 
       const result = await run.service.executeForData({
         projectId: PROJECT_ID,
@@ -181,7 +181,7 @@ describe("given the PII evaluator on the PII model", () => {
 
     /** @scenario "A PII guardrail check whose model call failed is an error decision" */
     it("hands the guardrail an error result, so its on-error policy decides", async () => {
-      const run = await executionOver({ failures: ["refused"] });
+      const run = await executionOver({ failures: ["refused", "refused"] });
       const check = EvaluationGuardrailCheckService.create({
         runner: { runEvaluation: (input) => run.service.executeForData(input) },
         ledger: { recordCost: async (input) => ({ id: input.id }) },
