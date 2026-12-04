@@ -105,15 +105,19 @@ export class GatewayInternalProtocolService implements GatewayInternalProtocol {
   #members: GatewayInternalProtocolMembers;
   #spendCommands: GatewaySpendCommandIngestService;
   #changeWatch: GatewayChangeFeedWatchService | undefined;
-  #keyChains: GatewayKeyChainReadService;
+  #keyChains: GatewayKeyChainReadService | undefined;
 
   private constructor(members: GatewayInternalProtocolMembers) {
     this.#members = members;
     this.#spendCommands = GatewaySpendCommandIngestService.create(members);
-    this.#keyChains = GatewayKeyChainReadService.create({
-      virtualKeys: members.virtualKeys,
-      dispatch: members.config,
+  }
+
+  get #chains(): GatewayKeyChainReadService {
+    this.#keyChains ??= GatewayKeyChainReadService.create({
+      virtualKeys: this.#members.virtualKeys,
+      dispatch: this.#members.config,
     });
+    return this.#keyChains;
   }
 
   static create(members: GatewayInternalProtocolMembers): GatewayInternalProtocolService {
@@ -203,7 +207,7 @@ export class GatewayInternalProtocolService implements GatewayInternalProtocol {
     organizationId: string;
     virtualKeyIds: readonly string[];
   }): Promise<GatewayKeyDispatchChain[]> {
-    return this.#keyChains.findKeyDispatchChains(input);
+    return this.#chains.findKeyDispatchChains(input);
   }
 
   /** Every key of the organization scoped to, or tracing into, the project, oldest first. */
@@ -211,7 +215,7 @@ export class GatewayInternalProtocolService implements GatewayInternalProtocol {
     organizationId: string;
     projectId: string;
   }): Promise<GatewayProjectKeyRef[]> {
-    return this.#keyChains.findVirtualKeysForProject(input);
+    return this.#chains.findVirtualKeysForProject(input);
   }
 
   materialiseConfig(
