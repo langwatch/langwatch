@@ -55,11 +55,14 @@ export function deleteConfirmationFixture({
   confirmations,
   projectId,
   now,
+  wrapNameOf = (nameOf) => nameOf,
 }: {
   store: SessionStateStore;
   confirmations: LangyDeleteConfirmationRepository;
   projectId: string;
   now: () => number;
+  /** Wraps the record-name read, so a test can watch when names are looked up. */
+  wrapNameOf?: (nameOf: EvaluatorsApi["nameOf"]) => EvaluatorsApi["nameOf"];
 }) {
   const conversationId = `conv_${projectId}`;
   const started: StartedCard[] = [];
@@ -105,7 +108,7 @@ export function deleteConfirmationFixture({
     archive: async (id) => void archived.push(id),
     archiveRows: async (ids) => void archived.push(...ids),
     disable: async (id) => void disabled.push(id),
-    nameOf: async (id) => names.get(id),
+    nameOf: wrapNameOf(async (id) => names.get(id)),
   };
 
   const router = defineRestRouter(EvaluatorsApi)

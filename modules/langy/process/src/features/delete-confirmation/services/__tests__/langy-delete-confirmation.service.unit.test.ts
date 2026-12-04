@@ -243,17 +243,27 @@ describe("the confirmation gate", () => {
           return typeof value === "function" ? value.bind(target) : value;
         },
       });
+      let namesInFlight = 0;
+      let maxNamesInFlight = 0;
       const bulk = deleteConfirmationFixture({
         store: memorySessionState({ now: () => now }),
         confirmations: holdingEveryLookup,
         projectId: "proj_bulk",
         now: () => now,
+        wrapNameOf: (nameOf) => async (id) => {
+          namesInFlight += 1;
+          maxNamesInFlight = Math.max(maxNamesInFlight, namesInFlight);
+          await new Promise<void>((resolve) => setImmediate(resolve));
+          namesInFlight -= 1;
+          return nameOf(id);
+        },
       });
       await bulk.bindKey("turn1", "turn_1");
 
       const answer = await bulk.deleteMany(ids);
 
-      expect(maxInFlight).toBeGreaterThan(1);
+      expect(maxInFlight).toBe(ids.length);
+      expect(maxNamesInFlight).toBeGreaterThan(1);
       expect(answer).toMatchObject({ status: 409, body: { code: "langy_confirmation_required" } });
       expect(answer.body.message).toBe(
         "Deleting needs a confirmation click. A confirmation card for " +
