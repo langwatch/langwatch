@@ -2537,7 +2537,7 @@ function registerModelProviderCommands(program: Command): void {
       .option(
         "--custom-key <NAME=VALUE>",
         "A credential field, repeatable (e.g. AWS_REGION_NAME=eu-central-1)",
-        (value: string, previous: string[] = []) => [...previous, value],
+        (value: string, previous: string[] | undefined) => [...(previous ?? []), value],
       )
       .option(
         "--custom-keys-from-env <names>",
