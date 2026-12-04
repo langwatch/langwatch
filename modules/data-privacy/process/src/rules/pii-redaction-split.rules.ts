@@ -7,6 +7,7 @@ import { formatPiiMarker } from "@langwatch/redaction";
 import {
   clearingOfAnswer,
   codepointToCodeUnitConverter,
+  codeUnitToCodepointConverter,
   mergeOverlapping,
   NAME_AND_PLACE_ENTITIES,
   type PresidioFinding,
@@ -38,6 +39,11 @@ type SpanPlan =
   | Readonly<{ kind: "single" }>
   | Readonly<{ kind: "split"; calls: readonly SplitCall[] }>
   | Readonly<{ kind: "too_long" }>;
+
+/** How an evaluator text reaches the model; `blank`: only characters the model trims, no call. */
+type EvaluationPlan =
+  | Readonly<{ kind: "single" | "blank" }>
+  | Readonly<{ kind: "split"; calls: readonly SplitCall[] }>;
 
 /** The model's answer for one piece, as its Presidio route returns it. */
 export type PieceAnswer = Readonly<{ piece: SplitPiece; findings: unknown; anonymized: unknown }>;
@@ -90,6 +96,18 @@ export function planSpan({
       : cutText({ text, index }),
   );
   return { kind: "split", calls: packCalls(pieces) };
+}
+
+/**
+ * The plan for one evaluator text (ADR-213): one call up to 8,000 characters, else cut as a span
+ * text is, whatever its length: a check waits for slots rather than refusing a long text.
+ */
+export function planEvaluationText({ text }: { text: string }): EvaluationPlan {
+  if (batchCharactersOf([text]) <= PII_REDACTION_MODEL_MAX_BATCH_CHARACTERS) {
+    return { kind: "single" };
+  }
+  const calls = packCalls(cutText({ text, index: 0 }));
+  return calls.length === 0 ? { kind: "blank" } : { kind: "split", calls };
 }
 
 /**
@@ -187,15 +205,39 @@ export function fitsSpanBudget({
   calls: readonly SplitCall[];
   slots: number;
 }): boolean {
-  if (slots < 1) return false;
-  const busyUntil = Array.from({ length: slots }, () => 0);
+  return slots >= 1 && estimatedSpanMs({ calls, slots }) <= MODEL_CALL_RULES.split.budgetMs;
+}
+
+/** How long a split span's calls take warm on `slots` slots, each slot taking the next call. */
+export function estimatedSpanMs({
+  calls,
+  slots,
+}: {
+  calls: readonly SplitCall[];
+  slots: number;
+}): number {
+  const busyUntil = Array.from({ length: Math.max(slots, 1) }, () => 0);
   for (const call of calls) {
     const characters = call.pieces.reduce((total, piece) => total + piece.end - piece.start, 0);
     const soonest = busyUntil.indexOf(Math.min(...busyUntil));
     busyUntil[soonest] =
       (busyUntil[soonest] ?? 0) + characters * PII_REDACTION_MODEL_ESTIMATED_MS_PER_CHARACTER;
   }
-  return Math.max(...busyUntil) <= MODEL_CALL_RULES.split.budgetMs;
+  return Math.max(...busyUntil);
+}
+
+/** The fewest slots, up to `maxSlots`, on which the span fits its budget; 0 when none does. */
+export function fewestFittingSlots({
+  calls,
+  maxSlots,
+}: {
+  calls: readonly SplitCall[];
+  maxSlots: number;
+}): number {
+  for (let slots = 1; slots <= Math.min(maxSlots, calls.length); slots++) {
+    if (fitsSpanBudget({ calls, slots })) return slots;
+  }
+  return 0;
 }
 
 /** The text one piece sends: its slice of its batch text. */
@@ -300,6 +342,62 @@ export function splitFindingsCount({
   texts: readonly string[];
   answers: readonly PieceAnswer[];
 }): number {
+  return shiftedFindings({ texts, answers }).reduce(
+    (total, findings) => total + mergeOverlapping(findings).length,
+    0,
+  );
+}
+
+/**
+ * One evaluator text's findings from its pieces' answers (ADR-213), in the text's code points as
+ * the model gives them, the overlap's repeats merged. Every finding counts, but the masked text
+ * is left out when a piece's offsets may not index its raw characters.
+ */
+export function splitEvaluationOf({
+  text,
+  answers,
+}: {
+  text: string;
+  answers: readonly PieceAnswer[];
+}): { findings: PresidioFinding[]; anonymized: string | undefined } {
+  const merged = mergeOverlapping(shiftedFindings({ texts: [text], answers })[0] ?? []);
+  const toCodePoint = codeUnitToCodepointConverter(text);
+  const findings = merged.map((finding) => ({
+    ...finding,
+    start: toCodePoint(finding.start),
+    end: toCodePoint(finding.end),
+  }));
+  const placeable = answers.every(({ piece }) =>
+    isPlaceablePiece(pieceTextOf({ texts: [text], piece })),
+  );
+  return { findings, anonymized: placeable ? maskedEvaluationText({ text, findings }) : undefined };
+}
+
+/** An evaluator text masked from code-point findings, as the model masks it: `<ENTITY>` each. */
+export function maskedEvaluationText({
+  text,
+  findings,
+}: {
+  text: string;
+  findings: readonly PresidioFinding[];
+}): string {
+  const toCodeUnit = codepointToCodeUnitConverter(text);
+  const placed = findings.map((finding) => ({
+    ...finding,
+    start: toCodeUnit(finding.start),
+    end: toCodeUnit(finding.end),
+  }));
+  return masked({ text, findings: placed, marker: (entity) => `<${entity}>` });
+}
+
+/** Each text's findings from its pieces' answers, shifted into the text's UTF-16 offsets. */
+function shiftedFindings({
+  texts,
+  answers,
+}: {
+  texts: readonly string[];
+  answers: readonly PieceAnswer[];
+}): PresidioFinding[][] {
   const found = texts.map((): PresidioFinding[] => []);
   for (const answer of answers) {
     const parsed = presidioFindingsSchema.safeParse(answer.findings);
@@ -318,7 +416,7 @@ export function splitFindingsCount({
       })),
     );
   }
-  return found.reduce((total, findings) => total + mergeOverlapping(findings).length, 0);
+  return found;
 }
 
 /**
