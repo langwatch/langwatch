@@ -7,6 +7,7 @@ import { toDate } from "@langwatch/time";
 import { PostHog } from "posthog-node";
 
 import {
+  type PostHogAliasInput,
   PostHogChannel,
   type PostHogEventInput,
   type PostHogGroupInput,
@@ -53,6 +54,14 @@ export class HttpPostHogChannel extends PostHogChannel {
         client.groupIdentify({ groupType, groupKey, properties });
     } catch (error) {
       logger.warn({ error, groupType }, "a group's properties did not reach PostHog");
+    }
+  }
+
+  alias({ userId, alias }: PostHogAliasInput): void {
+    try {
+      for (const client of this.clients()) client.alias({ distinctId: userId, alias });
+    } catch (error) {
+      logger.warn({ error }, "a person's earlier visits were not joined in PostHog");
     }
   }
 
