@@ -55,13 +55,42 @@ Feature: The identifier-first sign-in router - one auth screen, routed by data
     Then registered, unconfirmed and unknown emails receive the same refusal "auth_direct_registration_unavailable"
     And no account-existence lookup or verification email is sent
 
+  # Revised after free accounts were made in bulk (ADR-117, revision 2026-12-04): the sign-up
+  # door answers an address that has an account exactly as it answers a new one. The person
+  # learns it from their inbox, which only the address's holder reads.
   @unit
-  Scenario: Sign-up still guides an existing account outside SSO domains
+  Scenario: Sign-up answers a confirmed account the way it answers a new address
     Given "home.net" is not managed by an SSO connection
     And "sam@home.net" already has a confirmed account
     When a signed-out visitor requests a sign-up verification link for "sam@home.net"
+    Then the response is the same "sent" answer a new address gets
+    And no verification link is sent and no sign-up token is written
+    And "sam@home.net" is mailed that it already has an account, with a sign-in link and a reset-password link
+
+  @unit
+  Scenario: Sign-up asks the sign-up policy of a confirmed account as of a new address
+    Given "sam@mailinator.com" already has a confirmed account
+    And the installation refuses disposable email addresses
+    When a signed-out visitor requests a sign-up verification link for "sam@mailinator.com"
+    Then the response is the disposable-address refusal a new address on that domain gets
+    And nothing is mailed
+
+  @unit
+  Scenario: A confirmed account's notice spends the same hourly budget as a link
+    Given "sam@home.net" already has a confirmed account
+    And that address has spent its hourly budget of sign-up mail
+    When a signed-out visitor requests a sign-up verification link for "sam@home.net"
+    Then the request is refused with how long to wait
+    And nothing is mailed
+
+  # No mail can carry the answer here, and the person still needs to know where to go.
+  @unit
+  Scenario: Sign-up on an installation that cannot send email still names a registered address
+    Given the installation cannot send email
+    And "sam@home.net" already has a confirmed account
+    When a signed-out visitor requests a sign-up verification link for "sam@home.net"
     Then the response is "email_already_registered"
-    And no verification email is sent
+    And nothing is mailed
 
   # Outside SSO-managed domains, replaced by the four scenarios below (ADR-117, revision
   # 2026-08-25). The router used to answer a known address and an unknown one
@@ -71,7 +100,9 @@ Feature: The identifier-first sign-in router - one auth screen, routed by data
   # attacker could not get next door — and it cost every real customer a
   # password box in front of a passkey-only account, or in front of no
   # account at all. What survives is named below: one credential refusal, one
-  # rate limit, and no secret ever read.
+  # rate limit, and no secret ever read. The sign-up door stopped answering that
+  # question on 2026-12-04; the router still does, so its rate limit (counted per
+  # IPv4 address and per IPv6 /64) is what keeps enumeration slow.
 
   @unit
   Scenario: A router that was never asked about accounts answers as it always did

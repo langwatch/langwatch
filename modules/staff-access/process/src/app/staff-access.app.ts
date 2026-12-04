@@ -25,6 +25,7 @@ import { GatewayApi } from "@langwatch/gateway-contract";
 import { InstantEvalApi } from "@langwatch/instant-eval-contract";
 import { LangyApi } from "@langwatch/langy-contract";
 import { ReactEmailMailRenderer } from "@langwatch/mail";
+import { ModelProviderApi } from "@langwatch/model-provider-contract";
 import { MonitorApi } from "@langwatch/monitor-contract";
 import { NotificationService } from "@langwatch/notification-contract";
 import { OpsApi } from "@langwatch/ops-contract";
@@ -77,10 +78,12 @@ import { StaffAccessFunctionReadsService } from "../services/staff-access-functi
 import { StaffAccessFunctionService } from "../services/staff-access-function.service.ts";
 import { StaffAccessGateService } from "../services/staff-access-gate.service.ts";
 import { StaffAccessLangyFunctionReadsService } from "../services/staff-access-langy-function-reads.service.ts";
+import { StaffAccessLeaseService } from "../services/staff-access-lease.service.ts";
 import { StaffAccessNoticeService } from "../services/staff-access-notice.service.ts";
 import { StaffAccessOpsReadService } from "../services/staff-access-ops-read.service.ts";
 import { StaffAccessPeopleFunctionReadsService } from "../services/staff-access-people-function-reads.service.ts";
 import { StaffAccessPlatformFunctionReadsService } from "../services/staff-access-platform-function-reads.service.ts";
+import { StaffAccessProviderFunctionReadsService } from "../services/staff-access-provider-function-reads.service.ts";
 import { StaffAccessRefusalTrailService } from "../services/staff-access-refusal-trail.service.ts";
 import {
   StaffAccessRequestFactsService,
@@ -124,7 +127,10 @@ export class StaffAccessModule implements StaffAccessApiContract {
     /** Emails the operators; pushes to an agent's owner that a request waits. */
     notifications: NotificationService,
     codingAgents: CodingAgentApi,
+    /** Gateway spend, and each virtual key's dispatch chain as its config resolves it. */
     gateway: GatewayApi,
+    /** The organization's provider rows with a fingerprint of each stored key, never the key. */
+    modelProviders: ModelProviderApi,
     /** Trace counts and presence for the ops functions, and usage. */
     traces: TraceApi,
     /** The plan and its limits beside what the organization used. */
@@ -221,6 +227,18 @@ export class StaffAccessModule implements StaffAccessApiContract {
       publicBaseUrl: config.publicBaseUrl ?? null,
       now,
     });
+    const lease = StaffAccessLeaseService.create({
+      requests: repositories.requests,
+      events: repositories.events,
+      requesters: this.#requesters,
+      users: dependencies.users,
+      organizations: dependencies.organizations,
+      accountSuspensions: dependencies.accountSuspensions,
+      billing: dependencies.billing,
+      entitlements: dependencies.entitlements,
+      refusals,
+      now,
+    });
     this.#opsRead = StaffAccessOpsReadService.create({
       events: repositories.events,
       ops: dependencies.ops,
@@ -282,11 +300,17 @@ export class StaffAccessModule implements StaffAccessApiContract {
           traces: dependencies.traces,
           evaluations: dependencies.evaluations,
           dataPrivacy: dependencies.dataPrivacy,
+          lease,
         }),
         billing: StaffAccessBillingFunctionReadsService.create({ billing: dependencies.billing }),
         experiments: StaffAccessExperimentFunctionReadsService.create({
           projects: dependencies.projects,
           experiments: dependencies.experiments,
+        }),
+        providers: StaffAccessProviderFunctionReadsService.create({
+          modelProviders: dependencies.modelProviders,
+          gateway: dependencies.gateway,
+          projects: dependencies.projects,
         }),
       }),
       refusals,
@@ -314,6 +338,7 @@ export class StaffAccessModule implements StaffAccessApiContract {
       sessions: this.#sessions,
       accountSuspensions: dependencies.accountSuspensions,
       refusals,
+      lease,
       now,
     });
     this.#bans = StaffAccessBanDomainService.create({
@@ -322,6 +347,7 @@ export class StaffAccessModule implements StaffAccessApiContract {
       sessions: this.#sessions,
       organizations: dependencies.organizations,
       refusals,
+      lease,
       now,
     });
     this.staffAccessDoor = StaffAccessDoorService.create({

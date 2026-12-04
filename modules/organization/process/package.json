@@ -25,7 +25,7 @@
     "typecheck": "GOMAXPROCS=2 GOMEMLIMIT=2GiB tsc -b",
     "test": "vitest run",
     "test:integration": "vitest run --config vitest.integration.config.ts",
-    "generate:disposable-email-domains": "cd ../../.. && go run ./cmd/disposabledomains"
+    "generate:disposable-email-domains": "cd ../../.. && go run ./cmd/disposabledomains && pnpm exec oxfmt --write --disable-nested-config modules/organization/process/src/rules/disposable-email-domains.source.json"
   },
   "dependencies": {
     "@langwatch/api": "workspace:*",

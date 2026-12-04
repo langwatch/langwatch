@@ -156,3 +156,7 @@ model BannedEmailDomain {
   its stored name without the ban's refusals. An agent's ban skips a listed domain in the write
   itself and answers which were already banned; operator emails come from `UserApi`, and a
   Unicode domain is stored and matched in its UTS-46 ASCII form.
+- v6, a time-boxed lease: decision 6's one-approval-one-ban rule holds for `signup:ban-domain`.
+  The scope `ops:lease` bans domains call after call on one approval, through the same route and
+  door permission, only domains no established, shared or paying account uses, at most 12 an
+  hour; it never unbans. ADR-219 decides it.

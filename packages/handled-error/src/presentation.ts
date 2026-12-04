@@ -1822,6 +1822,11 @@ const presentations = {
         : "Check the provider's fields, then save again.";
     },
   },
+  model_provider_ambiguous: {
+    title: "More than one provider matches",
+    describe: () =>
+      "This organization has several providers of this kind. Pass the id of the one to update, then try again.",
+  },
   model_provider_custom_keys_missing: {
     title: "This provider has no credentials saved",
     describe: () => "Add the provider's API key in Model Providers settings, then try again.",
@@ -2735,6 +2740,54 @@ const presentations = {
     describe: () =>
       "An approval to ban sign-up domains names exactly the domains it covers, and this call names others.",
   },
+  staff_lease_account_domain_in_use: {
+    title: "This account's email domain is used by an established team",
+    describe: () =>
+      "A lease suspends only accounts on a domain no established, shared or paying account uses.",
+  },
+  staff_lease_account_not_recent: {
+    title: "This account is too old for a lease",
+    describe: () => "A lease suspends only accounts created in the last 48 hours.",
+  },
+  staff_lease_account_paying: {
+    title: "This account's organization has a plan or subscription",
+    describe: () =>
+      "A lease never suspends an account in an organization with a subscription or a paid plan, or one whose billing it cannot read.",
+  },
+  staff_lease_account_shared: {
+    title: "This account shares an organization",
+    describe: () =>
+      "A lease suspends only accounts alone in their organizations, with no other member and no open invitation.",
+  },
+  staff_lease_account_suspended_before: {
+    title: "This account was suspended before",
+    describe: () =>
+      "A lease never suspends again an account that was suspended before, so a person's lift stays.",
+  },
+  staff_lease_batch_too_large: {
+    title: "Too many targets in one call",
+    describe: () => "A lease call names at most 10 accounts or domains.",
+  },
+  staff_lease_cap_reached: {
+    title: "This lease reached its hourly limit",
+    describe: () => "A lease suspends at most 30 accounts and bans at most 12 domains an hour.",
+  },
+  staff_lease_domain_established: {
+    title: "An established account uses this domain",
+    describe: () =>
+      "A lease bans only domains no account older than 48 hours uses, and that at most 25 accounts use.",
+  },
+  staff_lease_domain_in_use: {
+    title: "A shared or paying account uses this domain",
+    describe: () =>
+      "A lease never bans a domain an account in a shared or paying organization uses.",
+  },
+  staff_lease_target_failed: {
+    title: "This target's outcome is unknown",
+    describe: () =>
+      "The change failed part way for this target only, so it may or may not have taken effect. " +
+      "Check its state before you try it again.",
+  },
   staff_suspend_subject_mismatch: {
     title: "This approval suspends someone else",
     describe: () =>
@@ -3346,6 +3399,11 @@ const presentations = {
     title: "The code verifier does not match",
     describe: () =>
       "The agent that redeems a request must present the verifier behind the challenge it sent.",
+  },
+  organization_ambiguous: {
+    title: "Several organizations match",
+    describe: () =>
+      "More than one organization answers to that slug or name. Name the one you mean by its id.",
   },
   organization_name_mismatch: {
     title: "The organization name does not match",

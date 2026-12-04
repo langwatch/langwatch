@@ -3732,6 +3732,7 @@ export const prismaModelFieldCatalogue = {
     "copyGrant",
     "subjectUserIds",
     "bannedDomains",
+    "leaseMinutes",
     "reason",
     "codeChallenge",
     "machine",

@@ -67,7 +67,12 @@ export {
 } from "./templates/seat-request-emails.tsx";
 export { sendLicenseEmail } from "./templates/license-email.tsx";
 export { sendResetPasswordEmail } from "./templates/reset-password-email.tsx";
+export {
+  sendCliSignInNoticeEmail,
+  type CliSignInNoticeEmailProps,
+} from "./templates/cli-sign-in-notice-email.tsx";
 export { sendSignUpVerificationEmail } from "./templates/sign-up-verification-email.tsx";
+export { sendSignUpAccountExistsEmail } from "./templates/sign-up-account-exists-email.tsx";
 export { sendAddressConfirmationEmail } from "./templates/address-confirmation-email.tsx";
 export { sendOrganizationMfaRequirementEmail } from "./templates/organization-mfa-requirement-email.tsx";
 export {

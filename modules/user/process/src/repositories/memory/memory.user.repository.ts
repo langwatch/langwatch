@@ -6,6 +6,7 @@ import {
   userAccountInfoSchema,
   userFullProfileSchema,
   userPasskeyNudgeStatusSchema,
+  userAccountOnDomainSchema,
   userProfileSchema,
   userTourPreferenceSchema,
   UserNotFoundError,
@@ -24,6 +25,7 @@ import {
   type UserNotificationTopic,
   type UserTourPreference,
   type UserCodeAccessPreference,
+  type UserAccountOnDomain,
   type UserUsageCount,
 } from "@langwatch/user-contract";
 
@@ -93,6 +95,43 @@ export class MemoryUserRepository implements UserRepository {
     return this.#database
       .rows()
       .some((row) => row.email?.trim().toLowerCase().split("@")[1] === domain);
+  }
+
+  async findCreatedSince({
+    since,
+    limit,
+  }: {
+    since: number;
+    limit: number;
+  }): Promise<UserProfile[]> {
+    return this.#database
+      .rows()
+      .filter((row) => row.createdAt.epochMilliseconds >= since)
+      .toReversed()
+      .toSorted((a, b) => b.createdAt.epochMilliseconds - a.createdAt.epochMilliseconds)
+      .slice(0, limit)
+      .map((row) => userProfileSchema.parse(profileOf(row)));
+  }
+
+  async findAccountsOnDomain({
+    domains,
+    limit,
+  }: {
+    domains: readonly string[];
+    limit: number;
+  }): Promise<UserAccountOnDomain[]> {
+    const suffixes = domains.flatMap((domain) => [`@${domain}`, `.${domain}`]);
+    return this.#database
+      .rows()
+      .filter((row) => {
+        const email = row.email?.toLowerCase() ?? "";
+        return suffixes.some((suffix) => email.endsWith(suffix));
+      })
+      .toSorted((a, b) => a.createdAt.epochMilliseconds - b.createdAt.epochMilliseconds)
+      .slice(0, limit)
+      .map((row) =>
+        userAccountOnDomainSchema.parse({ id: row.id, createdAt: toDate(row.createdAt) }),
+      );
   }
 
   async hasAnyAccount(): Promise<boolean> {

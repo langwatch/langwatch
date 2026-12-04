@@ -117,6 +117,8 @@ import {
   gatewaySpendEventEnvelopeSchema,
   type GatewayUsageCount,
   type GatewayDailyKeySpend,
+  type GatewayKeyDispatchChain,
+  type GatewayProjectKeyRef,
   gatewayBrowserConfig,
   gatewayConfig,
   type GatewayDeploymentAddresses,
@@ -1705,6 +1707,21 @@ export class GatewayModule implements GatewayApi, GatewayInternalDoorApi, Gatewa
 
   configVersionToken(input: VirtualKeyWithScopes): Promise<string> {
     return this.#internalProtocol.configVersionToken(input);
+  }
+
+  /** Staff investigation reads (ADR-202): each key's dispatch chain, as its bundle resolves it. */
+  findKeyDispatchChains(input: {
+    organizationId: string;
+    virtualKeyIds: readonly string[];
+  }): Promise<GatewayKeyDispatchChain[]> {
+    return this.#internalProtocol.findKeyDispatchChains(input);
+  }
+
+  findVirtualKeysForProject(input: {
+    organizationId: string;
+    projectId: string;
+  }): Promise<GatewayProjectKeyRef[]> {
+    return this.#internalProtocol.findVirtualKeysForProject(input);
   }
 
   materialiseConfig(input: VirtualKeyWithScopes): Promise<unknown> {

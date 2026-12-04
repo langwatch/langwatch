@@ -62,6 +62,34 @@ describe("isDisposableEmailDomain", () => {
     });
   });
 
+  describe("when the domain is a throwaway inbox only the larger community list carries", () => {
+    /** @scenario "A throwaway inbox service only the larger community list carries is refused" */
+    it("matches each service, on any subdomain", () => {
+      for (const domain of [
+        "thepiratebay.cloud",
+        "temp-mail.cc",
+        "Temp-Mail.IO",
+        "tempmail.net",
+        "tempmail.dev",
+        "tempm.com",
+        "10minutemail.org",
+        "mx.temp-mail.cc",
+      ]) {
+        expect(isDisposableEmailDomain({ domain }), domain).toBe(true);
+      }
+      expect(isDisposableEmailDomain({ domain: "nottemp-mail.cc" })).toBe(false);
+    });
+  });
+
+  describe("when the domain is a real provider the curated list dropped", () => {
+    /** @scenario "A real mail provider the curated list dropped stays admitted" */
+    it("does not match it, though the larger list still carries it", () => {
+      for (const domain of ["sify.com", "hola.org", "99.com", "21cn.com"]) {
+        expect(isDisposableEmailDomain({ domain }), domain).toBe(false);
+      }
+    });
+  });
+
   describe("when neither the domain nor a parent is listed", () => {
     it("does not match a permanent domain, a look-alike, a bare suffix or nothing", () => {
       expect(isDisposableEmailDomain({ domain: "acme.com" })).toBe(false);

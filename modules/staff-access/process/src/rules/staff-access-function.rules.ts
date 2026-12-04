@@ -2,7 +2,11 @@
  * The ops functions' pure decisions (ADR-202, amendment 2026-11-25): which functions fit which
  * scopes, the range limit, and keyset pages over a sort key with an opaque cursor.
  */
-import { reachesOrganization, type StaffAccessScope } from "@langwatch/authz-contract";
+import {
+  reachesOrganization,
+  STAFF_ACCESS_LEASE_SCOPE,
+  type StaffAccessScope,
+} from "@langwatch/authz-contract";
 import { ORGANIZATION_ID_PAGE_LIMIT } from "@langwatch/organization-contract";
 import {
   isStaffAccessFunctionName,
@@ -13,6 +17,7 @@ import {
   StaffFunctionBadInputError,
   StaffFunctionScopeMismatchError,
   StaffFunctionUnknownError,
+  type StaffAccessFunctionEntry,
   type StaffAccessFunctionInput,
   type StaffAccessFunctionName,
   type StaffAccessFunctionOutput,
@@ -39,7 +44,10 @@ export type StaffAccessFunctionRuns<Names extends StaffAccessFunctionName> = {
 
 const cursorShape = z.object({ f: z.string(), k: z.string() });
 
-/** `lookup` and `platform` need `ops:read`; `org` an organization scope (a copy side is none). */
+/**
+ * `lookup` and `platform` need `ops:read`; `org` an organization scope (a copy side is none). A
+ * lease reaches only the functions marked for it (ADR-219, decision 9).
+ */
 export function functionFitsScopes({
   name,
   scopes,
@@ -47,7 +55,9 @@ export function functionFitsScopes({
   name: StaffAccessFunctionName;
   scopes: readonly StaffAccessScope[];
 }): boolean {
-  const { scope } = STAFF_ACCESS_FUNCTIONS[name];
+  const entry: StaffAccessFunctionEntry = STAFF_ACCESS_FUNCTIONS[name];
+  if (entry.lease === true && scopes.includes(STAFF_ACCESS_LEASE_SCOPE)) return true;
+  const { scope } = entry;
   if (scope === "org") return reachesOrganization(scopes);
   return scopes.includes("ops:read");
 }
