@@ -4,6 +4,7 @@
 -- Spec: modules/project/specs/legacy-key-hash-lookup.feature
 ALTER TABLE "Project" ADD COLUMN IF NOT EXISTS "apiKeyHash" TEXT;
 
--- ops pre-build: CREATE INDEX CONCURRENTLY IF NOT EXISTS "Project_apiKeyHash_idx" ON "Project" ("apiKeyHash");
+-- ops pre-build: ALTER TABLE "Project" ADD COLUMN IF NOT EXISTS "apiKeyHash" TEXT;
+-- then: CREATE INDEX CONCURRENTLY IF NOT EXISTS "Project_apiKeyHash_idx" ON "Project" ("apiKeyHash");
 -- A failed CONCURRENTLY build leaves an invalid index: check pg_index.indisvalid and DROP INDEX CONCURRENTLY before retrying.
 CREATE INDEX IF NOT EXISTS "Project_apiKeyHash_idx" ON "Project"("apiKeyHash");

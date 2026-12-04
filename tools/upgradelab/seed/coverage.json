@@ -326,6 +326,12 @@
       "seed": "unplanned",
       "note": "needs organizations with seat holders as the old release wrote them; no seed door written yet"
     },
+    "project:hash-legacy-api-keys": {
+      "status": "seeded",
+      "seed": "tenancy-sql",
+      "cells": ["C1", "C2", "C3", "C4"],
+      "note": "projects written with a plaintext apiKey and no apiKeyHash, as the previous release stored them"
+    },
     "project:list-personal-owner-and-first-message-facts": {
       "status": "pending",
       "seed": "unplanned",

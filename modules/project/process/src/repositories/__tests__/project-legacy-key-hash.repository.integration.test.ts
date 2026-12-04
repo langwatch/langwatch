@@ -115,6 +115,17 @@ function contractCases(backend: () => HashBackend): void {
       expect(await hashOf(projectId)).toBeNull();
       expect(await repository.findIdByLegacyApiKey({ token: key("revoked") })).toBeNull();
     });
+
+    /** @scenario "Revoking a key clears its digest" */
+    it("stores no digest when the revoked value itself is looked up", async () => {
+      const { repository, holdingWithoutHash, hashOf } = backend();
+      const revoked = `${REVOKED_LEGACY_KEY_PREFIX}${nanoid()}`;
+      const projectId = await holdingWithoutHash(revoked);
+
+      await repository.findIdByLegacyApiKey({ token: revoked });
+
+      expect(await hashOf(projectId)).toBeNull();
+    });
   });
 
   describe("when a project is created", () => {

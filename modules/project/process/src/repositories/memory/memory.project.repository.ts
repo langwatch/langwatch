@@ -728,7 +728,7 @@ export class MemoryProjectRepository implements ProjectRepository {
 
     const project = live.find((row) => row.apiKey === input.token);
     if (!project) return null;
-    this.#database.putLegacyKeyHash(project.id, apiKeyHash);
+    this.#database.putLegacyKeyHash(project.id, legacyKeyHashColumn(input.token).apiKeyHash);
     return project.id;
   }
 

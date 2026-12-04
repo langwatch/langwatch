@@ -1,3 +1,4 @@
+import { createLogger } from "@langwatch/observability";
 import { parseOnboardingVariant } from "@langwatch/onboarding-contract";
 import type { PersonalFeatures } from "@langwatch/organization-contract";
 import { PrismaRepository } from "@langwatch/prisma-client";
@@ -61,6 +62,8 @@ import type {
   TouchCodingAgentActivityInput,
 } from "../project.repository.ts";
 import { mapProjectIdentityRow, PROJECT_IDENTITY_SELECT } from "./prisma.project.mapper.ts";
+
+const logger = createLogger("langwatch:project:legacy-key-hash");
 
 export class PrismaProjectRepository
   extends PrismaRepository.for("Project")
@@ -916,7 +919,12 @@ export class PrismaProjectRepository
       select: { id: true },
     });
     if (!row) return null;
-    await this.storeLegacyKeyHash({ projectId: row.id, apiKey: input.token });
+    // The digest write is opportunistic: a failure leaves it unset for the next lookup to store.
+    await this.storeLegacyKeyHash({ projectId: row.id, apiKey: input.token }).catch(
+      (error: unknown) => {
+        logger.warn({ projectId: row.id, error }, "could not store the legacy key digest");
+      },
+    );
     return row.id;
   }
 
