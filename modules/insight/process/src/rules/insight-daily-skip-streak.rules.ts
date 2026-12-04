@@ -54,3 +54,19 @@ export function restartSkipStreak({ slot }: SkipStreak): SkipStreak {
 export function isLastSkippedDay({ skippedDaysBefore }: { skippedDaysBefore: number }): boolean {
   return skippedDaysBefore + 1 >= INSIGHT_SCHEDULE_SKIPPED_DAYS_BEFORE_OFF;
 }
+
+/**
+ * Whether a run's end turns its schedule off: the board is gone for this person, or this
+ * skipped day is one too many in a row. Only a scheduled run carries the days before it.
+ */
+export function turnsScheduleOff({
+  end,
+  skippedDaysBefore,
+}: {
+  end: { outcome: InsightRunOutcome; reason: InsightRunReason | null };
+  skippedDaysBefore: number | undefined;
+}): boolean {
+  if (end.reason === "board_deleted") return true;
+  if (end.outcome !== "skipped" || skippedDaysBefore === undefined) return false;
+  return isLastSkippedDay({ skippedDaysBefore });
+}
