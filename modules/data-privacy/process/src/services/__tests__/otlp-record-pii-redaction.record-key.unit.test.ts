@@ -95,16 +95,17 @@ describe("given a strict tenant and a record key", () => {
 describe("given a strict log record or metric point past the limit", () => {
   /** @scenario "Log records and metric points are truncated the same way" */
   it("cuts the log at the limit and stores the marker for every value after it", async () => {
-    const { service } = makeService({ limit: 10 });
+    const { service } = makeService({ limit: 1_000_000 });
+    const head = "x".repeat(999_990);
     const log = {
-      body: "a quiet afternoon",
+      body: `${head}a quiet afternoon`,
       attributes: { note: "then nothing else" },
       resourceAttributes: {},
     };
 
     await service.redactLog(log, "STRICT", TENANT);
 
-    expect(log.body).toBe("a quiet af[TRUNCATED]");
+    expect(log.body).toBe(`${head}a quiet af[TRUNCATED]`);
     expect(log.attributes.note).toBe("[TRUNCATED]");
   });
 

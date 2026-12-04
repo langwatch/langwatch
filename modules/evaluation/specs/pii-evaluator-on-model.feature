@@ -156,6 +156,7 @@ Feature: The PII evaluator and guardrail run on the LangWatch PII model
       And another call opens that breaker while it waits for split slots
       When a slot is freed
       Then its next call is not sent and it fails as breaker_open, without a retry
+      And a run that already sent calls stops the same way before its next call
       And a try that found no slots is retried only if the breaker admits it again
       And a probe keeps its retry only while its own cool-down is the current one
 

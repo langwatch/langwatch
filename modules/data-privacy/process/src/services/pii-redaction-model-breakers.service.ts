@@ -100,7 +100,8 @@ export class PiiRedactionModelBreakersService {
 
   /**
    * Whether a call let through earlier may still send now: always while closed; while open, only
-   * the probe of the current window. Asked before each send that waited (ADR-207 v6).
+   * the probe of the current window. Asked before each call a split run sends, so a running span
+   * stops as `breaker_open` once another span opens the breaker (ADR-207 v6).
    */
   stillAdmits({
     kind,

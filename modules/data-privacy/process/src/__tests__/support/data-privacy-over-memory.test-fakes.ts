@@ -1,6 +1,7 @@
 /**
- * The real data-privacy module over memory, for a suite that checks texts on the PII model. The
- * model's own calls are the only double: a fake that finds addresses and phone numbers.
+ * The real data-privacy module over memory, for a suite that checks texts on the PII model. Plans
+ * come from the real entitlement module over memory; the model is a fake that finds addresses and
+ * phone numbers.
  */
 import type { ApiKeyApi } from "@langwatch/api-key-contract";
 import type { AuthzApi } from "@langwatch/authz-contract";
@@ -9,7 +10,7 @@ import {
   type PiiRedactionSpendPricedEventData,
   piiRedactionSpendPricedEventDataSchema,
 } from "@langwatch/data-privacy-contract/pii-redaction-spend";
-import type { EntitlementApi } from "@langwatch/entitlement-contract";
+import { entitlementOverMemory } from "@langwatch/entitlement-process/testing";
 import type { PiiDetectionOutcome, PiiDetectionRequest } from "@langwatch/evaluation-contract";
 import { createTenantId, EventSourcing, InMemoryProcessStore } from "@langwatch/eventing";
 import { EventStoreMemory } from "@langwatch/eventing/testing";
@@ -70,8 +71,8 @@ type DataPrivacyOverMemoryOrganization = {
   failures?: ("refused" | "aborted" | "unlisted")[];
   /** Runs as each model call starts. */
   onModelCall?: () => void;
-  /** Awaited before the organization's plan is answered, to hold routing open. */
-  planRead?: Promise<void>;
+  /** Awaited inside the entitlement module's plan read, to hold routing open. */
+  planRead?: () => Promise<void>;
 };
 
 /** The model's channel: its scripted failures first, then the fake model's answers. */
@@ -113,6 +114,12 @@ function modelOverMemory({
   return { channel, sent, mostCallsAtOnce: () => running.most };
 }
 
+/** A paid install holds an Enterprise licence; a paid Cloud organization, Growth. */
+function paidPlanOf({ paid, selfHosted }: { paid: boolean; selfHosted: boolean }) {
+  if (!paid) return null;
+  return selfHosted ? "ENTERPRISE" : "GROWTH";
+}
+
 /** What the module asks its peers about the organization, and the flags it read. */
 function peersOf({
   paid = true,
@@ -131,15 +138,10 @@ function peersOf({
     permissions: createApiFixture<AuthzApi>({
       checkScopeLineage: async () => ({ kind: "consistent" }),
     }),
-    entitlements: createApiFixture<EntitlementApi>({
-      getActivePlan: async () => {
-        await planRead;
-        return (
-          selfHosted
-            ? { type: paid ? "ENTERPRISE" : "OPEN_SOURCE", free: !paid }
-            : { type: paid ? "GROWTH" : "FREE", free: !paid }
-        ) as never;
-      },
+    entitlements: entitlementOverMemory({
+      selfHosted,
+      paidPlan: paidPlanOf({ paid, selfHosted }),
+      planRead,
     }),
     organizations: createApiFixture<OrganizationApi>({
       isPiiRedactionModelAccepted: async () => false,

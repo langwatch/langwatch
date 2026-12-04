@@ -76,6 +76,12 @@ const hangingModel: PresidioChannel = {
 };
 
 /** A Presidio that never answers until its abort signal fires, keeping each signal it is sent. */
+/** Google DLP finds Ana in the first window of a long text and nothing in the others. */
+function answerAnaThenNothing({ dlp, windows }: { dlp: MemoryGoogleDlpChannel; windows: number }) {
+  dlp.answerWith([{ start: 5, end: 8, quote: "Ana", infoType: "PERSON_NAME" }]);
+  for (let window = 1; window < windows; window += 1) dlp.answerWith([]);
+}
+
 function hangingPresidio() {
   const signals: AbortSignal[] = [];
   const channel: PresidioChannel = {
@@ -1358,23 +1364,35 @@ describe("PiiRedactionModelService", () => {
             });
           },
         };
-        const { analysis } = setup({ presidioChannel });
+        const { analysis, dlp } = setup({ presidioChannel });
+        answerAnaThenNothing({ dlp, windows: 5 });
+        const policy = PiiRedactionPolicyService.create({
+          transport: analysis,
+          isLangevalsConfigured: async () => true,
+          isProduction: true,
+          nativePolicyEnforced: true,
+          piiRedactionMaxAttributeLength: 1_000_000,
+          dataPrivacy: { getResolvedForProject: () => Promise.reject(new Error("unused")) },
+        });
+        const text = "call Ana ".repeat(66_000);
 
-        const cleared = analysis.clearPresidio({
-          texts: ["call Ana ".repeat(66_000)],
+        const cleared = policy.clearBatch([{ text, isNameExempt: false }], {
           piiRedactionLevel: "ESSENTIAL",
           effectivePiiLevel: "essential",
+          mainMethod: "presidio",
           projectId: PROJECT_ID,
         });
-        cleared.catch(() => undefined);
         await vi.advanceTimersByTimeAsync(40_000);
         expect(signals).toHaveLength(2);
 
         await vi.advanceTimersByTimeAsync(DATA_PRIVACY_PRESIDIO_TIMEOUT_MS - 40_000 - 1);
         expect(signals[1]!.aborted).toBe(false);
+        expect(dlp.inspections).toHaveLength(0);
         await vi.advanceTimersByTimeAsync(1);
         expect(signals[1]!.aborted).toBe(true);
-        await expect(cleared).rejects.toThrow("aborted");
+        const [redacted] = await cleared;
+        expect(dlp.inspections.map((inspection) => inspection.text).join("")).toBe(text);
+        expect(redacted?.startsWith("call [REDACTED] ")).toBe(true);
       });
     });
 

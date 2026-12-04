@@ -100,6 +100,26 @@ describe("PiiRedactionSplitCallsService.runQueued, an evaluator text waiting for
     expect(unavailable).toBe(0);
   });
 
+  /** @scenario "A call never sends while the breaker that admitted it has since opened" */
+  it("stops as breaker_open after its first call when another span opens the breaker", async () => {
+    process = busyProcess({ held: false });
+    expect(process.calls.length).toBeGreaterThan(1);
+    let asked = 0;
+
+    const outcome = await process.splitCalls.runQueued({
+      input: { texts: [TEXT], piiRedactionLevel: "STRICT" },
+      calls: process.calls,
+      deadline: deadline.signal,
+      onUnavailable: () => (unavailable += 1),
+      mayCall: () => (asked += 1) === 1,
+    });
+    await flush();
+
+    expect(outcome).toEqual({ kind: "failed", reason: "breaker_open" });
+    expect(process.sent).toHaveLength(1);
+    expect(asked).toBe(2);
+  });
+
   /** @scenario "A long check cut by a full queue after a call went out is not retried" */
   it("fails as busy and says a call went out when the queue fills after the first one", async () => {
     process = busyProcess({ maxQueued: 0, held: false });

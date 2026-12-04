@@ -3,7 +3,7 @@
  * An evaluator's text the PII model does not answer: failed by reason, not billed, not Presidio.
  * Spec: modules/evaluation/specs/pii-evaluator-on-model.feature
  */
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
 import { dataPrivacyOverMemory } from "../../__tests__/testing.ts";
 
@@ -101,11 +101,17 @@ describe("given an evaluator text checked on the PII model", () => {
     /** @scenario "A caller who stops while the organization's plan is read is answered at once" */
     it("fails as a timeout without waiting for routing when the caller stops during it", async () => {
       let answerPlan = () => undefined as void;
-      const planRead = new Promise<void>((done) => (answerPlan = done));
+      const held = new Promise<void>((done) => (answerPlan = done));
+      let planReadsStarted = 0;
+      const planRead = () => {
+        planReadsStarted += 1;
+        return held;
+      };
       const cancelled = new AbortController();
       const org = await dataPrivacyOverMemory({ planRead });
 
       const checking = org.app.evaluatePiiOnModel({ ...CHECK, signal: cancelled.signal });
+      await vi.waitFor(() => expect(planReadsStarted).toBe(1));
       cancelled.abort();
       const answer = await checking;
       answerPlan();

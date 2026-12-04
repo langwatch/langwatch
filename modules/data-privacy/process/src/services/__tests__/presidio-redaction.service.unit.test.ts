@@ -142,15 +142,17 @@ describe("PresidioRedactionService", () => {
         ],
       }));
 
+      const long = `${"a".repeat(260_000)} reach ana@example.com`;
       const cleared = await service.clear({
-        texts: ["hi Ana", "nothing"],
+        texts: ["hi Ana", long],
         piiRedactionLevel: "ESSENTIAL",
         projectId: "project-1",
       });
 
       expect(cleared).toEqual(["hi [PERSON]", null]);
       expect(requests[0]!.projectId).toBe("project-1");
-      expect(requests[0]!.texts).toEqual(["hi Ana", "nothing"]);
+      expect(requests[0]!.texts).toEqual(["hi Ana", long]);
+      expect(requests[0]!.texts[1]).toHaveLength(long.length);
       expect(requests[0]!.entities).toContain("US_SSN");
       expect(requests[0]!.entities).not.toContain("PERSON");
       expect(metrics.called).toEqual(["presidio"]);
