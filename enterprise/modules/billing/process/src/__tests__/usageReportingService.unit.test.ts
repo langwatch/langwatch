@@ -155,13 +155,14 @@ describe("usageReportingService", () => {
       });
     });
 
-    describe("when Stripe returns resource_already_exists", () => {
-      it("treats as success (duplicate identifier)", async () => {
+    describe("when Stripe already holds an event under the identifier", () => {
+      it("counts it as sent, as Stripe answers it: no code, the message names the repeat", async () => {
         stripe.billing.meterEvents.create.mockRejectedValue(
           makeStripeError({
             type: "StripeInvalidRequestError",
             rawType: "invalid_request_error",
-            code: "resource_already_exists",
+            message:
+              "An event already exists with identifier org_1:langwatch_billable_events:2026-02-19:d100.",
           }),
         );
 

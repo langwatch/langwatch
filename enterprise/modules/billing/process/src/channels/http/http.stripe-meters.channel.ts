@@ -4,10 +4,19 @@ import type Stripe from "stripe";
 
 import {
   type StripeMeterEvent,
+  type StripeMeterEventOutcome,
   type StripeMeterEventSummary,
   type StripeMeterPage,
   StripeMetersChannel,
 } from "../stripe-meters.channel.ts";
+
+/** Stripe names a repeated identifier only in the message; the refusal carries no code. */
+const DUPLICATE_IDENTIFIER_MESSAGE = "An event already exists with identifier";
+
+const isDuplicateIdentifier = (error: unknown): boolean =>
+  error instanceof Error &&
+  (error as Stripe.errors.StripeError).type === "StripeInvalidRequestError" &&
+  error.message.startsWith(DUPLICATE_IDENTIFIER_MESSAGE);
 
 /** Stripe's billing meters over billing's one client. */
 export class HttpStripeMetersChannel extends StripeMetersChannel {
@@ -25,13 +34,19 @@ export class HttpStripeMetersChannel extends StripeMetersChannel {
     value,
     identifier,
     timestamp,
-  }: StripeMeterEvent): Promise<void> {
-    await this.stripe.billing.meterEvents.create({
-      event_name: eventName,
-      payload: { stripe_customer_id: customerId, value },
-      identifier,
-      timestamp,
-    });
+  }: StripeMeterEvent): Promise<StripeMeterEventOutcome> {
+    try {
+      await this.stripe.billing.meterEvents.create({
+        event_name: eventName,
+        payload: { stripe_customer_id: customerId, value },
+        identifier,
+        timestamp,
+      });
+      return "recorded";
+    } catch (error) {
+      if (isDuplicateIdentifier(error)) return "already_recorded";
+      throw error;
+    }
   }
 
   async listEventSummaries({

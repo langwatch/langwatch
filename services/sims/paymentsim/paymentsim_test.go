@@ -633,7 +633,8 @@ func TestMeterRules(t *testing.T) {
 	form := "event_name=langwatch_billable_events&payload[stripe_customer_id]=cus_x&payload[value]=5&identifier=same"
 	g.stripe(http.MethodPost, "/v1/billing/meter_events", form)
 	status, out := g.stripe(http.MethodPost, "/v1/billing/meter_events", form)
-	if status != http.StatusBadRequest || out["error"].(map[string]any)["code"] != "resource_already_exists" {
+	refusal := out["error"].(map[string]any)
+	if _, coded := refusal["code"]; status != http.StatusBadRequest || coded || refusal["message"] != "An event already exists with identifier same." {
 		t.Fatalf("%d %v", status, out)
 	}
 	start := epoch.Unix() - 3600
