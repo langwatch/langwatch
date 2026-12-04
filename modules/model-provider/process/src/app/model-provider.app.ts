@@ -345,6 +345,7 @@ export class ModelProviderModule implements ModelProviderApi {
       nlpInternalSecret,
       platformChain,
       environment,
+      allowAmbientBedrockCredentials: config.allowAmbientBedrockCredentials,
     });
   }
 
@@ -424,6 +425,7 @@ export class ModelProviderModule implements ModelProviderApi {
       nlpInternalSecret: void 0,
       platformChain: setup.platformChain ?? PlatformProviderChainService.create(),
       environment: {},
+      allowAmbientBedrockCredentials: false,
     });
   }
 
@@ -469,6 +471,7 @@ export class ModelProviderModule implements ModelProviderApi {
     nlpInternalSecret,
     platformChain,
     environment,
+    allowAmbientBedrockCredentials,
   }: {
     repositories: ModelProviderRepositories;
     dependencies: ModelProviderSetup["dependencies"];
@@ -477,6 +480,7 @@ export class ModelProviderModule implements ModelProviderApi {
     nlpInternalSecret: string | undefined;
     platformChain: PlatformProviderChainService;
     environment: Readonly<Record<string, string | undefined>>;
+    allowAmbientBedrockCredentials: boolean;
   }) {
     this.platformChain = platformChain;
     this.#dataPrivacy = dependencies.dataPrivacy;
@@ -488,7 +492,7 @@ export class ModelProviderModule implements ModelProviderApi {
       organizations: dependencies.organizations,
       authorization: dependencies.permissions,
       apiKeys: dependencies.apiKeys,
-      credentialPolicy: ModelProviderKeysService.create(),
+      credentialPolicy: ModelProviderKeysService.create({ allowAmbientBedrockCredentials }),
       catalog: infrastructure.catalog,
       translation: infrastructure.translation,
       connectionPing: infrastructure.connectionPing,

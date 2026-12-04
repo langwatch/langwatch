@@ -2,6 +2,7 @@ import {
   DEFAULT_AZURE_API_VERSION,
   expandLatestAlias,
   isCodexModel,
+  isServiceAccountKey,
   ModelProviderInvalidError,
   ModelProviderNotFoundError,
   ModelRestrictedForExecutionError,
@@ -180,8 +181,14 @@ export class ModelProviderExecutionService {
     const definition = this.options.catalog.pickExecutionDefinition({
       provider: provider.provider,
     });
-    parameters.vertex_credentials =
-      (definition ? this.storedExecutionValue(provider, definition.apiKey) : null) ?? "invalid";
+    const credentials = definition ? this.storedExecutionValue(provider, definition.apiKey) : null;
+    // A row saved before keys were checked on write is checked again here.
+    if (credentials !== null && !isServiceAccountKey(credentials)) {
+      throw new ModelProviderInvalidError(
+        'Vertex AI credentials must be a Google Cloud service account key in JSON ("type": "service_account")',
+      );
+    }
+    parameters.vertex_credentials = credentials ?? "invalid";
     parameters.vertex_project = this.executionValue(provider, "VERTEXAI_PROJECT") ?? "invalid";
     parameters.vertex_location = this.executionValue(provider, "VERTEXAI_LOCATION") ?? "invalid";
   }
