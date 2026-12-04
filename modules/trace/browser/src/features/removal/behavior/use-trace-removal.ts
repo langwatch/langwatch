@@ -6,8 +6,7 @@
 import { toaster } from "@langwatch/design-system/toaster";
 
 import { showErrorToast } from "../../../behavior/errors/logic/show-error-toast.ts";
-import { api } from "../../../behavior/trace-api.ts";
-import { traceRemovalApi } from "../../../behavior/trace-api.ts";
+import { api, traceRemovalApi } from "../../../behavior/trace-api.ts";
 import { useTraceHost } from "../../../behavior/trace-host.ts";
 import {
   archivedToast,

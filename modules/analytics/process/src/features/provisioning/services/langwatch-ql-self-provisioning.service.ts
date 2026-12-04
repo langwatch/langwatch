@@ -9,8 +9,8 @@ import { createHash } from "node:crypto";
 
 import type { LangWatchQLConnection } from "../../../repositories/langwatch-ql-executor.repository.ts";
 import type { LwqlCollectionState } from "../../../repositories/langwatch-ql-provisioning.repository.ts";
-import { flooredViewName, flooredViewNames } from "../../../rules/lwql-dedup-floor.rules.ts";
-import { traceIdsViewName, traceIdsViewNames } from "../../../rules/lwql-dedup-trace-ids.rules.ts";
+import { flooredViewNames } from "../../../rules/lwql-dedup-floor.rules.ts";
+import { traceIdsViewNames } from "../../../rules/lwql-dedup-trace-ids.rules.ts";
 import { LWQL_VIEW_CATALOG } from "../../../rules/lwql-view-catalog.rules.ts";
 import { LangWatchQLAccessModelDefinitionService } from "../../../services/langwatch-ql-access-model-definition.service.ts";
 import {
@@ -367,17 +367,7 @@ export class LangWatchQLSelfProvisioningService {
     traceRemovalsGranted: boolean;
   }): string[] {
     const drifted = new Set(only);
-    const engineTables = catalogShapes
-      .postgresViews(LWQL_VIEW_CATALOG)
-      .filter((view) => drifted.has(view.sourceTable));
-    const replaced = new Set(engineTables.map((view) => view.sourceTable));
-    const views = LWQL_VIEW_CATALOG.filter(
-      (view) =>
-        drifted.has(view.name) ||
-        drifted.has(flooredViewName(view.name)) ||
-        drifted.has(traceIdsViewName(view.name)) ||
-        (catalogShapes.isPostgresResident(view) && replaced.has(view.sourceTable)),
-    );
+    const { engineTables, views } = clickHouseDrift.driftedViews({ only });
     const functions = includeAppFunctions
       ? LWQL_APP_FUNCTION_CATALOG.filter((definition) => drifted.has(definition.name))
       : [];

@@ -7,8 +7,7 @@ import { PageLayout } from "@langwatch/design-system/page-layout";
 import { Skeleton, Text, VStack } from "@langwatch/design-system/primitives";
 import { useMemo } from "react";
 
-import { api } from "../../../../behavior/trace-api.ts";
-import { traceRemovalApi } from "../../../../behavior/trace-api.ts";
+import { api, traceRemovalApi } from "../../../../behavior/trace-api.ts";
 import { useTraceHost } from "../../../../behavior/trace-host.ts";
 import { useCanRemoveTraces } from "../../behavior/use-trace-removal.ts";
 import { BILLING_LINE_PAGE, KEPT_AFTER_DELETION_LINE } from "../../model/removal-copy.ts";
