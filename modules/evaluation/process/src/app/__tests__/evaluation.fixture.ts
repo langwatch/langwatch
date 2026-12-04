@@ -1,5 +1,6 @@
 import type { AnalyticsApi } from "@langwatch/analytics-contract";
 import type { AuthzApi } from "@langwatch/authz-contract";
+import type { DataPrivacyApi } from "@langwatch/data-privacy-contract";
 import type { DataRetentionApi } from "@langwatch/data-retention-contract";
 import type { DatasetApi } from "@langwatch/dataset-contract";
 import type {
@@ -206,6 +207,7 @@ export function createEvaluationTestApp(
       judges: InstantEvalJudgeApi;
       authz: AuthzApi;
       projects: ProjectApi;
+      privacy: DataPrivacyApi;
     }>;
     clustering?: LangevalsClusteringService;
   }> = {},
@@ -234,6 +236,11 @@ export function createEvaluationTestApp(
           authorizeInternal: async ({ projectId }) => ownProof({ projectId }),
         }),
       projects: input.dependencies?.projects ?? createApiFixture<ProjectApi>(),
+      privacy:
+        input.dependencies?.privacy ??
+        createApiFixture<DataPrivacyApi>({
+          getPiiEvaluationAccess: async () => ({ kind: "available" }),
+        }),
     },
     clustering:
       input.clustering ??
