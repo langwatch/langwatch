@@ -149,9 +149,7 @@ export const identityProcessModule: PublishedProcessModule<
           "Removes the access, refresh and ID tokens older releases stored after each OAuth or SSO sign-in.",
         needsOldWritersGone: true,
         run: async ({ checkpoint, dryRun, signal }) =>
-          IdentityOAuthTokenClearService.create({
-            migration: repositories.migration,
-          }).clearStoredTokens({
+          app.oauthTokenClear().clearStoredTokens({
             dryRun,
             signal,
             resumeFrom: IdentityOAuthTokenClearService.resumedProgress(checkpoint.resumeFrom),
