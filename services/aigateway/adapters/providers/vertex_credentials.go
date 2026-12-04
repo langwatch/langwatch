@@ -4,7 +4,34 @@ import (
 	"encoding/json"
 	"errors"
 	"strings"
+
+	"github.com/langwatch/langwatch/services/aigateway/domain"
 )
+
+// vertexKeyFields is a Vertex credential read under each name a route sends it by:
+// the control plane's names, the litellm names /go/proxy forwards, and the key slot
+// Studio and workflows fill. Every reader goes through it so they see the same key.
+type vertexKeyFields struct {
+	ProjectID       string
+	ProjectNumber   string
+	Region          string
+	AuthCredentials string
+}
+
+func vertexKeyFieldsOf(cred domain.Credential) vertexKeyFields {
+	fields := vertexKeyFields{
+		ProjectID:     credExtra(cred, "project_id", "vertex_project"),
+		ProjectNumber: cred.Extra["project_number"],
+		Region:        credExtra(cred, "region", "vertex_location"),
+	}
+	for _, key := range []string{cred.Extra["auth_credentials"], cred.Extra["vertex_credentials"], cred.APIKey} {
+		if strings.TrimSpace(key) != "" {
+			fields.AuthCredentials = key
+			break
+		}
+	}
+	return fields
+}
 
 // googleTokenURIs are the token endpoints a Google Cloud service account key names.
 var googleTokenURIs = map[string]bool{
@@ -13,7 +40,8 @@ var googleTokenURIs = map[string]bool{
 }
 
 // validateVertexServiceAccountKey accepts the service account key JSON the Vertex AI
-// provider documents. An empty value is left to the deployment's own Google credentials.
+// provider documents. An empty value, when no route supplied a key, is left to the
+// deployment's own Google credentials.
 func validateVertexServiceAccountKey(raw string) error {
 	if strings.TrimSpace(raw) == "" {
 		return nil

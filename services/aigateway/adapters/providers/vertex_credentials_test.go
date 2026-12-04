@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"testing"
 
+	bfschemas "github.com/maximhq/bifrost/core/schemas"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
@@ -97,4 +98,83 @@ func TestDispatchRefusesAVertexCredentialThatIsNotAServiceAccountKey(t *testing.
 	_, err = router.DispatchStream(t.Context(), req, cred)
 	require.Error(t, err)
 	assert.True(t, herr.IsCode(err, domain.ErrBadRequest))
+}
+
+const studioServiceAccountKey = `{"type":"service_account","project_id":"acme-ai","client_email":"studio@acme-ai.iam.gserviceaccount.com","token_uri":"https://oauth2.googleapis.com/token"}`
+
+// @scenario "Studio and workflow calls to Vertex AI use the provider's saved service account key"
+func TestVertexKeyCarriesTheSavedServiceAccountKeyFromEveryRoute(t *testing.T) {
+	t.Parallel()
+
+	for _, test := range []struct {
+		name string
+		cred domain.Credential
+	}{
+		{name: "control plane", cred: domain.Credential{
+			ProviderID: domain.ProviderVertex,
+			Extra:      map[string]string{"auth_credentials": studioServiceAccountKey, "project_id": "acme-ai", "region": "us-central1"},
+		}},
+		{name: "Studio and workflows", cred: domain.Credential{
+			ProviderID: domain.ProviderVertex,
+			APIKey:     studioServiceAccountKey,
+			Extra:      map[string]string{"project_id": "acme-ai", "region": "us-central1"},
+		}},
+		{name: "go proxy", cred: domain.Credential{
+			ProviderID: domain.ProviderVertex,
+			Extra:      map[string]string{"vertex_credentials": studioServiceAccountKey, "vertex_project": "acme-ai", "vertex_location": "us-central1"},
+		}},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			t.Parallel()
+
+			k := credentialToBifrostKey(test.cred, bfschemas.Vertex, nil)
+
+			require.NotNil(t, k.VertexKeyConfig)
+			assert.JSONEq(t, studioServiceAccountKey, k.VertexKeyConfig.AuthCredentials.GetValue())
+			assert.Equal(t, "acme-ai", k.VertexKeyConfig.ProjectID.GetValue())
+			assert.Equal(t, "us-central1", k.VertexKeyConfig.Region.GetValue())
+		})
+	}
+}
+
+// @scenario "Studio and workflow calls to Vertex AI use the provider's saved service account key"
+func TestVertexKeyWithNoSavedKeyUsesTheDeploymentCredentials(t *testing.T) {
+	t.Parallel()
+	cred := domain.Credential{
+		ProviderID: domain.ProviderVertex,
+		Extra:      map[string]string{"project_id": "acme-ai", "region": "us-central1"},
+	}
+
+	k := credentialToBifrostKey(cred, bfschemas.Vertex, nil)
+
+	require.NotNil(t, k.VertexKeyConfig)
+	assert.Empty(t, k.VertexKeyConfig.AuthCredentials.GetValue())
+}
+
+// @scenario "Studio and workflow calls to Vertex AI use the provider's saved service account key"
+func TestDispatchChecksTheVertexKeyFromEveryRoute(t *testing.T) {
+	t.Parallel()
+	const notAServiceAccountKey = `{"type":"authorized_user","client_id":"1"}`
+	router := &BifrostRouter{endpointPolicy: newCustomerEndpointPolicy(true, false, nil)}
+	req := &domain.Request{Type: domain.RequestTypeChat, Model: "vertex_ai/gemini-2.5-flash"}
+
+	for name, cred := range map[string]domain.Credential{
+		"Studio and workflows": {
+			ProviderID: domain.ProviderVertex,
+			APIKey:     notAServiceAccountKey,
+			Extra:      map[string]string{"project_id": "acme-ai", "region": "us-central1"},
+		},
+		"go proxy": {
+			ProviderID: domain.ProviderVertex,
+			Extra:      map[string]string{"vertex_credentials": notAServiceAccountKey, "vertex_project": "acme-ai", "vertex_location": "us-central1"},
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			_, err := router.Dispatch(t.Context(), req, cred)
+			require.Error(t, err)
+			assert.True(t, herr.IsCode(err, domain.ErrBadRequest))
+		})
+	}
 }

@@ -266,3 +266,12 @@ Feature: Model → provider routing via VK config
       When a request reaches the Vertex provider
       Then the request is refused as a bad request naming the service account key
       And no call is made to Google
+
+    @unit
+    Scenario: Studio and workflow calls to Vertex AI use the provider's saved service account key
+      Given a Vertex provider with a saved service account key
+      And the key reaches the gateway from the control plane, from Studio and workflows, or from /go/proxy
+      When a request reaches the Vertex provider
+      Then the call to Google signs in with that service account key
+      And the key is checked as a service account key before dispatch
+      And only a provider with no saved key uses the deployment's own Google credentials
