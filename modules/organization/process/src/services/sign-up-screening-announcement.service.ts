@@ -88,7 +88,8 @@ export class SignUpScreeningAnnouncementService {
     return refused > SIGN_UP_REFUSALS_BEFORE_DIGEST;
   }
 
+  /** Enforce holds accounts but refuses no sign-up yet (ADR-219 decision 7): "would be refused". */
   #noticeMode(): "watch" | "enforce" {
-    return this.dependencies.mode === "enforce" ? "enforce" : "watch";
+    return "watch";
   }
 }

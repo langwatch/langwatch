@@ -101,6 +101,26 @@ describe("SignUpScreeningAnnouncementService", () => {
     });
   });
 
+  describe("given a refused sign-up in enforce mode, which this release still lets in", () => {
+    /** @scenario "Each screened sign-up is posted once, coloured by its verdict" */
+    it("says the sign-up would be refused, since no refusal is enforced yet", async () => {
+      const row = await stored({ decision: "refuse", signalIds: ["random_address"] });
+      service = SignUpScreeningAnnouncementService.create({
+        mode: "enforce",
+        attempts,
+        announcements: SignupAnnouncementService.create({
+          channel,
+          publicBaseUrl: "https://app.langwatch.example",
+          logger: createTestLogger().logger,
+        }),
+      });
+
+      await service.announce({ screeningId: row.screeningId });
+
+      expect(channel.posted[0]?.text.startsWith("🚨 New sign-up would be refused")).toBe(true);
+    });
+  });
+
   describe("given one screened sign-up", () => {
     /** @scenario "Each screened sign-up is posted once, coloured by its verdict" */
     it.each([
