@@ -43,7 +43,7 @@
 
 1. **One screening per sign-up, owned by organization, beside `checkSignUp`.** `checkSignUp` stays the cheap,
    repeatable hard-rule check every call site already makes. A new `screenSignUp({ email, door, name?,
-   providerFacts? })` runs the score and the model, and is called **once, at the last check before each door
+providerFacts? })` runs the score and the model, and is called **once, at the last check before each door
    writes the user**: the user-create hook (social, SSO), the passkey door after verification (`:259`), and
    credential registration on the email door (`:107`). It is idempotent per address for 30 minutes: a repeat
    returns the same `screeningId` and verdict with no second model call or event. Provider facts (GitHub account
@@ -61,8 +61,8 @@
       good signs (established GitHub account, company Google domain, invitation) as **negative weights, never a
       bypass**. Score ≥ refuse band → refuse; ≤ allow band → allow.
    4. Between the bands only: the **decision model** (role `FAST`) answers `allow`, `refuse` or `unsure`.
-   Rejected: a model on every sign-up (cost, judges looks), rules only (brittle), let-in-then-check-later for
-   everyone (an abuser gets an account first).
+      Rejected: a model on every sign-up (cost, judges looks), rules only (brittle), let-in-then-check-later for
+      everyone (an abuser gets an account first).
 3. **Unsure never waits.** `unsure` lets the person in and marks the account **under review**; an alert goes to
    #new-signups, and the account is tinted in the sign-up list. Until settled, it is held from every door
    marked `spends`, `mintsCredential` or `sendsToUrl` (v3: saving a model provider is `sendsToUrl` only, and
@@ -100,51 +100,51 @@
 
 ## Constants
 
-| name | value | purpose |
-|---|---|---|
-| refusal copy | "Sign-ups are closed for now." | every door, every refusal |
-| refusal code | `auth_sign_up_closed` (403) | one code, no reason given |
-| feature key | `signup.screening` (role `FAST`) | the decision model |
-| model answers | `allow` · `refuse` · `unsure` | nothing else is accepted |
-| name/email cap to model | 200 characters each | limits what a crafted name can carry |
-| model calls per hour | 600 (starting value, tuned from watch data), then `unsure` | spend bound; over it nobody waits |
-| digest | 1 Slack summary per 15 min above 10 refusals | a flood does not bury real people |
-| attempt store retention | 90 days | personal data is not kept longer |
-| config | `SIGN_UP_SCREENING` off · watch · enforce | cloud `watch`, self-hosted `off` |
+| name                    | value                                                      | purpose                              |
+| ----------------------- | ---------------------------------------------------------- | ------------------------------------ |
+| refusal copy            | "Sign-ups are closed for now."                             | every door, every refusal            |
+| refusal code            | `auth_sign_up_closed` (403)                                | one code, no reason given            |
+| feature key             | `signup.screening` (role `FAST`)                           | the decision model                   |
+| model answers           | `allow` · `refuse` · `unsure`                              | nothing else is accepted             |
+| name/email cap to model | 200 characters each                                        | limits what a crafted name can carry |
+| model calls per hour    | 600 (starting value, tuned from watch data), then `unsure` | spend bound; over it nobody waits    |
+| digest                  | 1 Slack summary per 15 min above 10 refusals               | a flood does not bury real people    |
+| attempt store retention | 90 days                                                    | personal data is not kept longer     |
+| config                  | `SIGN_UP_SCREENING` off · watch · enforce                  | cloud `watch`, self-hosted `off`     |
 
 ## Invariants
 
-| invariant | meaning | how / test anchor |
-|---|---|---|
-| hard refusal is final | no model answer, invitation or good sign turns a hard-rule refusal into allow | unit: model stub says allow, verdict stays refuse |
-| same words everywhere | email, Google, GitHub, passkey show the same closed screen | browser + spec scenario per door |
-| one screening per sign-up | repeat calls within 30 minutes reuse the verdict | integration: a passkey and a password sign-up each make exactly 1 model call |
-| nobody waits on review | `unsure` returns allow in the same request | unit: verdict `allow` with `underReview: true` |
-| model down = unsure | a failed or capped model call never refuses and never hangs | unit with failing stub and a timeout |
-| no personal data in events | `SignUpScreened` has ids and enums only | schema test on the event |
-| watch refuses nobody | `watch` posts and records, returns allow | config unit test |
-| switch-off is ADR-209's | refuse after review calls `AccountSuspensionApi.suspend` | integration with the suspension stub |
+| invariant                  | meaning                                                                       | how / test anchor                                                            |
+| -------------------------- | ----------------------------------------------------------------------------- | ---------------------------------------------------------------------------- |
+| hard refusal is final      | no model answer, invitation or good sign turns a hard-rule refusal into allow | unit: model stub says allow, verdict stays refuse                            |
+| same words everywhere      | email, Google, GitHub, passkey show the same closed screen                    | browser + spec scenario per door                                             |
+| one screening per sign-up  | repeat calls within 30 minutes reuse the verdict                              | integration: a passkey and a password sign-up each make exactly 1 model call |
+| nobody waits on review     | `unsure` returns allow in the same request                                    | unit: verdict `allow` with `underReview: true`                               |
+| model down = unsure        | a failed or capped model call never refuses and never hangs                   | unit with failing stub and a timeout                                         |
+| no personal data in events | `SignUpScreened` has ids and enums only                                       | schema test on the event                                                     |
+| watch refuses nobody       | `watch` posts and records, returns allow                                      | config unit test                                                             |
+| switch-off is ADR-209's    | refuse after review calls `AccountSuspensionApi.suspend`                      | integration with the suspension stub                                         |
 
 ## Assumptions
 
-| assumption | what breaks if false |
-|---|---|
-| The hook runs for every door that creates a user | a door that skips it skips the check; spec lists every door |
+| assumption                                                                     | what breaks if false                                                      |
+| ------------------------------------------------------------------------------ | ------------------------------------------------------------------------- |
+| The hook runs for every door that creates a user                               | a door that skips it skips the check; spec lists every door               |
 | The caller address is trustworthy only for requests that came through the edge | address signals carry weight 0 until the origin accepts edge traffic only |
-| A small model separates obvious random addresses well enough | watch data shows it; if not, the model is dropped and rules stay |
-| ADR-209's `AccountSuspensionApi` stays the one switch-off | it is on main and Accepted; a second path would split the audit |
+| A small model separates obvious random addresses well enough                   | watch data shows it; if not, the model is dropped and rules stay          |
+| ADR-209's `AccountSuspensionApi` stays the one switch-off                      | it is on main and Accepted; a second path would split the audit           |
 
 ## Gates
 
-| path | reversible? | blast radius | gate |
-|---|---|---|---|
-| screening in `checkSignUp` (watch) | yes (config off) | every sign-up | unit + integration tests, spec per door, watch mode by default |
-| moving `enforce` on | yes | every sign-up | human: owner flips it after a week of watch data in #new-signups |
-| invitation narrowing | yes | invited sign-ups | the two invitation scenarios rewritten and passing; owner confirms |
-| address step never refuses | yes | email sign-ups | rewritten spec at `sign-up-disposable-email.feature:87` passing |
-| new model-provider operation | yes | platform spend | hourly cap test; feature-key registry test |
-| attempt store + sweep | no (deletes data) | personal data | sweep tested on a fixed clock; ships with its spec |
-| refuse-after-review (switch-off) | yes (unsuspend) | one account | ADR-209's passkey approval, unchanged |
+| path                               | reversible?       | blast radius     | gate                                                               |
+| ---------------------------------- | ----------------- | ---------------- | ------------------------------------------------------------------ |
+| screening in `checkSignUp` (watch) | yes (config off)  | every sign-up    | unit + integration tests, spec per door, watch mode by default     |
+| moving `enforce` on                | yes               | every sign-up    | human: owner flips it after a week of watch data in #new-signups   |
+| invitation narrowing               | yes               | invited sign-ups | the two invitation scenarios rewritten and passing; owner confirms |
+| address step never refuses         | yes               | email sign-ups   | rewritten spec at `sign-up-disposable-email.feature:87` passing    |
+| new model-provider operation       | yes               | platform spend   | hourly cap test; feature-key registry test                         |
+| attempt store + sweep              | no (deletes data) | personal data    | sweep tested on a fixed clock; ships with its spec                 |
+| refuse-after-review (switch-off)   | yes (unsuspend)   | one account      | ADR-209's passkey approval, unchanged                              |
 
 ## Schema
 
