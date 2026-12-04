@@ -22,20 +22,26 @@ import { GatewayAuthDecisionService } from "./gateway-auth-decision.service.ts";
  */
 export class GatewayInternalIdentityService implements RestIdentity {
   readonly #secret: string | undefined;
+  readonly #previousSecret: string | undefined;
   private constructor(
     secret: string | undefined,
+    previousSecret: string | undefined,
     private readonly decisions: GatewayAuthDecisionService,
   ) {
     this.#secret = secret;
+    this.#previousSecret = previousSecret;
   }
+  /** `previousSecret` is also admitted while the secret rotates; unset admits `secret` only. */
   static create({
     secret,
+    previousSecret,
     decisions = GatewayAuthDecisionService.create(),
   }: {
     secret: string | undefined;
+    previousSecret?: string | undefined;
     decisions?: GatewayAuthDecisionService;
   }): GatewayInternalIdentityService {
-    return new GatewayInternalIdentityService(secret, decisions);
+    return new GatewayInternalIdentityService(secret, previousSecret || undefined, decisions);
   }
   authenticate(): never {
     throw new GatewayInternalAuthenticationError(
@@ -71,17 +77,23 @@ export class GatewayInternalIdentityService implements RestIdentity {
 
     const body = typeof rawBody === "string" ? rawBody : new TextDecoder().decode(rawBody);
     const url = new URL(request.url);
-    const expected = gatewayInternalSignature({
-      secret,
-      method: request.method,
-      path: url.pathname,
-      timestamp: presentedTs,
-      body,
-    });
-
-    const a = Buffer.from(expected);
-    const b = Buffer.from(presentedSig);
-    if (a.length !== b.length || !timingSafeEqual(a, b)) {
+    const presented = Buffer.from(presentedSig);
+    const matches = (candidate: string): boolean => {
+      const expected = Buffer.from(
+        gatewayInternalSignature({
+          secret: candidate,
+          method: request.method,
+          path: url.pathname,
+          timestamp: presentedTs,
+          body,
+        }),
+      );
+      return expected.length === presented.length && timingSafeEqual(expected, presented);
+    };
+    // Both candidates are always checked, so the timing does not tell which one matched.
+    const matchedCurrent = matches(secret);
+    const matchedPrevious = this.#previousSecret ? matches(this.#previousSecret) : false;
+    if (!matchedCurrent && !matchedPrevious) {
       this.decisions.record({ request, code: "invalid_signature", status: 401 });
 
       throw new GatewayInternalAuthenticationError("invalid_signature", "signature mismatch");

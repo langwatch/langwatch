@@ -2128,6 +2128,14 @@ here, once, by name, so both consuming templates agree.
     secretKeyRef:
       name: {{ include "langwatch.appSecretName" . }}
       key: {{ include "langwatch.gatewayJwtSecretKey" . }}
+{{- with ((.Values.gateway).secrets).internalSecretPreviousKey }}
+# Also accepted on the internal door while the internal secret rotates.
+- name: LW_GATEWAY_INTERNAL_SECRET_PREVIOUS
+  valueFrom:
+    secretKeyRef:
+      name: {{ include "langwatch.appSecretName" $ }}
+      key: {{ . }}
+{{- end }}
 {{- end }}
 
 {{- if (index .Values "langyagent").chartManaged }}
