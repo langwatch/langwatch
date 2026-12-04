@@ -1,8 +1,6 @@
 /**
- * The wrappers: the model sees placeholders, the app sees real values, and
- * the numbering stays the same across turns. The SDK's own PiiApiService
- * runs; the redact endpoint's HTTP answer and the model are doubles that
- * record what they received.
+ * The wrappers: the model sees placeholders, the app real values, numbering holds across turns.
+ * The real PiiApiService runs; the redact HTTP answer and the model are recording doubles.
  */
 import { describe, expect, it } from "vitest";
 
@@ -291,7 +289,11 @@ describe("wrapOpenAI", () => {
           },
         ],
       },
-      { choices: [{ index: 0, delta: { tool_calls: [{ index: 0, function: { arguments: 'E_2]"}' } }] } }] },
+      {
+        choices: [
+          { index: 0, delta: { tool_calls: [{ index: 0, function: { arguments: 'E_2]"}' } }] } },
+        ],
+      },
       { choices: [{ index: 0, delta: {}, finish_reason: "stop" }] },
     ];
     const stream = (async function* () {

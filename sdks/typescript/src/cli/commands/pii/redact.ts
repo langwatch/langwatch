@@ -3,7 +3,12 @@ import { PiiApiService, PiiSession, type PiiLevel } from "@/client-sdk/services/
 import { resolveCredentials } from "../../utils/apiKey.ts";
 import { commandValidationError, reportCommandError } from "../../utils/errorOutput.ts";
 import type { CommandResult } from "../../utils/output.ts";
-import { type PiiMappingFile, readMappingFile, readStdin, writeMappingFile } from "./mapping-file.ts";
+import {
+  type PiiMappingFile,
+  readMappingFile,
+  readStdin,
+  writeMappingFile,
+} from "./mapping-file.ts";
 
 export interface PiiRedactOptions {
   text?: string;
@@ -15,10 +20,9 @@ export interface PiiRedactOptions {
 const LEVELS: readonly PiiLevel[] = ["essential", "strict"];
 
 /**
- * Redacts text from `--text` or stdin with numbered placeholders. A mapping
- * file passed with `--mapping` sends its mapping and `mappingId` back, so the
- * numbering and the id carry across calls; `--mapping-out` writes both for
- * the next call and for `langwatch pii restore`.
+ * Redacts text from `--text` or stdin with numbered placeholders. `--mapping` sends a saved
+ * mapping and `mappingId` back so numbering carries across calls; `--mapping-out` writes both
+ * for the next call and for `pii restore`.
  */
 export const piiRedactCommand = async (
   options: PiiRedactOptions,

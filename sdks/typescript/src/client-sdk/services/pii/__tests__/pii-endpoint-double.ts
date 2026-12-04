@@ -1,14 +1,11 @@
 /**
- * A transport double for POST /api/v1/pii/redact. The SDK's real
- * `PiiApiService` builds the request and parses the answer; only the HTTP
- * call is answered here, following the platform's contract: the mapping
- * passed in keeps its numbers, the same value gets the same placeholder,
- * typed placeholder text comes back with `_LITERAL`, and a call without a
- * `mappingId` gets a new one.
+ * HTTP double for POST /api/v1/pii/redact behind the real `PiiApiService`. It follows the
+ * contract: passed-in numbers are kept, a value keeps its placeholder, typed placeholder text
+ * comes back with `_LITERAL`, and a call without a `mappingId` gets a new one.
  */
 import { PiiApiService, type PiiRedactRequest } from "../pii-api.service";
 
-const KNOWN_VALUES: Array<[string, string]> = [
+const KNOWN_VALUES: [string, string][] = [
   ["alice@acme.com", "EMAIL"],
   ["Alice Smith", "NAME"],
   ["Bob Jones", "NAME"],
@@ -55,11 +52,13 @@ export class PiiEndpointDouble {
     if (url !== "https://app.langwatch.test/api/v1/pii/redact" || init?.method !== "POST") {
       return new Response(JSON.stringify({ error: "not_found" }), { status: 404 });
     }
-    const request = JSON.parse(typeof init.body === "string" ? init.body : "{}") as PiiRedactRequest;
+    const request = JSON.parse(
+      typeof init.body === "string" ? init.body : "{}",
+    ) as PiiRedactRequest;
     this.requests.push(request);
     // Answer on a later tick, so calls that are not queued would overlap.
     await new Promise((resolve) => setTimeout(resolve, 5));
-    const mapping = { ...(request.mapping ?? {}) };
+    const mapping = { ...request.mapping };
     let body: Record<string, unknown> = {
       texts: request.texts?.map((text) => this.redactText(text, mapping)),
       messages: request.messages?.map((message) =>
@@ -68,8 +67,7 @@ export class PiiEndpointDouble {
           : message,
       ),
       mapping,
-      mappingId:
-        this.answerMappingId ?? request.mappingId ?? `pii_map_test${++this.issued}`,
+      mappingId: this.answerMappingId ?? request.mappingId ?? `pii_map_test${++this.issued}`,
       entities: [],
     };
     if (this.rewrite) body = this.rewrite(body);

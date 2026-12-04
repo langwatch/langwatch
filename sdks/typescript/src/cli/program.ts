@@ -4816,8 +4816,14 @@ function registerPiiCommands(program: Command): void {
         "Redact text from --text or stdin; prints the redacted text, --mapping-out saves the mapping",
       )
       .option("--text <text>", "The text to redact (default: read stdin)")
-      .option("--mapping <file>", "Mapping file from an earlier redact, to keep its numbering and mappingId")
-      .option("--mapping-out <file>", "Write the mappingId and full mapping (placeholder to value) to this file")
+      .option(
+        "--mapping <file>",
+        "Mapping file from an earlier redact, to keep its numbering and mappingId",
+      )
+      .option(
+        "--mapping-out <file>",
+        "Write the mappingId and full mapping (placeholder to value) to this file",
+      )
       .option("--level <level>", "Detection level: essential or strict", "strict")
       .option("-f, --format <format>", "Output format: table (default) or json", "table"),
     async (options: { text?: string; mapping?: string; mappingOut?: string; level?: string }) => {
@@ -4831,7 +4837,10 @@ function registerPiiCommands(program: Command): void {
       .command("restore")
       .description("Put the real values back into text from --text or stdin (runs locally)")
       .requiredOption("--mapping <file>", "Mapping file written by `pii redact --mapping-out`")
-      .option("--mapping-id <id>", "Refuse the mapping file unless it was saved under this mappingId")
+      .option(
+        "--mapping-id <id>",
+        "Refuse the mapping file unless it was saved under this mappingId",
+      )
       .option("--text <text>", "The text to restore (default: read stdin)")
       .option("-f, --format <format>", "Output format: table (default) or json", "table"),
     async (options: { mapping: string; mappingId?: string; text?: string }) => {

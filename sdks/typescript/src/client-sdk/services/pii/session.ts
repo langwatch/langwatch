@@ -1,9 +1,7 @@
 /**
- * One conversation's mapping from placeholders to values. Every redact call
- * sends the mapping so far, so a value seen on an earlier turn keeps its
- * placeholder, and merges the platform's answer back in. Calls on one
- * session run one at a time, so each sends the mapping and `mappingId` the
- * previous one produced and two calls never hand out the same number.
+ * One conversation's mapping from placeholders to values. Each redact call sends the mapping so
+ * far and merges the answer back in. Calls on one session run one at a time, so each sends what
+ * the previous one produced and two calls never hand out the same number.
  */
 import {
   type PiiApiConfig,
@@ -49,7 +47,7 @@ export class PiiSession {
 
   constructor(options: PiiSessionOptions = {}) {
     this.level = options.level ?? "strict";
-    this.values = { ...(options.mapping ?? {}) };
+    this.values = { ...options.mapping };
     this.mappingId = options.mappingId;
     this.service = options.service ?? new PiiApiService(options);
   }
@@ -95,10 +93,9 @@ export class PiiSession {
   }
 
   /**
-   * Redact a list of strings, answering them in the same order. A text this
-   * session already redacted is answered from memory, so a growing
-   * conversation history is only sent once. Throws, and never answers with
-   * the original text, when the platform leaves a text out.
+   * Redact strings, answering in the same order. Texts this session already redacted come from
+   * memory, so a growing history is sent once. Throws, never answering with the original, when
+   * the platform leaves a text out.
    */
   redactTexts(texts: string[]): Promise<string[]> {
     return this.exclusive(async () => {
@@ -193,11 +190,9 @@ export const createPiiSession = (options?: PiiSessionOptions): PiiSession =>
 const JSON_TOKEN = /"(?:[^"\\]|\\.)*"|-?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?/g;
 
 /**
- * Slots for text that may be JSON, such as tool call arguments. In a JSON
- * object or array every string, key and number is its own slot, as the
- * platform does for `messages`, and a changed token is written back as a JSON
- * string: a redacted number becomes `"[PHONE_1]"`, so the JSON stays valid.
- * Every unchanged byte is kept. Other text is one plain slot.
+ * Slots for text that may be JSON, such as tool call arguments: every string, key and number of a
+ * JSON object or array is its own slot, as the platform does for `messages`. A changed token is
+ * written back as a JSON string (`"[PHONE_1]"`), unchanged bytes are kept. Other text is one slot.
  */
 export const jsonTextSlots = (source: string, set: (value: string) => void): TextSlot[] => {
   if (!source) return [];

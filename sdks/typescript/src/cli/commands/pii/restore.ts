@@ -5,11 +5,9 @@ import type { CommandResult } from "../../utils/output.ts";
 import { readMappingFile, readStdin } from "./mapping-file.ts";
 
 /**
- * Puts the real values back into text from `--text` or stdin, using a
- * mapping file from `langwatch pii redact --mapping-out`. Runs locally: no
- * request leaves the machine. JSON input stays valid JSON. With
- * `--mapping-id`, refuses a mapping file saved under another id, as
- * `PiiSession.restore` does with a `mappingId`.
+ * Puts the real values back into text from `--text` or stdin with a `pii redact --mapping-out`
+ * file. Runs locally; JSON input stays valid JSON. `--mapping-id` refuses a file saved under
+ * another id, as `PiiSession.restore` does.
  */
 export const piiRestoreCommand = async (
   options: { mapping: string; mappingId?: string; text?: string },

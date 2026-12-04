@@ -1,10 +1,7 @@
 /**
- * Dogfood: asked to keep personal data away from the model, the agent adds
- * `langwatch.pii` redaction around the OpenAI client of a tool-calling agent,
- * so the model gets placeholders and the tool still gets real values.
- *
- * The fixture's environment installs the Python SDK of this checkout, since
- * `langwatch.pii` ships with it before it reaches PyPI.
+ * Dogfood: the agent wraps a tool-calling agent's OpenAI client with `langwatch.pii`, so the
+ * model gets placeholders and the tool real values. The fixture installs this checkout's Python
+ * SDK, since `langwatch.pii` ships here before it reaches PyPI.
  */
 import { execFileSync } from "child_process";
 import fs from "fs";

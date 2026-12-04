@@ -10,7 +10,7 @@ export const readStdin = async (): Promise<string> => {
   return Buffer.concat(chunks).toString("utf8");
 };
 
-/** What `langwatch pii redact --mapping-out` writes: the mapping and the id the platform gave it. */
+/** What `pii redact --mapping-out` writes: the mapping and the id the platform gave it. */
 export interface PiiMappingFile {
   mappingId?: string;
   mapping: Record<string, string>;

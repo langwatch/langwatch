@@ -1,9 +1,7 @@
 /**
- * Redact PII with numbered placeholders and put the real values back.
- *
- * The model sees `[NAME_1]` instead of a name. The same value gets the same
- * placeholder within a session, and restoring swaps the placeholders back on
- * the client, so tools run with real values and the user reads a real answer.
+ * Redact PII with numbered placeholders and put the real values back. The model sees `[NAME_1]`,
+ * a value keeps its placeholder within a session, and restoring on the client gives tools and
+ * the user the real values.
  */
 import {
   type PiiApiConfig,

@@ -4,7 +4,11 @@ import { throwIfHandledError } from "@/client-sdk/services/_shared/throw-handled
 import { buildRequestHeaders } from "@/internal/api/request-headers";
 import { scopedApiKey } from "@/internal/credentialContext";
 import { resolveEndpoint } from "@/internal/endpoint";
-import { createLangWatchFetch, langwatchFetch, type LangWatchFetch } from "@/internal/http/langwatchFetch";
+import {
+  createLangWatchFetch,
+  langwatchFetch,
+  type LangWatchFetch,
+} from "@/internal/http/langwatchFetch";
 
 export type PiiLevel = "essential" | "strict";
 

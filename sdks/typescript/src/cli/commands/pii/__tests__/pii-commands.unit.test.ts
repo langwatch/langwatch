@@ -1,8 +1,6 @@
 /**
- * `langwatch pii redact` and `langwatch pii restore`. Credentials come from
- * the environment, read by the CLI's own resolver, with HOME and the CLI
- * config moved to a temp folder; only the HTTP calls are doubled.
- *
+ * `langwatch pii redact|restore` with env credentials read by the CLI's own resolver, HOME and
+ * the CLI config in a temp folder; only HTTP is doubled.
  * @see specs/typescript-sdk/cli-pii.feature
  */
 import fs from "node:fs";
@@ -35,7 +33,7 @@ describe("langwatch pii", () => {
   let dir: string;
   let savedEnv: Record<string, string | undefined>;
   let redactAnswer: Record<string, unknown>;
-  let requests: Array<{ url: string; headers: Headers; body: any }>;
+  let requests: { url: string; headers: Headers; body: any }[];
   let stdout: string;
 
   const redactRequests = () => requests.filter((request) => request.url === REDACT_URL);
@@ -88,7 +86,7 @@ describe("langwatch pii", () => {
     fs.rmSync(dir, { recursive: true, force: true });
   });
 
-  describe("redact", () => {
+  describe("when redacting", () => {
     /** @scenario "redact reads the API key and endpoint the way every command does" */
     it("posts to the endpoint from the environment with the key from the environment", async () => {
       redactAnswer = { ...redactAnswer, texts: ["[NAME_1] wrote"] };
@@ -202,14 +200,12 @@ describe("langwatch pii", () => {
 
     /** @scenario "redact refuses an unknown level before calling the platform" */
     it("refuses an unknown level before calling the platform", async () => {
-      await expect(piiRedactCommand({ text: "x", level: "max" })).rejects.toThrow(
-        ProcessExitError,
-      );
+      await expect(piiRedactCommand({ text: "x", level: "max" })).rejects.toThrow(ProcessExitError);
       expect(requests).toEqual([]);
     });
   });
 
-  describe("restore", () => {
+  describe("when restoring", () => {
     /** @scenario "restore runs locally and keeps JSON valid" */
     it("restores text locally, keeping JSON valid", async () => {
       const mapping = path.join(dir, "m.json");
@@ -222,7 +218,7 @@ describe("langwatch pii", () => {
         { mapping },
         { readInput: async () => '{"to": "[NAME_1]"}' },
       );
-      expect(JSON.parse((json?.data as { text: string }).text)).toEqual({ to: 'Bob "B" Jones' });
+      expect(JSON.parse((json!.data as { text: string }).text)).toEqual({ to: 'Bob "B" Jones' });
       expect(requests).toEqual([]);
     });
 
@@ -234,7 +230,11 @@ describe("langwatch pii", () => {
         JSON.stringify({ mappingId: "pii_map_1", mapping: { "[EMAIL_1]": "maria@acme.com" } }),
       );
 
-      const same = await piiRestoreCommand({ mapping, mappingId: "pii_map_1", text: "To [EMAIL_1]" });
+      const same = await piiRestoreCommand({
+        mapping,
+        mappingId: "pii_map_1",
+        text: "To [EMAIL_1]",
+      });
       expect(same?.data).toEqual({ text: "To maria@acme.com" });
 
       const noId = await piiRestoreCommand({ mapping, text: "To [EMAIL_1]" });

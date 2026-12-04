@@ -158,7 +158,11 @@ describe("wrapOpenAI with a typed placeholder", () => {
   it("refuses to send when the platform answers another conversation's mapping id", async () => {
     const endpoint = new PiiEndpointDouble();
     endpoint.answerMappingId = ANOTHER_CONVERSATION;
-    const session = new PiiSession({ service: endpoint.service, mapping: MAPPING, mappingId: THIS_CONVERSATION });
+    const session = new PiiSession({
+      service: endpoint.service,
+      mapping: MAPPING,
+      mappingId: THIS_CONVERSATION,
+    });
     const openai = fakeOpenAI([completion({ role: "assistant", content: "[NAME_1]" })]);
     const client = wrapOpenAI(openai, { session });
 

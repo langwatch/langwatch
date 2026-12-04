@@ -1,8 +1,6 @@
 /**
- * `wrapOpenAI` around the real OpenAI SDK client: the SDK's `APIPromise` and
- * `Stream` helpers keep working, `parse` is redacted and restored, and every
- * endpoint the wrapper does not redact throws before anything is sent. Only
- * the HTTP calls (the model and the redact endpoint) are doubles.
+ * `wrapOpenAI` around the real OpenAI client: `APIPromise` and `Stream` helpers work, `parse` is
+ * redacted and restored, other endpoints throw before sending. Only HTTP is doubled.
  */
 import OpenAI from "openai";
 import { describe, expect, it } from "vitest";
@@ -81,7 +79,11 @@ const USER = [{ role: "user" as const, content: "Mail Alice Smith at alice@acme.
 describe("wrapOpenAI with the OpenAI SDK, given a create call", () => {
   it("sends placeholders and keeps withResponse() and asResponse()", async () => {
     const answer = completion({ role: "assistant", content: "Mailed [NAME_1]" });
-    const { client: raw, bodies } = modelDouble([{ json: answer }, { json: answer }, { json: answer }]);
+    const { client: raw, bodies } = modelDouble([
+      { json: answer },
+      { json: answer },
+      { json: answer },
+    ]);
     const client = wrapOpenAI(raw, { session: await redactedSession() });
 
     const plain = await client.chat.completions.create({ model: "m", messages: USER });
@@ -138,7 +140,10 @@ describe("wrapOpenAI with the OpenAI SDK, given a parse call", () => {
     });
 
     expect(bodies[0].messages[0].content).toBe("Mail [NAME_1] at [EMAIL_1]");
-    expect(result.choices[0]!.message.parsed).toEqual({ to: "alice@acme.com", name: "Alice Smith" });
+    expect(result.choices[0]!.message.parsed).toEqual({
+      to: "alice@acme.com",
+      name: "Alice Smith",
+    });
     expect(JSON.parse(result.choices[0]!.message.content!)).toEqual({
       to: "alice@acme.com",
       name: "Alice Smith",
@@ -149,7 +154,13 @@ describe("wrapOpenAI with the OpenAI SDK, given a parse call", () => {
 describe("wrapOpenAI with the OpenAI SDK, given placeholders in JSON keys and multi-line values", () => {
   it("restores a placeholder key in parsed output", async () => {
     const { client: raw } = modelDouble([
-      { json: completion({ role: "assistant", content: '{"cc":{"[EMAIL_1]":true}}', refusal: null }) },
+      {
+        json: completion({
+          role: "assistant",
+          content: '{"cc":{"[EMAIL_1]":true}}',
+          refusal: null,
+        }),
+      },
     ]);
     const client = wrapOpenAI(raw, { session: await redactedSession() });
 
@@ -181,7 +192,9 @@ describe("wrapOpenAI with the OpenAI SDK, given placeholders in JSON keys and mu
         }),
       },
     ]);
-    const client = wrapOpenAI(raw, { session: new PiiSession({ service: new PiiEndpointDouble().service }) });
+    const client = wrapOpenAI(raw, {
+      session: new PiiSession({ service: new PiiEndpointDouble().service }),
+    });
 
     const answer = await client.chat.completions.create({
       model: "m",
@@ -201,8 +214,12 @@ describe("wrapOpenAI with the OpenAI SDK, given placeholders in JSON keys and mu
       ],
     });
 
-    expect(bodies[0].messages[0].tool_calls[0].function.arguments).toBe('{"address":"[ADDRESS_1]"}');
-    const toolCall = answer.choices[0]!.message.tool_calls![0]! as { function: { arguments: string } };
+    expect(bodies[0].messages[0].tool_calls[0].function.arguments).toBe(
+      '{"address":"[ADDRESS_1]"}',
+    );
+    const toolCall = answer.choices[0]!.message.tool_calls![0]! as {
+      function: { arguments: string };
+    };
     expect(JSON.parse(toolCall.function.arguments)).toEqual({ address: "1 Main St\nSpringfield" });
   });
 });
@@ -218,7 +235,11 @@ describe("wrapOpenAI with the OpenAI SDK, given a stream", () => {
     const { client: raw } = modelDouble([{ sse: chunks }]);
     const client = wrapOpenAI(raw, { session: await redactedSession() });
 
-    const stream = await client.chat.completions.create({ model: "m", messages: USER, stream: true });
+    const stream = await client.chat.completions.create({
+      model: "m",
+      messages: USER,
+      stream: true,
+    });
     expect(stream.controller).toBeInstanceOf(AbortController);
 
     const reader = stream.toReadableStream().getReader();
@@ -290,8 +311,11 @@ describe("wrapOpenAI with the OpenAI SDK, given an endpoint it does not redact",
     const client = wrapOpenAI(raw, { session: await redactedSession() }) as any;
     const body = { body: { messages: USER } };
 
-    const calls: Array<[string, () => unknown]> = [
-      ["fineTuning.jobs.create", () => client.fineTuning.jobs.create({ model: "m", training_file: "f" })],
+    const calls: [string, () => unknown][] = [
+      [
+        "fineTuning.jobs.create",
+        () => client.fineTuning.jobs.create({ model: "m", training_file: "f" }),
+      ],
       ["evals.create", () => client.evals.create({ name: "x" })],
       ["batches.create", () => client.batches.create({ input_file_id: "f" })],
       ["files.create", () => client.files.create({ file: "x", purpose: "batch" })],

@@ -1,9 +1,6 @@
 /**
- * Client-side restore of numbered PII placeholders.
- *
- * Redaction runs on the platform. Restoring is plain text work done here:
- * every placeholder the mapping knows is swapped back for its value, and
- * placeholders it does not know are left as they are.
+ * Client-side restore of numbered PII placeholders. Redaction runs on the platform; here every
+ * placeholder the mapping knows is swapped back for its value, unknown ones are left as they are.
  */
 
 export type PiiMapping = Readonly<Record<string, string>>;
@@ -59,10 +56,9 @@ const looksLikeJson = (text: string): boolean => {
 };
 
 /**
- * Restore placeholders in text or in any structure: strings as text, JSON
- * strings keeping valid JSON, objects (keys included) and arrays down to the
- * leaves. The input is never modified. The mapping holds text only, so a
- * number the platform redacted comes back as a string (`"phone": "5551234"`).
+ * Restore placeholders in text or any structure (JSON strings stay valid, object keys included),
+ * without modifying the input. The mapping holds text only, so a redacted number comes back as a
+ * string (`"phone": "5551234"`).
  */
 export const restore = <T>(value: T, mapping: PiiMapping): T => {
   if (typeof value === "string") {
@@ -75,7 +71,10 @@ export const restore = <T>(value: T, mapping: PiiMapping): T => {
   }
   if (value !== null && typeof value === "object" && isPlainObject(value)) {
     return Object.fromEntries(
-      Object.entries(value).map(([key, item]) => [restoreText(key, mapping), restore(item, mapping)]),
+      Object.entries(value).map(([key, item]) => [
+        restoreText(key, mapping),
+        restore(item, mapping),
+      ]),
     ) as T;
   }
   return value;
