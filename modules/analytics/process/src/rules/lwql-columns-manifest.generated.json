@@ -7021,7 +7021,7 @@
     {
       "name": "trace_removals",
       "engine": "ReplacingMergeTree",
-      "sortingKey": "TenantId, TraceId",
+      "sortingKey": "TenantId, TraceId, State",
       "columns": [
         {
           "name": "TenantId",
