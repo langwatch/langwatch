@@ -6,7 +6,6 @@
  */
 import { AnalyticsApi } from "@langwatch/analytics-contract";
 import { AuthzApi } from "@langwatch/authz-contract";
-import { DataPrivacyApi } from "@langwatch/data-privacy-contract";
 import { DataRetentionApi } from "@langwatch/data-retention-contract";
 import { DatasetApi } from "@langwatch/dataset-contract";
 import { EvaluationApi } from "@langwatch/evaluation-contract";
@@ -119,7 +118,6 @@ async function guardrailOverCodeVersions({ label }: { label: string | null }) {
       testPeer({ token: AuthzApi, instance: createApiFixture<AuthzApi>() }),
       testPeer({ token: WorkflowApi, instance: createApiFixture<WorkflowApi>() }),
       testPeer({ token: TraceApi, instance: createApiFixture<TraceApi>() }),
-      testPeer({ token: DataPrivacyApi, instance: createApiFixture<DataPrivacyApi>() }),
       testPeer({ token: ModelProviderApi, instance: createApiFixture<ModelProviderApi>() }),
       testPeer({
         token: FeatureFlagApi,
