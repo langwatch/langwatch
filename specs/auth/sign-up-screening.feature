@@ -68,6 +68,11 @@ Feature: Every sign-up is screened once, and watch mode records the verdict with
     Then the screening records "allow" decided by "score" with signal "numbered_suffix"
 
   @unit
+  Scenario: Names with common consonant clusters, and digits between letters, are not read as random
+    Then "markschmidt", "kirchschlager", "mattschwartz", "arthur.mkrtchyan" and "bcd123fgh" do not look random
+    And "xkqzvbtw" and "xkqzvbt4471" still look random
+
+  @unit
   Scenario: An address between the bands goes to the decision model, which answers unsure for now
     When "xkqzvbtw@gmail.com" signs up
     Then the decision model is asked once
