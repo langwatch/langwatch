@@ -2,6 +2,8 @@
  * LangWatchQL analytics SQL — the PostgreSQL-resident half of the catalog.
  * @see ./langwatch-ql-view-statements.service.ts — the ClickHouse views over them
  */
+import { DEFAULT_LWQL_RESOURCE_LIMITS } from "@langwatch/analytics-contract/langwatch-ql-limits";
+
 import { LWQL_VIEW_CATALOG } from "../../../rules/lwql-view-catalog.rules.ts";
 import type { LangWatchQLNames } from "../../../services/langwatch-ql-access-model.service.ts";
 import {
@@ -9,18 +11,26 @@ import {
   type LangWatchQLPostgresMapping,
   type LangWatchQLViewDefinition,
 } from "../../../services/langwatch-ql-catalog-shapes.service.ts";
+import { LangWatchQLSqlTextService } from "../../../services/langwatch-ql-sql-text.service.ts";
 import { postgresEngineColumnType } from "../rules/lwql-postgres-engine-type.rules.ts";
 import {
   LWQL_SCOPED_SCHEMA,
+  LWQL_PROJECT_KEYS_VIEW,
   scopedCopiesWritableCondition,
 } from "../rules/lwql-scoped-view.rules.ts";
 import {
-  DEFAULT_POSTGRES_ENGINE_POOL_SIZE,
   LangWatchQLPostgresMappingService,
   POSTGRES_BASE_ALIAS,
 } from "./langwatch-ql-postgres-mapping.service.ts";
 
+/** Replicas a deployment runs, as in production; each builds its own pools (ADR-008). */
+const LWQL_CLICKHOUSE_REPLICAS = 2;
+
+/** References one statement is sized for, repeats counted; a chosen figure (ADR-008). */
+const LWQL_ENGINE_REFERENCES_PER_STATEMENT = 8;
+
 const postgresMapping = LangWatchQLPostgresMappingService.create();
+const sqlText = LangWatchQLSqlTextService.create();
 
 const catalogShapes = LangWatchQLCatalogShapesService.create();
 
@@ -142,6 +152,57 @@ export class LangWatchQLPostgresViewsService {
   }
 
   /**
+   * The scoped copy of project keys: each project's `lower-hex sha256(lwqlKey)` and id, row-scoped
+   * like the other copies. The hash is the exact token the app's key map stores
+   * (`createHash("sha256").update(key).digest("hex")`), so the ClickHouse side compares equal.
+   */
+  projectKeysScopedViewStatement({ schema }: { schema: string }): string {
+    const base = sqlText.postgresQuoted(POSTGRES_BASE_ALIAS);
+    return postgresMapping.approvedViewStatement({
+      schema,
+      view: LWQL_PROJECT_KEYS_VIEW,
+      baseRelation: "Project",
+      columns: [
+        {
+          exposed: "KeyHash",
+          expression: `encode(sha256(convert_to(${base}."lwqlKey", 'UTF8')), 'hex')`,
+        },
+        { exposed: "TenantId", source: "id" },
+      ],
+      rowFilter: `coalesce(${base}."lwqlKey", '') <> ''`,
+      rowScope: { tenant: { alias: POSTGRES_BASE_ALIAS, column: "id" } },
+      viewSchema: LWQL_SCOPED_SCHEMA,
+      onlyWhen: scopedCopiesWritableCondition({ appSchema: schema }),
+    });
+  }
+
+  /**
+   * The ClickHouse key map of a private server: a PostgreSQL-engine table over the scoped
+   * project-key copy, bound to the collection the server's config mounts. It carries no rows.
+   */
+  keyMapEngineTableStatement({
+    names,
+    collection,
+    schema,
+  }: {
+    names: LangWatchQLNames;
+    collection: string;
+    schema: string;
+  }): string {
+    return postgresMapping.engineTableStatement({
+      names,
+      table: names.keyMapTable,
+      columns: [
+        { name: "KeyHash", type: "String" },
+        { name: "TenantId", type: "String" },
+      ],
+      collection,
+      postgresRelation: LWQL_PROJECT_KEYS_VIEW,
+      schema,
+    });
+  }
+
+  /**
    * The approved views the reader role must be granted, in catalog order. No production caller
    * in this repo — input to the infra-owned access model (langwatch-saas#1126); reference
    * implementation, not dead code.
@@ -151,25 +212,26 @@ export class LangWatchQLPostgresViewsService {
   }
 
   /**
-   * Connections to allow the reader role, derived from the catalog rather than chosen.
+   * Connections to allow the reader role: what the engine tables can have in flight (they close a
+   * connection on release), not what their pools could hold (analytics ADR-008).
    */
   readerConnectionLimit({
-    views = LWQL_VIEW_CATALOG,
-    connectionPoolSize = DEFAULT_POSTGRES_ENGINE_POOL_SIZE,
     concurrentCatalogs = 1,
+    replicas = LWQL_CLICKHOUSE_REPLICAS,
     headroom = 3,
   }: {
-    views?: readonly LangWatchQLViewDefinition[];
-    connectionPoolSize?: number;
     /**
      * ClickHouse deployments mapping this PostgreSQL role at once. One in production — a
      * LangWatchQL database per deployment.
      */
     concurrentCatalogs?: number;
+    /** Replicas of each deployment: every one builds its own pools and takes its own cap. */
+    replicas?: number;
     headroom?: number;
   } = {}): number {
+    const statements = DEFAULT_LWQL_RESOURCE_LIMITS.maxConcurrentQueriesForUser;
     return (
-      catalogShapes.postgresViews(views).length * connectionPoolSize * concurrentCatalogs + headroom
+      concurrentCatalogs * replicas * statements * LWQL_ENGINE_REFERENCES_PER_STATEMENT + headroom
     );
   }
 

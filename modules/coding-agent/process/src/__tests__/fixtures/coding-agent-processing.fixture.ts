@@ -86,6 +86,10 @@ export class TestModelProviderService implements ModelProviderApi {
     return Promise.resolve({ providers: [] });
   }
 
+  findOpsFactsForOrganization(): Promise<never[]> {
+    return Promise.resolve([]);
+  }
+
   countEnabledInScopes(): Promise<number> {
     return Promise.resolve(0);
   }
@@ -100,6 +104,14 @@ export class TestModelProviderService implements ModelProviderApi {
 
   getCustomKeys(): Promise<never> {
     return Promise.reject(new Error("Not used by Coding Agent tests."));
+  }
+
+  getGatewayCustomKeys(): Promise<never> {
+    return Promise.reject(new Error("Not used by Coding Agent tests."));
+  }
+
+  getGatewayKeysEpoch(): string {
+    throw new Error("Not used by Coding Agent tests.");
   }
 
   constructor(

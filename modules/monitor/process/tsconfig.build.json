@@ -8,7 +8,11 @@
       "@langwatch/monitor-process": ["./src/index.ts"]
     }
   },
-  "files": ["./src/index.ts"],
+  "files": [
+    "./src/index.ts",
+    "./src/__tests__/testing.ts",
+    "./src/__tests__/support/monitors-over-memory.test-fakes.ts"
+  ],
   "include": ["src/**/*.ts", "src/**/*.tsx", "src/**/*.json"],
   "exclude": [
     "**/__tests__/**",
@@ -83,6 +87,7 @@
     "sync": {
       "ignoredDependencies": [
         "@langwatch/clickhouse-client",
+        "@langwatch/evaluator-process",
         "@langwatch/handled-error",
         "@langwatch/module",
         "@langwatch/process-stores",

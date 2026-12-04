@@ -1,20 +1,9 @@
 import { MailRender } from "../mail-render.ts";
 import {
-  type DigestCodingAgentWeekProps,
-  renderDigestCodingAgentWeekEmail,
-} from "../templates/digest-coding-agent-week.tsx";
-import {
-  type DigestPlanPressureProps,
-  renderDigestPlanPressureEmail,
-} from "../templates/digest-plan-pressure.tsx";
-import {
-  type DigestScenariosTrendProps,
-  renderDigestScenariosTrendEmail,
-} from "../templates/digest-scenarios-trend.tsx";
-import {
   type DigestTracesWeekProps,
   renderDigestTracesWeekEmail,
 } from "../templates/digest-traces-week.tsx";
+import { type DigestWeekProps, renderDigestWeekEmail } from "../templates/digest-week.tsx";
 import {
   renderJoinRequestExpiredEmail,
   renderJoinRequestReminderEmail,
@@ -27,6 +16,10 @@ import {
   type PlatformOperatorChangeEmailProps,
   renderPlatformOperatorChangeEmail,
 } from "../templates/platform-operator-change-email.tsx";
+import {
+  renderStaffAccessNoticeEmail,
+  type StaffAccessNoticeEmailProps,
+} from "../templates/staff-access-notice-email.tsx";
 import {
   renderTriggerDigestEmail,
   type TriggerDigestMail,
@@ -71,8 +64,14 @@ export class ReactEmailMailRenderer extends MailRender {
 
   renderMonitorAutoPaused(
     input: MonitorAutoPausedEmailProps,
-  ): Promise<{ subject: string; html: string; template: string }> {
+  ): Promise<{ subject: string; html: string }> {
     return renderMonitorAutoPausedEmail(input);
+  }
+
+  renderStaffAccessNotice(
+    input: StaffAccessNoticeEmailProps,
+  ): Promise<{ subject: string; html: string }> {
+    return renderStaffAccessNoticeEmail(input);
   }
 
   renderPlatformOperatorChange(
@@ -81,22 +80,8 @@ export class ReactEmailMailRenderer extends MailRender {
     return renderPlatformOperatorChangeEmail(input);
   }
 
-  renderDigestPlanPressure(
-    input: DigestPlanPressureProps,
-  ): Promise<{ subject: string; html: string }> {
-    return renderDigestPlanPressureEmail(input);
-  }
-
-  renderDigestScenariosTrend(
-    input: DigestScenariosTrendProps,
-  ): Promise<{ subject: string; html: string }> {
-    return renderDigestScenariosTrendEmail(input);
-  }
-
-  renderDigestCodingAgentWeek(
-    input: DigestCodingAgentWeekProps,
-  ): Promise<{ subject: string; html: string }> {
-    return renderDigestCodingAgentWeekEmail(input);
+  renderDigestWeek(input: DigestWeekProps): Promise<{ subject: string; html: string }> {
+    return renderDigestWeekEmail(input);
   }
 
   renderDigestTracesWeek(input: DigestTracesWeekProps): Promise<{ subject: string; html: string }> {

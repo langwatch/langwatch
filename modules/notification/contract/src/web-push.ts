@@ -107,13 +107,18 @@ export type WebPushPayload = z.infer<typeof webPushPayloadSchema>;
 const requestWebPushDeliveryCommandSchemaDefinition = z
   .object({
     userId: z.string().min(1),
-    /** The tenant the push is about; recorded on the outbox row. */
-    projectId: z.string().min(1),
+    /**
+     * The project the push is about, recorded on the outbox row; null for one that belongs to no
+     * project, recorded under the framework's own tenant and never in a customer's project.
+     */
+    projectId: z.string().min(1).nullable(),
     idempotencyKey: z.string().min(1).max(256),
     topic: z.string().min(1).max(256),
     message: webPushPayloadSchema,
     urgency: z.enum(["very-low", "low", "normal", "high"]).default("high"),
     ttlSeconds: z.number().int().min(0).max(WEB_PUSH_DEFAULT_TTL_SECONDS).optional(),
+    /** Epoch milliseconds the push is worth nothing after: never sent or kept past it. */
+    expiresAtMs: z.number().int().positive().optional(),
   })
   .strict();
 export interface RequestWebPushDeliveryCommandSchema extends Named<

@@ -131,6 +131,64 @@ const runLauncher = ({
     child.stdin.end(JSON.stringify(payload));
   });
 
+/** A CLI that takes far longer than Claude Code gives a SessionEnd hook, then records its stdin. */
+const slowRecordedEntry = (delayMs: number): string => {
+  const entry = join(scratch, "recorded", "slow-cli.js");
+  mkdirSync(dirname(entry), { recursive: true });
+  writeFileSync(
+    entry,
+    [
+      "const fs = require('node:fs');",
+      "const stdin = fs.readFileSync(0, 'utf8');",
+      `setTimeout(() => fs.writeFileSync(${JSON.stringify(probe)}, JSON.stringify({ via: 'recorded', argv: process.argv.slice(2), stdin })), ${delayMs});`,
+    ].join("\n"),
+  );
+  return entry;
+};
+
+describe("the launcher at the end of a session", () => {
+  describe("given a session that kept no transcript", () => {
+    /** @scenario "The end of a session without a transcript is reported in the background" */
+    it("exits before the CLI is done, and the CLI still gets the hook's stdin", async () => {
+      writeCliConfig({ node: process.execPath, entry: slowRecordedEntry(1_500) });
+      const payload = {
+        session_id: "session-1",
+        hook_event_name: "SessionEnd",
+        transcript_path: join(scratch, "never-written.jsonl"),
+      };
+
+      const run = await runLauncher({ hook: "session-end", payload });
+
+      expect(run).toEqual({ exitCode: 0, stdout: "", stderr: "" });
+      expect(readProbe()).toBeNull();
+      await expect.poll(readProbe, { timeout: 10_000 }).not.toBeNull();
+      const ran = readProbe();
+      expect(ran?.argv).toEqual(["ingest", "hook", "claude-code"]);
+      expect(JSON.parse(ran?.stdin ?? "{}")).toEqual(payload);
+    });
+  });
+
+  describe("given a session that kept its transcript, or a payload naming none", () => {
+    /** @scenario "The end of a session without a transcript is reported in the background" */
+    it("runs no CLI", async () => {
+      writeCliConfig({ node: process.execPath, entry: fakeRecordedEntry() });
+      const transcript = join(scratch, "session.jsonl");
+      writeFileSync(transcript, "");
+
+      for (const payload of [
+        { session_id: "s", hook_event_name: "SessionEnd", transcript_path: transcript },
+        { session_id: "s", hook_event_name: "SessionEnd" },
+      ]) {
+        const run = await runLauncher({ hook: "session-end", payload });
+        expect(run.exitCode).toBe(0);
+      }
+      await new Promise((resolve) => setTimeout(resolve, 500));
+
+      expect(readProbe()).toBeNull();
+    });
+  });
+});
+
 describe("the launcher's resolution order", () => {
   describe("given a recorded location that exists and a langwatch on PATH", () => {
     /** @scenario "The launcher runs the CLI at its recorded location before the one on PATH" */

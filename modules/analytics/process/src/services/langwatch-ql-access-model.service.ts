@@ -11,6 +11,7 @@ import {
 
 import { LangWatchQLAppFunctionStatementsService } from "../features/provisioning/services/langwatch-ql-app-function-statements.service.ts";
 import { clickHouseLiteral } from "../rules/langwatch-ql-sql-literal.rules.ts";
+import { keyMapEngineFor } from "../rules/lwql-pushed-key-map-engine.rules.ts";
 import { LangWatchQLSqlTextService } from "../services/langwatch-ql-sql-text.service.ts";
 
 const sqlText = LangWatchQLSqlTextService.create();
@@ -191,16 +192,23 @@ export class LangWatchQLAccessModelService {
   keyMapTableStatement({
     names,
     sourceDatabase,
+    databaseEngine,
+    replace = false,
   }: {
     names: LangWatchQLNames;
     sourceDatabase?: string;
+    /** The database's `system.databases.engine`, where read; a Replicated one replicates it. */
+    databaseEngine?: string;
+    /** Swaps a key map of the wrong engine in one statement; its rows go with it. */
+    replace?: boolean;
   }): string {
     this.assertNames(names);
+    const create = replace ? "CREATE OR REPLACE TABLE" : "CREATE TABLE IF NOT EXISTS";
 
     return (
-      `CREATE TABLE IF NOT EXISTS ${this.qualified(names, names.keyMapTable, sourceDatabase)} ` +
+      `${create} ${this.qualified(names, names.keyMapTable, sourceDatabase)} ` +
       `(${KEY_MAP_COLUMNS.keyHash} String, ${KEY_MAP_COLUMNS.tenantId} String) ` +
-      `ENGINE = MergeTree ORDER BY ${KEY_MAP_COLUMNS.keyHash}`
+      `ENGINE = ${keyMapEngineFor({ databaseEngine })} ORDER BY ${KEY_MAP_COLUMNS.keyHash}`
     );
   }
 
@@ -324,18 +332,21 @@ export class LangWatchQLAccessModelService {
     names,
     sourceDatabase,
     includeAppFunctions = true,
+    localKeyMap = true,
   }: {
     names: LangWatchQLNames;
     sourceDatabase?: string;
     /** Off where a `CREATE FUNCTION` would reach one replica of several. */
     includeAppFunctions?: boolean;
+    /** Off where the key map is a PostgreSQL-engine table, created with the engine tables. */
+    localKeyMap?: boolean;
   }): string[] {
     this.assertNames(names);
 
     return [
       `CREATE DATABASE IF NOT EXISTS ${names.database}`,
       ...(includeAppFunctions ? appFunctionStatements.functionStatements() : []),
-      this.keyMapTableStatement({ names, sourceDatabase }),
+      ...(localKeyMap ? [this.keyMapTableStatement({ names, sourceDatabase })] : []),
     ];
   }
 }

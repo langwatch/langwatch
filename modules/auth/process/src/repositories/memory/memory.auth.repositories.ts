@@ -11,7 +11,9 @@ import { MemoryAuthSessionRepository } from "./memory.auth-session.repository.ts
 import { MemoryAuthDatabase, type MemoryUserRow } from "./memory.auth.database.ts";
 import { MemoryBetterAuthHooksRepository } from "./memory.better-auth-hooks.repository.ts";
 import { MemoryBetterAuthMapSecondaryStorageRepository } from "./memory.better-auth-map-secondary-storage.repository.ts";
+import { MemoryBlockedSignUpTallyRepository } from "./memory.blocked-sign-up-tally.repository.ts";
 import { MemoryCliDeviceSessionRepository } from "./memory.cli-device-session.repository.ts";
+import { MemoryPasskeyRepository } from "./memory.passkey.repository.ts";
 import { MemoryPendingSsoSetupRepository } from "./memory.pending-sso-setup.repository.ts";
 import { MemorySignInAttemptLockRepository } from "./memory.sign-in-attempt-lock.repository.ts";
 import { MemorySignUpVerificationTokenRepository } from "./memory.signup-verification-token.repository.ts";
@@ -67,9 +69,11 @@ export class MemoryAuthRepositories {
   readonly signUpTokens: AuthRepositories["signUpTokens"];
   readonly signInLocks: MemorySignInAttemptLockRepository;
   readonly rateLimits: MemoryAuthRateLimitRepository;
+  readonly blockedSignUps = MemoryBlockedSignUpTallyRepository.create();
   readonly betterAuthStorage: MemoryBetterAuthStorageRepository;
   readonly betterAuthSecondaryStorage: AuthRepositories["betterAuthSecondaryStorage"];
   readonly betterAuthHooks: MemoryBetterAuthHooksRepository;
+  readonly passkeys: MemoryPasskeyRepository;
   readonly directory: MemoryAuthDirectoryRepository;
   readonly pendingSsoSetup: MemoryPendingSsoSetupRepository;
   readonly sessionCache = null;
@@ -83,6 +87,7 @@ export class MemoryAuthRepositories {
     this.betterAuthStorage = MemoryBetterAuthStorageRepository.create({ memory });
     this.betterAuthSecondaryStorage = MemoryBetterAuthMapSecondaryStorageRepository.create();
     this.betterAuthHooks = MemoryBetterAuthHooksRepository.create({ memory });
+    this.passkeys = MemoryPasskeyRepository.create({ memory });
     this.directory = MemoryAuthDirectoryRepository.create({ memory });
     this.pendingSsoSetup = MemoryPendingSsoSetupRepository.create();
   }

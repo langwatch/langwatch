@@ -136,6 +136,13 @@ Feature: Guardrails wrap every gateway dispatch
       And the evaluator's run is told to stop
 
     @unit
+    Scenario: a workflow, custom or code guardrail reads the guardrail's fields as sent
+      Given a guardrail whose evaluator is a workflow, a custom evaluator or a code evaluator
+      When the guardrail check runs it
+      Then the evaluator receives the fields as sent, in the custom data shape
+      And a built-in evaluator receives them in the default data shape
+
+    @unit
     Scenario: a cancelled guardrail check aborts the evaluator's call to the analysis service
       Given an evaluator is waiting on the analysis service
       When its caller cancels
@@ -162,6 +169,58 @@ Feature: Guardrails wrap every gateway dispatch
       Given one guardrail blocked and cancelled another
       Then the blocking evaluator's cost is recorded as a GUARDRAIL cost after the verdict
 
+    @unit
+    Scenario: a code evaluator guardrail runs with the variables its monitor maps
+      Given a guardrail whose monitor runs a code evaluator declaring a "question" variable
+      And the monitor maps "question" from the trace input
+      When the gateway checks a request whose content is "hello"
+      Then the evaluator runs on the code evaluator path, not as a built-in evaluator
+      And it receives "question" as "hello", next to input and output
+      Because a code evaluator dispatched as a built-in one is never found and the guardrail fails by its mode
+
+    @unit
+    Scenario: a workflow evaluator guardrail runs its saved workflow
+      Given a guardrail whose monitor runs a saved workflow evaluator
+      When the gateway checks a request
+      Then the saved workflow runs with the call's input and the mapped variables
+
+    @unit
+    Scenario: a guardrail reads a legacy monitor mapping like an online evaluation does
+      Given a guardrail whose monitor holds the legacy mapping question = "trace.input"
+      When the gateway checks a request whose content is "hello"
+      Then the evaluator receives "question" as "hello"
+
+    @unit
+    Scenario: a built-in evaluator guardrail keeps the input and output fields
+      Given a guardrail whose monitor runs a built-in evaluator
+      When the gateway checks a request whose content is "hello"
+      Then the evaluator runs as a built-in evaluator over input "hello" and an empty output
+
+    @unit
+    Scenario: the gateway hands the monitor's mappings to the guardrail check
+      Given a guardrail whose monitor maps "question" from the trace input
+      When the gateway checks a request
+      Then the guardrail check receives the monitor's mappings
+
+    @unit @integration
+    Scenario: the gateway hands a workflow evaluator's saved workflow to the guardrail check
+      Given a guardrail whose monitor runs a saved workflow evaluator
+      When the gateway checks a request
+      Then the guardrail check receives the evaluator's workflow
+      And a guardrail on any other evaluator receives no workflow
+
+    @unit
+    Scenario: a guardrail pinned to a label runs the workflow saved at that label
+      Given a guardrail pinned to a label of a workflow evaluator
+      When the gateway reads the project's guardrails
+      Then the guardrail carries the workflow the evaluator holds at that label
+
+
+    @integration
+    Scenario: saving a guardrail again on the same evaluator keeps its saved workflow
+      Given a guardrail whose workflow evaluator is already joined
+      When the guardrail is saved again without changing its evaluator
+      Then the gateway still reads the evaluator's saved workflow
   Rule: Guardrail results appear in gateway logs and Observability
 
     @integration @unimplemented

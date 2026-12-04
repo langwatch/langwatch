@@ -59,6 +59,10 @@ const callerOf: Pick<GatewayApi, "actorForCredential" | "getVirtualKeyCaller"> =
     actor: caller,
     actorUserId: caller.kind === "project" ? `svc_${caller.projectId}` : (caller.userId ?? "svc"),
     projectId: PROJECT_ID,
+    requestedBy: {
+      apiKeyId: caller.kind === "apiKey" ? caller.apiKeyId : null,
+      userId: caller.kind === "project" ? null : caller.userId,
+    },
   }),
 };
 

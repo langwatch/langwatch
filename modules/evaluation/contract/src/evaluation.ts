@@ -54,6 +54,8 @@ const evaluationRunDataSchemaDefinition = z.object({
    * "v1-legacy" so a row written before the column keeps its id (#9575).
    */
   idLayout: z.enum(KSUID_LAYOUTS).optional(),
+  /** The evaluator version that judged the run; null when it was reported without one. */
+  evaluatorVersion: z.number().int().positive().nullable().optional(),
 });
 export interface EvaluationRunDataSchema extends Named<typeof evaluationRunDataSchemaDefinition> {}
 export const evaluationRunDataSchema: EvaluationRunDataSchema = evaluationRunDataSchemaDefinition;
