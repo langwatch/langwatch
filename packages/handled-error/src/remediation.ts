@@ -211,6 +211,7 @@ const registry = {
   },
   query_scan_limit_exceeded: {
     tips: [
+      "If the query reads captured input or output, leave those columns out until the rows are narrowed",
       "Narrow the time range so fewer partitions are read",
       "Add filters to reduce the amount of data scanned",
       "Aggregate in the query rather than reading raw rows",
@@ -273,6 +274,7 @@ const registry = {
       "`dashboard_context_period_start` and `dashboard_context_period_end` are supplied by the surface showing the chart; send `timeWindow: { start, end }` instead and drop them from `parameters`",
       "`dashboard_context_granularity_seconds` is likewise supplied by the surface; drop it from `parameters` and send it as the request's own `granularitySeconds` field instead",
       "`dashboard_context_sources` and `dashboard_context_projects` are likewise supplied; drop them from `parameters` and send the request's own `sources` and `projects` fields instead",
+      "`dashboard_context_timezone` is likewise supplied; drop it from `parameters` and send the request's own `timeZone` field, an IANA name such as `America/Los_Angeles`",
     ],
   },
   lwql_reserved_parameter_type: {
@@ -280,6 +282,7 @@ const registry = {
       "Read `meta.parameters`; it lists the reserved names declared with the wrong type",
       "Declare each time-window name as `DateTime` or `DateTime64`, for example `{dashboard_context_period_start:DateTime}`; the interval they describe is half-open, `>= {dashboard_context_period_start:DateTime} AND < {dashboard_context_period_end:DateTime}`",
       "Declare `dashboard_context_sources` and `dashboard_context_projects` as `Array(String)`, for example `{dashboard_context_sources:Array(String)}`",
+      "Declare `dashboard_context_timezone` as `String`, for example `toStartOfDay(OccurredAt, {dashboard_context_timezone:String})`",
     ],
   },
   lwql_result_too_large: {
@@ -563,6 +566,12 @@ const registry = {
   organization_slug_taken: {
     tips: [
       "Organization slugs are unique across the instance; pick a different slug, or omit it to derive one from the name",
+    ],
+  },
+  organization_suspended: {
+    tips: [
+      "Re-enable a member, or reactivate a member's account, then create the credential again",
+      "Keys and virtual keys made before stay as they are; revoke the ones you no longer need",
     ],
   },
   workflow_result_too_large: {
@@ -1555,6 +1564,28 @@ const registry = {
   },
   account_suspension_user_not_found: {
     tips: ["Copy the user id from Ops: users"],
+  },
+  banned_email_domain_invalid: {
+    tips: ["Enter only the domain, such as spam-domain.example"],
+  },
+  banned_email_domain_mail_provider: {
+    tips: [
+      "Consumer mail providers such as gmail.com cannot be banned; ban the throwaway domain instead",
+    ],
+  },
+  banned_email_domain_bare_suffix: {
+    tips: [
+      "Enter a registrable domain below the suffix, such as spam-domain.example or spam.co.uk",
+    ],
+  },
+  banned_email_domain_duplicate: {
+    tips: ["The domain and its subdomains are already refused at sign-up"],
+  },
+  banned_email_domain_not_found: {
+    tips: ["Reload Ops: banned email domains to see the current list"],
+  },
+  staff_ban_domain_mismatch: {
+    tips: ["Request a new approval naming these domains"],
   },
   staff_suspend_subject_mismatch: {
     tips: ["Request a new approval naming this account"],

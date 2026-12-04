@@ -218,7 +218,11 @@ export class PrismaGatewayVirtualKeyRepository extends GatewayVirtualKeyReposito
         where: {
           organizationId: { in: [...input.organizationIds] },
           revokedAt: null,
-          OR: [{ createdById: input.userId }, { principalUserId: input.userId }],
+          OR: [
+            { createdById: input.userId },
+            { principalUserId: input.userId },
+            { lineageUserId: input.userId },
+          ],
         },
         include: {
           scopes: true,
@@ -321,6 +325,8 @@ export class PrismaGatewayVirtualKeyRepository extends GatewayVirtualKeyReposito
           hashedSecret: data.hashedSecret,
           displayPrefix: data.displayPrefix,
           principalUserId: data.principalUserId ?? null,
+          lineageUserId: data.lineageUserId ?? null,
+          lineageApiKeyId: data.lineageApiKeyId ?? null,
           traceProjectId: data.traceProjectId ?? null,
           expiresAt: data.expiresAt ? toDate(data.expiresAt) : null,
           config: jsonInput(data.config),

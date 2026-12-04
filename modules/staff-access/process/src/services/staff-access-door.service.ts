@@ -180,6 +180,7 @@ const DOOR_PERMISSION_SCOPES: Partial<Record<PlatformTierPermission, StaffAccess
   "opsRead:view": "ops:read",
   "opsCopy:create": "copy:target",
   "opsSuspend:create": "account:suspend",
+  "opsBanDomain:create": "signup:ban-domain",
 };
 
 /** RFC 6750: the Bearer scheme in any case, then the token; anything else presents "". */

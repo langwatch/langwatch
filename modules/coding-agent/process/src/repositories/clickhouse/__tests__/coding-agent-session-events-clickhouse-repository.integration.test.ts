@@ -280,6 +280,26 @@ describe.skipIf(clickHouseUrl === null)("CodingAgentSessionEventsClickHouseRepos
       expect(totals.every((row) => row.tenantId === tenantId)).toBe(true);
     });
 
+    /** @scenario "The model call totals read stops at the end of the period" */
+    it("leaves out the model calls after a period's end", async () => {
+      const totals = await repository.sumTokensByModelPerSession({
+        tenantIds: [tenantId],
+        sessionIds: [sharedSession],
+        fromMs: baseMs - 60_000,
+        toMs: baseMs + 500,
+      });
+
+      expect(totals).toHaveLength(1);
+      expect(totals[0]).toMatchObject({
+        model: "claude-fable-5",
+        inputTokens: 10,
+        outputTokens: 20,
+        cacheReadTokens: 30,
+        cacheCreationTokens: 40,
+      });
+      expect(totals[0]?.costUsd).toBeCloseTo(1.5);
+    });
+
     it("returns nothing for a period that starts after the events", async () => {
       const totals = await repository.sumTokensByModelPerSession({
         tenantIds: [tenantId],

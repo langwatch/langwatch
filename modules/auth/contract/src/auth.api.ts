@@ -80,6 +80,16 @@ export type CliTokenRecordEntry = Readonly<{
   organizationId: string;
   /** The login key the session minted at sign-in, where it minted one. */
   cliApiKeyId?: string | undefined;
+  /** A login across organizations (ADR-212): what it reaches and its key in each. */
+  login?: Readonly<{
+    reach: "all" | "organizations" | "projects";
+    projectCount: number | null;
+    parts: readonly Readonly<{
+      organizationId: string;
+      organizationName: string;
+      apiKeyId: string;
+    }>[];
+  }>;
   issuedAtMs: number;
   expiresAtMs: number;
   clientInfo?: Readonly<{

@@ -272,30 +272,21 @@ export class ClickHouseLangWatchQLProvisioningRepository extends LangWatchQLProv
     super();
   }
 
-  /** Over the stores' `clickhouseAdmin` statements, which the process owns and closes. */
-  static create({
-    statements,
-  }: {
-    statements: ClickHouseAdminStatements;
-  }): ClickHouseLangWatchQLProvisioningRepository {
-    return new ClickHouseLangWatchQLProvisioningRepository(statements, () => Promise.resolve());
-  }
-
-  /** The deploy task's own admin connection, from its resolved `CLICKHOUSE_URL`. */
-  static open({
+  /** One admin connection's statements and its close, over a URL that carries the login. */
+  static openStatements({
     url,
     requestTimeoutMs,
   }: {
     url: string | undefined;
-    /** Bounds every request, so one unresponsive server cannot hold a deploy. */
+    /** Bounds every request, so one unresponsive server cannot hold the caller. */
     requestTimeoutMs?: number;
-  }): ClickHouseLangWatchQLProvisioningRepository {
+  }): { statements: ClickHouseAdminStatements; close: () => Promise<void> } {
     const client = createClient({
       url,
       ...(requestTimeoutMs === undefined ? {} : { request_timeout: requestTimeoutMs }),
     });
-    return new ClickHouseLangWatchQLProvisioningRepository(
-      {
+    return {
+      statements: {
         async command(statement) {
           await client.command({ query: statement });
         },
@@ -317,8 +308,33 @@ export class ClickHouseLangWatchQLProvisioningRepository extends LangWatchQLProv
           });
         },
       },
-      () => client.close(),
-    );
+      close: () => client.close(),
+    };
+  }
+
+  /** Over the stores' `clickhouseAdmin` statements, which the process owns and closes. */
+  static create({
+    statements,
+  }: {
+    statements: ClickHouseAdminStatements;
+  }): ClickHouseLangWatchQLProvisioningRepository {
+    return new ClickHouseLangWatchQLProvisioningRepository(statements, () => Promise.resolve());
+  }
+
+  /** The deploy task's own admin connection, from its resolved `CLICKHOUSE_URL`. */
+  static open({
+    url,
+    requestTimeoutMs,
+  }: {
+    url: string | undefined;
+    /** Bounds every request, so one unresponsive server cannot hold a deploy. */
+    requestTimeoutMs?: number;
+  }): ClickHouseLangWatchQLProvisioningRepository {
+    const { statements, close } = ClickHouseLangWatchQLProvisioningRepository.openStatements({
+      url,
+      requestTimeoutMs,
+    });
+    return new ClickHouseLangWatchQLProvisioningRepository(statements, close);
   }
 
   runStatements(input: {

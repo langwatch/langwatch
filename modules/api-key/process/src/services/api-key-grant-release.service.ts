@@ -1,9 +1,13 @@
 /** What a revoked key leaves behind in authz: its grants, then the custom roles only it held. */
 import type { AuthzApi } from "@langwatch/authz-contract";
+import { createLogger } from "@langwatch/observability";
 
 import type { StoredApiKey } from "../repositories/api-key.repository.ts";
 
 type Grants = Pick<AuthzApi, "revokeBindingsWhere" | "deleteRole">;
+type KeyRef = Pick<StoredApiKey, "id" | "organizationId">;
+
+const logger = createLogger("langwatch:api-key:grant-release");
 
 export class ApiKeyGrantReleaseService {
   private constructor(private readonly grants: Grants) {}
@@ -42,6 +46,34 @@ export class ApiKeyGrantReleaseService {
         actor,
         awaitProjection,
       });
+    }
+  }
+
+  /** Releases each revoked key's grants, one organization's read at a time; a failure is logged. */
+  async releaseEach({
+    keys,
+    attach,
+  }: {
+    keys: readonly KeyRef[];
+    attach: (
+      keys: readonly KeyRef[],
+    ) => Promise<Pick<StoredApiKey, "id" | "organizationId" | "grants">[]>;
+  }): Promise<void> {
+    for (const organizationId of new Set(keys.map((key) => key.organizationId))) {
+      const group = keys.filter((key) => key.organizationId === organizationId);
+      const held = await attach(group).catch((err: unknown) => {
+        for (const key of group) {
+          logger.error({ err, apiKeyId: key.id }, "a revoked key's grants could not be read");
+        }
+        return [];
+      });
+      for (const key of held) {
+        try {
+          await this.release({ key, callerUserId: null });
+        } catch (err) {
+          logger.error({ err, apiKeyId: key.id }, "a revoked key's grants could not be released");
+        }
+      }
     }
   }
 }

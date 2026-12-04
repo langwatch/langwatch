@@ -258,6 +258,9 @@
       "path": "../../packages/module/tsconfig.build.json"
     },
     {
+      "path": "../../modules/log/contract/tsconfig.build.json"
+    },
+    {
       "path": "../../modules/langy/contract/tsconfig.build.json"
     },
     {

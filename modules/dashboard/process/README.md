@@ -872,7 +872,7 @@ Permission `analytics:create`. Declared at `src/transport/dashboard.rest.ts:157`
 Answers at `/api/v1/analytics/reports`.
 
 ```typescript
-// Body: dashboardRestNameSchema, ../contract/src/dashboard.ts:333
+// Body: dashboardRestNameSchema, ../contract/src/dashboard.ts:341
 interface Body {
   name: string;
 }
@@ -896,7 +896,7 @@ Permission `analytics:update`. Declared at `src/transport/dashboard.rest.ts:172`
 Answers at `/api/v1/analytics/reports/reorder`.
 
 ```typescript
-// Body: dashboardRestReorderSchema, ../contract/src/dashboard.ts:342
+// Body: dashboardRestReorderSchema, ../contract/src/dashboard.ts:350
 interface Body {
   dashboardIds: string[];
 }
@@ -915,7 +915,7 @@ Permission `analytics:view`. Declared at `src/transport/dashboard.rest.ts:192`.
 Answers at `/api/v1/analytics/reports/:reportId`.
 
 ```typescript
-// Params: reportRestParamsSchema, ../contract/src/dashboard.ts:354
+// Params: reportRestParamsSchema, ../contract/src/dashboard.ts:362
 interface Params {
   reportId: string;
 }
@@ -931,8 +931,8 @@ Permission `analytics:update`. Declared at `src/transport/dashboard.rest.ts:210`
 Answers at `/api/v1/analytics/reports/:reportId`.
 
 ```typescript
-type Params = z.infer<typeof reportRestParamsSchema>; // ../contract/src/dashboard.ts:354
-type Body = z.infer<typeof dashboardRestNameSchema>; // ../contract/src/dashboard.ts:333
+type Params = z.infer<typeof reportRestParamsSchema>; // ../contract/src/dashboard.ts:362
+type Body = z.infer<typeof dashboardRestNameSchema>; // ../contract/src/dashboard.ts:341
 type Response = z.infer<typeof dashboardResponseSchema>; // ../contract/src/dashboard.responses.ts:100
 ```
 
@@ -945,7 +945,7 @@ Permission `analytics:manage`. Declared at `src/transport/dashboard.rest.ts:230`
 Answers at `/api/v1/analytics/reports/:reportId`.
 
 ```typescript
-type Params = z.infer<typeof reportRestParamsSchema>; // ../contract/src/dashboard.ts:354
+type Params = z.infer<typeof reportRestParamsSchema>; // ../contract/src/dashboard.ts:362
 type Response = z.infer<typeof dashboardDeletedResponseSchema>; // ../contract/src/dashboard.responses.ts:122
 ```
 
@@ -1552,14 +1552,14 @@ type Output = {
 
 // dashboards.sourcePresence
 type Input = z.infer<typeof projectScopeSchema>; // ../contract/src/dashboard.trpc.ts:17
-// Output: dashboardSourcePresenceSchema, ../contract/src/dashboard.ts:324
+// Output: dashboardSourcePresenceSchema, ../contract/src/dashboard.ts:332
 interface Output {
-  traces: "present" | "absent" | "failed";
-  scenarios: "present" | "absent" | "failed";
-  judges: "present" | "absent" | "failed";
-  feedback: "present" | "absent" | "failed";
-  gateway: "present" | "absent" | "failed";
-  codingAgents: "present" | "absent" | "failed";
+  traces: "present" | "absent" | "failed" | "unavailable_here";
+  scenarios: "present" | "absent" | "failed" | "unavailable_here";
+  judges: "present" | "absent" | "failed" | "unavailable_here";
+  feedback: "present" | "absent" | "failed" | "unavailable_here";
+  gateway: "present" | "absent" | "failed" | "unavailable_here";
+  codingAgents: "present" | "absent" | "failed" | "unavailable_here";
 }
 ```
 

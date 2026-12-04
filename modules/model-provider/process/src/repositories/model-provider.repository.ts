@@ -31,6 +31,9 @@ export abstract class ModelProviderCredentialCipher {
 /** The provider row as it is stored: the contract's own shape, whole. */
 export type ModelProviderRecord = ModelProvider;
 
+/** The person and API key a row descends from, written once when it is created (ADR-210). */
+export type ModelProviderLineage = Readonly<{ userId: string | null; apiKeyId: string | null }>;
+
 /** A row's columns exactly as stored, legacy formats included, for the one-off migrations. */
 export interface ModelProviderLegacyColumns {
   id: string;
@@ -65,7 +68,7 @@ export interface ModelProviderRepository {
   }): Promise<ModelProvider>;
   findForProject(projectScopes: ModelDefaultScope[]): Promise<ModelProvider[]>;
   findForOrganization(organizationId: string): Promise<ModelProvider[]>;
-  create(input: ModelProviderRecord): Promise<ModelProvider>;
+  create(input: ModelProviderRecord, lineage: ModelProviderLineage): Promise<ModelProvider>;
   update(input: ModelProviderRecord): Promise<ModelProvider>;
   delete(input: { id: string; organizationId?: string; projectId?: string }): Promise<void>;
   hasStoredCredentials(id: string): Promise<boolean>;

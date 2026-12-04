@@ -353,6 +353,22 @@ describe("the worker process installation", () => {
     }
   });
 
+  /** @scenario "The worker hosts evaluation's lane on log's records" */
+  it("hosts evaluation's OpenTelemetry result lane on log's records", async () => {
+    const { runtime, eventing } = await bootWorker();
+
+    try {
+      const evaluation = eventing.definitions.find(
+        (definition) => definition.metadata.name === "evaluation_processing",
+      );
+      expect(
+        evaluation?.open((definition) => definition.globalProjections?.map(({ name }) => name)),
+      ).toEqual(expect.arrayContaining(["evaluation_processing.logEvaluationResult"]));
+    } finally {
+      await runtime.stop();
+    }
+  });
+
   it("hosts suite's peer lanes on scenario's run facts, and no suite sync on scenario", async () => {
     const { runtime, eventing } = await bootWorker();
 

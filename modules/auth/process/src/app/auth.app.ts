@@ -224,6 +224,8 @@ type AuthAppPeers = Readonly<{
     | "hasPassword"
     | "registerCredentialAccount"
   >;
+  /** Authz's standing record, which a deactivation updates before it returns (ADR-210). */
+  standing: Pick<AuthzApi, "recordUserDeactivated">;
 }>;
 
 type AuthSetup = FeatureSetup<
@@ -535,6 +537,7 @@ export class AuthModule implements AuthApiContract {
     });
     this.#accounts = AccountLifecycleService.create({
       users: dependencies.users,
+      standing: dependencies.standing,
       operatorAddressesFixed,
       credentials: {
         revokeAllBrowserSessions: (input) => this.revokeAllBrowserSessions(input),
@@ -665,6 +668,15 @@ export class AuthModule implements AuthApiContract {
           }),
         featureFlags: () => dependencies.featureFlags,
         publicBaseUrl: () => config.publicBaseUrl,
+        audit: async ({ organizationId, userId, action, details, apiKeyId }) => {
+          await dependencies.auditLog.record({
+            userId,
+            organizationId,
+            action,
+            ...(apiKeyId ? { targetKind: "api_key", targetId: apiKeyId } : {}),
+            metadata: { ...details },
+          });
+        },
       },
       signUp: buildSignUpVerification({
         publicBaseUrl: config.publicBaseUrl,
@@ -694,6 +706,7 @@ export class AuthModule implements AuthApiContract {
             dependencies.organizations.countMembershipsForUser(input),
         },
         users: dependencies.users,
+        standing: dependencies.authz,
       },
       legacySsoAccess: LegacySsoAccessService.create({
         accounts: accountRows,

@@ -41,6 +41,7 @@ describe("given a project with an OpenAI provider", () => {
         provider: "openai",
         enabled: true,
         customKeys: { OPENAI_API_KEY: "sk-test" },
+        requestedBy: { apiKeyId: null, userId: null },
       });
       await settle();
 
@@ -61,6 +62,7 @@ describe("given a project with an OpenAI provider", () => {
         provider: "openai",
         enabled: true,
         customKeys: { OPENAI_API_KEY: "sk-test" },
+        requestedBy: { apiKeyId: null, userId: null },
       });
 
       const listed = await app.listForProjectWithServedModels({ projectId: "project-1" });

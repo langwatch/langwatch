@@ -3,12 +3,14 @@
  */
 import { type ClickHouseClient, ClickHouseLogLevel, createClient } from "@clickhouse/client";
 import {
+  ClickHouseUnavailableError,
   LangWatchQLAppFunctionUnavailableError,
   LangWatchQLBusyError,
   LangWatchQLInvalidQueryError,
   LangWatchQLParameterInvalidError,
   LangWatchQLProvisioningIncompleteError,
   LangWatchQLResultTooLargeError,
+  LangWatchQLSourceUnavailableError,
   LangWatchQLUnavailableError,
   LangWatchQLUnknownIdentifierError,
 } from "@langwatch/analytics-contract";
@@ -21,6 +23,7 @@ import { nowInstant } from "@langwatch/time";
 import { lwqlAppFunctionNames } from "../../features/app-functions/rules/langwatch-ql-app-function-catalog.rules.ts";
 import { bindLangWatchQLInstantParameters } from "../../rules/langwatch-ql-instant-parameters.rules.ts";
 import {
+  checkCallerKeyMapGuardParameter,
   withoutTenantCapability,
   withTenantCapability,
 } from "../../rules/langwatch-ql-tenant-capability.rules.ts";
@@ -36,9 +39,13 @@ import {
   extractBadQueryParameter,
   isClickHouseAuthenticationError,
   isClickHouseBadQueryParameterError,
+  isClickHouseConnectionError,
   isClickHouseInvalidQueryError,
+  isClickHouseKeyMapIncompleteError,
   isClickHouseObjectAccessDeniedError,
   isClickHouseObjectMissingError,
+  isClickHousePostgresConnectionError,
+  isClickHouseRequestTimeout,
   isClickHouseResultTooLargeError,
   isClickHouseTooManyQueriesError,
   isClickHouseUnknownFunctionError,
@@ -106,8 +113,52 @@ function namesMissingTwin({ error, sql }: { error: unknown; sql: string }): bool
   return isTwin && sql.includes(`${twin}(`);
 }
 
+/** Message A of plan §2.5: no URL, user, password or hash (api.feature's private refusals). */
+const KEY_MAP_INCOMPLETE =
+  "LangWatchQL cannot answer: this organisation's key map on its own ClickHouse does not cover " +
+  "every project in the query, or holds a row that conflicts with it. If this persists, contact " +
+  "LangWatch support.";
+
+const PUSHED_SERVER_UNREACHABLE =
+  "LangWatchQL cannot reach this organization's ClickHouse right now. Try again shortly.";
+
 /** What a failed governed run is reported as. */
 function refusalFor({
+  error,
+  durationMs,
+  sql,
+  target,
+  checksKeyMap,
+}: {
+  error: unknown;
+  durationMs: number;
+  sql: string;
+  target: LangWatchQLTarget;
+  checksKeyMap: boolean;
+}): unknown {
+  // First: a pushed server's key map not covering the run is never answered, empty or otherwise.
+  if (isClickHouseKeyMapIncompleteError(error)) {
+    return new LangWatchQLUnavailableError({
+      message: KEY_MAP_INCOMPLETE,
+      reasons: [toError(error)],
+    });
+  }
+
+  // A pushed server that does not answer is the organisation's link, not our datastore. The
+  // reason stays a ClickHouseUnavailableError, so the probe reads it as undecided, not a gap.
+  // The driver's own request timeout counts here only: over a link it means the link is down.
+  if (checksKeyMap && (isClickHouseConnectionError(error) || isClickHouseRequestTimeout(error))) {
+    return new LangWatchQLUnavailableError({
+      message: PUSHED_SERVER_UNREACHABLE,
+      reasons: [new ClickHouseUnavailableError({ reasons: [toError(error)] })],
+    });
+  }
+
+  return statementRefusalFor({ error, durationMs, sql, target });
+}
+
+/** What a failed run is reported as once neither pushed-server refusal applies. */
+function statementRefusalFor({
   error,
   durationMs,
   sql,
@@ -157,6 +208,11 @@ function refusalFor({
   // and worth the caller's retry rather than an unknown 500.
   if (isClickHouseTooManyQueriesError(error)) {
     return new LangWatchQLBusyError({ reasons: [toError(error)] });
+  }
+
+  // An engine table gave no connection before the statement read a row: retry, not unknown.
+  if (isClickHousePostgresConnectionError(error)) {
+    return new LangWatchQLSourceUnavailableError({ reasons: [toError(error)] });
   }
 
   // A twin not provisioned yet is read as a table function the server lacks: the
@@ -222,23 +278,44 @@ export class ClickHouseLangWatchQLExecutorRepository extends LangWatchQLExecutor
     parameters,
     tenantCapability,
     projectIds,
+    keyMapGuard,
   }: LangWatchQLExecutionRequest): Promise<LangWatchQLExecutionResult> {
-    const statement = withTenantCapability({
+    const guardCheck = keyMapGuard
+      ? checkCallerKeyMapGuardParameter({ sql, parameters })
+      : ({ kind: "clean" } as const);
+    if (guardCheck.kind === "claims") {
+      throw new LangWatchQLInvalidQueryError({
+        reasons: [
+          new Error(`Parameter ${guardCheck.name} is reserved for LangWatchQL's key-map check`),
+        ],
+      });
+    }
+    const { sql: statement, parameters: checkParameters } = withTenantCapability({
       sql,
       setting: this.connection.tenantSetting,
       capability: tenantCapability,
       projectIds,
+      ...(keyMapGuard
+        ? {
+            keyMapGuard: {
+              database: this.connection.database,
+              projectIds: keyMapGuard.projectIds,
+            },
+          }
+        : {}),
     });
+    // A caller's guard name is refused above; the check's own values still win as a backstop.
+    const bound = parameters || keyMapGuard ? { ...parameters, ...checkParameters } : undefined;
     const startedAt = nowInstant().epochMilliseconds;
 
     try {
       const resultSet = await this.client.query({
-        // The statement the service handed down and the capability's clause; the driver adds only
-        // the `FORMAT` it reads the response in.
+        // The statement the service handed down, the capability's clause and any key-map check;
+        // the driver adds only the `FORMAT` it reads the response in.
         query: statement,
         format: "JSON",
-        query_params: parameters
-          ? { ...bindLangWatchQLInstantParameters({ sql: statement, parameters }) }
+        query_params: bound
+          ? { ...bindLangWatchQLInstantParameters({ sql: statement, parameters: bound }) }
           : undefined,
       });
       const response = await resultSet.json<Record<string, unknown>>();
@@ -260,6 +337,7 @@ export class ClickHouseLangWatchQLExecutorRepository extends LangWatchQLExecutor
         durationMs: nowInstant().epochMilliseconds - startedAt,
         sql,
         target: this.target,
+        checksKeyMap: keyMapGuard !== undefined,
       });
     }
   }

@@ -313,3 +313,34 @@ Feature: A package's integration suite runs in CI when it declares one
       When a template built from the current migrations is built
       Then the older template is dropped
       And databases that are not a version of that template stay
+
+  Rule: The api's suites that read only the test Postgres run where it is migrated
+
+    # @langwatch/platform-api is in the excluded register because test-unit runs its suite, and
+    # test-unit starts no datastore. Its suites that open the test Postgres themselves run in the
+    # package suites job instead (cmd/apipostgressuites). The live api suites, which also need
+    # Redis and ClickHouse beside a booted api, are not picked here.
+
+    @unit
+    Scenario: An api suite that reads the test database itself is run by the package suites job
+      Given an api integration suite that reads LANGWATCH_TEST_DATABASE_URL itself
+      When the api's Postgres suites are picked
+      Then it is picked
+
+    @unit
+    Scenario: An api suite that boots the live stores is left to its own lane
+      Given an api integration suite that reaches the stores only through the live fixture
+      When the api's Postgres suites are picked
+      Then it is not picked
+
+    @unit
+    Scenario: An api Postgres suite that passes no test fails the job
+      Given a picked api suite that skipped every test, or was not run at all
+      When its run is judged
+      Then the job fails naming that suite
+
+    @unit
+    Scenario: The package suites job runs the api's Postgres suites on one shard after the upgrade
+      Given the package suites job in langwatch-app-ci.yml
+      Then one shard runs the api's Postgres suites
+      And it runs them after the upgrade has migrated the test database
