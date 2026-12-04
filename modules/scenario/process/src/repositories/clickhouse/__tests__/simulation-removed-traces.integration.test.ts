@@ -190,7 +190,7 @@ const HIDDEN_EVERYWHERE = {
 describe.skipIf(!databaseUrl)("the Simulations reads of a run with removed traces", () => {
   beforeAll(() => {
     client = createClient({
-      url: databaseUrl,
+      url: databaseUrl ?? undefined,
       clickhouse_settings: { date_time_input_format: "best_effort" },
     });
     simulations = SimulationClickHouseRepository.create(scenarioClickHouseOver(client));
