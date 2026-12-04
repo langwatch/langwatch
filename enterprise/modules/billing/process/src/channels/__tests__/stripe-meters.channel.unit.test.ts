@@ -159,6 +159,20 @@ describe.each(tiers)("Stripe meters over $tier", ({ compose }) => {
       });
     });
 
+    /** @scenario "Stripe usage meters record and summarise alike over the provider and its memory twin" */
+    it("still raises a repeat refusal that names another event's identifier", async () => {
+      const { meters } = compose({
+        refused: new Stripe.errors.StripeInvalidRequestError({
+          type: "invalid_request_error",
+          message: "An event already exists with identifier another-event.",
+        }),
+      });
+
+      await expect(meters.createMeterEvent(EVENT)).rejects.toMatchObject({
+        type: "StripeInvalidRequestError",
+      });
+    });
+
     it("answers each meter with its event name and status, one to a page", async () => {
       const { meters } = compose();
 

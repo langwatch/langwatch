@@ -141,4 +141,19 @@ export class MemoryBillingStore {
   }): string {
     return `${input.organizationId}:${input.billingMonth}:${input.meter}`;
   }
+
+  /** The organization, month and meter a checkpoint key names; neither month nor meter holds a colon. */
+  static checkpointKeyParts(key: string): {
+    organizationId: string;
+    billingMonth: string;
+    meter: string;
+  } {
+    const meterAt = key.lastIndexOf(":");
+    const monthAt = key.lastIndexOf(":", meterAt - 1);
+    return {
+      organizationId: key.slice(0, monthAt),
+      billingMonth: key.slice(monthAt + 1, meterAt),
+      meter: key.slice(meterAt + 1),
+    };
+  }
 }

@@ -152,6 +152,7 @@ describe("the tasks process installation", () => {
         "tiered-free-to-seat-event",
         "customer-io-plan-resync",
         "stripe-prices-sync",
+        "meter-reconciliation-report",
         "retention-storage-report",
         "retention-drift-check",
         "demo-data",

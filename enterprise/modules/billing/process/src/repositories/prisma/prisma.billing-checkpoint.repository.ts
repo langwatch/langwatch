@@ -1,8 +1,10 @@
+import type { OrganizationIdPage, OrganizationIdPageInput } from "@langwatch/organization-contract";
 import type { PrismaClient } from "@langwatch/prisma-client/generated";
 
 import {
   BillingCheckpointRepository,
   type BillingCheckpoint,
+  type BillingCheckpointRow,
 } from "../billing-checkpoint.repository.ts";
 
 /** Prisma implementation of the two-phase billing meter checkpoint. */
@@ -43,6 +45,43 @@ export class PrismaBillingCheckpointRepository extends BillingCheckpointReposito
       lastCountedEventId: row.lastCountedEventId,
       pendingSinceMs: row.pendingSince?.getTime() ?? null,
     };
+  }
+
+  async listOrganizationIds({
+    after,
+    limit,
+  }: OrganizationIdPageInput): Promise<OrganizationIdPage> {
+    const rows = await this.prisma.billingMeterCheckpoint.groupBy({
+      by: ["organizationId"],
+      orderBy: { organizationId: "asc" },
+      ...(after === undefined ? {} : { where: { organizationId: { gt: after } } }),
+      ...(limit === undefined ? {} : { take: limit + 1 }),
+    });
+    const ids = rows.map((row) => row.organizationId);
+    if (limit === undefined || ids.length <= limit) return { ids, next: null };
+    const page = ids.slice(0, limit);
+    return { ids: page, next: page.at(-1) ?? null };
+  }
+
+  async findCheckpointsOfOrganization({
+    organizationId,
+  }: {
+    organizationId: string;
+  }): Promise<BillingCheckpointRow[]> {
+    const rows = await this.prisma.billingMeterCheckpoint.findMany({
+      where: { organizationId },
+      orderBy: [{ billingMonth: "asc" }, { meter: "asc" }],
+    });
+    return rows.map((row) => ({
+      organizationId: row.organizationId,
+      billingMonth: row.billingMonth,
+      meter: row.meter,
+      lastReportedTotal: row.lastReportedTotal,
+      pendingReportedTotal: row.pendingReportedTotal,
+      consecutiveFailures: row.consecutiveFailures,
+      lastCountedEventId: row.lastCountedEventId,
+      pendingSinceMs: row.pendingSince?.getTime() ?? null,
+    }));
   }
 
   async writeIntent(params: {

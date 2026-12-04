@@ -1,6 +1,19 @@
+/** @see enterprise/modules/billing/specs/billing.feature */
 import type { HandledError } from "@langwatch/handled-error";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { ZodError } from "zod";
+
+const { loggedError } = vi.hoisted(() => ({ loggedError: vi.fn() }));
+
+vi.mock("@langwatch/observability", () => ({
+  createLogger: () => ({
+    error: loggedError,
+    warn: vi.fn(),
+    debug: vi.fn(),
+    info: vi.fn(),
+    trace: vi.fn(),
+  }),
+}));
 
 import { HttpStripeMetersChannel } from "../channels/http/http.stripe-meters.channel.ts";
 import { StripeUsageReportingService } from "../services/usage-reporting.service.ts";
@@ -207,6 +220,53 @@ describe("usageReportingService", () => {
             error: "No such meter",
           },
         ]);
+      });
+
+      /** @scenario "A refusal naming the event in unknown words raises an alert and is not counted as sent" */
+      it("raises no alert when the refusal does not name the event", async () => {
+        loggedError.mockClear();
+        stripe.billing.meterEvents.create.mockRejectedValue(
+          makeStripeError({
+            type: "StripeInvalidRequestError",
+            rawType: "invalid_request_error",
+            message: "No such meter",
+          }),
+        );
+
+        await service.reportUsageDelta({
+          stripeCustomerId: "cus_abc123",
+          organizationId: "org_1",
+          events: [makeEvent()],
+        });
+
+        expect(loggedError).not.toHaveBeenCalled();
+      });
+    });
+
+    describe("when Stripe refuses naming the event's identifier in words billing does not know", () => {
+      /** @scenario "A refusal naming the event in unknown words raises an alert and is not counted as sent" */
+      it("does not count it as sent and raises an alert naming the identifier", async () => {
+        loggedError.mockClear();
+        const identifier = "org_1:langwatch_billable_events:2026-02-19:d100";
+        stripe.billing.meterEvents.create.mockRejectedValue(
+          makeStripeError({
+            type: "StripeInvalidRequestError",
+            rawType: "invalid_request_error",
+            message: `A meter event with identifier ${identifier} was already received.`,
+          }),
+        );
+
+        const results = await service.reportUsageDelta({
+          stripeCustomerId: "cus_abc123",
+          organizationId: "org_1",
+          events: [makeEvent()],
+        });
+
+        expect(results[0]).toMatchObject({ identifier, reported: false, valueSent: 0 });
+        expect(loggedError).toHaveBeenCalledWith(
+          expect.objectContaining({ identifier }),
+          expect.stringContaining("before the range is sent again"),
+        );
       });
     });
 

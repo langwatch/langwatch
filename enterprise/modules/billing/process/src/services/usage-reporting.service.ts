@@ -136,6 +136,14 @@ export class StripeUsageReportingService implements UsageReportingService {
       return { identifier, reported: true, valueSent: value };
     } catch (error) {
       if (isStripeInvalidRequestError(error)) {
+        // A refusal naming this event that the channel did not take as a repeat
+        // may be Stripe's repeat answer in new words.
+        if (error.message.includes(identifier)) {
+          logger.error(
+            { organizationId, identifier, valueSent: value, error: error.message },
+            "[billing] Stripe refused a meter event naming its own identifier in words billing does not recognise; check whether it is a repeat before the range is sent again",
+          );
+        }
         logger.warn(
           {
             organizationId,

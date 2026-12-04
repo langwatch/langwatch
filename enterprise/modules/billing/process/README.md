@@ -6,7 +6,7 @@ The server half of [billing](../README.md). Billing: subscriptions, invoices and
 
 ## Installation
 
-`defineProcessModule("billing").withRepositories(billingRepositories).withChannels(billingChannels).withApi(BillingModule).withTransports(connectedBillingTrpcTransport, billingStripeWebhookRest, currencyTrpcTransport, subscriptionTrpcTransport).withEventing(connectedBillingEventing).withEventing(billingReportingEventing).withEventing(billingLifecycleEventing).withEventing(seatLineRepairEventing).withEventing(billingFixedNoticeEventing).withEventing(paymentRecoveryEventing).withMigrations(…).withTasks(…)`, `src/billing.module.ts:47`.
+`defineProcessModule("billing").withRepositories(billingRepositories).withChannels(billingChannels).withApi(BillingModule).withTransports(connectedBillingTrpcTransport, billingStripeWebhookRest, currencyTrpcTransport, subscriptionTrpcTransport).withEventing(connectedBillingEventing).withEventing(billingReportingEventing).withEventing(billingLifecycleEventing).withEventing(seatLineRepairEventing).withEventing(billingFixedNoticeEventing).withEventing(paymentRecoveryEventing).withMigrations(…).withTasks(…)`, `src/billing.module.ts:53`.
 
 Installed by api, worker, tasks, from each app's generated module list (`pnpm generate:modules`).
 
@@ -538,11 +538,12 @@ Declared at `src/eventing/seat-line-repair.pipeline.ts:40`.
 
 Run by the tasks process, before serve.
 
-| Task                        | Class                              | Declared at                                      |
-| --------------------------- | ---------------------------------- | ------------------------------------------------ |
-| `tiered-free-to-seat-event` | `TieredFreeToSeatEventMigrateTask` | `src/tasks/tiered-free-to-seat-event.task.ts:79` |
-| `customer-io-plan-resync`   | `CustomerIoPlanResyncTask`         | `src/tasks/customer-io-plan-resync.task.ts:79`   |
-| `stripe-prices-sync`        | `StripePricesSyncTask`             | `src/tasks/stripe-prices-sync.task.ts:475`       |
+| Task                          | Class                              | Declared at                                         |
+| ----------------------------- | ---------------------------------- | --------------------------------------------------- |
+| `tiered-free-to-seat-event`   | `TieredFreeToSeatEventMigrateTask` | `src/tasks/tiered-free-to-seat-event.task.ts:79`    |
+| `customer-io-plan-resync`     | `CustomerIoPlanResyncTask`         | `src/tasks/customer-io-plan-resync.task.ts:79`      |
+| `stripe-prices-sync`          | `StripePricesSyncTask`             | `src/tasks/stripe-prices-sync.task.ts:475`          |
+| `meter-reconciliation-report` | `MeterReconciliationReportTask`    | `src/tasks/meter-reconciliation-report.task.ts:322` |
 
 ## Configuration
 
@@ -569,6 +570,7 @@ Run by the tasks process, before serve.
 
 ## Hand-run tasks
 
-| Task                      | When and how                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
-| ------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `customer-io-plan-resync` | Run after the rollout and after the deploy's member replay steps (`nurturing:replay-organization-members`, `nurturing:replay-auth-members`) are done: if it runs first, it identifies no member without a member-copy row (the org's group call still carries the plan), so the wrong order sends nothing wrong. To repair it, after the replay, re-run the resync; skipped members otherwise get no plan until the next live fact; dry run unless `--execute`; running it against production needs the owner's go. |
+| Task                          | When and how                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
+| ----------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `customer-io-plan-resync`     | Run after the rollout and after the deploy's member replay steps (`nurturing:replay-organization-members`, `nurturing:replay-auth-members`) are done: if it runs first, it identifies no member without a member-copy row (the org's group call still carries the plan), so the wrong order sends nothing wrong. To repair it, after the replay, re-run the resync; skipped members otherwise get no plan until the next live fact; dry run unless `--execute`; running it against production needs the owner's go. |
+| `meter-reconciliation-report` | Read-only, run by hand: lists each organization's meter where Stripe's total is above billing's recorded total. Compares every month an organization was reported for at once, since Stripe dates a month's late sends in the next. A send in flight or a Stripe customer shared by two organizations is listed to recheck. `--organization <id>` checks one. Needs the live `STRIPE_SECRET_KEY` and `NODE_ENV=production`; writes nothing to Stripe or the database.                                               |

@@ -186,8 +186,17 @@ Feature: Enterprise billing compatibility
     Then each tier records the event with its name, customer, value, identifier and timestamp
     And each tier answers each meter with its event name and status, a page at a time
     And each tier answers that customer's summarised values for the window and none for another customer
-    And each tier answers a second event with the same identifier as already recorded, keeping one, as Stripe refuses it by message with no code
+    And each tier answers a second event with the same identifier as already recorded, keeping one, as Stripe refuses it by message with no code, naming that identifier
+    And a refusal naming another event's identifier is raised, not taken as a repeat
     And each tier passes a refused meter event through as the provider's own error
+
+  @unit
+  Scenario: A refusal naming the event in unknown words raises an alert and is not counted as sent
+    Given Stripe refuses a meter event with a message that names its identifier but is not Stripe's known repeat answer
+    When usage reporting sends the event
+    Then the event is not counted as sent
+    And billing logs an error naming the identifier, asking for a check before the range is sent again
+    And a refusal that does not name the event raises no such alert
 
   # Round 37 D3 (Alex, 2026-10-08): billing records the audit fact; audit-log writes the row.
   @unit
@@ -486,3 +495,15 @@ Feature: Enterprise billing compatibility
     Given two organizations with subscriptions created in October and in November
     When the subscriptions created in November are read
     Then both organizations' November subscriptions are answered and no October one
+
+  # Read-only operator report: Stripe's summaries cannot tell months apart, so each organization's
+  # meter is compared over every month it was reported for.
+  @unit
+  Scenario: The meter reconciliation report lists meters where Stripe holds more than billing recorded, and changes nothing
+    Given organizations with checkpoints on Stripe meters, and Stripe's summaries of each customer's usage
+    When the meter reconciliation report runs
+    Then a meter where Stripe's total is above billing's recorded total is listed with both totals and the difference, in the meter's own unit
+    And a meter where Stripe's total equals billing's recorded total is not listed
+    And a meter with a send still in flight is listed to recheck, naming the pending month
+    And an organization with no Stripe customer is skipped and counted
+    And no checkpoint is written and nothing is sent to Stripe
