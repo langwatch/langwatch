@@ -8,6 +8,7 @@ import { createLogger } from "@langwatch/observability";
 import {
   PrismaConfigService,
   PrismaConnectionService,
+  PrismaShutdownService,
   PrismaTenancyGuardService,
 } from "@langwatch/prisma-client";
 import { Temporal } from "@langwatch/time";
@@ -44,10 +45,13 @@ describe.skipIf(!DB_URL)("PrismaSignUpAttemptRepository", () => {
   });
 
   afterAll(async () => {
-    await connection.client.signUpAttempt.deleteMany({
-      where: { screeningId: { startsWith: `screening_${namespace}_` } },
-    });
-    await connection.client.$disconnect();
+    try {
+      await connection.client.signUpAttempt.deleteMany({
+        where: { screeningId: { startsWith: `screening_${namespace}_` } },
+      });
+    } finally {
+      await PrismaShutdownService.create().shutdown(connection);
+    }
   });
 
   /** @scenario "A repeat screening within 30 minutes reuses the verdict and records nothing new" */
