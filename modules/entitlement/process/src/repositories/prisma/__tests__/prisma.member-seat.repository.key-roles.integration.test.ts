@@ -118,16 +118,19 @@ describe.skipIf(!DB_URL)("PrismaMemberSeatRepository beside 20,000 API key roles
   }, 120_000);
 
   afterAll(async () => {
-    await cleanupTestRows(prisma, [
-      ["roleBinding", { organizationId }],
-      ["organizationInvite", { organizationId }],
-      ["customRole", { organizationId }],
-      ["team", { organizationId }],
-      ["organizationUser", { organizationId }],
-      ["organization", { id: organizationId }],
-      ["user", { id: { in: userIds } }],
-    ]);
-    await prisma.$disconnect();
+    try {
+      await cleanupTestRows(prisma, [
+        ["roleBinding", { organizationId }],
+        ["organizationInvite", { organizationId }],
+        ["customRole", { organizationId }],
+        ["team", { organizationId }],
+        ["organizationUser", { organizationId }],
+        ["organization", { id: organizationId }],
+        ["user", { id: { in: userIds } }],
+      ]);
+    } finally {
+      await prisma.$disconnect();
+    }
   });
 
   /** @scenario "Seat reads load only the custom roles members and invitations reference" */

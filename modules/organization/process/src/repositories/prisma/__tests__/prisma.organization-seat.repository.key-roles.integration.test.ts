@@ -154,16 +154,19 @@ describe.skipIf(!DB_URL)("organization's seat reads beside 40,000 API key roles"
   }, 120_000);
 
   afterAll(async () => {
-    await cleanupTestRows(prisma, [
-      ["roleBinding", { organizationId }],
-      ["organizationInvite", { organizationId }],
-      ["customRole", { organizationId }],
-      ["team", { organizationId }],
-      ["organizationUser", { organizationId }],
-      ["organization", { id: organizationId }],
-      ["user", { id: { in: userIds } }],
-    ]);
-    await prisma.$disconnect();
+    try {
+      await cleanupTestRows(prisma, [
+        ["roleBinding", { organizationId }],
+        ["organizationInvite", { organizationId }],
+        ["customRole", { organizationId }],
+        ["team", { organizationId }],
+        ["organizationUser", { organizationId }],
+        ["organization", { id: organizationId }],
+        ["user", { id: { in: userIds } }],
+      ]);
+    } finally {
+      await prisma.$disconnect();
+    }
   });
 
   /** The custom role rows one read loaded. */
