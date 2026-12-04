@@ -20,7 +20,7 @@ func validateVertexServiceAccountKey(raw string) error {
 	}
 	var key struct {
 		Type      string          `json:"type"`
-		TokenURI  string          `json:"token_uri"`
+		TokenURI  json.RawMessage `json:"token_uri"`
 		Installed json.RawMessage `json:"installed"`
 		Web       json.RawMessage `json:"web"`
 	}
@@ -30,8 +30,14 @@ func validateVertexServiceAccountKey(raw string) error {
 	if key.Type != "service_account" || key.Installed != nil || key.Web != nil {
 		return errors.New(`vertex credentials must be a service account key ("type": "service_account")`)
 	}
-	if key.TokenURI != "" && !googleTokenURIs[key.TokenURI] {
+	if key.TokenURI != nil && !isGoogleTokenURI(key.TokenURI) {
 		return errors.New("vertex service account key must use Google's token endpoint")
 	}
 	return nil
+}
+
+// isGoogleTokenURI reports whether a token_uri that is present names a Google endpoint.
+func isGoogleTokenURI(raw json.RawMessage) bool {
+	var uri string
+	return json.Unmarshal(raw, &uri) == nil && googleTokenURIs[uri]
 }

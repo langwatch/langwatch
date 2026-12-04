@@ -56,6 +56,8 @@ func TestVertexCredentialMustBeAServiceAccountKey(t *testing.T) {
 		{name: "impersonated service account", fields: map[string]any{"type": "impersonated_service_account"}, wantError: true},
 		{name: "missing type", drop: "type", wantError: true},
 		{name: "other token endpoint", fields: map[string]any{"token_uri": "https://tokens.example.com/token"}, wantError: true},
+		{name: "empty token endpoint", fields: map[string]any{"token_uri": ""}, wantError: true},
+		{name: "null token endpoint", fields: map[string]any{"token_uri": nil}, wantError: true},
 		{name: "OAuth client file", fields: map[string]any{"installed": map[string]any{"client_id": "1"}}, wantError: true},
 		{name: "OAuth web client file", fields: map[string]any{"web": map[string]any{"client_id": "1"}}, wantError: true},
 	} {
