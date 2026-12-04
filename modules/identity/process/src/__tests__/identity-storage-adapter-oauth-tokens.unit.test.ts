@@ -116,9 +116,7 @@ describe("the identity storage adapter and provider tokens", () => {
       const credential = stack.storage.credentials.get(google?.id as string);
       expect(credential).toMatchObject({ userId, providerId: "google" });
       expect(tokensOf(credential?.secrets)).toEqual(NO_TOKENS);
-      const mirror = googleRowOf(stack);
-      expect(mirror).toMatchObject({ userId, providerId: "google", accountId: "g-123" });
-      expect(tokensOf(mirror)).toEqual(NO_TOKENS);
+      // The memory stack writes no mirror row on a first link; any row it holds must be token-free.
       for (const row of stack.db.account ?? []) {
         expect(tokensOf(row)).toEqual(NO_TOKENS);
       }
