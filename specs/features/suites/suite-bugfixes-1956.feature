@@ -37,10 +37,3 @@ Feature: Suite bugfixes - drawer navigation, table width, and quick run
     When the run fails with an error
     Then I see an error toast
     And the toast action opens the scenario run detail drawer for the failed run
-
-  @integration
-  Scenario: Run Again from the standalone run page stays on that page
-    Given I am viewing a run on the standalone run page at its set, batch and run address
-    When I click Run Again and the run completes
-    Then I remain on the standalone run page
-    And the page shows the new run

@@ -9,7 +9,7 @@ import {
   resolveEffectiveForListing,
 } from "../feature-flag-rules.ts";
 
-const FLAG = "release_ui_agent_testing_v2_enabled";
+const FLAG = "release_dashboards";
 
 describe("deriveRuleOutcome", () => {
   describe("when no rule matches", () => {
@@ -20,7 +20,6 @@ describe("deriveRuleOutcome", () => {
   });
 
   describe("when an organization-scoped rule matches the context", () => {
-    /** @scenario "A rule that names the organization lights up the main menu" */
     it("returns the rule's enabled value without consulting later rules", () => {
       const rules: FeatureFlagRules = [
         { match: { organizationId: "org_a" }, enabled: true },

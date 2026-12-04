@@ -98,8 +98,6 @@ interface ModelProviderServiceOptions {
   codexGatewayPing: ModelProviderCodexGatewayPing;
   secrets: Pick<SecretApi, "getValues">;
   ids: ModelProviderIdService;
-  /** The own-decision-model flag (ADR-182 decision 4). */
-  isOwnDecisionModelAllowed: OwnDecisionModelGate;
   /** The judge preview flag for the organization. */
   isJudgePreviewAllowed: OwnDecisionModelGate;
   /** Imports an OpenAI-compatible provider's listed models on save; absent imports nothing. */
@@ -216,7 +214,6 @@ export class ModelProviderService {
       scopes,
       findProviderForProject: (input) => this.query.findProviderForProject(input),
       findProviderForScope: (input) => this.query.findProviderForScope(input),
-      isOwnModelAllowed: this.options.isOwnDecisionModelAllowed,
       isJudgePreviewAllowed: this.options.isJudgePreviewAllowed,
     });
   }

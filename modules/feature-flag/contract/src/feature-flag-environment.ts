@@ -6,8 +6,8 @@
 
 /**
  * Auto-derived variable name: uppercase, dashes to underscores. So
- * `release_ui_ai_gateway_menu_enabled` becomes
- * `RELEASE_UI_AI_GATEWAY_MENU_ENABLED`.
+ * `release_ui_ai_governance_enabled` becomes
+ * `RELEASE_UI_AI_GOVERNANCE_ENABLED`.
  */
 export function deriveFeatureFlagEnvVarName(flagKey: string): string {
   return flagKey.toUpperCase().replace(/-/g, "_");

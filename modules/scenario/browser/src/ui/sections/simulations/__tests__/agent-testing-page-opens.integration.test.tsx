@@ -1,15 +1,11 @@
 /**
- * With the flag on, the Agent Testing address opens the real page: its header and its tabs.
+ * The Agent Testing address opens the real page: its header and its tabs.
  * @vitest-environment jsdom
  * @see specs/features/agent-testing/page-structure.feature
  */
 import { renderWithDesignSystem } from "@langwatch/design-system/testing";
 import { cleanup, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
-
-vi.mock("@langwatch/feature-flag-client", () => ({
-  useFeatureFlag: () => ({ enabled: true, isLoading: false }),
-}));
 
 vi.mock("@langwatch/browser-host/use-organization-team-project", () => ({
   useOrganizationTeamProject: () => ({
@@ -63,9 +59,9 @@ import AgentTestingRoute from "../agent-testing.screen.tsx";
 
 afterEach(cleanup);
 
-describe("the Agent Testing address with the release flag on", () => {
+describe("the Agent Testing address", () => {
   describe("when it is opened by a person who may read scenarios", () => {
-    /** @scenario "With the flag on the Agent Testing page opens" */
+    /** @scenario "The Agent Testing page opens" */
     it("shows the page with its header and its tabs", () => {
       renderWithDesignSystem(<AgentTestingRoute />);
 

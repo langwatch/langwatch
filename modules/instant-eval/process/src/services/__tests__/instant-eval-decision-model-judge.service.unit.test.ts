@@ -149,20 +149,4 @@ describe("InstantEvalDecisionModelJudgeService", () => {
       expect(ownCalls).toEqual([]);
     });
   });
-
-  describe("when the flag was switched off after the column was set", () => {
-    /** @scenario "With the flag off an own decision model is not run and not moved onto the billed model" */
-    it("skips as not configured and calls no classifier", async () => {
-      const { judge, hostedCalls } = harness({
-        kind: "own_unavailable",
-        model: "openai/decisions:gpt-6-luna",
-        reason: "not_enabled",
-      });
-
-      const judgement = await judge.classify(REQUEST);
-
-      expect(judgement.skippedReason).toBe("classifier_not_configured");
-      expect(hostedCalls).toEqual([]);
-    });
-  });
 });

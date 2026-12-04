@@ -203,12 +203,6 @@ Feature: Runs Page — Unified Navigation & URL Routing
     When I navigate to "/my-project/simulations/suites"
     Then I am redirected to "/my-project/simulations"
 
-  @integration @unimplemented
-  Scenario: Old individual run URL renders the standalone run page
-    When I navigate to "/my-project/simulations/python-examples/scenariobatch_abc/scenariorun_xyz"
-    Then the standalone run page shows "scenariorun_xyz"
-    And I am not redirected
-
   # ============================================================================
   # Save and Run Redirect
   # ============================================================================

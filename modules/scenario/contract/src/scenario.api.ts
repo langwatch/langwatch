@@ -466,7 +466,7 @@ export interface ScenarioApi {
   }): Promise<RunConfigurationEntryResponse[]>;
 
   // -- the platform's own links ----------------------------------------------
-  /** The platform's own address for one scenario or run, in the interface the project reads. */
+  /** The platform's own Agent Testing address for one scenario or run. */
   platformUrl(input: {
     projectId: string;
     projectSlug: string;

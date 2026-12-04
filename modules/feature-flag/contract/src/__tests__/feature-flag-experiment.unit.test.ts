@@ -55,11 +55,11 @@ function decide(overrides: {
 
 describe("findExperimentDefinitionViolations", () => {
   const good = {
-    key: "release_ui_agent_testing_v2_enabled",
+    key: "release_ui_comparison_leaderboard_enabled",
     scope: "PRODUCT" as const,
     experiment: EXPERIMENT,
   };
-  const browserVisibleKeys = ["release_ui_agent_testing_v2_enabled"];
+  const browserVisibleKeys = ["release_ui_comparison_leaderboard_enabled"];
 
   function check(definition: {
     key: string;
@@ -88,7 +88,7 @@ describe("findExperimentDefinitionViolations", () => {
     /** @scenario "A backend kill switch cannot be offered as a personal choice" */
     it("reports it, because a kill switch is not a personal choice", () => {
       expect(check({ ...good, scope: "SYSTEM" })).toEqual([
-        "release_ui_agent_testing_v2_enabled: an experiment must be a PRODUCT flag, not SYSTEM",
+        "release_ui_comparison_leaderboard_enabled: an experiment must be a PRODUCT flag, not SYSTEM",
       ]);
     });
   });
@@ -106,7 +106,7 @@ describe("findExperimentDefinitionViolations", () => {
     /** @scenario "An experiment with no customer-facing copy is refused" */
     it("reports it", () => {
       expect(check({ ...good, experiment: { ...EXPERIMENT, title: "   ", summary: "" } })).toEqual([
-        "release_ui_agent_testing_v2_enabled: an experiment needs a title and a summary",
+        "release_ui_comparison_leaderboard_enabled: an experiment needs a title and a summary",
       ]);
     });
   });
@@ -115,7 +115,7 @@ describe("findExperimentDefinitionViolations", () => {
     /** @scenario "A pre-authentication experiment must be on the public allowlist" */
     it("reports it", () => {
       expect(check({ ...good, experiment: PUBLIC_EXPERIMENT })).toEqual([
-        "release_ui_agent_testing_v2_enabled: a publicAnonymous experiment must be listed in PUBLIC_ANONYMOUS_FEATURE_FLAGS",
+        "release_ui_comparison_leaderboard_enabled: a publicAnonymous experiment must be listed in PUBLIC_ANONYMOUS_FEATURE_FLAGS",
       ]);
     });
   });
@@ -124,15 +124,12 @@ describe("findExperimentDefinitionViolations", () => {
     /** @scenario "Catalogue versions must strictly increase" */
     it("reports the one that does not advance the watermark", () => {
       const violations = findExperimentDefinitionViolations({
-        definitions: [good, { ...good, key: "release_ui_ai_gateway_menu_enabled" }],
-        browserVisibleKeys: [
-          "release_ui_agent_testing_v2_enabled",
-          "release_ui_ai_gateway_menu_enabled",
-        ],
+        definitions: [good, { ...good, key: "release_dashboards" }],
+        browserVisibleKeys: ["release_ui_comparison_leaderboard_enabled", "release_dashboards"],
       });
 
       expect(violations).toEqual([
-        "release_ui_ai_gateway_menu_enabled: catalogueVersion must be greater than every earlier experiment (saw 1 after 1)",
+        "release_dashboards: catalogueVersion must be greater than every earlier experiment (saw 1 after 1)",
       ]);
     });
   });
@@ -140,7 +137,7 @@ describe("findExperimentDefinitionViolations", () => {
   describe("given a catalogue version that cannot order anything", () => {
     it.each([0, -1, 1.5])("reports %s", (catalogueVersion) => {
       expect(check({ ...good, experiment: { ...EXPERIMENT, catalogueVersion } })).toEqual([
-        "release_ui_agent_testing_v2_enabled: catalogueVersion must be a positive integer",
+        "release_ui_comparison_leaderboard_enabled: catalogueVersion must be a positive integer",
       ]);
     });
   });
@@ -160,7 +157,7 @@ describe("findExperimentDefinitionViolations", () => {
       });
 
       expect(violations).toEqual([
-        "release_ui_agent_testing_v2_enabled: an experiment must be a PRODUCT flag, not SYSTEM",
+        "release_ui_comparison_leaderboard_enabled: an experiment must be a PRODUCT flag, not SYSTEM",
         "release_unlisted: an experiment must be listed in FRONTEND_FEATURE_FLAGS",
       ]);
     });

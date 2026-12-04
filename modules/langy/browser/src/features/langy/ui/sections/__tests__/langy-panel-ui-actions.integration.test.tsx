@@ -1,13 +1,13 @@
 /**
  * Agent-driven page control, at the panel: a `ui` entry on the live turn stream reaches the
- * page's own handler through a claim, and the rollout flag is what closes that channel.
+ * page's own handler through a claim.
  * @vitest-environment jsdom
  * @see specs/langy/langy-ui-actions.feature
  */
 import { DesignSystemProvider } from "@langwatch/design-system/provider";
 import { act, cleanup, render, waitFor } from "@testing-library/react";
 import type { ChatTransport, UIMessage } from "ai";
-import { type ReactNode, useSyncExternalStore } from "react";
+import type { ReactNode } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { z } from "zod";
 
@@ -187,34 +187,9 @@ import { LangySidecar } from "../langy-panel.tsx";
 
 const PROJECT_ID = "project-demo";
 
-// The panel reads two flags: the peek dock and the UI-action channel. This
-// double answers per key so a test can close the channel and leave the rest of
-// the panel as it was.
-const flagsRef = {
-  current: { release_langy_ui_actions: true } as Record<string, boolean>,
-  version: 0,
-  listeners: new Set<() => void>(),
-};
-
-function setFlags(flags: Record<string, boolean>) {
-  flagsRef.current = flags;
-  flagsRef.version += 1;
-  flagsRef.listeners.forEach((listener) => listener());
-}
-
-// Subscribes, so a flag flipped mid-turn reaches the compiled panel.
+// The panel still reads the peek dock flag; it stays off here.
 vi.mock("@langwatch/feature-flag-client", () => ({
-  useFeatureFlag: ({ name: flag }: { name: string }) => {
-    "use no memo";
-    useSyncExternalStore(
-      (listener) => {
-        flagsRef.listeners.add(listener);
-        return () => void flagsRef.listeners.delete(listener);
-      },
-      () => flagsRef.version,
-    );
-    return { enabled: flagsRef.current[flag] ?? false, isLoading: false };
-  },
+  useFeatureFlag: () => ({ enabled: false, isLoading: false }),
 }));
 
 class FakeLangyHost extends LangyHostApi {
@@ -306,7 +281,6 @@ const UI_ENTRY = {
 };
 
 beforeEach(() => {
-  setFlags({ release_langy_ui_actions: true });
   chatRef.messages = [];
   chatRef.status = "ready";
   chatRef.sendMessage.mockReset();
@@ -370,33 +344,6 @@ describe("Feature: Langy drives the open page through typed UI actions", () => {
             actionId: "action-1",
           });
           await waitFor(() => expect(run).toHaveBeenCalledTimes(1));
-        });
-      });
-    });
-  });
-
-  describe("given page control is switched off by its rollout flag", () => {
-    describe("given page control was switched off before the action arrived", () => {
-      describe("when the action arrives on the turn's stream", () => {
-        /** @scenario "With page control rolled back, the open page ignores dispatched actions" */
-        it("never claims the action, and the page's handler never runs", async () => {
-          await startTurn();
-
-          // The flag flips mid-turn: the panel is already mounted and the
-          // transport is memoised, so this is the case the ref exists for.
-          act(() => setFlags({ release_langy_ui_actions: false }));
-
-          act(() => {
-            latestOnData()(UI_ENTRY);
-          });
-          // Let anything the dispatch would have started settle first.
-          await act(async () => {
-            await Promise.resolve();
-          });
-
-          expect(claimUiAction).not.toHaveBeenCalled();
-          expect(completeUiAction).not.toHaveBeenCalled();
-          expect(run).not.toHaveBeenCalled();
         });
       });
     });

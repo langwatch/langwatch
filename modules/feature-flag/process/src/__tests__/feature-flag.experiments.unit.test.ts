@@ -13,8 +13,8 @@ import { beforeEach, describe, expect, it } from "vitest";
 
 import { createFeatureFlagTestService } from "../app/__tests__/feature-flag.fixture.ts";
 
-const FLAG = "release_ui_agent_testing_v2_enabled";
-const NOT_AN_EXPERIMENT = "release_ui_ai_gateway_menu_enabled";
+const FLAG = "release_ui_comparison_leaderboard_enabled";
+const NOT_AN_EXPERIMENT = "release_dashboards";
 const USER_ID = "user_1";
 const PROJECT_ID = "project_1";
 const ORGANIZATION_ID = "org_1";

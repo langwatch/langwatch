@@ -868,7 +868,7 @@ export const uiRouteTable: readonly UiRouteDescriptor[] = [
             page: "pages/[project]/experiments/[experiment]",
           },
 
-          // Agent Testing (catch-all, behind release_ui_agent_testing_v2_enabled)
+          // Agent Testing (catch-all)
           {
             path: "/:project/agent-testing",
             page: "pages/[project]/agent-testing/[[...path]]",
@@ -878,7 +878,7 @@ export const uiRouteTable: readonly UiRouteDescriptor[] = [
             page: "pages/[project]/agent-testing/[[...path]]",
           },
 
-          // Simulations (catch-all)
+          // Simulations: saved addresses, sent on to Agent Testing
           {
             path: "/:project/simulations/scenarios",
             page: "pages/[project]/simulations/scenarios/index",

@@ -74,7 +74,6 @@ function filteredFor({
           ...(dashboards ? ["analytics:view"] : []),
         ],
         flags: {
-          release_ui_ai_gateway_menu_enabled: reachable.gateway ? ON : OFF,
           release_ui_ai_governance_enabled: ON,
           release_ui_governance_billed_cost_enabled: OFF,
           release_dashboards: dashboards ? ON : OFF,

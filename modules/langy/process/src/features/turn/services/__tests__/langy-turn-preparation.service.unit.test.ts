@@ -77,7 +77,6 @@ function makeFixture(over: LangyTurnDepsOverrides = {}) {
       revoke: vi.fn(async () => undefined),
     },
     context: { render: vi.fn(() => null) },
-    uiActionSurface: { resolve: vi.fn(async () => true) },
     skillGates: { resolveDisabled: vi.fn(async () => []) },
     metrics: { count: vi.fn() },
     admission: {
@@ -143,10 +142,9 @@ describe("LangyTurnService.startConversationTurn ui-action surface", () => {
       pageContext: [{ kind: "experiment" as const, ref: "my-exp", label: "my-exp" }],
     } as StartConversationTurnInput["turnContext"];
 
-    const promptFor = async (isSurfaceOpen: boolean) => {
+    const promptFor = async () => {
       const fixture = makeFixture({
         context: { render: renderLangyTurnContext },
-        uiActionSurface: { resolve: vi.fn(async () => isSurfaceOpen) },
       });
       await LangyTurnService.create(fixture.deps).startConversationTurn({
         ...input,
@@ -157,39 +155,8 @@ describe("LangyTurnService.startConversationTurn ui-action surface", () => {
       return dispatched?.prompt;
     };
 
-    it("offers the UI-action commands while the surface is open", async () => {
-      expect(await promptFor(true)).toContain("langwatch ui actions");
-    });
-
-    /** @scenario With page control rolled back, the agent is never offered the ui commands */
-    it("stays quiet about them while the surface is closed", async () => {
-      // The dispatch route answers a dark 404 with the flag off, so naming the
-      // commands would send the agent to a path that looks undeployed.
-      const prompt = await promptFor(false);
-      expect(prompt).not.toContain("langwatch ui actions");
-      // The rest of the screen context still travels.
-      expect(prompt).toContain("my-exp");
-    });
-
-    /** @scenario A flag-store blip must not stop the turn, and must not advertise a surface it could not confirm */
-    it("starts the turn with the channel closed when the flag store fails", async () => {
-      const fixture = makeFixture({
-        context: { render: renderLangyTurnContext },
-        uiActionSurface: {
-          resolve: vi.fn(async () => {
-            throw new Error("flag store unavailable");
-          }),
-        },
-      });
-
-      await LangyTurnService.create(fixture.deps).startConversationTurn({
-        ...input,
-        turnContext: experimentContext,
-      });
-
-      const dispatched = fixture.dispatch.mock.calls[0]?.[0];
-      expect(dispatched?.prompt).not.toContain("langwatch ui actions");
-      expect(dispatched?.prompt).toContain("my-exp");
+    it("offers the UI-action commands", async () => {
+      expect(await promptFor()).toContain("langwatch ui actions");
     });
   });
 });

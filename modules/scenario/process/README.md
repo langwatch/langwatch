@@ -486,7 +486,7 @@ getRunConfigurations(input: { projectId: string; startDate?: number; endDate?: n
 
 #### `platformUrl`
 
-The platform's own address for one scenario or run, in the interface the project reads.
+The platform's own Agent Testing address for one scenario or run.
 
 ```typescript
 platformUrl(input: { projectId: string; projectSlug: string; resource: { scenarioId: string } | { scenarioRunId: string }; }): Promise<string>;

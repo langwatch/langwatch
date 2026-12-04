@@ -48,7 +48,6 @@ export function langyTurnDeps(over: LangyTurnDepsOverrides = {}): LangyTurnServi
     perDayPrCap: over.perDayPrCap ?? 0,
     sessionKeys: createApiFixture(over.sessionKeys, "sessionKeys"),
     context: createApiFixture(over.context, "context"),
-    uiActionSurface: createApiFixture(over.uiActionSurface, "uiActionSurface"),
     skillGates: createApiFixture(
       over.skillGates ?? { resolveDisabled: async () => [] },
       "skillGates",

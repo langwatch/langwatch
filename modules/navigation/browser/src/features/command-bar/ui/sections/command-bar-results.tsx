@@ -3,7 +3,7 @@ import { Box, HStack, Spinner, Text, VStack } from "@langwatch/design-system/pri
 import { forwardRef, useMemo } from "react";
 
 import type { FilteredProject } from "../../../../behavior/use-filtered-projects.ts";
-import { useTopLevelNavigationCommands } from "../../behavior/use-command-feature-flags.ts";
+import { useTopLevelNavigationCommands } from "../../behavior/use-top-level-navigation-commands.ts";
 import { COMMAND_BAR_MAX_HEIGHT } from "../../model/command-bar-constants.ts";
 import type { Command, RecentItem, SearchResult } from "../../model/command-bar-types.ts";
 import type { ListItem } from "../../model/command-icon-info.ts";

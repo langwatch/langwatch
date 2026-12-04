@@ -539,11 +539,6 @@ export class ModelProviderModule implements ModelProviderApi {
             connectionRateLimiter: infrastructure.connectionRateLimiter,
           })
         : undefined,
-      isOwnDecisionModelAllowed: ({ organizationId }) =>
-        dependencies.featureFlags.isEnabled("release_instant_evals_own_decision_model", {
-          kind: "organization",
-          organizationId,
-        }),
       // Off by default on a self-hosted install; a run there is refused whatever the flag says.
       isJudgePreviewAllowed: ({ organizationId }) =>
         dependencies.featureFlags.isEnabled("release_langwatch_judge_preview", {

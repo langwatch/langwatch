@@ -193,13 +193,6 @@ export const FEATURE_FLAGS = [
       "Keeps every trace-linked Instant Evals result in eval_results and recalls it before judging (ADR-189): a quick eval(), a run or a dashboard widget asking the same question of the same trace text with the same judge reuses the stored verdict instead of paying for a new judge call. Off by default; enable per project or organization via a targeting rule. Off, nothing reads or writes eval_results and every judgement is made as today. The usage report counts judged results only for organizations with it on.",
   },
   {
-    key: "release_instant_evals_own_decision_model",
-    scope: "PRODUCT",
-    defaultValue: true,
-    description:
-      "Lets an organization run Instant Evals on its own decision model and key, picked in the Instant Evals column of Default models (ADR-182). On by default; switch it off fleet-wide or per organization. A run on an own key is not metered by LangWatch and skips the free budget, but a gateway budget set to block still applies. Off, the column offers LangWatch Instant (preview) only, new picks of any other model are refused, and a project that already picked one skips its Instant Evals as not configured; it is never moved onto the billed LangWatch model.",
-  },
-  {
     key: "instant_evals_hosted_disabled",
     scope: "PRODUCT",
     defaultValue: false,
@@ -237,13 +230,6 @@ export const FEATURE_FLAGS = [
     selfHostedDefaultValue: true,
     description:
       "Gates the whole LangWatchQL surface: the Custom query workbench UI, the analytics.lwql tRPC endpoints and building widgets on a dashboard. Off by default on LangWatch Cloud, where targeting rules and the operator store roll it out. On by default on a self-hosted install; an operator switches it off per project or organization with a targeting rule. An install whose LangWatchQL backend is not provisioned refuses each query by name (lwql_not_provisioned) instead of running it.",
-  },
-  {
-    key: "release_ui_ai_gateway_menu_enabled",
-    scope: "PRODUCT",
-    defaultValue: true,
-    description:
-      "Surfaces the AI Gateway menu in the project sidebar. On by default; operators can hide it per project with a targeting rule.",
   },
   {
     key: "release_ui_beta_annotations_trained_enabled",
@@ -300,7 +286,7 @@ export const FEATURE_FLAGS = [
     // enforces it).
     defaultValue: true,
     description:
-      "Gates the personal keys, admin oversight, RoutingPolicy, IngestionSource UI surfaces, the onboarding intent fork, and the org Primary use setting (ADR-038). On by default; switch off per org via the operator store (or deployment-wide via RELEASE_UI_AI_GOVERNANCE_ENABLED=0) to hide governance and refuse AI-tools device login. Distinct from release_ui_ai_gateway_menu_enabled: the gateway product ships on its own flag.",
+      "Gates the personal keys, admin oversight, RoutingPolicy, IngestionSource UI surfaces, the onboarding intent fork, and the org Primary use setting (ADR-038). On by default; switch off per org via the operator store (or deployment-wide via RELEASE_UI_AI_GOVERNANCE_ENABLED=0) to hide governance and refuse AI-tools device login.",
   },
   {
     key: "release_ui_governance_billed_cost_enabled",
@@ -356,15 +342,6 @@ export const FEATURE_FLAGS = [
       "Lets a project API key start and continue Langy turns over the public REST surface (spec: specs/langy/langy-api-key-turns.feature). Strictly narrower than release_langy_enabled and ANDed with it: this flag opens a new way in for an actor who already has Langy, and never grants Langy itself. Off = the REST surface 404s and only the browser can start a turn, which is the rollback position — turning it off cannot break the in-product assistant. Internal flag store only, so the /ops/feature-flags toggle is the one lever.",
   },
   {
-    key: "release_langy_ui_actions",
-    scope: "SYSTEM",
-    defaultValue: true,
-    envOverridable: false,
-    family: "Langy",
-    description:
-      "Lets the agent drive the open page through typed UI actions (spec: specs/langy/langy-ui-actions.feature): `langwatch ui call` dispatches a manifest-validated action over the turn's live stream, the attached page claims and executes it, and the result returns to the agent in the same call. Off = the dispatch surface 404s like it was never deployed and the panel ignores `ui` stream entries; the rollback position loses live page control and nothing else. Managed only from the internal flag store (/ops/feature-flags).",
-  },
-  {
     key: "ops_agent_access_enabled",
     scope: "SYSTEM",
     defaultValue: false,
@@ -381,18 +358,11 @@ export const FEATURE_FLAGS = [
       "Opens the Dashboards area (/[project]/dashboards): the Agent Flight Deck and the member's own boards, as a product in the product switcher and saved-dashboards list (spec: modules/dashboard/specs/dashboards-v1.feature). With release_lwql_workbench also on, members build and edit widgets on boards. While it is on, Langy offers its dashboard-widgets skill instead of lwql-charts. Default off; while off the area answers not-found and the sidebar shows no entry. Legacy analytics is untouched either way. Force-enable in dev via FEATURE_FLAG_FORCE_ENABLE=release_dashboards.",
   },
   {
-    key: "release_dashboards_in_every_product",
-    scope: "PRODUCT",
-    defaultValue: true,
-    description:
-      'Shows the Dashboards section in the Gateway and Coding agents sidebars as well as in LLM Ops (spec: modules/navigation/specs/product-sidebars.feature). Those pages are about no project, so the section, titled "Dashboards", works in the project LLM Ops would open: it lists the boards pinned there, and its "+" and menus offer what the member\'s grants in that project allow. Needs release_dashboards and analytics:view in that project; with no project for LLM Ops to open there is no section. Governance shows no Dashboards section either way. Default on; while off only LLM Ops shows the Dashboards section. Turn it off from the operator store (/ops/feature-flags), or in dev with RELEASE_DASHBOARDS_IN_EVERY_PRODUCT=0.',
-  },
-  {
     key: "release_dashboards_organization_area",
     scope: "PRODUCT",
     defaultValue: false,
     description:
-      "Opens the organization-wide Dashboards area (ADR-002 in modules/dashboard; spec: modules/dashboard/specs/dashboards-organization-area.feature): the /dashboards library of every board the member may see, boards opened by id at /dashboards/<id>, the org-level templates and From LangWatch pages, and Dashboards in the product switcher and rail opening the library. Still needs release_dashboards; both are evaluated for the organization, and the area exists only while at least one of its projects has Dashboards on. With release_dashboards_in_every_product also on, each of those products' sidebars lists its own boards. Default off; while off /dashboards forwards to the member's project as before. Force-enable in dev via FEATURE_FLAG_FORCE_ENABLE=release_dashboards_organization_area.",
+      "Opens the organization-wide Dashboards area (ADR-002 in modules/dashboard; spec: modules/dashboard/specs/dashboards-organization-area.feature): the /dashboards library of every board the member may see, boards opened by id at /dashboards/<id>, the org-level templates and From LangWatch pages, and Dashboards in the product switcher and rail opening the library. Still needs release_dashboards; both are evaluated for the organization, and the area exists only while at least one of its projects has Dashboards on. Each of those products' sidebars lists its own boards. Default off; while off /dashboards forwards to the member's project as before. Force-enable in dev via FEATURE_FLAG_FORCE_ENABLE=release_dashboards_organization_area.",
   },
   {
     key: "release_insights",
@@ -430,13 +400,6 @@ export const FEATURE_FLAGS = [
     family: "Langy",
     description:
       "The code access card's share command names who asked with `--as <email>`, so a terminal signed in as someone else says so and offers to switch (spec: specs/langy/langy-code-access.feature). Turn on once the TypeScript SDK release that accepts `langwatch langy --as` is on npm: an older CLI refuses the unknown option. Off = the bare command. Force-enable in dev via FEATURE_FLAG_FORCE_ENABLE=release_ui_langy_share_command_names_asker.",
-  },
-  {
-    key: "release_ui_agent_testing_v2_enabled",
-    scope: "PRODUCT",
-    defaultValue: true,
-    description:
-      "Unlocks Agent Testing, the v2 interface for simulations (specs under specs/features/agent-testing/): one page with the scenarios and the results in tabs, test suites as folders of scenarios, run notes, scenario versions, and a wider run drawer that puts the results beside the conversation. Flag off leaves the Simulations pages and menu group exactly as they were; the flag only decides which interface renders, and the backend additions it uses are unflagged. Default on, so a self-hosted installation reads Agent Testing with no rule; a rule keeps a project or an organization on the Simulations pages. Every simulations address redirects to Agent Testing while the flag is on.",
   },
   // `join_requests` (D12, ADR-117) was here and is retired, as on main: the
   // lookup's own rules and the Access page setting are the only gates.

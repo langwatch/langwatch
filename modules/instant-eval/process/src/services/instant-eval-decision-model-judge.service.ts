@@ -8,7 +8,6 @@
 import {
   instantEvalOwnDecisionModelOf,
   instantEvalSkipped,
-  instantEvalUnavailableDecisionModelSkipOf,
   type InstantEvalJudgeApi,
   type InstantEvalJudgement,
 } from "@langwatch/instant-eval-judge-contract";
@@ -58,7 +57,7 @@ export class InstantEvalDecisionModelJudgeService implements InstantEvalJudgeCha
     if (resolved.kind === "langwatch") return this.options.hosted.classify(request, signal);
     if (resolved.kind === "own_unavailable") {
       // Never LangWatch's classifier in its place (ADR-182 decision 9).
-      return instantEvalSkipped(instantEvalUnavailableDecisionModelSkipOf(resolved));
+      return instantEvalSkipped("classifier_key_invalid");
     }
 
     return this.options.own.classify({

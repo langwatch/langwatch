@@ -7,15 +7,13 @@ import { releaseFlags, type Named } from "@langwatch/module";
 import { z } from "zod";
 
 export const FRONTEND_FEATURE_FLAGS = [
-  "release_ui_ai_gateway_menu_enabled",
   "release_ui_beta_annotations_trained_enabled",
   "release_voice_agents_enabled",
   // The Scenario Connector agent card and editor; runs check the same flag (ADR-194).
   "release_scenario_connector_steps",
   // Governance: gates personal-keys / admin oversight / RoutingPolicy /
   // IngestionSource UI. On by default (ADR-038 Decision 7); SaaS rollout
-  // and per-org kill switches are operator-store rules. Distinct from
-  // `release_ui_ai_gateway_menu_enabled` (its own flag).
+  // and per-org kill switches are operator-store rules.
   // Force off in dev: `RELEASE_UI_AI_GOVERNANCE_ENABLED=0`.
   "release_ui_ai_governance_enabled",
   // Composes ON TOP of `release_ui_ai_governance_enabled` to reveal the
@@ -23,9 +21,6 @@ export const FRONTEND_FEATURE_FLAGS = [
   // default; the section flag being off still hides both.
   "release_ui_governance_billed_cost_enabled",
   "release_langy_enabled",
-  // Gates the Optimize this prompt menu item alongside the UI-action channel
-  // it hands off to; the server-side dispatch checks the same flag.
-  "release_langy_ui_actions",
   // Langy's minimised state as an edge peek of the panel itself (spec:
   // specs/langy/langy-peek-dock.feature). Flag off = the classic corner
   // launcher orb. Swaps only the CLOSED-state affordance; opening, the
@@ -38,16 +33,8 @@ export const FRONTEND_FEATURE_FLAGS = [
   // (issue #5103, specs/experiments/comparison-leaderboard.feature). Off by
   // default — power-user surface, additive to the existing win-rate chart.
   "release_ui_comparison_leaderboard_enabled",
-  // The Agent Testing v2 interface: one page with Scenarios and Results
-  // tabs, test suites as folders, run notes, scenario versions, and the
-  // wide run drawer (specs/features/agent-testing/). Off by default and
-  // purely additive: the current Simulations pages and menu group are
-  // untouched while it is off, and the backend it calls is unflagged.
-  "release_ui_agent_testing_v2_enabled",
   // The Dashboards area, its sidebar entry and its saved-dashboards list.
   "release_dashboards",
-  // With release_dashboards, the sidebar's Dashboards section in Gateway and Coding agents too.
-  "release_dashboards_in_every_product",
   // With release_dashboards, the organization-wide area: the /dashboards library and its pages.
   "release_dashboards_organization_area",
   // The Insights inbox, its sidebar entry and the topbar bell.
@@ -62,8 +49,6 @@ export const FRONTEND_FEATURE_FLAGS = [
   "release_instant_evals",
   // Instant Evals results kept on their trace and recalled before judging (ADR-189).
   "release_instant_eval_results",
-  // The own decision models in the Instant Evals column of Default models (ADR-182).
-  "release_instant_evals_own_decision_model",
   // The judge picker names the hosted model LangWatch Evals (preview), the LangWatch Judge router
   // (ADR-190).
   "release_instant_evals_judge_router",

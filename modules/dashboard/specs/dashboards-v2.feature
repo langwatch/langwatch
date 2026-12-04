@@ -1069,8 +1069,8 @@ Feature: Dashboards v2 polish and bring-your-own-AI
     Then the page reads "This dashboard is not available" and "It was deleted, or the person who
       made it set its scope to Only me. If you need it, ask them to set it to Project."
     And it shows nothing of the board's name, description or widgets
-    # That text holds with Dashboards in every product off. With it on, the page reads "This
-    # dashboard was deleted or isn't shared with you." with "Back to Dashboards" (dashboards-organization-area.feature).
+    # That text is the original wording. The page now reads "This dashboard was deleted or isn't
+    # shared with you." with "Back to Dashboards" (dashboards-organization-area.feature).
 
   @unit @integration
   Scenario: AC184 View-only: a board the reader cannot edit offers no edit control

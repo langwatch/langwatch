@@ -13,7 +13,6 @@ import {
   actionCommands,
   createDashboardCommand,
   filterCommands,
-  filterCommandsByFeatureFlags,
   filterCommandsByProjectNavigation,
   navigationCommands,
   supportCommands,
@@ -21,11 +20,8 @@ import {
 } from "../model/command-catalogue.ts";
 import { getPageCommands } from "../model/command-page-commands.ts";
 import { withLlmOpsProductLabel } from "../model/product-commands.ts";
-import {
-  useCommandFeatureFlags,
-  useCommandProjectNavigation,
-} from "./use-command-feature-flags.ts";
 import { useProductCommands } from "./use-product-commands.ts";
+import { useCommandProjectNavigation } from "./use-top-level-navigation-commands.ts";
 
 export interface FilteredCommands {
   navigation: Command[];
@@ -110,7 +106,6 @@ export function useFilteredCommands({
 }): FilteredCommands {
   const host = useNavigationHost();
   const hasOpsAccess = host.opsAccess().hasAccess;
-  const commandFeatureFlags = useCommandFeatureFlags();
   const projectNavigation = useCommandProjectNavigation();
   const productCommands = useProductCommands();
   const analyticsEntry = useAnalyticsEntry();
@@ -134,16 +129,12 @@ export function useFilteredCommands({
       );
     return [
       ...withLlmOpsProductLabel(
-        filterCommandsByProjectNavigation({
-          commands: filterCommandsByFeatureFlags({ commands, flags: commandFeatureFlags }),
-          navigation: projectNavigation,
-        }),
+        filterCommandsByProjectNavigation({ commands, navigation: projectNavigation }),
       ),
       ...productCommands,
     ];
   }, [
     hasOpsAccess,
-    commandFeatureFlags,
     projectNavigation,
     productCommands,
     analyticsPath,

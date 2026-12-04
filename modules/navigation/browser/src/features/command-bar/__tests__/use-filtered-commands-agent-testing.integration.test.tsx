@@ -18,24 +18,12 @@ vi.mock("../../../behavior/navigation-api.ts", () => ({
   },
 }));
 
-function navigationIdsFor({
-  query,
-  agentTestingEnabled,
-}: {
-  query: string;
-  agentTestingEnabled: boolean;
-}): string[] {
+function navigationIdsFor({ query }: { query: string }): string[] {
   const wrapper = ({ children }: { children: ReactNode }) => (
     <WithStubNavigationHost
       readings={{
         project: { id: "project-1", slug: "demo", name: "Demo" },
         pathname: "/[project]",
-        flags: {
-          release_ui_agent_testing_v2_enabled: {
-            enabled: agentTestingEnabled,
-            isLoading: false,
-          },
-        },
       }}
     >
       {children}
@@ -55,36 +43,15 @@ beforeEach(() => {
   localStorage.clear();
 });
 
-describe("Quick Search and the Agent Testing release flag", () => {
-  describe("given the flag is on", () => {
-    describe("when a term reaches Quick Search", () => {
-      /** @scenario "Quick Search offers Agent Testing while the flag is on" */
-      it("offers Agent Testing and hides the Simulations entries it replaces", () => {
-        expect(navigationIdsFor({ query: "agent testing", agentTestingEnabled: true })).toContain(
-          "nav-agent-testing",
-        );
+describe("Quick Search and Agent Testing", () => {
+  describe("when a term reaches Quick Search", () => {
+    /** @scenario "Quick Search offers Agent Testing" */
+    it("offers Agent Testing and no Simulations entries", () => {
+      expect(navigationIdsFor({ query: "agent testing" })).toContain("nav-agent-testing");
 
-        const simulationIds = navigationIdsFor({
-          query: "simulation",
-          agentTestingEnabled: true,
-        });
-        expect(simulationIds).not.toContain("nav-simulations");
-        expect(simulationIds).not.toContain("nav-scenarios");
-      });
-    });
-  });
-
-  describe("given the flag is off", () => {
-    describe("when a term reaches Quick Search", () => {
-      /** @scenario "Quick Search keeps the Simulations entries while the flag is off" */
-      it("offers Simulations and hides Agent Testing", () => {
-        expect(navigationIdsFor({ query: "simulations", agentTestingEnabled: false })).toContain(
-          "nav-simulations",
-        );
-        expect(
-          navigationIdsFor({ query: "agent testing", agentTestingEnabled: false }),
-        ).not.toContain("nav-agent-testing");
-      });
+      const simulationIds = navigationIdsFor({ query: "simulation" });
+      expect(simulationIds).not.toContain("nav-simulations");
+      expect(simulationIds).not.toContain("nav-scenarios");
     });
   });
 });

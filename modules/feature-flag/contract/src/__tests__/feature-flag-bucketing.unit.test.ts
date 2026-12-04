@@ -12,7 +12,7 @@ import {
   isWithinRolloutPercentage,
 } from "../feature-flag-bucketing.ts";
 
-const FLAG = "release_ui_agent_testing_v2_enabled";
+const FLAG = "release_dashboards";
 const OTHER_FLAG = "release_ui_comparison_leaderboard_enabled";
 
 function subjects(count: number): string[] {
@@ -51,7 +51,7 @@ describe("bucketForSubject", () => {
     expect(BUCKET_COUNT).toBe(100);
     expect(
       ["user_1", "user_2", "user_3"].map((subject) => bucketForSubject({ flagKey: FLAG, subject })),
-    ).toEqual([8, 65, 46]);
+    ).toEqual([83, 2, 21]);
   });
 
   it("gives one subject different buckets under different flags", () => {
