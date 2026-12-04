@@ -109,18 +109,29 @@ describe("ORIGIN_AUTH_*", () => {
     });
   });
 
+  describe("when the header name is read", () => {
+    /** @scenario "An unusable header name refuses to boot" */
+    it.each(["bad header", "x:y", "a\u00e9"])("refuses %j", (name) => {
+      expect(() => parsed({ ORIGIN_AUTH_HEADER: name })).toThrow("ORIGIN_AUTH_HEADER");
+    });
+
+    it("keeps a valid mixed-case name", () => {
+      expect(parsed({ ORIGIN_AUTH_HEADER: "X-Edge-Proof" }).originHeader).toBe("X-Edge-Proof");
+    });
+  });
+
   describe("when the mode is not off and no secret is set", () => {
     /** @scenario "log or enforce with no secret is a configuration error" */
     it.each(["log", "enforce"] as const)("refuses %s naming both settings", (mode) => {
-      expect(() => originCheckOf({ originMode: mode, originHeader: "x", originExempt: [] }, undefined)).toThrow(
-        expect.objectContaining({ code: "config_refused" }),
-      );
+      expect(() =>
+        originCheckOf({ originMode: mode, originHeader: "x", originExempt: [] }, undefined),
+      ).toThrow(expect.objectContaining({ code: "config_refused" }));
     });
 
     it("accepts off without a secret", () => {
-      expect(originCheckOf({ originMode: "off", originHeader: "x", originExempt: [] }, undefined)).toBe(
-        undefined,
-      );
+      expect(
+        originCheckOf({ originMode: "off", originHeader: "x", originExempt: [] }, undefined),
+      ).toBe(undefined);
     });
   });
 });

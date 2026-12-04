@@ -36,6 +36,15 @@ Feature: An optional origin check header
       When a request from a public peer carries no header
       Then it is refused with 403
 
+  Rule: WebSocket upgrades pass the same check
+
+    @integration
+    Scenario: A WebSocket upgrade without the header is refused
+      Given the mode is enforce and the secret is set
+      When a WebSocket upgrade from a public peer carries no header
+      Then it is refused with 403 and the connection is closed
+      And in log mode the same upgrade is logged and allowed
+
   Rule: Exempt peers need no header
 
     @unit
@@ -66,6 +75,12 @@ Feature: An optional origin check header
       Given ORIGIN_AUTH_MODE is log or enforce and ORIGIN_AUTH_SECRET is not set
       When the process reads its configuration
       Then it refuses to start, naming both settings
+
+    @unit
+    Scenario: An unusable header name refuses to boot
+      Given ORIGIN_AUTH_HEADER holds a space or another character a header name cannot have
+      When the process reads its configuration
+      Then it refuses to start, naming ORIGIN_AUTH_HEADER
 
     @unit
     Scenario: An unreadable exempt entry refuses to boot

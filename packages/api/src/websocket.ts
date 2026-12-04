@@ -499,6 +499,7 @@ export class WebSocketHost extends ConnectUpgradeRouter {
   readonly #handlers = new Map<string, UpgradeHandler>();
   readonly #closers: (() => Promise<void>)[] = [];
   #door: RestIdentity | null = null;
+  #admits: ((request: IncomingMessage) => boolean) | null = null;
 
   static create(): WebSocketHost {
     return new WebSocketHost();
@@ -511,6 +512,13 @@ export class WebSocketHost extends ConnectUpgradeRouter {
   /** The door every doored protocol asks at upgrade; the api process opens it before mounting. */
   withDoor(door: Pick<ApiDoor, "identities">): this {
     this.#door = door.identities.project;
+
+    return this;
+  }
+
+  /** A check every upgrade passes before routing; one that fails is answered 403 and closed. */
+  guardUpgrades(admits: (request: IncomingMessage) => boolean): this {
+    this.#admits = admits;
 
     return this;
   }
@@ -543,6 +551,13 @@ export class WebSocketHost extends ConnectUpgradeRouter {
   }
 
   upgrade(request: IncomingMessage, socket: Duplex, head: Buffer): void {
+    if (this.#admits && !this.#admits(request)) {
+      socket.write("HTTP/1.1 403 Forbidden\r\nConnection: close\r\nContent-Length: 0\r\n\r\n");
+      socket.destroy();
+
+      return;
+    }
+
     const pathname = new URL(request.url ?? "/", "http://localhost").pathname;
     const handler = this.#handlers.get(pathname);
 

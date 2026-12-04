@@ -50,9 +50,12 @@ describe("OriginCheck", () => {
     });
 
     /** @scenario "A peer inside an exempt range is served without the header" */
-    it.each(["10.0.3.7", "::ffff:10.0.3.7"])("serves the exempt peer %s without the header", (peer) => {
-      expect(check("enforce").judge(request(peer))).toEqual({ verdict: "exempt", refuse: false });
-    });
+    it.each(["10.0.3.7", "::ffff:10.0.3.7"])(
+      "serves the exempt peer %s without the header",
+      (peer) => {
+        expect(check("enforce").judge(request(peer))).toEqual({ verdict: "exempt", refuse: false });
+      },
+    );
 
     /** @scenario "A forged forwarding header does not make a public peer exempt" */
     it("ignores forwarding headers when judging the peer", () => {

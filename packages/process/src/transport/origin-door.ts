@@ -1,26 +1,24 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
 
 import type { OriginCheck } from "@langwatch/api/policy";
-import { recordOriginCheck } from "@langwatch/observability/metrics";
-
 import type { Logger } from "@langwatch/observability";
+import { recordOriginCheck } from "@langwatch/observability/metrics";
 
 type Listener = (request: IncomingMessage, response: ServerResponse) => void | Promise<void>;
 
 /**
- * The origin check ahead of a listener, raw doors included: refused is 403 with no body, and
- * log mode counts, logs and serves. Neither header nor secret is logged. Spec:
- * specs/security/origin-check-header.feature
+ * Judges one incoming request (a plain request or a WebSocket upgrade) and says whether to let it
+ * through. Flagged ones are counted and logged, never with the header or secret. Absent when off.
+ * Spec: specs/security/origin-check-header.feature
  */
-export function originGuarded(options: {
+export function originAdmits(options: {
   check: OriginCheck | undefined;
   logger: Logger;
-  listener: Listener;
-}): Listener {
-  const { check, logger, listener } = options;
-  if (check === undefined || check.mode === "off") return listener;
+}): ((request: IncomingMessage) => boolean) | undefined {
+  const { check, logger } = options;
+  if (check === undefined || check.mode === "off") return void 0;
 
-  return (request, response) => {
+  return (request) => {
     const { verdict, refuse } = check.judge({
       socketAddress: request.socket?.remoteAddress,
       header: (name) => {
@@ -37,7 +35,21 @@ export function originGuarded(options: {
       );
     }
 
-    if (!refuse) return listener(request, response);
+    return !refuse;
+  };
+}
+
+/** The origin check ahead of a listener, raw doors included: refused is 403 with no body. */
+export function originGuarded(options: {
+  check: OriginCheck | undefined;
+  logger: Logger;
+  listener: Listener;
+}): Listener {
+  const admits = originAdmits(options);
+  if (admits === undefined) return options.listener;
+
+  return (request, response) => {
+    if (admits(request)) return options.listener(request, response);
 
     response.statusCode = 403;
     response.setHeader("content-length", "0");

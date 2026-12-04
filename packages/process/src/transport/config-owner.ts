@@ -22,6 +22,8 @@ const instanceAdminKey = {
 };
 
 const ORIGIN_HEADER = "x-langwatch-origin-auth";
+/** An HTTP field name: one or more token characters (RFC 9110 section 5.1). */
+const HTTP_FIELD_NAME = /^[!#$%&'*+\-.^_`|~0-9A-Za-z]+$/;
 
 export const apiOwner = {
   name: "http",
@@ -52,7 +54,14 @@ export const apiOwner = {
     trustCloudflare: c.env("TRUST_CLOUDFLARE_CLIENT_IP", environmentBooleanSchema.default(false)),
     /** Optional origin check (specs/security/origin-check-header.feature); off unless set. */
     originMode: c.env("ORIGIN_AUTH_MODE", z.enum(["off", "log", "enforce"]).default("off")),
-    originHeader: c.env("ORIGIN_AUTH_HEADER", z.string().trim().min(1).default(ORIGIN_HEADER)),
+    originHeader: c.env(
+      "ORIGIN_AUTH_HEADER",
+      z
+        .string()
+        .trim()
+        .regex(HTTP_FIELD_NAME, "not an HTTP header name (letters, digits and !#$%&'*+-.^_`|~)")
+        .default(ORIGIN_HEADER),
+    ),
     originExempt: c.env(
       "ORIGIN_AUTH_EXEMPT_ADDRESSES",
       z

@@ -65,7 +65,7 @@ import type { ExposedSurface } from "../process-supply.ts";
 import type { ApiUiBundle } from "./bundle-config.ts";
 import { docsCrossOrigin } from "./docs-cross-origin.ts";
 import { idempotencyReceiptsOn } from "./idempotency-receipts.ts";
-import { originGuarded } from "./origin-door.ts";
+import { originAdmits, originGuarded } from "./origin-door.ts";
 
 export type ApiSurfaceComposition = Readonly<{
   members: ProcessMemberSource;
@@ -264,6 +264,8 @@ class ApiSurface {
       );
     const listener = composition.doors.ahead(mux.route("/", page).handler);
     // A raw door (hosted MCP) answers ahead of the mux, so it reads the same resolved address.
+    const admits = originAdmits({ check: composition.originCheck, logger: composition.logger });
+    if (admits) composition.sockets.guardUpgrades(admits);
     const guarded = originGuarded({
       check: composition.originCheck,
       logger: composition.logger,
