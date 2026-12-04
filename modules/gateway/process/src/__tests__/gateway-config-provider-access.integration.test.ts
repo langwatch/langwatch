@@ -416,6 +416,40 @@ describe.skipIf(!databaseUrl)("gateway bundle provider access (real PG)", () => 
     });
   });
 
+  describe("when staff read a key's dispatch chain", () => {
+    /** @scenario "The gateway answers a key's dispatch chain from the same resolution its config ships" */
+    it("answers the bundle's provider order and the bundle's own exclusions", async () => {
+      const vk = await PrismaGatewayVirtualKeyRepository.create(prisma).findById({
+        id: VK_POLICY_ALLOWLIST_ID,
+        organizationId: ORG_ID,
+      });
+      const bundle = await materialiser().materialise(vk!);
+
+      const chain = await materialiser().dispatchChain(vk!);
+
+      expect(chain.chain.map((entry) => entry.modelProviderId)).toEqual(bundle.fallback.chain);
+      expect(chain.routingExcluded).toEqual(
+        bundle.routing_excluded_providers.map(({ id, type }) => ({
+          modelProviderId: id,
+          provider: type,
+        })),
+      );
+      expect(chain.accessExcluded).toEqual(
+        bundle.access_excluded_providers.map(({ id, type }) => ({
+          modelProviderId: id,
+          provider: type,
+        })),
+      );
+      expect(chain).toMatchObject({
+        virtualKeyId: VK_POLICY_ALLOWLIST_ID,
+        routingPolicyId: RP_ID,
+        routingPolicyName: `mat-rp-${suffix}`,
+        providersAllowed: [MP_ID, MP_POLICY_OMITTED_ID],
+      });
+      expect(JSON.stringify(chain)).not.toContain("sk-");
+    });
+  });
+
   describe("when the ClickHouse spend read does not answer", () => {
     const BUDGET_ID = `bdg-mat-slow-${suffix}`;
 

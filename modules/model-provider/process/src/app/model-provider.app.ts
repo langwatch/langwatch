@@ -73,6 +73,7 @@ import {
   modelProviderConfig,
   type ModelProviderServerConfig,
   type PlatformProviderEntry,
+  type ModelProviderOpsFacts,
   type ModelProviderUsageCount,
   type ModelProviderCustomKeys,
 } from "@langwatch/model-provider-contract";
@@ -852,6 +853,10 @@ export class ModelProviderModule implements ModelProviderApi {
 
   countUsage(input: { organizationIds: readonly string[] }): Promise<ModelProviderUsageCount> {
     return this.#modelProviders.countUsage(input);
+  }
+
+  findOpsFactsForOrganization(input: { organizationId: string }): Promise<ModelProviderOpsFacts[]> {
+    return this.#modelProviders.findOpsFactsForOrganization(input);
   }
 
   getCustomKeys(input: { modelProviderId: string }): Promise<ModelProviderCustomKeys> {

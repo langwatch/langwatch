@@ -13,6 +13,7 @@ import { StaffAccessFunctionReadsService } from "../staff-access-function-reads.
 import { StaffAccessLangyFunctionReadsService } from "../staff-access-langy-function-reads.service.ts";
 import { StaffAccessPeopleFunctionReadsService } from "../staff-access-people-function-reads.service.ts";
 import { StaffAccessPlatformFunctionReadsService } from "../staff-access-platform-function-reads.service.ts";
+import { StaffAccessProviderFunctionReadsService } from "../staff-access-provider-function-reads.service.ts";
 import { StaffAccessTelemetryFunctionReadsService } from "../staff-access-telemetry-function-reads.service.ts";
 import { inFlightCounter } from "./support/in-flight.ts";
 
@@ -95,6 +96,11 @@ function evaluatorErrorsOver({ count }: { count: number }) {
     experiments: StaffAccessExperimentFunctionReadsService.create({
       projects: createApiFixture({}),
       experiments: createApiFixture({}),
+    }),
+    providers: StaffAccessProviderFunctionReadsService.create({
+      modelProviders: createApiFixture({}),
+      gateway: createApiFixture({}),
+      projects: createApiFixture({}),
     }),
   });
   return { reads, monitorReadsFor, counter };

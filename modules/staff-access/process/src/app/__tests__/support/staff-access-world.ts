@@ -27,6 +27,7 @@ import {
   type LangyTurnOutcomeCount,
   type LangyTurnOutcomeCounts,
 } from "@langwatch/langy-contract";
+import type { ModelProviderApi } from "@langwatch/model-provider-contract";
 import type { MonitorApi } from "@langwatch/monitor-contract";
 import type {
   NotificationService,
@@ -63,6 +64,7 @@ import {
   platformPeerState,
   type PlatformPeerState,
 } from "./staff-access-platform-peers.ts";
+import { providerPeers, providerPeerState } from "./staff-access-provider-peers.ts";
 import { installAccountSuspensions, suspensionPeerState } from "./staff-access-suspension-peers.ts";
 
 export const OLIVIA = "user_olivia";
@@ -118,6 +120,7 @@ export function staffAccessWorld({
   publicBaseUrl = "https://app.langwatch.test",
   billing = createApiFixture<BillingApi>({}),
   bans = createApiFixture<BannedDomainsPeer>({}),
+  extraOrganizations = [],
 }: {
   repositories: StaffAccessRepositories;
   publicBaseUrl?: string;
@@ -125,6 +128,8 @@ export function staffAccessWorld({
   billing?: BillingApi;
   /** Organization's banned domains: the real module in the ban suite, unconfigured elsewhere. */
   bans?: BannedDomainsPeer;
+  /** More organizations beside ACME, Globex and Initech, for slug and name resolution. */
+  extraOrganizations?: readonly { id: string; slug: string; name: string }[];
 }) {
   const state = {
     at: Temporal.Instant.from("2026-11-02T10:00:00Z") as Instant,
@@ -156,6 +161,7 @@ export function staffAccessWorld({
     clickHouseErrorAsks: [] as Parameters<OpsApi["findClickHouseQueryErrors"]>[0][],
     platform: platformPeerState(),
     experiments: experimentPeerState(),
+    providers: providerPeerState(),
     /** The suspension store is down: a whole run fails, as no person's refusal would. */
     suspendRefused: false,
     /** People whose account has no email. */
@@ -273,7 +279,7 @@ export function staffAccessWorld({
 
   const copy = copyCatalog();
   const platformMonitors = platformPeers.monitors();
-  const summaries = [ACME, GLOBEX, INITECH].map((organization) => ({
+  const summaries = [ACME, GLOBEX, INITECH, ...extraOrganizations].map((organization) => ({
     ...organization,
     createdAt: Temporal.Instant.from("2025-01-01T00:00:00Z"),
   }));
@@ -446,7 +452,11 @@ export function staffAccessWorld({
       gateway: createApiFixture<GatewayApi>({
         countUsage: async () => ({ requests: 120, spendUsd: 3.5 }),
         ...activityPeers.gateway(state.activityAsks),
+        ...providerPeers.gateway(state.providers),
       }),
+      modelProviders: createApiFixture<ModelProviderApi>(
+        providerPeers.modelProviders(state.providers),
+      ),
       traces: createApiFixture<TraceApi>({
         countUsage: async () => ({ traces: 42, spans: 300 }),
         countIngestionByProject: async ({ projectIds }) => {

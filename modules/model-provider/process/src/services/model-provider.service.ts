@@ -41,6 +41,7 @@ import {
   type TranslateInput,
   type TranslateOutput,
   type ModelProviderCustomKeys,
+  type ModelProviderOpsFacts,
   type ModelProviderUsageCount,
   type BuiltInModel,
   type DecisionModelResolution,
@@ -63,6 +64,7 @@ import type { ModelProviderModelImportService } from "../features/served-models/
 import type { ModelCostRepository } from "../repositories/model-cost.repository.ts";
 import type { ModelDefaultRepository } from "../repositories/model-default.repository.ts";
 import type { ModelProviderRepository } from "../repositories/model-provider.repository.ts";
+import { opsFactsOf } from "../rules/model-provider-ops.rules.ts";
 import { ModelProviderAuthorizationService } from "./model-provider-authorization.service.ts";
 import { ModelProviderCommandService } from "./model-provider-command.service.ts";
 import {
@@ -275,6 +277,22 @@ export class ModelProviderService {
 
   countUsage(input: { organizationIds: readonly string[] }): Promise<ModelProviderUsageCount> {
     return this.options.repository.countUsage(input);
+  }
+
+  /** Every row of the organization with a key fingerprint, never the key (ADR-202). */
+  async findOpsFactsForOrganization(input: {
+    organizationId: string;
+  }): Promise<ModelProviderOpsFacts[]> {
+    const rows = await this.options.repository.findForOrganization(input.organizationId);
+    return Promise.all(
+      rows.map(async (row) =>
+        opsFactsOf({
+          row,
+          hasStoredKey:
+            row.customKeys !== null || (await this.options.repository.hasStoredCredentials(row.id)),
+        }),
+      ),
+    );
   }
 
   estimateCost(input: ModelCostEstimateInput): number {

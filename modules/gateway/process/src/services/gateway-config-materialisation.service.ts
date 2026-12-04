@@ -5,6 +5,8 @@
  */
 import {
   type GatewayConnectUpstream,
+  type GatewayDispatchChainEntry,
+  type GatewayKeyDispatchChain,
   type ModelProvider,
   type VirtualKeyWithScopes,
   computeBudgetPeriodFloorMs,
@@ -251,6 +253,41 @@ export class GatewayConfigMaterialiserService {
     if (!this.connectUpstream) return undefined;
     const [upstream] = await this.connectUpstream.findForOrganization(organizationId);
     return upstream;
+  }
+
+  /**
+   * The dispatch chain materialise ships for this key, without reading any credential: the same
+   * eligible set, allowlist filter, exclusions and upstream slot, for staff reads (ADR-202).
+   */
+  async dispatchChain(vk: VirtualKeyWithScopes): Promise<GatewayKeyDispatchChain> {
+    const eligibleProviders = await this.scopeResolution.eligibleModelProvidersForVk(vk);
+    const config = parseVirtualKeyConfig(vk.config);
+    const { providers, exclusions } = await this.dispatchAndExclusions(
+      vk,
+      eligibleProviders,
+      config.providersAllowed,
+    );
+    const upstream = await this.upstreamOf(vk.organizationId);
+    const entryOf = (wire: { id: string; type: string }): GatewayDispatchChainEntry => ({
+      modelProviderId: wire.id,
+      provider: wire.type,
+    });
+    const own = providers.map((mp) => entryOf(providerExclusionWire(mp)));
+    return {
+      virtualKeyId: vk.id,
+      traceProjectId: vk.traceProjectId,
+      status: vk.status,
+      purpose: vk.purpose,
+      routingMode: vk.routingMode,
+      routingPolicyId: vk.routingPolicyId,
+      routingPolicyName: exclusions.routing_policy_name,
+      providersAllowed: config.providersAllowed,
+      chain: upstream
+        ? [...own, entryOf(GatewayConnectUpstreamService.providerSlot(upstream, own.length))]
+        : own,
+      routingExcluded: exclusions.routing_excluded_providers.map(entryOf),
+      accessExcluded: exclusions.access_excluded_providers.map(entryOf),
+    };
   }
 
   async materialise(vk: VirtualKeyWithScopes): Promise<GatewayConfigPayload> {

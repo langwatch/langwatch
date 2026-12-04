@@ -1523,6 +1523,9 @@ const registry = {
   invalid_code_verifier: {
     tips: ["Redeem from the same agent run that made the request"],
   },
+  organization_ambiguous: {
+    tips: ["Request access again naming the organization by the id listed in candidates"],
+  },
   organization_name_mismatch: {
     tips: ["Type the organization name exactly as the page shows it"],
   },
