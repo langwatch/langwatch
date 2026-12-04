@@ -18,6 +18,7 @@ import {
   useAgentCodeEditor,
   type AgentCodeEditorOptions,
 } from "../../behavior/use-agent-code-editor.ts";
+import { RunParametersEditor } from "../blocks/run-parameters-editor.tsx";
 
 type MappingChange = (identifier: string, mapping: AgentInputBinding | undefined) => void;
 
@@ -69,6 +70,7 @@ export function AgentCodeEditorDrawer(props: AgentCodeEditorDrawerProps) {
   const [attempted, setAttempted] = useState(false);
   const nameRef = useRef<HTMLInputElement>(null);
   const mappingRef = useRef<HTMLDivElement>(null);
+  const runParametersRef = useRef<HTMLDivElement>(null);
   const isSaving = props.isSaving;
   const nameMissing = name.trim().length === 0;
   const mappingMissing = !isScenarioMappingValid({ mappings: scenarioMappings });
@@ -83,6 +85,10 @@ export function AgentCodeEditorDrawer(props: AgentCodeEditorDrawerProps) {
     }
     if (mappingMissing) {
       mappingRef.current?.focus();
+      return;
+    }
+    if (form.runParameterErrors) {
+      runParametersRef.current?.focus();
       return;
     }
     void form.save();
@@ -180,6 +186,14 @@ export function AgentCodeEditorDrawer(props: AgentCodeEditorDrawerProps) {
                 Map the scenario input or messages to one of this agent&apos;s inputs.
               </Text>
             )}
+          </Box>
+
+          <Box ref={runParametersRef} tabIndex={-1} outline="none">
+            <RunParametersEditor
+              rows={form.draft.runParameters.rows}
+              onChange={form.changeRunParameters}
+              errors={attempted ? form.runParameterErrors : void 0}
+            />
           </Box>
 
           {agentId && props.projectId ? (

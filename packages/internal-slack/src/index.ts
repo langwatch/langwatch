@@ -20,6 +20,7 @@ export {
   type SlackNoticeMessage,
 } from "./notice.ts";
 export type {
+  BlockedSignUpNoticeProps,
   NewOrganizationNoticeProps,
   NewUserNoticeProps,
   ScimSyncSummaryNoticeProps,
@@ -27,6 +28,8 @@ export type {
 export {
   accountPaymentFailedNotice,
   billingThresholdFailureNotice,
+  blockedSignUpNotice,
+  duplicateActiveSubscriptionsNotice,
   licensePurchaseNotice,
   newOrganizationNotice,
   newUserNotice,

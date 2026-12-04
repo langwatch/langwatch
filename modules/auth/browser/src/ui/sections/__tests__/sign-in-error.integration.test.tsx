@@ -382,3 +382,14 @@ describe("given a sign-in whose state no longer matches this browser", () => {
     expect(screen.queryAllByText(/Something went wrong signing you in/i)).toHaveLength(0);
   });
 });
+
+describe("given a first identity-provider sign-in refused as a disposable address", () => {
+  /** @scenario "A first sign-in through an identity provider from a disposable address creates no account" */
+  it("asks for a permanent email address, not the generic line", () => {
+    renderError("auth_sign_up_disposable_email");
+
+    expect(screen.getByText("Please use a permanent email address")).toBeTruthy();
+    expect(screen.getByText(/disposable email services/)).toBeTruthy();
+    expect(screen.queryAllByText(/Something went wrong signing you in/i)).toHaveLength(0);
+  });
+});

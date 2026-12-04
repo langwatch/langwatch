@@ -79,6 +79,18 @@ Feature: The Slack notices LangWatch posts to its own team
     And its body names at most three added people and counts the rest
 
   @unit
+  Scenario: A blocked sign-up card names the full address, the reason and the country
+    When the blocked sign-up notice is rendered for one refused sign-up
+    Then its title names the full email address, unmasked like the join card
+    And its subtitle names the reason and the caller's country when it is known
+
+  @unit
+  Scenario: A blocked sign-up summary counts the refusals and lists the addresses that fit
+    When the blocked sign-up notice is rendered for several refused sign-ups
+    Then its title counts them
+    And its body lists their full addresses as far as the card holds them, then "+N more"
+
+  @unit
   Scenario: A subscription notice names the organization, the plan and the subscription
     When a prospective, activated or cancelled subscription notice is rendered
     Then it names the organization and the plan
@@ -145,6 +157,33 @@ Feature: The Slack notices LangWatch posts to its own team
     Given the signups webhook is configured
     When somebody accepts an invitation to an organization
     Then the join card is posted to the signups channel, naming the invitation
+
+  @unit
+  Scenario: A refused sign-up is announced on the signups channel
+    Given the signups webhook is configured
+    When a sign-up is refused for a throwaway domain, a rate limit or a failed human check
+    Then the blocked sign-up card is posted to the signups channel
+    And it names the address, the reason, the caller's country and the time
+
+  @unit
+  Scenario: A flood of refused sign-ups posts one card and one summary a minute
+    Given the signups webhook is configured
+    When many sign-ups are refused within the same minute
+    Then the first refusal of the minute is posted as its own card
+    And the rest of the minute are posted once, after the minute ends, as one summary with their count
+
+  @unit
+  Scenario: Announcing a refused sign-up never holds up or changes the refusal
+    Given the signups webhook or the minute's tally fails
+    When a sign-up is refused
+    Then the caller gets the same refusal without waiting on Slack
+    And the failure is logged
+
+  @unit
+  Scenario: Without a signups webhook a refused sign-up is not announced
+    Given no webhook is configured for the signups channel
+    When a sign-up is refused
+    Then nothing is counted or sent
 
   @unit
   Scenario: Customer Slack never uses the internal notice templates

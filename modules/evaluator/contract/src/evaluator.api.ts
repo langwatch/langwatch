@@ -151,8 +151,11 @@ export interface EvaluatorApi {
     input: AssignEvaluatorLabelInput & { caller?: EvaluatorCaller },
   ): Promise<EvaluatorLabel>;
   removeLabel(input: RemoveEvaluatorLabelInput): Promise<void>;
-  /** The evaluator at a label, or the latest when the label points nowhere (a monitor's pin). */
-  atLabelOrLatest(input: { evaluator: Evaluator; label: string }): Promise<Evaluator>;
+  /**
+   * The evaluator at a label, or the latest when no label is given or it points nowhere (a
+   * monitor's pin). `version` names the version it reads; null when the evaluator has none.
+   */
+  atLabelOrLatest(input: { evaluator: Evaluator; label: string | null }): Promise<Evaluator>;
   /** Replicates the evaluator, and the workflow backing it, into another project. */
   copy(input: {
     evaluatorId: string;

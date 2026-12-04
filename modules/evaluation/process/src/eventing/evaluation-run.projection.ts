@@ -95,6 +95,7 @@ export class EvaluationRunFoldProjection
       nextAttemptAt: null,
       // A run never stored mints its id in the corrected layout (#9575)
       idLayout: "v2",
+      evaluatorVersion: null,
     };
   }
 
@@ -178,6 +179,7 @@ export class EvaluationRunFoldProjection
       error: event.data.error ?? null,
       errorDetails: event.data.errorDetails ?? null,
       costId: event.data.costId ?? null,
+      evaluatorVersion: event.data.evaluatorVersion ?? null,
       startedAt: event.occurredAt,
       completedAt: event.occurredAt,
       nextAttemptAt: null,

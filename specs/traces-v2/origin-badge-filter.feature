@@ -79,6 +79,31 @@ Rule: Langy's own turns stay out of the explorer until the origin is asked for
     When the explorer reads the list, the facets or the new-traces count
     Then no origin is hidden beyond what the query itself says
 
+  # Issue #10121: reading one key of a trace's attributes loads all of them, so
+  # hiding Langy that way ran search out of memory on large installs.
+  @regression @integration
+  Scenario: Hiding Langy's turns does not read every trace's attributes
+    Given a project with many traces and some of Langy's own turns in the window
+    When the explorer or the trace search hides the "langy" origin
+    Then it finds Langy's turns by the origin stored on each trace's analytics row
+    And it does not read any trace's attributes to do so
+
+  @regression @integration
+  Scenario: A search by last update still hides Langy's turns that occurred earlier
+    Given one of Langy's own turns that occurred before the window and was updated inside it
+    When the trace search reads traces by when they were last updated
+    Then Langy's turn is still left out
+
+  # Issue #10163: analytics keeps a trace's older rows until a merge, and a trace's
+  # origin can change, so only its latest row decides whether it is hidden.
+  @regression @integration
+  Scenario: A trace whose origin moved away from Langy is listed
+    Given a trace whose older analytics row says "langy" and whose latest says "application"
+    And a trace whose older analytics row says "application" and whose latest says "langy"
+    When the explorer or the trace search hides the "langy" origin
+    Then the first trace is listed and counted
+    And the second is left out
+
   @integration
   Scenario: Picking Langy in the origin facet shows the turns
     Given a project with one customer trace and one of Langy's own turns
