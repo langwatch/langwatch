@@ -4,6 +4,7 @@ import { describe, expect, it, vi } from "vitest";
 import { MemorySignupAnnouncementChannel } from "../../channels/memory/memory.auth.channels.ts";
 import type { SignupAnnouncementChannel } from "../../channels/signup-announcement.channel.ts";
 import { SlackSignupAnnouncementChannel } from "../../channels/slack/slack.signup-announcement.channel.ts";
+import { MemoryBlockedSignUpTallyRepository } from "../../repositories/memory/memory.blocked-sign-up-tally.repository.ts";
 import { SignupAnnouncementService } from "../../services/signup-announcement.service.ts";
 import { LoggedBetterAuthAnnouncements } from "../auth.app.ts";
 
@@ -21,6 +22,8 @@ function announcementsOver(channel: SignupAnnouncementChannel) {
     channel,
     publicBaseUrl: "https://app.langwatch.ai",
     logger,
+    blockedSignUps: MemoryBlockedSignUpTallyRepository.create(),
+    later: () => undefined,
   });
   return {
     announcements: LoggedBetterAuthAnnouncements.create({

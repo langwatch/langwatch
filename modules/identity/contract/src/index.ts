@@ -478,6 +478,7 @@ export {
   type JoinCandidateOrganization,
   type JoinLookupDecision,
   type JoinLookupInput,
+  type JoinCompanyOrganization,
   type JoinOffer,
   extractJoinDomain,
   organizationAdmitsDomain,

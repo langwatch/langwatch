@@ -5,7 +5,11 @@
 
 import { useUiDeployment } from "@langwatch/browser-host/capabilities";
 import { EnterpriseLock } from "@langwatch/browser-host/enterprise-lock";
-import { type ScopeAssignment, type StoredApplyStatus } from "@langwatch/data-retention-contract";
+import {
+  MAX_RETENTION_DAYS,
+  type ScopeAssignment,
+  type StoredApplyStatus,
+} from "@langwatch/data-retention-contract";
 import { Card } from "@langwatch/design-system/card";
 import { MoreVerticalIcon } from "@langwatch/design-system/icons";
 import { ListTable } from "@langwatch/design-system/list-table";
@@ -169,9 +173,6 @@ function DataRetentionPage({ host, projectId }: { host: DataRetentionHostApi; pr
   // disable retention; the route enforces this independently. It decides
   // nothing here but whether the drawer offers the "No retention" option.
   const isPlatformAdmin = host.isPlatformAdmin();
-  // Enterprise (and self-hosted, which resolves to enterprise) gets the full
-  // retention menu + custom; paid non-enterprise gets the fixed short pair.
-  const isEnterprise = host.isEnterprise();
   const { isSaaS } = useUiDeployment();
 
   const [drawerOpen, setDrawerOpen] = useState(false);
@@ -246,6 +247,7 @@ function DataRetentionPage({ host, projectId }: { host: DataRetentionHostApi; pr
   const canWrite = canConfigureRetention && hasWritableScope(available);
   const storageBilled = !!snapshot?.storageBilled;
   const billedLocked = storageBilled && !host.hasPermission("subscription:manage");
+  const maxRetentionDays = snapshot?.maxRetentionDays ?? MAX_RETENTION_DAYS;
 
   // Open the Add drawer in edit mode for a scope group. The drawer edits one
   // retention value applied to all categories, so we seed it with the group's
@@ -322,13 +324,14 @@ function DataRetentionPage({ host, projectId }: { host: DataRetentionHostApi; pr
       </PageLayout.Header>
       <VStack gap={6} width="full" align="start">
         <Text color="fg.muted">
-          How long your traces, scenarios and experiments are kept before deletion.
+          How long your traces, logs, metrics, scenarios and experiments are kept before deletion.
+          Logs and metrics follow the traces setting.
         </Text>
         {!canConfigureRetention && snapshot && !isSaaS && (
           <EnterpriseLock
             compact
             feature="Data retention"
-            description="Set how long traces, scenarios and experiments are kept, per organization, team or project."
+            description="Set how long traces, logs, metrics, scenarios and experiments are kept, per organization, team or project."
             canManage={host.hasPermission("organization:manage")}
             data-testid="retention-enterprise-upsell"
           />
@@ -390,8 +393,8 @@ function DataRetentionPage({ host, projectId }: { host: DataRetentionHostApi; pr
             available={available}
             currentProjectId={projectId}
             isPlatformAdmin={isPlatformAdmin}
-            isEnterprise={isEnterprise}
             billedLocked={billedLocked}
+            maxRetentionDays={maxRetentionDays}
             isSaving={setForScope.isPending || setBilledForScope.isPending}
             scopePicker={({ value, onChange }) => (
               <ScopeChipPicker

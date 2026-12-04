@@ -11,11 +11,15 @@ import type {
   GatewayChangeEventsRepository,
   AppendGatewayChangeEventInput,
   GatewayChangeEventKind,
+  GatewayChangeHead,
 } from "../gateway-change-event.repository.ts";
 import type { GatewayPersistenceTransaction } from "../gateway-transaction.repository.ts";
 
 /** The client slice the revision feed needs. */
-type GatewayChangeEventDatabase = Pick<PrismaClient, "gatewayChangeEvent" | "$transaction">;
+type GatewayChangeEventDatabase = Pick<
+  PrismaClient,
+  "gatewayChangeEvent" | "$transaction" | "$queryRaw"
+>;
 
 export class PrismaGatewayChangeEventsRepository implements GatewayChangeEventsRepository {
   static create(database: GatewayChangeEventDatabase): PrismaGatewayChangeEventsRepository {
@@ -99,6 +103,35 @@ export class PrismaGatewayChangeEventsRepository implements GatewayChangeEventsR
       select: { revision: true },
     });
     return last?.revision ?? 0n;
+  }
+
+  async latestRevision(): Promise<bigint> {
+    const rows = await this.prisma.$queryRaw<{ revision: bigint | null }[]>`
+      SELECT MAX("revision") AS "revision" FROM "GatewayChangeEvent"
+      ${skipTenantCheck({
+        // The feed's head across organizations: the wake hint's baseline, no row leaves.
+        SKIP_TENANT_CHECK: true,
+      })}`;
+    return rows[0]?.revision ?? 0n;
+  }
+
+  async headsAfter({
+    after,
+    limit,
+  }: {
+    after: bigint;
+    limit: number;
+  }): Promise<GatewayChangeHead[]> {
+    return this.prisma.$queryRaw<GatewayChangeHead[]>`
+      SELECT "organizationId", "revision" FROM "GatewayChangeEvent"
+      WHERE "revision" > ${after}
+      ORDER BY "revision" ASC
+      LIMIT ${limit}
+      ${skipTenantCheck({
+        // Which organizations moved, read once for every waiting long-poll in this process;
+        // only ids and revisions, and each waiter then reads its own organization's feed.
+        SKIP_TENANT_CHECK: true,
+      })}`;
   }
 }
 

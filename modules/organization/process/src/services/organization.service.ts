@@ -122,7 +122,8 @@ export class OrganizationService {
 
   private readonly personalWorkspaces: PersonalWorkspaceService;
 
-  private readonly teamService: OrganizationTeamService;
+  /** Read directly by the app where a team read needs no organization-level wrapping. */
+  readonly teamService: OrganizationTeamService;
 
   private readonly settingsService: OrganizationSettingsService;
 
@@ -224,6 +225,17 @@ export class OrganizationService {
   /** The moment that counts is the one the agreement was given, so it is taken here. */
   recordInstantEvalsOptIn(input: { organizationId: string; userId: string }): Promise<void> {
     return this.repository.recordInstantEvalsOptIn({ ...input, at: nowInstant() });
+  }
+
+  isPiiRedactionModelAccepted(input: { organizationId: string }): Promise<boolean> {
+    return this.repository.isPiiRedactionModelAccepted(input);
+  }
+
+  recordPiiRedactionModelAcceptance(input: {
+    organizationId: string;
+    userId: string;
+  }): Promise<void> {
+    return this.repository.recordPiiRedactionModelAcceptance({ ...input, at: nowInstant() });
   }
 
   /** The guided-onboarding record, where the organization keeps it. */

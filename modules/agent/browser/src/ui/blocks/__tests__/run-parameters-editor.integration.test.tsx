@@ -1,0 +1,149 @@
+/**
+ * @vitest-environment jsdom
+ * @see specs/scenarios/scenario-run-parameters.feature
+ */
+import { MAX_AGENT_RUN_PARAMETERS } from "@langwatch/agent-contract";
+import { renderWithDesignSystem } from "@langwatch/design-system/testing";
+import { cleanup, screen } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { useState } from "react";
+import { afterEach, describe, expect, it } from "vitest";
+
+import {
+  BLANK_RUN_PARAMETER_ROW,
+  type RunParameterErrors,
+  type RunParameterRow,
+} from "../../../model/run-parameter-rows.ts";
+import { RunParametersEditor } from "../run-parameters-editor.tsx";
+
+let latest: RunParameterRow[] = [];
+
+function Harness({
+  initial = [],
+  errors,
+}: {
+  initial?: RunParameterRow[];
+  errors?: RunParameterErrors;
+}) {
+  const [rows, setRows] = useState<RunParameterRow[]>(initial);
+  return (
+    <RunParametersEditor
+      rows={rows}
+      errors={errors}
+      onChange={(next) => {
+        latest = next;
+        setRows(next);
+      }}
+    />
+  );
+}
+
+function named(name: string): RunParameterRow {
+  return { ...BLANK_RUN_PARAMETER_ROW, name };
+}
+
+afterEach(() => {
+  cleanup();
+  latest = [];
+});
+
+describe("RunParametersEditor", () => {
+  describe("given no run parameters", () => {
+    it("starts closed and shows the empty line once opened", async () => {
+      const user = userEvent.setup();
+      renderWithDesignSystem(<Harness />);
+
+      await user.click(screen.getByRole("button", { name: /Run parameters/ }));
+
+      expect(await screen.findByTestId("run-parameters-empty")).toBeVisible();
+    });
+
+    describe("when the user adds a parameter and fills its row", () => {
+      it("hands back the row as typed", async () => {
+        const user = userEvent.setup();
+        renderWithDesignSystem(<Harness />);
+
+        await user.click(screen.getByRole("button", { name: /Run parameters/ }));
+        await user.click(await screen.findByTestId("add-run-parameter-button"));
+        await user.type(screen.getByTestId("run-parameter-name-0"), "max_items");
+        await user.selectOptions(screen.getByTestId("run-parameter-type-0"), "number");
+        await user.type(screen.getByTestId("run-parameter-options-0"), "5, 10");
+        await user.type(screen.getByTestId("run-parameter-default-0"), "10");
+        await user.click(screen.getByRole("checkbox", { name: "Parameter 1 required" }));
+        await user.type(screen.getByTestId("run-parameter-description-0"), "How many");
+
+        expect(latest).toEqual([
+          {
+            name: "max_items",
+            type: "number",
+            options: "5, 10",
+            defaultValue: "10",
+            required: true,
+            description: "How many",
+          },
+        ]);
+      });
+    });
+  });
+
+  describe("given a stored parameter", () => {
+    it("opens with its row", () => {
+      renderWithDesignSystem(<Harness initial={[named("world")]} />);
+
+      expect(screen.getByTestId("run-parameter-name-0")).toHaveValue("world");
+    });
+
+    describe("when the user removes it", () => {
+      it("hands back an empty list", async () => {
+        const user = userEvent.setup();
+        renderWithDesignSystem(<Harness initial={[named("world")]} />);
+
+        await user.click(screen.getByTestId("remove-run-parameter-0"));
+
+        expect(latest).toEqual([]);
+        expect(screen.getByTestId("run-parameters-empty")).toBeVisible();
+      });
+    });
+
+    describe("when its type becomes boolean", () => {
+      it("offers true and false as the default and no options", async () => {
+        const user = userEvent.setup();
+        renderWithDesignSystem(<Harness initial={[named("verbose")]} />);
+
+        await user.selectOptions(screen.getByTestId("run-parameter-type-0"), "boolean");
+        await user.selectOptions(screen.getByTestId("run-parameter-default-0"), "true");
+
+        expect(screen.getByTestId("run-parameter-options-0")).toBeDisabled();
+        expect(latest[0]).toMatchObject({ type: "boolean", defaultValue: "true", options: "" });
+      });
+    });
+  });
+
+  describe("given a row with a problem", () => {
+    it("shows the problem on that row", () => {
+      renderWithDesignSystem(
+        <Harness
+          initial={[named("world"), named("my-world")]}
+          errors={{ rows: [void 0, "Parameter names start with a letter"] }}
+        />,
+      );
+
+      expect(screen.queryByTestId("run-parameter-error-0")).not.toBeInTheDocument();
+      expect(screen.getByTestId("run-parameter-error-1")).toHaveTextContent(
+        "Parameter names start with a letter",
+      );
+    });
+  });
+
+  describe("given the limit of parameters", () => {
+    /** @scenario "An agent editor holds at most twenty run parameters" */
+    it("disables Add parameter", () => {
+      const rows = Array.from({ length: MAX_AGENT_RUN_PARAMETERS }, (_, index) =>
+        named(`p_${index}`),
+      );
+      renderWithDesignSystem(<Harness initial={rows} />);
+
+      expect(screen.getByTestId("add-run-parameter-button")).toBeDisabled();
+    });
+  });
+});

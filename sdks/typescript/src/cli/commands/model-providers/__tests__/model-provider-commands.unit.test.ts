@@ -175,3 +175,170 @@ describe("setModelProviderCommand()", () => {
     });
   });
 });
+
+describe("setModelProviderCommand() with custom keys and scopes", () => {
+  let service: {
+    list: ReturnType<typeof vi.fn>;
+    set: ReturnType<typeof vi.fn>;
+    listForOrganization: ReturnType<typeof vi.fn>;
+    setForOrganization: ReturnType<typeof vi.fn>;
+  };
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    service = {
+      list: vi.fn(async () => ({})),
+      set: vi.fn(async () => ({})),
+      listForOrganization: vi.fn(async () => ({ providers: [] })),
+      setForOrganization: vi.fn(async () => ({ id: "mp_bedrock", provider: "bedrock" })),
+    };
+    vi.mocked(ModelProvidersApiService).mockImplementation(function () {
+      return service as unknown as ModelProvidersApiService;
+    });
+    vi.spyOn(console, "log").mockImplementation(noop);
+    vi.spyOn(console, "error").mockImplementation(noop);
+    mockProcessExit();
+  });
+
+  /** @scenario Save an organization-level provider from environment variables */
+  it("writes the organization row with values read from the environment, never echoing them", async () => {
+    const env = {
+      AWS_ACCESS_KEY_ID: "AKIAFROMENV",
+      AWS_SECRET_ACCESS_KEY: "secret-from-env",
+      AWS_REGION_NAME: "eu-central-1",
+    };
+
+    const result = await setModelProviderCommand(
+      "bedrock",
+      {
+        scope: "organization",
+        customKeysFromEnv: "AWS_ACCESS_KEY_ID, AWS_SECRET_ACCESS_KEY,AWS_REGION_NAME",
+      },
+      { env },
+    );
+
+    expect(service.setForOrganization).toHaveBeenCalledWith("bedrock", {
+      enabled: true,
+      customKeys: env,
+    });
+    expect(service.set).not.toHaveBeenCalled();
+    expect(JSON.stringify(result?.data)).not.toContain("secret-from-env");
+    expect(result?.data).toMatchObject({
+      scope: "organization",
+      id: "mp_bedrock",
+      updatedKeys: ["AWS_ACCESS_KEY_ID", "AWS_REGION_NAME", "AWS_SECRET_ACCESS_KEY"],
+    });
+  });
+
+  /** @scenario Read provider keys from standard input */
+  it("reads KEY=value lines from standard input", async () => {
+    await setModelProviderCommand(
+      "bedrock",
+      { scope: "organization", customKeysStdin: true },
+      {
+        readStdin: async () =>
+          '# bedrock\nexport AWS_ACCESS_KEY_ID=AKIA\n\nAWS_SECRET_ACCESS_KEY="a=b"\n',
+      },
+    );
+
+    expect(service.setForOrganization).toHaveBeenCalledWith(
+      "bedrock",
+      expect.objectContaining({
+        customKeys: { AWS_ACCESS_KEY_ID: "AKIA", AWS_SECRET_ACCESS_KEY: "a=b" },
+      }),
+    );
+  });
+
+  /** @scenario Fields left out keep their stored values */
+  it("lays the new fields over the stored ones, sending masked secrets back unchanged", async () => {
+    service.listForOrganization.mockResolvedValue({
+      providers: [
+        {
+          id: "mp_bedrock",
+          name: "Bedrock",
+          provider: "bedrock",
+          enabled: true,
+          customKeys: {
+            AWS_ACCESS_KEY_ID: "HAS_KEY••••",
+            AWS_SECRET_ACCESS_KEY: "HAS_KEY••••",
+            AWS_REGION_NAME: "us-east-1",
+          },
+        },
+        { id: "mp_openai", name: "OpenAI", provider: "openai", enabled: true, customKeys: {} },
+      ],
+    });
+
+    await setModelProviderCommand("bedrock", {
+      scope: "organization",
+      customKey: ["AWS_REGION_NAME=eu-central-1"],
+    });
+
+    expect(service.setForOrganization).toHaveBeenCalledWith("bedrock", {
+      enabled: true,
+      customKeys: {
+        AWS_ACCESS_KEY_ID: "HAS_KEY••••",
+        AWS_SECRET_ACCESS_KEY: "HAS_KEY••••",
+        AWS_REGION_NAME: "eu-central-1",
+      },
+    });
+  });
+
+  it("merges over the project's stored keys at project scope", async () => {
+    service.list.mockResolvedValue({
+      openai: {
+        provider: "openai",
+        enabled: true,
+        customKeys: { OPENAI_API_KEY: "HAS_KEY••••", OPENAI_BASE_URL: "https://proxy.acme" },
+      },
+    });
+
+    await setModelProviderCommand("openai", { customKey: ["OPENAI_API_KEY=sk-new"] });
+
+    expect(service.set).toHaveBeenCalledWith("openai", {
+      enabled: true,
+      customKeys: { OPENAI_API_KEY: "sk-new", OPENAI_BASE_URL: "https://proxy.acme" },
+    });
+  });
+
+  it("passes --id through to name one of several organization rows", async () => {
+    await setModelProviderCommand("bedrock", {
+      scope: "organization",
+      id: "mp_bedrock_2",
+      customKey: ["AWS_REGION_NAME=eu-west-1"],
+    });
+
+    expect(service.setForOrganization).toHaveBeenCalledWith(
+      "bedrock",
+      expect.objectContaining({ id: "mp_bedrock_2" }),
+    );
+  });
+
+  /** @scenario A malformed custom key is refused before anything is sent */
+  it("refuses a custom key without a value before making any request", async () => {
+    await expect(
+      setModelProviderCommand("bedrock", { customKey: ["AWS_REGION_NAME"] }),
+    ).rejects.toThrow(ProcessExitError);
+
+    expect(console.error).toHaveBeenCalledWith(expect.stringContaining("NAME=VALUE"));
+    expect(service.set).not.toHaveBeenCalled();
+    expect(service.list).not.toHaveBeenCalled();
+  });
+
+  it("refuses an unset environment variable instead of storing an empty key", async () => {
+    await expect(
+      setModelProviderCommand(
+        "bedrock",
+        { scope: "organization", customKeysFromEnv: "AWS_ACCESS_KEY_ID" },
+        { env: {} },
+      ),
+    ).rejects.toThrow(ProcessExitError);
+
+    expect(service.setForOrganization).not.toHaveBeenCalled();
+  });
+
+  it("refuses an unknown scope", async () => {
+    await expect(setModelProviderCommand("bedrock", { scope: "team" })).rejects.toThrow(
+      ProcessExitError,
+    );
+  });
+});

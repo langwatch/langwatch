@@ -15,6 +15,7 @@ import type {
   LangWatchQLExecutorRepository,
 } from "../repositories/langwatch-ql-executor.repository.ts";
 import { floorLangWatchQLDedup } from "../rules/lwql-dedup-floor.rules.ts";
+import { isUnreachableServerRefusal } from "../rules/lwql-unreachable-server.rules.ts";
 import type { LangWatchQLViewDefinition } from "./langwatch-ql-catalog-shapes.service.ts";
 
 const logger = createLogger("langwatch:analytics:lwql");
@@ -51,7 +52,7 @@ export class LangWatchQLFlooredReadService {
       const twinNotReady =
         error instanceof LangWatchQLUnavailableError ||
         error instanceof LangWatchQLProvisioningIncompleteError;
-      if (!twinNotReady) throw error;
+      if (!twinNotReady || isUnreachableServerRefusal(error)) throw error;
       logger.warn(
         { refusal: error.code },
         "LangWatchQL floored view not readable yet; sent the statement as written",
