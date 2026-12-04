@@ -2,6 +2,7 @@
  * whole if any parameter invalid, not partially.
  */
 
+import { type ConnectorFixtureType, fillFixture } from "@langwatch/agent-contract";
 import type { Named } from "@langwatch/module";
 import { z } from "zod";
 
@@ -10,6 +11,8 @@ import {
   declaredScenarioParameters,
   findUnknownParameterKeys,
   findUnresolvableFixtureReference,
+  type FixtureValue,
+  isFixtureValue,
   MAX_RUN_PARAMETER_BYTES,
   mergeRunParameters,
   partitionParameterDefinitions,
@@ -21,6 +24,7 @@ import {
 import type { ScenarioRunConfig } from "../../scenario.ts";
 import {
   ScenarioParameterFixtureInvalidError,
+  ScenarioParameterFixtureSchemaError,
   ScenarioParameterMissingError,
   ScenarioParameterOptionInvalidError,
   ScenarioParameterRequiredError,
@@ -186,6 +190,73 @@ function assertFixtureReferencesResolve(parameters: RunParameterValues): void {
 }
 
 /**
+ * Fills each fixture the target declares a type for from that type's schema defaults, in place,
+ * and refuses the run at the first path that breaks it. An absent fixture stays absent, and a
+ * name only the scenario declares passes untouched.
+ */
+function fillDeclaredFixtures({
+  parameters,
+  fixtureTypes,
+  targetLabel,
+}: {
+  parameters: RunParameterValues;
+  fixtureTypes: readonly ConnectorFixtureType[];
+  targetLabel?: string;
+}): void {
+  for (const type of fixtureTypes) {
+    const value = parameters[type.name];
+    if (value === undefined) continue;
+    const filled = fillFixture({ value, type });
+    if (!filled.ok) {
+      const { path, reason } = filled;
+      throw new ScenarioParameterFixtureSchemaError({
+        name: type.name,
+        path,
+        reason,
+        ...(targetLabel ? { targetLabel } : {}),
+      });
+    }
+    // fillFixture only adds schema defaults to an entity object or a list of them.
+    parameters[type.name] = filled.value as FixtureValue;
+  }
+}
+
+/**
+ * Refuses a scenario whose fixture defaults no connector declaring the name accepts, when it is
+ * saved. A fixture passes if any connector declaring that name accepts it; one no connector
+ * declares meets only the checks every run applies.
+ */
+export function assertScenarioFixturesFitDeclaredTypes({
+  parameters,
+  connectors,
+}: {
+  parameters: readonly ScenarioParameterDefinition[];
+  connectors: readonly { label: string; fixtureTypes: readonly ConnectorFixtureType[] }[];
+}): void {
+  for (const { name, defaultValue } of parameters) {
+    if (defaultValue === undefined || !isFixtureValue(defaultValue)) continue;
+    const declaring = connectors.flatMap(({ label, fixtureTypes }) =>
+      fixtureTypes.filter((type) => type.name === name).map((type) => ({ label, type })),
+    );
+    const results = declaring.map(({ label, type }) => ({
+      label,
+      filled: fillFixture({ value: defaultValue, type }),
+    }));
+    if (results.length === 0 || results.some(({ filled }) => filled.ok)) continue;
+    const [first] = results;
+    if (first && !first.filled.ok) {
+      const { path, reason } = first.filled;
+      throw new ScenarioParameterFixtureSchemaError({
+        name,
+        path,
+        reason,
+        targetLabel: first.label,
+      });
+    }
+  }
+}
+
+/**
  * Refuses the run when the merged values pass the byte cap. The schema caps only what a caller
  * sends; a scenario's own defaults count too, and the runner would refuse every run of them.
  */
@@ -267,6 +338,7 @@ function secretValuesFor({
 export async function resolveRunParameters({
   scenarios,
   targetDefinitions = [],
+  targetFixtureTypes = [],
   targetLabel,
   values,
 }: {
@@ -277,11 +349,22 @@ export async function resolveRunParameters({
    * so a scenario default wins. Never secret; secrets stay scenario-level.
    */
   targetDefinitions?: readonly ScenarioParameterDefinition[];
+  /**
+   * The fixture types a connector target declares. Their names count as declared and come
+   * first, in the order declared, which is the order setup creates them in.
+   */
+  targetFixtureTypes?: readonly ConnectorFixtureType[];
   /** What the target is called, for a refusal that names it. */
   targetLabel?: string;
   values?: RunParameterValues;
 }): Promise<Map<string, ResolvedScenarioParameters>> {
-  const targetPlain = targetDefinitions.filter((definition) => definition.secret !== true);
+  const fixtureDefinitions: ScenarioParameterDefinition[] = targetFixtureTypes.map(({ name }) => ({
+    name,
+  }));
+  const targetPlain = [
+    ...fixtureDefinitions,
+    ...targetDefinitions.filter((definition) => definition.secret !== true),
+  ];
   const definitionsByScenarioId = new Map(
     scenarios.map((scenario) => {
       const declared = declaredScenarioParameters({
@@ -349,6 +432,11 @@ export async function resolveRunParameters({
 
     assertEveryRequiredHasAValue({ definitions: plain, parameters });
 
+    fillDeclaredFixtures({
+      parameters,
+      fixtureTypes: targetFixtureTypes,
+      ...(targetLabel ? { targetLabel } : {}),
+    });
     assertValuesFitTheCap(parameters);
     assertFixtureReferencesResolve(parameters);
 

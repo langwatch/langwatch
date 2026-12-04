@@ -1,7 +1,9 @@
 /**
  * @vitest-environment node
  * @see modules/scenario/specs/scenario-run-hooks.feature (Rule: Fixture parameters)
+ * @see specs/scenarios/scenario-run-parameters.feature (Rule: Fixture types a connector declares)
  */
+import type { AgentApi, AgentOverview, ConnectorFixtureType } from "@langwatch/agent-contract";
 import {
   MAX_RUN_PARAMETER_BYTES,
   type ScenarioParameterDefinition,
@@ -12,13 +14,23 @@ import { describe, expect, it, vi } from "vitest";
 
 import { ScenarioService, type ScenarioServiceOptions } from "../scenario.service.ts";
 
-function serviceWith(writes: Partial<ScenarioServiceOptions["repository"]>): ScenarioService {
+function serviceWith(
+  writes: Partial<ScenarioServiceOptions["repository"]>,
+  connectors: { name: string; fixtureTypes: ConnectorFixtureType[] }[] = [],
+): ScenarioService {
   return ScenarioService.create({
     repository: createApiFixture<ScenarioServiceOptions["repository"]>(writes),
     simulations: {} as ScenarioServiceOptions["simulations"],
     ids: createApiFixture<ScenarioServiceOptions["ids"]>({ next: () => "scenario_1" }),
     testSuiteIds: {} as ScenarioServiceOptions["testSuiteIds"],
     clock: {} as ScenarioServiceOptions["clock"],
+    agents: createApiFixture<AgentApi>({
+      getAll: async () =>
+        connectors.map(
+          ({ name, fixtureTypes }) =>
+            ({ id: `agent_${name}`, name, type: "connector", fixtureTypes }) as AgentOverview,
+        ),
+    }),
   });
 }
 
@@ -134,6 +146,89 @@ describe("ScenarioService saving fixture defaults", () => {
       await serviceWith({ findVersion, restoreVersion }).restoreVersion(restoreInput);
 
       expect(restoreVersion).toHaveBeenCalledWith(restoreInput);
+    });
+  });
+});
+
+const needsEmail: ConnectorFixtureType = {
+  name: "users",
+  list: true,
+  schema: { type: "object", properties: { email: { type: "string" } }, required: ["email"] },
+};
+const anyUser: ConnectorFixtureType = { name: "users", list: true, schema: { type: "object" } };
+const usersWithoutEmail = [{ name: "users", defaultValue: [{ role: "ADMIN" }] }];
+
+describe("ScenarioService saving fixture defaults against the project's connectors", () => {
+  const strict = [{ name: "Shop connector", fixtureTypes: [needsEmail] }];
+  const refused = {
+    code: "scenario_parameter_fixture_schema_invalid",
+    meta: { name: "users", path: "users[0].email", targetLabel: "Shop connector" },
+  };
+
+  describe("when a scenario is created with a users default no declaring connector accepts", () => {
+    /** @scenario "A scenario whose fixture default no declaring connector accepts is refused when saved" */
+    it("refuses naming the connector and stores nothing", async () => {
+      const create = vi.fn();
+
+      await expect(
+        serviceWith({ create }, strict).create({ ...base, parameters: usersWithoutEmail }),
+      ).rejects.toMatchObject(refused);
+      expect(create).not.toHaveBeenCalled();
+    });
+  });
+
+  describe("when a scenario is updated with that default", () => {
+    /** @scenario "A scenario whose fixture default no declaring connector accepts is refused when saved" */
+    it("refuses naming the connector and stores nothing", async () => {
+      const update = vi.fn();
+
+      await expect(
+        serviceWith({ update }, strict).update({
+          id: "scenario_1",
+          projectId: "project_1",
+          parameters: usersWithoutEmail,
+        }),
+      ).rejects.toMatchObject(refused);
+      expect(update).not.toHaveBeenCalled();
+    });
+  });
+
+  describe("when a version with that default is restored", () => {
+    /** @scenario "A scenario whose fixture default no declaring connector accepts is refused when saved" */
+    it("refuses naming the connector and restores nothing", async () => {
+      const findVersion = vi.fn().mockResolvedValue(versionWith(usersWithoutEmail));
+      const restoreVersion = vi.fn();
+
+      await expect(
+        serviceWith({ findVersion, restoreVersion }, strict).restoreVersion(restoreInput),
+      ).rejects.toMatchObject(refused);
+      expect(restoreVersion).not.toHaveBeenCalled();
+    });
+  });
+
+  describe("when another connector declaring users accepts the default", () => {
+    /** @scenario "A scenario's fixture default is saved when any connector declaring it accepts it" */
+    it("stores the scenario", async () => {
+      const create = vi.fn().mockImplementation(async (row: unknown) => row);
+      const connectors = [...strict, { name: "Loose connector", fixtureTypes: [anyUser] }];
+
+      await serviceWith({ create }, connectors).create({ ...base, parameters: usersWithoutEmail });
+
+      expect(create).toHaveBeenCalledWith(
+        expect.objectContaining({ parameters: usersWithoutEmail }),
+      );
+    });
+  });
+
+  describe("when the default is for a name no connector declares", () => {
+    /** @scenario "A fixture default no connector declares is saved with only the usual checks" */
+    it("stores the scenario", async () => {
+      const create = vi.fn().mockImplementation(async (row: unknown) => row);
+      const parameters = [{ name: "invoices", defaultValue: [{ amount: 3 }] }];
+
+      await serviceWith({ create }, strict).create({ ...base, parameters });
+
+      expect(create).toHaveBeenCalledWith(expect.objectContaining({ parameters }));
     });
   });
 });

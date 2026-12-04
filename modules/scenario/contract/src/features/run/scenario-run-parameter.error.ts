@@ -5,6 +5,7 @@ import type { ScenarioParameterValue } from "../../scenario.parameters.ts";
 
 type ScenarioParameterErrorCode =
   | "scenario_parameter_fixture_invalid"
+  | "scenario_parameter_fixture_schema_invalid"
   | "scenario_parameter_missing"
   | "scenario_parameter_option_invalid"
   | "scenario_parameter_required"
@@ -112,6 +113,36 @@ export class ScenarioParameterFixtureInvalidError extends ScenarioParameterError
       meta: { name, ref },
     });
     this.name = "ScenarioParameterFixtureInvalidError";
+  }
+}
+
+/**
+ * Thrown when a fixture breaks the schema the connector declares for its entity type: the wrong
+ * shape (a list for a single type, or the reverse), a field of the wrong type, or a required field
+ * with no value and no default. The path reads like a `$ref`, `users[0].role`.
+ */
+export class ScenarioParameterFixtureSchemaError extends ScenarioParameterError {
+  declare readonly code: "scenario_parameter_fixture_schema_invalid";
+
+  constructor({
+    name,
+    path,
+    reason,
+    targetLabel,
+  }: {
+    name: string;
+    path: string;
+    reason: string;
+    /** The connector whose fixture type refused the value, when the run names one. */
+    targetLabel?: string;
+  }) {
+    super({
+      message: `The fixture "${name}" does not fit the schema ${targetLabel ? `"${targetLabel}"` : "its connector"} declares for it: ${path} ${reason}.`,
+      code: "scenario_parameter_fixture_schema_invalid",
+      httpStatus: 422,
+      meta: { name, path, reason, ...(targetLabel ? { targetLabel } : {}) },
+    });
+    this.name = "ScenarioParameterFixtureSchemaError";
   }
 }
 
