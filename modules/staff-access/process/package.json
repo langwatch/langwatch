@@ -45,6 +45,7 @@
     "@langwatch/ksuid": "workspace:*",
     "@langwatch/langy-contract": "workspace:*",
     "@langwatch/mail": "workspace:*",
+    "@langwatch/model-provider-contract": "workspace:*",
     "@langwatch/monitor-contract": "workspace:*",
     "@langwatch/notification-contract": "workspace:*",
     "@langwatch/observability": "workspace:*",

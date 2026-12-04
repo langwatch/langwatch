@@ -7,6 +7,8 @@ import { STAFF_ACCESS_FUNCTION_NAMES, STAFF_ACCESS_FUNCTIONS } from "../staff-ac
 /** Field names that read as what someone wrote, a way to reach them, or a credential. */
 const CONTENT_OR_SECRET =
   /content|message|prompt|text|body|payload|transcript|input|output|answer|question|comment|description|note|secret|token|password|hash|salt|credential|signature|cookie|email|phone|address|url|ipaddress/i;
+/** What a function declared to answer a sign-up's identity may name (ADR-219). */
+const SIGNUP_IDENTITY = new Set(["email", "name"]);
 /** Fields an org function input could use to reach past the approved organization. */
 const ORGANIZATION_REACH = /^(organization|org|tenant|team|user|email)/i;
 
@@ -66,9 +68,11 @@ describe("the ops function registry", () => {
   /** @scenario "No function output names content or a secret" */
   it.each(entries)("%s answers no content or secret field", (name, fn) => {
     const fields = fieldsOf(jsonOf(fn.output));
+    const identity = "signupIdentity" in fn && fn.signupIdentity;
     const offending = fields.filter(
       (field) =>
-        CONTENT_OR_SECRET.test(field.name) || (fn.scope !== "lookup" && field.name === "name"),
+        !(identity && SIGNUP_IDENTITY.has(field.name)) &&
+        (CONTENT_OR_SECRET.test(field.name) || (fn.scope !== "lookup" && field.name === "name")),
     );
 
     expect(offending.map((field) => `${name}: ${field.path.join(".")}`)).toEqual([]);
@@ -105,6 +109,16 @@ describe("the ops function registry", () => {
     const bare = z.object({ rows: z.array(z.object({ id: z.string() })) });
 
     expect(unpagedLists(jsonOf(bare))).toEqual(["rows"]);
+  });
+
+  /** @scenario "Only a lease's sign-up read answers emails and organization names" */
+  it("marks only platform reads a lease may call as answering a sign-up's identity", () => {
+    const identity = entries.filter(([, fn]) => "signupIdentity" in fn && fn.signupIdentity);
+
+    expect(identity.map(([name]) => name)).toEqual(["signups.recent"]);
+    expect(identity.every(([, fn]) => fn.scope === "platform" && "lease" in fn && fn.lease)).toBe(
+      true,
+    );
   });
 
   it("marks only lookups as personal", () => {

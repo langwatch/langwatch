@@ -29,6 +29,28 @@ func TestParseListRefusesAListThatShrankTooFar(t *testing.T) {
 	}
 }
 
+func TestMergeUnitesDeduplicatesSortsAndDropsPermanentProviders(t *testing.T) {
+	merged := disposabledomains.Merge(
+		[]string{"b.example", "a.example"},
+		[]string{"a.example", "c.example", "hola.org", "sify.com"},
+	)
+	if got := strings.Join(merged, ","); got != "a.example,b.example,c.example" {
+		t.Fatalf("got %s", got)
+	}
+}
+
+func TestDropPublicSuffixesKeepsThrowawayServicesAndDropsSharedSuffixes(t *testing.T) {
+	kept, dropped := disposabledomains.DropPublicSuffixes(
+		[]string{"ddns.net", "mailinator.com", "pp.ua", "someone.ddns.net", "temp-mail.cc"},
+	)
+	if got := strings.Join(kept, ","); got != "mailinator.com,someone.ddns.net,temp-mail.cc" {
+		t.Fatalf("kept %s", got)
+	}
+	if got := strings.Join(dropped, ","); got != "ddns.net,pp.ua" {
+		t.Fatalf("dropped %s", got)
+	}
+}
+
 func TestRenderJSONMatchesTheCheckedInShape(t *testing.T) {
 	rendered, err := disposabledomains.RenderJSON([]string{"a.example", "b.example"})
 	if err != nil {

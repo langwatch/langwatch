@@ -34,6 +34,7 @@ export {
 export {
   browserSessionContext,
   callerAddressContext,
+  callerCountryContext,
   defineRestRouter,
   permissionOf,
   projectRequestContext,
@@ -177,6 +178,7 @@ export {
   browserCallerOfRequest,
   browserSessionOfRequest,
   callerAddressOfRequest,
+  callerCountryOfRequest,
   credentialPrincipalOf,
   credentialPrincipalOfToken,
   keyCredentialOfRequest,

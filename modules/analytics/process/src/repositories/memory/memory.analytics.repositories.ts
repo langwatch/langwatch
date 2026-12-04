@@ -10,6 +10,7 @@ import { MemoryAnalyticsRecencyRepository } from "./memory.analytics-recency.rep
 import { MemoryAnalyticsSessionsRepository } from "./memory.analytics-sessions.repository.ts";
 import { MemoryAnalyticsRepository } from "./memory.analytics.repository.ts";
 import { MemoryLangWatchQLAccessModelAnswerRepository } from "./memory.langwatch-ql-access-model-answer.repository.ts";
+import { MemoryLwqlKeyMapConflictRepository } from "./memory.langwatch-ql-key-map-conflict.repository.ts";
 import { MemoryLangWatchQLPlacementRepository } from "./memory.langwatch-ql-placement.repository.ts";
 import { MemoryLwqlUnconfirmedSinceRepository } from "./memory.langwatch-ql-unconfirmed-since.repository.ts";
 
@@ -48,6 +49,7 @@ export class MemoryAnalyticsRepositories {
       rateLimits: MemoryAnalyticsRateLimitRepository.create(),
       lwqlPlacement: MemoryLangWatchQLPlacementRepository.create(),
       lwqlAccessModelAnswer: MemoryLangWatchQLAccessModelAnswerRepository.create(),
+      lwqlKeyMapConflicts: MemoryLwqlKeyMapConflictRepository.create(),
       langWatchQl: {
         admin: { configured: false },
         postgres: { configured: false },

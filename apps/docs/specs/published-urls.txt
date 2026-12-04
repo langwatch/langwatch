@@ -421,8 +421,10 @@
 /api-reference/members/update-member
 /api-reference/model-providers
 /api-reference/model-providers/list-model-providers
+/api-reference/model-providers/list-organization
 /api-reference/model-providers/overview
 /api-reference/model-providers/update-model-providers
+/api-reference/model-providers/update-organization
 /api-reference/monitors
 /api-reference/monitors/action-toggle
 /api-reference/monitors/create-monitors

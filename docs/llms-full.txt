@@ -12105,6 +12105,12 @@ Save the row. Every virtual key whose scope can see the row can now dispatch to 
 
 All three fields are required. The form has no field for a session token, so use a long-lived IAM user key and not a temporary role session credential. The form has no field for a VPC endpoint.
 
+A row with no access key or secret is refused when it is saved and when it is called.
+
+A self-hosted install that serves one organization can instead let such a row sign with the AWS identity the platform runs as (an instance role, IRSA or environment keys). Set `BEDROCK_UNSAFE_ALLOW_AMBIENT_CREDENTIALS=true` on the app, the workers, the AI gateway and the NLP service, or `global.bedrockAmbientCredentials: true` in the Helm chart. Leave it unset on any install that serves more than one organization, since every Bedrock row without keys would then spend that identity's AWS access.
+
+The form still asks for a key pair. To save a Bedrock row with only a region, use the [model providers API](/api-reference/model-providers/update-model-providers).
+
 ## Model names
 
 Write `bedrock/<inference profile id>`, for example `bedrock/us.anthropic.claude-haiku-4-5-20251001-v1:0` or `bedrock/eu.amazon.nova-lite-v1:0`. The region prefix of the profile (`us.`, `eu.`) must match the region of the credential. A plain model id such as `anthropic.claude-haiku-4-5-20251001-v1:0` is refused by Bedrock for on-demand models, and the gateway forwards that `400 provider_error` unchanged.
@@ -14201,6 +14207,7 @@ These apply to the base URLs customers configure on their own provider credentia
 | `REQUIRE_HTTPS_CUSTOM_ENDPOINTS` | `false` | Refuse a provider endpoint with an `http://` scheme                                                                                 |
 | `ALLOWED_PROXY_HOSTS`            | empty   | Comma-separated hosts, matched case-insensitively, allowed to reach a private address while `BLOCK_LOCAL_HTTP_CALLS` is on, at the endpoint check and at dispatch. See the matching rule below |
 | `SSL_CERT_DIR`                   | unset   | Colon-separated directories of PEM CA certificates trusted beside the public roots, for provider endpoints on a private CA            |
+| `BEDROCK_UNSAFE_ALLOW_AMBIENT_CREDENTIALS` | `false` | Let a Bedrock provider with no access key pair sign with the gateway's own AWS identity. Single-organization installs only; see [Bedrock](/ai-gateway/providers/bedrock) |
 
 An `ALLOWED_PROXY_HOSTS` entry matches the host a URL names, as written: a hostname entry admits that hostname and every address it resolves to, and an IP address entry admits a URL whose host is that IP address. The address a hostname resolves to is never matched, so listing `127.0.0.1` admits `https://127.0.0.1` but not `https://localhost`. Provider endpoints and A2A targets follow the same rule.
 
@@ -14797,6 +14804,7 @@ gateway:
     existingSecretName: langwatch-app-secrets
     internalSecretKey: LW_GATEWAY_INTERNAL_SECRET
     jwtSecretKey: LW_GATEWAY_JWT_SECRET
+    internalSecretPreviousKey: "" # set only during an internal secret rotation
     jwtSecretPreviousKey: "" # set only during a JWT secret rotation
 
   security:
@@ -14880,6 +14888,7 @@ The chart passes these environment variables to the container. Every other key i
 | `LW_GATEWAY_CORS_ALLOWED_ORIGINS`                      | `security.corsAllowedOrigins`, comma-joined                          | Browser origins allowed to call `/v1`          |
 | `LW_GATEWAY_INTERNAL_SECRET`                           | Secret `secrets.existingSecretName`, key `secrets.internalSecretKey` | HMAC secret for control plane calls            |
 | `LW_GATEWAY_JWT_SECRET`                                | Secret `secrets.existingSecretName`, key `secrets.jwtSecretKey`      | JWT verification secret                        |
+| `LW_GATEWAY_INTERNAL_SECRET_PREVIOUS`                  | Secret, key `secrets.internalSecretPreviousKey`, only when set       | Previous internal secret during rotation       |
 | `LW_GATEWAY_JWT_SECRET_PREVIOUS`                       | Secret, key `secrets.jwtSecretPreviousKey`, only when set            | Previous JWT secret during rotation            |
 
 The chart renders no authentication header for the OTLP export. Point `otel.endpoint` at a collector that accepts unauthenticated OTLP/HTTP, or leave it empty. The full variable reference is on [Config](/ai-gateway/self-hosting/config).
@@ -14890,12 +14899,17 @@ Write `maxRequestBodyBytes` as an integer literal. The chart renders it with `%d
 
 The gateway verifies a JWT against `LW_GATEWAY_JWT_SECRET` first, then against `LW_GATEWAY_JWT_SECRET_PREVIOUS` when that variable is set. The control plane signs with the `LW_GATEWAY_JWT_SECRET` key of the same Secret, and a JWT lives 15 minutes.
 
-1. Edit the Secret: copy the current `LW_GATEWAY_JWT_SECRET` value into a new key `LW_GATEWAY_JWT_SECRET_PREVIOUS`, then replace `LW_GATEWAY_JWT_SECRET` with the new value.
-2. Set `gateway.secrets.jwtSecretPreviousKey: LW_GATEWAY_JWT_SECRET_PREVIOUS` and run `helm upgrade`. The gateway pods restart with both values. Wait for `kubectl -n langwatch rollout status deploy/langwatch-gateway`.
-3. Run `kubectl -n langwatch rollout restart deploy/langwatch-app`. New JWTs are signed with the new value; JWTs signed before the restart still verify against the previous value.
-4. After 15 minutes, delete the `LW_GATEWAY_JWT_SECRET_PREVIOUS` key from the Secret, clear `jwtSecretPreviousKey`, and run `helm upgrade` again.
+1. Add a key `LW_GATEWAY_JWT_SECRET_PREVIOUS` holding the new value to the Secret, set `gateway.secrets.jwtSecretPreviousKey: LW_GATEWAY_JWT_SECRET_PREVIOUS` and run `helm upgrade`. Wait for `kubectl -n langwatch rollout status deploy/langwatch-gateway`. Every gateway pod now accepts the old and the new value.
+2. Swap the two values in one Secret update (`kubectl apply` or `kubectl patch` with both keys): `LW_GATEWAY_JWT_SECRET` gets the new value and `LW_GATEWAY_JWT_SECRET_PREVIOUS` the old one. Restart the gateway and wait for its rollout, then run `kubectl -n langwatch rollout restart deploy/langwatch-app` and wait for `kubectl -n langwatch rollout status deploy/langwatch-app`. New JWTs are signed with the new value; JWTs signed before still verify against the previous value.
+3. Wait 15 minutes after the app rollout finishes. Then clear `jwtSecretPreviousKey`, run `helm upgrade` and wait for the gateway rollout. Then delete the `LW_GATEWAY_JWT_SECRET_PREVIOUS` key from the Secret. The pods reference that key without `optional: true`, so a pod that starts after the key is gone but before the upgrade fails to start.
 
-`LW_GATEWAY_INTERNAL_SECRET` has no previous-key slot. Change it in the Secret and restart the app and the gateway Deployments together.
+## Rotate the internal secret without downtime
+
+The app and the gateway sign their calls to each other with `LW_GATEWAY_INTERNAL_SECRET`, and both also accept `LW_GATEWAY_INTERNAL_SECRET_PREVIOUS` when it is set. Pods restart one at a time, so each step leaves every pod accepting what every other pod signs with.
+
+1. Add a key `LW_GATEWAY_INTERNAL_SECRET_PREVIOUS` holding the new value to the Secret, set `gateway.secrets.internalSecretPreviousKey: LW_GATEWAY_INTERNAL_SECRET_PREVIOUS` and run `helm upgrade`. Wait for the app, workers and gateway rollouts.
+2. Swap the two values in one Secret update (`kubectl apply` or `kubectl patch` with both keys): `LW_GATEWAY_INTERNAL_SECRET` gets the new value and `LW_GATEWAY_INTERNAL_SECRET_PREVIOUS` the old one. Two separate writes leave both keys on the new value in between, and a pod that starts then refuses calls signed with the old value. Restart the app, workers and gateway Deployments and wait for the rollouts.
+3. Clear `internalSecretPreviousKey`, run `helm upgrade` and wait for the app, workers and gateway rollouts. Then delete the `LW_GATEWAY_INTERNAL_SECRET_PREVIOUS` key from the Secret. The pods reference that key without `optional: true`, so deleting it first breaks any pod that starts before the upgrade.
 
 ## Control plane dependency
 
@@ -17558,7 +17572,8 @@ What happens:
 
 1. Your terminal prints a one-time device code and a URL.
 2. Your browser opens. You sign in via your company SSO (or email + password if your org runs the open-core flow).
-3. The CLI exchanges the device code for a [Personal Virtual Key](/ai-gateway/governance/personal-keys), persists it at `~/.langwatch/config.json` (mode `0600`), and prints `signed in`.
+3. The approval page shows the address the code was requested from, its country when your deployment knows it, and how long ago. Check that they match your machine, confirm the code and approve. When mail is set up, LangWatch then tries to email you that a device was signed in, with a link to sign it out. The approval does not wait on that email, and a failed send does not undo it.
+4. The CLI exchanges the device code for a [Personal Virtual Key](/ai-gateway/governance/personal-keys), persists it at `~/.langwatch/config.json` (mode `0600`), and prints `signed in`.
 
 The Personal VK is bound to your identity via JWT claims (`organization_id`, `principal_id`, `personal: true`). Every request the gateway sees from this key is attributed to **you**: your monthly budget, your audit trail, your usage chart.
 
@@ -23908,6 +23923,15 @@ openapi: "GET /api/v1/model-providers"
 
 ---
 
+# FILE: ./api-reference/model-providers/list-organization.mdx
+
+---
+title: "List Organization"
+openapi: "GET /api/v1/model-providers/organization"
+---
+
+---
+
 # FILE: ./api-reference/model-providers/overview.mdx
 
 ---
@@ -23926,6 +23950,15 @@ Manage model provider configurations (API keys for OpenAI, Anthropic, etc.) used
 ---
 title: "Create or update a model provider"
 openapi: "PUT /api/v1/model-providers/{provider}"
+---
+
+---
+
+# FILE: ./api-reference/model-providers/update-organization.mdx
+
+---
+title: "Update Organization"
+openapi: "PUT /api/v1/model-providers/organization/{provider}"
 ---
 
 ---
@@ -44646,6 +44679,32 @@ LangWatch sets up the reader with you and checks with you that dashboards work.
 
 If the reader is not set up, dashboards show an error. Contact the LangWatch team.
 
+## How does the key map reach my ClickHouse
+
+The key map, `lwql_project_keys`, lists which projects a caller's key may read,
+and the reader's row policy filters every table through it.
+
+LangWatch can write your organisation's key rows to your ClickHouse over the
+existing link, adding the rows it lacks when projects change and every five
+minutes. While a project a run names has no row yet, LangWatch refuses that run
+instead of returning empty results.
+
+LangWatch only adds rows: an archived or removed project's row stays in the map.
+Which projects a caller may read is checked in LangWatch's PostgreSQL on every
+request, so a revoked key or an archived project stops at once, whatever the map
+holds.
+
+Data LangWatch holds only in PostgreSQL, such as feedback, is not on your
+server, so LangWatch refuses a run on such a dataset with
+`lwql_dataset_not_on_server`.
+
+The operator of the LangWatch deployment sets
+`LWQL_PRIVATE_KEY_MAP__<label>__<organizationId>=pushed` only after every process
+runs a release that reads it. Before deploying an older release, the operator
+unsets it and removes the organisation's
+`LWQL_PRIVATE_READER_PASSWORD__<label>__<organizationId>` variable. The older
+release then cannot sign in, so dashboards refuse instead of showing empty.
+
 <Note>
 Only the LangWatch reader is isolated by tenant. Any other ClickHouse user you
 grant the LangWatch database reads every tenant's rows.
@@ -46311,10 +46370,30 @@ Available resources include:
 - **`trigger`**, automations (alerts, webhooks, dataset-append on failure)
 - **`secret`**, encrypted environment variables for scheduled agent runs
 - **`workflow`**, reusable workflows built in the UI
-- **`model-provider`**, configure OpenAI, Anthropic, Azure, or Bedrock for your project
+- **`model-provider`**, configure OpenAI, Anthropic, Azure, or Bedrock for your project or organization
 - **`annotation`**, attach labels to traces for supervised fine-tuning data
 
 Run `langwatch <resource> --help` on any of these for subcommand-level options, and `--format json` to get structured output for scripting.
+
+### Model provider credentials
+
+`langwatch model-provider set <provider>` saves a [model provider](/platform/model-providers) credential. By default it writes the provider of the key's project. Add `--scope organization` to write the organization-level row instead, which needs `organization:manage` on the key.
+
+Credential fields come from three flags, which you can combine:
+
+- `--custom-key NAME=VALUE`, repeatable
+- `--custom-keys-from-env NAME1,NAME2`, which reads each value from the environment
+- `--custom-keys-stdin`, which reads `KEY=value` lines from standard input
+
+The last two keep secret values out of the command line, where other processes on the machine can read them. This lets an agent save a credential that a secret manager put in its environment, without a person seeing it:
+
+```bash
+langwatch model-provider set bedrock \
+  --scope organization \
+  --custom-keys-from-env AWS_ACCESS_KEY_ID,AWS_SECRET_ACCESS_KEY,AWS_REGION_NAME
+```
+
+Fields you leave out keep their stored values, so `--custom-key AWS_REGION_NAME=eu-central-1` changes the region and keeps the key pair. The command never prints a credential value. When the organization has more than one organization-level row of the same provider, pass `--id <id>` to pick one; `langwatch model-provider set` refuses the write until you do.
 
 ## Organization management
 
@@ -70915,6 +70994,12 @@ Scope is fixed after creation. To move a configuration to another scope, delete 
 
 Keys are encrypted at rest with AES-GCM. After save the drawer shows a masked placeholder instead of the key; type a new value to replace it, or leave the placeholder to keep it.
 
+## Set credentials from the CLI or API
+
+An API key can write providers without the dashboard. `langwatch model-provider set` writes the key's project provider, and `--scope organization` writes the organization-level row. It reads credential fields from flags, the environment or standard input, so a secret never has to appear on the command line. See [Model provider credentials](/integration/cli#model-provider-credentials).
+
+Over REST, `PUT /api/model-providers/:provider` writes the key's project provider and needs `project:update`. `GET /api/model-providers/organization` and `PUT /api/model-providers/organization/:provider` read and write the organization's own rows and need `organization:view` and `organization:manage` at the organization. Secret fields you leave out, or send back masked, keep their stored value.
+
 ## Custom models
 
 Every LLM provider has a **Custom Models** section. Click **Add**, choose a chat model or an embeddings model, and enter the model id. The entry appears in the model pickers next to the vendor's known models, which **See all models** lists. Use it for fine-tuned models, new releases and the models behind a Custom (OpenAI-compatible) endpoint.
@@ -77593,6 +77678,7 @@ The app and the workers never migrate on startup: `pnpm task upgrade` does, befo
 | Variable | Description | Default |
 | --- | --- | --- |
 | `SKIP_LWQL_PROVISION` | `1` or `true` makes `pnpm task upgrade` skip LangWatchQL provisioning | `false` |
+| `LWQL_PRIVATE_KEY_MAP__<label>__<organizationId>` | How an organisation's own ClickHouse gets its LangWatchQL key map. `pushed`: LangWatch adds the key rows that server lacks, and refuses a run while a project it names has no row. It never removes a row: an archived project's row stays, and PostgreSQL authorisation on every request decides what a caller reads. `postgres`: the server reads them through its PostgreSQL link. With any other value, LangWatch refuses the organisation's runs. Set `pushed` only after a full rollout. See [Dashboards on your own ClickHouse](/hybrid-setup/dashboards) | `postgres` |
 | `CLICKHOUSE_MIGRATE_WAIT_SECONDS` | Listed under [Core Configuration](#core-configuration) | `180` |
 | `CLICKHOUSE_CLUSTER` | Cluster name. When set, the upgrade creates Replicated engines and replicates DDL across nodes | - |
 | `CLICKHOUSE_COLD_STORAGE_ENABLED` | `true` makes the upgrade's reconcile phase write TTLs that move aged data to the cold volume | `false` |

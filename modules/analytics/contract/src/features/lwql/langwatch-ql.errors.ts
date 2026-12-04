@@ -576,6 +576,24 @@ export class LangWatchQLTableModifierError extends HandledError {
 }
 
 /**
+ * A pushed organisation's own server has no PostgreSQL engine link, so a dataset that lives in
+ * PostgreSQL cannot be read there. Refused by name before any SQL runs (ADR-200). A customer
+ * fault, 422.
+ */
+export class LangWatchQLDatasetNotOnServerError extends HandledError {
+  declare readonly code: "lwql_dataset_not_on_server";
+
+  constructor(input: { dataset: string }) {
+    super(
+      "lwql_dataset_not_on_server",
+      `The dataset ${input.dataset} is not available on this organisation's own server.`,
+      { httpStatus: 422, fault: "customer", meta: { dataset: input.dataset } },
+    );
+    this.name = "LangWatchQLDatasetNotOnServerError";
+  }
+}
+
+/**
  * A `WITH` name spelt like a view the read keeps to a window. The rewrite finds views by name, so
  * a name declared in one subquery could hide the view another part of the statement reads.
  */

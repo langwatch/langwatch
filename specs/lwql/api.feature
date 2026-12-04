@@ -166,12 +166,14 @@ Feature: LangWatchQL analytics SQL API — read-only native ClickHouse SQL over 
     And tenant-a's key hash is removed from the key map
     When it selects from a LangWatchQL table
     Then zero rows are returned
+    And on a pushed organisation's own ClickHouse the same removal refuses the run with error code lwql_unavailable, never zero rows
 
   @integration
   Scenario: The restricted identity cannot enumerate the key map beyond its own key
     Given the restricted identity carries tenant-a's valid key-hash context
     When it attempts to read the key map
     Then it cannot obtain any other tenant's key hash
+    And on a pushed organisation's own ClickHouse the key-map check reads only the rows of the hashes the run carries
 
   @integration
   Scenario: Writes, DDL, and temporary objects are rejected by the restricted identity itself
@@ -795,6 +797,7 @@ Feature: LangWatchQL analytics SQL API — read-only native ClickHouse SQL over 
     And it connects as the reader derived from the key pepper and the organization id
     And it never connects with the user or password in the route URL, nor with the shared LangWatchQL user or password
     And a query for an organization without a private ClickHouse still runs on the shared ClickHouse as the LangWatchQL identity
+    And a run for an organisation whose key map is pushed carries the key-map check and organisation-bound hashes, while a postgres-mode run carries neither
 
   @unit
   Scenario: A private route with no key pepper to derive a reader from is refused
@@ -1026,10 +1029,11 @@ Feature: LangWatchQL analytics SQL API — read-only native ClickHouse SQL over 
 
   @unit
   Scenario: A private ClickHouse without lwql_postgres is left unprovisioned and warns
-    Given a private ClickHouse that holds no lwql_postgres named collection
+    Given a private ClickHouse in postgres mode (its LWQL_PRIVATE_KEY_MAP__ variable unset or "postgres") that holds no lwql_postgres named collection
     When the upgrade provisions LangWatchQL on it
     Then no statement runs on that server and a warning says the collection is absent
     And the organization's queries stay refused
+    And a pushed organisation's server needs no lwql_postgres and is provisioned without it
 
   @unit
   Scenario: The Postgres scoped schema carries a row-scoped copy of each project's key capability
@@ -1041,17 +1045,19 @@ Feature: LangWatchQL analytics SQL API — read-only native ClickHouse SQL over 
 
   @unit
   Scenario: A private ClickHouse reads its key map from Postgres through lwql_postgres
-    Given a private ClickHouse that mounts lwql_postgres
+    Given a private ClickHouse in postgres mode that mounts lwql_postgres
     When the upgrade provisions LangWatchQL on it
     Then its key map is a PostgreSQL-engine table over the scoped project keys, bound to lwql_postgres
     And no local key-map table is created and every row policy reads that engine table
     And no statement gives the server a key row, so the engine table is its only source
+    And a pushed organisation's key map is instead a local MergeTree-family table
 
   @unit
   Scenario: No provisioning statement sent to a private ClickHouse carries a capability
-    Given the plan for a private ClickHouse
+    Given the plan for a private ClickHouse in postgres mode
     When its statements are rendered
     Then none inserts a row and none carries a key hash or a tenant capability value, only the reader's own password hash
+    And a pushed organisation's provisioning plan carries none either: its key rows come only from the worker's push, under its own scenarios
 
   @unit
   Scenario: The shared ClickHouse keeps its local key-map table

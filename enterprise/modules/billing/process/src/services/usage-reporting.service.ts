@@ -3,7 +3,7 @@ import {
   getStripeEnvironmentFromNodeEnv,
   UsageReportFailedError,
 } from "@langwatch/enterprise-billing-contract";
-import { createLogger } from "@langwatch/observability";
+import { createLogger, type Logger } from "@langwatch/observability";
 import type Stripe from "stripe";
 import { z } from "zod";
 
@@ -89,15 +89,23 @@ export type UsageReportingService = {
 export class StripeUsageReportingService implements UsageReportingService {
   private readonly meters: StripeMetersChannel;
   private readonly meterId: string;
+  private readonly alerts: Pick<Logger, "error">;
 
-  private constructor(deps: { meters: StripeMetersChannel; meterId: string }) {
+  private constructor(deps: {
+    meters: StripeMetersChannel;
+    meterId: string;
+    logger?: Pick<Logger, "error">;
+  }) {
     this.meters = deps.meters;
     this.meterId = deps.meterId;
+    this.alerts = deps.logger ?? logger;
   }
 
   static create(deps: {
     meters: StripeMetersChannel;
     meterId: string;
+    /** Where an unrecognised refusal's alert goes; the module logger by default. */
+    logger?: Pick<Logger, "error">;
   }): StripeUsageReportingService {
     return new StripeUsageReportingService(deps);
   }
@@ -136,6 +144,14 @@ export class StripeUsageReportingService implements UsageReportingService {
       return { identifier, reported: true, valueSent: value };
     } catch (error) {
       if (isStripeInvalidRequestError(error)) {
+        // A refusal naming this event that the channel did not take as a repeat
+        // may be Stripe's repeat answer in new words.
+        if (error.message.includes(identifier)) {
+          this.alerts.error(
+            { organizationId, identifier, valueSent: value, error: error.message },
+            "[billing] Unrecognised Stripe refusal naming this meter event; check for a repeat before the range is sent again",
+          );
+        }
         logger.warn(
           {
             organizationId,

@@ -186,8 +186,18 @@ Feature: Enterprise billing compatibility
     Then each tier records the event with its name, customer, value, identifier and timestamp
     And each tier answers each meter with its event name and status, a page at a time
     And each tier answers that customer's summarised values for the window and none for another customer
-    And each tier answers a second event with the same identifier as already recorded, keeping one, as Stripe refuses it by message with no code
+    And each tier answers a second event with the same identifier as already recorded, keeping one, as Stripe refuses it by message with no code, naming that identifier
+    And a refusal naming another event's identifier is raised, not taken as a repeat
+    And a refusal saying this event's identifier already exists, in other words or punctuation, is still taken as a repeat
     And each tier passes a refused meter event through as the provider's own error
+
+  @unit
+  Scenario: A refusal naming the event in unknown words raises an alert and is not counted as sent
+    Given Stripe refuses a meter event with a message that names its identifier but is not Stripe's known repeat answer
+    When usage reporting sends the event
+    Then the event is not counted as sent
+    And billing logs an error naming the identifier, asking for a check before the range is sent again
+    And a refusal that does not name the event raises no such alert
 
   # Round 37 D3 (Alex, 2026-10-08): billing records the audit fact; audit-log writes the row.
   @unit

@@ -174,6 +174,22 @@ export class VirtualKeyService {
     return vk;
   }
 
+  /** The organization's keys among these ids, product-managed ones too: staff reads only. */
+  findByIdsInternal(input: {
+    organizationId: string;
+    ids: readonly string[];
+  }): Promise<VirtualKeyWithScopes[]> {
+    return this.repository.findByIdsInOrganization(input);
+  }
+
+  /** Every key a project reaches, product-managed ones too, oldest first: staff reads only. */
+  findRefsForProjectInternal(input: {
+    organizationId: string;
+    projectId: string;
+  }): Promise<{ id: string; createdAt: Instant }[]> {
+    return this.repository.findRefsForProject(input);
+  }
+
   /** Used by the `/resolve-key` hot path — do not expose on public tRPC. */
   async findByHashedSecretInternal(hashedSecret: string): Promise<VirtualKeyWithScopes | null> {
     return this.repository.findByHashedSecret(hashedSecret);

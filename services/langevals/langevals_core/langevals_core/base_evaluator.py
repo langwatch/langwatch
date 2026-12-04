@@ -27,6 +27,7 @@ from concurrent.futures import FIRST_COMPLETED, ThreadPoolExecutor, wait
 from langevals_core.egress import EgressDestinationRefusedError
 from langevals_core.litellm_patch import (
     RequestEndpointWithoutKeyError,
+    VertexServiceAccountKeyRequiredError,
     patch_litellm,
 )
 from langevals_core.request_env import bind_request_env, request_env
@@ -382,9 +383,13 @@ class BaseEvaluator(BaseModel, Generic[TEntry, TSettings, TResult], ABC):
                 # caller's request timeout, which turns a clear "content policy
                 # violation" into an opaque timeout. Fail fast and return the
                 # real error instead.
-                # A refused destination is refused again on every attempt.
+                # A refused destination or credential is refused again on every attempt.
                 retry=retry_if_not_exception_type(
-                    (litellm.BadRequestError, EgressDestinationRefusedError)
+                    (
+                        litellm.BadRequestError,
+                        EgressDestinationRefusedError,
+                        VertexServiceAccountKeyRequiredError,
+                    )
                 ),
                 stop=stop_retrying(retries),
                 wait=wait_random_exponential(

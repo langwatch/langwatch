@@ -201,3 +201,32 @@ describe("a signup:ban-domain request", () => {
     ).toBe(false);
   });
 });
+
+describe("an ops:lease request", () => {
+  const { organization: _organization, functions: _functions, ...base } = request;
+  const lease = { ...base, scopes: ["ops:lease"], leaseMinutes: 240 };
+
+  /** @scenario "A lease request is approved alone and names no target" */
+  it("is approved alone, names no target and asks for 60 to 480 minutes", () => {
+    expect(staffAccessRequestBodySchema.validate(lease)).toBe(true);
+    const { leaseMinutes: _minutes, ...withoutLength } = lease;
+    expect(staffAccessRequestBodySchema.validate(withoutLength)).toBe(true);
+    for (const invalid of [
+      { ...lease, scopes: ["ops:lease", "ops:read"] },
+      { ...lease, organization: "acme" },
+      { ...lease, subjectUserIds: ["user_sam"] },
+      { ...lease, bannedDomains: ["a.example"] },
+      { ...lease, leaseMinutes: 59 },
+      { ...lease, leaseMinutes: 481 },
+      { ...lease, leaseMinutes: 90.5 },
+    ]) {
+      expect(staffAccessRequestBodySchema.validate(invalid), JSON.stringify(invalid)).toBe(false);
+    }
+  });
+
+  /** @scenario "A lease request is approved alone and names no target" */
+  it("refuses a lease length on any other scope", () => {
+    expect(staffAccessRequestBodySchema.validate({ ...request, leaseMinutes: 120 })).toBe(false);
+    expect(staffAccessRequestBodySchema.parse(request).leaseMinutes).toBeUndefined();
+  });
+});

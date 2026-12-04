@@ -237,6 +237,12 @@ async function runHook({
     env,
   });
 
+  // The end of a session that kept its transcript: its last Stop said everything.
+  if (agent === "claude_code" && input.hookEventName === "SessionEnd" && !keptNoTranscript(input)) {
+    debug({ message: "the session kept its transcript, nothing to add at its end", env });
+    return;
+  }
+
   const own = await postOwnSessionContext({
     spec,
     agent,
@@ -533,12 +539,18 @@ function notifyClaude(message: string): void {
   process.stdout.write(`${JSON.stringify({ systemMessage: message })}\n`);
 }
 
+/** The claude events by which every session that keeps a transcript has written it. */
+const TRANSCRIPT_WRITTEN_EVENTS: ReadonlySet<string> = new Set(["Stop", "SessionEnd"]);
+
 /**
  * A claude run started with `--no-session-persistence` never writes the transcript
- * its hooks are told about; by the end of a turn, every other session has.
+ * its hooks are told about; by the end of a turn, every other session has. A turn
+ * whose model call failed fires no Stop, only the SessionEnd that follows it.
  */
 function keptNoTranscript(input: ReturnType<typeof parseHookInput>): boolean {
-  if (input.hookEventName !== "Stop" || !input.transcriptPath) return false;
+  if (!TRANSCRIPT_WRITTEN_EVENTS.has(input.hookEventName ?? "") || !input.transcriptPath) {
+    return false;
+  }
   return !fs.existsSync(input.transcriptPath);
 }
 
