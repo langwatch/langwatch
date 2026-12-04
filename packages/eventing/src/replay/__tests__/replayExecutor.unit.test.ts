@@ -263,6 +263,55 @@ describe("FoldAccumulator", () => {
     expect(batch[0]!.state).toEqual({ total: 60, count: 3 });
   });
 
+  it("marks every write it flushes as a replay write", async () => {
+    const { projection, storeBatchSpy } = createTestProjection();
+    const accumulator = new FoldAccumulator(projection);
+
+    accumulator.apply(makeEvent({ aggregateId: "agg-A" }));
+    accumulator.apply(makeEvent({ aggregateId: "agg-B" }));
+    await accumulator.flush();
+
+    const batch = storeBatchSpy.mock.calls[0]![0] as { context: { isReplay?: boolean } }[];
+    expect(batch.map(({ context }) => context.isReplay)).toEqual([true, true]);
+  });
+
+  describe("when a key folded events", () => {
+    it("stores each key's folded events as its applied set, newest arrival last", async () => {
+      const { projection, storeBatchSpy } = createTestProjection();
+      const accumulator = new FoldAccumulator(projection);
+
+      accumulator.apply(makeEvent({ id: "late", idempotencyKey: "k-late", createdAt: 3 }));
+      accumulator.apply(makeEvent({ id: "early", idempotencyKey: "", createdAt: 1 }));
+      accumulator.apply(makeEvent({ aggregateId: "agg-B", id: "other", idempotencyKey: "k-b" }));
+      await accumulator.flush();
+
+      const batch = storeBatchSpy.mock.calls[0]![0] as {
+        context: { aggregateId: string; appliedEventIds?: string[] };
+      }[];
+      expect(batch.map(({ context }) => [context.aggregateId, context.appliedEventIds])).toEqual([
+        ["agg-1", ["early", "k-late"]],
+        ["agg-B", ["k-b"]],
+      ]);
+    });
+
+    it("keeps only the newest 1,000 of a long history", async () => {
+      const { projection, storeBatchSpy } = createTestProjection();
+      const accumulator = new FoldAccumulator(projection);
+
+      for (let i = 0; i < 2_500; i++) {
+        accumulator.apply(makeEvent({ id: `e${i}`, idempotencyKey: `k${i}`, createdAt: i }));
+      }
+      await accumulator.flush();
+
+      const batch = storeBatchSpy.mock.calls[0]![0] as {
+        context: { appliedEventIds?: string[] };
+      }[];
+      const applied = batch[0]!.context.appliedEventIds ?? [];
+      expect(applied).toHaveLength(1_000);
+      expect([applied[0], applied.at(-1)]).toEqual(["k1500", "k2499"]);
+    });
+  });
+
   it("isolates state by tenant when fed interleaved events", async () => {
     const { projection, storeBatchSpy } = createTestProjection();
     const accumulator = new FoldAccumulator(projection);
@@ -501,6 +550,7 @@ describe("MapAccumulator", () => {
       });
       expect(appendSpy.mock.calls[1]![1]).toMatchObject({
         aggregateId: "agg-B",
+        isReplay: true,
       });
     });
   });

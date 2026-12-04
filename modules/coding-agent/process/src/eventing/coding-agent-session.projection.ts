@@ -42,6 +42,9 @@ export const CODING_AGENT_SESSION_PROJECTION_VERSION_LATEST = "2026-08-23";
 /** Stamp rows from migrations 00053/00054; version alone cannot decide decodability. */
 export const CODING_AGENT_SESSION_PROJECTION_VERSION_PRE_STAMP = "2026-07-21";
 
+/** The session fold's lane name, which a replay step names. */
+export const CODING_AGENT_SESSION_PROJECTION_NAME = "codingAgentSession";
+
 /** StartedAt drift window (±7 days); declared once for all callers to share. */
 const CODING_AGENT_SESSION_READ_WINDOW_MS = 7 * 24 * 60 * 60 * 1000;
 
@@ -88,7 +91,7 @@ export class CodingAgentSessionFoldProjection
   private readonly spanProjection: CodingAgentSessionSpanProjection;
   private readonly logProjection: CodingAgentSessionLogProjection;
   private readonly metricProjection: CodingAgentSessionMetricProjection;
-  readonly name = "codingAgentSession";
+  readonly name = CODING_AGENT_SESSION_PROJECTION_NAME;
   readonly version = CODING_AGENT_SESSION_PROJECTION_VERSION_LATEST;
   readonly store: FoldProjectionStore<CodingAgentSessionState>;
 

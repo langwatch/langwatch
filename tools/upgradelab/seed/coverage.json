@@ -171,6 +171,16 @@
       "cells": ["C2"],
       "note": "codingAgents router only reads on the old image: SQL, flagged"
     },
+    "coding-agent:reprice-long-context-session-costs": {
+      "status": "pending",
+      "seed": "unplanned",
+      "note": "projection replay from the owner's event log; needs Claude Code session telemetry with a long Haiku 5.5 prompt as the old release folded it; no seed door written yet"
+    },
+    "coding-agent:reprice-long-context-call-costs": {
+      "status": "pending",
+      "seed": "unplanned",
+      "note": "projection replay from the owner's event log; needs Claude Code session telemetry with a long Haiku 5.5 prompt as the old release folded it; no seed door written yet"
+    },
     "governance:replay-cost-charges": {
       "status": "pending",
       "seed": "tenancy-sql:governance",

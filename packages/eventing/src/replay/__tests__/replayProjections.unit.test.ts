@@ -1,5 +1,5 @@
-import IORedis from "ioredis";
-import { afterAll, describe, expect, it, vi } from "vitest";
+import { memoryRedisDouble, memoryRedisStore } from "@langwatch/test-harness/client-doubles/redis";
+import { describe, expect, it, vi } from "vitest";
 import { z } from "zod";
 
 import { defineAggregate } from "../../domain/definitions.ts";
@@ -25,12 +25,6 @@ const eventSchemas = [
   testEventSchema(IGNORED, z.object({ note: z.string() })),
 ] as const;
 type PipelineEvent = z.infer<(typeof eventSchemas)[number]>;
-
-// Never connects: the cached store only holds it, and replay must not reach it.
-const redis = new IORedis({ lazyConnect: true });
-afterAll(() => {
-  redis.disconnect();
-});
 
 function durableStore(): FoldProjectionStore<{ count: number }> {
   return { get: vi.fn(), store: vi.fn() };
@@ -102,15 +96,26 @@ function eventOf(type: string, note: string): Event {
 describe("replayProjectionsOf()", () => {
   describe("when a fold's store is Redis-cached", () => {
     /** @scenario "A replay rebuilds a Redis-cached fold through its durable store" */
-    it("rebuilds through the durable tier behind the cache", () => {
+    it("rebuilds through the durable tier behind the cache and evicts the cached entry", async () => {
       const durable = durableStore();
+      const keyspace = memoryRedisStore();
+      const cacheKey = "fold:test:tenant-1:aggregate-1";
+      keyspace.strings.set(cacheKey, "stale");
+      const redis = memoryRedisDouble({ store: keyspace });
       const cached = new RedisCachedFoldStore(durable, redis, { keyPrefix: "test" });
       const { projections } = replayProjectionsOf([
         pipelineOver({ fold: countFold(cached), map: notesMap() }),
       ]);
+      const context = {
+        aggregateId: "aggregate-1",
+        tenantId: createTenantId("tenant-1"),
+        isReplay: true,
+      };
 
-      const writesDurable = projections[0]?.open((fold) => Object.is(fold.store, durable));
-      expect(writesDurable).toBe(true);
+      await projections[0]?.open((fold) => fold.store.store(fold.init(), context));
+
+      expect(durable.store).toHaveBeenCalledWith({ count: 0 }, context);
+      expect(keyspace.strings.has(cacheKey)).toBe(false);
     });
   });
 

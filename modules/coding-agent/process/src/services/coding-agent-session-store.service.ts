@@ -84,6 +84,7 @@ export class EventingCodingAgentSessionStoreService implements FoldProjectionSto
     if (!hasPersistableSignal(state)) return;
     const entry = this.toRow(state, context);
     await this.persistence.storeSession(entry);
+    if (context.isReplay) return;
     this.reportSessionsStored([toStoredSession(state, context, this.hooks.repositoryKeyOf)]);
   }
 
@@ -99,14 +100,18 @@ export class EventingCodingAgentSessionStoreService implements FoldProjectionSto
 
     await this.persistence.storeSessionBatch(rows);
     this.reportSessionsStored(
-      persistable.map(({ state, context }) =>
-        toStoredSession(state, context, this.hooks.repositoryKeyOf),
-      ),
+      persistable
+        .filter(({ context }) => !context.isReplay)
+        .map(({ state, context }) => toStoredSession(state, context, this.hooks.repositoryKeyOf)),
     );
   }
 
-  /** Fire-and-forget: a rejecting hook costs a dropped stamp, never an unhandled rejection. */
+  /**
+   * Fire-and-forget: a rejecting hook costs a dropped stamp, never an unhandled rejection.
+   * A replay write reports nothing: its facts and stamps were sent when the session was live.
+   */
   private reportSessionsStored(sessions: StoredSession[]): void {
+    if (sessions.length === 0) return;
     void this.hooks.onSessionsStored?.(sessions).catch(() => undefined);
   }
 

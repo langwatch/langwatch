@@ -118,4 +118,72 @@ describe("codingAgentCostDrift subscriber redelivery", () => {
       expect(metricsHarness.valueOf("coding_agent_cost_reported_usd_total", labels)).toBe(0.0875);
     });
   });
+
+  describe("when a Claude Code call's span names the 1M-context request id and its log the served model", () => {
+    /** @scenario "A model call's computed and reported figures share one model label" */
+    it("records both figures under the served model's label", async () => {
+      const subscriber = createCodingAgentCostDriftSubscriber({
+        metrics: OtelCodingAgentCostMetricsService.create(),
+        modelProviders: new TestModelProviderService(() => 0.25),
+        traceCanonicalisation: ClaudeAnswersTraceCanonicalisation.create(),
+      });
+      const context = { tenantId: "project-1", aggregateId: "cc-session-1" };
+      const shared = {
+        tenantId: "project-1",
+        sessionId: "cc-session-1",
+        sessionKeySource: "provider",
+        agent: "claude_code",
+        occurredAt: 1_000,
+      };
+      const span = spanFactsContributedEventSchema.parse({
+        ...envelope({ id: "cc-span-1", type: SPAN_FACTS_CONTRIBUTED_EVENT_TYPE }),
+        version: SPAN_FACTS_CONTRIBUTED_EVENT_VERSION_LATEST,
+        data: {
+          ...shared,
+          traceId: "c0ffee00c0ffee00c0ffee00c0ffee00",
+          spanId: "span-1",
+          name: "claude_code.llm_request",
+          startTimeUnixMs: 1_000,
+          endTimeUnixMs: 2_500,
+          statusCode: 0,
+          scopeName: null,
+          facts: { model: "claude-opus-4-8[1m]", input_tokens: 500, output_tokens: 800 },
+        },
+      });
+      const log = logFactsContributedEventSchema.parse({
+        ...envelope({ id: "cc-log-1", type: LOG_FACTS_CONTRIBUTED_EVENT_TYPE }),
+        version: LOG_FACTS_CONTRIBUTED_EVENT_VERSION_LATEST,
+        data: {
+          ...shared,
+          recordId: "record-1",
+          traceId: null,
+          spanId: null,
+          timeUnixMs: 2_500,
+          severityNumber: 9,
+          providerKind: "claude_code",
+          scopeName: "com.anthropic.claude_code.events",
+          facts: { "event.name": "api_request", cost_usd: 0.2525, model: "claude-opus-4-8" },
+        },
+      });
+
+      await subscriber.handle(span, context);
+      await subscriber.handle(log, context);
+
+      const labels = { agent: "claude_code", model: "claude-opus-4-8" };
+      expect(metricsHarness.valueOf("coding_agent_cost_computed_usd_total", labels)).toBe(0.25);
+      expect(metricsHarness.valueOf("coding_agent_cost_reported_usd_total", labels)).toBe(0.2525);
+    });
+  });
 });
+
+function envelope({ id, type }: { id: string; type: string }) {
+  return {
+    id,
+    aggregateId: "cc-session-1",
+    aggregateType: "coding_agent_session",
+    tenantId: "project-1",
+    createdAt: 1_000,
+    occurredAt: 1_000,
+    type,
+  };
+}
