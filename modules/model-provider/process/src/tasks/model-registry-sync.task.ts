@@ -84,17 +84,20 @@ function readOverlayModels(): Record<string, LLMModelEntry> {
   }
 }
 
-/** The catalog currently on disk (empty if unreadable). */
+/**
+ * The catalog currently on disk, empty only when there is none yet. An unreadable or broken
+ * file throws: the sync keeps models from it, so writing without it would drop them.
+ */
 function readPreviousModels(): Record<string, LLMModelEntry> {
+  let text: string;
   try {
-    const previous = JSON.parse(fs.readFileSync(OUTPUT_PATH, "utf8")) as {
-      models?: Record<string, LLMModelEntry>;
-    };
-    return previous.models ?? {};
+    text = fs.readFileSync(OUTPUT_PATH, "utf8");
   } catch (error) {
-    logger.warn({ error }, "Could not read the previous catalog");
-    return {};
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") return {};
+    throw error;
   }
+  const previous = JSON.parse(text) as { models?: Record<string, LLMModelEntry> };
+  return previous.models ?? {};
 }
 
 /** Findings already known and accepted. */
