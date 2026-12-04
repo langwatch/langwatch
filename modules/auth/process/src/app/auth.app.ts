@@ -700,6 +700,8 @@ export class AuthModule implements AuthApiContract {
         identity: dependencies.identity,
         organizations: {
           checkSignUp,
+          screenSignUp: (input) => dependencies.organizations.screenSignUp(input),
+          linkSignUpScreening: (input) => dependencies.organizations.linkSignUpScreening(input),
           getInviteLanding: (input) => dependencies.organizations.getInviteLanding(input),
           requestFreshInvite: (input) => dependencies.organizations.requestFreshInvite(input),
           countMembershipsForUser: (input) =>
@@ -869,7 +871,11 @@ export class AuthModule implements AuthApiContract {
             sharedStorage: repositories.sessionCache !== null,
             auth: app,
             organizations: dependencies.organizations,
-            signUpPolicy: { checkSignUp },
+            signUpPolicy: {
+              checkSignUp,
+              screenSignUp: (input) => dependencies.organizations.screenSignUp(input),
+              linkSignUpScreening: (input) => dependencies.organizations.linkSignUpScreening(input),
+            },
             sendResetPassword: AuthModule.passwordResetSender({
               mail: channels.passwordResetMail,
               publicBaseUrl: config.publicBaseUrl,
@@ -1905,6 +1911,7 @@ async function buildBetterAuth(options: BuildBetterAuthOptions): Promise<BetterA
       );
     },
     signUpPolicy: options.signUpPolicy,
+    signUpProviderFacts: () => options.oauthProfileEmails?.findProviderFacts(),
     passkeySignUpEligibility: options.passkeySignUpEligibility,
     credentialGuard: CredentialSessionGuard.create(
       CredentialSignInPolicyService.create({

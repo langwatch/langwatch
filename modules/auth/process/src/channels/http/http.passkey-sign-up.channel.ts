@@ -2,7 +2,11 @@ import { createHmac } from "node:crypto";
 
 import { normalizeIdentifierValue } from "@langwatch/identity-contract";
 import { createLogger } from "@langwatch/observability";
-import { signUpRefusalFor, type SignUpVerdict } from "@langwatch/organization-contract";
+import {
+  type OrganizationApi,
+  signUpRefusalFor,
+  type SignUpVerdict,
+} from "@langwatch/organization-contract";
 import type { UserApi } from "@langwatch/user-contract";
 import type { GenericEndpointContext } from "better-auth";
 import { APIError, getSessionFromCtx } from "better-auth/api";
@@ -13,10 +17,11 @@ import type { BetterAuthAnnouncements } from "../better-auth.channel.ts";
 /** Everything the passkey ceremony asks of the user directory. */
 export type PasskeySignUpDirectory = Pick<UserApi, "findByEmail" | "createPasskeyUser">;
 
-/** Whether the installation admits a new account for an address. */
+/** Whether the installation admits a new account for an address, and its one screening. */
 export type PasskeySignUpPolicy = Readonly<{
   checkSignUp(input: Readonly<{ email: string }>): Promise<SignUpVerdict>;
-}>;
+}> &
+  Pick<OrganizationApi, "screenSignUp" | "linkSignUpScreening">;
 
 /** The mailbox proof a spent confirmation link minted: checked before the ceremony,
  *  spent after it. */
@@ -257,6 +262,8 @@ function createAfterVerification({
     await refuseIfRegistered({ users, email: resolvedEmail });
     // Before the proof is spent: a refused address keeps its link.
     await refuseIfPolicyRefuses({ policy, email: resolvedEmail });
+    // Once per sign-up, after the ceremony; watch mode records and refuses nobody (ADR-219).
+    const screening = await policy.screenSignUp({ email: resolvedEmail, door: "passkey" });
 
     // Spent before anything is written: the proof is the authority to enrol.
     if (!(await verification.claimAddressProof({ token: addressProof, email: resolvedEmail }))) {
@@ -265,6 +272,12 @@ function createAfterVerification({
     }
 
     const user = await users.createPasskeyUser({ email: resolvedEmail });
+    if (screening.outcome === "screened") {
+      await policy.linkSignUpScreening({
+        screeningId: screening.screening.screeningId,
+        userId: user.id,
+      });
+    }
     announcements.signUpNurturing({ userId: user.id });
 
     return {

@@ -8626,6 +8626,31 @@ model BannedEmailDomain {
   @@index([createdAt])
 }
 
+/// One sign-up screening's personal details and verdict (ADR-219), by the screening id the
+/// SignUpScreened fact carries; the fact holds ids and enums only. Platform-wide: written before
+/// any tenant exists. Owned by the organization module.
+model SignUpAttempt {
+  screeningId String   @id
+  /// Trimmed and lowercased.
+  email       String
+  name        String?
+  /// `social`, `passkey` or `email`.
+  door        String
+  /// `allow`, `refuse` or `unsure`: what the screening decided, refused or not.
+  decision    String
+  /// `let_in`, `hard_rule`, `score` or `model`.
+  decidedBy   String
+  signalIds   String[]
+  underReview Boolean  @default(false)
+  /// The account the door wrote after this screening; null until it is written.
+  userId      String?
+  createdAt   DateTime @default(now())
+
+  @@index([email, createdAt])
+  @@index([userId])
+  @@index([createdAt])
+}
+
 /// Strict batches routed to the PII redaction model, per UTC day, organization and outcome, owned
 /// by data-privacy: "ok" or "held" when the model answered, else the reason it fell back to Presidio.
 model PiiRedactionDailyOutcome {

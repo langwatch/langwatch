@@ -116,6 +116,8 @@ export const RETENTION_CLASS_BY_AGGREGATE_TYPE: Record<string, EventLogRetention
   scim_membership: "indefinite",
   scim_sso_connection_view: "indefinite",
   scim_sync: "indefinite",
+  // Sign-up screening verdicts (ADR-219): ids and enums only; the address lives in Postgres.
+  signup_screening: "indefinite",
   sso_connection: "indefinite",
   sso_sign_in_provider: "indefinite",
   system_migration_pass: "indefinite",

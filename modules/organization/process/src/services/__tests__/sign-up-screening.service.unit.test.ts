@@ -1,0 +1,325 @@
+/**
+ * @vitest-environment node
+ * @see specs/auth/sign-up-screening.feature
+ */
+import type { AuthzApi } from "@langwatch/authz-contract";
+import type {
+  SignUpProviderFacts,
+  SignUpScreeningDecision,
+  SignUpScreeningMode,
+  SignUpScreeningRequest,
+} from "@langwatch/organization-contract";
+import { createApiFixture } from "@langwatch/test-harness/api-fixture";
+import { Temporal, type Instant } from "@langwatch/time";
+import { beforeEach, describe, expect, it } from "vitest";
+
+import type { RecordSignUpScreenedCommandData } from "../../eventing/sign-up-screening.events.ts";
+import { MemoryBannedEmailDomainRepository } from "../../repositories/memory/memory.banned-email-domain.repository.ts";
+import { MemoryOrganizationDatabase } from "../../repositories/memory/memory.organization.database.ts";
+import { MemorySignUpAttemptRepository } from "../../repositories/memory/memory.sign-up-attempt.repository.ts";
+import { MemorySignUpPolicyRepository } from "../../repositories/memory/memory.sign-up-policy.repository.ts";
+import { PrismaSignUpAttemptRepository } from "../../repositories/prisma/prisma.sign-up-attempt.repository.ts";
+import type { SignUpAttemptRepository } from "../../repositories/sign-up-attempt.repository.ts";
+import { screeningModeOf } from "../../rules/sign-up-screening.rules.ts";
+import { SignUpPolicyService } from "../sign-up-policy.service.ts";
+import { SignUpScreeningService, type SignUpDecisionModel } from "../sign-up-screening.service.ts";
+import { unreachableDatabase } from "./support/unreachable-database.ts";
+
+const START = Temporal.Instant.from("2026-12-04T12:00:00Z");
+const THREE_YEARS_AGO = START.subtract({ hours: 3 * 365 * 24 }).epochMilliseconds;
+const ESTABLISHED_GITHUB: SignUpProviderFacts = {
+  githubAccountCreatedAt: THREE_YEARS_AGO,
+  githubPublicRepos: 10,
+};
+
+describe("SignUpScreeningService", () => {
+  let invites: MemorySignUpPolicyRepository;
+  let banned: MemoryBannedEmailDomainRepository;
+  let attempts: MemorySignUpAttemptRepository;
+  let sent: RecordSignUpScreenedCommandData[];
+  let reported: unknown[];
+  let modelAnswer: () => Promise<SignUpScreeningDecision>;
+  let modelAsked: number;
+  let clock: Instant;
+  let ids: number;
+  let adminEmails: string[];
+
+  const model: SignUpDecisionModel = {
+    decide: async () => {
+      modelAsked++;
+      return modelAnswer();
+    },
+  };
+
+  function screening({
+    mode = "watch",
+    store = attempts,
+  }: { mode?: SignUpScreeningMode; store?: SignUpAttemptRepository } = {}) {
+    const service = SignUpScreeningService.create({
+      mode,
+      facts: SignUpPolicyService.create({
+        settings: { mode: "open", allowedDomains: [], adminEmails, refuseDisposableEmails: true },
+        repository: invites,
+        bannedDomains: banned,
+        authorization: createApiFixture<AuthzApi>({}, "AuthzApi"),
+        findProvenAddresses: async () => [],
+      }),
+      attempts: store,
+      model,
+      signals: { reportError: (failure) => reported.push(failure) },
+      now: () => clock,
+      newId: () => `screening_${++ids}`,
+    });
+    service.connect({
+      send: async (data: RecordSignUpScreenedCommandData) => {
+        sent.push(data);
+      },
+    });
+    return service;
+  }
+
+  /** The screening a watch-mode request recorded, or undefined when none was. */
+  const screen = async (
+    request: Omit<SignUpScreeningRequest, "door"> & { door?: "email" | "social" },
+  ) => {
+    const result = await screening().screen({ door: "email", ...request });
+    return result.outcome === "screened" ? result.screening : undefined;
+  };
+
+  beforeEach(() => {
+    invites = MemorySignUpPolicyRepository.create({ memory: MemoryOrganizationDatabase.create() });
+    banned = MemoryBannedEmailDomainRepository.create();
+    attempts = MemorySignUpAttemptRepository.create();
+    sent = [];
+    reported = [];
+    modelAnswer = async () => "unsure";
+    modelAsked = 0;
+    clock = START;
+    ids = 0;
+    adminEmails = [];
+  });
+
+  describe("when SIGN_UP_SCREENING is unset", () => {
+    /** @scenario "A self-hosted installation does not screen unless SIGN_UP_SCREENING turns it on" */
+    it("screens nobody on a self-hosted installation", async () => {
+      const mode = screeningModeOf({ setting: undefined, isSaas: false });
+
+      const result = await screening({ mode }).screen({ email: "sam@acme.io", door: "email" });
+
+      expect(mode).toBe("off");
+      expect(result).toEqual({ outcome: "off" });
+      expect(attempts.rows).toHaveLength(0);
+      expect(sent).toHaveLength(0);
+    });
+
+    /** @scenario "LangWatch Cloud watches sign-ups when SIGN_UP_SCREENING is unset" */
+    it("watches on LangWatch Cloud, and an explicit setting wins either way", () => {
+      expect(screeningModeOf({ setting: undefined, isSaas: true })).toBe("watch");
+      expect(screeningModeOf({ setting: "off", isSaas: true })).toBe("off");
+      expect(screeningModeOf({ setting: "watch", isSaas: false })).toBe("watch");
+    });
+  });
+
+  describe("when a hard rule matches the address", () => {
+    /** @scenario "Watch mode lets a throwaway address in and records that it would be refused" */
+    it("allows a throwaway address and records the would-be refusal", async () => {
+      const verdict = await screen({ email: "sam@mailinator.com" });
+
+      expect(verdict?.allowed).toBe(true);
+      expect(sent).toEqual([
+        expect.objectContaining({
+          decision: "refuse",
+          decidedBy: "hard_rule",
+          signalIds: ["throwaway_domain"],
+          underReview: false,
+        }),
+      ]);
+    });
+
+    /** @scenario "A banned domain stays refused whatever good signs the address carries" */
+    it("keeps a banned domain refused and never asks the model, even when the model would allow", async () => {
+      modelAnswer = async () => "allow";
+      await banned.createAll({
+        rows: [
+          {
+            id: "banned_1",
+            domain: "spam-one.example",
+            reason: null,
+            bannedById: "user_ops",
+            via: "ops",
+            staffAccessRequestId: null,
+            createdAt: START,
+          },
+        ],
+      });
+
+      const verdict = await screen({
+        email: "sam@spam-one.example",
+        door: "social",
+        providerFacts: ESTABLISHED_GITHUB,
+      });
+
+      expect(verdict).toMatchObject({ decision: "refuse", decidedBy: "hard_rule" });
+      expect(verdict?.signalIds).toContain("banned_domain");
+      expect(modelAsked).toBe(0);
+    });
+
+    /** @scenario "An address on the let-in list is allowed before any rule" */
+    it("allows an ADMIN_EMAILS address on a throwaway domain", async () => {
+      adminEmails = ["ops@mailinator.com"];
+
+      const verdict = await screen({ email: "Ops@Mailinator.com" });
+
+      expect(verdict).toMatchObject({ decision: "allow", decidedBy: "let_in", underReview: false });
+    });
+
+    /** @scenario "An invited address that would be refused is marked unsure and under review" */
+    it("turns an invited address's refusal into unsure under review", async () => {
+      invites.invites.push({ email: "sam@mailinator.com", inviteCode: "code", status: "PENDING" });
+
+      const verdict = await screen({ email: "sam@mailinator.com" });
+
+      expect(verdict).toMatchObject({
+        allowed: true,
+        decision: "unsure",
+        decidedBy: "hard_rule",
+        underReview: true,
+      });
+      expect(verdict?.signalIds).toEqual(["throwaway_domain", "invited"]);
+      expect(sent[0]).toMatchObject({ decision: "unsure", underReview: true });
+    });
+  });
+
+  describe("when no hard rule matches, so the score decides", () => {
+    /** @scenario "A random-looking address with a numbered suffix scores past the refuse band" */
+    it("refuses a random address with a numbered suffix", async () => {
+      const verdict = await screen({ email: "xkqzvbt4471@gmail.com" });
+
+      expect(verdict).toMatchObject({ decision: "refuse", decidedBy: "score" });
+      expect(verdict?.signalIds).toEqual(["random_address", "numbered_suffix"]);
+      expect(modelAsked).toBe(0);
+    });
+
+    /** @scenario "An ordinary address scores under the allow band" */
+    it("allows an ordinary address with no signals", async () => {
+      const verdict = await screen({ email: "sam.jones@acme.io", name: "Sam Jones" });
+
+      expect(verdict).toMatchObject({ decision: "allow", decidedBy: "score", signalIds: [] });
+      expect(modelAsked).toBe(0);
+    });
+
+    /** @scenario "An address between the bands goes to the decision model, which answers unsure for now" */
+    it("asks the model once between the bands and records its unsure", async () => {
+      const verdict = await screen({ email: "xkqzvbtw@gmail.com" });
+
+      expect(modelAsked).toBe(1);
+      expect(verdict).toMatchObject({
+        decision: "unsure",
+        decidedBy: "model",
+        signalIds: ["random_address"],
+        underReview: true,
+      });
+    });
+
+    /** @scenario "A decision model that fails answers unsure and never refuses" */
+    it("answers unsure when the model throws, and reports it", async () => {
+      modelAnswer = async () => {
+        throw new Error("model provider is down");
+      };
+
+      const verdict = await screen({ email: "xkqzvbtw@gmail.com" });
+
+      expect(verdict).toMatchObject({ allowed: true, decision: "unsure", decidedBy: "model" });
+      expect(reported).toHaveLength(1);
+    });
+
+    /** @scenario "An established GitHub account weighs against a random-looking address" */
+    it("allows a random address behind an established GitHub account", async () => {
+      const verdict = await screen({
+        email: "xkqzvbtw@gmail.com",
+        door: "social",
+        providerFacts: ESTABLISHED_GITHUB,
+      });
+
+      expect(verdict).toMatchObject({ decision: "allow", decidedBy: "score" });
+      expect(verdict?.signalIds).toEqual(["random_address", "established_github"]);
+    });
+
+    /** @scenario "A company Google Workspace domain weighs against a random-looking address" */
+    it("allows a random address on the Google profile's own hosted domain", async () => {
+      const verdict = await screen({
+        email: "xkqzvbtw@acme.io",
+        door: "social",
+        providerFacts: { googleHostedDomain: "acme.io" },
+      });
+
+      expect(verdict).toMatchObject({ decision: "allow", decidedBy: "score" });
+      expect(verdict?.signalIds).toEqual(["random_address", "company_google_domain"]);
+    });
+  });
+
+  describe("when one address is screened again", () => {
+    /** @scenario "A repeat screening within 30 minutes reuses the verdict and records nothing new" */
+    it("returns the first verdict within 30 minutes and records nothing new", async () => {
+      const first = await screen({ email: "xkqzvbt4471@gmail.com" });
+      clock = START.add({ minutes: 10 });
+
+      const again = await screen({ email: "XKQZVBT4471@gmail.com" });
+
+      expect(again).toEqual(first);
+      expect(sent).toHaveLength(1);
+      expect(attempts.rows).toHaveLength(1);
+    });
+
+    /** @scenario "A screening older than 30 minutes is not reused" */
+    it("screens anew after 30 minutes", async () => {
+      const first = await screen({ email: "sam.jones@acme.io" });
+      clock = START.add({ minutes: 31 });
+
+      const again = await screen({ email: "sam.jones@acme.io" });
+
+      expect(again?.screeningId).not.toBe(first?.screeningId);
+      expect(sent).toHaveLength(2);
+    });
+  });
+
+  describe("when the attempt is stored", () => {
+    /** @scenario "The attempt store keeps the address and name under the screening id" */
+    it("keeps the address and name under the screening id the fact carries", async () => {
+      const verdict = await screen({ email: " Sam.Jones@acme.io ", name: "Sam Jones" });
+
+      expect(attempts.rows).toEqual([
+        expect.objectContaining({
+          screeningId: verdict?.screeningId,
+          email: "sam.jones@acme.io",
+          name: "Sam Jones",
+          door: "email",
+          userId: null,
+        }),
+      ]);
+      expect(sent[0]?.screeningId).toBe(verdict?.screeningId);
+    });
+
+    it("links the account a door wrote to its screening", async () => {
+      const verdict = await screen({ email: "sam.jones@acme.io" });
+
+      await screening().link({ screeningId: verdict?.screeningId ?? "", userId: "user_sam" });
+
+      expect(attempts.rows[0]?.userId).toBe("user_sam");
+    });
+
+    /** @scenario "A screening that cannot be stored lets the person in" */
+    it("answers failed and reports it when the store is unreachable", async () => {
+      const store = PrismaSignUpAttemptRepository.create(unreachableDatabase());
+
+      const result = await screening({ store }).screen({
+        email: "sam.jones@acme.io",
+        door: "email",
+      });
+
+      expect(result).toEqual({ outcome: "failed" });
+      expect(reported).toHaveLength(1);
+      expect(sent).toHaveLength(0);
+    }, 15_000);
+  });
+});

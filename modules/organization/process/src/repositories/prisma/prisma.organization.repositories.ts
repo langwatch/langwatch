@@ -15,6 +15,7 @@ import { PrismaPersonalTeamScopeRepository } from "./prisma.personal-team-scope.
 import { PrismaScopeGraphRepository } from "./prisma.scope-graph.repository.ts";
 import { PrismaSeatHoldRepository } from "./prisma.seat-hold.repository.ts";
 import { PrismaSeatRequestRepository } from "./prisma.seat-request.repository.ts";
+import { PrismaSignUpAttemptRepository } from "./prisma.sign-up-attempt.repository.ts";
 import { PrismaSignUpPolicyRepository } from "./prisma.sign-up-policy.repository.ts";
 import { PrismaTeamRepository } from "./prisma.team.repository.ts";
 
@@ -49,6 +50,7 @@ export const PostgresOrganizationRepositories = {
     scopeGraph: PrismaScopeGraphRepository.create(prisma),
     signUpPolicy: PrismaSignUpPolicyRepository.create(prisma),
     bannedEmailDomains: PrismaBannedEmailDomainRepository.create(prisma),
+    signUpAttempts: PrismaSignUpAttemptRepository.create(prisma),
     invite: PrismaOrganizationInviteRepository.create({ database: prisma }),
     seats: PrismaOrganizationSeatRepository.create(prisma),
     seatPeak: PrismaOrganizationSeatPeakRepository.create(prisma),

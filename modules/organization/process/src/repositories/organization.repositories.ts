@@ -19,6 +19,7 @@ import type { PrivateS3AccountsRepository } from "./private-s3-accounts.reposito
 import type { SeatApprovalPaymentRepository } from "./seat-approval-payment.repository.ts";
 import type { SeatHoldRepository } from "./seat-hold.repository.ts";
 import type { SeatRequestRepository } from "./seat-request.repository.ts";
+import type { SignUpAttemptRepository } from "./sign-up-attempt.repository.ts";
 import type { SignUpPolicyRepository } from "./sign-up-policy.repository.ts";
 import type { TeamRepository } from "./team.repository.ts";
 
@@ -39,6 +40,8 @@ export interface OrganizationRepositories {
   readonly signUpPolicy: SignUpPolicyRepository;
   /** The sign-up email domains a platform operator banned (ADR-218). */
   readonly bannedEmailDomains: BannedEmailDomainRepository;
+  /** Each sign-up screening's address, name and verdict, by screening id (ADR-219). */
+  readonly signUpAttempts: SignUpAttemptRepository;
   /** The fixed-window counter both invitation throttles spend. */
   readonly inviteRateLimit: OrganizationInviteRateLimitRepository;
   /** Role changes waiting on a seat payment (role-change-seat.feature). */

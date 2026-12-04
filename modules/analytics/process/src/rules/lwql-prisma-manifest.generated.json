@@ -32654,6 +32654,106 @@
       ]
     },
     {
+      "name": "SignUpAttempt",
+      "tableName": "SignUpAttempt",
+      "documentation": "One sign-up screening's personal details and verdict (ADR-219), by the screening id the\nSignUpScreened fact carries; the fact holds ids and enums only. Platform-wide: written before\nany tenant exists. Owned by the organization module.",
+      "primaryKey": [
+        "screeningId"
+      ],
+      "fields": [
+        {
+          "name": "screeningId",
+          "columnName": "screeningId",
+          "type": "String",
+          "kind": "scalar",
+          "isList": false,
+          "isOptional": false,
+          "documentation": ""
+        },
+        {
+          "name": "email",
+          "columnName": "email",
+          "type": "String",
+          "kind": "scalar",
+          "isList": false,
+          "isOptional": false,
+          "documentation": "Trimmed and lowercased."
+        },
+        {
+          "name": "name",
+          "columnName": "name",
+          "type": "String",
+          "kind": "scalar",
+          "isList": false,
+          "isOptional": true,
+          "documentation": ""
+        },
+        {
+          "name": "door",
+          "columnName": "door",
+          "type": "String",
+          "kind": "scalar",
+          "isList": false,
+          "isOptional": false,
+          "documentation": "`social`, `passkey` or `email`."
+        },
+        {
+          "name": "decision",
+          "columnName": "decision",
+          "type": "String",
+          "kind": "scalar",
+          "isList": false,
+          "isOptional": false,
+          "documentation": "`allow`, `refuse` or `unsure`: what the screening decided, refused or not."
+        },
+        {
+          "name": "decidedBy",
+          "columnName": "decidedBy",
+          "type": "String",
+          "kind": "scalar",
+          "isList": false,
+          "isOptional": false,
+          "documentation": "`let_in`, `hard_rule`, `score` or `model`."
+        },
+        {
+          "name": "signalIds",
+          "columnName": "signalIds",
+          "type": "String",
+          "kind": "scalar",
+          "isList": true,
+          "isOptional": false,
+          "documentation": ""
+        },
+        {
+          "name": "underReview",
+          "columnName": "underReview",
+          "type": "Boolean",
+          "kind": "scalar",
+          "isList": false,
+          "isOptional": false,
+          "documentation": ""
+        },
+        {
+          "name": "userId",
+          "columnName": "userId",
+          "type": "String",
+          "kind": "scalar",
+          "isList": false,
+          "isOptional": true,
+          "documentation": "The account the door wrote after this screening; null until it is written."
+        },
+        {
+          "name": "createdAt",
+          "columnName": "createdAt",
+          "type": "DateTime",
+          "kind": "scalar",
+          "isList": false,
+          "isOptional": false,
+          "documentation": ""
+        }
+      ]
+    },
+    {
       "name": "PiiRedactionDailyOutcome",
       "tableName": "PiiRedactionDailyOutcome",
       "documentation": "Strict batches routed to the PII redaction model, per UTC day, organization and outcome, owned\nby data-privacy: \"ok\" or \"held\" when the model answered, else the reason it fell back to Presidio.",

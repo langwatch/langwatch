@@ -1,30 +1,42 @@
 import { AsyncLocalStorage } from "node:async_hooks";
 
+import type { SignUpProviderFacts } from "@langwatch/organization-contract";
+
+import { providerFactsOf } from "../../rules/sign-up-provider-facts.rules.ts";
+
 type ProfileMapper = (profile: Record<string, unknown>) => unknown;
 
 /**
  * The address an OAuth provider's profile carried on this request, kept so a refused account
  * link's redirect can name the connection that governs it
- * (specs/auth/sso-wrong-provider-recovery.feature).
+ * (specs/auth/sso-wrong-provider-recovery.feature), and the facts the sign-up screening weighs.
  */
 export class OAuthProfileEmailChannel {
   static create(): OAuthProfileEmailChannel {
     return new OAuthProfileEmailChannel();
   }
 
-  private readonly scope = new AsyncLocalStorage<{ email: string | undefined }>();
+  private readonly scope = new AsyncLocalStorage<{
+    email: string | undefined;
+    facts: SignUpProviderFacts | undefined;
+  }>();
 
   private constructor() {}
 
   /** Opens the per-request slot the profile mapping writes into. */
   runWithScope<T>(run: () => Promise<T>): Promise<T> {
-    return this.scope.run({ email: undefined }, run);
+    return this.scope.run({ email: undefined, facts: undefined }, run);
   }
 
   /** Keeps the address one mapped profile carried; ignored outside a request. */
   note({ email }: { email: unknown }): void {
     const slot = this.scope.getStore();
     if (slot && typeof email === "string" && email.length > 0) slot.email = email;
+  }
+
+  /** What this request's provider profile said about the person, when one was mapped. */
+  findProviderFacts(): SignUpProviderFacts | undefined {
+    return this.scope.getStore()?.facts;
   }
 
   /** The address this request's provider profile carried, when one was mapped. */
@@ -41,6 +53,9 @@ export class OAuthProfileEmailChannel {
     const mapProfileToUser = async (profile: Record<string, unknown>) => {
       const mapped = (await original?.(profile)) ?? {};
       this.note({ email: emailOf(mapped) ?? emailOf(profile) });
+      const slot = this.scope.getStore();
+      const facts = providerFactsOf({ profile });
+      if (slot && Object.keys(facts).length > 0) slot.facts = facts;
       return mapped;
     };
     return { ...config, mapProfileToUser };

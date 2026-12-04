@@ -42,4 +42,5 @@ export * from "./features/seat-request/seat-request.errors.ts";
 export * from "./features/seat-request/seat-request.trpc.ts";
 export * from "./seat-peak.ts";
 export * from "./banned-email-domains.ts";
+export * from "./sign-up-screening.ts";
 export * from "./seat-role-change.ts";

@@ -21,6 +21,7 @@ import { MemoryScopeGraphRepository } from "./memory.scope-graph.repository.ts";
 import { MemorySeatApprovalPaymentRepository } from "./memory.seat-approval-payment.repository.ts";
 import { MemorySeatHoldRepository } from "./memory.seat-hold.repository.ts";
 import { MemorySeatRequestRepository } from "./memory.seat-request.repository.ts";
+import { MemorySignUpAttemptRepository } from "./memory.sign-up-attempt.repository.ts";
 import { MemorySignUpPolicyRepository } from "./memory.sign-up-policy.repository.ts";
 import { MemoryTeamRepository } from "./memory.team.repository.ts";
 
@@ -50,6 +51,7 @@ export function memoryOrganizationRepositories({
     scopeGraph: MemoryScopeGraphRepository.create({ memory }),
     signUpPolicy: MemorySignUpPolicyRepository.create({ memory }),
     bannedEmailDomains: MemoryBannedEmailDomainRepository.create(),
+    signUpAttempts: MemorySignUpAttemptRepository.create(),
     inviteRateLimit: MemoryOrganizationInviteRateLimitRepository.create(),
     pendingSeatRoleChanges: MemoryPendingSeatRoleChangeRepository.create(),
     seatApprovalPayments: MemorySeatApprovalPaymentRepository.create(),

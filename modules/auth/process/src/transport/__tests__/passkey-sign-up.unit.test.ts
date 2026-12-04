@@ -1,3 +1,4 @@
+import type { SignUpScreeningRequest } from "@langwatch/organization-contract";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { BetterAuthAnnouncements } from "../../channels/better-auth.channel.ts";
@@ -93,6 +94,30 @@ const fakeContext = () => {
 /** The installation's sign-up policy; open unless a test says otherwise. */
 const checkSignUp = vi.fn<PasskeySignUpPolicy["checkSignUp"]>();
 
+/** Each screening asked, with the writes and spends that had happened by then. */
+const screened: { request: SignUpScreeningRequest; journalAtScreen: string[] }[] = [];
+const linked: { screeningId: string; userId: string }[] = [];
+const screening: Pick<PasskeySignUpPolicy, "screenSignUp" | "linkSignUpScreening"> = {
+  screenSignUp: async (request) => {
+    screened.push({ request, journalAtScreen: [...journal] });
+    return {
+      outcome: "screened",
+      screening: {
+        screeningId: "screening_1",
+        door: request.door,
+        decision: "allow",
+        decidedBy: "score",
+        signalIds: [],
+        underReview: false,
+        allowed: true,
+      },
+    };
+  },
+  linkSignUpScreening: async (link) => {
+    linked.push(link);
+  },
+};
+
 /** Who the ceremony's request is signed in as; nobody unless a test says otherwise. */
 const signedInAs: { current: PasskeyCeremonyCaller } = { current: { signedIn: false } };
 
@@ -101,7 +126,7 @@ const registration = passkeySignUpRegistration({
   handleSecret: "test-secret",
   users,
   verification,
-  policy: { checkSignUp },
+  policy: { checkSignUp, ...screening },
   eligibility: routes,
   sessionOf: async () => signedInAs.current,
 });
@@ -121,6 +146,8 @@ describe("given passkey sign-up, which creates an account with no session", () =
     findByEmail.mockResolvedValue(null);
     checkSignUp.mockResolvedValue({ allowed: true, via: "open" });
     signedInAs.current = { signedIn: false };
+    screened.length = 0;
+    linked.length = 0;
   });
 
   describe("when the address became routed to single sign-on after its proof", () => {
@@ -340,6 +367,22 @@ describe("given passkey sign-up, which creates an account with no session", () =
       expect(createSession).not.toHaveBeenCalled();
       // The account it hands back is what the plugin mints the session for.
       expect(result.userId).toBe("user_1");
+    });
+
+    /** @scenario "The passkey door screens once, after the ceremony is verified" */
+    it("screens the address once on the passkey door before writing, then links the account", async () => {
+      const context = signUp("Someone@Example.com");
+      await resolveUser({ ctx: fakeContext().ctx, context });
+
+      await afterVerification({ ctx: fakeContext().ctx, context });
+
+      expect(screened).toEqual([
+        {
+          request: { email: "someone@example.com", door: "passkey" },
+          journalAtScreen: [],
+        },
+      ]);
+      expect(linked).toEqual([{ screeningId: "screening_1", userId: "user_1" }]);
     });
 
     /** @scenario Signing up with a passkey consumes the verified address proof */

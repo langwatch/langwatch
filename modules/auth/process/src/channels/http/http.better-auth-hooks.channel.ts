@@ -20,6 +20,7 @@ import { createLogger } from "@langwatch/observability";
 import {
   type OrganizationApi,
   type OrganizationUserRole,
+  type SignUpProviderFacts,
   signUpRefusalFor,
   type SignUpVerdict,
 } from "@langwatch/organization-contract";
@@ -70,10 +71,17 @@ export type SsoDomainOrganizations = Pick<
 /** The one identity ledger write the account hook makes: a link proposal. */
 export type LinkProposals = Pick<IdentityLedgerApi, "proposeLink">;
 
-/** Whether the installation admits a new account for an address. */
+/** Whether the installation admits a new account for an address, and its one screening. */
 export type SignUpPolicy = Readonly<{
   checkSignUp(input: Readonly<{ email: string }>): Promise<SignUpVerdict>;
-}>;
+}> &
+  SignUpScreeningPeer;
+
+/** organization's one screening per sign-up (ADR-219), and the link to the account written. */
+export type SignUpScreeningPeer = Pick<OrganizationApi, "screenSignUp" | "linkSignUpScreening">;
+
+/** What this request's provider profile said about the person, when one was mapped. */
+export type FindSignUpProviderFacts = () => SignUpProviderFacts | undefined;
 
 const logger = createLogger("langwatch:better-auth:hooks");
 
@@ -83,9 +91,11 @@ const logger = createLogger("langwatch:better-auth:hooks");
 export function createBeforeUserCreateHook({
   policy,
   findGoverningConnections,
+  providerFacts,
 }: {
   policy: SignUpPolicy;
   findGoverningConnections: FindGoverningConnections;
+  providerFacts: FindSignUpProviderFacts;
 }): NonNullable<
   NonNullable<
     NonNullable<NonNullable<BetterAuthOptions["databaseHooks"]>["user"]>["create"]
@@ -97,9 +107,49 @@ export function createBeforeUserCreateHook({
       return false;
     }
     await refuseRestrictedSignUp({ email: user.email, policy, findGoverningConnections });
+    // Watch mode only: the screening records its verdict and refuses nobody (ADR-219).
+    await policy.screenSignUp(socialScreeningOf({ user, providerFacts }));
     // Org auto-assignment happens in the after-create hook so that we have a
     // real user id to link with.
     return undefined;
+  };
+}
+
+/**
+ * After the account is written: the before hook's screening, found again by its address within
+ * the reuse window, linked to the new account (ADR-219 decision 5).
+ */
+export async function linkCreatedUserScreening({
+  policy,
+  user,
+  providerFacts,
+}: {
+  policy: SignUpScreeningPeer;
+  user: Readonly<{ id: string; email: string; name?: string | null }>;
+  providerFacts: FindSignUpProviderFacts;
+}): Promise<void> {
+  const result = await policy.screenSignUp(socialScreeningOf({ user, providerFacts }));
+  if (result.outcome === "screened") {
+    await policy.linkSignUpScreening({
+      screeningId: result.screening.screeningId,
+      userId: user.id,
+    });
+  }
+}
+
+function socialScreeningOf({
+  user,
+  providerFacts,
+}: {
+  user: Readonly<{ email: string; name?: string | null }>;
+  providerFacts: FindSignUpProviderFacts;
+}) {
+  const facts = providerFacts();
+  return {
+    email: user.email,
+    door: "social" as const,
+    name: user.name ?? null,
+    ...(facts ? { providerFacts: facts } : {}),
   };
 }
 
