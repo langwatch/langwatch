@@ -69,6 +69,23 @@ describe.skipIf(!DB_URL)("PrismaSignUpAttemptRepository", () => {
     ).resolves.toBeNull();
   });
 
+  it("reads a row a newer release wrote, leaving out a signal this release does not know", async () => {
+    const email = `newer-${namespace}@acme.io`;
+    const stored = row({ email, minutes: 0 });
+    await connection.client.signUpAttempt.create({
+      data: {
+        ...stored,
+        signalIds: ["look_alike_burst", "random_address"],
+        createdAt: new Date(stored.createdAt.epochMilliseconds),
+      },
+    });
+
+    const found = await repository.findLatestSince({ email, since: START });
+
+    expect(found?.screeningId).toBe(stored.screeningId);
+    expect(found?.signalIds).toEqual(["random_address"]);
+  });
+
   it("links the account a door wrote, and changes nothing for an unknown screening id", async () => {
     const email = `link-${namespace}@acme.io`;
     const stored = row({ email, minutes: 0 });

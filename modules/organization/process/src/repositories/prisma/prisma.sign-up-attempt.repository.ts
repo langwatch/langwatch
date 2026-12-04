@@ -82,7 +82,11 @@ function rowOf(row: StoredRow): SignUpAttemptRow {
     door: signUpDoorSchema.parse(row.door),
     decision: signUpScreeningDecisionSchema.parse(row.decision),
     decidedBy: signUpScreeningDeciderSchema.parse(row.decidedBy),
-    signalIds: row.signalIds.map((id) => signUpSignalIdSchema.parse(id)),
+    // A newer release may store a signal this one does not know: left out, not a failed read.
+    signalIds: row.signalIds.flatMap((id) => {
+      const known = signUpSignalIdSchema.safeParse(id);
+      return known.success ? [known.data] : [];
+    }),
     underReview: row.underReview,
     userId: row.userId,
     createdAt: fromDate(row.createdAt),
