@@ -412,7 +412,7 @@ describe("given the board a run is asked for", () => {
   /** @scenario "A board that cannot be read in the project skips the run" */
   it("skips a From LangWatch board while custom charts are off for the project", async () => {
     const template: InsightRunBoard = { kind: "template", id: "data", name: "Data" };
-    installed.world.widgetFlagsOn.clear();
+    installed.world.widgetsOpen = false;
 
     await run({ board: template });
 
@@ -421,6 +421,17 @@ describe("given the board a run is asked for", () => {
       reason: "board_unreadable",
     });
     expect(installed.langy.starts).toEqual([]);
+  });
+
+  /** @scenario "A board that cannot be read in the project skips the run" */
+  it("runs a From LangWatch board once the widget check lets the project through", async () => {
+    const template: InsightRunBoard = { kind: "template", id: "data", name: "Data" };
+    installed.world.widgetsOpen = true;
+
+    await run({ board: template });
+
+    expect(await lastRunOf({ board: template })).not.toMatchObject({ outcome: "skipped" });
+    expect(installed.langy.starts).toHaveLength(1);
   });
 
   /** @scenario "A board with no widgets skips the run" */

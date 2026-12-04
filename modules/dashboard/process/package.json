@@ -47,7 +47,6 @@
   },
   "devDependencies": {
     "@langwatch/analytics-process": "workspace:*",
-    "@langwatch/feature-flag-contract": "workspace:*",
     "@langwatch/process-stores": "workspace:*",
     "@langwatch/test-harness": "workspace:*",
     "@langwatch/vitest-config": "workspace:*",

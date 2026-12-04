@@ -9,13 +9,6 @@ import {
   DashboardWidgetNotFoundError,
 } from "@langwatch/analytics-contract";
 import { dashboardWidgetDefinitionSchema } from "@langwatch/analytics-contract/dashboard-widget-definition";
-import {
-  createDashboardWidgetGate,
-  DASHBOARD_WIDGET_FLAGS,
-} from "@langwatch/analytics-process/testing";
-import type { FeatureFlagApi } from "@langwatch/feature-flag-contract";
-import type { ProjectApi } from "@langwatch/project-contract";
-import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import { describe, expect, it } from "vitest";
 
 import {
@@ -87,15 +80,13 @@ describe("DashboardModule dashboard widgets", () => {
 
   /** @scenario "A delete on a project without widgets is refused as disabled, even for a template widget id" */
   it("refuses a delete under a From LangWatch widget id as disabled, not as not found", async () => {
-    const flagsOn = new Set<string>();
-    const analytics = createDashboardTestAnalytics(
-      createDashboardWidgetGate({
-        featureFlags: createApiFixture<FeatureFlagApi>({
-          isEnabled: async (key) => flagsOn.has(key),
-        }),
-        projects: createApiFixture<ProjectApi>({ getOrganizationId: async () => "organization-1" }),
-      }),
-    );
+    let widgetsOpen = false;
+    // Dashboard's own double of analytics' widget check: closed, it refuses as the contract says.
+    const analytics = createDashboardTestAnalytics({
+      assertDashboardWidgetsEnabled: async () => {
+        if (!widgetsOpen) throw new CustomChartPlaygroundNotEnabledError();
+      },
+    });
     const dashboard = createDashboardTestApp({
       repositories: await createDashboardTestRepositoriesWithBoard(),
       dependencies: { analytics },
@@ -109,7 +100,7 @@ describe("DashboardModule dashboard widgets", () => {
       dashboard.getDeletableDashboardWidget({ projectId: "project-1", id }),
     ).rejects.toBeInstanceOf(CustomChartPlaygroundNotEnabledError);
 
-    for (const flag of DASHBOARD_WIDGET_FLAGS) flagsOn.add(flag);
+    widgetsOpen = true;
 
     await expect(
       dashboard.getDeletableDashboardWidget({ projectId: "project-1", id }),

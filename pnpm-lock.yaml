@@ -7685,9 +7685,6 @@ importers:
       '@langwatch/analytics-process':
         specifier: workspace:*
         version: link:../../analytics/process
-      '@langwatch/feature-flag-contract':
-        specifier: workspace:*
-        version: link:../../feature-flag/contract
       '@langwatch/process-stores':
         specifier: workspace:*
         version: link:../../../packages/process-stores
@@ -10705,9 +10702,6 @@ importers:
         specifier: 'catalog:'
         version: 4.6.7
     devDependencies:
-      '@langwatch/analytics-process':
-        specifier: workspace:*
-        version: link:../../analytics/process
       '@langwatch/process-stores':
         specifier: workspace:*
         version: link:../../../packages/process-stores
