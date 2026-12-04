@@ -35,9 +35,6 @@
     },
     {
       "path": "../../evaluator/process/tsconfig.build.json"
-    },
-    {
-      "path": "../../data-privacy/process/tsconfig.build.json"
     }
   ],
   "exclude": [

@@ -11,9 +11,7 @@
   "files": [
     "./src/index.ts",
     "./src/__tests__/testing.ts",
-    "./src/__tests__/support/entitlement-over-baseline.test-fakes.ts",
-    "./src/__tests__/support/entitlement-over-memory.test-fakes.ts",
-    "./src/app/__tests__/entitlement.fixture.ts"
+    "./src/__tests__/support/entitlement-over-baseline.test-fakes.ts"
   ],
   "include": ["src/**/*.ts", "src/**/*.tsx", "src/**/*.json"],
   "exclude": [
