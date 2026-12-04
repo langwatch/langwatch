@@ -7,6 +7,7 @@ import {
   EventSourcing,
   InMemoryProcessStore,
   OutboxDispatcherService,
+  type ProcessManagerDefinition,
   type ProcessStore,
 } from "@langwatch/eventing";
 import { EventStoreMemory } from "@langwatch/eventing/testing";
@@ -110,7 +111,6 @@ export function platformCalls({
       modelProviderId: "mp_openai",
       featureKey: FEATURE_KEY,
     });
-  let clock = Date.now();
   let stopped: Promise<void> | undefined;
 
   return {
@@ -142,18 +142,30 @@ export function platformCalls({
     },
     /** Stops the runtime, so only the test clock below drives the outbox from here. */
     stop: () => (stopped ??= eventing.close()),
+    ...outboxClock({ store, process: process.config, ref }),
+  };
+}
+
+/** Drives the outbox on a test clock once the runtime has stopped: retries and a redrive. */
+function outboxClock({
+  store,
+  process,
+  ref,
+}: {
+  store: ProcessStore;
+  process: ProcessManagerDefinition["config"];
+  ref: { processName: string; projectId: string; processKey: string };
+}) {
+  let clock = Date.now();
+  return {
     /** Lets every retry come due, just over the longest delay at a time. */
     async drain({ passes = 2 }: { passes?: number } = {}) {
       const outbox = new OutboxDispatcherService({
         store,
-        handlers: buildIntentHandlers(process.config),
+        handlers: buildIntentHandlers(process),
         processNames: [MODEL_PROVIDER_PLATFORM_SPEND_PROCESS_NAME],
-        ...(process.config.outbox?.maxAttempts
-          ? { maxAttempts: process.config.outbox.maxAttempts }
-          : {}),
-        ...(process.config.outbox?.retryDelayMs
-          ? { retryDelayMs: process.config.outbox.retryDelayMs }
-          : {}),
+        ...(process.outbox?.maxAttempts ? { maxAttempts: process.outbox.maxAttempts } : {}),
+        ...(process.outbox?.retryDelayMs ? { retryDelayMs: process.outbox.retryDelayMs } : {}),
       });
       for (let pass = 0; pass < passes; pass++) {
         clock += 31 * 60 * 1000;

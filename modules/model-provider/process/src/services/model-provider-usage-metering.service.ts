@@ -26,6 +26,8 @@ export interface PlatformUsageHandOff {
 }
 
 const NOT_WRITTEN = "platform call usage not written to the ledger";
+/** How long a call waits on its hand-off before it answers anyway; a late send still lands once. */
+const HAND_OFF_TIMEOUT_MS = 5_000;
 
 /** The ledger's request type for calls LangWatch features make through the execution proxy. */
 const PLATFORM_REQUEST_TYPE = "platform";
@@ -44,19 +46,32 @@ export class ModelProviderUsageMeteringService {
     spend: ModelProviderSpend | undefined;
     handOff: PlatformUsageHandOff;
     logger?: Logger;
+    handOffTimeoutMs?: number;
   }): ModelProviderUsageMeteringService {
-    return new ModelProviderUsageMeteringService(
-      input.spend,
-      input.handOff,
-      input.logger ?? defaultLogger,
-    );
+    return new ModelProviderUsageMeteringService({
+      spend: input.spend,
+      handOff: input.handOff,
+      logger: input.logger ?? defaultLogger,
+      handOffTimeoutMs: input.handOffTimeoutMs ?? HAND_OFF_TIMEOUT_MS,
+    });
   }
 
-  private constructor(
-    private readonly spend: ModelProviderSpend | undefined,
-    private readonly handOff: PlatformUsageHandOff,
-    private readonly logger: Logger,
-  ) {}
+  private readonly spend: ModelProviderSpend | undefined;
+  private readonly handOff: PlatformUsageHandOff;
+  private readonly logger: Logger;
+  private readonly handOffTimeoutMs: number;
+
+  private constructor(deps: {
+    spend: ModelProviderSpend | undefined;
+    handOff: PlatformUsageHandOff;
+    logger: Logger;
+    handOffTimeoutMs: number;
+  }) {
+    this.spend = deps.spend;
+    this.handOff = deps.handOff;
+    this.logger = deps.logger;
+    this.handOffTimeoutMs = deps.handOffTimeoutMs;
+  }
 
   /** The worker's retry of one handed-off usage: a throw is retried by the outbox. */
   async writeHandedOff({ entry }: { entry: GatewayProviderUsage }): Promise<void> {
@@ -148,10 +163,19 @@ export class ModelProviderUsageMeteringService {
     error: unknown;
   }): Promise<void> {
     try {
-      await this.handOff.requestWrite({ entry });
+      await withinMs({ work: this.handOff.requestWrite({ entry }), ms: this.handOffTimeoutMs });
       this.logger.warn({ ...entry, error }, "platform call usage handed to the worker to retry");
     } catch (handOffError) {
       this.logger.error({ ...entry, error, reason: handOffError }, NOT_WRITTEN);
     }
   }
+}
+
+/** The work's answer, or a refusal once `ms` pass; the work itself carries on. */
+function withinMs({ work, ms }: { work: Promise<void>; ms: number }): Promise<void> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const late = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => reject(new Error(`the hand-off did not answer within ${ms} ms`)), ms);
+  });
+  return Promise.race([work, late]).finally(() => clearTimeout(timer));
 }
