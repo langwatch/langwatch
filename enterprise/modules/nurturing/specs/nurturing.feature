@@ -291,7 +291,7 @@ Feature: Nurturing sends the signals its owners record
     Then PostHog and Customer.io each learn the person once, the address, name and first name read fresh from UserApi
     And no signed_up milestone is tracked
 
-  # Lets a Customer.io filter hold onboarding mail back from addresses nobody confirmed.
+  # Sent for a planned Customer.io filter (not in place yet) on unconfirmed addresses.
   @unit
   Scenario: A minted account tells Customer.io whether its address is confirmed
     Given user records "lw.user.created" for an account whose address is confirmed, or is not

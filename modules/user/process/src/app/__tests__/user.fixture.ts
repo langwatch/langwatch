@@ -1,6 +1,7 @@
 import type { AuthApi } from "@langwatch/auth-contract";
 import type { AuthzApi } from "@langwatch/authz-contract";
-import { InMemoryProcessStore } from "@langwatch/eventing";
+import { createTenantId, EventSourcing, InMemoryProcessStore } from "@langwatch/eventing";
+import { EventStoreMemory } from "@langwatch/eventing/testing";
 import type { RoutingDecision } from "@langwatch/identity-contract";
 import {
   type OrganizationApi,
@@ -11,11 +12,13 @@ import {
 import { type StoredObjectApi, StoredObjectNotFoundError } from "@langwatch/stored-object-contract";
 import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import { nowInstant, type Instant } from "@langwatch/time";
+import { USER_AGGREGATE_TYPE } from "@langwatch/user-contract";
 import { vi } from "vitest";
 
 import { MemoryUserBudgetRequestMailChannel } from "../../channels/memory/memory.user-budget-request-mail.channel.ts";
 import type { UserBudgetRequestMailChannel } from "../../channels/user-budget-request-mail.channel.ts";
 import type { RecordUserLifecycleCommandData } from "../../eventing/user-lifecycle.events.ts";
+import { buildUserLifecyclePipeline } from "../../eventing/user-lifecycle.pipeline.ts";
 import { MemoryUserRepositories } from "../../repositories/memory/memory.user.repositories.ts";
 import type { UserRepositories } from "../../repositories/user.repositories.ts";
 import { userFactsAppend } from "../../rules/user-lifecycle-outbox.rules.ts";
@@ -249,4 +252,34 @@ export async function userFactsIn({
     ),
   );
   return messages.flat().map(({ intentType, payload }) => ({ type: intentType, data: payload }));
+}
+
+/**
+ * The real user_lifecycle registered over a memory event store, its commands the app's senders,
+ * as the installed module connects them. `eventsOf` reads what it appended for one user.
+ */
+export function connectUserTestLifecycleEventing(app: UserModule) {
+  const eventStore = EventStoreMemory.createForTesting();
+  const eventing = new EventSourcing({
+    eventStore,
+    processStore: InMemoryProcessStore.createForTesting(),
+  });
+  const pipeline = buildUserLifecyclePipeline({
+    facts: {
+      record: (intent) => app.recordLifecycleFact(intent),
+      retention: InMemoryProcessStore.createForTesting(),
+    },
+  });
+  app.connectLifecycle(eventing.register(pipeline).commands);
+
+  const eventsOf = async (userId: string) =>
+    (
+      await eventStore.getEvents({
+        aggregateId: userId,
+        aggregateType: USER_AGGREGATE_TYPE,
+        context: { tenantId: createTenantId(userId) },
+      })
+    ).map(({ type, data }) => ({ type, data }));
+
+  return { pipeline, eventsOf, close: () => eventing.close() };
 }

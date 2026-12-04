@@ -14,6 +14,10 @@ import {
 } from "@langwatch/prisma-client";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
+import {
+  USER_FACTS_PROCESS_NAME,
+  USER_FACTS_RECORD_EMAIL_VERIFIED_INTENT,
+} from "../../../rules/user-lifecycle-outbox.rules.ts";
 import { PrismaUserRepository } from "../prisma.user.repository.ts";
 
 const databaseUrl = process.env.LANGWATCH_TEST_DATABASE_URL ?? process.env.DATABASE_URL;
@@ -22,6 +26,7 @@ const RUN = `adopt-${randomUUID()}`;
 describe.skipIf(!databaseUrl)("given accounts on addresses nobody has proven yet", () => {
   let connection: PrismaConnection;
   let organizationId: string;
+  const seededUserIds: string[] = [];
 
   /** An account holding a password, a second linked method and a passkey. */
   async function seedAccount({
@@ -53,8 +58,21 @@ describe.skipIf(!databaseUrl)("given accounts on addresses nobody has proven yet
       data: { userId: id, publicKey: "key", credentialID: `${RUN}-${label}`, deviceType: "x" },
     });
     await client.organizationUser.create({ data: { userId: id, organizationId, role: "MEMBER" } });
+    seededUserIds.push(id);
 
     return id;
+  }
+
+  /** The email verified intents user's fact outbox holds for one account. */
+  function emailVerifiedIntents(userId: string) {
+    return connection.client.processManagerOutbox.findMany({
+      where: {
+        processName: USER_FACTS_PROCESS_NAME,
+        projectId: userId,
+        intentType: USER_FACTS_RECORD_EMAIL_VERIFIED_INTENT,
+      },
+      select: { messageKey: true, payload: true },
+    });
   }
 
   async function standing(userId: string) {
@@ -89,6 +107,7 @@ describe.skipIf(!databaseUrl)("given accounts on addresses nobody has proven yet
 
   afterAll(async () => {
     const client = connection.client;
+    await client.processManagerOutbox.deleteMany({ where: { tenantId: { in: seededUserIds } } });
     await client.organizationUser.deleteMany({ where: { organizationId } });
     await client.user.deleteMany({ where: { email: { contains: RUN } } });
     await client.organization.deleteMany({ where: { id: organizationId } });
@@ -116,6 +135,25 @@ describe.skipIf(!databaseUrl)("given accounts on addresses nobody has proven yet
         memberships: 1,
       });
     });
+
+    /** @scenario "Confirming an unfinished account's address records user's email verified fact" */
+    it("commits one email verified intent with the adoption, keyed by the user alone", async () => {
+      const users = PrismaUserRepository.create({ prisma: connection.client });
+      const userId = await seedAccount({
+        label: "verified-fact",
+        emailVerified: false,
+        signedIn: false,
+      });
+
+      await users.adoptUnconfirmed({ id: userId });
+
+      await expect(emailVerifiedIntents(userId)).resolves.toEqual([
+        {
+          messageKey: `${userId}:email_verified`,
+          payload: { tenantId: userId, userId, occurredAt: expect.any(Number) },
+        },
+      ]);
+    });
   });
 
   describe("when the account is confirmed, or has been signed into", () => {
@@ -135,6 +173,27 @@ describe.skipIf(!databaseUrl)("given accounts on addresses nobody has proven yet
 
       await expect(standing(confirmed)).resolves.toEqual(before.confirmed);
       await expect(standing(used)).resolves.toEqual(before.used);
+    });
+
+    /** @scenario "A refused adoption records no email verified fact" */
+    it("commits no email verified intent", async () => {
+      const users = PrismaUserRepository.create({ prisma: connection.client });
+      const confirmed = await seedAccount({
+        label: "confirmed-no-fact",
+        emailVerified: true,
+        signedIn: false,
+      });
+      const used = await seedAccount({
+        label: "used-no-fact",
+        emailVerified: false,
+        signedIn: true,
+      });
+
+      await expect(users.adoptUnconfirmed({ id: confirmed })).resolves.toBe("already_confirmed");
+      await expect(users.adoptUnconfirmed({ id: used })).resolves.toBe("signed_in");
+
+      await expect(emailVerifiedIntents(confirmed)).resolves.toEqual([]);
+      await expect(emailVerifiedIntents(used)).resolves.toEqual([]);
     });
   });
 

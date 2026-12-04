@@ -19,11 +19,14 @@ import {
 import { describe, expect, it, vi } from "vitest";
 
 import {
+  connectUserTestLifecycleEventing,
+  createUserTestApp,
+} from "../../app/__tests__/user.fixture.ts";
+import {
   USER_FACTS_PROCESS_NAME,
   USER_FACTS_RECORD_CREATED_INTENT,
   USER_FACTS_RECORD_EMAIL_VERIFIED_INTENT,
   USER_FACTS_RECORD_ERASED_INTENT,
-  type UserFactIntent,
   userFactsAppend,
 } from "../../rules/user-lifecycle-outbox.rules.ts";
 import {
@@ -134,11 +137,14 @@ describe("user's lifecycle pipeline", () => {
   });
 });
 
-/** User's fact outbox over an in-memory process store, delivered as the worker's dispatcher. */
-function factOutboxOver(record: (intent: UserFactIntent) => Promise<void>) {
+/**
+ * User's fact outbox over an in-memory process store, delivered as the worker's dispatcher into
+ * the real user_lifecycle over a memory event store.
+ */
+function factOutboxOverLifecycle() {
   const store = InMemoryProcessStore.createForTesting();
-  const pipeline = buildUserLifecyclePipeline({ facts: { record, retention: store } });
-  const intents = pipeline.processManagers.get(USER_FACTS_PROCESS_NAME)?.config.intents;
+  const lifecycle = connectUserTestLifecycleEventing(createUserTestApp());
+  const intents = lifecycle.pipeline.processManagers.get(USER_FACTS_PROCESS_NAME)?.config.intents;
   if (!intents) throw new Error("user_lifecycle declares no fact outbox");
   const handler =
     (type: string) =>
@@ -164,14 +170,13 @@ function factOutboxOver(record: (intent: UserFactIntent) => Promise<void>) {
       [USER_FACTS_RECORD_ERASED_INTENT]: handler(USER_FACTS_RECORD_ERASED_INTENT),
     },
   });
-  return { store, dispatcher };
+  return { store, dispatcher, lifecycle };
 }
 
 describe("given facts a write committed to user's fact outbox", () => {
   /** @scenario "The fact outbox records each committed fact on user's pipeline" */
   it("records each on user_lifecycle once, however often the write is retried", async () => {
-    const record = vi.fn(async (_intent: UserFactIntent) => undefined);
-    const { store, dispatcher } = factOutboxOver(record);
+    const { store, dispatcher, lifecycle } = factOutboxOverLifecycle();
     const append = userFactsAppend({
       userId: "user_1",
       intents: [
@@ -182,14 +187,20 @@ describe("given facts a write committed to user's fact outbox", () => {
       now: FACT.occurredAt,
     });
 
-    await store.appendIntents(append);
-    await store.appendIntents(append);
-    await dispatcher.runOnce({ now: nowInstant().epochMilliseconds + 1 });
+    try {
+      await store.appendIntents(append);
+      await store.appendIntents(append);
+      await dispatcher.runOnce({ now: nowInstant().epochMilliseconds + 1 });
 
-    expect(record.mock.calls.map(([intent]) => intent)).toEqual([
-      { type: USER_FACTS_RECORD_CREATED_INTENT, data: FACT },
-      { type: USER_FACTS_RECORD_EMAIL_VERIFIED_INTENT, data: FACT },
-      { type: USER_FACTS_RECORD_ERASED_INTENT, data: FACT },
-    ]);
+      await vi.waitFor(async () =>
+        expect(await lifecycle.eventsOf("user_1")).toEqual([
+          { type: USER_CREATED_EVENT_TYPE, data: FACT },
+          { type: USER_EMAIL_VERIFIED_EVENT_TYPE, data: FACT },
+          { type: USER_ERASED_EVENT_TYPE, data: FACT },
+        ]),
+      );
+    } finally {
+      await lifecycle.close();
+    }
   });
 });
