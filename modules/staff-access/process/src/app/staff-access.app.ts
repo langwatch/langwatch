@@ -60,6 +60,8 @@ import {
   type StaffAccessSuspendBody,
   type StaffAccessBanDomainAnswer,
   type StaffAccessBanDomainBody,
+  type StaffAccessFeatureFlagRuleAnswer,
+  type StaffAccessFeatureFlagRuleBody,
   type StaffAccessUsage,
 } from "@langwatch/staff-access-contract";
 import { type Instant, nowInstant, Temporal } from "@langwatch/time";
@@ -74,6 +76,7 @@ import { StaffAccessBillingFunctionReadsService } from "../services/staff-access
 import { StaffAccessCopyService } from "../services/staff-access-copy.service.ts";
 import { StaffAccessDoorService } from "../services/staff-access-door.service.ts";
 import { StaffAccessExperimentFunctionReadsService } from "../services/staff-access-experiment-function-reads.service.ts";
+import { StaffAccessFeatureFlagRuleService } from "../services/staff-access-feature-flag-rule.service.ts";
 import { StaffAccessFunctionReadsService } from "../services/staff-access-function-reads.service.ts";
 import { StaffAccessFunctionService } from "../services/staff-access-function.service.ts";
 import { StaffAccessGateService } from "../services/staff-access-gate.service.ts";
@@ -110,7 +113,7 @@ export class StaffAccessModule implements StaffAccessApiContract {
   static readonly dependencies = {
     /** Whether this deployment offers cloud ops, the operators, and the queue summary. */
     ops: OpsApi,
-    /** The `ops_agent_access_enabled` system flag. */
+    /** The `ops_agent_access_enabled` system flag, and the one rule an approved agent sets. */
     featureFlags: FeatureFlagApi,
     /** The operator's passkey ceremonies, and members holding a live browser session. */
     auth: AuthApi,
@@ -171,6 +174,7 @@ export class StaffAccessModule implements StaffAccessApiContract {
   readonly #copies: StaffAccessCopyService;
   readonly #suspensions: StaffAccessSuspendService;
   readonly #bans: StaffAccessBanDomainService;
+  readonly #flagRules: StaffAccessFeatureFlagRuleService;
   readonly #auth: Pick<AuthApi, "hasPasskey">;
   /** The `staff_access` door the REST runtime opens for this module's routes. */
   readonly staffAccessDoor: RestIdentity;
@@ -207,6 +211,7 @@ export class StaffAccessModule implements StaffAccessApiContract {
       apiKeys: dependencies.apiKeys,
       auditLog: dependencies.auditLog,
       users: dependencies.users,
+      organizations: dependencies.organizations,
       notices,
       facts: this.#facts,
       now,
@@ -339,6 +344,15 @@ export class StaffAccessModule implements StaffAccessApiContract {
       accountSuspensions: dependencies.accountSuspensions,
       refusals,
       lease,
+      now,
+    });
+    this.#flagRules = StaffAccessFeatureFlagRuleService.create({
+      requests: repositories.requests,
+      events: repositories.events,
+      sessions: this.#sessions,
+      featureFlags: dependencies.featureFlags,
+      organizations: dependencies.organizations,
+      refusals,
       now,
     });
     this.#bans = StaffAccessBanDomainService.create({
@@ -478,10 +492,13 @@ export class StaffAccessModule implements StaffAccessApiContract {
   }: StaffAccessAgent & { body: StaffAccessRequestBody }): Promise<StaffAccessRequestCreated> {
     const requester = requesterOf(session);
     const bannedDomains = await this.#bans.signableDomains({ domains: body.bannedDomains ?? [] });
+    const featureFlagRule = body.featureFlagRule
+      ? await this.#flagRules.getSignableRule({ rule: body.featureFlagRule })
+      : undefined;
     return this.#requests.createRequest({
       requesterId: requester.requesterId,
       ownerUserId: requester.ownerUserId,
-      body: { ...body, bannedDomains },
+      body: { ...body, bannedDomains, ...(featureFlagRule ? { featureFlagRule } : {}) },
       ipAddress: requester.ipAddress,
     });
   }
@@ -570,6 +587,12 @@ export class StaffAccessModule implements StaffAccessApiContract {
     input: StaffAccessAgent & { body: StaffAccessBanDomainBody },
   ): Promise<StaffAccessBanDomainAnswer> {
     return this.#bans.banEmailDomains(input);
+  }
+
+  setFeatureFlagRule(
+    input: StaffAccessAgent & { body: StaffAccessFeatureFlagRuleBody },
+  ): Promise<StaffAccessFeatureFlagRuleAnswer> {
+    return this.#flagRules.setFeatureFlagRule(input);
   }
 
   sweepExpiredSessions({ at }: { at: number }): Promise<{ audited: number }> {

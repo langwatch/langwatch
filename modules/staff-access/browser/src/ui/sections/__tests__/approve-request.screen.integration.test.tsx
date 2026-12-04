@@ -595,3 +595,38 @@ describe("given a pending lease request of 240 minutes", () => {
     expect(screen.getByTestId(testId)).not.toHaveTextContent("one hour");
   });
 });
+
+describe("given a pending feature flag request for two organizations", () => {
+  beforeEach(() => {
+    backend.approval = approvalView({
+      scopes: ["platform:feature-flag-rule"],
+      organizationId: null,
+      organizationName: null,
+      functions: [],
+      featureFlagRule: {
+        flagKey: "release_pii_redaction_model_free",
+        enabled: true,
+        organizations: [
+          { id: "org_acme", name: "ACME" },
+          { id: "org_globex", name: "Globex" },
+        ],
+      },
+      reason: "Free PII model",
+    });
+  });
+
+  /** @scenario "The approval page shows the flag, the value and every organization by name" */
+  it("shows the flag, on, and both organizations by name before signing", () => {
+    renderPage();
+
+    expect(screen.getByTestId("staff-access-feature-flag-key")).toHaveTextContent(
+      "release_pii_redaction_model_free",
+    );
+    expect(screen.getByTestId("staff-access-feature-flag-value")).toHaveTextContent("On");
+    expect(
+      screen
+        .getAllByTestId("staff-access-feature-flag-organization")
+        .map((node) => node.textContent),
+    ).toEqual(["ACME", "Globex"]);
+  });
+});

@@ -375,6 +375,73 @@ export class StaffBanDomainMismatchError extends HandledError {
   }
 }
 
+/** A feature flag approval's ops token names another flag, value or organizations (ADR-222). */
+export class StaffFeatureFlagMismatchError extends HandledError {
+  declare readonly code: "staff_feature_flag_mismatch";
+
+  constructor() {
+    super(
+      "staff_feature_flag_mismatch",
+      "This approval sets another flag rule. Request a new approval naming this one.",
+      { httpStatus: 403, fault: "customer", ...remediation("staff_feature_flag_mismatch") },
+    );
+    this.name = "StaffFeatureFlagMismatchError";
+  }
+}
+
+/** The flag key is not a registered product flag; system flags stay with Ops (ADR-222). */
+export class StaffFeatureFlagUnknownError extends HandledError {
+  declare readonly code: "staff_feature_flag_unknown";
+
+  constructor({ flagKey }: { flagKey: string }) {
+    super("staff_feature_flag_unknown", `There is no product feature flag named ${flagKey}.`, {
+      httpStatus: 422,
+      fault: "customer",
+      meta: { flagKey },
+      ...remediation("staff_feature_flag_unknown"),
+    });
+    this.name = "StaffFeatureFlagUnknownError";
+  }
+}
+
+/** Organizations a feature flag request names that do not exist; `meta` names each (ADR-222). */
+export class StaffFeatureFlagOrganizationUnknownError extends HandledError {
+  declare readonly code: "staff_feature_flag_organization_unknown";
+
+  constructor({ organizationIds }: { organizationIds: readonly string[] }) {
+    super(
+      "staff_feature_flag_organization_unknown",
+      `No organization has the id ${organizationIds.join(", ")}.`,
+      {
+        httpStatus: 422,
+        fault: "customer",
+        meta: { organizationIds: [...organizationIds] },
+        ...remediation("staff_feature_flag_organization_unknown"),
+      },
+    );
+    this.name = "StaffFeatureFlagOrganizationUnknownError";
+  }
+}
+
+/** Writing the rule would take the flag past the feature-flag module's rule cap (ADR-222). */
+export class StaffFeatureFlagRulesFullError extends HandledError {
+  declare readonly code: "staff_feature_flag_rules_full";
+
+  constructor({ flagKey, rules, max }: { flagKey: string; rules: number; max: number }) {
+    super(
+      "staff_feature_flag_rules_full",
+      `${flagKey} would hold ${rules} targeting rules; a flag holds at most ${max}.`,
+      {
+        httpStatus: 422,
+        fault: "customer",
+        meta: { flagKey, rules, max },
+        ...remediation("staff_feature_flag_rules_full"),
+      },
+    );
+    this.name = "StaffFeatureFlagRulesFullError";
+  }
+}
+
 /** A suspend approval's ops token names another person than the one its passkey signed. */
 export class StaffSuspendSubjectMismatchError extends HandledError {
   declare readonly code: "staff_suspend_subject_mismatch";

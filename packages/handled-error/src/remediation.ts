@@ -1590,6 +1590,18 @@ const registry = {
   staff_ban_domain_mismatch: {
     tips: ["Request a new approval naming these domains"],
   },
+  staff_feature_flag_mismatch: {
+    tips: ["Request a new approval naming this flag, value and these organizations"],
+  },
+  staff_feature_flag_organization_unknown: {
+    tips: ["Check the organization ids with the orgs.find ops function"],
+  },
+  staff_feature_flag_rules_full: {
+    tips: ["Clean up the flag's rules on Ops: feature flags, or name fewer organizations"],
+  },
+  staff_feature_flag_unknown: {
+    tips: ["Check the flag key against Ops: feature flags"],
+  },
   staff_lease_account_domain_in_use: {
     tips: ["Suspend this account from Ops: suspensions, after a person checks it"],
   },

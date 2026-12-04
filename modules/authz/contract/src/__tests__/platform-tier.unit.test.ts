@@ -27,18 +27,22 @@ describe("the platform tier", () => {
         expect(
           bindingScopeCanGrantPermission({ scopeType, permission: "opsBanDomain:create" }),
         ).toBe(false);
+        expect(
+          bindingScopeCanGrantPermission({ scopeType, permission: "opsFeatureFlag:update" }),
+        ).toBe(false);
       },
     );
   });
 
   describe("given the built-in platform-operator role", () => {
     /** @scenario The platform grant confers nothing but ops permissions */
-    it("carries ops:view, ops:manage, opsRead:view, opsCopy:create, opsSuspend:create and opsBanDomain:create and nothing else", () => {
+    it("carries ops:view, ops:manage and the approved-agent permissions and nothing else", () => {
       expect([...builtinRolePermissions(PLATFORM_OPERATOR_ROLE_ID)].toSorted()).toEqual([
         "ops:manage",
         "ops:view",
         "opsBanDomain:create",
         "opsCopy:create",
+        "opsFeatureFlag:update",
         "opsRead:view",
         "opsSuspend:create",
       ]);

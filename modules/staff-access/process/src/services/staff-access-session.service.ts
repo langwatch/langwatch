@@ -2,6 +2,7 @@ import type { ApiKeyApi } from "@langwatch/api-key-contract";
 import type { AuditLogApi } from "@langwatch/audit-log-contract";
 import type { StaffAccessScope } from "@langwatch/authz-contract";
 import { createLogger } from "@langwatch/observability";
+import type { OrganizationApi } from "@langwatch/organization-contract";
 import {
   isStaffAccessFunctionName,
   STAFF_ACCESS_FUNCTIONS,
@@ -22,6 +23,7 @@ import type {
 } from "../repositories/staff-access.repository.ts";
 import {
   awaitingApproval,
+  signedFeatureFlagRuleOf,
   isoText,
   later,
   shownStatus,
@@ -45,6 +47,8 @@ type SessionDeps = Readonly<{
   apiKeys: Pick<ApiKeyApi, "revokeStaffAccessKey">;
   auditLog: Pick<AuditLogApi, "record" | "hasRecordedSince">;
   users: Pick<UserApi, "findById">;
+  /** The names of the organizations a feature flag request names, for its page. */
+  organizations: Pick<OrganizationApi, "findProvisioningSummary">;
   notices: StaffAccessNoticeService;
   facts: Pick<StaffAccessRequestFactsService, "changed">;
   now: () => Instant;
@@ -358,6 +362,13 @@ export class StaffAccessSessionService {
     const users = await Promise.all(userIds.map((id) => this.deps.users.findById({ id })));
     const emailOf = new Map(userIds.map((id, index) => [id, users[index]?.email ?? null]));
     const nameOf = new Map(requesters.map((requester) => [requester.id, requester.name]));
+    const flagOrganizationIds = [...new Set(rows.flatMap((row) => row.featureFlagOrganizationIds))];
+    const summaries = await Promise.all(
+      flagOrganizationIds.map((id) => this.deps.organizations.findProvisioningSummary(id)),
+    );
+    const organizationNameOf = new Map(
+      flagOrganizationIds.map((id, index) => [id, summaries[index]?.name ?? null]),
+    );
 
     return rows.map((row) => ({
       requestId: row.id,
@@ -374,6 +385,7 @@ export class StaffAccessSessionService {
       })),
       bannedDomains: row.bannedDomains,
       leaseMinutes: row.leaseMinutes,
+      featureFlagRule: featureFlagViewOf({ row, organizationNameOf }),
       reason: row.reason,
       machine: row.machine,
       requestIp: row.requestIp,
@@ -401,4 +413,25 @@ function functionViewOf({ name }: { name: string }): {
   if (!isStaffAccessFunctionName(name)) return { name, title: name, scope: "unknown" };
   const { title, scope } = STAFF_ACCESS_FUNCTIONS[name];
   return { name, title, scope };
+}
+
+/** The flag rule a request writes, each organization with its name, as the page shows it. */
+function featureFlagViewOf({
+  row,
+  organizationNameOf,
+}: {
+  row: StaffAccessRequestRow;
+  organizationNameOf: ReadonlyMap<string, string | null>;
+}): StaffAccessSessionView["featureFlagRule"] {
+  const signed = signedFeatureFlagRuleOf(row);
+  if (signed.kind !== "rule") return null;
+  const { rule } = signed;
+  return {
+    flagKey: rule.flagKey,
+    enabled: rule.enabled,
+    organizations: rule.organizationIds.map((id) => ({
+      id,
+      name: organizationNameOf.get(id) ?? null,
+    })),
+  };
 }
