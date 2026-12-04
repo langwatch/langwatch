@@ -684,9 +684,9 @@ export class ModelProviderModule implements ModelProviderApi {
   }
 
   /**
-   * The project credential's own write. Nothing is attributed or authorized here:
-   * the key was already held to `project:update` on its one project. The provider
-   * string names that project's own row, as main's did.
+   * A key's own write. Nothing is authorized here: the door already held the key
+   * to `project:update` on its project, or to `organization:manage` when no
+   * project is named. The provider string names that scope's own row.
    */
   async upsertUnattributed(
     input: ModelProviderWriteRequest & { requestedBy: ModelProviderRequester },

@@ -2,6 +2,7 @@ import type { ApiKeyApi } from "@langwatch/api-key-contract";
 import type { AuthzApi } from "@langwatch/authz-contract";
 import { HandledError } from "@langwatch/handled-error";
 import {
+  ModelProviderAmbiguousError,
   ModelProviderAnchorRequiredError,
   ModelProviderDeprecatedError,
   ModelProviderInvalidError,
@@ -125,10 +126,44 @@ export class ModelProviderCommandService {
     };
   }
 
-  /** The project key's legacy shape: the provider string names the one row it already holds. */
+  /**
+   * A key's write that names a provider by string: the row its project (or, with no project,
+   * its organization) already holds is updated, and a new one is created at that scope.
+   */
   async upsertByProviderKey(input: ModelProviderWriteInput): Promise<ModelProviderSave> {
+    if (!input.projectId && input.organizationId && !input.id) {
+      return this.upsertOrganizationRowByProviderKey({
+        ...input,
+        organizationId: input.organizationId,
+      });
+    }
     const [existing] = await this.findOwnProjectRows(input);
     return this.upsert(existing ? { ...input, id: existing.id } : input);
+  }
+
+  private async upsertOrganizationRowByProviderKey(
+    input: ModelProviderWriteInput & { organizationId: string },
+  ): Promise<ModelProviderSave> {
+    const rows = (await this.options.repository.findForOrganization(input.organizationId)).filter(
+      (row) =>
+        row.provider === input.provider &&
+        row.scopes.some(
+          (scope) => scope.scopeType === "ORGANIZATION" && scope.scopeId === input.organizationId,
+        ),
+    );
+    if (rows.length > 1) {
+      throw new ModelProviderAmbiguousError({
+        provider: input.provider,
+        ids: rows.map((row) => row.id),
+      });
+    }
+    const [existing] = rows;
+    if (existing) return this.upsert({ ...input, id: existing.id });
+
+    return this.upsert({
+      ...input,
+      scopes: [{ scopeType: "ORGANIZATION", scopeId: input.organizationId }],
+    });
   }
 
   private findOwnProjectRows(input: ModelProviderWriteInput): Promise<ModelProvider[]> {

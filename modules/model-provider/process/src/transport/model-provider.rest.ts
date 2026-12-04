@@ -1,17 +1,21 @@
 /**
- * `/api/model-providers` — a project's model providers, behind its own key.
- * Both routes answer the same masked list, so a write reads back rather than
- * echoing what was sent.
+ * `/api/model-providers`: a project's model providers behind its own key, and
+ * under `/organization` the organization's own rows behind any key that holds
+ * the permission there. A write reads back rather than echoing what was sent.
  */
 import {
   baseResponses,
   conflictResponses,
+  defineMiddlewareContext,
   defineRestRouter,
   MANAGEMENT_API_VERSION,
 } from "@langwatch/api/rest";
 import {
   type ApiResponseModelProvider,
+  type ApiResponseOrganizationModelProvider,
   apiResponseModelProvidersSchema,
+  apiResponseOrganizationModelProviderSchema,
+  apiResponseOrganizationModelProvidersSchema,
   type CustomModelEntry,
   customModelEntrySchema,
   type Model,
@@ -19,14 +23,22 @@ import {
   type ModelProviderSummary,
   modelProviderRestParamsSchema,
   updateModelProviderInputSchema,
+  updateOrganizationModelProviderInputSchema,
 } from "@langwatch/model-provider-contract";
 import { createLogger } from "@langwatch/observability";
+import { z } from "zod";
 
 import { toCanonicalCustomModelList } from "../rules/custom-model-list.rules.ts";
 import { modelProviderRequesterOf } from "../rules/model-provider-lineage.rules.ts";
 import { modelDefaultsRestCredential } from "./model-defaults.rest.ts";
 
 const logger = createLogger("langwatch:api:model-providers");
+
+/** Who an organization-level write came in as: the key and its person, if any. */
+export const modelProviderKeyCaller = defineMiddlewareContext(
+  "modelProviderKeyCaller",
+  z.object({ apiKeyId: z.string().nullable(), userId: z.string().nullable() }),
+);
 
 export const modelProviderRest = defineRestRouter(ModelProviderApi)
   .withNamespace("model-providers")
@@ -88,7 +100,86 @@ export const modelProviderRest = defineRestRouter(ModelProviderApi)
 
     return published(providers);
   })
+
+  .get("/organization", "getApiModelProvidersOrganization")
+  .withCredential("api_key")
+  .withPermission("organization:view", { at: "organization" })
+  .withOutput(apiResponseOrganizationModelProvidersSchema)
+  .withDocs({
+    tags: ["Model Providers"],
+    description:
+      "List the organization's own model providers with masked API keys. Requires organization:view at the organization.",
+    responses: baseResponses,
+  })
+  .handle(async ({ app, scope }) => {
+    const organizationId = scope.id;
+    const providers = await app.listForOrganization({ organizationId });
+
+    return {
+      providers: providers
+        .filter((provider) => isOrganizationRow({ provider, organizationId }))
+        .map(publishedOrganizationProvider),
+    };
+  })
+
+  .put("/organization/:provider", "putApiModelProvidersOrganizationByProvider")
+  .keepsRecords()
+  .withCredential("api_key")
+  .withParams(modelProviderRestParamsSchema)
+  .withInput(updateOrganizationModelProviderInputSchema)
+  .withPermission("organization:manage", { at: "organization" })
+  .withOutput(apiResponseOrganizationModelProviderSchema)
+  .withDocs({
+    tags: ["Model Providers"],
+    description:
+      "Create or update an organization-level model provider. Secret fields left out, or sent masked, keep their stored value. Requires organization:manage at the organization.",
+    responses: { ...baseResponses, ...conflictResponses },
+  })
+  .withAudit("management.model-provider.update")
+  .withMiddlewareContext(modelProviderKeyCaller)
+  .handle(async ({ app, input, scope }, caller) => {
+    const { provider, id, ...data } = input;
+    const organizationId = scope.id;
+
+    logger.info({ organizationId, provider }, "Upserting organization model provider");
+
+    const saved = await app.upsertUnattributed({
+      ...(id ? { id } : {}),
+      organizationId,
+      provider,
+      enabled: data.enabled,
+      customKeys: data.customKeys,
+      customModels: toCanonicalCustomModelList(data.customModels, "chat"),
+      customEmbeddingsModels: toCanonicalCustomModelList(data.customEmbeddingsModels, "embedding"),
+      extraHeaders: data.extraHeaders,
+      defaultModel: deriveQualifiedDefaultModel({ provider, model: data.defaultModel }),
+      requestedBy: caller,
+    });
+
+    return publishedOrganizationProvider({ ...saved, isSystem: false });
+  })
   .build();
+
+function isOrganizationRow({
+  provider,
+  organizationId,
+}: {
+  provider: ModelProviderSummary;
+  organizationId: string;
+}): boolean {
+  return (
+    !provider.isSystem &&
+    provider.scopes.some(
+      (scope) => scope.scopeType === "ORGANIZATION" && scope.scopeId === organizationId,
+    )
+  );
+}
+
+function publishedOrganizationProvider(
+  provider: ModelProviderSummary,
+): ApiResponseOrganizationModelProvider {
+  return { ...publishedProvider(provider), id: provider.id, name: provider.name };
+}
 
 /**
  * litellm routes on `provider/model`, so a bare model id is qualified with the

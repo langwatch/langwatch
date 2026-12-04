@@ -18,6 +18,7 @@ import {
 import { withQuotedNameHint } from "./commands/agents/quoted-name-hint.js";
 import { TRACE_SOURCES } from "./commands/dashboards/definitionInput";
 import type { QuestionDraft } from "./commands/instant-evals/questionFlags";
+import type { SetModelProviderOptions } from "./commands/model-providers/set";
 import { parsePromptSpec } from "./types";
 import { parseDatasetVersionFlag } from "./utils/datasetVersionFlag";
 import { SOURCE_TYPE_BY_TOOL } from "./utils/governance/otel-env-block";
@@ -2525,11 +2526,26 @@ function registerModelProviderCommands(program: Command): void {
       .option("--enabled <boolean>", "Enable or disable the provider", (v) => v === "true")
       .option("--api-key <key>", "API key for the provider")
       .option("--default-model <model>", "Default model to use (e.g. gpt-6-luna)")
+      .option(
+        "--scope <scope>",
+        "project (default): the key's project; organization: the organization-level row",
+      )
+      .option(
+        "--id <id>",
+        "With --scope organization, the row to update when the organization has several of this provider",
+      )
+      .option(
+        "--custom-key <NAME=VALUE>",
+        "A credential field, repeatable (e.g. AWS_REGION_NAME=eu-central-1)",
+        (value: string, previous: string[] = []) => [...previous, value],
+      )
+      .option(
+        "--custom-keys-from-env <names>",
+        "Comma-separated variable names whose values are read from the environment",
+      )
+      .option("--custom-keys-stdin", "Read KEY=value lines from standard input")
       .option("-f, --format <format>", "Output format: table (default) or json", "table"),
-    async (
-      provider: string,
-      options: { enabled?: boolean; apiKey?: string; defaultModel?: string },
-    ) => {
+    async (provider: string, options: SetModelProviderOptions) => {
       const { setModelProviderCommand: impl } = await import("./commands/model-providers/set.js");
       return impl(provider, options);
     },

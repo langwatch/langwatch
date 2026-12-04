@@ -1822,6 +1822,11 @@ const presentations = {
         : "Check the provider's fields, then save again.";
     },
   },
+  model_provider_ambiguous: {
+    title: "More than one provider matches",
+    describe: () =>
+      "This organization has several providers of this kind. Pass the id of the one to update, then try again.",
+  },
   model_provider_custom_keys_missing: {
     title: "This provider has no credentials saved",
     describe: () => "Add the provider's API key in Model Providers settings, then try again.",
