@@ -20,6 +20,17 @@ describe("functionFitsScopes", () => {
     expect(functionFitsScopes({ name: "org.api_keys", scopes: ["copy:target"] })).toBe(false);
     expect(functionFitsScopes({ name: "org.api_keys", scopes: ["org:metadata"] })).toBe(true);
   });
+
+  /** @scenario "A lease request names only the functions a lease reaches" */
+  it("lets a lease reach the sign-up reads and nothing else", () => {
+    for (const name of ["signups.recent", "signup.banned_domains", "users.find"] as const) {
+      expect(functionFitsScopes({ name, scopes: ["ops:lease"] }), name).toBe(true);
+    }
+    expect(functionFitsScopes({ name: "signups.recent", scopes: ["ops:read"] })).toBe(true);
+    for (const name of ["org.snapshot", "billing.subscriptions", "orgs.find"] as const) {
+      expect(functionFitsScopes({ name, scopes: ["ops:lease"] }), name).toBe(false);
+    }
+  });
 });
 
 describe("rangeOf", () => {

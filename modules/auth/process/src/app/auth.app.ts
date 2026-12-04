@@ -133,6 +133,7 @@ import {
   type CliDeviceFlowCollaborators,
 } from "../features/cli-device/services/cli-device-flow.service.ts";
 import { CliDeviceSessionService } from "../features/cli-device/services/cli-device-session.service.ts";
+import { CliSignInNoticeService } from "../features/cli-device/services/cli-sign-in-notice.service.ts";
 import type { AuthRateLimitRepository } from "../repositories/auth-rate-limit.repository.ts";
 import type { AuthRepositories } from "../repositories/auth.repositories.ts";
 import type { AuthSessionPoll } from "../rules/auth-session-poll.rules.ts";
@@ -653,6 +654,11 @@ export class AuthModule implements AuthApiContract {
       return policy.defaultMethods;
     };
 
+    const cliSignInNotices = CliSignInNoticeService.create({
+      mail: channels.cliSignInNoticeMail,
+      publicBaseUrl: () => config.publicBaseUrl,
+      reportError: (error) => logger.error({ error }, "a device sign-in notice was not sent"),
+    });
     const app = new AuthModule({
       passwordResetMarks: accountRows,
       operatorAddressesFixed: config.isSaas && config.nodeEnvironment !== "development",
@@ -672,6 +678,7 @@ export class AuthModule implements AuthApiContract {
           }),
         featureFlags: () => dependencies.featureFlags,
         publicBaseUrl: () => config.publicBaseUrl,
+        noticeSignIn: (notice) => cliSignInNotices.notice(notice),
         audit: async ({ organizationId, userId, action, details, apiKeyId }) => {
           await dependencies.auditLog.record({
             userId,
@@ -1041,7 +1048,10 @@ export class AuthModule implements AuthApiContract {
     return this.#cliDeviceFlow.getAccessProject(input);
   }
 
-  startCliDeviceCode(input: { raw: string }): Promise<CliDeviceFlowAnswer> {
+  startCliDeviceCode(input: {
+    raw: string;
+    requester: Readonly<{ address: string | null; country: string | null }>;
+  }): Promise<CliDeviceFlowAnswer> {
     return this.#cliDeviceFlow.startDeviceCode(input);
   }
 

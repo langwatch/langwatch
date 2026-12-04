@@ -2,6 +2,7 @@ import { addressConfirmationEmailTemplate } from "./address-confirmation-email.t
 import { automationLimitEmailTemplate } from "./automation-limit-email.tsx";
 import { billingFixedEmailTemplate } from "./billing-fixed-email.tsx";
 import { budgetIncreaseRequestEmailTemplate } from "./budget-increase-request-email.tsx";
+import { cliSignInNoticeEmailTemplate } from "./cli-sign-in-notice-email.tsx";
 import { connectedStatementEmailTemplate } from "./connected-statement-email.tsx";
 import { digestTracesWeekTemplate } from "./digest-traces-week.tsx";
 import { digestWeekTemplate } from "./digest-week.tsx";
@@ -47,6 +48,7 @@ export const mailTemplates: readonly MailTemplate[] = [
   signUpAccountExistsEmailTemplate,
   addressConfirmationEmailTemplate,
   resetPasswordEmailTemplate,
+  cliSignInNoticeEmailTemplate,
   inviteEmailTemplate,
   inviteReRequestEmailTemplate,
   joinRequestArrivedTemplate,

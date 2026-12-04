@@ -370,8 +370,8 @@ export const modelProviders = {
     langySkipPermissionsModels: NO_SKIP_PERMISSIONS_MODELS,
     apiKey: "AWS_ACCESS_KEY_ID",
     keysSchema: z.object({
-      AWS_ACCESS_KEY_ID: z.string().nullable().optional(),
-      AWS_SECRET_ACCESS_KEY: z.string().nullable().optional(),
+      AWS_ACCESS_KEY_ID: z.string().trim().min(1),
+      AWS_SECRET_ACCESS_KEY: z.string().trim().min(1),
       AWS_REGION_NAME: z.string().nullable().optional(),
     }),
     optionalKeys: [],
@@ -576,7 +576,7 @@ const serviceAccountKeySchema = z.object({
   web: z.never().optional(),
 });
 
-function isServiceAccountKey(value: string): boolean {
+export function isServiceAccountKey(value: string): boolean {
   try {
     return serviceAccountKeySchema.validate(JSON.parse(value));
   } catch {

@@ -85,6 +85,8 @@ interface ModelProviderServiceOptions {
   projects: ProjectApi;
   organizations: OrganizationApi;
   credentialPolicy: ModelProviderCredentialPolicy;
+  /** Operator opt-in: a keyless Bedrock row signs with the server's own AWS identity. */
+  allowAmbientBedrockCredentials?: boolean;
   codexTokenRefresher: CodexTokenRefresher;
   connectionRateLimiter: ModelProviderConnectionRateLimiter;
   defaults: ModelDefaultRepository;
@@ -147,6 +149,7 @@ export class ModelProviderService {
     this.execution = ModelProviderExecutionService.create({
       query: this.query,
       catalog: options.catalog,
+      allowAmbientBedrockCredentials: options.allowAmbientBedrockCredentials,
     });
     this.gatewayKeys = ModelProviderGatewayKeysService.create({
       repository: options.repository,

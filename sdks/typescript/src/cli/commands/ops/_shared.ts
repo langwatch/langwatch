@@ -10,8 +10,10 @@ import { printOpsSessionNotice } from "../../utils/identityNotice";
 import {
   forgetPendingRequest,
   loadRequesterKey,
+  isSameOrigin,
   OPS_REQUESTER_KEY_ENV,
   readOpsSession,
+  removeOpsSession,
 } from "../../utils/opsSession";
 
 /** A local "not authorised yet" refusal, thrown as an Error so stacks and catches keep working. */
@@ -26,6 +28,62 @@ export const requireRequesterKey = (): string => {
     `No ops requester key. Copy it from the Ops agents page and run \`pbpaste | langwatch ops setup\`, or set ${OPS_REQUESTER_KEY_ENV}.`,
   );
 };
+
+/** A live time-boxed operator lease on this endpoint, or null (the one-write flow then runs). */
+export const liveLease = (): { opsToken: string; endpoint: string } | null => {
+  const state = readOpsSession();
+  if (state.kind !== "live") return null;
+  const { scopes, opsToken, endpoint } = state.session;
+  if (!scopes.includes("ops:lease") || !opsToken) return null;
+  return isSameOrigin({ a: endpoint, b: getEndpoint() }) ? { opsToken, endpoint } : null;
+};
+
+const LEASE_GONE_CODES = new Set(["not_found", "staff_access_revoked", "staff_access_expired"]);
+
+/**
+ * Posts on a live lease. A lease the platform no longer accepts (revoked or ended) is forgotten,
+ * so the next run asks for a one-write approval instead of failing on the same file (ADR-219).
+ */
+export const postOnLease = async <T>({
+  lease,
+  path,
+  body,
+}: {
+  lease: { opsToken: string; endpoint: string };
+  path: string;
+  body: unknown;
+}): Promise<T> => {
+  try {
+    return await staffAccessFetch<T>({
+      method: "POST",
+      path,
+      bearer: lease.opsToken,
+      body,
+      endpoint: lease.endpoint,
+    });
+  } catch (error) {
+    if (!isLangWatchHandledError(error) || !LEASE_GONE_CODES.has(error.code)) throw error;
+    removeOpsSession();
+    throw opsAuthError(
+      "The lease was revoked or ended, and its session file was removed. Run the command again " +
+        "to ask for a one-write approval, or ask for a new lease with " +
+        "`langwatch ops access request --scope ops:lease`.",
+    );
+  }
+};
+
+/** Under a lease the approved reason is recorded; a --reason given anyway is said to be unused. */
+export const noteLeaseReason = (reason: string | undefined): void => {
+  if (!reason?.trim()) return;
+  console.error(
+    chalk.gray(
+      "Note: under a lease, the lease's reason is what is recorded; --reason is not sent.",
+    ),
+  );
+};
+
+/** One lease call names at most this many subjects (ADR-219). */
+export const LEASE_BATCH_MAX = 10;
 
 /** The live session's ops token, for the `ops:read` routes. */
 export const requireOpsToken = (): { opsToken: string; endpoint: string } => {

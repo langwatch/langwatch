@@ -4,6 +4,7 @@ import type {
   OrganizationInvite,
   OrganizationUser,
   OrganizationUserRole,
+  OrganizationOpenInviteRefs,
   PendingInvitationsByEmail,
 } from "@langwatch/organization-contract";
 
@@ -146,6 +147,13 @@ export abstract class OrganizationInviteRepository {
   abstract findPendingInvitesForAddress(input: {
     address: string;
   }): Promise<PendingInvitationsByEmail>;
+  /**
+   * Every open invite (pending, waiting for approval or payment pending, unexpired) on one
+   * address, in any organization: an operator's read.
+   */
+  abstract findOpenInvitesForAddress(input: {
+    address: string;
+  }): Promise<OrganizationOpenInviteRefs>;
   /**
    * The oldest pending, unexpired invite on ONE address, in any organization
    * (ADR-171 v6). One address per read: the tenancy guard admits a

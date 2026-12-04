@@ -71,6 +71,11 @@ import {
   type ProjectHistoryListingRun,
   type ProjectHistoryListingSenders,
 } from "../services/project-history-listing.service.ts";
+import {
+  ProjectLegacyKeyHashService,
+  type LegacyKeyHashReport,
+  type LegacyKeyHashRun,
+} from "../services/project-legacy-key-hash.service.ts";
 import { ProjectOperationsService } from "../services/project-operations.service.ts";
 import { ProjectRequestService } from "../services/project-request.service.ts";
 import {
@@ -138,6 +143,7 @@ export class ProjectModule implements ProjectApiContract, ProjectManagementApi, 
   readonly #factsBackfill: ProjectFactsBackfillService;
   readonly #historyListing: ProjectHistoryListingService;
   readonly #reservedSlugs: ProjectReservedSlugService;
+  readonly #legacyKeyHashes: ProjectLegacyKeyHashService;
   readonly #authorization: AuthzApi;
   readonly #dataPrivacy: DataPrivacyApi;
   readonly #organizations: Pick<OrganizationApi, "isMember" | "getMember">;
@@ -158,6 +164,7 @@ export class ProjectModule implements ProjectApiContract, ProjectManagementApi, 
     factsBackfill,
     historyListing,
     reservedSlugs,
+    legacyKeyHashes,
     authorization,
     dataPrivacy,
     organizations,
@@ -171,6 +178,7 @@ export class ProjectModule implements ProjectApiContract, ProjectManagementApi, 
     factsBackfill: ProjectFactsBackfillService;
     historyListing: ProjectHistoryListingService;
     reservedSlugs: ProjectReservedSlugService;
+    legacyKeyHashes: ProjectLegacyKeyHashService;
     authorization: AuthzApi;
     dataPrivacy: DataPrivacyApi;
     organizations: Pick<OrganizationApi, "isMember" | "getMember">;
@@ -184,6 +192,7 @@ export class ProjectModule implements ProjectApiContract, ProjectManagementApi, 
     this.#factsBackfill = factsBackfill;
     this.#historyListing = historyListing;
     this.#reservedSlugs = reservedSlugs;
+    this.#legacyKeyHashes = legacyKeyHashes;
     this.#authorization = authorization;
     this.#dataPrivacy = dataPrivacy;
     this.#organizations = organizations;
@@ -230,6 +239,7 @@ export class ProjectModule implements ProjectApiContract, ProjectManagementApi, 
         logger: createLogger("langwatch:project:history-listing"),
       }),
       reservedSlugs: ProjectReservedSlugService.create({ projects: repositories.projects }),
+      legacyKeyHashes: ProjectLegacyKeyHashService.create({ projects: repositories.projects }),
       authorization: dependencies.authorization,
       dataPrivacy: dependencies.dataPrivacy,
       organizations: dependencies.organizations,
@@ -294,6 +304,11 @@ export class ProjectModule implements ProjectApiContract, ProjectManagementApi, 
     signal: AbortSignal;
   }): Promise<ReservedSlugReport> {
     return this.#reservedSlugs.reslugReserved(input);
+  }
+
+  /** The `project:hash-legacy-api-keys` step's body: every project's key digest, one pass. */
+  hashLegacyApiKeys(input: LegacyKeyHashRun): Promise<LegacyKeyHashReport> {
+    return this.#legacyKeyHashes.hashExisting(input);
   }
 
   /**

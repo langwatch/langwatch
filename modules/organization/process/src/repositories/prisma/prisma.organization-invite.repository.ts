@@ -8,6 +8,7 @@ import type {
   Organization,
   OrganizationInvite,
   OrganizationUser,
+  OrganizationOpenInviteRefs,
   PendingInvitationsByEmail,
 } from "@langwatch/organization-contract";
 import { skipTenantCheck } from "@langwatch/prisma-client";
@@ -560,6 +561,26 @@ export class PrismaOrganizationInviteRepository extends OrganizationInviteReposi
       invitedByName: row.invitedByName,
       expiresAtMs: row.expiration?.getTime() ?? null,
     }));
+  }
+
+  async findOpenInvitesForAddress({
+    address,
+  }: {
+    address: string;
+  }): Promise<OrganizationOpenInviteRefs> {
+    const rows = await this.prisma.$queryRaw<{ id: string; organizationId: string }[]>`
+      ${skipTenantCheck({
+        // An operator's lookup of one address across every organization; ids only.
+        SKIP_TENANT_CHECK: true,
+      })}
+      SELECT i."id", i."organizationId"
+        FROM "OrganizationInvite" i
+       WHERE lower(i."email") = lower(${address})
+         AND i."status" IN ('PENDING', 'WAITING_APPROVAL', 'PAYMENT_PENDING')
+         AND (i."expiration" IS NULL OR i."expiration" > now())
+       ORDER BY i."createdAt" DESC
+    `;
+    return rows.map((row) => ({ organizationId: row.organizationId, inviteId: row.id }));
   }
 
   async findOldestPendingInviteForAddress({ address }: { address: string }): Promise<{

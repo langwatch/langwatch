@@ -12,7 +12,7 @@ Installed by api, worker, tasks, from each app's generated module list (`pnpm ge
 
 ## Module API (`OrganizationApi`)
 
-Peers call these through the token, declared at `../contract/src/organization.api.ts:292`; nothing else in this package is public.
+Peers call these through the token, declared at `../contract/src/organization.api.ts:293`; nothing else in this package is public.
 
 #### `createAndAssign`
 
@@ -50,6 +50,14 @@ Every pending invitation on one address, in any organization (main's operator re
 
 ```typescript
 findPendingInvitationsByEmail(input: Readonly<{ email: string }>): Promise<PendingInvitationsByEmail>;
+```
+
+#### `findPendingInvitesForEmail`
+
+Every invitation on one address, in any organization, still open (pending, waiting for approval or payment pending, and not expired); no code leaves. An operator-scope read.
+
+```typescript
+findPendingInvitesForEmail(input: Readonly<{ email: string }>): Promise<OrganizationOpenInviteRefs>;
 ```
 
 #### `deleteMember`
@@ -2213,7 +2221,7 @@ interface Output {
 // invite.pendingForMe
 // Input: inline, ../contract/src/invite.trpc.ts:83
 type Input = Record<string, unknown>;
-// Output: organizationPendingInvitationsForCallerSchema, ../contract/src/organization.responses.ts:201
+// Output: organizationPendingInvitationsForCallerSchema, ../contract/src/organization.responses.ts:212
 type Output = {
   inviteCode: string;
   organizationName: string;
@@ -2316,13 +2324,13 @@ interface Output {
 }
 
 // organization.deleteMember
-// Input: organizationApiRemoveMemberInputSchema, ../contract/src/organization.responses.ts:461
+// Input: organizationApiRemoveMemberInputSchema, ../contract/src/organization.responses.ts:472
 interface Input {
   organizationId: string;
   userId: string;
   giveSeatToUserId?: string | null;
 }
-// Output: organizationMemberRemovedSchema, ../contract/src/organization.responses.ts:478
+// Output: organizationMemberRemovedSchema, ../contract/src/organization.responses.ts:489
 interface Output {
   success: true;
   seatGivenToUserId: string | null;
@@ -2335,7 +2343,7 @@ interface Input {
   userId: string;
   organizationId: string;
 }
-// Output: organizationSeatRemovalPreviewSchema, ../contract/src/organization.responses.ts:501
+// Output: organizationSeatRemovalPreviewSchema, ../contract/src/organization.responses.ts:512
 interface Output {
   holdsFullSeat: boolean;
   seatFreesAt: unknown | null;
@@ -2348,7 +2356,7 @@ interface Output {
 
 // organization.listHeldSeats
 type Input = z.infer<typeof organizationApiScopeSchema>; // ../contract/src/organization.trpc-schemas.ts:15
-// Output: organizationHeldSeatsSchema, ../contract/src/organization.responses.ts:524
+// Output: organizationHeldSeatsSchema, ../contract/src/organization.responses.ts:535
 interface Output {
   heldSeats: {
     userId: string;
@@ -2407,11 +2415,11 @@ interface Input {
   organizationId: string;
   includeDeactivated?: boolean;
 }
-type Output = z.infer<typeof organizationMemberDirectorySchema>; // ../contract/src/organization.responses.ts:313
+type Output = z.infer<typeof organizationMemberDirectorySchema>; // ../contract/src/organization.responses.ts:324
 
 // organization.getDirectoryCounts
 type Input = z.infer<typeof organizationApiScopeSchema>; // ../contract/src/organization.trpc-schemas.ts:15
-// Output: organizationDirectoryCountsSchema, ../contract/src/organization.responses.ts:332
+// Output: organizationDirectoryCountsSchema, ../contract/src/organization.responses.ts:343
 interface Output {
   members: number;
   openInvites: number;
@@ -2423,11 +2431,11 @@ interface Output {
 
 // organization.getMemberById
 type Input = z.infer<typeof organizationApiMemberScopeSchema>; // ../contract/src/organization.trpc-schemas.ts:37
-type Output = z.infer<typeof organizationMemberRecordSchema>; // ../contract/src/organization.responses.ts:276
+type Output = z.infer<typeof organizationMemberRecordSchema>; // ../contract/src/organization.responses.ts:287
 
 // organization.getInvitedMemberIds
 type Input = z.infer<typeof organizationApiScopeSchema>; // ../contract/src/organization.trpc-schemas.ts:15
-// Output: organizationInvitedMemberIdsSchema, ../contract/src/organization.responses.ts:436
+// Output: organizationInvitedMemberIdsSchema, ../contract/src/organization.responses.ts:447
 interface Output {
   memberUserIds: string[];
   invitedUserIds: string[];
@@ -2445,7 +2453,7 @@ type Output = z.infer<typeof organizationWriteAckSchema>; // ../contract/src/org
 
 // organization.getAllOrganizationMembers
 type Input = z.infer<typeof organizationApiScopeSchema>; // ../contract/src/organization.trpc-schemas.ts:15
-// Output: organizationUserRowsSchema, ../contract/src/organization.responses.ts:250
+// Output: organizationUserRowsSchema, ../contract/src/organization.responses.ts:261
 type Output = {
   id: string;
   name: string | null;
@@ -2466,7 +2474,7 @@ interface Input {
     customRoleId?: string;
   }[];
 }
-// Output: organizationMemberRoleChangedSchema, ../contract/src/organization.responses.ts:346
+// Output: organizationMemberRoleChangedSchema, ../contract/src/organization.responses.ts:357
 interface Output {
   success: true;
   teamsLeftWithoutAdmin: {
@@ -2550,7 +2558,7 @@ interface Input {
   targetKind?: string;
   targetId?: string;
 }
-type Output = z.infer<typeof organizationAuditLogPageSchema>; // ../contract/src/organization.responses.ts:399
+type Output = z.infer<typeof organizationAuditLogPageSchema>; // ../contract/src/organization.responses.ts:410
 ```
 
 ### `personalWorkspaceFeatures`
@@ -2885,7 +2893,7 @@ Declared at `src/eventing/seat-peak.pipeline.ts:66`. Events: `seatChangedEventSc
 
 | Kind   | Leaf                          | Environment variable        | Declared at                                 |
 | ------ | ----------------------------- | --------------------------- | ------------------------------------------- |
-| secret | `internalSlackSignupsWebhook` | `SLACK_CHANNEL_SIGNUPS`     | `src/app/organization.app.ts:370`           |
+| secret | `internalSlackSignupsWebhook` | `SLACK_CHANNEL_SIGNUPS`     | `src/app/organization.app.ts:371`           |
 | config | `signUp.mode`                 | `SIGN_UP_MODE`              | `../contract/src/organization.config.ts:21` |
 | config | `signUp.allowedDomains`       | `SIGN_UP_ALLOWED_DOMAINS`   | `../contract/src/organization.config.ts:22` |
 | config | `signUp.adminEmails`          | `ADMIN_EMAILS`              | `../contract/src/organization.config.ts:23` |
