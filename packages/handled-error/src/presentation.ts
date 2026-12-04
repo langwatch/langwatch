@@ -893,12 +893,17 @@ const presentations = {
       "The new order wasn't saved. Reload to see the current list, then arrange it again.",
   },
   lwql_unavailable: {
-    // Names the workspace administrator first: on a self-hosted deployment
-    // the reader's own operator controls whether this is provisioned, and
-    // LangWatch support cannot switch it on there.
-    title: "Analytics SQL isn't available here",
-    describe: () =>
-      "This feature isn't switched on for this workspace yet. Ask your workspace administrator to enable it, or contact support.",
+    // `retryable` names the cause: a key map filling in or a server not answering
+    // clears on retry; not set up, or a key map conflict, lasts until someone fixes
+    // it, so that copy gives the setup step and no retry. Administrator first: on
+    // self-hosted the reader's own operator controls the set-up, not LangWatch.
+    title: "Analytics SQL can't answer for this workspace",
+    titleFor: (error) =>
+      error.retryable ? "Analytics SQL can't answer for this workspace right now" : undefined,
+    describe: (error) =>
+      error.retryable
+        ? "This usually clears within a few minutes, so try again shortly. If your organisation uses its own ClickHouse, its key map may still be filling in or the server may not be answering. If it keeps happening, ask your workspace administrator or contact support."
+        : "Analytics SQL isn't set up on the server that holds this workspace's data, or its set-up needs a fix only an administrator can make. Ask your workspace administrator to check how analytics SQL is set up, or contact LangWatch support.",
   },
   lwql_provisioning_incomplete: {
     // Deliberately does NOT name the workspace administrator: unlike

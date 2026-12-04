@@ -185,6 +185,23 @@ Feature: Handled errors — what the customer actually reads
     Then they still read a next step, from its description or from a tip written for them
       # the person's action goes in the registry description or a tip of its own, never beside meta
 
+  # One code, lwql_unavailable, has causes that pass and causes that last. The
+  # error's `retryable` says which, and every transport carries it, so the
+  # copy and the tips can follow it without a second code.
+  @unit @bdd @handled-errors @presentation
+  Scenario: An analytics SQL refusal a retry can clear says to try again shortly
+    Given LangWatchQL cannot answer because a pushed key map is still filling in, an organisation's server is not answering, or a read the gate needs failed
+    When the refusal reaches a person or an API caller
+    Then it is marked retryable
+    And its title, description and tips say to try again shortly
+
+  @unit @bdd @handled-errors @presentation
+  Scenario: An analytics SQL refusal that lasts gives the setup step and no retry
+    Given LangWatchQL cannot answer because it is not set up where the data is, no LangWatchQL server or identity is configured, or the key map holds a conflict or an unreadable mode
+    When the refusal reaches a person or an API caller
+    Then it is not marked retryable
+    And its title, description and tips send the reader to an administrator, never to a retry
+
   @unit @integration @bdd @handled-errors @presentation
   Scenario: Technical detail stops at the trace id
     Given a handled error carries meta and a chain of reasons
