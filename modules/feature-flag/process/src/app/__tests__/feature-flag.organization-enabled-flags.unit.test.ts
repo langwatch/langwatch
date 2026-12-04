@@ -10,7 +10,7 @@ import { createFeatureFlagTestApp } from "./feature-flag.fixture.ts";
 const ORGANIZATION_ID = "org-acme";
 const OTHER_ORGANIZATION_ID = "org-other";
 const TARGETED = "experiment_onboarding_langy_guided";
-const GLOBAL = "ops_pii_strict_redaction_disabled";
+const GLOBAL = "ops_pii_strict_presidio_redaction_disabled";
 const OTHER_TARGETED = "ops_evaluator_settings_recovery_disabled";
 const KILL_SWITCH = "es-trace-span-ingest-killswitch";
 

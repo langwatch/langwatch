@@ -1,6 +1,5 @@
 import { AnalyticsApi } from "@langwatch/analytics-contract";
 import { AuthzApi } from "@langwatch/authz-contract";
-import { DataPrivacyApi } from "@langwatch/data-privacy-contract";
 import { DataRetentionApi } from "@langwatch/data-retention-contract";
 import { type BatchEvaluationEntry, type Dataset, DatasetApi } from "@langwatch/dataset-contract";
 /**
@@ -81,7 +80,6 @@ async function boot({
       testPeer({ token: InstantEvalJudgeApi, instance: createApiFixture<InstantEvalJudgeApi>() }),
       testPeer({ token: AnalyticsApi, instance: createApiFixture<AnalyticsApi>() }),
       testPeer({ token: ProjectApi, instance: createApiFixture<ProjectApi>() }),
-      testPeer({ token: DataPrivacyApi, instance: createApiFixture<DataPrivacyApi>() }),
       testPeer({
         token: DataRetentionApi,
         instance: createApiFixture<DataRetentionApi>({

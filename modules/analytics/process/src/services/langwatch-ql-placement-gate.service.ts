@@ -2,6 +2,7 @@ import {
   LangWatchQLNotProvisionedError,
   LangWatchQLUnavailableError,
 } from "@langwatch/analytics-contract";
+import { HandledError } from "@langwatch/handled-error";
 import { createLogger } from "@langwatch/observability";
 
 import type {
@@ -14,6 +15,7 @@ import type {
   LangWatchQLPlacementRepository,
 } from "../repositories/langwatch-ql-placement.repository.ts";
 import type { LwqlAccessModelOwner } from "../rules/langwatch-ql-config-store.rules.ts";
+import { isPassingReadFailure } from "../rules/lwql-passing-failure.rules.ts";
 import type { LwqlKeyMapModeResult } from "../rules/lwql-private-key-map-mode.rules.ts";
 
 const logger = createLogger("langwatch:analytics:lwql:placement-gate");
@@ -27,6 +29,13 @@ const KEY_MAP_CONFLICT_MESSAGE =
 const KEY_MAP_MODE_UNREADABLE_MESSAGE =
   "LangWatchQL cannot answer: this organisation's key map mode is not readable. " +
   "Contact LangWatch support.";
+
+/** The gate cannot decide, and config lacks the answer: the refusal's own default words. */
+const UNDECIDED_MESSAGE = "The LangWatchQL analytics SQL API is not available on this deployment.";
+
+/** A read the gate needs failed in a way a retry can clear. */
+const UNDECIDED_RIGHT_NOW_MESSAGE =
+  "LangWatchQL could not check where this organisation's data is right now. Try again shortly.";
 
 /** Whether config names a server to hold the access model, and the probe asking that server. */
 type LangWatchQLAccessModelProbe = Readonly<{
@@ -91,6 +100,7 @@ export class LangWatchQLPlacementGateService {
       throw this.#undecided({
         projectIds,
         error: new Error("No LangWatchQL server is configured"),
+        retryable: false,
       });
     }
     const placements = await this.#decide({
@@ -126,12 +136,13 @@ export class LangWatchQLPlacementGateService {
   }): LangWatchQLPlacedOn | null {
     if (placements.some((each) => each.recordedPrivate && !each.routedPrivately)) {
       const error = new Error("An organisation recorded private has no route in this process");
-      throw this.#undecided({ projectIds, error });
+      throw this.#undecided({ projectIds, error, retryable: false });
     }
     if (placements.length === 0) return { kind: "shared", origin: shared };
     const origins = [...new Set(placements.map((each) => each.origin))];
     if (origins.includes(null)) {
-      throw this.#undecided({ projectIds, error: new Error("A project's server has no origin") });
+      const error = new Error("A project's server has no origin");
+      throw this.#undecided({ projectIds, error, retryable: false });
     }
     const [origin] = origins;
     if (origin === undefined || origin === null || origins.length !== 1) return null;
@@ -226,18 +237,29 @@ export class LangWatchQLPlacementGateService {
     try {
       return await read();
     } catch (error) {
-      throw this.#undecided({ projectIds, error });
+      throw this.#undecided({ projectIds, error, retryable: isPassingReadFailure(error) });
     }
   }
 
+  /** Retryable where a read failed and may answer next time; not where config lacks the answer. */
   #undecided({
     projectIds,
     error,
+    retryable,
   }: {
     projectIds: readonly string[];
     error: unknown;
+    retryable: boolean;
   }): LangWatchQLUnavailableError {
     logger.error({ projectIds, error }, "LangWatchQL refused: the placement gate cannot decide");
-    return new LangWatchQLUnavailableError({ reasons: [toError(error)] });
+    const message = messageForUndecided({ error, retryable });
+    return new LangWatchQLUnavailableError({ message, reasons: [toError(error)], retryable });
   }
+}
+
+/** An unavailable refusal from below keeps its own words; otherwise the cause picks the message. */
+function messageForUndecided({ error, retryable }: { error: unknown; retryable: boolean }): string {
+  const isUnavailable = HandledError.isHandled(error) && error.code === "lwql_unavailable";
+  if (isUnavailable) return error.message;
+  return retryable ? UNDECIDED_RIGHT_NOW_MESSAGE : UNDECIDED_MESSAGE;
 }

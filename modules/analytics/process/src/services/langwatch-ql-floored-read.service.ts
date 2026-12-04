@@ -20,6 +20,21 @@ import type { LangWatchQLViewDefinition } from "./langwatch-ql-catalog-shapes.se
 
 const logger = createLogger("langwatch:analytics:lwql");
 
+/**
+ * A twin not provisioned yet (rolling deploy) answers as the whole-history view would: missing
+ * (unavailable), or created before its grant landed (provisioning incomplete). A refusal a retry
+ * clears, a pushed key map catching up or a server not answering, is no missing twin.
+ */
+function isTwinNotReady(
+  error: unknown,
+): error is LangWatchQLUnavailableError | LangWatchQLProvisioningIncompleteError {
+  const isDeploymentGap =
+    error instanceof LangWatchQLUnavailableError ||
+    error instanceof LangWatchQLProvisioningIncompleteError;
+  if (!isDeploymentGap || error.retryable) return false;
+  return !isUnreachableServerRefusal(error);
+}
+
 /** One floored read, and its fallback, for every LangWatchQL statement the app sends. */
 export class LangWatchQLFlooredReadService {
   static create(): LangWatchQLFlooredReadService {
@@ -46,13 +61,8 @@ export class LangWatchQLFlooredReadService {
   }): Promise<LangWatchQLExecutionResult> {
     const floored = floorLangWatchQLDedup({ sql: request.sql, database, views });
     if (floored === request.sql) return executor.execute(request);
-    return executor.execute({ ...request, sql: floored }).catch((error) => {
-      // A twin not provisioned yet (rolling deploy) answers as the whole-history view would:
-      // missing (unavailable), or created before its grant landed (provisioning incomplete).
-      const twinNotReady =
-        error instanceof LangWatchQLUnavailableError ||
-        error instanceof LangWatchQLProvisioningIncompleteError;
-      if (!twinNotReady || isUnreachableServerRefusal(error)) throw error;
+    return executor.execute({ ...request, sql: floored }).catch((error: unknown) => {
+      if (!isTwinNotReady(error)) throw error;
       logger.warn(
         { refusal: error.code },
         "LangWatchQL floored view not readable yet; sent the statement as written",
