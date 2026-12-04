@@ -124,7 +124,7 @@ export class ScenarioParameterValuesTooLargeError extends ScenarioParameterError
 
   constructor({ bytes, limit }: { bytes: number; limit: number }) {
     super({
-      message: `Parameter values are limited to ${limit} bytes in total; with the scenario's defaults this run's come to ${bytes}`,
+      message: `Parameter values are limited to ${limit} bytes in total; with the scenario's defaults they come to ${bytes}`,
       code: "scenario_parameter_values_too_large",
       httpStatus: 422,
       meta: { bytes, limit },

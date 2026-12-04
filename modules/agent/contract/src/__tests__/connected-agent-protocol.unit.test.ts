@@ -132,6 +132,19 @@ describe("the call envelope", () => {
       expect(callEnvelopeSchema.validate(withFixtures({ loyalty_tier: "gold" }))).toBe(false);
       expect(callEnvelopeSchema.validate(withFixtures({ customers: ["Anna"] }))).toBe(false);
     });
+
+    it("refuses a fixture nested past 32 levels, however deep, without overflowing the stack", () => {
+      const withFixtures = (fixtures: unknown) => ({ ...envelope, run: { fixtures } });
+      const nested = (levels: number) => {
+        let value: Record<string, unknown> = {};
+        for (let level = 1; level < levels; level++) value = { a: value };
+        return value;
+      };
+
+      expect(callEnvelopeSchema.validate(withFixtures({ project: nested(32) }))).toBe(true);
+      expect(callEnvelopeSchema.validate(withFixtures({ project: nested(33) }))).toBe(false);
+      expect(callEnvelopeSchema.validate(withFixtures({ project: nested(100_000) }))).toBe(false);
+    });
   });
 });
 

@@ -1,5 +1,6 @@
 import { TestSuiteLimitExceededError } from "@langwatch/enterprise-licensing-contract";
 import {
+  assertScenarioDefaultsFitTheCap,
   ScenarioNotFoundError,
   ScenarioRedTeamConfigError,
   scenarioCreateInputSchema,
@@ -101,6 +102,7 @@ export class ScenarioService {
     if ((kind === "red_team") !== (parsed.redTeam !== undefined)) {
       throw new ScenarioRedTeamConfigError({ kind });
     }
+    if (parsed.parameters) assertScenarioDefaultsFitTheCap(parsed.parameters);
     // No scenario is loose: a create that names no suite files into the
     // project's Default, which is created here on the first such write.
     const testSuiteId =
@@ -175,6 +177,7 @@ export class ScenarioService {
 
   async update(input: ScenarioUpdateInput): Promise<Scenario> {
     const parsed = await this.withResolvedTestSuite(scenarioUpdateInputSchema.parse(input));
+    if (parsed.parameters) assertScenarioDefaultsFitTheCap(parsed.parameters);
     let fields = parsed.fields;
     if (fields !== undefined) {
       const scenario = await this.options.repository.findById({

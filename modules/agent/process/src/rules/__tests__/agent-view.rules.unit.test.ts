@@ -116,6 +116,24 @@ describe("declaredAgentParameters", () => {
     });
   });
 
+  describe("given a stored entry whose default is a fixture", () => {
+    /** @scenario "An authored agent's stored fixture default hides only that entry" */
+    it.each([
+      { shape: "an entity list", defaultValue: [{ name: "Anna" }] },
+      { shape: "a single entity", defaultValue: { name: "Acme" } },
+    ])("drops the entry holding $shape and keeps the rest", ({ defaultValue }) => {
+      expect(
+        declaredAgentParameters({
+          type: "connector",
+          config: {
+            call: CALL_BLOCK,
+            runParameters: [{ name: "customers", defaultValue }, WORLD],
+          },
+        }),
+      ).toEqual([WORLD]);
+    });
+  });
+
   describe("given a connected agent declaring past the scenario's limits", () => {
     /** @scenario "A connected agent's stored declarations are read as stored" */
     it("still declares a parameter with a 501 character description", () => {

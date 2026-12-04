@@ -195,6 +195,16 @@ function assertValuesFitTheCap(parameters: RunParameterValues): void {
   throw new ScenarioParameterValuesTooLargeError({ bytes, limit: MAX_RUN_PARAMETER_BYTES });
 }
 
+/**
+ * Refuses a scenario whose own defaults pass the byte cap when it is saved, with the error a run
+ * of it would meet: every run that does not replace those defaults would be refused.
+ */
+export function assertScenarioDefaultsFitTheCap(
+  definitions: readonly ScenarioParameterDefinition[],
+): void {
+  assertValuesFitTheCap(mergeRunParameters({ definitions }));
+}
+
 /** Refuses run when scenario text cannot render against resolved values;
  * catches secrets referenced in text as dedicated error.
  */

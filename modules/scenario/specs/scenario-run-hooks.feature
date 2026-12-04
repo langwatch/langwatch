@@ -759,6 +759,12 @@ Feature: Scenario run hooks: setup and teardown
       Then the run is refused with scenario_parameter_values_too_large before any job is scheduled
 
     @unit
+    Scenario: Fixture defaults that pass 64 KiB together are refused when the scenario is saved
+      Given a scenario whose fixture defaults serialize to more than 65,536 bytes
+      When it is created or updated
+      Then the save is refused with scenario_parameter_values_too_large and nothing is stored
+
+    @unit
     Scenario: A fixture nested more than 32 levels deep is refused before it is read
       Given a run whose parameter project nests 33 levels of objects and lists
       When its values are read, by the platform or by the runner
@@ -856,6 +862,7 @@ Feature: Scenario run hooks: setup and teardown
       When the envelope is read
       Then the fixtures are kept as they were sent
       And a run.fixtures value that is a scalar or a list of scalars is refused
+      And a run.fixtures value nested more than 32 levels deep is refused, however deep it goes
 
     @unit
     Scenario: A connected agent's setup reads the fixtures from run.fixtures

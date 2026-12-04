@@ -448,6 +448,12 @@ Feature: Scenario run parameters
     Then it declares only "world", and its runs go on without the unreadable one
 
   @unit
+  Scenario: An authored agent's stored fixture default hides only that entry
+    Given an authored agent whose stored "runParameters" hold "customers" with an entity default and "world"
+    When the agent's declared parameters are read
+    Then it declares only "world"
+
+  @unit
   Scenario: An agent's config cannot declare a secret parameter
     Given an agent config declaring "api_token" as secret
     When the config is saved
@@ -630,6 +636,13 @@ Feature: Scenario run parameters
     When the run supplies no value
     Then the connector's runs carry the default of "world"
     And the HTTP agent's runs carry no "world"
+
+  @unit
+  Scenario: A suite run carries a fixture value to each scenario run unchanged
+    Given a run plan whose scenario declares "customers"
+    When the plan is run with "customers" as a list of entities, one holding a "$ref"
+    Then the values are accepted
+    And the queued run's parameters hold "customers" exactly as sent, the "$ref" unresolved
 
   @unit
   Scenario: A suite run checks each target's names against its own agent
