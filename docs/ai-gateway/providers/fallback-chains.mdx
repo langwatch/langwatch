@@ -37,7 +37,7 @@ The gateway decides from the provider's real answer, and this is not configurabl
 | HTTP 404                                                     | Yes. In a multi-provider chain a 404 usually means this provider does not serve that model. |
 | Timeout, connection failure                                  | Yes                                                                                         |
 | HTTP 401, 403, or a revoked or invalid provider key          | Yes. The next provider holds a different key. The skip is logged and counted.               |
-| Any other 4xx (400, 402, 422)                                | No. The error reaches the caller.                                                           |
+| Any other 4xx (400, 402, 422)                                | No, unless its error code or type names the key as in the row above. The error reaches the caller. |
 | Provider configuration refused before the call               | No. Retrying gives the same answer.                                                         |
 | The caller disconnected                                      | No                                                                                          |
 

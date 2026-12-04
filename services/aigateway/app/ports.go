@@ -168,5 +168,6 @@ type CircuitBreaker interface {
 	Allow(id string) bool
 	RecordSuccess(id string)
 	RecordFailure(id string)
+	Release(id string)
 	State(id string) breaker.State
 }

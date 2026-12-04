@@ -59,6 +59,9 @@ type BreakerChecker interface {
 	Allow(id string) bool
 	RecordSuccess(id string)
 	RecordFailure(id string)
+	// Release ends an attempt that proves nothing either way, freeing a
+	// half-open probe reservation without moving the breaker.
+	Release(id string)
 }
 
 // Event describes one attempt in the chain.
@@ -153,6 +156,8 @@ func recordBreaker(breaker BreakerChecker, slotID string, reason Reason) {
 		// neither answered nor failed to. Crediting a success here would erase
 		// legitimate failure counts and force an open breaker closed. A
 		// rejected credential is a verdict on the key, not on the slot's health.
+		// Release still frees a half-open probe, or the slot stays skipped.
+		breaker.Release(slotID)
 	default:
 		breaker.RecordSuccess(slotID)
 	}

@@ -14,6 +14,7 @@ import (
 type mockBreaker struct {
 	blocked  map[string]bool
 	recorded map[string]string // last action: "success" or "failure"
+	released []string
 }
 
 func newMockBreaker() *mockBreaker {
@@ -26,6 +27,7 @@ func newMockBreaker() *mockBreaker {
 func (m *mockBreaker) Allow(id string) bool    { return !m.blocked[id] }
 func (m *mockBreaker) RecordSuccess(id string) { m.recorded[id] = "success" }
 func (m *mockBreaker) RecordFailure(id string) { m.recorded[id] = "failure" }
+func (m *mockBreaker) Release(id string)       { m.released = append(m.released, id) }
 
 // The breaker exists to answer "is this slot healthy", and only an outcome that
 // actually reached the slot can answer it. Crediting a success for a request
@@ -42,6 +44,10 @@ func TestRecordBreakerIgnoresOutcomesThatNeverReachedTheSlot(t *testing.T) {
 
 			if got, ok := breaker.recorded["slot-1"]; ok {
 				t.Fatalf("%s recorded %q on the breaker; it must record nothing", reason, got)
+			}
+			// A half-open probe that ends this way must still free its slot.
+			if len(breaker.released) != 1 || breaker.released[0] != "slot-1" {
+				t.Fatalf("%s did not release the slot's probe reservation: %v", reason, breaker.released)
 			}
 		})
 	}

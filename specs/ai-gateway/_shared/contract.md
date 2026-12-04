@@ -749,12 +749,12 @@ Triggers are **fixed, not per key**. The classification lives in one function, `
 - `rate_limit_exceeded`: upstream 429.
 - `network_error`: connection reset / DNS / TLS.
 - `404 Not Found`: in a multi-provider chain this usually means "this provider does not serve that model" (common with custom and OpenAI-compatible providers), and the next slot may.
-- `credential_rejected`: upstream `401` or `403`, or an error code that names the key (`invalid_api_key`, `token_invalidated`, `token_expired`), or a provider credential the gateway refuses before dialing. The next slot holds a different key, so one stale provider row must not fail every call. Each skip is logged with the credential id and counted in `gateway_provider_credential_rejected_total{provider, credential_id}`, so the dead row stays visible. It does not move the circuit breaker.
+- `credential_rejected`: upstream `401` or `403`, or an error code that names the key (`invalid_api_key`, `token_invalidated`, `token_expired`) or the error type `authentication_error`, whatever the status, or a provider credential the gateway refuses before dialing. The next slot holds a different key, so one stale provider row must not fail every call. Each skip is logged with the credential id and counted in `gateway_provider_credential_rejected_total{provider, credential_id}`, so the dead row stays visible. It does not move the circuit breaker.
 - `circuit_breaker`: gateway-internal circuit breaker trips after N consecutive failures against a provider in the last M seconds. Not a response trigger, it preempts attempts.
 
 **Does NOT trigger fallback** (terminal, and returned as-is).
 
-- `400 Bad Request` from upstream (malformed payload), unless its error code names the key.
+- `400 Bad Request` from upstream (malformed payload), unless its error code or its `authentication_error` type names the key.
 - Every other terminal 4xx except `401`, `403` and `404`.
 - A bare context cancellation or deadline: the CALLER abandoned the request, which is not a provider verdict, so it neither falls back nor feeds the circuit breaker.
 - `invalid_api_key` / `permission_denied` from our own auth layer (never reaches fallback).
