@@ -286,3 +286,22 @@ no longer verifies once it finishes. Trade-offs: a person changed before the che
 fails an Ops signature, while a change after it refuses that person only; an approval signed before this
 change no longer matches and is refused, so its agent asks again; no column stores the bases, the
 signed hash pins them.
+
+## Amendment 2026-12-03: what descends from the person goes too
+
+Credentials now record the person they descend from (ADR-210), so a service key the person made in
+a shared organisation, and every key and virtual key made through it, answers to them. Standing
+alone would only pause those while the account is retired, and a lift would give them back, which
+decision 7 rules out. So the `api_keys` step also revokes every key whose lineage person is the
+suspended person, in every organisation, and the `attributed_virtual_keys` step also revokes the
+virtual keys whose lineage person they are, in every organisation they belong to. Keys of the
+organisation that descend from another member stay as they are. No index serves the key's
+lineage column, so each run of the `api_keys` step reads the whole key table once; a suspension
+is rare and operator-run, so that cost is accepted until it shows.
+
+## Amendment: a time-boxed lease (ADR-219)
+
+The one-approval-one-suspension rule of decision 6 holds for `account:suspend`. A second scope,
+`ops:lease`, lets one approval suspend many accounts over 1 to 8 hours, through the same route,
+door permission and `suspend`, only for accounts its guards allow and within hourly caps; it never
+unsuspends. ADR-219 decides it.

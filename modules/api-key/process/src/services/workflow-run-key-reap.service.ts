@@ -2,7 +2,7 @@ import { WORKFLOW_RUN_API_KEY_NAME } from "@langwatch/api-key-contract";
 import { createLogger } from "@langwatch/observability";
 import { nowInstant, type Instant } from "@langwatch/time";
 
-import type { ExpiredKeySweep } from "../repositories/api-key.repository.ts";
+import type { ApiKeyRepository } from "../repositories/api-key.repository.ts";
 
 const logger = createLogger("langwatch:api-key:workflow-run");
 
@@ -12,21 +12,21 @@ const logger = createLogger("langwatch:api-key:workflow-run");
  */
 export class WorkflowRunKeyReapService {
   static create(options: {
-    sweep: ExpiredKeySweep;
+    repository: ApiKeyRepository;
     now?: () => Instant;
   }): WorkflowRunKeyReapService {
-    return new WorkflowRunKeyReapService(options.sweep, options.now ?? nowInstant);
+    return new WorkflowRunKeyReapService(options.repository, options.now ?? nowInstant);
   }
 
   private constructor(
-    private readonly sweep: ExpiredKeySweep,
+    private readonly repository: ApiKeyRepository,
     private readonly now: () => Instant,
   ) {}
 
   /** Revokes every elapsed, unrevoked run key and answers how many; the clock is read once. */
   async reap(): Promise<number> {
     const now = this.now();
-    const count = await this.sweep.revokeExpiredByName({
+    const count = await this.repository.revokeExpiredByName({
       name: WORKFLOW_RUN_API_KEY_NAME,
       now,
       systemManagedOnly: true,

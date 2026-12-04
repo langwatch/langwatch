@@ -71,6 +71,10 @@ export type StaffAccessFunctionEntry = Readonly<{
   answers: string;
   /** Answers about one person, from one exact input. */
   personal?: true;
+  /** An `ops:lease` may call it too, to find what it acts on (ADR-219, decision 9). */
+  lease?: true;
+  /** Answers each new account's email and organization names, for a lease to judge (ADR-219). */
+  signupIdentity?: true;
   input: z.ZodObject;
   output: z.ZodType;
 }>;

@@ -45,31 +45,8 @@ export type ApiKeyUpdateRecord = {
   lookupId?: string;
 };
 
-/** A key a suspension or a sweep revoked: enough to forget its answer and release its grants. */
+/** A key a suspension revoked: enough to forget its answer and release its grants. */
 export type SuspensionRevokedKey = Pick<ApiKeyRow, "id" | "organizationId" | "lookupId">;
-
-/** What the hourly sweep names: one reserved key name, the instant it reads, and its marking. */
-export type ExpiredKeySweepInput = {
-  name: string;
-  now: Instant;
-  /** Only keys the system minted, for a name a customer key may also carry. */
-  systemManagedOnly?: boolean;
-};
-
-/** One page of the revoked system keys a grant release walks. */
-export type RevokedSystemKeyPage = {
-  names: readonly string[];
-  afterId: string | null;
-  limit: number;
-  now: Instant;
-  /** Every revoked key when absent. */
-  revokedSince?: Instant;
-};
-
-/** The sweep a reaper runs: revokes one name's elapsed keys and counts them. */
-export interface ExpiredKeySweep {
-  revokeExpiredByName(input: ExpiredKeySweepInput): Promise<number>;
-}
 
 /** What the auth path reads about a key's ancestor: whether it is live, its kind and its parent. */
 export type KeyLiveness = {
@@ -152,17 +129,16 @@ export abstract class ApiKeyRepository {
     userId: string;
   }): Promise<ApiKeyRow[]>;
   /**
-   * Revokes every unrevoked key of one reserved name past expiry, cause `expired`, and answers the
-   * keys it revoked. Cross-tenant by design (a fleet-wide sweep, not a request); which reserved
-   * name to sweep is policy, so the name is a parameter.
+   * Revokes every unrevoked key of one reserved name past expiry.
+   * Cross-tenant by design (a fleet-wide sweep, not a request); the name is
+   * a parameter because choosing which reserved name to sweep is policy.
    */
-  abstract revokeExpiredByName(input: ExpiredKeySweepInput): Promise<SuspensionRevokedKey[]>;
-  /**
-   * One page of revoked keys the system minted under the names given, in id order after `afterId`,
-   * leaving out a key still waiting for its activation at `now`; `revokedSince` keeps only keys
-   * revoked from then on. Cross-tenant, like {@link revokeExpiredByName}.
-   */
-  abstract findRevokedSystemKeysAfter(input: RevokedSystemKeyPage): Promise<SuspensionRevokedKey[]>;
+  abstract revokeExpiredByName(input: {
+    name: string;
+    now: Instant;
+    /** Only keys the system minted, for a name a customer key may also carry. */
+    systemManagedOnly?: boolean;
+  }): Promise<number>;
   /**
    * The live keys minted under one key, inside its organization. Bounded
    * by `organizationId` so the cascade goes through the ordinary tenancy

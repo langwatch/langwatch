@@ -807,6 +807,11 @@ app.kubernetes.io/instance: {{ .Release.Name }}
   value: "1"
 {{- end }}
 
+{{/* Read by the app and workers to save and prepare Bedrock rows; the NLP
+     service and the gateway read the same variable, so all of them agree. */}}
+- name: BEDROCK_UNSAFE_ALLOW_AMBIENT_CREDENTIALS
+  value: {{ ternary "true" "false" (eq (toString .Values.global.bedrockAmbientCredentials) "true") | quote }}
+
 - name: LANGWATCH_NLP_SERVICE
   value: {{ .Values.app.upstreams.nlp.scheme | default "http" }}://{{ .Values.app.upstreams.nlp.name | default (printf "%s-langwatch-nlp" .Release.Name) }}:{{ .Values.app.upstreams.nlp.port | default 5561 }}
 
@@ -2128,6 +2133,14 @@ here, once, by name, so both consuming templates agree.
     secretKeyRef:
       name: {{ include "langwatch.appSecretName" . }}
       key: {{ include "langwatch.gatewayJwtSecretKey" . }}
+{{- with ((.Values.gateway).secrets).internalSecretPreviousKey }}
+# Also accepted on the internal door while the internal secret rotates.
+- name: LW_GATEWAY_INTERNAL_SECRET_PREVIOUS
+  valueFrom:
+    secretKeyRef:
+      name: {{ include "langwatch.appSecretName" $ }}
+      key: {{ . }}
+{{- end }}
 {{- end }}
 
 {{- if (index .Values "langyagent").chartManaged }}
@@ -2141,6 +2154,14 @@ here, once, by name, so both consuming templates agree.
     secretKeyRef:
       name: {{ (index .Values "langyagent").secrets.existingSecretName | default (include "langwatch.appSecretName" .) }}
       key: {{ (index .Values "langyagent").secrets.internalSecretKey | default "LANGY_INTERNAL_SECRET" }}
+{{- with (index .Values "langyagent").secrets.internalSecretPreviousKey }}
+# Also accepted on Langy's internal routes while the secret rotates.
+- name: LANGY_INTERNAL_SECRET_PREVIOUS
+  valueFrom:
+    secretKeyRef:
+      name: {{ (index $.Values "langyagent").secrets.existingSecretName | default (include "langwatch.appSecretName" $) }}
+      key: {{ . }}
+{{- end }}
 {{- include "langwatch.langyCallbackUrlEnv" . | nindent 0 }}
 {{- end }}
 {{- /* Strict PII analysis goes to this model; unset, it stays on Presidio.

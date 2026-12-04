@@ -77,6 +77,7 @@ import { StaffAccessFunctionReadsService } from "../services/staff-access-functi
 import { StaffAccessFunctionService } from "../services/staff-access-function.service.ts";
 import { StaffAccessGateService } from "../services/staff-access-gate.service.ts";
 import { StaffAccessLangyFunctionReadsService } from "../services/staff-access-langy-function-reads.service.ts";
+import { StaffAccessLeaseService } from "../services/staff-access-lease.service.ts";
 import { StaffAccessNoticeService } from "../services/staff-access-notice.service.ts";
 import { StaffAccessOpsReadService } from "../services/staff-access-ops-read.service.ts";
 import { StaffAccessPeopleFunctionReadsService } from "../services/staff-access-people-function-reads.service.ts";
@@ -221,6 +222,18 @@ export class StaffAccessModule implements StaffAccessApiContract {
       publicBaseUrl: config.publicBaseUrl ?? null,
       now,
     });
+    const lease = StaffAccessLeaseService.create({
+      requests: repositories.requests,
+      events: repositories.events,
+      requesters: this.#requesters,
+      users: dependencies.users,
+      organizations: dependencies.organizations,
+      accountSuspensions: dependencies.accountSuspensions,
+      billing: dependencies.billing,
+      entitlements: dependencies.entitlements,
+      refusals,
+      now,
+    });
     this.#opsRead = StaffAccessOpsReadService.create({
       events: repositories.events,
       ops: dependencies.ops,
@@ -282,6 +295,7 @@ export class StaffAccessModule implements StaffAccessApiContract {
           traces: dependencies.traces,
           evaluations: dependencies.evaluations,
           dataPrivacy: dependencies.dataPrivacy,
+          lease,
         }),
         billing: StaffAccessBillingFunctionReadsService.create({ billing: dependencies.billing }),
         experiments: StaffAccessExperimentFunctionReadsService.create({
@@ -314,6 +328,7 @@ export class StaffAccessModule implements StaffAccessApiContract {
       sessions: this.#sessions,
       accountSuspensions: dependencies.accountSuspensions,
       refusals,
+      lease,
       now,
     });
     this.#bans = StaffAccessBanDomainService.create({
@@ -322,6 +337,7 @@ export class StaffAccessModule implements StaffAccessApiContract {
       sessions: this.#sessions,
       organizations: dependencies.organizations,
       refusals,
+      lease,
       now,
     });
     this.staffAccessDoor = StaffAccessDoorService.create({

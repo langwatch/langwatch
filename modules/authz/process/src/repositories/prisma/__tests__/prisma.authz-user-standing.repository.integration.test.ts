@@ -1,7 +1,7 @@
 /**
  * @vitest-environment node
  * The one standing statement credentials are held to (ADR-210), on real Postgres: authz's own
- * standing table and the memberships it already reads.
+ * standing table, and the memberships and grants it already reads.
  * Spec: modules/authz/specs/credential-standing.feature
  */
 import { randomUUID } from "node:crypto";
@@ -24,11 +24,15 @@ describe.skipIf(!DB_URL)("given credential standing over a real database", () =>
   const shared = `org-shared-${ns}`;
   const alone = `org-alone-${ns}`;
   const empty = `org-empty-${ns}`;
+  const emptied = `org-emptied-${ns}`;
+  const developers = `org-developers-${ns}`;
   const alice = `alice-${ns}`;
   const bob = `bob-${ns}`;
   const carol = `carol-${ns}`;
-  const people = [alice, bob, carol];
-  const organizations = [shared, alone, empty];
+  const dave = `dave-${ns}`;
+  const dana = `dana-${ns}`;
+  const people = [alice, bob, carol, dave, dana];
+  const organizations = [shared, alone, empty, emptied, developers];
 
   beforeAll(async () => {
     for (const id of people) {
@@ -49,12 +53,51 @@ describe.skipIf(!DB_URL)("given credential standing over a real database", () =>
       userId: alice,
       at: Temporal.Instant.fromEpochMilliseconds(Date.now()),
     });
+    // Dave was the one member of `emptied` and was removed: no seat, only his revoked grant.
+    await prisma.grant.create({
+      data: {
+        id: `grant-${dave}`,
+        organizationId: emptied,
+        principalType: "USER",
+        principalId: dave,
+        roleKey: "admin",
+        source: "grants-service",
+        scopeType: "ORGANIZATION",
+        scopeId: emptied,
+        occurredAt: new Date(),
+        revokedAt: new Date(),
+        revokedReason: "organization membership removed",
+      },
+    });
+    // Dana held a Developer seat in `developers`; her one grant was on her personal team.
+    await prisma.grant.create({
+      data: {
+        id: `grant-${dana}`,
+        organizationId: developers,
+        principalType: "USER",
+        principalId: dana,
+        roleKey: "admin",
+        source: "grants-service",
+        scopeType: "TEAM",
+        scopeId: `personal-team-${dana}`,
+        occurredAt: new Date(),
+        revokedAt: new Date(),
+        revokedReason: "organization membership removed",
+      },
+    });
   });
 
   afterAll(async () => {
     await prisma.$executeRaw`
       ${skipTenantCheck({
-        // Removes this suite's memberships, which span the three organisations it made.
+        // Removes this suite's grant rows, which span the organisations it made.
+        SKIP_TENANT_CHECK: true,
+      })}
+      DELETE FROM "Grant" WHERE "organizationId" = ANY(${organizations})
+    `;
+    await prisma.$executeRaw`
+      ${skipTenantCheck({
+        // Removes this suite's memberships, which span the organisations it made.
         SKIP_TENANT_CHECK: true,
       })}
       DELETE FROM "OrganizationUser" WHERE "organizationId" = ANY(${organizations})
@@ -92,10 +135,34 @@ describe.skipIf(!DB_URL)("given credential standing over a real database", () =>
     expect(standing).toEqual({ person: true, organization: false });
   });
 
-  /** @scenario An organisation with no members yet stands */
-  it("answers an organisation with no members as in standing", async () => {
+  /** @scenario An organisation that never had a member stands */
+  it("answers an organisation that never had a member as in standing", async () => {
     const standing = await standings.getStanding({ organizationId: empty, userId: null });
 
     expect(standing.organization).toBe(true);
+  });
+
+  /** @scenario An organisation whose members were all removed is suspended */
+  it("answers an organisation whose one member was removed as suspended", async () => {
+    const standing = await standings.getStanding({ organizationId: emptied, userId: null });
+
+    expect(standing.organization).toBe(false);
+  });
+
+  /** @scenario A person removed from the organisation is out of standing there */
+  it("holds a removed person out of standing there, and in standing where they never were", async () => {
+    await expect(
+      standings.getStanding({ organizationId: emptied, userId: dave }),
+    ).resolves.toMatchObject({ person: false });
+    await expect(
+      standings.getStanding({ organizationId: shared, userId: dave }),
+    ).resolves.toMatchObject({ person: true });
+  });
+
+  /** @scenario A removed Developer whose one grant was on their personal team is out of standing there */
+  it("holds a removed Developer out of standing, and their emptied organisation suspended", async () => {
+    await expect(
+      standings.getStanding({ organizationId: developers, userId: dana }),
+    ).resolves.toEqual({ person: false, organization: false });
   });
 });

@@ -6,7 +6,7 @@ The server half of [api-key](../README.md). API keys: creating and updating them
 
 ## Installation
 
-`defineProcessModule("api-key").withRepositories(apiKeyRepositories).withChannels(apiKeyChannels).withApi(ApiKeyModule).withTransports(apiKeyRest, apiKeyProjectsRest, apiKeyOrganizationsRest, apiKeyDocsSessionRest, apiKeyTrpcTransport, signingKeyTrpcTransport).provideMiddlewareContext(…).withEventing(apiKeyEventing).withEventing(docsPlaygroundRevocationEventing).withMigrations(…)`, `src/api-key.module.ts:33`.
+`defineProcessModule("api-key").withRepositories(apiKeyRepositories).withChannels(apiKeyChannels).withApi(ApiKeyModule).withTransports(apiKeyRest, apiKeyProjectsRest, apiKeyOrganizationsRest, apiKeyDocsSessionRest, apiKeyTrpcTransport, signingKeyTrpcTransport).provideMiddlewareContext(…).withEventing(apiKeyEventing).withEventing(docsPlaygroundRevocationEventing)`, `src/api-key.module.ts:28`.
 
 Installed by api, worker, tasks, from each app's generated module list (`pnpm generate:modules`).
 
@@ -946,12 +946,12 @@ None: this module declares no websocket, rawsocket or rawhttp door.
 
 ### Pipeline `agent_sandbox_maintenance` (aggregate `global`)
 
-Declared at `src/eventing/api-key.pipeline.ts:93`.
+Declared at `src/eventing/api-key.pipeline.ts:90`.
 
 | Kind            | Name                  | Handles                                                                                    | Declared at                            |
 | --------------- | --------------------- | ------------------------------------------------------------------------------------------ | -------------------------------------- |
-| process manager | `agentSandboxKeyReap` | every 1 h (`AGENT_SANDBOX_KEY_REAP_INTERVAL_MS = 60 * 60 * 1000`); intents `reap` (outbox) | `src/eventing/api-key.pipeline.ts:102` |
-| process manager | `cliLoginKeyReap`     | every 1 h (`CLI_LOGIN_KEY_REAP_INTERVAL_MS = 60 * 60 * 1000`); intents `reap` (outbox)     | `src/eventing/api-key.pipeline.ts:112` |
+| process manager | `agentSandboxKeyReap` | every 1 h (`AGENT_SANDBOX_KEY_REAP_INTERVAL_MS = 60 * 60 * 1000`); intents `reap` (outbox) | `src/eventing/api-key.pipeline.ts:99`  |
+| process manager | `cliLoginKeyReap`     | every 1 h (`CLI_LOGIN_KEY_REAP_INTERVAL_MS = 60 * 60 * 1000`); intents `reap` (outbox)     | `src/eventing/api-key.pipeline.ts:109` |
 
 ### Pipeline `api_key_docs_playground_revocation` (aggregate `global`)
 

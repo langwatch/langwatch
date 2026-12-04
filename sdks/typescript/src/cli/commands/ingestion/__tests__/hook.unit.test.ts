@@ -496,6 +496,36 @@ describe("the session context hook", () => {
       expect(attributesOf(posted[0]!)["langwatch.session.auxiliary"]).toBe("true");
     });
 
+    /** @scenario "A claude run whose model call failed is still marked auxiliary" */
+    it("marks a run that ended without a transcript and without a Stop", async () => {
+      const transcript_path = path.join(hook.stateDir, "never-written.jsonl");
+      const input = { session_id: SESSION_ID, cwd: "/repo/worktrees/review", transcript_path };
+
+      await hook.runHook({ input: { ...input, hook_event_name: "SessionStart" } });
+      await hook.runHook({ input: { ...input, hook_event_name: "SessionEnd" } });
+
+      expect(posted).toHaveLength(2);
+      expect(attributesOf(posted[0]!)).not.toHaveProperty("langwatch.session.auxiliary");
+      expect(attributesOf(posted[1]!)["langwatch.session.auxiliary"]).toBe("true");
+    });
+
+    /** @scenario "A claude run whose model call failed is still marked auxiliary" */
+    it("posts nothing at the end of a session that kept its transcript", async () => {
+      const transcript = path.join(hook.stateDir, "session.jsonl");
+      fs.writeFileSync(transcript, "");
+
+      await hook.runHook({
+        input: {
+          session_id: SESSION_ID,
+          cwd: "/repo/worktrees/review",
+          hook_event_name: "SessionEnd",
+          transcript_path: transcript,
+        },
+      });
+
+      expect(posted).toHaveLength(0);
+    });
+
     /** @scenario "A plain claude session carries no lineage" */
     it("marks nothing when the transcript exists, or before the first turn ends", async () => {
       const transcript = path.join(hook.stateDir, "session.jsonl");

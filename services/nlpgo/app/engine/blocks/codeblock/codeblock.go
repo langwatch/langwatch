@@ -125,6 +125,13 @@ type Options struct {
 	// SandboxEndpoint is admitted separately, on its own port only; link-local
 	// and metadata never are.
 	EgressAllowedHosts []string
+	// EgressAllowLocal lets code blocks reach private addresses, as the HTTP
+	// block may (BLOCK_LOCAL_HTTP_CALLS=false). The zero value refuses them.
+	// Cloud metadata and link-local stay refused either way.
+	EgressAllowLocal bool
+	// EgressStrictPublicOnly refuses every non-public address, as the HTTP
+	// block's strict mode does; it wins over EgressAllowLocal.
+	EgressStrictPublicOnly bool
 	// Logger reports what teardown could not finish. Optional: a nil logger
 	// discards those reports rather than failing an execution.
 	Logger *zap.Logger

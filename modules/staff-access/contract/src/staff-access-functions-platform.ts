@@ -17,9 +17,10 @@ import {
 
 export const STAFF_ACCESS_PLATFORM_FUNCTIONS = {
   "releases.state": entry({
-    title: "The release each service runs, the upgrade step counts and allowlisted settings",
+    title: "The release each service runs, the upgrade steps not finished and allowlisted settings",
     scope: "platform",
-    answers: "Whether a change is live, which release each role serves, and a few non-secret ids.",
+    answers:
+      "Whether a change is live, which upgrade steps are not finished, which release each role serves, and a few non-secret ids.",
     input: z.object({ ...pageInput }).strict(),
     output: z
       .object({
@@ -28,6 +29,20 @@ export const STAFF_ACCESS_PLATFORM_FUNCTIONS = {
         imageCommit: z.string().nullable(),
         upgradeState: z.string(),
         stepsByStatus: countsByCode,
+        unfinishedSteps: staffAccessPageSchema(
+          z
+            .object({
+              stepId: z.string(),
+              mode: z.string(),
+              state: z.string(),
+              attempt: z.number().int(),
+              /** Serving processes of an older image the step waits on. */
+              waitingOnProcesses: z.number().int(),
+              startedAt: isoTime.nullable(),
+              updatedAt: isoTime.nullable(),
+            })
+            .strict(),
+        ),
         failedTargets: z.number().int(),
         lastRunOutcome: z.string().nullable(),
         lastRunFinishedAt: isoTime.nullable(),
@@ -205,6 +220,7 @@ export const STAFF_ACCESS_PLATFORM_FUNCTIONS = {
   "signup.banned_domains": entry({
     title: "The sign-up email domains operators banned, with who, when and how",
     scope: "platform",
+    lease: true,
     answers: "Whether a domain is already banned before asking to ban it (ADR-218).",
     input: z.object({ ...pageInput }).strict(),
     output: staffAccessPageSchema(
@@ -215,6 +231,46 @@ export const STAFF_ACCESS_PLATFORM_FUNCTIONS = {
           bannedByUserId: z.string(),
           via: z.enum(["ops", "agent"]),
           bannedAt: isoTime,
+        })
+        .strict(),
+    ),
+  }),
+  "signups.recent": entry({
+    title: "Accounts created in the last hours, with their organizations and what a lease may do",
+    scope: "platform",
+    lease: true,
+    signupIdentity: true,
+    answers:
+      "Which new accounts a lease may suspend: each with its email, creation time, organizations " +
+      "and the lease's refusal code, null when a lease may act on it (ADR-219). It reads the " +
+      "newest 500; a last page that still says truncated was cut there, so narrow sinceHours.",
+    input: z
+      .object({
+        /** How far back, 1 to 48 hours; 24 when left out. */
+        sinceHours: z.number().int().min(1).max(48).optional(),
+        limit: z.number().int().min(1).max(50).optional(),
+        cursor: z.string().min(1).max(500).optional(),
+      })
+      .strict(),
+    output: staffAccessPageSchema(
+      z
+        .object({
+          userId: z.string(),
+          email: z.string().nullable(),
+          createdAt: isoTime,
+          deactivated: z.boolean(),
+          /** The first 10 organizations; total counts them all. */
+          organizations: staffAccessPageSchema(
+            z
+              .object({
+                organizationId: z.string(),
+                name: z.string(),
+                /** Other members, enabled or not; null when they could not be read. */
+                otherMembers: z.number().int().nullable(),
+              })
+              .strict(),
+          ),
+          leaseRefusal: z.string().nullable(),
         })
         .strict(),
     ),

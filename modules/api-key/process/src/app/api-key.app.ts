@@ -84,7 +84,7 @@ import {
   sessionSecret,
   type ScopedSecrets,
 } from "@langwatch/secrets";
-import type { Instant } from "@langwatch/time";
+import { type Instant, nowInstant } from "@langwatch/time";
 
 import type { ApiKeyChannels } from "../channels/api-key.channels.ts";
 import {
@@ -92,8 +92,8 @@ import {
   type DocsPlaygroundRevocationPipeline,
 } from "../eventing/docs-playground-revocation.pipeline.ts";
 import type { ApiKeyRepositories } from "../repositories/api-key.repositories.ts";
-import type { ExpiredKeySweepInput } from "../repositories/api-key.repository.ts";
 import { AgentSandboxKeyService } from "../services/agent-sandbox-key.service.ts";
+import { ApiKeyLineageService } from "../services/api-key-lineage.service.ts";
 import { ApiKeyTokenService } from "../services/api-key-token.service.ts";
 import { ApiKeyService } from "../services/api-key.service.ts";
 import { BraidSignatureVerificationService } from "../services/braid-signature-verification.service.ts";
@@ -271,6 +271,11 @@ export class ApiKeyModule implements ApiKeyApi, ApiKeyProjectsDoorApi, ApiKeyOrg
       apiKeys: service,
       organizations: setup.dependencies.organizations,
       projects: setup.dependencies.projects,
+      lineages: ApiKeyLineageService.create({
+        repository: setup.repositories.apiKeys,
+        authz: authorization,
+        now: nowInstant,
+      }),
     });
     const organizationProvisioning = OrganizationProvisioningService.create({
       apiKeys: service,
@@ -403,14 +408,6 @@ export class ApiKeyModule implements ApiKeyApi, ApiKeyProjectsDoorApi, ApiKeyOrg
   }
   revokeLegacyProjectKeys(input: RevokeLegacyProjectKeysInput): Promise<SuspensionKeysRevoked> {
     return this.#service.revokeLegacyProjectKeys(revokeLegacyProjectKeysInputSchema.parse(input));
-  }
-  /** The module's own hourly sweep, not a contract operation: revokes one name's elapsed keys. */
-  revokeExpiredByName(input: ExpiredKeySweepInput): Promise<number> {
-    return this.#service.revokeExpiredByName(input);
-  }
-  /** The same sweep's last step: what recently revoked system keys still hold is released. */
-  releaseRecentlyRevokedGrants(input: { now: Instant }): Promise<void> {
-    return this.#service.releaseRecentlyRevokedGrants(input);
   }
   /** Revokes an organisation's docs session keys once it turns the playground session off. */
   docsPlaygroundRevocationPipeline(): DocsPlaygroundRevocationPipeline {

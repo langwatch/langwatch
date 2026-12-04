@@ -41,6 +41,7 @@ import {
 } from "../rules/staff-access-platform-function.rules.ts";
 import { isoText } from "../rules/staff-access.rules.ts";
 import { StaffAccessEvaluatorProjectReadsService } from "./staff-access-evaluator-project-reads.service.ts";
+import type { StaffAccessLeaseService } from "./staff-access-lease.service.ts";
 
 type PlatformReadsDeps = Readonly<{
   ops: Pick<
@@ -57,6 +58,8 @@ type PlatformReadsDeps = Readonly<{
   traces: Pick<TraceApi, "countIngestionByProject">;
   evaluations: Pick<EvaluationApi, "countEvaluatorUsageByType" | "countEvaluatorRunsByProject">;
   dataPrivacy: Pick<DataPrivacyApi, "countPiiRedactionOutcomes">;
+  /** `signups.recent` answers with the lease's own guard (ADR-219, decision 9). */
+  lease: Pick<StaffAccessLeaseService, "recentSignups">;
 }>;
 
 /** Tenant rows one step failure read walks at most, 200 a page. */
@@ -81,6 +84,7 @@ export class StaffAccessPlatformFunctionReadsService {
       "evaluators.projects_by_type": (call) => this.evaluatorProjects.projectsByType(call),
       "pii.redaction_fallbacks": (call) => this.piiFallbacks(call),
       "signup.banned_domains": (call) => this.bannedDomains(call),
+      "signups.recent": (call) => this.deps.lease.recentSignups(call),
     };
   }
 
@@ -96,9 +100,10 @@ export class StaffAccessPlatformFunctionReadsService {
   }: {
     input: StaffAccessFunctionInput<"releases.state">;
   }): Promise<StaffAccessFunctionOutput<"releases.state">> {
-    const [status, processes] = await Promise.all([
+    const [status, processes, steps] = await Promise.all([
       this.deps.ops.getUpgradeStatus(),
       this.deps.ops.findServingProcesses(),
+      this.deps.ops.listUpgradeSteps({}),
     ]);
     const mirror = this.deps.langy.getMirrorSettings();
     const version = status.version;
@@ -110,6 +115,11 @@ export class StaffAccessPlatformFunctionReadsService {
         version.kind === "development" && version.commit ? commitOf(version.commit) : null,
       upgradeState: plainWordOf(status.state),
       stepsByStatus: countsByPlainWord(status.counts),
+      unfinishedSteps: pageOf({
+        rows: unfinishedStepsOf(steps.items),
+        keyOf: (row) => row.stepId,
+        name: "releases.state.unfinishedSteps",
+      }),
       failedTargets: status.failedTargets,
       lastRunOutcome: status.lastRun?.outcome ? plainWordOf(status.lastRun.outcome) : null,
       lastRunFinishedAt: status.lastRun?.finishedAt ? isoTextOf(status.lastRun.finishedAt) : null,
@@ -382,6 +392,23 @@ function evaluatorUsageKeyOf(value: string): string {
 
 function commitOf(value: string): string {
   return COMMIT.test(value) ? value : "other";
+}
+
+const FINISHED_STEP_STATUSES: ReadonlySet<string> = new Set(["done", "not-needed"]);
+
+/** The steps still to finish, without their reports, log lines or error text. */
+function unfinishedStepsOf(steps: readonly OpsUpgradeStep[]) {
+  return steps
+    .filter((step) => !FINISHED_STEP_STATUSES.has(step.status))
+    .map((step) => ({
+      stepId: step.id,
+      mode: plainWordOf(step.mode),
+      state: plainWordOf(step.status),
+      attempt: step.attempt,
+      waitingOnProcesses: step.waitingOn.length,
+      startedAt: step.startedAt ? isoTextOf(step.startedAt) : null,
+      updatedAt: step.updatedAt ? isoTextOf(step.updatedAt) : null,
+    }));
 }
 
 /** One row per role, release and image tag: how many processes, since when, last seen. */

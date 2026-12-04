@@ -106,6 +106,12 @@ export type CliDeviceCodeLookup =
       client: CliDeviceClient | null;
       /** A CLI whose login reaches every organization; false keeps the one-organization page. */
       multiOrganization: boolean;
+      /** When the code was requested, in epoch milliseconds. */
+      createdAt: number;
+      /** The address the request came from, as the server resolved it; null when unknown. */
+      requesterAddress: string | null;
+      /** The requester's two-letter country, only from a trusted edge; null when unknown. */
+      requesterCountry: string | null;
     }
   | { outcome: "expired"; client: CliDeviceClient | null }
   | { outcome: "unknown" }

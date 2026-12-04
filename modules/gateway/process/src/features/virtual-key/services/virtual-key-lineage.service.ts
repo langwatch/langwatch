@@ -26,11 +26,7 @@ export class VirtualKeyLineageService {
 
   /** Refuses a create where nobody stands, then answers the lineage the new key records. */
   async lineageForCreate(input: CreateVirtualKeyInput): Promise<VirtualKeyLineage> {
-    const standing = await this.standing.getStanding({
-      organizationId: input.organizationId,
-      userId: null,
-    });
-    if (!standing.organization) throw new OrganizationSuspendedError();
+    await this.refuseInSuspendedOrganization({ organizationId: input.organizationId });
 
     const apiKeyId = input.requestedBy?.apiKeyId ?? null;
     const requesting = apiKeyId ? await this.apiKeys.findById({ id: apiKeyId }) : null;
@@ -39,5 +35,15 @@ export class VirtualKeyLineageService {
       requestedBy: input.requestedBy,
       requesting,
     });
+  }
+
+  /** Also asked inside the write, just before the commit, as well as before any work. */
+  async refuseInSuspendedOrganization({
+    organizationId,
+  }: {
+    organizationId: string;
+  }): Promise<void> {
+    const standing = await this.standing.getStanding({ organizationId, userId: null });
+    if (!standing.organization) throw new OrganizationSuspendedError();
   }
 }

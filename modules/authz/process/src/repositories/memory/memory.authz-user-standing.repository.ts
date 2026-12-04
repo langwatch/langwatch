@@ -51,12 +51,25 @@ export class MemoryAuthzUserStandingRepository extends AuthzUserStandingReposito
       (memberUserId) =>
         !membership(memberUserId)?.disabled && !this.memory.isInactiveUser(memberUserId),
     );
+    // A person's grant row, revoked or not, records that they belonged, as the SQL twin reads it.
+    const heldGrant = (principalId?: string) =>
+      this.memory.grants.some(
+        (grant) =>
+          grant.organizationId === organizationId &&
+          grant.principalType === "USER" &&
+          grant.scopeType !== "RESOURCE" &&
+          (principalId === undefined || grant.principalId === principalId),
+      );
+    const departed = (personId: string) =>
+      membership(personId) === undefined && heldGrant(personId);
 
     return {
       person:
         userId === null ||
-        (!this.memory.isInactiveUser(userId) && membership(userId)?.disabled !== true),
-      organization: members.length === 0 || someoneStands,
+        (!this.memory.isInactiveUser(userId) &&
+          membership(userId)?.disabled !== true &&
+          !departed(userId)),
+      organization: (members.length === 0 && !heldGrant()) || someoneStands,
     };
   }
 

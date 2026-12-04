@@ -22,11 +22,6 @@
       "seed": "unplanned",
       "note": "needs a trace id per project; heavy writes none (seed project only, product.go)"
     },
-    "api-key:release-grants-of-revoked-system-keys": {
-      "status": "pending",
-      "seed": "unplanned",
-      "note": "needs revoked Langy session, agent sandbox or workflow run keys that still hold grant rows, as the previous release's hourly sweep left them"
-    },
     "authz:engine": {
       "status": "seeded",
       "seed": "tenancy-sql",
@@ -107,6 +102,11 @@
       "status": "pending",
       "seed": "unplanned",
       "note": "needs Evaluator rows without EvaluatorVersion rows, as the previous release wrote them"
+    },
+    "identity:clear-stored-oauth-tokens": {
+      "status": "pending",
+      "seed": "unplanned",
+      "note": "needs Account and AccountCredential rows holding OAuth tokens, as the previous release stored them at an OAuth sign-in; no seed signs in through a provider yet"
     },
     "identity:connection-grandfather": {
       "status": "pending",
@@ -330,6 +330,12 @@
       "status": "pending",
       "seed": "unplanned",
       "note": "needs organizations with seat holders as the old release wrote them; no seed door written yet"
+    },
+    "project:hash-legacy-api-keys": {
+      "status": "seeded",
+      "seed": "tenancy-sql",
+      "cells": ["C1", "C2", "C3", "C4"],
+      "note": "projects written with a plaintext apiKey and no apiKeyHash, as the previous release stored them"
     },
     "project:list-personal-owner-and-first-message-facts": {
       "status": "pending",

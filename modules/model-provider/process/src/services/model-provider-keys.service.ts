@@ -73,14 +73,25 @@ function endpointMoved({ incoming, stored }: CredentialWrite): boolean {
 
 const managedKeysSchema = z.object({ MANAGED: z.string() });
 const normalizedKeysSchema = z.record(z.string(), z.unknown());
+/** A Bedrock row missing its key pair, which signs as the deployment's own AWS identity. */
+const ambientBedrockKeysSchema = z.object({
+  AWS_ACCESS_KEY_ID: z.string().nullable().optional(),
+  AWS_SECRET_ACCESS_KEY: z.string().nullable().optional(),
+  AWS_REGION_NAME: z.string().nullable().optional(),
+});
+
+type ModelProviderKeysOptions = {
+  /** Accept a Bedrock row with no key pair: only an install serving one organization sets it. */
+  allowAmbientBedrockCredentials?: boolean;
+};
 
 export class ModelProviderKeysService extends ModelProviderCredentialPolicy {
-  private constructor() {
+  private constructor(private readonly options: ModelProviderKeysOptions) {
     super();
   }
 
-  static create(): ModelProviderKeysService {
-    return new ModelProviderKeysService();
+  static create(options: ModelProviderKeysOptions = {}): ModelProviderKeysService {
+    return new ModelProviderKeysService(options);
   }
 
   normalizeKeys(
@@ -91,6 +102,9 @@ export class ModelProviderKeysService extends ModelProviderCredentialPolicy {
       return null;
     }
 
+    if (provider === "bedrock" && this.options.allowAmbientBedrockCredentials) {
+      return ambientBedrockNormalizer.parse(value);
+    }
     return getKeysNormalizer(provider).parse(value);
   }
 
@@ -146,6 +160,9 @@ export class ModelProviderKeysService extends ModelProviderCredentialPolicy {
     provider: string;
     readValue: (key: string) => string | null;
   }): boolean {
+    if (input.provider === "bedrock" && this.options.allowAmbientBedrockCredentials) {
+      return true;
+    }
     const definition = providerDefinition(input.provider);
     const found = registryCredentialKeys(definition).flatMap((key) => {
       const value = input.readValue(key);
@@ -246,6 +263,10 @@ const keysNormalizers = new Map(
     z.union([definition.keysSchema, managedKeysSchema]).pipe(normalizedKeysSchema),
   ]),
 );
+
+const ambientBedrockNormalizer = z
+  .union([providerDefinition("bedrock").keysSchema, managedKeysSchema, ambientBedrockKeysSchema])
+  .pipe(normalizedKeysSchema);
 
 function getKeysNormalizer(provider: string) {
   const normalizer = keysNormalizers.get(provider);

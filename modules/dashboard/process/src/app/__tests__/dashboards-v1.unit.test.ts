@@ -3,7 +3,10 @@
  * repositories: every board reachable to every member, the rollout gate and
  * source presence. Spec: dashboards-v1.feature.
  */
-import type { LangWatchQLExecuteInput } from "@langwatch/analytics-contract";
+import {
+  LangWatchQLDatasetNotOnServerError,
+  type LangWatchQLExecuteInput,
+} from "@langwatch/analytics-contract";
 import { describe, expect, it } from "vitest";
 
 import { MemoryDashboardRepositories } from "../../repositories/memory/memory.dashboard.repositories.ts";
@@ -288,6 +291,31 @@ describe("Dashboards v1 on the server", () => {
           feedback: "absent",
           gateway: "failed",
           codingAgents: "absent",
+        },
+      );
+    });
+  });
+
+  describe("given a pushed organisation, whose server refuses the feedback dataset by name", () => {
+    /** @scenario "The feedback source on a pushed organisation shows as not available here" */
+    it("answers unavailable_here for feedback, never failed or absent, and the rest as they are", async () => {
+      const app = appWith({
+        executeLangWatchQL: async ({ sql }) => {
+          if (sql.includes("annotations")) {
+            throw new LangWatchQLDatasetNotOnServerError({ dataset: "annotations" });
+          }
+          return { rows: [{ present: 1 }] };
+        },
+      });
+
+      await expect(app.getSourcePresence({ projectId: PROJECT, viewer: CREATOR })).resolves.toEqual(
+        {
+          traces: "present",
+          scenarios: "present",
+          judges: "present",
+          feedback: "unavailable_here",
+          gateway: "present",
+          codingAgents: "present",
         },
       );
     });

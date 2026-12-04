@@ -55,6 +55,9 @@ type RouterDeps struct {
 	// InternalSecret is the HMAC shared secret protecting /internal/*.
 	// Empty refuses every /internal/* request (fail closed).
 	InternalSecret string
+	// InternalSecretPrev is also accepted on /internal/* while a rotation
+	// is under way. Empty accepts InternalSecret alone.
+	InternalSecretPrev string
 	// MaxRequestBodyBytes caps the per-request body size. 0 falls back to
 	// config.DefaultMaxRequestBodyBytes (32 MiB), which fits a 1M-context
 	// multimodal payload. Raise it on a deployment that legitimately sends
@@ -258,7 +261,7 @@ func NewRouter(deps RouterDeps) http.Handler {
 	// channels/http/http.ottl-transform.channel.ts); /control-plane serves the
 	// app's checkup and is on no unsigned route.
 	r.Route("/internal", func(in chi.Router) {
-		in.Use(InternalAuthMiddleware(deps.InternalSecret))
+		in.Use(InternalAuthMiddleware(deps.InternalSecret, deps.InternalSecretPrev))
 		in.Get("/control-plane", controlPlaneTargetHandler(deps.ControlPlaneBaseURL))
 		if deps.OTTLServer != nil {
 			in.Post("/validate-ottl", deps.OTTLServer.HandleValidate)

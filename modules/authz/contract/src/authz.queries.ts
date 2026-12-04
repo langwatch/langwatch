@@ -686,9 +686,9 @@ export const authzStandingInputSchema: AuthzStandingInputSchema =
 export type AuthzStandingInput = z.infer<typeof authzStandingInputSchema>;
 
 /**
- * `person`: not deactivated or erased, and not holding a disabled membership of the organisation
- * (true when no person was asked). `organization`: no members at all, or one enabled member who
- * stands; an organisation where nobody stands is suspended for credential creation.
+ * `person`: not deactivated or erased, not holding a disabled membership, and not removed from the
+ * organisation (true when no person was asked). `organization`: never had a member, or has one
+ * enabled member who stands; one where nobody stands is suspended for credential creation.
  */
 const authzStandingSchemaDefinition = z.object({ person: z.boolean(), organization: z.boolean() });
 export interface AuthzStandingSchema extends Named<typeof authzStandingSchemaDefinition> {}
