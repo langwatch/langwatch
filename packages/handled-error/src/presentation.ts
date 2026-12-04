@@ -2730,6 +2730,21 @@ const presentations = {
     title: "That domain is not banned",
     describe: () => "Someone may have unbanned it already. Reload the list.",
   },
+  staff_approval_passkey_not_marked: {
+    title: "Approve with the passkey marked for approvals",
+    describe: () =>
+      "Only the passkey you marked for approvals on the ops agents page can approve staff access. If you have not marked one yet, mark one there, then approve with it.",
+  },
+  staff_passkey_too_new: {
+    title: "This passkey is too new to approve staff access",
+    describe: (error) => {
+      const usableFrom = str(error, "usableFrom", "");
+      const when = usableFrom ? ` It can approve from ${usableFrom}.` : "";
+      return str(error, "reason", "") === "newer_than_request"
+        ? `The passkey marked for approvals was added after this request was made.${when} Ask the agent for a new request then.`
+        : `A passkey approves staff access once it is a day old.${when}`;
+    },
+  },
   staff_ban_domain_mismatch: {
     title: "This approval bans other domains",
     describe: () =>
@@ -3995,6 +4010,11 @@ const presentations = {
   LAST_WAY_IN: {
     title: "You'd have no way back into your account",
     describe: () => "That is the only way into this account. Add another way to sign in first.",
+  },
+  identity_reauthentication_required: {
+    title: "Sign in again to change your passkeys",
+    describe: () =>
+      "For your security, adding or removing a passkey needs a recent sign-in. Sign in again, then try once more.",
   },
   identity_mfa_code_invalid: {
     // Deliberately says nothing about whether two-step verification is even

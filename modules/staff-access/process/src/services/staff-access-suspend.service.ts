@@ -156,7 +156,12 @@ export class StaffAccessSuspendService {
     const subjectBases = await this.deps.accountSuspensions.findSuspensionBases({
       userIds: row.subjectUserIds,
     });
-    const fields = approvalFieldsOf({ row, spendApproved: row.spendApproved, subjectBases });
+    const fields = approvalFieldsOf({
+      row,
+      spendApproved: row.spendApproved,
+      subjectBases,
+      nonce: row.approvalNonce,
+    });
     if (
       subjectBases.length !== row.subjectUserIds.length ||
       approvalChallengeOf(fields) !== row.signedHash ||

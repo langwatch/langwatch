@@ -277,3 +277,112 @@ Feature: Ops agent access approval
     Given a request Olivia approved
     When the agent withdraws it
     Then it is refused with "request_not_pending"
+
+  # Hardening, ADR-202 amendment 2026-12-04: single-use ceremonies, a marked approval passkey,
+  # and a redeem that a revoke can no longer outrun.
+
+  @integration
+  Scenario: Each approval ceremony signs a fresh single-use nonce
+    Given a pending request from Olivia's agent on ACME
+    And Olivia marked her passkey for approvals
+    When Olivia asks for the approval ceremony twice with the same choice
+    Then the two challenges differ
+    And each is the hash of the shown fields with a nonce the server stored
+
+  @integration
+  Scenario: A captured approval signature is spent once and lapses with its ceremony
+    Given a pending request from Olivia's agent on ACME
+    And Olivia marked her passkey for approvals
+    When Olivia's signature over one ceremony is sent after the ceremony's 5 minutes
+    Then it is refused with "passkey_assertion_refused" and the request is still pending
+    When Olivia approves with a new ceremony
+    Then that ceremony is spent and the stored approval records the nonce the passkey signed
+
+  @integration
+  Scenario: A signature over a ceremony the server never issued is refused
+    Given a pending request from Olivia's agent on ACME
+    And Olivia marked her passkey for approvals
+    When Olivia sends a signature over the shown fields without a nonce
+    Then it is refused with "passkey_assertion_refused"
+    And the request is still pending
+
+  @integration
+  Scenario: An operator marks a passkey for approvals from a fresh sign-in
+    Given Olivia signed in less than 10 minutes ago
+    When Olivia marks her passkey for approvals, signing with it
+    Then the agents page shows that passkey, when it was added and when it can approve
+    And every other platform operator is emailed
+
+  @integration
+  Scenario: Marking a passkey for approvals needs a fresh sign-in
+    Given Olivia's browser session is older than 10 minutes
+    When Olivia asks to mark a passkey for approvals
+    Then it is refused with "identity_reauthentication_required"
+    And no passkey is marked for her
+
+  @integration
+  Scenario: An approval without a marked passkey is refused
+    Given a pending request from Olivia's agent on ACME
+    And Olivia holds a passkey but marked none for approvals
+    When Olivia asks for the approval ceremony
+    Then it is refused with "staff_approval_passkey_not_marked"
+
+  @integration
+  Scenario: A passkey that is not the marked one never approves
+    Given a pending request from Olivia's agent on ACME
+    And Olivia marked her first passkey for approvals
+    When Olivia signs the approval ceremony with her second passkey
+    Then it is refused with "staff_approval_passkey_not_marked"
+    And the request is still pending
+
+  @integration
+  Scenario: A passkey replaced during the ceremony no longer approves
+    Given a pending request from Olivia's agent on ACME
+    And Olivia marked her first passkey for approvals
+    And Olivia marks her second passkey while her first one's signature is being checked
+    When the approval with her first passkey is claimed
+    Then it is refused with "staff_approval_passkey_not_marked"
+    And the request is still pending
+
+  @integration
+  Scenario: An approval claim waits for a passkey re-mark that is being written
+    Given a pending request from Olivia's agent on ACME
+    And Olivia marked her first passkey for approvals
+    And a re-mark of her second passkey is being written and not yet committed
+    When the approval claim for her first passkey runs
+    Then the claim waits for the re-mark and is refused
+    And the request is still pending
+
+  @integration
+  Scenario: A marked passkey under a day old cannot approve and says when it can
+    Given Olivia registered a passkey 2 hours ago, before the request was made
+    And she marked it for approvals
+    When Olivia asks for the approval ceremony
+    Then it is refused with "staff_passkey_too_new"
+    And the refusal names the time 24 hours after the passkey was added
+
+  @integration
+  Scenario: A marked passkey newer than the request cannot approve it
+    Given a pending request from Olivia's agent on ACME
+    And Olivia registered and marked a passkey after the request was made
+    When Olivia asks for the approval ceremony
+    Then it is refused with "staff_passkey_too_new" for a passkey newer than the request
+
+  @integration
+  Scenario: A passkey held for days approves right after it is marked
+    Given Olivia registered her passkey a week ago
+    When Olivia marks it for approvals and approves a pending request a minute later
+    Then the request is approved
+
+  @integration
+  Scenario: A revoke that lands while a redeem mints leaves no live key
+    Given a request Olivia approved
+    When the session is revoked after the redeem claimed it but before its credentials are stored
+    Then the redeem is refused with "staff_access_revoked"
+    And the organization key it minted is revoked
+    And no ops token is stored for the session
+
+  @unit
+  Scenario: The PKCE verifier and stored secrets are compared in constant time
+    When a verifier's challenge or a token's secret is compared with the stored value
+    Then equal values match and values of any other content or length do not

@@ -8,6 +8,7 @@ import { internalSlackSignupsWebhook, type ScopedSecrets } from "@langwatch/secr
 import { deriveTurnstileKeys } from "../../rules/sign-up-challenge.rules.ts";
 import type { AuthChannels } from "../auth.channels.ts";
 import { HttpSignUpChallengeChannel } from "../http/http.sign-up-challenge.channel.ts";
+import { SesPasskeyChangeMailChannel } from "../ses/ses.passkey-change-mail.channel.ts";
 import { SesPasswordResetMailChannel } from "../ses/ses.password-reset-mail.channel.ts";
 import { SesSignUpVerificationMailChannel } from "../ses/ses.sign-up-verification-mail.channel.ts";
 import { turnstileSecretKey } from "../sign-up-challenge.channel.ts";
@@ -41,6 +42,7 @@ export class RedisAuthChannels {
       cliSettlements: RedisCliDeviceSettlementChannel.create(redis),
       signupAnnouncements,
       passwordResetMail: SesPasswordResetMailChannel.create({ mailer }),
+      passkeyChangeMail: SesPasskeyChangeMailChannel.create({ mailer }),
       signUpVerificationMail: SesSignUpVerificationMailChannel.create({ mailer }),
       signUpChallenge: turnstile
         ? HttpSignUpChallengeChannel.create({ secretKey: turnstile.secretKey })

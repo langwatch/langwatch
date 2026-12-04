@@ -74,6 +74,7 @@ function scenarios(backend: Backend): void {
     functions?: string[],
   ) {
     const agent = await w.enrol();
+    await w.ensureMarked(OLIVIA);
     const created = await w.app.createRequest({
       session: agent.session,
       body: requestBody({ scopes, ...(functions ? { functions } : {}) }),
@@ -1014,6 +1015,7 @@ function scenarios(backend: Backend): void {
           credentialId: "credential1",
           signature: "c2lnbmVk",
           signedHash: "hash",
+          nonce: "nonce",
         });
 
         await expect(
@@ -1682,6 +1684,7 @@ async function removeTestRows(): Promise<void> {
   await prisma.staffAccessRequest.deleteMany({ where: { ownerUserId: owners } });
   await prisma.staffAccessRequester.deleteMany({ where: { ownerUserId: owners } });
   await prisma.staffAccessChallenge.deleteMany({ where: { userId: owners } });
+  await prisma.staffAccessApprovalPasskey.deleteMany({ where: { userId: owners } });
 }
 
 describe.skipIf(!connection)("on Postgres", () => {

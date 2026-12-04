@@ -124,11 +124,14 @@ export type HeldPasskey = {
   transports?: string | null;
 };
 
-/** Passkey ceremony outcome: ok, cancelled, or failed. */
+/**
+ * Passkey ceremony outcome: ok, cancelled, or failed. `signingInAgain`: the change needs a
+ * recent sign-in and the tab is already leaving for it, so there is nothing to report.
+ */
 export type PasskeyOutcome =
   | { ok: true }
   | { ok: false; cancelled: true }
-  | { ok: false; cancelled: false };
+  | { ok: false; cancelled: false; signingInAgain?: true };
 
 /** How an attempt to link an additional sign-in method ended. */
 export type LinkSignInMethodOutcome = { ok: true } | { ok: false; reason?: string };

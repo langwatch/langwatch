@@ -55,6 +55,8 @@ export function useSecureAccountNudge() {
     setIsCreating(true);
     try {
       const outcome = await host.registerPasskey();
+      // The tab is leaving for a fresh sign-in, and comes back here to offer it again.
+      if (!outcome.ok && !outcome.cancelled && outcome.signingInAgain) return;
       if (outcome.ok) {
         setIsAnswered(true);
         host.succeeded({ title: "Passkey created" });

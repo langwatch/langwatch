@@ -2,7 +2,9 @@ import {
   type PasskeyAssertionOptions,
   PasskeyAssertionRefusedError,
   type PasskeyAssertionResponse,
+  type VerifiedPasskeyAssertion,
 } from "@langwatch/auth-contract";
+import { toDate } from "@langwatch/time";
 import {
   type AuthenticatorTransportFuture,
   verifyAuthenticationResponse,
@@ -58,14 +60,21 @@ export class PasskeyAssertionService {
     return (await this.passkeys.findForUser({ userId })).length > 0;
   }
 
+  /** With `credentialIds`, offers only those of the person's passkeys. */
   async options({
     userId,
     challenge,
+    credentialIds,
   }: {
     userId: string;
     challenge: string;
+    credentialIds?: readonly string[];
   }): Promise<PasskeyAssertionOptions> {
-    const held = await this.passkeys.findForUser({ userId });
+    const owned = await this.passkeys.findForUser({ userId });
+    const held =
+      credentialIds === undefined
+        ? owned
+        : owned.filter((passkey) => credentialIds.includes(passkey.credentialId));
     if (held.length === 0) {
       throw new PasskeyAssertionRefusedError({ reason: "unknown_credential" });
     }
@@ -91,7 +100,7 @@ export class PasskeyAssertionService {
     userId: string;
     challenge: string;
     response: PasskeyAssertionResponse;
-  }): Promise<{ credentialId: string }> {
+  }): Promise<VerifiedPasskeyAssertion> {
     const passkey = await this.heldPasskey({ userId, credentialId: response.id });
 
     if (!PasskeyAssertionService.userVerified(response.response.authenticatorData)) {
@@ -124,7 +133,11 @@ export class PasskeyAssertionService {
     }
 
     await this.passkeys.advanceCounter({ id: passkey.id, counter: newCounter });
-    return { credentialId: passkey.credentialId };
+    return {
+      credentialId: passkey.credentialId,
+      name: passkey.name,
+      createdAt: toDate(passkey.createdAt).toISOString(),
+    };
   }
 
   private async heldPasskey({

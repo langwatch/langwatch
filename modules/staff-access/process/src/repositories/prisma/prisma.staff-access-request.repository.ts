@@ -133,8 +133,14 @@ export class PrismaStaffAccessRequestRepository
       SET "status" = 'approving',
           "spendApproved" = ${input.spendApproved},
           "approvalCredentialId" = ${input.credentialId},
-          "approvalSignature" = ${input.signature}, "signedHash" = ${input.signedHash}
-      WHERE "id" = ${input.id} AND "status" = 'pending' AND "expiresAt" > ${toDate(input.at)}`;
+          "approvalSignature" = ${input.signature}, "signedHash" = ${input.signedHash},
+          "approvalNonce" = ${input.nonce}
+      WHERE "id" = ${input.id} AND "status" = 'pending' AND "expiresAt" > ${toDate(input.at)}
+        AND EXISTS (
+          SELECT 1 FROM "StaffAccessApprovalPasskey" AS marked
+          WHERE marked."userId" = "StaffAccessRequest"."ownerUserId"
+            AND marked."credentialId" = ${input.credentialId}
+          FOR SHARE OF marked)`;
     return changed === 1;
   }
 
@@ -201,15 +207,17 @@ export class PrismaStaffAccessRequestRepository
     apiKeyId: string | null;
     hashedOpsToken: string | null;
     opsTokenLookupId: string | null;
-  }): Promise<void> {
-    await this.database.staffAccessRequest.update({
-      where: { id: input.id },
-      data: {
-        apiKeyId: input.apiKeyId,
-        hashedOpsToken: input.hashedOpsToken,
-        opsTokenLookupId: input.opsTokenLookupId,
-      },
-    });
+  }): Promise<boolean> {
+    const changed = await this.database.$executeRaw`
+      ${skipTenantCheck({
+        // A platform staff access session's credentials, attached by its id (ADR-202).
+        SKIP_TENANT_CHECK: true,
+      })}
+      UPDATE "StaffAccessRequest"
+      SET "apiKeyId" = ${input.apiKeyId}, "hashedOpsToken" = ${input.hashedOpsToken},
+          "opsTokenLookupId" = ${input.opsTokenLookupId}
+      WHERE "id" = ${input.id} AND "status" = 'redeemed' AND "revokedAt" IS NULL`;
+    return changed === 1;
   }
 
   async revoke({

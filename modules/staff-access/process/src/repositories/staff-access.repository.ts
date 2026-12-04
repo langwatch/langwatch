@@ -55,6 +55,8 @@ export type StaffAccessRequestRow = Readonly<{
   approvalCredentialId: string | null;
   approvalSignature: string | null;
   signedHash: string | null;
+  /** The single-use nonce the approving passkey signed with the fields; null before approval. */
+  approvalNonce: string | null;
   redeemedAt: Instant | null;
   pinnedIp: string | null;
   apiKeyId: string | null;
@@ -135,7 +137,23 @@ export type StaffAccessApproval = Readonly<{
   credentialId: string;
   signature: string;
   signedHash: string;
+  nonce: string;
 }>;
+
+/** The one passkey an operator marked for approvals, with when the passkey itself was made. */
+export type StaffAccessApprovalPasskeyRow = Readonly<{
+  userId: string;
+  credentialId: string;
+  passkeyName: string | null;
+  passkeyCreatedAt: Instant;
+  markedAt: Instant;
+}>;
+
+export interface StaffAccessApprovalPasskeyRepository {
+  findByUser(input: { userId: string }): Promise<StaffAccessApprovalPasskeyRow[]>;
+  /** Marks this passkey, replacing any the operator marked before. */
+  put(row: StaffAccessApprovalPasskeyRow): Promise<void>;
+}
 
 export type StaffAccessRedemption = Readonly<{
   id: string;
@@ -161,8 +179,9 @@ export interface StaffAccessRequestRepository {
    */
   findEndedUnaudited(input: { at: Instant; limit: number }): Promise<StaffAccessRequestRow[]>;
   /**
-   * pending -> approving while unexpired; false when another decision or the clock won. An
-   * approving request is never redeemable: it stands only once its audit row exists.
+   * pending -> approving while unexpired and while the signing credential is still the owner's
+   * marked approval passkey; false otherwise. An approving request is never redeemable: it
+   * stands only once its audit row exists.
    */
   claimApproval(input: StaffAccessApproval): Promise<boolean>;
   /** approving -> approved once the customer's audit row exists; false when it was revoked. */
@@ -173,12 +192,13 @@ export interface StaffAccessRequestRepository {
   deny(input: { id: string; at: Instant }): Promise<boolean>;
   /** approved -> redeemed once, by its own requester, while unexpired. */
   redeem(input: StaffAccessRedemption): Promise<boolean>;
+  /** Attaches minted credentials to a redeemed, unrevoked session; false when it was revoked. */
   attachCredentials(input: {
     id: string;
     apiKeyId: string | null;
     hashedOpsToken: string | null;
     opsTokenLookupId: string | null;
-  }): Promise<void>;
+  }): Promise<boolean>;
   /**
    * pending, approving, approved or redeemed -> revoked, once. False once the hour ran out: the
    * sweep records a natural end. The end audit is marked separately, after its row is written.

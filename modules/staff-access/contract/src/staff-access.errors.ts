@@ -399,3 +399,48 @@ export class StaffAccessAccountEmailMismatchError extends HandledError {
     this.name = "StaffAccessAccountEmailMismatchError";
   }
 }
+
+/** The operator marked no passkey for approvals; a passkey they merely hold never approves. */
+export class StaffApprovalPasskeyNotMarkedError extends HandledError {
+  declare readonly code: "staff_approval_passkey_not_marked";
+
+  constructor() {
+    super(
+      "staff_approval_passkey_not_marked",
+      "Mark one of your passkeys for approvals on the ops agents page, then approve with it.",
+      { httpStatus: 403, fault: "customer", ...remediation("staff_approval_passkey_not_marked") },
+    );
+    this.name = "StaffApprovalPasskeyNotMarkedError";
+  }
+}
+
+/**
+ * The marked passkey is under a day old, or newer than the request. `meta.usableFrom` is when it
+ * turns a day old; `meta.reason` is `too_new` or `newer_than_request` (the latter needs a new
+ * request made after `usableFrom`).
+ */
+export class StaffPasskeyTooNewError extends HandledError {
+  declare readonly code: "staff_passkey_too_new";
+
+  constructor({
+    reason,
+    usableFrom,
+  }: {
+    reason: "too_new" | "newer_than_request";
+    usableFrom: string;
+  }) {
+    super(
+      "staff_passkey_too_new",
+      reason === "too_new"
+        ? `This passkey is too new to approve staff access. It can approve from ${usableFrom}.`
+        : `This passkey is newer than the request. Ask the agent for a new request after ${usableFrom}.`,
+      {
+        httpStatus: 403,
+        fault: "customer",
+        meta: { reason, usableFrom },
+        ...remediation("staff_passkey_too_new"),
+      },
+    );
+    this.name = "StaffPasskeyTooNewError";
+  }
+}

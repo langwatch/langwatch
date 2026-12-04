@@ -4,7 +4,10 @@ import { describe, expect, it } from "vitest";
 import {
   approvalChallengeOf,
   mintToken,
+  hashSecret,
   parseToken,
+  pkceChallengeOf,
+  pkceVerifierMatches,
   secretMatches,
   shownStatus,
   typedNameRequired,
@@ -28,6 +31,7 @@ const fields = {
   codeChallenge: "c".repeat(43),
   spendApproved: false,
   expiresAt: "2026-11-02T10:10:00.000Z",
+  nonce: "nonce-one" as string | null,
 };
 
 describe("approvalChallengeOf", () => {
@@ -181,5 +185,28 @@ describe("shownStatus", () => {
         at,
       }),
     ).toBe("redeemed");
+  });
+});
+
+describe("approvalChallengeOf with a ceremony nonce", () => {
+  it("signs a different hash for each nonce and a different one again without", () => {
+    const one = approvalChallengeOf(fields);
+    expect(approvalChallengeOf({ ...fields, nonce: "nonce-two" })).not.toBe(one);
+    expect(approvalChallengeOf({ ...fields, nonce: null })).not.toBe(one);
+  });
+});
+
+describe("constant-time comparisons", () => {
+  /** @scenario "The PKCE verifier and stored secrets are compared in constant time" */
+  it("matches only the exact challenge or secret, whatever the length", () => {
+    const verifier = "v".repeat(43);
+    const challenge = pkceChallengeOf(verifier);
+    expect(pkceVerifierMatches({ verifier, challenge })).toBe(true);
+    expect(pkceVerifierMatches({ verifier: "w".repeat(43), challenge })).toBe(false);
+    expect(pkceVerifierMatches({ verifier, challenge: challenge.slice(1) })).toBe(false);
+    expect(pkceVerifierMatches({ verifier, challenge: "" })).toBe(false);
+    expect(secretMatches({ secret: "s3cret", hashed: hashSecret("s3cret") })).toBe(true);
+    expect(secretMatches({ secret: "other", hashed: hashSecret("s3cret") })).toBe(false);
+    expect(secretMatches({ secret: "s3cret", hashed: "ab" })).toBe(false);
   });
 });

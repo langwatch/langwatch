@@ -210,3 +210,38 @@ page paid the walk again.
 Trade-off: an agent reads more pages, and `total` no longer says how many match in all. A count
 of every match would need a query each owning module answers over every organization, which
 neither has.
+
+## Amendment 2026-12-04: single-use ceremonies, an approval passkey, no orphan keys
+
+**Status:** Accepted
+
+An internal security review found four gaps. The approval challenge was a pure hash of the
+request, so a captured signature stayed valid for the whole two-hour window. Any passkey the
+owner held could approve, and a stolen browser session could add one with no step-up. A revoke
+racing a redeem could leave a minted organization key nobody revoked. The PKCE check compared
+two digests with `!==`.
+
+- **Nonce.** Each approval ceremony stores a random nonce in `StaffAccessChallenge` (purpose
+  `approve:<requestId>`, 5 minutes) and the challenge is the hash of the shown fields with that
+  nonce. Approve finds the open nonce whose hash the passkey signed, spends it, and records it on
+  the request as `approvalNonce`, so the suspend check can recompute what was signed. A
+  signature is good for one ceremony and lapses with it.
+- **Approval passkey.** An operator marks one passkey for approvals on the agents page
+  (`StaffAccessApprovalPasskey`, one per operator). Marking needs a fresh sign-in (auth's
+  `assertRecentSignIn`, 10 minutes), a signature by that passkey, and emails the other
+  operators. Only the marked passkey is offered and accepted; any other is refused with
+  `staff_approval_passkey_not_marked`.
+- **Passkey age.** The marked passkey approves only a request made after it was registered,
+  and only once it is 24 hours old, read from the passkey's own registration time, not from when
+  it was marked. Otherwise `staff_passkey_too_new`, with `meta.usableFrom` and
+  `meta.reason` (`too_new` or `newer_than_request`). An operator who marks a passkey held
+  for days approves at once.
+- **Conditional attach.** Redeem stores the minted credentials only while the request is still
+  `redeemed` and unrevoked. When a revoke won, the minted key is revoked, the ops token is never
+  stored, and the redeem is refused with `staff_access_revoked`.
+- **Constant time.** The PKCE challenge and stored secrets are compared with `timingSafeEqual`.
+
+Adding or removing a passkey now needs a fresh sign-in on the auth side too
+(`identity_reauthentication_required`), so a stolen session cannot add a passkey and wait out
+the day. Trade-off: an operator whose only passkey is under a day old cannot approve until it
+ages, and every operator marks a passkey once before their first approval after this change.

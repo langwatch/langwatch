@@ -6,6 +6,7 @@ import type {
   StaffAccessRequestRepository,
   StaffAccessRequestRow,
 } from "../staff-access.repository.ts";
+import type { MemoryStaffAccessApprovalPasskeyRepository } from "./memory.staff-access-approval-passkey.repository.ts";
 
 const UNDECIDED = ["pending", "approving", "approved"];
 
@@ -20,8 +21,17 @@ function newestFirst(a: { createdAt: Instant }, b: { createdAt: Instant }): numb
 export class MemoryStaffAccessRequestRepository implements StaffAccessRequestRepository {
   readonly #rows = new Map<string, StaffAccessRequestRow>();
 
-  static create(): MemoryStaffAccessRequestRepository {
-    return new MemoryStaffAccessRequestRepository();
+  private constructor(
+    private readonly approvalPasskeys: MemoryStaffAccessApprovalPasskeyRepository,
+  ) {}
+
+  /** Reads the marked approval passkeys the way the Postgres claim joins them. */
+  static create({
+    approvalPasskeys,
+  }: {
+    approvalPasskeys: MemoryStaffAccessApprovalPasskeyRepository;
+  }): MemoryStaffAccessRequestRepository {
+    return new MemoryStaffAccessRequestRepository(approvalPasskeys);
   }
 
   async create(row: StaffAccessRequestRow): Promise<void> {
@@ -107,6 +117,11 @@ export class MemoryStaffAccessRequestRepository implements StaffAccessRequestRep
   async claimApproval(input: StaffAccessApproval): Promise<boolean> {
     const row = this.#rows.get(input.id);
     if (!row || row.status !== "pending" || !isAfter(row.expiresAt, input.at)) return false;
+    const marked = this.approvalPasskeys.isMarked({
+      userId: row.ownerUserId,
+      credentialId: input.credentialId,
+    });
+    if (!marked) return false;
     this.#rows.set(input.id, {
       ...row,
       status: "approving",
@@ -114,6 +129,7 @@ export class MemoryStaffAccessRequestRepository implements StaffAccessRequestRep
       approvalCredentialId: input.credentialId,
       approvalSignature: input.signature,
       signedHash: input.signedHash,
+      approvalNonce: input.nonce,
     });
     return true;
   }
@@ -152,15 +168,16 @@ export class MemoryStaffAccessRequestRepository implements StaffAccessRequestRep
     apiKeyId: string | null;
     hashedOpsToken: string | null;
     opsTokenLookupId: string | null;
-  }): Promise<void> {
+  }): Promise<boolean> {
     const row = this.#rows.get(input.id);
-    if (!row) return;
+    if (!row || row.status !== "redeemed" || row.revokedAt !== null) return false;
     this.#rows.set(input.id, {
       ...row,
       apiKeyId: input.apiKeyId,
       hashedOpsToken: input.hashedOpsToken,
       opsTokenLookupId: input.opsTokenLookupId,
     });
+    return true;
   }
 
   async withdraw({

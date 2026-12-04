@@ -115,3 +115,32 @@ describe("SignIn after signing out", () => {
     expect(routeMock).not.toHaveBeenCalled();
   });
 });
+
+describe("SignIn opened by a passkey change that needs a recent sign-in", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    sessionRef.current = { data: null };
+  });
+
+  afterEach(() => cleanup());
+
+  /** @scenario "The sign-in page says why it opened after a passkey change asked for a recent sign-in" */
+  it("titles the card with the reason and keeps the address form", () => {
+    searchParamsRef.current = new URLSearchParams(
+      "callbackUrl=%2Fsettings%2Fsecurity&reason=identity_reauthentication_required",
+    );
+    renderPage();
+
+    expect(screen.getByText("Sign in again to change your passkeys")).toBeTruthy();
+    expect(screen.getByText(/adding or removing a passkey needs a recent sign-in/)).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Continue" })).toBeTruthy();
+  });
+
+  /** @scenario "The sign-in page ignores a reason it does not know" */
+  it("greets as usual for a reason it has no words for", () => {
+    searchParamsRef.current = new URLSearchParams("reason=something_else");
+    renderPage();
+
+    expect(screen.getByText("Log in to LangWatch")).toBeTruthy();
+  });
+});

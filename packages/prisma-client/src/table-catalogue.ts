@@ -235,6 +235,7 @@ export const prismaTableCatalogue = {
   "SignInProviderMount": "SignInProviderMount",
   "StaffAccessRequester": "StaffAccessRequester",
   "StaffAccessChallenge": "StaffAccessChallenge",
+  "StaffAccessApprovalPasskey": "StaffAccessApprovalPasskey",
   "StaffAccessRequest": "StaffAccessRequest",
   "StaffAccessEvent": "StaffAccessEvent",
   "DigestCohortOrganization": "DigestCohortOrganization",
@@ -3693,6 +3694,13 @@ export const prismaModelFieldCatalogue = {
     "usedAt",
     "createdAt"
   ],
+  "StaffAccessApprovalPasskey": [
+    "userId",
+    "credentialId",
+    "passkeyName",
+    "passkeyCreatedAt",
+    "markedAt"
+  ],
   "StaffAccessRequest": [
     "id",
     "requesterId",
@@ -3717,6 +3725,7 @@ export const prismaModelFieldCatalogue = {
     "approvalCredentialId",
     "approvalSignature",
     "signedHash",
+    "approvalNonce",
     "redeemedAt",
     "pinnedIp",
     "apiKeyId",
@@ -4502,6 +4511,7 @@ export const prismaRelationCatalogue = {
   "SignInProviderMount": {},
   "StaffAccessRequester": {},
   "StaffAccessChallenge": {},
+  "StaffAccessApprovalPasskey": {},
   "StaffAccessRequest": {},
   "StaffAccessEvent": {},
   "DigestCohortOrganization": {},

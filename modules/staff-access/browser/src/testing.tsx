@@ -19,6 +19,8 @@ type Mutation =
   | "enrol"
   | "revokeRequester"
   | "approvalOptions"
+  | "markApprovalPasskeyOptions"
+  | "markApprovalPasskey"
   | "approve"
   | "deny"
   | "revokeSession"
@@ -35,6 +37,14 @@ export const PASSKEY_OPTIONS = {
   timeout: 60_000,
   userVerification: "required" as const,
   allowCredentials: [{ id: "Y3JlZC0x", type: "public-key" as const, transports: ["internal"] }],
+};
+
+/** The operator's marked approval passkey: added a week before the test clock's requests. */
+export const APPROVAL_PASSKEY = {
+  name: "Work laptop",
+  createdAt: "2026-10-26T09:00:00.000Z",
+  usableFrom: "2026-10-27T09:00:00.000Z",
+  markedAt: "2026-11-01T09:00:00.000Z",
 };
 
 /** A refusal as the tRPC transport carries it. */
@@ -137,6 +147,7 @@ class FakeStaffAccessBackend {
   reset() {
     this.overview = {
       hasPasskey: true,
+      approvalPasskey: APPROVAL_PASSKEY,
       requesters: [requester()],
       sessions: [session()],
       awaitingYou: [],
@@ -189,7 +200,10 @@ class FakeStaffAccessBackend {
         return { ok: true };
       case "enrolOptions":
       case "approvalOptions":
+      case "markApprovalPasskeyOptions":
         return PASSKEY_OPTIONS;
+      case "markApprovalPasskey":
+        return APPROVAL_PASSKEY;
       case "enrol":
         return {
           requesterKey: "lwsr_lookup123_s3cr3t",
@@ -313,6 +327,8 @@ export const fakeStaffAccessApi = {
     enrol: mutation("enrol"),
     revokeRequester: mutation("revokeRequester"),
     approvalOptions: mutation("approvalOptions"),
+    markApprovalPasskeyOptions: mutation("markApprovalPasskeyOptions"),
+    markApprovalPasskey: mutation("markApprovalPasskey"),
     approve: mutation("approve"),
     deny: mutation("deny"),
     revokeSession: mutation("revokeSession"),

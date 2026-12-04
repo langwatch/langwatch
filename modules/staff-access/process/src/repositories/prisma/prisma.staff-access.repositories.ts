@@ -5,6 +5,7 @@
 import type { PrismaClient } from "@langwatch/prisma-client/generated";
 
 import type { StaffAccessRepositories } from "../staff-access.repositories.ts";
+import { PrismaStaffAccessApprovalPasskeyRepository } from "./prisma.staff-access-approval-passkey.repository.ts";
 import { PrismaStaffAccessChallengeRepository } from "./prisma.staff-access-challenge.repository.ts";
 import { PrismaStaffAccessCopyLedgerRepository } from "./prisma.staff-access-copy-ledger.repository.ts";
 import { PrismaStaffAccessEventRepository } from "./prisma.staff-access-event.repository.ts";
@@ -18,6 +19,7 @@ export class PostgresStaffAccessRepositories {
     return {
       requesters: PrismaStaffAccessRequesterRepository.create(members.prisma),
       challenges: PrismaStaffAccessChallengeRepository.create(members.prisma),
+      approvalPasskeys: PrismaStaffAccessApprovalPasskeyRepository.create(members.prisma),
       requests: PrismaStaffAccessRequestRepository.create(members.prisma),
       events: PrismaStaffAccessEventRepository.create(members.prisma),
       copyLedger: PrismaStaffAccessCopyLedgerRepository.create(members.prisma),

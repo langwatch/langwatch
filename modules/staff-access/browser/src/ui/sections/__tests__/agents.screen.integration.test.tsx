@@ -10,6 +10,7 @@ import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import {
+  APPROVAL_PASSKEY,
   backend,
   handledError,
   PASSKEY_ASSERTION,
@@ -48,7 +49,13 @@ describe("given the feature is off", () => {
 
 describe("given an operator with no passkey", () => {
   beforeEach(() => {
-    backend.overview = { hasPasskey: false, requesters: [], sessions: [], awaitingYou: [] };
+    backend.overview = {
+      hasPasskey: false,
+      approvalPasskey: null,
+      requesters: [],
+      sessions: [],
+      awaitingYou: [],
+    };
   });
 
   /** @scenario "An operator without a passkey is sent to add one before enrolling" */
@@ -194,6 +201,7 @@ describe("given an operator with a passkey", () => {
     it("offers no revoke on a session that already ended", () => {
       backend.overview = {
         hasPasskey: true,
+        approvalPasskey: null,
         requesters: [],
         sessions: [session({ status: "expired" })],
         awaitingYou: [],
@@ -282,7 +290,13 @@ describe("given requests waiting for approval", () => {
       ...overrides,
     });
   const show = (...sessions: StaffAccessSessionView[]) => {
-    backend.overview = { hasPasskey: true, requesters: [], sessions, awaitingYou: [] };
+    backend.overview = {
+      hasPasskey: true,
+      approvalPasskey: null,
+      requesters: [],
+      sessions,
+      awaitingYou: [],
+    };
   };
 
   /** @scenario "The owner of a waiting request is offered Approve in the sessions list" */
@@ -380,6 +394,7 @@ describe("given a request from your agent waiting for your passkey", () => {
     });
     backend.overview = {
       hasPasskey: true,
+      approvalPasskey: null,
       requesters: [],
       sessions: [waiting],
       awaitingYou: [waiting],
@@ -394,8 +409,68 @@ describe("given a request from your agent waiting for your passkey", () => {
     );
     unmount();
 
-    backend.overview = { hasPasskey: true, requesters: [], sessions: [], awaitingYou: [] };
+    backend.overview = {
+      hasPasskey: true,
+      approvalPasskey: null,
+      requesters: [],
+      sessions: [],
+      awaitingYou: [],
+    };
     renderStaffAccess(<AgentsContent />);
     expect(screen.queryByTestId("staff-access-awaiting-row")).toBeNull();
+  });
+});
+
+describe("given an operator with a passkey and none marked for approvals", () => {
+  beforeEach(() => {
+    backend.overview = { ...backend.overview!, approvalPasskey: null };
+  });
+
+  /** @scenario "The agents page offers to mark a passkey for approvals" */
+  it("says only a marked passkey approves and marks the one the operator signs with", async () => {
+    renderStaffAccess(<AgentsContent />);
+
+    expect(screen.getByTestId("staff-access-approval-passkey-unmarked")).toHaveTextContent(
+      "Only the passkey you mark here can approve",
+    );
+    await userEvent.click(screen.getByTestId("staff-access-mark-passkey-button"));
+
+    expect(await screen.findByTestId("staff-access-approval-passkey")).toHaveTextContent(
+      "Approvals use Work laptop",
+    );
+    expect(backend.callsTo("markApprovalPasskey")).toEqual([{ assertion: PASSKEY_ASSERTION }]);
+  });
+
+  describe("when the session is not a fresh sign-in", () => {
+    beforeEach(() => {
+      backend.handlers.markApprovalPasskeyOptions = () => {
+        throw handledError("identity_reauthentication_required", 403);
+      };
+    });
+
+    it("says why and marks nothing", async () => {
+      renderStaffAccess(<AgentsContent />);
+      await userEvent.click(screen.getByTestId("staff-access-mark-passkey-button"));
+
+      await waitFor(() => expect(backend.callsTo("markApprovalPasskeyOptions")).toHaveLength(1));
+      expect(backend.callsTo("markApprovalPasskey")).toEqual([]);
+      expect(screen.getByTestId("staff-access-approval-passkey-unmarked")).toBeInTheDocument();
+    });
+  });
+});
+
+describe("given an operator who marked a passkey for approvals", () => {
+  beforeEach(() => {
+    backend.overview = { ...backend.overview!, approvalPasskey: APPROVAL_PASSKEY };
+  });
+
+  /** @scenario "The agents page shows the marked passkey and when it can approve" */
+  it("names the passkey with when it was added and when it can approve", () => {
+    renderStaffAccess(<AgentsContent />);
+
+    const marked = screen.getByTestId("staff-access-approval-passkey");
+    expect(marked).toHaveTextContent("Approvals use Work laptop");
+    expect(marked).toHaveTextContent(/Added .*2026/);
+    expect(marked).toHaveTextContent(/from .*2026/);
   });
 });

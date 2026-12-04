@@ -55,7 +55,7 @@ function decisionsOf(
           throw new PasskeyAssertionRefusedError({ reason: "bad_signature" });
         }
         await whileVerifying?.();
-        return { credentialId: response.id };
+        return { credentialId: response.id, name: null, createdAt: "2026-11-01T00:00:00Z" };
       },
     }),
     users: createApiFixture<UserApi>({}),

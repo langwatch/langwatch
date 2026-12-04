@@ -63,6 +63,7 @@ const door: AuthApi = {
   findSignInFacts: () => unreached("findSignInFacts"),
   passkeyAssertionOptions: () => unreached("passkeyAssertionOptions"),
   verifyPasskeyAssertion: () => unreached("verifyPasskeyAssertion"),
+  assertRecentSignIn: () => unreached("assertRecentSignIn"),
   isWithinBudget,
   route,
   addressIsRegistered,

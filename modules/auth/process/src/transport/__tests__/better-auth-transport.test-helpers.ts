@@ -22,6 +22,7 @@ import {
   type BetterAuthDeploymentConfiguration,
 } from "../../channels/http/http.better-auth.channel.ts";
 import { CredentialSessionGuard } from "../../channels/http/http.credential-session-guard.channel.ts";
+import type { PasskeyStepUp } from "../../channels/http/http.passkey-step-up.channel.ts";
 import type { BetterAuthHooksRepository } from "../../repositories/better-auth-hooks.repository.ts";
 import { MemoryBetterAuthSecondaryStorageRepository } from "../../repositories/memory/memory.better-auth-secondary-storage.repository.ts";
 import { signInSecurityFixture } from "../../services/__tests__/sign-in-security.fixture.ts";
@@ -116,6 +117,8 @@ export function betterAuthTransportFor(
     /** Sign-up is open, as on an installation that sets neither variable. */
     signUpPolicy: { checkSignUp: async () => ({ allowed: true, via: "open" }) },
     passkeySignUpEligibility: { enrolsLocally: async () => true },
+    /** Every passkey change refused until a test supplies a step-up that answers. */
+    passkeyStepUp: createApiFixture<PasskeyStepUp>(),
     credentialGuard: CredentialSessionGuard.create(
       CredentialSignInPolicyService.create({
         routing: null,

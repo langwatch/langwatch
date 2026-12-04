@@ -14,7 +14,7 @@ Installed by api, worker, tasks, from each app's generated module list (`pnpm ge
 
 Everything the auth module does for a caller: the signed-in browser session, and the signed-out front door that stands before they have one — one interface because it is one module, meeting at the same person.
 
-Peers call these through the token, declared at `../contract/src/auth.api.ts:117`; nothing else in this package is public.
+Peers call these through the token, declared at `../contract/src/auth.api.ts:121`; nothing else in this package is public.
 
 #### `offersPasskeys`
 
@@ -117,7 +117,7 @@ findSignInFacts(input: Readonly<{ email: string }>): Promise<SignInFacts[]>;
 The WebAuthn request options for this person's own passkeys over a caller-chosen base64url challenge, user verification required. Refuses `unknown_credential` when they hold none.
 
 ```typescript
-passkeyAssertionOptions(input: { userId: string; challenge: string; }): Promise<PasskeyAssertionOptions>;
+passkeyAssertionOptions(input: { userId: string; challenge: string; /** Offers only these of the person's passkeys; refuses `unknown_credential` if none held. */ credentialIds?: readonly string[]; }): Promise<PasskeyAssertionOptions>;
 ```
 
 #### `verifyPasskeyAssertion`
@@ -125,7 +125,15 @@ passkeyAssertionOptions(input: { userId: string; challenge: string; }): Promise<
 Verifies a signature over exactly that challenge by one of this person's passkeys, with user verification, and advances its counter. Throws `passkey_assertion_refused` otherwise.
 
 ```typescript
-verifyPasskeyAssertion(input: { userId: string; challenge: string; response: PasskeyAssertionResponse; }): Promise<{ credentialId: string }>;
+verifyPasskeyAssertion(input: { userId: string; challenge: string; response: PasskeyAssertionResponse; }): Promise<VerifiedPasskeyAssertion>;
+```
+
+#### `assertRecentSignIn`
+
+Refuses with `identity_reauthentication_required` unless `sessionId` is this person's own browser session and it began within the recent sign-in window (adding or removing a passkey, marking an ops approval passkey).
+
+```typescript
+assertRecentSignIn(input: { userId: string; sessionId: string | null }): Promise<void>;
 ```
 
 #### `verifyBrowserSession`
@@ -987,7 +995,7 @@ Run by the tasks process, before serve.
 
 | Kind   | Leaf                          | Environment variable                      | Declared at                                          |
 | ------ | ----------------------------- | ----------------------------------------- | ---------------------------------------------------- |
-| secret | `session`                     | `NEXTAUTH_SECRET`                         | `src/app/auth.app.ts:292`                            |
+| secret | `session`                     | `NEXTAUTH_SECRET`                         | `src/app/auth.app.ts:296`                            |
 | secret | `googleClientSecret`          | `GOOGLE_CLIENT_SECRET`                    | `../../../packages/secrets/src/shared-secrets.ts:80` |
 | secret | `githubClientSecret`          | `GITHUB_CLIENT_SECRET`                    | `../../../packages/secrets/src/shared-secrets.ts:81` |
 | secret | `gitlabClientSecret`          | `GITLAB_CLIENT_SECRET`                    | `../../../packages/secrets/src/shared-secrets.ts:82` |
@@ -997,8 +1005,8 @@ Run by the tasks process, before serve.
 | secret | `cognitoClientSecret`         | `COGNITO_CLIENT_SECRET`                   | `../../../packages/secrets/src/shared-secrets.ts:86` |
 | secret | `oneLoginClientSecret`        | `ONELOGIN_CLIENT_SECRET`                  | `../../../packages/secrets/src/shared-secrets.ts:87` |
 | secret | `oidcClientSecret`            | `OIDC_CLIENT_SECRET`                      | `../../../packages/secrets/src/shared-secrets.ts:88` |
-| secret | `internalSlackSignupsWebhook` | `SLACK_CHANNEL_SIGNUPS`                   | `src/app/auth.app.ts:295`                            |
-| secret | `turnstileSecretKey`          | `TURNSTILE_SECRET_KEY`                    | `src/app/auth.app.ts:297`                            |
+| secret | `internalSlackSignupsWebhook` | `SLACK_CHANNEL_SIGNUPS`                   | `src/app/auth.app.ts:299`                            |
+| secret | `turnstileSecretKey`          | `TURNSTILE_SECRET_KEY`                    | `src/app/auth.app.ts:301`                            |
 | config | `sessionUrl`                  | `NEXTAUTH_URL`                            | `../contract/src/auth.config.ts:48`                  |
 | config | `mfaEnrollmentOpen`           | `MFA_ENROLLMENT_OPEN`                     | `../contract/src/auth.config.ts:50`                  |
 | config | `passkeysEnabled`             | `PASSKEYS_ENABLED`                        | `../contract/src/auth.config.ts:51`                  |

@@ -189,7 +189,7 @@ function PasswordUpdatedCard() {
       return;
     }
     // Closing the device's own prompt is a decision, not a failure.
-    if (!outcome.cancelled) setFailure(passkeyFailure(void 0));
+    if (!outcome.cancelled && !outcome.signingInAgain) setFailure(passkeyFailure(void 0));
     setState("offer");
   };
 

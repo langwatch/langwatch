@@ -25,6 +25,7 @@ import {
   type StaffAccessApprovalView,
   type StaffAccessEnrolled,
   type StaffAccessOverview,
+  type StaffAccessApprovalPasskeyView,
 } from "./staff-access.ts";
 
 /** Whoever called a `staffAccess.*` procedure, as the session door resolved them. */
@@ -71,6 +72,20 @@ export interface StaffAccessApi {
   enrol(
     input: StaffAccessOperator & { name: string; assertion: PasskeyAssertionResponse },
   ): Promise<StaffAccessEnrolled>;
+  /**
+   * A challenge for marking one of the operator's passkeys for approvals. Refuses
+   * `identity_reauthentication_required` unless the browser session is a fresh sign-in.
+   */
+  markApprovalPasskeyOptions(
+    input: StaffAccessOperator & { sessionId: string | null },
+  ): Promise<PasskeyAssertionOptions>;
+  /**
+   * Marks the passkey that signed as the operator's only approval passkey, after the same fresh
+   * sign-in check, and emails the other operators.
+   */
+  markApprovalPasskey(
+    input: StaffAccessOperator & { sessionId: string | null; assertion: PasskeyAssertionResponse },
+  ): Promise<StaffAccessApprovalPasskeyView>;
   revokeRequester(input: StaffAccessOperator & { requesterId: string }): Promise<{ ok: true }>;
   /** Only the requester's owner sees a request; anyone else gets `not_found`. */
   getApprovalRequest(

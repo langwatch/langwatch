@@ -40,6 +40,7 @@ import {
   type StaffAccessAgent,
   type StaffAccessApi as StaffAccessApiContract,
   type StaffAccessApprovalChoice,
+  type StaffAccessApprovalPasskeyView,
   type StaffAccessApprovalView,
   type StaffAccessCopyBody,
   type StaffAccessCopyReport,
@@ -67,6 +68,7 @@ import { UserApi } from "@langwatch/user-contract";
 
 import type { StaffAccessRepositories } from "../repositories/staff-access.repositories.ts";
 import { StaffAccessActivityFunctionReadsService } from "../services/staff-access-activity-function-reads.service.ts";
+import { StaffAccessApprovalPasskeyService } from "../services/staff-access-approval-passkey.service.ts";
 import { StaffAccessAvailabilityService } from "../services/staff-access-availability.service.ts";
 import { StaffAccessBanDomainService } from "../services/staff-access-ban-domain.service.ts";
 import { StaffAccessBillingFunctionReadsService } from "../services/staff-access-billing-function-reads.service.ts";
@@ -158,6 +160,7 @@ export class StaffAccessModule implements StaffAccessApiContract {
   readonly #availability: StaffAccessAvailabilityService;
   readonly #requesters: StaffAccessRequesterService;
   readonly #requests: StaffAccessRequestService;
+  readonly #approvalPasskeys: StaffAccessApprovalPasskeyService;
   readonly #facts: StaffAccessRequestFactsService;
   readonly #sessions: StaffAccessSessionService;
   readonly #opsRead: StaffAccessOpsReadService;
@@ -205,8 +208,17 @@ export class StaffAccessModule implements StaffAccessApiContract {
       facts: this.#facts,
       now,
     });
+    this.#approvalPasskeys = StaffAccessApprovalPasskeyService.create({
+      approvalPasskeys: repositories.approvalPasskeys,
+      challenges: repositories.challenges,
+      auth: dependencies.auth,
+      notices,
+      now,
+    });
     this.#requests = StaffAccessRequestService.create({
       requests: repositories.requests,
+      challenges: repositories.challenges,
+      approvalPasskeys: repositories.approvalPasskeys,
       requesters: this.#requesters,
       auth: dependencies.auth,
       organizations: dependencies.organizations,
@@ -358,13 +370,14 @@ export class StaffAccessModule implements StaffAccessApiContract {
 
   async overview({ actor }: StaffAccessOperator): Promise<StaffAccessOverview> {
     const { userId } = await this.#availability.operatorOf({ actor });
-    const [hasPasskey, requesters, sessions, awaitingYou] = await Promise.all([
+    const [hasPasskey, approvalPasskey, requesters, sessions, awaitingYou] = await Promise.all([
       this.#auth.hasPasskey({ userId }),
+      this.#approvalPasskeys.findView({ userId }),
       this.#requesters.findForOwner({ userId }),
       this.#sessions.findRecentSessions({ viewerUserId: userId }),
       this.#sessions.findAwaitingApproval({ userId }),
     ]);
-    return { hasPasskey, requesters, sessions, awaitingYou };
+    return { hasPasskey, approvalPasskey, requesters, sessions, awaitingYou };
   }
 
   async enrolOptions({ actor }: StaffAccessOperator): Promise<PasskeyAssertionOptions> {
@@ -382,6 +395,26 @@ export class StaffAccessModule implements StaffAccessApiContract {
   }): Promise<StaffAccessEnrolled> {
     const { userId } = await this.#availability.operatorOf({ actor });
     return this.#requesters.enrol({ userId, name, assertion });
+  }
+
+  async markApprovalPasskeyOptions({
+    actor,
+    sessionId,
+  }: StaffAccessOperator & { sessionId: string | null }): Promise<PasskeyAssertionOptions> {
+    const { userId } = await this.#availability.operatorOf({ actor });
+    return this.#approvalPasskeys.markOptions({ userId, sessionId });
+  }
+
+  async markApprovalPasskey({
+    actor,
+    sessionId,
+    assertion,
+  }: StaffAccessOperator & {
+    sessionId: string | null;
+    assertion: PasskeyAssertionResponse;
+  }): Promise<StaffAccessApprovalPasskeyView> {
+    const { userId } = await this.#availability.operatorOf({ actor });
+    return this.#approvalPasskeys.mark({ userId, sessionId, assertion });
   }
 
   async revokeRequester({

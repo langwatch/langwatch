@@ -273,7 +273,13 @@ describe("given a browser that is set up", () => {
   /** @scenario "An operator without a passkey can still turn notifications off" */
   it("can be turned off once the last passkey is gone", async () => {
     browserAnswers("granted");
-    backend.overview = { hasPasskey: false, requesters: [], sessions: [], awaitingYou: [] };
+    backend.overview = {
+      hasPasskey: false,
+      approvalPasskey: null,
+      requesters: [],
+      sessions: [],
+      awaitingYou: [],
+    };
     renderStaffAccess(<AgentsContent />);
     await screen.findByTestId("staff-access-notifications-turn-off");
     expect(turnOnButton()).toBeNull();
@@ -288,7 +294,13 @@ describe("given a browser that is set up", () => {
   it("offers no try again to an operator without a passkey", async () => {
     browserAnswers("granted");
     push.canSubscribe = false;
-    backend.overview = { hasPasskey: false, requesters: [], sessions: [], awaitingYou: [] };
+    backend.overview = {
+      hasPasskey: false,
+      approvalPasskey: null,
+      requesters: [],
+      sessions: [],
+      awaitingYou: [],
+    };
     renderStaffAccess(<AgentsContent />);
 
     expect(await screen.findByTestId("staff-access-notifications-failed")).toBeVisible();
@@ -350,7 +362,13 @@ describe("given a browser that is set up", () => {
       async ({ permission, isSupported }) => {
         browserAnswers(permission);
         push.isSupported = isSupported;
-        backend.overview = { hasPasskey: false, requesters: [], sessions: [], awaitingYou: [] };
+        backend.overview = {
+          hasPasskey: false,
+          approvalPasskey: null,
+          requesters: [],
+          sessions: [],
+          awaitingYou: [],
+        };
         renderStaffAccess(<AgentsContent />);
         const turnOff = await screen.findByTestId("staff-access-notifications-turn-off");
         expect(turnOnButton()).toBeNull();

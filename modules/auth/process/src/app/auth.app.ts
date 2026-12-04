@@ -39,6 +39,7 @@ import {
   type PriorSession,
   type PasskeyAssertionOptions,
   type PasskeyAssertionResponse,
+  type VerifiedPasskeyAssertion,
   isEmailPasswordEnabled,
   type SocialProviderBases,
 } from "@langwatch/auth-contract";
@@ -113,6 +114,7 @@ import {
   type PasskeySignUpEligibility,
   type SignUpVerification,
 } from "../channels/http/http.passkey-sign-up.channel.ts";
+import type { PasskeyStepUp } from "../channels/http/http.passkey-step-up.channel.ts";
 import { SignInRouterShadow } from "../channels/http/http.sign-in-router-shadow.channel.ts";
 import { type SignUpAddressConfirmation } from "../channels/http/http.sign-up-confirmation.channel.ts";
 import type { PasswordResetMailChannel } from "../channels/password-reset-mail.channel.ts";
@@ -169,12 +171,14 @@ import {
 } from "../services/own-password.service.ts";
 import { OwnSignInMethodService } from "../services/own-sign-in-method.service.ts";
 import { PasskeyAssertionService } from "../services/passkey-assertion.service.ts";
+import { PasskeyChangeNoticeService } from "../services/passkey-change-notice.service.ts";
 import { PriorSessionService } from "../services/prior-session.service.ts";
 import { ProjectAuthTokenService } from "../services/project-auth-token.service.ts";
 import {
   ProviderAccountLinkService,
   type ProviderAccountRow,
 } from "../services/provider-account-link.service.ts";
+import { RecentSignInService } from "../services/recent-sign-in.service.ts";
 import { SessionBoundService } from "../services/session-bound.service.ts";
 import { SignInFactsService } from "../services/sign-in-facts.service.ts";
 import {
@@ -458,6 +462,7 @@ export class AuthModule implements AuthApiContract {
   passkeyAssertionOptions(input: {
     userId: string;
     challenge: string;
+    credentialIds?: readonly string[];
   }): Promise<PasskeyAssertionOptions> {
     return this.passkeyAssertions().options(input);
   }
@@ -466,8 +471,21 @@ export class AuthModule implements AuthApiContract {
     userId: string;
     challenge: string;
     response: PasskeyAssertionResponse;
-  }): Promise<{ credentialId: string }> {
+  }): Promise<VerifiedPasskeyAssertion> {
     return this.passkeyAssertions().verify(input);
+  }
+
+  /** Set by {@link AuthModule.create} over auth's own session rows. */
+  #recentSignIn: RecentSignInService | null = null;
+
+  assertRecentSignIn(input: { userId: string; sessionId: string | null }): Promise<void> {
+    if (!this.#recentSignIn) {
+      throw new AuthUnavailableError({
+        capability: "recent_sign_in",
+        processName: this.#processName,
+      });
+    }
+    return this.#recentSignIn.assert(input);
   }
 
   private constructor({
@@ -780,6 +798,14 @@ export class AuthModule implements AuthApiContract {
           publicBaseUrl: config.publicBaseUrl,
         }),
     });
+    app.#recentSignIn = RecentSignInService.create({ sessions: repositories.sessions, now });
+    const passkeyChangeNotices = PasskeyChangeNoticeService.create({
+      mail: channels.passkeyChangeMail,
+      users: dependencies.users,
+      passkeys: repositories.passkeys,
+      publicBaseUrl: config.publicBaseUrl,
+      logger,
+    });
     app.#impersonationEnd = ImpersonationEndService.create({
       sessions: repositories.sessions,
       memberships: dependencies.organizations,
@@ -865,6 +891,11 @@ export class AuthModule implements AuthApiContract {
               claimAddressProof: async (input) => app.requireSignUp().claimAddressProof(input),
             },
             passkeySignUpEligibility: app.#signUpEnrollment,
+            passkeyStepUp: {
+              assertRecentSignIn: (input) => app.assertRecentSignIn(input),
+              findPasskeys: (input) => passkeyChangeNotices.findPasskeys(input),
+              notify: (input) => passkeyChangeNotices.notify(input),
+            },
             repositories,
             sharedStorage: repositories.sessionCache !== null,
             auth: app,
@@ -1756,6 +1787,8 @@ type BuildBetterAuthOptions = Readonly<{
   signUpProofs: SignUpVerification & SignUpAddressConfirmation;
   /** Whether a proven address still enrols a passkey here; the proof is not read. */
   passkeySignUpEligibility: PasskeySignUpEligibility;
+  /** The fresh sign-in a signed-in passkey change needs, and the owner's notice after it. */
+  passkeyStepUp: PasskeyStepUp;
   /** Where an address signs in, or `null` where this process composed no
    *  routing directory - then no connection governs a credential sign-in. */
   signInRouting:
@@ -1906,6 +1939,7 @@ async function buildBetterAuth(options: BuildBetterAuthOptions): Promise<BetterA
     },
     signUpPolicy: options.signUpPolicy,
     passkeySignUpEligibility: options.passkeySignUpEligibility,
+    passkeyStepUp: options.passkeyStepUp,
     credentialGuard: CredentialSessionGuard.create(
       CredentialSignInPolicyService.create({
         routing: signInRouting === null ? null : { route: signInRouting },
