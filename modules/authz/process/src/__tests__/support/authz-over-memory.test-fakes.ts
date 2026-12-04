@@ -49,7 +49,11 @@ export function authzOverMemory(): AuthzOverMemory {
     channels: MemoryAuthzChannels.create(),
     repositories: memoryAuthzRepositoriesOver({ memory }),
   });
+  return { authz, ...seatingOver({ memory }) };
+}
 
+/** The rows a suite seeds into the store authz reads, each parent created on first mention. */
+function seatingOver({ memory }: { memory: AuthzMemoryStore }): Omit<AuthzOverMemory, "authz"> {
   const placeOrganization = (organizationId: string) => {
     if (!memory.organizations.has(organizationId)) {
       memory.organizations.set(organizationId, { name: organizationId, createdAt: nowInstant() });
@@ -68,7 +72,6 @@ export function authzOverMemory(): AuthzOverMemory {
   };
 
   return {
-    authz,
     placeTeam,
     placeProject: ({ projectId, teamId, organizationId }) => {
       placeTeam({ teamId, organizationId });
@@ -91,31 +94,42 @@ export function authzOverMemory(): AuthzOverMemory {
         createdAt: nowInstant(),
       });
     },
-    bindRole: ({ organizationId, userId, roleKey, scope }) => {
-      const at = nowInstant();
-      memory.grants.push({
-        id: `grant_seeded_${memory.grants.length + 1}`,
-        organizationId,
-        principalType: "USER",
-        principalId: userId,
-        roleKey,
-        legacyRole: null,
-        source: "test",
-        scopeType: scope.type,
-        scopeId: scope.id,
-        token: null,
-        permission: null,
-        resourceKind: null,
-        projectId: null,
-        createdByUserId: null,
-        expiresAt: null,
-        maxViews: null,
-        occurredAt: at,
-        createdAt: at,
-        revokedAt: null,
-        revokedReason: null,
-        updatedAt: at,
-      });
+    bindRole: (input) => {
+      memory.grants.push(seededGrant({ id: `grant_seeded_${memory.grants.length + 1}`, ...input }));
     },
+  };
+}
+
+/** A live role grant to a person at a scope, as the grant projection writes the row. */
+function seededGrant({
+  id,
+  organizationId,
+  userId,
+  roleKey,
+  scope,
+}: Parameters<AuthzOverMemory["bindRole"]>[0] & { id: string }): AuthzMemoryGrantRow {
+  const at = nowInstant();
+  return {
+    id,
+    organizationId,
+    principalType: "USER",
+    principalId: userId,
+    roleKey,
+    legacyRole: null,
+    source: "test",
+    scopeType: scope.type,
+    scopeId: scope.id,
+    token: null,
+    permission: null,
+    resourceKind: null,
+    projectId: null,
+    createdByUserId: null,
+    expiresAt: null,
+    maxViews: null,
+    occurredAt: at,
+    createdAt: at,
+    revokedAt: null,
+    revokedReason: null,
+    updatedAt: at,
   };
 }

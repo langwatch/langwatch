@@ -51,25 +51,9 @@ const PROJECT_ORGANIZATION: Record<string, string> = {
   project_1: "org_acme",
 };
 
-export function mounted({
-  credential = "browser",
-  actor,
-  scope = null,
-  confirmations,
-}: {
-  credential?: DoorCredential;
-  actor: Actor | null;
-  scope?: RestCaller["scope"];
-  confirmations: Confirmations;
-}) {
-  const ran: string[] = [];
-  const app: ThingsApi = {
-    run: async () => (ran.push("run"), { ok: true }),
-    mintKey: async () => (ran.push("mintKey"), { ok: true }),
-    deliver: async () => (ran.push("deliver"), { ok: true }),
-    notify: async () => (ran.push("notify"), { ok: true }),
-  };
-  const assertEmailConfirmed = vi.fn(async ({ userId, projectId, organizationId }: EmailCheck) => {
+/** auth's email check answering from who is confirmed: the person, else the key's organization. */
+function emailCheckFrom({ confirmations }: { confirmations: Confirmations }) {
+  return async ({ userId, projectId, organizationId }: EmailCheck): Promise<void> => {
     if (userId !== null && confirmations.people.has(userId)) return;
     const organization = projectId
       ? PROJECT_ORGANIZATION[projectId]
@@ -78,24 +62,12 @@ export function mounted({
       if (confirmations.organizationsWithAConfirmedMember.has(organization)) return;
     }
     throw new EmailConfirmationRequired();
-  });
-  const authorize: Authorize = {
-    ...authorizeDefaults,
-    getDecision: async () => ({ permitted: true, organizationRole: "MEMBER" }),
-    getProjectAnyDecision: async () => ({ permitted: true, organizationRole: "MEMBER" }),
-    checkScopeLineage: async () => ({ kind: "consistent" }),
-    organizationOf: async (asked) => PROJECT_ORGANIZATION[asked.id] ?? null,
-    projectKindOf: async () => "application",
-    assertSecondFactor: async () => undefined,
-    assertEmailConfirmed,
   };
-  const caller = (): RestCaller => ({
-    actor,
-    scope,
-    ...(credential === "browser" ? { browserSession: { id: "session-1" } } : {}),
-    markUsed: () => undefined,
-  });
-  const routes = defineRestRouter(ThingsApi)
+}
+
+/** The four gated routes: one spends, one mints a credential, two send to a URL. */
+function thingsRoutes({ credential }: { credential: DoorCredential }) {
+  return defineRestRouter(ThingsApi)
     .withNamespace("things")
     .withVersion("2026-12-02")
     .withCredential(credential)
@@ -132,6 +104,44 @@ export function mounted({
     .handle(({ app: things }) => things.notify({}))
     .build()
     .router();
+}
+
+export function mounted({
+  credential = "browser",
+  actor,
+  scope = null,
+  confirmations,
+}: {
+  credential?: DoorCredential;
+  actor: Actor | null;
+  scope?: RestCaller["scope"];
+  confirmations: Confirmations;
+}) {
+  const ran: string[] = [];
+  const app: ThingsApi = {
+    run: async () => (ran.push("run"), { ok: true }),
+    mintKey: async () => (ran.push("mintKey"), { ok: true }),
+    deliver: async () => (ran.push("deliver"), { ok: true }),
+    notify: async () => (ran.push("notify"), { ok: true }),
+  };
+  const assertEmailConfirmed = vi.fn(emailCheckFrom({ confirmations }));
+  const authorize: Authorize = {
+    ...authorizeDefaults,
+    getDecision: async () => ({ permitted: true, organizationRole: "MEMBER" }),
+    getProjectAnyDecision: async () => ({ permitted: true, organizationRole: "MEMBER" }),
+    checkScopeLineage: async () => ({ kind: "consistent" }),
+    organizationOf: async (asked) => PROJECT_ORGANIZATION[asked.id] ?? null,
+    projectKindOf: async () => "application",
+    assertSecondFactor: async () => undefined,
+    assertEmailConfirmed,
+  };
+  const caller = (): RestCaller => ({
+    actor,
+    scope,
+    ...(credential === "browser" ? { browserSession: { id: "session-1" } } : {}),
+    markUsed: () => undefined,
+  });
+  const routes = thingsRoutes({ credential });
   const server = createRestRuntime({
     identity: {
       authenticate: async () => caller(),

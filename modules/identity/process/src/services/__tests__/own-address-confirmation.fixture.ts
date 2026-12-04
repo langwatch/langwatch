@@ -109,26 +109,28 @@ export const passkey = fact({
   identifierHash: "hmac:passkey",
 });
 
-export function harness({
-  held,
-  others = [],
-  accountAddress = { email: "sam@acme.com", confirmed: false },
-  latched = true,
-  pinned = false,
-  lastLoginAtMs = T0 - 60 * MINUTE_MS,
-}: {
+/** What the legacy rows and identity's heads hold when a suite starts. */
+interface LegacyState {
   held: IdentifierFact[];
-  others?: IdentifierFact[];
-  accountAddress?: { email: string; confirmed: boolean } | null;
+  others: IdentifierFact[];
+  accountAddress: { email: string; confirmed: boolean } | null;
   /** Whether identity has taken this person's history on (the backfill's latch). */
-  latched?: boolean;
+  latched: boolean;
   /** An operator held the person back from identity's sign-in. */
-  pinned?: boolean;
-  lastLoginAtMs?: number | null;
-}) {
-  let nowMs = T0;
+  pinned: boolean;
+  lastLoginAtMs: number | null;
+}
+
+/** The legacy rows the backfill reads (an account with a password) and the person's heads. */
+function seedLegacyState({
+  held,
+  others,
+  accountAddress,
+  latched,
+  pinned,
+  lastLoginAtMs,
+}: LegacyState) {
   const store = MemoryIdentityStore.create();
-  // The legacy rows the backfill reads: an account with a password.
   store.users.set(USER, {
     id: USER,
     email: accountAddress?.email ?? null,
@@ -153,6 +155,50 @@ export function harness({
       identifiers: Object.fromEntries(others.map((head) => [head.identifierId, head])),
     });
   }
+  return { store, heads };
+}
+
+/** The adoption a confirmed link asks for: the real backfill over the same store and identity. */
+function requestedAdoption({
+  store,
+  users,
+  identity,
+  latch,
+  latchCache,
+}: {
+  store: MemoryIdentityStore;
+  users: InMemoryUsers;
+  identity: IdentityService;
+  latch: MemoryIdentityLatchRepository;
+  latchCache: CachedIdentityLatchService;
+}) {
+  return IdentityRequestedAdoptionService.create({
+    backfill: IdentityBackfillService.create({
+      reads: MemoryIdentityBackfillRepository.create(store),
+      users,
+      identity,
+      secrets: IdentitySecretCarryService.create(MemoryIdentitySecretCarryRepository.create()),
+      plan: IdentityBackfillPlanService.create(CryptoIdentifierIdentityService.create()),
+      userApi: createApiFixture<Pick<UserApi, "updateEmail">>({}),
+      auditLog: createApiFixture<Pick<AuditLogApi, "record">>({}),
+    }),
+    latch,
+    latchCache,
+  });
+}
+
+/** The real identifier service, ceremony, guards and fold over the seeded state. */
+function composeIdentifiers({
+  store,
+  heads,
+  accountAddress,
+  now,
+}: {
+  store: MemoryIdentityStore;
+  heads: InMemoryHeads;
+  accountAddress: LegacyState["accountAddress"];
+  now: () => number;
+}) {
   const ledger = new FoldingLedger(heads, store);
   const users = new InMemoryUsers();
   const identity = IdentityService.create(
@@ -170,27 +216,15 @@ export function harness({
     repository: latch,
     ttlMs: IDENTITY_LATCH_CACHE_TTL_MS,
     maxUsers: 10,
-    now: () => nowMs,
+    now,
   });
   const isLatched = latchCache.gate();
-  const adoption = IdentityRequestedAdoptionService.create({
-    backfill: IdentityBackfillService.create({
-      reads: MemoryIdentityBackfillRepository.create(store),
-      users,
-      identity,
-      secrets: IdentitySecretCarryService.create(MemoryIdentitySecretCarryRepository.create()),
-      plan: IdentityBackfillPlanService.create(CryptoIdentifierIdentityService.create()),
-      userApi: createApiFixture<Pick<UserApi, "updateEmail">>({}),
-      auditLog: createApiFixture<Pick<AuditLogApi, "record">>({}),
-    }),
-    latch,
-    latchCache,
-  });
+  const adoption = requestedAdoption({ store, users, identity, latch, latchCache });
   const ceremony = VerificationCeremonyService.create({
     store: records,
     heads,
     identity,
-    deps: { isLatched, now: () => nowMs },
+    deps: { isLatched, now },
   });
   const mail = MemoryAddressConfirmationMailChannel.create();
   const service = AccountIdentifiersService.create({
@@ -204,7 +238,28 @@ export function harness({
     hasMailDelivery: async () => true,
     isLatched,
     adoption,
-    now: () => nowMs,
+    now,
+  });
+  return { service, ceremony, latch, ledger, mail, records };
+}
+
+export function harness({
+  held,
+  others = [],
+  accountAddress = { email: "sam@acme.com", confirmed: false },
+  latched = true,
+  pinned = false,
+  lastLoginAtMs = T0 - 60 * MINUTE_MS,
+}: Pick<LegacyState, "held"> & Partial<LegacyState>) {
+  let nowMs = T0;
+  const now = () => nowMs;
+  const legacy = { held, others, accountAddress, latched, pinned, lastLoginAtMs };
+  const { store, heads } = seedLegacyState(legacy);
+  const { service, ceremony, latch, ledger, mail, records } = composeIdentifiers({
+    store,
+    heads,
+    accountAddress,
+    now,
   });
 
   const ask = ({ userId = USER, email = "sam@acme.com" } = {}) =>
@@ -229,5 +284,5 @@ export function harness({
 
   const takenOn = () => latch.isFinalized({ userId: USER });
 
-  return { ask, open, mail, records, ledger, identifiersOf, advance, takenOn, now: () => nowMs };
+  return { ask, open, mail, records, ledger, identifiersOf, advance, takenOn, now };
 }

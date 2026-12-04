@@ -8,6 +8,7 @@
 import { randomUUID } from "node:crypto";
 
 import { passkey as passkeyPlugin } from "@better-auth/passkey";
+import type { AuthApi } from "@langwatch/auth-contract";
 import { NO_SESSION_CLAIMS, type SsoMigrationCallbackApi } from "@langwatch/identity-contract";
 import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import { usersOverMemory } from "@langwatch/user-process/testing";
@@ -30,6 +31,7 @@ import {
 
 const BASE_URL = "https://app.langwatch.test";
 const PASSWORD = "a-password-set-before-the-proof";
+const NEW_PASSWORD = "the-password-the-owner-reset-to";
 
 /** The guard every credential ceremony passes, with no connection governing any address. */
 const guard = () =>
@@ -41,11 +43,27 @@ const guard = () =>
     }),
   );
 
+type Overtaking = "adoption" | "reset";
+
 /** A stranger's password on an unconfirmed address, signing in on the real transport. */
-async function passwordSignIn({ adoptionLands }: { adoptionLands: boolean }) {
+async function passwordSignIn({
+  overtakenBy,
+  resetFirst = false,
+  password = PASSWORD,
+}: {
+  overtakenBy?: Overtaking;
+  resetFirst?: boolean;
+  password?: string;
+}) {
+  const userModule = usersOverMemory();
+  const email = `stranger-${randomUUID()}@company.test`;
+  const { id: userId } = await userModule.users.registerCredentialAccount({
+    name: "Stranger",
+    email,
+    password: PASSWORD,
+    addressConfirmed: false,
+  });
   const memory = MemoryAuthDatabase.create();
-  const userId = `user-${randomUUID()}`;
-  const email = `${userId}@company.test`;
   memory.db.User.push({
     id: userId,
     name: "Stranger",
@@ -67,6 +85,10 @@ async function passwordSignIn({ adoptionLands }: { adoptionLands: boolean }) {
     updatedAt: new Date(),
   });
   const sessions = browserSessionsOver({ memory });
+  // Its own client address: the reset door meters requests per address and client.
+  const client = `10.1.${Math.floor(Math.random() * 250)}.${Math.floor(Math.random() * 250)}`;
+  const sent: { token: string }[] = [];
+  const resets: unknown[] = [];
 
   /** user's delete on the shared Account table, then auth's final revocation, as adoption runs. */
   const adoption = async () => {
@@ -79,30 +101,59 @@ async function passwordSignIn({ adoptionLands }: { adoptionLands: boolean }) {
     {
       storage: memoryAdapter(memory.db),
       database: MemoryBetterAuthHooksRepository.create({ memory }),
-      users: usersOverMemory().users,
+      users: userModule.users,
+      auth: createApiFixture<Pick<AuthApi, "revokeAllBrowserSessions">>({
+        revokeAllBrowserSessions: (input) => sessions.revokeAllBrowserSessions(input),
+      }) as AuthApi,
+      sendResetPassword: async (mail) => {
+        sent.push(mail);
+      },
       ssoMigration: createApiFixture<SsoMigrationCallbackApi>({
         decideAccountLink: async () => ({ kind: "not_migrating" }),
         // Asked inside the session-create hook, after the guard checked and before the insert.
+        // The reset's own session passes here too; only the sign-in's is overtaken.
         authorizeAndRecordAuthentication: async () => {
-          if (adoptionLands) await adoption();
+          const landing = overtakenBy;
+          overtakenBy = undefined;
+          if (landing === "adoption") await adoption();
+          if (landing === "reset") resets.push(await reset());
           return { action: "continue" };
         },
       }),
       mintClaims: { claimsForMint: async () => NO_SESSION_CLAIMS },
     },
   );
+  const post = (path: string, body: unknown): Promise<unknown> =>
+    transport
+      .handler(
+        new Request(`${BASE_URL}/api/auth${path}`, {
+          method: "POST",
+          headers: {
+            "content-type": "application/json",
+            origin: BASE_URL,
+            "x-forwarded-for": client,
+          },
+          body: JSON.stringify(body),
+        }),
+      )
+      .catch((error: unknown) => error);
+  const owners = new Set<string>();
+  /** The owner's reset on the same transport: password replaced, sessions ended, theirs minted. */
+  const reset = async () => {
+    await post("/request-password-reset", { email });
+    const answer = await post("/reset-password", {
+      token: sent.at(-1)?.token,
+      newPassword: NEW_PASSWORD,
+    });
+    for (const row of memory.db.Session) if (row.userId === userId) owners.add(row.id);
+    return (answer as Response).status;
+  };
+  if (resetFirst) resets.push(await reset());
 
-  const answer = await transport
-    .handler(
-      new Request(`${BASE_URL}/api/auth/sign-in/email`, {
-        method: "POST",
-        headers: { "content-type": "application/json", origin: BASE_URL },
-        body: JSON.stringify({ email, password: PASSWORD }),
-      }),
-    )
-    .catch((error: unknown) => error);
+  const answer = await post("/sign-in/email", { email, password });
 
-  return { answer, sessions: memory.db.Session.filter((row) => row.userId === userId) };
+  const signedIn = memory.db.Session.filter((row) => row.userId === userId && !owners.has(row.id));
+  return { answer, resets, sessions: signedIn };
 }
 
 /** A stranger's passkey, its ceremony replayed on the plugin's path in the plugin's order. */
@@ -182,7 +233,7 @@ describe("given a stranger signing in to an unconfirmed account the owner's proo
   describe("when the adoption removes their password after the guard checked it", () => {
     /** @scenario "A sign-in an adoption overtakes keeps no session from the way in it removed" */
     it("deletes the session the password minted and refuses the sign-in", async () => {
-      const { answer, sessions } = await passwordSignIn({ adoptionLands: true });
+      const { answer, sessions } = await passwordSignIn({ overtakenBy: "adoption" });
 
       expect({ answer, sessions }).toMatchObject({
         answer: { code: "identity_sign_in_refused" },
@@ -191,10 +242,37 @@ describe("given a stranger signing in to an unconfirmed account the owner's proo
     });
 
     it("signs the password in when no adoption lands", async () => {
-      const { answer, sessions } = await passwordSignIn({ adoptionLands: false });
+      const { answer, sessions } = await passwordSignIn({});
 
       expect({ status: (answer as Response).status, sessions: sessions.length }).toEqual({
         status: 200,
+        sessions: 1,
+      });
+    });
+  });
+
+  describe("when the owner's reset replaces their password after the guard checked it", () => {
+    /** @scenario "A sign-in with the password a reset replaced keeps no session" */
+    it("deletes the session the old password minted and refuses the sign-in", async () => {
+      const { answer, resets, sessions } = await passwordSignIn({ overtakenBy: "reset" });
+
+      expect({ answer, resets, sessions }).toMatchObject({
+        answer: { code: "identity_sign_in_refused" },
+        resets: [200],
+        sessions: [],
+      });
+    });
+
+    /** @scenario "A sign-in with the password a reset replaced keeps no session" */
+    it("signs the new password in once the reset is done", async () => {
+      const { answer, resets, sessions } = await passwordSignIn({
+        resetFirst: true,
+        password: NEW_PASSWORD,
+      });
+
+      expect({ status: (answer as Response).status, resets, sessions: sessions.length }).toEqual({
+        status: 200,
+        resets: [200],
         sessions: 1,
       });
     });

@@ -54,7 +54,8 @@
    newcomer keeps the session its sign-in minted. A failed ending or adoption commits nothing
    and fails the reset or admits nobody, so the next try starts over; an arrival for an account
    that holds another address admits nobody. A session minted from a password or passkey an
-   adoption removed between the session guard's check and the insert is deleted and refused.
+   adoption removed between the session guard's check and the insert is deleted and refused, and
+   so is one minted from a password a reset replaced after the sign-in checked it.
    Whoever made the account before the proof keeps no password, passkey or provider link. A
    confirmed account keeps all.
 7. **A way out for someone already signed in:** a mailed link that confirms in place. It does
@@ -151,6 +152,8 @@ None. `User.emailVerified` already exists.
 
 ## Revisions
 
+- v9 (2026-12-04): decision 6: a session minted from a password a reset replaced after the
+  sign-in checked it is deleted at insert, through a second factor too. Captain: Sergio Esteban.
 - v8 (2026-12-04): decision 6: an SSO arrival ends sessions before it adopts (asking user what the
   adoption would drop), refuses an account no longer holding the address, and a session minted
   from a way in an adoption removed after the guard checked it is deleted at insert; the

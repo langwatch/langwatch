@@ -143,6 +143,16 @@ Feature: An address is confirmed by a mailbox or a directory, and a signed-in pe
       Then it is deleted and the sign-in is refused
       And a sign-in no adoption overtakes keeps its session
 
+    # EC-29. A reset ends only the sessions it finds and keeps the account's password row, so a
+    # sign-in that checked the replaced password before the reset could write its session after.
+    @integration
+    Scenario: A sign-in with the password a reset replaced keeps no session
+      Given a person signing in with a password, alone or through its second factor
+      And a password reset replaces that password after the sign-in checked it and before its session is written
+      When the session is written
+      Then it is deleted and the sign-in is refused
+      And a sign-in with the password the reset set keeps its session
+
     # EC-25. The connection's domain proof vouching for an unconfirmed account used to confirm it in
     # the sign-in's own commit, before the arrival looked, so nothing set before the proof was removed.
     @unit

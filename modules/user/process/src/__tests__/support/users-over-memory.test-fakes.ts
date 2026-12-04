@@ -71,51 +71,52 @@ export function usersOverMemory(): UsersOverMemory {
     },
   });
   users.connectLifecycle(acceptingLifecycle);
+  return { users, signInMethods: signInMethodsOver({ database }) };
+}
+
+/** Better Auth's own writes beside user's rows, on the same memory database user reads. */
+function signInMethodsOver({ database }: { database: MemoryUserDatabase }): SeededSignInMethods {
   let seeded = 0;
   const nextId = (prefix: string) => `${prefix}_seeded_${(seeded += 1)}`;
-
   return {
-    users,
-    signInMethods: {
-      addPasskey: ({ userId }) => database.writePasskey({ id: nextId("passkey"), userId }),
-      linkProvider: ({ userId, provider, providerAccountId = nextId(provider) }) => {
-        database.writeAccount({
-          id: nextId("account"),
-          userId,
-          type: "oauth",
-          provider,
-          issuer: provider,
-          providerAccountId,
-          password: null,
-        });
-        return { provider, providerAccountId };
-      },
-      passkeyCount: ({ userId }) => database.passkeyCount(userId),
-      enrolTwoFactor: ({ userId }) => {
-        const [row] = database.usersById([userId]);
-        if (row) database.writeUser({ ...row, twoFactorEnabled: true });
-        database.writeTwoFactor({ id: nextId("two-factor"), userId });
-      },
-      twoFactorCount: ({ userId }) => database.twoFactorCount(userId),
-      signUpWrittenByBetterAuth: ({ id, name, email }) =>
-        database.writeUser({
-          id,
-          name,
-          email,
-          emailVerified: false,
-          image: null,
-          pendingSsoSetup: false,
-          createdAt: nowInstant(),
-          updatedAt: nowInstant(),
-          lastLoginAt: null,
-          deactivatedAt: null,
-          lastHomePath: null,
-          tracesExplorerTourDismissedAt: null,
-          passkeyNudgeDismissedAt: null,
-          twoFactorEnabled: false,
-          joinOfferDismissedDomains: [],
-          notificationPreferences: {},
-        }),
+    addPasskey: ({ userId }) => database.writePasskey({ id: nextId("passkey"), userId }),
+    linkProvider: ({ userId, provider, providerAccountId = nextId(provider) }) => {
+      database.writeAccount({
+        id: nextId("account"),
+        userId,
+        type: "oauth",
+        provider,
+        issuer: provider,
+        providerAccountId,
+        password: null,
+      });
+      return { provider, providerAccountId };
     },
+    passkeyCount: ({ userId }) => database.passkeyCount(userId),
+    enrolTwoFactor: ({ userId }) => {
+      const [row] = database.usersById([userId]);
+      if (row) database.writeUser({ ...row, twoFactorEnabled: true });
+      database.writeTwoFactor({ id: nextId("two-factor"), userId });
+    },
+    twoFactorCount: ({ userId }) => database.twoFactorCount(userId),
+    signUpWrittenByBetterAuth: ({ id, name, email }) =>
+      database.writeUser({
+        id,
+        name,
+        email,
+        emailVerified: false,
+        image: null,
+        pendingSsoSetup: false,
+        createdAt: nowInstant(),
+        updatedAt: nowInstant(),
+        lastLoginAt: null,
+        deactivatedAt: null,
+        lastHomePath: null,
+        tracesExplorerTourDismissedAt: null,
+        passkeyNudgeDismissedAt: null,
+        twoFactorEnabled: false,
+        joinOfferDismissedDomains: [],
+        notificationPreferences: {},
+      }),
   };
 }

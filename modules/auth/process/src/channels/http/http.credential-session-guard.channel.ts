@@ -1,3 +1,5 @@
+import { createHash } from "node:crypto";
+
 import { type Instant, nowInstant, toDate } from "@langwatch/time";
 import type { GenericEndpointContext } from "better-auth";
 import { APIError } from "better-auth/api";
@@ -9,11 +11,14 @@ export interface CredentialSignInPolicy {
 }
 
 const addressSchema = z.object({ email: z.string().min(1) });
+const passwordProofSchema = z.object({ password: z.string().min(1) });
 const ceremonySchema = z.object({
   challengeId: z.string().min(1),
   userId: z.string().min(1),
   email: z.string().min(1),
   expiresAtMs: z.number().int(),
+  /** The stored hash the sign-in's password verified against, so a replaced one is told apart. */
+  passwordFingerprint: z.string().min(1),
 });
 const TWO_FACTOR_PATHS = new Set([
   "/two-factor/verify-totp",
@@ -32,16 +37,25 @@ const PASSKEY_SIGN_IN_PATH = "/passkey/verify-authentication";
 /** Paths whose session a password minted, alone or through its second factor. */
 const PASSWORD_PATHS = new Set(["/sign-in/email", ...TWO_FACTOR_PATHS]);
 const passkeyProofSchema = z.object({ response: z.object({ id: z.string().min(1) }) });
+const fingerprint = (hash: string): string => createHash("sha256").update(hash).digest("base64url");
+const passwordRefusal = (): APIError =>
+  APIError.from("UNAUTHORIZED", {
+    code: "INVALID_EMAIL_OR_PASSWORD",
+    message: "Invalid email or password",
+  });
 
 /**
- * Checks the verified password's user against the route its address takes,
- * retaining that proved address through a second factor
- * (specs/identity/sso-credential-enforcement.feature).
+ * Checks the verified password's user against the route its address takes, retaining that
+ * proved address through a second factor (specs/identity/sso-credential-enforcement.feature),
+ * then, once the session is written, that its way in still holds (email-confirmation.feature).
  */
 export class CredentialSessionGuard {
   static create(policy: CredentialSignInPolicy): CredentialSessionGuard {
     return new CredentialSessionGuard(policy);
   }
+
+  /** The password a second factor's ceremony fingerprinted, until its session is rechecked. */
+  private readonly ceremonyPasswords = new WeakMap<GenericEndpointContext, string>();
 
   private constructor(private readonly policy: CredentialSignInPolicy) {}
 
@@ -80,13 +94,14 @@ export class CredentialSessionGuard {
     ) {
       throw this.refusal();
     }
+    this.ceremonyPasswords.set(context, ceremony.passwordFingerprint);
     await this.authorize({ userId, email: ceremony.email });
   }
 
   /**
-   * ADR-220 decision 6: an adoption landing between the check above and the insert removes the
-   * way in and ends only the sessions it finds. So once inserted, a session minted from a
-   * password or passkey that is gone is deleted and refused with the code a later try would get.
+   * ADR-220 decision 6: an adoption or a reset landing between the proof and the insert ends only
+   * the sessions it finds. So once inserted, a session minted from a passkey that is gone or a
+   * password the account no longer holds is deleted and refused with the code a later try gets.
    */
   async afterSessionCreate({
     session,
@@ -125,20 +140,50 @@ export class CredentialSessionGuard {
       });
     }
     if (!context.path || !PASSWORD_PATHS.has(context.path)) return null;
+    if (!TWO_FACTOR_PATHS.has(context.path)) {
+      return (await this.provedPasswordHash({ userId, context })) ? null : passwordRefusal();
+    }
     // Enrolling a second factor rotates a session that was already authenticated.
-    const rotatedFor = context.context.session?.user.id;
-    if (TWO_FACTOR_PATHS.has(context.path) && rotatedFor === userId) return null;
-    const accounts = await context.context.internalAdapter.findAccounts(userId);
-    if (accounts.some((account) => account.providerId === "credential")) return null;
-    return APIError.from("UNAUTHORIZED", {
-      code: "INVALID_EMAIL_OR_PASSWORD",
-      message: "Invalid email or password",
+    if (context.context.session?.user.id === userId) return null;
+    const proved = this.ceremonyPasswords.get(context);
+    this.ceremonyPasswords.delete(context);
+    const held = await this.heldPasswordHash({ userId, context });
+    return proved && held && fingerprint(held) === proved ? null : passwordRefusal();
+  }
+
+  /** The stored hash the request's password verifies against now; null once it is replaced. */
+  private async provedPasswordHash({
+    userId,
+    context,
+  }: {
+    userId: string;
+    context: GenericEndpointContext;
+  }): Promise<string | null> {
+    const proof = passwordProofSchema.safeParse(context.body);
+    const held = proof.success ? await this.heldPasswordHash({ userId, context }) : null;
+    if (!proof.success || !held) return null;
+    const verified = await context.context.password.verify({
+      hash: held,
+      password: proof.data.password,
     });
+    return verified ? held : null;
+  }
+
+  private async heldPasswordHash({
+    userId,
+    context,
+  }: {
+    userId: string;
+    context: GenericEndpointContext;
+  }): Promise<string | null> {
+    const accounts = await context.context.internalAdapter.findAccounts(userId);
+    return accounts.find((account) => account.providerId === "credential")?.password ?? null;
   }
 
   /** Better Auth creates this challenge only after checking the password; its
-   *  signed cookie names the companion, consumed before the final session, so
-   *  a submitted address cannot replace the proved one. */
+   *  signed cookie names the companion, consumed before the final session, so a
+   *  submitted address cannot replace the proved one. The password is checked
+   *  again here, so the companion fingerprints the hash it holds now. */
   async beforeVerificationCreate({
     verification,
     context,
@@ -155,11 +200,14 @@ export class CredentialSessionGuard {
     }
 
     const { email } = addressSchema.parse(context.body);
+    const proved = await this.provedPasswordHash({ userId: verification.value, context });
+    if (!proved) throw passwordRefusal();
     const ceremony = ceremonySchema.parse({
       challengeId: verification.identifier,
       userId: verification.value,
       email,
       expiresAtMs: verification.expiresAt.epochMilliseconds,
+      passwordFingerprint: fingerprint(proved),
     });
     await context.context.internalAdapter.createVerificationValue({
       identifier: ceremonyIdentifier(ceremony.challengeId),
