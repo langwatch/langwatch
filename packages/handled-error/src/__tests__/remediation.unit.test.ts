@@ -55,6 +55,14 @@ describe("error remediation registry", () => {
       expect(tips.some((tip) => /retrying will not help/i.test(tip))).toBe(false);
       expect(tips.some((tip) => tip.includes("try again"))).toBe(true);
     });
+
+    it("sends the lasting cases, not set up or a key map conflict, to an administrator", () => {
+      const tips = remediation("lwql_unavailable").tips ?? [];
+      const lasting = tips.find((tip) => tip.includes("administrator"));
+
+      expect(lasting).toContain("not be set up");
+      expect(lasting).toContain("key map");
+    });
   });
 
   it("has no duplicate codes", () => {

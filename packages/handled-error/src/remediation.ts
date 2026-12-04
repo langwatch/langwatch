@@ -378,13 +378,14 @@ const registry = {
     ],
   },
   lwql_unavailable: {
-    // Covers a lasting "not set up" and a transient pushed key map or own
-    // ClickHouse; the thrown message says which. Each tip repeats a sentence of
-    // the presentation description, so the app does not show it twice.
+    // Three meanings: a transient pushed key map or own ClickHouse; a lasting
+    // "not set up"; a lasting key map problem (a conflict) an operator must fix.
+    // The thrown message says which. Each tip repeats the presentation
+    // description verbatim, so the app does not show it twice.
     tips: [
       "If your organisation uses its own ClickHouse, its key map may still be filling in or the server may not be answering",
       "This usually clears within a few minutes, so try again shortly",
-      "If it keeps happening, it may not be set up here; ask your workspace administrator or contact support",
+      "If it keeps happening, it may not be set up here, or your organisation's key map may need a fix only an administrator can make; ask your workspace administrator or contact support",
     ],
   },
   lwql_provisioning_incomplete: {
