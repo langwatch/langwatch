@@ -273,5 +273,6 @@ Feature: Model → provider routing via VK config
       And the key reaches the gateway from the control plane, from Studio and workflows, or from /go/proxy
       When a request reaches the Vertex provider
       Then the call to Google signs in with that service account key
-      And the key is checked as a service account key before dispatch
-      And only a provider with no saved key uses the deployment's own Google credentials
+      And the key is checked as a service account key before dispatch, on every route
+      And any other value, a key file path included, is refused as a bad request
+      And only a credential that carries no key on any route uses the deployment's own Google credentials

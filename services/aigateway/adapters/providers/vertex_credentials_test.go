@@ -154,27 +154,39 @@ func TestVertexKeyWithNoSavedKeyUsesTheDeploymentCredentials(t *testing.T) {
 // @scenario "Studio and workflow calls to Vertex AI use the provider's saved service account key"
 func TestDispatchChecksTheVertexKeyFromEveryRoute(t *testing.T) {
 	t.Parallel()
-	const notAServiceAccountKey = `{"type":"authorized_user","client_id":"1"}`
 	router := &BifrostRouter{endpointPolicy: newCustomerEndpointPolicy(true, false, nil)}
 	req := &domain.Request{Type: domain.RequestTypeChat, Model: "vertex_ai/gemini-2.5-flash"}
-
-	for name, cred := range map[string]domain.Credential{
-		"Studio and workflows": {
-			ProviderID: domain.ProviderVertex,
-			APIKey:     notAServiceAccountKey,
-			Extra:      map[string]string{"project_id": "acme-ai", "region": "us-central1"},
+	routes := map[string]func(key string) domain.Credential{
+		"Studio and workflows": func(key string) domain.Credential {
+			return domain.Credential{
+				ProviderID: domain.ProviderVertex,
+				APIKey:     key,
+				Extra:      map[string]string{"project_id": "acme-ai", "region": "us-central1"},
+			}
 		},
-		"go proxy": {
-			ProviderID: domain.ProviderVertex,
-			Extra:      map[string]string{"vertex_credentials": notAServiceAccountKey, "vertex_project": "acme-ai", "vertex_location": "us-central1"},
+		"go proxy": func(key string) domain.Credential {
+			return domain.Credential{
+				ProviderID: domain.ProviderVertex,
+				Extra:      map[string]string{"vertex_credentials": key, "vertex_project": "acme-ai", "vertex_location": "us-central1"},
+			}
 		},
-	} {
-		t.Run(name, func(t *testing.T) {
-			t.Parallel()
+	}
+	keys := map[string]string{
+		"authorized user": `{"type":"authorized_user","client_id":"1"}`,
+		"key file path":   "/var/secrets/google/service-account.json",
+		"JSON string":     `"service_account"`,
+		"JSON array":      `[{"type":"service_account"}]`,
+	}
 
-			_, err := router.Dispatch(t.Context(), req, cred)
-			require.Error(t, err)
-			assert.True(t, herr.IsCode(err, domain.ErrBadRequest))
-		})
+	for route, credWith := range routes {
+		for name, key := range keys {
+			t.Run(route+"/"+name, func(t *testing.T) {
+				t.Parallel()
+
+				_, err := router.Dispatch(t.Context(), req, credWith(key))
+				require.Error(t, err)
+				assert.True(t, herr.IsCode(err, domain.ErrBadRequest))
+			})
+		}
 	}
 }

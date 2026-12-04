@@ -59,6 +59,14 @@ Feature: Model Provider service
     And the service account is never sent as api_key
 
   @unit
+  Scenario: A Vertex AI provider that stores no service account sends no credentials
+    Given a project has a Vertex AI provider with a project and a location but no stored service account
+    And the deployment has its own Google credentials configured
+    When a Vertex AI model call is prepared for the project
+    Then no vertex_credentials are sent, so the call uses the deployment's own Google credentials
+    And vertex_project and vertex_location are still sent
+
+  @unit
   Scenario: An evaluator's max tokens fits the model it runs on, Vertex AI included
     Given an LLM evaluator whose max tokens is not set
     When it is prepared to run on a model served by Vertex AI

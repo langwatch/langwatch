@@ -175,13 +175,17 @@ export class ModelProviderExecutionService {
       return;
     }
 
-    // The service account JSON is stored under the registry's apiKey,
-    // GOOGLE_APPLICATION_CREDENTIALS, not a Vertex-specific key.
+    // Only a stored service account is sent: with none, the gateway uses the deployment's
+    // own Google credentials, the same rule the control plane follows.
     const definition = this.options.catalog.pickExecutionDefinition({
       provider: provider.provider,
     });
-    parameters.vertex_credentials =
-      (definition ? this.executionValue(provider, definition.apiKey) : null) ?? "invalid";
+    const storedKey = definition?.apiKey
+      ? this.storedExecutionValue(provider, definition.apiKey)
+      : null;
+    if (storedKey) {
+      parameters.vertex_credentials = storedKey;
+    }
     parameters.vertex_project = this.executionValue(provider, "VERTEXAI_PROJECT") ?? "invalid";
     parameters.vertex_location = this.executionValue(provider, "VERTEXAI_LOCATION") ?? "invalid";
   }

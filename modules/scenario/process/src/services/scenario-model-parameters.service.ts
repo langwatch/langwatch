@@ -60,8 +60,12 @@ export class ScenarioModelParametersService {
       const params = LiteLLMParamsSchema.parse(
         await this.modelProviders.prepareExecution({ projectId, model }),
       );
+      // A Vertex row with no stored service account uses the deployment's Google credentials.
       const hasCredentials = Boolean(
-        params.api_key || params.vertex_credentials || params.aws_access_key_id,
+        params.api_key ||
+        params.vertex_credentials ||
+        params.vertex_project ||
+        params.aws_access_key_id,
       );
       if (!hasCredentials || !params.model) {
         const missing = [
