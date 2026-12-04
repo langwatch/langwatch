@@ -2141,6 +2141,14 @@ here, once, by name, so both consuming templates agree.
     secretKeyRef:
       name: {{ (index .Values "langyagent").secrets.existingSecretName | default (include "langwatch.appSecretName" .) }}
       key: {{ (index .Values "langyagent").secrets.internalSecretKey | default "LANGY_INTERNAL_SECRET" }}
+{{- with (index .Values "langyagent").secrets.internalSecretPreviousKey }}
+# Also accepted on Langy's internal routes while the secret rotates.
+- name: LANGY_INTERNAL_SECRET_PREVIOUS
+  valueFrom:
+    secretKeyRef:
+      name: {{ (index $.Values "langyagent").secrets.existingSecretName | default (include "langwatch.appSecretName" $) }}
+      key: {{ . }}
+{{- end }}
 {{- include "langwatch.langyCallbackUrlEnv" . | nindent 0 }}
 {{- end }}
 {{- /* Strict PII analysis goes to this model; unset, it stays on Presidio.

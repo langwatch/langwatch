@@ -2565,9 +2565,11 @@ langyagent:
 
   ## @param langyagent.secrets.existingSecretName [string, default: the app Secret] Secret carrying LANGY_INTERNAL_SECRET, shared by the app, the workers, and the agent pod. Defaults to this chart's own app Secret, which materialises the key for you (generated when autogen.enabled, supplied by you otherwise — add LANGY_INTERNAL_SECRET to your existing Secret in that case). Point it elsewhere only if the value is managed by external-secrets or terraform.
   ## @param langyagent.secrets.internalSecretKey [string, default: LANGY_INTERNAL_SECRET] Key inside that Secret holding the shared value.
+  ## @param langyagent.secrets.internalSecretPreviousKey [string, default: ""] Key inside that Secret holding the previous value while the secret rotates. The app, the workers and the agent accept both. Empty accepts only the current value.
   secrets:
     existingSecretName: langwatch-app-secrets
     internalSecretKey: LANGY_INTERNAL_SECRET
+    internalSecretPreviousKey: ""
 
   # Watch Langy work with LangWatch itself. Point the mirror at one of your own
   # projects and every Langy turn lands there as a trace: the model calls it
