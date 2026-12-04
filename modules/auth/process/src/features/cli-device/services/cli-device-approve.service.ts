@@ -12,6 +12,7 @@ import {
 import { ImpersonationCannotMintCredentialError } from "@langwatch/authorization";
 import type { FeatureFlagKey, FeatureFlagTarget } from "@langwatch/feature-flag-contract";
 import { isAggregateProjectKind } from "@langwatch/project-contract";
+import { nowInstant } from "@langwatch/time";
 
 import {
   expired,
@@ -26,6 +27,54 @@ import type { CliDeviceKeysService } from "./cli-device-keys.service.ts";
 import type { CliDeviceLoginService } from "./cli-device-login.service.ts";
 import { logout } from "./cli-device-logout.service.ts";
 import { type CliDeviceCodeRecord } from "./cli-device-session.service.ts";
+
+/**
+ * Tells the approver a device was signed in, with where its request came from and what it
+ * reaches. Not awaited: the approval answers whether or not the mail goes out.
+ */
+function tellApprover({
+  flow,
+  person,
+  record,
+  reaches,
+  reachesLaterOrganizations,
+}: {
+  flow: CliDeviceFlowCollaborators;
+  person: CliBrowserSession;
+  record: CliDeviceCodeRecord;
+  reaches: readonly string[];
+  reachesLaterOrganizations: boolean;
+}): void {
+  if (!person.email) return;
+
+  void flow.noticeSignIn({
+    email: person.email,
+    client: record.client ?? null,
+    credentialType: record.credential_type ?? "device_session",
+    requester: {
+      address: record.requester_address ?? null,
+      country: record.requester_country ?? null,
+    },
+    approvedAtMs: nowInstant().epochMilliseconds,
+    reaches,
+    reachesLaterOrganizations,
+  });
+}
+
+/** An organization's name for the notice; its id when the name cannot be read. */
+function organizationNameOf({
+  flow,
+  organizationId,
+}: {
+  flow: CliDeviceFlowCollaborators;
+  organizationId: string;
+}): Promise<string> {
+  return flow
+    .directory()
+    .getOrganization(organizationId)
+    .then((organization) => organization.name)
+    .catch(() => organizationId);
+}
 
 /** The flag that gates the device-session journey. */
 const GOVERNANCE_RELEASE_FLAG: FeatureFlagKey = "release_ui_ai_governance_enabled";
@@ -200,6 +249,13 @@ async function approve({
     organizationId: organization_id,
     ...keySelection,
   });
+  tellApprover({
+    flow,
+    person,
+    record,
+    reaches: [await organizationNameOf({ flow, organizationId: organization_id })],
+    reachesLaterOrganizations: false,
+  });
 
   return answer({ ok: true, organization_id });
 }
@@ -259,6 +315,13 @@ async function approveLogin({
     plan,
     reach,
     management: record.management === true,
+  });
+  tellApprover({
+    flow,
+    person,
+    record,
+    reaches: plan.map((part) => loginOrganizationOf(part).name),
+    reachesLaterOrganizations: reach.kind === "all",
   });
 
   return answer({
@@ -379,6 +442,13 @@ async function approveProject({
       project_slug: project.slug,
       project_name: project.name,
     },
+  });
+  tellApprover({
+    flow,
+    person,
+    record,
+    reaches: [`${project.name} project in ${await organizationNameOf({ flow, organizationId })}`],
+    reachesLaterOrganizations: false,
   });
 
   return answer({

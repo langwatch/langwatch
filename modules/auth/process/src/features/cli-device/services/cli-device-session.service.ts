@@ -40,6 +40,7 @@ import {
   type CliCredentialType,
   type CliDeviceClient,
   type CliDeviceCodeRecord,
+  type CliDeviceRequester,
   type CliMintedSession,
   type CliRefreshTokenRecord,
 } from "../rules/cli-device-session.rules.ts";
@@ -55,6 +56,7 @@ import {
 } from "./cli-device-token-records.service.ts";
 
 export {
+  type CliDeviceRequester,
   DEFAULT_REFRESH_TOKEN_TTL_SECONDS,
   DEVICE_CODE_TTL_SECONDS,
   MIN_POLL_INTERVAL_SECONDS,
@@ -134,6 +136,7 @@ export class CliDeviceSessionService {
     management?: boolean | undefined;
     client?: CliDeviceClient | undefined;
     multiOrganization?: boolean | undefined;
+    requester?: CliDeviceRequester | undefined;
   }): Promise<CliDeviceCodeRecord> {
     const now = nowInstant().epochMilliseconds;
     const record: CliDeviceCodeRecord = {
@@ -146,6 +149,8 @@ export class CliDeviceSessionService {
       ...(input.management ? { management: true } : {}),
       ...(input.client ? { client: input.client } : {}),
       ...(input.multiOrganization ? { multi_organization: true } : {}),
+      ...(input.requester?.address ? { requester_address: input.requester.address } : {}),
+      ...(input.requester?.country ? { requester_country: input.requester.country } : {}),
     };
     await this.store.set({
       key: deviceCodeKey(record.device_code),

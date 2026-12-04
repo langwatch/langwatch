@@ -49,7 +49,8 @@ What happens:
 
 1. Your terminal prints a one-time device code and a URL.
 2. Your browser opens. You sign in via your company SSO (or email + password if your org runs the open-core flow).
-3. The CLI exchanges the device code for a [Personal Virtual Key](/ai-gateway/governance/personal-keys), persists it at `~/.langwatch/config.json` (mode `0600`), and prints `signed in`.
+3. The approval page shows the address, country and time the code was requested from. Check that they match your machine, confirm the code and approve. LangWatch then emails you that a device was signed in, with a link to sign it out.
+4. The CLI exchanges the device code for a [Personal Virtual Key](/ai-gateway/governance/personal-keys), persists it at `~/.langwatch/config.json` (mode `0600`), and prints `signed in`.
 
 The Personal VK is bound to your identity via JWT claims (`organization_id`, `principal_id`, `personal: true`). Every request the gateway sees from this key is attributed to **you**: your monthly budget, your audit trail, your usage chart.
 

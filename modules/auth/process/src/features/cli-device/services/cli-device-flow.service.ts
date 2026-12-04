@@ -31,6 +31,7 @@ import { CliDeviceRotationService } from "./cli-device-rotation.service.ts";
 import {
   DEVICE_CODE_TTL_SECONDS,
   MIN_POLL_INTERVAL_SECONDS,
+  type CliDeviceRequester,
   type CliDeviceSessionService,
   type CliMintedSession,
 } from "./cli-device-session.service.ts";
@@ -67,7 +68,21 @@ export type CliDeviceCodeLookup = Readonly<{
   headers: Headers;
 }>;
 
-export type { CliDeviceFlowAnswer };
+export type { CliDeviceFlowAnswer, CliDeviceRequester };
+
+/**
+ * One approved sign-in, told to the person who approved it: the app the request said it was,
+ * where the request came from, and what the approval reaches, one readable line each.
+ */
+export type CliSignInNotice = Readonly<{
+  email: string;
+  client: "laze" | null;
+  credentialType: "device_session" | "project_api_key";
+  requester: CliDeviceRequester;
+  approvedAtMs: number;
+  reaches: readonly string[];
+  reachesLaterOrganizations: boolean;
+}>;
 
 /** What the device grant runs on. */
 export interface CliDeviceFlowCollaborators {
@@ -111,6 +126,11 @@ export interface CliDeviceFlowCollaborators {
   featureFlags: () => Pick<FeatureFlagApi, "isEnabled">;
   /** The deployment's public origin, or none. */
   publicBaseUrl: () => string | undefined;
+  /**
+   * Mails the approver that a device was signed in. Never throws: a mail that fails is the
+   * wiring's to report, and an approval never fails because its notice did not send.
+   */
+  noticeSignIn: (notice: CliSignInNotice) => Promise<void>;
 }
 
 /** The device grant's operations, each one route of `/api/auth/cli`, over its collaborators. */
@@ -141,8 +161,14 @@ export class CliDeviceFlowService {
     return new CliDeviceFlowService(collaborators);
   }
 
-  startDeviceCode({ raw }: { raw: string }): Promise<CliDeviceFlowAnswer> {
-    return startDeviceFlow({ flow: this.#flow, raw });
+  startDeviceCode({
+    raw,
+    requester,
+  }: {
+    raw: string;
+    requester: CliDeviceRequester;
+  }): Promise<CliDeviceFlowAnswer> {
+    return startDeviceFlow({ flow: this.#flow, raw, requester });
   }
 
   exchangeDeviceCode(input: { raw: string }): Promise<CliDeviceFlowAnswer> {
@@ -206,9 +232,11 @@ function verificationUriOf(flow: CliDeviceFlowCollaborators): string {
 async function startDeviceFlow({
   flow,
   raw,
+  requester,
 }: {
   flow: CliDeviceFlowCollaborators;
   raw: string;
+  requester: CliDeviceRequester;
 }): Promise<CliDeviceFlowAnswer> {
   const parsed = deviceCodeRequestSchema.safeParse(posted(raw));
 
@@ -230,6 +258,7 @@ async function startDeviceFlow({
     client: parsed.data.client,
     multiOrganization:
       parsed.data.multi_organization && parsed.data.credential_type === "device_session",
+    requester,
   });
   const verificationUri = verificationUriOf(flow);
 
@@ -290,6 +319,9 @@ async function lookupDeviceFlow({
     client: record.client ?? null,
     // A CLI that keeps one key per organization: the page offers every organization (ADR-212).
     multi_organization: record.multi_organization === true,
+    // Where the request came from, so the person can tell a code someone else started.
+    requester_address: record.requester_address ?? null,
+    requester_country: record.requester_country ?? null,
   });
 }
 

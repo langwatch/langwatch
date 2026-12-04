@@ -9,7 +9,12 @@ import {
   type ApiKey,
   type CliKeySelection,
 } from "@langwatch/api-key-contract";
-import { createRestRuntime } from "@langwatch/api/rest";
+import {
+  bindMiddlewareContext,
+  callerAddressContext,
+  callerCountryContext,
+  createRestRuntime,
+} from "@langwatch/api/rest";
 import { cliRefreshTokenKey } from "@langwatch/auth-contract";
 import { OrganizationSuspendedError } from "@langwatch/authz-contract";
 import { OrganizationNotFoundError } from "@langwatch/organization-contract";
@@ -26,6 +31,7 @@ import {
   CliDeviceFlowService,
   type CliDeviceFlowCollaborators,
   type CliLoginAuditEntry,
+  type CliSignInNotice,
 } from "../../features/cli-device/services/cli-device-flow.service.ts";
 import { CliDeviceSessionService } from "../../features/cli-device/services/cli-device-session.service.ts";
 import { MemoryCliDeviceSessionRepository } from "../../repositories/memory/memory.cli-device-session.repository.ts";
@@ -128,6 +134,7 @@ function loginWorld() {
     maxSessionDays: new Map<string, number>(),
     keys: new Map<string, HeldKey>(),
     audits: [] as CliLoginAuditEntry[],
+    notices: [] as CliSignInNotice[],
   };
   const projects = [SUPPORT_AGENT, CHECKOUT, BILLING, SECRET];
   const organizationOf = (id: string): Organization => {
@@ -286,6 +293,10 @@ function loginWorld() {
           ),
       }),
     publicBaseUrl: () => "https://app.test",
+    noticeSignIn: (notice) => {
+      world.notices.push(notice);
+      return Promise.resolve();
+    },
     audit: (entry) => {
       world.audits.push(entry);
       return Promise.resolve();
@@ -322,6 +333,10 @@ function mount(door: AuthCliDeviceFlowApi) {
   const hono = runtime.mount(authCliDeviceFlowRest.router(), {
     app: () => door,
     credential: "public",
+    middlewareContext: [
+      bindMiddlewareContext(callerAddressContext, () => null),
+      bindMiddlewareContext(callerCountryContext, () => null),
+    ],
     onError: (error, context) => {
       const code = Reflect.get(error as object, "code");
       const status = Reflect.get(error as object, "httpStatus");
@@ -439,6 +454,7 @@ describe("given Sam in LangWatch, his personal organization and ACME", () => {
     });
 
     /** @scenario "Approval is in each reached organization's audit log" */
+    /** @scenario approving a login for every organization says it also reaches organizations joined later */
     it("writes an approval row in each organization when he approves, then a started row naming the device", async () => {
       const world = loginWorld();
       const grant = await startGrant(world);
@@ -450,6 +466,11 @@ describe("given Sam in LangWatch, his personal organization and ACME", () => {
       });
 
       const approvals = world.audits.filter(({ action }) => action === "auth.cli_login.approved");
+      expect(world.notices).toHaveLength(1);
+      expect(world.notices[0]?.reaches.toSorted()).toEqual(
+        [ACME.name, LANGWATCH.name, PERSONAL.name].toSorted(),
+      );
+      expect(world.notices[0]?.reachesLaterOrganizations).toBe(true);
       expect(approvals.map(({ organizationId }) => organizationId).toSorted()).toEqual(
         [ACME.id, LANGWATCH.id, PERSONAL.id].toSorted(),
       );
