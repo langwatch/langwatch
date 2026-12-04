@@ -433,6 +433,10 @@ jobs:
         if: "!cancelled()"
         run: ./tests/langy-internal-secret-previous.sh
 
+      - name: "assert the previous gateway internal secret renders only when set, on app, workers and gateway"
+        if: "!cancelled()"
+        run: ./tests/gateway-internal-secret-previous.sh
+
       # Both scrape jobs discover every pod in the namespace. Which pods each
       # one keeps, and whether the workers pods carry what their job keeps on,
       # is relabeling against pod metadata: only the render shows it.
