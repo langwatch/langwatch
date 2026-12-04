@@ -258,7 +258,7 @@ Answers at `/api/image-proxy`.
 interface Query {
   url?: string;
 }
-// Response: inline, src/transport/stored-object-image-proxy.rest.ts:33
+// Response: inline, src/transport/stored-object-image-proxy.rest.ts:34
 type Response = unknown;
 ```
 

@@ -93,6 +93,7 @@ export const langyTrpcTransport: TrpcRouterDeclaration<LangyApi, typeof langyTrp
     )
 
     .procedure("createConversation")
+    .spends()
     .withMiddlewareContext(sessionPersonContext)
     .withPermission("langy:create")
     .handle(({ app, input, actor }, person) =>
@@ -100,6 +101,7 @@ export const langyTrpcTransport: TrpcRouterDeclaration<LangyApi, typeof langyTrp
     )
 
     .procedure("continueConversation")
+    .spends()
     .withMiddlewareContext(sessionPersonContext)
     .withPermission("langy:create")
     .handle(({ app, input, actor }, person) =>

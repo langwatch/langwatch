@@ -117,6 +117,8 @@ export const SKIP_REASON_WORDS: Record<InsightRunSkipReason, string> = {
   user_missing: "your account was not found",
   no_access: "you do not have access to analytics in this project",
   langy_off: "Langy is not available to you in this project",
+  organization_unconfirmed:
+    "nobody in this organization has confirmed their email address yet; confirm yours in Settings > Security",
   board_deleted: "this board could not be found",
   board_unreadable: "this board cannot be read in this project",
   board_empty: "this board had no widgets Langy can read",

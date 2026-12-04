@@ -162,6 +162,17 @@ Feature: Using ops agent access
     When the agent lists or changes members, creates an API key or reads secrets
     Then each is refused
 
+  # ADR-220: the door's email check runs before the staff gate; an ownerless staff key is judged
+  # by its organization holding a confirmed member. Bound by the door's ECD-09 for any ownerless
+  # key; a staff-key test is open (email-confirmed-gate-final handoff).
+  @unimplemented
+  Scenario: A staff key in an organization nobody has confirmed is refused a costly route
+    Given a redeemed "org:support" key on ACME approved with the spend tick
+    And no active member of ACME has confirmed their address, on an installation that sends email
+    When the agent starts a suite run
+    Then it is refused 403 with "email_confirmation_required"
+    And the refusal wrote a trail row with its status and error code
+
   @integration
   Scenario: A support key without the spend tick cannot start a run
     Given a redeemed "org:support" key on ACME approved without the spend tick

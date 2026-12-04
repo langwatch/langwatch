@@ -80,6 +80,8 @@ export const organizationTrpcTransport: TrpcRouterDeclaration<
 > = defineTrpcRouter(OrganizationApi, organizationTrpc)
   .procedure("createAndAssign")
   .withMiddlewareContext(organizationSessionPersonContext)
+  // A new tenant: onboarding founds the first one, another waits for a confirmed address (ADR-220).
+  .spends()
   .noPermission(BEFORE_MEMBERSHIP)
   .handle(async ({ app, input, actor }, person) => {
     const caller = callerOf(actor, person);

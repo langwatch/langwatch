@@ -1,10 +1,13 @@
 import type { Instant } from "@langwatch/time";
 import type {
+  AdoptByFederatedSignInInput,
   AdoptUnconfirmedAccountOutcome,
   CreateUserInput,
   CreateCredentialUserInput,
   CreatePasskeyUserInput,
   CreatedUser,
+  EmailConfirmationOutcome,
+  ProofAdoption,
   SetFirstUserPasswordInput,
   SetFirstUserPasswordResult,
   UpdateUserEmailInput,
@@ -19,6 +22,9 @@ import type {
   UserCodeAccessPreference,
   UserUsageCount,
 } from "@langwatch/user-contract";
+
+/** The link a single sign-on vouched through, which its adoption keeps. */
+export type FederatedProof = AdoptByFederatedSignInInput["vouchedBy"];
 
 /**
  * The issuer a credential account row is stored under — it travels with the
@@ -105,6 +111,24 @@ export interface UserRepository {
    * serializable transaction; refuses, changing nothing, once it is confirmed or signed into.
    */
   adoptUnconfirmed(input: { id: string }): Promise<AdoptUnconfirmedAccountOutcome>;
+  /** Confirms the address only while the row holds `email`, case aside; touches no other row. */
+  markEmailConfirmed(input: { id: string; email: string }): Promise<EmailConfirmationOutcome>;
+  /** Drops every link, passkey and two-step enrolment but the credential, then confirms, only
+   *  while unconfirmed. */
+  adoptByPasswordReset(input: { id: string; email: string }): Promise<ProofAdoption>;
+  /** Drops every account but `vouchedBy`, every passkey and two-step enrolment, then confirms,
+   *  only while unconfirmed. */
+  adoptByFederatedSignIn(input: {
+    id: string;
+    email: string;
+    vouchedBy: FederatedProof;
+  }): Promise<ProofAdoption>;
+  /** What `adoptByFederatedSignIn` would delete now (accounts, passkeys, two-step); reads only. */
+  countFederatedAdoptionDrops(input: {
+    id: string;
+    email: string;
+    vouchedBy: FederatedProof;
+  }): Promise<number>;
   findPasskeyNudgeStatus(id: string): Promise<UserPasskeyNudgeStatus>;
   setPasskeyNudgeDismissedAt(input: { id: string; dismissedAt: Instant }): Promise<void>;
   findJoinOfferDismissedDomains(id: string): Promise<string[]>;

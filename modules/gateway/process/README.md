@@ -1491,7 +1491,7 @@ type Response = z.infer<typeof gatewayEndUserSpendResponseSchema>; // ../contrac
 
 ### `gatewayA2aTargets`
 
-Contract `../contract/src/gateway-a2a-target.trpc.ts:20`, router `src/transport/gateway-a2a-target.trpc.ts:8`.
+Contract `../contract/src/gateway-a2a-target.trpc.ts:20`, router `src/transport/gateway-a2a-target.trpc.ts:12`.
 
 | Procedure                                | Kind     | Gate                                  | Input                   | Output                      |
 | ---------------------------------------- | -------- | ------------------------------------- | ----------------------- | --------------------------- |

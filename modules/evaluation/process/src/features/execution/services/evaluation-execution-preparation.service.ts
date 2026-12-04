@@ -15,6 +15,10 @@ import {
   EvaluatorSettingsService,
   type EvaluatorSettingsSource,
 } from "../../evaluators/services/evaluator-settings.service.ts";
+import {
+  type EvaluationConfirmedOrganizationService,
+  UNCONFIRMED_ORGANIZATION_SKIP_DETAILS,
+} from "./evaluation-confirmed-organization.service.ts";
 import type { ExecuteEvaluationCommandDeps } from "./evaluation-execution-intent.service.ts";
 import { EvaluationPreconditionService } from "./evaluation-precondition.service.ts";
 import type { EvaluationSettingsRecoverySwitchService } from "./evaluation-settings-recovery-switch.service.ts";
@@ -60,6 +64,7 @@ export class EvaluationExecutionPreparationService {
     traces: ExecuteEvaluationCommandDeps["traces"];
     azureSafetyCredentials: Pick<AzureSafetyCredentialsService, "resolveForTenant">;
     settingsRecovery: Pick<EvaluationSettingsRecoverySwitchService, "isDisabled">;
+    confirmedOrganization: Pick<EvaluationConfirmedOrganizationService, "allowsUnattendedSpend">;
   }): EvaluationExecutionPreparationService {
     return new EvaluationExecutionPreparationService(
       input,
@@ -74,6 +79,7 @@ export class EvaluationExecutionPreparationService {
       traces: ExecuteEvaluationCommandDeps["traces"];
       azureSafetyCredentials: Pick<AzureSafetyCredentialsService, "resolveForTenant">;
       settingsRecovery: Pick<EvaluationSettingsRecoverySwitchService, "isDisabled">;
+      confirmedOrganization: Pick<EvaluationConfirmedOrganizationService, "allowsUnattendedSpend">;
     },
     private readonly preconditions: EvaluationPreconditionService,
     private readonly settings: EvaluatorSettingsService,
@@ -99,9 +105,11 @@ export class EvaluationExecutionPreparationService {
     const resolvedVersion = resolvedVersionOf(monitor);
     const { evaluatorType, evaluatorVersion } = resolvedVersion;
     const drop = (reason: string) => ({ kind: "drop" as const, reason, resolved: resolvedVersion });
-    const azureSkip = await this.azureSkip({ data, resolved: resolvedVersion });
-    if (azureSkip) {
-      return azureSkip;
+    const skip =
+      (await this.unconfirmedSkip({ data, resolved: resolvedVersion })) ??
+      (await this.azureSkip({ data, resolved: resolvedVersion }));
+    if (skip) {
+      return skip;
     }
 
     if (!this.isSampled(data, monitor.sample)) {
@@ -184,6 +192,29 @@ export class EvaluationExecutionPreparationService {
     );
 
     return { kind: "reported-skip", details: AZURE_SAFETY_NOT_CONFIGURED_MESSAGE, resolved };
+  }
+
+  /** ADR-220: an organization with no confirmed member runs no unattended spend. */
+  private async unconfirmedSkip({
+    data,
+    resolved,
+  }: {
+    data: ExecuteEvaluationCommandData;
+    resolved: ResolvedEvaluatorVersion;
+  }): Promise<ReportedSkip | null> {
+    const projectId = data.tenantId;
+    if (await this.deps.confirmedOrganization.allowsUnattendedSpend({ projectId })) return null;
+
+    logger.info(
+      {
+        tenantId: data.tenantId,
+        evaluatorId: data.evaluatorId,
+        reason: "organization_unconfirmed",
+      },
+      "Skipping evaluation: the organization holds no confirmed member",
+    );
+
+    return { kind: "reported-skip", details: UNCONFIRMED_ORGANIZATION_SKIP_DETAILS, resolved };
   }
 
   private isSampled(data: ExecuteEvaluationCommandData, sample: number): boolean {

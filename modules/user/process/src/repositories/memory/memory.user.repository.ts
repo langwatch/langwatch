@@ -14,6 +14,8 @@ import {
   USER_KSUID_RESOURCE,
   type AdoptUnconfirmedAccountOutcome,
   type CreateUserInput,
+  type EmailConfirmationOutcome,
+  type ProofAdoption,
   type CreatedUser,
   type SetFirstUserPasswordResult,
   type UserAccountInfo,
@@ -39,6 +41,7 @@ import type {
   UserDeactivationOutcome,
   UserRepository,
   StoredProfileChange,
+  FederatedProof,
 } from "../user.repository.ts";
 import { type MemoryUserDatabase, type MemoryUserRow } from "./memory.user.database.ts";
 
@@ -210,7 +213,11 @@ export class MemoryUserRepository implements UserRepository {
     if (this.#database.usersWithEmail(input.email).length > 0) {
       throw new EmailAlreadyRegisteredError();
     }
-    const row = this.#insertUser({ name: input.name, email: input.email, emailVerified: false });
+    const row = this.#insertUser({
+      name: input.name,
+      email: input.email,
+      emailVerified: input.addressConfirmed === true,
+    });
     await this.#appendMintFacts({ row });
 
     return userProfileSchema.parse(profileOf(row));
@@ -324,6 +331,100 @@ export class MemoryUserRepository implements UserRepository {
     this.#database.writeUser({ ...row, emailVerified: true });
 
     return "adopted";
+  }
+
+  async markEmailConfirmed({
+    id,
+    email,
+  }: {
+    id: string;
+    email: string;
+  }): Promise<EmailConfirmationOutcome> {
+    const [row] = this.#database.usersById([id]);
+    if (!row || row.email?.toLowerCase() !== email.toLowerCase()) return "not_held";
+    if (row.emailVerified) return "already_confirmed";
+    this.#database.writeUser({ ...row, emailVerified: true, updatedAt: nowInstant() });
+
+    return "confirmed";
+  }
+
+  async adoptByPasswordReset({ id, email }: { id: string; email: string }): Promise<ProofAdoption> {
+    return this.#adoptByProof({
+      id,
+      email,
+      keeps: (account) => account.provider === CREDENTIAL_PROVIDER,
+    });
+  }
+
+  async adoptByFederatedSignIn({
+    id,
+    email,
+    vouchedBy,
+  }: {
+    id: string;
+    email: string;
+    vouchedBy: FederatedProof;
+  }): Promise<ProofAdoption> {
+    return this.#adoptByProof({
+      id,
+      email,
+      keeps: (account) =>
+        account.provider === vouchedBy.provider &&
+        account.providerAccountId === vouchedBy.providerAccountId,
+    });
+  }
+
+  async countFederatedAdoptionDrops({
+    id,
+    email,
+    vouchedBy,
+  }: {
+    id: string;
+    email: string;
+    vouchedBy: FederatedProof;
+  }): Promise<number> {
+    const [row] = this.#database.usersById([id]);
+    if (!row || row.email?.toLowerCase() !== email.toLowerCase() || row.emailVerified) return 0;
+    const accounts = this.#database
+      .accountsOf(id)
+      .filter(
+        (account) =>
+          account.provider !== vouchedBy.provider ||
+          account.providerAccountId !== vouchedBy.providerAccountId,
+      );
+
+    return accounts.length + this.#database.passkeyCount(id) + this.#database.twoFactorCount(id);
+  }
+
+  /** Drops every account `keeps` refuses, every passkey and two-step enrolment, then confirms. */
+  #adoptByProof({
+    id,
+    email,
+    keeps,
+  }: {
+    id: string;
+    email: string;
+    keeps: (account: { provider: string; providerAccountId: string }) => boolean;
+  }): ProofAdoption {
+    const [row] = this.#database.usersById([id]);
+    if (!row || row.email?.toLowerCase() !== email.toLowerCase()) {
+      return { outcome: "not_held", droppedWaysIn: 0 };
+    }
+    if (row.emailVerified) return { outcome: "already_confirmed", droppedWaysIn: 0 };
+
+    const dropped = this.#database.accountsOf(id).filter((account) => !keeps(account));
+    for (const account of dropped) this.#database.deleteAccount(account.id);
+    const passkeys = this.#database.passkeyCount(id);
+    this.#database.deletePasskeysOf(id);
+    this.#database.deleteTwoFactorsOf(id);
+    this.#database.writeUser({
+      ...row,
+      emailVerified: true,
+      twoFactorEnabled: false,
+      updatedAt: nowInstant(),
+    });
+
+    return { outcome: "confirmed", droppedWaysIn: dropped.length + passkeys };
   }
 
   async findPasskeyNudgeStatus(id: string): Promise<UserPasskeyNudgeStatus> {

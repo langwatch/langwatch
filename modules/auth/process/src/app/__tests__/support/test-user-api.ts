@@ -146,6 +146,19 @@ export class TestUserApi implements UserApi {
     this.overrides.adoptUnconfirmedAccount?.(input) ??
     this.unimplemented("adoptUnconfirmedAccount");
 
+  markEmailConfirmed: UserApi["markEmailConfirmed"] = (input) =>
+    this.overrides.markEmailConfirmed?.(input) ?? this.unimplemented("markEmailConfirmed");
+
+  adoptByPasswordReset: UserApi["adoptByPasswordReset"] = (input) =>
+    this.overrides.adoptByPasswordReset?.(input) ?? this.unimplemented("adoptByPasswordReset");
+
+  adoptByFederatedSignIn: UserApi["adoptByFederatedSignIn"] = (input) =>
+    this.overrides.adoptByFederatedSignIn?.(input) ?? this.unimplemented("adoptByFederatedSignIn");
+
+  countFederatedAdoptionDrops: UserApi["countFederatedAdoptionDrops"] = (input) =>
+    this.overrides.countFederatedAdoptionDrops?.(input) ??
+    this.unimplemented("countFederatedAdoptionDrops");
+
   deactivate: UserApi["deactivate"] = (input) =>
     this.overrides.deactivate?.(input) ?? this.unimplemented("deactivate");
 

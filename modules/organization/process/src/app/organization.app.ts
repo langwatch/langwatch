@@ -209,6 +209,7 @@ import { LicenseLimitService } from "../services/license-limit.service.ts";
 import { MemberProvenanceService } from "../services/member-provenance.service.ts";
 import { MemberRoleSeatPurchaseService } from "../services/member-role-seat-purchase.service.ts";
 import { OrganizationAccessNoticeService } from "../services/organization-access-notice.service.ts";
+import { OrganizationConfirmedMemberService } from "../services/organization-confirmed-member.service.ts";
 import { OrganizationDirectoryService } from "../services/organization-directory.service.ts";
 import type { OrganizationDirectory } from "../services/organization-directory.service.ts";
 import { OrganizationGrantCeilingService } from "../services/organization-grant-ceiling.service.ts";
@@ -482,6 +483,9 @@ export class OrganizationModule implements OrganizationApi, TeamManagementApi {
       createAndAssign: (input, by) => application.createAndAssign(input, by),
       ensurePersonalWorkspace: (input, by) => application.ensurePersonalWorkspace(input, by),
     });
+    application.#confirmedMember = OrganizationConfirmedMemberService.create({
+      repository: membershipRepository,
+    });
     application.#operatorDirectory = OrganizationOperatorDirectoryService.create({
       organizations: setup.repositories.organization,
       membership,
@@ -753,6 +757,7 @@ export class OrganizationModule implements OrganizationApi, TeamManagementApi {
   #initialization!: OrganizationInitializationService;
   #privateDataplanes!: PrivateDataplaneRecordService;
   #memberListing!: OrganizationMemberListingService;
+  #confirmedMember!: OrganizationConfirmedMemberService;
   #operatorDirectory!: OrganizationOperatorDirectoryService;
   #inviteFacts!: OrganizationInviteFactsService;
   #seatRequests!: SeatRequestService;
@@ -1367,6 +1372,10 @@ export class OrganizationModule implements OrganizationApi, TeamManagementApi {
 
   countMembershipsForUser(input: Readonly<{ userId: string }>): Promise<number> {
     return this.#dependencies.membership.countMembershipsForUser(input);
+  }
+
+  holdsConfirmedMember(input: Readonly<{ organizationId: string }>): Promise<boolean> {
+    return this.#confirmedMember.holdsConfirmedMember(input);
   }
 
   organizationIdsForMember(input: { userId: string; activeOnly?: boolean }): Promise<string[]> {

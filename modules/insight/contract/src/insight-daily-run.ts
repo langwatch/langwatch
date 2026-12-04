@@ -53,6 +53,7 @@ export type InsightRunOutcome = z.infer<typeof insightRunOutcomeSchema>;
 /**
  * Why a run never reached Langy. `template_board`: no server can read a template's widgets
  * yet. `board_unreadable`: dashboards or custom charts are off for the project.
+ * `organization_unconfirmed`: nobody in the organisation has confirmed an address (ADR-220).
  */
 export const INSIGHT_RUN_SKIP_REASONS = [
   "flag_off",
@@ -60,6 +61,7 @@ export const INSIGHT_RUN_SKIP_REASONS = [
   "user_missing",
   "no_access",
   "langy_off",
+  "organization_unconfirmed",
   "board_deleted",
   "board_unreadable",
   "board_empty",

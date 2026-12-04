@@ -619,6 +619,8 @@ export interface OrganizationApi {
   ): Promise<{ id: string; name: string; ssoProvider: string | null } | null>;
   /** How many organizations this person has a membership row in, disabled ones included. */
   countMembershipsForUser(input: Readonly<{ userId: string }>): Promise<number>;
+  /** Whether an active member confirmed their address: an ownerless key's email check (ADR-220). */
+  holdsConfirmedMember(input: Readonly<{ organizationId: string }>): Promise<boolean>;
   getOrganizationMembers(input: GetOrganizationMembersInput): Promise<string[]>;
   getOldestTeamId(input: GetOldestTeamInput): Promise<string>;
   /** Throws `organization_not_found_for_team` when no organization owns the team. */

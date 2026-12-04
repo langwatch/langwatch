@@ -50,6 +50,8 @@ export const modelProviderRest = defineRestRouter(ModelProviderApi)
   // Write scope, mirroring the tRPC modelProvider update.
   .put("/:provider", "putApiModelProvidersByProvider")
   .keepsRecords()
+  // Every save asks the stored provider's model list, at its saved address too (ADR-220).
+  .sendsToUrl({ when: () => true })
   .withParams(modelProviderRestParamsSchema)
   .withInput(updateModelProviderInputSchema)
   .withPermission("project:update")

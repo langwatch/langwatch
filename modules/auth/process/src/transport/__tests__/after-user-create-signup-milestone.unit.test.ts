@@ -224,7 +224,12 @@ describe("afterUserCreate", () => {
       });
 
       expectSignUpOf(await onlySignUpFact(facts), "user_2");
-      expect(admit).toHaveBeenCalledWith({ user, connectionId: "conn_okta", domain: "acme.com" });
+      expect(admit).toHaveBeenCalledWith({
+        user,
+        connectionId: "conn_okta",
+        domain: "acme.com",
+        account: { providerId: "conn_okta", accountId: "okta|new" },
+      });
     });
 
     /** @scenario PostHog signed_up still fires when the email has no parsable domain */

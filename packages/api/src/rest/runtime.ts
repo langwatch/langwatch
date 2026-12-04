@@ -28,6 +28,7 @@ import {
   type HandlerCredential,
 } from "../access-policy.ts";
 import {
+  assertEmailConfirmed,
   assertRouteScopePermission,
   assertSecondFactor,
   chosenPermission,
@@ -1506,6 +1507,38 @@ async function assertRouteSecondFactor({
   await assertSecondFactor({ caller: { actor, ...browserSession }, scope, authorize });
 }
 
+/**
+ * ADR-220: a route that spends, mints a credential or sends to the caller's URL for this input asks
+ * whether its caller's owner confirmed their address, at the project (else the organization)
+ * access resolved. A `sendsToUrl` mark whose input was never read gates the call: it fails closed.
+ */
+async function assertRouteEmailConfirmed({
+  route,
+  input,
+  caller,
+  scope,
+  authorize,
+}: {
+  route: RestTransportRoute<unknown>;
+  input: unknown;
+  caller: RestCaller;
+  scope: AuthzDeclaredScopeId | null;
+  authorize: Authorize;
+}): Promise<void> {
+  const fields = input as Readonly<Record<string, unknown>> | undefined;
+  const sendsToUrl = route.sendsToUrl !== undefined && (!fields || route.sendsToUrl.when(fields));
+  if (!route.spends && !sendsToUrl && !route.mintsCredential) return;
+
+  // The caller's own actor: the door's normalized one drops a system or internal actor to null.
+  const named = [scope, caller.scope];
+  await assertEmailConfirmed({
+    caller,
+    authorize,
+    projectId: named.find((one) => one?.tier === "project")?.id ?? null,
+    organizationId: named.find((one) => one?.tier === "organization")?.id ?? null,
+  });
+}
+
 /** Authenticate, decide, handle, check the answer, respond. */
 function decideRouteCaller<Api>({
   route,
@@ -1641,6 +1674,7 @@ function handlerMiddleware<Api>({
       const authorize = ports.authorization.forRequest(context.req.raw);
 
       await assertRouteSecondFactor({ caller, actor: decision.actor, scope: resolved, authorize });
+      await assertRouteEmailConfirmed({ route, input, caller, scope: resolved, authorize });
 
       if (!planFirst(route)) {
         await checkEntitlement({ route, ports, scope: resolved, input, family });

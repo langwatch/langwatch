@@ -22,6 +22,8 @@ import {
   userNotificationChoiceSchema,
   type AdoptUnconfirmedAccountOutcome,
   type CreateUserInput,
+  type EmailConfirmationOutcome,
+  type ProofAdoption,
   type UserAccountInfo,
   type UserFullProfile,
   type UserPasskeyNudgeStatus,
@@ -47,6 +49,7 @@ import type {
   UserDeactivationOutcome,
   UserRepository,
   StoredProfileChange,
+  FederatedProof,
 } from "../user.repository.ts";
 import { PrismaUserLifecycleOutboxStore } from "./prisma.user-lifecycle-outbox.store.ts";
 
@@ -73,7 +76,7 @@ function storedPreferenceMap(value: Prisma.JsonValue): Prisma.JsonObject {
 /** The four models, the transaction runner, and the raw read of the database's clock. */
 export type UserDatabase = Pick<
   PrismaClient,
-  "user" | "account" | "passkey" | "userErasure" | "$transaction" | "$queryRaw"
+  "user" | "account" | "passkey" | "userErasure" | "twoFactor" | "$transaction" | "$queryRaw"
 >;
 
 const userProfileSelect = {
@@ -103,7 +106,13 @@ const userFullProfileSelect = {
 const createdUserSelect = { id: true } satisfies Prisma.UserSelect;
 
 export class PrismaUserRepository
-  extends PrismaRepository.transactionalFor("User", "Account", "Passkey", "UserErasure")
+  extends PrismaRepository.transactionalFor(
+    "User",
+    "Account",
+    "Passkey",
+    "UserErasure",
+    "TwoFactor",
+  )
   implements UserRepository
 {
   static create({ prisma }: { prisma: UserDatabase }): PrismaUserRepository {
@@ -345,7 +354,14 @@ export class PrismaUserRepository
     try {
       return await this.transaction(async (transaction) => {
         const user = userProfileSchema.parse(
-          await transaction.user.create({ data: input, select: userProfileSelect }),
+          await transaction.user.create({
+            data: {
+              name: input.name,
+              email: input.email,
+              emailVerified: input.addressConfirmed === true,
+            },
+            select: userProfileSelect,
+          }),
         );
         await this.#appendMintFacts({ transaction, userId: user.id, createdAt: user.createdAt });
         return user;
@@ -521,6 +537,100 @@ export class PrismaUserRepository
       });
 
       return "adopted";
+    });
+  }
+
+  /** Compare-and-set on the address, as identity's projection confirms one (ADR-220 decision 7). */
+  async markEmailConfirmed({
+    id,
+    email,
+  }: {
+    id: string;
+    email: string;
+  }): Promise<EmailConfirmationOutcome> {
+    const held = { id, email: { equals: email, mode: "insensitive" as const } };
+    const { count } = await this.prisma.user.updateMany({
+      where: { ...held, emailVerified: false },
+      data: { emailVerified: true, signupConfirmationPending: false },
+    });
+    if (count === 1) return "confirmed";
+
+    const row = await this.prisma.user.findFirst({ where: held, select: { emailVerified: true } });
+    return row?.emailVerified ? "already_confirmed" : "not_held";
+  }
+
+  /** Serializable, as adoption is: a method added while this runs is seen here or retried. */
+  async adoptByPasswordReset(input: { id: string; email: string }): Promise<ProofAdoption> {
+    return this.#adoptByProof({ ...input, kept: { provider: CREDENTIAL_PROVIDER } });
+  }
+
+  async adoptByFederatedSignIn({
+    id,
+    email,
+    vouchedBy,
+  }: {
+    id: string;
+    email: string;
+    vouchedBy: FederatedProof;
+  }): Promise<ProofAdoption> {
+    return this.#adoptByProof({ id, email, kept: vouchedBy });
+  }
+
+  async countFederatedAdoptionDrops({
+    id,
+    email,
+    vouchedBy,
+  }: {
+    id: string;
+    email: string;
+    vouchedBy: FederatedProof;
+  }): Promise<number> {
+    const row = await this.prisma.user.findFirst({
+      where: { id, email: { equals: email, mode: "insensitive" } },
+      select: { emailVerified: true },
+    });
+    if (!row || row.emailVerified) return 0;
+    const [accounts, passkeys, twoFactors] = await Promise.all([
+      this.prisma.account.count({ where: { userId: id, NOT: vouchedBy } }),
+      this.prisma.passkey.count({ where: { userId: id } }),
+      this.prisma.twoFactor.count({ where: { userId: id } }),
+    ]);
+
+    return accounts + passkeys + twoFactors;
+  }
+
+  /** Drops every account but `kept`, every passkey and two-step enrolment, then confirms. */
+  async #adoptByProof({
+    id,
+    email,
+    kept,
+  }: {
+    id: string;
+    email: string;
+    kept: { provider: string; providerAccountId?: string };
+  }): Promise<ProofAdoption> {
+    return this.serializableTransaction<ProofAdoption>(async (transaction) => {
+      const row = await transaction.user.findFirst({
+        where: { id, email: { equals: email, mode: "insensitive" } },
+        select: { emailVerified: true },
+      });
+      if (!row) return { outcome: "not_held", droppedWaysIn: 0 };
+      if (row.emailVerified) return { outcome: "already_confirmed", droppedWaysIn: 0 };
+
+      const accounts = await transaction.account.deleteMany({ where: { userId: id, NOT: kept } });
+      const passkeys = await transaction.passkey.deleteMany({ where: { userId: id } });
+      await transaction.twoFactor.deleteMany({ where: { userId: id } });
+      await transaction.user.update({
+        where: { id },
+        data: {
+          emailVerified: true,
+          signupConfirmationPending: false,
+          passkeySignupClaimHash: null,
+          twoFactorEnabled: false,
+        },
+      });
+
+      return { outcome: "confirmed", droppedWaysIn: accounts.count + passkeys.count };
     });
   }
 

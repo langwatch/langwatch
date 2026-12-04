@@ -47,6 +47,30 @@ Feature: The daily insights run before a wider rollout
       Then the line says there were no new traces, so Langy was not asked
       And a run where Langy found nothing still reads "nothing new"
 
+  # ADR-220: the scheduled half of the door's email check on Run now; read per run, never cached.
+  Rule: An organisation nobody in has confirmed an address costs no model call
+
+    @integration
+    Scenario: A scheduled run for an organisation with no confirmed member asks Langy nothing
+      Given an installation that sends email
+      And a schedule on a project whose organisation holds no member with a confirmed address
+      When the schedule's day comes and its run is carried out
+      Then it is recorded as skipped with the reason organization_unconfirmed
+      And Langy is never called and the project's traces are never asked
+
+    @integration
+    Scenario: The next scheduled run after a member confirms asks Langy
+      Given a schedule whose last run was skipped with the reason organization_unconfirmed
+      When the organisation gains a member with a confirmed address
+      Then the next day's run asks Langy and files what it found
+
+    @integration
+    Scenario: An installation that sends no email runs every schedule
+      Given an installation that sends no email
+      And a schedule on a project whose organisation holds no member with a confirmed address
+      When the schedule's day comes and its run is carried out
+      Then Langy is asked and what it found is filed
+
   Rule: A schedule skipped on 7 scheduled days in a row turns itself off
 
     @unit

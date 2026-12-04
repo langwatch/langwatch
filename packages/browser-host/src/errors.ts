@@ -152,11 +152,8 @@ export function applyHandledErrorToForm({
   if (placed) return true;
   if (!hasFormErrorSlot) return false;
 
-  const explanation = explainAnyError(error);
-  form.setError(FORM_SERVER_ERROR, {
-    type: "server",
-    message: explanation.description || UNKNOWN_ERROR_DESCRIPTION,
-  });
+  // The slot replaces the toast, so it carries the headline the toast would have shown too.
+  form.setError(FORM_SERVER_ERROR, { type: "server", message: describeError({ error }) });
   return true;
 }
 

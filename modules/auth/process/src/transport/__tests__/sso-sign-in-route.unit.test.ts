@@ -1,3 +1,4 @@
+import type { AuthApi } from "@langwatch/auth-contract";
 import { SsoSignInRefusedError, type SsoAssertionApi } from "@langwatch/identity-contract";
 /**
  * The single sign-on door: `POST /api/auth/sign-in/sso` is mounted at all, and
@@ -5,10 +6,17 @@ import { SsoSignInRefusedError, type SsoAssertionApi } from "@langwatch/identity
  * session (ADR-117 §5).
  */
 import { createApiFixture } from "@langwatch/test-harness/api-fixture";
+import type { UserApi } from "@langwatch/user-contract";
+import { usersOverMemory } from "@langwatch/user-process/testing";
 import { describe, expect, it, vi } from "vitest";
 
 import { resolveSsoUser } from "../../channels/http/http.better-auth.channel.ts";
-import { betterAuthTransportFor } from "./better-auth-transport.test-helpers.ts";
+import { MemoryAuthDatabase } from "../../repositories/memory/memory.auth.database.ts";
+import {
+  betterAuthTransportFor,
+  browserSessionsOver,
+  seedLiveSession,
+} from "./better-auth-transport.test-helpers.ts";
 
 const signInThroughSso = async (body: Record<string, unknown>) => {
   const response = await betterAuthTransportFor().handler(
@@ -37,13 +45,48 @@ const assertionOf = (email: string) =>
     verifiedIdTokenClaims: {},
   }) as Parameters<typeof resolveSsoUser>[0]["input"];
 
-/** The library's transaction, recording what the resolver writes inside it. */
-const transaction = () => {
-  const update = vi.fn(async () => null);
-  const database = createApiFixture<TransactionContext["database"]>({ update });
-  return { update, context: { database } };
-};
-type TransactionContext = Parameters<typeof resolveSsoUser>[0]["context"];
+/** Nobody to adopt and no session to end: a resolution that confirms nothing asks neither. */
+const untouched = () => ({
+  users: createApiFixture<Pick<UserApi, "adoptByFederatedSignIn">>({}, "UserApi"),
+  sessions: createApiFixture<Pick<AuthApi, "revokeAllBrowserSessions">>({}, "AuthApi"),
+});
+
+/**
+ * A stranger's unconfirmed account on the owner's address, in the real user module, with a live
+ * session in auth's store ended by auth's own revocation.
+ */
+async function preRegisteredAccount({ email }: { email: string }) {
+  const userModule = usersOverMemory();
+  const { id: userId } = await userModule.users.registerCredentialAccount({
+    name: null,
+    email,
+    password: "set before the proof",
+    addressConfirmed: false,
+  });
+  userModule.signInMethods.addPasskey({ userId });
+  userModule.signInMethods.linkProvider({ userId, provider: "github" });
+  const memory = MemoryAuthDatabase.create();
+  seedLiveSession({ memory, userId });
+  const sessions = browserSessionsOver({ memory });
+  const standing = async () => ({
+    confirmed: (await userModule.users.findById({ id: userId }))?.emailVerified,
+    links: (await userModule.users.listLinkedAccounts({ userId })).map((link) => link.provider),
+    passkeys: userModule.signInMethods.passkeyCount({ userId }),
+    sessions: memory.db.Session.filter((session) => session.userId === userId).length,
+  });
+  return { userId, users: userModule.users, sessions, standing };
+}
+
+const linkConfirming = (userId: string) =>
+  createApiFixture<SsoAssertionApi>({
+    decide: async () => ({ action: "continue" }),
+    resolveUser: async () => ({
+      action: "link",
+      userId,
+      profile: "preserve",
+      confirmAddress: true,
+    }),
+  });
 
 describe("given the single sign-on plugin this deployment mounts", () => {
   it("answers the sign-in door rather than 404, and names what it still needs", async () => {
@@ -75,31 +118,56 @@ describe("given identity decides whether an assertion may become a session", () 
       resolveSsoUser({
         assertions,
         input: assertionOf("person@acme.test"),
-        context: transaction().context,
+        ...untouched(),
       }),
     ).resolves.toEqual({ action: "link", userId: "user_1", profile: "preserve" });
   });
 
   /** @scenario "A verified domain's identity provider links an unconfirmed password account" */
-  it("confirms the address inside the library's transaction before linking", async () => {
-    const { update, context } = transaction();
-    const assertions = createApiFixture<SsoAssertionApi>({
-      decide: async () => ({ action: "continue" }),
-      resolveUser: async () => ({
-        action: "link",
-        userId: "user_1",
-        profile: "preserve",
-        confirmAddress: true,
+  /** @scenario "An SSO link that confirms an unconfirmed account removes every other way in before the link is written" */
+  it("ends the account's sessions and adopts it before the library writes the link", async () => {
+    const account = await preRegisteredAccount({ email: "person@acme.test" });
+
+    await expect(
+      resolveSsoUser({
+        assertions: linkConfirming(account.userId),
+        input: assertionOf("person@acme.test"),
+        users: account.users,
+        sessions: account.sessions,
       }),
+    ).resolves.toEqual({ action: "link", userId: account.userId, profile: "preserve" });
+
+    // The link and its session are the library's next writes, so nothing is left at all yet.
+    expect(await account.standing()).toEqual({
+      confirmed: true,
+      links: [],
+      passkeys: 0,
+      sessions: 0,
+    });
+  });
+
+  it("refuses the sign-in and confirms nothing when ending the sessions fails", async () => {
+    const account = await preRegisteredAccount({ email: "person@acme.test" });
+    const sessions = createApiFixture<Pick<AuthApi, "revokeAllBrowserSessions">>({
+      revokeAllBrowserSessions: async () => {
+        throw new Error("the session store is unavailable");
+      },
     });
 
     await expect(
-      resolveSsoUser({ assertions, input: assertionOf("person@acme.test"), context }),
-    ).resolves.toEqual({ action: "link", userId: "user_1", profile: "preserve" });
-    expect(update).toHaveBeenCalledWith({
-      model: "user",
-      where: [{ field: "id", value: "user_1" }],
-      update: { emailVerified: true },
+      resolveSsoUser({
+        assertions: linkConfirming(account.userId),
+        input: assertionOf("person@acme.test"),
+        users: account.users,
+        sessions,
+      }),
+    ).rejects.toThrow("the session store is unavailable");
+
+    expect(await account.standing()).toEqual({
+      confirmed: false,
+      links: ["credential", "github"],
+      passkeys: 1,
+      sessions: 1,
     });
   });
 
@@ -110,7 +178,7 @@ describe("given identity decides whether an assertion may become a session", () 
     await resolveSsoUser({
       assertions: createApiFixture<SsoAssertionApi>({ decide, resolveUser }),
       input: assertionOf("person@acme.test"),
-      context: transaction().context,
+      ...untouched(),
     });
 
     expect(decide).toHaveBeenCalledWith({
@@ -148,7 +216,7 @@ describe("given identity decides whether an assertion may become a session", () 
         providerUser: { email: "person@acme.test", emailVerified: false, name: "A Person" },
         verifiedIdTokenClaims: { iss: entraIssuer, ...claims },
       } as Parameters<typeof resolveSsoUser>[0]["input"],
-      context: transaction().context,
+      ...untouched(),
     });
 
     expect(resolveUser).toHaveBeenCalledWith(
@@ -170,7 +238,7 @@ describe("given identity decides whether an assertion may become a session", () 
       resolveSsoUser({
         assertions,
         input: assertionOf("person@acme.test"),
-        context: transaction().context,
+        ...untouched(),
       }),
     ).resolves.toEqual({ action: "reject", code: error.code });
   });
@@ -189,7 +257,7 @@ describe("given identity decides whether an assertion may become a session", () 
     await resolveSsoUser({
       assertions,
       input: assertionOf("person@acme.test"),
-      context: transaction().context,
+      ...untouched(),
     });
 
     expect(resolveUser).not.toHaveBeenCalled();

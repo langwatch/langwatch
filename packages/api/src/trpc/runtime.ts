@@ -70,6 +70,7 @@ import {
   permissionsTogether,
   platformPermissionOf,
   refuseImpersonatedMint,
+  assertEmailConfirmed,
   type AccessDeclaration,
   type AccessDecision,
   type AccessDenial,
@@ -78,6 +79,7 @@ import {
   type Caller,
   type EntitlementGate,
   type EntitlementOptions,
+  type SendsToUrlMark,
   type Entitlements,
   type PlatformPermissionTarget,
   type PublicRouteAccess,
@@ -438,6 +440,10 @@ export type TrpcProcedureRequest<TContext extends object> = Readonly<{
   entitlement?: EntitlementGate;
   /** Present exactly when the procedure mints a credential. */
   mintsCredential?: true;
+  /** Present exactly when the procedure spends the organization's money (ADR-220). */
+  spends?: true;
+  /** Present exactly when the procedure sends to a caller-named URL, for inputs `when` holds. */
+  sendsToUrl?: SendsToUrlMark;
   /** Present exactly when a mutation is refused on an aggregate though its permission is exempt. */
   refusedOnAggregate?: true;
   /** Present exactly when the procedure's audit row names a target its input does not. */
@@ -563,6 +569,16 @@ export interface TrpcRouterAccess<
    * after access and before the handler.
    */
   mintsCredential(): TrpcRouterAccess<Api, Contract, Implemented, Name, Contexts>;
+  /**
+   * The procedure spends the organization's money (models, evaluators, a new tenant), as REST's
+   * `spends()`: the door refuses it to a caller whose address is unconfirmed (ADR-220).
+   */
+  spends(): TrpcRouterAccess<Api, Contract, Implemented, Name, Contexts>;
+  /**
+   * When `when` holds for the parsed input, the procedure sends to a URL the caller names, as
+   * REST's `sendsToUrl()`: the door refuses it to a caller whose address is unconfirmed (ADR-220).
+   */
+  sendsToUrl(mark: SendsToUrlMark): TrpcRouterAccess<Api, Contract, Implemented, Name, Contexts>;
   /**
    * The mutation writes under its project although its permission is exempt from the aggregate
    * write guard, so the door refuses it on an aggregate (ADR-177 decision 8). Refused on a query.
@@ -728,6 +744,8 @@ type Implementation = Readonly<{
   furtherPermissions?: readonly TrpcFurtherPermission[];
   entitlement?: EntitlementGate;
   mintsCredential?: true;
+  spends?: true;
+  sendsToUrl?: SendsToUrlMark;
   refusedOnAggregate?: true;
   audit?: TrpcAuditTarget;
   auditExempt?: string;
@@ -782,6 +800,8 @@ export type TrpcAuditExemption = Readonly<{ refusals?: "generic" }>;
 type ProcedureMarks = Readonly<{
   entitlement?: EntitlementGate;
   mintsCredential?: true;
+  spends?: true;
+  sendsToUrl?: SendsToUrlMark;
   refusedOnAggregate?: true;
   audit?: TrpcAuditTarget;
   auditExempt?: string;
@@ -903,6 +923,16 @@ function routerBuilder<Api, Contract extends BuiltTrpcContract, Implemented exte
         });
       },
       mintsCredential: () => selected(name, contexts, { ...marks, mintsCredential: true }),
+      spends: () => {
+        assertMarkUndeclared({ contract, name, mark: "spends", declared: marks.spends });
+
+        return selected(name, contexts, { ...marks, spends: true });
+      },
+      sendsToUrl: (mark: SendsToUrlMark) => {
+        assertMarkUndeclared({ contract, name, mark: "sendsToUrl", declared: marks.sendsToUrl });
+
+        return selected(name, contexts, { ...marks, sendsToUrl: { when: mark.when } });
+      },
       refusedOnAggregate: () => {
         assertRefusableOnAggregate({ contract, name, declared: marks.refusedOnAggregate });
 
@@ -940,11 +970,7 @@ function routerBuilder<Api, Contract extends BuiltTrpcContract, Implemented exte
       withAccess: (access: PublicRouteAccess) => {
         assertNoTenantQuestion({ contract, name, entitlement });
 
-        if (marks.mintsCredential) {
-          throw new Error(
-            `tRPC ${contract.namespace}.${name} mints a credential, so it cannot run with no caller`,
-          );
-        }
+        assertGatedHasCaller({ contract, name, marks });
 
         if (marks.audit) {
           throw new Error(
@@ -1492,7 +1518,7 @@ export function createTrpcRuntime<
           app: request.app,
           contexts,
           ...(request.entitlement ? { entitlement: request.entitlement } : {}),
-          ...(request.mintsCredential ? { mintsCredential: request.mintsCredential } : {}),
+          ...gatingMarksOf(request),
           refusedOnAggregate: request.refusedOnAggregate === true,
           ...(request.onRefused ? { onRefused: request.onRefused } : {}),
         }),
@@ -1675,6 +1701,8 @@ function access<TContext extends object>({
   kind,
   entitlement,
   mintsCredential,
+  spends,
+  sendsToUrl,
   refusedOnAggregate,
   onRefused,
   app,
@@ -1687,6 +1715,8 @@ function access<TContext extends object>({
   kind: TrpcContractMember["kind"];
   entitlement?: EntitlementGate;
   mintsCredential?: true;
+  spends?: true;
+  sendsToUrl?: SendsToUrlMark;
   refusedOnAggregate: boolean;
   onRefused?: TrpcRefusalHook<unknown, unknown>;
   app: (ctx: TContext) => unknown;
@@ -1711,6 +1741,8 @@ function access<TContext extends object>({
       contexts,
       ...(entitlement ? { entitlement } : {}),
       ...(mintsCredential ? { mintsCredential } : {}),
+      ...(spends ? { spends } : {}),
+      ...(sendsToUrl ? { sendsToUrl } : {}),
       refusedOnAggregate,
       ...(onRefused ? { onRefused } : {}),
     }),
@@ -1730,6 +1762,8 @@ function check<TContext extends object>({
   kind,
   entitlement,
   mintsCredential,
+  spends,
+  sendsToUrl,
   refusedOnAggregate,
   onRefused,
   app,
@@ -1742,6 +1776,8 @@ function check<TContext extends object>({
   kind: TrpcContractMember["kind"];
   entitlement?: EntitlementGate;
   mintsCredential?: true;
+  spends?: true;
+  sendsToUrl?: SendsToUrlMark;
   refusedOnAggregate: boolean;
   onRefused?: TrpcRefusalHook<unknown, unknown>;
   app: (ctx: TContext) => unknown;
@@ -1773,15 +1809,15 @@ function check<TContext extends object>({
       return next({ ctx: { handlerArguments: anonymous } });
     }
 
-    const decision = await authorized({ members, declaration, further, ctx, input }).catch(
-      async (failure: unknown) => {
-        if (onRefused && isRefusal(failure)) {
-          await onRefused({ app: app(ctx), input, actor: members.identity.caller(ctx).actor });
-        }
+    // Every refusal the door makes is heard once, the email check's included (ADR-220).
+    const heard = async (failure: unknown): Promise<never> => {
+      if (onRefused && isRefusal(failure)) {
+        await onRefused({ app: app(ctx), input, actor: members.identity.caller(ctx).actor });
+      }
 
-        throw failure;
-      },
-    );
+      throw failure;
+    };
+    const decision = await authorized({ members, declaration, further, ctx, input }).catch(heard);
 
     if (!decision.actor) {
       throw new TRPCError({ code: "UNAUTHORIZED", message: "Authentication is required" });
@@ -1790,6 +1826,14 @@ function check<TContext extends object>({
     if (mintsCredential) {
       refuseImpersonatedMint({ actor: decision.actor });
     }
+
+    const authorize = members.authorization.forRequest(ctx);
+    await assertProcedureEmailConfirmed({
+      marks: { spends, mintsCredential, sendsToUrl },
+      decision,
+      input,
+      authorize,
+    }).catch(heard);
 
     // After access, never before it: a caller who may not do this at all is
     // told that rather than told to buy something.
@@ -1803,7 +1847,6 @@ function check<TContext extends object>({
       });
     }
 
-    const authorize = members.authorization.forRequest(ctx);
     const admitted = await admittedScope({
       declaration,
       decision,
@@ -1822,6 +1865,84 @@ function check<TContext extends object>({
 
     return next({ ctx: { handlerArguments } });
   };
+}
+
+/** A parsed input as the fields a `sendsToUrl` mark reads; anything but an object has none. */
+function inputFields(input: unknown): Readonly<Record<string, unknown>> {
+  return typeof input === "object" && input !== null ? (input as Record<string, unknown>) : {};
+}
+
+/** ADR-220: after access and its second-factor step, whatever the declaration kind. */
+async function assertProcedureEmailConfirmed({
+  marks,
+  decision,
+  input,
+  authorize,
+}: {
+  marks: Readonly<{ spends?: true; mintsCredential?: true; sendsToUrl?: SendsToUrlMark }>;
+  decision: AccessDecision;
+  input: unknown;
+  authorize: Authorize;
+}): Promise<void> {
+  const gated = marks.spends || marks.mintsCredential || marks.sendsToUrl?.when(inputFields(input));
+  if (!gated) return;
+
+  await assertEmailConfirmed({
+    caller: { actor: decision.actor },
+    authorize,
+    projectId: decision.scope?.tier === "project" ? decision.scope.id : null,
+    organizationId: decision.scope?.tier === "organization" ? decision.scope.id : null,
+  });
+}
+
+/** The marks the door reads off a procedure request, each present exactly when declared. */
+function gatingMarksOf(
+  request: Pick<TrpcProcedureRequest<object>, "mintsCredential" | "spends" | "sendsToUrl">,
+): Readonly<{ mintsCredential?: true; spends?: true; sendsToUrl?: SendsToUrlMark }> {
+  return {
+    ...(request.mintsCredential ? { mintsCredential: request.mintsCredential } : {}),
+    ...(request.spends ? { spends: request.spends } : {}),
+    ...(request.sendsToUrl ? { sendsToUrl: request.sendsToUrl } : {}),
+  };
+}
+
+/** A mark is declared once. */
+function assertMarkUndeclared({
+  contract,
+  name,
+  mark,
+  declared,
+}: {
+  contract: TrpcContract;
+  name: string;
+  mark: "spends" | "sendsToUrl";
+  declared: unknown;
+}): void {
+  if (declared === undefined) return;
+  throw new Error(`tRPC ${contract.namespace}.${name} declares ${mark} twice`);
+}
+
+/** A procedure with no caller has no person to refuse a mint to or ask the address of. */
+function assertGatedHasCaller({
+  contract,
+  name,
+  marks,
+}: {
+  contract: TrpcContract;
+  name: string;
+  marks: ProcedureMarks;
+}): void {
+  if (marks.mintsCredential) {
+    throw new Error(
+      `tRPC ${contract.namespace}.${name} mints a credential, so it cannot run with no caller`,
+    );
+  }
+  if (marks.spends || marks.sendsToUrl) {
+    throw new Error(
+      `tRPC ${contract.namespace}.${name} spends or sends to a URL, so it cannot run with no ` +
+        "caller whose address the door asks about (ADR-220)",
+    );
+  }
 }
 
 /**

@@ -92,6 +92,7 @@ describe("a sign-in that creates an account through an identity provider", () =>
       user: { id: "user_1", email: "dana@acme.com", name: "Dana" },
       connectionId: "conn_okta",
       domain: "acme.com",
+      account: { providerId: "conn_okta", accountId: "okta|dana" },
     });
   });
 
@@ -178,6 +179,7 @@ describe("a returning sign-in, which creates no account row", () => {
       user: { id: "user_1", email: "dana@acme.com", name: "Dana" },
       connectionId: "conn_okta",
       domain: "acme.com",
+      account: { providerId: "conn_okta", accountId: "okta|dana" },
     });
   });
 

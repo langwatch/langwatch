@@ -1,13 +1,16 @@
+import type { AuthApi } from "@langwatch/auth-contract";
 import { SYSTEM_ACTORS } from "@langwatch/authorization";
 import { type AuthzApi, AuthzGrantNotConfirmedError } from "@langwatch/authz-contract";
 import { HandledError } from "@langwatch/handled-error";
 import {
   looksLikeSsoConnectionId,
+  type SsoArrivalAdmission,
   type SsoArrivalPolicy,
   type SsoArrivingUser,
   ssoDomainStanding,
 } from "@langwatch/identity-contract";
 import { createLogger } from "@langwatch/observability";
+import type { UserApi } from "@langwatch/user-contract";
 
 import type { SsoConnectionReadRepository } from "../../sso-connection/repositories/sso-connection.repository.ts";
 import type {
@@ -29,6 +32,10 @@ interface SsoArrivalServiceDeps {
   memberships: SsoArrivalMemberships;
   authz: AuthzApi;
   adoption: SsoArrivalIdentityAdoption;
+  /** user's adoption: a connection on a domain its organization proved vouches for the address. */
+  addresses: Pick<UserApi, "adoptByFederatedSignIn" | "countFederatedAdoptionDrops">;
+  /** auth's sessions, through identity's bound channel: ended around an adoption that drops. */
+  sessions: Pick<AuthApi, "revokeAllBrowserSessions">;
   /** Where a connection that ASKS raises its request. Absent, an arrival on
    *  such a connection admits nobody and says so, which is the safe
    *  direction for an unwired collaborator. */
@@ -52,19 +59,12 @@ export class SsoArrivalService {
 
   private constructor(private readonly deps: SsoArrivalServiceDeps) {}
 
-  async admit({
-    user,
-    connectionId,
-    domain,
-  }: {
-    user: SsoArrivingUser;
-    connectionId: string;
-    domain: string;
-  }): Promise<void> {
+  async admit({ user, connectionId, domain, account }: SsoArrivalAdmission): Promise<void> {
     try {
       const decision = await this.arrivalDecisionFor({ connectionId, domain });
       if (!decision) return;
       const { organizationId } = decision;
+      if (!(await this.confirmAddress({ user, account }))) return;
 
       if (await this.deps.memberships.isMember({ organizationId, userId: user.id })) {
         // A retry resumes the grant the stored seat is worth: a Lite Member's is a Viewer.
@@ -232,6 +232,45 @@ export class SsoArrivalService {
     });
     if (!completed) return;
     this.announceAutoJoin({ user, org, inviteId: null });
+  }
+
+  /**
+   * ADR-220 decision 6: the directory is the proof. Sessions end BEFORE an adoption that would
+   * drop a way in (a failed ending commits nothing) and again after it; a newcomer's stays.
+   * False admits nobody: a failure, or an address the account no longer holds.
+   */
+  private async confirmAddress({
+    user,
+    account,
+  }: Pick<SsoArrivalAdmission, "user" | "account">): Promise<boolean> {
+    const proof = {
+      userId: user.id,
+      email: user.email,
+      vouchedBy: { provider: account.providerId, providerAccountId: account.accountId },
+    };
+    try {
+      if ((await this.deps.addresses.countFederatedAdoptionDrops(proof)) > 0) {
+        await this.deps.sessions.revokeAllBrowserSessions({ userId: user.id });
+      }
+      const adoption = await this.deps.addresses.adoptByFederatedSignIn(proof);
+      if (adoption.outcome !== "confirmed" && adoption.outcome !== "already_confirmed") {
+        logger.warn(
+          { userId: user.id, outcome: adoption.outcome },
+          "a single sign-on arrival named an address its account no longer holds, so it was not admitted",
+        );
+        return false;
+      }
+      if (adoption.droppedWaysIn > 0) {
+        await this.deps.sessions.revokeAllBrowserSessions({ userId: user.id });
+      }
+      return true;
+    } catch (error) {
+      logger.error(
+        { error, userId: user.id },
+        "a single sign-on arrival on a proved domain could not end the account's sessions or adopt it, so it was not admitted; the next arrival starts over",
+      );
+      return false;
+    }
   }
 
   private async adoptIdentity(userId: string): Promise<void> {

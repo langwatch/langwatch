@@ -625,8 +625,16 @@ export interface SsoArrivalApi {
   admit(args: SsoArrivalAdmission): Promise<void>;
 }
 
-/** One arrival a connection admits: who arrived, through which connection and domain. */
-export type SsoArrivalAdmission = { user: SsoArrivingUser; connectionId: string; domain: string };
+/**
+ * One arrival a connection admits: who arrived, through which connection and domain, and the
+ * account row the sign-in wrote, by its own provider, which is the link the proof keeps.
+ */
+export type SsoArrivalAdmission = {
+  user: SsoArrivingUser;
+  connectionId: string;
+  domain: string;
+  account: Readonly<{ providerId: string; accountId: string }>;
+};
 
 /** A member a matching domain admitted, and whether the policy did it with nobody approving. */
 export type IdentityDomainAdmission = z.infer<typeof identityDomainAdmissionSchema>;
