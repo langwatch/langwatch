@@ -120,7 +120,7 @@ function signUpScreeningCommands({
           .intent(
             SIGN_UP_ATTEMPT_SWEEP_INTENT,
             signUpAttemptSweepSchema,
-            runSignUpAttemptSweep({ sweep: attempts.sweep, retention }),
+            runSignUpAttemptSweep({ sweep: () => attempts.sweep(), retention }),
           )
           .outbox({ leaseDurationMs: 5 * 60 * 1000, maxAttempts: 3 }),
       )

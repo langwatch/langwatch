@@ -231,11 +231,14 @@ Projections (Postgres): `SignUpRefusal` (Ops list) and `SignUpLetIn` (exact-emai
   is posted (green allow, amber unsure, red refuse) as one coloured attachment through the existing
   announcement service, by a worker subscriber on `SignUpScreened` that waits 15 seconds so the door's
   account link exists. Two facts join the aggregate, ids only: `SignUpScreeningAccepted { screeningId,
-  userId, operatorId }` and `SignUpScreeningSwitchedOff { screeningId, userId }`, the second from a peer
+userId, operatorId }` and `SignUpScreeningSwitchedOff { screeningId, userId }`, the second from a peer
   subscriber on user's deactivated fact (a suspension deactivates). Two `OrganizationApi` operations serve
   the Ops users list: `findSignUpReviews` (verdict tag, under review) and `acceptSignUpReview`, behind
   `ops:manage`. `SignUpAttempt` gains `announcement` (`card`, `held`, `digest`) and `review` (`accepted`,
-  `switched_off`); a refusal past 10 in its own 15 minutes is held for the 15-minute digest.
+  `switched_off`); a refusal past 10 in its own 15 minutes is held for the 15-minute digest. Any
+  deactivation of an account under review counts as switched off, a suspension or a plain Ops edit: both
+  are staff turning it off. The card names the address and person as the sign-ups post already did; Slack
+  keeps that copy under the workspace's own retention, which the 90-day sweep and erasure do not reach.
 - v5 (2026-12-04, builder, slice 4): the decision model ships. model-provider gains
   `generatePlatformStructured` over a platform feature list (`signup.screening`, role `FAST`, 600 calls an
   hour, counted in Redis across replicas) that runs on the platform's own key through the execution proxy

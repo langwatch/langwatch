@@ -1,33 +1,23 @@
 /**
  * @vitest-environment jsdom
- * The Ops users list's sign-up verdicts (ADR-219) over the real tRPC client and query cache, with
- * only organization's `signUpScreening.*` answered in memory.
+ * The Ops users list's sign-up verdicts (ADR-219) over the real tRPC client, query cache and admin
+ * client; only the wire answers: `signUpScreening.*` and the admin users page.
  * @see specs/auth/sign-up-screening.feature
  */
 import { createUiQueryClient } from "@langwatch/browser/query-client";
 import { answeringUiTransport, type UiProcedureCall } from "@langwatch/browser/testing-transport";
 import type { SignUpReview } from "@langwatch/organization-contract";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { screen, waitFor, within } from "@testing-library/react";
 import "@testing-library/jest-dom/vitest";
 import userEvent from "@testing-library/user-event";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { opsApi } from "../../../behavior/ops-api.ts";
 import { fakeOpsHost, renderWithOpsHost, type OpsQuery } from "../../../testing.tsx";
 import UsersView from "../ui/sections/users-view.tsx";
 
-vi.mock("../behavior/admin-client.ts", () => ({ impersonateUser: vi.fn() }));
-vi.mock("../behavior/use-admin-resource.ts", () => ({
-  useAdminList: () => ({
-    data: { total: rows.length, data: rows },
-    isLoading: false,
-    isFetching: false,
-    error: null,
-  }),
-  useAdminUpdate: () => ({ mutate: vi.fn(), isPending: false }),
-}));
-
-const { rows } = vi.hoisted(() => {
+const { rows } = (() => {
   const account = (id: string, name: string) => ({
     id,
     name,
@@ -42,7 +32,18 @@ const { rows } = vi.hoisted(() => {
     projects: [],
   });
   return { rows: [account("user_sam", "Sam Jones"), account("user_kim", "Kim Lee")] };
-});
+})();
+
+/** The admin REST door the users list reads, answering its users page over `fetch`. */
+async function adminDoor(url: string, init: { body: string }): Promise<Response> {
+  const { resource, method } = JSON.parse(init.body) as {
+    resource: string;
+    method: string;
+  };
+  if (url === "/api/admin/user" && resource === "user" && method === "getList")
+    return Response.json({ total: rows.length, data: rows });
+  throw new Error(`the page called ${resource}/${method}, which this door does not answer`);
+}
 
 /** organization's review state as the wire reaches it. */
 class ReviewBackend {
@@ -81,17 +82,25 @@ class ReviewBackend {
 let backend: ReviewBackend;
 beforeEach(() => {
   backend = new ReviewBackend();
+  vi.stubGlobal("fetch", vi.fn(adminDoor));
+});
+afterEach(() => {
+  vi.unstubAllGlobals();
 });
 
 function renderUsers(query: OpsQuery = {}) {
   const host = fakeOpsHost({ isOpsAdmin: true, query });
   renderWithOpsHost(
-    <opsApi.Provider
-      client={answeringUiTransport(backend.answer)}
-      queryClient={createUiQueryClient({ onMutationError: () => void 0 })}
+    <QueryClientProvider
+      client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}
     >
-      <UsersView />
-    </opsApi.Provider>,
+      <opsApi.Provider
+        client={answeringUiTransport(backend.answer)}
+        queryClient={createUiQueryClient({ onMutationError: () => void 0 })}
+      >
+        <UsersView />
+      </opsApi.Provider>
+    </QueryClientProvider>,
     { host },
   );
   return host;

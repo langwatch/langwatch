@@ -1,10 +1,12 @@
 /**
  * @vitest-environment node
  *
- * signup_screening: the screened fact holds ids and enums only (ADR-219, §9); a daily sweep and
- * an erased account delete attempts. @see specs/auth/sign-up-screening.feature
+ * signup_screening over the real services and memory stores: ids-only facts (ADR-219, §9), the
+ * sweep, erasure, the card, the digest and switch-off. @see specs/auth/sign-up-screening.feature
  */
 import { createTenantId, type EventSubscriberDefinition } from "@langwatch/eventing";
+import { InMemoryProcessStore } from "@langwatch/eventing/testing";
+import { NOTICE_COLOURS } from "@langwatch/internal-slack";
 import {
   SIGN_UP_SCREENED_EVENT_TYPE,
   SIGN_UP_SCREENING_ACCEPTED_EVENT_TYPE,
@@ -12,9 +14,18 @@ import {
   signUpScreenedEventDataSchema,
   signUpScreeningAcceptedEventDataSchema,
 } from "@langwatch/organization-contract";
+import { createTestLogger } from "@langwatch/test-harness";
+import { Temporal } from "@langwatch/time";
 import { USER_DEACTIVATED_EVENT_TYPE, USER_ERASED_EVENT_TYPE } from "@langwatch/user-contract";
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it } from "vitest";
 
+import { MemorySignupAnnouncementChannel } from "../../channels/memory/memory.organization.channels.ts";
+import { MemorySignUpAttemptRepository } from "../../repositories/memory/memory.sign-up-attempt.repository.ts";
+import type { SignUpAttemptRow } from "../../repositories/sign-up-attempt.repository.ts";
+import { SignUpReviewService } from "../../services/sign-up-review.service.ts";
+import { SignUpScreeningAnnouncementService } from "../../services/sign-up-screening-announcement.service.ts";
+import { SignUpScreeningService } from "../../services/sign-up-screening.service.ts";
+import { SignupAnnouncementService } from "../../services/signup-announcement.service.ts";
 import {
   SIGN_UP_REFUSAL_DIGEST_INTERVAL_MS,
   SIGN_UP_REFUSAL_DIGEST_PROCESS_NAME,
@@ -24,7 +35,10 @@ import {
   RecordSignUpScreenedCommand,
   RecordSignUpScreeningSwitchedOffCommand,
 } from "../sign-up-screening.commands.ts";
-import type { RecordSignUpScreenedCommandData } from "../sign-up-screening.events.ts";
+import type {
+  RecordSignUpScreenedCommandData,
+  RecordSignUpScreeningSwitchedOffCommandData,
+} from "../sign-up-screening.events.ts";
 import {
   buildSignUpScreeningPipeline,
   SIGN_UP_CARD_DELAY_MS,
@@ -34,22 +48,40 @@ import {
   SIGN_UP_ATTEMPT_SWEEP_PROCESS_NAME,
 } from "../sign-up-screening.process.ts";
 
-/** The pipeline over doubles of the attempt store and the process store, and its peer lanes. */
+const NOW = Temporal.Instant.from("2026-12-04T12:00:00Z");
+
+/** The pipeline over the real services, on the memory attempt store and process store. */
 function built() {
-  const attempts = {
-    sweep: vi.fn(async () => 2),
-    eraseForUser: vi.fn(async (_input: { userId: string }) => undefined),
-  };
-  const retention = { deleteDispatchedBefore: vi.fn(async () => 0) };
-  const announcements = {
-    announce: vi.fn(async (_input: { screeningId: string }) => undefined),
-    digest: vi.fn(async () => undefined),
-  };
-  const reviews = {
-    switchedOff: vi.fn(async (_input: { userId: string; occurredAt: number }) => undefined),
-  };
-  const definition = buildSignUpScreeningPipeline({
+  const attempts = MemorySignUpAttemptRepository.create();
+  const channel = MemorySignupAnnouncementChannel.create();
+  const retention = InMemoryProcessStore.createForTesting();
+  const screening = SignUpScreeningService.create({
+    mode: "watch",
+    modelMode: "watch",
+    facts: { readScreeningFacts: async () => ({}) as never },
     attempts,
+    model: { decide: async () => "unsure" as never },
+    signals: { reportError: () => undefined },
+    now: () => NOW,
+    newId: () => "screening_unused",
+  });
+  const announcements = SignUpScreeningAnnouncementService.create({
+    mode: "watch",
+    attempts,
+    announcements: SignupAnnouncementService.create({
+      channel,
+      publicBaseUrl: "https://app.langwatch.example",
+      logger: createTestLogger().logger,
+    }),
+  });
+  const reviews = SignUpReviewService.create({ attempts, now: () => NOW });
+  const switchedOff: RecordSignUpScreeningSwitchedOffCommandData[] = [];
+  reviews.connect({
+    acceptSignUpScreening: { send: async () => undefined },
+    recordSignUpScreeningSwitchedOff: { send: async (data) => void switchedOff.push(data) },
+  });
+  const definition = buildSignUpScreeningPipeline({
+    attempts: screening,
     announcements,
     reviews,
     retention,
@@ -61,7 +93,24 @@ function built() {
   };
   for (const projection of definition.globalProjections ?? [])
     projection.register(registry as never);
-  return { attempts, announcements, reviews, retention, definition, subscribers };
+  return { attempts, channel, switchedOff, definition, subscribers };
+}
+
+/** One stored attempt, as the door's screening leaves it. */
+function attempt(overrides: Partial<SignUpAttemptRow> = {}): SignUpAttemptRow {
+  return {
+    screeningId: "screening_1",
+    email: "sam@mail.example",
+    name: "Sam Jones",
+    door: "email",
+    decision: "unsure",
+    decidedBy: "model",
+    signalIds: ["random_address"],
+    underReview: true,
+    userId: "user_sam",
+    createdAt: NOW,
+    ...overrides,
+  };
 }
 
 const SCREENED: RecordSignUpScreenedCommandData = {
@@ -123,7 +172,11 @@ describe("organization's signup_screening pipeline", () => {
 
   /** @scenario "The sweep wakes daily and an erased account reaches the attempt store" */
   it("wakes its sweep daily, and the sweep deletes expired attempts and prunes its outbox", async () => {
-    const { attempts, retention, definition } = built();
+    const { attempts, definition } = built();
+    await attempts.create({
+      row: attempt({ screeningId: "screening_old", createdAt: NOW.subtract({ hours: 91 * 24 }) }),
+    });
+    await attempts.create({ row: attempt({ screeningId: "screening_new" }) });
     const process = definition.processManagers.get(SIGN_UP_ATTEMPT_SWEEP_PROCESS_NAME);
 
     expect(process?.config.schedule?.everyMs).toBe(SIGN_UP_ATTEMPT_SWEEP_INTERVAL_MS);
@@ -139,15 +192,14 @@ describe("organization's signup_screening pipeline", () => {
       },
     );
 
-    expect(attempts.sweep).toHaveBeenCalledTimes(1);
-    expect(retention.deleteDispatchedBefore).toHaveBeenCalledWith(
-      expect.objectContaining({ processName: SIGN_UP_ATTEMPT_SWEEP_PROCESS_NAME }),
-    );
+    expect(await attempts.findState({ screeningId: "screening_old" })).toBeNull();
+    expect(await attempts.findState({ screeningId: "screening_new" })).not.toBeNull();
   });
 
   /** @scenario "The sweep wakes daily and an erased account reaches the attempt store" */
   it("deletes an erased account's attempts when the user erased fact arrives", async () => {
     const { attempts, subscribers } = built();
+    await attempts.create({ row: attempt() });
     const lane = subscribers.get("signup_screening.signUpAttemptsUserErased");
 
     expect(lane?.eventTypes).toEqual([USER_ERASED_EVENT_TYPE]);
@@ -166,12 +218,13 @@ describe("organization's signup_screening pipeline", () => {
       { tenantId: "platform", aggregateId: "user_sam" } as never,
     );
 
-    expect(attempts.eraseForUser).toHaveBeenCalledWith({ userId: "user_sam" });
+    expect(await attempts.findState({ screeningId: "screening_1" })).toBeNull();
   });
 
   /** @scenario "Each screened sign-up is posted once, coloured by its verdict" */
   it("posts the card from a worker subscriber on the screened fact, after the door links the account", async () => {
-    const { definition, announcements } = built();
+    const { attempts, channel, definition } = built();
+    await attempts.create({ row: attempt() });
     const card = definition.eventSubscribers.get("signUpScreenedCard");
 
     expect(card?.eventTypes).toEqual([SIGN_UP_SCREENED_EVENT_TYPE]);
@@ -184,12 +237,22 @@ describe("organization's signup_screening pipeline", () => {
     });
     await card?.handle(event as never, { tenantId: "platform", aggregateId: "screening_1" });
 
-    expect(announcements.announce).toHaveBeenCalledWith({ screeningId: "screening_1" });
+    expect(channel.posted.map((message) => message.colour)).toEqual([NOTICE_COLOURS.amber]);
+    expect((await attempts.findState({ screeningId: "screening_1" }))?.announcement).toBe("card");
   });
 
   /** @scenario "Past 10 refusals in 15 minutes the rest wait for one digest" */
   it("wakes the refusal digest every 15 minutes", async () => {
-    const { definition, announcements } = built();
+    const { attempts, channel, definition } = built();
+    for (const screeningId of ["screening_held_1", "screening_held_2"]) {
+      await attempts.create({
+        row: attempt({ screeningId, decision: "refuse", underReview: false }),
+      });
+    }
+    await attempts.recordAnnouncement({
+      screeningIds: ["screening_held_1", "screening_held_2"],
+      announcement: "held",
+    });
     const process = definition.processManagers.get(SIGN_UP_REFUSAL_DIGEST_PROCESS_NAME);
 
     expect(process?.config.schedule?.everyMs).toBe(SIGN_UP_REFUSAL_DIGEST_INTERVAL_MS);
@@ -206,12 +269,16 @@ describe("organization's signup_screening pipeline", () => {
       },
     );
 
-    expect(announcements.digest).toHaveBeenCalledTimes(1);
+    expect(channel.posted).toHaveLength(1);
+    expect((await attempts.findState({ screeningId: "screening_held_2" }))?.announcement).toBe(
+      "digest",
+    );
   });
 
   /** @scenario "Switching an account off while under review is recorded with ids only" */
   it("closes an account's open reviews when the user deactivated fact arrives", async () => {
-    const { reviews, subscribers } = built();
+    const { attempts, switchedOff, subscribers } = built();
+    await attempts.create({ row: attempt() });
     const lane = subscribers.get("signup_screening.signUpReviewUserDeactivated");
 
     expect(lane?.eventTypes).toEqual([USER_DEACTIVATED_EVENT_TYPE]);
@@ -230,7 +297,10 @@ describe("organization's signup_screening pipeline", () => {
       { tenantId: "user_sam", aggregateId: "user_sam" } as never,
     );
 
-    expect(reviews.switchedOff).toHaveBeenCalledWith({ userId: "user_sam", occurredAt: 7 });
+    expect(switchedOff).toEqual([
+      { tenantId: "platform", screeningId: "screening_1", userId: "user_sam", occurredAt: 7 },
+    ]);
+    expect((await attempts.findState({ screeningId: "screening_1" }))?.review).toBe("switched_off");
   });
 
   /** @scenario "Accept clears the review and records an accepted fact with ids only" */
