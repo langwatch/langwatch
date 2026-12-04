@@ -10,7 +10,7 @@ These pages tell one story. A refund-support agent answers customers who want th
 Each page takes the story one step further:
 
 1. [Writing scenarios](/agent-testing/best-practices/writing-scenarios): the situation, the world it needs and criteria a judge can check.
-2. [Test data](/agent-testing/best-practices/test-data): fixtures that build Anna's world before the first turn and remove it after the last.
+2. [Test data](/agent-testing/best-practices/test-data): fixtures that build Anna's world before the first turn and remove it after the last. Its five rules, one section each, apply on every path.
 3. [Parameters and suites](/agent-testing/best-practices/parameters-and-suites): what varies between runs, and how scenarios group.
 4. [Running and CI](/agent-testing/best-practices/running-and-ci): repeats, comparisons, gating a release, and **Not scored** versus failed.
 
@@ -21,13 +21,13 @@ The practices are the same on every path. What changes is where the scenario, th
 | You want | Path | Scenario lives in | Test data is made by | What you need | Start with |
 |---|---|---|---|---|---|
 | Tests in your repository, run by pytest or vitest | Code | Your test files | A pytest fixture, or vitest `beforeEach` and `afterEach` | A developer who writes the tests, and the Scenario SDK release after 1.7.1 (Python) or 1.8.2 (TypeScript) | [Test an agent fully in code](/cookbooks/scenario-testing-in-code) |
-| Engineers own the agent and its data, product owns the scenarios | Hybrid | The platform | Setup and teardown hooks on a connected agent, in your process | A developer who connects the agent with the LangWatch SDK and keeps its process running | [Test an agent with code and the platform](/cookbooks/scenario-testing-hybrid) |
+| Engineers own the agent and its data, product owns the scenarios | Hybrid | The platform | Setup and teardown hooks on a connected agent, in your process | A developer who connects the agent with the LangWatch SDK and keeps its process running, and the `langwatch` SDK release after 2.5.0 (TypeScript) or 2.0.1 (Python) | [Test an agent with code and the platform](/cookbooks/scenario-testing-hybrid) |
 | No process of your own running, the agent reachable through an API | App | The platform | The setup and teardown blocks of a Scenario Connector | An API LangWatch can reach, and a developer to paste the blocks: about half an hour if your API matches the example. Ask your developer early whether it does, with [the hand-off message](/cookbooks/scenario-testing-in-the-app#if-your-api-differs-from-the-example) | [Test an agent in the app](/cookbooks/scenario-testing-in-the-app) |
 
 Pick the code path when every scenario change goes through code review anyway. Pick the hybrid path when the data needs your database, private network or internal secrets. Pick the app path when your API is reachable from the internet and no one wants to run a process. On every path, fixtures are set as data today through code or the API: there is no fixture editor in the platform yet.
 
 <Note>
-  The code path needs the Scenario SDK release after `langwatch-scenario` 1.7.1 and `@langwatch/scenario` 1.8.2, with vitest 4.1 or later. Until it ships, use the hybrid or app path.
+  The code path needs the Scenario SDK release after `langwatch-scenario` 1.7.1 and `@langwatch/scenario` 1.8.2, with vitest 4.1 or later. The hybrid path needs the `langwatch` SDK release after 2.5.0 (TypeScript) or 2.0.1 (Python). Until those releases ship, only the app path runs on published versions.
 </Note>
 
 ## Why fixtures make results repeatable

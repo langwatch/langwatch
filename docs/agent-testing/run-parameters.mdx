@@ -415,6 +415,7 @@ Also check: [Testing agents behind authentication](/agent-testing/authenticated-
 | All of a run's values together      | 64 KiB          |
 | One string value                    | 4096 characters |
 | One fixture                         | An object, or a list of objects |
+| How deep one fixture nests          | 32 levels of objects and lists, checked on save and when the run starts |
 | Parameter name                      | 64 characters   |
 | Parameter description               | 500 characters  |
 
@@ -427,6 +428,7 @@ Also check: [Testing agents behind authentication](/agent-testing/authenticated-
 | `scenario_parameter_missing`          | The situation or a criterion reads a name with no value: the run set none and the scenario has no default. The message names the parameter and the field.                                                    | Set a value for the run, or give the parameter a default.                                     |
 | `scenario_parameter_template_invalid` | A field references a parameter in a form that cannot be rendered.                                                                                                                                            | Write the reference as `{{ params.name }}`.                                                   |
 | `scenario_parameter_fixture_invalid`  | A fixture's `{"$ref": ...}` does not point at an entity before it: an earlier parameter, or an earlier item of the same list. The message names the parameter and the path. | Fix the path, or declare the entity it links to before the one that holds the link. |
+| `scenario_parameter_values_too_large` | The run's values, with the scenario's own defaults merged in, come to more than 64 KiB. The message gives the size and the limit. | Shrink the fixtures or other values, or split the world across scenarios. |
 | `scenario_secret_parameter_missing`   | A scenario declares a secret parameter and the run set no value for it. A secret has no default, so the run cannot fall back.                                                                                | Set the value when you start the run.                                                         |
 | `scenario_secret_parameter_in_text`   | The situation or a criterion reads a secret parameter. Scenario text is recorded with the run, so it cannot carry a secret.                                                                                  | Read the value from the target instead, as `{{ secrets.NAME }}`.                              |
 | `scenario_secret_parameter_conflict`  | One scenario in the run declares the name as secret and another declares it as plain.                                                                                                                        | Give the two parameters different names, or make both declarations agree.                     |

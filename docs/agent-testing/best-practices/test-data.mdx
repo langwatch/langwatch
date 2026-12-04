@@ -18,7 +18,7 @@ A fixture says what must exist: Anna, gold, with a delivered order of 49.90. It 
 }
 ```
 
-A link between entities is an explicit `{"$ref": "customers[0].id"}`: an object with the one key `$ref`, whose value is `entity[index].field`, or `entity.field` for a type that holds one object. It points at an entity before it. Setup replaces it with the real id it got back, never a matching name or a guessed id.
+A link between entities is an explicit `{"$ref": "customers[0].id"}` that points at an entity before it: see [the `$ref` format](/agent-testing/scenario-connector#how-do-i-give-a-scenario-connector-test-data). Setup replaces it with the real id it got back, never a matching name or a guessed id.
 
 ## Match the API and the data models
 
@@ -66,9 +66,9 @@ The rules above hold everywhere. Where the code runs depends on your path.
 | Your setup | Create the data with | Runs in | Read more |
 |---|---|---|---|
 | Scenarios in pytest or vitest | A pytest fixture, or `beforeEach` and `afterEach` | Your test process | [Test an agent fully in code](/cookbooks/scenario-testing-in-code) |
-| Scenarios in the platform, agent connected with `connectAgent` or `@langwatch.connect_agent` | Setup and teardown hooks | Your agent's process, with its database and secrets | [Setup and teardown hooks](/agent-testing/setup-and-teardown-hooks) |
+| Scenarios in the platform, agent connected with `connectAgent` or `@langwatch.connect_agent` | Setup and teardown hooks (`langwatch` SDK release after 2.5.0 / 2.0.1) | Your agent's process, with its database and secrets | [Setup and teardown hooks](/agent-testing/setup-and-teardown-hooks) |
 | Scenarios in the platform, agent behind an API | The setup and teardown blocks of a Scenario Connector | LangWatch's code runner, so your API must be reachable from it | [Scenario Connector](/agent-testing/scenario-connector) |
 
-A Scenario Connector and setup hooks read their fixtures from the scenario's parameters: `input["params"]` in a block, `run.fixtures` in a hook. Test code keeps its fixtures in the test file.
+A Scenario Connector and setup hooks read their fixtures from the scenario's parameters: `input["params"]` in a block, `run.fixtures` in a hook (`langwatch` SDK release after 2.5.0 / 2.0.1). Test code keeps its fixtures in the test file.
 
 Next: [Parameters and suites](/agent-testing/best-practices/parameters-and-suites), for what varies from run to run.

@@ -235,7 +235,7 @@ it(
 );
 ```
 
-The scenario's set and id come from `meta.scenario`, so `scenario.run` needs only the name. Run it with `OPENAI_API_KEY` and `LANGWATCH_API_KEY` set: `npx vitest run`.
+The scenario's set and id come from `meta.scenario`, so `scenario.run` needs only the name and the description, in Python too. Run it with `OPENAI_API_KEY` and `LANGWATCH_API_KEY` set: `npx vitest run`.
 
 ## Optional: write the fixtures as data with $ref
 
@@ -406,24 +406,6 @@ afterEach(async () => {
 });
 ```
 
-## How do pytest and vitest report setup and teardown
-
-The SDK never runs setup or teardown itself: your fixture or hooks create and delete the data. You pass the state to `scenario.run`, and the Scenario pytest plugin or vitest runner reports what your setup and teardown did to LangWatch once the test finishes. The run page shows setup and teardown with their status and duration, any error, and the state.
-
-Unlike a setup hook or a Scenario Connector, pytest and vitest do not report what teardown returns. The `{"deleted": ...}` counts of `teardown_fixtures` stay in your test process, for your own assertions.
-
-| | pytest | vitest |
-|---|---|---|
-| Marks a scenario test | `@pytest.mark.scenario(name=..., set_id=..., id=...)` | `it(name, { meta: { scenario: { name, setId, id } } }, ...)`, with the config wrapped in `withScenario` |
-| Counts as setup and teardown | Function-scoped fixtures defined in your project. Fixtures from pytest or an installed plugin, and wider-scoped fixtures, are left out. | `beforeEach` and `afterEach`. A `test.extend` fixture's setup counts as part of the test body, and its teardown counts as teardown. |
-| When setup fails | The test body never runs, and LangWatch shows the run as **Not scored** | `beforeEach` fails or times out, the body never runs, and the run shows as **Not scored** |
-| When teardown fails | It shows as failed, and the verdict stays | It shows as failed, and the verdict stays |
-
-More that holds for both:
-
-- The run takes its name, set and id from the marker unless `scenario.run` names its own. Every run of a marked test shares that scenario id, so passing and **Not scored** runs group together.
-- A **Not scored** run from pytest goes to the LangWatch project in the environment (`LANGWATCH_API_KEY`, `LANGWATCH_ENDPOINT`), even if `scenario.run` is given its own key.
-- On vitest older than 4.1, `withScenario` installs no runner and logs one warning; your tests run without the reporting. A config that sets its own `runner` gets no reporting either; to use the Scenario runner without `withScenario`, set `runner: "@langwatch/scenario/integrations/vitest/runner"`.
-- A report that cannot be sent never fails the test.
+LangWatch shows this test's setup and teardown on the run: see [how pytest and vitest report setup and teardown](/agent-testing/scenarios-in-code#how-pytest-and-vitest-report-setup-and-teardown).
 
 Also check: [Write scenarios in code](/agent-testing/scenarios-in-code), [Test an agent with code and the platform](/cookbooks/scenario-testing-hybrid), [Running and CI](/agent-testing/best-practices/running-and-ci).

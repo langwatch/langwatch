@@ -376,7 +376,7 @@ These pages tell one story. A refund-support agent answers customers who want th
 Each page takes the story one step further:
 
 1. [Writing scenarios](/agent-testing/best-practices/writing-scenarios): the situation, the world it needs and criteria a judge can check.
-2. [Test data](/agent-testing/best-practices/test-data): fixtures that build Anna's world before the first turn and remove it after the last.
+2. [Test data](/agent-testing/best-practices/test-data): fixtures that build Anna's world before the first turn and remove it after the last. Its five rules, one section each, apply on every path.
 3. [Parameters and suites](/agent-testing/best-practices/parameters-and-suites): what varies between runs, and how scenarios group.
 4. [Running and CI](/agent-testing/best-practices/running-and-ci): repeats, comparisons, gating a release, and **Not scored** versus failed.
 
@@ -387,13 +387,13 @@ The practices are the same on every path. What changes is where the scenario, th
 | You want | Path | Scenario lives in | Test data is made by | What you need | Start with |
 |---|---|---|---|---|---|
 | Tests in your repository, run by pytest or vitest | Code | Your test files | A pytest fixture, or vitest `beforeEach` and `afterEach` | A developer who writes the tests, and the Scenario SDK release after 1.7.1 (Python) or 1.8.2 (TypeScript) | [Test an agent fully in code](/cookbooks/scenario-testing-in-code) |
-| Engineers own the agent and its data, product owns the scenarios | Hybrid | The platform | Setup and teardown hooks on a connected agent, in your process | A developer who connects the agent with the LangWatch SDK and keeps its process running | [Test an agent with code and the platform](/cookbooks/scenario-testing-hybrid) |
+| Engineers own the agent and its data, product owns the scenarios | Hybrid | The platform | Setup and teardown hooks on a connected agent, in your process | A developer who connects the agent with the LangWatch SDK and keeps its process running, and the `langwatch` SDK release after 2.5.0 (TypeScript) or 2.0.1 (Python) | [Test an agent with code and the platform](/cookbooks/scenario-testing-hybrid) |
 | No process of your own running, the agent reachable through an API | App | The platform | The setup and teardown blocks of a Scenario Connector | An API LangWatch can reach, and a developer to paste the blocks: about half an hour if your API matches the example. Ask your developer early whether it does, with [the hand-off message](/cookbooks/scenario-testing-in-the-app#if-your-api-differs-from-the-example) | [Test an agent in the app](/cookbooks/scenario-testing-in-the-app) |
 
 Pick the code path when every scenario change goes through code review anyway. Pick the hybrid path when the data needs your database, private network or internal secrets. Pick the app path when your API is reachable from the internet and no one wants to run a process. On every path, fixtures are set as data today through code or the API: there is no fixture editor in the platform yet.
 
 <Note>
-  The code path needs the Scenario SDK release after `langwatch-scenario` 1.7.1 and `@langwatch/scenario` 1.8.2, with vitest 4.1 or later. Until it ships, use the hybrid or app path.
+  The code path needs the Scenario SDK release after `langwatch-scenario` 1.7.1 and `@langwatch/scenario` 1.8.2, with vitest 4.1 or later. The hybrid path needs the `langwatch` SDK release after 2.5.0 (TypeScript) or 2.0.1 (Python). Until those releases ship, only the app path runs on published versions.
 </Note>
 
 ## Why fixtures make results repeatable
@@ -423,9 +423,9 @@ Do not use a parameter to switch worlds. A `has_orders=false` flag that makes se
 
 ## Fixtures are parameters keyed by entity type
 
-Fixtures are run parameters too: one parameter per entity type, such as `customers` and `orders`, holding the scenario's entities as its default value. A [Scenario Connector](/agent-testing/scenario-connector#how-do-i-give-a-scenario-connector-test-data) reads them in `input["params"]`, and [setup and teardown hooks](/agent-testing/setup-and-teardown-hooks) read them in `run.fixtures`. LangWatch checks every `$ref` when the run starts and refuses a broken one with `scenario_parameter_fixture_invalid`.
+Fixtures are run parameters too: one parameter per entity type, such as `customers` and `orders`, holding the scenario's entities as its default value. A [Scenario Connector](/agent-testing/scenario-connector#how-do-i-give-a-scenario-connector-test-data) reads them in `input["params"]`, and [setup and teardown hooks](/agent-testing/setup-and-teardown-hooks) read them in `run.fixtures` (`langwatch` SDK release after 2.5.0 / 2.0.1). LangWatch checks every `$ref` when the run starts and refuses a broken one with `scenario_parameter_fixture_invalid`.
 
-Set fixtures on the scenario with the scenario REST API. A run can override one through the `parameters` of the run REST body, which replaces that entity type's whole list. The scenario editor, the run dialog and the CLI take plain values only: there is no fixture editor yet.
+Set fixtures on the scenario with the scenario REST API, as there is no fixture editor yet: see [how fixtures are set](/agent-testing/scenario-connector#how-do-i-give-a-scenario-connector-test-data).
 
 ## Group scenarios into suites by what they protect
 
@@ -468,6 +468,8 @@ Start the suite from CI and wait for the batch:
 langwatch test-suite run "Refunds" --target connected:support-agent --wait
 ```
 
+That is the hybrid path's target. On the app path, start the suite from the platform for now: the CLI's `--target` takes `prompt`, `http`, `code`, `workflow` and `connected` agents, not a Scenario Connector.
+
 `--wait` exits non-zero when a run did not pass, which fails the job. Every run that is not a pass counts, a **Not scored** one included, so a broken setup stops the release too. See [Run from CI](/agent-testing/run-from-ci).
 
 If you poll the batch API yourself, a **Not scored** run counts in neither `passCount` nor `failCount`. A check of `failCount == 0` alone passes a batch whose setups all failed, so also require `passCount` to equal `totalCount`.
@@ -507,7 +509,7 @@ A fixture says what must exist: Anna, gold, with a delivered order of 49.90. It 
 }
 ```
 
-A link between entities is an explicit `{"$ref": "customers[0].id"}`: an object with the one key `$ref`, whose value is `entity[index].field`, or `entity.field` for a type that holds one object. It points at an entity before it. Setup replaces it with the real id it got back, never a matching name or a guessed id.
+A link between entities is an explicit `{"$ref": "customers[0].id"}` that points at an entity before it: see [the `$ref` format](/agent-testing/scenario-connector#how-do-i-give-a-scenario-connector-test-data). Setup replaces it with the real id it got back, never a matching name or a guessed id.
 
 ## Match the API and the data models
 
@@ -555,10 +557,10 @@ The rules above hold everywhere. Where the code runs depends on your path.
 | Your setup | Create the data with | Runs in | Read more |
 |---|---|---|---|
 | Scenarios in pytest or vitest | A pytest fixture, or `beforeEach` and `afterEach` | Your test process | [Test an agent fully in code](/cookbooks/scenario-testing-in-code) |
-| Scenarios in the platform, agent connected with `connectAgent` or `@langwatch.connect_agent` | Setup and teardown hooks | Your agent's process, with its database and secrets | [Setup and teardown hooks](/agent-testing/setup-and-teardown-hooks) |
+| Scenarios in the platform, agent connected with `connectAgent` or `@langwatch.connect_agent` | Setup and teardown hooks (`langwatch` SDK release after 2.5.0 / 2.0.1) | Your agent's process, with its database and secrets | [Setup and teardown hooks](/agent-testing/setup-and-teardown-hooks) |
 | Scenarios in the platform, agent behind an API | The setup and teardown blocks of a Scenario Connector | LangWatch's code runner, so your API must be reachable from it | [Scenario Connector](/agent-testing/scenario-connector) |
 
-A Scenario Connector and setup hooks read their fixtures from the scenario's parameters: `input["params"]` in a block, `run.fixtures` in a hook. Test code keeps its fixtures in the test file.
+A Scenario Connector and setup hooks read their fixtures from the scenario's parameters: `input["params"]` in a block, `run.fixtures` in a hook (`langwatch` SDK release after 2.5.0 / 2.0.1). Test code keeps its fixtures in the test file.
 
 Next: [Parameters and suites](/agent-testing/best-practices/parameters-and-suites), for what varies from run to run.
 
@@ -601,6 +603,8 @@ The judge reads the conversation, the test state and, when you turn it on, the a
 | The agent follows the policy | The agent does not ask a gold customer to return the item first |
 
 The judge and the simulated user receive the run's state, so they know Anna's real order id and total. A criterion can then hold the agent to the actual data, not to a number the agent made up. Include at least one "must not" criterion for the failure you fear most, such as quoting another customer's order.
+
+On the code path, passing the state to `scenario.run` needs the Scenario SDK release after `langwatch-scenario` 1.7.1 and `@langwatch/scenario` 1.8.2.
 
 ## Judge from traces, not from claims
 
@@ -3909,6 +3913,7 @@ Also check: [Testing agents behind authentication](/agent-testing/authenticated-
 | All of a run's values together      | 64 KiB          |
 | One string value                    | 4096 characters |
 | One fixture                         | An object, or a list of objects |
+| How deep one fixture nests          | 32 levels of objects and lists, checked on save and when the run starts |
 | Parameter name                      | 64 characters   |
 | Parameter description               | 500 characters  |
 
@@ -3921,6 +3926,7 @@ Also check: [Testing agents behind authentication](/agent-testing/authenticated-
 | `scenario_parameter_missing`          | The situation or a criterion reads a name with no value: the run set none and the scenario has no default. The message names the parameter and the field.                                                    | Set a value for the run, or give the parameter a default.                                     |
 | `scenario_parameter_template_invalid` | A field references a parameter in a form that cannot be rendered.                                                                                                                                            | Write the reference as `{{ params.name }}`.                                                   |
 | `scenario_parameter_fixture_invalid`  | A fixture's `{"$ref": ...}` does not point at an entity before it: an earlier parameter, or an earlier item of the same list. The message names the parameter and the path. | Fix the path, or declare the entity it links to before the one that holds the link. |
+| `scenario_parameter_values_too_large` | The run's values, with the scenario's own defaults merged in, come to more than 64 KiB. The message gives the size and the limit. | Shrink the fixtures or other values, or split the world across scenarios. |
 | `scenario_secret_parameter_missing`   | A scenario declares a secret parameter and the run set no value for it. A secret has no default, so the run cannot fall back.                                                                                | Set the value when you start the run.                                                         |
 | `scenario_secret_parameter_in_text`   | The situation or a criterion reads a secret parameter. Scenario text is recorded with the run, so it cannot carry a secret.                                                                                  | Read the value from the target instead, as `{{ secrets.NAME }}`.                              |
 | `scenario_secret_parameter_conflict`  | One scenario in the run declares the name as secret and another declares it as plain.                                                                                                                        | Give the two parameters different names, or make both declarations agree.                     |
@@ -4240,7 +4246,8 @@ The connector editor has a run-parameters list. Every block receives the values 
 |---|---|
 | A block's code | 64 KiB |
 | A block's state | An object of at most 64 KiB. A larger state from setup fails setup; from a call, it fails the turn. |
-| All of a run's parameter values together, fixtures included | 64 KiB, checked when the run starts, not when the scenario is saved |
+| All of a run's parameter values together, fixtures included | 64 KiB, checked when the run starts, not when the scenario is saved. The scenario's own defaults count; a run over the cap is refused with a 422 `scenario_parameter_values_too_large` before anything is scheduled. |
+| How deep one fixture nests | 32 levels of objects and lists, the value itself counted as one, checked when the scenario is saved and when the run starts |
 | One plain text parameter value | 4,096 characters |
 | The rows of the Fixtures dataset | 64 KiB |
 | Secrets a setup returns | At most 50, and 64 KiB together |
@@ -4555,14 +4562,29 @@ Also check: [Evaluators on Scenarios](https://langwatch.ai/scenario/advanced/eva
 
 When a scenario needs data to exist first, such as a customer with an order to refund, create it in a pytest fixture or in vitest `beforeEach` and `afterEach`, delete it in reverse order when the test ends, and pass it to `scenario.run` as `state`, so the judge and the simulated user see the real ids.
 
-Mark the test as a scenario test, and LangWatch shows its setup and teardown on the run, with a failed setup shown as **Not scored**:
-
-- pytest: `@pytest.mark.scenario(name="refund for a delivered order", set_id="refunds", id="refund-delivered-order")`
-- vitest, with the config wrapped in `withScenario`: `it("refund for a delivered order", { meta: { scenario: { name: "refund for a delivered order", setId: "refunds", id: "refund-delivered-order" } } }, async () => { ... })`
-
-[Test an agent fully in code](/cookbooks/scenario-testing-in-code) builds this end to end in Python and TypeScript, and [Test data](/agent-testing/best-practices/test-data) covers the practices behind it.
+Mark the test as a scenario test, and LangWatch shows its setup and teardown on the run, with a failed setup shown as **Not scored**. [Test an agent fully in code](/cookbooks/scenario-testing-in-code) builds this end to end in Python and TypeScript, and [Test data](/agent-testing/best-practices/test-data) covers the practices behind it.
 
 `state` and the reporting need the Scenario SDK release after `langwatch-scenario` 1.7.1 and `@langwatch/scenario` 1.8.2, with vitest 4.1 or later.
+
+### How pytest and vitest report setup and teardown
+
+The SDK never runs setup or teardown itself: your fixture or hooks create and delete the data. You pass the state to `scenario.run`, and the Scenario pytest plugin or vitest runner reports what your setup and teardown did to LangWatch once the test finishes. The run page shows setup and teardown with their status and duration, any error, and the state.
+
+Unlike a setup hook or a Scenario Connector, pytest and vitest do not report what teardown returns. What your teardown returns stays in your test process, for your own assertions.
+
+| | pytest | vitest |
+|---|---|---|
+| Marks a scenario test | `@pytest.mark.scenario(name=..., set_id=..., id=...)` | `it(name, { meta: { scenario: { name, setId, id } } }, ...)`, with the config wrapped in `withScenario` |
+| Counts as setup and teardown | Function-scoped fixtures defined in your project. Fixtures from pytest or an installed plugin, and wider-scoped fixtures, are left out. | `beforeEach` and `afterEach`. A `test.extend` fixture's setup counts as part of the test body, and its teardown counts as teardown. |
+| When setup fails | The test body never runs, and LangWatch shows the run as **Not scored** | `beforeEach` fails or times out, the body never runs, and the run shows as **Not scored** |
+| When teardown fails | It shows as failed, and the verdict stays | It shows as failed, and the verdict stays |
+
+More that holds for both:
+
+- The run takes its name, set and id from the marker unless `scenario.run` names its own. Every run of a marked test shares that scenario id, so passing and **Not scored** runs group together.
+- A **Not scored** run from pytest goes to the LangWatch project in the environment (`LANGWATCH_API_KEY`, `LANGWATCH_ENDPOINT`), even if `scenario.run` is given its own key.
+- On vitest older than 4.1, `withScenario` installs no runner and logs one warning; your tests run without the reporting. A config that sets its own `runner` gets no reporting either; to use the Scenario runner without `withScenario`, set `runner: "@langwatch/scenario/integrations/vitest/runner"`.
+- A report that cannot be sent never fails the test.
 
 ---
 
@@ -4719,6 +4741,10 @@ A run goes in this order: setup, then the turns, then teardown.
   Hooks work on agents you connect with `connectAgent` (TypeScript) or `@langwatch.connect_agent` (Python). A [Scenario Connector](/agent-testing/scenario-connector) has its own setup and teardown blocks, which treat state and failures the same way. Hooks run only on scenario runs. HTTP agents, code agents, experiments, the Test button and `langwatch agent run` never call them.
 </Note>
 
+<Note>
+  `run.fixtures` needs the `langwatch` SDK release after 2.5.0 (TypeScript) or 2.0.1 (Python). On an older SDK the hooks run, but setup receives no fixtures. Until that release ships, the examples on this page do not run on a published version.
+</Note>
+
 For what to create and how to remove it safely, see [Test data](/agent-testing/best-practices/test-data). For the whole flow with a platform scenario, see the [hybrid cookbook](/cookbooks/scenario-testing-hybrid).
 
 ## How do I declare the hooks
@@ -4855,11 +4881,12 @@ To inspect the data a run made, open the run from **Simulations > Runs** and cho
 - Each hook has 60 seconds. Seed slow data once, ahead of time, and have setup pick from it instead of building it on every run.
 - The state, and teardown's returned object, are at most 64 KiB each. A larger one fails the call with `agent_payload_too_large`, and the run keeps no copy of it.
 - The state and the returned object are stored on the run, and the state is sent to the model provider. Read credentials from your own process's environment, never from the state.
-- All of a run's parameter values together, fixtures included, are at most 64 KiB, checked when the run starts.
+- All of a run's parameter values together, fixtures included, are at most 64 KiB, checked when the run starts. The scenario's own defaults count; a run over the cap is refused with a 422 `scenario_parameter_values_too_large` before anything is scheduled.
+- One fixture nests at most 32 levels of objects and lists, the value itself counted as one, checked when the scenario is saved and when the run starts.
 - Not yet available: teardown for a run whose scenario process is killed. Name your test data with the run id, so you can find what is left behind.
 - Not yet available: teardown for a run you cancel during its turns.
 
-If you run scenarios from pytest or vitest instead, your own fixture or `beforeEach` and `afterEach` hooks create the data, and the Scenario pytest plugin or vitest runner reports it to LangWatch. See [how pytest and vitest report setup and teardown](/cookbooks/scenario-testing-in-code#how-do-pytest-and-vitest-report-setup-and-teardown).
+If you run scenarios from pytest or vitest instead, your own fixture or `beforeEach` and `afterEach` hooks create the data, and the Scenario pytest plugin or vitest runner reports it to LangWatch. See [how pytest and vitest report setup and teardown](/agent-testing/scenarios-in-code#how-pytest-and-vitest-report-setup-and-teardown).
 
 Also check: [Connect your agent](/agent-testing/connect-your-agent), [Scenario Connector](/agent-testing/scenario-connector), [Run parameters](/agent-testing/run-parameters), [Results](/agent-testing/results), [TypeScript agent SDK reference](/integration/typescript/agent-reference), [Python agent SDK reference](/integration/python/agent-reference).
 
@@ -26016,7 +26043,7 @@ A test runner sends this event to report the setup and teardown it ran for a sce
   - `error`: The error message of a hook that did not end `ok`.
   - `refused`: `true` when the hook was refused before it ran.
 
-A run whose setup did not end `ok` is shown as **Not scored**. A teardown that fails does not change the verdict. See [how pytest and vitest report setup and teardown](/cookbooks/scenario-testing-in-code#how-do-pytest-and-vitest-report-setup-and-teardown).
+A run whose setup did not end `ok` is shown as **Not scored**. A teardown that fails does not change the verdict. See [how pytest and vitest report setup and teardown](/agent-testing/scenarios-in-code#how-pytest-and-vitest-report-setup-and-teardown).
 
 ---
 
@@ -33348,7 +33375,7 @@ The running example is the same: Anna, a gold customer with a delivered order of
 ## Before you start
 
 <Note>
-  `run.fixtures` needs the `langwatch` SDK release after 2.5.0 (TypeScript) and after 2.0.1 (Python). On an older SDK, setup receives no fixtures.
+  `run.fixtures` needs the `langwatch` SDK release after 2.5.0 (TypeScript) and after 2.0.1 (Python). On an older SDK, setup receives no fixtures. Until that release ships, these examples do not run on a published version.
 </Note>
 
 `SUPPORT_API_URL` is the base address of your own app's API, the one your agent already uses, and `SUPPORT_API_KEY` is a key for it. The fixtures module below calls four of its endpoints: `POST /customers`, which must accept an `externalRef` field, and `POST /orders`, each answering with the new record's `id`, and `DELETE /customers/{id}` and `DELETE /orders/{id}`. If yours differ, change the paths and field names in `FACTORIES`.
@@ -33629,7 +33656,7 @@ Start it with `LANGWATCH_API_KEY`, `SUPPORT_API_URL` and `SUPPORT_API_KEY` set. 
 
 Create the `Refunds` suite and the `refund for a delivered order` scenario, with its situation and criteria, as in [step 3 of the in-the-app cookbook](/cookbooks/scenario-testing-in-the-app#3-create-the-test-suite-and-the-scenario).
 
-Then give the scenario its fixtures: two parameters, `customers` then `orders`, with Anna and her order as their default values. There is no fixture editor yet, so this is one call to the scenario REST API. [Step 4 of the in-the-app cookbook](/cookbooks/scenario-testing-in-the-app#4-give-the-scenario-its-fixtures) shows where to find the scenario id and how to create the API key. Set both as `SCENARIO_ID` and `LANGWATCH_API_KEY`, then send:
+Then give the scenario its fixtures: two parameters, `customers` then `orders`, with Anna and her order as their default values. There is no fixture editor yet, so this is one call to the scenario REST API (see [how fixtures are set](/agent-testing/scenario-connector#how-do-i-give-a-scenario-connector-test-data)). [Step 4 of the in-the-app cookbook](/cookbooks/scenario-testing-in-the-app#4-give-the-scenario-its-fixtures) shows where to find the scenario id and how to create the API key. Set both as `SCENARIO_ID` and `LANGWATCH_API_KEY`, then send:
 
 ```bash
 curl -X PATCH "${LANGWATCH_ENDPOINT:-https://app.langwatch.ai}/api/v1/scenarios/${SCENARIO_ID}" \
@@ -33929,7 +33956,7 @@ it(
 );
 ```
 
-The scenario's set and id come from `meta.scenario`, so `scenario.run` needs only the name. Run it with `OPENAI_API_KEY` and `LANGWATCH_API_KEY` set: `npx vitest run`.
+The scenario's set and id come from `meta.scenario`, so `scenario.run` needs only the name and the description, in Python too. Run it with `OPENAI_API_KEY` and `LANGWATCH_API_KEY` set: `npx vitest run`.
 
 ## Optional: write the fixtures as data with $ref
 
@@ -34100,25 +34127,7 @@ afterEach(async () => {
 });
 ```
 
-## How do pytest and vitest report setup and teardown
-
-The SDK never runs setup or teardown itself: your fixture or hooks create and delete the data. You pass the state to `scenario.run`, and the Scenario pytest plugin or vitest runner reports what your setup and teardown did to LangWatch once the test finishes. The run page shows setup and teardown with their status and duration, any error, and the state.
-
-Unlike a setup hook or a Scenario Connector, pytest and vitest do not report what teardown returns. The `{"deleted": ...}` counts of `teardown_fixtures` stay in your test process, for your own assertions.
-
-| | pytest | vitest |
-|---|---|---|
-| Marks a scenario test | `@pytest.mark.scenario(name=..., set_id=..., id=...)` | `it(name, { meta: { scenario: { name, setId, id } } }, ...)`, with the config wrapped in `withScenario` |
-| Counts as setup and teardown | Function-scoped fixtures defined in your project. Fixtures from pytest or an installed plugin, and wider-scoped fixtures, are left out. | `beforeEach` and `afterEach`. A `test.extend` fixture's setup counts as part of the test body, and its teardown counts as teardown. |
-| When setup fails | The test body never runs, and LangWatch shows the run as **Not scored** | `beforeEach` fails or times out, the body never runs, and the run shows as **Not scored** |
-| When teardown fails | It shows as failed, and the verdict stays | It shows as failed, and the verdict stays |
-
-More that holds for both:
-
-- The run takes its name, set and id from the marker unless `scenario.run` names its own. Every run of a marked test shares that scenario id, so passing and **Not scored** runs group together.
-- A **Not scored** run from pytest goes to the LangWatch project in the environment (`LANGWATCH_API_KEY`, `LANGWATCH_ENDPOINT`), even if `scenario.run` is given its own key.
-- On vitest older than 4.1, `withScenario` installs no runner and logs one warning; your tests run without the reporting. A config that sets its own `runner` gets no reporting either; to use the Scenario runner without `withScenario`, set `runner: "@langwatch/scenario/integrations/vitest/runner"`.
-- A report that cannot be sent never fails the test.
+LangWatch shows this test's setup and teardown on the run: see [how pytest and vitest report setup and teardown](/agent-testing/scenarios-in-code#how-pytest-and-vitest-report-setup-and-teardown).
 
 Also check: [Write scenarios in code](/agent-testing/scenarios-in-code), [Test an agent with code and the platform](/cookbooks/scenario-testing-hybrid), [Running and CI](/agent-testing/best-practices/running-and-ci).
 
@@ -34174,7 +34183,7 @@ Open **Settings > Secrets** and add two secrets: `SUPPORT_API_URL`, the API addr
 5. The developer pastes the blocks below into **Setup**, **Call** and **Teardown**, adapted to your API.
 6. Create the agent.
 
-**Setup** creates each entity in order, fills in each factory's defaults, replaces every `$ref` with the real id, and returns the same shape as the run's state. If a create fails partway, it deletes what it already made and raises the original error. Each customer gets an `externalRef` holding the run id, a field the fixtures never set, so the app owner can find a run's leftovers.
+**Setup** creates each entity in order, fills in each factory's defaults, replaces every `$ref` (a pointer, explained in step 4) with the real id, and returns the same shape as the run's state. If a create fails partway, it deletes what it already made and raises the original error. Each customer gets an `externalRef` holding the run id, a field the fixtures never set, so the app owner can find a run's leftovers.
 
 ```python
 import json
@@ -34340,7 +34349,7 @@ class Code:
 The fixtures are Anna's world: one gold customer and one delivered order linked to her with `{"$ref": "customers[0].id"}`, a pointer to another record, filled in with its real id when the run starts. They are the default values of the scenario's `customers` and `orders` parameters, the names the connector declared in step 2.
 
 <Note>
-  There is no fixture editor yet. Fixtures are set on the scenario through the scenario REST API, as below. The scenario editor, the run dialog and the CLI's `--param` flag take plain values only. A run can also override a fixture through the `parameters` of the run REST body, which replaces that entity type's whole list.
+  There is no fixture editor yet, so fixtures are set with the scenario REST API, as below: see [how fixtures are set](/agent-testing/scenario-connector#how-do-i-give-a-scenario-connector-test-data).
 </Note>
 
 **4A. Copy the scenario's id.** Open the scenario from the `Refunds` suite. The address bar then looks like this, and the id is the part after `drawer.scenarioId=`, here `scenario_2qPfV1xKz8`:
@@ -34413,7 +34422,7 @@ A teardown can also fail after a passing run: the verdict stays, and only the **
 
 Then ask the app owner to search for customers whose `externalRef` is the run id, and delete them and their orders. The run id is the last part of the run's address in **Simulations > Runs**.
 
-To run the suite from CI and gate a release on it, see [Running and CI](/agent-testing/best-practices/running-and-ci).
+To gate a release on the suite, see [Running and CI](/agent-testing/best-practices/running-and-ci). The CLI cannot start a run against a Scenario Connector yet, so start it from the platform.
 
 Also check: [Test from the platform](/agent-testing/test-from-the-platform), [Test an agent with code and the platform](/cookbooks/scenario-testing-hybrid), [Results](/agent-testing/results).
 

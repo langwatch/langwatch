@@ -25,6 +25,8 @@ Start the suite from CI and wait for the batch:
 langwatch test-suite run "Refunds" --target connected:support-agent --wait
 ```
 
+That is the hybrid path's target. On the app path, start the suite from the platform for now: the CLI's `--target` takes `prompt`, `http`, `code`, `workflow` and `connected` agents, not a Scenario Connector.
+
 `--wait` exits non-zero when a run did not pass, which fails the job. Every run that is not a pass counts, a **Not scored** one included, so a broken setup stops the release too. See [Run from CI](/agent-testing/run-from-ci).
 
 If you poll the batch API yourself, a **Not scored** run counts in neither `passCount` nor `failCount`. A check of `failCount == 0` alone passes a batch whose setups all failed, so also require `passCount` to equal `totalCount`.

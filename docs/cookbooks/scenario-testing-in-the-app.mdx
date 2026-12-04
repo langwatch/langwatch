@@ -46,7 +46,7 @@ Open **Settings > Secrets** and add two secrets: `SUPPORT_API_URL`, the API addr
 5. The developer pastes the blocks below into **Setup**, **Call** and **Teardown**, adapted to your API.
 6. Create the agent.
 
-**Setup** creates each entity in order, fills in each factory's defaults, replaces every `$ref` with the real id, and returns the same shape as the run's state. If a create fails partway, it deletes what it already made and raises the original error. Each customer gets an `externalRef` holding the run id, a field the fixtures never set, so the app owner can find a run's leftovers.
+**Setup** creates each entity in order, fills in each factory's defaults, replaces every `$ref` (a pointer, explained in step 4) with the real id, and returns the same shape as the run's state. If a create fails partway, it deletes what it already made and raises the original error. Each customer gets an `externalRef` holding the run id, a field the fixtures never set, so the app owner can find a run's leftovers.
 
 ```python
 import json
@@ -212,7 +212,7 @@ class Code:
 The fixtures are Anna's world: one gold customer and one delivered order linked to her with `{"$ref": "customers[0].id"}`, a pointer to another record, filled in with its real id when the run starts. They are the default values of the scenario's `customers` and `orders` parameters, the names the connector declared in step 2.
 
 <Note>
-  There is no fixture editor yet. Fixtures are set on the scenario through the scenario REST API, as below. The scenario editor, the run dialog and the CLI's `--param` flag take plain values only. A run can also override a fixture through the `parameters` of the run REST body, which replaces that entity type's whole list.
+  There is no fixture editor yet, so fixtures are set with the scenario REST API, as below: see [how fixtures are set](/agent-testing/scenario-connector#how-do-i-give-a-scenario-connector-test-data).
 </Note>
 
 **4A. Copy the scenario's id.** Open the scenario from the `Refunds` suite. The address bar then looks like this, and the id is the part after `drawer.scenarioId=`, here `scenario_2qPfV1xKz8`:
@@ -285,6 +285,6 @@ A teardown can also fail after a passing run: the verdict stays, and only the **
 
 Then ask the app owner to search for customers whose `externalRef` is the run id, and delete them and their orders. The run id is the last part of the run's address in **Simulations > Runs**.
 
-To run the suite from CI and gate a release on it, see [Running and CI](/agent-testing/best-practices/running-and-ci).
+To gate a release on the suite, see [Running and CI](/agent-testing/best-practices/running-and-ci). The CLI cannot start a run against a Scenario Connector yet, so start it from the platform.
 
 Also check: [Test from the platform](/agent-testing/test-from-the-platform), [Test an agent with code and the platform](/cookbooks/scenario-testing-hybrid), [Results](/agent-testing/results).

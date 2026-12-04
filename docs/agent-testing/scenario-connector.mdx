@@ -155,7 +155,8 @@ The connector editor has a run-parameters list. Every block receives the values 
 |---|---|
 | A block's code | 64 KiB |
 | A block's state | An object of at most 64 KiB. A larger state from setup fails setup; from a call, it fails the turn. |
-| All of a run's parameter values together, fixtures included | 64 KiB, checked when the run starts, not when the scenario is saved |
+| All of a run's parameter values together, fixtures included | 64 KiB, checked when the run starts, not when the scenario is saved. The scenario's own defaults count; a run over the cap is refused with a 422 `scenario_parameter_values_too_large` before anything is scheduled. |
+| How deep one fixture nests | 32 levels of objects and lists, the value itself counted as one, checked when the scenario is saved and when the run starts |
 | One plain text parameter value | 4,096 characters |
 | The rows of the Fixtures dataset | 64 KiB |
 | Secrets a setup returns | At most 50, and 64 KiB together |
