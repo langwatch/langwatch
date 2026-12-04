@@ -104,7 +104,7 @@ Feature: An address is confirmed by a mailbox or a directory, and a signed-in pe
     Scenario: An SSO sign-in that adopts an account ends its sessions before the organization admits it
       Given an unconfirmed account on an address of an organization's verified domain, holding a password and a live session
       When the owner of the address signs in through the organization's SSO connection
-      Then the session is ended before the account is admitted to the organization
+      Then the session is ended before the account is adopted, and so before it is admitted to the organization
       And a newcomer whose account this sign-in created keeps the session it was given
 
     # EC-24
@@ -113,7 +113,35 @@ Feature: An address is confirmed by a mailbox or a directory, and a signed-in pe
       Given an unconfirmed account on an address of an organization's verified domain
       When the owner signs in through the organization's SSO connection and the adoption fails
       Then the account is not admitted to the organization
-      And the next arrival adopts it first
+
+    # EC-26. The adoption commits only after the sessions ended, so a failed ending leaves nothing
+    # adopted and the next arrival starts over; ending after the commit would leave it confirmed
+    # with nothing left to drop, and the next arrival would admit it with the sessions alive.
+    @unit
+    Scenario: An SSO arrival whose session ending fails removes nothing and admits nobody
+      Given an unconfirmed account on an address of an organization's verified domain, holding a password, a passkey and a live session
+      When the owner signs in through the organization's SSO connection and ending the account's sessions fails
+      Then the account is not admitted and keeps its password, its passkey and its session
+      And the next arrival ends the session, adopts the account and only then admits it
+
+    # EC-27. The sign-in read the address before the adoption ran; an account that holds another
+    # address by then is not the one the directory vouched for.
+    @unit
+    Scenario: An SSO arrival for an account that no longer holds the address admits nobody
+      Given an account on an address of an organization's verified domain, signed in through its SSO connection
+      When the account holds another address by the time the arrival adopts it
+      Then the account is not admitted to the organization
+      And its address stays unconfirmed
+
+    # EC-28. The guard checks before the session is written and the adoption ends only the
+    # sessions it finds, so the way in a session was minted from is checked again once it is written.
+    @integration
+    Scenario: A sign-in an adoption overtakes keeps no session from the way in it removed
+      Given a stranger signing in with a password or a passkey to an unconfirmed account
+      And the owner's proof adopts the account after the sign-in's check and before its session is written
+      When the session is written
+      Then it is deleted and the sign-in is refused
+      And a sign-in no adoption overtakes keeps its session
 
     # EC-25. The connection's domain proof vouching for an unconfirmed account used to confirm it in
     # the sign-in's own commit, before the arrival looked, so nothing set before the proof was removed.

@@ -857,7 +857,8 @@ export const createAuthOptions = ({
             context,
           );
         },
-        after: async (session) => {
+        after: async (session, context) => {
+          await credentialGuard.afterSessionCreate({ session, context });
           await afterSessionCreate({
             repo,
             organizations: hooks.organizations,

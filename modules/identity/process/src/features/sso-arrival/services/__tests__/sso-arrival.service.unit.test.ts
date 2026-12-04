@@ -1,4 +1,7 @@
-import type { AuthApi } from "@langwatch/auth-contract";
+import {
+  type BrowserSessionsOverMemory,
+  browserSessionsOverMemory,
+} from "@langwatch/auth-process/testing";
 import type { AuthzApi, AuthzPendingAdmission } from "@langwatch/authz-contract";
 import {
   emptySsoConnection,
@@ -71,6 +74,13 @@ function connection(over: Partial<SsoConnectionState> = {}): SsoConnectionState 
   };
 }
 
+/** user's module holding the arriving person's account, as the sign-in's Better Auth wrote it. */
+function usersHoldingTheArrival(): UsersOverMemory {
+  const users = usersOverMemory();
+  users.signInMethods.signUpWrittenByBetterAuth(USER);
+  return users;
+}
+
 type MembershipWrite = () => Promise<"created" | "already-present">;
 type JoinerSeat = "MEMBER" | "DEVELOPER" | "EXTERNAL";
 
@@ -83,8 +93,8 @@ function serviceOver({
   existingSeat,
   pendingAdmission = null,
   held = false,
-  users = usersOverMemory(),
-  revocation = async () => undefined,
+  users = usersHoldingTheArrival(),
+  sessions = browserSessionsOverMemory(),
 }: {
   row: SsoConnectionState | null;
   member?: boolean;
@@ -99,20 +109,19 @@ function serviceOver({
   pendingAdmission?: AuthzPendingAdmission | null;
   /** user's module over memory: whose address an arrival confirms. */
   users?: UsersOverMemory;
-  /** auth's answer to ending the account's sessions, reached through identity's bound channel. */
-  revocation?: () => Promise<void>;
+  /** auth's real session revocation over memory, reached through identity's bound channel. */
+  sessions?: BrowserSessionsOverMemory;
 }) {
   let pending = pendingAdmission;
-  /** What the arrival did to the account and the organization, in order. */
+  /** What the arrival did to the organization, in order. */
   const events: string[] = [];
-  const revokeAllBrowserSessions = vi.fn(async () => {
-    events.push("revokeAllBrowserSessions");
-    await revocation();
-  });
+  /** The account's sessions still live at the moment each membership was written. */
+  const liveAtMembership: string[][] = [];
   const isMember = vi.fn().mockResolvedValue(member);
   const getMemberSeat = vi.fn(async () => existingSeat ?? joinerSeat);
-  const createMembership = vi.fn(async () => {
+  const createMembership = vi.fn(async ({ userId }: { userId: string }) => {
     events.push("createMembership");
+    liveAtMembership.push(sessions.liveSessionIds({ userId }));
     const outcome = await membership();
     if (outcome === "created") {
       isMember.mockResolvedValue(true);
@@ -187,13 +196,12 @@ function serviceOver({
       signups: { announceJoin: announceSignup },
       adoption: { adopt },
       addresses: users.users,
-      sessions: createApiFixture<Pick<AuthApi, "revokeAllBrowserSessions">>({
-        revokeAllBrowserSessions,
-      }),
+      sessions: sessions.sessions,
     }),
     users,
+    sessions,
     events,
-    revokeAllBrowserSessions,
+    liveAtMembership,
     isMember,
     getMemberSeat,
     getConnection,
@@ -925,8 +933,8 @@ describe("given a process that composed nowhere for a join request to be raised"
         findOrganization: vi.fn(),
       },
       adoption: { adopt },
-      addresses: usersOverMemory().users,
-      sessions: createApiFixture<Pick<AuthApi, "revokeAllBrowserSessions">>({}),
+      addresses: usersHoldingTheArrival().users,
+      sessions: browserSessionsOverMemory().sessions,
     });
 
     await service.admit({
@@ -1013,7 +1021,7 @@ describe("given a person signing in through a connection for the first time", ()
     });
 
     /** @scenario "An SSO arrival whose adoption fails admits nobody" */
-    it("admits nobody when the adoption itself fails, and says so, so the next arrival adopts first", async () => {
+    it("admits nobody when the adoption itself fails, and says so", async () => {
       const parts = serviceOver({ row: connection({ arrivalPolicy: "admit" }) });
 
       // user refuses an address it cannot parse: the adoption throws, so nobody is admitted.
@@ -1029,6 +1037,26 @@ describe("given a person signing in through a connection for the first time", ()
         expect.objectContaining({ userId: USER.id }),
         expect.stringContaining("not admitted"),
       );
+    });
+    /** @scenario "An SSO arrival for an account that no longer holds the address admits nobody" */
+    it("admits nobody when the account holds another address by the time it is adopted", async () => {
+      const users = usersOverMemory();
+      const { id } = await users.users.create({ name: USER.name, email: USER.email });
+      signsInThroughConnection({ users, userId: id });
+      await users.users.updateEmail({ id, email: "ana@elsewhere.test" });
+      const parts = serviceOver({ row: connection({ arrivalPolicy: "admit" }), users });
+
+      await parts.service.admit({
+        user: { ...USER, id },
+        connectionId: CONNECTION_ID,
+        account: VOUCHING,
+        domain: "acme.com",
+      });
+
+      expect({
+        events: parts.events,
+        confirmed: (await users.users.findById({ id }))?.emailVerified,
+      }).toEqual({ events: [], confirmed: false });
     });
   });
 
@@ -1137,6 +1165,7 @@ describe("given an unconfirmed account somebody made on the address and stayed s
     it("ends every session on the account before the organization admits it", async () => {
       const { users, account } = await strangersAccountLinked();
       const parts = serviceOver({ row: connection({ arrivalPolicy: "admit" }), users });
+      parts.sessions.seedLiveSession({ userId: account.id });
 
       await parts.service.admit({
         user: account,
@@ -1145,28 +1174,68 @@ describe("given an unconfirmed account somebody made on the address and stayed s
         domain: "acme.com",
       });
 
-      expect(parts.events).toEqual(["revokeAllBrowserSessions", "createMembership"]);
-      expect(parts.revokeAllBrowserSessions).toHaveBeenCalledWith({ userId: account.id });
+      expect({
+        events: parts.events,
+        liveAtMembership: parts.liveAtMembership,
+        liveAfter: parts.sessions.liveSessionIds({ userId: account.id }),
+      }).toEqual({ events: ["createMembership"], liveAtMembership: [[]], liveAfter: [] });
+    });
+  });
+
+  describe("when ending the account's sessions fails", () => {
+    /** @scenario "An SSO arrival whose session ending fails removes nothing and admits nobody" */
+    it("admits nobody and removes nothing, so the stranger's session and ways in wait for the next arrival", async () => {
+      const { users, account } = await strangersAccountLinked();
+      const parts = serviceOver({ row: connection({ arrivalPolicy: "admit" }), users });
+      const strangersSession = parts.sessions.seedLiveSession({ userId: account.id });
+      parts.sessions.setStoreDown(true);
+
+      await parts.service.admit({
+        user: account,
+        connectionId: CONNECTION_ID,
+        account: VOUCHING,
+        domain: "acme.com",
+      });
+
+      parts.sessions.setStoreDown(false);
+      expect({
+        events: parts.events,
+        standing: await standingOf({ users, userId: account.id }),
+        live: parts.sessions.liveSessionIds({ userId: account.id }),
+      }).toEqual({
+        events: [],
+        standing: { confirmed: false, methods: ["password", "sso"], passkeys: 1 },
+        live: [strangersSession],
+      });
     });
 
-    it("admits nobody when ending the sessions fails", async () => {
+    /** @scenario "An SSO arrival whose session ending fails removes nothing and admits nobody" */
+    it("lets the next arrival end the sessions, adopt the account and only then admit it", async () => {
       const { users, account } = await strangersAccountLinked();
-      const parts = serviceOver({
-        row: connection({ arrivalPolicy: "admit" }),
-        users,
-        revocation: async () => {
-          throw new Error("the session store is unavailable");
-        },
-      });
+      const parts = serviceOver({ row: connection({ arrivalPolicy: "admit" }), users });
+      parts.sessions.seedLiveSession({ userId: account.id });
+      const arrive = () =>
+        parts.service.admit({
+          user: account,
+          connectionId: CONNECTION_ID,
+          account: VOUCHING,
+          domain: "acme.com",
+        });
+      parts.sessions.setStoreDown(true);
+      await arrive();
+      parts.sessions.setStoreDown(false);
 
-      await parts.service.admit({
-        user: account,
-        connectionId: CONNECTION_ID,
-        account: VOUCHING,
-        domain: "acme.com",
-      });
+      await arrive();
 
-      expect(parts.events).toEqual(["revokeAllBrowserSessions"]);
+      expect({
+        events: parts.events,
+        liveAtMembership: parts.liveAtMembership,
+        standing: await standingOf({ users, userId: account.id }),
+      }).toEqual({
+        events: ["createMembership"],
+        liveAtMembership: [[]],
+        standing: { confirmed: true, methods: ["sso"], passkeys: 0 },
+      });
     });
   });
 
@@ -1230,6 +1299,7 @@ describe("given a newcomer whose account this sign-in created", () => {
       };
       signsInThroughConnection({ users, userId: person.id });
       const parts = serviceOver({ row: connection({ arrivalPolicy: "admit" }), users });
+      const ownSession = parts.sessions.seedLiveSession({ userId: person.id });
 
       await parts.service.admit({
         user: person,
@@ -1238,8 +1308,11 @@ describe("given a newcomer whose account this sign-in created", () => {
         domain: "acme.com",
       });
 
-      expect(parts.events).toEqual(["createMembership"]);
-      expect((await users.users.findById({ id: person.id }))?.emailVerified).toBe(true);
+      expect({
+        events: parts.events,
+        live: parts.sessions.liveSessionIds({ userId: person.id }),
+        confirmed: (await users.users.findById({ id: person.id }))?.emailVerified,
+      }).toEqual({ events: ["createMembership"], live: [ownSession], confirmed: true });
     });
   });
 });

@@ -28,6 +28,10 @@ const USER_SELECTED_PATHS = new Set([
   "/sign-up/confirm-address",
 ]);
 const ceremonyIdentifier = (challengeId: string): string => `sso-credential:${challengeId}`;
+const PASSKEY_SIGN_IN_PATH = "/passkey/verify-authentication";
+/** Paths whose session a password minted, alone or through its second factor. */
+const PASSWORD_PATHS = new Set(["/sign-in/email", ...TWO_FACTOR_PATHS]);
+const passkeyProofSchema = z.object({ response: z.object({ id: z.string().min(1) }) });
 
 /**
  * Checks the verified password's user against the route its address takes,
@@ -77,6 +81,59 @@ export class CredentialSessionGuard {
       throw this.refusal();
     }
     await this.authorize({ userId, email: ceremony.email });
+  }
+
+  /**
+   * ADR-220 decision 6: an adoption landing between the check above and the insert removes the
+   * way in and ends only the sessions it finds. So once inserted, a session minted from a
+   * password or passkey that is gone is deleted and refused with the code a later try would get.
+   */
+  async afterSessionCreate({
+    session,
+    context,
+  }: {
+    session: { userId: string; token: string };
+    context: GenericEndpointContext | null;
+  }): Promise<void> {
+    if (!context?.path) return;
+    const refusal = await this.goneWayIn({ userId: session.userId, context });
+    if (!refusal) return;
+    await context.context.internalAdapter.deleteSession(session.token);
+    throw refusal;
+  }
+
+  /** The refusal owed when the way in this request proved is no longer held; null while it is. */
+  private async goneWayIn({
+    userId,
+    context,
+  }: {
+    userId: string;
+    context: GenericEndpointContext;
+  }): Promise<APIError | null> {
+    if (context.path === PASSKEY_SIGN_IN_PATH) {
+      const proof = passkeyProofSchema.safeParse(context.body);
+      const passkey = proof.success
+        ? await context.context.adapter.findOne<{ userId: string }>({
+            model: "passkey",
+            where: [{ field: "credentialID", value: proof.data.response.id }],
+          })
+        : null;
+      if (passkey?.userId === userId) return null;
+      return APIError.from("UNAUTHORIZED", {
+        code: "PASSKEY_NOT_FOUND",
+        message: "Passkey not found",
+      });
+    }
+    if (!context.path || !PASSWORD_PATHS.has(context.path)) return null;
+    // Enrolling a second factor rotates a session that was already authenticated.
+    const rotatedFor = context.context.session?.user.id;
+    if (TWO_FACTOR_PATHS.has(context.path) && rotatedFor === userId) return null;
+    const accounts = await context.context.internalAdapter.findAccounts(userId);
+    if (accounts.some((account) => account.providerId === "credential")) return null;
+    return APIError.from("UNAUTHORIZED", {
+      code: "INVALID_EMAIL_OR_PASSWORD",
+      message: "Invalid email or password",
+    });
   }
 
   /** Better Auth creates this challenge only after checking the password; its

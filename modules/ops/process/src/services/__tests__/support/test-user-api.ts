@@ -156,6 +156,10 @@ export class TestUserApi implements UserApi {
   adoptByFederatedSignIn: UserApi["adoptByFederatedSignIn"] = (input) =>
     this.overrides.adoptByFederatedSignIn?.(input) ?? this.unimplemented("adoptByFederatedSignIn");
 
+  countFederatedAdoptionDrops: UserApi["countFederatedAdoptionDrops"] = (input) =>
+    this.overrides.countFederatedAdoptionDrops?.(input) ??
+    this.unimplemented("countFederatedAdoptionDrops");
+
   deactivate: UserApi["deactivate"] = (input) =>
     this.overrides.deactivate?.(input) ?? this.unimplemented("deactivate");
 

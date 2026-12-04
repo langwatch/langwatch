@@ -374,6 +374,28 @@ export class MemoryUserRepository implements UserRepository {
     });
   }
 
+  async countFederatedAdoptionDrops({
+    id,
+    email,
+    vouchedBy,
+  }: {
+    id: string;
+    email: string;
+    vouchedBy: FederatedProof;
+  }): Promise<number> {
+    const [row] = this.#database.usersById([id]);
+    if (!row || row.email?.toLowerCase() !== email.toLowerCase() || row.emailVerified) return 0;
+    const accounts = this.#database
+      .accountsOf(id)
+      .filter(
+        (account) =>
+          account.provider !== vouchedBy.provider ||
+          account.providerAccountId !== vouchedBy.providerAccountId,
+      );
+
+    return accounts.length + this.#database.passkeyCount(id) + this.#database.twoFactorCount(id);
+  }
+
   /** Drops every account `keeps` refuses, every passkey and two-step enrolment, then confirms. */
   #adoptByProof({
     id,

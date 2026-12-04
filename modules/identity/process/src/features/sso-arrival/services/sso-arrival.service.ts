@@ -33,8 +33,8 @@ interface SsoArrivalServiceDeps {
   authz: AuthzApi;
   adoption: SsoArrivalIdentityAdoption;
   /** user's adoption: a connection on a domain its organization proved vouches for the address. */
-  addresses: Pick<UserApi, "adoptByFederatedSignIn">;
-  /** auth's sessions, through identity's bound channel: ended when an adoption dropped a way in. */
+  addresses: Pick<UserApi, "adoptByFederatedSignIn" | "countFederatedAdoptionDrops">;
+  /** auth's sessions, through identity's bound channel: ended around an adoption that drops. */
   sessions: Pick<AuthApi, "revokeAllBrowserSessions">;
   /** Where a connection that ASKS raises its request. Absent, an arrival on
    *  such a connection admits nobody and says so, which is the safe
@@ -235,32 +235,42 @@ export class SsoArrivalService {
   }
 
   /**
-   * ADR-220 decision 6: the directory is the proof, whatever the arrival policy. Adopting drops
-   * every way in but the link this sign-in wrote; the sessions those ways could open end before
-   * any admission. A newcomer's own session stays. False: adoption failed, so admit nobody.
+   * ADR-220 decision 6: the directory is the proof. Sessions end BEFORE an adoption that would
+   * drop a way in (a failed ending commits nothing) and again after it; a newcomer's stays.
+   * False admits nobody: a failure, or an address the account no longer holds.
    */
   private async confirmAddress({
     user,
     account,
   }: Pick<SsoArrivalAdmission, "user" | "account">): Promise<boolean> {
-    const adoption = await this.deps.addresses
-      .adoptByFederatedSignIn({
-        userId: user.id,
-        email: user.email,
-        vouchedBy: { provider: account.providerId, providerAccountId: account.accountId },
-      })
-      .catch((error: unknown) => {
-        logger.error(
-          { error, userId: user.id },
-          "a single sign-on arrival on a proved domain could not adopt the account, so it was not admitted; the next arrival adopts first",
+    const proof = {
+      userId: user.id,
+      email: user.email,
+      vouchedBy: { provider: account.providerId, providerAccountId: account.accountId },
+    };
+    try {
+      if ((await this.deps.addresses.countFederatedAdoptionDrops(proof)) > 0) {
+        await this.deps.sessions.revokeAllBrowserSessions({ userId: user.id });
+      }
+      const adoption = await this.deps.addresses.adoptByFederatedSignIn(proof);
+      if (adoption.outcome !== "confirmed" && adoption.outcome !== "already_confirmed") {
+        logger.warn(
+          { userId: user.id, outcome: adoption.outcome },
+          "a single sign-on arrival named an address its account no longer holds, so it was not admitted",
         );
-        return null;
-      });
-    if (!adoption) return false;
-    if (adoption.droppedWaysIn > 0) {
-      await this.deps.sessions.revokeAllBrowserSessions({ userId: user.id });
+        return false;
+      }
+      if (adoption.droppedWaysIn > 0) {
+        await this.deps.sessions.revokeAllBrowserSessions({ userId: user.id });
+      }
+      return true;
+    } catch (error) {
+      logger.error(
+        { error, userId: user.id },
+        "a single sign-on arrival on a proved domain could not end the account's sessions or adopt it, so it was not admitted; the next arrival starts over",
+      );
+      return false;
     }
-    return true;
   }
 
   private async adoptIdentity(userId: string): Promise<void> {

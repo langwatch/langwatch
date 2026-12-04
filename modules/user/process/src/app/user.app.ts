@@ -430,6 +430,10 @@ export class UserModule implements UserApi {
     return this.#emailConfirmation.adoptByFederatedSignIn(input);
   }
 
+  countFederatedAdoptionDrops(input: AdoptByFederatedSignInInput): Promise<number> {
+    return this.#emailConfirmation.countFederatedAdoptionDrops(input);
+  }
+
   /** Mints the account a passkey ceremony is about to register its key against. */
   createPasskeyUser(input: CreatePasskeyUserInput): Promise<CreatedUser> {
     return this.#users.createPasskeyUser(input);

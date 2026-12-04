@@ -364,6 +364,15 @@ Feature: Canonical user lifecycle
     When a single sign-on asks to adopt it
     Then the answer names why, and nothing about the account changes
 
+  # The arrival ends the account's sessions BEFORE it adopts, so a failed ending commits nothing
+  # (ADR-220 decision 6); this count tells it whether there is anything to end them for.
+  @integration
+  Scenario: Before a single sign-on adopts an account it learns what the adoption would remove
+    Given an account awaiting confirmation holding a password, other links, a passkey and an authenticator app
+    When a single sign-on asks what adopting it would remove
+    Then the answer counts each of them and nothing about the account changes
+    And a confirmed account, or one that holds another address now, counts nothing
+
   Rule: Every backend the feature stores accounts in answers the same way
 
     @unit

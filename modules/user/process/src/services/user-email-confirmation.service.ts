@@ -17,7 +17,10 @@ export class UserEmailConfirmationService {
   static create(options: {
     repository: Pick<
       UserRepository,
-      "markEmailConfirmed" | "adoptByPasswordReset" | "adoptByFederatedSignIn"
+      | "markEmailConfirmed"
+      | "adoptByPasswordReset"
+      | "adoptByFederatedSignIn"
+      | "countFederatedAdoptionDrops"
     >;
   }): UserEmailConfirmationService {
     return new UserEmailConfirmationService(options.repository);
@@ -26,7 +29,10 @@ export class UserEmailConfirmationService {
   private constructor(
     private readonly repository: Pick<
       UserRepository,
-      "markEmailConfirmed" | "adoptByPasswordReset" | "adoptByFederatedSignIn"
+      | "markEmailConfirmed"
+      | "adoptByPasswordReset"
+      | "adoptByFederatedSignIn"
+      | "countFederatedAdoptionDrops"
     >,
   ) {}
 
@@ -46,6 +52,16 @@ export class UserEmailConfirmationService {
     const parsed = adoptByFederatedSignInInputSchema.parse(input);
 
     return this.repository.adoptByFederatedSignIn({
+      id: parsed.userId,
+      email: parsed.email,
+      vouchedBy: parsed.vouchedBy,
+    });
+  }
+
+  countFederatedAdoptionDrops(input: AdoptByFederatedSignInInput): Promise<number> {
+    const parsed = adoptByFederatedSignInInputSchema.parse(input);
+
+    return this.repository.countFederatedAdoptionDrops({
       id: parsed.userId,
       email: parsed.email,
       vouchedBy: parsed.vouchedBy,

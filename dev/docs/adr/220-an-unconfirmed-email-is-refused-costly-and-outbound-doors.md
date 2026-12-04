@@ -48,10 +48,13 @@
    reset (`UserApi.adoptByPasswordReset`) keeps only the password it set; an SSO sign-in
    (`adoptByFederatedSignIn`) keeps only the link that vouched, matched by provider and account
    id. Every other password, passkey and provider link goes, and so does any two-step enrolment.
-   Sessions end before the account is confirmed (a reset; an SSO link the domain proof vouches
-   for, before the link is written) or, at an SSO arrival whose adoption dropped a way in, before
-   the organization admits it; a newcomer keeps the session its sign-in minted. A failed adoption
-   fails the reset (the person asks again) or admits nobody (the next arrival adopts first).
+   Sessions end before the adoption commits and again after it when it dropped a way in: a
+   reset; an SSO link the domain proof vouches for, before the link is written; an SSO arrival,
+   which first asks user what the adoption would drop (`countFederatedAdoptionDrops`), so a
+   newcomer keeps the session its sign-in minted. A failed ending or adoption commits nothing
+   and fails the reset or admits nobody, so the next try starts over; an arrival for an account
+   that holds another address admits nobody. A session minted from a password or passkey an
+   adoption removed between the session guard's check and the insert is deleted and refused.
    Whoever made the account before the proof keeps no password, passkey or provider link. A
    confirmed account keeps all.
 7. **A way out for someone already signed in:** a mailed link that confirms in place. It does
@@ -128,8 +131,9 @@ None. `User.emailVerified` already exists.
   that person signs in once more.
 - Negative: the reset's password is written before the adoption runs, so a failed adoption leaves
   the new password set and the account unconfirmed, other ways in included, until a retry
-  succeeds. At an SSO arrival, a session ending that fails after the adoption committed admits
-  nobody, but the next arrival finds the account confirmed and ends nothing.
+  succeeds. Only a session a dropped way opens in the moment between the first ending and the
+  commit depends on the second ending; if that one fails, nobody is admitted, but the next
+  arrival finds the account confirmed with nothing to drop and does not end it.
 - Neutral: read-only product use stays open to an unconfirmed account.
 - Staff access and impersonation (ADR-202), read from `packages/api` runtimes: on tRPC the new
   `spends`/`sendsToUrl` marks reach only the email check (no staff key uses tRPC; impersonation
@@ -147,6 +151,10 @@ None. `User.emailVerified` already exists.
 
 ## Revisions
 
+- v8 (2026-12-04): decision 6: an SSO arrival ends sessions before it adopts (asking user what the
+  adoption would drop), refuses an account no longer holding the address, and a session minted
+  from a way in an adoption removed after the guard checked it is deleted at insert; the
+  consequence states the one remaining window. Captain: Sergio Esteban.
 - v7 (2026-12-04): renumbered from 219 to 220 (langwatch/langwatch#10279 holds 219). Decision 5
   states when the first project's key spends; decision 6 limits SCIM to proved domains, keeps
   only the vouching link (SSO) or the new password (reset), drops two-step enrolments, ends

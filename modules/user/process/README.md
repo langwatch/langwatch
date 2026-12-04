@@ -202,6 +202,14 @@ A single sign-on that vouches for the address proves it: an unconfirmed account 
 adoptByFederatedSignIn(input: AdoptByFederatedSignInInput): Promise<ProofAdoption>;
 ```
 
+#### `countFederatedAdoptionDrops`
+
+What that adoption would remove now, committing nothing: each way in but `vouchedBy`, each passkey and two-step enrolment. Zero once confirmed or holding another address.
+
+```typescript
+countFederatedAdoptionDrops(input: AdoptByFederatedSignInInput): Promise<number>;
+```
+
 #### `registerCredentialAccount`
 
 Mints the account auth's register door cleared, its address proof already spent (D-A1U-2).

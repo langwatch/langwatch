@@ -271,6 +271,37 @@ describe.skipIf(!databaseUrl)("given accounts on addresses nobody has proven yet
     });
   });
 
+  describe("when a single sign-on asks what adopting an account would remove", () => {
+    /** @scenario "Before a single sign-on adopts an account it learns what the adoption would remove" */
+    it("counts every way in but the vouching link and the authenticator app, and changes nothing", async () => {
+      const users = PrismaUserRepository.create({ prisma: connection.client });
+      const unconfirmed = await seedAccount({
+        label: "count",
+        emailVerified: false,
+        signedIn: true,
+      });
+      const confirmed = await seedAccount({
+        label: "count-confirmed",
+        emailVerified: true,
+        signedIn: true,
+      });
+      const before = await standing(unconfirmed);
+      const count = (id: string, email: string, label: string) =>
+        users.countFederatedAdoptionDrops({
+          id,
+          email,
+          vouchedBy: { provider: CONNECTION, providerAccountId: `${label}-owner` },
+        });
+
+      expect({
+        unconfirmed: await count(unconfirmed, `COUNT@${RUN}.test`, "count"),
+        confirmed: await count(confirmed, `count-confirmed@${RUN}.test`, "count-confirmed"),
+        moved: await count(unconfirmed, `elsewhere@${RUN}.test`, "count"),
+      }).toEqual({ unconfirmed: 5, confirmed: 0, moved: 0 });
+      await expect(standing(unconfirmed)).resolves.toEqual(before);
+    });
+  });
+
   describe("when the account does not exist", () => {
     it("answers no_account", async () => {
       const users = PrismaUserRepository.create({ prisma: connection.client });

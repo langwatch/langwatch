@@ -8,6 +8,7 @@ import type { AuthzApi } from "@langwatch/authz-contract";
 import { InMemoryProcessStore } from "@langwatch/eventing";
 import type { StoredObjectApi } from "@langwatch/stored-object-contract";
 import { createApiFixture } from "@langwatch/test-harness/api-fixture";
+import { nowInstant } from "@langwatch/time";
 import type { UserApi } from "@langwatch/user-contract";
 
 import { UserModule } from "../../app/user.app.ts";
@@ -47,6 +48,8 @@ export type SeededSignInMethods = {
   /** An authenticator app enrolled for two-step verification, as the plugin records it. */
   enrolTwoFactor: (input: { userId: string }) => void;
   twoFactorCount: (input: { userId: string }) => number;
+  /** An account Better Auth wrote itself (a social or SSO sign-up), unconfirmed, under its id. */
+  signUpWrittenByBetterAuth: (input: { id: string; name: string; email: string }) => void;
 };
 
 export type UsersOverMemory = { users: UserApi; signInMethods: SeededSignInMethods };
@@ -94,6 +97,25 @@ export function usersOverMemory(): UsersOverMemory {
         database.writeTwoFactor({ id: nextId("two-factor"), userId });
       },
       twoFactorCount: ({ userId }) => database.twoFactorCount(userId),
+      signUpWrittenByBetterAuth: ({ id, name, email }) =>
+        database.writeUser({
+          id,
+          name,
+          email,
+          emailVerified: false,
+          image: null,
+          pendingSsoSetup: false,
+          createdAt: nowInstant(),
+          updatedAt: nowInstant(),
+          lastLoginAt: null,
+          deactivatedAt: null,
+          lastHomePath: null,
+          tracesExplorerTourDismissedAt: null,
+          passkeyNudgeDismissedAt: null,
+          twoFactorEnabled: false,
+          joinOfferDismissedDomains: [],
+          notificationPreferences: {},
+        }),
     },
   };
 }

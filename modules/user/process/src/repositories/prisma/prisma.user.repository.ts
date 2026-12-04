@@ -576,6 +576,29 @@ export class PrismaUserRepository
     return this.#adoptByProof({ id, email, kept: vouchedBy });
   }
 
+  async countFederatedAdoptionDrops({
+    id,
+    email,
+    vouchedBy,
+  }: {
+    id: string;
+    email: string;
+    vouchedBy: FederatedProof;
+  }): Promise<number> {
+    const row = await this.prisma.user.findFirst({
+      where: { id, email: { equals: email, mode: "insensitive" } },
+      select: { emailVerified: true },
+    });
+    if (!row || row.emailVerified) return 0;
+    const [accounts, passkeys, twoFactors] = await Promise.all([
+      this.prisma.account.count({ where: { userId: id, NOT: vouchedBy } }),
+      this.prisma.passkey.count({ where: { userId: id } }),
+      this.prisma.twoFactor.count({ where: { userId: id } }),
+    ]);
+
+    return accounts + passkeys + twoFactors;
+  }
+
   /** Drops every account but `kept`, every passkey and two-step enrolment, then confirms. */
   async #adoptByProof({
     id,

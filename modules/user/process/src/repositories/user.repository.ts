@@ -123,6 +123,12 @@ export interface UserRepository {
     email: string;
     vouchedBy: FederatedProof;
   }): Promise<ProofAdoption>;
+  /** What `adoptByFederatedSignIn` would delete now (accounts, passkeys, two-step); reads only. */
+  countFederatedAdoptionDrops(input: {
+    id: string;
+    email: string;
+    vouchedBy: FederatedProof;
+  }): Promise<number>;
   findPasskeyNudgeStatus(id: string): Promise<UserPasskeyNudgeStatus>;
   setPasskeyNudgeDismissedAt(input: { id: string; dismissedAt: Instant }): Promise<void>;
   findJoinOfferDismissedDomains(id: string): Promise<string[]>;

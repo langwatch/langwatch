@@ -121,3 +121,23 @@ describe("given a confirmed account holding a password, a passkey, other links a
     });
   });
 });
+
+describe("given accounts a single sign-on vouches for", () => {
+  describe("when the sign-on asks what adopting each would remove", () => {
+    /** @scenario "Before a single sign-on adopts an account it learns what the adoption would remove" */
+    it("counts every way in but the vouching link and the authenticator app, and changes nothing", async () => {
+      const unconfirmed = await preRegisteredAccount({ emailVerified: false });
+      const confirmed = await preRegisteredAccount({ emailVerified: true });
+      const before = await unconfirmed.standing();
+      const count = ({ id, service }: typeof unconfirmed, email = EMAIL) =>
+        service.countFederatedAdoptionDrops({ userId: id, email, vouchedBy: VOUCHED_BY });
+
+      expect({
+        unconfirmed: await count(unconfirmed),
+        confirmed: await count(confirmed),
+        moved: await count(unconfirmed, "someone-else@acme.com"),
+      }).toEqual({ unconfirmed: 5, confirmed: 0, moved: 0 });
+      expect(await unconfirmed.standing()).toEqual(before);
+    });
+  });
+});

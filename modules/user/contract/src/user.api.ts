@@ -127,6 +127,11 @@ export interface UserApi {
    * confirmed account keeps them all (ADR-220 decision 6).
    */
   adoptByFederatedSignIn(input: AdoptByFederatedSignInInput): Promise<ProofAdoption>;
+  /**
+   * What that adoption would remove now, committing nothing: each way in but `vouchedBy`, each
+   * passkey and two-step enrolment. Zero once confirmed or holding another address.
+   */
+  countFederatedAdoptionDrops(input: AdoptByFederatedSignInInput): Promise<number>;
   /** Mints the account auth's register door cleared, its address proof already spent (D-A1U-2). */
   registerCredentialAccount(input: CredentialAccountInput): Promise<CreatedUser>;
   hasPassword(input: UserIdInput): Promise<boolean>;
