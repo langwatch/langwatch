@@ -68,16 +68,23 @@ export class LangWatchQLClickHouseDriftService {
   }
 
   /** The drifted engine tables, and the views to rebuild: drifted, or over a replaced table. */
-  driftedViews({ only }: { only: readonly string[] }): {
+  driftedViews({
+    only,
+    catalog = LWQL_VIEW_CATALOG,
+  }: {
+    only: readonly string[];
+    /** The views this server may hold; a pushed server holds none over an engine table. */
+    catalog?: readonly LangWatchQLViewDefinition[];
+  }): {
     engineTables: ReturnType<typeof catalogShapes.postgresViews>;
     views: readonly LangWatchQLViewDefinition[];
   } {
     const drifted = new Set(only);
     const engineTables = catalogShapes
-      .postgresViews(LWQL_VIEW_CATALOG)
+      .postgresViews(catalog)
       .filter((view) => drifted.has(view.sourceTable));
     const replaced = new Set(engineTables.map((view) => view.sourceTable));
-    const views = LWQL_VIEW_CATALOG.filter(
+    const views = catalog.filter(
       (view) =>
         drifted.has(view.name) ||
         drifted.has(flooredViewName(view.name)) ||

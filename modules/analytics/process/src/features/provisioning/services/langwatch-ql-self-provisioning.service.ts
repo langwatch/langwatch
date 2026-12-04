@@ -263,6 +263,10 @@ export class LangWatchQLSelfProvisioningService {
         ? collectionBinding.credentialFingerprint({ postgres, schema })
         : undefined,
     };
+    const isPushed = pushedKeyMap !== undefined;
+    const catalog = isPushed
+      ? LWQL_VIEW_CATALOG.filter((view) => !catalogShapes.isPostgresResident(view))
+      : LWQL_VIEW_CATALOG;
     if (only !== undefined) {
       return this.#driftedStatements({
         names,
@@ -270,10 +274,10 @@ export class LangWatchQLSelfProvisioningService {
         engineTable,
         includeAppFunctions,
         only,
+        catalog,
         traceRemovalsGranted,
       });
     }
-    const isPushed = pushedKeyMap !== undefined;
     const definition =
       externalCollection === undefined && !isPushed
         ? accessModelDefinition.build({
@@ -306,9 +310,7 @@ export class LangWatchQLSelfProvisioningService {
     const views = viewProvisioning.setupStatements({
       names,
       sourceDatabase,
-      views: isPushed
-        ? LWQL_VIEW_CATALOG.filter((view) => !catalogShapes.isPostgresResident(view))
-        : LWQL_VIEW_CATALOG,
+      views: catalog,
       dedup: SHIPPED_LWQL_DEDUP,
       traceRemovalsGranted,
     });
@@ -357,6 +359,7 @@ export class LangWatchQLSelfProvisioningService {
     engineTable,
     includeAppFunctions,
     only,
+    catalog,
     traceRemovalsGranted,
   }: {
     names: LangWatchQLNames;
@@ -364,10 +367,11 @@ export class LangWatchQLSelfProvisioningService {
     engineTable: EngineTableBinding;
     includeAppFunctions: boolean;
     only: readonly string[];
+    catalog: readonly LangWatchQLViewDefinition[];
     traceRemovalsGranted: boolean;
   }): string[] {
     const drifted = new Set(only);
-    const { engineTables, views } = clickHouseDrift.driftedViews({ only });
+    const { engineTables, views } = clickHouseDrift.driftedViews({ only, catalog });
     const functions = includeAppFunctions
       ? LWQL_APP_FUNCTION_CATALOG.filter((definition) => drifted.has(definition.name))
       : [];
