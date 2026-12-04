@@ -142,6 +142,7 @@ export const RETENTION_CLASS_BY_AGGREGATE_TYPE: Record<string, EventLogRetention
   user_account: "indefinite",
   user_identity: "indefinite",
   workflow: "indefinite",
+  workflow_provider_usage: "indefinite",
 };
 
 /**

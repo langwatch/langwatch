@@ -12,7 +12,7 @@ Installed by api, worker, tasks, from each app's generated module list (`pnpm ge
 
 ## Module API (`TraceApi`)
 
-Peers call these through the token, declared at `../contract/src/trace.api.ts:211`; nothing else in this package is public.
+Peers call these through the token, declared at `../contract/src/trace.api.ts:213`; nothing else in this package is public.
 It extends `TraceOtlpIngestApi`, `TraceRemovalApi`, `TraceRemovalReadsApi`.
 
 #### `extractInlineMediaFromEvent`

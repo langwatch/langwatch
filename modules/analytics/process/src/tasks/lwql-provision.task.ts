@@ -69,6 +69,10 @@ import {
   resolveLwqlSource,
   withChainedSecrets,
 } from "../rules/lwql-default-credentials.rules.ts";
+import {
+  type LwqlKeyMapMode,
+  parsePrivateKeyMapModes,
+} from "../rules/lwql-private-key-map-mode.rules.ts";
 import { parsePrivateReaderPasswords } from "../rules/lwql-private-reader.rules.ts";
 import type { LangWatchQLNames } from "../services/langwatch-ql-access-model.service.ts";
 import { LangWatchQLSqlModeClusterGuardService } from "../services/langwatch-ql-sql-mode-cluster-guard.service.ts";
@@ -77,6 +81,7 @@ import {
   type LwqlPrivateEndpoint,
   LwqlPrivateReplicasUnreachableError,
   provisionLwqlPrivateTargets,
+  readPushedKeyMapTable,
 } from "./lwql-private-targets.task.ts";
 
 const lwqlProvisioning = LangWatchQLProductionProvisioningService.create();
@@ -566,6 +571,8 @@ export interface LwqlConvergencePlan {
   readonly sourceDatabase: () => string;
   readonly schema: string;
   readonly connectionLimit?: number;
+  /** A private server's organisation's key map mode; the shared server has none. */
+  readonly keyMapMode?: LwqlKeyMapMode;
   /** `LWQL_ACCESS_MODEL_MODE`, `LWQL_ACCESS_MODEL_SQL_SINGLE_NODE` and `CLICKHOUSE_CLUSTER`. */
   readonly settings: Readonly<Record<string, string | undefined>>;
   readonly openRepository: () => LangWatchQLProvisioningRepository;
@@ -1066,6 +1073,7 @@ async function runLwqlProvisioningTask({
     sharedUrl: source.CLICKHOUSE_URL,
     keyPepper: findKeyPeppers(source)[0],
     readerPasswords: parsePrivateReaderPasswords({ source, nameOf: privateRouteNameOf }),
+    keyMapModes: parsePrivateKeyMapModes({ source, nameOf: privateRouteNameOf }),
     shared: plan,
     converge: (privatePlan) => convergeLwqlPrivateClickHouse({ database, plan: privatePlan }),
   });
@@ -1073,8 +1081,8 @@ async function runLwqlProvisioningTask({
 
 /**
  * One private server's ClickHouse half, after the shared converge and under its lock, so two
- * replicas never interleave; no PostgreSQL work. Config's `lwql_postgres` holds the login, and
- * a server without it stays refused. The access model follows the shared run's mode (ADR-200).
+ * replicas never interleave; no PostgreSQL work. In postgres mode config's `lwql_postgres` holds
+ * the login, and a server without it stays refused. The access model follows the shared run's.
  */
 export async function convergeLwqlPrivateClickHouse({
   database,
@@ -1129,6 +1137,10 @@ async function proveRenderedCollectionUsable({
   }
 }
 
+/**
+ * In pushed mode the server reads no PostgreSQL: its collection is neither sought nor proven, and
+ * its key map is a local table on the database's own engine, swapped where it holds another.
+ */
 export async function convergeLwqlPrivateRepository({
   repository,
   plan,
@@ -1137,12 +1149,15 @@ export async function convergeLwqlPrivateRepository({
   plan: LwqlConvergencePlan;
 }): Promise<void> {
   const { names, request } = plan;
-  const server = await repository.readCollectionState({
-    database: names.database,
-    candidates: [LWQL_RENDERED_NAMED_COLLECTION],
-  });
-  if (!server.available.includes(LWQL_RENDERED_NAMED_COLLECTION)) {
-    await proveRenderedCollectionUsable({ repository });
+  const isPushed = plan.keyMapMode === "pushed";
+  if (!isPushed) {
+    const server = await repository.readCollectionState({
+      database: names.database,
+      candidates: [LWQL_RENDERED_NAMED_COLLECTION],
+    });
+    if (!server.available.includes(LWQL_RENDERED_NAMED_COLLECTION)) {
+      await proveRenderedCollectionUsable({ repository });
+    }
   }
   const configStoreEntities = await repository.inventoryConfigStore({ names });
   const includeAppFunctions = await appFunctionsProvisionable(repository);
@@ -1158,6 +1173,7 @@ export async function convergeLwqlPrivateRepository({
   }
   const sourceDatabase = plan.sourceDatabase();
   const granted = await traceRemovalsGrantedOn({ repository, names, sourceDatabase });
+  const pushedKeyMap = isPushed ? await readPushedKeyMapTable({ repository, names }) : undefined;
   const render = ({
     only,
     traceRemovalsGranted,
@@ -1174,8 +1190,9 @@ export async function convergeLwqlPrivateRepository({
       schema: LWQL_SCOPED_SCHEMA,
       includeAppFunctions,
       mode,
-      externalCollection: LWQL_RENDERED_NAMED_COLLECTION,
-      postgresKeyMap: true,
+      ...(pushedKeyMap === undefined
+        ? { externalCollection: LWQL_RENDERED_NAMED_COLLECTION, postgresKeyMap: true }
+        : { pushedKeyMap }),
       traceRemovalsGranted,
       ...(only === undefined ? {} : { only }),
     });

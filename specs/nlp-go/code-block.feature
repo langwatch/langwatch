@@ -332,22 +332,31 @@ Feature: Code block — execute user Python with isolated subprocess and structu
       When I POST /go/studio/execute_sync
       Then the node returns successfully
 
-  Rule: Network traffic from user code goes only to public destinations, the run's LangWatch endpoint and hosts the operator allow-listed
+  Rule: Network traffic from user code follows the operator's egress settings: public destinations, private ones where local calls are allowed, the run's LangWatch endpoint and allow-listed hosts; never cloud metadata
 
     # Enforced where the platform accepts a seccomp filter. Where it does not
     # (AWS Lambda), the function's own network configuration applies and the
     # engine logs codeblock_network_unconfined.
 
     @integration
+    Scenario: with local calls allowed, a code block reaches the operator's own network but never metadata
+      Given BLOCK_LOCAL_HTTP_CALLS is false, the default for a self-hosted install
+      When a code node opens a TCP connection to a private address and to "169.254.169.254:80"
+      Then the private address connects
+      And the metadata address is refused with a permission error
+
+    @integration
     Scenario: a code block cannot open a socket to a loopback or private address
-      Given a code node whose body opens a TCP connection to a listener on 127.0.0.1
+      Given local calls are blocked (BLOCK_LOCAL_HTTP_CALLS is true)
+      And a code node whose body opens a TCP connection to a listener on 127.0.0.1
       When I POST /go/studio/execute_sync
       Then the connection is refused
       And the listener never sees a connection
 
     @integration
     Scenario Outline: a code block cannot open a socket to the instance metadata address
-      Given a code node whose body opens a TCP connection to "<target>"
+      Given local calls are blocked (BLOCK_LOCAL_HTTP_CALLS is true)
+      And a code node whose body opens a TCP connection to "<target>"
       When I POST /go/studio/execute_sync
       Then the connection is refused with a permission error
 

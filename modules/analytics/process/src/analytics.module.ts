@@ -13,6 +13,7 @@ import { analyticsRepositories } from "./repositories/analytics-repositories.reg
 import { ANALYTICS_ID_INDEXES } from "./repositories/clickhouse/clickhouse.analytics-id-indexes.database.ts";
 import { keyDoorOfClient } from "./rules/langwatch-ql-key-caller.rules.ts";
 import { AnalyticsComparisonWindowService } from "./services/analytics-comparison-window.service.ts";
+import { LwqlKeyMapConflictClearTask } from "./tasks/lwql-key-map-conflict-clear.task.ts";
 import { analyticsLegacyRest } from "./transport/analytics-legacy.rest.ts";
 import { analyticsLwqlTrpcTransport } from "./transport/analytics-lwql.trpc.ts";
 import { analyticsRest } from "./transport/analytics.rest.ts";
@@ -48,6 +49,7 @@ export const analyticsProcessModule: PublishedProcessModule<
   .withEventing(analyticsTraceErasureEventing)
   // Archived, restored or erased traces void their project's cached answers on every replica.
   .withEventing(analyticsTraceRemovalHoldsEventing)
+  .withTasks(({ app }) => [LwqlKeyMapConflictClearTask.create({ conflicts: app })])
   .withMigrations(({ app }) => [
     defineMigrationStep({
       id: "analytics:fill-lwql-project-keys",

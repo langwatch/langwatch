@@ -8,10 +8,16 @@ import { createHash } from "node:crypto";
 
 import { LWQL_MAX_NAMED_PROJECTS } from "@langwatch/analytics-contract/langwatch-ql-limits";
 
+import {
+  type LangWatchQLCapabilityDomain,
+  PLAIN_CAPABILITY_DOMAIN,
+} from "../repositories/langwatch-ql-executor.repository.ts";
+import { lwqlOrganizationKeyHash } from "../rules/lwql-pushed-key-map.rules.ts";
+
 /**
- * The most projects one tenant capability may carry. The set rides in the request URI as a query
- * setting, 65 bytes a project, so this sits well under ClickHouse's 1 MiB URI ceiling and turns an
- * implausibly wide key into a named failure rather than a silently truncated set.
+ * The most projects one tenant capability may carry, 65 bytes each in the statement's own SETTINGS
+ * clause (the body, never the URL): an implausibly wide key is a named failure, not a truncated
+ * set. Only a pushed run's project ids ride in the URL, as the key-map check's parameter.
  */
 export const LWQL_TENANT_CAPABILITY_MAX_PROJECTS = LWQL_MAX_NAMED_PROJECTS;
 
@@ -36,18 +42,49 @@ export class LangWatchQLCapabilityService {
   }
 
   /**
-   * The capability for every project a caller may read: each project's hash, sorted, deduplicated
-   * and comma-joined, which the row policy splits back into a set. An empty set derives `''`, the
-   * profile's default, which no key hash equals — so a caller reading nothing reads zero rows.
+   * A project's capability on its organisation's own server with a pushed key map:
+   * `sha256("lwql:org:v1:" + organizationId + ":" + lwqlKey)`, which no other server's map holds.
    */
-  tenantCapabilitySet({ secrets }: { secrets: readonly string[] }): string {
+  organisationBoundCapability({
+    organizationId,
+    secret,
+  }: {
+    organizationId: string;
+    secret: string;
+  }): string {
+    if (!organizationId) {
+      throw new Error("LangWatchQL organisation-bound capability requires an organisation id");
+    }
+    if (!secret) {
+      throw new Error("LangWatchQL tenant capability requires a non-empty secret");
+    }
+
+    return lwqlOrganizationKeyHash({ organizationId, lwqlKey: secret });
+  }
+
+  /**
+   * The capability for every project a caller may read, in the placement's domain: each project's
+   * hash, sorted, deduplicated and comma-joined, which the row policy splits back into a set. An
+   * empty set derives `''`, the profile's default, which no key hash equals: zero rows.
+   */
+  tenantCapabilitySet({
+    secrets,
+    domain = PLAIN_CAPABILITY_DOMAIN,
+  }: {
+    secrets: readonly string[];
+    domain?: LangWatchQLCapabilityDomain;
+  }): string {
     if (secrets.length > LWQL_TENANT_CAPABILITY_MAX_PROJECTS) {
       throw new Error(
         `LangWatchQL tenant capability spans ${secrets.length} projects, over the ` +
           `${LWQL_TENANT_CAPABILITY_MAX_PROJECTS} cap — narrow the key's project scope`,
       );
     }
-    const hashes = new Set(secrets.map((secret) => this.tenantCapability({ secret })));
+    const hashOf = (secret: string): string =>
+      domain.kind === "organisation"
+        ? this.organisationBoundCapability({ organizationId: domain.organizationId, secret })
+        : this.tenantCapability({ secret });
+    const hashes = new Set(secrets.map(hashOf));
 
     return [...hashes].toSorted().join(",");
   }

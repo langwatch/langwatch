@@ -452,6 +452,12 @@ export class ProjectModule implements ProjectApiContract, ProjectManagementApi, 
     return this.#projectService.findOrganizationId(projectId);
   }
 
+  findOrganizationIds(input: {
+    projectIds: readonly string[];
+  }): Promise<projectContractModule.ProjectOrganizationRef[]> {
+    return this.#projectService.findOrganizationIds(input);
+  }
+
   findSummaryById(projectId: string): Promise<{ name: string; slug: string } | null> {
     return this.#projectService.findSummaryById(projectId);
   }
@@ -540,6 +546,12 @@ export class ProjectModule implements ProjectApiContract, ProjectManagementApi, 
     input?: projectContractModule.ProjectIdPageInput,
   ): Promise<projectContractModule.ProjectLwqlKeyPage> {
     return this.#projectService.listLwqlKeys(input);
+  }
+
+  findLwqlKeysByOrganization(
+    input: projectContractModule.ProjectLwqlKeysByOrganizationInput,
+  ): Promise<projectContractModule.ProjectLwqlKey[]> {
+    return this.#projectService.findLwqlKeysByOrganization(input);
   }
 
   findSharedProjectSlugs(input: {

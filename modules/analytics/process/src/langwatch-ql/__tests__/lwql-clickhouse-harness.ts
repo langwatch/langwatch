@@ -334,7 +334,7 @@ export function carryCapability({
       ...params,
       query: OWN_SETTINGS_CLAUSE.test(params.query)
         ? params.query
-        : withTenantCapability({ sql: params.query, setting, capability, projectIds }),
+        : withTenantCapability({ sql: params.query, setting, capability, projectIds }).sql,
     })) as ClickHouseClient["query"];
 }
 

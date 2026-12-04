@@ -44646,6 +44646,32 @@ LangWatch sets up the reader with you and checks with you that dashboards work.
 
 If the reader is not set up, dashboards show an error. Contact the LangWatch team.
 
+## How does the key map reach my ClickHouse
+
+The key map, `lwql_project_keys`, lists which projects a caller's key may read,
+and the reader's row policy filters every table through it.
+
+LangWatch can write your organisation's key rows to your ClickHouse over the
+existing link, adding the rows it lacks when projects change and every five
+minutes. While a project a run names has no row yet, LangWatch refuses that run
+instead of returning empty results.
+
+LangWatch only adds rows: an archived or removed project's row stays in the map.
+Which projects a caller may read is checked in LangWatch's PostgreSQL on every
+request, so a revoked key or an archived project stops at once, whatever the map
+holds.
+
+Data LangWatch holds only in PostgreSQL, such as feedback, is not on your
+server, so LangWatch refuses a run on such a dataset with
+`lwql_dataset_not_on_server`.
+
+The operator of the LangWatch deployment sets
+`LWQL_PRIVATE_KEY_MAP__<label>__<organizationId>=pushed` only after every process
+runs a release that reads it. Before deploying an older release, the operator
+unsets it and removes the organisation's
+`LWQL_PRIVATE_READER_PASSWORD__<label>__<organizationId>` variable. The older
+release then cannot sign in, so dashboards refuse instead of showing empty.
+
 <Note>
 Only the LangWatch reader is isolated by tenant. Any other ClickHouse user you
 grant the LangWatch database reads every tenant's rows.
@@ -77673,6 +77699,7 @@ The app and the workers never migrate on startup: `pnpm task upgrade` does, befo
 | Variable | Description | Default |
 | --- | --- | --- |
 | `SKIP_LWQL_PROVISION` | `1` or `true` makes `pnpm task upgrade` skip LangWatchQL provisioning | `false` |
+| `LWQL_PRIVATE_KEY_MAP__<label>__<organizationId>` | How an organisation's own ClickHouse gets its LangWatchQL key map. `pushed`: LangWatch adds the key rows that server lacks, and refuses a run while a project it names has no row. It never removes a row: an archived project's row stays, and PostgreSQL authorisation on every request decides what a caller reads. `postgres`: the server reads them through its PostgreSQL link. With any other value, LangWatch refuses the organisation's runs. Set `pushed` only after a full rollout. See [Dashboards on your own ClickHouse](/hybrid-setup/dashboards) | `postgres` |
 | `CLICKHOUSE_MIGRATE_WAIT_SECONDS` | Listed under [Core Configuration](#core-configuration) | `180` |
 | `CLICKHOUSE_CLUSTER` | Cluster name. When set, the upgrade creates Replicated engines and replicates DDL across nodes | - |
 | `CLICKHOUSE_COLD_STORAGE_ENABLED` | `true` makes the upgrade's reconcile phase write TTLs that move aged data to the cold volume | `false` |

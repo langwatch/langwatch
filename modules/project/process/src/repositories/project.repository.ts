@@ -22,8 +22,11 @@ import type {
   UpdateProjectMetadataInput,
   ProjectIdPage,
   ProjectIdPageInput,
+  ProjectLwqlKey,
   ProjectLwqlKeyPage,
+  ProjectLwqlKeysByOrganizationInput,
   ProjectOrganizationPage,
+  ProjectOrganizationRef,
   ProjectPrivateS3Page,
   ProjectUsageCount,
   ProjectKind,
@@ -124,6 +127,8 @@ export interface ProjectRepository {
 
   findById(id: string): Promise<Project | null>;
   findOrganizationId(projectId: string): Promise<string | undefined>;
+  /** Each project that exists, archived included, with its team's organisation. */
+  findOrganizationIds(input: { projectIds: readonly string[] }): Promise<ProjectOrganizationRef[]>;
   findWithTeam(id: string): Promise<ProjectWithTeam | null>;
   /** `findWithTeam` for many projects in one read; archived and unknown ones are left out. */
   findLiveWithTeamByIds(ids: readonly string[]): Promise<ProjectWithTeam[]>;
@@ -230,6 +235,7 @@ export interface ProjectRepository {
   listAllWithOrganization(input?: ProjectIdPageInput): Promise<ProjectOrganizationPage>;
   listAllWithPrivateS3(input?: ProjectIdPageInput): Promise<ProjectPrivateS3Page>;
   listLwqlKeys(input?: ProjectIdPageInput): Promise<ProjectLwqlKeyPage>;
+  findLwqlKeysByOrganization(input: ProjectLwqlKeysByOrganizationInput): Promise<ProjectLwqlKey[]>;
   /** Replaces a live aggregate's validated rule; `ProjectNotFoundError` when none has the id. */
   updateAggregateRule(input: {
     id: string;

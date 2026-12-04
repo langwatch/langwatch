@@ -15,6 +15,7 @@ import {
   LwqlPrivateCollectionAbsentError,
 } from "../../features/provisioning/services/langwatch-ql-self-provisioning.service.ts";
 import type { LangWatchQLProvisioningRepository } from "../../repositories/langwatch-ql-provisioning.repository.ts";
+import { parsePrivateKeyMapModes } from "../../rules/lwql-private-key-map-mode.rules.ts";
 import {
   parsePrivateReaderPasswords,
   privateReaderOf,
@@ -122,6 +123,7 @@ function run({
   endpoints,
   keyPepper = PEPPER,
   readerPasswords,
+  keyMapVariables = {},
   converge = async () => undefined,
   shared = SHARED_PLAN,
 }: {
@@ -129,6 +131,8 @@ function run({
   keyPepper?: string | null;
   /** The reader password variables; by default each organisation has its own. */
   readerPasswords?: Record<string, string>;
+  /** The `LWQL_PRIVATE_KEY_MAP__` variables; none by default, so every organisation is postgres. */
+  keyMapVariables?: Record<string, string>;
   converge?: (plan: LwqlConvergencePlan) => Promise<void>;
   shared?: LwqlConvergencePlan;
 }) {
@@ -148,6 +152,7 @@ function run({
       sharedUrl: SHARED_URL,
       keyPepper: keyPepper ?? undefined,
       readerPasswords: readerPasswordsOf(readerPasswords ?? ownPasswords),
+      keyMapModes: parsePrivateKeyMapModes({ source: keyMapVariables, nameOf: privateRouteNameOf }),
       shared,
       converge: converged,
     }),
@@ -898,5 +903,106 @@ describe("given the plan for the shared ClickHouse", () => {
     expect(all).toContain("CREATE TABLE IF NOT EXISTS langwatch.lwql_api_key_tenant_map");
     expect(all).toContain("FROM langwatch.lwql_api_key_tenant_map");
     expect(all).not.toContain("lwql_project_keys");
+  });
+});
+
+const warnings = () => logCalls.filter((call) => call.level === "warn");
+
+describe("given a private route for a pushed and an unmarked organisation", () => {
+  /** @scenario "The key map mode is read from the organisation's own variable, case-sensitively" */
+  it("converges the pushed one in pushed mode and the other in postgres mode", async () => {
+    const { converged, done } = run({
+      endpoints: [
+        { organizationId: "org-acme", url: ADMIN_URL },
+        { organizationId: "org-other", url: OTHER_URL },
+      ],
+      keyMapVariables: { "LWQL_PRIVATE_KEY_MAP__label__org-acme": "pushed" },
+    });
+    await done;
+
+    const plans = converged.mock.calls.map(([plan]) => plan);
+    expect(plans.map((plan) => [plan.names.database, plan.keyMapMode])).toEqual([
+      ["acme_db", "pushed"],
+      ["other_db", "postgres"],
+    ]);
+    expect(plans.map((plan) => plan.names.keyMapTable)).toEqual([
+      "lwql_project_keys",
+      "lwql_project_keys",
+    ]);
+  });
+});
+
+describe("given a private route whose key map variable is not exactly pushed or postgres", () => {
+  /** @scenario "The key map mode is read from the organisation's own variable, case-sensitively" */
+  it("converges nothing for it, still converges the others, and warns naming only the variable", async () => {
+    const variable = "LWQL_PRIVATE_KEY_MAP__label__org-acme";
+    const { converged, done } = run({
+      endpoints: [
+        { organizationId: "org-acme", url: ADMIN_URL },
+        { organizationId: "org-other", url: OTHER_URL },
+      ],
+      keyMapVariables: { [variable]: "Pushed-typo-value" },
+    });
+    await done;
+
+    expect(converged.mock.calls.map(([plan]) => plan.names.database)).toEqual(["other_db"]);
+    expect(policyChecks.map((check) => check.url)).toEqual([OTHER_URL]);
+    const refusal = warnings().find((call) =>
+      String(call.message).includes("whose key map variable"),
+    );
+    expect(refusal?.fields).toEqual({ organizationId: "org-acme", variables: [variable] });
+    expect(JSON.stringify(logCalls)).not.toContain("Pushed-typo-value");
+  });
+});
+
+describe("given two key map variables naming one organisation", () => {
+  /** @scenario "Two key map variables naming one organisation refuse it everywhere" */
+  it("converges nothing for it, names both variables in one warning, and leaves the others", async () => {
+    const { converged, done } = run({
+      endpoints: [
+        { organizationId: "org-acme", url: ADMIN_URL },
+        { organizationId: "org-other", url: OTHER_URL },
+      ],
+      keyMapVariables: {
+        "LWQL_PRIVATE_KEY_MAP__a__org-acme": "pushed",
+        "LWQL_PRIVATE_KEY_MAP__b__org-acme": "pushed",
+      },
+    });
+    await done;
+
+    expect(converged.mock.calls.map(([plan]) => plan.names.database)).toEqual(["other_db"]);
+    const refusals = warnings().filter((call) =>
+      String(call.message).includes("whose key map variable"),
+    );
+    expect(refusals.map((call) => call.fields)).toEqual([
+      {
+        organizationId: "org-acme",
+        variables: ["LWQL_PRIVATE_KEY_MAP__a__org-acme", "LWQL_PRIVATE_KEY_MAP__b__org-acme"],
+      },
+    ]);
+  });
+});
+
+describe("given key map variables that name no organisation or one with no route", () => {
+  /** @scenario "A key map variable naming no organisation, or one with no route, is ignored with a warning" */
+  it("converges every routed organisation as if they were absent and warns naming each", async () => {
+    const { converged, done } = run({
+      endpoints: [{ organizationId: "org-acme", url: ADMIN_URL }],
+      keyMapVariables: {
+        LWQL_PRIVATE_KEY_MAP__label__: "pushed",
+        "LWQL_PRIVATE_KEY_MAP__label__org-unrouted": "pushed",
+      },
+    });
+    await done;
+
+    expect(converged.mock.calls.map(([plan]) => plan.keyMapMode)).toEqual(["postgres"]);
+    const ignored = warnings().filter((call) => String(call.message).includes("ignored"));
+    expect(ignored.map((call) => call.fields)).toEqual([
+      { variable: "LWQL_PRIVATE_KEY_MAP__label__" },
+      {
+        organizationId: "org-unrouted",
+        variable: "LWQL_PRIVATE_KEY_MAP__<label>__org-unrouted",
+      },
+    ]);
   });
 });

@@ -17,7 +17,9 @@ import {
   SCENARIO_SECOND_ID_INDEXES,
 } from "./repositories/clickhouse/clickhouse.scenario-id-indexes.database.ts";
 import { scenarioRepositories } from "./repositories/scenario-repositories.registry.ts";
+import { RunMetricsRecomputeService } from "./services/run-metrics-recompute.service.ts";
 import { StalledRunsBackfillService } from "./services/stalled-runs-backfill.service.ts";
+import { RunMetricsRecomputeTask } from "./tasks/run-metrics-recompute.task.ts";
 import { judgePreviewRest } from "./transport/judge-preview.rest.ts";
 import { scenarioAgentTestRest } from "./transport/scenario-agent-test.rest.ts";
 import { scenarioEventsRest } from "./transport/scenario-event.rest.ts";
@@ -76,6 +78,17 @@ export const scenarioProcessModule: PublishedProcessModule<
           finder: repositories.stalledRuns,
           execution: app,
         }).backfill({ dryRun }),
+    }),
+  ])
+  .withTasks(({ app, repositories, dependencies }) => [
+    RunMetricsRecomputeTask.create({
+      recompute: RunMetricsRecomputeService.create({
+        runs: repositories.simulationRunProcessing.runStateStore({
+          defaultRetentionDays: () => dependencies.retention.getPlatformDefaultRetentionDays(),
+        }),
+        traces: dependencies.traces,
+        metrics: app,
+      }),
     }),
   ])
   .withIdIndexes(SCENARIO_ID_INDEXES, {

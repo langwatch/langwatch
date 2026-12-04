@@ -174,7 +174,7 @@ describe("a canonical-envelope family answering a refusal that knows its next st
 
   it("keeps a 5xx the platform owns opaque, with no tips or fault", () => {
     const failure = new RefusalWith({
-      code: "lwql_unavailable",
+      code: "lwql_provisioning_incomplete",
       message: "Warehouse host ch-7 is down",
       httpStatus: 503,
       fault: "platform",
