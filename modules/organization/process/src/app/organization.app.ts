@@ -2209,9 +2209,21 @@ export class OrganizationModule implements OrganizationApi, TeamManagementApi {
     this.#auditSender = commands.recordAudit;
   }
 
-  /** signup_screening: the screened fact (ADR-219); its reactions come in later slices. */
-  signUpScreeningPipeline(): SignUpScreeningDefinition {
-    return buildSignUpScreeningPipeline();
+  /** signup_screening: the screened fact, the attempt sweep and erasure (ADR-219). */
+  signUpScreeningPipeline({
+    processStore,
+  }: {
+    processStore: ProcessStore;
+  }): SignUpScreeningDefinition {
+    return buildSignUpScreeningPipeline({
+      attempts: {
+        sweep: async () => (await this.#signUpScreening?.sweep()) ?? 0,
+        eraseForUser: async (input) => {
+          await this.#signUpScreening?.eraseForUser(input);
+        },
+      },
+      retention: processStore,
+    });
   }
 
   connectSignUpScreening(

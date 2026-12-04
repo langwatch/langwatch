@@ -319,6 +319,33 @@ describe("SignUpScreeningService", () => {
       expect(attempts.rows[0]?.userId).toBe("user_sam");
     });
 
+    /** @scenario "The daily sweep deletes attempts older than 90 days" */
+    it("deletes attempts older than 90 days and keeps the rest", async () => {
+      clock = START.subtract({ hours: 91 * 24 });
+      await screen({ email: "old@acme.io" });
+      clock = START.subtract({ hours: 89 * 24 });
+      await screen({ email: "new@acme.io" });
+      clock = START;
+
+      await expect(screening().sweep()).resolves.toBe(1);
+
+      expect(attempts.rows.map((row) => row.email)).toEqual(["new@acme.io"]);
+    });
+
+    /** @scenario "Erasing an account deletes its attempts and every attempt for its address" */
+    it("deletes an erased account's attempts and every attempt for its address", async () => {
+      clock = START.subtract({ hours: 2 });
+      await screen({ email: "sam.jones@acme.io" });
+      clock = START;
+      const linked = await screen({ email: "sam.jones@acme.io" });
+      await screen({ email: "other@acme.io" });
+      await screening().link({ screeningId: linked?.screeningId ?? "", userId: "user_sam" });
+
+      await screening().eraseForUser({ userId: "user_sam" });
+
+      expect(attempts.rows.map((row) => row.email)).toEqual(["other@acme.io"]);
+    });
+
     /** @scenario "A screening that cannot be stored lets the person in" */
     it("answers failed and reports it when the store is unreachable", async () => {
       const store = PrismaSignUpAttemptRepository.create(unreachableDatabase());

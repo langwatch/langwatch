@@ -58,6 +58,31 @@ export class PrismaSignUpAttemptRepository
     await this.prisma.signUpAttempt.updateMany({ where: { screeningId }, data: { userId } });
   }
 
+  /** One delete on the createdAt index. */
+  async deleteCreatedBefore({
+    before,
+  }: {
+    before: SignUpAttemptRow["createdAt"];
+  }): Promise<number> {
+    const { count } = await this.prisma.signUpAttempt.deleteMany({
+      where: { createdAt: { lt: toDate(before) } },
+    });
+    return count;
+  }
+
+  /** The linked rows name the addresses; then one delete over the account and those addresses. */
+  async deleteForUser({ userId }: { userId: string }): Promise<number> {
+    const linked = await this.prisma.signUpAttempt.findMany({
+      where: { userId },
+      select: { email: true },
+    });
+    const emails = [...new Set(linked.map((row) => row.email))];
+    const { count } = await this.prisma.signUpAttempt.deleteMany({
+      where: { OR: [{ userId }, ...(emails.length > 0 ? [{ email: { in: emails } }] : [])] },
+    });
+    return count;
+  }
+
   /** One read on the (email, createdAt) index. */
   async findLatestSince({
     email,

@@ -113,6 +113,27 @@ Feature: Every sign-up is screened once, and watch mode records the verdict with
     Then the attempt store holds "sam.jones@acme.io" and "Sam Jones" under the screening id
 
   @unit
+  Scenario: The daily sweep deletes attempts older than 90 days
+    Given an attempt for "old@acme.io" stored 91 days ago
+    And an attempt for "new@acme.io" stored 89 days ago
+    When the daily sweep runs
+    Then only the attempt for "new@acme.io" remains
+
+  @unit
+  Scenario: Erasing an account deletes its attempts and every attempt for its address
+    Given "sam.jones@acme.io" signed up and the account was linked to its screening
+    And an earlier attempt for "sam.jones@acme.io" was never linked
+    And "other@acme.io" has an attempt of its own
+    When the account is erased
+    Then no attempt for "sam.jones@acme.io" remains
+    And the attempt for "other@acme.io" remains
+
+  @unit
+  Scenario: The sweep wakes daily and an erased account reaches the attempt store
+    Then the signup_screening pipeline wakes its sweep once a day
+    And a user erased fact deletes that account's attempts
+
+  @unit
   Scenario: The screened fact carries ids and enums only
     Then a SignUpScreened fact holds screeningId, door, decision, decidedBy, signalIds, underReview and occurredAt and nothing else
 

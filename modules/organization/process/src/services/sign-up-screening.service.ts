@@ -27,6 +27,8 @@ import type { OrganizationSignals } from "./organization-signals.service.ts";
 
 /** A repeat screening of one address inside this window returns the first verdict. */
 export const SIGN_UP_SCREENING_REUSE_MS = 30 * 60 * 1000;
+/** How long an attempt's address and name are kept (ADR-219 constants). */
+export const SIGN_UP_ATTEMPT_RETENTION_MS = 90 * 24 * 60 * 60 * 1000;
 /** The most of the address or the name the decision model is shown. */
 export const SIGN_UP_MODEL_INPUT_CAP = 200;
 
@@ -89,6 +91,17 @@ export class SignUpScreeningService {
     } catch (failure) {
       this.dependencies.signals.reportError(failure, { tags: { part: "sign-up-screening" } });
     }
+  }
+
+  /** The daily sweep: attempts older than the retention go; answers how many. */
+  async sweep(): Promise<number> {
+    const before = this.dependencies.now().subtract({ milliseconds: SIGN_UP_ATTEMPT_RETENTION_MS });
+    return this.dependencies.attempts.deleteCreatedBefore({ before });
+  }
+
+  /** An erased account: its attempts and every attempt for its addresses go. */
+  async eraseForUser({ userId }: { userId: string }): Promise<void> {
+    await this.dependencies.attempts.deleteForUser({ userId });
   }
 
   async #screen(request: SignUpScreeningRequest): Promise<SignUpScreening> {

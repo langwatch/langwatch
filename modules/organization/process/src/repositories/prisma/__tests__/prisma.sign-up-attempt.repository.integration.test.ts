@@ -99,4 +99,39 @@ describe.skipIf(!DB_URL)("PrismaSignUpAttemptRepository", () => {
       userId: "user_sam",
     });
   });
+
+  /** @scenario "Erasing an account deletes its attempts and every attempt for its address" */
+  it("deletes an account's attempts and every attempt for its address, and no other", async () => {
+    const email = `erase-${namespace}@acme.io`;
+    const other = `keep-${namespace}@acme.io`;
+    const linked = row({ email, minutes: 0 });
+    await repository.create({ row: linked });
+    await repository.create({ row: row({ email, minutes: -120 }) });
+    await repository.create({ row: row({ email: other, minutes: 0 }) });
+    await repository.linkUser({ screeningId: linked.screeningId, userId: `user_${namespace}` });
+
+    await expect(repository.deleteForUser({ userId: `user_${namespace}` })).resolves.toBe(2);
+
+    await expect(
+      repository.findLatestSince({ email, since: START.subtract({ hours: 3 }) }),
+    ).resolves.toBeNull();
+    await expect(
+      repository.findLatestSince({ email: other, since: START }),
+    ).resolves.not.toBeNull();
+  });
+
+  /** @scenario "The daily sweep deletes attempts older than 90 days" */
+  it("deletes only the attempts created before the cut", async () => {
+    const email = `sweep-${namespace}@acme.io`;
+    await repository.create({ row: row({ email, minutes: -60 * 24 * 365 * 30 }) });
+    await repository.create({ row: row({ email, minutes: 0 }) });
+
+    await expect(
+      repository.deleteCreatedBefore({ before: START.subtract({ hours: 24 * 365 * 29 }) }),
+    ).resolves.toBeGreaterThanOrEqual(1);
+
+    await expect(
+      repository.findLatestSince({ email, since: START.subtract({ hours: 24 * 365 * 31 }) }),
+    ).resolves.toMatchObject({ createdAt: START });
+  });
 });

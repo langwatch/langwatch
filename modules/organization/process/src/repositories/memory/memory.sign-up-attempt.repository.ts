@@ -25,6 +25,28 @@ export class MemorySignUpAttemptRepository extends SignUpAttemptRepository {
     if (row) this.rows[index] = { ...row, userId };
   }
 
+  async deleteCreatedBefore({
+    before,
+  }: {
+    before: SignUpAttemptRow["createdAt"];
+  }): Promise<number> {
+    return this.#deleteWhere((row) => row.createdAt.epochMilliseconds < before.epochMilliseconds);
+  }
+
+  async deleteForUser({ userId }: { userId: string }): Promise<number> {
+    const emails = new Set(
+      this.rows.filter((row) => row.userId === userId).map((row) => row.email),
+    );
+    return this.#deleteWhere((row) => row.userId === userId || emails.has(row.email));
+  }
+
+  #deleteWhere(matches: (row: SignUpAttemptRow) => boolean): number {
+    const before = this.rows.length;
+    const kept = this.rows.filter((row) => !matches(row));
+    this.rows.splice(0, this.rows.length, ...kept);
+    return before - kept.length;
+  }
+
   async findLatestSince({
     email,
     since,

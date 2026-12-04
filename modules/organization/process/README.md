@@ -2899,11 +2899,13 @@ Declared at `src/eventing/seat-peak.pipeline.ts:66`. Events: `seatChangedEventSc
 
 ### Pipeline `signup_screening` (aggregate `signup_screening`)
 
-Declared at `src/eventing/sign-up-screening.pipeline.ts:18`. Events: `signUpScreenedEventSchema`.
+Declared at `src/eventing/sign-up-screening.pipeline.ts:41`. Events: `signUpScreenedEventSchema`.
 
-| Kind    | Name                   | Handles | Declared at                                     |
-| ------- | ---------------------- | ------- | ----------------------------------------------- |
-| command | `recordSignUpScreened` | –       | `src/eventing/sign-up-screening.pipeline.ts:23` |
+| Kind            | Name                       | Handles                                                                                         | Declared at                                     |
+| --------------- | -------------------------- | ----------------------------------------------------------------------------------------------- | ----------------------------------------------- |
+| command         | `recordSignUpScreened`     | –                                                                                               | `src/eventing/sign-up-screening.pipeline.ts:46` |
+| process manager | `signUpAttemptSweep`       | every 1 d (`SIGN_UP_ATTEMPT_SWEEP_INTERVAL_MS = 24 * 60 * 60 * 1000`); intents `sweep` (outbox) | `src/eventing/sign-up-screening.pipeline.ts:47` |
+| peer subscriber | `signUpAttemptsUserErased` | `lw.user.erased` from [user](../../user/README.md)                                              | `src/eventing/sign-up-screening.pipeline.ts:59` |
 
 ## Configuration
 
