@@ -628,6 +628,13 @@ const registry = {
     ],
     docsPath: "/agent-testing/connect-your-agent",
   },
+  scenario_parameter_fixture_invalid: {
+    tips: [
+      'Write a link as {"$ref": "customers[0].id"}, or {"$ref": "project.id"} for a single-object fixture',
+      "Declare the entity a link points at before the one that holds the link, so setup creates it first",
+    ],
+    docsPath: "/agent-testing/scenario-connector",
+  },
   scenario_parameter_option_invalid: {
     tips: [
       "A parameter with options accepts only the values it lists; pick one of them for this run",

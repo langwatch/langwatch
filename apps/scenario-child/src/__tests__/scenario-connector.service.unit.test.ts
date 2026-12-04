@@ -127,6 +127,29 @@ describe("ScenarioConnectorService", () => {
       ]);
     });
 
+    /** @scenario "The fixtures reach every connector block as params, unchanged" */
+    it("sends each block the run's fixtures as params, the $ref unresolved", async () => {
+      const fixtures = {
+        customers: [{ name: "Anna", loyalty_tier: "gold" }],
+        orders: [{ customerId: { $ref: "customers[0].id" }, status: "delivered" }],
+      };
+      const { channel, posts } = fakeChannel();
+      const connector = ScenarioConnectorService.create({
+        config,
+        channel,
+        projectApiKey: "sk-lw-run-key-value",
+        parameters: fixtures,
+        run: { scenarioRunId: "run_1", scenarioName: "Refund", batchRunId: "batch_1" },
+        attemptId: "att_1",
+      });
+      const hooks = ScenarioRunHooksService.create({ caller: connector, declared: connector.declared });
+
+      await hooks.around(() => connector.callTurn(turn));
+
+      expect(posts.map(({ kind }) => kind)).toEqual(["setup", "call", "teardown"]);
+      for (const { input } of posts) expect(input.params).toEqual(fixtures);
+    });
+
     /** @scenario "Each call turn of a connector run gets its own idempotency key" */
     it("gives each turn's call block its own key", async () => {
       const { connector, posts } = connectorWith();
@@ -613,7 +636,7 @@ describe("ScenarioConnectorService", () => {
       expect(recorded.teardown?.error).not.toContain(refusal);
     });
 
-    /** @scenario "Without the release flag a connector agent runs no block and is not scored" */
+    /** @scenario "With the release flag switched off a connector agent runs no block and is not scored" */
     it("records the release refusal as a failed setup even without a setup block", async () => {
       const refusal = "Connector steps are not released for this project yet.";
       const { connector, hooks, posts } = connectorWith({

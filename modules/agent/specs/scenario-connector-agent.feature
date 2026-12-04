@@ -47,7 +47,7 @@ Feature: Scenario Connector agent
     Then every field is kept
 
   # The editor (ADR-194 phase 2) sits behind the release_scenario_connector_steps flag, which runs
-  # check too; off by default.
+  # check too; on by default, kept as an operator's kill switch.
   Rule: The connector editor
 
     @integration

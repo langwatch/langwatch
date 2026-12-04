@@ -108,3 +108,45 @@ func TestParseJobAcceptsAScriptedRunWithoutModels(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, "hello", job.Simulation.Script.UserMessage)
 }
+
+// @scenario "A parameter value can be a fixture: one entity object or a list of them"
+func TestParseJobKeepsFixtureParameters(t *testing.T) {
+	job := strings.Replace(simulationJobJSON,
+		`"parameters": {"tier": "gold", "seats": 3, "trial": true}`,
+		`"parameters": {"project": {}, "customers": [{"name": "Anna"}], "orders": [{"customerId": {"$ref": "customers[0].id"}}]}`, 1)
+	require.NotEqual(t, simulationJobJSON, job)
+
+	parsed, err := ParseJob([]byte(job))
+
+	require.NoError(t, err)
+	assert.Equal(t, []string{"project", "customers", "orders"}, parsed.Simulation.Parameters.Keys())
+}
+
+// @scenario "A fixture value that is not entities is refused before the run is scheduled"
+func TestParseJobRefusesAFixtureOfNonEntities(t *testing.T) {
+	for _, value := range []string{`[1, 2]`, `["Anna"]`, `[[{"name": "Anna"}]]`, `[null]`} {
+		job := strings.Replace(simulationJobJSON,
+			`"parameters": {"tier": "gold", "seats": 3, "trial": true}`,
+			`"parameters": {"customers": `+value+`}`, 1)
+
+		_, err := ParseJob([]byte(job))
+
+		require.ErrorContains(t, err, "parameters.customers", value)
+	}
+}
+
+// @scenario "All parameter values together are capped at 64 KiB"
+func TestParseJobCapsParametersAt64KiB(t *testing.T) {
+	entity := `{"notes": "` + strings.Repeat("x", 4000) + `"}`
+	fixture := func(n int) string {
+		return strings.Replace(simulationJobJSON,
+			`"parameters": {"tier": "gold", "seats": 3, "trial": true}`,
+			`"parameters": {"customers": [`+strings.TrimSuffix(strings.Repeat(entity+",", n), ",")+`]}`, 1)
+	}
+
+	_, err := ParseJob([]byte(fixture(8)))
+	require.NoError(t, err, "a record over the old 16 KiB cap and under 64 KiB is read")
+
+	_, err = ParseJob([]byte(fixture(17)))
+	require.ErrorContains(t, err, "Parameter values are limited to 65536 bytes in total")
+}

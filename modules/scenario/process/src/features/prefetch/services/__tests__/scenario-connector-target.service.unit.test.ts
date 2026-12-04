@@ -189,8 +189,8 @@ describe("ScenarioConnectorTargetService", () => {
     });
   });
 
-  describe("given a project without the release flag", () => {
-    /** @scenario "Without the release flag a connector agent runs no block and is not scored" */
+  describe("given the release flag switched off for the project", () => {
+    /** @scenario "With the release flag switched off a connector agent runs no block and is not scored" */
     it("carries the refusal and reads no secret and no fixture row", async () => {
       const { read, reads } = serviceWith({
         released: false,

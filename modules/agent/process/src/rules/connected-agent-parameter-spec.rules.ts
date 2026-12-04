@@ -17,7 +17,7 @@ import {
   scenarioParameterDefinitionsSchema,
   type ScenarioParameterDefinition,
   type ScenarioParameterType,
-  type ScenarioParameterValue,
+  type ScalarParameterValue,
 } from "@langwatch/scenario-contract";
 
 export interface NormalizedParameters {
@@ -77,7 +77,7 @@ function findCoercedString(value: unknown): string | undefined {
 function findCoercedValue(
   value: unknown,
   type: ScenarioParameterType,
-): ScenarioParameterValue | undefined {
+): ScalarParameterValue | undefined {
   switch (type) {
     case "string":
       return findCoercedString(value);
@@ -99,14 +99,14 @@ function findOptions({
   property: Record<string, unknown>;
   type: ScenarioParameterType;
   notes: string[];
-}): ScenarioParameterValue[] | undefined {
+}): ScalarParameterValue[] | undefined {
   if (!Array.isArray(property.enum)) {
     return undefined;
   }
 
   const values = property.enum
     .map((value) => findCoercedValue(value, type))
-    .filter((value): value is ScenarioParameterValue => value !== undefined);
+    .filter((value): value is ScalarParameterValue => value !== undefined);
   if (values.length === 0) {
     return undefined;
   }

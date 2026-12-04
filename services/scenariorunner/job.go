@@ -228,7 +228,7 @@ func missingAt(top map[string]json.RawMessage, spec fieldSpec) []string {
 // Run parameter limits (scenario.parameters.ts).
 const (
 	maxRunParameterKeys     = 50
-	maxRunParameterBytes    = 16_384
+	maxRunParameterBytes    = 65_536
 	maxParameterValueLength = 4096
 )
 
@@ -269,6 +269,8 @@ func validateParameters(obj *jsjson.Object) error {
 	return nil
 }
 
+// validateParameter accepts a scalar or a fixture: one entity object or a list of them. The
+// server already checked each fixture's $ref links; the runner only passes fixtures on.
 func validateParameter(name string, value any) error {
 	if !parameterName.MatchString(name) || name == "constructor" || name == "prototype" {
 		return fmt.Errorf(".%s: invalid parameter name", name)
@@ -281,6 +283,15 @@ func validateParameter(name string, value any) error {
 			return fmt.Errorf(".%s: longer than %d characters", name, maxParameterValueLength)
 		}
 		return nil
+	case *jsjson.Object:
+		return nil
+	case []any:
+		for _, entity := range t {
+			if _, ok := entity.(*jsjson.Object); !ok {
+				return fmt.Errorf(".%s: a fixture list holds only entity objects", name)
+			}
+		}
+		return nil
 	}
-	return fmt.Errorf(".%s: expected a string, number or boolean", name)
+	return fmt.Errorf(".%s: expected a string, number, boolean or fixture", name)
 }

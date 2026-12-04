@@ -9,6 +9,7 @@ import { renderScenarioContent } from "../../scenario-content-template.ts";
 import {
   declaredScenarioParameters,
   findUnknownParameterKeys,
+  findUnresolvableFixtureReference,
   mergeRunParameters,
   partitionParameterDefinitions,
   type RunParameterValues,
@@ -17,6 +18,7 @@ import {
 } from "../../scenario.parameters.ts";
 import type { ScenarioRunConfig } from "../../scenario.ts";
 import {
+  ScenarioParameterFixtureInvalidError,
   ScenarioParameterMissingError,
   ScenarioParameterOptionInvalidError,
   ScenarioParameterRequiredError,
@@ -75,7 +77,7 @@ function assertEveryValueIsAnOption({
   if (!values) return;
   for (const [name, value] of Object.entries(values)) {
     for (const { name: declared, options } of definitions) {
-      if (declared !== name || !options || options.includes(value)) continue;
+      if (declared !== name || !options || options.some((option) => option === value)) continue;
       throw new ScenarioParameterOptionInvalidError({ name, value, options });
     }
   }
@@ -169,6 +171,15 @@ function assertEverySecretHasAValue({
   });
   if (missing.length === 0) return;
   throw new ScenarioSecretParameterMissingError({ names: missing });
+}
+
+/**
+ * Refuses the run when a fixture's `$ref` points at no entity before it. Read on merged values,
+ * so a supplied fixture may link to one the scenario's defaults declare earlier.
+ */
+function assertFixtureReferencesResolve(parameters: RunParameterValues): void {
+  const unresolvable = findUnresolvableFixtureReference(parameters);
+  if (unresolvable) throw new ScenarioParameterFixtureInvalidError(unresolvable);
 }
 
 /** Refuses run when scenario text cannot render against resolved values;
@@ -314,6 +325,8 @@ export async function resolveRunParameters({
     });
 
     assertEveryRequiredHasAValue({ definitions: plain, parameters });
+
+    assertFixtureReferencesResolve(parameters);
 
     await assertScenarioTextRenders({
       scenario,

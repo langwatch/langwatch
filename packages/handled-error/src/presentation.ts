@@ -3497,6 +3497,15 @@ const presentations = {
       return `${subject} ${scenarioFieldLabel(error)} reads ${plural ? "them" : "it"}. ${remedy}`;
     },
   },
+  scenario_parameter_fixture_invalid: {
+    // The parameter name and the $ref path are the scenario's own declared configuration.
+    title: "A fixture links to an entity that comes after it",
+    describe: (error) => {
+      const name = str(error, "name", "a fixture");
+      const ref = str(error, "ref", "");
+      return `${ref === "" ? "A $ref" : `The $ref ${ref}`} in ${name} does not point at an entity before it. Link only to an earlier fixture, or an earlier item of the same list, so setup can create that entity first.`;
+    },
+  },
   scenario_parameter_option_invalid: {
     // The name and the options are declared configuration, not free text:
     // the dialog shows what the parameter accepts next to the refused value.

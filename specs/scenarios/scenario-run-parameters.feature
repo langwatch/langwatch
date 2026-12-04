@@ -67,7 +67,7 @@ Feature: Scenario run parameters
     Given a run supplying values for more than fifty names
     When the run is requested
     Then the request is rejected before any job is scheduled
-    And a payload whose values together exceed sixteen kilobytes is rejected the same way
+    And a payload whose values together exceed 64 KiB (65,536 bytes) is rejected the same way
 
   # --- Rendering the scenario's own text ---
 
