@@ -111,10 +111,11 @@ func (c CORSConfig) AllowedOriginList() []string {
 
 // ControlPlaneConfig holds control plane connection settings.
 type ControlPlaneConfig struct {
-	BaseURL        string `env:"BASE_URL"            validate:"required"`
-	InternalSecret string `env:"INTERNAL_SECRET"     validate:"required"`
-	JWTSecret      string `env:"JWT_SECRET"          validate:"required"`
-	JWTSecretPrev  string `env:"JWT_SECRET_PREVIOUS"`
+	BaseURL            string `env:"BASE_URL"                 validate:"required"`
+	InternalSecret     string `env:"INTERNAL_SECRET"          validate:"required"`
+	InternalSecretPrev string `env:"INTERNAL_SECRET_PREVIOUS"`
+	JWTSecret          string `env:"JWT_SECRET"               validate:"required"`
+	JWTSecretPrev      string `env:"JWT_SECRET_PREVIOUS"`
 	// BaseURLExplicit distinguishes an operator-provided BaseURL from the
 	// compatibility default (see defaultConfig). Not populated by Hydrate
 	// (no env tag): LoadConfig sets it directly from the same env vars
