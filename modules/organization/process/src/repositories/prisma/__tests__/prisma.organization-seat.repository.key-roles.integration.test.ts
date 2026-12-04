@@ -7,8 +7,19 @@
 import {
   AUTHZ_GRANTS_EVENT_VERSION_LATEST,
   ROLE_DELETED_EVENT_TYPE,
+  roleDeletedPayloadSchema,
 } from "@langwatch/authz-contract";
-import { createTenantId, type Event, type EventSubscriberDefinition } from "@langwatch/eventing";
+import type { Plan } from "@langwatch/entitlement-contract";
+import { EntitlementService } from "@langwatch/entitlement-process/testing";
+import {
+  createTenantId,
+  defineAggregate,
+  definePipeline,
+  EventSchema,
+  EventSourcing,
+  InMemoryProcessStore,
+} from "@langwatch/eventing";
+import { EventStoreMemory } from "@langwatch/eventing/testing";
 import { createLogger } from "@langwatch/observability";
 import {
   PrismaConfigService,
@@ -22,21 +33,22 @@ import {
   RoleBindingScopeType,
   TeamUserRole,
 } from "@langwatch/prisma-client/generated";
-import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import { cleanupTestRows } from "@langwatch/test-harness/prisma";
 import { nanoid } from "nanoid";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { z } from "zod";
 
 import { buildSeatPeakPipeline } from "../../../eventing/seat-peak.pipeline.ts";
-import {
-  makeInviteDeps,
-  makePlanProvider,
-} from "../../../features/invite/services/__tests__/support/invite-fakes.ts";
+import { makeInviteDeps } from "../../../features/invite/services/__tests__/support/invite-fakes.ts";
 import { InviteSeatCensusService } from "../../../features/invite/services/invite-seat-census.service.ts";
 import { InviteService } from "../../../features/invite/services/invite.service.ts";
-import { foldSeatPeak } from "../../../rules/seat-peak.rules.ts";
+import { withSeatHolds } from "../../../services/__tests__/support/seat-holds.ts";
 import { SeatPeakCorrectionService } from "../../../services/seat-peak-correction.service.ts";
+import { SeatPeakService } from "../../../services/seat-peak.service.ts";
+import { MemoryOrganizationMembershipRepository } from "../../memory/memory.organization-membership.repository.ts";
 import { MemoryOrganizationSeatPeakRepository } from "../../memory/memory.organization-seat-peak.repository.ts";
+import { MemoryOrganizationDatabase } from "../../memory/memory.organization.database.ts";
+import { MemoryOrganizationRepository } from "../../memory/memory.organization.repository.ts";
 import { PrismaOrganizationInviteRepository } from "../prisma.organization-invite.repository.ts";
 import { PrismaOrganizationSeatRepository } from "../prisma.organization-seat.repository.ts";
 
@@ -63,6 +75,36 @@ function countingRoleReads(prisma: PrismaClient): { client: PrismaClient; rowsRe
       property === "customRole" ? customRole : Reflect.get(target, property),
   });
   return { client, rowsRead: () => rows };
+}
+
+/** A plan entitlement resolves for real from its baseline, full seats capped at three. */
+const PLAN_AT_THREE_FULL_SEATS: Plan = {
+  planSource: "free",
+  type: "free",
+  name: "Free",
+  free: true,
+  maxMembers: 3,
+  maxMembersLite: 5,
+  maxMembersDeveloper: 0,
+  maxMessagesPerMonth: 1_000_000,
+  canPublish: true,
+  prices: { USD: 0, EUR: 0 },
+};
+
+/** authz's pipeline, as its contract names the key role deletion. */
+function authzStandIn() {
+  return definePipeline({
+    name: "authz_stand_in",
+    aggregate: defineAggregate({ type: "authz_role" }),
+  })
+    .withEvents([
+      z.object({
+        ...EventSchema.shape,
+        type: z.literal(ROLE_DELETED_EVENT_TYPE),
+        data: roleDeletedPayloadSchema,
+      }),
+    ])
+    .build();
 }
 
 describe.skipIf(!DB_URL)("organization's seat reads beside 40,000 API key roles", () => {
@@ -252,64 +294,92 @@ describe.skipIf(!DB_URL)("organization's seat reads beside 40,000 API key roles"
   });
 
   describe("when a suspension releases a key and deletes its role", () => {
-    /** The worker's seatPeakRoleDeleted lane over the real seat reads and the memory peak twin. */
-    async function roleDeletedLane(seats: PrismaOrganizationSeatRepository) {
+    /**
+     * organization_seat_peak on in-memory eventing as the app wires it: the correction reads the
+     * real seats, sends recordSeatChanged, and seatPeakFold folds it into the memory twin.
+     */
+    function seatPeakWorker(seats: PrismaOrganizationSeatRepository) {
       const peaks = MemoryOrganizationSeatPeakRepository.create();
-      const slice = { organizationId, holders: "seated" as const, dueBefore: 0 };
-      await peaks.update(slice, (state) =>
-        foldSeatPeak({
-          state,
-          fact: {
-            type: "seat_snapshot_taken",
-            data: { tenantId: organizationId, organizationId, holders: [], occurredAt: 0 },
-          },
+      const processStore = InMemoryProcessStore.createForTesting();
+      const seatPeak = SeatPeakService.create({
+        seats,
+        peaks,
+        organizations: MemoryOrganizationRepository.create({
+          memory: MemoryOrganizationDatabase.create(),
         }),
-      );
-      const pipeline = buildSeatPeakPipeline({
-        fold: async () => undefined,
-        opener: { open: async () => undefined },
-        sender: () => ({ send: async () => undefined }),
-        retention: { deleteDispatchedBefore: async () => 0 },
-        corrections: SeatPeakCorrectionService.create({
-          seats,
-          peaks,
-          organizationIdsForMember: async () => [],
-          changes: () => ({
-            send: (change) =>
-              peaks.update(slice, (state) =>
-                foldSeatPeak({ state, fact: { type: "seat_changed", data: change } }),
-              ),
+        plans: EntitlementService.create({ baseline: PLAN_AT_THREE_FULL_SEATS }),
+      });
+      const eventing = new EventSourcing({
+        eventStore: EventStoreMemory.createForTesting(),
+        processStore,
+        executionTarget: "worker",
+        consumersEnabled: true,
+      });
+      const authz = eventing.register(authzStandIn());
+      const pipeline = eventing.register(
+        buildSeatPeakPipeline({
+          fold: (input) => seatPeak.fold(input),
+          opener: seatPeak,
+          sender: () => seatPeak.getChangeSender(),
+          retention: processStore,
+          corrections: SeatPeakCorrectionService.create({
+            seats,
+            peaks,
+            organizationIdsForMember: () =>
+              Promise.reject(new Error("a role deletion looks up no member")),
+            changes: () => seatPeak.getChangeSender(),
           }),
         }),
+      );
+      seatPeak.connect({
+        recordSeatChanged: pipeline.commands.recordSeatChanged,
+        recordSeatSnapshot: pipeline.commands.recordSeatSnapshot,
       });
-      const lanes = new Map<string, EventSubscriberDefinition>();
-      const registry = createApiFixture<
-        Parameters<NonNullable<typeof pipeline.globalProjections>[number]["register"]>[0]
-      >({ registerEventSubscriber: (subscriber) => void lanes.set(subscriber.name, subscriber) });
-      for (const projection of pipeline.globalProjections ?? []) projection.register(registry);
-      const lane = lanes.get("organization_seat_peak.seatPeakRoleDeleted");
-      if (!lane) throw new Error("no seatPeakRoleDeleted lane mounted");
-      return { lane, counts: async () => (await peaks.getState(slice)).counts };
+      const state = () => peaks.getState({ organizationId, holders: [], dueBefore: 0 });
+      return { eventing, authz, pipeline, state };
     }
 
     /** @scenario "Seat reads load only the custom roles members and invitations reference" */
     it("corrects the organization's seats reading only the three roles its people hold", async () => {
-      const deleted: Event = {
-        id: `evt-role-deleted-${suffix}`,
-        aggregateId: keyRoleId,
-        aggregateType: "authz_role",
-        tenantId: createTenantId(organizationId),
-        createdAt: Date.now(),
-        occurredAt: Date.now(),
-        type: ROLE_DELETED_EVENT_TYPE,
-        version: AUTHZ_GRANTS_EVENT_VERSION_LATEST,
-        data: { roleId: keyRoleId, actor: { type: "system", id: null } },
-      };
+      const at = Date.now();
       let counts: unknown;
       const read = await rowsReadBy(async (seats) => {
-        const mounted = await roleDeletedLane(seats);
-        await mounted.lane.handle(deleted, { tenantId: organizationId, aggregateId: keyRoleId });
-        counts = await mounted.counts();
+        const worker = seatPeakWorker(seats);
+        try {
+          await worker.pipeline.commands.recordSeatSnapshot.send({
+            tenantId: organizationId,
+            organizationId,
+            holders: [],
+            occurredAt: 0,
+          });
+          await vi.waitFor(async () => expect((await worker.state()).openedAt).not.toBeNull(), {
+            timeout: 10_000,
+          });
+          await worker.authz.service.storeEvents(
+            [
+              {
+                id: `evt-role-deleted-${suffix}`,
+                aggregateId: keyRoleId,
+                aggregateType: "authz_role",
+                tenantId: createTenantId(organizationId),
+                createdAt: at,
+                occurredAt: at,
+                type: ROLE_DELETED_EVENT_TYPE,
+                version: AUTHZ_GRANTS_EVENT_VERSION_LATEST,
+                data: { roleId: keyRoleId, actor: { type: "system", id: null } },
+              },
+            ],
+            { tenantId: createTenantId(organizationId) },
+          );
+          await vi.waitFor(
+            async () =>
+              expect((await worker.state()).counts).toEqual({ full: 3, lite: 1, developer: 0 }),
+            { timeout: 15_000, interval: 100 },
+          );
+          counts = (await worker.state()).counts;
+        } finally {
+          await worker.eventing.close();
+        }
       });
 
       expect(counts).toEqual({ full: 3, lite: 1, developer: 0 });
@@ -336,16 +406,21 @@ describe.skipIf(!DB_URL)("organization's seat reads beside 40,000 API key roles"
   });
 
   describe("when an administrator invites an external person while every full seat is in use", () => {
-    /** Invite creation over the real seat census and its classification, the plan capped at 3. */
+    /** Invite creation over the real seat census, seat holds and entitlement plan, capped at 3. */
     function invitesAtTheFullSeatCap(client: PrismaClient): InviteService {
+      const memory = MemoryOrganizationDatabase.create();
+      const { seatHolds } = withSeatHolds({
+        repository: MemoryOrganizationMembershipRepository.create({ memory }),
+        memory,
+      });
       return InviteService.create(
         makeInviteDeps({
           invites: PrismaOrganizationInviteRepository.create({ database: client }),
-          seats: InviteSeatCensusService.create(PrismaOrganizationSeatRepository.create(client), {
-            findHeldEmails: async () => [],
-            takeBackHeldSeat: async () => false,
-          }),
-          plans: makePlanProvider({ maxMembers: 3, maxMembersLite: 5 }),
+          seats: InviteSeatCensusService.create(
+            PrismaOrganizationSeatRepository.create(client),
+            seatHolds,
+          ),
+          plans: EntitlementService.create({ baseline: PLAN_AT_THREE_FULL_SEATS }),
         }),
       );
     }

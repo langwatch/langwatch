@@ -65,6 +65,7 @@
     "zod": "catalog:"
   },
   "devDependencies": {
+    "@langwatch/entitlement-process": "workspace:*",
     "@langwatch/process-stores": "workspace:*",
     "@langwatch/test-harness": "workspace:*",
     "@langwatch/user-process": "workspace:*",
