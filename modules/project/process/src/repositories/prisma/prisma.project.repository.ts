@@ -374,11 +374,12 @@ export class PrismaProjectRepository
     projectIds: readonly string[];
   }): Promise<ProjectOrganizationRef[]> {
     if (projectIds.length === 0) return [];
+    // relationMode "prisma" keeps no foreign keys, so a deleted team leaves its projects behind.
+    // Selecting such a project's required team fails the whole read: the filter drops it first.
     const rows = await this.prisma.project.findMany({
-      where: { id: { in: [...projectIds] } },
+      where: { id: { in: [...projectIds] }, team: { is: { organizationId: { not: "" } } } },
       select: { id: true, team: { select: { organizationId: true } } },
     });
-    // relationMode "prisma" keeps no foreign keys, so a deleted team leaves its projects behind.
     return rows.flatMap((row) => {
       const organizationId = row.team?.organizationId;
       return organizationId ? [{ id: row.id, organizationId }] : [];

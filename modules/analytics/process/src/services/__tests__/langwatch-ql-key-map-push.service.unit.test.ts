@@ -240,6 +240,65 @@ describe("LwqlKeyMapPushService", () => {
     });
   });
 
+  describe("given A's server holding two of B's projects, the first one looked up placed elsewhere", () => {
+    async function pushA({ serverOfSecond }: { serverOfSecond: string }) {
+      const table = MemoryLwqlPushedKeyMapRepository.create({
+        rows: [
+          { TenantId: "pb1", KeyHash: "b1-hash" },
+          { TenantId: "pb2", KeyHash: "b2-hash" },
+        ],
+      });
+      const conflicts = MemoryLwqlKeyMapConflictRepository.create();
+      const { logger, lines } = createTestLogger();
+      const real = await projectsOf([
+        { id: "pa", organizationId: "org-a", lwqlKey: "ka" },
+        { id: "pb1", organizationId: "org-b", lwqlKey: "kb1" },
+        { id: "pb2", organizationId: "org-b", lwqlKey: "kb2" },
+      ]);
+      const service = LwqlKeyMapPushService.create({
+        // The lookup promises no order: pin the one where B's elsewhere project comes first.
+        projects: createApiFixture<ProjectApi>({
+          findLwqlKeysByOrganization: (input) => real.findLwqlKeysByOrganization(input),
+          findOrganizationIds: async (input) =>
+            (await real.findOrganizationIds(input)).toSorted((left, right) =>
+              left.id.localeCompare(right.id),
+            ),
+        }),
+        targets: targetsOf({
+          routes: new Map([
+            ["pa", SERVER_A],
+            ["pb1", SERVER_B],
+            ["pb2", serverOfSecond],
+          ]),
+          tables: new Map([[SERVER_A, table]]),
+        }),
+        conflicts,
+        keyMapModeOf: ({ organizationId }) =>
+          organizationId === "org-a" ? PUSHED : { kind: "mode", mode: "postgres" },
+        logger,
+      });
+      await service.push({ organizationId: "org-a", onFailure: "throw" });
+      const placedElsewhere = lines.filter((line) => line.otherOrganizationId === "org-b");
+      return { conflicts, placedElsewhere };
+    }
+
+    /** @scenario "A row naming a project of an organisation placed on the same server and database refuses both" */
+    it("when B's second project is on A's server, then both are marked and nothing says B is elsewhere", async () => {
+      const { conflicts, placedElsewhere } = await pushA({ serverOfSecond: SERVER_A });
+
+      await expect(conflicts.findMarkedOrganizationIds()).resolves.toEqual(["org-a", "org-b"]);
+      expect(placedElsewhere).toEqual([]);
+    });
+
+    /** @scenario "A row naming another organisation's project refuses only the organisation being pushed" */
+    it("when neither of B's projects is on A's server, then only A is marked and B is logged once", async () => {
+      const { conflicts, placedElsewhere } = await pushA({ serverOfSecond: SERVER_B });
+
+      await expect(conflicts.findMarkedOrganizationIds()).resolves.toEqual(["org-a"]);
+      expect(placedElsewhere).toHaveLength(1);
+    });
+  });
+
   describe("given a row on A's server naming an archived project of A itself", () => {
     it("when A is pushed, then nobody is marked", async () => {
       const table = MemoryLwqlPushedKeyMapRepository.create({

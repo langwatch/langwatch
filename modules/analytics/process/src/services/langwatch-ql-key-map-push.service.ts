@@ -247,20 +247,23 @@ export class LwqlKeyMapPushService {
       // An archived project of this organisation stays on the server; an unknown id harms no one.
       others.push(...owned.filter((project) => project.organizationId !== organizationId));
     }
-    const marked = new Set<string>();
+    const onThisServer = new Set<string>();
     const seenOthers = new Set<string>();
+    // The lookup has no order: check each project of the other organisation until one is here.
     for (const { id: projectId, organizationId: other } of others) {
-      marked.add(organizationId);
-      if (seenOthers.has(other)) continue;
       seenOthers.add(other);
-      if ((await this.deps.targets.findServers({ projectId })).includes(server)) marked.add(other);
-      else {
-        this.logger.info(
-          { organizationId, otherOrganizationId: other },
-          "key map holds a project of an organisation placed elsewhere; only this one is marked",
-        );
-      }
+      if (onThisServer.has(other)) continue;
+      const servers = await this.deps.targets.findServers({ projectId });
+      if (servers.includes(server)) onThisServer.add(other);
     }
+    for (const other of seenOthers) {
+      if (onThisServer.has(other)) continue;
+      this.logger.info(
+        { organizationId, otherOrganizationId: other },
+        "key map holds a project of an organisation placed elsewhere; only this one is marked",
+      );
+    }
+    const marked = others.length > 0 ? [organizationId, ...onThisServer] : [];
     for (const id of marked) await this.deps.conflicts.mark({ organizationId: id });
     return others.length;
   }

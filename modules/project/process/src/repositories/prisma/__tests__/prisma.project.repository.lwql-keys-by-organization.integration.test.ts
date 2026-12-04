@@ -12,6 +12,7 @@ import { createTestLogger } from "@langwatch/test-harness";
  * The organisation key read pages by keyset over real rows: a project archived between pages
  * is never skipped, and the governance project is read.
  * @see specs/lwql/isolation.feature
+ * @see modules/project/specs/project-service.feature
  */
 import { nanoid } from "nanoid";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
@@ -159,6 +160,26 @@ describe.skipIf(!DB_URL)("PrismaProjectRepository.findLwqlKeysByOrganization ove
           { id: foreignId, organizationId: ids.other },
         ].toSorted((a, b) => a.id.localeCompare(b.id)),
       );
+    });
+
+    /** @scenario Resolving projects to their organisations leaves out a project whose team is gone */
+    it("leaves out a project whose team is gone instead of failing the read", async () => {
+      const [, ownId = ""] = ids.projects;
+      const orphan = await prisma.project.create({
+        data: {
+          language: "python",
+          framework: "openai",
+          teamId: `gone-${ns}`,
+          name: "Orphan",
+          slug: `orphan-${ns}`,
+          apiKey: `key-orphan-${ns}`,
+        },
+      });
+      ids.projects.push(orphan.id);
+
+      const owners = await repository.findOrganizationIds({ projectIds: [orphan.id, ownId] });
+
+      expect(owners).toEqual([{ id: ownId, organizationId: ids.organization }]);
     });
   });
 });

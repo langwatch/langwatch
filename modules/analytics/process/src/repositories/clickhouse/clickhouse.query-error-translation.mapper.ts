@@ -20,6 +20,9 @@ const TRANSIENT_NETWORK_CODES = new Set([
   "EPIPE",
   "ENOTFOUND",
   "ETIMEDOUT",
+  "EHOSTUNREACH",
+  "ENETUNREACH",
+  "EAI_AGAIN",
 ]);
 
 /**
@@ -363,6 +366,15 @@ export function isClickHouseConnectionError(error: unknown): boolean {
   const status =
     (error as { statusCode?: number }).statusCode ?? (error as { status?: number }).status;
   return TRANSIENT_NETWORK_CODES.has(errorCodeOf(error)) || status === 502 || status === 503;
+}
+
+/**
+ * True for `@clickhouse/client`'s own request timeout, which carries no code: it throws
+ * `new Error("Timeout error.")` (dist/connection/socket_pool.js:537 in 1.23.0). Only a caller
+ * that knows the server is a remote link reads it as unreachable; a slow statement looks alike.
+ */
+export function isClickHouseRequestTimeout(error: unknown): boolean {
+  return error instanceof Error && error.message === "Timeout error." && errorCodeOf(error) === "";
 }
 
 /** Runs a ClickHouse read and rethrows its failure translated, timed from the call (ADR-045). */

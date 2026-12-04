@@ -794,6 +794,22 @@ describe("given a run on a pushed placement", () => {
     });
 
     /** @scenario "A run while the link is down is refused unavailable" */
+    it("refuses an unreachable host the same way", async () => {
+      queryMock.mockRejectedValueOnce(
+        Object.assign(new Error("connect EHOSTUNREACH 10.0.0.1:8443"), { code: "EHOSTUNREACH" }),
+      );
+
+      expect(await guardedRun()).toMatchObject({ code: "lwql_unavailable" });
+    });
+
+    /** @scenario "A run while the link is down is refused unavailable" */
+    it("refuses the driver's request timeout the same way", async () => {
+      queryMock.mockRejectedValueOnce(new Error("Timeout error."));
+
+      expect(await guardedRun()).toMatchObject({ code: "lwql_unavailable" });
+    });
+
+    /** @scenario "A run while the link is down is refused unavailable" */
     it("keeps a fault in the statement its own refusal", async () => {
       queryMock.mockRejectedValueOnce(
         Object.assign(new Error("Code: 62. DB::Exception: Syntax error. (SYNTAX_ERROR)"), {

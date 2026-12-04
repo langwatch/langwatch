@@ -45,6 +45,7 @@ import {
   isClickHouseObjectAccessDeniedError,
   isClickHouseObjectMissingError,
   isClickHousePostgresConnectionError,
+  isClickHouseRequestTimeout,
   isClickHouseResultTooLargeError,
   isClickHouseTooManyQueriesError,
   isClickHouseUnknownFunctionError,
@@ -145,7 +146,8 @@ function refusalFor({
 
   // A pushed server that does not answer is the organisation's link, not our datastore. The
   // reason stays a ClickHouseUnavailableError, so the probe reads it as undecided, not a gap.
-  if (checksKeyMap && isClickHouseConnectionError(error)) {
+  // The driver's own request timeout counts here only: over a link it means the link is down.
+  if (checksKeyMap && (isClickHouseConnectionError(error) || isClickHouseRequestTimeout(error))) {
     return new LangWatchQLUnavailableError({
       message: PUSHED_SERVER_UNREACHABLE,
       reasons: [new ClickHouseUnavailableError({ reasons: [toError(error)] })],
