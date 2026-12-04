@@ -11,6 +11,7 @@ import { joinRequestEventing } from "./features/join-request/eventing/join-reque
 import { twoStepRequirementEventing } from "./features/mfa/eventing/two-step-requirement.pipeline.ts";
 import { ssoConnectionEventing } from "./features/sso-connection/eventing/sso-connection.pipeline.ts";
 import { identityRepositories } from "./repositories/identity-repositories.registry.ts";
+import { IdentityOAuthTokenClearService } from "./services/identity-oauth-token-clear.service.ts";
 import { identityLookupTrpcTransport } from "./transport/identity-lookup.trpc.ts";
 import { identityTrpcTransport } from "./transport/identity.trpc.ts";
 import { joinRequestTrpcTransport } from "./transport/join-request.trpc.ts";
@@ -137,6 +138,25 @@ export const identityProcessModule: PublishedProcessModule<
           const copied = await repositories.migration.carryOverSignInSwitch({ dryRun });
           return dryRun ? { wouldCopy: copied } : { copied };
         },
+      }),
+      // Waits for old writers: an older image still stores the tokens on every OAuth sign-in.
+      // Spec: modules/identity/specs/oauth-tokens-not-stored.feature.
+      defineMigrationStep({
+        id: "identity:clear-stored-oauth-tokens",
+        kind: "data",
+        mode: "background",
+        description:
+          "Removes the access, refresh and ID tokens older releases stored after each OAuth or SSO sign-in.",
+        needsOldWritersGone: true,
+        run: async ({ checkpoint, dryRun, signal }) =>
+          IdentityOAuthTokenClearService.create({
+            migration: repositories.migration,
+          }).clearStoredTokens({
+            dryRun,
+            signal,
+            resumeFrom: IdentityOAuthTokenClearService.resumedProgress(checkpoint.resumeFrom),
+            onPage: (progress) => checkpoint.save({ report: { ...progress } }),
+          }),
       }),
     ];
   });
