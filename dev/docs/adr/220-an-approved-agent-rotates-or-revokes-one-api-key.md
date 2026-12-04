@@ -47,13 +47,13 @@
 
 ## Constants
 
-| Name            | Value                                       | Purpose                             |
-| --------------- | ------------------------------------------- | ----------------------------------- |
-| Scope           | `api-key:rotate`                            | the agent's approved write          |
-| Door permission | `opsApiKeyRotate:create`                    | the agent route's declared door ask |
-| Route           | `POST /api/staff-access/ops/api-key-rotations` | the one write                    |
-| Columns         | `rotationApiKeyId`, `rotationApiKeyName`, `rotationAction` | what the passkey signed |
-| Audit actions   | `staffAccess.apiKeyRotated`, `staffAccess.apiKeyRevoked` | the customer's record  |
+| Name            | Value                                                      | Purpose                             |
+| --------------- | ---------------------------------------------------------- | ----------------------------------- |
+| Scope           | `api-key:rotate`                                           | the agent's approved write          |
+| Door permission | `opsApiKeyRotate:create`                                   | the agent route's declared door ask |
+| Route           | `POST /api/staff-access/ops/api-key-rotations`             | the one write                       |
+| Columns         | `rotationApiKeyId`, `rotationApiKeyName`, `rotationAction` | what the passkey signed             |
+| Audit actions   | `staffAccess.apiKeyRotated`, `staffAccess.apiKeyRevoked`   | the customer's record               |
 
 ## Consequences
 
