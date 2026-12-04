@@ -1,13 +1,15 @@
 // SPDX-License-Identifier: LicenseRef-LangWatch-Enterprise
-import type {
-  FoldProjectionStore,
-  FoldStateRead,
-  ProjectionStoreContext,
+import {
+  MAX_APPLIED_EVENT_IDS,
+  type FoldProjectionStore,
+  type FoldStateRead,
+  type ProjectionStoreContext,
 } from "@langwatch/eventing";
 
 import {
   type NurturingTraceDay,
   type NurturingTraceDaySource,
+  storedAppliedEventIds,
   traceDayOfKey,
 } from "../../rules/nurturing-trace-day.rules.ts";
 import type { NurturingTraceDayRepository } from "../nurturing-trace-day.repository.ts";
@@ -51,7 +53,12 @@ export class MemoryNurturingTraceDayRepository implements NurturingTraceDayRepos
         const { projectId, day, stored } = rowKey(context.key ?? context.aggregateId);
         rows.set(stored, {
           day: { ...state, projectId, day },
-          appliedEventIds: [...(context.appliedEventIds ?? [])],
+          appliedEventIds: storedAppliedEventIds({
+            source,
+            stored: rows.get(stored)?.appliedEventIds ?? [],
+            applied: context.appliedEventIds ?? [],
+            cap: MAX_APPLIED_EVENT_IDS,
+          }),
         });
       },
     };

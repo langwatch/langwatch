@@ -5,7 +5,12 @@
  * @see specs/ai-gateway/governance/ingest-api-key-lifecycle.feature
  */
 import type { ApiKeyApi, CliSessionRevocationCause } from "@langwatch/api-key-contract";
-import { createRestRuntime } from "@langwatch/api/rest";
+import {
+  bindMiddlewareContext,
+  callerAddressContext,
+  callerCountryContext,
+  createRestRuntime,
+} from "@langwatch/api/rest";
 import { cliRefreshTokenKey } from "@langwatch/auth-contract";
 import type { FeatureFlagApi } from "@langwatch/feature-flag-contract";
 import { OrganizationNotFoundError } from "@langwatch/organization-contract";
@@ -153,6 +158,8 @@ function refreshWorld() {
     hasActiveMembership: () => Promise.resolve(state.activeMembership),
     findActiveMemberRole: () => Promise.resolve(state.activeMembership ? "ADMIN" : null),
     getLiveProject: () => Promise.reject(new ProjectNotFoundError()),
+    listActiveOrganizationIds: () => Promise.resolve([]),
+    findLiveProjectAnywhere: () => Promise.resolve(null),
     getLiveProjectByRef: () => Promise.reject(new ProjectNotFoundError()),
   };
   const apiKeys = createApiFixture<ApiKeyApi>({
@@ -185,7 +192,9 @@ function refreshWorld() {
     canViewProject: () => Promise.resolve(false),
     featureFlags: () =>
       createApiFixture<FeatureFlagApi>({ isEnabled: () => Promise.resolve(true) }),
+    audit: () => Promise.resolve(),
     publicBaseUrl: () => "https://app.test",
+    noticeSignIn: () => Promise.resolve(),
   };
   const flow = CliDeviceFlowService.create({ collaborators });
   const door: AuthCliDeviceFlowApi = {
@@ -209,6 +218,10 @@ function refreshWorld() {
   }).mount(authCliDeviceFlowRest.router(), {
     app: () => door,
     credential: "public",
+    middlewareContext: [
+      bindMiddlewareContext(callerAddressContext, () => null),
+      bindMiddlewareContext(callerCountryContext, () => null),
+    ],
     onError: (_error, context) => context.json({ error: "server_error" }, 500),
   });
 

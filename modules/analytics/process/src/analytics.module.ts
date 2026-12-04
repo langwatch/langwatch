@@ -1,5 +1,5 @@
 import { type AnalyticsApi, type AnalyticsServerConfig } from "@langwatch/analytics-contract";
-import { keyCredentialOfRequest } from "@langwatch/api/rest";
+import { keyDoorPrincipalOfRequest } from "@langwatch/api/rest";
 import { censusClientOf } from "@langwatch/observability/credential-census";
 import { defineProcessModule, type PublishedProcessModule } from "@langwatch/process";
 import { defineMigrationStep } from "@langwatch/upgrade/step";
@@ -11,6 +11,7 @@ import { analyticsRepositories } from "./repositories/analytics-repositories.reg
 import { ANALYTICS_ID_INDEXES } from "./repositories/clickhouse/clickhouse.analytics-id-indexes.database.ts";
 import { keyDoorOfClient } from "./rules/langwatch-ql-key-caller.rules.ts";
 import { AnalyticsComparisonWindowService } from "./services/analytics-comparison-window.service.ts";
+import { LwqlKeyMapConflictClearTask } from "./tasks/lwql-key-map-conflict-clear.task.ts";
 import { analyticsLegacyRest } from "./transport/analytics-legacy.rest.ts";
 import { analyticsLwqlTrpcTransport } from "./transport/analytics-lwql.trpc.ts";
 import { analyticsRest } from "./transport/analytics.rest.ts";
@@ -32,15 +33,17 @@ export const analyticsProcessModule: PublishedProcessModule<
     analyticsTrpcTransport,
     analyticsLwqlTrpcTransport,
   )
-  // The query door fans the key it authenticated out to the projects it may read.
+  // The query door fans the key it authenticated out to the projects it may read; an access
+  // token is its person on its bound project.
   .provideMiddlewareContext({
-    langWatchQLKeyReach: (request) => keyCredentialOfRequest(request),
+    langWatchQLKeyReach: (request) => keyDoorPrincipalOfRequest(request),
     // Its client, by the identity headers the CLI and MCP servers send: a metric label only.
     langWatchQLKeyDoor: (request) =>
       keyDoorOfClient({ client: censusClientOf((name) => request.headers.get(name)).client }),
   })
   // Worker-hosted: the access-model reconvergence watch (ADR-159) and the key-map row (§9).
   .withEventing(lwqlReconvergenceEventing)
+  .withTasks(({ app }) => [LwqlKeyMapConflictClearTask.create({ conflicts: app })])
   .withMigrations(({ app }) => [
     defineMigrationStep({
       id: "analytics:fill-lwql-project-keys",

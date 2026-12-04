@@ -5,6 +5,7 @@
  */
 import {
   type GatewayConnectUpstream,
+  type GatewayKeyDispatchChain,
   type ModelProvider,
   type VirtualKeyWithScopes,
   computeBudgetPeriodFloorMs,
@@ -32,15 +33,13 @@ import {
   toExpiresAtWire,
   guardrailAttachmentToWire,
   guardrailToWire,
-  providerExclusions,
-  providerExclusionWire,
   resolvePolicySideOfBundle,
   routingModeToWire,
   type GatewayConfigPayload,
-  type ProviderExclusionWire,
 } from "../rules/gateway-config-wire.rules.ts";
 import type { GatewayA2aTargetService } from "./gateway-a2a-target.service.ts";
 import { GatewayConnectUpstreamService } from "./gateway-connect-upstream.service.ts";
+import { GatewayDispatchChainService } from "./gateway-dispatch-chain.service.ts";
 import type { GatewayScopeResolutionService } from "./gateway-scope-resolution.service.ts";
 import type { GatewayTraceExportKeyService } from "./gateway-trace-export-key.service.ts";
 import type { GatewayService } from "./gateway.service.ts";
@@ -54,8 +53,11 @@ const logger = createLogger("langwatch:gateway:config-materialiser");
  */
 export const CONFIG_SPEND_READ_TIMEOUT_MS = 2_000;
 
-/** The one model-provider read the bundle needs. */
-export type GatewayCustomKeys = Pick<ModelProviderApi, "getCustomKeys">;
+/** Model provider reads: a row's keys for the bundle, and its keys window for the version token. */
+export type GatewayCustomKeys = Pick<
+  ModelProviderApi,
+  "getGatewayCustomKeys" | "getGatewayKeysEpoch"
+>;
 
 const NO_KEYS: GatewayModelProviderCredentials = { readCustomKeys: () => ({}) };
 const PLAIN_KEYS: GatewayModelProviderCredentials = {
@@ -77,6 +79,7 @@ export class GatewayConfigMaterialiserService {
   private readonly connectUpstream: GatewayConnectUpstreamService | undefined;
   private readonly traceExportKeys: GatewayTraceExportKeyService | undefined;
   private readonly a2aTargets: GatewayA2aTargetService | undefined;
+  private readonly dispatch: GatewayDispatchChainService;
 
   private constructor(
     /** Which providers a key reaches, and in which dispatch order. */
@@ -114,6 +117,7 @@ export class GatewayConfigMaterialiserService {
     this.connectUpstream = connectUpstream;
     this.traceExportKeys = traceExportKeys;
     this.a2aTargets = a2aTargets;
+    this.dispatch = GatewayDispatchChainService.create({ scopeResolution, connectUpstream });
   }
 
   static create(input: {
@@ -147,43 +151,6 @@ export class GatewayConfigMaterialiserService {
   }
 
   /**
-   * Providers this key dispatches to, plus the three wire fields naming why a resolved provider
-   * was not used. The eligible set is already routing-policy-applied, so scope-reachable minus
-   * dispatch is what the policy dropped and the allowlist complement is what access dropped.
-   */
-  private async dispatchAndExclusions(
-    vk: VirtualKeyWithScopes,
-    eligibleProviders: ModelProvider[],
-    allowed: string[] | null,
-  ): Promise<{
-    providers: ModelProvider[];
-    exclusions: {
-      routing_excluded_providers: ProviderExclusionWire[];
-      access_excluded_providers: ProviderExclusionWire[];
-      routing_policy_name: string | null;
-    };
-  }> {
-    const providers = allowed
-      ? eligibleProviders.filter((mp) => allowed.includes(mp.id))
-      : eligibleProviders;
-    const scopeReachable = await this.scopeResolution.scopeReachableModelProvidersForVk(vk);
-    const { routingExcluded, accessExcluded } = providerExclusions({
-      scopeReachable,
-      eligibleProviders,
-      allowed,
-    });
-
-    return {
-      providers,
-      exclusions: {
-        routing_excluded_providers: routingExcluded.map(providerExclusionWire),
-        access_excluded_providers: accessExcluded.map(providerExclusionWire),
-        routing_policy_name: vk.routingPolicy?.name ?? null,
-      },
-    };
-  }
-
-  /**
    * Version token for the bundle materialise would build for this key. It lives beside materialise
    * because it describes that output: the token must move whenever the bundle would differ, and
    * drifting apart is what lets a 304 confirm a stale bundle.
@@ -198,7 +165,10 @@ export class GatewayConfigMaterialiserService {
     const a2a = this.a2aTargets
       ? await this.a2aTargets.bundleFingerprint(this.a2aScopeOf(vk, traceProject))
       : "";
-    return [token, ...keyIds, ...(a2a ? [a2a] : [])].join(".");
+    const keysEpoch = this.modelProviders.getGatewayKeysEpoch({
+      organizationId: vk.organizationId,
+    });
+    return [token, ...keyIds, ...(a2a ? [a2a] : []), ...(keysEpoch ? [keysEpoch] : [])].join(".");
   }
 
   /** The key's trace project as materialise resolves it; versionToken reads the same one. */
@@ -247,13 +217,18 @@ export class GatewayConfigMaterialiserService {
     return upstream;
   }
 
+  /** The dispatch chain materialise ships for this key, for staff reads (ADR-202). */
+  async dispatchChain(vk: VirtualKeyWithScopes): Promise<GatewayKeyDispatchChain> {
+    return this.dispatch.dispatchChain(vk);
+  }
+
   async materialise(vk: VirtualKeyWithScopes): Promise<GatewayConfigPayload> {
     const eligibleProviders = await this.scopeResolution.eligibleModelProvidersForVk(vk);
     const traceProject = await this.traceProjectOf(vk);
     const budgets = await this.applicableBudgets(vk, traceProject);
     const spendByBudgetId = await this.loadCurrentSpend(vk, budgets);
     const config = parseVirtualKeyConfig(vk.config);
-    const { providers, exclusions } = await this.dispatchAndExclusions(
+    const { providers, exclusions } = await this.dispatch.dispatchAndExclusions(
       vk,
       eligibleProviders,
       config.providersAllowed,
@@ -370,7 +345,9 @@ export class GatewayConfigMaterialiserService {
   private async credentialReaderFor(mp: ModelProvider): Promise<GatewayModelProviderCredentials> {
     if (mp.id.startsWith(PLATFORM_PROVIDER_ID_PREFIX)) return PLAIN_KEYS;
     try {
-      const { customKeys } = await this.modelProviders.getCustomKeys({ modelProviderId: mp.id });
+      const { customKeys } = await this.modelProviders.getGatewayCustomKeys({
+        modelProviderId: mp.id,
+      });
       return { readCustomKeys: () => customKeys };
     } catch (error) {
       if (error instanceof ModelProviderCustomKeysMissingError) return NO_KEYS;

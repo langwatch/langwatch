@@ -2,6 +2,7 @@ import type { IdBoundOptions } from "@langwatch/clickhouse-client";
 import {
   type GatewaySpendDay,
   type GatewayUsageCount,
+  type GatewayDailyKeySpend,
   type SpendUsage,
   nanoUsdToDecimalString,
   parseSummedNanoUsd,
@@ -49,6 +50,19 @@ const usageRowsSchema = z.array(
   z.object({ Total: z.string(), SpendNanoUsd: z.string(), FirstMs: z.string() }),
 );
 const TABLE = "gateway_spend" as const;
+/** Project ids per daily statement: about 38 KB of parameter, under the field cap. */
+const DAILY_READ_CHUNK = 1_000;
+const dailyKeyRowsSchema = z.array(
+  z.object({
+    TenantId: z.string(),
+    DayMs: z.string(),
+    VirtualKeyId: z.string(),
+    ProviderKey: z.string(),
+    Requests: z.string(),
+    Failed: z.string(),
+    SpendNanoUsd: z.string(),
+  }),
+);
 
 /**
  * Deadline for one page of the rollup walk. Generous, since a closed-month reconciliation is
@@ -1209,5 +1223,56 @@ export class ClickHouseGatewaySpendEventsRepository extends GatewaySpendEventsRe
       spendUsd: perProject.reduce((sum, project) => sum + project.spendUsd, 0),
       ...(firsts.length === 0 ? {} : { firstRequestAt: Math.min(...firsts) }),
     };
+  }
+
+  /**
+   * One organisation's projects, one tenant-set statement per chunk of them, one chunk after
+   * another so a large organisation never floods the queue; FINAL for the latest status.
+   */
+  async findDailyKeySpend({
+    projectIds,
+    since,
+    until,
+  }: {
+    projectIds: readonly string[];
+    since: number;
+    until: number;
+  }): Promise<GatewayDailyKeySpend[]> {
+    const unique = [...new Set(projectIds)];
+    const days: GatewayDailyKeySpend[] = [];
+    for (let start = 0; start < unique.length; start += DAILY_READ_CHUNK) {
+      const tenantIds = unique.slice(start, start + DAILY_READ_CHUNK);
+      const client = await this.resolveClient(tenantIds[0]!);
+      const result = await client.query({
+        query: `
+          SELECT TenantId,
+                 toString(toUnixTimestamp(toStartOfDay(OccurredAt, 'UTC')) * 1000) AS DayMs,
+                 VirtualKeyId,
+                 ProviderKey,
+                 toString(count()) AS Requests,
+                 toString(countIf(Status = 'failed')) AS Failed,
+                 toString(sum(CostNanoUSD)) AS SpendNanoUsd
+          FROM ${TABLE} FINAL
+          WHERE TenantId IN ({tenantIds:Array(String)})
+            AND OccurredAt >= fromUnixTimestamp64Milli({since:Int64})
+            AND OccurredAt < fromUnixTimestamp64Milli({until:Int64})
+          GROUP BY TenantId, DayMs, VirtualKeyId, ProviderKey`,
+        query_params: { tenantIds, since, until },
+        format: "JSONEachRow",
+        tenantIds,
+      });
+      for (const row of dailyKeyRowsSchema.parse(await result.json())) {
+        days.push({
+          projectId: row.TenantId,
+          day: Number(row.DayMs),
+          virtualKeyId: row.VirtualKeyId,
+          providerId: row.ProviderKey,
+          requests: Number.parseInt(row.Requests, 10),
+          failedRequests: Number.parseInt(row.Failed, 10),
+          spendUsd: Number(row.SpendNanoUsd) / NANO_PER_USD,
+        });
+      }
+    }
+    return days;
   }
 }

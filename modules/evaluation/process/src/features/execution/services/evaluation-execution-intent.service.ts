@@ -15,6 +15,7 @@ import { EvaluationExecutionOutcomeService } from "./evaluation-execution-outcom
 import {
   EvaluationExecutionPreparationService,
   type EvaluationPreparationResult,
+  type ResolvedEvaluatorVersion,
 } from "./evaluation-execution-preparation.service.ts";
 import type { EvaluationExecutionReceiptService } from "./evaluation-execution-receipt.service.ts";
 import type { EvaluationInputsOffload } from "./evaluation-inputs-offload.service.ts";
@@ -72,21 +73,31 @@ export class EvaluationExecutionIntentService {
   ): Promise<EvaluationProcessingEvent[]> {
     if (prepared.kind === "drop") {
       // A retry that is dropped would leave the run retrying for ever, so it ends as skipped.
-      return (data.attempt ?? 1) > 1 ? this.reportSkip(data, prepared.reason) : Promise.resolve([]);
+      if ((data.attempt ?? 1) <= 1) return Promise.resolve([]);
+      return this.reportSkip({ data, details: prepared.reason, resolved: prepared.resolved });
     }
 
     if (prepared.kind === "reported-skip") {
-      return this.reportSkip(data, prepared.details);
+      return this.reportSkip({ data, details: prepared.details, resolved: prepared.resolved });
     }
 
     return this.outcome.execute(data, prepared.value);
   }
 
-  private reportSkip(
-    data: ExecuteEvaluationCommandData,
-    details: string,
-  ): Promise<EvaluationProcessingEvent[]> {
-    return this.reportedEvents.emit(data, { status: "skipped", details });
+  /** A skip after the monitor was read names the engine and version it resolved. */
+  private reportSkip({
+    data,
+    details,
+    resolved,
+  }: {
+    data: ExecuteEvaluationCommandData;
+    details: string;
+    resolved: ResolvedEvaluatorVersion | undefined;
+  }): Promise<EvaluationProcessingEvent[]> {
+    return this.reportedEvents.emit(
+      resolved ? { ...data, evaluatorType: resolved.evaluatorType } : data,
+      { status: "skipped", details, evaluatorVersion: resolved?.evaluatorVersion ?? null },
+    );
   }
 }
 

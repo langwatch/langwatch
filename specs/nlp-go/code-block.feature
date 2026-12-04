@@ -332,12 +332,101 @@ Feature: Code block — execute user Python with isolated subprocess and structu
       When I POST /go/studio/execute_sync
       Then the node returns successfully
 
+  Rule: Network traffic from user code follows the operator's egress settings: public destinations, private ones where local calls are allowed, the run's LangWatch endpoint and allow-listed hosts; never cloud metadata
+
+    # Enforced where the platform accepts a seccomp filter. Where it does not
+    # (AWS Lambda), the function's own network configuration applies and the
+    # engine logs codeblock_network_unconfined.
+
     @integration
-    Scenario: the bundled Python interpreter does not have network access by default
-      Given a code node whose body opens a TCP connection to "8.8.8.8:53"
+    Scenario: with local calls allowed, a code block reaches the operator's own network but never metadata
+      Given BLOCK_LOCAL_HTTP_CALLS is false, the default for a self-hosted install
+      When a code node opens a TCP connection to a private address and to "169.254.169.254:80"
+      Then the private address connects
+      And the metadata address is refused with a permission error
+
+    @integration
+    Scenario: a code block cannot open a socket to a loopback or private address
+      Given local calls are blocked (BLOCK_LOCAL_HTTP_CALLS is true)
+      And a code node whose body opens a TCP connection to a listener on 127.0.0.1
       When I POST /go/studio/execute_sync
-      Then the node's status is "success" (today's parity — no network restriction is added by the migration)
-      # Note: tightening egress is tracked as a follow-up hardening item, not blocking this PR.
+      Then the connection is refused
+      And the listener never sees a connection
+
+    @integration
+    Scenario Outline: a code block cannot open a socket to the instance metadata address
+      Given local calls are blocked (BLOCK_LOCAL_HTTP_CALLS is true)
+      And a code node whose body opens a TCP connection to "<target>"
+      When I POST /go/studio/execute_sync
+      Then the connection is refused with a permission error
+
+      Examples:
+        | target                      |
+        | 169.254.169.254:80          |
+        | 10.0.0.1:80                 |
+        | [fd00:ec2::254]:80          |
+        | metadata.google.internal:80 |
+
+    @integration
+    Scenario: a code block cannot create an IP socket by any API
+      Given a code node whose body calls socket(2) through ctypes for IPv4, IPv6, packet and netlink
+      When I POST /go/studio/execute_sync
+      Then every call fails with EPERM
+
+    @integration
+    Scenario: a process a code block starts is held to the same network rules
+      Given a code node whose body starts a Python child that creates an IP socket
+      When I POST /go/studio/execute_sync
+      Then the child's socket call fails
+
+    @integration
+    Scenario: a code block reaches a host the operator allow-listed
+      Given the operator allow-listed the host of a local upstream
+      And a code node whose body POSTs to that upstream with urllib
+      When I POST /go/studio/execute_sync
+      Then the node returns the upstream's response
+
+    @integration
+    Scenario: a platform that refuses seccomp filters still runs code blocks
+      Given a platform that refuses the seccomp filter
+      When a code node runs
+      Then it runs without the egress proxy and the engine logs codeblock_network_unconfined
+
+    @integration
+    Scenario: one code block cannot hold more than its share of the engine's connections
+      Given a code node whose body opens 400 connections to a host it may reach
+      When I POST /go/studio/execute_sync
+      Then the first 256 connect and the next one fails with EMFILE
+
+    @integration
+    Scenario: a code block reaches the LangWatch endpoint it was given
+      Given a code node whose body fetches the run's LangWatch endpoint with urllib
+      When I POST /go/studio/execute_sync
+      Then the node returns the response body
+
+  Rule: A standard-library HTTP call from user code is not refused for its User-Agent
+
+    # Cloudflare in front of app.langwatch.ai refuses urllib's default agent,
+    # "Python-urllib/3.x", with 403 error 1010, and blocks are told to call
+    # LangWatch. Every opener urllib builds names the code block instead.
+    @unit
+    Scenario: a block's urllib calls name the code block as their User-Agent
+      Given a code node whose body calls a server with urlopen on a URL and on a Request
+      And with urlopen given its own SSL context, with urlretrieve and with an opener it built
+      When the engine invokes the node
+      Then every request reaches the server with the User-Agent "langwatch-code-block/1.0"
+
+    @unit
+    Scenario: a block that sets its own User-Agent keeps it
+      Given a code node whose body calls a server with a Request carrying the User-Agent "mine/2.0"
+      When the engine invokes the node
+      Then the request reaches the server with the User-Agent "mine/2.0"
+
+    @unit
+    Scenario: a proxy a block sets before its first urllib call is still used
+      Given a code node whose body sets http_proxy in its environment and then calls urlopen
+      When the engine invokes the node
+      Then the request goes through that proxy
 
   Rule: Project secrets are exposed to user code as the `secrets` namespace
 
@@ -536,8 +625,11 @@ Feature: Code block — execute user Python with isolated subprocess and structu
 
   Rule: The engine hides its process files, or says plainly that it cannot
 
-    # AWS Lambda's seccomp answers EPERM to prctl(PR_SET_DUMPABLE). The mode is
-    # decided once at start-up; see _shared/contract.md §7.
+    # AWS Lambda's seccomp answers EPERM to prctl(PR_SET_DUMPABLE). There the
+    # image ships the engine, the adapter and python execute-only, and exec
+    # makes each non-dumpable instead. The engine checks the outcome once at
+    # start-up and no setting runs code blocks without it; see
+    # _shared/contract.md §7.
 
     @integration
     Scenario: a platform that lets the engine hide its process files runs code blocks in strict mode
@@ -547,40 +639,98 @@ Feature: Code block — execute user Python with isolated subprocess and structu
       And the runner must hide itself or the run fails
 
     @integration
-    Scenario: a platform that refuses the hide step runs code blocks when visible-process is allowed
+    Scenario: a platform that refuses the hide step runs code blocks when the image ships the engine and python execute-only
       Given the platform refuses PR_SET_DUMPABLE
-      And visible-process mode is allowed on AWS Lambda
+      And the engine and the interpreter are files their user can execute but not read
       When a trivial code block runs
       Then it returns its value
-      And the runner continues past its refused hide step
+      And the runner finds itself hidden by exec and continues
 
     @integration
-    Scenario: a platform that refuses the hide step serves no code blocks unless visible-process is allowed
+    Scenario: a platform that refuses the hide step serves no code blocks when the engine's binary is readable
       Given the platform refuses PR_SET_DUMPABLE
-      And visible-process mode is not allowed
+      And the engine's binary is readable
       When a code block runs
-      Then the result carries an error that names NLPGO_ENGINE_CODE_BLOCK_ALLOW_VISIBLE_PROCESS
+      Then the result carries an error saying the engine's process files are readable by user code
       And the other block types keep working
 
     @integration
-    Scenario: a platform that refuses the hide step with anything but EPERM serves no code blocks
-      Given the platform refuses PR_SET_DUMPABLE with EACCES
-      And visible-process mode is allowed on AWS Lambda
+    Scenario: a platform that refuses the hide step serves no code blocks when the interpreter is readable
+      Given the platform refuses PR_SET_DUMPABLE
+      And the engine is execute-only but the interpreter is readable
       When a code block runs
-      Then the result carries the disabled error and not a raw prctl error
-      And the runner still fails its hide step even in best-effort mode
+      Then the result carries an error saying the interpreter cannot hide a run
+      And the runner on its own still fails its hide step
 
     @integration
     Scenario: the engine reports its hide mode once at start-up
-      Given a platform that accepts, refuses with visible-process allowed, or refuses without it
+      Given a platform that accepts the hide step, or refuses it with an execute-only or a readable image
       When the code block executor is built
       Then exactly one nlpgo_code_block_hide_mode record carries the mode
-      And the record is at info when the mode is strict and at warn otherwise
+      And the record is at info when the mode is strict and at warn, naming what is exposed, otherwise
+
+  Rule: On AWS Lambda, user code cannot obtain the runner's cloud credentials
+
+    # Lambda puts the function role's credentials into the environment of the
+    # runtime (the engine) and of every extension (the web adapter), all
+    # running as the code block's own user with no namespace between them.
+
+    @integration
+    Scenario: on AWS Lambda, user code finds no cloud credential in its own environment
+      Given the engine runs on AWS Lambda with the role's credentials in its environment
+      When a code block lists its own environment
+      Then it finds no AWS_ variable and no credential value
+
+    @integration
+    Scenario: on AWS Lambda, user code cannot read the runner's process files
+      Given the engine runs on AWS Lambda from a readable binary
+      When the code block executor is built
+      Then code blocks refuse to run, so no code reads the engine's environment or memory
+
+    @integration
+    Scenario: on AWS Lambda, user code cannot read another process that holds the credentials
+      Given the engine and python are execute-only
+      And the web adapter runs beside the engine from a readable binary with the role's credentials
+      When the code block executor is built
+      Then code blocks refuse to run, naming the process and the variable it holds
 
     @unit
-    Scenario: the engine warns when the visible-process setting is ignored off Lambda
-      Given visible-process mode is allowed by the setting
-      And the process is not running on AWS Lambda
-      When the code block executor is built
-      Then the setting is ignored and the hide step stays required
-      And one warning names NLPGO_ENGINE_CODE_BLOCK_ALLOW_VISIBLE_PROCESS
+    Scenario: on AWS Lambda, the web adapter starts without the role's credentials
+      Given the image starts the web adapter through a readable launcher in /opt/extensions
+      When Lambda starts the extension with the role's credentials in its environment
+      Then the adapter runs execute-only with every other variable but none of the role's credentials
+
+    # Lambda also refuses PR_SET_CHILD_SUBREAPER, so an orphan lands on PID 1
+    # and the sweep cannot claim one that scrubbed the run's marks; the run is
+    # kept in its process group instead.
+    @integration
+    Scenario: on AWS Lambda, nothing user code starts outlives its run
+      Given the platform refuses PR_SET_CHILD_SUBREAPER
+      When user code starts a process in a session of its own, or double forks one
+      Then the new session is refused
+      And the process is gone once the run returns
+
+    # AWS Lambda also refuses PR_SET_NO_NEW_PRIVS, so the runner cannot install
+    # the filter; the engine probes this once at start-up and sweeps instead.
+    @integration
+    Scenario: on AWS Lambda, a run the platform will not confine still leaves nothing behind
+      Given the platform refuses PR_SET_CHILD_SUBREAPER, PR_SET_NO_NEW_PRIVS and the seccomp filter
+      When user code starts a process in a session of its own, with no mark of the run it can be read by
+      Then the run still runs and the new session is allowed
+      And the process is gone once the run returns, and once it times out
+      And user code still reads no process that holds the role's credentials
+
+    @integration
+    Scenario: a run from an execute-only interpreter leaves nothing behind while an older run is live
+      Given the interpreter is execute-only, so the marks teardown reads are closed
+      And an older run is still live
+      When user code starts a process that leaves the run's session
+      Then the run is kept in its process group
+      And the process is gone once the run returns, and the older run finishes untouched
+
+    @integration
+    Scenario: on AWS Lambda, the runner's loopback listener serves no credential and no debug route
+      Given the engine serves its routes on loopback
+      When a code block requests /env, /debug/pprof/, /metrics and every health and version route
+      Then no response carries a credential
+      And /env, /debug/pprof/ and /metrics are not served
