@@ -1,5 +1,6 @@
 /**
- * The words for a widget that failed on a resource limit. Only the two limit codes have them;
+ * The words for a widget that failed on a resource limit (time, memory or data read). A heavy
+ * query is not a broken one, so the card says so, says which limit, and gives the step that helps;
  * every other failure keeps the error registry's own message.
  */
 
@@ -28,31 +29,43 @@ export interface WidgetLimitWords {
   readonly shortNote?: string;
 }
 
-const NOT_YOUR_DATA = "This is not a problem with your data.";
+const NOTHING_BROKEN = "Nothing is broken.";
 const TIME_LIMIT_SECONDS = DEFAULT_LWQL_RESOURCE_LIMITS.maxExecutionTimeSeconds;
-const TOOK_TOO_LONG = `This query took longer than ${TIME_LIMIT_SECONDS} s, the most a widget may take.`;
 
-const BUILT_IN_MESSAGE: Readonly<Record<string, string>> = {
-  query_memory_exceeded: `This widget hit a LangWatch limit in the selected period. ${NOT_YOUR_DATA}`,
-  query_timeout: `${TOOK_TOO_LONG} ${NOT_YOUR_DATA}`,
+/** What happened, per limit; the editor preview prints it too. */
+const REASON: Readonly<Record<string, string>> = {
+  query_timeout: `This widget took longer than the ${TIME_LIMIT_SECONDS} s LangWatch allows.`,
+  query_memory_exceeded: "This widget needed more memory than LangWatch allows.",
+  query_scan_limit_exceeded: "This widget had to read more data than LangWatch allows.",
 };
 
 const SHORT_MESSAGE: Readonly<Record<string, string>> = {
-  query_memory_exceeded: "Hit the memory limit.",
   query_timeout: `Took longer than ${TIME_LIMIT_SECONDS} s.`,
+  query_memory_exceeded: "Hit the memory limit.",
+  query_scan_limit_exceeded: "Read too much data.",
 };
 
-const EDITABLE_MESSAGE: Readonly<Record<string, string>> = {
-  query_memory_exceeded: "The query used more memory than a widget may use.",
-  query_timeout: TOOK_TOO_LONG,
+// A reader who cannot change the query can still pick the board's period.
+const READER_STEP = "Pick a shorter time range.";
+
+const EDITOR_STEP: Readonly<Record<string, string>> = {
+  query_timeout: "Pick a shorter time range or add a filter.",
+  query_memory_exceeded: "Pick a shorter time range, add a filter, or select fewer fields.",
+  query_scan_limit_exceeded: "Pick a shorter time range or add a filter.",
 };
 
-/** Whether `code` is one of the two resource limits that have their own words. */
+const limitMessage = (code: string, step: string) =>
+  `${NOTHING_BROKEN} ${REASON[code] as string} ${step}`;
+
+/** Whether `code` is one of the resource limits that have their own words. */
 export function isWidgetLimitFailure(code: string): boolean {
-  return Object.hasOwn(EDITABLE_MESSAGE, code);
+  return Object.hasOwn(REASON, code);
 }
 
-/** The limit wording for `code`, or null when the failure keeps its existing message. */
+/**
+ * The limit wording for `code`, or null when the failure keeps its existing message. With no
+ * audience the card is read as a built-in one: the reader is not assumed able to edit.
+ */
 export function widgetLimitWords({
   code,
   audience,
@@ -60,24 +73,25 @@ export function widgetLimitWords({
   code: string;
   audience: WidgetLimitAudience | undefined;
 }): WidgetLimitWords | null {
-  if (!audience || !isWidgetLimitFailure(code)) return null;
-  const editable = EDITABLE_MESSAGE[code] as string;
-  if (audience.kind === "built_in") return { message: BUILT_IN_MESSAGE[code] as string };
-  const shortMessage = Object.hasOwn(SHORT_MESSAGE, code) ? SHORT_MESSAGE[code] : undefined;
+  if (!isWidgetLimitFailure(code)) return null;
+  if (!audience || audience.kind === "built_in") {
+    return { message: limitMessage(code, READER_STEP) };
+  }
+  const shortMessage = SHORT_MESSAGE[code] as string;
   const canEdit = audience.onEditWithLangy !== undefined || audience.onEditCode !== undefined;
   return canEdit
-    ? { message: editable, ...(shortMessage ? { shortMessage } : {}) }
+    ? { message: limitMessage(code, EDITOR_STEP[code] as string), shortMessage }
     : {
-        message: editable,
+        message: limitMessage(code, READER_STEP),
         note: "Ask someone who can edit this dashboard to change the query.",
-        ...(shortMessage ? { shortMessage } : {}),
+        shortMessage,
         shortNote: "Ask someone to edit it.",
       };
 }
 
 /** A limit failure as the editor preview prints it: the reason, then the registry's remedy. */
 export function editorLimitError(error: ChartQueryError): ChartQueryError {
-  const reason = isWidgetLimitFailure(error.code) ? EDITABLE_MESSAGE[error.code] : undefined;
+  const reason = isWidgetLimitFailure(error.code) ? REASON[error.code] : undefined;
   return reason
     ? { ...error, title: "Couldn't load", message: `${reason} ${error.message}` }
     : error;

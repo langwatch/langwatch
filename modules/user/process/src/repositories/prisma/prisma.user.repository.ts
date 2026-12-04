@@ -8,8 +8,10 @@ import { fromDate, toDate, type Instant } from "@langwatch/time";
 import {
   EmailAlreadyRegisteredError,
   UserNotFoundError,
+  UserSuspendedError,
   userAccountInfoSchema,
   userFullProfileSchema,
+  userAccountOnDomainSchema,
   userProfileSchema,
   userTourPreferenceSchema,
   userTourPreferenceRowSchema,
@@ -31,6 +33,7 @@ import {
   type UserNotificationTopic,
   type CreatedUser,
   type SetFirstUserPasswordResult,
+  type UserAccountOnDomain,
   type UserUsageCount,
 } from "@langwatch/user-contract";
 
@@ -203,6 +206,46 @@ export class PrismaUserRepository
       select: { id: true },
     });
     return row !== null;
+  }
+
+  /** Install-wide on purpose: an operator's read, newest first. */
+  async findCreatedSince({
+    since,
+    limit,
+  }: {
+    since: number;
+    limit: number;
+  }): Promise<UserProfile[]> {
+    const rows = await this.prisma.user.findMany({
+      where: { createdAt: { gte: new Date(since) } },
+      select: userProfileSelect,
+      orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+      take: limit,
+    });
+    return rows.map((row) => userProfileSchema.parse(row));
+  }
+
+  /** Install-wide on purpose: `@d` is the domain itself, `.d` any subdomain of it. */
+  async findAccountsOnDomain({
+    domains,
+    limit,
+  }: {
+    domains: readonly string[];
+    limit: number;
+  }): Promise<UserAccountOnDomain[]> {
+    const rows = await this.prisma.user.findMany({
+      where: {
+        OR: domains.flatMap((domain) =>
+          [`@${domain}`, `.${domain}`].map((suffix) => ({
+            email: { endsWith: literalSubstring(suffix), mode: "insensitive" as const },
+          })),
+        ),
+      },
+      select: { id: true, createdAt: true },
+      orderBy: [{ createdAt: "asc" }, { id: "asc" }],
+      take: limit,
+    });
+    return rows.map((row) => userAccountOnDomainSchema.parse(row));
   }
 
   async hasAnyAccount(): Promise<boolean> {
@@ -721,6 +764,62 @@ export class PrismaUserRepository
         select: userProfileSelect,
       }),
     );
+  }
+
+  /** Takes over an existing hold first, so a release racing it never finds the old owner. */
+  async holdForSuspension(input: {
+    id: string;
+    suspensionId: string;
+    heldAt: Instant;
+    from?: string;
+  }): Promise<void> {
+    if (input.from !== undefined) {
+      await this.prisma.user.updateMany({
+        where: { id: input.id, suspensionHeldAt: { not: null }, suspensionHeldBy: input.from },
+        data: { suspensionHeldBy: input.suspensionId },
+      });
+      return;
+    }
+    await this.prisma.user.updateMany({
+      where: { id: input.id, suspensionHeldAt: { not: null } },
+      data: { suspensionHeldBy: input.suspensionId },
+    });
+    await this.prisma.user.updateMany({
+      where: { id: input.id, suspensionHeldAt: null },
+      data: { suspensionHeldAt: toDate(input.heldAt), suspensionHeldBy: input.suspensionId },
+    });
+  }
+
+  async releaseSuspensionHold(input: { id: string; suspensionId: string }): Promise<void> {
+    await this.prisma.user.updateMany({
+      where: {
+        id: input.id,
+        OR: [{ suspensionHeldBy: input.suspensionId }, { suspensionHeldBy: null }],
+      },
+      data: { suspensionHeldAt: null, suspensionHeldBy: null },
+    });
+  }
+
+  async reactivateUnlessHeld(input: { id: string }): Promise<UserProfile> {
+    const { count } = await this.prisma.user.updateMany({
+      where: { id: input.id, suspensionHeldAt: null },
+      data: { deactivatedAt: null },
+    });
+    const row = await this.prisma.user.findUnique({
+      where: { id: input.id },
+      select: userProfileSelect,
+    });
+    if (!row) throw new UserNotFoundError(input.id);
+    if (count === 0) throw new UserSuspendedError(input.id);
+    return userProfileSchema.parse(row);
+  }
+
+  async isSuspensionHeld(id: string): Promise<boolean> {
+    const row = await this.prisma.user.findUnique({
+      where: { id },
+      select: { suspensionHeldAt: true },
+    });
+    return row?.suspensionHeldAt != null;
   }
 
   async setAvatar(input: { id: string; image: string | null }): Promise<void> {

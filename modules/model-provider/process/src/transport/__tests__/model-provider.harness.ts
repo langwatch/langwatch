@@ -159,6 +159,7 @@ export function mountableModelProviderApp(options: {
           permitted: permits(permission, scope),
           organizationRole: null,
         }),
+        getStanding: async () => ({ person: true, organization: true }),
       }),
     },
     infrastructure: {
@@ -176,10 +177,13 @@ function forwarded(app: ModelProviderModule): ModelProviderApi {
   return {
     estimateCost: (...args) => app.estimateCost(...args),
     countUsage: (...args) => app.countUsage(...args),
+    findOpsFactsForOrganization: (...args) => app.findOpsFactsForOrganization(...args),
     countEnabledInScopes: (...args) => app.countEnabledInScopes(...args),
     countInOrganization: (...args) => app.countInOrganization(...args),
     findEnabledProviderKeysInScopes: (...args) => app.findEnabledProviderKeysInScopes(...args),
     getCustomKeys: (...args) => app.getCustomKeys(...args),
+    getGatewayCustomKeys: (...args) => app.getGatewayCustomKeys(...args),
+    getGatewayKeysEpoch: (...args) => app.getGatewayKeysEpoch(...args),
     platformProviderChain: (...args) => app.platformProviderChain(...args),
     listForProject: (...args) => app.listForProject(...args),
     findAllAccessibleForProject: (...args) => app.findAllAccessibleForProject(...args),

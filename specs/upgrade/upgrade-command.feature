@@ -142,6 +142,220 @@ Feature: The upgrade command
     When the runner decides which targets to hold
     Then it holds none, so the failure fails the run
 
+  # tasks#1354: the plan reads step status only, so a ClickHouse server the ledger counts current
+  # but goose does not (a route added since the last upgrade, or an empty shared server) is read
+  # by its goose_db_version after the plan and caught up before the reconcilers provision it.
+  @integration
+  Scenario: A private ClickHouse route added after the last upgrade is caught up before provisioning
+    Given an upgrade that brought "shared" to the image, with ledger target rows for "shared" only
+    And a configured route "private:org_2" whose goose history is empty
+    When the upgrade runs again with nothing else to apply
+    Then it applies the image's ClickHouse steps once, on "private:org_2" only
+    And it does not apply the Postgres schema again
+    And every ClickHouse step reads done on both targets
+    And the route's LangWatchQL provisioning runs after that apply
+    And the log says "caught up ClickHouse target private:org_2: it holds no goose history"
+
+  @integration
+  Scenario: A new private ClickHouse route that cannot be caught up is held and the run succeeds
+    Given an upgrade that brought "shared" to the image
+    And a configured route "private:org_2" that fails when goose runs
+    When the upgrade runs again
+    Then it exits with code 0 and reports "private:org_2" held
+    And on "private:org_2" the first step failed with the error and the second pending
+    And the route's provisioning is skipped
+    And the installation reads "needs attention" with one failed target
+
+  @integration
+  Scenario: An empty shared ClickHouse server beside a current ledger is migrated again
+    Given an upgrade that brought "shared" to the image
+    And "shared" now points at a server whose goose history is empty
+    When the upgrade runs again with nothing else to apply
+    Then it applies the image's ClickHouse steps once, on "shared"
+    And every ClickHouse step reads done on "shared"
+    And the log says "caught up ClickHouse target shared: it holds no goose history"
+
+  @integration
+  Scenario: An empty shared ClickHouse server that cannot be migrated fails the run
+    Given an upgrade that brought "shared" to the image
+    And "shared" now points at a server that fails when goose runs
+    When the upgrade runs again
+    Then it exits 1 with schema_failed naming "shared"
+    And the failure says why "shared" was behind, with the read's error
+    And no reconciler runs and the run is recorded failed
+
+  @integration
+  Scenario: A shared ClickHouse target that cannot be read is caught up by goose
+    Given an upgrade that brought "shared" to the image
+    And reading goose's history on "shared" fails, but goose applies on it
+    When the upgrade runs again
+    Then it exits 0 after one schema apply
+    And the rows of "shared" are done
+    And the log says "shared" was caught up because its history could not be read, with the error
+
+  @integration
+  Scenario: A ClickHouse target missing some of the ledger's steps catches up only those
+    Given an upgrade that brought "shared" to the image
+    And goose on "shared" holds the first ClickHouse step but not the second
+    When the upgrade runs again
+    Then the log says "shared" was caught up because goose lacks the second step
+    And only the second step's row on "shared" is written
+
+  @integration
+  Scenario: A held private ClickHouse target and a new route catch up in one apply
+    Given an earlier run held "private:org_1"
+    And a route "private:org_2" added since
+    When the upgrade runs again with both answering
+    Then the schema applier is called once, for both routes
+    And the rows of both routes are done
+    And the log says why each was behind
+
+  @integration
+  Scenario: A ClickHouse target whose read fails once is read again before catching up
+    Given an upgrade that brought "shared" to the image
+    And the first read of goose's history on "shared" fails, the second succeeds
+    When the upgrade runs again
+    Then it reads "shared" twice, finds it current and runs no goose
+    And the rows of "shared" stay done
+
+  @integration
+  Scenario: A shared target goose ran on but could not read back keeps its rows
+    Given an upgrade that brought "shared" to the image
+    And goose's history on "shared" cannot be read, before goose runs or after
+    When the upgrade runs again and goose succeeds on "shared"
+    Then it exits 0 and the rows of "shared" stay done
+    And the log warns that the history could not be read back
+
+  @integration
+  Scenario: A target behind after the plan applies a release is caught up by goose
+    Given an installation on 3.20.1 and an image on 3.21.0
+    And a route "private:org_2" the release's apply leaves alone
+    When the upgrade runs
+    Then the release is applied once and goose runs on "private:org_2" in the catch-up
+    And every ClickHouse step reads done on both targets
+
+  @integration
+  Scenario: A private ClickHouse target the catch-up returns no report for is held
+    Given an upgrade that brought "shared" to the image
+    And a route "private:org_2" behind, which the catch-up returns no report for
+    When the upgrade runs again
+    Then it exits 0 and reports "private:org_2" held
+    And the route's first step failed, naming the missing report
+
+  @integration
+  Scenario: A route added in a run applying a release gets rows for every goose step
+    Given an installation on 3.20.1 and an image on 3.21.0
+    And a route "private:org_2" added since
+    When the upgrade applies 3.21.0 on both targets
+    Then the route has a done row for the 3.20.1 step as well as the 3.21.0 one
+    And it runs no catch-up goose
+
+  @integration
+  Scenario: A run that loses its lease reading goose's history writes no target rows
+    Given an upgrade that brought "shared" to the image
+    And the upgrade lease is lost while goose's history on "shared" is read
+    When the upgrade runs again
+    Then it ends "lease_lost" and runs no goose
+    And every ClickHouse target row stays as it was
+
+  @integration
+  Scenario: A private route removed from the config is not caught up or held
+    Given an earlier run that held the private route "private:org_1"
+    And the route since removed from the config
+    When the upgrade runs again
+    Then it exits 0, holds nothing and runs no goose
+    And the route's rows stay as they were
+
+  @integration
+  Scenario: Rows a failed catch-up reset turn done once their targets read current
+    Given a catch-up whose goose failed on "shared" and "private:org_1", resetting their rows
+    When the upgrade runs again and both targets read current
+    Then the rows of both targets are rewritten done from the reads, with no goose run
+    And the run exits 0
+
+  @integration
+  Scenario: A release whose goose read-back fails on a route still succeeds
+    Given an installation on 3.20.1 with a route "private:org_1"
+    And goose succeeds on the route for 3.21.0, but its history cannot be read back
+    When the upgrade applies 3.21.0
+    Then it exits 0, the route's rows are left alone and a warning says why
+    And the next read of the route records its rows done
+
+  @integration
+  Scenario: A release whose goose read-back fails once on shared reads it again
+    Given an installation on 3.20.1
+    And goose succeeds on "shared" for 3.21.0, but its read-back fails once
+    When the upgrade applies 3.21.0
+    Then it reads "shared" again, records its rows done and exits 0
+
+  @integration
+  Scenario: A release whose goose read-back fails twice on shared fails the run
+    Given an installation on 3.20.1
+    And goose succeeds on "shared" for 3.21.0, but its history cannot be read back twice
+    When the upgrade applies 3.21.0
+    Then it ends schema_failed and the release's ClickHouse step is not done
+    And the message, the rows' last error and a warning name the read's error
+
+  @integration
+  Scenario: A held route's step goose holds is recorded done whatever the step's status
+    Given a route "private:org_1" an earlier run held
+    And a step whose own status is failed, which goose already holds on the route
+    When the upgrade runs again
+    Then no goose runs on the route and its row for the step is recorded done
+
+  @integration
+  Scenario: A route an earlier run held is caught up by an applier that can only apply
+    Given a route "private:org_1" an earlier run held
+    And an applier that neither reads goose's history nor catches up goose alone
+    When the upgrade runs again
+    Then one apply of every step catches up the route and its rows read done
+
+  @integration
+  Scenario: A held route that reads current again is recorded without running goose
+    Given a route "private:org_1" an earlier run held
+    And goose's history on the route now holds every step
+    When the upgrade runs again
+    Then no goose runs on the route and its rows are recorded done from the read
+
+  @integration
+  Scenario: A run that loses its lease during a release's apply writes no target rows
+    Given an installation on 3.20.1
+    And the upgrade lease is lost while 3.21.0 applies
+    When the apply returns
+    Then the run ends "lease_lost" and every ClickHouse target row stays as it was
+
+  @integration
+  Scenario: A catch-up that loses its lease part-way writes no further target's rows
+    Given two routes behind, caught up in one goose run
+    And the lease is lost once the first route's rows are written
+    Then the run ends "lease_lost" and the second route has no rows
+
+  @integration
+  Scenario: Recording held steps that loses its lease writes no further target's rows
+    Given two routes holding a step the ledger has no rows for
+    And the lease is lost once the first route's rows are recorded
+    Then the run ends "lease_lost" and the second route has no row for that step
+
+  @integration
+  Scenario: A route an earlier run held is caught up by an applier that cannot read goose
+    Given an earlier run that held the private route "private:org_1"
+    And an applier that catches up but cannot read goose's history
+    When the upgrade runs again
+    Then it catches up "private:org_1" from the ledger's rows and exits 0
+
+  @unit
+  Scenario: A goose history read whose client fails to close keeps its result
+    Given a ClickHouse target whose goose history reads, but whose client then fails to close
+    When the upgrade reads each target's goose history
+    Then the read's result stands and the close's failure does not fail the run
+
+  @integration
+  Scenario: A current installation applies nothing to its ClickHouse targets
+    Given an upgrade that brought "shared" and "private:org_1" to the image
+    When the upgrade runs again
+    Then it reads each target's goose history
+    And it calls the schema applier no more
+
   @integration
   Scenario: An installation on any older release rolls through every step to the image
     Given the ledger records a succeeded upgrade to 3.16.0, older than every manifest
@@ -185,6 +399,13 @@ Feature: The upgrade command
     When the upgrade reads goose's history before applying the schema
     Then the read finds no rows instead of failing
     And any other ClickHouse error still fails the read
+
+  @unit
+  Scenario: A private ClickHouse route with no database in its URL reads as unreadable
+    Given a route "private:org_1" whose URL names no database
+    When the upgrade reads each ClickHouse target's goose history
+    Then "private:org_1" reads as unreadable instead of failing the run
+    And the read's error carries no password, the database in the path or in a parameter
 
   @integration
   Scenario: A second run is a no-op

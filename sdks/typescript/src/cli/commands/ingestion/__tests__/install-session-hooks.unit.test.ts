@@ -173,7 +173,7 @@ afterEach(() => {
 
 describe("the claude_code ingestion install", () => {
   describe("given a settings file without the langwatch hooks", () => {
-    /** @scenario "Installing claude_code merges the SessionStart and Stop hooks idempotently" */
+    /** @scenario "Installing claude_code merges the SessionStart, Stop and SessionEnd hooks idempotently" */
     it("leaves exactly one langwatch entry per hook event after two runs", async () => {
       await runInstall();
       await runInstall();
@@ -181,6 +181,7 @@ describe("the claude_code ingestion install", () => {
       expect(readJson().hooks).toEqual({
         SessionStart: [ourSessionStartEntry],
         Stop: [ourEntry],
+        SessionEnd: [ourEntry],
       });
     });
 

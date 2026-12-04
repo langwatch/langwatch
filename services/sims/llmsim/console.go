@@ -50,6 +50,8 @@ type Settings struct {
 	Seed string `json:"seed"`
 	// NextJSON is the exact answer to the next JSON request, consumed once.
 	NextJSON json.RawMessage `json:"nextJson,omitempty"`
+	// RetiredModels answer a 404 with Bedrock's end-of-life sentence, as a retired id does.
+	RetiredModels []string `json:"retiredModels,omitempty"`
 }
 
 // takeNextJSON hands out the queued JSON answer once, to a request that asks for JSON.

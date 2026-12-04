@@ -116,6 +116,7 @@ function mount(
       actor: { kind: "legacyProjectKey" },
       actorUserId: `svc_${PROJECT_ID}`,
       projectId: PROJECT_ID,
+      requestedBy: { apiKeyId: null, userId: null },
     }),
     ...overrides,
   });

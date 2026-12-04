@@ -6,6 +6,7 @@ import {
   SESSION_CONTEXT_ATTR,
   SESSION_CONTEXT_EVENT,
   SESSION_NAME_FACT_KEY,
+  SESSION_PLACEHOLDER_NAME_FACT_KEY,
   SESSION_TITLE_FACT_KEY,
   SESSION_TITLE_FALLBACK_FACT_KEY,
   type SessionWorkingContext,
@@ -46,6 +47,7 @@ const LANGWATCH = {
     TITLE: SESSION_TITLE_FACT_KEY,
     TITLE_FALLBACK: SESSION_TITLE_FALLBACK_FACT_KEY,
     NAME: SESSION_NAME_FACT_KEY,
+    PLACEHOLDER_NAME: SESSION_PLACEHOLDER_NAME_FACT_KEY,
   },
 } as const;
 const RATE_LIMIT_STATUS = "429";
@@ -281,6 +283,18 @@ export class CodingAgentSessionLogProjection {
       : withReported;
   }
 
+  /**
+   * Older hooks posted claude's placeholder (`langwatch-81`) as the session's name,
+   * which outranks every title. A record naming the placeholder takes it off a row
+   * still titled exactly that, so the record's title and later ones can land.
+   */
+  private withoutPlaceholderName({ base, attrs }: LogFoldStep): CodingAgentSessionData {
+    const placeholder = this.stateProjection.coerceString(attrs[LANGWATCH.ATTR.PLACEHOLDER_NAME]);
+    if (placeholder === null) return base;
+    if (base.titleSource !== "name" || base.title?.trim() !== placeholder.trim()) return base;
+    return { ...base, title: null, titleSource: null };
+  }
+
   private foldSessionContext({ base, attrs }: LogFoldStep): CodingAgentSessionData {
     // Everything here is present tense, last write wins: the row answers
     // where a resumed session is NOW, even across branches, worktrees and
@@ -295,7 +309,7 @@ export class CodingAgentSessionLogProjection {
     // and the newest name always replaces the title, never the reverse.
     const named = this.stateProjection.withTitle({
       state: this.stateProjection.withTitle({
-        state: base,
+        state: this.withoutPlaceholderName({ base, attrs }),
         value: this.stateProjection.coerceString(attrs[LANGWATCH.ATTR.TITLE]),
         source: "prompt",
       }),

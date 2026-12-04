@@ -52,82 +52,116 @@ const gatewaySignatureWindowSeconds = 300
 // Fail-closed if the secret isn't configured: the /internal/* surface
 // is always reachable from the control plane and unsigned access would
 // be a security misconfiguration.
-func InternalAuthMiddleware(secret string) func(http.Handler) http.Handler {
+//
+// previous (LW_GATEWAY_INTERNAL_SECRET_PREVIOUS) is accepted beside secret
+// during a rotation, so pods on either value keep talking. Empty accepts
+// secret alone. Both candidates are always compared, so the timing does
+// not reveal which one matched.
+func InternalAuthMiddleware(secret, previous string) func(http.Handler) http.Handler {
 	if secret == "" {
-		return func(next http.Handler) http.Handler {
-			return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-				herr.WriteHTTP(w, herr.New(r.Context(), domain.ErrInternal, herr.M{
-					"message": "LW_GATEWAY_INTERNAL_SECRET not configured; /internal/* refused",
-				}))
-			})
-		}
+		return func(http.Handler) http.Handler { return http.HandlerFunc(refuseUnconfiguredInternal) }
+	}
+	candidates := []string{secret}
+	if previous != "" {
+		candidates = append(candidates, previous)
 	}
 	return func(next http.Handler) http.Handler {
-		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			presentedSig := r.Header.Get("X-LangWatch-Gateway-Signature")
-			presentedTs := r.Header.Get("X-LangWatch-Gateway-Timestamp")
-			if presentedSig == "" || presentedTs == "" {
-				herr.WriteHTTP(w, herr.New(r.Context(), domain.ErrInvalidAPIKey, herr.M{
-					"code":    "missing_signature",
-					"message": "X-LangWatch-Gateway-Signature and X-LangWatch-Gateway-Timestamp are required",
-				}))
-				return
-			}
-
-			// Buffer the body once, under the gateway-wide ceiling, so the
-			// downstream handler can re-read it.
-			body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, config.DefaultMaxRequestBodyBytes))
-			if bodyReadErrorCode(err) == domain.ErrPayloadTooLarge {
-				herr.WriteHTTP(w, herr.New(r.Context(), domain.ErrPayloadTooLarge, herr.M{
-					"message": "request body exceeds the /internal/* ceiling",
-				}))
-				return
-			}
-			if err != nil {
-				herr.WriteHTTP(w, herr.New(r.Context(), domain.ErrInternal, herr.M{
-					"message": "failed to read request body",
-				}))
-				return
-			}
-			r.Body = io.NopCloser(bytes.NewReader(body))
-
-			expected := computeSignature(secret, r.Method, r.URL.Path, presentedTs, body)
-			if !constantTimeHexEqual(expected, presentedSig) {
-				clog.Get(r.Context()).Warn("internal_auth_signature_mismatch",
-					zap.String("path", r.URL.Path),
-					zap.String("node", r.Header.Get("X-LangWatch-Gateway-Node")),
-				)
-				herr.WriteHTTP(w, herr.New(r.Context(), domain.ErrInvalidAPIKey, herr.M{
-					"code":    "invalid_signature",
-					"message": "signature mismatch",
-				}))
-				return
-			}
-
-			ts, err := strconv.ParseInt(presentedTs, 10, 64)
-			if err != nil {
-				herr.WriteHTTP(w, herr.New(r.Context(), domain.ErrInvalidAPIKey, herr.M{
-					"code":    "invalid_timestamp",
-					"message": "X-LangWatch-Gateway-Timestamp must be unix seconds",
-				}))
-				return
-			}
-			now := time.Now().Unix()
-			drift := now - ts
-			if drift < 0 {
-				drift = -drift
-			}
-			if drift > gatewaySignatureWindowSeconds {
-				herr.WriteHTTP(w, herr.New(r.Context(), domain.ErrInvalidAPIKey, herr.M{
-					"code":    "timestamp_out_of_window",
-					"message": "timestamp drift exceeds replay window",
-				}))
-				return
-			}
-
-			next.ServeHTTP(w, r)
-		})
+		return internalAuth{candidates: candidates, next: next}
 	}
+}
+
+func refuseUnconfiguredInternal(w http.ResponseWriter, r *http.Request) {
+	herr.WriteHTTP(w, herr.New(r.Context(), domain.ErrInternal, herr.M{
+		"message": "LW_GATEWAY_INTERNAL_SECRET not configured; /internal/* refused",
+	}))
+}
+
+// internalAuth admits a request signed under any of its candidate secrets.
+type internalAuth struct {
+	candidates []string
+	next       http.Handler
+}
+
+func (a internalAuth) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	presentedSig := r.Header.Get("X-LangWatch-Gateway-Signature")
+	presentedTs := r.Header.Get("X-LangWatch-Gateway-Timestamp")
+	if presentedSig == "" || presentedTs == "" {
+		herr.WriteHTTP(w, herr.New(r.Context(), domain.ErrInvalidAPIKey, herr.M{
+			"code":    "missing_signature",
+			"message": "X-LangWatch-Gateway-Signature and X-LangWatch-Gateway-Timestamp are required",
+		}))
+		return
+	}
+
+	body, ok := bufferInternalBody(w, r)
+	if !ok {
+		return
+	}
+
+	call := signedCall{method: r.Method, path: r.URL.Path, ts: presentedTs, body: body}
+	if !signatureMatchesAny(presentedSig, call, a.candidates) {
+		clog.Get(r.Context()).Warn("internal_auth_signature_mismatch",
+			zap.String("path", r.URL.Path),
+			zap.String("node", r.Header.Get("X-LangWatch-Gateway-Node")),
+		)
+		herr.WriteHTTP(w, herr.New(r.Context(), domain.ErrInvalidAPIKey, herr.M{
+			"code":    "invalid_signature",
+			"message": "signature mismatch",
+		}))
+		return
+	}
+
+	if !timestampInWindow(w, r, presentedTs) {
+		return
+	}
+
+	a.next.ServeHTTP(w, r)
+}
+
+// bufferInternalBody reads the body once, under the gateway-wide ceiling, and
+// puts it back so the downstream handler can re-read it. On failure it has
+// already written the refusal.
+func bufferInternalBody(w http.ResponseWriter, r *http.Request) ([]byte, bool) {
+	body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, config.DefaultMaxRequestBodyBytes))
+	if bodyReadErrorCode(err) == domain.ErrPayloadTooLarge {
+		herr.WriteHTTP(w, herr.New(r.Context(), domain.ErrPayloadTooLarge, herr.M{
+			"message": "request body exceeds the /internal/* ceiling",
+		}))
+		return nil, false
+	}
+	if err != nil {
+		herr.WriteHTTP(w, herr.New(r.Context(), domain.ErrInternal, herr.M{
+			"message": "failed to read request body",
+		}))
+		return nil, false
+	}
+	r.Body = io.NopCloser(bytes.NewReader(body))
+	return body, true
+}
+
+// timestampInWindow checks the presented timestamp against the replay
+// window. On failure it has already written the refusal.
+func timestampInWindow(w http.ResponseWriter, r *http.Request, presentedTs string) bool {
+	ts, err := strconv.ParseInt(presentedTs, 10, 64)
+	if err != nil {
+		herr.WriteHTTP(w, herr.New(r.Context(), domain.ErrInvalidAPIKey, herr.M{
+			"code":    "invalid_timestamp",
+			"message": "X-LangWatch-Gateway-Timestamp must be unix seconds",
+		}))
+		return false
+	}
+	drift := time.Now().Unix() - ts
+	if drift < 0 {
+		drift = -drift
+	}
+	if drift > gatewaySignatureWindowSeconds {
+		herr.WriteHTTP(w, herr.New(r.Context(), domain.ErrInvalidAPIKey, herr.M{
+			"code":    "timestamp_out_of_window",
+			"message": "timestamp drift exceeds replay window",
+		}))
+		return false
+	}
+	return true
 }
 
 // computeSignature returns hex(hmac_sha256(secret, METHOD\nPATH\nTS\nhex(sha256(body)))).
@@ -150,6 +184,25 @@ func computeSignature(secret, method, path, ts string, body []byte) string {
 
 	sig := mac.Sum(nil)
 	return hex.EncodeToString(sig)
+}
+
+// signedCall is the part of a request the signature covers.
+type signedCall struct {
+	method, path, ts string
+	body             []byte
+}
+
+// signatureMatchesAny reports whether presented is the signature of call
+// under any of the candidate secrets. Every candidate is computed and
+// compared, so the timing does not reveal which one matched.
+func signatureMatchesAny(presented string, call signedCall, candidates []string) bool {
+	matched := false
+	for _, secret := range candidates {
+		if constantTimeHexEqual(computeSignature(secret, call.method, call.path, call.ts, call.body), presented) {
+			matched = true
+		}
+	}
+	return matched
 }
 
 // constantTimeHexEqual compares two hex strings in constant time.

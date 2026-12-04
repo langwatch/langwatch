@@ -11,7 +11,8 @@ Share links: creating, resolving and revoking them, and the retention pin an act
 | Classification | core (`modules/catalogue.json`)                                                               |
 | Subjects       | share                                                                                         |
 | Halves         | [contract](contract) · [process](process/README.md) · [browser](browser)                      |
-| Api token      | `ShareApi` = `moduleApi<ShareApi>()("share")`, `contract/src/share.api.ts:38` (13 operations) |
+| Api token      | `ShareApi` = `moduleApi<ShareApi>()("share")`, `contract/src/share.api.ts:41` (14 operations) |
+| Other token    | `SharePictureApi`, `process/src/transport/share-picture.rest.ts:20`                           |
 | Installed by   | api, worker, tasks (process); ui (browser)                                                    |
 
 ## What share owns
@@ -33,6 +34,7 @@ Anything else share needs belongs to another module and is reached through its `
 | `authorization` | `AuthzApi`         | [authz](../authz/README.md)                   |
 | `dataRetention` | `DataRetentionApi` | [data-retention](../data-retention/README.md) |
 | `projects`      | `ProjectApi`       | [project](../project/README.md)               |
+| `storedObjects` | `StoredObjectApi`  | [stored-object](../stored-object/README.md)   |
 
 ## Who depends on share
 
