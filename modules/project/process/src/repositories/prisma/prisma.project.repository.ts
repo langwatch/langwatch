@@ -33,8 +33,11 @@ import {
   type UpdateProjectMetadataInput,
   type ProjectIdPage,
   type ProjectIdPageInput,
+  type ProjectLwqlKey,
   type ProjectLwqlKeyPage,
+  type ProjectLwqlKeysByOrganizationInput,
   type ProjectOrganizationPage,
+  type ProjectOrganizationRef,
   type ProjectPrivateS3Page,
   type ProjectUsageCount,
   type ProjectKind,
@@ -198,6 +201,23 @@ export class PrismaProjectRepository
     return { projects: page, next: page[page.length - 1]?.id ?? null };
   }
 
+  async findLwqlKeysByOrganization({
+    organizationId,
+    afterId,
+    limit,
+  }: ProjectLwqlKeysByOrganizationInput): Promise<ProjectLwqlKey[]> {
+    return this.prisma.project.findMany({
+      where: {
+        archivedAt: null,
+        team: { organizationId },
+        ...(afterId === undefined ? {} : { id: { gt: afterId } }),
+      },
+      select: { id: true, lwqlKey: true },
+      orderBy: { id: "asc" },
+      take: limit,
+    });
+  }
+
   async countWithTraces({ organizationId }: { organizationId: string }): Promise<number> {
     return this.prisma.project.count({
       where: {
@@ -346,6 +366,24 @@ export class PrismaProjectRepository
       select: { team: { select: { organizationId: true } } },
     });
     return project?.team?.organizationId;
+  }
+
+  async findOrganizationIds({
+    projectIds,
+  }: {
+    projectIds: readonly string[];
+  }): Promise<ProjectOrganizationRef[]> {
+    if (projectIds.length === 0) return [];
+    // relationMode "prisma" keeps no foreign keys, so a deleted team leaves its projects behind.
+    // Selecting such a project's required team fails the whole read: the filter drops it first.
+    const rows = await this.prisma.project.findMany({
+      where: { id: { in: [...projectIds] }, team: { is: { organizationId: { not: "" } } } },
+      select: { id: true, team: { select: { organizationId: true } } },
+    });
+    return rows.flatMap((row) => {
+      const organizationId = row.team?.organizationId;
+      return organizationId ? [{ id: row.id, organizationId }] : [];
+    });
   }
 
   async findWithTeam(id: string): Promise<ProjectWithTeam | null> {

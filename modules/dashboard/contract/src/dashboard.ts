@@ -303,8 +303,16 @@ export const DASHBOARD_SOURCES = [
 export const dashboardSourceSchema = z.enum(DASHBOARD_SOURCES);
 export type DashboardSource = z.infer<typeof dashboardSourceSchema>;
 
-/** `failed` is a query that did not answer: neither connected nor never-connected. */
-export const dashboardSourcePresenceStateSchema = z.enum(["present", "absent", "failed"]);
+/**
+ * `failed` is a query that did not answer: neither connected nor never-connected.
+ * `unavailable_here` is a source whose data this organisation's own server does not hold.
+ */
+export const dashboardSourcePresenceStateSchema = z.enum([
+  "present",
+  "absent",
+  "failed",
+  "unavailable_here",
+]);
 export type DashboardSourcePresenceState = z.infer<typeof dashboardSourcePresenceStateSchema>;
 
 const dashboardSourcePresenceSchemaDefinition = z
