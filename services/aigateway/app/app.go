@@ -155,6 +155,7 @@ type discardMetrics struct{}
 
 func (discardMetrics) RecordProviderAttempt(_, _, _, _ string, _ float64) {}
 func (discardMetrics) RecordFallback(_, _ string)                         {}
+func (discardMetrics) RecordCredentialRejected(_, _ string)               {}
 func (discardMetrics) SetCircuitState(_ string, _ int)                    {}
 func (discardMetrics) RecordCacheOutcome(_ domain.Usage)                  {}
 func (discardMetrics) RecordCacheRuleHit(_, _ string)                     {}

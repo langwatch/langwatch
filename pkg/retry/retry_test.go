@@ -34,7 +34,7 @@ func (m *mockBreaker) RecordFailure(id string) { m.recorded[id] = "failure" }
 // being dialed. Faulting the slot instead would open a circuit on a provider
 // that did nothing wrong.
 func TestRecordBreakerIgnoresOutcomesThatNeverReachedTheSlot(t *testing.T) {
-	for _, reason := range []Reason{ReasonContextDone, ReasonNotDialed} {
+	for _, reason := range []Reason{ReasonContextDone, ReasonNotDialed, ReasonCredentialRejected} {
 		t.Run(string(reason), func(t *testing.T) {
 			breaker := newMockBreaker()
 
@@ -69,6 +69,36 @@ func TestNotDialedNeitherRetriesNorOpensTheCircuit(t *testing.T) {
 	}
 	if breakerFailureReasons[ReasonNotDialed] {
 		t.Fatal("ReasonNotDialed must not count toward opening the circuit")
+	}
+}
+
+// A rejected credential walks on to the next slot, whose credential differs,
+// and leaves the breaker alone: an open circuit would hide the provider's own
+// answer once every credential in the chain is dead.
+func TestWalk_RejectedCredentialFallsThroughWithoutTouchingTheBreaker(t *testing.T) {
+	breaker := newMockBreaker()
+	rejected := errors.New("credential rejected")
+	classify := func(err error) Reason {
+		if errors.Is(err, rejected) {
+			return ReasonCredentialRejected
+		}
+		return ReasonNonRetryable
+	}
+
+	result, el, err := Walk(context.Background(), Options{Breaker: breaker}, []string{"stale", "fresh"},
+		func(_ context.Context, slot string) (string, error) {
+			if slot == "stale" {
+				return "", rejected
+			}
+			return "ok", nil
+		}, classify)
+	defer el.Release()
+
+	if err != nil || result != "ok" {
+		t.Fatalf("want the fresh slot to serve, got %q, %v", result, err)
+	}
+	if got, ok := breaker.recorded["stale"]; ok {
+		t.Fatalf("the rejected slot recorded %q on the breaker; it must record nothing", got)
 	}
 }
 

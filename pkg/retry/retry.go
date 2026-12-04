@@ -32,6 +32,11 @@ const (
 	// health. Distinct from ReasonNonRetryable, which means the upstream
 	// ANSWERED terminally and so proves the slot alive.
 	ReasonNotDialed Reason = "not_dialed"
+	// ReasonCredentialRejected is a slot whose credential the provider refused
+	// (401, 403, a revoked or malformed key). The next slot holds a different
+	// credential, so the walk moves on. It tells the breaker nothing: the
+	// verdict is about the key, not about the slot's health.
+	ReasonCredentialRejected Reason = "credential_rejected"
 )
 
 // ErrNoAttempts marks a Walk that ended without a single attempt being made
@@ -107,6 +112,9 @@ var defaultTriggers = map[Reason]bool{
 	ReasonRateLimit:    true,
 	ReasonTimeout:      true,
 	ReasonNetwork:      true,
+	// A dead credential early in the chain must not fail every call while a
+	// working one sits later in it.
+	ReasonCredentialRejected: true,
 }
 
 // breakerFailureReasons are the outcomes that indicate the SLOT is unhealthy:
@@ -139,11 +147,12 @@ func recordBreaker(breaker BreakerChecker, slotID string, reason Reason) {
 	switch {
 	case breakerFailureReasons[reason]:
 		breaker.RecordFailure(slotID)
-	case reason == ReasonContextDone, reason == ReasonNotDialed:
+	case reason == ReasonContextDone, reason == ReasonNotDialed, reason == ReasonCredentialRejected:
 		// Nothing to record. The caller abandoned the request, or the outcome
 		// was decided before the upstream was contacted; either way the slot
 		// neither answered nor failed to. Crediting a success here would erase
-		// legitimate failure counts and force an open breaker closed.
+		// legitimate failure counts and force an open breaker closed. A
+		// rejected credential is a verdict on the key, not on the slot's health.
 	default:
 		breaker.RecordSuccess(slotID)
 	}
@@ -151,7 +160,7 @@ func recordBreaker(breaker BreakerChecker, slotID string, reason Reason) {
 
 // Options configures the retry engine.
 type Options struct {
-	Triggers          map[Reason]bool // reasons that trigger retry (default: 5xx, rate_limit, timeout, network)
+	Triggers          map[Reason]bool // reasons that trigger retry (default: 5xx, not_found, rate_limit, timeout, network, credential_rejected)
 	MaxAttempts       int             // 0 = walk full chain
 	Breaker           BreakerChecker  // optional circuit breaker
 	PerAttemptTimeout time.Duration   // 0 = inherit parent ctx

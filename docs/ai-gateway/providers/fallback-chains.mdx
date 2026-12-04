@@ -36,8 +36,9 @@ The gateway decides from the provider's real answer, and this is not configurabl
 | HTTP 429                                                     | Yes                                                                                         |
 | HTTP 404                                                     | Yes. In a multi-provider chain a 404 usually means this provider does not serve that model. |
 | Timeout, connection failure                                  | Yes                                                                                         |
-| Any other 4xx (400, 401, 402, 403)                           | No. The error reaches the caller.                                                           |
-| Credential or provider configuration refused before the call | No. Retrying gives the same answer.                                                         |
+| HTTP 401, 403, or a revoked or invalid provider key          | Yes. The next provider holds a different key. The skip is logged and counted.               |
+| Any other 4xx (400, 402, 422)                                | No. The error reaches the caller.                                                           |
+| Provider configuration refused before the call               | No. Retrying gives the same answer.                                                         |
 | The caller disconnected                                      | No                                                                                          |
 
 When every attempt fails, the caller gets the error of the last provider tried, with that provider's status and body.
@@ -58,7 +59,7 @@ X-LangWatch-Gateway-Request-Id: req_3e8385c4e62cbe4e31ca9c410c5891
 
 The body is the provider's normal response and does not name the skipped provider.
 
-The span records the provider that served the request. Prometheus counts every attempt in `gateway_provider_attempts_total{credential_id, outcome}` and every failover in `gateway_fallback_events_total{from_credential, to_credential}`.
+The span records the provider that served the request. Prometheus counts every attempt in `gateway_provider_attempts_total{credential_id, outcome}` every failover in `gateway_fallback_events_total{from_credential, to_credential}`, and every key a provider refused in `gateway_provider_credential_rejected_total{provider, credential_id}`. A steady count on one `credential_id` names a provider whose key needs replacing.
 
 ## Circuit breaker
 
