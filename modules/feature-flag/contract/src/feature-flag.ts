@@ -52,6 +52,9 @@ export interface FeatureFlagFamily {
   family: string;
 }
 
+/** The release flag for Scenario Connector steps (ADR-194), read by the scenario prefetch too. */
+export const SCENARIO_CONNECTOR_FLAG_KEY = "release_scenario_connector_steps" as const;
+
 export const FEATURE_FLAGS = [
   // ----- SYSTEM -----
   {
@@ -166,12 +169,26 @@ export const FEATURE_FLAGS = [
       "Records an organization's PII redaction model calls at a price of zero, our own cost still kept (ADR-201). Off by default; enable per organization through an operator rule for organizations that use the model for free. It does not let an organization use the model: release_pii_redaction_model_enabled does that. The Data Privacy page shows Strict as included for these organizations, with no price.",
   },
   {
+    key: "release_pii_redaction_model_split_enabled",
+    scope: "PRODUCT",
+    defaultValue: false,
+    description:
+      "Splits an organization's strict spans of 8,001 to 32,000 characters across several PII redaction model calls instead of sending them to Presidio (ADR-207). Off by default; enable per organization through an operator rule, one organization until the Cloud load test passes. Takes effect only with release_pii_redaction_model_enabled on and the model reached as a Lambda function (PII_REDACTION_MODEL_ENDPOINT an ARN); an HTTP model never splits.",
+  },
+  {
     key: "release_instant_evals",
     scope: "PRODUCT",
     defaultValue: false,
     selfHostedDefaultValue: true,
     description:
       "The operator's switch for Instant Evals and the LangWatchQL eval functions, the judged columns that classify a conversation, a trace or any text a query projects. Off by default on LangWatch Cloud; enable per project or organization via a targeting rule, which is how an enterprise organization that asked gets them. On the hosted service this releases an enterprise organization only: a self-serve one is released by switching them on itself from the search bar, whatever this says. On by default on a self-hosted install, which needs nothing from this flag: one that judges through Connect is released by a license that names Instant Evals alone, and this never releases it; a project on its own decision model is released by that model alone; only an install that judges with its own classifier key, such as a development checkout, reads it, and an operator can still switch it off there. A deployment with no classifier configured keeps LangWatch's model unavailable either way.",
+  },
+  {
+    key: "release_instant_eval_results",
+    scope: "PRODUCT",
+    defaultValue: false,
+    description:
+      "Keeps every trace-linked Instant Evals result in eval_results and recalls it before judging (ADR-189): a quick eval(), a run or a dashboard widget asking the same question of the same trace text with the same judge reuses the stored verdict instead of paying for a new judge call. Off by default; enable per project or organization via a targeting rule. Off, nothing reads or writes eval_results and every judgement is made as today. The usage report counts judged results only for organizations with it on.",
   },
   {
     key: "release_instant_evals_own_decision_model",
@@ -194,6 +211,22 @@ export const FEATURE_FLAGS = [
     selfHostedDefaultValue: false,
     description:
       "Routes an organization's Instant Evals judgements through the LangWatch Judge router: a decision model answers what it is sure of and an LLM answers the rest, priced by the summed cost of every call. On by default on LangWatch Cloud; turn it off per organization via a targeting rule. Off by default on a self-hosted install, whose judgements through Connect carry no route, so it never offers routing unless an operator switches it on. On, the judge picker names LangWatch's hosted model LangWatch Evals (preview), and an LLM judge on it (saved as langwatch/instant-evals, or on langwatch/evals-preview) sends the llm_judge route where the project's Instant Evals column is LangWatch's; a judge on langwatch/instant-preview, and any judge answered by an own decision model, is never routed. Off, the picker names it LangWatch Instant (preview), no caller sends a route, and every judgement is the single hosted classifier call it is today. The route table and prices are deploy-time configuration; with none set, as on a self-hosted install, every slot goes to the hosted classifier at its published rate, so the answer and the cost are today's.",
+  },
+  {
+    key: "release_instant_evals_search_router",
+    scope: "PRODUCT",
+    defaultValue: false,
+    selfHostedDefaultValue: false,
+    description:
+      "Sends an organization's judged LangWatchQL queries through the LangWatch Judge router with the search route (ADR-190 decision 13): a decision model answers each question and an LLM answers the ones it is least sure of. Off by default everywhere; enable per organization with a targeting rule. A project on its own decision model, and an install judging through Connect, never send the route; a self-hosted install with its own classifier key routes once an operator switches the flag on. On, each query is held at its cost ceiling and charged at the summed cost of its calls plus the one markup, never past the ceiling. Off, a judged query is the single hosted classifier call at its published rate. Instant Eval runs are never routed by this flag. Separate from release_instant_evals_judge_router, which routes LLM-judge evaluations only.",
+  },
+  {
+    key: "release_langwatch_judge_preview",
+    scope: "PRODUCT",
+    defaultValue: false,
+    selfHostedDefaultValue: false,
+    description:
+      "Offers LangWatch Judge (preview), LangWatch's hosted model for the scenario judge, to an organization. Off by default; turn it on for one organization with a targeting rule { organizationId }. On, the Judge column of Default models and the scenario and suite judge pickers list LangWatch Judge (preview) as pickable, and a run whose judge is langwatch/judge-preview is judged by the LangWatch Judge router: every criterion is routed as its own question, and each billed turn decision and the final verdict is billed as its own Instant Evals spend row under the model langwatch-judge-preview (the verdict row counts the criteria, a turn decision row counts 1). Off, no judge picker lists it, saving it as the Judge default is refused, and a run that holds it (from a scenario, a suite, a run or Default models) is refused before it starts with a message naming the model and the fix. No column but Judge may hold it under either setting. Off by default on a self-hosted install. Turned on there, the pickers list it, but every run that holds it is refused before it starts: the model runs on LangWatch Cloud only. The route table and prices are deploy-time configuration (INSTANT_EVAL_JUDGE_ROUTES and INSTANT_EVAL_JUDGE_PRICING); until the table names a scenarioDecision backend, every run that holds it is refused before it starts, so turn the flag on only after that.",
   },
   {
     key: "release_lwql_workbench",
@@ -226,6 +259,13 @@ export const FEATURE_FLAGS = [
       "Runs a project's non-voice scenario runs on the Go scenario runner shipped in the worker image instead of the Node scenario child. Off by default; enable per project or organization via the operator store. Voice runs always stay on the Node child, and a worker without the binary keeps every run on Node.",
   },
   {
+    key: SCENARIO_CONNECTOR_FLAG_KEY,
+    scope: "PRODUCT",
+    defaultValue: false,
+    description:
+      "Runs a Scenario Connector agent's setup, call and teardown blocks in the code runner (ADR-194). Off by default on cloud and self-hosted; turn it on per project (or organization) with a targeting rule, or for a whole install with RELEASE_SCENARIO_CONNECTOR_STEPS. On, the Scenario Connector card shows in the new-agent list. Off, the card is hidden and a run of a connector agent records that connector steps are not released for the project, ends as an error and is not scored, and no block reaches the code runner.",
+  },
+  {
     key: "release_voice_agents_enabled",
     scope: "PRODUCT",
     defaultValue: false,
@@ -241,14 +281,14 @@ export const FEATURE_FLAGS = [
     description:
       "Routes over-threshold OTLP spans through a transient S3 spool at the ingestion edge so oversized attribute values reach the trace intact (ADR-022). On by default; switch it off fleet-wide or per project to keep spans inline. Deployments with no reachable object storage keep ingesting either way: the edge falls back inline. Both routes keep attribute values up to 8 MiB whole.",
   },
-  // Externalizes inline media to stored-objects store at ingestion edge;
-  // currently opt-in (ADR pending).
+  // Externalizes inline media to the stored-objects store at the ingestion edge; ON by default
+  // for cloud and self-hosted alike (specs/trace-processing/trace-media-blob-extraction.feature).
   {
     key: "release_trace_media_extraction",
     scope: "PRODUCT",
-    defaultValue: false,
+    defaultValue: true,
     description:
-      "Externalizes inline media (audio, images, files) from span content into the content-addressed stored-objects store at the ingestion edge, replacing base64 payloads with /api/files references. Off = media stays inline through the pipeline as before. Note: stored media is not yet covered by retention deletion; enable knowingly.",
+      "Externalizes inline media (audio, images, files) from span content into the stored-objects store at the ingestion edge, replacing base64 payloads with stored-object references, so a recording past the 8 MiB attribute cap survives. Stored media expires with the project's trace retention. On by default; switch it off fleet-wide or per project to keep media inline. Projects with content-drop rules never store media; a store that refuses a write keeps that media inline.",
   },
   {
     key: "release_ui_ai_governance_enabled",
@@ -321,6 +361,15 @@ export const FEATURE_FLAGS = [
     family: "Langy",
     description:
       "Lets the agent drive the open page through typed UI actions (spec: specs/langy/langy-ui-actions.feature): `langwatch ui call` dispatches a manifest-validated action over the turn's live stream, the attached page claims and executes it, and the result returns to the agent in the same call. Off = the dispatch surface 404s like it was never deployed and the panel ignores `ui` stream entries; the rollback position loses live page control and nothing else. Managed only from the internal flag store (/ops/feature-flags).",
+  },
+  {
+    key: "ops_agent_access_enabled",
+    scope: "SYSTEM",
+    defaultValue: false,
+    envOverridable: false,
+    family: "Ops",
+    description:
+      "Opens ops agent access (ADR-202): operators enrol coding agents on /ops/agents and approve each one-hour access request with a passkey. Takes effect only where cloud ops is on. Off = every staff access route and procedure answers not found, and keys already minted are refused at the gate.",
   },
   {
     key: "release_dashboards",

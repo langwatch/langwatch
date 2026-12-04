@@ -5,6 +5,7 @@
  */
 
 import {
+  type GatewayCredentialRequester,
   type ScopeInput,
   type VirtualKeyBudgetInput,
   type VirtualKeyWithScopes,
@@ -85,6 +86,8 @@ export type CreateVirtualKeyInput = {
    * marks the key product-managed (see `isProductManaged`).
    */
   purpose?: "USER" | "LANGY" | "CONNECT";
+  /** The API key and person the create came in as, where its lineage starts (ADR-210). */
+  requestedBy?: GatewayCredentialRequester;
 };
 
 export type UpdateVirtualKeyInput = {

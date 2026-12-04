@@ -369,15 +369,15 @@ describe("explicit Prisma lifecycle", () => {
       expect(logger.error).not.toHaveBeenCalled();
     });
 
-    it("lands a P2034 write-conflict or deadlock race at warn", () => {
+    it("lands a lost serializable race at warn, because its caller retries it", () => {
       const logger = fakeLogger();
-      const timestamp = new Date("2026-09-09T00:00:00.000Z");
+      const timestamp = new Date("2026-11-27T16:42:44.000Z");
 
       forwardPrismaEvent({
         logger,
         level: "error",
         event: {
-          target: "langyActiveTurn.findUnique",
+          target: "x",
           message:
             "Transaction failed due to a write conflict or a deadlock. Please retry your transaction",
           timestamp,

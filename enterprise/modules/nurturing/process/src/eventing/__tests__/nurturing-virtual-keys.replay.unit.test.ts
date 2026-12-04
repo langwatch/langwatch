@@ -1,10 +1,3 @@
-// SPDX-License-Identifier: LicenseRef-LangWatch-Enterprise
-/**
- * @vitest-environment node
- * Nurturing's key copy as a peer map filled at deploy: the real replay engine over seeded owner
- * logs, the module's own steps, memory repositories. The per-fact memory twin is the oracle.
- * Spec: enterprise/modules/nurturing/specs/gateway-facts.feature
- */
 import {
   InMemoryProcessStore,
   type ReplayEvent,
@@ -13,6 +6,14 @@ import {
   replayProjectionsOf,
   sealPipelineDefinition,
 } from "@langwatch/eventing";
+// SPDX-License-Identifier: LicenseRef-LangWatch-Enterprise
+/**
+ * @vitest-environment node
+ * Nurturing's key copy as a peer map filled at deploy: the real replay engine over seeded owner
+ * logs, the module's own steps, memory repositories. The per-fact memory twin is the oracle.
+ * Spec: enterprise/modules/nurturing/specs/gateway-facts.feature
+ */
+import { IDLE_REPLAY_CLAIMS_INDEX } from "@langwatch/eventing/testing";
 import {
   GATEWAY_VK_LIFECYCLE_EVENT_TYPE,
   type RecordVkLifecycleCommandData,
@@ -31,12 +32,12 @@ import {
   isMigrationStep,
   type MigrationStep,
   type MigrationStepReport,
+  QUEUE_TENANT_CLAIMS_FILL_STEP,
 } from "@langwatch/upgrade/step";
 import {
   USER_AGGREGATE_TYPE,
   USER_ERASED_EVENT_TYPE,
   USER_LIFECYCLE_EVENT_VERSION,
-  type UserApi,
 } from "@langwatch/user-contract";
 import { beforeEach, describe, expect, it } from "vitest";
 
@@ -46,6 +47,7 @@ import { MemoryNurturingVirtualKeyRepository } from "../../repositories/memory/m
 import { MemoryNurturingRepositories } from "../../repositories/memory/memory.nurturing.repositories.ts";
 import type { NurturingVirtualKeyRepository } from "../../repositories/nurturing-gateway-key.repository.ts";
 import { virtualKeyFactOf } from "../../rules/nurturing-virtual-key.rules.ts";
+import { peopleWithEmails } from "../../services/__tests__/nurturing-person-email.test-helpers.ts";
 import {
   buildNurturingProjectUsagePipeline,
   NURTURING_PROJECT_USAGE_PIPELINE_NAME,
@@ -156,6 +158,7 @@ const laneReplayerOver = (
 ) =>
   projectionLaneReplayer({
     service: new ReplayService({
+      claims: IDLE_REPLAY_CLAIMS_INDEX,
       eventSource: log,
       redis: memoryRedisDouble({
         script: { hdel: async () => 0, hlen: async () => 0, lpush: async () => 0 },
@@ -373,7 +376,7 @@ describe("given people were erased before nurturing kept erasure marks", () => {
     expect(ids.indexOf(KEYS_STEP)).toBeGreaterThan(ids.indexOf(USER_MARKS_STEP));
     expect(ids.indexOf(KEYS_STEP)).toBeGreaterThan(ids.indexOf(IDENTITY_MARKS_STEP));
     expect(steps.find(({ id }) => id === KEYS_STEP)).toMatchObject({
-      after: [USER_MARKS_STEP, IDENTITY_MARKS_STEP],
+      after: [USER_MARKS_STEP, IDENTITY_MARKS_STEP, QUEUE_TENANT_CLAIMS_FILL_STEP],
     });
   });
 
@@ -639,20 +642,19 @@ async function liveWorker({ events }: { events: ReplayEvent[] }) {
   const repositories = MemoryNurturingRepositories.create();
   const app = await NurturingModule.create({
     dependencies: {
-      users: createApiFixture<UserApi>({}, "UserApi"),
+      users: peopleWithEmails(),
       organizations: createApiFixture<OrganizationApi>({}, "OrganizationApi"),
     },
     config: {
       customerIoRegion: void 0,
       customerIoBaseUrl: void 0,
-      customerIoAppApiBaseUrl: void 0,
       posthogKey: void 0,
       posthogHost: void 0,
     },
     resources: { own: () => void 0, ownService: () => void 0 },
     secrets: new ScopedSecrets(async (_handle, build) => build(undefined)),
     repositories,
-    channels: { customerIo, customerIoTransactional: void 0, posthog: void 0 },
+    channels: { customerIo, posthog: void 0 },
   });
   // nurturingEventing builds `app.pipeline()`; the usage pipeline syncs, as a channel is present.
   const nurturing = app.pipeline();
@@ -675,7 +677,6 @@ async function liveWorker({ events }: { events: ReplayEvent[] }) {
     config: {
       customerIoRegion: void 0,
       customerIoBaseUrl: void 0,
-      customerIoAppApiBaseUrl: void 0,
       posthogKey: void 0,
       posthogHost: void 0,
     },
@@ -753,9 +754,20 @@ describe("given a worker composing nurturing with a recording Customer.io channe
         gatewayEvent({ type: GATEWAY_VK_LIFECYCLE_EVENT_TYPE, data: lifecycleFact(createdKey) }),
       );
 
-      expect(worker.customerIo.requests).toHaveLength(1);
-      // The channel's batchOrThrow resolves through batch, so the send records as "batch".
+      expect(worker.customerIo.requests).toHaveLength(2);
+      // The channel's batchOrThrow resolves through batch, so each send records as "batch".
+      // The identify carrying the address is sent first, awaited, then the track.
       expect(worker.customerIo.requests).toMatchObject([
+        {
+          method: "batch",
+          input: [
+            {
+              type: "identify",
+              userId: ADMIN_USER_ID,
+              traits: { email: `${ADMIN_USER_ID}@example.com` },
+            },
+          ],
+        },
         {
           method: "batch",
           input: [{ type: "track", userId: ADMIN_USER_ID, event: "virtual_key_created" }],

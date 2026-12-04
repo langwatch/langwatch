@@ -1,4 +1,8 @@
-import { principalOfCredential, projectCredentialOfRequest } from "@langwatch/api/rest";
+import {
+  keyDoorPrincipalOfRequest,
+  principalOfCredential,
+  projectCredentialOfRequest,
+} from "@langwatch/api/rest";
 import type {
   ModelProviderApi,
   ModelProviderServerConfig,
@@ -42,6 +46,16 @@ export const modelProviderProcessModule: PublishedProcessModule<
       if (principal === null || credential.type === "legacyProjectKey") return null;
 
       return { principal, userId: credential.userId, organizationId: credential.organizationId };
+    },
+    modelProviderKeyCaller: (request) => {
+      const credential = keyDoorPrincipalOfRequest(request);
+      if (credential.kind === "apiKey") {
+        return { apiKeyId: credential.apiKeyId, userId: credential.userId };
+      }
+      if (credential.kind === "cliAccessToken")
+        return { apiKeyId: null, userId: credential.userId };
+
+      return { apiKeyId: null, userId: null };
     },
   })
   .withTasks(async ({ secrets, repositories }) => [

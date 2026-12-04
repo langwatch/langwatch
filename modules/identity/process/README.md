@@ -86,7 +86,7 @@ Spec: `specs/identity/identifier-model.feature`,
 
 ## Installation
 
-`defineProcessModule("identity").withRepositories(identityRepositories).withChannels(identityChannels).withApi(IdentityModule).withTransports(identityLookupTrpcTransport, identityTrpcTransport, joinRequestTrpcTransport, twoStepVerificationTrpcTransport).provideMiddlewareBindings(…).withEventing(identityEventing).withEventing(identityPipelineEventing).withEventing(joinRequestEventing).withEventing(ssoConnectionEventing).withEventing(twoStepRequirementEventing).withMigrations(…)`, `src/identity.module.ts:26`.
+`defineProcessModule("identity").withRepositories(identityRepositories).withChannels(identityChannels).withApi(IdentityModule).withTransports(identityLookupTrpcTransport, identityTrpcTransport, joinRequestTrpcTransport, twoStepVerificationTrpcTransport).provideMiddlewareBindings(…).withEventing(identityEventing).withEventing(identityPipelineEventing).withEventing(joinRequestEventing).withEventing(ssoConnectionEventing).withEventing(twoStepRequirementEventing).withMigrations(…)`, `src/identity.module.ts:27`.
 
 Installed by api, worker, tasks, from each app's generated module list (`pnpm generate:modules`).
 
@@ -438,6 +438,7 @@ type Output = {
   requestedAt: unknown;
   expiresAt: unknown | null;
   organizationId: string;
+  organizationName: string;
 }[];
 
 // identity.joinRequests.request
@@ -722,7 +723,7 @@ Declared at `src/features/sso-connection/eventing/sso-connection.pipeline.ts:185
 
 | Kind   | Leaf                              | Environment variable                | Declared at                             |
 | ------ | --------------------------------- | ----------------------------------- | --------------------------------------- |
-| secret | `internalSlackSignupsWebhook`     | `SLACK_CHANNEL_SIGNUPS`             | `src/app/identity.app.ts:477`           |
+| secret | `internalSlackSignupsWebhook`     | `SLACK_CHANNEL_SIGNUPS`             | `src/app/identity.app.ts:480`           |
 | config | `ssoDomainProofDnsServers`        | `SSO_DOMAIN_PROOF_DNS_SERVERS`      | `../contract/src/identity.config.ts:30` |
 | config | `isSaas`                          | `IS_SAAS`                           | `../contract/src/identity.config.ts:32` |
 | config | `publicBaseUrl`                   | `BASE_HOST`                         | `../contract/src/identity.config.ts:34` |

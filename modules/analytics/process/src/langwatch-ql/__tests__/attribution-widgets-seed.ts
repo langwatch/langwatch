@@ -17,8 +17,17 @@ const capabilities = LangWatchQLCapabilityService.create();
 
 export const SEED_BUDGET_SECONDS = 300;
 
-/** The views the three queries read. Only these are provisioned: none of them maps Postgres. */
-const READ_VIEWS = new Set(["traces", "trace_metrics", "trace_evaluation_metrics"]);
+/**
+ * The views the three attribution queries read, and the last two the tasks#1125 cost queries
+ * read besides. Only these are provisioned: none of them maps Postgres.
+ */
+const READ_VIEWS = new Set([
+  "traces",
+  "trace_metrics",
+  "trace_evaluation_metrics",
+  "evaluation_metrics",
+  "span_metrics",
+]);
 export const VIEWS = LWQL_VIEW_CATALOG.filter((view) => READ_VIEWS.has(view.name));
 
 const DAY_MS = 86_400_000;
@@ -36,6 +45,7 @@ export const PARAMETERS = {
   dashboard_context_period_start: new Date(PERIOD_START).toISOString(),
   dashboard_context_period_end: new Date(PERIOD_END).toISOString(),
   dashboard_context_granularity_seconds: 86_400,
+  dashboard_context_timezone: "UTC",
   dashboard_context_sources: ["application"],
 };
 

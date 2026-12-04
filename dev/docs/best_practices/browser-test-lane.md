@@ -28,7 +28,7 @@ export default defineBrowserVitestConfig();
 ```jsonc
 // package.json
 "scripts": {
-  "test:browser": "playwright install --with-deps chromium && vitest run --config vitest.browser.config.ts"
+  "test:browser": "playwright install chromium && vitest run --config vitest.browser.config.ts"
 },
 "devDependencies": {
   "@vitest/browser-playwright": "catalog:",
@@ -50,9 +50,15 @@ lane then cannot find. Only the owning package resolves the right one.
 
 Keeping it in the script also means the lane needs nothing from whatever runs
 it — `pnpm -r`, the suite runner, or a developer typing it directly all work,
-and a failed install fails the script through `&&` rather than being a warning
-nobody reads. `--with-deps` installs the system libraries CI needs and is a
-silent no-op on macOS, so one spelling is correct everywhere.
+and a failed install fails the script through `&&`.
+
+The script takes no `--with-deps`: that runs `apt-get` on every lane, and an
+Ubuntu mirror outage then fails lanes that need nothing from it. CI's
+`ubuntu-latest` image already carries Chromium's system libraries, and the extra
+packages are fonts (CJK, Thai, Unifont, X bitmap). Do not assert on glyphs or
+measured sizes of text that needs them. On a Linux machine without the libraries
+Playwright stops the launch, naming what is missing and the command to run; once
+per machine, run `pnpm --filter <package> exec playwright install-deps chromium`.
 
 **Keep the files inside the package's tsconfig `include`.** Vite 8 transforms
 with oxc, which reads JSX settings from the tsconfig covering each file — a

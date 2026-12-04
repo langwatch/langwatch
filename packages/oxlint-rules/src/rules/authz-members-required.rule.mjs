@@ -18,6 +18,7 @@ export const DELIBERATELY_OPTIONAL = new Map([
   ["Entitlements.refusal", "absence changes the refusal's wording, never the verdict"],
   ["EntitlementGate.when", "absent, every call asks the plan"],
   ["RestCaller.markUsed", "use bookkeeping after the answer, no check"],
+  ["RestIdentity.refused", "trail bookkeeping after the refusal was answered, no check"],
   ["TrpcAuditSink.organizationOf", "refused at mount for a procedure whose audit needs it"],
 ]);
 

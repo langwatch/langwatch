@@ -12,6 +12,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 const stored = vi.hoisted(() => ({
   choice: null as "enabled" | "declined" | null,
   loading: false,
+  /** Another feature's notifications are on for this person. */
+  otherTopicOn: false,
 }));
 const save = vi.hoisted(() => vi.fn());
 const push = vi.hoisted(() => ({
@@ -71,7 +73,10 @@ vi.mock("../../../../../behavior/langy-api.ts", () => ({
           mutateAsync: async (input: { topic: "langy"; choice: "enabled" | "declined" }) => {
             save(input);
             stored.choice = input.choice;
-            return input;
+            return {
+              ...input,
+              isAnyTopicEnabled: stored.otherTopicOn || input.choice === "enabled",
+            };
           },
           isPending: false,
         }),
@@ -140,6 +145,7 @@ beforeEach(() => {
   vi.stubGlobal("ResizeObserver", NoopResizeObserver);
   stored.choice = null;
   stored.loading = false;
+  stored.otherTopicOn = false;
   save.mockClear();
   push.subscribed = [];
   push.forgotten = [];
@@ -302,6 +308,26 @@ describe("the Notifications section of Langy's menu", () => {
       );
       expect(save).toHaveBeenCalledWith({ topic: "langy", choice: "declined" });
       expect(push.browserEndpoint).toBeNull();
+    });
+  });
+
+  describe("given another feature's notifications are on too", () => {
+    /** @scenario "Turning Langy off keeps a browser another feature notifies" */
+    it("stores declined and keeps this browser's subscription", async () => {
+      stored.choice = "enabled";
+      stored.otherTopicOn = true;
+      push.browserEndpoint = "https://fcm.googleapis.com/fcm/send/laptop";
+      installNotification({ permission: "granted" });
+      renderMenu();
+
+      fireEvent.click(await screen.findByText("Notifications", { selector: "p" }));
+
+      await waitFor(() =>
+        expect(save).toHaveBeenCalledWith({ topic: "langy", choice: "declined" }),
+      );
+      await Promise.resolve();
+      expect(push.forgotten).toEqual([]);
+      expect(push.browserEndpoint).toBe("https://fcm.googleapis.com/fcm/send/laptop");
     });
   });
 

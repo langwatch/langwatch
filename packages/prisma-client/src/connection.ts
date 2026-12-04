@@ -33,11 +33,24 @@ function isSchemaBehind(message: string): boolean {
   return message.toLowerCase().includes("does not exist") && SCHEMA_BEHIND_SUBJECT.test(message);
 }
 
-const CONFLICT_RACE_MESSAGE = /Unique constraint failed|write conflict or a deadlock/i;
+const LOST_SERIALIZABLE_RACE = /\bP2034\b|write conflict or a deadlock|could not serialize access/i;
 
-/** P2002/P2034 wording: a write race. The event cannot tell whether the caller retried it. */
-function isConflictRace(message: string): boolean {
-  return CONFLICT_RACE_MESSAGE.test(message);
+/** A lost SERIALIZABLE race: its caller retries it, or reports the failure that is final. */
+function isLostSerializableRace(message: string): boolean {
+  return LOST_SERIALIZABLE_RACE.test(message);
+}
+
+const UNIQUE_CONSTRAINT_RACE = /Unique constraint failed/i;
+/** P2002 wording: a unique-constraint race. The event cannot tell whether the caller retried it. */
+function isUniqueConstraintRace(message: string): boolean {
+  return UNIQUE_CONSTRAINT_RACE.test(message);
+}
+
+/** An error event the process expects and handles, so it lands at warn rather than paging. */
+function isExpectedError(message: string): boolean {
+  return (
+    isSchemaBehind(message) || isLostSerializableRace(message) || isUniqueConstraintRace(message)
+  );
 }
 
 /** A query event carries `query` where a log event carries `message`. */
@@ -57,9 +70,7 @@ export function forwardPrismaEvent({
 }): void {
   const message = prismaEventMessage(event);
   const loggerLevel =
-    level === "error" && (isSchemaBehind(message) || isConflictRace(message))
-      ? "warn"
-      : prismaLoggerLevel(level);
+    level === "error" && isExpectedError(message) ? "warn" : prismaLoggerLevel(level);
   logger[loggerLevel](
     { target: event.target, message, timestamp: event.timestamp },
     PRISMA_EVENT_MESSAGE[loggerLevel === "warn" ? "warn" : level],
