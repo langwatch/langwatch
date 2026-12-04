@@ -237,3 +237,24 @@ export function renderWithOrganizationHost(
     rerenderWithHost: (nextHost: FakeOrganizationHost) => result.rerender(wrap(nextHost)),
   };
 }
+
+/**
+ * Puts auth's browser config on the page with a Turnstile site key, as the shell injects it, so
+ * a screen asking auth's human check renders its widget. Returns the function that takes it off.
+ */
+export function installAuthTurnstileSiteKey(siteKey: string): () => void {
+  const auth = {
+    passkeys: false,
+    identityFrontDoor: true,
+    emailPasswordEnabled: true,
+    federatedProviders: [],
+    signUpMode: "open",
+    turnstileSiteKey: siteKey,
+  };
+  const base64 = btoa(JSON.stringify({ auth }));
+  const meta = document.createElement("meta");
+  meta.name = "langwatch-public-config";
+  meta.content = base64.replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+  document.head.append(meta);
+  return () => meta.remove();
+}

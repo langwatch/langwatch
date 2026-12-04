@@ -1,0 +1,71 @@
+/**
+ * One Turnstile token per press, from whichever widget a page mounted (ADR-211 v5).
+ * @see modules/auth/specs/turnstile-provider-sign-in.feature
+ */
+import { describe, expect, it, vi } from "vitest";
+
+import { HumanCheckTokens } from "../human-check.ts";
+
+describe("HumanCheckTokens", () => {
+  describe("when no widget is on the page", () => {
+    it("answers no token at once, so the request goes as it would without the check", async () => {
+      await expect(new HumanCheckTokens().take()).resolves.toBeUndefined();
+    });
+  });
+
+  describe("when the widget already issued a token", () => {
+    it("hands it out once and starts a fresh round", async () => {
+      const tokens = new HumanCheckTokens();
+      tokens.mount();
+      tokens.issued("token-1");
+
+      await expect(tokens.take()).resolves.toBe("token-1");
+      expect(tokens.round()).toBe(1);
+
+      tokens.issued("token-2");
+      await expect(tokens.take()).resolves.toBe("token-2");
+      expect(tokens.round()).toBe(2);
+    });
+  });
+
+  describe("when a press comes before the widget answered", () => {
+    it("waits for the next token", async () => {
+      const tokens = new HumanCheckTokens();
+      tokens.mount();
+
+      const taken = tokens.take();
+      tokens.issued("token-late");
+
+      await expect(taken).resolves.toBe("token-late");
+    });
+
+    it("goes on without a token when the check fails, or never answers", async () => {
+      vi.useFakeTimers();
+      try {
+        const tokens = new HumanCheckTokens();
+        tokens.mount();
+
+        const failed = tokens.take();
+        tokens.lapsed();
+        await expect(failed).resolves.toBeUndefined();
+
+        const silent = tokens.take({ waitMs: 1_000 });
+        await vi.advanceTimersByTimeAsync(1_000);
+        await expect(silent).resolves.toBeUndefined();
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+  });
+
+  describe("when the last widget leaves the page", () => {
+    it("forgets its token, so a later press asks nothing", async () => {
+      const tokens = new HumanCheckTokens();
+      const unmount = tokens.mount();
+      tokens.issued("token-1");
+      unmount();
+
+      await expect(tokens.take()).resolves.toBeUndefined();
+    });
+  });
+});

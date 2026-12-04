@@ -94,6 +94,15 @@ const registry = {
       "Signing in through single sign-on, a social provider or a passkey is not affected",
     ],
   },
+  auth_human_check_failed: {
+    tips: [
+      "Each check works once: wait for the check on this page to finish, then press the button again",
+      "If the check never finishes, let your browser load challenges.cloudflare.com or try another browser",
+    ],
+  },
+  auth_human_check_unavailable: {
+    tips: ["Wait a minute, then press the button again"],
+  },
   auth_sign_up_challenge_failed: {
     tips: [
       "Each check works once: wait for the new check to finish, then press the button again",

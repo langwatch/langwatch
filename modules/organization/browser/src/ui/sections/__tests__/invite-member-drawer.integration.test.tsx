@@ -3,14 +3,20 @@
  * The invite drawer creates the invitation against the organization it was
  * opened for, and closes itself once it has.
  * @see specs/settings/add-member-drawer.feature
+ * @see modules/auth/specs/turnstile-invites.feature
  */
 import "@testing-library/jest-dom/vitest";
+import { installFakeTurnstile } from "@langwatch/design-system/testing";
 import { organizationApiCreateInvitesInputSchema } from "@langwatch/organization-contract";
 import { cleanup, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { FakeOrganizationHost, renderWithOrganizationHost } from "../../../testing.tsx";
+import {
+  FakeOrganizationHost,
+  installAuthTurnstileSiteKey,
+  renderWithOrganizationHost,
+} from "../../../testing.tsx";
 import { InviteMemberDrawer } from "../invite-member-drawer.tsx";
 
 const calls = vi.hoisted(() => ({
@@ -110,6 +116,33 @@ describe("the invite drawer", () => {
     /** @scenario Invitation changes refresh the visible seat usage */
     it("drops the cached seat limits once an invitation is created", async () => {
       await waitFor(() => expect(calls.invalidated).toContain("licenseEnforcement.checkLimit"));
+    });
+  });
+
+  describe("given auth runs the human check on this page", () => {
+    /** @scenario "The invite form sends a challenge token with the invitations" */
+    it("sends the invisible challenge's token with the batch", async () => {
+      const turnstile = installFakeTurnstile();
+      const uninstallSiteKey = installAuthTurnstileSiteKey("1x00000000000000000000AA");
+      try {
+        const host = new FakeOrganizationHost({ grants: new Set(["organization:manage"]) });
+        renderWithOrganizationHost(<InviteMemberDrawer open={true} />, host);
+
+        await userEvent.type(
+          screen.getByPlaceholderText("alice@example.com, bob@example.com"),
+          "new@acme.com",
+        );
+        await userEvent.click(screen.getByRole("button", { name: /send invites/i }));
+
+        await waitFor(() => expect(calls.createInvites).toHaveBeenCalled());
+        expect(calls.createInvites.mock.calls[0]?.[0]).toMatchObject({
+          organizationId: "org-1",
+          captchaToken: "dummy-token-1",
+        });
+      } finally {
+        uninstallSiteKey();
+        turnstile.uninstall();
+      }
     });
   });
 

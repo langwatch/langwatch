@@ -1,12 +1,15 @@
 // The seat-quote modal is `@langwatch/workflow-browser`'s singleton store; see
 // `use-license-enforcement.ts` for why the address travels and the modal does not.
+import { useHumanCheck, withCaptchaToken } from "@langwatch/auth-client";
 import { useUiAnalytics } from "@langwatch/browser-host/analytics";
 import { useLentHooks } from "@langwatch/browser-host/lent";
 import { UpgradeModalToken } from "@langwatch/enterprise-licensing-client";
+import { useState } from "react";
 import type { SubmitHandler } from "react-hook-form";
 
 import type { MembersForm } from "../model/member-invite-form.ts";
 import { OrganizationUserRole } from "../model/prisma-types.ts";
+import { readAuthTurnstileSiteKey } from "./auth-turnstile-site-key.ts";
 import { api } from "./organization-api.ts";
 import {
   type OrganizationToaster,
@@ -215,15 +218,20 @@ export function useInviteActions({
   const expandSeatsMutation = api.subscription.addTeamMemberOrEvents.useMutation();
 
   const createInvitesMutation = api.invite.createInvites.useMutation();
+  // Sending is what a script would repeat, so it passes auth's human check (ADR-211 v5).
+  const [turnstileSiteKey] = useState(readAuthTurnstileSiteKey);
+  const humanCheck = useHumanCheck({ siteKey: turnstileSiteKey });
   const deleteInviteMutation = api.invite.deleteInvite.useMutation();
   const resendInviteMutation = api.invite.resendInvite.useMutation();
 
-  const performAdminInvite = (data: MembersForm) => {
+  const performAdminInvite = async (data: MembersForm) => {
     const billingOnlyEmail = soleBillingOnlyEmail(data.invites);
+    const captchaToken = await humanCheck.takeToken();
     createInvitesMutation.mutate(
       {
         organizationId,
         invites: data.invites.map(toInviteInput),
+        ...withCaptchaToken(captchaToken),
       },
       {
         onSuccess: (created) =>
@@ -245,7 +253,7 @@ export function useInviteActions({
   };
 
   const onSubmit: SubmitHandler<MembersForm> = (data) => {
-    const performMutation = performAdminInvite;
+    const performMutation = (form: MembersForm) => void performAdminInvite(form);
     const proceedAfterLiteCheck = () => {
       // Billing only takes no seat (ADR-205), so only a real Lite invite asks the Lite pool.
       const asksLiteSeat = data.invites.some(
@@ -358,5 +366,7 @@ export function useInviteActions({
     revokeInvite,
     resendInvite,
     isSubmitting,
+    /** The invisible check the invite form takes its token from; null without a site key. */
+    humanCheck: humanCheck.widget,
   };
 }

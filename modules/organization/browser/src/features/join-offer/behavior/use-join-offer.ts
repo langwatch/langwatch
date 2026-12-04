@@ -1,6 +1,12 @@
+import {
+  type HumanCheckWidgetProps,
+  useHumanCheck,
+  withCaptchaToken,
+} from "@langwatch/auth-client";
 import { identityClient } from "@langwatch/identity-client";
 import { useCallback, useEffect, useRef, useState } from "react";
 
+import { readAuthTurnstileSiteKey } from "../../../behavior/auth-turnstile-site-key.ts";
 import { api } from "../../../behavior/organization-api.ts";
 import { useShowErrorToast } from "../../../behavior/organization-feedback.ts";
 import { joinOfferView, type JoinOfferView } from "../model/join-offer.ts";
@@ -19,9 +25,11 @@ export function useJoinOffer({
   asking: boolean;
   dismissing: boolean;
   accepting: boolean;
+  /** The invisible check the accept button takes its token from; null without a site key. */
+  humanCheck: HumanCheckWidgetProps | null;
   ask: (organizationId: string) => void;
   dismiss: (onDismissed?: () => void) => void;
-  accept: (inviteCode: string) => void;
+  accept: (inviteCode: string) => Promise<void>;
   setInvitationAside: () => void;
   checkAgain: () => void;
 } {
@@ -34,6 +42,9 @@ export function useJoinOffer({
   const dismissOffer = identityClient.identity.joinRequests.dismissOffer.useMutation();
   const askToJoin = identityClient.identity.joinRequests.request.useMutation();
   const acceptInvite = api.invite.acceptInvite.useMutation();
+  // Accepting is the invitation's one write, so it passes auth's human check first (ADR-211 v5).
+  const [turnstileSiteKey] = useState(readAuthTurnstileSiteKey);
+  const humanCheck = useHumanCheck({ siteKey: turnstileSiteKey });
   const utils = api.useUtils();
   const joinUtils = identityClient.useUtils();
   const showErrorToast = useShowErrorToast();
@@ -77,10 +88,11 @@ export function useJoinOffer({
     [dismissOffer, showErrorToast, joinUtils],
   );
 
+  const { takeToken } = humanCheck;
   const accept = useCallback(
-    (inviteCode: string) =>
+    async (inviteCode: string) =>
       acceptInvite.mutate(
-        { inviteCode },
+        { inviteCode, ...withCaptchaToken(await takeToken()) },
         {
           onSuccess: () => {
             void utils.organization.getAll.invalidate();
@@ -96,7 +108,7 @@ export function useJoinOffer({
           },
         },
       ),
-    [acceptInvite, utils, showErrorToast, joinUtils],
+    [acceptInvite, utils, showErrorToast, joinUtils, takeToken],
   );
 
   // An approval lands as a membership, so the organizations are read again with the request.
@@ -122,6 +134,7 @@ export function useJoinOffer({
     asking: askToJoin.isPending,
     dismissing: dismissOffer.isPending,
     accepting: acceptInvite.isPending,
+    humanCheck: humanCheck.widget,
     ask,
     dismiss,
     accept,

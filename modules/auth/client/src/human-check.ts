@@ -1,0 +1,127 @@
+import { useEffect, useState, useSyncExternalStore } from "react";
+
+/** How long a press waits for a check still running before it goes on without a token. */
+export const HUMAN_CHECK_WAIT_MS = 30_000;
+
+/** What a page renders its Turnstile widget with: invisible unless Cloudflare asks to interact. */
+export type HumanCheckWidgetProps = Readonly<{
+  siteKey: string;
+  /** A new round is a fresh widget: a token works once (remount with `key={round}`). */
+  round: number;
+  appearance: "interaction-only";
+  onToken: (token: string) => void;
+  onExpire: () => void;
+}>;
+
+/**
+ * The tokens a page's Turnstile widgets issue, one taken per press (ADR-211 v5). A press takes
+ * the token held, or waits for the next one; either way the widgets start a fresh round. With no
+ * widget mounted there is no check on this page, and a press goes on without a token.
+ */
+export class HumanCheckTokens {
+  #token: string | null = null;
+  #round = 0;
+  #mounted = 0;
+  readonly #waiters = new Set<(token: string | undefined) => void>();
+  readonly #listeners = new Set<() => void>();
+
+  readonly subscribe = (listener: () => void): (() => void) => {
+    this.#listeners.add(listener);
+    return () => this.#listeners.delete(listener);
+  };
+
+  readonly round = (): number => this.#round;
+
+  /** A widget came on the page; the returned function takes it off again. */
+  mount(): () => void {
+    this.#mounted += 1;
+    return () => {
+      this.#mounted -= 1;
+      if (this.#mounted === 0) {
+        this.#token = null;
+        this.#settle(undefined);
+      }
+    };
+  }
+
+  issued(token: string): void {
+    if (this.#waiters.size > 0) this.#settle(token);
+    else this.#token = token;
+  }
+
+  lapsed(): void {
+    this.#token = null;
+    this.#settle(undefined);
+  }
+
+  /** The token for one request; undefined where no widget is mounted or none came in time. */
+  async take({ waitMs = HUMAN_CHECK_WAIT_MS }: { waitMs?: number } = {}): Promise<
+    string | undefined
+  > {
+    if (this.#mounted === 0) return undefined;
+    const held = this.#token;
+    const token = held ?? (await this.#next({ waitMs }));
+    this.#token = null;
+    this.#round += 1;
+    for (const listener of this.#listeners) listener();
+    return token;
+  }
+
+  #next({ waitMs }: { waitMs: number }): Promise<string | undefined> {
+    return new Promise((resolve) => {
+      const waiter = (token: string | undefined) => {
+        clearTimeout(timer);
+        resolve(token);
+      };
+      const timer = setTimeout(() => {
+        this.#waiters.delete(waiter);
+        resolve(undefined);
+      }, waitMs);
+      this.#waiters.add(waiter);
+    });
+  }
+
+  #settle(token: string | undefined): void {
+    const waiters = [...this.#waiters];
+    this.#waiters.clear();
+    for (const waiter of waiters) waiter(token);
+  }
+}
+
+/** Mounts a widget on `tokens` while this component shows; null where the page has no site key. */
+export function useHumanCheckWidget({
+  tokens,
+  siteKey,
+}: {
+  tokens: HumanCheckTokens;
+  siteKey: string | null | undefined;
+}): HumanCheckWidgetProps | null {
+  const round = useSyncExternalStore(tokens.subscribe, tokens.round, tokens.round);
+  useEffect(() => (siteKey ? tokens.mount() : undefined), [tokens, siteKey]);
+  if (!siteKey) return null;
+  return {
+    siteKey,
+    round,
+    appearance: "interaction-only",
+    onToken: (token) => tokens.issued(token),
+    onExpire: () => tokens.lapsed(),
+  };
+}
+
+/**
+ * A screen asks auth's human check before an act it guards: render `widget` with the design
+ * system's TurnstileChallenge, and send `takeToken()`'s answer as the request's `captchaToken`.
+ * `siteKey` is auth's browser config `turnstileSiteKey`, set only where auth runs the check.
+ */
+export function useHumanCheck({ siteKey }: { siteKey: string | null | undefined }): {
+  widget: HumanCheckWidgetProps | null;
+  takeToken: () => Promise<string | undefined>;
+} {
+  const [tokens] = useState(() => new HumanCheckTokens());
+  return { widget: useHumanCheckWidget({ tokens, siteKey }), takeToken: () => tokens.take() };
+}
+
+/** The request field a taken token rides in; nothing at all where no check ran. */
+export function withCaptchaToken(token: string | undefined): { captchaToken?: string } {
+  return token ? { captchaToken: token } : {};
+}

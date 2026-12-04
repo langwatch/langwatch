@@ -3015,6 +3015,14 @@ const presentations = {
     describe: () =>
       "Ask an administrator to invite your email address, then use the link in the invitation to create your account.",
   },
+  auth_human_check_failed: {
+    title: "We could not confirm you are a person",
+    describe: () => "Wait for the check on this page to finish, then try again.",
+  },
+  auth_human_check_unavailable: {
+    title: "Checking is briefly unavailable",
+    describe: () => "Nothing was changed. Try again shortly.",
+  },
   auth_sign_up_challenge_failed: {
     title: "We could not confirm you are a person",
     describe: () => "Complete the check on this page, then try again.",

@@ -1,0 +1,99 @@
+@auth
+Feature: A human check before an invitation is accepted or sent
+  On a deployment that sets TURNSTILE_SITE_KEY and TURNSTILE_SECRET_KEY, accepting an invitation
+  and sending invitations from the browser both pass the same Cloudflare Turnstile check email
+  sign-up and provider sign-in ask for (ADR-211, revision v5). Organization owns invitations and
+  asks auth through a channel bound to `AuthApi.assertHumanCheckPassed`. The sign-up screens an
+  invitation link leads to already carry the check: the emailed link and provider buttons ask
+  it. With either key
+  missing there is no check. The organization management API, called with an organization key,
+  and the seat-request approval that invites on an administrator's behalf are not browser doors
+  and are not asked.
+
+  # Auth's operation: the same verifier, one answer per door.
+
+  @integration
+  Scenario: Auth's human check refuses a missing or failed token and passes a good one
+    Given auth installed with Cloudflare's always-pass test keys
+    When organization asks the human check with a token
+    Then it passes
+    When it asks without a token
+    Then it is refused with "auth_human_check_failed"
+    And with Cloudflare's always-fail test keys a token is refused with "auth_human_check_failed"
+
+  @integration
+  Scenario: Auth's human check asks nothing without both Turnstile keys
+    Given auth installed with no Turnstile keys
+    When organization asks the human check without a token
+    Then it passes
+
+  # Accepting: organization asks before it looks the invitation up.
+
+  @unit
+  Scenario: Accepting an invitation passes the human check first
+    Given an invitation for somebody signed in
+    When they accept it with a token that passes
+    Then auth was asked with that token and their resolved address, for an invitation acceptance
+    And they join the organization
+
+  @unit
+  Scenario: Accepting an invitation without a passed human check joins nothing
+    Given an invitation for somebody signed in
+    When they accept it and the human check refuses with "auth_human_check_failed"
+    Then the acceptance is refused with "auth_human_check_failed"
+    And they join nothing and the invitation stays pending
+
+  @unit
+  Scenario: Accepting an invitation Cloudflare cannot check fails closed
+    Given an invitation for somebody signed in
+    When they accept it and the human check answers "auth_human_check_unavailable"
+    Then the acceptance is refused with "auth_human_check_unavailable"
+    And they join nothing
+
+  # Sending: the browser's invite form is asked; the management API and approvals are not.
+
+  @unit
+  Scenario: Sending invitations from the browser passes the human check first
+    Given an administrator on the members page
+    When they send invitations with a token that passes
+    Then auth was asked with that token, for invitation sending
+    And the invitations are created
+
+  @unit
+  Scenario: Sending invitations without a passed human check creates nothing
+    Given an administrator on the members page
+    When they send invitations and the human check refuses with "auth_human_check_failed"
+    Then the request is refused with "auth_human_check_failed"
+    And no invitation is created
+
+  @unit
+  Scenario: Invitations sent with an organization key are not asked for a human check
+    Given an administrator's organization key, or a seat request being approved
+    When invitations are created without a browser's check
+    Then auth is not asked and the invitations are created
+
+  @unit
+  Scenario: The invite procedures carry the browser's token and the resolved caller to organization
+    When the browser accepts an invitation or sends invitations with a challenge token
+    Then organization receives that token and the caller's resolved address
+
+  # The screens: the same invisible widget, a fresh token per press.
+
+  @integration
+  Scenario: The invitation's accept button sends a fresh challenge token
+    Given the page carries a Turnstile site key
+    When somebody signed in presses "Accept invitation"
+    Then the acceptance carries the token the challenge issued
+    And a refused acceptance is explained and the next press carries a fresh token
+
+  @integration
+  Scenario: The join offer's accept button sends a challenge token
+    Given the page carries a Turnstile site key
+    When somebody accepts the invitation a join offer shows
+    Then the acceptance carries the token the challenge issued
+
+  @integration
+  Scenario: The invite form sends a challenge token with the invitations
+    Given the page carries a Turnstile site key
+    When an administrator sends invitations
+    Then the request carries the token the challenge issued

@@ -4,9 +4,10 @@ import type { OrganizationChannels } from "../organization.channels.ts";
 import { SignupAnnouncementChannel } from "../signup-announcement.channel.ts";
 import { MemoryAccessNoticeMailChannel } from "./memory.access-notice-mail.channel.ts";
 import { MemoryAccessNoticePushChannel } from "./memory.access-notice-push.channel.ts";
+import { MemoryHumanCheckChannel } from "./memory.human-check.channel.ts";
 import { MemoryOrganizationInviteMailChannel } from "./memory.organization-invite-mail.channel.ts";
 
-/** Sign-up announcements and invites are recorded in-process for a test to read back. */
+/** Sign-up announcements and invites are recorded in-process; the human check always passes. */
 export class MemoryOrganizationChannels {
   static readonly requires = [] as const;
 
@@ -16,6 +17,7 @@ export class MemoryOrganizationChannels {
       inviteMail: MemoryOrganizationInviteMailChannel.create(),
       accessNoticeMail: MemoryAccessNoticeMailChannel.create(),
       accessNoticePush: MemoryAccessNoticePushChannel.create(),
+      humanCheck: MemoryHumanCheckChannel.create(),
     };
   }
 }

@@ -6427,6 +6427,9 @@ importers:
       '@langwatch/api':
         specifier: workspace:*
         version: link:../../../packages/api
+      '@langwatch/auth-client':
+        specifier: workspace:*
+        version: link:../client
       '@langwatch/auth-contract':
         specifier: workspace:*
         version: link:../contract
@@ -13221,6 +13224,9 @@ importers:
       '@langwatch/api':
         specifier: workspace:*
         version: link:../../../packages/api
+      '@langwatch/auth-client':
+        specifier: workspace:*
+        version: link:../../auth/client
       '@langwatch/auth-contract':
         specifier: workspace:*
         version: link:../../auth/contract
@@ -13449,6 +13455,9 @@ importers:
       '@langwatch/api':
         specifier: workspace:*
         version: link:../../../packages/api
+      '@langwatch/auth-contract':
+        specifier: workspace:*
+        version: link:../../auth/contract
       '@langwatch/authorization':
         specifier: workspace:*
         version: link:../../../packages/authorization
