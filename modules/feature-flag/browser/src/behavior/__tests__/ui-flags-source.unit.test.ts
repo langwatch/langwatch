@@ -34,7 +34,7 @@ describe("currentScopeTarget", () => {
 
 describe("uiFlagsFrom", () => {
   const flag = FrontendFlags.release_ui_ai_governance_enabled;
-  const other = FrontendFlags.release_ui_ai_gateway_menu_enabled;
+  const other = FrontendFlags.release_dashboards;
 
   describe("when the read has not answered yet", () => {
     it("reads every flag as not yet answered", () => {
@@ -49,7 +49,7 @@ describe("uiFlagsFrom", () => {
     it("reads every flag as off and keeps this browser's overrides", () => {
       const flags = uiFlagsFrom({
         flags: void 0,
-        overrides: { release_ui_ai_gateway_menu_enabled: true },
+        overrides: { release_dashboards: true },
         isFailed: true,
       });
 

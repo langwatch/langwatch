@@ -13,7 +13,7 @@ const LANGWATCH_TITLES = ["LangWatch Instant (preview)", "LangWatch Judge (previ
 
 describe("decisionModelPickerOptions", () => {
   const hostedSubtitle = (isJudgeRouted: boolean) =>
-    decisionModelPickerOptions({ pickable: [], isJudgeRouted, isOwnModelEnabled: true }).find(
+    decisionModelPickerOptions({ pickable: [], isJudgeRouted }).find(
       (option) => option.value === LANGWATCH_DECISION_MODEL_ID,
     )?.subtitle;
 
@@ -29,7 +29,6 @@ describe("decisionModelPickerOptions", () => {
       const values = decisionModelPickerOptions({
         pickable: [],
         isJudgeRouted,
-        isOwnModelEnabled: true,
       }).map((option) => option.value);
       expect(values).not.toContain("langwatch/evals-preview");
       expect(values.filter((value) => value.startsWith("langwatch/"))).toEqual(
@@ -40,11 +39,10 @@ describe("decisionModelPickerOptions", () => {
     }
   });
 
-  describe("given own decision models are on", () => {
+  describe("given own decision models are offered", () => {
     const options = decisionModelPickerOptions({
       pickable: [HOSTED, OPENAI],
       isJudgeRouted: false,
-      isOwnModelEnabled: true,
     });
 
     it("lists LangWatch's model first, then every catalogue model", () => {
@@ -65,7 +63,6 @@ describe("decisionModelPickerOptions", () => {
       const own = decisionModelPickerOptions({
         pickable: [HOSTED, typesafe],
         isJudgeRouted: false,
-        isOwnModelEnabled: true,
       }).filter((option) => option.value !== LANGWATCH_DECISION_MODEL_ID);
       expect(own[0]).toMatchObject({ value: typesafe.value });
       expect(own[0]?.disabled).toBeFalsy();
@@ -89,34 +86,22 @@ describe("decisionModelPickerOptions", () => {
     const options = decisionModelPickerOptions({
       pickable: undefined,
       isJudgeRouted: true,
-      isOwnModelEnabled: true,
-    });
-    expect(options.map((option) => option.label)).toEqual(LANGWATCH_TITLES);
-  });
-
-  it("lists only LangWatch's models, with no add-a-key hint, when own decision models are off", () => {
-    const options = decisionModelPickerOptions({
-      pickable: [HOSTED],
-      isJudgeRouted: true,
-      isOwnModelEnabled: false,
     });
     expect(options.map((option) => option.label)).toEqual(LANGWATCH_TITLES);
   });
 
   it("lists LangWatch Instant (preview) alone, no coming-soon preview, with the router flag off", () => {
     const options = decisionModelPickerOptions({
-      pickable: [HOSTED],
+      pickable: undefined,
       isJudgeRouted: false,
-      isOwnModelEnabled: false,
     });
     expect(options.map((option) => option.label)).toEqual(["LangWatch Instant (preview)"]);
   });
 
   it("lists the previews that are not hosted yet as coming soon, unpickable", () => {
     const options = decisionModelPickerOptions({
-      pickable: [HOSTED],
+      pickable: undefined,
       isJudgeRouted: true,
-      isOwnModelEnabled: false,
     });
     expect(options[0]?.disabled).toBeFalsy();
     for (const preview of options.slice(1)) {
@@ -129,7 +114,6 @@ describe("rolePickerOptions", () => {
   const decisionOptions = decisionModelPickerOptions({
     pickable: [HOSTED, OPENAI],
     isJudgeRouted: true,
-    isOwnModelEnabled: true,
   });
   const llmOptions = [{ label: "gpt-6.1-sol", value: "openai/gpt-6.1-sol" }];
 
@@ -167,7 +151,6 @@ describe("isHostedDecisionModelOffered()", () => {
     const options = decisionModelPickerOptions({
       pickable: [],
       isJudgeRouted: false,
-      isOwnModelEnabled: true,
       isHostedOffered: false,
     });
 

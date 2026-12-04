@@ -75,7 +75,7 @@ describe("ScenarioModule built the way production composes it", () => {
           resource: { scenarioId: "scenario_1" },
         }),
       ).resolves.toBe(
-        "https://app.langwatch.test/acme/simulations/scenarios?drawer.open=scenarioEditor&drawer.scenarioId=scenario_1",
+        "https://app.langwatch.test/acme/agent-testing?drawer.open=agentTestingCaseEditor&drawer.scenarioId=scenario_1",
       );
     });
   });

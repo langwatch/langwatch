@@ -393,8 +393,6 @@ export function isLangWatchDecisionModelId(id: string): boolean {
 
 /** Why a project's own decision model cannot run; none of them falls back to LangWatch. */
 export const DECISION_MODEL_UNAVAILABLE_REASONS = [
-  // The flag is off for the organization; it never falls back to the billed classifier.
-  "not_enabled",
   "provider_missing",
   "provider_disabled",
   "key_missing",

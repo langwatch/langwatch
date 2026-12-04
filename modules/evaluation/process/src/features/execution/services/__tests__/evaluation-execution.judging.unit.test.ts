@@ -440,25 +440,6 @@ describe("EvaluationExecutionService with a judge on an own decision model", () 
       expect(result.status).toBe("error");
       expect(result.status === "error" ? result.error : "").toContain("classifier_key_invalid");
     });
-
-    /** @scenario "A judge holding an own pick with the flag off is an error" */
-    it("answers an error naming the classifier as not configured, never the hosted one", async () => {
-      const { service, judge } = buildService({
-        decisionModel: { kind: "own_unavailable", model: OWN.model, reason: "not_enabled" },
-      });
-
-      const result = await service.executeForTrace({
-        projectId: PROJECT_ID,
-        traceId: "trace-1",
-        evaluatorType: "langevals/llm_boolean",
-        settings: OWN_SETTINGS,
-        mappings: null,
-      });
-
-      expect(judge).not.toHaveBeenCalled();
-      expect(result.status).toBe("error");
-      expect(result.status === "error" ? result.error : "").toContain("classifier_not_configured");
-    });
   });
 
   describe("given a judge left on Instant Evals in a project whose column is an own model", () => {

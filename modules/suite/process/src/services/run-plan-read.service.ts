@@ -44,15 +44,15 @@ export class RunPlanReadService {
     projectSlug: string;
     suite: Suite;
   }): Promise<RunPlanWire> {
-    const [evaluators, platformUrl] = await Promise.all([
-      this.repository.findPlanEvaluators({ id: input.suite.id, projectId: input.projectId }),
-      this.links.suiteUrl({
-        projectId: input.projectId,
-        projectSlug: input.projectSlug,
-        slug: input.suite.slug,
-        kind: "run_plan",
-      }),
-    ]);
+    const platformUrl = this.links.suiteUrl({
+      projectSlug: input.projectSlug,
+      slug: input.suite.slug,
+      kind: "run_plan",
+    });
+    const evaluators = await this.repository.findPlanEvaluators({
+      id: input.suite.id,
+      projectId: input.projectId,
+    });
 
     return toRunPlanWire({ suite: input.suite, evaluators, platformUrl });
   }

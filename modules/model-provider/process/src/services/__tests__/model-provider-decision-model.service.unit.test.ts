@@ -1,6 +1,6 @@
 /**
- * Which decision model a project's Instant Evals run on: the stored column, the organization's
- * flag and the provider row (ADR-182 decisions 4 and 5).
+ * Which decision model a project's Instant Evals run on: the stored column and the
+ * provider row (ADR-182 decisions 4 and 5).
  * @see specs/model-providers/instant-evals-decision-model.feature
  */
 import {
@@ -62,7 +62,6 @@ function openAiRow(): ModelProvider {
 
 function harness({
   stored,
-  isFlagOn = true,
   isJudgePreviewOn = false,
   row = openAiRow(),
   rowsByProvider,
@@ -71,7 +70,6 @@ function harness({
 }: {
   /** The column value, or the error resolving it throws. */
   stored: string | Error;
-  isFlagOn?: boolean;
   isJudgePreviewOn?: boolean;
   row?: ModelProvider | null;
   /** When given, answers per provider instead of the one `row`; an absent provider has no row. */
@@ -110,7 +108,6 @@ function harness({
       providerLookups.push(`${scope.scopeType}:${scope.scopeId}:${provider}`);
       return rowsByScope[`${scope.scopeType}:${scope.scopeId}`]?.[provider] ?? null;
     },
-    isOwnModelAllowed: async () => isFlagOn,
     isJudgePreviewAllowed: async () => isJudgePreviewOn,
     now: () => Temporal.Instant.fromEpochMilliseconds(nowMs),
   });
@@ -177,20 +174,7 @@ describe("ModelProviderDecisionModelService.resolve", () => {
     });
   });
 
-  describe("when the flag is off for the organization", () => {
-    /** @scenario "With the flag off an own decision model is not run and not moved onto the billed model" */
-    it("answers own_unavailable as not enabled, never langwatch", async () => {
-      const { service } = harness({ stored: OPENAI_DECISIONS, isFlagOn: false });
-
-      expect(await service.resolve({ projectId: "proj_1" })).toEqual({
-        kind: "own_unavailable",
-        model: OPENAI_DECISIONS,
-        reason: "not_enabled",
-      });
-    });
-  });
-
-  describe("when the flag is on and the provider row has a key", () => {
+  describe("when the provider row has a key", () => {
     it("answers own with the catalogue's endpoint and the decrypted key", async () => {
       const { service } = harness({ stored: OPENAI_DECISIONS });
 
@@ -202,7 +186,7 @@ describe("ModelProviderDecisionModelService.resolve", () => {
     });
   });
 
-  describe("when the flag is on and the project has no provider row", () => {
+  describe("when the project has no provider row", () => {
     it("answers own_unavailable as provider missing", async () => {
       const { service } = harness({ stored: OPENAI_DECISIONS, row: null });
 
@@ -271,20 +255,6 @@ describe("ModelProviderDecisionModelService.resolve", () => {
       });
     });
 
-    /** @scenario "A caller's pick is refused without the flag" */
-    it("answers own_unavailable as not enabled when the flag is off", async () => {
-      const { service } = harness({
-        stored: new ModelNotConfiguredError({ ...UNSET_ERROR.feature, ...UNSET_ERROR.rest }),
-        isFlagOn: false,
-      });
-
-      expect(await service.resolve({ projectId: "proj_1", model: OPENAI_DECISIONS })).toEqual({
-        kind: "own_unavailable",
-        model: OPENAI_DECISIONS,
-        reason: "not_enabled",
-      });
-    });
-
     /** @scenario "A caller picking LangWatch Instant (preview) runs on the hosted model" */
     it("answers langwatch for the hosted id, whatever the column holds", async () => {
       const { service, providerLookups } = harness({ stored: OPENAI_DECISIONS });
@@ -319,16 +289,7 @@ describe("ModelProviderDecisionModelService.resolve", () => {
 });
 
 describe("ModelProviderDecisionModelService.listPickable", () => {
-  /** @scenario "With the flag off only LangWatch Instant (preview) is offered" */
-  it("offers the hosted model alone when the flag is off", async () => {
-    const { service } = harness({ stored: OPENAI_DECISIONS, isFlagOn: false });
-
-    expect(await service.listPickable({ projectId: "proj_1" })).toEqual([
-      { value: LANGWATCH_DECISION_MODEL_ID, label: "LangWatch Instant (preview)" },
-    ]);
-  });
-
-  /** @scenario "With the flag on the models that would run are offered" */
+  /** @scenario "The models that would run are offered" */
   it("offers the hosted model first, then only own models that would run", async () => {
     const { service } = harness({
       stored: OPENAI_DECISIONS,
@@ -422,22 +383,6 @@ describe("ModelProviderDecisionModelService.listPickableForScopes", () => {
     await expect(
       service.listPickableForScopes({ projectId: "proj_a", scopes: [PROJECT_A] }),
     ).rejects.toMatchObject({ code: "model_provider_invalid" });
-  });
-
-  it("offers only LangWatch with the flag off, without reading a row", async () => {
-    const { service, providerLookups } = harness({
-      stored: OPENAI_DECISIONS,
-      isFlagOn: false,
-      rowsByScope: OPENAI_ON_A,
-    });
-
-    const offered = await service.listPickableForScopes({
-      projectId: "proj_a",
-      scopes: [PROJECT_A],
-    });
-
-    expect(offered.map((model) => model.value)).toEqual([LANGWATCH_DECISION_MODEL_ID]);
-    expect(providerLookups).toEqual([]);
   });
 
   it("reads each provider once per scope", async () => {

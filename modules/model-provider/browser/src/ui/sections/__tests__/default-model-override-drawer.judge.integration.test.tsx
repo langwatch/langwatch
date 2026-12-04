@@ -33,7 +33,6 @@ vi.mock("@langwatch/feature-flag-client", () => ({
   },
 }));
 const JUDGE_ROUTER_FLAG = "release_instant_evals_judge_router";
-const OWN_DECISION_MODEL_FLAG = "release_instant_evals_own_decision_model";
 const JUDGE_PREVIEW_FLAG = "release_langwatch_judge_preview";
 const OWN_DECISION_MODEL_IDS = DECISION_MODELS.filter((entry) =>
   isOwnDecisionModelId(entry.id),
@@ -167,7 +166,6 @@ describe("<DefaultModelOverrideDrawer/> Judge row", () => {
   /** @scenario "The Judge picker offers only models that can judge a scenario" */
   it("lists no decision model, the inherit row first, then plain LLM rows", () => {
     flagsOn.add(JUDGE_ROUTER_FLAG);
-    flagsOn.add(OWN_DECISION_MODEL_FLAG);
     mockListDecisionModels.mockReturnValue({
       data: [
         { value: LANGWATCH_DECISION_MODEL_ID, label: "LangWatch Instant (preview)" },

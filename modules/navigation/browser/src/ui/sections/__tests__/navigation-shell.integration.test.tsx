@@ -20,6 +20,12 @@ let resolvedBoards: Record<
   { homeProduct: string; scope: string; project?: { id: string; slug: string } | null }
 > = {};
 
+/** These tests do not exercise the Dashboards section; the release read stays off. */
+vi.mock("@langwatch/feature-flag-client", async (importOriginal) => ({
+  ...(await importOriginal<object>()),
+  useFeatureFlag: () => ({ enabled: false, isLoading: false }),
+}));
+
 vi.mock("../../../behavior/navigation-api.ts", () => ({
   navigationApi: {
     featureFlag: {
@@ -41,6 +47,7 @@ vi.mock("../../../behavior/navigation-api.ts", () => ({
         },
       },
     },
+    authz: { effectivePermissions: { useQuery: () => ({ data: undefined }) } },
     annotation: { getPendingItemsCount: { useQuery: () => ({ data: { count: 0 } }) } },
     personalWorkspaceFeatures: { get: { useQuery: () => ({ data: {} }) } },
     limits: { getUsage: { useQuery: () => ({ data: undefined }) } },
@@ -148,7 +155,6 @@ const BASE_READINGS: StubNavigationReadings = {
   pathname: "/demo",
   permissions: ["virtualKeys:view", "governance:view", "organization:view"],
   flags: {
-    release_ui_ai_gateway_menu_enabled: { enabled: true, isLoading: false },
     release_ui_ai_governance_enabled: { enabled: true, isLoading: false },
   },
   commandBar: { shortcut: "⌘K", open: vi.fn(), trigger: null },
@@ -300,7 +306,6 @@ async function openProductSwitcher() {
 beforeEach(() => {
   orgFlags = {
     release_ui_ai_governance_enabled: { org_1: true, org_2: true },
-    release_ui_ai_gateway_menu_enabled: { org_1: true, org_2: true },
   };
   areOrgFlagsLoading = false;
   resolvedBoards = {};
@@ -383,25 +388,6 @@ describe("an address naming a product whose release flag is off", () => {
     it("still draws a project page in its chrome", () => {
       renderShell({ readings: { pathname: "/demo/traces", flags: dashboardsOff } });
 
-      expect(screen.getByTestId("page-body")).toBeInTheDocument();
-      expect(screen.getByTestId("product-sidebar")).toBeInTheDocument();
-    });
-  });
-
-  describe("when the gateway menu flag is off", () => {
-    it("still draws a gateway page in its chrome, the flag hiding only the menu", () => {
-      renderShell({
-        readings: {
-          pathname: "/gateway/virtual-keys",
-          flags: {
-            ...BASE_READINGS.flags,
-            release_ui_ai_gateway_menu_enabled: { enabled: false, isLoading: false },
-          },
-          notFound: <div data-testid="not-found" />,
-        },
-      });
-
-      expect(screen.queryByTestId("not-found")).toBeNull();
       expect(screen.getByTestId("page-body")).toBeInTheDocument();
       expect(screen.getByTestId("product-sidebar")).toBeInTheDocument();
     });
@@ -498,7 +484,6 @@ describe("the product-switcher top bar", () => {
       renderShell({
         readings: {
           flags: {
-            release_ui_ai_gateway_menu_enabled: { enabled: true, isLoading: false },
             release_ui_ai_governance_enabled: { enabled: false, isLoading: false },
           },
         },

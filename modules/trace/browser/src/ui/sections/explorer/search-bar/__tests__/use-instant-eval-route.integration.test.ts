@@ -177,7 +177,6 @@ describe("given the estimate fails for a reason the registry names", () => {
 });
 
 describe("given the Instant Evals flag is off for the project", () => {
-  /** @scenario "Instant Evals off for an enterprise organization open the contact-us popover" */
   it("opens the unreleased popover with no estimate, and dismissing it leaves the chip alone", () => {
     const typed = 'eval:"the user is annoyed"';
     useFilterStore.getState().applyQueryText(typed);
@@ -454,7 +453,6 @@ describe("given Instant Evals are off and the reader may not switch them on", ()
     expect(mutations.enable.mutate).not.toHaveBeenCalled();
   });
 
-  /** @scenario "Instant Evals off for an enterprise organization open the contact-us popover" */
   it("opens the contact-us popover for an enterprise organization or an unknown offer", () => {
     for (const optInOffer of ["contact_us", undefined] as const) {
       const { result } = renderHook(() =>

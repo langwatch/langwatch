@@ -125,9 +125,8 @@ export function parseAdvancedDraft(draft: ModelProviderAdvancedDraft): ParsedAdv
 }
 
 /**
- * Collapsed by default so first-setup knobs stay out of sight. `showGatewayFields` and
- * `showSkipPermissionsField` gate two independent audiences; either alone renders the section.
- * Pure UI — state and the persisting Save button both live in the parent form.
+ * Collapsed by default so first-setup knobs stay out of sight. `showSkipPermissionsField`
+ * gates the Langy skip-permissions list; the gateway knobs always render. Pure UI — state and the persisting Save button both live in the parent form.
  */
 export function ModelProviderAdvancedSection({
   modelProviderId,
@@ -136,7 +135,6 @@ export function ModelProviderAdvancedSection({
   jsonError,
   skipPermissionsError,
   skipPermissionsPlaceholder,
-  showGatewayFields,
   showSkipPermissionsField,
   initial,
   accordionValue,
@@ -150,7 +148,6 @@ export function ModelProviderAdvancedSection({
   skipPermissionsError: string | null;
   /** The provider's own default list, shown when the field is empty. */
   skipPermissionsPlaceholder: string;
-  showGatewayFields: boolean;
   showSkipPermissionsField: boolean;
   initial: {
     healthStatus?: string | null;
@@ -224,102 +221,101 @@ export function ModelProviderAdvancedSection({
                 )}
               </Field.Root>
             )}
-            {showGatewayFields &&
-              (!modelProviderId ? (
-                <Box width="full" paddingY={2}>
-                  <Text fontSize="xs" color="fg.subtle">
-                    Save the provider first to configure rate limits and routing hints.
-                  </Text>
-                </Box>
-              ) : (
-                <>
-                  <HStack width="full" align="start" gap={3}>
-                    <Field.Root>
-                      <SmallLabel>RPM</SmallLabel>
-                      <Input
-                        type="number"
-                        min={0}
-                        placeholder="No cap"
-                        value={draft.rateLimitRpm}
-                        onChange={(e) => setField("rateLimitRpm")(e.target.value)}
-                      />
-                      <Field.HelperText>Requests per minute.</Field.HelperText>
-                    </Field.Root>
-
-                    <Field.Root>
-                      <SmallLabel>TPM</SmallLabel>
-                      <Input
-                        type="number"
-                        min={0}
-                        placeholder="No cap"
-                        value={draft.rateLimitTpm}
-                        onChange={(e) => setField("rateLimitTpm")(e.target.value)}
-                      />
-                      <Field.HelperText>Tokens per minute.</Field.HelperText>
-                    </Field.Root>
-
-                    <Field.Root>
-                      <SmallLabel>RPD</SmallLabel>
-                      <Input
-                        type="number"
-                        min={0}
-                        placeholder="No cap"
-                        value={draft.rateLimitRpd}
-                        onChange={(e) => setField("rateLimitRpd")(e.target.value)}
-                      />
-                      <Field.HelperText>Requests per day.</Field.HelperText>
-                    </Field.Root>
-                  </HStack>
-
+            {!modelProviderId ? (
+              <Box width="full" paddingY={2}>
+                <Text fontSize="xs" color="fg.subtle">
+                  Save the provider first to configure rate limits and routing hints.
+                </Text>
+              </Box>
+            ) : (
+              <>
+                <HStack width="full" align="start" gap={3}>
                   <Field.Root>
-                    <SmallLabel>Fallback priority</SmallLabel>
+                    <SmallLabel>RPM</SmallLabel>
                     <Input
                       type="number"
-                      placeholder="Auto"
-                      value={draft.fallbackPriorityGlobal}
-                      onChange={(e) => setField("fallbackPriorityGlobal")(e.target.value)}
+                      min={0}
+                      placeholder="No cap"
+                      value={draft.rateLimitRpm}
+                      onChange={(e) => setField("rateLimitRpm")(e.target.value)}
                     />
-                    <Field.HelperText>
-                      Order used when a Virtual Key has no Routing Policy. Lower tries first.
-                      Tiebreak by creation order.
-                    </Field.HelperText>
+                    <Field.HelperText>Requests per minute.</Field.HelperText>
                   </Field.Root>
 
                   <Field.Root>
-                    <SmallLabel>Provider config (JSON)</SmallLabel>
-                    <Textarea
-                      rows={4}
-                      placeholder={`{\n  "region": "us-east-1"\n}`}
-                      fontFamily="mono"
-                      fontSize="xs"
-                      value={draft.providerConfigJson}
-                      onChange={(e) => setField("providerConfigJson")(e.target.value)}
+                    <SmallLabel>TPM</SmallLabel>
+                    <Input
+                      type="number"
+                      min={0}
+                      placeholder="No cap"
+                      value={draft.rateLimitTpm}
+                      onChange={(e) => setField("rateLimitTpm")(e.target.value)}
                     />
-                    {jsonError ? (
-                      <Text fontSize="xs" color="red.fg">
-                        {jsonError}
-                      </Text>
-                    ) : (
-                      <Field.HelperText>
-                        Provider-specific routing hints. Bedrock region, Azure deployment override,
-                        etc.
-                      </Field.HelperText>
-                    )}
+                    <Field.HelperText>Tokens per minute.</Field.HelperText>
                   </Field.Root>
 
-                  <Box width="full" borderTop="1px solid" borderColor="border.muted" paddingTop={2}>
-                    <SmallLabel>Health (read-only)</SmallLabel>
-                    <VStack align="start" gap={1} fontSize="xs" color="fg.muted">
-                      <Text>Status: {initial.healthStatus ?? "UNKNOWN"}</Text>
-                      <Text>Last checked: {formatDate(initial.lastHealthCheckAt)}</Text>
-                      <Text>Circuit opened: {formatDate(initial.circuitOpenedAt)}</Text>
-                      {initial.disabledAt && (
-                        <Text color="red.fg">Disabled at: {formatDate(initial.disabledAt)}</Text>
-                      )}
-                    </VStack>
-                  </Box>
-                </>
-              ))}
+                  <Field.Root>
+                    <SmallLabel>RPD</SmallLabel>
+                    <Input
+                      type="number"
+                      min={0}
+                      placeholder="No cap"
+                      value={draft.rateLimitRpd}
+                      onChange={(e) => setField("rateLimitRpd")(e.target.value)}
+                    />
+                    <Field.HelperText>Requests per day.</Field.HelperText>
+                  </Field.Root>
+                </HStack>
+
+                <Field.Root>
+                  <SmallLabel>Fallback priority</SmallLabel>
+                  <Input
+                    type="number"
+                    placeholder="Auto"
+                    value={draft.fallbackPriorityGlobal}
+                    onChange={(e) => setField("fallbackPriorityGlobal")(e.target.value)}
+                  />
+                  <Field.HelperText>
+                    Order used when a Virtual Key has no Routing Policy. Lower tries first. Tiebreak
+                    by creation order.
+                  </Field.HelperText>
+                </Field.Root>
+
+                <Field.Root>
+                  <SmallLabel>Provider config (JSON)</SmallLabel>
+                  <Textarea
+                    rows={4}
+                    placeholder={`{\n  "region": "us-east-1"\n}`}
+                    fontFamily="mono"
+                    fontSize="xs"
+                    value={draft.providerConfigJson}
+                    onChange={(e) => setField("providerConfigJson")(e.target.value)}
+                  />
+                  {jsonError ? (
+                    <Text fontSize="xs" color="red.fg">
+                      {jsonError}
+                    </Text>
+                  ) : (
+                    <Field.HelperText>
+                      Provider-specific routing hints. Bedrock region, Azure deployment override,
+                      etc.
+                    </Field.HelperText>
+                  )}
+                </Field.Root>
+
+                <Box width="full" borderTop="1px solid" borderColor="border.muted" paddingTop={2}>
+                  <SmallLabel>Health (read-only)</SmallLabel>
+                  <VStack align="start" gap={1} fontSize="xs" color="fg.muted">
+                    <Text>Status: {initial.healthStatus ?? "UNKNOWN"}</Text>
+                    <Text>Last checked: {formatDate(initial.lastHealthCheckAt)}</Text>
+                    <Text>Circuit opened: {formatDate(initial.circuitOpenedAt)}</Text>
+                    {initial.disabledAt && (
+                      <Text color="red.fg">Disabled at: {formatDate(initial.disabledAt)}</Text>
+                    )}
+                  </VStack>
+                </Box>
+              </>
+            )}
           </VStack>
         </Accordion.ItemContent>
       </Accordion.Item>

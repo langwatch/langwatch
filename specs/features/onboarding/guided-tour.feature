@@ -240,7 +240,7 @@ Feature: Guided onboarding tour
 
   @unit
   Scenario: a target hidden by a flag or a permission is a missing target
-    Given the gateway menu is hidden by its release flag
+    Given the gateway menu is hidden by a missing permission
     When the gateway tour runs
     Then the virtual keys step is skipped rather than stranding the tour
 

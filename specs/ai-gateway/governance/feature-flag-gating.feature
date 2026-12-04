@@ -23,8 +23,7 @@ Feature: Governance visibility rides a single feature flag
     Given the canonical name is locked:
       | surface | name                                 |
       | App     | release_ui_ai_governance_enabled     |
-    And the AI Gateway product itself ships unblocked on its own flag
-      `release_ui_ai_gateway_menu_enabled` (separate concern, not gated)
+    And the AI Gateway product itself is not gated by it
     And unreleased governance sub-surfaces may carry an ADDITIONAL
       release flag composed on top of (never instead of) the section
       gate — today `release_ui_governance_billed_cost_enabled` for the
@@ -53,7 +52,7 @@ Feature: Governance visibility rides a single feature flag
       | "My Workspace" avatar dropdown link| (DashboardLayout user menu)        |
       | WorkspaceSwitcher (personal scope) | (top-bar context dropdown)         |
     And no governance API calls fire from the client
-    And the existing AI Gateway menu still renders (different flag)
+    And the existing AI Gateway menu still renders (not gated by this flag)
 
   Scenario: A governance address with the flag off is a 404 with no product sidebar
     Given `release_ui_ai_governance_enabled` evaluates to false for a user

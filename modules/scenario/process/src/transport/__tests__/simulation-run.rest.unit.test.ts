@@ -1,5 +1,4 @@
 import { canonicalErrorResponse } from "@langwatch/api/rest";
-import type { FeatureFlagApi } from "@langwatch/feature-flag-contract";
 import { SimulationRunStatus, SimulationVerdict } from "@langwatch/scenario-contract";
 import type { SimulationRunData, SimulationService } from "@langwatch/scenario-contract";
 import { describe, expect, it, vi } from "vitest";
@@ -8,7 +7,6 @@ import { createSimulationRunsRest } from "../simulation-run.rest.ts";
 import {
   createScenarioRestTestApp,
   createScenarioRestTestRuntime,
-  ORGANIZATION_ID,
   PROJECT_ID,
 } from "./scenario-rest.harness.ts";
 
@@ -17,7 +15,6 @@ async function buildSimulationRunsFamily(
     findBatchSummary?: SimulationService["findBatchSummary"];
     getRunDataForBatchRun?: SimulationService["getRunDataForBatchRun"];
     getRunDataForScenarioSet?: SimulationService["getRunDataForScenarioSet"];
-    featureFlags?: Partial<FeatureFlagApi>;
   } = {},
 ) {
   const findBatchSummary =
@@ -28,7 +25,6 @@ async function buildSimulationRunsFamily(
     options.getRunDataForScenarioSet ?? vi.fn<SimulationService["getRunDataForScenarioSet"]>();
   const world = await createScenarioRestTestApp({
     simulations: { findBatchSummary, getRunDataForBatchRun, getRunDataForScenarioSet },
-    featureFlags: options.featureFlags,
   });
   const { runtime, projectContext } = createScenarioRestTestRuntime();
   const declaration = createSimulationRunsRest();
@@ -163,7 +159,7 @@ describe("the simulation-runs REST declaration", () => {
             note: "nightly",
             scenarioVersion: 4,
             platformUrl:
-              "https://app.langwatch.test/scenario-rest-project/simulations?drawer.open=scenarioRunDetail&drawer.scenarioRunId=run-a",
+              "https://app.langwatch.test/scenario-rest-project/agent-testing/results?drawer.open=scenarioRunDetail&drawer.scenarioRunId=run-a",
           },
         ],
         hasMore: false,
@@ -263,12 +259,10 @@ describe("the simulation-runs REST declaration", () => {
     });
   });
 
-  describe("when the project reads Agent Testing", () => {
-    /** @scenario "A simulation run links to its run drawer in the interface the project reads" */
-    it("links every listed run under /agent-testing, reading the flag once", async () => {
-      const isEnabled = vi.fn(async () => true);
+  describe("when a batch's runs are listed", () => {
+    /** @scenario "A simulation run links to its run drawer in Agent Testing" */
+    it("links every listed run under /agent-testing", async () => {
       const family = await buildSimulationRunsFamily({
-        featureFlags: { isEnabled },
         getRunDataForBatchRun: async () => ({
           changed: true as const,
           lastUpdatedAt: 2,
@@ -282,12 +276,6 @@ describe("the simulation-runs REST declaration", () => {
         "https://app.langwatch.test/scenario-rest-project/agent-testing/results?drawer.open=scenarioRunDetail&drawer.scenarioRunId=run-a",
         "https://app.langwatch.test/scenario-rest-project/agent-testing/results?drawer.open=scenarioRunDetail&drawer.scenarioRunId=run-b",
       ]);
-      expect(isEnabled).toHaveBeenCalledTimes(1);
-      expect(isEnabled).toHaveBeenCalledWith("release_ui_agent_testing_v2_enabled", {
-        kind: "project",
-        projectId: PROJECT_ID,
-        organizationId: ORGANIZATION_ID,
-      });
     });
   });
 

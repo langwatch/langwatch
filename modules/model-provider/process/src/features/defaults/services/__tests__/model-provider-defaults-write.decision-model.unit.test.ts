@@ -86,14 +86,11 @@ async function writerOver({
   defaults = MemoryModelProviderRepositories.create().defaults,
   stored,
   storedScopes = [SCOPE],
-  isOwnModelOn,
   isJudgePreviewOn = false,
   keyedScopes = [SCOPE],
 }: {
   stored?: Record<string, string>;
   storedScopes?: ModelDefaultScope[];
-  /** The own decision model flag. */
-  isOwnModelOn: boolean;
   /** The LangWatch Judge (preview) release flag. */
   isJudgePreviewOn?: boolean;
   /** The scopes whose own chain holds an enabled Inception key. */
@@ -132,7 +129,6 @@ async function writerOver({
         provider === "inception" && keyed.has(scopeKey(scope)) ? inceptionRow() : null,
       ),
     isJudgePreviewAllowed: () => Promise.resolve(isJudgePreviewOn),
-    isOwnModelAllowed: () => Promise.resolve(isOwnModelOn),
   });
   return ModelProviderDefaultsWriteService.create({
     decisionModels,
@@ -152,7 +148,7 @@ describe("ModelProviderDefaultsWriteService and LangWatch Judge (preview)", () =
     it.each(["DEFAULT", "FAST"])(
       "refuses it as the %s default, saying it can only be the Judge default",
       async (key) => {
-        const writer = await writerOver({ isOwnModelOn: false, isJudgePreviewOn: true });
+        const writer = await writerOver({ isJudgePreviewOn: true });
 
         await expect(
           writer.save({
@@ -166,7 +162,7 @@ describe("ModelProviderDefaultsWriteService and LangWatch Judge (preview)", () =
 
     /** @scenario "Saving LangWatch Judge (preview) under another column is refused" */
     it("refuses it as the Instant Evals default, which takes decision models only", async () => {
-      const writer = await writerOver({ isOwnModelOn: false, isJudgePreviewOn: true });
+      const writer = await writerOver({ isJudgePreviewOn: true });
 
       await expect(
         writer.save({
@@ -180,7 +176,7 @@ describe("ModelProviderDefaultsWriteService and LangWatch Judge (preview)", () =
     /** @scenario "Saving LangWatch Judge (preview) as the Judge default stores it as picked" */
     it("accepts it as the Judge default and stores it as picked", async () => {
       const { defaults } = MemoryModelProviderRepositories.create();
-      const writer = await writerOver({ isOwnModelOn: false, isJudgePreviewOn: true, defaults });
+      const writer = await writerOver({ isJudgePreviewOn: true, defaults });
 
       const saved = await writer.save({
         config: { JUDGE: "langwatch/judge-preview" },
@@ -197,7 +193,7 @@ describe("ModelProviderDefaultsWriteService and LangWatch Judge (preview)", () =
   describe("when the judge preview flag is off", () => {
     /** @scenario "Saving LangWatch Judge (preview) is refused where its flag is off" */
     it("refuses it as the Judge default", async () => {
-      const writer = await writerOver({ isOwnModelOn: true, isJudgePreviewOn: false });
+      const writer = await writerOver({ isJudgePreviewOn: false });
 
       await expect(
         writer.save({
@@ -211,19 +207,10 @@ describe("ModelProviderDefaultsWriteService and LangWatch Judge (preview)", () =
 });
 
 describe("ModelProviderDefaultsWriteService and the Instant Evals column", () => {
-  describe("when the flag is off", () => {
-    /** @scenario "Picking an own decision model is refused without the flag" */
-    it("refuses a newly picked own decision model", async () => {
-      const writer = await writerOver({ isOwnModelOn: false });
-
-      await expect(
-        writer.save({ config: { INSTANT_EVALS: MERCURY }, scopes: [SCOPE], authorId: null }),
-      ).rejects.toMatchObject({ code: "validation_error" });
-    });
-
+  describe("LangWatch's model and kept picks", () => {
     /** @scenario "Keeping an already stored own decision model is not refused" */
     it("accepts a change to another column of a config that already stores one", async () => {
-      const writer = await writerOver({ isOwnModelOn: false, stored: { INSTANT_EVALS: MERCURY } });
+      const writer = await writerOver({ stored: { INSTANT_EVALS: MERCURY } });
 
       const saved = await writer.save({
         id: CONFIG_ID,
@@ -238,7 +225,7 @@ describe("ModelProviderDefaultsWriteService and the Instant Evals column", () =>
     it.each(["langwatch/instant-preview", "langwatch/instant-evals"])(
       "stores %s as langwatch/instant-evals",
       async (sent) => {
-        const writer = await writerOver({ isOwnModelOn: false });
+        const writer = await writerOver({});
 
         const saved = await writer.save({
           config: { INSTANT_EVALS: sent },
@@ -253,7 +240,7 @@ describe("ModelProviderDefaultsWriteService and the Instant Evals column", () =>
     /** @scenario "Saving a config stores LangWatch's model under the id the previous release reads" */
     it("stores LangWatch Instant (preview) set as one default under the earlier id", async () => {
       const { defaults } = MemoryModelProviderRepositories.create();
-      const writer = await writerOver({ isOwnModelOn: false, defaults });
+      const writer = await writerOver({ defaults });
 
       await writer.set({
         scope: SCOPE,
@@ -268,7 +255,7 @@ describe("ModelProviderDefaultsWriteService and the Instant Evals column", () =>
 
     /** @scenario "The Instant Evals column refuses LangWatch Evals (preview)" */
     it("refuses LangWatch Evals (preview) in the column on a save and on a single set", async () => {
-      const writer = await writerOver({ isOwnModelOn: false });
+      const writer = await writerOver({});
 
       await expect(
         writer.save({
@@ -288,9 +275,9 @@ describe("ModelProviderDefaultsWriteService and the Instant Evals column", () =>
     });
   });
 
-  describe("when the flag is on", () => {
+  describe("own decision models", () => {
     it("accepts an own decision model", async () => {
-      const writer = await writerOver({ isOwnModelOn: true });
+      const writer = await writerOver({});
 
       const saved = await writer.save({
         config: { INSTANT_EVALS: MERCURY },
@@ -303,7 +290,7 @@ describe("ModelProviderDefaultsWriteService and the Instant Evals column", () =>
 
     /** @scenario "Picking an own decision model for a scope with no key for it is refused" */
     it("refuses an organization config when only one project holds the key", async () => {
-      const writer = await writerOver({ isOwnModelOn: true, keyedScopes: [PROJECT_A] });
+      const writer = await writerOver({ keyedScopes: [PROJECT_A] });
 
       await expect(
         writer.save({ config: { INSTANT_EVALS: MERCURY }, scopes: [SCOPE], authorId: null }),
@@ -314,7 +301,7 @@ describe("ModelProviderDefaultsWriteService and the Instant Evals column", () =>
     });
 
     it("accepts a project config whose project holds the key", async () => {
-      const writer = await writerOver({ isOwnModelOn: true, keyedScopes: [PROJECT_A] });
+      const writer = await writerOver({ keyedScopes: [PROJECT_A] });
 
       const saved = await writer.save({
         config: { INSTANT_EVALS: MERCURY },
@@ -328,7 +315,6 @@ describe("ModelProviderDefaultsWriteService and the Instant Evals column", () =>
     /** @scenario "A kept own decision model is checked only on the scopes it gains" */
     it("refuses adding a scope with no key to a config that keeps its model", async () => {
       const writer = await writerOver({
-        isOwnModelOn: true,
         stored: { INSTANT_EVALS: MERCURY },
         storedScopes: [PROJECT_A],
         keyedScopes: [PROJECT_A],
@@ -341,7 +327,6 @@ describe("ModelProviderDefaultsWriteService and the Instant Evals column", () =>
 
     it("does not recheck a kept model on the scopes it already had", async () => {
       const writer = await writerOver({
-        isOwnModelOn: true,
         stored: { INSTANT_EVALS: MERCURY },
         storedScopes: [PROJECT_A],
         keyedScopes: [],
@@ -359,7 +344,7 @@ describe("ModelProviderDefaultsWriteService and the Instant Evals column", () =>
 
   /** @scenario "The column only takes decision models" */
   it("refuses a chat model in the Instant Evals column", async () => {
-    const writer = await writerOver({ isOwnModelOn: true });
+    const writer = await writerOver({});
 
     await expect(
       writer.save({
@@ -372,7 +357,7 @@ describe("ModelProviderDefaultsWriteService and the Instant Evals column", () =>
 
   /** @scenario "A decision model cannot be another role's default" */
   it("refuses a decision model as the Default role", async () => {
-    const writer = await writerOver({ isOwnModelOn: true });
+    const writer = await writerOver({});
 
     await expect(
       writer.save({

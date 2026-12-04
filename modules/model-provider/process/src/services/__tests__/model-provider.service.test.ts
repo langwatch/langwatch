@@ -868,7 +868,6 @@ function service(
   defaults = new Defaults(),
 ) {
   return ModelProviderService.create({
-    isOwnDecisionModelAllowed: () => Promise.resolve(false),
     isJudgePreviewAllowed: () => Promise.resolve(false),
     repository: providers,
     projects: createProjects(),
@@ -1418,7 +1417,6 @@ describe("ModelProviderService", () => {
       },
     ];
     const modelProviders = ModelProviderService.create({
-      isOwnDecisionModelAllowed: () => Promise.resolve(false),
       isJudgePreviewAllowed: () => Promise.resolve(false),
       repository: new Providers(),
       projects: createProjects(),
@@ -1455,7 +1453,6 @@ describe("ModelProviderService", () => {
     ];
     const managed = new ManagedCatalog();
     const modelProviders = ModelProviderService.create({
-      isOwnDecisionModelAllowed: () => Promise.resolve(false),
       isJudgePreviewAllowed: () => Promise.resolve(false),
       repository: providers,
       projects: createProjects(),
@@ -2026,7 +2023,6 @@ describe("ModelProviderService", () => {
     providers.rows = [];
     const defaults = new Defaults();
     const modelProviders = ModelProviderService.create({
-      isOwnDecisionModelAllowed: () => Promise.resolve(false),
       isJudgePreviewAllowed: () => Promise.resolve(false),
       repository: providers,
       projects: createProjects(),
@@ -2079,7 +2075,6 @@ describe("ModelProviderService", () => {
     ];
 
     await ModelProviderService.create({
-      isOwnDecisionModelAllowed: () => Promise.resolve(false),
       isJudgePreviewAllowed: () => Promise.resolve(false),
       repository: providers,
       projects: createProjects(),

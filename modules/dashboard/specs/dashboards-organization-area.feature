@@ -7,8 +7,8 @@ Feature: Organization-wide Dashboards area
   # @q1-all-projects rests on product decision D1. A home product is a column on the board row,
   # not an event (ADR-002, decision 8 as built; see the scenario on boards made before homes).
   # "The organization's Dashboards area" is the flag release_dashboards_organization_area (ADR-002,
-  # decision 6); "Dashboards in every product" is release_dashboards_in_every_product, which
-  # governs only the other products' sidebar sections. Both need release_dashboards.
+  # decision 6); the flag behind "Dashboards in every product" was removed once fully rolled
+  # out, so every product's sidebar section is always offered. The area needs release_dashboards.
   # Owner, 2026-11-23: "we can drop starred... If it's in the project + product, it goes on the
   # sidebar." Stars stay stored (column, repository, API); no screen in the area reads or writes them.
   # A "# Next PR" line marks a scenario this PR (S0: the library, the sidebars and the
@@ -37,7 +37,7 @@ Feature: Organization-wide Dashboards area
     Given "the organization's Dashboards area" is off
     When I open "/dashboards", "/dashboards/<a board id>", "/dashboards/templates" or "/dashboards/curated/<id>"
     Then I see the same page the base commit of PR 9698 shows for that address
-    And the Gateway, Governance and Coding agents sidebars are as the base commit draws them: the project's Dashboards section only where "Dashboards in every product" is on, and no "Starred dashboards" group
+    And the Gateway, Governance and Coding agents sidebars are as the base commit draws them: the project's Dashboards section in Gateway and Coding agents, and no "Starred dashboards" group
     And the LLM Ops sidebar's Dashboards section lists my pins, at most 7, its "+" opens a new board stored on its first edit, and it has no "Browse templates"
     And the Dashboards sidebar at "/shop/dashboards" is the one dashboards-v1 AC3 describes
     And "/shop/dashboards" lands on my My dashboard of "Shop", as today
@@ -838,11 +838,10 @@ Feature: Organization-wide Dashboards area
   # of its product when I can see it for the project in view, starred or not.
   @integration
   Scenario: No sidebar has a Starred dashboards group
-    Given "Dashboards in every product" and "the organization's Dashboards area" are on, and I starred boards before
+    Given "the organization's Dashboards area" is on, and I starred boards before
     When I am in LLM Ops, Gateway, Coding agents, Governance or the Dashboards sidebar
     Then there is no "Starred dashboards" group, and no project's pinned Dashboards section
     And a starred board is listed in its own product's Dashboards section like any other
-    And with "Dashboards in every product" off, Gateway, Coding agents and Governance show no Dashboards section
     # Evidence: screenshots of the five sidebars
 
   @integration

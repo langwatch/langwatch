@@ -10,8 +10,8 @@ import {
 import type { Command, RecentItem, SearchResult } from "../model/command-bar-types.ts";
 import { findEasterEgg } from "../model/command-easter-eggs.ts";
 import type { ListItem } from "../model/command-icon-info.ts";
-import { useTopLevelNavigationCommands } from "./use-command-feature-flags.ts";
 import type { FilteredCommands } from "./use-filtered-commands.ts";
+import { useTopLevelNavigationCommands } from "./use-top-level-navigation-commands.ts";
 
 function askLangyItemFor({
   langyEnabled,

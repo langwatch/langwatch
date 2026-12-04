@@ -9,7 +9,7 @@ import (
 // a local dev stack, so a fresh `haven up` opens on the current feature set
 // rather than the shipped-off release defaults. These are the ones a developer
 // dogfooding LangWatch wants on out of the box: the Langy assistant, AI
-// governance, the AI Gateway menu, and the event-sourced analytics/trigger
+// governance, and the event-sourced analytics/trigger
 // paths the platform is migrating onto.
 //
 // Keep in sync BY HAND with the PRODUCT/SYSTEM release_* keys in
@@ -20,7 +20,6 @@ import (
 var SeededFeatureFlags = []string{
 	"release_langy_enabled",                     // the in-product Langy assistant
 	"release_ui_ai_governance_enabled",          // personal keys, admin oversight, routing/ingestion UI
-	"release_ui_ai_gateway_menu_enabled",        // the AI Gateway menu in the project sidebar
 	"release_event_sourced_analytics_read",      // analytics reads off the slim event-sourced tables
 	"release_es_graph_triggers_firing",          // event-sourced (vs cron) graph-trigger firing
 	"release_lwql_workbench",                    // LangWatchQL: /api/v1/query, the workbench, charts

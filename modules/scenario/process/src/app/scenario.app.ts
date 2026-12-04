@@ -236,7 +236,7 @@ interface ScenarioAppDependencies {
   connectedTargets: ConnectedTargetService;
   /** What a run's target agent declares, read before its parameters resolve. */
   targetAgents: Pick<AgentApi, "getReferenceStates">;
-  /** The platform's own links, in the interface the project's release flag names. */
+  /** The platform's own links into Agent Testing. */
   platformLinks: ScenarioPlatformLinkService;
   /** The runs and batches a simulation produced, as the run drawer and the public API read them. */
   runViews: SimulationRunViewService;
@@ -362,11 +362,7 @@ export class ScenarioModule implements ScenarioApi {
     const broadcast = setup.dependencies.presence;
     const voiceNonces = VoiceNonceRegistryService.create({ nonces: repositories.voiceNonces });
     const cancellations = repositories.cancellations;
-    const platformLinks = ScenarioPlatformLinkService.create({
-      featureFlags: setup.dependencies.featureFlags,
-      projects: setup.dependencies.projects,
-      publicBaseUrl,
-    });
+    const platformLinks = ScenarioPlatformLinkService.create({ publicBaseUrl });
 
     const childHost = { voicePublicUrl: voice.acquire, nlpServiceUrl };
     const judgePreviewAvailability = JudgePreviewAvailabilityService.create({
@@ -601,8 +597,7 @@ export class ScenarioModule implements ScenarioApi {
 
     return {
       success: true,
-      url: await this.#dependencies.platformLinks.scenarioSetUrl({
-        projectId: input.projectId,
+      url: this.#dependencies.platformLinks.scenarioSetUrl({
         projectSlug: input.projectSlug,
         scenarioSetId: reported.scenarioSetId,
       }),
@@ -614,8 +609,7 @@ export class ScenarioModule implements ScenarioApi {
   ): Promise<ScenarioEventBrowserTabOfferResult> {
     return this.#dependencies.events.offerBrowserTab({
       ...input,
-      url: await this.#dependencies.platformLinks.batchRunUrl({
-        projectId: input.projectId,
+      url: this.#dependencies.platformLinks.batchRunUrl({
         projectSlug: input.projectSlug,
         scenarioSetId: input.scenarioSetId || DEFAULT_SET_ID,
         batchRunId: input.batchRunId,
@@ -1286,12 +1280,15 @@ export class ScenarioModule implements ScenarioApi {
   // -- the platform's own links ------------------------------------------
 
   /** A deployment that serves these families but named no public origin refuses by name. */
-  platformUrl(input: {
+  async platformUrl(input: {
     projectId: string;
     projectSlug: string;
     resource: { scenarioId: string } | { scenarioRunId: string };
   }): Promise<string> {
-    return this.#dependencies.platformLinks.resourceUrl(input);
+    return this.#dependencies.platformLinks.resourceUrl({
+      projectSlug: input.projectSlug,
+      resource: input.resource,
+    });
   }
 
   /** The pass/fail counts of one batch run, or null when the project holds none. */

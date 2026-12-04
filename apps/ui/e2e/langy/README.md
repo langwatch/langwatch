@@ -504,8 +504,6 @@ spending a Langy turn.
 **Prerequisites beyond the other suites.**
 
 - Chromium for `playwright`.
-- The `release_langy_ui_actions` flag must be on for the project: with the flag
-  off, the page ignores `ui` entries.
 
 **The three second claim window is a hard constant.**
 `UI_ACTION_CLAIM_WINDOW_MS` has no env override, and the page adopts each turn

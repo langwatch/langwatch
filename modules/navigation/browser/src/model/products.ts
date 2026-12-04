@@ -78,7 +78,7 @@ export const PRODUCTS: readonly ProductDefinition[] = [
     icon: Waypoints,
     scopeKind: "organization",
     homeHref: () => "/gateway/virtual-keys",
-    gates: [{ flag: "release_ui_ai_gateway_menu_enabled" }, { permission: "virtualKeys:view" }],
+    gates: [{ permission: "virtualKeys:view" }],
   },
   {
     id: "governance",

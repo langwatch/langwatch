@@ -60,9 +60,7 @@ const SEND: SendOptions = {
 
 /** Send from `from`, and hand back the server's answer to release whenever the test says. */
 function sendFrom(from: typeof PROJECT) {
-  const { result } = renderHook(() =>
-    useLangyPanelTransport({ projectId: from.projectId, organizationId: from.organizationId }),
-  );
+  const { result } = renderHook(() => useLangyPanelTransport({ projectId: from.projectId }));
   const { transport, refs } = result.current;
   const named = vi.fn();
   refs.kickoffNamedRef.current = named;
@@ -129,7 +127,6 @@ describe("Langy send outlived by a change of scope", () => {
       const { result } = renderHook(() => {
         const sending = useLangyPanelTransport({
           projectId: PROJECT.projectId,
-          organizationId: PROJECT.organizationId,
         });
         const engine = useLangyChatEngine({ transport: sending.transport });
         sending.refs.sendStrandedRef.current = () => engine.applyHistoryToEngine([]);

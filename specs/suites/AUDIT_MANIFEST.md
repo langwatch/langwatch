@@ -47,8 +47,9 @@ work of another agent on this branch and may not be present yet.
 | specs/typescript-sdk/run-plans-and-test-suites.feature | `client.runPlans` and `client.testSuites`                                                                                                                                    |
 
 The v1 specs under `specs/features/suites/`, and the v1 rows of the table
-below, stay as they are: they describe code that still ships behind the
-`release_ui_agent_testing_v2_enabled` flag.
+below, describe the Simulations pages that Agent Testing replaced. Every saved
+Simulations address now opens in Agent Testing; the v1 components these specs
+bind are no longer reachable and are due for deletion with them.
 
 | File                                               | Scenario                                                                                    | Class     | Rationale                                                                                                                                                                                                                                                                                                                                                                             |
 | -------------------------------------------------- | ------------------------------------------------------------------------------------------- | --------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |

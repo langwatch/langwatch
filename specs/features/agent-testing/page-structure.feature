@@ -4,83 +4,45 @@ Feature: The Agent Testing page
   So that I do not move between several pages to do one job
 
   Background: the shape of the page.
-    Agent Testing is one page behind a release flag. Its header holds the page
-    title on the far left and the tabs in the middle, on one line. The content of
-    the selected tab starts directly under that line. With a run plan open the
-    title reads the name of that plan instead.
+    Agent Testing is one page. Its header holds the page title on the far left
+    and the tabs in the middle, on one line. The content of the selected tab
+    starts directly under that line. With a run plan open the title reads the
+    name of that plan instead.
 
     The header carries no action. Every action sits in the section header above
     the table it acts on, so the entry point is beside what it writes into.
 
-    With the flag off, nothing changes. The main menu keeps the current
-    Simulations group and the current pages work exactly as they do today.
-
-  # --- The flag ---
+  # --- Reaching the page ---
 
   @integration
-  Scenario: With the flag off the Agent Testing route is not reachable
-    Given the Agent Testing release flag is off
-    When the Agent Testing address is opened
-    Then the page is not shown
-    And the person is sent to a page they can read
-
-  @integration
-  Scenario: With the flag on the Agent Testing page opens
-    Given the Agent Testing release flag is on
+  Scenario: The Agent Testing page opens
     When the Agent Testing address is opened
     Then the page is shown with its header and its tabs
 
   @integration
-  Scenario: While the flag is still being read the page shows it is loading
-    Given the Agent Testing release flag has not been read yet
+  Scenario: While access is still being read the page shows it is loading
+    Given the person's access has not been read yet
     When the Agent Testing address is opened
     Then a loading screen is shown, never an empty page
 
   @integration
-  Scenario: With the flag on the main menu shows one Agent Testing item
-    Given the Agent Testing release flag is on
+  Scenario: The main menu shows one Agent Testing item
     When the main menu is read
     Then one item named "Agent Testing" is shown
-    And the Simulations group is not shown
+    And no Simulations group is shown
 
   @integration
-  Scenario: With the flag off the main menu is unchanged
-    Given the Agent Testing release flag is off
-    When the main menu is read
-    Then the current Simulations group is shown, unchanged
-    And no Agent Testing item is shown
-
-  @unit
-  Scenario: A rule that names the organization lights up the main menu
-    Given the Agent Testing release flag is off by default
-    And the flag carries one targeting rule that names the organization of
-        the person who reads the menu
-    When the flag is read for that person
-    Then it is on, which is what shows the one "Agent Testing" item in the main menu
-    And the Simulations group is not shown
-
-  @integration
-  Scenario: Quick Search offers Agent Testing while the flag is on
-    Given the Agent Testing release flag is on
+  Scenario: Quick Search offers Agent Testing
     When Quick Search is opened and "agent testing" is typed
     Then Quick Search offers the Agent Testing page
     And Quick Search offers neither Simulations nor Scenarios, because they
         lead to the same runs by another route
 
   @integration
-  Scenario: Quick Search keeps the Simulations entries while the flag is off
-    Given the Agent Testing release flag is off
-    When Quick Search is opened and "simulations" is typed
-    Then Quick Search offers Simulations
-    And Quick Search offers no Agent Testing page
-
-  @integration
   Scenario: A person without permission to read scenarios cannot open the page
-    Given the Agent Testing release flag is on
-    And a person without permission to read scenarios
+    Given a person without permission to read scenarios
     When the Agent Testing address is opened
     Then the page is refused
-    And the flag alone does not grant access
 
   # --- The header ---
 
@@ -185,17 +147,10 @@ Feature: The Agent Testing page
     And the streaming run keeps updating
 
   @integration
-  Scenario: A saved simulations address opens in Agent Testing when the flag is on
-    Given the Agent Testing release flag is on
+  Scenario: A saved simulations address opens in Agent Testing
     When a saved simulations address is opened
     Then the person is sent to the Agent Testing address that shows the same thing
-    And the v1 page is not shown, not even for a frame
-
-  @integration
-  Scenario: A saved simulations address opens as it did when the flag is off
-    Given the Agent Testing release flag is off
-    When a saved simulations address is opened
-    Then the v1 page opens as it did before
+    And the old simulations page is not shown, not even for a frame
 
   @unit
   Scenario: Every simulations address has an Agent Testing address
@@ -205,11 +160,10 @@ Feature: The Agent Testing page
     And the period, the grouping, an open drawer and the tab key of a handoff travel with it
 
   @unit
-  Scenario: The addresses the platform hands out name the interface the project reads
+  Scenario: The addresses the platform hands out are Agent Testing addresses
     Given the scenario library, the CLI, the MCP server and Langy ask the platform for the address of a run set, a batch, a run, a scenario or a run plan
-    When the project reads Agent Testing
+    When the platform answers
     Then the address is under /agent-testing
-    And when the project reads the Simulations pages the address is under /simulations
 
   # --- Empty project ---
 

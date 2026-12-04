@@ -173,7 +173,6 @@ function makeFixture({
     perDayPrCap: 5,
     sessionKeys: { mint, revoke: vi.fn(async () => undefined) },
     context: { render },
-    uiActionSurface: { resolve: vi.fn(async () => true) },
     skillGates: { resolveDisabled: vi.fn(async () => []) },
     metrics: { count: vi.fn() },
     admission: {
@@ -498,7 +497,7 @@ describe("a turn that only reads, and the channels around it", () => {
       );
     });
 
-    it("still offers a chat turn the channel the project released", async () => {
+    it("still offers a chat turn the live UI-action channel", async () => {
       const fixture = makeFixture();
 
       await fixture.start(chatTurn);

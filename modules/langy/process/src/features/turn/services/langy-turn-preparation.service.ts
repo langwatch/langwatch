@@ -143,13 +143,6 @@ export class LangyTurnPreparationService {
         ? Promise.resolve<LangyMessageRow[]>([])
         : this.deps.messages.findAllByConversation({ conversationId: conversation.id, projectId }),
       this.override.resolve(),
-      // The live UI-action channel is flagged (`release_langy_ui_actions`), and the turn block
-      // may only advertise it while the dispatch route would answer.
-      this.deps.uiActionSurface.resolve({
-        userId,
-        projectId,
-        organizationId: credentials.organizationId,
-      }),
     ]);
   }
 
@@ -268,7 +261,7 @@ export class LangyTurnPreparationService {
 
   private buildPreparedTurn(
     args: PrepareArgs,
-    [, handoffResult, , , memoryResult, overrideResult, uiActionsOpenResult]: Awaited<
+    [, handoffResult, , , memoryResult, overrideResult]: Awaited<
       ReturnType<LangyTurnPreparationService["readPreparation"]>
     >,
     capReachedNote: string,
@@ -304,10 +297,8 @@ export class LangyTurnPreparationService {
     const seedBlocks = [transcript, memory].filter(
       (block): block is string => !!block && block.trim().length > 0,
     );
-    // A rejected slot means the batch failed; closed is what the resolver would have answered.
-    // A read-only turn is offered none either way: a run has no page, and its history is unvetted.
-    const isUiActionSurfaceOpen =
-      !args.readOnly && uiActionsOpenResult.status === "fulfilled" && uiActionsOpenResult.value;
+    // A read-only turn is offered no live UI actions: a run has no page, and its history is unvetted.
+    const isUiActionSurfaceOpen = !args.readOnly;
     const { prompt, labelled } = LANGY_TURN_SHARED.composeLangyTurnPrompt({
       viewer: args.session.user,
       contextBlock: this.deps.context.render({

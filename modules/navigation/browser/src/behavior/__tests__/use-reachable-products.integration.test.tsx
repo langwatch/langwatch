@@ -20,7 +20,6 @@ function hostWithEveryFlagOn() {
     organizations: [ORGANIZATION],
     permissions: ["virtualKeys:view", "governance:view"],
     flags: {
-      release_ui_ai_gateway_menu_enabled: ON,
       release_ui_ai_governance_enabled: ON,
     },
   });

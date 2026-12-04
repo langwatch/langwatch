@@ -104,10 +104,10 @@ describe("given a run plan with one evaluator attached to it", () => {
   });
 });
 
-describe("given the project reads the Agent Testing interface", () => {
-  /** @scenario "A run plan links into Agent Testing when the project reads it" */
+describe("given a run plan", () => {
+  /** @scenario "A run plan links into Agent Testing" */
   it("links the plan into the Agent Testing results", async () => {
-    const { api, world } = mountSuiteFamilies({ agentTesting: true });
+    const { api, world } = mountSuiteFamilies();
     const plan = world.addPlan({ name: "Nightly" });
 
     const response = await api.get(`${BASE}/${plan.id}`);
@@ -116,18 +116,15 @@ describe("given the project reads the Agent Testing interface", () => {
       platformUrl: `https://app.langwatch.test/acme/agent-testing/results/${plan.slug}`,
     });
   });
-});
 
-describe("given the project does not read the Agent Testing interface", () => {
-  /** @scenario "A run plan links into the Simulations pages otherwise" */
-  it("links every listed plan into the Simulations pages", async () => {
-    const { api, world } = mountSuiteFamilies({ agentTesting: false });
+  it("links every listed plan into the Agent Testing results", async () => {
+    const { api, world } = mountSuiteFamilies();
     const plan = world.addPlan({ name: "Nightly" });
 
     const response = await api.get(BASE);
 
     await expect(response.json()).resolves.toMatchObject([
-      { platformUrl: `https://app.langwatch.test/acme/simulations/run-plans/${plan.slug}` },
+      { platformUrl: `https://app.langwatch.test/acme/agent-testing/results/${plan.slug}` },
     ]);
   });
 });

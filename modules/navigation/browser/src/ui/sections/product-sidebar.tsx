@@ -376,7 +376,7 @@ function OrganizationDashboardsSidebarBody({ showExpanded }: { showExpanded: boo
   );
 }
 
-/** The sidebars that may show the Dashboards section only with every product's flag on. */
+/** The sidebars that, with the area off, work in the project LLM Ops opens. */
 const DASHBOARDS_SECTION_FLAGGED_SURFACES: ReadonlySet<SidebarSurface> = new Set(["gateway", "me"]);
 
 /** Main's cadence: a role changed elsewhere reaches the section within a focus. */
@@ -384,8 +384,7 @@ const GRANTS_STALE_TIME_MS = 30_000;
 
 /**
  * The Dashboards section analytics lends. With the organization's area on, each product lists its
- * own boards (ADR-002, decision 8); off, LLM Ops keeps the pinned section. Outside LLM Ops both
- * ask `release_dashboards_in_every_product` too.
+ * own boards (ADR-002, decision 8); off, LLM Ops keeps the pinned section.
  */
 function SidebarDashboardsSection({
   surface,
@@ -394,16 +393,13 @@ function SidebarDashboardsSection({
   surface: SidebarSurface;
   showExpanded: boolean;
 }) {
-  const host = useNavigationHost();
   const { reachableProducts } = useReachableProducts();
   const hasOrganizationArea = useOrganizationLibrary();
-  const everyProduct = host.featureFlag(FrontendFlags.release_dashboards_in_every_product);
   if (!showExpanded || hasOrganizationArea === void 0) return null;
   if (surface === "llm-ops") {
     if (!reachableProducts.includes("dashboards")) return null;
     return hasOrganizationArea ? <ProductDashboards product="llm-ops" /> : <StarredDashboards />;
   }
-  if (!everyProduct.enabled) return null;
   const product = homeProductOf(surface);
   if (hasOrganizationArea) return product ? <ProductDashboards product={product} /> : null;
   if (!DASHBOARDS_SECTION_FLAGGED_SURFACES.has(surface)) return null;

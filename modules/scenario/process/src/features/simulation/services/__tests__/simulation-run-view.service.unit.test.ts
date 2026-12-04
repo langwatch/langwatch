@@ -1,5 +1,3 @@
-import type { FeatureFlagApi } from "@langwatch/feature-flag-contract";
-import type { ProjectApi } from "@langwatch/project-contract";
 import type { SimulationService } from "@langwatch/scenario-contract";
 import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import { describe, expect, it } from "vitest";
@@ -12,11 +10,7 @@ const PROJECT_ID = "project_1";
 function serviceOver(simulations: Partial<SimulationService>): SimulationRunViewService {
   return SimulationRunViewService.create({
     simulations: createApiFixture<SimulationService>(simulations),
-    platformLinks: ScenarioPlatformLinkService.create({
-      featureFlags: createApiFixture<Pick<FeatureFlagApi, "isEnabled">>({}),
-      projects: createApiFixture<Pick<ProjectApi, "getOrganizationId">>({}),
-      publicBaseUrl: undefined,
-    }),
+    platformLinks: ScenarioPlatformLinkService.create({ publicBaseUrl: undefined }),
   });
 }
 
