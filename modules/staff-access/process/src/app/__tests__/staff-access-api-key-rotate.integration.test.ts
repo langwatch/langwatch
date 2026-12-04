@@ -223,6 +223,7 @@ function scenarios(backend: Backend): void {
           actorUserId: OLIVIA,
           targetKind: "apiKey",
           targetId: key.id,
+          idempotencyKey: expect.any(String),
           metadata: { approval: requestId, apiKeyName: "Mirror egress" },
         },
       ]);

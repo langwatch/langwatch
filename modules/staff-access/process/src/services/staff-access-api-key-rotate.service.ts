@@ -203,9 +203,9 @@ export class StaffAccessApiKeyRotateService {
   }
 
   /**
-   * The customer's record of the write, tried three times. The key already changed, so a row that
-   * never lands is logged and the answer still carries the secret: withholding it would leave the
-   * key with no usable secret.
+   * The customer's record of the write, tried three times under one key so a retry never doubles
+   * it. The key already changed, so a row that never lands is logged and the answer still carries
+   * the secret: withholding it would leave the key with no usable secret.
    */
   private async recordAudit({
     row,
@@ -216,8 +216,10 @@ export class StaffAccessApiKeyRotateService {
     session: Extract<StaffAccessDoorSession, { kind: "ops" }>;
     signed: ApiKeyRotationTarget;
   }): Promise<void> {
+    const idempotencyKey = generate("audit").toString();
     const record = () =>
       this.deps.auditLog.record({
+        idempotencyKey,
         organizationId: row.organizationId ?? "",
         userId: row.ownerUserId,
         actorUserId: row.ownerUserId,
