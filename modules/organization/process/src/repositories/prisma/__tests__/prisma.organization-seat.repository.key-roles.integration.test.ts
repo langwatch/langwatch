@@ -10,7 +10,7 @@ import {
   roleDeletedPayloadSchema,
 } from "@langwatch/authz-contract";
 import type { Plan } from "@langwatch/entitlement-contract";
-import { EntitlementService } from "@langwatch/entitlement-process/testing";
+import { entitlementOverBaseline } from "@langwatch/entitlement-process/testing";
 import {
   createTenantId,
   defineAggregate,
@@ -307,7 +307,7 @@ describe.skipIf(!DB_URL)("organization's seat reads beside 40,000 API key roles"
         organizations: MemoryOrganizationRepository.create({
           memory: MemoryOrganizationDatabase.create(),
         }),
-        plans: EntitlementService.create({ baseline: PLAN_AT_THREE_FULL_SEATS }),
+        plans: entitlementOverBaseline({ baseline: PLAN_AT_THREE_FULL_SEATS }),
       });
       const eventing = new EventSourcing({
         eventStore: EventStoreMemory.createForTesting(),
@@ -420,7 +420,7 @@ describe.skipIf(!DB_URL)("organization's seat reads beside 40,000 API key roles"
             PrismaOrganizationSeatRepository.create(client),
             seatHolds,
           ),
-          plans: EntitlementService.create({ baseline: PLAN_AT_THREE_FULL_SEATS }),
+          plans: entitlementOverBaseline({ baseline: PLAN_AT_THREE_FULL_SEATS }),
         }),
       );
     }
