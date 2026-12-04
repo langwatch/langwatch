@@ -70,6 +70,8 @@ type DataPrivacyOverMemoryOrganization = {
   failures?: ("refused" | "aborted" | "unlisted")[];
   /** Runs as each model call starts. */
   onModelCall?: () => void;
+  /** Awaited before the organization's plan is answered, to hold routing open. */
+  planRead?: Promise<void>;
 };
 
 /** The model's channel: its scripted failures first, then the fake model's answers. */
@@ -116,6 +118,7 @@ function peersOf({
   paid = true,
   selfHosted = false,
   freeListed = false,
+  planRead,
 }: DataPrivacyOverMemoryOrganization) {
   const flagReads: string[] = [];
   const dependencies = {
@@ -129,10 +132,14 @@ function peersOf({
       checkScopeLineage: async () => ({ kind: "consistent" }),
     }),
     entitlements: createApiFixture<EntitlementApi>({
-      getActivePlan: async () =>
-        (selfHosted
-          ? { type: paid ? "ENTERPRISE" : "OPEN_SOURCE", free: !paid }
-          : { type: paid ? "GROWTH" : "FREE", free: !paid }) as never,
+      getActivePlan: async () => {
+        await planRead;
+        return (
+          selfHosted
+            ? { type: paid ? "ENTERPRISE" : "OPEN_SOURCE", free: !paid }
+            : { type: paid ? "GROWTH" : "FREE", free: !paid }
+        ) as never;
+      },
     }),
     organizations: createApiFixture<OrganizationApi>({
       isPiiRedactionModelAccepted: async () => false,

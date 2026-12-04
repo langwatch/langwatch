@@ -13,25 +13,34 @@ import {
 import type { AttemptVerdict } from "./pii-redaction-model-retry.service.ts";
 import type { PresidioRedactionService } from "./presidio-redaction.service.ts";
 
-/** How a split span's calls ended: every answer, or the first failure that ends the span. */
+/**
+ * How a split span's calls ended: every answer, or the first failure that ends the span;
+ * `breaker_open` when a call about to send found the breaker no longer admits it.
+ */
 type SpanOutcome =
   | Readonly<{ kind: "answered"; answers: PieceAnswer[]; callDurationsMs: number[] }>
-  | Readonly<{ kind: "failed"; reason: "timeout" | "throttled" | "error"; error?: unknown }>;
+  | Readonly<{
+      kind: "failed";
+      reason: "timeout" | "throttled" | "error" | "breaker_open";
+      error?: unknown;
+    }>;
 
 /**
  * How an evaluator text's queued calls ended: as a span's, or `deadline` (the caller's deadline
- * passed first; the model is not blamed) or `busy` (the slot queue itself was full).
+ * passed first; the model is not blamed) or `busy` (the slot queue itself was full), which says
+ * whether a call had already gone out.
  */
 type SplitOutcome =
   | SpanOutcome
-  | Readonly<{ kind: "failed"; reason: "deadline" | "busy"; error?: unknown }>;
+  | Readonly<{ kind: "failed"; reason: "deadline"; error?: unknown }>
+  | Readonly<{ kind: "failed"; reason: "busy"; dispatched: boolean; error?: unknown }>;
 
 /** One try of a split span: its answers, or why it failed and what that says of the model. */
 type SplitAttempt =
   | Extract<SpanOutcome, { kind: "answered" }>
   | Readonly<{
       kind: "failed";
-      reason: "busy" | "timeout" | "throttled" | "error";
+      reason: "busy" | "timeout" | "throttled" | "error" | "breaker_open";
       verdict: AttemptVerdict;
       error?: unknown;
     }>;
@@ -99,13 +108,16 @@ export class PiiRedactionSplitCallsService {
     calls,
     deadline,
     onUnavailable,
+    mayCall,
   }: {
     input: SplitCallsInput;
     calls: readonly SplitCall[];
     deadline: AbortSignal;
     onUnavailable: () => void;
+    /** Asked as each call is about to send: false ends the run as `breaker_open`. */
+    mayCall: () => boolean;
   }): Promise<SplitOutcome> {
-    const run = this.#splitRun({ input, calls, onUnavailable });
+    const run = this.#splitRun({ input, calls, onUnavailable, mayCall });
     const onDeadline = () => run.end({ kind: "failed", reason: "deadline" });
     const settled = run.settled.finally(() => deadline.removeEventListener("abort", onDeadline));
     if (deadline.aborted) onDeadline();
@@ -114,7 +126,8 @@ export class PiiRedactionSplitCallsService {
     for (const splitCall of calls) {
       const task = () => (run.ended ? Promise.resolve(true) : runSplitCall({ run, splitCall }));
       slots.run({ task, signal: run.signal }).catch((error: unknown) => {
-        if (error instanceof QueueFullError) run.end({ kind: "failed", reason: "busy", error });
+        if (!(error instanceof QueueFullError)) return;
+        run.end({ kind: "failed", reason: "busy", dispatched: run.dispatched, error });
       });
     }
     return settled;
@@ -125,10 +138,12 @@ export class PiiRedactionSplitCallsService {
     input,
     calls,
     onUnavailable,
+    mayCall,
   }: {
     input: SplitCallsInput;
     calls: readonly SplitCall[];
     onUnavailable: () => void;
+    mayCall: () => boolean;
   }): QueuedRun {
     const model = this.model;
     const abort = new AbortController();
@@ -140,7 +155,9 @@ export class PiiRedactionSplitCallsService {
       answers: [],
       callDurationsMs: [],
       ended: false,
+      dispatched: false,
       onUnavailable,
+      mayCall,
       signal: abort.signal,
       settled,
       answer: (splitCall) =>
@@ -202,11 +219,14 @@ export class PiiRedactionSplitCallsService {
     calls,
     onWait,
     onLateUnavailable,
+    mayCall,
   }: {
     input: SplitCallsInput;
     calls: readonly SplitCall[];
     onWait: () => void;
     onLateUnavailable: () => void;
+    /** Asked as each call is about to send, after any wait for slots. */
+    mayCall: () => boolean;
   }): Promise<SplitAttempt> {
     const startedAt = performance.now();
     const hold = await this.reserve({ calls, onWait });
@@ -217,11 +237,12 @@ export class PiiRedactionSplitCallsService {
       if (late.settled) onLateUnavailable();
     };
     const budgetMs = MODEL_CALL_RULES.split.budgetMs - (performance.now() - startedAt);
-    const outcome = await this.run({ input, calls, hold, budgetMs, onUnavailable });
+    const outcome = await this.run({ input, calls, hold, budgetMs, onUnavailable, mayCall });
     late.settled = true;
     if (outcome.kind === "answered") return outcome;
-    const unavailable = outcome.reason !== "error" || late.unavailable;
-    return { ...outcome, verdict: unavailable ? "unavailable" : "refusal" };
+    if (late.unavailable) return { ...outcome, verdict: "unavailable" };
+    if (outcome.reason === "breaker_open") return { ...outcome, verdict: "unblamed" };
+    return { ...outcome, verdict: outcome.reason === "error" ? "refusal" : "unavailable" };
   }
 
   /**
@@ -234,12 +255,14 @@ export class PiiRedactionSplitCallsService {
     hold,
     budgetMs,
     onUnavailable,
+    mayCall = () => true,
   }: {
     input: SplitCallsInput;
     calls: readonly SplitCall[];
     hold: SlotHold;
     budgetMs: number;
     onUnavailable: () => void;
+    mayCall?: () => boolean;
   }): Promise<SpanOutcome> {
     const model = this.model;
     const abort = new AbortController();
@@ -252,7 +275,9 @@ export class PiiRedactionSplitCallsService {
         answers: [],
         callDurationsMs: [],
         ended: false,
+        dispatched: false,
         onUnavailable,
+        mayCall,
         signal: abort.signal,
         answer: (splitCall) =>
           model.answers({
@@ -365,10 +390,14 @@ type SplitRun = {
   readonly answers: PieceAnswer[];
   readonly callDurationsMs: number[];
   ended: boolean;
+  /** Whether any call has gone out to the model. */
+  dispatched: boolean;
   readonly answer: (call: SplitCall) => Promise<PieceAnswer[]>;
   readonly end: (outcome: SpanOutcome) => void;
   /** A call timed out or was throttled, even after the span ended: the breaker must hear it. */
   readonly onUnavailable: () => void;
+  /** Whether the breaker still lets the run's calls through; read just before each one sends. */
+  readonly mayCall: () => boolean;
   /** Aborts when the run cut its own calls: such a failure says nothing about the model. */
   readonly signal: AbortSignal;
 };
@@ -392,6 +421,11 @@ async function runSplitCall({
   run: SplitRun;
   splitCall: SplitCall;
 }): Promise<boolean> {
+  if (!run.mayCall()) {
+    run.end({ kind: "failed", reason: "breaker_open" });
+    return false;
+  }
+  run.dispatched = true;
   // Monotonic, as the single call's: a wall-clock step never makes a duration or a hold wrong.
   const startedAt = performance.now();
   try {

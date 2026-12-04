@@ -98,6 +98,33 @@ export class PiiRedactionModelBreakersService {
     return "refused";
   }
 
+  /**
+   * Whether a call let through earlier may still send now: always while closed; while open, only
+   * the probe of the current window. Asked before each send that waited (ADR-207 v6).
+   */
+  stillAdmits({
+    kind,
+    admission,
+  }: {
+    kind: ModelCallContext;
+    admission: BreakerAdmission;
+  }): boolean {
+    const breaker = this.#breakers[kind];
+    if (breaker.kind === "closed") return true;
+    return admission.kind === "probe" && admission.window === breaker.window;
+  }
+
+  /** An unused admission as it stands now: kept while it still admits, else asked afresh. */
+  readmit({
+    kind,
+    admission,
+  }: {
+    kind: ModelCallContext;
+    admission: BreakerAdmission;
+  }): BreakerAdmission | "refused" {
+    return this.stillAdmits({ kind, admission }) ? admission : this.admit(kind);
+  }
+
   /** Opens the breaker for one cool-down from now; answers that cool-down's window. */
   open(kind: ModelCallContext): number {
     const window = ++this.#windows;

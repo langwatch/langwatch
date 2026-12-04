@@ -151,6 +151,29 @@ Feature: The PII evaluator and guardrail run on the LangWatch PII model
       Then the breaker stays open until the next cool-down's own probe answers
 
     @unit
+    Scenario: A call never sends while the breaker that admitted it has since opened
+      Given a long check or a long redaction batch admitted by the split breaker
+      And another call opens that breaker while it waits for split slots
+      When a slot is freed
+      Then its next call is not sent and it fails as breaker_open, without a retry
+      And a try that found no slots is retried only if the breaker admits it again
+      And a probe keeps its retry only while its own cool-down is the current one
+
+    @unit
+    Scenario: A long check cut by a full queue after a call went out is not retried
+      Given a long check whose first call went out before the slot queue was found full
+      When the check fails as busy
+      Then it is not tried again, so no piece is sent twice
+      And a check that sent nothing before the queue was full is still retried
+
+    @unit
+    Scenario: A caller who stops while the organization's plan is read is answered at once
+      Given the organization's plan is still being read for a check
+      When the caller stops the check
+      Then data-privacy answers that the check failed as a timeout without waiting for the plan
+      And the model is not called
+
+    @unit
     Scenario: A deployment without the model fails the check
       Given a deployment that names no PII model
       When the PII evaluator checks a text

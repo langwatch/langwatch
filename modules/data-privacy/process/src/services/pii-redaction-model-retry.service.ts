@@ -7,7 +7,8 @@ import type {
 
 /**
  * What a failed attempt says about the model: `unavailable` (timeout or throttle), `refusal`
- * (any other model error), `untried` (no slot, nothing sent) or `unblamed` (the caller stopped it).
+ * (any other model error), `untried` (no slot, nothing sent) or `unblamed` (the caller or an open
+ * breaker stopped it, or a full queue cut it after a call went out).
  */
 export type AttemptVerdict = "unavailable" | "refusal" | "untried" | "unblamed";
 
@@ -44,7 +45,8 @@ export class PiiRedactionModelRetryService {
 
   /**
    * `attempt` under `admission`, and once more when it failed and may be retried; each attempt's
-   * end settles the breaker. `mayRetry` is the caller's own say, read only after a failure.
+   * end settles the breaker. Each attempt gets its own admission to recheck before it sends.
+   * `mayRetry` is the caller's own say, read only after a failure.
    */
   async once<Attempt extends ModelAttempt>({
     kind,
@@ -54,14 +56,14 @@ export class PiiRedactionModelRetryService {
   }: {
     kind: ModelCallContext;
     admission: BreakerAdmission;
-    attempt: () => Promise<Attempt>;
+    attempt: (admission: BreakerAdmission) => Promise<Attempt>;
     mayRetry?: () => boolean;
   }): Promise<RetriedAttempt<Attempt>> {
-    const first = await attempt();
+    const first = await attempt(admission);
     const next = this.#retryAdmission({ kind, admission, first, mayRetry });
     if (next === "refused" || !isFailed(first)) return { result: first, retried: false };
     this.metrics.modelPressure("retry");
-    const second = await attempt();
+    const second = await attempt(next);
     this.#settle({ kind, admission: next, attempt: second });
     if (second.kind === "answered") this.metrics.modelPressure("retry_succeeded");
     return { result: second, retried: true, first };
@@ -83,8 +85,8 @@ export class PiiRedactionModelRetryService {
       this.#settle({ kind, admission, attempt: first });
       return "refused";
     }
-    // Nothing was sent: the admission was never used, so the retry takes it as it is.
-    if (first.verdict === "untried") return admission;
+    // Nothing was sent, but the breaker may have opened while it waited for slots.
+    if (first.verdict === "untried") return this.breakers.readmit({ kind, admission });
     const unavailable = first.verdict === "unavailable";
     return this.breakers.settleForRetry({ kind, admission, unavailable });
   }

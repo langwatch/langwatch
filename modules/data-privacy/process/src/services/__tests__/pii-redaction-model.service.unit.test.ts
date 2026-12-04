@@ -1342,6 +1342,40 @@ describe("PiiRedactionModelService", () => {
         await expect(cleared).resolves.toEqual(["call [REDACTED]"]);
         expect(dlp.inspections).toHaveLength(1);
       });
+
+      /** @scenario "Presidio gets one 60 second cap for all the requests of a batch" */
+      it("stops a text Presidio reads in several requests 60 seconds after the first one", async () => {
+        vi.useFakeTimers();
+        const signals: AbortSignal[] = [];
+        const presidioChannel: PresidioChannel = {
+          detect: (request: PiiDetectionRequest) => {
+            if (request.texts.length > 0) signals.push(request.signal);
+            return new Promise((resolve, reject) => {
+              request.signal.addEventListener("abort", () => reject(new Error("aborted")));
+              const results = request.texts.map(() => ({ status: "skipped" as const }));
+              if (signals.length === 1)
+                setTimeout(() => resolve({ kind: "detected", results }), 40_000);
+            });
+          },
+        };
+        const { analysis } = setup({ presidioChannel });
+
+        const cleared = analysis.clearPresidio({
+          texts: ["call Ana ".repeat(66_000)],
+          piiRedactionLevel: "ESSENTIAL",
+          effectivePiiLevel: "essential",
+          projectId: PROJECT_ID,
+        });
+        cleared.catch(() => undefined);
+        await vi.advanceTimersByTimeAsync(40_000);
+        expect(signals).toHaveLength(2);
+
+        await vi.advanceTimersByTimeAsync(DATA_PRIVACY_PRESIDIO_TIMEOUT_MS - 40_000 - 1);
+        expect(signals[1]!.aborted).toBe(false);
+        await vi.advanceTimersByTimeAsync(1);
+        expect(signals[1]!.aborted).toBe(true);
+        await expect(cleared).rejects.toThrow("aborted");
+      });
     });
 
     /** @scenario "A model failure falls back to Presidio, never to unredacted text" */

@@ -101,16 +101,22 @@ export class PiiAnalysisService {
         projectId: input.projectId,
       });
     }
-    return this.#clearInWindows(input);
+    return this.deps.presidio.withinOneTimeout((signal) =>
+      this.#clearInWindows({ ...input, signal }),
+    );
   }
 
-  /** Every character read: a text longer than one window goes as several and is joined back. */
+  /**
+   * Every character read: a text longer than one window goes as several and is joined back.
+   * Every request shares one time cap, so a long text waits no longer than a short one.
+   */
   async #clearInWindows(input: {
     texts: string[];
     piiRedactionLevel: PIIRedactionLevel;
     entities?: readonly string[] | undefined;
     projectId?: string | undefined;
     spareNamesAndPlaces?: readonly boolean[] | undefined;
+    signal: AbortSignal;
   }): Promise<(string | null)[]> {
     const windows = input.texts.flatMap((text, index) =>
       analysisWindowsOf(text).map((window) => ({ index, window })),

@@ -145,6 +145,11 @@ ModelCallRules>` (the time a batch has, and the slots), so a context without its
     Only the answered attempt is priced; the usage line records `retried`. Evaluator checks
     (ADR-213) retry the same way while the caller's deadline holds. `pii_redaction_model_pressure`
     counts `slot_wait`, `retry` and `retry_succeeded`.
+    An admission is read again before any call that waited for slots: a split call sends only
+    while the breaker is closed or it is the current window's probe, else the span fails as
+    `breaker_open` and is not retried. A try that found no slots retries only if the breaker
+    admits it again. A full slot queue after a call went out is not retried. Presidio's 60 s
+    covers every request of a batch together, so 160 s stays the bound however long the text.
 
 ## Constants
 

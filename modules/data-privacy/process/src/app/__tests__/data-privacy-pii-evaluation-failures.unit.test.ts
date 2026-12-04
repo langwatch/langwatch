@@ -98,6 +98,23 @@ describe("given an evaluator text checked on the PII model", () => {
       },
     );
 
+    /** @scenario "A caller who stops while the organization's plan is read is answered at once" */
+    it("fails as a timeout without waiting for routing when the caller stops during it", async () => {
+      let answerPlan = () => undefined as void;
+      const planRead = new Promise<void>((done) => (answerPlan = done));
+      const cancelled = new AbortController();
+      const org = await dataPrivacyOverMemory({ planRead });
+
+      const checking = org.app.evaluatePiiOnModel({ ...CHECK, signal: cancelled.signal });
+      cancelled.abort();
+      const answer = await checking;
+      answerPlan();
+
+      expect(answer).toEqual({ kind: "failed", reason: "timeout" });
+      expect(org.modelCalls()).toEqual([]);
+      expect((await org.app.evaluatePiiOnModel(CHECK)).kind).toBe("answered");
+    });
+
     it("answers failed when the model sends no list of findings, retry included", async () => {
       const org = await dataPrivacyOverMemory({ failures: ["unlisted", "unlisted"] });
 

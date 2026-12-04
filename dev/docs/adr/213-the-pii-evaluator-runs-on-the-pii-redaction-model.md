@@ -48,7 +48,8 @@ min_threshold } }`, and a result with the findings and the anonymized text.
    breaker. A call waits in the slot queue while every slot is taken, until the caller's deadline
    (the guardrail's deadline, the evaluation's signal) or at most 5 minutes, the evaluator's
    timeout; then the check fails as `timeout`. A deadline the caller set says nothing about the
-   model, so it neither opens nor closes a breaker. Every character is billed. The pieces' findings are shifted
+   model, so it neither opens nor closes a breaker. The same deadline covers reading the
+   organization's plan, so a caller who stops during it is answered at once. Every character is billed. The pieces' findings are shifted
    into the text's offsets, in code points as a single call answers them, and merged where the
    overlap repeats them. When a piece may have been unfolded as JSON its offsets are not safe to
    mask by, so the answer has the findings and no masked text. An HTTP endpoint answers one request

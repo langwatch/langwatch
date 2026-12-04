@@ -418,6 +418,13 @@ Feature: Redacting personal data out of a span at ingestion
     And with its one retry, a batch that neither answers reaches Google DLP after 160 seconds at most
 
   @unit
+  Scenario: Presidio gets one 60 second cap for all the requests of a batch
+    Given a batch whose text Presidio reads in several requests, one after another
+    When the first request takes 40 seconds
+    Then the next request is stopped 60 seconds after the first one started
+    And the batch goes on to the Google DLP fallback, so 160 seconds stays the most it waits
+
+  @unit
   Scenario: A model call that fails is tried once more before the batch goes to Presidio
     Given an organization allowlisted for the PII redaction model
     When a model call times out, is throttled, is refused, or a split span cannot get its slots in time

@@ -18,6 +18,8 @@ type PresidioClearInput = {
   projectId?: string | undefined;
   /** Per text: a model, provider or tool name, spared name and place findings. */
   spareNamesAndPlaces?: readonly boolean[] | undefined;
+  /** A deadline shared with other requests of the same stage, on top of this one's own. */
+  signal?: AbortSignal | undefined;
 };
 
 type PresidioRedactionDependencies = {
@@ -49,6 +51,17 @@ export class PresidioRedactionService {
   /** Whether its channel takes split calls: the model's Lambda channel does (ADR-207). */
   canSplit(): boolean {
     return canSplit(this.deps.presidio);
+  }
+
+  /** `stage` under one time cap from now, shared by every request it sends with its signal. */
+  async withinOneTimeout<T>(stage: (signal: AbortSignal) => Promise<T>): Promise<T> {
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), this.deps.timeoutMs);
+    try {
+      return await stage(controller.signal);
+    } finally {
+      clearTimeout(timeout);
+    }
   }
 
   /** Asked once, with an empty batch that sends nothing; a failed answer is asked again. */

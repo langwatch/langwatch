@@ -408,12 +408,13 @@ export class PiiRedactionModelService {
     const tried = await this.retry.once({
       kind: "split",
       admission,
-      attempt: () =>
+      attempt: (current) =>
         this.splitCalls.attempt({
           input,
           calls,
           onWait: () => this.metrics.modelPressure("slot_wait"),
           onLateUnavailable: () => this.breakers.open("split"),
+          mayCall: () => this.breakers.stillAdmits({ kind: "split", admission: current }),
         }),
     });
     const { result } = tried;
