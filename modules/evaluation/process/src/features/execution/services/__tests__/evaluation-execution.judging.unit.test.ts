@@ -10,11 +10,17 @@ import {
   type InstantEvalJudgeApi,
   type InstantEvalJudgeCall,
 } from "@langwatch/instant-eval-judge-contract";
-import type { DecisionModelResolution, ModelProviderApi } from "@langwatch/model-provider-contract";
+import {
+  LANGWATCH_EVALS_MODEL_ID,
+  type DecisionModelResolution,
+  type ModelProviderApi,
+} from "@langwatch/model-provider-contract";
+import type { ProjectApi } from "@langwatch/project-contract";
 import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import type { Trace } from "@langwatch/trace-contract";
 import { describe, expect, it, vi } from "vitest";
 
+import { notKeptMonitorJudgments } from "../../../../__tests__/support/instant-eval-monitor.fixtures.ts";
 import type { EvaluatorModelEnvService } from "../../../evaluators/services/evaluator-model-env.service.ts";
 import type { LangevalsEvaluatorService } from "../../../evaluators/services/langevals-evaluator.service.ts";
 import { EvaluationExecutionService } from "../evaluation-execution.service.ts";
@@ -73,8 +79,9 @@ function buildService({
   const resolveDecisionModel = vi
     .fn<ModelProviderApi["resolveDecisionModel"]>()
     .mockResolvedValue(decisionModel);
-  const isRoutedSpy = vi.fn(async (_input: { projectId: string }) => isRouted);
-  const isHostedOffSpy = vi.fn(async (_input: { projectId: string }) => isHostedOff);
+  type FlagTarget = { projectId: string; organizationId: string | undefined };
+  const isRoutedSpy = vi.fn(async (_input: FlagTarget) => isRouted);
+  const isHostedOffSpy = vi.fn(async (_input: FlagTarget) => isHostedOff);
 
   const service = EvaluationExecutionService.create({
     runs: { findTraceEvaluations: async () => [] },
@@ -104,6 +111,8 @@ function buildService({
       resolveDecisionModel: resolveDecisionModel,
     }),
     judgeRouting: { isRouted: isRoutedSpy, isHostedOff: isHostedOffSpy },
+    monitorJudgments: notKeptMonitorJudgments(),
+    projects: createApiFixture<ProjectApi>({ findOrganizationId: async () => "organization-1" }),
     installEnvironment: {},
   });
 
@@ -472,25 +481,54 @@ describe("EvaluationExecutionService with a judge on an own decision model", () 
 });
 
 describe("EvaluationExecutionService with the judge router", () => {
-  const runBooleanJudge = (service: EvaluationExecutionService) =>
+  const runBooleanJudge = (
+    service: EvaluationExecutionService,
+    model: string = LANGWATCH_EVALS_MODEL_ID,
+  ) =>
     service.executeForTrace({
       projectId: PROJECT_ID,
       traceId: "trace-1",
       evaluatorType: "langevals/llm_boolean",
-      settings: BOOLEAN_SETTINGS,
+      settings: { ...BOOLEAN_SETTINGS, model },
       mappings: null,
     });
 
-  describe("given the router flag is on and the project runs on LangWatch Evals Preview", () => {
-    /** @scenario "An LLM judge on LangWatch Evals Preview is routed when the flag is on" */
+  describe("given the router flag is on and the judge runs on LangWatch Evals (preview)", () => {
+    /** @scenario "An LLM judge on LangWatch Evals (preview) is routed when the flag is on" */
     it("sends the llm_judge route with the judge call", async () => {
       const { service, calls, isRouted } = buildService({ isRouted: true });
 
       await runBooleanJudge(service);
 
-      expect(isRouted).toHaveBeenCalledWith({ projectId: PROJECT_ID });
+      expect(isRouted).toHaveBeenCalledWith({
+        projectId: PROJECT_ID,
+        organizationId: "organization-1",
+      });
       expect(calls[0]?.route).toEqual({ job: "llm_judge" });
       expect(calls[0]?.decisionModel).toBeUndefined();
+    });
+  });
+
+  describe("given the router flag is on and the judge runs on LangWatch Instant (preview)", () => {
+    /** @scenario "An LLM judge on LangWatch Instant (preview) is never routed" */
+    it("sends no route and never reads the flag", async () => {
+      const { service, calls, isRouted } = buildService({ isRouted: true });
+
+      await runBooleanJudge(service, "langwatch/instant-preview");
+
+      expect(isRouted).not.toHaveBeenCalled();
+      expect(calls[0]).not.toHaveProperty("route");
+    });
+  });
+
+  describe("given the router flag is on and the judge was saved as langwatch/instant-evals", () => {
+    /** @scenario "A judge saved on langwatch/instant-evals, the id the picker writes, is routed" */
+    it("sends the llm_judge route", async () => {
+      const { service, calls } = buildService({ isRouted: true });
+
+      await runBooleanJudge(service, "langwatch/instant-evals");
+
+      expect(calls[0]?.route).toEqual({ job: "llm_judge" });
     });
   });
 
@@ -531,8 +569,8 @@ describe("EvaluationExecutionService with the judge router", () => {
 });
 
 describe("EvaluationExecutionService for an organization LangWatch switched its hosted model off for", () => {
-  describe("given a judge on Instant Evals in a project whose column is Evals Preview", () => {
-    /** @scenario "An LLM judge on Evals Preview is an error for an organization with hosted switched off" */
+  describe("given a judge on Instant Evals in a project whose column is LangWatch Instant (preview)", () => {
+    /** @scenario "An LLM judge on LangWatch Instant (preview) is an error for an organization with hosted switched off" */
     it("is an error saying no decision model is set up, and the judge is never called", async () => {
       const { service, judge, isRouted, isHostedOff } = buildService({
         isHostedOff: true,
@@ -549,7 +587,10 @@ describe("EvaluationExecutionService for an organization LangWatch switched its 
 
       expect(judge).not.toHaveBeenCalled();
       expect(isRouted).not.toHaveBeenCalled();
-      expect(isHostedOff).toHaveBeenCalledWith({ projectId: PROJECT_ID });
+      expect(isHostedOff).toHaveBeenCalledWith({
+        projectId: PROJECT_ID,
+        organizationId: "organization-1",
+      });
       expect(result.status).toBe("error");
       const error = result.status === "error" ? result.error : "";
       expect(error).toContain("classifier_not_configured");

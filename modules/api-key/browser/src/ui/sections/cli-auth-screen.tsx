@@ -23,7 +23,7 @@ import { ScopeChipPicker, type ScopeTriadEntry } from "@langwatch/design-system/
 import { CreateProjectDrawerToken } from "@langwatch/organization-client";
 import { nowInstant } from "@langwatch/time";
 import { CheckCircle2, CircleAlert, Clock3, Info, Plus, TriangleAlert } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
 import { apiKeyApi } from "../../behavior/api-key-api.ts";
 import { useCliKeyPermissions, useCliKeyScopes } from "../../behavior/use-cli-key-access.ts";
@@ -41,6 +41,7 @@ import {
   type ApiKeySessionStatus,
   type CliCredentialType,
   type CliDeviceApproval,
+  type CliDeviceClient,
 } from "../../model/api-key-host.ts";
 import type { CliAuthProjectOption, CliAuthTeamOption } from "../../model/cli-auth-projects.ts";
 import {
@@ -50,6 +51,12 @@ import {
 } from "../blocks/permission-category-list.tsx";
 import { StatusCard } from "../blocks/status-card.tsx";
 import { CliAuthContainer } from "./cli-auth-container.tsx";
+import {
+  CliMultiOrgApproval,
+  MultiOrganizationLoginDone,
+  sendMultiOrganizationApproval,
+  type MultiOrganizationApproval,
+} from "./cli-multi-org-approval.tsx";
 import { FirstTraceRedirect } from "./first-trace-redirect.tsx";
 
 type ActionState =
@@ -61,9 +68,12 @@ type ActionState =
       organizationName: string;
       credentialType: CliCredentialType;
       projectName?: string;
+      client: CliDeviceClient | null;
+      /** What a multi-organization login reaches, one name each. */
+      reachedNames?: string[];
     }
   | { kind: "error"; message: string }
-  | { kind: "denied" };
+  | { kind: "denied"; client: CliDeviceClient | null };
 
 /**
  * The `user_code` the address carries. A repeated query key is fine: the
@@ -80,7 +90,7 @@ function expiryTextFor(lookup: DeviceCodeLookupState): string | null {
     0,
     Math.round((lookup.expiresAt - nowInstant().epochMilliseconds) / 1000),
   );
-  const minutes = Math.floor(seconds / 60);
+  const minutes = Math.round(seconds / 60);
   return minutes > 0 ? `Expires in ~${minutes} min` : `Expires in ${seconds}s`;
 }
 
@@ -115,12 +125,14 @@ async function approveDeviceLogin({
   organizationName,
   credentialType,
   projectName,
+  client,
 }: {
   host: ApiKeyHostApi;
   approval: CliDeviceApproval;
   organizationName: string | undefined;
   credentialType: CliCredentialType;
   projectName: string | undefined;
+  client: CliDeviceClient | null;
 }): Promise<ActionState> {
   const result = await host.approveDeviceCode(approval);
   if (result.outcome === "failed") return { kind: "error", message: result.message };
@@ -130,7 +142,76 @@ async function approveDeviceLogin({
     organizationName: organizationName ?? "your organization",
     credentialType,
     projectName,
+    client,
   };
+}
+
+/** Sends a multi-organization approval; the success line names what the login reaches. */
+async function approveMultiOrganizationLogin({
+  host,
+  userCode,
+  approval,
+}: {
+  host: ApiKeyHostApi;
+  userCode: string;
+  approval: MultiOrganizationApproval;
+}): Promise<ActionState> {
+  const result = await sendMultiOrganizationApproval({ host, userCode, approval });
+  if (result.outcome === "failed") return { kind: "error", message: result.message };
+  return {
+    kind: "success",
+    organizationId: approval.organizationId,
+    organizationName: "your organization",
+    credentialType: "device_session",
+    client: null,
+    reachedNames: result.reachedNames,
+  };
+}
+
+/**
+ * A CLI that logs in to every organization gets the reach card; an older one, and only a
+ * device session, gets the scope and permission picker that reads the reader's bindings.
+ */
+function loginShapeOf({
+  lookup,
+  requiresProject,
+}: {
+  lookup: DeviceCodeLookupState;
+  requiresProject: boolean;
+}): { isMultiOrganization: boolean; needsAccessPicker: boolean } {
+  if (lookup.kind !== "ready" || requiresProject) {
+    return { isMultiOrganization: false, needsAccessPicker: false };
+  }
+  return {
+    isMultiOrganization: lookup.multiOrganization,
+    needsAccessPicker: !lookup.multiOrganization,
+  };
+}
+
+function isConfirmedCode({
+  userCode,
+  isLookupCurrent,
+  confirmedUserCode,
+}: {
+  userCode: string;
+  isLookupCurrent: boolean;
+  confirmedUserCode: string | null;
+}): boolean {
+  return !!userCode && isLookupCurrent && confirmedUserCode === userCode;
+}
+
+/** Step two is the reach card for a multi-organization CLI, the access picker otherwise. */
+function approvalStepFor({
+  isApprovalReady,
+  isCodeConfirmed,
+  isMultiOrganization,
+}: {
+  isApprovalReady: boolean;
+  isCodeConfirmed: boolean;
+  isMultiOrganization: boolean;
+}): "none" | "reach" | "access" {
+  if (!isApprovalReady || !isCodeConfirmed) return "none";
+  return isMultiOrganization ? "reach" : "access";
 }
 
 /**
@@ -140,16 +221,18 @@ async function approveDeviceLogin({
 async function denyDeviceLogin({
   host,
   userCode,
+  client,
   setAction,
 }: {
   host: ApiKeyHostApi;
   userCode: string | null;
+  client: CliDeviceClient | null;
   setAction: (action: ActionState) => void;
 }): Promise<void> {
   if (!userCode) return;
   setAction({ kind: "submitting" });
   await host.denyDeviceCode(userCode);
-  setAction({ kind: "denied" });
+  setAction({ kind: "denied", client });
 }
 
 /** Redirects to sign-in, or through onboarding for a reader with no organization yet. */
@@ -301,6 +384,70 @@ function accessLoadState({
   };
 }
 
+/** The known app (Laze) named on the page instead of the CLI, from a pending or expired code. */
+function clientOf({
+  lookup,
+  requiresProject,
+}: {
+  lookup: DeviceCodeLookupState;
+  requiresProject: boolean;
+}): CliDeviceClient | null {
+  if (lookup.kind === "expired") return lookup.client;
+  return lookup.kind === "ready" && requiresProject ? lookup.client : null;
+}
+
+/** The page heading: a known app connecting a project is named, otherwise the CLI is. */
+function screenHeadingFor({
+  requiresProject,
+  client,
+}: {
+  requiresProject: boolean;
+  client: CliDeviceClient | null;
+}): { title: string; subTitle: string } {
+  if (client === "laze") {
+    return {
+      title: "Connect Laze to LangWatch",
+      subTitle: "Laze will send its agents' traces to the project you pick.",
+    };
+  }
+  if (requiresProject) {
+    return {
+      title: "Connect a project to the CLI",
+      subTitle: "The CLI is requesting a project SDK API key",
+    };
+  }
+  return {
+    title: "Authorize the LangWatch CLI",
+    subTitle: "Signs in this device for AI-tool wrappers and governance commands",
+  };
+}
+
+function primaryActionLabelFor({
+  requiresProject,
+  client,
+}: {
+  requiresProject: boolean;
+  client: CliDeviceClient | null;
+}): string {
+  if (client === "laze") return "Connect project";
+  return requiresProject ? "Send API key" : "Approve";
+}
+
+/** Settles an approval only while the page still shows the code it was sent for. */
+function useSettleForCode({
+  userCode,
+  setAction,
+}: {
+  userCode: string;
+  setAction: (next: ActionState) => void;
+}) {
+  const currentUserCode = useRef(userCode);
+  currentUserCode.current = userCode;
+  return (startedFor: string) => (result: ActionState) => {
+    if (currentUserCode.current === startedFor) setAction(result);
+  };
+}
+
 export default function CliAuthScreen() {
   const host = useApiKeyHost();
   const reading = host.route();
@@ -325,6 +472,7 @@ export default function CliAuthScreen() {
     setConfirmedUserCode(null);
     setAction({ kind: "idle" });
   }, [userCode]);
+  const settleFor = useSettleForCode({ userCode, setAction });
 
   const target = useCliLoginTarget({
     organizations,
@@ -338,15 +486,17 @@ export default function CliAuthScreen() {
   const credentialType: CliCredentialType =
     lookup.kind === "ready" ? lookup.credentialType : "device_session";
   const requiresProject = credentialType === "project_api_key";
+  const client = clientOf({ lookup, requiresProject });
   // `langwatch login --management` asked for management access on the key.
   const requestsManagement = lookup.kind === "ready" && !requiresProject && lookup.management;
+  const { isMultiOrganization, needsAccessPicker } = loginShapeOf({ lookup, requiresProject });
 
   // The user's own role bindings in the picked org: the ceiling the CLI key
   // can never exceed. Drives the scope defaults and which permission rows
   // are available in the customize list.
   const myBindings = apiKeyApi.apiKey.myBindings.useQuery(
     { organizationId: selectedOrgId ?? "" },
-    { enabled: !!selectedOrgId && lookup.kind === "ready" && !requiresProject },
+    { enabled: !!selectedOrgId && needsAccessPicker },
   );
 
   const keyScopes = useCliKeyScopes({
@@ -392,7 +542,7 @@ export default function CliAuthScreen() {
     if (!selectedOrgId || !userCode || isSelectionIncomplete) return;
     if (!isLookupCurrent || confirmedUserCode !== userCode) return;
     setAction({ kind: "submitting" });
-    setAction(
+    settleFor(userCode)(
       await approveDeviceLogin({
         host,
         approval: {
@@ -410,27 +560,29 @@ export default function CliAuthScreen() {
         projectName: requiresProject
           ? offeredProjects.find((p) => p.id === selectedProjectId)?.name
           : undefined,
+        client,
       }),
     );
   };
 
-  const handleDeny = () => denyDeviceLogin({ host, userCode, setAction });
+  const handleMultiOrganizationApprove = async (approval: MultiOrganizationApproval) => {
+    // The approval may only go out for the code the user confirmed.
+    if (!isConfirmedCode({ userCode, isLookupCurrent, confirmedUserCode })) return;
+    setAction({ kind: "submitting" });
+    settleFor(userCode)(await approveMultiOrganizationLogin({ host, userCode, approval }));
+  };
+
+  const handleDeny = () => denyDeviceLogin({ host, userCode, client, setAction });
 
   if (sessionStatus === "loading" || (sessionStatus === "unauthenticated" && userCode)) {
     return <CliAuthContainer title="Authorize the LangWatch CLI" loading />;
   }
 
   const isSubmitting = action.kind === "submitting";
+  const step = approvalStepFor({ isApprovalReady, isCodeConfirmed, isMultiOrganization });
 
   return (
-    <CliAuthContainer
-      title={requiresProject ? "Connect a project to the CLI" : "Authorize the LangWatch CLI"}
-      subTitle={
-        requiresProject
-          ? "The CLI is requesting a project SDK API key"
-          : "Signs in this device for AI-tool wrappers and governance commands"
-      }
-    >
+    <CliAuthContainer {...screenHeadingFor({ requiresProject, client })}>
       <VStack align="stretch" gap={6}>
         <LookupStatus userCode={userCode} lookup={lookup} />
 
@@ -438,6 +590,7 @@ export default function CliAuthScreen() {
           <CodeConfirmation
             userCode={userCode}
             requiresProject={requiresProject}
+            client={client}
             expiryText={expiryTextFor(lookup)}
             isSubmitting={isSubmitting}
             onConfirm={() => setConfirmedUserCode(userCode)}
@@ -445,7 +598,20 @@ export default function CliAuthScreen() {
           />
         )}
 
-        {isApprovalReady && isCodeConfirmed && (
+        {step === "reach" && (
+          <CliMultiOrgApproval
+            organizations={organizations ?? []}
+            currentUserId={currentUserId}
+            preferredOrganizationId={scope.organizationId ?? selectedOrgId}
+            management={requestsManagement}
+            isSubmitting={isSubmitting}
+            errorMessage={action.kind === "error" ? action.message : null}
+            onApprove={(approval) => void handleMultiOrganizationApprove(approval)}
+            denyButton={<DenyButton isSubmitting={isSubmitting} onDeny={() => void handleDeny()} />}
+          />
+        )}
+
+        {step === "access" && (
           <>
             <OrganizationChooser
               organizations={organizations ?? []}
@@ -462,6 +628,7 @@ export default function CliAuthScreen() {
                 selectedProjectId={selectedProjectId}
                 onSelect={target.setSelectedProjectId}
                 isPersonalFallback={target.isPersonalFallback}
+                client={client}
               />
             )}
 
@@ -506,12 +673,12 @@ export default function CliAuthScreen() {
             <Stack direction={{ base: "column", sm: "row" }} gap={3}>
               <Button
                 colorPalette="orange"
-                flex={1}
+                flex={PRIMARY_ACTION_FLEX}
                 onClick={() => void handleApprove()}
                 loading={isSubmitting}
                 disabled={isSelectionIncomplete}
               >
-                {requiresProject ? "Send API key" : "Approve"}
+                {primaryActionLabelFor({ requiresProject, client })}
               </Button>
               <DenyButton isSubmitting={isSubmitting} onDeny={() => void handleDeny()} />
             </Stack>
@@ -523,6 +690,12 @@ export default function CliAuthScreen() {
     </CliAuthContainer>
   );
 }
+
+/**
+ * The primary action takes the spare width only once the actions sit in a row: stacked, a
+ * `flex: 1` sets its height basis to zero and shrinks it below the Deny button.
+ */
+const PRIMARY_ACTION_FLEX = { base: "none", sm: 1 } as const;
 
 function DenyButton({ isSubmitting, onDeny }: { isSubmitting: boolean; onDeny: () => void }) {
   return (
@@ -558,6 +731,13 @@ function LookupStatus({ userCode, lookup }: { userCode: string; lookup: DeviceCo
       </HStack>
     );
   }
+  if (lookup.kind === "expired" && lookup.client === "laze") {
+    return (
+      <StatusCard palette="orange" icon={Clock3} title="Code expired">
+        This code expired. Go back to Laze and press Connect with LangWatch again.
+      </StatusCard>
+    );
+  }
   if (lookup.kind === "expired") {
     return (
       <StatusCard palette="orange" icon={Clock3} title="Code expired">
@@ -579,6 +759,7 @@ function LookupStatus({ userCode, lookup }: { userCode: string; lookup: DeviceCo
 function CodeConfirmation({
   userCode,
   requiresProject,
+  client,
   expiryText,
   isSubmitting,
   onConfirm,
@@ -586,6 +767,7 @@ function CodeConfirmation({
 }: {
   userCode: string;
   requiresProject: boolean;
+  client: CliDeviceClient | null;
   expiryText: string | null;
   isSubmitting: boolean;
   onConfirm: () => void;
@@ -593,11 +775,13 @@ function CodeConfirmation({
 }) {
   return (
     <>
-      <Text textStyle="sm" color="fg.muted" lineHeight="tall">
-        {requiresProject
-          ? "Pick a project, its API key flows back to your terminal automatically, with no copy-paste."
-          : "Approving signs in this device for AI-tool wrappers (Claude, Codex, etc.) and governance commands."}
-      </Text>
+      {client === null && (
+        <Text textStyle="sm" color="fg.muted" lineHeight="tall">
+          {requiresProject
+            ? "Pick a project, its API key flows back to your terminal automatically, with no copy-paste."
+            : "Approving signs in this device for AI-tool wrappers (Claude, Codex, etc.) and governance commands."}
+        </Text>
+      )}
       <Box
         bg="bg.subtle"
         borderWidth="1px"
@@ -614,7 +798,9 @@ function CodeConfirmation({
         {userCode}
       </Box>
       <Text textStyle="xs" color="fg.muted" textAlign="center">
-        Confirm this matches the code shown in your terminal.
+        {client === "laze"
+          ? "Confirm this matches the code shown in Laze."
+          : "Confirm this matches the code shown in your terminal."}
         {expiryText ? (
           <>
             <br />
@@ -623,7 +809,7 @@ function CodeConfirmation({
         ) : null}
       </Text>
       <Stack direction={{ base: "column", sm: "row" }} gap={3}>
-        <Button colorPalette="orange" flex={1} onClick={onConfirm}>
+        <Button colorPalette="orange" flex={PRIMARY_ACTION_FLEX} onClick={onConfirm}>
           Confirm
         </Button>
         <DenyButton isSubmitting={isSubmitting} onDeny={onDeny} />
@@ -674,6 +860,7 @@ function ProjectPicker({
   selectedProjectId,
   onSelect,
   isPersonalFallback,
+  client,
 }: {
   host: ApiKeyHostApi;
   organizationId: string | null;
@@ -683,6 +870,7 @@ function ProjectPicker({
   onSelect: (projectId: string | null) => void;
   /** No shared project exists, so the reader's personal one was preselected. */
   isPersonalFallback: boolean;
+  client: CliDeviceClient | null;
 }) {
   return (
     <Box>
@@ -707,8 +895,9 @@ function ProjectPicker({
       </HStack>
       {offeredProjects.length === 0 ? (
         <StatusCard palette="orange" icon={CircleAlert} title="No projects yet">
-          Create a project in this organization first, then pick it here; the key flows back to your
-          terminal automatically.
+          {client === "laze"
+            ? "Create a project in this organization first, then pick it here."
+            : "Create a project in this organization first, then pick it here; the key flows back to your terminal automatically."}
         </StatusCard>
       ) : (
         <>
@@ -906,6 +1095,13 @@ function ManagementGrantList({ held }: { held: CliKeyManagementPermission[] }) {
 
 /** How the flow ended: approved for a project or a session, or denied. */
 function ActionOutcome({ action }: { action: ActionState }) {
+  if (action.kind === "denied" && action.client === "laze") {
+    return (
+      <StatusCard palette="blue" icon={Info} title="Not connected">
+        Laze was not connected. You can close this tab.
+      </StatusCard>
+    );
+  }
   if (action.kind === "denied") {
     return (
       <StatusCard palette="blue" icon={Info} title="Authorization denied">
@@ -914,6 +1110,14 @@ function ActionOutcome({ action }: { action: ActionState }) {
     );
   }
   if (action.kind !== "success") return null;
+  if (action.client === "laze") {
+    return (
+      <StatusCard palette="green" icon={CheckCircle2} title="Laze is connected">
+        Laze will send its agents' traces to <strong>{action.projectName ?? "your project"}</strong>{" "}
+        ({action.organizationName}). You can close this tab and go back to Laze.
+      </StatusCard>
+    );
+  }
   if (action.credentialType === "project_api_key") {
     return (
       <StatusCard palette="green" icon={CheckCircle2} title="API key approved">
@@ -921,6 +1125,14 @@ function ActionOutcome({ action }: { action: ActionState }) {
         {action.organizationName}) is on its way to your terminal, and the CLI will save it to your{" "}
         <InlineCode>.env</InlineCode>. You can close this tab.
       </StatusCard>
+    );
+  }
+  if (action.reachedNames) {
+    return (
+      <>
+        <MultiOrganizationLoginDone reachedNames={action.reachedNames} />
+        <FirstTraceRedirect organizationId={action.organizationId} />
+      </>
     );
   }
   return (

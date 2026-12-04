@@ -70,6 +70,7 @@ function makeService(
   const grantCalls: Record<string, unknown>[] = [];
   const dependencies = {
     authz: {
+      getStanding: async () => ({ person: true, organization: true }),
       listApiKeyBindings: async ({ apiKeyIds }: { apiKeyIds: string[] }) =>
         existing.grants.map((binding) => ({ ...binding, apiKeyId: apiKeyIds[0] })),
       hasPermission: async () => true,
@@ -342,5 +343,67 @@ describe("given a restricted key with no owner, creator or requesting key", () =
 
     expect(repository.create).not.toHaveBeenCalled();
     expect(grantCalls).toEqual([]);
+  });
+});
+
+describe("given a CLI login key that follows its owner (ADR-212)", () => {
+  const KEY_ID = "key_narrowed_login";
+  const onlyTheKeyRefuses = async ({ principal }: { principal: Principal }) =>
+    principal.type !== "apiKey";
+  const ownerRefuses = async ({ principal }: { principal: Principal }) => principal.type !== "user";
+
+  it("mints past the owner's creation-time ceiling, leaving the cap to each request", async () => {
+    const { service, repository } = makeService(null, ownerRefuses);
+
+    await service.createFollowingOwner({
+      name: "CLI login: box",
+      userId: USER_ID,
+      createdByUserId: USER_ID,
+      organizationId: ORG_ID,
+      permissionMode: "restricted",
+      permissions: ["traces:view"],
+      bindings: [CUSTOM_BINDING],
+    });
+
+    expect(repository.create).toHaveBeenCalled();
+    expect(repository.activate).toHaveBeenCalled();
+  });
+
+  it("refuses a key with no owner to follow", async () => {
+    const { service, repository } = makeService(null);
+
+    expect(
+      await codeOf(() =>
+        service.createFollowingOwner({
+          name: "CLI login: box",
+          userId: null,
+          organizationId: ORG_ID,
+          permissionMode: "restricted",
+          permissions: ["traces:view"],
+          bindings: [CUSTOM_BINDING],
+        }),
+      ),
+    ).toBe("api_key_scope_violation");
+    expect(repository.create).not.toHaveBeenCalled();
+  });
+
+  /** @scenario "A key made through a narrowed login is no wider than the login" */
+  it("refuses an organization-wide key made through a login narrowed to one project", async () => {
+    const { service, repository } = makeService(null, onlyTheKeyRefuses);
+
+    expect(
+      await codeOf(() =>
+        service.create({
+          name: "Wider Than The Login",
+          userId: USER_ID,
+          createdByUserId: USER_ID,
+          callerApiKeyId: KEY_ID,
+          organizationId: ORG_ID,
+          permissionMode: "all",
+          bindings: [ORG_BINDING],
+        }),
+      ),
+    ).toBe("api_key_scope_violation");
+    expect(repository.create).not.toHaveBeenCalled();
   });
 });

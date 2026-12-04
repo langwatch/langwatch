@@ -4,20 +4,15 @@
  */
 
 import type { IntentContext } from "@langwatch/eventing";
-import { insightRunBoardSchema, insightRunMaxInsightsSchema } from "@langwatch/insight-contract";
+import {
+  INSIGHT_DAILY_RUN_MAX_ATTEMPTS,
+  insightRunBoardSchema,
+  insightRunMaxInsightsSchema,
+  insightRunSinceSchema,
+} from "@langwatch/insight-contract";
 import { z } from "zod";
 
 export const INSIGHT_DAILY_RUN_INTENT = "runBoard" as const;
-
-/**
- * Four tries: the held session key spans them, and an unlanded grant fails with `retryAfterMs`,
- * which the outbox honours. Folds have no fixed lag; three 40 s waits give at least 120 s, which
- * covered a proof run's 114 s (langwatch/langwatch#9506). A model call failing for good: no fifth.
- */
-export const INSIGHT_DAILY_RUN_MAX_ATTEMPTS = 4;
-
-/** Longer than a run may wait for Langy, so a slow run is never handed to a second pod. */
-export const INSIGHT_DAILY_RUN_LEASE_MS = 20 * 60_000;
 
 export const runBoardIntentSchema = z.object({
   scheduleId: z.string().min(1),
@@ -27,9 +22,15 @@ export const runBoardIntentSchema = z.object({
   runId: z.string().min(1),
   /** The instant the run is for: its dates and its filings are fixed from it. */
   slot: z.number().int().nonnegative(),
+  /** When the process started the run; absent on a run handed over before runs carried it. */
+  since: insightRunSinceSchema.optional(),
   /** The run this one replaces: it never recorded an outcome, so this run records it first. */
   supersedes: z
-    .object({ runId: z.string().min(1), slot: z.number().int().nonnegative() })
+    .object({
+      runId: z.string().min(1),
+      slot: z.number().int().nonnegative(),
+      since: insightRunSinceSchema.optional(),
+    })
     .optional(),
   /**
    * The scheduled days in a row that ended skipped before this run. Absent on an operator's

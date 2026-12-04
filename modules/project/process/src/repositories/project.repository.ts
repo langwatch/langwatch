@@ -22,13 +22,22 @@ import type {
   UpdateProjectMetadataInput,
   ProjectIdPage,
   ProjectIdPageInput,
+  ProjectLwqlKey,
   ProjectLwqlKeyPage,
+  ProjectLwqlKeysByOrganizationInput,
   ProjectOrganizationPage,
+  ProjectOrganizationRef,
   ProjectPrivateS3Page,
   ProjectUsageCount,
   ProjectKind,
 } from "@langwatch/project-contract";
 import type { Instant } from "@langwatch/time";
+
+/** A project as a slug change reads it: who it is, what it is called and its address. */
+export type ProjectSlugHolder = Readonly<{ id: string; name: string; slug: string }>;
+
+/** How a slug move ended: moved, the project no longer held `from`, or another holds `to`. */
+export type ProjectSlugMove = "moved" | "gone" | "taken";
 
 /** A live project whose legacy `apiKey` still authenticates; never the key itself. */
 export type LiveLegacyKey = Readonly<{
@@ -100,6 +109,10 @@ export interface ProjectRepository {
     kind: InternalProjectKind;
   }): Promise<InternalProject | null>;
   findInternalBySlug(slug: string): Promise<InternalProject | null>;
+  /** The project holding exactly this slug, archived ones included; empty when none does. */
+  findSlugHolders(input: { slug: string }): Promise<ProjectSlugHolder[]>;
+  /** Moves a project from one slug to another, only while it still holds `from`. */
+  replaceSlug(input: { projectId: string; from: string; to: string }): Promise<ProjectSlugMove>;
   findLiveInternalIds(input: { kind: InternalProjectKind }): Promise<string[]>;
   createInternalOrFindWinner(input: {
     id: string;
@@ -114,6 +127,8 @@ export interface ProjectRepository {
 
   findById(id: string): Promise<Project | null>;
   findOrganizationId(projectId: string): Promise<string | undefined>;
+  /** Each project that exists, archived included, with its team's organisation. */
+  findOrganizationIds(input: { projectIds: readonly string[] }): Promise<ProjectOrganizationRef[]>;
   findWithTeam(id: string): Promise<ProjectWithTeam | null>;
   /** `findWithTeam` for many projects in one read; archived and unknown ones are left out. */
   findLiveWithTeamByIds(ids: readonly string[]): Promise<ProjectWithTeam[]>;
@@ -142,6 +157,8 @@ export interface ProjectRepository {
     projectIds?: string[];
     includeGovernance?: boolean;
     hiddenKinds?: ProjectKind[];
+    /** Leaves out personal workspaces of anyone but this user; absent lists them all. */
+    personalWorkspacesOf?: string;
   }): Promise<PaginatedProjects>;
   findAllByTeam(input: {
     organizationId: string;
@@ -218,6 +235,7 @@ export interface ProjectRepository {
   listAllWithOrganization(input?: ProjectIdPageInput): Promise<ProjectOrganizationPage>;
   listAllWithPrivateS3(input?: ProjectIdPageInput): Promise<ProjectPrivateS3Page>;
   listLwqlKeys(input?: ProjectIdPageInput): Promise<ProjectLwqlKeyPage>;
+  findLwqlKeysByOrganization(input: ProjectLwqlKeysByOrganizationInput): Promise<ProjectLwqlKey[]>;
   /** Replaces a live aggregate's validated rule; `ProjectNotFoundError` when none has the id. */
   updateAggregateRule(input: {
     id: string;

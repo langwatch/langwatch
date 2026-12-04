@@ -167,11 +167,14 @@ export class HttpInstantEvalClassifierChannel implements InstantEvalClassifierCh
     for (let attempt = 1; attempt <= MAX_ATTEMPTS; attempt++) {
       const gate = this.breakerAllowsSend();
       if (!gate.isAllowed) {
-        // Held back, not sent: the attempt fails as a 500 would, with the same wait.
-        const held: Attempt = { kind: "retry", waitMs: backoffMs(attempt), isRateLimited: false };
-        const settled = settle({ outcome: held, state, isLastAttempt: attempt === MAX_ATTEMPTS });
-        if (settled.kind === "settled") return { ...settled.judgement, limiterWaitMs };
-        await this.sleep(held.waitMs, signal);
+        const held = await this.holdBack({
+          isAwaitingProbe: gate.isAwaitingProbe,
+          attempt,
+          state,
+          signal,
+        });
+        if (held.judgement) return { ...held.judgement, limiterWaitMs };
+        attempt -= 1 - held.attemptsSpent;
         continue;
       }
       let outcome: Attempt;
@@ -207,10 +210,43 @@ export class HttpInstantEvalClassifierChannel implements InstantEvalClassifierCh
     return { ...instantEvalSkipped("classifier_rate_limited"), limiterWaitMs };
   }
 
-  private breakerAllowsSend(): { isAllowed: boolean; probe: number | null } {
-    const decision = classifierBreakerAllowsSend({ state: this.breaker, now: this.now() });
-    this.breaker = decision.state;
-    return { isAllowed: decision.isAllowed, probe: decision.probe };
+  /**
+   * One held-back turn, not sent. Behind an unanswered probe it is free until the probe is
+   * overdue, and an answer lets the text use every attempt it has left.
+   * Otherwise it fails as a 500 would, with the same wait.
+   */
+  private async holdBack({
+    isAwaitingProbe,
+    attempt,
+    state,
+    signal,
+  }: {
+    isAwaitingProbe: boolean;
+    attempt: number;
+    state: AttemptState;
+    signal: AbortSignal | undefined;
+  }): Promise<{ judgement?: InstantEvalJudgement; attemptsSpent: 0 | 1 }> {
+    const waitMs = backoffMs(attempt);
+    if (!isAwaitingProbe) {
+      const held: Attempt = { kind: "retry", waitMs, isRateLimited: false };
+      const settled = settle({ outcome: held, state, isLastAttempt: attempt === MAX_ATTEMPTS });
+      if (settled.kind === "settled") return { judgement: settled.judgement, attemptsSpent: 1 };
+    }
+    await this.sleep(waitMs, signal);
+    return { attemptsSpent: isAwaitingProbe ? 0 : 1 };
+  }
+
+  private breakerAllowsSend(): {
+    isAllowed: boolean;
+    probe: number | null;
+    isAwaitingProbe: boolean;
+  } {
+    const { state, ...decision } = classifierBreakerAllowsSend({
+      state: this.breaker,
+      now: this.now(),
+    });
+    this.breaker = state;
+    return decision;
   }
 
   private recordSend(health: ClassifierSendHealth, probe: number | null): void {
@@ -269,22 +305,51 @@ export class HttpInstantEvalClassifierChannel implements InstantEvalClassifierCh
     }
 
     if (response.status === 200) {
-      return readAnswer({ response, request, isTruncated });
+      const answer = await readBody({ response, signal });
+      // A cut-off body or a proxy's page is a failed send, worth another try like a dropped socket.
+      if (answer.kind === "unreadable") {
+        return { kind: "retry", waitMs: backoffMs(attempt), isRateLimited: false };
+      }
+      return readAnswer({ body: answer.body, request, isTruncated });
     }
     return classifyFailure({ response, attempt });
   }
 }
 
-async function readAnswer({
+type BodyReading = { kind: "read"; body: unknown } | { kind: "unreadable" };
+
+/** The JSON body, or unreadable when the read fails or the text is not JSON. */
+async function readBody({
   response,
+  signal,
+}: {
+  response: Awaited<ReturnType<typeof undiciFetch>>;
+  signal: AbortSignal | undefined;
+}): Promise<BodyReading> {
+  let text: string;
+  try {
+    text = await response.text();
+  } catch (error) {
+    if (signal?.aborted) throw error;
+    return { kind: "unreadable" };
+  }
+  try {
+    return { kind: "read", body: JSON.parse(text) as unknown };
+  } catch {
+    return { kind: "unreadable" };
+  }
+}
+
+function readAnswer({
+  body,
   request,
   isTruncated,
 }: {
-  response: Awaited<ReturnType<typeof undiciFetch>>;
+  body: unknown;
   request: InstantEvalClassifyRequest;
   isTruncated: boolean;
-}): Promise<Attempt> {
-  const parsed = classifierResponseSchema.safeParse(await response.json());
+}): Attempt {
+  const parsed = classifierResponseSchema.safeParse(body);
   if (!parsed.success) {
     return {
       kind: "permanent",

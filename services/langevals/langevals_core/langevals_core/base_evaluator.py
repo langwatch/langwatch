@@ -18,14 +18,16 @@ from pydantic import BaseModel, ConfigDict, Field
 import litellm
 from tenacity import (
     Retrying,
+    RetryCallState,
     retry_if_not_exception_type,
-    stop_after_attempt,
     wait_random_exponential,
 )
 from tqdm.auto import tqdm as tqdm_auto
 from concurrent.futures import FIRST_COMPLETED, ThreadPoolExecutor, wait
+from langevals_core.egress import EgressDestinationRefusedError
 from langevals_core.litellm_patch import (
     RequestEndpointWithoutKeyError,
+    VertexServiceAccountKeyRequiredError,
     patch_litellm,
 )
 from langevals_core.request_env import bind_request_env, request_env
@@ -208,6 +210,36 @@ class EvaluationResultError(BaseModel):
 DEFAULT_RETRIES = 3
 RETRY_MIN_WAIT_SECONDS = 4
 RETRY_MAX_WAIT_SECONDS = 10
+# A failure this quick (a 429, a refused connection) costs almost none of the
+# deadline, so it earns one more attempt even when the budget bought only one.
+FAST_FAILURE_SECONDS = 10
+# Only a transient provider error earns that extra attempt: a second judge call
+# is billed, and an auth, not-found or answer-parsing failure fails the same way.
+TRANSIENT_PROVIDER_ERRORS = (
+    litellm.RateLimitError,
+    litellm.InternalServerError,
+    litellm.ServiceUnavailableError,
+    litellm.APIConnectionError,
+)
+
+
+def stop_retrying(attempts: int) -> Callable[[RetryCallState], bool]:
+    """Stop after `attempts`, except that one fast transient provider error earns a retry."""
+
+    def should_stop(state: RetryCallState) -> bool:
+        if state.attempt_number < attempts:
+            return False
+        if state.attempt_number >= 2:
+            return True
+        outcome = state.outcome
+        failure = outcome.exception() if outcome is not None else None
+        return (
+            not isinstance(failure, TRANSIENT_PROVIDER_ERRORS)
+            or isinstance(failure, litellm.Timeout)
+            or state.seconds_since_start > FAST_FAILURE_SECONDS
+        )
+
+    return should_stop
 
 
 def evaluation_timed_out_result(
@@ -351,8 +383,15 @@ class BaseEvaluator(BaseModel, Generic[TEntry, TSettings, TResult], ABC):
                 # caller's request timeout, which turns a clear "content policy
                 # violation" into an opaque timeout. Fail fast and return the
                 # real error instead.
-                retry=retry_if_not_exception_type(litellm.BadRequestError),
-                stop=stop_after_attempt(retries),
+                # A refused destination or credential is refused again on every attempt.
+                retry=retry_if_not_exception_type(
+                    (
+                        litellm.BadRequestError,
+                        EgressDestinationRefusedError,
+                        VertexServiceAccountKeyRequiredError,
+                    )
+                ),
+                stop=stop_retrying(retries),
                 wait=wait_random_exponential(
                     multiplier=1,
                     min=RETRY_MIN_WAIT_SECONDS,

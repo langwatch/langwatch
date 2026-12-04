@@ -6,11 +6,14 @@ import { defineProcessModule, type PublishedProcessModule } from "@langwatch/pro
 import { defineMigrationStep } from "@langwatch/upgrade/step";
 
 import { DataRetentionModule } from "./app/data-retention.app.ts";
+import { dataRetentionFactsEventing } from "./eventing/data-retention-facts.pipeline.ts";
 import { dataRetentionSeatPolicyEventing } from "./eventing/data-retention-seat-policy.pipeline.ts";
+import { retentionDriftEventing } from "./eventing/retention-drift.pipeline.ts";
 import { retentionExtensionEventing } from "./eventing/retention-extension.pipeline.ts";
 import { retentionStorageReportEventing } from "./eventing/retention-storage-report.pipeline.ts";
 import { dataRetentionRepositories } from "./repositories/data-retention-repositories.registry.ts";
 import { EventLogKeepForeverService } from "./services/event-log-keep-forever.service.ts";
+import { RetentionDriftCheckTask } from "./tasks/retention-drift-check.task.ts";
 import { RetentionStorageReportTask } from "./tasks/retention-storage-report.task.ts";
 import { dataRetentionTrpcTransport } from "./transport/data-retention.trpc.ts";
 
@@ -23,9 +26,14 @@ export const dataRetentionProcessModule: PublishedProcessModule<
   .withApi(DataRetentionModule)
   .withTransports(dataRetentionTrpcTransport)
   .withEventing(dataRetentionSeatPolicyEventing)
+  .withEventing(dataRetentionFactsEventing)
   .withEventing(retentionExtensionEventing)
   .withEventing(retentionStorageReportEventing)
-  .withTasks(({ app }) => [RetentionStorageReportTask.create({ requests: app })])
+  .withEventing(retentionDriftEventing)
+  .withTasks(({ app }) => [
+    RetentionStorageReportTask.create({ requests: app }),
+    RetentionDriftCheckTask.create({ requests: app }),
+  ])
   .withMigrations(({ repositories }) => [
     defineMigrationStep({
       id: "data-retention:keep-control-plane-events-forever",

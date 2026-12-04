@@ -1,3 +1,4 @@
+import { isQueueStagingClosed } from "@langwatch/group-queue";
 import type {
   CanonicalLogRecord,
   LogApi,
@@ -125,11 +126,20 @@ export class LogRequestCollectionService {
 
       return true;
     } catch (error) {
+      const recordCount = preparation.accepted.length;
+      // The sender retries an unavailable answer against a pod still serving.
+      if (isQueueStagingClosed(error)) {
+        this.logger.warn(
+          { tenantId, recordCount },
+          "Log records refused: shutdown closed queue staging before this request finished",
+        );
+        return false;
+      }
       this.logger.error(
         {
           error,
           tenantId,
-          recordCount: preparation.accepted.length,
+          recordCount,
           recordIds: preparation.accepted.slice(0, 10).map(({ record }) => record.recordId),
         },
         "Failed to enqueue canonical log record batch",
@@ -232,6 +242,7 @@ function makeTraceContribution({
     scopeName: legacyView.scopeName,
     body: legacyView.body,
     attributes: legacyView.attributes,
+    resourceAttributes: legacyView.resourceAttributes,
   }).attributes;
   const liftedAttributes: LogTraceContribution["liftedAttributes"] = {};
   for (const [key, value] of Object.entries(lifted)) {
@@ -254,7 +265,7 @@ function makeTraceContribution({
     liftedAttributes[ORIGIN_ATTR] = origin;
   }
 
-  const { input, output, truncated } = traces.extractLogRecordIO(legacyView);
+  const { input, output, outputDeclared, truncated } = traces.extractLogRecordIO(legacyView);
   if (truncated) {
     liftedAttributes["langwatch.reserved.log_io_truncated"] = true;
   }
@@ -272,6 +283,7 @@ function makeTraceContribution({
     correlationSource,
     input,
     output,
+    ...(outputDeclared ? { outputDeclared } : {}),
     liftedAttributes,
     nonBillable: normalized.resourceAttributes[NON_BILLABLE_ATTR] === "true",
     piiRedactionLevel: record.piiRedactionLevel,

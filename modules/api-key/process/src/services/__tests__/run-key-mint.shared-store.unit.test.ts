@@ -99,6 +99,7 @@ function createServers() {
     if (fold.lags) throw new AuthzGrantNotConfirmedError();
   };
   const authz = createApiFixture<AuthzApi>({
+    getStanding: async () => ({ person: true, organization: true }),
     getScope: vi.fn().mockResolvedValue({
       type: "project",
       id: projectId,
@@ -118,6 +119,7 @@ function createServers() {
     listUserCreatedRoles: vi.fn().mockResolvedValue([]),
   });
   const grants = createApiFixture<AuthzApi>({
+    getStanding: async () => ({ person: true, organization: true }),
     defineRole: vi.fn(confirmed),
     attachBindings: vi.fn(async () => {
       await confirmed();

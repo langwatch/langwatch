@@ -15,6 +15,9 @@ import type { FeatureSetup } from "@langwatch/process";
 import {
   ProjectApi,
   type ProjectApi as ProjectApiContract,
+  revokeLegacyApiKeysForSuspensionInputSchema,
+  type LegacyApiKeysRetired,
+  type RevokeLegacyApiKeysForSuspensionInput,
   type ActiveProjectsByScopes,
   type ActiveProjectsByScopesInput,
   type InternalProject,
@@ -70,6 +73,10 @@ import {
 } from "../services/project-history-listing.service.ts";
 import { ProjectOperationsService } from "../services/project-operations.service.ts";
 import { ProjectRequestService } from "../services/project-request.service.ts";
+import {
+  ProjectReservedSlugService,
+  type ReservedSlugReport,
+} from "../services/project-reserved-slug.service.ts";
 import { ProjectService as ProjectApplicationService } from "../services/project.service.ts";
 import type { ProjectManagementApi } from "../transport/project.rest.ts";
 import type { ProjectBrowserApi, ProjectPermissionScope } from "../transport/project.trpc.ts";
@@ -130,6 +137,7 @@ export class ProjectModule implements ProjectApiContract, ProjectManagementApi, 
   readonly #lifecycle: ProjectCreatedNoticeService;
   readonly #factsBackfill: ProjectFactsBackfillService;
   readonly #historyListing: ProjectHistoryListingService;
+  readonly #reservedSlugs: ProjectReservedSlugService;
   readonly #authorization: AuthzApi;
   readonly #dataPrivacy: DataPrivacyApi;
   readonly #organizations: Pick<OrganizationApi, "isMember" | "getMember">;
@@ -149,6 +157,7 @@ export class ProjectModule implements ProjectApiContract, ProjectManagementApi, 
     lifecycle,
     factsBackfill,
     historyListing,
+    reservedSlugs,
     authorization,
     dataPrivacy,
     organizations,
@@ -161,6 +170,7 @@ export class ProjectModule implements ProjectApiContract, ProjectManagementApi, 
     lifecycle: ProjectCreatedNoticeService;
     factsBackfill: ProjectFactsBackfillService;
     historyListing: ProjectHistoryListingService;
+    reservedSlugs: ProjectReservedSlugService;
     authorization: AuthzApi;
     dataPrivacy: DataPrivacyApi;
     organizations: Pick<OrganizationApi, "isMember" | "getMember">;
@@ -173,6 +183,7 @@ export class ProjectModule implements ProjectApiContract, ProjectManagementApi, 
     this.#lifecycle = lifecycle;
     this.#factsBackfill = factsBackfill;
     this.#historyListing = historyListing;
+    this.#reservedSlugs = reservedSlugs;
     this.#authorization = authorization;
     this.#dataPrivacy = dataPrivacy;
     this.#organizations = organizations;
@@ -218,6 +229,7 @@ export class ProjectModule implements ProjectApiContract, ProjectManagementApi, 
         projects: repositories.projects,
         logger: createLogger("langwatch:project:history-listing"),
       }),
+      reservedSlugs: ProjectReservedSlugService.create({ projects: repositories.projects }),
       authorization: dependencies.authorization,
       dataPrivacy: dependencies.dataPrivacy,
       organizations: dependencies.organizations,
@@ -274,6 +286,14 @@ export class ProjectModule implements ProjectApiContract, ProjectManagementApi, 
   /** The `project:list-personal-owner-and-first-message-facts` step's body, one pass. */
   sendHistoryFacts(input: ProjectHistoryListingRun): Promise<ProjectHistoryListingReport> {
     return this.#historyListing.sendHistory(input);
+  }
+
+  /** The `project:reslug-reserved-dashboards` step's body: moves projects off a reserved slug. */
+  reslugReservedProjects(input: {
+    dryRun: boolean;
+    signal: AbortSignal;
+  }): Promise<ReservedSlugReport> {
+    return this.#reservedSlugs.reslugReserved(input);
   }
 
   /**
@@ -432,6 +452,12 @@ export class ProjectModule implements ProjectApiContract, ProjectManagementApi, 
     return this.#projectService.findOrganizationId(projectId);
   }
 
+  findOrganizationIds(input: {
+    projectIds: readonly string[];
+  }): Promise<projectContractModule.ProjectOrganizationRef[]> {
+    return this.#projectService.findOrganizationIds(input);
+  }
+
   findSummaryById(projectId: string): Promise<{ name: string; slug: string } | null> {
     return this.#projectService.findSummaryById(projectId);
   }
@@ -520,6 +546,12 @@ export class ProjectModule implements ProjectApiContract, ProjectManagementApi, 
     input?: projectContractModule.ProjectIdPageInput,
   ): Promise<projectContractModule.ProjectLwqlKeyPage> {
     return this.#projectService.listLwqlKeys(input);
+  }
+
+  findLwqlKeysByOrganization(
+    input: projectContractModule.ProjectLwqlKeysByOrganizationInput,
+  ): Promise<projectContractModule.ProjectLwqlKey[]> {
+    return this.#projectService.findLwqlKeysByOrganization(input);
   }
 
   findSharedProjectSlugs(input: {
@@ -650,6 +682,14 @@ export class ProjectModule implements ProjectApiContract, ProjectManagementApi, 
 
   findIdByLegacyApiKey(input: Readonly<{ token: string }>): Promise<string | null> {
     return this.#projectService.findIdByLegacyApiKey(input);
+  }
+
+  revokeLegacyApiKeysForSuspension(
+    input: RevokeLegacyApiKeysForSuspensionInput,
+  ): Promise<LegacyApiKeysRetired> {
+    return this.#operations.revokeLegacyApiKeysForSuspension(
+      revokeLegacyApiKeysForSuspensionInputSchema.parse(input),
+    );
   }
 
   markLegacyApiKeyUsed(input: Readonly<{ projectId: string }>): Promise<void> {

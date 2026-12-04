@@ -58,6 +58,7 @@ async function appOver() {
     channels: MemoryApiKeyChannels.create(),
     dependencies: {
       authorization: createApiFixture<AuthzApi>({
+        getStanding: async () => ({ person: true, organization: true }),
         hasPermission: vi.fn(async () => true),
         listUserBindings: vi.fn(async ({ userId }: { userId: string }) =>
           userId === ADA.id

@@ -175,13 +175,13 @@ export class ModelProviderExecutionService {
       return;
     }
 
-    // The service account JSON is stored under the registry's apiKey,
-    // GOOGLE_APPLICATION_CREDENTIALS, not a Vertex-specific key.
+    // Only the row's own service account is sent. With none, the "invalid" sentinel makes the
+    // gateway refuse the call instead of signing in with the deployment's Google login.
     const definition = this.options.catalog.pickExecutionDefinition({
       provider: provider.provider,
     });
     parameters.vertex_credentials =
-      (definition ? this.executionValue(provider, definition.apiKey) : null) ?? "invalid";
+      (definition ? this.storedExecutionValue(provider, definition.apiKey) : null) ?? "invalid";
     parameters.vertex_project = this.executionValue(provider, "VERTEXAI_PROJECT") ?? "invalid";
     parameters.vertex_location = this.executionValue(provider, "VERTEXAI_LOCATION") ?? "invalid";
   }

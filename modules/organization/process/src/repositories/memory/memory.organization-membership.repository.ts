@@ -19,6 +19,7 @@ import {
   type User,
   type OrganizationAdmission,
   auditImpersonationMetadataSchema,
+  auditTargetNameMetadataSchema,
   ORGANIZATION_KIND,
   PricingModel,
 } from "@langwatch/organization-contract";
@@ -26,6 +27,7 @@ import { nowInstant, Temporal, type Instant } from "@langwatch/time";
 
 import type { DeveloperAdmissionVia } from "../../rules/admission-audit.rules.ts";
 import { auditOriginOf } from "../../rules/audit-origin.rules.ts";
+import { extractAuditStaffAccess } from "../../rules/audit-staff-access.rules.ts";
 import { isCustomRole } from "../../rules/custom-role-naming.rules.ts";
 import {
   isActiveAdmin,
@@ -55,6 +57,7 @@ import type {
   UnfinishedSeatAdmission,
   WaitingMember,
 } from "../organization-membership.repository.ts";
+import { RoleVersionMovedError } from "../organization-membership.repository.ts";
 import type { SeatHold, SeatTransition } from "../seat-hold.repository.ts";
 import { MemoryOrganizationSeatRepository } from "./memory.organization-seat.repository.ts";
 import {
@@ -501,6 +504,20 @@ export class MemoryOrganizationMembershipRepository implements OrganizationMembe
       .map((row) => row.teamId);
   }
 
+  async getRoleVersion(params: { organizationId: string; userId: string }): Promise<number> {
+    const row = this.membershipRow(params);
+    if (!row) throw new MemberNotFoundError(params.userId);
+    return row.roleVersion ?? 0;
+  }
+
+  async isRoleChangeApplied(params: {
+    organizationId: string;
+    userId: string;
+    changeId: string;
+  }): Promise<boolean> {
+    return this.membershipRow(params)?.lastRoleChangeId === params.changeId;
+  }
+
   async getMembership(params: {
     organizationId: string;
     userId: string;
@@ -621,6 +638,7 @@ export class MemoryOrganizationMembershipRepository implements OrganizationMembe
         seatPendingSince: row.seatPendingSince ?? null,
         email: user?.email ?? null,
         name: user?.name ?? null,
+        billingOnly: row.billingOnly ?? false,
       },
     ];
   }
@@ -809,9 +827,12 @@ export class MemoryOrganizationMembershipRepository implements OrganizationMembe
     const row = this.membershipRow(input);
     if (!row || row.disabledAt === null || row.seatPendingSince == null) return false;
     row.role = OrganizationUserRole.MEMBER;
+    row.billingOnly = false;
     row.disabledAt = null;
     row.seatPendingSince = null;
     row.pendingSsoGrantId = input.pendingAdmissionId;
+    row.roleVersion = (row.roleVersion ?? 0) + 1;
+    row.lastRoleChangeId = null;
     this.applySeatTransition({ row, seat: input.seat });
     row.updatedAt = nowInstant();
     return true;
@@ -917,6 +938,10 @@ export class MemoryOrganizationMembershipRepository implements OrganizationMembe
     if (!row) throw new MemberNotFoundError(userId);
     // As the ledger does: a role's grants land only on a live membership.
     if (row.disabledAt) throw new BindingMissingError();
+    const roleVersion = row.roleVersion ?? 0;
+    if (input.expectedRoleVersion !== undefined && input.expectedRoleVersion !== roleVersion) {
+      throw new RoleVersionMovedError(userId, row.lastRoleChangeId ?? null);
+    }
 
     if (isAdminDemotion({ currentRole: row.role, role })) {
       if (
@@ -929,6 +954,9 @@ export class MemoryOrganizationMembershipRepository implements OrganizationMembe
     }
     this.assertCustomRolesAssignable({ organizationId, updates: effectiveTeamRoleUpdates });
     row.role = role;
+    row.billingOnly = false;
+    row.roleVersion = roleVersion + 1;
+    row.lastRoleChangeId = input.roleChangeId ?? null;
     row.updatedAt = nowInstant();
     this.applySeatTransition({ row, seat: input.seat });
     this.applyDeveloperSeat({ organizationId, userId, role });
@@ -1028,10 +1056,12 @@ export class MemoryOrganizationMembershipRepository implements OrganizationMembe
       source: isGateway ? "gateway" : "platform",
       targetKind: row.targetKind,
       targetId: row.targetId,
+      targetName: auditTargetNameMetadataSchema.safeParse(row.metadata).data?.targetName ?? null,
       before: row.before,
       after: row.after,
       actorUserId,
       actorUser: actor ? { id: actor.id, name: actor.name, email: actor.email } : null,
+      staffAccess: extractAuditStaffAccess({ action: row.action, metadata: row.metadata }) ?? null,
       ...auditOriginOf({
         metadata: row.metadata,
         action: row.action,
@@ -1061,12 +1091,14 @@ export class MemoryOrganizationMembershipRepository implements OrganizationMembe
     disabledAt: Instant | null;
     createdAt: Instant;
     updatedAt: Instant;
+    billingOnly?: boolean;
   }): OrganizationMemberSummary {
     const user = this.userRow(row.userId);
     return {
       userId: row.userId,
       organizationId: row.organizationId,
       role: row.role,
+      ...(row.billingOnly ? { billingOnly: true } : {}),
       disabledAt: row.disabledAt,
       createdAt: row.createdAt,
       updatedAt: row.updatedAt,
@@ -1082,6 +1114,7 @@ export class MemoryOrganizationMembershipRepository implements OrganizationMembe
     seatPendingSince?: Instant | null;
     createdAt: Instant;
     updatedAt: Instant;
+    billingOnly?: boolean;
   }): OrganizationMemberWithUser {
     const user = toUser(this.userRow(row.userId));
     const teamMemberships = this.memory.teamUsers
@@ -1112,6 +1145,7 @@ export class MemoryOrganizationMembershipRepository implements OrganizationMembe
       createdAt: row.createdAt,
       updatedAt: row.updatedAt,
       departmentId: null,
+      ...(row.billingOnly ? { billingOnly: true } : {}),
       user: { ...user, teamMemberships },
     };
   }

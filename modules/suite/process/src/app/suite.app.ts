@@ -29,6 +29,7 @@ import {
   type EvaluatorAttachment,
   type ScenarioApi as ScenarioApiType,
   type RunActor,
+  type RunTargetDeclarations,
   type ScenarioActor,
   type ScenarioCaller,
   type ScenarioRunConfig,
@@ -76,6 +77,7 @@ import {
   buildSuiteRunProcessingPipeline,
   type SuiteRunProcessingPipeline,
 } from "../eventing/suite-run-processing.pipeline.ts";
+import { SuiteTemplateService } from "../features/suite-templates/services/suite-template.service.ts";
 import type { SuiteRepositories } from "../repositories/suite.repositories.ts";
 import { suitePlatformUrl } from "../rules/suite-platform-url.rules.ts";
 import { AgentOwnerNamesService } from "../services/agent-owner-names.service.ts";
@@ -95,7 +97,6 @@ import {
   type SuiteRunModelsResolver,
 } from "../services/suite-run-models.service.ts";
 import { SuiteRunScenarioFactsService } from "../services/suite-run-scenario-facts.service.ts";
-import { SuiteTemplateService } from "../services/suite-template.service.ts";
 import { SuiteService } from "../services/suite.service.ts";
 
 /**
@@ -233,7 +234,10 @@ export class SuiteModule implements SuiteApi {
    */
   private static infrastructureOver(input: {
     agents: Pick<AgentApiType, "getPresence">;
-    scenarios: Pick<ScenarioApiType, "resolveRunParametersForScenarios" | "queueSimulationRun">;
+    scenarios: Pick<
+      ScenarioApiType,
+      "assertSimulationRunAllowed" | "resolveRunParametersForScenarios" | "queueSimulationRun"
+    >;
     commands: SuiteRunCommands;
     resolveRunModels?: SuiteRunModelsResolver;
     resolveRunEvaluators?: SuiteRunEvaluatorsResolver;
@@ -656,6 +660,8 @@ const EXECUTION_FIELD_REFUSALS = {
   repeatCount: "A test suite has no repeat count; it travels with each run",
   simulatorModel: "A test suite has no simulator model; it travels with each run",
   judgeModel: "A test suite has no judge model; it travels with each run",
+  traceQuietPeriodMs: "A test suite has no trace quiet period; it travels with each run",
+  traceWaitTimeoutMs: "A test suite has no trace wait; it travels with each run",
 } as const;
 
 function refuseExecutionSettings(input: UpdateSuiteCommand): void {
@@ -685,6 +691,8 @@ export interface SuiteExecution {
     scenarioVersions: Map<string, number>;
     scenarioConfigs: ScenarioRunConfig[];
     activeTargets: SuiteTarget[];
+    /** What each target's own agent declares, by reference id; absent declares none. */
+    targetDeclarations?: ReadonlyMap<string, RunTargetDeclarations>;
     repeatCount: number;
     skippedArchived: SuiteRunResult["skippedArchived"];
     idempotencyKey: string;
@@ -698,10 +706,14 @@ export interface SuiteExecution {
      */
     simulatorModel?: string | null;
     judgeModel?: string | null;
+    /** The plan's judge trace wait in ms, stamped on every run; it wins over the scenario's. */
+    traceQuietPeriodMs?: number | null;
+    traceWaitTimeoutMs?: number | null;
   }): Promise<SuiteRunResult>;
 }
 
-/** The suite run's own start command; each scenario run is queued by the scenario owner. */
+/** The suite run's start command, and the item close for a run the cap refused to queue. */
 export interface SuiteRunCommands {
   startSuiteRun(data: StartSuiteRunCommandData): Promise<void>;
+  completeSuiteRunItem(data: CompleteSuiteRunItemCommandData): Promise<void>;
 }

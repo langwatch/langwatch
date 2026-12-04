@@ -18,6 +18,7 @@ import (
 	"net/http"
 	"os"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -248,6 +249,10 @@ func (s *Server) readProviderBody(pc *providerCall, r *http.Request) (map[string
 		pc.fail(status, fmt.Sprintf("llmsim forced a %d for model %q", status, pc.rec.Model))
 		return nil, false
 	}
+	if slices.Contains(s.settings().RetiredModels, pc.rec.Model) {
+		pc.fail(http.StatusNotFound, endOfLifeMessage)
+		return nil, false
+	}
 	return body, true
 }
 
@@ -295,6 +300,10 @@ func (s *Server) routeProvider(pc *providerCall, r *http.Request, body map[strin
 		s.writeOpenAI(w, req, rep)
 	}
 }
+
+// endOfLifeMessage is Bedrock's own answer for a model id AWS retired.
+const endOfLifeMessage = "This model version has reached the end of its life. " +
+	"Please refer to the AWS documentation for more details."
 
 var errorInModel = regexp.MustCompile(`error-([45]\d\d)`)
 

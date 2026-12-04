@@ -10,9 +10,20 @@ import type {
   MintDocsSessionKeyInput,
   RevokeDocsSessionKeysInput,
 } from "./api-key.docs-session.ts";
+import type { ApiKeyFacts, ApiKeyFactsInput } from "./api-key.facts.ts";
 import type { ApiKeyListEntry, NamedApiKeyBinding } from "./api-key.list.ts";
 import type { CliSessionRevocationCause } from "./api-key.revocation-cause.ts";
 import type { MintAgentSandboxKeyInput, MintRunKeyInput } from "./api-key.run-key.ts";
+import type {
+  MintStaffAccessKeyInput,
+  RevokeStaffAccessKeyInput,
+  StaffAccessKeyMinted,
+} from "./api-key.staff-access.ts";
+import type {
+  RevokeForSuspensionInput,
+  RevokeLegacyProjectKeysInput,
+  SuspensionKeysRevoked,
+} from "./api-key.suspension.ts";
 import type {
   ApiKeyTokenResolutionInput,
   OrganizationApiKeyResolution,
@@ -131,6 +142,17 @@ export type CreateHeldApiKeyInput = {
   key: CreateApiKeyInput & { expiresAt: NonNullable<CreateApiKeyInput["expiresAt"]> };
 };
 
+/** `ApiKeyApi.revokeSystemManagedKey`: a platform-minted key, named with its organization. */
+const revokeSystemManagedKeyInputSchemaDefinition = z
+  .object({ apiKeyId: z.string().min(1), organizationId: z.string().min(1) })
+  .strict();
+export interface RevokeSystemManagedKeyInputSchema extends Named<
+  typeof revokeSystemManagedKeyInputSchemaDefinition
+> {}
+export const revokeSystemManagedKeyInputSchema: RevokeSystemManagedKeyInputSchema =
+  revokeSystemManagedKeyInputSchemaDefinition;
+export type RevokeSystemManagedKeyInput = z.infer<typeof revokeSystemManagedKeyInputSchema>;
+
 export interface ApiKeyApi {
   create(input: CreateApiKeyInput): Promise<{ token: string; apiKey: ApiKey }>;
   /**
@@ -174,6 +196,28 @@ export interface ApiKeyApi {
    * Idempotent, and silent about any key that is not a live docs session key.
    */
   revokeDocsSessionKeys(input: RevokeDocsSessionKeysInput): Promise<DocsSessionRevoked>;
+  /**
+   * An approved staff agent's key (ADR-202): ownerless, system-managed, restricted to the staff
+   * bags at organization scope, expiring within the hour. Refuses any other permission.
+   */
+  mintStaffAccessKey(input: MintStaffAccessKeyInput): Promise<StaffAccessKeyMinted>;
+  /** Revokes a staff access key and forgets its cached answer. Idempotent; silent on other keys. */
+  revokeStaffAccessKey(input: RevokeStaffAccessKeyInput): Promise<void>;
+  /**
+   * Revokes a key the platform minted for itself (a Langy session key) and releases its grants.
+   * Answers false for a key already revoked, unknown or not system-managed.
+   */
+  revokeSystemManagedKey(input: RevokeSystemManagedKeyInput): Promise<boolean>;
+  /**
+   * Suspension (ADR-209): revokes the person's live keys in every organization and every live
+   * key of the organizations named, cause `suspended`, forgetting each cached answer. Idempotent.
+   */
+  revokeForSuspension(input: RevokeForSuspensionInput): Promise<SuspensionKeysRevoked>;
+  /**
+   * Retires the legacy key of each of these projects and forgets its held answer, so it is
+   * refused at once (ADR-209). Answers how many it retired; a rerun answers 0.
+   */
+  revokeLegacyProjectKeys(input: RevokeLegacyProjectKeysInput): Promise<SuspensionKeysRevoked>;
   /** Resolves organization-only credentials while keeping refusal classes apart. */
   resolveOrganizationToken(
     input: OrganizationApiKeyResolutionInput,
@@ -182,6 +226,11 @@ export interface ApiKeyApi {
   markUsed(input: ApiKeyIdInput): void;
   list(input: ApiKeyListInput): Promise<ApiKey[]>;
   listAll(input: ApiKeyListAllInput): Promise<ApiKey[]>;
+  /**
+   * Every key of the organization, system, revoked and staff keys included, as ids, kinds, reach
+   * and times only (ADR-202 ops functions). Live keys first, capped at `API_KEY_FACTS_LIMIT`.
+   */
+  findKeyFactsForOrganization(input: ApiKeyFactsInput): Promise<ApiKeyFacts[]>;
   /**
    * The keys a credential may list: a member's own, or every key in the
    * organization for a service key that holds `organization:manage`.
@@ -240,6 +289,11 @@ export interface ApiKeyApi {
     sessionStartedAtMs?: number;
     maxSessionDurationDays?: number;
     refreshWindowMs?: number;
+    /**
+     * The person's live grants cap the key on every request instead of at mint, so a
+     * whole-organization login key follows their access as it changes (ADR-212).
+     */
+    followsOwner?: boolean;
   }): Promise<{ token: string; apiKeyId: string; scope: CliKeyScopeSummary }>;
   revokeCliLoginKeysForDevice(input: {
     userId: string;

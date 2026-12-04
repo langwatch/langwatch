@@ -94,6 +94,11 @@ export type ModelProviderEditorValue = {
    * expression sources. Null or absent means the provider's registry default applies.
    */
   langySkipPermissionsModels?: string[] | null;
+  /**
+   * The bare model ids the provider's own model list answered with, or null when it was not
+   * asked or did not answer. A picker then offers only catalogue ids this list carries.
+   */
+  servedModels?: string[] | null;
   // Nullable like every other stored column on this row: the wire always
   // carries the key, and null is "no health check has recorded a verdict".
   healthStatus?: "UNKNOWN" | "HEALTHY" | "DEGRADED" | "CIRCUIT_OPEN" | null;
@@ -378,7 +383,9 @@ export const modelProviders = {
     langySkipPermissionsModels: NO_SKIP_PERMISSIONS_MODELS,
     apiKey: "GOOGLE_APPLICATION_CREDENTIALS",
     keysSchema: z.object({
-      GOOGLE_APPLICATION_CREDENTIALS: z.string().min(1).refine(isValidJson),
+      GOOGLE_APPLICATION_CREDENTIALS: z.string().min(1).refine(isServiceAccountKey, {
+        message: 'Paste the service account key JSON from Google Cloud ("type": "service_account")',
+      }),
       VERTEXAI_PROJECT: z.string().min(1),
       VERTEXAI_LOCATION: z.string().min(1),
     }),
@@ -559,10 +566,19 @@ export function lookUpMappedDeployment({
   return deployment ? { kind: "mapped", deployment } : { kind: "unmapped" };
 }
 
-function isValidJson(value: string): boolean {
+/** A Google Cloud service account key, not an OAuth client file; `token_uri` is optional. */
+const serviceAccountKeySchema = z.object({
+  type: z.literal("service_account"),
+  token_uri: z
+    .enum(["https://oauth2.googleapis.com/token", "https://accounts.google.com/o/oauth2/token"])
+    .optional(),
+  installed: z.never().optional(),
+  web: z.never().optional(),
+});
+
+function isServiceAccountKey(value: string): boolean {
   try {
-    JSON.parse(value);
-    return true;
+    return serviceAccountKeySchema.validate(JSON.parse(value));
   } catch {
     return false;
   }

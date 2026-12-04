@@ -31,8 +31,11 @@ import {
   type UpdateProjectMetadataInput,
   type ProjectIdPage,
   type ProjectIdPageInput,
+  type ProjectLwqlKey,
   type ProjectLwqlKeyPage,
+  type ProjectLwqlKeysByOrganizationInput,
   type ProjectOrganizationPage,
+  type ProjectOrganizationRef,
   type ProjectPrivateS3Page,
   type ProjectUsageCount,
   type ProjectKind,
@@ -44,6 +47,8 @@ import type {
   LiveLegacyKey,
   ProjectBackfillEntry,
   ProjectRepository,
+  ProjectSlugHolder,
+  ProjectSlugMove,
   ProjectWithOrgAdmin,
   TouchCodingAgentActivityInput,
 } from "../project.repository.ts";
@@ -142,6 +147,25 @@ export class MemoryProjectRepository implements ProjectRepository {
       .map((row) => row.id);
   }
 
+  async findSlugHolders({ slug }: { slug: string }): Promise<ProjectSlugHolder[]> {
+    return this.#database
+      .projects()
+      .filter((row) => row.slug === slug)
+      .map(({ id, name, slug: held }) => ({ id, name, slug: held }));
+  }
+
+  async replaceSlug(input: {
+    projectId: string;
+    from: string;
+    to: string;
+  }): Promise<ProjectSlugMove> {
+    const project = this.#database.findProject(input.projectId);
+    if (!project || project.slug !== input.from) return "gone";
+    if (this.#database.projects().some((row) => row.slug === input.to)) return "taken";
+    this.#database.putProject({ ...project, slug: input.to });
+    return "moved";
+  }
+
   async findInternalBySlug(slug: string): Promise<InternalProject | null> {
     const project = this.#database.projects().find((row) => row.slug === slug);
     if (!project || !internalProjectKindSchema.validate(project.kind)) return null;
@@ -193,6 +217,18 @@ export class MemoryProjectRepository implements ProjectRepository {
     const project = this.#database.findProject(projectId);
 
     return project ? this.#database.findTeam(project.teamId)?.organizationId : undefined;
+  }
+
+  async findOrganizationIds({
+    projectIds,
+  }: {
+    projectIds: readonly string[];
+  }): Promise<ProjectOrganizationRef[]> {
+    return [...new Set(projectIds)].flatMap((id) => {
+      const project = this.#database.findProject(id);
+      const organizationId = project && this.#database.findTeam(project.teamId)?.organizationId;
+      return organizationId === undefined ? [] : [{ id, organizationId }];
+    });
   }
 
   async findWithTeam(id: string): Promise<ProjectWithTeam | null> {
@@ -334,6 +370,7 @@ export class MemoryProjectRepository implements ProjectRepository {
     projectIds?: string[];
     includeGovernance?: boolean;
     hiddenKinds?: ProjectKind[];
+    personalWorkspacesOf?: string;
   }): Promise<PaginatedProjects> {
     const matching = this.#database
       .projects()
@@ -343,7 +380,10 @@ export class MemoryProjectRepository implements ProjectRepository {
           (input.includeGovernance === true || project.kind !== PROJECT_KIND.INTERNAL_GOVERNANCE) &&
           !input.hiddenKinds?.some((kind) => kind === project.kind) &&
           this.#database.isInOrganization(project, input.organizationId) &&
-          (!input.projectIds || input.projectIds.includes(project.id)),
+          (!input.projectIds || input.projectIds.includes(project.id)) &&
+          (!input.personalWorkspacesOf ||
+            !project.isPersonal ||
+            project.ownerUserId === input.personalWorkspacesOf),
       )
       .toSorted(newestFirst);
     const from = (input.page - 1) * input.limit;
@@ -464,6 +504,24 @@ export class MemoryProjectRepository implements ProjectRepository {
     if (limit === undefined || projects.length <= limit) return { projects, next: null };
     const page = projects.slice(0, limit);
     return { projects: page, next: page[page.length - 1]?.id ?? null };
+  }
+
+  async findLwqlKeysByOrganization({
+    organizationId,
+    afterId,
+    limit,
+  }: ProjectLwqlKeysByOrganizationInput): Promise<ProjectLwqlKey[]> {
+    return this.#database
+      .projects()
+      .filter(
+        (project) =>
+          project.archivedAt === null &&
+          (afterId === undefined || project.id > afterId) &&
+          this.#database.isInOrganization(project, organizationId),
+      )
+      .toSorted((left, right) => (left.id < right.id ? -1 : 1))
+      .slice(0, limit)
+      .map((project) => ({ id: project.id, lwqlKey: project.lwqlKey }));
   }
 
   async countWithTraces({ organizationId }: { organizationId: string }): Promise<number> {

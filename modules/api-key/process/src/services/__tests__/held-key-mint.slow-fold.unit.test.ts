@@ -126,7 +126,10 @@ function createFixture(foldMs: number) {
   const apiKeys = ApiKeyService.create({
     repository,
     answers: MemoryApiKeyAnswerCacheRepository.create(),
-    authz: createApiFixture<AuthzApi>({ listApiKeyBindings: async () => [] }),
+    authz: createApiFixture<AuthzApi>({
+      listApiKeyBindings: async () => [],
+      getStanding: async () => ({ person: true, organization: true }),
+    }),
     grants: createApiFixture<AuthzApi>(ledger.grants),
     organizations: createApiFixture<OrganizationApi>({}),
     projects: createApiFixture<ProjectApi>({}),

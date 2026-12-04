@@ -1,0 +1,57 @@
+---
+title: Dashboards on your own ClickHouse (hybrid install)
+description: "Run dashboards on your own ClickHouse in a hybrid install, set up together with the LangWatch team"
+---
+
+In a [hybrid setup](/hybrid-setup/overview), dashboards can query your own
+ClickHouse through a read-only reader. The reader sees only your projects' rows,
+and the LangWatch team sets it up with you.
+
+## What do I need to provide
+
+- ClickHouse 26.8 or later. See [External ClickHouse](/self-hosting/deployment/kubernetes-helm#external-clickhouse).
+- Query masking rules on every server, so the tenant key is never written to the
+  server log, `system.text_log` or `system.query_log`. Use the rules in the
+  LangWatchQL note of the [Kubernetes guide](/self-hosting/deployment/kubernetes-helm#1-provide-the-secrets).
+- More than one host? The LangWatch database must use the `Replicated` database
+  engine.
+
+## How do I enable dashboards on my ClickHouse
+
+Contact the LangWatch team at [support@langwatch.ai](mailto:support@langwatch.ai).
+LangWatch sets up the reader with you and checks with you that dashboards work.
+
+If the reader is not set up, dashboards show an error. Contact the LangWatch team.
+
+## How does the key map reach my ClickHouse
+
+The key map, `lwql_project_keys`, lists which projects a caller's key may read,
+and the reader's row policy filters every table through it.
+
+LangWatch can write your organisation's key rows to your ClickHouse over the
+existing link, adding the rows it lacks when projects change and every five
+minutes. While a project a run names has no row yet, LangWatch refuses that run
+instead of returning empty results.
+
+LangWatch only adds rows: an archived or removed project's row stays in the map.
+Which projects a caller may read is checked in LangWatch's PostgreSQL on every
+request, so a revoked key or an archived project stops at once, whatever the map
+holds.
+
+Data LangWatch holds only in PostgreSQL, such as feedback, is not on your
+server, so LangWatch refuses a run on such a dataset with
+`lwql_dataset_not_on_server`.
+
+The operator of the LangWatch deployment sets
+`LWQL_PRIVATE_KEY_MAP__<label>__<organizationId>=pushed` only after every process
+runs a release that reads it. Before deploying an older release, the operator
+unsets it and removes the organisation's
+`LWQL_PRIVATE_READER_PASSWORD__<label>__<organizationId>` variable. The older
+release then cannot sign in, so dashboards refuse instead of showing empty.
+
+<Note>
+Only the LangWatch reader is isolated by tenant. Any other ClickHouse user you
+grant the LangWatch database reads every tenant's rows.
+
+**Also check:** [ClickHouse access](/self-hosting/configuration/clickhouse-access) to give people and tools their own logins.
+</Note>

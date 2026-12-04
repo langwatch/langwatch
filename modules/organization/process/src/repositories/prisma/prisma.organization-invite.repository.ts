@@ -200,13 +200,16 @@ export class PrismaOrganizationInviteRepository extends OrganizationInviteReposi
     return teams.map((team) => team.id);
   }
 
-  findCustomRolePermissions({
+  async findCustomRolePermissions({
     organizationId,
+    customRoleIds,
   }: {
     organizationId: string;
+    customRoleIds: string[];
   }): Promise<{ id: string; permissions: unknown }[]> {
+    if (customRoleIds.length === 0) return [];
     return this.prisma.customRole.findMany({
-      where: { organizationId },
+      where: { organizationId, id: { in: customRoleIds } },
       select: { id: true, permissions: true },
     });
   }
@@ -262,6 +265,7 @@ export class PrismaOrganizationInviteRepository extends OrganizationInviteReposi
           role: input.role,
           status: "PENDING",
           requestedBy: input.requestedBy ?? null,
+          billingOnly: input.billingOnly ?? false,
         },
       });
       await this.outbox.seatChanges.newInvitation({
@@ -313,6 +317,19 @@ export class PrismaOrganizationInviteRepository extends OrganizationInviteReposi
       ...inviteFromRecord(invite),
       requestedByUser,
     }));
+  }
+
+  async findAllInvites({
+    organizationId,
+  }: {
+    organizationId: string;
+  }): Promise<OrganizationInvite[]> {
+    const invites = await this.prisma.organizationInvite.findMany({
+      where: { organizationId },
+      orderBy: [{ createdAt: "desc" }, { id: "asc" }],
+    });
+
+    return invites.map((invite) => inviteFromRecord(invite));
   }
 
   /**
@@ -615,6 +632,7 @@ export class PrismaOrganizationInviteRepository extends OrganizationInviteReposi
     organizationId: string;
     role: OrganizationUserRole;
     admission?: { inviteId: string; actorUserId: string | null };
+    billingOnly?: boolean;
   }): Promise<void> {
     if (!this.root) return this.admit({ client: this.prisma, ...input });
     await this.root.$transaction((client) => this.admit({ client, ...input }));
@@ -627,12 +645,14 @@ export class PrismaOrganizationInviteRepository extends OrganizationInviteReposi
     organizationId,
     role,
     admission,
+    billingOnly = false,
   }: {
     client: Prisma.TransactionClient;
     userId: string;
     organizationId: string;
     role: OrganizationUserRole;
     admission?: { inviteId: string; actorUserId: string | null };
+    billingOnly?: boolean;
   }): Promise<void> {
     const { count } = await this.outbox.seatChanges.movingMember({
       transaction: client,
@@ -642,7 +662,7 @@ export class PrismaOrganizationInviteRepository extends OrganizationInviteReposi
       actorUserId: admission?.actorUserId ?? null,
       write: () =>
         client.organizationUser.createMany({
-          data: [{ userId, organizationId, role }],
+          data: [{ userId, organizationId, role, billingOnly }],
           skipDuplicates: true,
         }),
     });

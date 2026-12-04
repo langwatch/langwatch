@@ -153,6 +153,8 @@ function refreshWorld() {
     hasActiveMembership: () => Promise.resolve(state.activeMembership),
     findActiveMemberRole: () => Promise.resolve(state.activeMembership ? "ADMIN" : null),
     getLiveProject: () => Promise.reject(new ProjectNotFoundError()),
+    listActiveOrganizationIds: () => Promise.resolve([]),
+    findLiveProjectAnywhere: () => Promise.resolve(null),
     getLiveProjectByRef: () => Promise.reject(new ProjectNotFoundError()),
   };
   const apiKeys = createApiFixture<ApiKeyApi>({
@@ -185,6 +187,7 @@ function refreshWorld() {
     canViewProject: () => Promise.resolve(false),
     featureFlags: () =>
       createApiFixture<FeatureFlagApi>({ isEnabled: () => Promise.resolve(true) }),
+    audit: () => Promise.resolve(),
     publicBaseUrl: () => "https://app.test",
   };
   const flow = CliDeviceFlowService.create({ collaborators });

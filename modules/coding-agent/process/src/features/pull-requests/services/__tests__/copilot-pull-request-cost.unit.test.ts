@@ -15,6 +15,8 @@ import {
   TestMetricSeries,
   createTestProjects,
   TestSessions,
+  cumulativeMetricsFixture,
+  storedTracesFixture,
   TestTraceSessions,
   branchSession,
   pullRequest,
@@ -123,6 +125,8 @@ function serviceWith({ sessions, events }: { sessions: TestSessions; events?: Te
   return CodingAgentFeatureService.create({
     sessions,
     traceSessions: new TestTraceSessions(),
+    cumulativeMetrics: cumulativeMetricsFixture(),
+    storedTraces: storedTracesFixture(),
     metricSeries: new TestMetricSeries(),
     sessionEvents: events ?? new TestEvents(),
     github,

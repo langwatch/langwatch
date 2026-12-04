@@ -37,6 +37,7 @@ import {
   type GatewayBucketSpendInput,
   type GatewayBucketSpendResult,
   type GatewayChangeFeed,
+  type GatewayChangeWait,
   type GatewayCodexRefreshInput,
   type GatewayInternalCodexRefreshResult,
   type GatewayGuardrailCheckInput,
@@ -82,6 +83,12 @@ import {
   parseVirtualKeyConfig,
   type ArchiveGatewayBudgetInput,
   type ArchiveGatewayCacheRuleInput,
+  type CreateGatewayA2aTargetInput,
+  type GatewayA2aTargetDto,
+  type SetGatewayA2aTargetBlockedInput,
+  type SetProjectGatewayA2aTargetBlockedInput,
+  type UpdateGatewayA2aTargetInput,
+  type UpdateProjectGatewayA2aTargetInput,
   type ArchiveGatewayGuardrailInput,
   type CreateGatewayBudgetInput,
   type CreateGatewayCacheRuleInput,
@@ -107,6 +114,7 @@ import {
   type GatewaySpendEventEnvelope,
   gatewaySpendEventEnvelopeSchema,
   type GatewayUsageCount,
+  type GatewayDailyKeySpend,
   gatewayBrowserConfig,
   gatewayConfig,
   type GatewayDeploymentAddresses,
@@ -115,6 +123,8 @@ import {
   type GatewayResolvedBudget,
   type VirtualKeyBudgetInput,
   type GatewayMintedVirtualKey,
+  type GatewayOrganizationVirtualKeysRevokeCommand,
+  type GatewayUserVirtualKeysRevokeCommand,
   type GatewayVirtualKeyUsageSummary,
   type GatewayUsageSummary,
   type GatewayGuardrailResource,
@@ -133,6 +143,7 @@ import {
   type GatewaySpendDay,
   type GatewayInternalSpendCommandRecord,
   type GatewayInternalSpendSubmission,
+  type GatewayPresentedVirtualKey,
   type GatewayVirtualKeyRecord,
   GatewayBudgetNotFoundError,
   GatewayCacheRuleNotFoundError,
@@ -229,6 +240,10 @@ import {
   GatewayUsageService,
   type UsageWindow,
 } from "../features/spend/services/gateway-spend-summary.service.ts";
+import {
+  GatewayUnbudgetedSpendService,
+  type UnbudgetedSpendSweepReport,
+} from "../features/spend/services/gateway-unbudgeted-spend.service.ts";
 import { ModelCatalogGatewaySpendRatingService } from "../features/spend/services/model-catalog-gateway-spend-rating.service.ts";
 import {
   GatewayVirtualKeyDtoService,
@@ -253,10 +268,12 @@ import type { GatewaySpendFoldCacheRepository } from "../repositories/gateway-sp
 import type { GatewaySpendScopeRepository } from "../repositories/gateway-spend-scope.repository.ts";
 import type { GatewayLicensedKey } from "../repositories/gateway-virtual-key.repository.ts";
 import type { GatewayRepositories } from "../repositories/gateway.repositories.ts";
+import { a2aTargetToDto } from "../rules/gateway-a2a-target.rules.ts";
 import {
   ConnectManagedKeyService,
   type ManagedKeyProvisionedSender,
 } from "../services/connect-managed-key.service.ts";
+import { GatewayA2aTargetService } from "../services/gateway-a2a-target.service.ts";
 import { GatewayAgentCacheService } from "../services/gateway-agent-cache.service.ts";
 import { GatewayAuthzScopePermissionsService } from "../services/gateway-authz-scope-permissions.service.ts";
 import { GatewayCacheRuleService } from "../services/gateway-cache-rule.service.ts";
@@ -376,6 +393,15 @@ type GatewayVirtualKeyOperations = Readonly<{
     organizationId: string;
     actorUserId: string;
   }): Promise<VirtualKeyWithScopes>;
+  revokeOrganization(input: {
+    organizationId: string;
+    actorUserId: string;
+  }): Promise<{ revoked: number }>;
+  revokeOfUser(input: {
+    organizationIds: readonly string[];
+    userId: string;
+    actorUserId: string;
+  }): Promise<{ revoked: number }>;
   /** Ends a product-managed key for the feature that owns it. Safe to repeat. */
   revokeManagedInternal(input: {
     id: string;
@@ -494,6 +520,8 @@ interface GatewayAppDependencies extends GatewayRestInfrastructure {
    * copies of the same tables, so a rule written through one was invisible to the other.
    */
   budgetDecisions: GatewayService;
+  /** The A2A target registry the `/a2a/{name}` proxy reads through the config bundle. */
+  a2aTargets: GatewayA2aTargetService;
   /**
    * The ClickHouse budget-spend source. Absent on a deployment without it,
    * which is why every read of it degrades explicitly rather than reporting a
@@ -765,6 +793,8 @@ const virtualKeyDtos = GatewayVirtualKeyDtoService.create();
 type GatewayControlPlanePeers = Readonly<{
   /** The permission service every other surface on this process authorizes with. */
   authz: AuthzApi;
+  /** The requesting API key a new virtual key's person is read from (ADR-210). */
+  apiKeys: Pick<ApiKeyApi, "findById">;
   /** The project directory the tenancy graph composed. */
   projects: ProjectApi;
   /** The organization directory: existence, membership, groups and their members. */
@@ -789,6 +819,8 @@ type GatewayControlPlaneOptions = Readonly<{
   virtualKeyPepper: string | undefined;
   /** Where a virtual key's lifecycle is announced, where the deployment composed a ledger. */
   governanceSignals?: GatewayGovernanceSignals | undefined;
+  /** The outbound address policy (BLOCK_LOCAL_HTTP_CALLS, ALLOWED_PROXY_HOSTS) for target URLs. */
+  destinationPolicy: Readonly<{ blockLocal: boolean; allowedHosts: string[] }>;
 }>;
 
 type GatewayControlPlane = GatewayAppDependencies &
@@ -832,6 +864,8 @@ function gatewayControlPlane(options: GatewayControlPlaneOptions): GatewayContro
     auditLog: repositories.audit,
     crypto: VirtualKeyCryptoService.create({ pepper: options.virtualKeyPepper }),
     ...(options.governanceSignals ? { governanceSignals: options.governanceSignals } : {}),
+    standing: peers.authz,
+    apiKeys: peers.apiKeys,
   });
   const { budgetSpend, principalSpend, openAdmissions } = repositories;
   const spendLedger = repositories.spendEvents;
@@ -863,6 +897,14 @@ function gatewayControlPlane(options: GatewayControlPlaneOptions): GatewayContro
   return {
     virtualKeys,
     budgetDecisions,
+    a2aTargets: GatewayA2aTargetService.create({
+      repository: repositories.a2aTargets,
+      changeEvents: changes,
+      auditLog: repositories.audit,
+      projects,
+      transactions: repositories.transactions,
+      destinationPolicy: options.destinationPolicy,
+    }),
     budgetSpend,
     changeEvents: changes,
     principalSpend,
@@ -1189,6 +1231,7 @@ export class GatewayModule implements GatewayApi, GatewayInternalDoorApi, Gatewa
       repositories,
       peers: {
         authz: setup.dependencies.authz,
+        apiKeys: setup.dependencies.apiKeys,
         projects: setup.dependencies.projects,
         organizations: setup.dependencies.organizations,
         evaluators: setup.dependencies.evaluators,
@@ -1198,6 +1241,10 @@ export class GatewayModule implements GatewayApi, GatewayInternalDoorApi, Gatewa
       },
       virtualKeyPepper: secrets.virtualKeyPepper,
       governanceSignals: governanceEvents,
+      destinationPolicy: {
+        blockLocal: setup.config?.blockLocalHttpCalls ?? false,
+        allowedHosts: setup.config?.allowedProxyHosts ?? [],
+      },
     });
     // `settlementGraceMs` owns the parse, the bound and the warning on the raw
     // `LW_SPEND_SETTLEMENT_GRACE_MS` string, so the reconciliation door and the
@@ -1261,6 +1308,7 @@ export class GatewayModule implements GatewayApi, GatewayInternalDoorApi, Gatewa
         repository: repositories.traceExportKeys,
         apiKeys: setup.dependencies.apiKeys,
       }),
+      a2aTargets: controlPlane.a2aTargets,
     });
     const guardrails = GatewayGuardrailEvaluationService.create({
       repository: repositories.guardrails,
@@ -1275,6 +1323,7 @@ export class GatewayModule implements GatewayApi, GatewayInternalDoorApi, Gatewa
     const internalProtocol = GatewayInternalProtocolService.create({
       virtualKeys: controlPlane.internalVirtualKeys,
       projects: setup.dependencies.projects,
+      standing: setup.dependencies.authz,
       jwt: secrets.jwtSecret ? GatewayJwtService.create({ secret: secrets.jwtSecret }) : void 0,
       store: repositories.internalStore,
       changes: controlPlane.internalChanges,
@@ -1285,6 +1334,7 @@ export class GatewayModule implements GatewayApi, GatewayInternalDoorApi, Gatewa
       guardrails,
       spend,
       realtimeSessions,
+      firstRequests: governanceEvents,
     });
 
     return new GatewayModule({
@@ -1346,6 +1396,13 @@ export class GatewayModule implements GatewayApi, GatewayInternalDoorApi, Gatewa
       connectUpstream,
       oneTimeReveals: setup.dependencies.oneTimeReveals,
       governanceEvents,
+      unbudgetedSpend: GatewayUnbudgetedSpendService.create({
+        keys: repositories.virtualKeys,
+        budgets: controlPlane.budgetDecisions,
+        spend: controlPlane.spendLedger,
+        projects: setup.dependencies.projects,
+        facts: governanceEvents,
+      }),
     });
   }
 
@@ -1370,6 +1427,7 @@ export class GatewayModule implements GatewayApi, GatewayInternalDoorApi, Gatewa
   #addresses: GatewayDeploymentAddresses;
   #oneTimeReveals: SecretApi | undefined;
   #governanceEvents: GatewayGovernanceEventsService | undefined;
+  #unbudgetedSpend: GatewayUnbudgetedSpendService | undefined;
 
   private constructor({
     infrastructure,
@@ -1387,6 +1445,7 @@ export class GatewayModule implements GatewayApi, GatewayInternalDoorApi, Gatewa
     connectUpstream,
     oneTimeReveals,
     governanceEvents,
+    unbudgetedSpend,
   }: {
     infrastructure: GatewayInfrastructure;
     voice: GatewayVoiceServices;
@@ -1399,10 +1458,12 @@ export class GatewayModule implements GatewayApi, GatewayInternalDoorApi, Gatewa
     connectUpstream?: GatewayConnectUpstreamService;
     oneTimeReveals?: SecretApi;
     governanceEvents?: GatewayGovernanceEventsService;
+    unbudgetedSpend?: GatewayUnbudgetedSpendService;
   }) {
     this.#addresses = addresses;
     this.#oneTimeReveals = oneTimeReveals;
     this.#governanceEvents = governanceEvents;
+    this.#unbudgetedSpend = unbudgetedSpend;
     this.#connectUpstream = connectUpstream;
     this.#spend = spend;
     this.#spendPipeline = spendPipeline;
@@ -1455,7 +1516,16 @@ export class GatewayModule implements GatewayApi, GatewayInternalDoorApi, Gatewa
 
   /** governance_events_processing: the same commands in every role; webhook subscribes itself. */
   governanceEventsPipeline(): GatewayGovernanceEventsDefinition {
-    return buildGatewayGovernanceEventsPipeline();
+    return buildGatewayGovernanceEventsPipeline({
+      sweepUnbudgetedSpend: () => this.sweepUnbudgetedSpend(),
+    });
+  }
+
+  /** One unbudgeted-spend sweep, what the governance pipeline's scheduled intent runs. */
+  async sweepUnbudgetedSpend(): Promise<UnbudgetedSpendSweepReport> {
+    const unbudgetedSpend = this.#unbudgetedSpend;
+    if (!unbudgetedSpend) throw this.spendStoreUnavailable();
+    return unbudgetedSpend.sweep();
   }
 
   /** gateway_pulled_usage_ledger: the ledger debits governance's priced pulled usage (Q208C). */
@@ -1528,8 +1598,12 @@ export class GatewayModule implements GatewayApi, GatewayInternalDoorApi, Gatewa
     return this.#internalDoor;
   }
 
-  findVirtualKeyBySecret(secret: string): Promise<GatewayVirtualKeyRecord | null> {
+  findVirtualKeyBySecret(secret: string): Promise<GatewayPresentedVirtualKey | null> {
     return this.#internalProtocol.findVirtualKeyBySecret(secret);
+  }
+
+  getPersonStanding(input: { organizationId: string; userId: string }): Promise<boolean> {
+    return this.#internalProtocol.getPersonStanding(input);
   }
 
   resolveLicenseToken(input: {
@@ -1576,6 +1650,14 @@ export class GatewayModule implements GatewayApi, GatewayInternalDoorApi, Gatewa
 
   currentRevision(organizationId: string): Promise<bigint> {
     return this.#internalProtocol.currentRevision(organizationId);
+  }
+
+  awaitChange(input: {
+    organizationId: string;
+    after: bigint;
+    deadline: Instant;
+  }): Promise<GatewayChangeWait> {
+    return this.#internalProtocol.awaitChange(input);
   }
 
   checkGuardrails(input: GatewayGuardrailCheckInput): Promise<GatewayGuardrailCheckResult> {
@@ -1875,6 +1957,15 @@ export class GatewayModule implements GatewayApi, GatewayInternalDoorApi, Gatewa
     return this.getSpendEvents().countUsage(input);
   }
 
+  /** Staff investigation counts (ADR-202); refused where no spend ledger is composed. */
+  findDailyKeySpend(input: {
+    projectIds: readonly string[];
+    since: number;
+    until: number;
+  }): Promise<GatewayDailyKeySpend[]> {
+    return this.getSpendEvents().findDailyKeySpend(input);
+  }
+
   getBudgetSpend(): GatewayBudgetSpendRepository {
     const budgetSpend = this.#coreDependencies?.budgetSpend;
     if (!budgetSpend) throw this.spendStoreUnavailable();
@@ -2081,6 +2172,73 @@ export class GatewayModule implements GatewayApi, GatewayInternalDoorApi, Gatewa
     return this.#dependencies.budgetDecisions.cacheRuleArchive(input);
   }
 
+  async listA2aTargets(organizationId: string): Promise<GatewayA2aTargetDto[]> {
+    await this.#dependencies.assertOrganizationExists(organizationId);
+    return (await this.#dependencies.a2aTargets.list(organizationId)).map(a2aTargetToDto);
+  }
+
+  async createA2aTarget(input: CreateGatewayA2aTargetInput): Promise<GatewayA2aTargetDto> {
+    await this.#dependencies.assertOrganizationExists(input.organizationId);
+    return a2aTargetToDto(await this.#dependencies.a2aTargets.create(input));
+  }
+
+  async updateA2aTarget(input: UpdateGatewayA2aTargetInput): Promise<GatewayA2aTargetDto> {
+    await this.#dependencies.assertOrganizationExists(input.organizationId);
+    return a2aTargetToDto(await this.#dependencies.a2aTargets.update(input));
+  }
+
+  async setA2aTargetBlocked(input: SetGatewayA2aTargetBlockedInput): Promise<GatewayA2aTargetDto> {
+    await this.#dependencies.assertOrganizationExists(input.organizationId);
+    return a2aTargetToDto(await this.#dependencies.a2aTargets.setBlocked(input));
+  }
+
+  async archiveA2aTarget(input: {
+    id: string;
+    organizationId: string;
+    actorUserId: string;
+  }): Promise<GatewayA2aTargetDto> {
+    await this.#dependencies.assertOrganizationExists(input.organizationId);
+    return a2aTargetToDto(await this.#dependencies.a2aTargets.archive(input));
+  }
+
+  async listProjectA2aTargets(input: { projectId: string }): Promise<GatewayA2aTargetDto[]> {
+    const organizationId = await this.#dependencies.organizationIdForProject(input.projectId);
+    const targets = await this.#dependencies.a2aTargets.listForProject({
+      organizationId,
+      projectId: input.projectId,
+    });
+    return targets.map(a2aTargetToDto);
+  }
+
+  async updateProjectA2aTarget(
+    input: UpdateProjectGatewayA2aTargetInput,
+  ): Promise<GatewayA2aTargetDto> {
+    const organizationId = await this.#dependencies.organizationIdForProject(input.projectId);
+    return a2aTargetToDto(
+      await this.#dependencies.a2aTargets.updateForProject({ ...input, organizationId }),
+    );
+  }
+
+  async setProjectA2aTargetBlocked(
+    input: SetProjectGatewayA2aTargetBlockedInput,
+  ): Promise<GatewayA2aTargetDto> {
+    const organizationId = await this.#dependencies.organizationIdForProject(input.projectId);
+    return a2aTargetToDto(
+      await this.#dependencies.a2aTargets.setBlockedForProject({ ...input, organizationId }),
+    );
+  }
+
+  async archiveProjectA2aTarget(input: {
+    id: string;
+    projectId: string;
+    actorUserId: string;
+  }): Promise<GatewayA2aTargetDto> {
+    const organizationId = await this.#dependencies.organizationIdForProject(input.projectId);
+    return a2aTargetToDto(
+      await this.#dependencies.a2aTargets.archiveForProject({ ...input, organizationId }),
+    );
+  }
+
   async findProjectOrganization(projectId: string): Promise<string | null> {
     // The directory answers `undefined` for a project it does not hold; the
     // gateway's own vocabulary for "no such row" is null throughout.
@@ -2240,6 +2398,18 @@ export class GatewayModule implements GatewayApi, GatewayInternalDoorApi, Gatewa
 
   revokeVirtualKey(input: GatewayVirtualKeyRevokeInput): Promise<GatewayVirtualKeyRecord> {
     return this.#dependencies.virtualKeys.revoke(input);
+  }
+
+  revokeOrganizationVirtualKeys(
+    input: GatewayOrganizationVirtualKeysRevokeCommand,
+  ): Promise<{ revoked: number }> {
+    return this.#dependencies.virtualKeys.revokeOrganization(input);
+  }
+
+  revokeVirtualKeysOfUser(
+    input: GatewayUserVirtualKeysRevokeCommand,
+  ): Promise<{ revoked: number }> {
+    return this.#dependencies.virtualKeys.revokeOfUser(input);
   }
 
   #connectUpstreamService(): GatewayConnectUpstreamService {
@@ -2826,6 +2996,7 @@ export class GatewayModule implements GatewayApi, GatewayInternalDoorApi, Gatewa
           projectId: caller.projectId,
           actor: { kind: "legacyProjectKey", projectId: caller.projectId },
           actorUserId: `svc_${caller.projectId}`,
+          requestedBy: { apiKeyId: null, userId: null },
         };
       case "cliAccessToken":
         return {
@@ -2833,6 +3004,7 @@ export class GatewayModule implements GatewayApi, GatewayInternalDoorApi, Gatewa
           projectId: caller.projectId,
           actor: { kind: "cliAccessToken", userId: caller.userId, projectId: caller.projectId },
           actorUserId: caller.userId,
+          requestedBy: { apiKeyId: null, userId: caller.userId },
         };
       case "apiKey":
         return {
@@ -2845,6 +3017,7 @@ export class GatewayModule implements GatewayApi, GatewayInternalDoorApi, Gatewa
             organizationId: caller.organizationId,
           },
           actorUserId: caller.userId ?? `svc_${caller.resolvedProject?.id ?? caller.apiKeyId}`,
+          requestedBy: { apiKeyId: caller.apiKeyId, userId: caller.userId },
         };
     }
   }

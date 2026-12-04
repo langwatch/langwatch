@@ -99,11 +99,9 @@ describeIfStripeKey("Usage reporting integration", () => {
       const first = await service.reportUsageDelta(input);
       expect(first[0]!.reported).toBe(true);
 
-      // Second call with same identifier — Stripe may return
-      // resource_already_exists (treated as success) or another
-      // InvalidRequestError code. Either way, handled without throwing.
+      // Stripe refuses the repeat with no code; it still counts as sent, once.
       const second = await service.reportUsageDelta(input);
-      expect(second).toHaveLength(1);
+      expect(second).toEqual([{ identifier, reported: true, valueSent: 10 }]);
     });
 
     it("skips zero-value events without calling Stripe", async () => {
