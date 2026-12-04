@@ -33956,7 +33956,7 @@ it(
 );
 ```
 
-The scenario's set and id come from `meta.scenario`, so `scenario.run` needs only the name and the description, in Python too. Run it with `OPENAI_API_KEY` and `LANGWATCH_API_KEY` set: `npx vitest run`.
+The set and id come from the marker (`meta.scenario` in vitest, `@pytest.mark.scenario` in pytest), so `scenario.run` needs only the name and the description. Run it with `OPENAI_API_KEY` and `LANGWATCH_API_KEY` set: `npx vitest run`.
 
 ## Optional: write the fixtures as data with $ref
 
@@ -34422,7 +34422,7 @@ A teardown can also fail after a passing run: the verdict stays, and only the **
 
 Then ask the app owner to search for customers whose `externalRef` is the run id, and delete them and their orders. The run id is the last part of the run's address in **Simulations > Runs**.
 
-To gate a release on the suite, see [Running and CI](/agent-testing/best-practices/running-and-ci). The CLI cannot start a run against a Scenario Connector yet, so start it from the platform.
+Gating a release from CI is not possible on the app path yet, because the CLI cannot start a run against a Scenario Connector. Run the suite from the platform before each release. [Running and CI](/agent-testing/best-practices/running-and-ci) explains how a **Not scored** run counts.
 
 Also check: [Test from the platform](/agent-testing/test-from-the-platform), [Test an agent with code and the platform](/cookbooks/scenario-testing-hybrid), [Results](/agent-testing/results).
 
