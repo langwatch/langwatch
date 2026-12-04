@@ -332,7 +332,7 @@ requestSignUpVerification(input: Readonly<{ email: string }>): Promise<void>;
 
 #### `requestNewAccountVerification`
 
-Mails a sign-up confirmation link; a confirmed account gets the same answer and a sign-in mail. With no email at all it mails nothing: an unconfirmed proof, or the account named. Where a Turnstile challenge is configured, every request passes it first (ADR-211). A refusal as abuse is announced with `callerCountry`, Cloudflare's country header.
+Mails a sign-up confirmation link; a confirmed account gets the same answer and a sign-in mail. With no email at all it mails nothing: an unconfirmed proof, or the account named. A Turnstile challenge, where configured, comes first (ADR-211); abuse is announced with `callerCountry`.
 
 ```typescript
 requestNewAccountVerification(input: Readonly<{ email: string; callbackUrl?: string; captchaToken?: string; callerCountry?: string | null; }>): Promise<SignUpVerificationRequest>;
