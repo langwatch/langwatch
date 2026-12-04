@@ -12,15 +12,16 @@ export function useSignUpReviews({
   userIds,
 }: {
   userIds: readonly string[];
-}): ReadonlyMap<string, SignUpReview> {
+}): Readonly<{ byUser: ReadonlyMap<string, SignUpReview>; loaded: boolean }> {
   const reviews = api.signUpScreening.reviews.useQuery(
     { userIds: [...userIds] },
     { enabled: userIds.length > 0 },
   );
-  return useMemo(
+  const byUser = useMemo(
     () => new Map((reviews.data ?? []).map((review) => [review.userId, review])),
     [reviews.data],
   );
+  return { byUser, loaded: reviews.isSuccess };
 }
 
 export function useAcceptSignUp({ onAccepted }: { onAccepted: () => void }) {

@@ -84,6 +84,7 @@ beforeEach(() => {
 });
 
 function renderUsers(query: OpsQuery = {}) {
+  const host = fakeOpsHost({ isOpsAdmin: true, query });
   renderWithOpsHost(
     <opsApi.Provider
       client={answeringUiTransport(backend.answer)}
@@ -91,8 +92,9 @@ function renderUsers(query: OpsQuery = {}) {
     >
       <UsersView />
     </opsApi.Provider>,
-    { host: fakeOpsHost({ isOpsAdmin: true, query }) },
+    { host },
   );
+  return host;
 }
 
 const rowOf = (name: string) => screen.getByText(name).closest("tr")!;
@@ -120,6 +122,17 @@ describe("the Ops users list's sign-up check", () => {
     await waitFor(() => expect(backend.accepted).toEqual(["user_sam"]));
     await waitFor(() => expect(within(rowOf("Sam Jones")).queryByText("Under review")).toBeNull());
     expect(within(rowOf("Sam Jones")).getByText("Accepted")).toBeVisible();
+  });
+
+  it("says a Slack link's sign-up is already settled rather than opening Accept", async () => {
+    const host = renderUsers({ q: "user_kim", review: "accept" });
+
+    await waitFor(() =>
+      expect(host.recording.infos).toContainEqual(
+        expect.objectContaining({ title: "This sign-up is already settled" }),
+      ),
+    );
+    expect(screen.queryByRole("dialog", { name: "Accept this sign-up?" })).toBeNull();
   });
 
   /** @scenario "The Ops users list accepts a sign-up from its row or from the Slack link" */

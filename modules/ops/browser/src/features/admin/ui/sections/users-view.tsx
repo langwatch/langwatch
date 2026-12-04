@@ -93,17 +93,21 @@ export default function UsersView() {
     sort: userSortParams(sort),
     filter: debouncedSearch ? { query: debouncedSearch } : {},
   });
-  const reviews = useSignUpReviews({ userIds: list.data?.data.map((user) => user.id) ?? [] });
+  const { byUser: reviews, loaded: reviewsLoaded } = useSignUpReviews({
+    userIds: list.data?.data.map((user) => user.id) ?? [],
+  });
+  const toaster = useOpsToaster();
   const [accepting, setAccepting] = useState<AdminUser | null>(null);
   // The Slack card's Accept lands on /ops/users?q=<userId>&review=accept: open it once.
   const acceptLinkOpened = useRef(router.query.review !== "accept");
   useEffect(() => {
     if (acceptLinkOpened.current) return;
     const linked = list.data?.data.find((user) => user.id === initialQueryRef.current);
-    if (!linked || !canSettle(reviews.get(linked.id))) return;
+    if (!linked || !reviewsLoaded) return;
     acceptLinkOpened.current = true;
-    setAccepting(linked);
-  }, [list.data, reviews]);
+    if (canSettle(reviews.get(linked.id))) setAccepting(linked);
+    else toaster.create({ title: "This sign-up is already settled", type: "info", duration: 3000 });
+  }, [list.data, reviews, reviewsLoaded, toaster]);
   const sortBy = (field: AdminUserSortField) => {
     setPage(1);
     router.replace(

@@ -218,7 +218,7 @@ Feature: Every sign-up is screened once, and watch mode records the verdict with
     Given Slack refuses every post
     When a sign-up is screened "unsure"
     Then the sign-up goes on
-    And the card is retried and posted exactly once when Slack answers again
+    And the card is retried until Slack answers, then posted once; a redelivery after it was recorded posts nothing
 
   @unit @integration
   Scenario: Accept clears the review and records an accepted fact with ids only
