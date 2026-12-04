@@ -36,6 +36,7 @@ export {
   STAFF_ACCESS_FUNCTION_LIMITS,
   staffAccessFunctionScopeSchema,
   staffAccessPageSchema,
+  type StaffAccessFunctionEntry,
   type StaffAccessFunctionScope,
   type StaffAccessPageSchema,
 } from "./staff-access-function-shapes.ts";

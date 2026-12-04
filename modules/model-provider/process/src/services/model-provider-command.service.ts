@@ -44,6 +44,7 @@ import {
   rateLimitsForWrite,
 } from "../rules/model-provider-write.rules.ts";
 import { ModelProviderCredentialWriteService } from "./model-provider-credential-write.service.ts";
+import { ModelProviderKeyTargetService } from "./model-provider-key-target.service.ts";
 import type { ModelProviderCredentialPolicy } from "./model-provider-keys.service.ts";
 import { ModelProviderLineageService } from "./model-provider-lineage.service.ts";
 import type { ModelProviderScopeService } from "./model-provider-scope.service.ts";
@@ -73,10 +74,12 @@ type ModelProviderCommandOptions = {
 export class ModelProviderCommandService {
   private readonly credentials: ModelProviderCredentialWriteService;
   private readonly lineages: ModelProviderLineageService;
+  private readonly keyTargets: ModelProviderKeyTargetService;
 
   private constructor(private readonly options: ModelProviderCommandOptions) {
     this.credentials = ModelProviderCredentialWriteService.create(options);
     this.lineages = ModelProviderLineageService.create(options);
+    this.keyTargets = ModelProviderKeyTargetService.create(options);
   }
 
   static create(options: ModelProviderCommandOptions): ModelProviderCommandService {
@@ -125,25 +128,9 @@ export class ModelProviderCommandService {
     };
   }
 
-  /** The project key's legacy shape: the provider string names the one row it already holds. */
+  /** A key's write that names a provider by string, landed on the row its scope already holds. */
   async upsertByProviderKey(input: ModelProviderWriteInput): Promise<ModelProviderSave> {
-    const [existing] = await this.findOwnProjectRows(input);
-    return this.upsert(existing ? { ...input, id: existing.id } : input);
-  }
-
-  private findOwnProjectRows(input: ModelProviderWriteInput): Promise<ModelProvider[]> {
-    if (!input.projectId) return Promise.resolve([]);
-
-    return this.options.repository
-      .getByProviderForProject({
-        provider: input.provider,
-        projectScopes: [{ scopeType: "PROJECT", scopeId: input.projectId }],
-      })
-      .then((row) => [row])
-      .catch((error: unknown) => {
-        if (error instanceof ModelProviderNotFoundError) return [];
-        throw error;
-      });
+    return this.upsert(await this.keyTargets.resolve(input));
   }
 
   async delete(input: ModelProviderDeleteInput): Promise<void> {

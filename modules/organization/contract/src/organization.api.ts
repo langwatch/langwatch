@@ -72,6 +72,7 @@ import type { LimitCheckResult, LimitType } from "./license-limit-type.ts";
 import type { OrganizationInviteFact, OrganizationOpsSnapshot } from "./organization-ops.ts";
 import type {
   PendingInvitationForCaller,
+  OrganizationOpenInviteRefs,
   PendingInvitationsByEmail,
   PendingInvitationsForCaller,
   InviteLanding,
@@ -354,6 +355,13 @@ export interface OrganizationApi {
   findPendingInvitationsByEmail(
     input: Readonly<{ email: string }>,
   ): Promise<PendingInvitationsByEmail>;
+  /**
+   * Every invitation on one address, in any organization, still open (pending, waiting for
+   * approval or payment pending, and not expired); no code leaves. An operator-scope read.
+   */
+  findPendingInvitesForEmail(
+    input: Readonly<{ email: string }>,
+  ): Promise<OrganizationOpenInviteRefs>;
   deleteMember(
     input: Readonly<{ organizationId: string; userId: string }>,
     by: OrganizationCaller | null,

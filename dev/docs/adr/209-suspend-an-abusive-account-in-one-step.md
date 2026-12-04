@@ -298,3 +298,10 @@ virtual keys whose lineage person they are, in every organisation they belong to
 organisation that descend from another member stay as they are. No index serves the key's
 lineage column, so each run of the `api_keys` step reads the whole key table once; a suspension
 is rare and operator-run, so that cost is accepted until it shows.
+
+## Amendment: a time-boxed lease (ADR-219)
+
+The one-approval-one-suspension rule of decision 6 holds for `account:suspend`. A second scope,
+`ops:lease`, lets one approval suspend many accounts over 1 to 8 hours, through the same route,
+door permission and `suspend`, only for accounts its guards allow and within hourly caps; it never
+unsuspends. ADR-219 decides it.

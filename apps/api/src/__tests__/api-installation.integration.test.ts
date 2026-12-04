@@ -11,7 +11,6 @@ import {
   RestHost,
 } from "@langwatch/api/rest";
 import { AuditLogApi } from "@langwatch/audit-log-contract";
-import { AuthApi } from "@langwatch/auth-contract";
 import { AutomationApi } from "@langwatch/automation-contract";
 import { GovernanceRestApi } from "@langwatch/enterprise-governance-contract";
 import { GatewayApi } from "@langwatch/gateway-contract";
@@ -189,33 +188,48 @@ describe("the api process installation", () => {
 
   /** @scenario "The api answers the CLI device flow routes main serves" */
   it("answers every CLI device-flow route from the installed auth module", async () => {
-    const { runtime } = await bootApi();
+    const closed = {
+      authenticate: () => {
+        throw new Error("the device flow authenticates its caller itself.");
+      },
+    };
+    const host = RestHost.create({
+      authz: restTestAuthorization().forRequest(),
+      identities: {
+        project: closed,
+        organization: closed,
+        api_key: closed,
+        instance_admin: closed,
+        browser: closed,
+      },
+      bearers: () => closed,
+      audit: { record: async () => {} },
+    });
+    const hono = host.app;
+    const mountNothing = { mount: () => {} };
+    let mounted = false;
+    // The booted process mounts the family with the middleware context its module provides.
+    const deviceFlowOnly: FeatureRestHost<unknown> = {
+      mount: (declaration, app, options) => {
+        if (restFamilySchema.parse(declaration).namespace !== "auth-cli") return;
+        mounted = true;
+        host.mount(declaration, app, options);
+      },
+    };
+    const { runtime } = await bootApi({
+      surface: () => ({
+        hosts: {
+          rest: deviceFlowOnly,
+          trpc: mountNothing,
+          websocket: mountNothing,
+          rawhttp: mountNothing,
+        },
+        serve: () => void 0,
+      }),
+    });
 
     try {
-      const closed = {
-        authenticate: () => {
-          throw new Error("the device flow authenticates its caller itself.");
-        },
-      };
-      const host = RestHost.create({
-        authz: restTestAuthorization().forRequest(),
-        identities: {
-          project: closed,
-          organization: closed,
-          api_key: closed,
-          instance_admin: closed,
-          browser: closed,
-        },
-        bearers: () => closed,
-        audit: { record: async () => {} },
-      });
-      const hono = host.app;
-      const deviceFlow = processModules
-        .filter((module) => module.apiContract === AuthApi)
-        .flatMap((module) => module.transports ?? [])
-        .find((transport) => transport.protocol === "rest" && transport.namespace === "auth-cli");
-      if (!deviceFlow) throw new Error("no installed module declares the auth-cli family");
-      host.mount(deviceFlow.router(), () => runtime.service(AuthApi));
+      if (!mounted) throw new Error("no installed module declares the auth-cli family");
       const post = (path: string, body: object) =>
         new Request(`http://api.test${path}`, {
           method: "POST",

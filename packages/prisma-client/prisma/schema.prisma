@@ -2053,6 +2053,10 @@ model Project {
   /// When the legacy apiKey last authenticated a request, written at most once a
   /// minute per project and process. Spec: modules/api-key/specs/request-credential-type.feature
   legacyApiKeyLastUsedAt DateTime?
+  /// SHA-256 hex digest of a live legacy `apiKey`, the column the door looks the key up by; NULL
+  /// for a revoked key and for a row an older release wrote. Spec:
+  /// modules/project/specs/legacy-key-hash-lookup.feature
+  apiKeyHash          String?
   /// Random per-project secret whose SHA-256 digest is this project's LangWatchQL
   /// SQL tenant capability in ClickHouse. Deliberately NOT the API key: the
   /// credential a caller authenticates with and the capability the database
@@ -2186,6 +2190,7 @@ model Project {
   @@index([ownerUserId])
   @@index([teamId, kind])
   @@index([departmentId])
+  @@index([apiKeyHash])
 }
 
 /// A department is a single-valued accounting dimension, separate from
@@ -8413,6 +8418,8 @@ model StaffAccessRequest {
   subjectUserIds       String[]  @default([])
   /// The domains a `signup:ban-domain` request names; the passkey signs them (ADR-218).
   bannedDomains        String[]  @default([])
+  /// How long an `ops:lease` lasts from its redeem; the passkey signs it (ADR-219).
+  leaseMinutes         Int?
   reason               String
   codeChallenge        String
   machine              String

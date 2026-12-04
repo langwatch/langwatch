@@ -30,6 +30,7 @@ import type {
   UpdateUserEmailInput,
   UpdateUserProfileInput,
   UserAccountInfo,
+  UserAccountOnDomain,
   UserAvatarResult,
   UserAvatarUrl,
   UserIdInput,
@@ -187,6 +188,18 @@ export interface UserApi {
   }): Promise<readonly string[]>;
   /** Whether anybody with an address on this domain has an account; no address leaves. */
   hasAccountOnDomain(input: { domain: string }): Promise<boolean>;
+  /**
+   * Accounts created at or after `since` (epoch ms), newest first, install-wide for an
+   * operator's read.
+   * `limit` is clamped to 1..500.
+   */
+  findCreatedSince(input: { since: number; limit: number }): Promise<UserProfile[]>;
+  /**
+   * Accounts whose address is on `domain` or a subdomain of it, oldest first, install-wide; only
+   * ids and creation times leave. Callers pass the lower-case ASCII form; the Unicode form
+   * matches too. `limit` is clamped to 1..500.
+   */
+  findAccountsOnDomain(input: { domain: string; limit: number }): Promise<UserAccountOnDomain[]>;
   /** Whether the installation holds any account at all; false only on a fresh install. */
   hasAnyAccount(): Promise<boolean>;
   /**

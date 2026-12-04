@@ -127,6 +127,7 @@ import {
   type PricingModel,
   type OrganizationCurrency,
   type PendingInvitationForCaller,
+  type OrganizationOpenInviteRefs,
   type PendingInvitationsByEmail,
   type PendingInvitationsForCaller,
   type SignUpReview,
@@ -896,6 +897,13 @@ export class OrganizationModule implements OrganizationApi, TeamManagementApi {
     input: Readonly<{ email: string }>,
   ): Promise<PendingInvitationsByEmail> {
     return this.#invitationDoor.findPendingByEmail(input);
+  }
+
+  /** Every open invitation on one address, in any organization: ids only. */
+  async findPendingInvitesForEmail(
+    input: Readonly<{ email: string }>,
+  ): Promise<OrganizationOpenInviteRefs> {
+    return this.#invitationDoor.findOpenByEmail(input);
   }
 
   /** The invitation waiting for a caller who belongs to no organization yet. */

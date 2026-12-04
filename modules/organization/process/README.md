@@ -6,13 +6,13 @@ The server half of [organization](../README.md). Organisations and who is in the
 
 ## Installation
 
-`defineProcessModule("organization").withRepositories(organizationRepositories).withChannels(organizationChannels).withApi(OrganizationModule).withTransports(organizationTrpcTransport, inviteTrpcTransport, teamTrpcTransport, groupTrpcTransport, licenseEnforcementTrpcTransport, personalWorkspaceFeaturesTrpcTransport, seatRequestTrpcTransport, seatPeakTrpcTransport, bannedEmailDomainsTrpcTransport, organizationManagementRest, organizationsProvisioningRest, groupsRest, teamsRest).provideMiddlewareContext(…).withEventing(seatLimitEventing).withEventing(seatPeakEventing).withEventing(organizationLifecycleEventing).withEventing(organizationAuditEventing).withEventing(privateDataplaneRecorderEventing).withEventing(seatHoldCheckEventing).withEventing(signUpScreeningEventing).withMigrations(…)`, `src/organization.module.ts:36`.
+`defineProcessModule("organization").withRepositories(organizationRepositories).withChannels(organizationChannels).withApi(OrganizationModule).withTransports(organizationTrpcTransport, inviteTrpcTransport, teamTrpcTransport, groupTrpcTransport, licenseEnforcementTrpcTransport, personalWorkspaceFeaturesTrpcTransport, seatRequestTrpcTransport, seatPeakTrpcTransport, bannedEmailDomainsTrpcTransport, signUpScreeningTrpcTransport, organizationManagementRest, organizationsProvisioningRest, groupsRest, teamsRest).provideMiddlewareContext(…).withEventing(seatLimitEventing).withEventing(seatPeakEventing).withEventing(organizationLifecycleEventing).withEventing(organizationAuditEventing).withEventing(privateDataplaneRecorderEventing).withEventing(seatHoldCheckEventing).withEventing(signUpScreeningEventing).withMigrations(…)`, `src/organization.module.ts:37`.
 
 Installed by api, worker, tasks, from each app's generated module list (`pnpm generate:modules`).
 
 ## Module API (`OrganizationApi`)
 
-Peers call these through the token, declared at `../contract/src/organization.api.ts:293`; nothing else in this package is public.
+Peers call these through the token, declared at `../contract/src/organization.api.ts:298`; nothing else in this package is public.
 
 #### `createAndAssign`
 
@@ -44,6 +44,22 @@ Records the account a door wrote after its screening (ADR-219 decision 5), in th
 linkSignUpScreening(input: Readonly<{ screeningId: string; userId: string }>): Promise<void>;
 ```
 
+#### `findSignUpReviews`
+
+Each named account's latest screening, for the Ops users list; unscreened ones are absent.
+
+```typescript
+findSignUpReviews(input: Readonly<{ userIds: readonly string[] }>): Promise<SignUpReview[]>;
+```
+
+#### `acceptSignUpReview`
+
+Staff accepted the account's sign-up: every open review on it is cleared and recorded as an accepted fact (ADR-219 decision 3). Answers how many reviews it cleared.
+
+```typescript
+acceptSignUpReview(input: Readonly<{ userId: string; operatorId: string }>): Promise<{ accepted: number }>;
+```
+
 #### `getPendingInvitation`
 
 The invitation waiting for a caller who belongs to no organization yet, on an installation where accounts are created by invitation. Only addresses the account has proven count.
@@ -66,6 +82,14 @@ Every pending invitation on one address, in any organization (main's operator re
 
 ```typescript
 findPendingInvitationsByEmail(input: Readonly<{ email: string }>): Promise<PendingInvitationsByEmail>;
+```
+
+#### `findPendingInvitesForEmail`
+
+Every invitation on one address, in any organization, still open (pending, waiting for approval or payment pending, and not expired); no code leaves. An operator-scope read.
+
+```typescript
+findPendingInvitesForEmail(input: Readonly<{ email: string }>): Promise<OrganizationOpenInviteRefs>;
 ```
 
 #### `deleteMember`
@@ -2229,7 +2253,7 @@ interface Output {
 // invite.pendingForMe
 // Input: inline, ../contract/src/invite.trpc.ts:83
 type Input = Record<string, unknown>;
-// Output: organizationPendingInvitationsForCallerSchema, ../contract/src/organization.responses.ts:201
+// Output: organizationPendingInvitationsForCallerSchema, ../contract/src/organization.responses.ts:212
 type Output = {
   inviteCode: string;
   organizationName: string;
@@ -2332,13 +2356,13 @@ interface Output {
 }
 
 // organization.deleteMember
-// Input: organizationApiRemoveMemberInputSchema, ../contract/src/organization.responses.ts:461
+// Input: organizationApiRemoveMemberInputSchema, ../contract/src/organization.responses.ts:472
 interface Input {
   organizationId: string;
   userId: string;
   giveSeatToUserId?: string | null;
 }
-// Output: organizationMemberRemovedSchema, ../contract/src/organization.responses.ts:478
+// Output: organizationMemberRemovedSchema, ../contract/src/organization.responses.ts:489
 interface Output {
   success: true;
   seatGivenToUserId: string | null;
@@ -2351,7 +2375,7 @@ interface Input {
   userId: string;
   organizationId: string;
 }
-// Output: organizationSeatRemovalPreviewSchema, ../contract/src/organization.responses.ts:501
+// Output: organizationSeatRemovalPreviewSchema, ../contract/src/organization.responses.ts:512
 interface Output {
   holdsFullSeat: boolean;
   seatFreesAt: unknown | null;
@@ -2364,7 +2388,7 @@ interface Output {
 
 // organization.listHeldSeats
 type Input = z.infer<typeof organizationApiScopeSchema>; // ../contract/src/organization.trpc-schemas.ts:15
-// Output: organizationHeldSeatsSchema, ../contract/src/organization.responses.ts:524
+// Output: organizationHeldSeatsSchema, ../contract/src/organization.responses.ts:535
 interface Output {
   heldSeats: {
     userId: string;
@@ -2423,11 +2447,11 @@ interface Input {
   organizationId: string;
   includeDeactivated?: boolean;
 }
-type Output = z.infer<typeof organizationMemberDirectorySchema>; // ../contract/src/organization.responses.ts:313
+type Output = z.infer<typeof organizationMemberDirectorySchema>; // ../contract/src/organization.responses.ts:324
 
 // organization.getDirectoryCounts
 type Input = z.infer<typeof organizationApiScopeSchema>; // ../contract/src/organization.trpc-schemas.ts:15
-// Output: organizationDirectoryCountsSchema, ../contract/src/organization.responses.ts:332
+// Output: organizationDirectoryCountsSchema, ../contract/src/organization.responses.ts:343
 interface Output {
   members: number;
   openInvites: number;
@@ -2439,11 +2463,11 @@ interface Output {
 
 // organization.getMemberById
 type Input = z.infer<typeof organizationApiMemberScopeSchema>; // ../contract/src/organization.trpc-schemas.ts:37
-type Output = z.infer<typeof organizationMemberRecordSchema>; // ../contract/src/organization.responses.ts:276
+type Output = z.infer<typeof organizationMemberRecordSchema>; // ../contract/src/organization.responses.ts:287
 
 // organization.getInvitedMemberIds
 type Input = z.infer<typeof organizationApiScopeSchema>; // ../contract/src/organization.trpc-schemas.ts:15
-// Output: organizationInvitedMemberIdsSchema, ../contract/src/organization.responses.ts:436
+// Output: organizationInvitedMemberIdsSchema, ../contract/src/organization.responses.ts:447
 interface Output {
   memberUserIds: string[];
   invitedUserIds: string[];
@@ -2461,7 +2485,7 @@ type Output = z.infer<typeof organizationWriteAckSchema>; // ../contract/src/org
 
 // organization.getAllOrganizationMembers
 type Input = z.infer<typeof organizationApiScopeSchema>; // ../contract/src/organization.trpc-schemas.ts:15
-// Output: organizationUserRowsSchema, ../contract/src/organization.responses.ts:250
+// Output: organizationUserRowsSchema, ../contract/src/organization.responses.ts:261
 type Output = {
   id: string;
   name: string | null;
@@ -2482,7 +2506,7 @@ interface Input {
     customRoleId?: string;
   }[];
 }
-// Output: organizationMemberRoleChangedSchema, ../contract/src/organization.responses.ts:346
+// Output: organizationMemberRoleChangedSchema, ../contract/src/organization.responses.ts:357
 interface Output {
   success: true;
   teamsLeftWithoutAdmin: {
@@ -2566,7 +2590,7 @@ interface Input {
   targetKind?: string;
   targetId?: string;
 }
-type Output = z.infer<typeof organizationAuditLogPageSchema>; // ../contract/src/organization.responses.ts:399
+type Output = z.infer<typeof organizationAuditLogPageSchema>; // ../contract/src/organization.responses.ts:410
 ```
 
 ### `personalWorkspaceFeatures`
@@ -2717,6 +2741,41 @@ interface Output {
       email: string | null;
     }[];
   }[];
+}
+```
+
+### `signUpScreening`
+
+Contract `../contract/src/sign-up-screening.ts:172`, router `src/transport/sign-up-screening.trpc.ts:14`.
+
+| Procedure                 | Kind     | Gate                             | Input                           | Output |
+| ------------------------- | -------- | -------------------------------- | ------------------------------- | ------ |
+| `signUpScreening.reviews` | query    | Platform permission `ops:manage` | `signUpReviewsInputSchema`      | inline |
+| `signUpScreening.accept`  | mutation | Platform permission `ops:manage` | `acceptSignUpReviewInputSchema` | inline |
+
+```typescript
+// signUpScreening.reviews
+// Input: signUpReviewsInputSchema, ../contract/src/sign-up-screening.ts:162
+interface Input {
+  userIds: string[];
+}
+// Output: inline, ../contract/src/sign-up-screening.ts:175
+type Output = {
+  userId: string;
+  screeningId: string;
+  decision: "allow" | "refuse" | "unsure";
+  underReview: boolean;
+  review: "accepted" | "switched_off" | null;
+}[];
+
+// signUpScreening.accept
+// Input: acceptSignUpReviewInputSchema, ../contract/src/sign-up-screening.ts:169
+interface Input {
+  userId: string;
+}
+// Output: inline, ../contract/src/sign-up-screening.ts:178
+interface Output {
+  accepted: number;
 }
 ```
 
@@ -2899,19 +2958,24 @@ Declared at `src/eventing/seat-peak.pipeline.ts:66`. Events: `seatChangedEventSc
 
 ### Pipeline `signup_screening` (aggregate `signup_screening`)
 
-Declared at `src/eventing/sign-up-screening.pipeline.ts:41`. Events: `signUpScreenedEventSchema`.
+Declared at `src/eventing/sign-up-screening.pipeline.ts:84`. Events: `signUpScreenedEventSchema`, `signUpScreeningAcceptedEventSchema`, `signUpScreeningSwitchedOffEventSchema`.
 
-| Kind            | Name                       | Handles                                                                                         | Declared at                                     |
-| --------------- | -------------------------- | ----------------------------------------------------------------------------------------------- | ----------------------------------------------- |
-| command         | `recordSignUpScreened`     | –                                                                                               | `src/eventing/sign-up-screening.pipeline.ts:46` |
-| process manager | `signUpAttemptSweep`       | every 1 d (`SIGN_UP_ATTEMPT_SWEEP_INTERVAL_MS = 24 * 60 * 60 * 1000`); intents `sweep` (outbox) | `src/eventing/sign-up-screening.pipeline.ts:47` |
-| peer subscriber | `signUpAttemptsUserErased` | `lw.user.erased` from [user](../../user/README.md)                                              | `src/eventing/sign-up-screening.pipeline.ts:59` |
+| Kind            | Name                               | Handles                                                                                         | Declared at                                      |
+| --------------- | ---------------------------------- | ----------------------------------------------------------------------------------------------- | ------------------------------------------------ |
+| command         | `recordSignUpScreened`             | –                                                                                               | `src/eventing/sign-up-screening.pipeline.ts:93`  |
+| command         | `acceptSignUpScreening`            | –                                                                                               | `src/eventing/sign-up-screening.pipeline.ts:94`  |
+| command         | `recordSignUpScreeningSwitchedOff` | –                                                                                               | `src/eventing/sign-up-screening.pipeline.ts:95`  |
+| process manager | `signUpRefusalDigest`              | every 15 min (`SIGN_UP_REFUSAL_DIGEST_INTERVAL_MS = 15 * 60 * 1000`); intents `digest` (outbox) | `src/eventing/sign-up-screening.pipeline.ts:105` |
+| process manager | `signUpAttemptSweep`               | every 1 d (`SIGN_UP_ATTEMPT_SWEEP_INTERVAL_MS = 24 * 60 * 60 * 1000`); intents `sweep` (outbox) | `src/eventing/sign-up-screening.pipeline.ts:115` |
+| subscriber      | `signUpScreenedCard`               | `lw.organization.sign_up_screened` from [organization](../README.md)                            | `src/eventing/sign-up-screening.pipeline.ts:97`  |
+| peer subscriber | `signUpAttemptsUserErased`         | `lw.user.erased` from [user](../../user/README.md)                                              | `src/eventing/sign-up-screening.pipeline.ts:127` |
+| peer subscriber | `signUpReviewUserDeactivated`      | `lw.user.deactivated` from [user](../../user/README.md)                                         | `src/eventing/sign-up-screening.pipeline.ts:133` |
 
 ## Configuration
 
 | Kind   | Leaf                          | Environment variable        | Declared at                                 |
 | ------ | ----------------------------- | --------------------------- | ------------------------------------------- |
-| secret | `internalSlackSignupsWebhook` | `SLACK_CHANNEL_SIGNUPS`     | `src/app/organization.app.ts:382`           |
+| secret | `internalSlackSignupsWebhook` | `SLACK_CHANNEL_SIGNUPS`     | `src/app/organization.app.ts:390`           |
 | config | `signUp.mode`                 | `SIGN_UP_MODE`              | `../contract/src/organization.config.ts:22` |
 | config | `signUp.allowedDomains`       | `SIGN_UP_ALLOWED_DOMAINS`   | `../contract/src/organization.config.ts:23` |
 | config | `signUp.adminEmails`          | `ADMIN_EMAILS`              | `../contract/src/organization.config.ts:24` |

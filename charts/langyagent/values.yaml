@@ -72,9 +72,14 @@ service:
 # langwatch-app:
 #   kubectl create secret generic langwatch-langyagent-auth \
 #     --from-literal=LANGY_INTERNAL_SECRET=$(openssl rand -hex 32)
+#
+# internalSecretPreviousKey: key in the same Secret holding the previous value
+# while the secret rotates. The agent accepts both; empty accepts only the
+# current one.
 secrets:
   existingSecretName: langwatch-langyagent-auth
   internalSecretKey: LANGY_INTERNAL_SECRET
+  internalSecretPreviousKey: ""
 
 # Mirror lane (ADR-061) — a secondary exporter for the turn's gen_ai trace
 # data: the manager ALSO posts a copy of each Langy turn's traces into a

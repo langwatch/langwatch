@@ -54,9 +54,9 @@ import {
   organizationLines,
   pendingRequestRow,
   pkceChallengeOf,
+  sessionTtlMsOf,
   STAFF_ACCESS_RATE_WINDOW_MS,
   STAFF_ACCESS_REQUESTS_PER_HOUR,
-  STAFF_ACCESS_SESSION_TTL_MS,
   typedNameRequired,
 } from "../rules/staff-access.rules.ts";
 import { StaffAccessApprovalAuditService } from "./staff-access-approval-audit.service.ts";
@@ -350,7 +350,7 @@ export class StaffAccessRequestService {
     if (pkceChallengeOf(codeVerifier) !== row.codeChallenge) {
       throw new StaffAccessInvalidCodeVerifierError();
     }
-    const accessExpiresAt = later({ at, ms: STAFF_ACCESS_SESSION_TTL_MS });
+    const accessExpiresAt = later({ at, ms: sessionTtlMsOf(row) });
     const redeemed = await this.deps.requests.redeem({
       id: row.id,
       requesterId,
