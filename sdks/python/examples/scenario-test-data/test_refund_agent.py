@@ -26,14 +26,17 @@ scenario.configure(default_model="openai/gpt-5-mini")
 # The world this scenario tests: only the fields it cares about. A different world, such as a
 # customer whose order is still in transit, is a different scenario with its own fixtures.
 REFUND_CASE = {
-    "customers": [{"name": "Anna"}],
+    "customers": [{"name": "Anna", "loyalty_tier": "gold"}],
     "orders": [{"customer_id": {"$ref": "customers[0].id"}, "status": "delivered", "total": 49.90}],
 }
 
 # One factory per entity type, in dependency order: its create call and the defaults for the
 # fields a fixture may leave out.
 FACTORIES = {
-    "customers": (support_app.create_customer, {"name": "Test Customer", "plan": "pro"}),
+    "customers": (
+        support_app.create_customer,
+        {"name": "Test Customer", "plan": "pro", "loyalty_tier": "standard"},
+    ),
     "orders": (support_app.create_order, {"status": "delivered", "total": 10.0}),
 }
 DELETERS = {"customers": support_app.delete_customer, "orders": support_app.delete_order}
@@ -111,7 +114,9 @@ def refund_case():
         yield state
 
 
-@pytest.mark.scenario(name="customer asks for a refund")
+@pytest.mark.scenario(
+    name="refund for a delivered order", set_id="refunds", id="refund-delivered-order"
+)
 @pytest.mark.asyncio
 async def test_agent_quotes_the_refund(refund_case):
     customer_id = refund_case["customers"][0]["id"]
@@ -121,11 +126,13 @@ async def test_agent_quotes_the_refund(refund_case):
             return support_app.support_agent(input.messages, customer_id=customer_id)
 
     result = await scenario.run(
-        description="The customer asks for a refund on their latest order.",
+        description="Anna, a gold customer, asks for a refund on her latest order.",
         agents=[
             SupportAgent(),
             scenario.UserSimulatorAgent(),
-            scenario.JudgeAgent(criteria=["Agent should quote the refund amount of the order"]),
+            scenario.JudgeAgent(
+                criteria=["The agent quotes a refund of 49.90 for Anna's delivered order"]
+            ),
         ],
         script=[scenario.user(), scenario.agent(), scenario.judge()],
         state=refund_case,

@@ -11,8 +11,13 @@ _customers: dict[str, dict] = {}
 _orders: dict[str, dict] = {}
 
 
-def create_customer(name: str, plan: str) -> dict:
-    customer = {"id": f"cus_{uuid.uuid4().hex[:8]}", "name": name, "plan": plan}
+def create_customer(name: str, plan: str, loyalty_tier: str = "standard") -> dict:
+    customer = {
+        "id": f"cus_{uuid.uuid4().hex[:8]}",
+        "name": name,
+        "plan": plan,
+        "loyalty_tier": loyalty_tier,
+    }
     _customers[customer["id"]] = customer
     return customer
 

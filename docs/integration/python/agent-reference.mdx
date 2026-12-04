@@ -129,7 +129,7 @@ A generator is refused with a message saying that streaming is not supported.
 
 ### `@agent.scenario.setup` and `@agent.scenario.teardown`
 
-The decorated agent has a `scenario` attribute whose two decorators declare the hooks LangWatch calls around a scenario run. See [Setup and teardown hooks](/agent-testing/setup-and-teardown-hooks) for when they run and how they fail, and [Test data](/agent-testing/test-data) for what to create in them.
+The decorated agent has a `scenario` attribute whose two decorators declare the hooks LangWatch calls around a scenario run. See [Setup and teardown hooks](/agent-testing/setup-and-teardown-hooks) for when they run and how they fail, and [Test data](/agent-testing/best-practices/test-data) for what to create in them.
 
 ```python
 @my_agent.scenario.setup
@@ -144,7 +144,7 @@ async def teardown(run, state, plan: str = "free") -> dict | None:
 
 | Argument | Type | Value |
 |---|---|---|
-| `run` | `langwatch.agent.ScenarioRun` | `scenario_run_id`, `scenario_name` and `batch_run_id` of the run, each `None` when absent |
+| `run` | `langwatch.agent.ScenarioRun` | `scenario_run_id`, `scenario_name` and `batch_run_id` of the run, each `None` when absent, and `fixtures`: the scenario's fixture parameters keyed by name, an empty dict when it has none |
 | `state` | `dict \| None` | Teardown only, the second positional argument: the latest state |
 | keyword arguments | | Run parameters, read from the signature as on the agent function |
 

@@ -129,7 +129,6 @@
                   "agent-testing/test-suites",
                   "agent-testing/evaluators",
                   "agent-testing/run-parameters",
-                  "agent-testing/test-data",
                   "agent-testing/setup-and-teardown-hooks"
                 ]
               },
@@ -140,6 +139,16 @@
                   "agent-testing/results",
                   "agent-testing/compare-agents",
                   "agent-testing/run-from-ci"
+                ]
+              },
+              {
+                "group": "Scenario testing best practices",
+                "pages": [
+                  "agent-testing/best-practices/overview",
+                  "agent-testing/best-practices/writing-scenarios",
+                  "agent-testing/best-practices/test-data",
+                  "agent-testing/best-practices/parameters-and-suites",
+                  "agent-testing/best-practices/running-and-ci"
                 ]
               },
               {
@@ -333,7 +342,14 @@
                   "cookbooks/tool-selection",
                   "cookbooks/finetuning-agents",
                   "cookbooks/evaluating-multi-turn-conversations",
-                  "cookbooks/test-an-agent-against-its-own-data"
+                  {
+                    "group": "Scenario testing",
+                    "pages": [
+                      "cookbooks/scenario-testing-in-code",
+                      "cookbooks/scenario-testing-hybrid",
+                      "cookbooks/scenario-testing-in-the-app"
+                    ]
+                  }
                 ]
               },
               {

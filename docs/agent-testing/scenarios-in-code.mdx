@@ -265,96 +265,14 @@ When your adapter calls an agent that runs as a separate service, the judge cann
   </Tab>
 </Tabs>
 
-Spread `input.propagation_headers` (Python) or `input.propagationHeaders` (TypeScript) onto your adapter's outgoing HTTP request, so the remote service joins each turn's trace. [Linking your traces](/agent-testing/linking-your-traces) covers the mechanism, the wait behavior, and how to write trace-aware criteria.
+Spread `input.propagation_headers` (Python) or `input.propagationHeaders` (TypeScript) onto your adapter's outgoing HTTP request, so the remote service joins each turn's trace. [Linking your traces](/agent-testing/linking-your-traces) covers the mechanism, the wait behaviour, and how to write trace-aware criteria.
 
 Also check: [Evaluators on Scenarios](https://langwatch.ai/scenario/advanced/evaluators) in the Scenario documentation, for an evaluator declared in the test itself that grades every run against a golden answer, with the same mappings and the same gate as one attached on the platform.
 
 ## 6. Set Up and Clean Up Test Data
 
-When your scenarios need data to exist first, such as a test customer, create it in a pytest fixture. Put the cleanup in a `finally` block around `yield`. It runs when the test ends, whether the test passes or fails.
+When a scenario needs data to exist first, such as a customer with an order to refund, create it in a pytest fixture or in vitest `beforeEach` and `afterEach`, delete it in reverse order when the test ends, and pass it to `scenario.run` as `state`, so the judge and the simulated user see the real ids.
 
-```python
-import pytest
+Mark the test as a scenario test, and LangWatch shows its setup and teardown on the run, with a failed setup shown as **Not scored**. [Test an agent fully in code](/cookbooks/scenario-testing-in-code) builds this end to end in Python and TypeScript, and [Test data](/agent-testing/best-practices/test-data) covers the practices behind it.
 
-@pytest.fixture
-def seeded_customer():
-    # Set up: create the data the scenario needs
-    customer = create_test_customer(name="Test Customer", plan="pro")
-    try:
-        yield customer
-    finally:
-        # Clean up: delete what this run created
-        delete_test_customer(customer["id"])
-```
-
-`create_test_customer` and `delete_test_customer` are your own helpers, for example calls to your API or database.
-
-Pass the customer id to your agent, and pass the fixture's values as `state` to `scenario.run`. The judge and the simulated user read the state, so your criteria can name the real facts. The `scenario` marker makes the Scenario pytest plugin report the fixture to LangWatch as setup and teardown. `state=` and the marker need the release of `langwatch-scenario` after 1.7.1.
-
-```python
-import pytest
-import scenario
-
-@pytest.mark.scenario(name="customer asks about their plan")
-@pytest.mark.asyncio
-async def test_support_agent_knows_the_customer(seeded_customer):
-    class SupportAgent(scenario.AgentAdapter):
-        async def call(self, input: scenario.AgentInput) -> scenario.AgentReturnTypes:
-            # support_agent is your own agent code. If your model provider rejects
-            # the trace_id key on messages, remove it as in step 3 above.
-            return support_agent(
-                input.messages,
-                customer_id=seeded_customer["id"],
-            )
-
-    result = await scenario.run(
-        description="The customer asks which plan they are on.",
-        agents=[
-            SupportAgent(),
-            scenario.UserSimulatorAgent(),
-            scenario.JudgeAgent(criteria=[
-                "Agent should state the customer's plan correctly",
-            ]),
-        ],
-        state=seeded_customer,
-    )
-
-    assert result.success
-```
-
-For what the run page shows and the vitest equivalent, see [Test data](/agent-testing/test-data#how-do-pytest-and-vitest-report-setup-and-teardown).
-
-### One test per region
-
-To run the same scenario in several regions, seed once for the whole test run with a session-scoped fixture. Use `pytest.mark.parametrize` to get one test per region. The cleanup runs once, after the last test.
-
-```python
-REGIONS = ["eu", "us"]
-
-@pytest.fixture(scope="session")
-def seeded_regions():
-    customers = {}
-    try:
-        for region in REGIONS:
-            customers[region] = create_test_customer(name="Test Customer", region=region)
-        yield customers
-    finally:
-        # Try every delete, even if one fails, then report the failures
-        errors = []
-        for customer in customers.values():
-            try:
-                delete_test_customer(customer["id"])
-            except Exception as error:
-                errors.append(error)
-        if errors:
-            raise ExceptionGroup("cleanup failed", errors)
-
-@pytest.mark.agent_test
-@pytest.mark.asyncio
-@pytest.mark.parametrize("region", REGIONS)
-async def test_support_agent_per_region(seeded_regions, region):
-    customer = seeded_regions[region]
-    ...  # build the adapter and run the scenario as above, using customer["id"]
-```
-
-If your agent is connected to LangWatch and you run scenarios from the platform, see [Test data](/agent-testing/test-data) to choose between setup and teardown hooks and a Scenario Connector.
+`state` and the reporting need the Scenario SDK release after `langwatch-scenario` 1.7.1 and `@langwatch/scenario` 1.8.2, with vitest 4.1 or later.

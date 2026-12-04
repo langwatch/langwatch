@@ -1,12 +1,12 @@
 # Scenario test data example
 
-A pytest fixture that creates a customer and an order through an in-memory support app, passes them to a scenario and deletes them afterwards. The matching guide is the cookbook "Test an agent against its own data".
+A pytest fixture that creates a customer and an order through an in-memory support app, passes them to a scenario and deletes them afterwards. The matching guide is the cookbook "Test an Agent Fully in Code".
 
 The test data is written as fixtures, keyed by entity type, with the app's own field names:
 
 ```python
 REFUND_CASE = {
-    "customers": [{"name": "Anna"}],
+    "customers": [{"name": "Anna", "loyalty_tier": "gold"}],
     "orders": [{"customer_id": {"$ref": "customers[0].id"}, "status": "delivered", "total": 49.90}],
 }
 ```
