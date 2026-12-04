@@ -16,6 +16,7 @@ import {
   posted,
   type CliDeviceFlowAnswer,
 } from "../rules/cli-device-flow.rules.ts";
+import type { CliDeviceRequester } from "../rules/cli-device-session.rules.ts";
 import { CliDeviceAccessService, type CliAccessSessionRead } from "./cli-device-access.service.ts";
 import {
   type CliDeviceApprovalFrame,
@@ -31,7 +32,6 @@ import { CliDeviceRotationService } from "./cli-device-rotation.service.ts";
 import {
   DEVICE_CODE_TTL_SECONDS,
   MIN_POLL_INTERVAL_SECONDS,
-  type CliDeviceRequester,
   type CliDeviceSessionService,
   type CliMintedSession,
 } from "./cli-device-session.service.ts";

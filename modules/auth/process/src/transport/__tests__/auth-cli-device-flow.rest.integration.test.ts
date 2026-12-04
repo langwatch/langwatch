@@ -14,6 +14,7 @@ import {
   createRestRuntime,
 } from "@langwatch/api/rest";
 import { CliSessionRecordNotFoundError, cliRefreshTokenKey } from "@langwatch/auth-contract";
+import type { EmailContent } from "@langwatch/mail";
 import { OrganizationNotFoundError } from "@langwatch/organization-contract";
 import { ProjectNotFoundError } from "@langwatch/project-contract";
 import { MemorySharedCredentialStore } from "@langwatch/secrets/shared-credential";
@@ -23,6 +24,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { z } from "zod";
 
 import { MemoryCliDeviceSettlementChannel } from "../../channels/memory/memory.cli-device-settlement.channel.ts";
+import { SesCliSignInNoticeMailChannel } from "../../channels/ses/ses.cli-sign-in-notice-mail.channel.ts";
 import {
   deviceCodeKey,
   userCodeKey,
@@ -37,6 +39,7 @@ import {
   CliDeviceSessionService,
   DEFAULT_REFRESH_TOKEN_TTL_SECONDS,
 } from "../../features/cli-device/services/cli-device-session.service.ts";
+import { CliSignInNoticeService } from "../../features/cli-device/services/cli-sign-in-notice.service.ts";
 import type { CliDeviceSessionRepository } from "../../repositories/cli-device-session.repository.ts";
 import { authCliDeviceFlowRest, type AuthCliDeviceFlowApi } from "../auth-cli-device-flow.rest.ts";
 
@@ -1613,6 +1616,12 @@ describe("given a person approving a device code", () => {
         },
       ]);
       expect(world.notices[0]?.approvedAtMs).toBeGreaterThanOrEqual(before);
+      await vi.waitFor(() => expect(world.mails).toHaveLength(1));
+      expect(world.mails[0]).toMatchObject({ to: "bob@example.test" });
+      expect(world.mails[0]?.html).toContain("203.0.113.7");
+      expect(world.mails[0]?.html).toContain(
+        "https://app.test/coding-agents/configure?tab=devices",
+      );
     });
   });
 
@@ -1665,6 +1674,7 @@ describe("given a person approving a device code", () => {
 
       expect(approved.status).toBe(403);
       expect(world.notices).toEqual([]);
+      expect(world.mails).toEqual([]);
     });
   });
 });
@@ -1821,6 +1831,8 @@ function deviceFlowWorld(
     validatedSelections: { permissions: string[] }[];
     /** Every sign-in notice the approver was mailed, in order. */
     notices: CliSignInNotice[];
+    /** Every mail the notices sent, rendered from the real template. */
+    mails: EmailContent[];
     /** The cookie each session check was handed, in order. */
     sessionCookies: (string | null)[];
     requester: { address: string | null; country: string | null };
@@ -1840,9 +1852,20 @@ function deviceFlowWorld(
     extendedExpiries: [],
     validatedSelections: [],
     notices: [],
+    mails: [],
     sessionCookies: [],
     requester: overrides.requester ?? { address: "203.0.113.7", country: "NL" },
   };
+
+  const noticeService = CliSignInNoticeService.create({
+    mail: SesCliSignInNoticeMailChannel.create({
+      mailer: { send: async (content) => world.mails.push(content) },
+    }),
+    publicBaseUrl: () => "https://app.test",
+    reportError: (error) => {
+      throw error;
+    },
+  });
 
   const directory: CliDeviceDirectory = {
     getOrganizationIdBySsoDomain: () => Promise.reject(new OrganizationNotFoundError()),
@@ -1964,7 +1987,7 @@ function deviceFlowWorld(
       "publicBaseUrl" in overrides ? overrides.publicBaseUrl : "https://app.test",
     noticeSignIn: (notice) => {
       world.notices.push(notice);
-      return Promise.resolve();
+      return noticeService.notice(notice);
     },
   };
   const flow = CliDeviceFlowService.create({ collaborators });

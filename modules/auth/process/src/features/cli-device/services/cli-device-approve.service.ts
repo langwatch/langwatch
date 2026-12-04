@@ -12,7 +12,6 @@ import {
 import { ImpersonationCannotMintCredentialError } from "@langwatch/authorization";
 import type { FeatureFlagKey, FeatureFlagTarget } from "@langwatch/feature-flag-contract";
 import { isAggregateProjectKind } from "@langwatch/project-contract";
-import { nowInstant } from "@langwatch/time";
 
 import {
   expired,
@@ -22,59 +21,12 @@ import {
   type CliDeviceFlowAnswer,
 } from "../rules/cli-device-flow.rules.ts";
 import { loginOrganizationOf } from "../rules/cli-login.rules.ts";
+import { organizationNameOf, tellApprover } from "./cli-device-approval-notice.service.ts";
 import type { CliBrowserSession, CliDeviceFlowCollaborators } from "./cli-device-flow.service.ts";
 import type { CliDeviceKeysService } from "./cli-device-keys.service.ts";
 import type { CliDeviceLoginService } from "./cli-device-login.service.ts";
 import { logout } from "./cli-device-logout.service.ts";
-import { type CliDeviceCodeRecord } from "./cli-device-session.service.ts";
-
-/**
- * Tells the approver a device was signed in, with where its request came from and what it
- * reaches. Not awaited: the approval answers whether or not the mail goes out.
- */
-function tellApprover({
-  flow,
-  person,
-  record,
-  reaches,
-  reachesLaterOrganizations,
-}: {
-  flow: CliDeviceFlowCollaborators;
-  person: CliBrowserSession;
-  record: CliDeviceCodeRecord;
-  reaches: readonly string[];
-  reachesLaterOrganizations: boolean;
-}): void {
-  if (!person.email) return;
-
-  void flow.noticeSignIn({
-    email: person.email,
-    client: record.client ?? null,
-    credentialType: record.credential_type ?? "device_session",
-    requester: {
-      address: record.requester_address ?? null,
-      country: record.requester_country ?? null,
-    },
-    approvedAtMs: nowInstant().epochMilliseconds,
-    reaches,
-    reachesLaterOrganizations,
-  });
-}
-
-/** An organization's name for the notice; its id when the name cannot be read. */
-function organizationNameOf({
-  flow,
-  organizationId,
-}: {
-  flow: CliDeviceFlowCollaborators;
-  organizationId: string;
-}): Promise<string> {
-  return flow
-    .directory()
-    .getOrganization(organizationId)
-    .then((organization) => organization.name)
-    .catch(() => organizationId);
-}
+import type { CliDeviceCodeRecord, CliDeviceSessionService } from "./cli-device-session.service.ts";
 
 /** The flag that gates the device-session journey. */
 const GOVERNANCE_RELEASE_FLAG: FeatureFlagKey = "release_ui_ai_governance_enabled";
@@ -111,6 +63,37 @@ async function pendingRecordFor({
   }
 
   return record;
+}
+
+/** Stamps the approval; a code denied or expired since it was read refuses, so nothing follows. */
+async function stampApproval({
+  flow,
+  ...input
+}: { flow: CliDeviceFlowCollaborators } & Parameters<
+  CliDeviceSessionService["approveDeviceCode"]
+>[0]): Promise<void> {
+  const { approved } = await flow.sessions().approveDeviceCode(input);
+  if (!approved)
+    throw refused("already_resolved", "Code is no longer pending, restart langwatch login", 409);
+}
+
+/**
+ * Refuses unless the caller is an ACTIVE member of the organization they issue a credential for:
+ * a membership an admin disabled to reclaim its seat must not approve a device.
+ */
+async function assertActiveMember({
+  flow,
+  person,
+  organizationId,
+}: {
+  flow: CliDeviceFlowCollaborators;
+  person: CliBrowserSession;
+  organizationId: string;
+}): Promise<void> {
+  const isMember = await flow
+    .directory()
+    .hasActiveMembership({ userId: person.id, organizationId });
+  if (!isMember) throw refused("forbidden", `Not a member of organization ${organizationId}`, 403);
 }
 
 /** The refusal for an organization without governance, pointing at project login instead. */
@@ -209,18 +192,7 @@ async function approve({
     throw refused("invalid_request", "user_code and organization_id are required", 400);
   }
 
-  // Verify the caller is an ACTIVE member of the organization they are issuing
-  // a credential for: a membership an admin disabled to reclaim its seat must
-  // not approve a device and hand out a key it could not use.
-  const isMember = await flow.directory().hasActiveMembership({
-    userId: person.id,
-    organizationId: organization_id,
-  });
-
-  if (!isMember) {
-    throw refused("forbidden", `Not a member of organization ${organization_id}`, 403);
-  }
-
+  await assertActiveMember({ flow, person, organizationId: organization_id });
   const record = await pendingRecordFor({ flow, userCode: user_code });
 
   // Branch on the credential type the CLI requested at /device-code time.
@@ -231,33 +203,48 @@ async function approve({
 
   await assertGovernanceEnabled({ flow, person, organizationId: organization_id });
 
-  const management =
-    record.management === true
-      ? await keys.managementPermissionsHeld({ person, organizationId: organization_id })
-      : [];
-
-  const keySelection = await keys.keySelectionFieldsFor({
-    person,
-    organizationId: organization_id,
-    requested: parsed.data.key_selection,
-    management,
-  });
-
-  await flow.sessions().approveDeviceCode({
+  await stampApproval({
+    flow,
     deviceCode: record.device_code,
     userId: person.id,
     organizationId: organization_id,
-    ...keySelection,
+    ...(await keySelectionFor({
+      keys,
+      record,
+      person,
+      organizationId: organization_id,
+      requested: parsed.data.key_selection,
+    })),
   });
   tellApprover({
     flow,
     person,
     record,
     reaches: [await organizationNameOf({ flow, organizationId: organization_id })],
-    reachesLaterOrganizations: false,
   });
 
   return answer({ ok: true, organization_id });
+}
+
+/** The key selection to stamp; management permissions count only when the CLI asked for them. */
+async function keySelectionFor({
+  keys,
+  record,
+  person,
+  organizationId,
+  requested,
+}: {
+  keys: CliDeviceKeysService;
+  record: CliDeviceCodeRecord;
+  person: CliBrowserSession;
+  organizationId: string;
+  requested: Parameters<CliDeviceKeysService["keySelectionFieldsFor"]>[0]["requested"];
+}): ReturnType<CliDeviceKeysService["keySelectionFieldsFor"]> {
+  const management =
+    record.management === true
+      ? await keys.managementPermissionsHeld({ person, organizationId })
+      : [];
+  return keys.keySelectionFieldsFor({ person, organizationId, requested, management });
 }
 
 /**
@@ -303,7 +290,8 @@ async function approveLogin({
   const homeOrganizationId =
     plan.find((part) => part.organization_id === home)?.organization_id ?? plan[0]!.organization_id;
 
-  await flow.sessions().approveDeviceCode({
+  await stampApproval({
+    flow,
     deviceCode: record.device_code,
     userId: person.id,
     organizationId: homeOrganizationId,
@@ -360,6 +348,54 @@ async function governedPlan<Part extends Readonly<{ organization_id: string }>>(
   return governed;
 }
 
+/** Refuses a project the person may not back a session with: aggregate, not theirs, or unseen. */
+async function assertProjectUsable({
+  flow,
+  person,
+  organizationId,
+  project,
+}: {
+  flow: CliDeviceFlowCollaborators;
+  person: CliBrowserSession;
+  organizationId: string;
+  project: Awaited<
+    ReturnType<ReturnType<CliDeviceFlowCollaborators["directory"]>["getLiveProject"]>
+  >;
+}): Promise<void> {
+  // ADR-177 decision 7: an aggregate holds no key to hand out; no grant changes that.
+  if (isAggregateProjectKind(project.kind)) {
+    const refusal = new AggregateProjectHasNoCredentialError();
+    throw refused(refusal.code, refusal.message, 403);
+  }
+
+  if (project.isPersonal && project.ownerUserId !== person.id) {
+    throw refused(
+      "personal_project_not_allowed",
+      "Another user's personal project can't back your session. Pick a shared team project, or your own personal workspace.",
+      400,
+    );
+  }
+
+  // A Developer seat (ADR-171) works in its own personal project only; naming the seat tells the
+  // person what to pick instead of a role nobody can grant them.
+  const ownsPersonalProject = project.isPersonal && project.ownerUserId === person.id;
+  if (
+    !ownsPersonalProject &&
+    (await flow.directory().findActiveMemberRole({ userId: person.id, organizationId })) ===
+      "DEVELOPER"
+  ) {
+    throw refused(
+      "developer_seat_personal_only",
+      "A Developer seat works in its own personal project only. Pick your personal workspace.",
+      400,
+    );
+  }
+
+  if (!(await flow.canViewProject({ userId: person.id, projectId: project.id }))) {
+    throw refused("forbidden", "You do not have access to this project.", 403);
+  }
+}
+
 /**
  * The picked project, stamped onto the record for `/exchange` to bind the
  * session to. The picker labels personal clearly, so an explicit self-pick is
@@ -400,40 +436,10 @@ async function approveProject({
       throw error;
     });
 
-  // ADR-177 decision 7: an aggregate holds no key to hand out; no grant changes that.
-  if (isAggregateProjectKind(project.kind)) {
-    const refusal = new AggregateProjectHasNoCredentialError();
-    throw refused(refusal.code, refusal.message, 403);
-  }
+  await assertProjectUsable({ flow, person, organizationId, project });
 
-  if (project.isPersonal && project.ownerUserId !== person.id) {
-    throw refused(
-      "personal_project_not_allowed",
-      "Another user's personal project can't back your session. Pick a shared team project, or your own personal workspace.",
-      400,
-    );
-  }
-
-  // A Developer seat (ADR-171) works in its own personal project only; naming the seat tells the
-  // person what to pick instead of a role nobody can grant them.
-  const ownsPersonalProject = project.isPersonal && project.ownerUserId === person.id;
-  if (
-    !ownsPersonalProject &&
-    (await flow.directory().findActiveMemberRole({ userId: person.id, organizationId })) ===
-      "DEVELOPER"
-  ) {
-    throw refused(
-      "developer_seat_personal_only",
-      "A Developer seat works in its own personal project only. Pick your personal workspace.",
-      400,
-    );
-  }
-
-  if (!(await flow.canViewProject({ userId: person.id, projectId: project.id }))) {
-    throw refused("forbidden", "You do not have access to this project.", 403);
-  }
-
-  await flow.sessions().approveDeviceCode({
+  await stampApproval({
+    flow,
     deviceCode: record.device_code,
     userId: person.id,
     organizationId,
@@ -448,7 +454,6 @@ async function approveProject({
     person,
     record,
     reaches: [`${project.name} project in ${await organizationNameOf({ flow, organizationId })}`],
-    reachesLaterOrganizations: false,
   });
 
   return answer({

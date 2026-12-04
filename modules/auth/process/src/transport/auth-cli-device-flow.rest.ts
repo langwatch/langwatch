@@ -21,7 +21,6 @@ import { cliDeviceFlowRefusalDocument } from "../features/cli-device/rules/cli-d
 
 const BODY_LIMIT_JSON_BYTES = resolveRequestBound("bodyLimitJsonBytes", "ENTERPRISE");
 
-/** The device grant's operations, one per route; each throws `CliDeviceFlowRefusedError`. */
 /** The approval page's three routes know the person only by the browser's session cookie. */
 const BROWSER_SESSION_HEADERS = z.object({ cookie: z.string().optional() });
 
@@ -29,6 +28,7 @@ function sessionHeaders({ cookie }: z.infer<typeof BROWSER_SESSION_HEADERS>): He
   return new Headers(cookie === undefined ? {} : { cookie });
 }
 
+/** The device grant's operations, one per route; each throws `CliDeviceFlowRefusedError`. */
 type CliDeviceFlowAnswer = Readonly<{ status: 200; body: unknown }>;
 
 export interface AuthCliDeviceFlowApi {

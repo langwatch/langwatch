@@ -56,7 +56,6 @@ import {
 } from "./cli-device-token-records.service.ts";
 
 export {
-  type CliDeviceRequester,
   DEFAULT_REFRESH_TOKEN_TTL_SECONDS,
   DEVICE_CODE_TTL_SECONDS,
   MIN_POLL_INTERVAL_SECONDS,
