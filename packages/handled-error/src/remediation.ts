@@ -1601,8 +1601,8 @@ const registry = {
   },
   staff_feature_flag_rules_full: {
     tips: [
-      "Clean up the flag's rules on Ops: feature flags, then post the same signed rule again",
-      "To name fewer organizations, request a new approval; a signed rule cannot change",
+      "Clean up the flag's rules on Ops: feature flags, then request a new approval",
+      "Or request a new approval naming fewer organizations; a signed rule cannot change",
     ],
   },
   staff_feature_flag_unknown: {

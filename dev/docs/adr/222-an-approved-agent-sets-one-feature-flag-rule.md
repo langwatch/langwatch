@@ -60,13 +60,13 @@
 
 ## Invariants
 
-| Invariant                                                                                                 | Checked by                              |
-| --------------------------------------------------------------------------------------------------------- | --------------------------------------- |
-| The passkey signs the flag, the value, the orgs                                                           | rules unit test of the approval hash    |
-| Other rules survive the write, unless an Ops edit lands between its read and its write (see Consequences) | merge rules unit test; integration test |
-| A second write is refused                                                                                 | integration test (memory and Postgres)  |
-| An unapproved request writes nothing                                                                      | integration test                        |
-| Only this scope reaches the route                                                                         | integration test of the door            |
+| Invariant                                                                                                        | Checked by                              |
+| ---------------------------------------------------------------------------------------------------------------- | --------------------------------------- |
+| The passkey signs the flag, the value, the orgs                                                                  | rules unit test of the approval hash    |
+| Other rules survive the write, unless another rule write lands between its read and its write (see Consequences) | merge rules unit test; integration test |
+| A second write is refused                                                                                        | integration test (memory and Postgres)  |
+| An unapproved request writes nothing                                                                             | integration test                        |
+| Only this scope reaches the route                                                                                | integration test of the door            |
 
 ## Gates
 
@@ -87,9 +87,10 @@
 
 ## Consequences
 
-- Two writes to the same flag at the same moment (this route and Ops) can lose one of them: the
-  merge is a read then a replace. Writes here are rare and passkey-gated; the trail row and the
-  flag's `lastEditedBy` show which one landed.
+- Two rule writes to the same flag at the same moment can lose one of them: this route and Ops,
+  or two separately approved sessions. Each is a read then a replace with no version check.
+  Writes here are rare and passkey-gated; the trail rows and the flag's `lastEditedBy` show
+  which one landed.
 - No audit row is written in each organization's log, like other platform scopes (ADR-202); the
   staff access trail is the record.
 - The CLI gains `langwatch ops feature-flag-rule <flag> --on|--off --org <ids...> --reason`.
