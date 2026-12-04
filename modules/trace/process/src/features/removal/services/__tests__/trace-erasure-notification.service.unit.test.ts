@@ -107,8 +107,9 @@ async function compose() {
 /** The rendered message as a person reads it: its text, without markup. */
 function textOf(html: string): string {
   return html
-    .replace(/<!--.*?-->/gs, "")
-    .replace(/<[^>]+>/g, " ")
+    .split("<")
+    .map((piece) => piece.slice(piece.indexOf(">") + 1))
+    .join(" ")
     .replace(/\s+/g, " ");
 }
 

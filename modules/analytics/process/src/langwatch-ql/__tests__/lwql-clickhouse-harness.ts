@@ -17,6 +17,7 @@ import {
   cloneClickHouseTemplate,
   testClickHouseProfilePins,
 } from "@langwatch/clickhouse-client/testing";
+import { TRACE_REMOVALS_TABLE } from "@langwatch/clickhouse-markers";
 import { ClickHouseMigrateTask, shippedMigrationsDigest } from "@langwatch/clickhouse-migrations";
 import { ClickHouseContainer, type StartedClickHouseContainer } from "@testcontainers/clickhouse";
 import { PostgreSqlContainer, type StartedPostgreSqlContainer } from "@testcontainers/postgresql";
@@ -2338,6 +2339,10 @@ export async function mapPostgresIntoClickHouse({
     sourceDatabase: harness.names.database,
   });
   await harness.applyAsAdmin([
+    // Views over a trace id leave removed traces out, so they read this table beside the mapped ones.
+    `CREATE TABLE IF NOT EXISTS ${harness.factDatabase}.${TRACE_REMOVALS_TABLE} ` +
+      "(TenantId String, TraceId String, State LowCardinality(String), UpdatedAt DateTime64(3)) " +
+      "ENGINE = ReplacingMergeTree(UpdatedAt) ORDER BY (TenantId, TraceId, State)",
     ...accessModelDefinition.renderNamedCollectionDdl(pgDefinition),
     ...lwqlTables.map(
       (lwqlTable) => `DROP TABLE IF EXISTS ${harness.names.database}.${lwqlTable.table}`,

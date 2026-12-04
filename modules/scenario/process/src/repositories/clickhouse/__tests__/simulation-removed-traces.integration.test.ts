@@ -11,12 +11,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import { ResultAtomsClickHouseRepository } from "../clickhouse.result-atoms.repository.ts";
 import { SimulationClickHouseRepository } from "../simulation-clickhouse.repository.ts";
-import { scenarioClickHouseOver } from "./simulation-clickhouse-rows.fixture.ts";
-
-const clickHouseUrl =
-  process.env.LANGWATCH_TEST_CLICKHOUSE_URL ??
-  process.env.TEST_CLICKHOUSE_URL ??
-  process.env.CI_CLICKHOUSE_URL;
+import { databaseUrl, scenarioClickHouseOver } from "./simulation-clickhouse-rows.fixture.ts";
 
 const tag = randomUUID();
 const start = Date.now() - 60_000;
@@ -192,10 +187,10 @@ const HIDDEN_EVERYWHERE = {
   sets: 0,
 };
 
-describe.skipIf(!clickHouseUrl)("the Simulations reads of a run with removed traces", () => {
+describe.skipIf(!databaseUrl)("the Simulations reads of a run with removed traces", () => {
   beforeAll(() => {
     client = createClient({
-      url: clickHouseUrl,
+      url: databaseUrl,
       clickhouse_settings: { date_time_input_format: "best_effort" },
     });
     simulations = SimulationClickHouseRepository.create(scenarioClickHouseOver(client));
