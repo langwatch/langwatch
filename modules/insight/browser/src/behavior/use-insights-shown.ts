@@ -9,16 +9,17 @@ import { isAggregateProjectKind } from "@langwatch/project-contract";
 import { useInsightHost } from "../model/insight-host.ts";
 
 /**
- * Why insight draws nothing: an aggregate project says so on the page; "off" is any other
- * closed condition.
+ * Why insight draws nothing. "off" is any closed gate (no project, the flag off or still
+ * loading, no `analytics:view`), checked first; only a member past every gate on an
+ * aggregate project is told "aggregate", which the page says out loud.
  */
 export function useInsightsUnavailable(): "aggregate" | "off" | undefined {
   const host = useInsightHost();
   const project = host.project();
-  if (project !== undefined && isAggregateProjectKind(project.kind)) return "aggregate";
-  const shown =
+  const open =
     project !== undefined && host.isEnabled() === true && host.hasPermission("analytics:view");
-  return shown ? undefined : "off";
+  if (!open) return "off";
+  return isAggregateProjectKind(project.kind) ? "aggregate" : undefined;
 }
 
 /** Whether the bell, the Insights page and a board's Daily insights show in this project. */
