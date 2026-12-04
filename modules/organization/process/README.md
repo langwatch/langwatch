@@ -2746,7 +2746,7 @@ interface Output {
 
 ### `signUpScreening`
 
-Contract `../contract/src/sign-up-screening.ts:172`, router `src/transport/sign-up-screening.trpc.ts:14`.
+Contract `../contract/src/sign-up-screening.ts:195`, router `src/transport/sign-up-screening.trpc.ts:14`.
 
 | Procedure                 | Kind     | Gate                             | Input                           | Output |
 | ------------------------- | -------- | -------------------------------- | ------------------------------- | ------ |
@@ -2755,11 +2755,11 @@ Contract `../contract/src/sign-up-screening.ts:172`, router `src/transport/sign-
 
 ```typescript
 // signUpScreening.reviews
-// Input: signUpReviewsInputSchema, ../contract/src/sign-up-screening.ts:162
+// Input: signUpReviewsInputSchema, ../contract/src/sign-up-screening.ts:185
 interface Input {
   userIds: string[];
 }
-// Output: inline, ../contract/src/sign-up-screening.ts:175
+// Output: inline, ../contract/src/sign-up-screening.ts:198
 type Output = {
   userId: string;
   screeningId: string;
@@ -2769,11 +2769,11 @@ type Output = {
 }[];
 
 // signUpScreening.accept
-// Input: acceptSignUpReviewInputSchema, ../contract/src/sign-up-screening.ts:169
+// Input: acceptSignUpReviewInputSchema, ../contract/src/sign-up-screening.ts:192
 interface Input {
   userId: string;
 }
-// Output: inline, ../contract/src/sign-up-screening.ts:178
+// Output: inline, ../contract/src/sign-up-screening.ts:201
 interface Output {
   accepted: number;
 }
@@ -2975,13 +2975,14 @@ Declared at `src/eventing/sign-up-screening.pipeline.ts:84`. Events: `signUpScre
 
 | Kind   | Leaf                          | Environment variable        | Declared at                                 |
 | ------ | ----------------------------- | --------------------------- | ------------------------------------------- |
-| secret | `internalSlackSignupsWebhook` | `SLACK_CHANNEL_SIGNUPS`     | `src/app/organization.app.ts:390`           |
+| secret | `internalSlackSignupsWebhook` | `SLACK_CHANNEL_SIGNUPS`     | `src/app/organization.app.ts:388`           |
 | config | `signUp.mode`                 | `SIGN_UP_MODE`              | `../contract/src/organization.config.ts:22` |
 | config | `signUp.allowedDomains`       | `SIGN_UP_ALLOWED_DOMAINS`   | `../contract/src/organization.config.ts:23` |
 | config | `signUp.adminEmails`          | `ADMIN_EMAILS`              | `../contract/src/organization.config.ts:24` |
 | config | `signUp.disposableEmails`     | `SIGN_UP_DISPOSABLE_EMAILS` | `../contract/src/organization.config.ts:26` |
 | config | `signUp.screening`            | `SIGN_UP_SCREENING`         | `../contract/src/organization.config.ts:34` |
-| config | `publicBaseUrl`               | `BASE_HOST`                 | `../contract/src/organization.config.ts:42` |
-| config | `isSaas`                      | `IS_SAAS`                   | `../contract/src/organization.config.ts:44` |
+| config | `signUp.screeningModel`       | `SIGN_UP_SCREENING_MODEL`   | `../contract/src/organization.config.ts:42` |
+| config | `publicBaseUrl`               | `BASE_HOST`                 | `../contract/src/organization.config.ts:50` |
+| config | `isSaas`                      | `IS_SAAS`                   | `../contract/src/organization.config.ts:52` |
 
 <!-- readme:generated:end -->

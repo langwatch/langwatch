@@ -48,6 +48,7 @@ function worker() {
           adminEmails: [],
           disposableEmails: undefined,
           screening: "watch",
+          screeningModel: "off",
         },
         publicBaseUrl: undefined,
         isSaas: false,
