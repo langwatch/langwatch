@@ -48,6 +48,15 @@ describe("error remediation registry", () => {
     });
   });
 
+  describe("when LangWatchQL cannot answer for a workspace", () => {
+    it("never says retrying will not help, since a filling key map clears on retry", () => {
+      const tips = remediation("lwql_unavailable").tips ?? [];
+
+      expect(tips.some((tip) => /retrying will not help/i.test(tip))).toBe(false);
+      expect(tips.some((tip) => tip.includes("try again"))).toBe(true);
+    });
+  });
+
   it("has no duplicate codes", () => {
     expect(new Set(REMEDIATION_CODES).size).toBe(REMEDIATION_CODES.length);
   });

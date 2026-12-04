@@ -378,9 +378,13 @@ const registry = {
     ],
   },
   lwql_unavailable: {
+    // Covers a lasting "not set up" and a transient pushed key map or own
+    // ClickHouse; the thrown message says which. Each tip repeats a sentence of
+    // the presentation description, so the app does not show it twice.
     tips: [
-      "The LangWatchQL analytics SQL API is not provisioned on this deployment; retrying will not help",
-      "Contact support to have it enabled for this workspace",
+      "If your organisation uses its own ClickHouse, its key map may still be filling in or the server may not be answering",
+      "This usually clears within a few minutes, so try again shortly",
+      "If it keeps happening, it may not be set up here; ask your workspace administrator or contact support",
     ],
   },
   lwql_provisioning_incomplete: {
