@@ -3286,6 +3286,8 @@ export interface LwqlPrismaRows {
     readonly signalIds: "String[]";
     readonly underReview: "Boolean";
     readonly userId: "String?";
+    readonly announcement: "String?";
+    readonly review: "String?";
     readonly createdAt: "DateTime";
   };
   readonly PiiRedactionDailyOutcome: {

@@ -32761,6 +32761,24 @@
           "documentation": "The account the door wrote after this screening; null until it is written."
         },
         {
+          "name": "announcement",
+          "columnName": "announcement",
+          "type": "String",
+          "kind": "scalar",
+          "isList": false,
+          "isOptional": true,
+          "documentation": "How #new-signups heard of it: `card`, `held` for the flood digest, or `digest`; null until then."
+        },
+        {
+          "name": "review",
+          "columnName": "review",
+          "type": "String",
+          "kind": "scalar",
+          "isList": false,
+          "isOptional": true,
+          "documentation": "How staff settled it: `accepted` or `switched_off`; null while open."
+        },
+        {
           "name": "createdAt",
           "columnName": "createdAt",
           "type": "DateTime",
