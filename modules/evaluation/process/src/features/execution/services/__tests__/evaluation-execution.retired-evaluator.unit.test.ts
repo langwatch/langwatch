@@ -1,4 +1,3 @@
-import type { DataPrivacyApi } from "@langwatch/data-privacy-contract";
 import type { EvaluatorApi } from "@langwatch/evaluator-contract";
 import { HandledError } from "@langwatch/handled-error";
 /**
@@ -59,7 +58,6 @@ function run() {
     monitorJudgments: notKeptMonitorJudgments(),
     projects: createApiFixture<ProjectApi>({ findOrganizationId: async () => "organization-1" }),
     installEnvironment: {},
-    privacy: createApiFixture<DataPrivacyApi>(),
   };
 
   return EvaluationExecutionService.create(deps).executeForData({
