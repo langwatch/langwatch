@@ -2,7 +2,6 @@ import type { ApiKeyApi } from "@langwatch/api-key-contract";
 import type { AuthzApi } from "@langwatch/authz-contract";
 import { HandledError } from "@langwatch/handled-error";
 import {
-  ModelProviderAmbiguousError,
   ModelProviderAnchorRequiredError,
   ModelProviderDeprecatedError,
   ModelProviderInvalidError,
@@ -45,6 +44,7 @@ import {
   rateLimitsForWrite,
 } from "../rules/model-provider-write.rules.ts";
 import { ModelProviderCredentialWriteService } from "./model-provider-credential-write.service.ts";
+import { ModelProviderKeyTargetService } from "./model-provider-key-target.service.ts";
 import type { ModelProviderCredentialPolicy } from "./model-provider-keys.service.ts";
 import { ModelProviderLineageService } from "./model-provider-lineage.service.ts";
 import type { ModelProviderScopeService } from "./model-provider-scope.service.ts";
@@ -74,10 +74,12 @@ type ModelProviderCommandOptions = {
 export class ModelProviderCommandService {
   private readonly credentials: ModelProviderCredentialWriteService;
   private readonly lineages: ModelProviderLineageService;
+  private readonly keyTargets: ModelProviderKeyTargetService;
 
   private constructor(private readonly options: ModelProviderCommandOptions) {
     this.credentials = ModelProviderCredentialWriteService.create(options);
     this.lineages = ModelProviderLineageService.create(options);
+    this.keyTargets = ModelProviderKeyTargetService.create(options);
   }
 
   static create(options: ModelProviderCommandOptions): ModelProviderCommandService {
@@ -126,64 +128,9 @@ export class ModelProviderCommandService {
     };
   }
 
-  /**
-   * A key's write that names a provider by string: the row its project (or, with no project,
-   * its organization) already holds is updated, and a new one is created at that scope. With
-   * no project, an id must name one of the organization's own organization-level rows.
-   */
+  /** A key's write that names a provider by string, landed on the row its scope already holds. */
   async upsertByProviderKey(input: ModelProviderWriteInput): Promise<ModelProviderSave> {
-    if (!input.projectId && input.organizationId) {
-      return this.upsertOrganizationRowByProviderKey({
-        ...input,
-        organizationId: input.organizationId,
-      });
-    }
-    const [existing] = await this.findOwnProjectRows(input);
-    return this.upsert(existing ? { ...input, id: existing.id } : input);
-  }
-
-  private async upsertOrganizationRowByProviderKey(
-    input: ModelProviderWriteInput & { organizationId: string },
-  ): Promise<ModelProviderSave> {
-    const rows = (await this.options.repository.findForOrganization(input.organizationId)).filter(
-      (row) =>
-        row.provider === input.provider &&
-        row.scopes.some(
-          (scope) => scope.scopeType === "ORGANIZATION" && scope.scopeId === input.organizationId,
-        ),
-    );
-    if (input.id) {
-      if (!rows.some((row) => row.id === input.id)) throw new ModelProviderNotFoundError();
-      return this.upsert(input);
-    }
-    if (rows.length > 1) {
-      throw new ModelProviderAmbiguousError({
-        provider: input.provider,
-        ids: rows.map((row) => row.id),
-      });
-    }
-    const [existing] = rows;
-    if (existing) return this.upsert({ ...input, id: existing.id });
-
-    return this.upsert({
-      ...input,
-      scopes: [{ scopeType: "ORGANIZATION", scopeId: input.organizationId }],
-    });
-  }
-
-  private findOwnProjectRows(input: ModelProviderWriteInput): Promise<ModelProvider[]> {
-    if (!input.projectId) return Promise.resolve([]);
-
-    return this.options.repository
-      .getByProviderForProject({
-        provider: input.provider,
-        projectScopes: [{ scopeType: "PROJECT", scopeId: input.projectId }],
-      })
-      .then((row) => [row])
-      .catch((error: unknown) => {
-        if (error instanceof ModelProviderNotFoundError) return [];
-        throw error;
-      });
+    return this.upsert(await this.keyTargets.resolve(input));
   }
 
   async delete(input: ModelProviderDeleteInput): Promise<void> {
