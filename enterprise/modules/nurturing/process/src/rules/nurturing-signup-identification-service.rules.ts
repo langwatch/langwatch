@@ -150,3 +150,8 @@ export function fireOrganizationCreated({
     },
   };
 }
+
+/** A confirmed address: the trait Customer.io's onboarding filter reads, only set true here. */
+export function fireEmailVerified({ userId }: { userId: string }): CioBatchCall[] {
+  return [{ type: "identify", userId, traits: { email_verified: true } }];
+}

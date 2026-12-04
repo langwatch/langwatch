@@ -87,7 +87,7 @@ export function createUserTestAuthorization(operators: ReadonlySet<string> = new
 /** user_lifecycle's senders, recording each fact rather than appending it. */
 export function createUserTestLifecycle() {
   const recorded: {
-    type: "deactivated" | "reactivated" | "registered" | "created" | "erased";
+    type: "deactivated" | "reactivated" | "registered" | "created" | "email_verified" | "erased";
     data: RecordUserLifecycleCommandData;
   }[] = [];
   const senders: UserLifecycleSenders = {
@@ -118,6 +118,11 @@ export function createUserTestLifecycle() {
       },
       sendBatch: async (batch) => {
         for (const data of batch) recorded.push({ type: "created", data });
+      },
+    },
+    recordUserEmailVerified: {
+      send: async (data) => {
+        recorded.push({ type: "email_verified", data });
       },
     },
     recordUserErased: {

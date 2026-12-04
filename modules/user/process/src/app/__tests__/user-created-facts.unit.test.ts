@@ -121,7 +121,13 @@ function appOverStore({ busDown = false }: { busDown?: boolean } = {}) {
   const app = createUserTestApp({
     repositories: memoryUserRepositoriesOver({ database }),
     lifecycle: busDown
-      ? { ...senders, recordUserCreated: down, recordUserRegistered: down, recordUserErased: down }
+      ? {
+          ...senders,
+          recordUserCreated: down,
+          recordUserRegistered: down,
+          recordUserEmailVerified: down,
+          recordUserErased: down,
+        }
       : senders,
   });
   return { app, database, processStore };
@@ -283,10 +289,12 @@ describe("user's created fact", () => {
       const data = { tenantId: "user-1", userId: "user-1", occurredAt: 5 };
 
       await app.recordLifecycleFact({ type: "recordCreated", data });
+      await app.recordLifecycleFact({ type: "recordEmailVerified", data });
       await app.recordLifecycleFact({ type: "recordErased", data });
 
       expect(lifecycle.recorded).toEqual([
         { type: "created", data },
+        { type: "email_verified", data },
         { type: "erased", data },
       ]);
     });

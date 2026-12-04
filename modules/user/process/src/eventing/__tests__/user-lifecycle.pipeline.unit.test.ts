@@ -10,6 +10,7 @@ import { nowInstant } from "@langwatch/time";
 import {
   USER_CREATED_EVENT_TYPE,
   USER_DEACTIVATED_EVENT_TYPE,
+  USER_EMAIL_VERIFIED_EVENT_TYPE,
   USER_ERASED_EVENT_TYPE,
   USER_LIFECYCLE_PIPELINE_NAME,
   USER_REACTIVATED_EVENT_TYPE,
@@ -20,6 +21,7 @@ import { describe, expect, it, vi } from "vitest";
 import {
   USER_FACTS_PROCESS_NAME,
   USER_FACTS_RECORD_CREATED_INTENT,
+  USER_FACTS_RECORD_EMAIL_VERIFIED_INTENT,
   USER_FACTS_RECORD_ERASED_INTENT,
   type UserFactIntent,
   userFactsAppend,
@@ -27,6 +29,7 @@ import {
 import {
   RecordUserCreatedCommand,
   RecordUserDeactivatedCommand,
+  RecordUserEmailVerifiedCommand,
   RecordUserErasedCommand,
   RecordUserReactivatedCommand,
   RecordUserRegisteredCommand,
@@ -109,6 +112,18 @@ describe("user's lifecycle pipeline", () => {
     expect(event?.idempotencyKey).toBe("user_1:erased");
   });
 
+  /** @scenario "Confirming an unfinished account's address records user's email verified fact" */
+  it("records a confirmed address on the user, keyed once per user", async () => {
+    const [event] = await new RecordUserEmailVerifiedCommand().handle(
+      command(RecordUserEmailVerifiedCommand.schema.type),
+    );
+
+    expect(event?.type).toBe(USER_EMAIL_VERIFIED_EVENT_TYPE);
+    expect(event?.aggregateId).toBe("user_1");
+    expect(event?.data).toEqual(FACT);
+    expect(event?.idempotencyKey).toBe("user_1:email_verified");
+  });
+
   it("hosts no reaction on its own events", () => {
     const definition = buildUserLifecyclePipeline({
       facts: { record: async () => undefined, retention: InMemoryProcessStore.createForTesting() },
@@ -145,6 +160,7 @@ function factOutboxOver(record: (intent: UserFactIntent) => Promise<void>) {
     retryDelayMs: () => 0,
     handlers: {
       [USER_FACTS_RECORD_CREATED_INTENT]: handler(USER_FACTS_RECORD_CREATED_INTENT),
+      [USER_FACTS_RECORD_EMAIL_VERIFIED_INTENT]: handler(USER_FACTS_RECORD_EMAIL_VERIFIED_INTENT),
       [USER_FACTS_RECORD_ERASED_INTENT]: handler(USER_FACTS_RECORD_ERASED_INTENT),
     },
   });
@@ -160,6 +176,7 @@ describe("given facts a write committed to user's fact outbox", () => {
       userId: "user_1",
       intents: [
         { type: USER_FACTS_RECORD_CREATED_INTENT, data: FACT },
+        { type: USER_FACTS_RECORD_EMAIL_VERIFIED_INTENT, data: FACT },
         { type: USER_FACTS_RECORD_ERASED_INTENT, data: FACT },
       ],
       now: FACT.occurredAt,
@@ -171,6 +188,7 @@ describe("given facts a write committed to user's fact outbox", () => {
 
     expect(record.mock.calls.map(([intent]) => intent)).toEqual([
       { type: USER_FACTS_RECORD_CREATED_INTENT, data: FACT },
+      { type: USER_FACTS_RECORD_EMAIL_VERIFIED_INTENT, data: FACT },
       { type: USER_FACTS_RECORD_ERASED_INTENT, data: FACT },
     ]);
   });
