@@ -139,17 +139,29 @@ export class SignUpScreeningService {
       createdAt: now,
     };
     await this.dependencies.attempts.create({ row });
-    await sender.send({
-      tenantId: PLATFORM_TENANT_ID,
-      screeningId: row.screeningId,
-      door: row.door,
-      decision: row.decision,
-      decidedBy: row.decidedBy,
-      signalIds: [...row.signalIds],
-      underReview: row.underReview,
-      occurredAt: now.epochMilliseconds,
-    });
+    await this.#sendOrDrop({ sender, row });
     return this.#verdictOf(row);
+  }
+
+  /** A fact that cannot be sent drops its attempt, so the next sign-up screens anew. */
+  async #sendOrDrop({ sender, row }: { sender: ScreenedSender; row: SignUpAttemptRow }) {
+    try {
+      await sender.send({
+        tenantId: PLATFORM_TENANT_ID,
+        screeningId: row.screeningId,
+        door: row.door,
+        decision: row.decision,
+        decidedBy: row.decidedBy,
+        signalIds: [...row.signalIds],
+        underReview: row.underReview,
+        occurredAt: row.createdAt.epochMilliseconds,
+      });
+    } catch (failure) {
+      await this.dependencies.attempts.delete({ screeningId: row.screeningId }).catch((dropped) => {
+        this.dependencies.signals.reportError(dropped, { tags: { part: "sign-up-screening" } });
+      });
+      throw failure;
+    }
   }
 
   async #askModel({

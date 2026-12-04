@@ -347,6 +347,26 @@ describe("SignUpScreeningService", () => {
     });
 
     /** @scenario "A screening that cannot be stored lets the person in" */
+    it("drops the stored attempt when its fact cannot be sent, so the next sign-up screens anew", async () => {
+      const service = screening();
+      service.connect({
+        send: async () => {
+          throw new Error("queue unavailable");
+        },
+      });
+
+      await expect(service.screen({ email: "sam.jones@acme.io", door: "email" })).resolves.toEqual({
+        outcome: "failed",
+      });
+      expect(attempts.rows).toHaveLength(0);
+
+      const again = await screen({ email: "sam.jones@acme.io" });
+      expect(again?.screeningId).toBeDefined();
+      expect(sent).toHaveLength(1);
+      expect(attempts.rows).toHaveLength(1);
+    });
+
+    /** @scenario "A screening that cannot be stored lets the person in" */
     it("answers failed and reports it when the store is unreachable", async () => {
       const store = PrismaSignUpAttemptRepository.create(unreachableDatabase());
 

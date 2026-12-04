@@ -34,6 +34,8 @@ export abstract class SignUpAttemptRepository {
   }): Promise<SignUpAttemptRow | null>;
   /** Records the account the door wrote; an unknown screening id changes nothing. */
   abstract linkUser(input: { screeningId: string; userId: string }): Promise<void>;
+  /** Deletes one attempt; an unknown screening id changes nothing. */
+  abstract delete(input: { screeningId: string }): Promise<void>;
   /** Deletes every attempt created before `before`; answers how many went. */
   abstract deleteCreatedBefore(input: { before: Instant }): Promise<number>;
   /** Deletes the attempts linked to an account and every attempt for those addresses. */

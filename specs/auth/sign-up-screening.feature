@@ -148,6 +148,7 @@ Feature: Every sign-up is screened once, and watch mode records the verdict with
     When "sam.jones@acme.io" signs up
     Then the sign-up is allowed
     And the failure is reported
+    And when the screened fact cannot be sent, the stored attempt is dropped so the next sign-up screens anew
 
   @unit
   Scenario: The social and SSO doors screen in the user-create hook with the name and provider facts

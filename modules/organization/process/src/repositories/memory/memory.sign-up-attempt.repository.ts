@@ -25,6 +25,10 @@ export class MemorySignUpAttemptRepository extends SignUpAttemptRepository {
     if (row) this.rows[index] = { ...row, userId };
   }
 
+  async delete({ screeningId }: { screeningId: string }): Promise<void> {
+    this.#deleteWhere((row) => row.screeningId === screeningId);
+  }
+
   async deleteCreatedBefore({
     before,
   }: {

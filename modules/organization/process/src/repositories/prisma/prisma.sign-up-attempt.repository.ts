@@ -58,6 +58,10 @@ export class PrismaSignUpAttemptRepository
     await this.prisma.signUpAttempt.updateMany({ where: { screeningId }, data: { userId } });
   }
 
+  async delete({ screeningId }: { screeningId: string }): Promise<void> {
+    await this.prisma.signUpAttempt.deleteMany({ where: { screeningId } });
+  }
+
   /** One delete on the createdAt index. */
   async deleteCreatedBefore({
     before,
