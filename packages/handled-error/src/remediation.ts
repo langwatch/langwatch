@@ -1594,10 +1594,16 @@ const registry = {
     tips: ["Request a new approval naming this flag, value and these organizations"],
   },
   staff_feature_flag_organization_unknown: {
-    tips: ["Check the organization ids with the orgs.find ops function"],
+    tips: [
+      "Check the organization ids with the orgs.find ops function",
+      "Request a new approval without the unknown organizations; a signed rule cannot change",
+    ],
   },
   staff_feature_flag_rules_full: {
-    tips: ["Clean up the flag's rules on Ops: feature flags, or name fewer organizations"],
+    tips: [
+      "Clean up the flag's rules on Ops: feature flags, then post the same signed rule again",
+      "To name fewer organizations, request a new approval; a signed rule cannot change",
+    ],
   },
   staff_feature_flag_unknown: {
     tips: ["Check the flag key against Ops: feature flags"],

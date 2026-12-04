@@ -45,6 +45,8 @@ const logger = createLogger("langwatch:staff-access:feature-flag-rule");
 const RULE_OPERATION = "staffAccess.setFeatureFlagRule";
 const RULE_PATH = "/api/staff-access/ops/feature-flag-rules";
 const RULE_PERMISSION = "opsFeatureFlag:update";
+/** Organization lookups in flight at once while naming a list of organizations. */
+const ORGANIZATION_LOOKUPS_AT_ONCE = 10;
 
 type FeatureFlagRuleDeps = Readonly<{
   requests: Pick<StaffAccessRequestRepository, "findById">;
@@ -79,33 +81,47 @@ export class StaffAccessFeatureFlagRuleService {
       throw new StaffFeatureFlagUnknownError({ flagKey: rule.flagKey });
     }
     const organizationIds = [...new Set(rule.organizationIds)].toSorted();
-    const names = await this.getOrganizationNames({ organizationIds });
-    const unknown = organizationIds.filter((id) => names.get(id) === null);
-    if (unknown.length > 0) {
-      throw new StaffFeatureFlagOrganizationUnknownError({ organizationIds: unknown });
-    }
-    await this.mergedRules({
-      signed: { flagKey: rule.flagKey, enabled: rule.enabled, organizationIds },
-    });
-    return { flagKey: rule.flagKey, enabled: rule.enabled, organizationIds };
+    const signable = { flagKey: rule.flagKey, enabled: rule.enabled, organizationIds };
+    await this.assertWritable({ rule: signable });
+    return signable;
   }
 
-  /** Each organization's name, null for an id no organization has. */
+  /** Each organization's name, null for an id no organization has; a few lookups at a time. */
   async getOrganizationNames({
     organizationIds,
   }: {
     organizationIds: readonly string[];
   }): Promise<Map<string, string | null>> {
-    const summaries = await Promise.all(
-      organizationIds.map((id) => this.deps.organizations.findProvisioningSummary(id)),
-    );
-    return new Map(organizationIds.map((id, index) => [id, summaries[index]?.name ?? null]));
+    const names = new Map<string, string | null>();
+    for (let start = 0; start < organizationIds.length; start += ORGANIZATION_LOOKUPS_AT_ONCE) {
+      const batch = organizationIds.slice(start, start + ORGANIZATION_LOOKUPS_AT_ONCE);
+      const summaries = await Promise.all(
+        batch.map((id) => this.deps.organizations.findProvisioningSummary(id)),
+      );
+      batch.forEach((id, index) => names.set(id, summaries[index]?.name ?? null));
+    }
+    return names;
+  }
+
+  /**
+   * Every organization exists and the merged rules fit the flag's cap.
+   * @throws {StaffFeatureFlagOrganizationUnknownError} naming every id no organization has
+   * @throws {StaffFeatureFlagRulesFullError} when the flag would pass its rule cap
+   */
+  private async assertWritable({ rule }: { rule: FeatureFlagRuleTarget }): Promise<void> {
+    const names = await this.getOrganizationNames({ organizationIds: rule.organizationIds });
+    const unknown = rule.organizationIds.filter((id) => names.get(id) === null);
+    if (unknown.length > 0) {
+      throw new StaffFeatureFlagOrganizationUnknownError({ organizationIds: unknown });
+    }
+    await this.mergedRules({ signed: rule });
   }
 
   /**
    * @throws {StaffAccessNotFoundError} for a requester key, or a session with no flag rule scope
    * @throws {StaffFeatureFlagMismatchError} when the body names another rule than was signed
    * @throws {StaffAccessRevokedError} once the session already ran its write
+   * @throws {StaffFeatureFlagOrganizationUnknownError} for an organization gone since approval
    * @throws {StaffFeatureFlagRulesFullError} when the flag would pass its rule cap
    */
   async setFeatureFlagRule({
@@ -124,6 +140,7 @@ export class StaffAccessFeatureFlagRuleService {
     if (signedRule.kind !== "rule") throw new StaffAccessNotFoundError();
     const signed = signedRule.rule;
     if (!sameFeatureFlagRule({ signed, asked: body })) throw new StaffFeatureFlagMismatchError();
+    await this.assertWritable({ rule: signed });
 
     const eventId = generate("staffevent").toString();
     try {
@@ -162,7 +179,12 @@ export class StaffAccessFeatureFlagRuleService {
           errorCode,
           durationMs: this.deps.now().epochMilliseconds - startedAt.epochMilliseconds,
         })
-        .catch(() => undefined);
+        .catch((error: unknown) => {
+          logger.error(
+            { error, eventId, approval: row.id },
+            "a staff access flag rule trail row was not finished",
+          );
+        });
     try {
       if (!(await this.deps.sessions.endSession({ row, byUserId: null, cause: "flag_rule_ran" }))) {
         throw new StaffAccessRevokedError();

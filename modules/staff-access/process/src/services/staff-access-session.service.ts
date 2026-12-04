@@ -58,6 +58,9 @@ type SessionDeps = Readonly<{
  * Staff access sessions once they exist (ADR-202): how they are shown, ended by the agent or an
  * operator, killed all at once, and audited when their hour runs out.
  */
+/** Organization name lookups in flight at once while building the views. */
+const ORGANIZATION_LOOKUPS_AT_ONCE = 10;
+
 export class StaffAccessSessionService {
   private constructor(private readonly deps: SessionDeps) {}
 
@@ -347,6 +350,23 @@ export class StaffAccessSessionService {
     return shownStatus({ ...row, status, at });
   }
 
+  /** Each organization's name, null when gone; a few lookups in flight at a time. */
+  private async organizationNamesOf({
+    ids,
+  }: {
+    ids: readonly string[];
+  }): Promise<ReadonlyMap<string, string | null>> {
+    const names = new Map<string, string | null>();
+    for (let start = 0; start < ids.length; start += ORGANIZATION_LOOKUPS_AT_ONCE) {
+      const batch = ids.slice(start, start + ORGANIZATION_LOOKUPS_AT_ONCE);
+      const summaries = await Promise.all(
+        batch.map((id) => this.deps.organizations.findProvisioningSummary(id)),
+      );
+      batch.forEach((id, index) => names.set(id, summaries[index]?.name ?? null));
+    }
+    return names;
+  }
+
   async viewsOf({
     rows,
     viewerUserId,
@@ -363,12 +383,7 @@ export class StaffAccessSessionService {
     const emailOf = new Map(userIds.map((id, index) => [id, users[index]?.email ?? null]));
     const nameOf = new Map(requesters.map((requester) => [requester.id, requester.name]));
     const flagOrganizationIds = [...new Set(rows.flatMap((row) => row.featureFlagOrganizationIds))];
-    const summaries = await Promise.all(
-      flagOrganizationIds.map((id) => this.deps.organizations.findProvisioningSummary(id)),
-    );
-    const organizationNameOf = new Map(
-      flagOrganizationIds.map((id, index) => [id, summaries[index]?.name ?? null]),
-    );
+    const organizationNameOf = await this.organizationNamesOf({ ids: flagOrganizationIds });
 
     return rows.map((row) => ({
       requestId: row.id,

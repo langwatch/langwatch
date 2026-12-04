@@ -262,6 +262,23 @@ function scenarios(backend: Backend): void {
       expect(row?.revokedAt).toBeNull();
     });
 
+    /** @scenario "An organization gone since approval is refused at write and the approval stays usable" */
+    it("refuses an organization deleted after approval before the session ends", async () => {
+      const w = world();
+      const { requestId, session } = await liveRule({ w, agent: await w.enrol() });
+      w.state.organizationsGone.add(GLOBEX.id);
+
+      const refused = w.app.setFeatureFlagRule({ session, body: ON_FOR_ACME_AND_GLOBEX });
+
+      await expect(refused).rejects.toMatchObject({
+        code: "staff_feature_flag_organization_unknown",
+        meta: { organizationIds: [GLOBEX.id] },
+      });
+      expect(w.state.flagWrites).toEqual([]);
+      const [row] = await w.repositories.requests.findById({ id: requestId });
+      expect(row?.revokedAt).toBeNull();
+    });
+
     /** @scenario "A second write on the same session is refused as ended" */
     it("writes once and refuses the second post as revoked", async () => {
       const w = world();

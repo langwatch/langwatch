@@ -26,7 +26,8 @@
    flag (system flags stay with Ops), every organization must exist, and the merged rules must fit
    the feature-flag module's 50 rule cap. Each refusal is a HandledError naming what was wrong:
    `staff_feature_flag_unknown`, `staff_feature_flag_organization_unknown`,
-   `staff_feature_flag_rules_full`.
+   `staff_feature_flag_rules_full`. At write time the organizations and the cap are checked
+   before the session ends, so a refusal there leaves the approval usable.
 3. **The approval page shows exactly what will be written:** the flag key, On or Off, and each
    organization by name with its id.
 4. **One route, one write.** `POST /api/staff-access/ops/feature-flag-rules` asks
@@ -59,13 +60,13 @@
 
 ## Invariants
 
-| Invariant                                       | Checked by                              |
-| ----------------------------------------------- | --------------------------------------- |
-| The passkey signs the flag, the value, the orgs | rules unit test of the approval hash    |
-| Other rules survive the write                   | merge rules unit test; integration test |
-| A second write is refused                       | integration test (memory and Postgres)  |
-| An unapproved request writes nothing            | integration test                        |
-| Only this scope reaches the route               | integration test of the door            |
+| Invariant                                                                                                 | Checked by                              |
+| --------------------------------------------------------------------------------------------------------- | --------------------------------------- |
+| The passkey signs the flag, the value, the orgs                                                           | rules unit test of the approval hash    |
+| Other rules survive the write, unless an Ops edit lands between its read and its write (see Consequences) | merge rules unit test; integration test |
+| A second write is refused                                                                                 | integration test (memory and Postgres)  |
+| An unapproved request writes nothing                                                                      | integration test                        |
+| Only this scope reaches the route                                                                         | integration test of the door            |
 
 ## Gates
 

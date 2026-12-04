@@ -80,6 +80,14 @@ Feature: An agent sets one feature flag rule after its operator approves it with
     And the flag's rules are unchanged and the session stays live
 
   @integration
+  Scenario: An organization gone since approval is refused at write and the approval stays usable
+    Given Olivia approved turning the flag on for ACME and Globex
+    And Globex was deleted after the approval
+    When the agent posts the signed rule
+    Then it is refused with "staff_feature_flag_organization_unknown" naming Globex
+    And the flag's rules are unchanged and the session stays live
+
+  @integration
   Scenario: A second write on the same session is refused as ended
     Given Olivia approved turning the flag on for ACME and the agent posted it
     When the agent posts the same rule again with the same ops token
