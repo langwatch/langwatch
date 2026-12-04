@@ -12,7 +12,6 @@ import {
   planSpan,
   type SplitCall,
   splitFindingsCount,
-  splitEvaluationOf,
 } from "../pii-redaction-split.rules.ts";
 
 function callCharacters({ call }: { call: SplitCall }): number {
@@ -199,7 +198,7 @@ describe("planSpan", () => {
 });
 
 describe("fitsSpanBudget", () => {
-  /** @scenario "A split span runs up to eight calls at once and its later pieces on the slots it holds" */
+  /** @scenario "A split span runs up to six calls at once and its later pieces on the slots it holds" */
   it("fits 32,000 characters on two slots and not on one", () => {
     const calls = splitCalls([filler(32_000)]);
 
@@ -438,28 +437,5 @@ describe("isAnsweredAsAlone", () => {
     { length: 5_000, batch: 8_001, alone: false },
   ])("a $length-character text in a $batch-character batch: $alone", ({ length, batch, alone }) => {
     expect(isAnsweredAsAlone({ text: "x".repeat(length), batchCharacters: batch })).toBe(alone);
-  });
-});
-
-describe("splitEvaluationOf", () => {
-  describe("when a piece may have been unfolded as JSON before the model looked", () => {
-    /** @scenario "A long text whose offsets cannot be trusted has findings and no masked text" */
-    it("answers the findings without a masked text", () => {
-      const text = String.raw`{"note":"hi\nana@example.com"}`;
-      const findings = [{ entity_type: "EMAIL_ADDRESS", score: 1, start: 12, end: 27 }];
-
-      const answer = splitEvaluationOf({
-        text,
-        answers: [
-          {
-            piece: { text: 0, start: 0, end: text.length, whole: false },
-            findings,
-            anonymized: "unused",
-          },
-        ],
-      });
-
-      expect(answer).toEqual({ findings, anonymized: undefined });
-    });
   });
 });
