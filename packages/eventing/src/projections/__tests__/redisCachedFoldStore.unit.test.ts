@@ -511,7 +511,7 @@ describe("RedisCachedFoldStore", () => {
         expect(inner.calls.get).toEqual(["agg-1"]);
       });
 
-      it("never writes the cache itself", async () => {
+      it("never writes the cache itself when the entry drops", async () => {
         const redis = createRedis();
         const { store } = createStore(redis);
 
@@ -556,18 +556,38 @@ describe("RedisCachedFoldStore", () => {
     });
 
     describe("when the eviction fails", () => {
-      it("keeps the durable write and counts the failed delete", async () => {
-        const redis = createRedis();
+      let redis: ReturnType<typeof createRedis>;
+      let store: ReturnType<typeof createStore>["store"];
+      let inner: ReturnType<typeof createStore>["inner"];
+
+      beforeEach(async () => {
+        redis = createRedis();
+        ({ store, inner } = createStore(redis));
+        await store.store({ count: 5, UpdatedAt: 200 }, CONTEXT);
         redis.del.mockRejectedValueOnce(new Error("READONLY"));
-        const { store, inner } = createStore(redis);
+      });
+
+      it("overwrites the cached entry with the replayed state, so a live read gets it", async () => {
         const errorsBefore = redisErrorCount("del");
 
         await expect(
           store.replayTier().store({ count: 9, UpdatedAt: 300 }, REPLAY_CONTEXT),
         ).resolves.toBeUndefined();
 
-        expect(inner.calls.store).toEqual([{ count: 9, UpdatedAt: 300 }]);
+        expect(inner.calls.store.at(-1)).toEqual({ count: 9, UpdatedAt: 300 });
         expect(redisErrorCount("del")).toBe(errorsBefore + 1);
+        const read = await store.get("agg-1", CONTEXT);
+        expect(read).toEqual({ kind: "folded", state: { count: 9, UpdatedAt: 300 } });
+      });
+
+      it("fails the write when the entry can neither be dropped nor overwritten", async () => {
+        redis.set.mockRejectedValueOnce(new Error("READONLY"));
+
+        await expect(
+          store.replayTier().store({ count: 9, UpdatedAt: 300 }, REPLAY_CONTEXT),
+        ).rejects.toThrow("could neither be dropped nor overwritten");
+
+        expect(inner.calls.store.at(-1)).toEqual({ count: 9, UpdatedAt: 300 });
       });
     });
 
