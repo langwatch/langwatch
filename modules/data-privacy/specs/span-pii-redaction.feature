@@ -224,7 +224,7 @@ Feature: Redacting personal data out of a span at ingestion
     Given a process that composed the analysis transport from its configuration
     When it sends a batch
     Then the analysis service is asked to detect the level's entity list for the batch
-    And text past the scan ceiling is left unscanned and put back afterwards
+    And every text is sent whole, with none of it left unscanned
     And the analyzer's angle-bracket markers are normalized to the platform's brackets
 
   @unit
