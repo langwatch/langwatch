@@ -568,16 +568,16 @@ function buildPageStatements({
     " AND ts.OccurredAt >= fromUnixTimestamp64Milli({startDate:UInt64}) AND ts.OccurredAt <= fromUnixTimestamp64Milli({endDate:UInt64})";
   // OccurredAt is the frozen storage anchor and the partition key, so a floor on it lets the
   // updated axis skip old weekly partitions, in the page and in the latest-version subquery.
-  const occurredFloor = occurredFloorFor({ isUpdatedAxis, occurredAtFloorMs });
+  const occurredFloor = resolveOccurredFloor({ isUpdatedAxis, occurredAtFloorMs });
   const updatedWindow =
     " AND ts.UpdatedAt >= fromUnixTimestamp64Milli({startDate:UInt64}) AND ts.UpdatedAt <= fromUnixTimestamp64Milli({endDate:UInt64})" +
-    (occurredFloor === undefined ? "" : OCCURRED_FLOOR_OUTER);
+    (occurredFloor.kind === "bounded" ? OCCURRED_FLOOR_OUTER : "");
   // Collapses ts to each trace's latest version so the updated-axis window/filters/cursor
   // evaluate on the latest row, bounded by scrollStart when a scroll is in play — otherwise
   // a trace bumped past the cursor mid-scroll would silently drop out of every remaining
   // page. Capped inside the dedup, not on the outer rows, since version resolution itself
   // must stay stable for the scroll's duration.
-  const latestVersionOnly = buildLatestVersionOnly(scrollStart, occurredFloor !== undefined);
+  const latestVersionOnly = buildLatestVersionOnly(scrollStart, occurredFloor.kind === "bounded");
 
   const { occurredCursor, updatedCursor } = buildCursorSeeks({ cursor, cmp });
 
@@ -589,7 +589,7 @@ function buildPageStatements({
     traceIds,
     effectiveQuery,
     scrollStart,
-    occurredFloor,
+    occurredFloor: occurredFloor.kind === "bounded" ? occurredFloor.ms : undefined,
   });
 
   const cursorParams = {
@@ -704,7 +704,10 @@ function buildPageQueries({
  * play. Only the updated axis uses it, so versions before the window's start can never be the
  * latest of a trace the window keeps; bounding them lets the UpdatedAt index skip old granules.
  */
-function buildLatestVersionOnly(scrollStart: number | undefined, withOccurredFloor = false): string {
+function buildLatestVersionOnly(
+  scrollStart: number | undefined,
+  withOccurredFloor = false,
+): string {
   const scrollSnapshotBound =
     scrollStart !== undefined
       ? " AND UpdatedAt <= fromUnixTimestamp64Milli({scrollStart:UInt64})"
@@ -715,20 +718,47 @@ function buildLatestVersionOnly(scrollStart: number | undefined, withOccurredFlo
   const where = `TenantId = {tenantId:String} AND UpdatedAt >= fromUnixTimestamp64Milli({startDate:UInt64})${scrollSnapshotBound}${occurredFloorBound}`;
   return ` AND ${latestTraceVersionOnly({ where, alias: "ts" })}`;
 }
-const OCCURRED_FLOOR_OUTER = " AND ts.OccurredAt >= fromUnixTimestamp64Milli({occurredFloor:UInt64})";
+const OCCURRED_FLOOR_OUTER =
+  " AND ts.OccurredAt >= fromUnixTimestamp64Milli({occurredFloor:UInt64})";
 const OCCURRED_FLOOR_INNER = " AND OccurredAt >= fromUnixTimestamp64Milli({occurredFloor:UInt64})";
-/** The floor as a ClickHouse UInt64, or undefined when there is none or the axis is not updated. */
-function occurredFloorFor({
+/** `unbounded` when no finite floor was given or the axis is not updated. */
+type OccurredFloor = { kind: "unbounded" } | { kind: "bounded"; ms: number };
+/** The floor as a ClickHouse UInt64. */
+function resolveOccurredFloor({
   isUpdatedAxis,
   occurredAtFloorMs,
 }: {
   isUpdatedAxis: boolean;
   occurredAtFloorMs: number | undefined;
-}): number | undefined {
+}): OccurredFloor {
   if (!isUpdatedAxis || occurredAtFloorMs === undefined || !Number.isFinite(occurredAtFloorMs)) {
-    return undefined;
+    return { kind: "unbounded" };
   }
-  return Math.max(0, Math.floor(occurredAtFloorMs));
+  return { kind: "bounded", ms: Math.max(0, Math.floor(occurredAtFloorMs)) };
+}
+/** The outer-scan and dedup windows of `fetchTraceSummaryRows`. */
+function summaryRowWindows({
+  isUpdatedAxis,
+  occurredFloor,
+  dateColumn,
+}: {
+  isUpdatedAxis: boolean;
+  occurredFloor: OccurredFloor;
+  dateColumn: string;
+}): { outerWindow: string; dedupWindow: string } {
+  if (isUpdatedAxis) {
+    const bounded = occurredFloor.kind === "bounded";
+    return {
+      outerWindow: bounded ? OCCURRED_FLOOR_OUTER : "",
+      dedupWindow: bounded ? OCCURRED_FLOOR_INNER : "",
+    };
+  }
+  return {
+    outerWindow: `AND ts.${dateColumn} >= fromUnixTimestamp64Milli({startDate:UInt64})
+            AND ts.${dateColumn} <= fromUnixTimestamp64Milli({endDate:UInt64})`,
+    dedupWindow: `AND ${dateColumn} >= fromUnixTimestamp64Milli({startDate:UInt64})
+                AND ${dateColumn} <= fromUnixTimestamp64Milli({endDate:UInt64})`,
+  };
 }
 
 /** Stored-span rows as the joined read selects them. */
@@ -2295,7 +2325,7 @@ export class TraceLegacyReadClickHouseRepository extends TraceLegacyReadReposito
      * version than the page was selected on.
      */
     scrollStart?: number;
-    /** Updated axis only: the same floor the id query applied, so this read prunes partitions too. */
+    /** Updated axis only: the id query's floor, so this read prunes partitions too. */
     occurredAtFloorMs?: number | undefined;
   }): Promise<TraceSummaryRow[]> {
     // dateColumn is interpolated into SQL and reachable from paths that are only
@@ -2311,19 +2341,12 @@ export class TraceLegacyReadClickHouseRepository extends TraceLegacyReadReposito
     // already filtered by the id-query's HAVING, so no date window is applied
     // here (windowing would re-introduce the in-window-max staleness). Occurred
     // axis windows the partition column in both the outer scan and the dedup.
-    const occurredFloor = occurredFloorFor({ isUpdatedAxis, occurredAtFloorMs });
-    const outerWindow = isUpdatedAxis
-      ? occurredFloor === undefined
-        ? ""
-        : OCCURRED_FLOOR_OUTER
-      : `AND ts.${dateColumn} >= fromUnixTimestamp64Milli({startDate:UInt64})
-            AND ts.${dateColumn} <= fromUnixTimestamp64Milli({endDate:UInt64})`;
-    const dedupWindow = isUpdatedAxis
-      ? occurredFloor === undefined
-        ? ""
-        : OCCURRED_FLOOR_INNER
-      : `AND ${dateColumn} >= fromUnixTimestamp64Milli({startDate:UInt64})
-                AND ${dateColumn} <= fromUnixTimestamp64Milli({endDate:UInt64})`;
+    const occurredFloor = resolveOccurredFloor({ isUpdatedAxis, occurredAtFloorMs });
+    const { outerWindow, dedupWindow } = summaryRowWindows({
+      isUpdatedAxis,
+      occurredFloor,
+      dateColumn,
+    });
     // Same snapshot bound the id-query applied, so both stages resolve the same
     // version of every trace. Updated axis only; the occurred axis has no
     // scrollStart and its SQL is unchanged.
@@ -2386,7 +2409,7 @@ export class TraceLegacyReadClickHouseRepository extends TraceLegacyReadReposito
           endDate,
           pageTraceIds: ids,
           ...(dedupScrollBound !== "" ? { scrollStart } : {}),
-          ...(occurredFloor !== undefined ? { occurredFloor } : {}),
+          ...(occurredFloor.kind === "bounded" ? { occurredFloor: occurredFloor.ms } : {}),
         },
         format: "JSONEachRow",
       });

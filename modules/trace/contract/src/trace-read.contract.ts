@@ -62,11 +62,8 @@ export interface TraceSummaryListOptions {
   scrollId?: string | null;
   filterWhere?: { sql: string; params: Record<string, unknown> };
   /**
-   * Updated axis only: a lower bound (epoch ms) on each trace's `OccurredAt`, the frozen storage
-   * anchor the table is partitioned by. Without one, an updated-axis read has nothing to prune
-   * weekly partitions on and walks the whole history, cold storage included. A trace updated in
-   * the window whose anchor is older than this is not returned, so a caller picks a bound beyond
-   * which it accepts that. Ignored on the occurred axis, whose window already bounds `OccurredAt`.
+   * Updated axis only: lower bound (epoch ms) on `OccurredAt`, the partition key, so the read can
+   * prune old weekly partitions. A trace updated in the window but anchored before it is dropped.
    */
   occurredAtFloorMs?: number;
 }

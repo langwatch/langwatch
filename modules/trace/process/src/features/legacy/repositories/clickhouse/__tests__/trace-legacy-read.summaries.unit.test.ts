@@ -106,7 +106,9 @@ describe("TraceLegacyReadClickHouseRepository.findTraceSummaries", () => {
     expect(statements).toHaveLength(2);
     for (const statement of statements) {
       // The outer scan and the latest-version subquery each prune on their own.
-      const bounds = statement.query.match(/OccurredAt >= fromUnixTimestamp64Milli\(\{occurredFloor:UInt64\}\)/g);
+      const bounds = statement.query.match(
+        /OccurredAt >= fromUnixTimestamp64Milli\(\{occurredFloor:UInt64\}\)/g,
+      );
       expect(bounds?.length).toBeGreaterThanOrEqual(2);
       expect(statement.query_params).toMatchObject({ occurredFloor: 604_800_123 });
       expect(detectColdScan(statement.query)).toBeNull();
