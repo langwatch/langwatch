@@ -128,6 +128,12 @@ answers, an admitted worker runs the upgrade again (every minute, slowing to eve
 five while it stays down) and the target catches up with no operator action. A
 failing shared target still fails the run.
 
+Every run also reads each configured ClickHouse target's `goose_db_version`, and
+applies the image's ClickHouse steps to any target missing a step the ledger counts
+done: a private route added since the last upgrade, or a shared `CLICKHOUSE_URL`
+pointed at an empty server, before the reconcilers provision it. The log says
+`caught up ClickHouse target <name>: <why>`, and the same hold and fail rules apply.
+
 ## Reading the console
 
 Every line `pnpm task upgrade` writes names its `phase`, what it is waiting on

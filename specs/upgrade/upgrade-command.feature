@@ -142,6 +142,53 @@ Feature: The upgrade command
     When the runner decides which targets to hold
     Then it holds none, so the failure fails the run
 
+  # tasks#1354: the plan reads step status only, so a ClickHouse server the ledger counts current
+  # but goose does not (a route added since the last upgrade, or an empty shared server) is read
+  # by its goose_db_version after the plan and caught up before the reconcilers provision it.
+  @integration
+  Scenario: A private ClickHouse route added after the last upgrade is caught up before provisioning
+    Given an upgrade that brought "shared" to the image, with ledger target rows for "shared" only
+    And a configured route "private:org_2" whose goose history is empty
+    When the upgrade runs again with nothing else to apply
+    Then it applies the image's ClickHouse steps once, on "private:org_2" only
+    And every ClickHouse step reads done on both targets
+    And the route's LangWatchQL provisioning runs after that apply
+    And the log says "caught up ClickHouse target private:org_2: it holds no goose history"
+
+  @integration
+  Scenario: A new private ClickHouse route that cannot be caught up is held and the run succeeds
+    Given an upgrade that brought "shared" to the image
+    And a configured route "private:org_2" that fails when goose runs
+    When the upgrade runs again
+    Then it exits with code 0 and reports "private:org_2" held
+    And on "private:org_2" the first step failed with the error and the second pending
+    And the route's provisioning is skipped
+    And the installation reads "needs attention" with one failed target
+
+  @integration
+  Scenario: An empty shared ClickHouse server beside a current ledger is migrated again
+    Given an upgrade that brought "shared" to the image
+    And "shared" now points at a server whose goose history is empty
+    When the upgrade runs again with nothing else to apply
+    Then it applies the image's ClickHouse steps once, on "shared"
+    And every ClickHouse step reads done on "shared"
+    And the log says "caught up ClickHouse target shared: it holds no goose history"
+
+  @integration
+  Scenario: An empty shared ClickHouse server that cannot be migrated fails the run
+    Given an upgrade that brought "shared" to the image
+    And "shared" now points at a server that fails when goose runs
+    When the upgrade runs again
+    Then it exits 1 with schema_failed naming "shared"
+    And no reconciler runs and the run is recorded failed
+
+  @integration
+  Scenario: A current installation applies nothing to its ClickHouse targets
+    Given an upgrade that brought "shared" and "private:org_1" to the image
+    When the upgrade runs again
+    Then it reads each target's goose history
+    And it calls the schema applier no more
+
   @integration
   Scenario: An installation on any older release rolls through every step to the image
     Given the ledger records a succeeded upgrade to 3.16.0, older than every manifest

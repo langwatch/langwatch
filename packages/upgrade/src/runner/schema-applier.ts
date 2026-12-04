@@ -13,6 +13,9 @@ export type SchemaTargetReport =
       applied: ReadonlySet<string> | null;
     };
 
+/** What goose records on one configured ClickHouse target; `applied` is null when unreadable. */
+export type ClickHouseTargetState = { target: string; applied: ReadonlySet<string> | null };
+
 /** How the ledger names a private ClickHouse target: `private:<organizationId>`. */
 export const PRIVATE_TARGET_PREFIX = "private:";
 
@@ -34,6 +37,14 @@ export interface UpgradeSchemaApplier {
     /** ClickHouse targets this run already holds back; the applier leaves them alone. */
     skipTargets?: ReadonlySet<string>;
   }): Promise<readonly SchemaTargetReport[]>;
+  /**
+   * Goose's history on every configured ClickHouse target, applying nothing, so a target the
+   * ledger counts current but goose does not is caught up (tasks#1354). Absent: the runner reads
+   * only the ledger's target rows.
+   */
+  readClickHouseTargets?(args: {
+    skipTargets?: ReadonlySet<string>;
+  }): Promise<readonly ClickHouseTargetState[]>;
   /**
    * `prisma migrate resolve --rolled-back` for one failed migration the image ships. Absent: the
    * runner never resolves and names the command instead
