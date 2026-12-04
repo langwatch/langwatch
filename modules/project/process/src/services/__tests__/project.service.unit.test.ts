@@ -21,6 +21,7 @@ import {
   type InternalProject,
   type Project,
   type ProjectIdentity,
+  type ProjectLwqlKey,
   type ProjectWithTeam,
   type TraceDestinationProject,
 } from "@langwatch/project-contract";
@@ -153,9 +154,11 @@ class StubRepository implements ProjectRepository {
   listAllWithOrganization = vi.fn(async () => ({ projects: [], orphanIds: [], next: null }));
   listAllWithPrivateS3 = vi.fn(async () => ({ projects: [], next: null }));
   listLwqlKeys = vi.fn(async () => ({ projects: [], next: null }));
+  findLwqlKeysByOrganization = vi.fn(async (): Promise<ProjectLwqlKey[]> => []);
   create = vi.fn(async () => applicationProject);
   findById = vi.fn(async () => applicationProject);
   findOrganizationId = vi.fn<(projectId: string) => Promise<string | undefined>>(async () => "org");
+  findOrganizationIds = vi.fn(async () => []);
   findWithTeam = vi.fn<(id: string) => Promise<ProjectWithTeam | null>>(async () => null);
   findLiveWithTeamByIds = vi.fn<(ids: readonly string[]) => Promise<ProjectWithTeam[]>>(
     async () => [],

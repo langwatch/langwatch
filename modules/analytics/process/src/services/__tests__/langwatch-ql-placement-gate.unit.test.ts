@@ -18,13 +18,16 @@ import {
   type LangWatchQLAccessModelAnswer,
   type LangWatchQLAccessModelAnswerRepository,
 } from "../../repositories/langwatch-ql-access-model-answer.repository.ts";
+import type { LwqlKeyMapConflictRepository } from "../../repositories/langwatch-ql-key-map-conflict.repository.ts";
 import type { LangWatchQLPlacementRepository } from "../../repositories/langwatch-ql-placement.repository.ts";
 import { MemoryLangWatchQLAccessModelAnswerRepository } from "../../repositories/memory/memory.langwatch-ql-access-model-answer.repository.ts";
+import { MemoryLwqlKeyMapConflictRepository } from "../../repositories/memory/memory.langwatch-ql-key-map-conflict.repository.ts";
 import {
   MEMORY_SHARED_ORIGIN,
   MemoryLangWatchQLPlacementRepository,
 } from "../../repositories/memory/memory.langwatch-ql-placement.repository.ts";
 import type { LwqlAccessModelOwner } from "../../rules/langwatch-ql-config-store.rules.ts";
+import type { LwqlKeyMapModeResult } from "../../rules/lwql-private-key-map-mode.rules.ts";
 import { privateReaderOf } from "../../rules/lwql-private-reader.rules.ts";
 import { LangWatchQLPlacementGateService } from "../langwatch-ql-placement-gate.service.ts";
 
@@ -34,6 +37,13 @@ const TEST_READER = ({ organizationId }: { organizationId: string }) =>
 const SHARED = { id: "project-shared", lwqlKey: "lwql-shared" };
 const ROUTED = { id: "project-routed", lwqlKey: "lwql-routed" };
 const UNROUTED = { id: "project-recorded-private", lwqlKey: "lwql-recorded-private" };
+
+const POSTGRES: LwqlKeyMapModeResult = { kind: "mode", mode: "postgres" };
+const PUSHED: LwqlKeyMapModeResult = { kind: "mode", mode: "pushed" };
+
+const KEY_MAP_CONFLICT_MESSAGE =
+  "LangWatchQL cannot answer: this organisation's key map on its own ClickHouse holds a " +
+  "project of another organisation. Contact LangWatch support.";
 
 const UNREADABLE_ROUTE: Pick<LangWatchQLPlacementRepository, "placementOf"> = {
   placementOf: () => Promise.reject(new Error("tenant has no known organisation")),
@@ -97,6 +107,8 @@ function routedServiceOver({
       accessModel: { configured: true, probeOwner: () => Promise.resolve("sql_store") },
       privateAccessModel: { probe: () => Promise.resolve(privateAnswer) },
       answers: MemoryLangWatchQLAccessModelAnswerRepository.create(),
+      conflicts: MemoryLwqlKeyMapConflictRepository.create(),
+      keyMapModeOf: () => POSTGRES,
     }),
   });
   const protections = { catalogue: EVERY_CATALOGUE_PERMISSION };
@@ -129,6 +141,8 @@ function serviceOver({
     routedTenants: [ROUTED.id],
     recordedPrivateTenants: [UNROUTED.id],
   }),
+  conflicts = MemoryLwqlKeyMapConflictRepository.create(),
+  mode = POSTGRES,
 }: {
   owner?: () => Promise<LwqlAccessModelOwner>;
   configured?: boolean;
@@ -136,6 +150,8 @@ function serviceOver({
   origin?: string;
   answers?: LangWatchQLAccessModelAnswerRepository;
   placement?: Pick<LangWatchQLPlacementRepository, "placementOf">;
+  conflicts?: Pick<LwqlKeyMapConflictRepository, "findMarkedOrganizationIds">;
+  mode?: LwqlKeyMapModeResult;
 } = {}) {
   const executor = new RecordingLangWatchQLExecutor();
   let probes = 0;
@@ -160,6 +176,8 @@ function serviceOver({
         },
       },
       answers,
+      conflicts,
+      keyMapModeOf: () => mode,
     }),
   });
   const run = (project: { id: string; lwqlKey: string }) =>
@@ -170,7 +188,18 @@ function serviceOver({
         sql: "SELECT 1",
       }),
     );
-  return { executor, run, probes: () => probes, privateProbes: () => privateProbes };
+  const refusal = (project: { id: string; lwqlKey: string }) =>
+    service
+      .execute({
+        project,
+        protections: { catalogue: EVERY_CATALOGUE_PERMISSION },
+        sql: "SELECT 1",
+      })
+      .then(
+        () => null,
+        (error: unknown) => (error instanceof Error ? error : new Error(String(error))),
+      );
+  return { executor, run, refusal, probes: () => probes, privateProbes: () => privateProbes };
 }
 
 describe("LangWatchQLPlacementGateService", () => {
@@ -386,6 +415,62 @@ describe("LangWatchQLPlacementGateService", () => {
       expect(await run(SHARED)).toBe("answered");
       expect(await run(SHARED)).toBe("answered");
       expect(probes()).toBe(2);
+    });
+  });
+
+  describe("given a pushed organisation", () => {
+    const conflictedWith = async (organizationIds: readonly string[]) => {
+      const conflicts = MemoryLwqlKeyMapConflictRepository.create();
+      for (const organizationId of organizationIds) await conflicts.mark({ organizationId });
+      return conflicts;
+    };
+
+    /** @scenario "A row naming another organisation's project refuses only the organisation being pushed" */
+    it("when its conflict marker is set, then the run is refused with message B before any SQL", async () => {
+      const { executor, refusal, privateProbes } = serviceOver({
+        conflicts: await conflictedWith([ROUTED.id]),
+        mode: PUSHED,
+      });
+
+      const error = await refusal(ROUTED);
+
+      expect(error).toMatchObject({ code: "lwql_unavailable", message: KEY_MAP_CONFLICT_MESSAGE });
+      expect(executor.calls).toEqual([]);
+      expect(privateProbes()).toBe(0);
+    });
+
+    it("when only another organisation is marked, then the run answers", async () => {
+      const { run } = serviceOver({
+        conflicts: await conflictedWith(["org-elsewhere"]),
+        mode: PUSHED,
+      });
+
+      expect(await run(ROUTED)).toBe("answered");
+    });
+
+    /** @scenario "A conflict marker that cannot be read refuses the run before any SQL" */
+    it("when the marker cannot be read, then the run is refused lwql_unavailable and the executor is never called", async () => {
+      const { executor, run, privateProbes } = serviceOver({
+        conflicts: {
+          findMarkedOrganizationIds: () => Promise.reject(new Error("connect ECONNREFUSED 6379")),
+        },
+        mode: PUSHED,
+      });
+
+      expect(await run(ROUTED)).toBe("lwql_unavailable");
+      expect(executor.calls).toEqual([]);
+      expect(privateProbes()).toBe(0);
+    });
+  });
+
+  describe("given a postgres-mode organisation with a marker that cannot be read", () => {
+    it("when it runs, then the marker is not consulted and the run answers", async () => {
+      const { run } = serviceOver({
+        conflicts: { findMarkedOrganizationIds: () => Promise.reject(new Error("redis down")) },
+        mode: POSTGRES,
+      });
+
+      expect(await run(ROUTED)).toBe("answered");
     });
   });
 });

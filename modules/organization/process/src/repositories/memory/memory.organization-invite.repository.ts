@@ -112,9 +112,13 @@ export class MemoryOrganizationInviteRepository extends OrganizationInviteReposi
 
   async findCustomRolePermissions(input: {
     organizationId: string;
+    customRoleIds: string[];
   }): Promise<{ id: string; permissions: unknown }[]> {
     return [...this.memory.customRoles.values()]
-      .filter((role) => role.organizationId === input.organizationId)
+      .filter(
+        (role) =>
+          role.organizationId === input.organizationId && input.customRoleIds.includes(role.id),
+      )
       .map((role) => ({ id: role.id, permissions: role.permissions }));
   }
 

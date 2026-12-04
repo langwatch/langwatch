@@ -146,6 +146,7 @@ describe("the tasks process installation", () => {
     try {
       const names = runtime.tasks(isTask).map((task) => task.name);
       expect(names).toEqual([
+        "lwql-key-map-conflict-clear",
         "clear-stale-pending-sso-setup",
         "require-password-reset",
         "slack-alert",
@@ -168,6 +169,7 @@ describe("the tasks process installation", () => {
         "topic-clustering-run",
         "user-data-erase",
         "webhook-signature-vectors",
+        "workflow-provider-usage-reenter",
       ]);
     } finally {
       await runtime.stop();

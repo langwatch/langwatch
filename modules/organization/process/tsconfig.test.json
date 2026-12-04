@@ -29,6 +29,9 @@
       "path": "../../../packages/process-stores/tsconfig.build.json"
     },
     {
+      "path": "../../entitlement/process/tsconfig.build.json"
+    },
+    {
       "path": "../../../packages/test-harness/tsconfig.build.json"
     }
   ],

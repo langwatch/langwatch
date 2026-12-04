@@ -119,6 +119,7 @@
     "sync": {
       "ignoredDependencies": [
         "@langwatch/clickhouse-client",
+        "@langwatch/entitlement-process",
         "@langwatch/process-stores",
         "@langwatch/test-harness",
         "@langwatch/vitest-config"

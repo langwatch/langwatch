@@ -73,9 +73,10 @@ export abstract class OrganizationInviteRepository {
     teamIds: string[];
     organizationId: string;
   }): Promise<string[]>;
-  /** Each custom role in the organization with its stored `permissions` value. */
+  /** Each of these custom roles in the organization with its stored `permissions` value. */
   abstract findCustomRolePermissions(input: {
     organizationId: string;
+    customRoleIds: string[];
   }): Promise<{ id: string; permissions: unknown }[]>;
   /** Throws `OrganizationNotFoundError`. */
   abstract getOrganization(input: { organizationId: string }): Promise<Organization>;

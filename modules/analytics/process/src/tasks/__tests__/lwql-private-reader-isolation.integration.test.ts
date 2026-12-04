@@ -307,6 +307,7 @@ describe("given one organisation's private reader on a ClickHouse holding two or
         settingsProfile: definition.profile.name,
         password: READER_PASSWORD,
       },
+      keyMapMode: "postgres",
     });
     const repository = plan.openRepository();
     try {

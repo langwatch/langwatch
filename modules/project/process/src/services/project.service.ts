@@ -26,15 +26,15 @@ import {
   type TraceDestinationDecision,
   type TraceDestinationInput,
   type TraceDestinationProject,
-  traceDestinationInputSchema,
-  traceDestinationProjectIdSchema,
-  traceDestinationProjectIdsSchema,
   type UpdateProjectInput,
   ProjectNotFoundError,
   type ProjectIdPage,
   type ProjectIdPageInput,
+  type ProjectLwqlKey,
   type ProjectLwqlKeyPage,
+  type ProjectLwqlKeysByOrganizationInput,
   type ProjectOrganizationPage,
+  type ProjectOrganizationRef,
   type ProjectPrivateS3Page,
   type ProjectUsageCount,
   type AggregateRule,
@@ -49,6 +49,7 @@ import type { ProjectCreatedNoticeService } from "./project-created-notice.servi
 import type { ProjectCredentials } from "./project-credentials.service.ts";
 import { ProjectInternalService } from "./project-internal.service.ts";
 import { ProjectMetadataService } from "./project-metadata.service.ts";
+import { ProjectTraceDestinationService } from "./project-trace-destination.service.ts";
 import { ProjectWriteService } from "./project-write.service.ts";
 
 /** The project's own stored objects (attachments, blobs) in whatever object
@@ -90,6 +91,7 @@ export class ProjectService {
   private readonly metadata: ProjectMetadataService;
   private readonly writes: ProjectWriteService;
   private readonly internal: ProjectInternalService;
+  private readonly traceDestinations: ProjectTraceDestinationService;
   private readonly repository: ProjectRepository;
   private readonly organizations: OrganizationApi;
   private readonly authorization: Pick<AuthzApi, "listUserBindings">;
@@ -99,6 +101,7 @@ export class ProjectService {
     metadata,
     writes,
     internal,
+    traceDestinations,
     repository,
     organizations,
     authorization,
@@ -107,6 +110,7 @@ export class ProjectService {
     metadata: ProjectMetadataService;
     writes: ProjectWriteService;
     internal: ProjectInternalService;
+    traceDestinations: ProjectTraceDestinationService;
     repository: ProjectRepository;
     organizations: OrganizationApi;
     authorization: Pick<AuthzApi, "listUserBindings">;
@@ -115,6 +119,7 @@ export class ProjectService {
     this.metadata = metadata;
     this.writes = writes;
     this.internal = internal;
+    this.traceDestinations = traceDestinations;
     this.repository = repository;
     this.organizations = organizations;
     this.authorization = authorization;
@@ -137,6 +142,7 @@ export class ProjectService {
       }),
       writes: ProjectWriteService.create(options),
       internal: ProjectInternalService.create(options),
+      traceDestinations: ProjectTraceDestinationService.create(options),
       repository: options.repository,
       organizations: options.organizations,
       authorization: options.authorization,
@@ -152,49 +158,16 @@ export class ProjectService {
     return this.internal.findInternalIds(input);
   }
 
-  async resolveTraceDestination(input: TraceDestinationInput): Promise<TraceDestinationDecision> {
-    const parsed = traceDestinationInputSchema.parse(input);
-    if (parsed.traceProjectId) {
-      const project = await this.repository.findLiveTraceDestination({
-        organizationId: parsed.organizationId,
-        projectId: parsed.traceProjectId,
-      });
-      return project ? { outcome: "resolved", project } : { outcome: "unknown" };
-    }
-
-    if (parsed.projectScopeIds.length === 1) {
-      const project = await this.repository.findLiveTraceDestination({
-        organizationId: parsed.organizationId,
-        projectId: parsed.projectScopeIds[0]!,
-      });
-      if (project) {
-        return { outcome: "resolved", project };
-      }
-    }
-
-    const governance = await this.repository.findOldestGovernanceTraceDestination(
-      parsed.organizationId,
-    );
-    if (!governance) {
-      return { outcome: "no_destination" };
-    }
-
-    const alternatives = await this.repository.countLiveNonGovernanceProjects(
-      parsed.organizationId,
-    );
-    return alternatives > 0
-      ? { outcome: "ambiguous", projectScopeCount: parsed.projectScopeIds.length }
-      : { outcome: "resolved", project: governance };
+  resolveTraceDestination(input: TraceDestinationInput): Promise<TraceDestinationDecision> {
+    return this.traceDestinations.resolveTraceDestination(input);
   }
 
   findTraceDestination(projectId: string): Promise<TraceDestinationProject | null> {
-    return this.repository.findTraceDestination(traceDestinationProjectIdSchema.parse(projectId));
+    return this.traceDestinations.findTraceDestination(projectId);
   }
 
   listTraceDestinations(projectIds: string[]): Promise<TraceDestinationProject[]> {
-    const parsed = traceDestinationProjectIdsSchema.parse(projectIds);
-
-    return this.repository.findTraceDestinations([...new Set(parsed)]);
+    return this.traceDestinations.listTraceDestinations(projectIds);
   }
 
   ensureInternal(input: InternalProjectQuery): Promise<InternalProject> {
@@ -224,6 +197,10 @@ export class ProjectService {
 
   findOrganizationId(projectId: string): Promise<string | undefined> {
     return this.repository.findOrganizationId(projectId);
+  }
+
+  findOrganizationIds(input: { projectIds: readonly string[] }): Promise<ProjectOrganizationRef[]> {
+    return this.repository.findOrganizationIds(input);
   }
 
   /**
@@ -343,6 +320,10 @@ export class ProjectService {
 
   listLwqlKeys(input?: ProjectIdPageInput): Promise<ProjectLwqlKeyPage> {
     return this.repository.listLwqlKeys(input);
+  }
+
+  findLwqlKeysByOrganization(input: ProjectLwqlKeysByOrganizationInput): Promise<ProjectLwqlKey[]> {
+    return this.repository.findLwqlKeysByOrganization(input);
   }
 
   /** A member's projects are those its own grants name, at their team or the project itself. */
@@ -485,15 +466,10 @@ export class ProjectService {
     return this.repository.rotateLegacyApiKey(input);
   }
 
-  async findPersonalWorkspaceOwner(input: {
+  findPersonalWorkspaceOwner(input: {
     organizationId: string;
     scopeId: string;
   }): Promise<{ ownerUserId: string | null } | null> {
-    const [team] = await this.organizations.findPersonalTeamOwners({
-      organizationId: input.organizationId,
-      teamIds: [input.scopeId],
-    });
-    if (team) return { ownerUserId: team.ownerUserId };
-    return this.repository.findPersonalProjectOwner(input);
+    return this.internal.findPersonalWorkspaceOwner(input);
   }
 }
