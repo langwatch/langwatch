@@ -412,7 +412,7 @@ describe("given the board a run is asked for", () => {
   /** @scenario "A board that cannot be read in the project skips the run" */
   it("skips a From LangWatch board while custom charts are off for the project", async () => {
     const template: InsightRunBoard = { kind: "template", id: "data", name: "Data" };
-    installed.world.boardReadError = refusal("custom_chart_playground_not_enabled");
+    installed.world.widgetFlagsOn.clear();
 
     await run({ board: template });
 

@@ -9,6 +9,13 @@ import {
   DashboardWidgetNotFoundError,
 } from "@langwatch/analytics-contract";
 import { dashboardWidgetDefinitionSchema } from "@langwatch/analytics-contract/dashboard-widget-definition";
+import {
+  createDashboardWidgetGate,
+  DASHBOARD_WIDGET_FLAGS,
+} from "@langwatch/analytics-process/testing";
+import type { FeatureFlagApi } from "@langwatch/feature-flag-contract";
+import type { ProjectApi } from "@langwatch/project-contract";
+import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import { describe, expect, it } from "vitest";
 
 import {
@@ -80,11 +87,15 @@ describe("DashboardModule dashboard widgets", () => {
 
   /** @scenario "A delete on a project without widgets is refused as disabled, even for a template widget id" */
   it("refuses a delete under a From LangWatch widget id as disabled, not as not found", async () => {
-    const analytics = createDashboardTestAnalytics({
-      assertDashboardWidgetsEnabled: async () => {
-        throw new CustomChartPlaygroundNotEnabledError();
-      },
-    });
+    const flagsOn = new Set<string>();
+    const analytics = createDashboardTestAnalytics(
+      createDashboardWidgetGate({
+        featureFlags: createApiFixture<FeatureFlagApi>({
+          isEnabled: async (key) => flagsOn.has(key),
+        }),
+        projects: createApiFixture<ProjectApi>({ getOrganizationId: async () => "organization-1" }),
+      }),
+    );
     const dashboard = createDashboardTestApp({
       repositories: await createDashboardTestRepositoriesWithBoard(),
       dependencies: { analytics },
@@ -97,6 +108,12 @@ describe("DashboardModule dashboard widgets", () => {
     await expect(
       dashboard.getDeletableDashboardWidget({ projectId: "project-1", id }),
     ).rejects.toBeInstanceOf(CustomChartPlaygroundNotEnabledError);
+
+    for (const flag of DASHBOARD_WIDGET_FLAGS) flagsOn.add(flag);
+
+    await expect(
+      dashboard.getDeletableDashboardWidget({ projectId: "project-1", id }),
+    ).rejects.toBeInstanceOf(DashboardWidgetNotFoundError);
   });
 
   /** @scenario "AC123 Ask Langy: the prompt is stored on built widgets and kept on edit and duplicate" */

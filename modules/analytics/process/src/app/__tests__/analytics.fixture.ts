@@ -1,7 +1,11 @@
-import type { LangWatchQLCatalogueAccess } from "@langwatch/analytics-contract";
+import type { AnalyticsApi, LangWatchQLCatalogueAccess } from "@langwatch/analytics-contract";
+import type { FeatureFlagApi } from "@langwatch/feature-flag-contract";
+import type { ProjectApi } from "@langwatch/project-contract";
 
+import { DASHBOARDS_FLAG, LWQL_FLAG } from "../../rules/lwql-access.rules.ts";
 import { cataloguePermissions } from "../../rules/lwql-catalogue.rules.ts";
 import { LWQL_CATALOG } from "../../rules/lwql-view-catalog.rules.ts";
+import { DashboardWidgetAccessService } from "../../services/dashboard-widget-access.service.ts";
 import { LangWatchQLRunTelemetryService } from "../../services/langwatch-ql-run-telemetry.service.ts";
 import {
   LangWatchQLService,
@@ -36,6 +40,22 @@ export function createLangWatchQLService(
     placement: ADMIT_EVERY_PLACEMENT,
     ...dependencies,
   });
+}
+
+/** The flags analytics opens the dashboard widget surface on: both must be on for a project. */
+export const DASHBOARD_WIDGET_FLAGS = [DASHBOARDS_FLAG, LWQL_FLAG] as const;
+
+/**
+ * Analytics' real dashboard-widget gate, for a suite that measures its real refusal: it asks the
+ * given flags for the project's organization and refuses with `custom_chart_playground_not_enabled`
+ * unless both widget flags are on. Built here so a consuming test never names the private service.
+ */
+export function createDashboardWidgetGate(dependencies: {
+  featureFlags: FeatureFlagApi;
+  projects: ProjectApi;
+}): Pick<AnalyticsApi, "assertDashboardWidgetsEnabled"> {
+  const access = DashboardWidgetAccessService.create(dependencies);
+  return { assertDashboardWidgetsEnabled: (input) => access.assertEnabled(input) };
 }
 
 /**

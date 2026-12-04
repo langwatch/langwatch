@@ -5,6 +5,10 @@
  */
 
 import type { AnalyticsApi, LangWatchQLProtections } from "@langwatch/analytics-contract";
+import {
+  createDashboardWidgetGate,
+  DASHBOARD_WIDGET_FLAGS,
+} from "@langwatch/analytics-process/testing";
 import type { AuthzApi } from "@langwatch/authz-contract";
 import {
   type Board,
@@ -25,6 +29,7 @@ import {
   type IntentContext,
   ProcessManagerService,
 } from "@langwatch/eventing";
+import type { FeatureFlagApi } from "@langwatch/feature-flag-contract";
 import { HandledError } from "@langwatch/handled-error";
 import {
   INSIGHT_DAILY_RUN_EVENT_TYPES,
@@ -276,8 +281,10 @@ export function runWorld() {
         },
       ],
     ]),
-    /** Thrown by a board read when set, as the dashboard module refuses it. */
+    /** Thrown by a stored board's read when set, as the dashboard module refuses it. */
     boardReadError: null as Error | null,
+    /** The project's flags analytics' real widget gate answers with; both widget flags start on. */
+    widgetFlagsOn: new Set<string>(DASHBOARD_WIDGET_FLAGS),
     /** The queries the analytics module refuses, and its refusal to say what the person sees. */
     lwql: { refused: new Set<string>(), protectionsError: null as Error | null },
     /** Whether the project took any trace since a run's window began. */
@@ -394,14 +401,19 @@ type BoardReadRecord = { read: "board" | "widgets"; viewer: unknown; dashboardId
 function scriptedDashboard(world: RunWorld) {
   const boardReads: BoardReadRecord[] = [];
   const boards = boardReader(world);
+  const widgetGate = createDashboardWidgetGate({
+    featureFlags: createApiFixture<FeatureFlagApi>({
+      isEnabled: async (key) => world.widgetFlagsOn.has(key),
+    }),
+    projects: createApiFixture<ProjectApi>({ getOrganizationId: async () => ORGANIZATION }),
+  });
   const widgetsOf = (found: Board & { board: ScriptedBoard }) =>
     found.board.widgets.map((scripted, at) =>
       widget({ boardId: found.id, projectId: found.projectId, at, scripted }),
     );
   const dashboard = createApiFixture<DashboardApi>({
-    assertDashboardWidgetsEnabled: async () => {
-      if (world.boardReadError) throw world.boardReadError;
-    },
+    // The dashboard module forwards this check to analytics; its real gate answers it here.
+    assertDashboardWidgetsEnabled: (input) => widgetGate.assertDashboardWidgetsEnabled(input),
     getBoard: async ({ projectId, dashboardId, viewer }) => {
       boardReads.push({ read: "board", viewer });
       if (world.boardReadError) throw world.boardReadError;
