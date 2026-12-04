@@ -46,6 +46,10 @@ type Bundle struct {
 	// secret_valid_until claim; zero otherwise. Only a new token sets it: a
 	// config refresh describes the key, not the secret, and leaves it as is.
 	SecretValidUntil time.Time
+
+	// LangWatchModelsOnly marks a bundle resolved from a LangWatch key, from
+	// the langwatch_models_only claim: it reaches LangWatch's own models only.
+	LangWatchModelsOnly bool
 }
 
 // ServesUntil is the instant this bundle stops being servable from cache: the
@@ -194,6 +198,10 @@ type BundleConfig struct {
 	// only to name the routing-exclusion reason. Empty when the key is not on a
 	// routing policy.
 	RoutingPolicyName string
+
+	// HostedModels lists the LangWatch models a LangWatch key may call, from
+	// the config payload's hosted_models.
+	HostedModels []HostedModel
 }
 
 // ExcludedModelProvider is a ModelProvider row the control plane dropped from a

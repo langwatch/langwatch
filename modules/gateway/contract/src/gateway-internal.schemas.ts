@@ -230,6 +230,33 @@ export const gatewayInternalCodexRefreshAnswers = {
   ...internalRefusals,
   200: z.object({ access_token: z.string(), account_id: z.string().nullable() }),
 } as const;
+const gatewayInternalModelsParamsSchemaDefinition = z.object({ operation: z.string().min(1) });
+export interface GatewayInternalModelsParamsSchema extends Named<
+  typeof gatewayInternalModelsParamsSchemaDefinition
+> {}
+/** The LangWatch models operation a door call names: systemone, pii-detect or pii-redact. */
+export const gatewayInternalModelsParamsSchema: GatewayInternalModelsParamsSchema =
+  gatewayInternalModelsParamsSchemaDefinition;
+/** A models refusal that was still charged names the charge, so the caller sees what it paid. */
+const gatewayInternalChargedRefusalSchema = z.object({
+  ...gatewayInternalRefusalSchema.shape,
+  usage: z
+    .object({ input_tokens: z.number(), output_tokens: z.number(), cost_usd: z.number() })
+    .optional(),
+});
+/** The LangWatch models door's answers: a JSON body per operation, or a refusal by code. */
+export const gatewayInternalModelsAnswers = {
+  200: z.object({}).catchall(z.unknown()),
+  400: gatewayInternalRefusalSchema,
+  402: gatewayInternalRefusalSchema,
+  403: gatewayInternalRefusalSchema,
+  404: gatewayInternalRefusalSchema,
+  409: gatewayInternalRefusalSchema,
+  413: gatewayInternalRefusalSchema,
+  422: gatewayInternalChargedRefusalSchema,
+  429: gatewayInternalRefusalSchema,
+  503: gatewayInternalChargedRefusalSchema,
+} as const;
 // The bundle includes provider-specific config that the Go data plane interprets.
 export const gatewayInternalConfigAnswers = {
   ...internalRefusals,

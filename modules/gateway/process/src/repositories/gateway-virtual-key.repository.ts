@@ -55,7 +55,7 @@ export type CreateGatewayVirtualKeyInput = {
   expiresAt?: Instant | null;
   routingPolicyId?: string | null;
   routingMode?: "FALLBACK_ALL" | "NONE" | "POLICY";
-  purpose?: "LANGY" | "USER" | "CONNECT";
+  purpose?: "LANGY" | "USER" | "CONNECT" | "LANGWATCH_MODELS";
 };
 
 /**
@@ -186,6 +186,11 @@ export abstract class GatewayVirtualKeyRepository {
   ): Promise<GatewayVirtualKeyRecord>;
   abstract setDisabled(
     input: SetGatewayVirtualKeyDisabledInput,
+    transaction?: GatewayPersistenceTransaction,
+  ): Promise<GatewayVirtualKeyRecord>;
+  /** A LANGWATCH_MODELS key made ACTIVE again, revocation and disablement cleared; no other. */
+  abstract reactivateManaged(
+    input: { id: string; organizationId: string },
     transaction?: GatewayPersistenceTransaction,
   ): Promise<GatewayVirtualKeyRecord>;
   /**

@@ -237,6 +237,13 @@ export const FEATURE_FLAGS = [
       "Gates the whole LangWatchQL surface: the Custom query workbench UI, the analytics.lwql tRPC endpoints and building widgets on a dashboard. Off by default on LangWatch Cloud, where targeting rules and the operator store roll it out. On by default on a self-hosted install; an operator switches it off per project or organization with a targeting rule. An install whose LangWatchQL backend is not provisioned refuses each query by name (lwql_not_provisioned) instead of running it.",
   },
   {
+    key: "release_langwatch_models_api",
+    scope: "PRODUCT",
+    defaultValue: false,
+    description:
+      "LangWatch models on the gateway: a LangWatch API key holding models:call lists LangWatch's own models with prices and calls System One and the PII endpoints. Off by default; enable per organization with a targeting rule.",
+  },
+  {
     key: "release_ui_ai_gateway_menu_enabled",
     scope: "PRODUCT",
     defaultValue: true,

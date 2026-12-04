@@ -9,6 +9,7 @@ export const AUTHZ_ACTIONS = {
   MANAGE: "manage",
   SHARE: "share",
   DEPLOY: "deploy",
+  CALL: "call",
 } as const;
 
 export type AuthzAction = (typeof AUTHZ_ACTIONS)[keyof typeof AUTHZ_ACTIONS];
@@ -49,6 +50,8 @@ export const ORDERED_RESOURCES = [
   // AI Tools Portal — view defaults to all organization roles and manage is
   // administrator-only, so a custom role is how a scoped editor gets manage.
   "aiTools",
+  // LangWatch models on the gateway; call is its only action.
+  "models",
 ] as const;
 
 export type AuthzResource = (typeof ORDERED_RESOURCES)[number];
@@ -69,10 +72,13 @@ const VIEW_AND_MANAGE: readonly AuthzResource[] = ["secrets", "experiments"];
 
 const MANAGE_ONLY: readonly AuthzResource[] = ["braids"];
 
+const CALL_ONLY: readonly AuthzResource[] = ["models"];
+
 /** Which actions the editor offers for one resource. */
 export function validActionsForResource(resource: AuthzResource): AuthzAction[] {
   if (VIEW_ONLY.includes(resource)) return [AUTHZ_ACTIONS.VIEW];
   if (MANAGE_ONLY.includes(resource)) return [AUTHZ_ACTIONS.MANAGE];
+  if (CALL_ONLY.includes(resource)) return [AUTHZ_ACTIONS.CALL];
   if (resource === "traces") return [AUTHZ_ACTIONS.VIEW, AUTHZ_ACTIONS.SHARE];
   if (resource === "agents" || resource === "evaluators") return [AUTHZ_ACTIONS.DEPLOY];
   if (VIEW_AND_MANAGE.includes(resource)) return [AUTHZ_ACTIONS.VIEW, AUTHZ_ACTIONS.MANAGE];

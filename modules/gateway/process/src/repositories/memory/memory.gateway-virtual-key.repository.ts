@@ -294,6 +294,24 @@ export class MemoryGatewayVirtualKeyRepository extends GatewayVirtualKeyReposito
     }));
   }
 
+  async reactivateManaged(input: {
+    id: string;
+    organizationId: string;
+  }): Promise<GatewayVirtualKeyRecord> {
+    const purpose = this.store.virtualKeys.get(input.id)?.purpose;
+    if (purpose !== "LANGWATCH_MODELS") {
+      throw new MemoryGatewayRowNotFoundError("virtual key", input.id);
+    }
+    return this.#replace(input, (key) => ({
+      status: "ACTIVE",
+      revokedAt: null,
+      revokedById: null,
+      disabledAt: null,
+      disabledReason: null,
+      revision: key.revision + 1n,
+    }));
+  }
+
   async setDisabled(input: SetGatewayVirtualKeyDisabledInput): Promise<GatewayVirtualKeyRecord> {
     // Rotation grace is left alone both ways: a key re-enabled mid-grace keeps its old secret.
     return this.#replace(input, (key) =>

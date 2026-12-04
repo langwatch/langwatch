@@ -35,6 +35,8 @@ async function gatewayApp() {
       oneTimeReveals: createApiFixture({}),
       apiKeys: createApiFixture({}),
       licensing: createApiFixture({}),
+      instantEvalJudge: createApiFixture({}),
+      dataPrivacy: createApiFixture({}),
     },
     repositories: MemoryGatewayRepositories.create(),
     config: {

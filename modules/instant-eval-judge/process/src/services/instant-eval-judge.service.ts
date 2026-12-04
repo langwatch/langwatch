@@ -255,14 +255,27 @@ export class InstantEvalJudgeService {
       if (error instanceof InstantEvalJudgeStoppedError) {
         const { organizationId, projectId } = spend;
         const { inputTokens, costNanoUsd } = error;
+        let priceUsd: number;
         try {
-          await this.priceAndRecord({ organizationId, projectId, inputTokens, costNanoUsd });
+          priceUsd = await this.priceAndRecord({
+            organizationId,
+            projectId,
+            inputTokens,
+            costNanoUsd,
+          });
         } catch (recordError) {
           this.logger.error(
             { error: recordError, organizationId, projectId, inputTokens, costNanoUsd },
             "Instant Evals judge could not record a stopped call's paid legs; rethrowing the stop",
           );
+          throw error;
         }
+        throw new InstantEvalJudgeStoppedError({
+          inputTokens,
+          costNanoUsd,
+          priceUsd,
+          cause: error.cause,
+        });
       }
       throw error;
     }

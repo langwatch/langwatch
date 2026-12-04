@@ -5676,6 +5676,7 @@ enum VirtualKeyPurpose {
   USER
   LANGY
   CONNECT
+  LANGWATCH_MODELS
 }
 
 // Rotation policy for gateway provider credentials.

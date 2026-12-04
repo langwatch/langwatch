@@ -33,7 +33,7 @@ export type GatewayBudgetBreachAction = "BLOCK" | "WARN";
 export type GatewayProviderHealthStatus = "UNKNOWN" | "HEALTHY" | "DEGRADED" | "CIRCUIT_OPEN";
 export type GatewayProviderRotationPolicy = "MANUAL";
 /** `VirtualKey.purpose`: only a USER key has a person behind it. */
-export const virtualKeyPurposeSchema = z.enum(["USER", "LANGY", "CONNECT"]);
+export const virtualKeyPurposeSchema = z.enum(["USER", "LANGY", "CONNECT", "LANGWATCH_MODELS"]);
 export type VirtualKeyPurpose = z.infer<typeof virtualKeyPurposeSchema>;
 
 /** The service a CONNECT key names when it may dispatch on the platform's own providers. */

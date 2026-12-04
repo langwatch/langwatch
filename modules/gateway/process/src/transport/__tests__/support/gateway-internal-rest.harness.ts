@@ -17,6 +17,7 @@ import {
   GatewayInternalProtocolService,
   type GatewayInternalProtocolMembers,
 } from "../../../services/gateway-internal-protocol.service.ts";
+import { LangwatchModelsDoorService } from "../../../services/langwatch-models-door.service.ts";
 import { type GatewayInternalDoorApi, gatewayInternalRest } from "../../gateway-internal.rest.ts";
 
 /**
@@ -64,11 +65,12 @@ function suppliedMembers(
 /** The family, mounted over the members a test supplies. */
 export function mountGatewayInternalRest(
   members: Partial<GatewayInternalProtocolMembers>,
-  options: { secret?: string | undefined } = {},
+  options: { secret?: string | undefined; modelsDoor?: LangwatchModelsDoorService } = {},
 ) {
   const secret = options.secret ?? GATEWAY_INTERNAL_TEST_SECRET;
   const protocol = GatewayInternalProtocolService.create(suppliedMembers(members));
   const door = GatewayInternalDoorService.create({ protocol });
+  const modelsDoor = options.modelsDoor;
   const app = createApiFixture<GatewayInternalDoorApi>(
     {
       answerInternalResolveKey: (input) => door.answerResolveKey(input),
@@ -81,6 +83,10 @@ export function mountGatewayInternalRest(
       answerInternalReserveRealtimeSession: (input) => door.answerReserveRealtimeSession(input),
       answerInternalPatchRealtimeSession: (input) => door.answerPatchRealtimeSession(input),
       answerInternalReportRealtimeUsage: (input) => door.answerReportRealtimeUsage(input),
+      answerInternalModelsCall: (input) =>
+        modelsDoor
+          ? modelsDoor.answer(input)
+          : Promise.resolve(LangwatchModelsDoorService.unavailable()),
     },
     "GatewayInternalDoorApi",
   );

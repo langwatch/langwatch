@@ -134,6 +134,17 @@ describe("given the access level of one resource", () => {
     });
   });
 
+  describe("when a resource is only called", () => {
+    // supports: "A restricted key granted models:call is accepted"
+    it("offers models:call as the full level, with no read level", () => {
+      expect(offeredActions("models")).toEqual(["call"]);
+      expect(offersReadLevel("models")).toBe(false);
+      const next = setLevel({ resource: "models", level: "full", selected: [] });
+      expect(next).toEqual(["models:call"]);
+      expect(levelOf({ resource: "models", selected: next })).toBe("full");
+    });
+  });
+
   describe("when a resource has only full access", () => {
     /** ADR-201 §2: braiding is one permission, `braids:manage`. */
     it("offers full access to braids and no read level", () => {

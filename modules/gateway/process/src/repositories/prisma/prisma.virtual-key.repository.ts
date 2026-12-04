@@ -496,6 +496,33 @@ export class PrismaGatewayVirtualKeyRepository extends GatewayVirtualKeyReposito
     );
   }
 
+  async reactivateManaged(
+    { id, organizationId }: { id: string; organizationId: string },
+    tx?: Prisma.TransactionClient,
+  ): Promise<VirtualKeyWithScopes> {
+    const client = this.client(tx);
+    return toVirtualKeyRecordOf(
+      client.virtualKey.update({
+        where: { id, organizationId, purpose: "LANGWATCH_MODELS" },
+        data: {
+          status: "ACTIVE",
+          revokedAt: null,
+          revokedById: null,
+          disabledAt: null,
+          disabledReason: null,
+          revision: { increment: 1n },
+        },
+        include: {
+          scopes: true,
+          principalUser: { select: { id: true, name: true, email: true } },
+          routingPolicy: {
+            select: gatewayRoutingPolicySelect,
+          },
+        },
+      }),
+    );
+  }
+
   async setDisabled(
     data: SetVirtualKeyDisabledData,
     tx?: Prisma.TransactionClient,

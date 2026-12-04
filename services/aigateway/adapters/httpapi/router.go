@@ -180,6 +180,7 @@ func NewRouter(deps RouterDeps) http.Handler {
 
 		v1.Group(func(v1 chi.Router) {
 			v1.Use(AuthMiddleware(deps.App.Auth()))
+			v1.Use(LangWatchModelsReachMiddleware(deps.Logger))
 			v1.Use(DispatchMetaMiddleware())
 			v1.Use(CustomerTraceMiddleware())
 			v1.Use(TraceRegistryMiddleware(deps.TraceRegistry, deps.DefaultExportEndpoint))
@@ -227,6 +228,9 @@ func NewRouter(deps RouterDeps) http.Handler {
 			v1.Post("/instant-evals/classify", hostedServiceHandler(deps, domain.HostedInstantEvalsClassify))
 			v1.Get("/usage", hostedServiceHandler(deps, domain.HostedUsage))
 			v1.Put("/budget", hostedServiceHandler(deps, domain.HostedBudget))
+			v1.Post("/systemone", hostedModelsHandler(deps, domain.HostedModelsSystemOne))
+			v1.Post("/pii/detect", hostedModelsHandler(deps, domain.HostedModelsPIIDetect))
+			v1.Post("/pii/redact", hostedModelsHandler(deps, domain.HostedModelsPIIRedact))
 		})
 	})
 
@@ -234,6 +238,7 @@ func NewRouter(deps RouterDeps) http.Handler {
 		r.Route("/a2a", func(a2a chi.Router) {
 			a2a.Use(noStoreMiddleware)
 			a2a.Use(AuthMiddleware(deps.App.Auth()))
+			a2a.Use(LangWatchModelsReachMiddleware(deps.Logger))
 			a2a.Use(CustomerTraceMiddleware())
 			a2a.Use(TraceRegistryMiddleware(deps.TraceRegistry, deps.DefaultExportEndpoint))
 			a2a.Handle("/*", deps.A2A)
@@ -249,6 +254,7 @@ func NewRouter(deps RouterDeps) http.Handler {
 	// cachedContents/*) is accepted by the same handler.
 	r.Route("/v1beta", func(v1beta chi.Router) {
 		v1beta.Use(AuthMiddleware(deps.App.Auth()))
+		v1beta.Use(LangWatchModelsReachMiddleware(deps.Logger))
 		v1beta.Use(DispatchMetaMiddleware())
 		v1beta.Use(CustomerTraceMiddleware())
 		v1beta.Use(TraceRegistryMiddleware(deps.TraceRegistry, deps.DefaultExportEndpoint))
@@ -1566,7 +1572,7 @@ func modelsHandler(deps RouterDeps) http.HandlerFunc {
 		// int / string.
 		data := make([]map[string]any, 0, len(models))
 		for _, m := range models {
-			data = append(data, map[string]any{
+			entry := map[string]any{
 				"id":     m.ID,
 				"object": "model",
 				// A gateway model list has no creation date to report:
@@ -1575,7 +1581,11 @@ func modelsHandler(deps RouterDeps) http.HandlerFunc {
 				// inventing a timestamp that would churn on every call.
 				"created":  0,
 				"owned_by": modelOwnedBy(m),
-			})
+			}
+			if m.Pricing != nil {
+				entry["pricing"] = listedPricing(*m.Pricing)
+			}
+			data = append(data, entry)
 		}
 		w.Header().Set("Content-Type", "application/json")
 		_ = sonic.ConfigDefault.NewEncoder(w).Encode(map[string]any{
@@ -1601,6 +1611,25 @@ func modelOwnedBy(m domain.Model) string {
 		return "langwatch"
 	}
 	return string(m.ProviderID)
+}
+
+// listedPricing is the pricing object of a LangWatch model in the list: only
+// the prices its unit has, an explicit 0 kept, and whether they are averages.
+func listedPricing(p domain.HostedModelPricing) map[string]any {
+	out := map[string]any{"is_average": p.IsAverage}
+	if p.PricingVersion != "" {
+		out["pricing_version"] = p.PricingVersion
+	}
+	if p.InputPer1MTokensUSD != nil {
+		out["input_per_1m_tokens_usd"] = *p.InputPer1MTokensUSD
+	}
+	if p.OutputPer1MTokensUSD != nil {
+		out["output_per_1m_tokens_usd"] = *p.OutputPer1MTokensUSD
+	}
+	if p.Per1MCharactersUSD != nil {
+		out["per_1m_characters_usd"] = *p.Per1MCharactersUSD
+	}
+	return out
 }
 
 // formatDiscoveryGaps renders gaps as "provider:reason" tokens, comma
@@ -2286,6 +2315,9 @@ func registerErrorStatusesOnce() {
 	herr.RegisterStatus(domain.ErrGuardrailUpstreamUnavailable, http.StatusServiceUnavailable)
 	herr.RegisterStatus(domain.ErrPolicyViolation, http.StatusForbidden)
 	herr.RegisterStatus(domain.ErrModelNotAllowed, http.StatusBadRequest)
+	herr.RegisterStatus(domain.ErrOperationUnsupported, http.StatusBadRequest)
+	herr.RegisterStatus(domain.ErrPermissionDenied, http.StatusForbidden)
+	herr.RegisterStatus(domain.ErrProjectRequired, http.StatusBadRequest)
 	herr.RegisterStatus(domain.ErrProviderNotBound, http.StatusBadRequest)
 	herr.RegisterStatus(domain.ErrModelNotRecognized, http.StatusBadRequest)
 	herr.RegisterStatus(domain.ErrProviderError, http.StatusBadGateway)

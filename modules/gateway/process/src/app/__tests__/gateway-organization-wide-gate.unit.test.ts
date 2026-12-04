@@ -34,6 +34,8 @@ function gatewayApp(authz: Partial<AuthzApi>): Promise<GatewayModule> {
       oneTimeReveals: createApiFixture({}),
       apiKeys: createApiFixture({}),
       licensing: createApiFixture({}),
+      instantEvalJudge: createApiFixture({}),
+      dataPrivacy: createApiFixture({}),
     },
     repositories: MemoryGatewayRepositories.create(),
     config: {
