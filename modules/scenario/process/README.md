@@ -1520,7 +1520,7 @@ Run by the tasks process, before serve.
 
 | Task                             | Class                     | Declared at                                  |
 | -------------------------------- | ------------------------- | -------------------------------------------- |
-| `scenario-run-metrics-recompute` | `RunMetricsRecomputeTask` | `src/tasks/run-metrics-recompute.task.ts:30` |
+| `scenario-run-metrics-recompute` | `RunMetricsRecomputeTask` | `src/tasks/run-metrics-recompute.task.ts:36` |
 
 ## Configuration
 

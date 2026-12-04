@@ -1,82 +1,26 @@
 /**
  * @vitest-environment node
- * The operator's replay of a run's trace metrics after the pull gave up.
+ * The operator's replay of a run's trace metrics after the pull gave up: the service over the
+ * memory run store and the real compute handler and run fold; only the trace peer stands in.
  * @see modules/scenario/specs/run-metrics-recompute-task.feature
  */
-import { createTenantId } from "@langwatch/eventing";
-import type { ComputeRunMetricsCommandData, ScenarioApi } from "@langwatch/scenario-contract";
-import { createApiFixture } from "@langwatch/test-harness/api-fixture";
-import type { TraceApi, TraceSummaryData } from "@langwatch/trace-contract";
 import { describe, expect, it } from "vitest";
 
-import { simulationRunState as runState } from "../../__tests__/support/simulation-run-state.fixture.ts";
-import type { SimulationRunStateData } from "../../eventing/simulation-run-state.projection.ts";
-import { MemoryScenarioRepositories } from "../../repositories/memory/memory.scenario.repositories.ts";
-import { RunMetricsRecomputeService } from "../run-metrics-recompute.service.ts";
-
-const TENANT = "project-1";
-const FINISHED_AT = 1_764_800_000_000;
-
-function summary(): TraceSummaryData {
-  return createApiFixture<TraceSummaryData>({ spanCount: 2, totalCost: 0.001 });
-}
-
-async function harness({
-  runs,
-  summarised = [],
-  failingTraces = [],
-}: {
-  runs: SimulationRunStateData[];
-  summarised?: string[];
-  failingTraces?: string[];
-}) {
-  const repositories = MemoryScenarioRepositories.create();
-  const store = repositories.simulationRunProcessing.runStateStore({
-    defaultRetentionDays: () => 30,
-  });
-  for (const state of runs) {
-    await store.store(state, {
-      tenantId: createTenantId(TENANT),
-      aggregateId: state.ScenarioRunId,
-    });
-  }
-  const sent: ComputeRunMetricsCommandData[] = [];
-  const summaryReads: { traceId: string; occurredAtMs?: number }[] = [];
-  const service = RunMetricsRecomputeService.create({
-    runs: store,
-    traces: createApiFixture<Pick<TraceApi, "findSummary">>({
-      findSummary: async ({ traceId, occurredAtMs }) => {
-        summaryReads.push({ traceId, occurredAtMs });
-        return summarised.includes(traceId) ? summary() : null;
-      },
-    }),
-    metrics: createApiFixture<Pick<ScenarioApi, "computeRunMetrics">>({
-      computeRunMetrics: async (input) => {
-        if (failingTraces.includes(input.traceId)) throw new Error("queue unavailable");
-        sent.push(input);
-      },
-    }),
-  });
-  return { service, sent, summaryReads };
-}
-
-function finishedRun(overrides: Partial<SimulationRunStateData> = {}): SimulationRunStateData {
-  return runState({
-    ScenarioRunId: "run-1",
-    TraceIds: ["trace-1"],
-    FinishedAt: FINISHED_AT,
-    ...overrides,
-  });
-}
+import {
+  FINISHED_AT,
+  TENANT,
+  finishedRun,
+  runMetricsRecomputeWorld,
+} from "../../__tests__/support/run-metrics-recompute.fixture.ts";
 
 describe("RunMetricsRecomputeService", () => {
   describe("when the run is finished and its trace has a summary but no metrics", () => {
     describe("when it is a dry run", () => {
       /** @scenario "A dry run reports what would be sent and sends nothing" */
-      it("reports the trace as one that would be sent and sends nothing", async () => {
-        const { service, sent } = await harness({
+      it("reports the trace as one that would be sent and leaves the run as it was", async () => {
+        const { service, runOf } = await runMetricsRecomputeWorld({
           runs: [finishedRun()],
-          summarised: ["trace-1"],
+          summaries: { "trace-1": { totalCost: 0.003 } },
         });
 
         const { outcomes } = await service.recompute({
@@ -87,16 +31,16 @@ describe("RunMetricsRecomputeService", () => {
         expect(outcomes).toEqual([
           { tenantId: TENANT, scenarioRunId: "run-1", traceId: "trace-1", outcome: "would_send" },
         ]);
-        expect(sent).toEqual([]);
+        expect((await runOf("run-1")).TraceMetrics).toEqual({});
       });
     });
 
     describe("when it is applied naming only the run", () => {
       /** @scenario "Applying sends the pull command at the run's finish time for each trace still missing metrics" */
-      it("sends the pull command for every trace of the run at the run's finish time", async () => {
-        const { service, sent, summaryReads } = await harness({
+      it("records every trace's metrics on the run, each read at the run's finish time", async () => {
+        const { service, runOf, summaryReads } = await runMetricsRecomputeWorld({
           runs: [finishedRun({ TraceIds: ["trace-1", "trace-2"] })],
-          summarised: ["trace-1", "trace-2"],
+          summaries: { "trace-1": { totalCost: 0.003 }, "trace-2": { totalCost: 0.002 } },
         });
 
         const { outcomes } = await service.recompute({
@@ -104,57 +48,49 @@ describe("RunMetricsRecomputeService", () => {
           apply: true,
         });
 
-        expect(sent).toEqual([
-          {
-            tenantId: TENANT,
-            scenarioRunId: "run-1",
-            traceId: "trace-1",
-            retryCount: 0,
-            occurredAt: FINISHED_AT,
-          },
-          {
-            tenantId: TENANT,
-            scenarioRunId: "run-1",
-            traceId: "trace-2",
-            retryCount: 0,
-            occurredAt: FINISHED_AT,
-          },
+        expect(outcomes.map((o) => [o.traceId, o.outcome])).toEqual([
+          ["trace-1", "sent"],
+          ["trace-2", "sent"],
         ]);
-        expect(outcomes.map((o) => o.outcome)).toEqual(["sent", "sent"]);
+        const run = await runOf("run-1");
+        expect(run.TraceMetrics).toEqual({
+          "trace-1": expect.objectContaining({ totalCost: 0.003 }),
+          "trace-2": expect.objectContaining({ totalCost: 0.002 }),
+        });
+        expect(run.TotalCost).toBeCloseTo(0.005);
+        // The service's check and the handler's pull both read the summary at the finish time.
         expect(summaryReads).toEqual([
           { traceId: "trace-1", occurredAtMs: FINISHED_AT },
+          { traceId: "trace-1", occurredAtMs: FINISHED_AT },
+          { traceId: "trace-2", occurredAtMs: FINISHED_AT },
           { traceId: "trace-2", occurredAtMs: FINISHED_AT },
         ]);
       });
     });
   });
 
-  describe("when the trace's metrics are already folded onto the run", () => {
+  describe("when the trace's metrics were recorded by an earlier apply", () => {
     /** @scenario "A trace whose metrics are already on the run is not sent again" */
-    it("reports it as already computed and sends nothing", async () => {
-      const { service, sent } = await harness({
-        runs: [
-          finishedRun({
-            TraceMetrics: { "trace-1": { totalCost: 0.001, roleCosts: {}, roleLatencies: {} } },
-          }),
-        ],
-        summarised: ["trace-1"],
+    it("reports it as already computed and leaves the run's metrics as they were", async () => {
+      const { service, runOf } = await runMetricsRecomputeWorld({
+        runs: [finishedRun()],
+        summaries: { "trace-1": { totalCost: 0.003 } },
       });
+      const targets = [{ tenantId: TENANT, scenarioRunId: "run-1" }];
+      await service.recompute({ targets, apply: true });
+      const recorded = (await runOf("run-1")).TraceMetrics;
 
-      const { outcomes } = await service.recompute({
-        targets: [{ tenantId: TENANT, scenarioRunId: "run-1" }],
-        apply: true,
-      });
+      const { outcomes } = await service.recompute({ targets, apply: true });
 
       expect(outcomes.map((o) => o.outcome)).toEqual(["already_computed"]);
-      expect(sent).toEqual([]);
+      expect((await runOf("run-1")).TraceMetrics).toEqual(recorded);
     });
   });
 
   describe("when the trace still has no summary", () => {
     /** @scenario "A trace whose summary is still missing is reported and not sent" */
-    it("reports the missing summary and sends nothing", async () => {
-      const { service, sent } = await harness({ runs: [finishedRun()] });
+    it("reports the missing summary and leaves the run as it was", async () => {
+      const { service, runOf } = await runMetricsRecomputeWorld({ runs: [finishedRun()] });
 
       const { outcomes } = await service.recompute({
         targets: [{ tenantId: TENANT, scenarioRunId: "run-1", traceId: "trace-1" }],
@@ -162,16 +98,39 @@ describe("RunMetricsRecomputeService", () => {
       });
 
       expect(outcomes.map((o) => o.outcome)).toEqual(["summary_missing"]);
-      expect(sent).toEqual([]);
+      expect((await runOf("run-1")).TraceMetrics).toEqual({});
+    });
+  });
+
+  describe("when the trace's summary has no role-attributed spans and no cost", () => {
+    /** @scenario "A trace the handler would record nothing for is reported as nothing to compute" */
+    it("reports nothing to compute on every run instead of reporting it sent", async () => {
+      const { service, runOf } = await runMetricsRecomputeWorld({
+        runs: [finishedRun()],
+        summaries: { "trace-1": { totalCost: null, roles: false } },
+      });
+      const targets = [{ tenantId: TENANT, scenarioRunId: "run-1" }];
+
+      const first = await service.recompute({ targets, apply: true });
+      const second = await service.recompute({ targets, apply: true });
+
+      expect([...first.outcomes, ...second.outcomes].map((o) => o.outcome)).toEqual([
+        "nothing_to_compute",
+        "nothing_to_compute",
+      ]);
+      expect((await runOf("run-1")).TraceMetrics).toEqual({});
     });
   });
 
   describe("when the run is unknown, unfinished, or does not hold the trace", () => {
     /** @scenario "An unknown run, an unfinished run or a trace outside the run is reported and not sent" */
-    it("reports each by its reason and sends nothing", async () => {
-      const { service, sent } = await harness({
-        runs: [finishedRun(), finishedRun({ ScenarioRunId: "run-2", FinishedAt: null })],
-        summarised: ["trace-1", "trace-9"],
+    it("reports each by its reason and records nothing", async () => {
+      const { service, runOf } = await runMetricsRecomputeWorld({
+        runs: [
+          finishedRun(),
+          finishedRun({ ScenarioRunId: "run-2", TraceIds: ["trace-2"], FinishedAt: null }),
+        ],
+        summaries: { "trace-2": { totalCost: 0.002 }, "trace-9": { totalCost: 0.009 } },
       });
 
       const { outcomes } = await service.recompute({
@@ -193,17 +152,23 @@ describe("RunMetricsRecomputeService", () => {
           outcome: "trace_not_in_run",
         },
       ]);
-      expect(sent).toEqual([]);
+      expect((await runOf("run-1")).TraceMetrics).toEqual({});
+      expect((await runOf("run-2")).TraceMetrics).toEqual({});
     });
   });
 
-  describe("when sending one trace's command fails", () => {
-    /** @scenario "A failed send fails the task once every trace was tried" */
-    it("still sends the other trace and reports the failed one", async () => {
-      const { service, sent } = await harness({
-        runs: [finishedRun({ TraceIds: ["trace-1", "trace-2"] })],
-        summarised: ["trace-1", "trace-2"],
-        failingTraces: ["trace-1"],
+  describe("when one trace cannot be read and another cannot be sent", () => {
+    /** @scenario "A failed read or send is reported, the rest still go, and the task fails naming how many" */
+    it("reports each failure and still records the trace that went through", async () => {
+      const { service, runOf } = await runMetricsRecomputeWorld({
+        runs: [finishedRun({ TraceIds: ["trace-1", "trace-2", "trace-3"] })],
+        summaries: {
+          "trace-1": { totalCost: 0.003 },
+          "trace-2": { totalCost: 0.002 },
+          "trace-3": { totalCost: 0.001 },
+        },
+        unreadable: ["trace-1"],
+        queueDownFor: ["trace-2"],
       });
 
       const { outcomes } = await service.recompute({
@@ -212,10 +177,11 @@ describe("RunMetricsRecomputeService", () => {
       });
 
       expect(outcomes.map((o) => [o.traceId, o.outcome])).toEqual([
-        ["trace-1", "send_failed"],
-        ["trace-2", "sent"],
+        ["trace-1", "read_failed"],
+        ["trace-2", "send_failed"],
+        ["trace-3", "sent"],
       ]);
-      expect(sent.map((s) => s.traceId)).toEqual(["trace-2"]);
+      expect(Object.keys((await runOf("run-1")).TraceMetrics)).toEqual(["trace-3"]);
     });
   });
 });

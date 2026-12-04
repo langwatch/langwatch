@@ -6,6 +6,10 @@ Feature: The scenario-run-metrics-recompute task asks again for a run's trace me
   names the runs, and optionally the traces, and the task sends the same pull
   command again at the run's own finish time. Nothing is sent without --apply.
 
+  The traces are the ones the run's state holds now. RunFinished took its list
+  from every earlier snapshot and message, so a trace a later snapshot dropped
+  is not found from the run alone, and naming it is refused as outside the run.
+
   # services/run-metrics-recompute.service.ts, tasks/run-metrics-recompute.task.ts
 
   @unit
@@ -44,12 +48,20 @@ Feature: The scenario-run-metrics-recompute task asks again for a run's trace me
     And no computeRunMetrics command is sent
 
   @unit
-  Scenario: A failed send fails the task once every trace was tried
-    Given a finished run with two traces still missing metrics
-    And sending the command for the first trace fails
+  Scenario: A trace the handler would record nothing for is reported as nothing to compute
+    Given a finished run whose trace has a summary with no role-attributed spans and no cost
+    When the operator runs the task with --apply, and again
+    Then the trace is reported as nothing to compute each time
+    And no computeRunMetrics command is sent
+
+  @unit
+  Scenario: A failed read or send is reported, the rest still go, and the task fails naming how many
+    Given a finished run with three traces still missing metrics
+    And reading the first trace's summary fails and sending the second trace's command fails
     When the operator runs the task with --apply
-    Then the command for the second trace is still sent
-    And the task fails naming how many sends failed
+    Then the first is reported as a failed read and the second as a failed send
+    And the third trace's metrics are still recorded on the run
+    And the task fails naming how many targets failed
 
   @unit
   Scenario: A malformed target is refused with the usage and nothing is read

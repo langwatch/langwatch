@@ -4,6 +4,7 @@ import type { ScenarioApi } from "@langwatch/scenario-contract";
 import type { TraceApi } from "@langwatch/trace-contract";
 
 import type { SimulationRunStateData } from "../eventing/simulation-run-state.projection.ts";
+import { hasRunTraceMetrics } from "../rules/run-trace-metrics.rules.ts";
 
 const logger = createLogger("langwatch:scenario:run-metrics-recompute");
 
@@ -24,6 +25,8 @@ export type RunMetricsRecomputeOutcome = {
     | "trace_not_in_run"
     | "already_computed"
     | "summary_missing"
+    | "nothing_to_compute"
+    | "read_failed"
     | "would_send"
     | "sent"
     | "send_failed";
@@ -39,13 +42,13 @@ type RunStateReads = {
 
 type Collaborators = Readonly<{
   runs: RunStateReads;
-  traces: Pick<TraceApi, "findSummary">;
+  traces: Pick<TraceApi, "findSummary" | "deriveScenarioRoleMetrics">;
   metrics: Pick<ScenarioApi, "computeRunMetrics">;
 }>;
 
 /**
- * Sends a finished run's computeRunMetrics pull again at the run's finish time, as RunFinished
- * did, for traces summarised now and not yet on the run; nothing unless applied.
+ * Sends a finished run's computeRunMetrics pull again at its finish time, as RunFinished did, for
+ * traces summarised now with metrics to record and none on the run yet; a failed read is reported.
  * Spec: modules/scenario/specs/run-metrics-recompute-task.feature
  */
 export class RunMetricsRecomputeService {
@@ -84,10 +87,13 @@ export class RunMetricsRecomputeService {
       outcome,
     });
 
-    const read = await this.collaborators.runs.get(scenarioRunId, {
-      tenantId: createTenantId(tenantId),
-      aggregateId: scenarioRunId,
-    });
+    const read = await this.collaborators.runs
+      .get(scenarioRunId, { tenantId: createTenantId(tenantId), aggregateId: scenarioRunId })
+      .catch((error: unknown) => {
+        logger.error({ error, tenantId, scenarioRunId }, "Failed to read a run to recompute");
+        return null;
+      });
+    if (read === null) return [of(target.traceId ?? null, "read_failed")];
     if (read.kind === "empty") return [of(target.traceId ?? null, "run_not_found")];
     const run = read.state;
     if (run.FinishedAt === null) return [of(target.traceId ?? null, "run_not_finished")];
@@ -119,12 +125,17 @@ export class RunMetricsRecomputeService {
     apply: boolean;
   }): Promise<RunMetricsRecomputeOutcome["outcome"]> {
     if (run.TraceMetrics[traceId] !== undefined) return "already_computed";
-    const summary = await this.collaborators.traces.findSummary({
-      projectId: tenantId,
-      traceId,
-      occurredAtMs: finishedAt,
-    });
-    if (!summary) return "summary_missing";
+    let toCompute: "summary_missing" | "nothing_to_compute" | "ready";
+    try {
+      toCompute = await this.#metricsToCompute({ tenantId, traceId, finishedAt });
+    } catch (error) {
+      logger.error(
+        { error, tenantId, scenarioRunId, traceId },
+        "Failed to read a recomputed trace's summary or role metrics",
+      );
+      return "read_failed";
+    }
+    if (toCompute !== "ready") return toCompute;
     if (!apply) return "would_send";
     try {
       await this.collaborators.metrics.computeRunMetrics({
@@ -142,5 +153,34 @@ export class RunMetricsRecomputeService {
       );
       return "send_failed";
     }
+  }
+
+  /** The handler's own reads and rule, so a trace it would record nothing for is not sent. */
+  async #metricsToCompute({
+    tenantId,
+    traceId,
+    finishedAt,
+  }: {
+    tenantId: string;
+    traceId: string;
+    finishedAt: number;
+  }): Promise<"summary_missing" | "nothing_to_compute" | "ready"> {
+    const { traces } = this.collaborators;
+    const summary = await traces.findSummary({
+      projectId: tenantId,
+      traceId,
+      occurredAtMs: finishedAt,
+    });
+    if (!summary) return "summary_missing";
+    const { scenarioRoleCosts: roleCosts, scenarioRoleLatencies: roleLatencies } =
+      await traces.deriveScenarioRoleMetrics({
+        tenantId,
+        traceId,
+        occurredAtMs: summary.occurredAt,
+        foldVersion: summary.spanCount,
+      });
+    return hasRunTraceMetrics({ roleCosts, roleLatencies, totalCost: summary.totalCost })
+      ? "ready"
+      : "nothing_to_compute";
   }
 }

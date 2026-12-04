@@ -2,6 +2,7 @@ import { createLogger } from "@langwatch/observability";
 import { Task } from "@langwatch/task";
 
 import type {
+  RunMetricsRecomputeOutcome,
   RunMetricsRecomputeService,
   RunMetricsRecomputeTarget,
 } from "../services/run-metrics-recompute.service.ts";
@@ -11,7 +12,12 @@ const logger = createLogger("langwatch:scenario:run-metrics-recompute");
 const USAGE =
   "scenario-run-metrics-recompute [--apply] <tenantId>:<scenarioRunId>[:<traceId>] [more targets]";
 
-type Recompute = Pick<RunMetricsRecomputeService, "recompute">;
+type Recompute = RunMetricsRecomputeService;
+
+const FAILED: ReadonlySet<RunMetricsRecomputeOutcome["outcome"]> = new Set([
+  "read_failed",
+  "send_failed",
+]);
 
 /** `tenantId:scenarioRunId[:traceId]`; the trace id is the rest, so a colon in it survives. */
 function parseTarget(arg: string): RunMetricsRecomputeTarget | null {
@@ -52,13 +58,15 @@ export class RunMetricsRecomputeTask extends Task {
       apply,
     });
     for (const outcome of outcomes) logger.info(outcome, "Run metrics recompute outcome");
-    const failed = outcomes.filter(({ outcome }) => outcome === "send_failed").length;
+    const failed = outcomes.filter(({ outcome }) => FAILED.has(outcome)).length;
     logger.info(
       { apply, targets: targets.length, outcomes: countByOutcome(outcomes) },
       apply ? "Run metrics recompute sent" : "Run metrics recompute dry run: nothing sent",
     );
     if (failed > 0) {
-      throw new Error(`${failed} of ${outcomes.length} traces failed to send; run the task again`);
+      throw new Error(
+        `${failed} of ${outcomes.length} targets failed to read or send; run the task again`,
+      );
     }
   }
 }
