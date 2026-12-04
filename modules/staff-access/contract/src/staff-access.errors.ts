@@ -42,21 +42,16 @@ export class StaffAccessPasskeyRequiredError extends HandledError {
 }
 
 /**
- * A slug or name several organizations answer to: the request names none of them, and
- * `meta.candidates` lists each one's id, slug and name so the agent asks again by id.
+ * A slug or name several organizations answer to: the request names none of them. It lists no
+ * candidates, since a request runs before any approval; the agent asks again by id.
  */
 export class StaffAccessOrganizationAmbiguousError extends HandledError {
   declare readonly code: "organization_ambiguous";
 
-  constructor({
-    candidates,
-  }: {
-    candidates: readonly { id: string; slug: string; name: string }[];
-  }) {
+  constructor() {
     super("organization_ambiguous", "Several organizations answer to that name. Name one by id.", {
       httpStatus: 409,
       fault: "customer",
-      meta: { candidates: candidates.map(({ id, slug, name }) => ({ id, slug, name })) },
       ...remediation("organization_ambiguous"),
     });
     this.name = "StaffAccessOrganizationAmbiguousError";

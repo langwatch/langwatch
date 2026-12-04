@@ -631,6 +631,12 @@ export interface GatewayDispatchChainEntry {
  * Which providers one virtual key dispatches to, in order, and why the others it reaches were
  * dropped, for staff investigation reads (ADR-202): ids, types and settings only, no secrets.
  */
+/** A key a project reaches, by id and creation time (epoch milliseconds), for staff paging. */
+export interface GatewayProjectKeyRef {
+  id: string;
+  createdAt: number;
+}
+
 export interface GatewayKeyDispatchChain {
   readonly virtualKeyId: string;
   readonly traceProjectId: string | null;
@@ -1103,11 +1109,11 @@ export interface GatewayApi extends GatewayInternalProtocol {
     organizationId: string;
     virtualKeyIds: readonly string[];
   }): Promise<GatewayKeyDispatchChain[]>;
-  /** The organization's user keys scoped to, or tracing into, one project, oldest first. */
-  findVirtualKeyIdsForProject(input: {
+  /** Every key of the organization scoped to, or tracing into, one project, oldest first. */
+  findVirtualKeysForProject(input: {
     organizationId: string;
     projectId: string;
-  }): Promise<string[]>;
+  }): Promise<GatewayProjectKeyRef[]>;
   /** One user's principal-scope ledger totals and most-used model (main's personal usage). */
   getPrincipalSpendSummary(input: {
     projectId: string;

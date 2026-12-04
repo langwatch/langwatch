@@ -25,12 +25,15 @@ Feature: Model provider and gateway key chain ops functions
     Then only ACME's rows are read
 
   @unit
-  Scenario: A stored key's fingerprint is the first 8 hex of sha256 over the stored key fields
+  Scenario: A stored key's fingerprint is a keyed hash of the secret key fields, per organization
     Given two providers storing the same key and a third storing a rotated key
-    When their fingerprints are taken
+    When their fingerprints are taken under the deployment's key pepper
     Then the first two match, the third differs, and none contains the key
+    And the same key in another organization reads different
+    And no plain hash of a guessed key matches it
+    And changing only a non-secret field, such as the base URL, keeps the fingerprint
 
-  @unit
+  @integration
   Scenario: A provider whose stored key cannot be read says a key is stored with no fingerprint
     Given a provider row whose stored key this process cannot decrypt
     When its ops facts are read
@@ -77,7 +80,7 @@ Feature: Model provider and gateway key chain ops functions
     Given the organization "ACME" has slug "acme" and another organization is named "acme"
     When the agent asks for "org:metadata" on "acme"
     Then it is refused 409 with "organization_ambiguous"
-    And the refusal lists each candidate's id, slug and name
+    And the refusal names none of the organizations, since no one has approved the request yet
     When the agent asks for "org:metadata" on ACME's id
     Then the request is created for ACME
 

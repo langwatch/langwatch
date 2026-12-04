@@ -193,7 +193,7 @@ describe("given another organization is named like ACME's slug", () => {
 
   describe("when an agent asks for access by that slug", () => {
     /** @scenario "A request naming an organization refuses a slug or name several organizations answer to" */
-    it("refuses with every candidate, and creates the request when named by id", async () => {
+    it("refuses without naming the candidates, and creates the request when named by id", async () => {
       const w = staffAccessWorld({
         repositories: MemoryStaffAccessRepositories.create(),
         extraOrganizations: [twin],
@@ -207,16 +207,9 @@ describe("given another organization is named like ACME's slug", () => {
         })
         .catch((error: unknown) => error);
 
-      expect(refused).toMatchObject({
-        code: "organization_ambiguous",
-        httpStatus: 409,
-        meta: {
-          candidates: [
-            { id: ACME.id, slug: ACME.slug, name: ACME.name },
-            { id: twin.id, slug: twin.slug, name: twin.name },
-          ],
-        },
-      });
+      expect(refused).toMatchObject({ code: "organization_ambiguous", httpStatus: 409 });
+      expect(JSON.stringify(refused)).not.toContain(twin.id);
+      expect(JSON.stringify(refused)).not.toContain(ACME.id);
       const session = await redeemedSession({
         world: w,
         scopes: ["org:metadata"],

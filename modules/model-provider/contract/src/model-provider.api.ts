@@ -208,7 +208,7 @@ export interface ModelProviderOpsFacts {
   readonly createdAt: number;
   readonly updatedAt: number;
   readonly hasStoredKey: boolean;
-  /** The first 8 hex of sha256 over the stored keys; null when none is stored or readable. */
+  /** A keyed hash of the secret key fields, per organization; null when none can be read. */
   readonly keyFingerprint: string | null;
 }
 

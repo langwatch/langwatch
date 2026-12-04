@@ -116,6 +116,7 @@ import {
   type GatewayUsageCount,
   type GatewayDailyKeySpend,
   type GatewayKeyDispatchChain,
+  type GatewayProjectKeyRef,
   gatewayBrowserConfig,
   gatewayConfig,
   type GatewayDeploymentAddresses,
@@ -1662,11 +1663,11 @@ export class GatewayModule implements GatewayApi, GatewayInternalDoorApi, Gatewa
     return this.#internalProtocol.findKeyDispatchChains(input);
   }
 
-  findVirtualKeyIdsForProject(input: {
+  findVirtualKeysForProject(input: {
     organizationId: string;
     projectId: string;
-  }): Promise<string[]> {
-    return this.#internalProtocol.findVirtualKeyIdsForProject(input);
+  }): Promise<GatewayProjectKeyRef[]> {
+    return this.#internalProtocol.findVirtualKeysForProject(input);
   }
 
   materialiseConfig(input: VirtualKeyWithScopes): Promise<unknown> {

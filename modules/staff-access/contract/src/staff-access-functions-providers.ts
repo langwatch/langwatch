@@ -39,7 +39,7 @@ export const STAFF_ACCESS_PROVIDER_FUNCTIONS = {
           createdAt: isoTime,
           updatedAt: isoTime,
           hasStoredKey: z.boolean(),
-          /** First 8 hex of sha256 over the stored key fields; null when none is readable. */
+          /** A keyed hash of the secret key fields, per organization; null when unreadable. */
           keyFingerprint: z.string().nullable(),
         })
         .strict(),

@@ -21,7 +21,7 @@ describe("organizationNamed", () => {
   });
 
   describe("when one organization has the slug and another the name", () => {
-    it("refuses with both as candidates", () => {
+    it("refuses without naming either organization", () => {
       let refused: unknown;
       try {
         organizationNamed({ query: "langwatch", summaries: [PERSONAL, COMPANY, ACME] });
@@ -29,15 +29,9 @@ describe("organizationNamed", () => {
         refused = error;
       }
 
-      expect(refused).toMatchObject({
-        code: "organization_ambiguous",
-        meta: {
-          candidates: [
-            { id: PERSONAL.id, slug: PERSONAL.slug, name: PERSONAL.name },
-            { id: COMPANY.id, slug: COMPANY.slug, name: COMPANY.name },
-          ],
-        },
-      });
+      expect(refused).toMatchObject({ code: "organization_ambiguous" });
+      expect(JSON.stringify(refused)).not.toContain(COMPANY.id);
+      expect(JSON.stringify(refused)).not.toContain(PERSONAL.id);
     });
   });
 

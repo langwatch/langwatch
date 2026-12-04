@@ -62,16 +62,6 @@ describe("VirtualKeyService product-managed guard", () => {
       await expect(sut.findById("vk_1", "org_1")).resolves.toBeNull();
     });
 
-    it("answers it to the internal staff read, inside its organization only", async () => {
-      const row = vkRow("LANGY");
-      const sut = createVirtualKeyServiceForTest(mockPrisma(row), createApiFixture<ProjectApi>());
-
-      await expect(sut.findByIdInternal("vk_1", "org_1")).resolves.toMatchObject({
-        id: "vk_1",
-        purpose: "LANGY",
-      });
-    });
-
     /** @scenario "Product-managed virtual keys refuse customer mutations" */
     it("refuses update with NOT_FOUND", async () => {
       const sut = createVirtualKeyServiceForTest(

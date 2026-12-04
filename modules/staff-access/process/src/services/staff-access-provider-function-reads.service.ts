@@ -1,4 +1,8 @@
-import type { GatewayApi, GatewayDispatchChainEntry } from "@langwatch/gateway-contract";
+import type {
+  GatewayApi,
+  GatewayDispatchChainEntry,
+  GatewayProjectKeyRef,
+} from "@langwatch/gateway-contract";
 import type { ModelProviderApi } from "@langwatch/model-provider-contract";
 import type { ProjectApi } from "@langwatch/project-contract";
 import {
@@ -19,7 +23,7 @@ import {
 
 type ProviderReadsDeps = Readonly<{
   modelProviders: Pick<ModelProviderApi, "findOpsFactsForOrganization">;
-  gateway: Pick<GatewayApi, "findKeyDispatchChains" | "findVirtualKeyIdsForProject">;
+  gateway: Pick<GatewayApi, "findKeyDispatchChains" | "findVirtualKeysForProject">;
   projects: Pick<ProjectApi, "listIdsByOrganization">;
 }>;
 
@@ -84,16 +88,16 @@ export class StaffAccessProviderFunctionReadsService {
     if (input.virtualKeyId !== undefined && input.cursor !== undefined) {
       throw new StaffFunctionBadInputError({ issues: ["a cursor pages a project's keys only"] });
     }
-    const ids = await this.keyIdsOf({ input, organizationId });
+    const refs = await this.keyRefsOf({ input, organizationId });
     const page = pageOf({
-      rows: ids,
-      keyOf: (id) => id,
+      rows: refs,
+      keyOf: oldestFirstKeyOf,
       name: "org.gateway_key_chain",
       ...pageInputOf(input),
     });
     const chains = await this.deps.gateway.findKeyDispatchChains({
       organizationId,
-      virtualKeyIds: page.items,
+      virtualKeyIds: page.items.map((ref) => ref.id),
     });
     if (input.virtualKeyId !== undefined && chains.length === 0) {
       throw new StaffFunctionNotFoundError();
@@ -113,17 +117,22 @@ export class StaffAccessProviderFunctionReadsService {
     return { ...page, items };
   }
 
-  /** The key ids the input names, refusing a project of another organization. */
-  private async keyIdsOf({
+  /** The keys the input names, refusing a project of another organization. */
+  private async keyRefsOf({
     input,
     organizationId,
-  }: Call<"org.gateway_key_chain">): Promise<string[]> {
-    if (input.virtualKeyId !== undefined) return [input.virtualKeyId];
+  }: Call<"org.gateway_key_chain">): Promise<GatewayProjectKeyRef[]> {
+    if (input.virtualKeyId !== undefined) return [{ id: input.virtualKeyId, createdAt: 0 }];
     const projectId = input.projectId ?? "";
     const projectIds = await this.deps.projects.listIdsByOrganization({ organizationId });
     if (!projectIds.includes(projectId)) throw new StaffFunctionNotFoundError();
-    return this.deps.gateway.findVirtualKeyIdsForProject({ organizationId, projectId });
+    return this.deps.gateway.findVirtualKeysForProject({ organizationId, projectId });
   }
+}
+
+/** Pages a project's keys oldest first, as the gateway answers them; the id breaks ties. */
+function oldestFirstKeyOf(ref: GatewayProjectKeyRef): string {
+  return `${String(ref.createdAt).padStart(16, "0")}|${ref.id}`;
 }
 
 /** A chain list as one whole page: a key reaches a handful of providers, never a next cursor. */

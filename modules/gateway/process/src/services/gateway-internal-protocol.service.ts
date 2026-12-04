@@ -27,6 +27,7 @@ import {
   type GatewayPricedSpendResult,
   type GatewayInternalSpendSubmission,
   type GatewayKeyDispatchChain,
+  type GatewayProjectKeyRef,
   type VirtualKeyWithScopes,
   type GatewayPresentedVirtualKey,
 } from "@langwatch/gateway-contract";
@@ -50,6 +51,7 @@ import type { GatewayConfigMaterialiserService } from "./gateway-config-material
 import type { GatewayGovernanceEventsService } from "./gateway-governance-events.service.ts";
 import type { GatewayGuardrailEvaluationService } from "./gateway-guardrail-evaluation.service.ts";
 import type { GatewayJwtService } from "./gateway-jwt.service.ts";
+import { GatewayKeyChainReadService } from "./gateway-key-chain-read.service.ts";
 
 const realtimeSessionService = GatewayRealtimeSessionService.create();
 const realtimeSessionMetering = GatewayRealtimeSessionMeteringService.create();
@@ -103,10 +105,15 @@ export class GatewayInternalProtocolService implements GatewayInternalProtocol {
   #members: GatewayInternalProtocolMembers;
   #spendCommands: GatewaySpendCommandIngestService;
   #changeWatch: GatewayChangeFeedWatchService | undefined;
+  #keyChains: GatewayKeyChainReadService;
 
   private constructor(members: GatewayInternalProtocolMembers) {
     this.#members = members;
     this.#spendCommands = GatewaySpendCommandIngestService.create(members);
+    this.#keyChains = GatewayKeyChainReadService.create({
+      virtualKeys: members.virtualKeys,
+      dispatch: members.config,
+    });
   }
 
   static create(members: GatewayInternalProtocolMembers): GatewayInternalProtocolService {
@@ -192,34 +199,19 @@ export class GatewayInternalProtocolService implements GatewayInternalProtocol {
   }
 
   /** Each named key's dispatch chain, product-managed ones included, inside the organization. */
-  async findKeyDispatchChains(input: {
+  findKeyDispatchChains(input: {
     organizationId: string;
     virtualKeyIds: readonly string[];
   }): Promise<GatewayKeyDispatchChain[]> {
-    const chains: GatewayKeyDispatchChain[] = [];
-    for (const id of new Set(input.virtualKeyIds)) {
-      const vk = await this.#members.virtualKeys.findByIdInternal(id, input.organizationId);
-      if (vk) chains.push(await this.#members.config.dispatchChain(vk));
-    }
-    return chains;
+    return this.#keyChains.findKeyDispatchChains(input);
   }
 
-  /** The organization's user keys scoped to, or tracing into, the project, oldest first. */
-  async findVirtualKeyIdsForProject(input: {
+  /** Every key of the organization scoped to, or tracing into, the project, oldest first. */
+  findVirtualKeysForProject(input: {
     organizationId: string;
     projectId: string;
-  }): Promise<string[]> {
-    const keys = await this.#members.virtualKeys.getAll(input.organizationId);
-    return keys
-      .filter(
-        (vk) =>
-          vk.traceProjectId === input.projectId ||
-          vk.scopes.some(
-            (scope) => scope.scopeType === "PROJECT" && scope.scopeId === input.projectId,
-          ),
-      )
-      .toSorted((a, b) => a.createdAt.epochMilliseconds - b.createdAt.epochMilliseconds)
-      .map((vk) => vk.id);
+  }): Promise<GatewayProjectKeyRef[]> {
+    return this.#keyChains.findVirtualKeysForProject(input);
   }
 
   materialiseConfig(

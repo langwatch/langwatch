@@ -109,7 +109,7 @@ export const providerPeers = {
   }),
   gateway: (
     state: ProviderPeerState,
-  ): Pick<GatewayApi, "findKeyDispatchChains" | "findVirtualKeyIdsForProject"> => ({
+  ): Pick<GatewayApi, "findKeyDispatchChains" | "findVirtualKeysForProject"> => ({
     findKeyDispatchChains: async ({ organizationId, virtualKeyIds }) => {
       state.chainAsks.push([...virtualKeyIds]);
       const owned = KEYS[organizationId] ?? [];
@@ -117,7 +117,9 @@ export const providerPeers = {
         .filter((id) => owned.includes(id))
         .map((virtualKeyId) => chainOf({ virtualKeyId, organizationId }));
     },
-    findVirtualKeyIdsForProject: async ({ organizationId, projectId }) =>
-      projectId === `${organizationId}_project` ? (KEYS[organizationId] ?? []) : [],
+    findVirtualKeysForProject: async ({ organizationId, projectId }) =>
+      projectId === `${organizationId}_project`
+        ? (KEYS[organizationId] ?? []).map((id, index) => ({ id, createdAt: 1_000 + index }))
+        : [],
   }),
 };

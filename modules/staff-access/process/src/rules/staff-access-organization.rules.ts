@@ -1,6 +1,6 @@
 /**
  * Which organization a request's slug or name points at. An id resolves before this; a slug or
- * name that several organizations answer to is refused with the candidates, never picked.
+ * name that several organizations answer to is refused without naming them, never picked.
  * Spec: modules/staff-access/specs/staff-access-functions-providers.feature
  */
 import {
@@ -28,6 +28,6 @@ export function organizationNamed<Summary extends Named>({
   );
   const [only, ...others] = candidates;
   if (!only) throw new StaffAccessNotFoundError();
-  if (others.length > 0) throw new StaffAccessOrganizationAmbiguousError({ candidates });
+  if (others.length > 0) throw new StaffAccessOrganizationAmbiguousError();
   return only;
 }
