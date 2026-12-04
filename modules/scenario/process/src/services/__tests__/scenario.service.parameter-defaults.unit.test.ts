@@ -2,15 +2,17 @@
  * @vitest-environment node
  * @see modules/scenario/specs/scenario-run-hooks.feature (Rule: Fixture parameters)
  */
-import { MAX_RUN_PARAMETER_BYTES } from "@langwatch/scenario-contract";
+import {
+  MAX_RUN_PARAMETER_BYTES,
+  type ScenarioParameterDefinition,
+  type ScenarioVersionDetail,
+} from "@langwatch/scenario-contract";
 import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import { describe, expect, it, vi } from "vitest";
 
 import { ScenarioService, type ScenarioServiceOptions } from "../scenario.service.ts";
 
-function serviceWith(
-  writes: Pick<ScenarioServiceOptions["repository"], "create" | "update">,
-): ScenarioService {
+function serviceWith(writes: Partial<ScenarioServiceOptions["repository"]>): ScenarioService {
   return ScenarioService.create({
     repository: createApiFixture<ScenarioServiceOptions["repository"]>(writes),
     simulations: {} as ScenarioServiceOptions["simulations"],
@@ -25,6 +27,37 @@ const oversizedDefaults = ["customers", "orders"].map((name) => ({
   name,
   defaultValue: [{ notes: "x".repeat(MAX_RUN_PARAMETER_BYTES / 2) }],
 }));
+
+function versionWith(parameters: ScenarioParameterDefinition[]): ScenarioVersionDetail {
+  return {
+    version: 2,
+    authorId: null,
+    authorLabel: null,
+    changeDescription: null,
+    changedFields: ["parameters"],
+    createdAt: new Date("2026-01-01T00:00:00Z"),
+    isSynthesized: false,
+    schemaVersion: 1,
+    fields: {
+      name: "Refund flow",
+      situation: "A customer asks for a refund",
+      criteria: [],
+      labels: [],
+      parameters,
+      simulatorModel: null,
+      judgeModel: null,
+      maxTurns: null,
+      minTurns: null,
+    },
+  };
+}
+
+const restoreInput = {
+  projectId: "project_1",
+  scenarioId: "scenario_1",
+  version: 2,
+  actor: { userId: "user_1", label: "user" as const },
+};
 
 const base = {
   projectId: "project_1",
@@ -75,6 +108,32 @@ describe("ScenarioService saving fixture defaults", () => {
       await serviceWith({ create, update }).create({ ...base, parameters });
 
       expect(create).toHaveBeenCalledWith(expect.objectContaining({ parameters }));
+    });
+  });
+
+  describe("when a version whose defaults pass 64 KiB together is restored", () => {
+    /** @scenario "Restoring a version whose fixture defaults pass 64 KiB together is refused" */
+    it("refuses with scenario_parameter_values_too_large and stores nothing", async () => {
+      const findVersion = vi.fn().mockResolvedValue(versionWith(oversizedDefaults));
+      const restoreVersion = vi.fn();
+
+      await expect(
+        serviceWith({ findVersion, restoreVersion }).restoreVersion(restoreInput),
+      ).rejects.toMatchObject({ code: "scenario_parameter_values_too_large" });
+      expect(restoreVersion).not.toHaveBeenCalled();
+    });
+  });
+
+  describe("when a version whose defaults fit the cap is restored", () => {
+    /** @scenario "Restoring a version whose fixture defaults pass 64 KiB together is refused" */
+    it("restores it", async () => {
+      const parameters = [{ name: "customers", defaultValue: [{ name: "Anna" }] }];
+      const findVersion = vi.fn().mockResolvedValue(versionWith(parameters));
+      const restoreVersion = vi.fn().mockResolvedValue({ id: "scenario_1" });
+
+      await serviceWith({ findVersion, restoreVersion }).restoreVersion(restoreInput);
+
+      expect(restoreVersion).toHaveBeenCalledWith(restoreInput);
     });
   });
 });

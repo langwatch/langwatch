@@ -301,8 +301,16 @@ export class ScenarioService {
     return this.options.repository.findVersion(parsed);
   }
 
-  restoreVersion(input: ScenarioVersionRestoreInput): Promise<Scenario> {
-    return this.options.repository.restoreVersion(scenarioVersionRestoreInputSchema.parse(input));
+  async restoreVersion(input: ScenarioVersionRestoreInput): Promise<Scenario> {
+    const parsed = scenarioVersionRestoreInputSchema.parse(input);
+    const restored = await this.options.repository.findVersion({
+      projectId: parsed.projectId,
+      scenarioId: parsed.scenarioId,
+      version: parsed.version,
+    });
+    if (restored.fields.parameters) assertScenarioDefaultsFitTheCap(restored.fields.parameters);
+
+    return this.options.repository.restoreVersion(parsed);
   }
 
   archive(input: ScenarioIdInput): Promise<Scenario> {

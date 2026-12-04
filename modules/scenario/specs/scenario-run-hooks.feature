@@ -765,6 +765,13 @@ Feature: Scenario run hooks: setup and teardown
       Then the save is refused with scenario_parameter_values_too_large and nothing is stored
 
     @unit
+    Scenario: Restoring a version whose fixture defaults pass 64 KiB together is refused
+      Given an earlier version of a scenario whose fixture defaults serialize to more than 65,536 bytes
+      When that version is restored
+      Then the restore is refused with scenario_parameter_values_too_large and nothing is stored
+      And a version whose defaults fit the cap restores
+
+    @unit
     Scenario: A fixture nested more than 32 levels deep is refused before it is read
       Given a run whose parameter project nests 33 levels of objects and lists
       When its values are read, by the platform or by the runner
