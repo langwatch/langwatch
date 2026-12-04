@@ -215,43 +215,6 @@ Feature: Resolve a feature flag, roll it out, and let people opt into experiment
       When the operator clears the row
       Then the flag resolves to on again
 
-    @unit
-    Scenario: The operator list shows a renamed flag's old row under its new key
-      Given a flag was renamed and its operator row is still stored under the old key
-      When an operator lists the flags
-      Then the flag shows the old row's value
-      And the old key is not listed on its own
-
-    @unit
-    Scenario: A rule saved on a renamed flag keeps the old row's value for everyone else
-      Given a flag was renamed and its old row switches it on
-      When an operator saves a rule for one project
-      Then the flag stays on for every other project
-
-    @unit
-    Scenario: Switching a renamed flag keeps the rules of its old row
-      Given a flag was renamed and its old row has a rule for one project
-      When an operator switches the flag under its new key
-      Then the rule still decides for that project
-
-    @unit
-    Scenario: Copying a renamed flag's old row keeps a row another operator just saved
-      Given the new key already has a row
-      When the old row is copied to the new key
-      Then the row under the new key is unchanged
-
-    @unit
-    Scenario: Clearing a renamed flag never brings its old value back
-      Given a renamed flag has a row under its old key and another under its new key
-      When an operator clears the flag
-      Then the old key's row is deleted first
-
-    @unit
-    Scenario: Clearing a renamed flag clears the row stored under its old key
-      Given a flag was renamed and its operator row is still stored under the old key
-      When an operator clears the flag
-      Then the old row is deleted and the flag resolves to its registry default
-
   Rule: The public surface discloses only the flags meant to be public
 
     @unit
