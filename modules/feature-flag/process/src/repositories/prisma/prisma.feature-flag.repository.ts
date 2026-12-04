@@ -91,6 +91,23 @@ export class PrismaFeatureFlagRepository
     });
   }
 
+  async insertIfAbsent({
+    key,
+    enabled,
+    rules,
+    lastEditedBy,
+  }: {
+    key: string;
+    enabled: boolean;
+    rules: FeatureFlagRules;
+    lastEditedBy: string | null;
+  }): Promise<void> {
+    await this.prisma.featureFlag.createMany({
+      data: [{ key, enabled, rules: rules as Prisma.InputJsonValue, lastEditedBy }],
+      skipDuplicates: true,
+    });
+  }
+
   async deleteByKey(key: string): Promise<void> {
     await this.prisma.featureFlag.deleteMany({ where: { key } });
   }
