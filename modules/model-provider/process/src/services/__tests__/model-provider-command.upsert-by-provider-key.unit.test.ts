@@ -107,6 +107,42 @@ describe("ModelProviderCommandService.upsertByProviderKey", () => {
       ).rejects.toMatchObject({ code: "model_provider_ambiguous", meta: { ids: ["a", "b"] } });
       expect(upsert).not.toHaveBeenCalled();
     });
+
+    it("writes the organization-level row an id names among several", async () => {
+      const { service, upsert } = organizationServiceWith([
+        { id: "a", provider: "bedrock", scopes: [ORG] },
+        { id: "b", provider: "bedrock", scopes: [ORG] },
+      ]);
+
+      await service.upsertByProviderKey({
+        id: "b",
+        organizationId: "organization-1",
+        provider: "bedrock",
+        enabled: true,
+      });
+
+      expect(upsert).toHaveBeenCalledWith(expect.objectContaining({ id: "b" }));
+    });
+
+    it("refuses an id that names a project-level row", async () => {
+      const { service, upsert } = organizationServiceWith([
+        {
+          id: "provider-project",
+          provider: "bedrock",
+          scopes: [{ scopeType: "PROJECT", scopeId: "project-1" }],
+        },
+      ]);
+
+      await expect(
+        service.upsertByProviderKey({
+          id: "provider-project",
+          organizationId: "organization-1",
+          provider: "bedrock",
+          enabled: true,
+        }),
+      ).rejects.toMatchObject({ code: "model_provider_not_found" });
+      expect(upsert).not.toHaveBeenCalled();
+    });
   });
 
   describe("when the project holds none", () => {

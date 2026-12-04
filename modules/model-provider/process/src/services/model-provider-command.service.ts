@@ -128,10 +128,11 @@ export class ModelProviderCommandService {
 
   /**
    * A key's write that names a provider by string: the row its project (or, with no project,
-   * its organization) already holds is updated, and a new one is created at that scope.
+   * its organization) already holds is updated, and a new one is created at that scope. With
+   * no project, an id must name one of the organization's own organization-level rows.
    */
   async upsertByProviderKey(input: ModelProviderWriteInput): Promise<ModelProviderSave> {
-    if (!input.projectId && input.organizationId && !input.id) {
+    if (!input.projectId && input.organizationId) {
       return this.upsertOrganizationRowByProviderKey({
         ...input,
         organizationId: input.organizationId,
@@ -151,6 +152,10 @@ export class ModelProviderCommandService {
           (scope) => scope.scopeType === "ORGANIZATION" && scope.scopeId === input.organizationId,
         ),
     );
+    if (input.id) {
+      if (!rows.some((row) => row.id === input.id)) throw new ModelProviderNotFoundError();
+      return this.upsert(input);
+    }
     if (rows.length > 1) {
       throw new ModelProviderAmbiguousError({
         provider: input.provider,
