@@ -118,6 +118,36 @@ const redeemedSchema = z.object({
 });
 const answerSchema = z.looseObject({ code: z.string().optional() });
 
+/** Marks the operator's passkey for staff access approvals with a real signature. */
+async function markOperatorPasskey({
+  api,
+  operator,
+  authenticator,
+}: {
+  api: LiveApi;
+  operator: LiveSession;
+  authenticator: SoftwareAuthenticator;
+}): Promise<void> {
+  const options = await api.fetch("/api/trpc/staffAccess.markApprovalPasskeyOptions", {
+    method: "POST",
+    headers: { ...operator.headers, "content-type": "application/json" },
+  });
+  const optionsBody = await options.text();
+  expect(options.status, optionsBody).toBe(200);
+  const markChallenge = optionsSchema.parse(
+    z.object({ result: z.object({ data: z.unknown() }) }).parse(JSON.parse(optionsBody)).result
+      .data,
+  );
+  const markedAnswer = await callTrpc({
+    api,
+    path: "staffAccess.markApprovalPasskey",
+    kind: "mutation",
+    session: operator,
+    input: { assertion: authenticator.assert({ ...markChallenge, origin: api.baseUrl }) },
+  });
+  expect(markedAnswer.status, markedAnswer.body).toBe(200);
+}
+
 describe.skipIf(!liveStoresConfigured)("given the staff access approval on the live api", () => {
   let api: LiveApi;
   let prisma: PrismaClient;
@@ -212,6 +242,11 @@ describe.skipIf(!liveStoresConfigured)("given the staff access approval on the l
     return enrolledSchema.parse(enrolled.data).requesterKey;
   }
 
+  let marking: Promise<void> | null = null;
+  /** Marks the operator's passkey for approvals once, from the fresh sign-up session. */
+  const markApprovalPasskey = () =>
+    (marking ??= markOperatorPasskey({ api, operator, authenticator }));
+
   /** The agent's request, approved by the operator with a real passkey signature. */
   async function approvedRequest({
     requesterKey,
@@ -221,6 +256,7 @@ describe.skipIf(!liveStoresConfigured)("given the staff access approval on the l
     ask: Readonly<{ scopes: string[]; functions: string[]; organization?: string }>;
   }) {
     const origin = api.baseUrl;
+    await markApprovalPasskey();
     const asked = await rest({
       path: "/api/staff-access/requests",
       bearer: requesterKey,
@@ -311,6 +347,8 @@ describe.skipIf(!liveStoresConfigured)("given the staff access approval on the l
         counter: 0,
         deviceType: "singleDevice",
         transports: "internal",
+        // Held for days: an approval passkey must be a day old (ADR-202, 2026-12-04).
+        createdAt: new Date(Date.now() - 3 * 24 * 60 * 60 * 1000),
       },
     });
   }, 480_000);
@@ -326,6 +364,7 @@ describe.skipIf(!liveStoresConfigured)("given the staff access approval on the l
       await prisma.staffAccessRequest.deleteMany({ where: { ownerUserId: { in: userIds } } });
       await prisma.staffAccessRequester.deleteMany({ where: { ownerUserId: { in: userIds } } });
       await prisma.staffAccessChallenge.deleteMany({ where: { userId: { in: userIds } } });
+      await prisma.staffAccessApprovalPasskey.deleteMany({ where: { userId: { in: userIds } } });
       await prisma.passkey.deleteMany({ where: { userId: { in: userIds } } });
       await prisma.grant.deleteMany({
         where: { organizationId: PLATFORM_TENANT_ID, principalId: { in: userIds } },

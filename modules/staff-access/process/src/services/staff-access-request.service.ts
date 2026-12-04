@@ -2,10 +2,11 @@ import type { AccountSuspensionApi } from "@langwatch/account-suspension-contrac
 import { StaffAccessAuditUnavailableError, StaffAccessIpMismatchError } from "@langwatch/api";
 import type { ApiKeyApi } from "@langwatch/api-key-contract";
 import type { AuditLogApi } from "@langwatch/audit-log-contract";
-import type {
-  AuthApi,
-  PasskeyAssertionOptions,
-  PasskeyAssertionResponse,
+import {
+  type AuthApi,
+  type PasskeyAssertionOptions,
+  PasskeyAssertionRefusedError,
+  type PasskeyAssertionResponse,
 } from "@langwatch/auth-contract";
 import type { StaffAccessScope } from "@langwatch/authz-contract";
 import { namesOrganization, STAFF_ACCESS_SUSPEND_SCOPE } from "@langwatch/authz-contract";
@@ -38,6 +39,8 @@ import type { Instant } from "@langwatch/time";
 import type { UserApi } from "@langwatch/user-contract";
 
 import type {
+  StaffAccessApprovalPasskeyRepository,
+  StaffAccessChallengeRepository,
   StaffAccessRequestRepository,
   StaffAccessRequestRow,
 } from "../repositories/staff-access.repository.ts";
@@ -45,21 +48,27 @@ import { functionsFor } from "../rules/staff-access-function.rules.ts";
 import {
   approvalChallengeOf,
   approvalFieldsOf,
+  approvalPurposeOf,
+  assertionChallengeOf,
   assertPending,
   assertRedeemable,
+  freshChallenge,
   isoText,
   later,
   organizationNameMatches,
   namedTargetLines,
   organizationLines,
   pendingRequestRow,
-  pkceChallengeOf,
+  pkceVerifierMatches,
+  STAFF_ACCESS_CHALLENGE_TTL_MS,
   STAFF_ACCESS_RATE_WINDOW_MS,
   STAFF_ACCESS_REQUESTS_PER_HOUR,
   STAFF_ACCESS_SESSION_TTL_MS,
+  type StaffAccessApprovalFields,
   typedNameRequired,
 } from "../rules/staff-access.rules.ts";
 import { StaffAccessApprovalAuditService } from "./staff-access-approval-audit.service.ts";
+import { StaffAccessApprovalPasskeyService } from "./staff-access-approval-passkey.service.ts";
 import type { StaffAccessNoticeService } from "./staff-access-notice.service.ts";
 import { StaffAccessRedemptionService } from "./staff-access-redemption.service.ts";
 import type { StaffAccessRequestFactsService } from "./staff-access-request-facts.service.ts";
@@ -69,8 +78,13 @@ import { StaffAccessSubjectService } from "./staff-access-subject.service.ts";
 
 type RequestDeps = Readonly<{
   requests: StaffAccessRequestRepository;
+  challenges: StaffAccessChallengeRepository;
+  approvalPasskeys: StaffAccessApprovalPasskeyRepository;
   requesters: StaffAccessRequesterService;
-  auth: Pick<AuthApi, "hasPasskey" | "passkeyAssertionOptions" | "verifyPasskeyAssertion">;
+  auth: Pick<
+    AuthApi,
+    "assertRecentSignIn" | "hasPasskey" | "passkeyAssertionOptions" | "verifyPasskeyAssertion"
+  >;
   organizations: Pick<OrganizationApi, "findProvisioningSummary" | "listProvisioningSummaries">;
   projects: Pick<ProjectApi, "listByOrganization">;
   apiKeys: Pick<ApiKeyApi, "mintStaffAccessKey" | "revokeStaffAccessKey">;
@@ -102,11 +116,13 @@ export class StaffAccessRequestService {
   private readonly credentials: StaffAccessRedemptionService;
   private readonly approvals: StaffAccessApprovalAuditService;
   private readonly subjects: StaffAccessSubjectService;
+  private readonly approvers: StaffAccessApprovalPasskeyService;
 
   private constructor(private readonly deps: RequestDeps) {
     this.credentials = StaffAccessRedemptionService.create(deps);
     this.approvals = StaffAccessApprovalAuditService.create(deps);
     this.subjects = StaffAccessSubjectService.create(deps);
+    this.approvers = StaffAccessApprovalPasskeyService.create(deps);
   }
 
   static create(deps: RequestDeps): StaffAccessRequestService {
@@ -236,7 +252,13 @@ export class StaffAccessRequestService {
     return this.approvalViewOf(await this.requestOfOwner({ userId, requestId }));
   }
 
-  /** The ceremony over the hash of what the page shows and what the operator chose. */
+  /**
+   * A new ceremony: a stored single-use nonce, hashed with what the page shows and what the
+   * operator chose, offered to the operator's approval passkey only.
+   * @throws {StaffApprovalPasskeyNotMarkedError} when they marked no passkey for approvals
+   * @throws {StaffPasskeyTooNewError} when that passkey is under a day old or newer than the
+   *   request
+   */
   async approvalOptions({
     userId,
     choice,
@@ -244,15 +266,31 @@ export class StaffAccessRequestService {
     userId: string;
     choice: Choice;
   }): Promise<PasskeyAssertionOptions> {
-    const { challenge } = await this.decidable({ userId, choice });
-    return this.deps.auth.passkeyAssertionOptions({ userId, challenge });
+    const { row, fieldsOf } = await this.decidable({ userId, choice });
+    const approver = await this.approvers.getApprover({ userId, requestCreatedAt: row.createdAt });
+    const at = this.deps.now();
+    const nonce = freshChallenge();
+    await this.deps.challenges.create({
+      id: generate("staffchallenge").toString(),
+      userId,
+      purpose: approvalPurposeOf(row.id),
+      challenge: nonce,
+      expiresAt: later({ at, ms: STAFF_ACCESS_CHALLENGE_TTL_MS }),
+      usedAt: null,
+      createdAt: at,
+    });
+    return this.deps.auth.passkeyAssertionOptions({
+      userId,
+      challenge: approvalChallengeOf(fieldsOf(nonce)),
+      credentialIds: [approver.credentialId],
+    });
   }
 
   /**
-   * Verifies the passkey over that same hash, claims pending -> approving, records the approval
-   * in the customer's audit log, and only then confirms approving -> approved. An approving
-   * request is never redeemable, so no failure or crash leaves an approval without its row.
-   * @throws {PasskeyAssertionRefusedError} when the signature is over anything else
+   * Verifies the approval passkey over the hash of one open nonce, spends that nonce, claims
+   * pending -> approving, records the approval in the customer's audit log, and only then
+   * confirms approving -> approved. An approving request is never redeemable.
+   * @throws {PasskeyAssertionRefusedError} when the signature is over anything else or replayed
    * @throws {StaffAccessAuditUnavailableError} when the audit row or the confirm was not written
    */
   async approve({
@@ -264,19 +302,42 @@ export class StaffAccessRequestService {
     choice: Choice;
     assertion: PasskeyAssertionResponse;
   }): Promise<StaffAccessApprovalView> {
-    const { row, challenge, spendApproved } = await this.decidable({ userId, choice });
-    const { credentialId } = await this.deps.auth.verifyPasskeyAssertion({
+    const { row, fieldsOf, spendApproved } = await this.decidable({ userId, choice });
+    const approver = await this.approvers.getApprover({ userId, requestCreatedAt: row.createdAt });
+    const signedChallenge = assertionChallengeOf({
+      clientDataJSON: assertion.response.clientDataJSON,
+    });
+    const open = await this.deps.challenges.findOpen({
+      userId,
+      purpose: approvalPurposeOf(row.id),
+      at: this.deps.now(),
+    });
+    const ceremony = open.find(
+      (candidate) => approvalChallengeOf(fieldsOf(candidate.challenge)) === signedChallenge,
+    );
+    if (!ceremony) throw new PasskeyAssertionRefusedError({ reason: "bad_signature" });
+    const challenge = approvalChallengeOf(fieldsOf(ceremony.challenge));
+    const signed = await this.deps.auth.verifyPasskeyAssertion({
       userId,
       challenge,
       response: assertion,
     });
+    this.approvers.assertSignedByApprover({
+      approver,
+      signed,
+      requestCreatedAt: row.createdAt,
+    });
+    if (!(await this.deps.challenges.claim({ id: ceremony.id, at: this.deps.now() }))) {
+      throw new PasskeyAssertionRefusedError({ reason: "bad_signature" });
+    }
     const claimed = await this.deps.requests.claimApproval({
       id: row.id,
       at: this.deps.now(),
       spendApproved,
-      credentialId,
+      credentialId: signed.credentialId,
       signature: assertion.response.signature,
       signedHash: challenge,
+      nonce: ceremony.challenge,
     });
     if (!claimed) await this.throwUndecidable({ id: row.id });
 
@@ -347,7 +408,7 @@ export class StaffAccessRequestService {
     const at = this.deps.now();
     assertRedeemable({ row, at });
     if (!ipAddress || ipAddress !== row.requestIp) throw new StaffAccessIpMismatchError();
-    if (pkceChallengeOf(codeVerifier) !== row.codeChallenge) {
+    if (!pkceVerifierMatches({ verifier: codeVerifier, challenge: row.codeChallenge })) {
       throw new StaffAccessInvalidCodeVerifierError();
     }
     const accessExpiresAt = later({ at, ms: STAFF_ACCESS_SESSION_TTL_MS });
@@ -386,14 +447,12 @@ export class StaffAccessRequestService {
     return redeemedAnswer;
   }
 
-  /** Every check a decision needs, then the hash it signs. */
-  private async decidable({
-    userId,
-    choice,
-  }: {
-    userId: string;
-    choice: Choice;
-  }): Promise<{ row: StaffAccessRequestRow; challenge: string; spendApproved: boolean }> {
+  /** Every check a decision needs, then the fields it signs with a ceremony's nonce. */
+  private async decidable({ userId, choice }: { userId: string; choice: Choice }): Promise<{
+    row: StaffAccessRequestRow;
+    fieldsOf: (nonce: string) => StaffAccessApprovalFields;
+    spendApproved: boolean;
+  }> {
     const row = await this.requestOfOwner({ userId, requestId: choice.requestId });
     const scopes = row.scopes as StaffAccessScope[];
     assertPending({ row, at: this.deps.now() });
@@ -419,8 +478,9 @@ export class StaffAccessRequestService {
     const subjectBases = await this.deps.accountSuspensions.findSuspensionBases({
       userIds: row.subjectUserIds,
     });
-    const challenge = approvalChallengeOf(approvalFieldsOf({ row, spendApproved, subjectBases }));
-    return { row, challenge, spendApproved };
+    const fieldsOf = (nonce: string) =>
+      approvalFieldsOf({ row, spendApproved, subjectBases, nonce });
+    return { row, fieldsOf, spendApproved };
   }
 
   private async throwUndecidable({ id }: { id: string }): Promise<never> {

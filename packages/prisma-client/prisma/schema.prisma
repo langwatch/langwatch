@@ -8394,6 +8394,16 @@ model StaffAccessChallenge {
   @@index([userId, purpose])
 }
 
+/// The one passkey an operator marked for approving staff access; no other passkey approves.
+model StaffAccessApprovalPasskey {
+  userId           String   @id
+  credentialId     String
+  passkeyName      String?
+  /// When the passkey itself was registered; the 24-hour rule reads this, not markedAt.
+  passkeyCreatedAt DateTime
+  markedAt         DateTime
+}
+
 /// One staff access request and, once redeemed, the one-hour session it became.
 model StaffAccessRequest {
   id                   String    @id
@@ -8424,6 +8434,8 @@ model StaffAccessRequest {
   approvalCredentialId String?
   approvalSignature    String?
   signedHash           String?
+  /// The single-use nonce of the ceremony that approved; the passkey signed it with the fields.
+  approvalNonce        String?
   redeemedAt           DateTime?
   pinnedIp             String?
   apiKeyId             String?   @unique

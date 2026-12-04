@@ -24,6 +24,7 @@ import { useAgentsOverview } from "../../behavior/use-agents-overview.ts";
 import { useNowMs } from "../../behavior/use-now-ms.ts";
 import { useStaffAccessNotifications } from "../../behavior/use-staff-access-notifications.ts";
 import { isApprovable, isUnderway } from "../../model/approval-view.ts";
+import { ApprovalPasskey } from "../blocks/approval-passkey.tsx";
 import { AwaitingApprovalList } from "../blocks/awaiting-approval-list.tsx";
 import { NotificationSetup } from "../blocks/notification-setup.tsx";
 import { RequestersTable } from "../blocks/requesters-table.tsx";
@@ -164,6 +165,13 @@ function AgentsBody({
       >
         {(data.hasPasskey || notifications.isChosen) && (
           <NotificationSetup notifications={notifications} canTurnOn={data.hasPasskey} />
+        )}
+        {data.hasPasskey && (
+          <ApprovalPasskey
+            passkey={data.approvalPasskey}
+            marking={agents.marking}
+            onMark={() => void run(agents.markApprovalPasskey, () => undefined)}
+          />
         )}
         {data.hasPasskey ? (
           <RequestersTable requesters={data.requesters} onRevoke={setRevokingAgent} />

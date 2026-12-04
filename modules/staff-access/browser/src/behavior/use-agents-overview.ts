@@ -28,7 +28,25 @@ export function useAgentsOverview() {
   const revokeRequester = staffAccessApi.staffAccess.revokeRequester.useMutation();
   const revokeSession = staffAccessApi.staffAccess.revokeSession.useMutation();
   const revokeAll = staffAccessApi.staffAccess.revokeAll.useMutation();
+  const markOptions = staffAccessApi.staffAccess.markApprovalPasskeyOptions.useMutation();
+  const mark = staffAccessApi.staffAccess.markApprovalPasskey.useMutation();
   const [enrolling, setEnrolling] = useState(false);
+  const [marking, setMarking] = useState(false);
+
+  /** Marks the passkey the operator signs with as the only one that approves. */
+  const markApprovalPasskey = async () => {
+    setMarking(true);
+    try {
+      const assertion = await signWithPasskey(await markOptions.mutateAsync());
+      const approvalPasskey = await mark.mutateAsync({ assertion });
+      utils.staffAccess.overview.setData(
+        void 0,
+        (overview) => overview && { ...overview, approvalPasskey },
+      );
+    } finally {
+      setMarking(false);
+    }
+  };
 
   const enrolAgent = async ({ name }: { name: string }): Promise<StaffAccessEnrolled> => {
     setEnrolling(true);
@@ -78,6 +96,8 @@ export function useAgentsOverview() {
     enrolling,
     enrolAgent,
     revokeAgent,
+    marking,
+    markApprovalPasskey,
     revokingAgent: revokeRequester.isPending,
     endSession,
     endingSession: revokeSession.isPending,

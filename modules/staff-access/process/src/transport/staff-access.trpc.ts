@@ -3,7 +3,11 @@
  * platform, which an impersonated session never holds, and answers `not_found` while off.
  * Spec: modules/staff-access/specs/staff-access-approval.feature
  */
-import { defineTrpcRouter, type TrpcRouterDeclaration } from "@langwatch/api/trpc";
+import {
+  browserSessionContext,
+  defineTrpcRouter,
+  type TrpcRouterDeclaration,
+} from "@langwatch/api/trpc";
 import { StaffAccessApi, staffAccessTrpc } from "@langwatch/staff-access-contract";
 
 const OPERATOR = { at: "platform", refusal: "hidden" } as const;
@@ -23,6 +27,20 @@ export const staffAccessTrpcTransport: TrpcRouterDeclaration<
   .procedure("enrol")
   .withPermission("ops:manage", OPERATOR)
   .handle(({ app, actor, input }) => app.enrol({ actor, ...input }))
+
+  .procedure("markApprovalPasskeyOptions")
+  .withMiddlewareContext(browserSessionContext)
+  .withPermission("ops:manage", OPERATOR)
+  .handle(({ app, actor }, browserSession) =>
+    app.markApprovalPasskeyOptions({ actor, sessionId: browserSession ?? null }),
+  )
+
+  .procedure("markApprovalPasskey")
+  .withMiddlewareContext(browserSessionContext)
+  .withPermission("ops:manage", OPERATOR)
+  .handle(({ app, actor, input }, browserSession) =>
+    app.markApprovalPasskey({ actor, sessionId: browserSession ?? null, ...input }),
+  )
 
   .procedure("revokeRequester")
   .withPermission("ops:manage", OPERATOR)

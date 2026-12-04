@@ -114,6 +114,7 @@ export class MemoryStaffAccessRequestRepository implements StaffAccessRequestRep
       approvalCredentialId: input.credentialId,
       approvalSignature: input.signature,
       signedHash: input.signedHash,
+      approvalNonce: input.nonce,
     });
     return true;
   }
@@ -152,15 +153,16 @@ export class MemoryStaffAccessRequestRepository implements StaffAccessRequestRep
     apiKeyId: string | null;
     hashedOpsToken: string | null;
     opsTokenLookupId: string | null;
-  }): Promise<void> {
+  }): Promise<boolean> {
     const row = this.#rows.get(input.id);
-    if (!row) return;
+    if (!row || row.status !== "redeemed" || row.revokedAt !== null) return false;
     this.#rows.set(input.id, {
       ...row,
       apiKeyId: input.apiKeyId,
       hashedOpsToken: input.hashedOpsToken,
       opsTokenLookupId: input.opsTokenLookupId,
     });
+    return true;
   }
 
   async withdraw({

@@ -14,6 +14,7 @@ import {
   registerUiPasskey,
   removeUiPasskey,
   renameUiPasskey,
+  signInAgainAndReturn,
 } from "../ui-passkeys";
 
 type Answer = { data?: unknown; error?: { status?: number } | null } | undefined;
@@ -259,5 +260,81 @@ describe("given a reader linking an additional sign-in method", () => {
         reason: "We could not connect this sign-in method. Try again in a moment.",
       });
     });
+  });
+});
+
+describe("given a passkey change refused because the sign-in is not recent", () => {
+  const reauthenticationRequired = {
+    error: { status: 403, code: "identity_reauthentication_required", httpStatus: 403 },
+  };
+
+  /** @scenario "A passkey change refused for an old sign-in sends the person to sign in and back" */
+  it("leaves for sign-in instead of reporting a failure, for add, remove and rename", async () => {
+    const trips: string[] = [];
+    const signInAgain = async () => {
+      trips.push("sign in again");
+    };
+
+    await expect(registerUiPasskey(client(reauthenticationRequired), signInAgain)).resolves.toEqual(
+      { ok: false, cancelled: false, signingInAgain: true },
+    );
+    await expect(
+      removeUiPasskey({ id: "pk_1" }, client(reauthenticationRequired), signInAgain),
+    ).resolves.toEqual({ ok: false, cancelled: false, signingInAgain: true });
+    await expect(
+      renameUiPasskey(
+        { id: "pk_1", name: "Laptop" },
+        client(reauthenticationRequired),
+        signInAgain,
+      ),
+    ).resolves.toEqual({ ok: false, cancelled: false, signingInAgain: true });
+    expect(trips).toHaveLength(3);
+  });
+
+  /** @scenario "A passkey change refused for an old sign-in sends the person to sign in and back" */
+  it("keeps any other refusal a plain failure, without leaving", async () => {
+    const trips: string[] = [];
+
+    await expect(
+      removeUiPasskey({ id: "pk_1" }, client({ error: { status: 401 } }), async () => {
+        trips.push("sign in again");
+      }),
+    ).resolves.toEqual({ ok: false, cancelled: false });
+    expect(trips).toEqual([]);
+  });
+
+  /** @scenario "A passkey change refused for an old sign-in sends the person to sign in and back" */
+  it("signs out, then opens sign-in with the way back to the same page", async () => {
+    window.history.replaceState(null, "", "/settings/security?tab=keys#passkeys");
+    const order: string[] = [];
+
+    await signInAgainAndReturn({
+      signOutHere: async () => {
+        order.push("signed out");
+      },
+      leave: (url) => {
+        order.push(url);
+      },
+    });
+
+    expect(order).toEqual([
+      "signed out",
+      `/auth/signin?callbackUrl=${encodeURIComponent("/settings/security?tab=keys#passkeys")}`,
+    ]);
+  });
+
+  it("goes through the logout route when signing out here fails", async () => {
+    const left: string[] = [];
+
+    await signInAgainAndReturn({
+      signOutHere: async () => {
+        throw new Error("Logout failed");
+      },
+      leave: (url) => {
+        left.push(url);
+      },
+    });
+
+    expect(left).toEqual(["/api/auth/logout"]);
   });
 });

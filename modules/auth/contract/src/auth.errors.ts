@@ -337,3 +337,20 @@ export class PasskeyAssertionRefusedError extends HandledError {
     this.name = "PasskeyAssertionRefusedError";
   }
 }
+
+/**
+ * Changing a passkey, or marking one for ops approvals, needs a browser session the person
+ * opened themselves within the recent sign-in window. Signing in again clears it.
+ */
+export class ReauthenticationRequiredError extends HandledError {
+  declare readonly code: "identity_reauthentication_required";
+
+  constructor() {
+    super("identity_reauthentication_required", "identity_reauthentication_required", {
+      httpStatus: 403,
+      fault: "customer",
+      ...remediation("identity_reauthentication_required"),
+    });
+    this.name = "ReauthenticationRequiredError";
+  }
+}

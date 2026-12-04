@@ -9,10 +9,12 @@ import { STAFF_ACCESS_REQUEST_CHANGED_EVENT_TYPE } from "./staff-access.events.t
 import {
   staffAccessApprovalChoiceSchema,
   staffAccessApprovalViewSchema,
+  staffAccessApprovalPasskeyViewSchema,
   staffAccessApproveInputSchema,
   staffAccessAssertionOptionsSchema,
   staffAccessEnrolInputSchema,
   staffAccessEnrolledSchema,
+  staffAccessMarkPasskeyInputSchema,
   staffAccessOkSchema,
   staffAccessOverviewSchema,
   staffAccessRequestIdInputSchema,
@@ -33,6 +35,14 @@ export const staffAccessTrpc = defineTrpcContract("staffAccess")
   .mutation("enrol")
   .withInput(staffAccessEnrolInputSchema)
   .withOutput(staffAccessEnrolledSchema)
+
+  .mutation("markApprovalPasskeyOptions")
+  .withInput(z.void())
+  .withOutput(staffAccessAssertionOptionsSchema)
+
+  .mutation("markApprovalPasskey")
+  .withInput(staffAccessMarkPasskeyInputSchema)
+  .withOutput(staffAccessApprovalPasskeyViewSchema)
 
   .mutation("revokeRequester")
   .withInput(staffAccessRequesterIdInputSchema)

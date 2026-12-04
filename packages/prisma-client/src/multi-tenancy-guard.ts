@@ -135,6 +135,7 @@ const GLOBAL_MODELS = [
   // the operator, never a tenant, like Passkey.
   "StaffAccessRequester",
   "StaffAccessChallenge",
+  "StaffAccessApprovalPasskey",
   // A person's opt-out of the weekly digest, keyed by userId alone and honoured in every
   // organization they belong to, like WebPushSubscription.
   "DigestSubscription",

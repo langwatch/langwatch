@@ -128,8 +128,35 @@ export const staffAccessApprovalViewSchema: StaffAccessApprovalViewSchema =
   staffAccessApprovalViewSchemaDefinition;
 export type StaffAccessApprovalView = z.infer<typeof staffAccessApprovalViewSchema>;
 
+/** The passkey an operator marked for approvals; the 24-hour rule reads the passkey's own age. */
+const staffAccessApprovalPasskeyViewSchemaDefinition = z.object({
+  name: z.string().nullable(),
+  /** When the passkey itself was registered. */
+  createdAt: z.string(),
+  /** When it turns a day old and can approve requests made after it was registered. */
+  usableFrom: z.string(),
+  markedAt: z.string(),
+});
+export interface StaffAccessApprovalPasskeyViewSchema extends Named<
+  typeof staffAccessApprovalPasskeyViewSchemaDefinition
+> {}
+export const staffAccessApprovalPasskeyViewSchema: StaffAccessApprovalPasskeyViewSchema =
+  staffAccessApprovalPasskeyViewSchemaDefinition;
+export type StaffAccessApprovalPasskeyView = z.infer<typeof staffAccessApprovalPasskeyViewSchema>;
+
+const staffAccessMarkPasskeyInputSchemaDefinition = z.object({
+  assertion: passkeyAssertionResponseSchema,
+});
+export interface StaffAccessMarkPasskeyInputSchema extends Named<
+  typeof staffAccessMarkPasskeyInputSchemaDefinition
+> {}
+export const staffAccessMarkPasskeyInputSchema: StaffAccessMarkPasskeyInputSchema =
+  staffAccessMarkPasskeyInputSchemaDefinition;
+
 const staffAccessOverviewSchemaDefinition = z.object({
   hasPasskey: z.boolean(),
+  /** The signed-in operator's approval passkey; null until they mark one. */
+  approvalPasskey: staffAccessApprovalPasskeyViewSchema.nullable(),
   requesters: z.array(staffAccessRequesterViewSchema),
   /** Live and recent sessions across every operator, newest first. */
   sessions: z.array(staffAccessSessionViewSchema),

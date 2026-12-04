@@ -1,4 +1,5 @@
 import type { PrismaClient } from "@langwatch/prisma-client/generated";
+import { fromDate } from "@langwatch/time";
 
 import { transportsOf } from "../../rules/passkey-transports.rules.ts";
 import { PasskeyRepository, type StoredPasskey } from "../passkey.repository.ts";
@@ -10,6 +11,8 @@ const passkeySelect = {
   publicKey: true,
   counter: true,
   transports: true,
+  name: true,
+  createdAt: true,
 } as const;
 
 type PasskeyRow = {
@@ -19,6 +22,8 @@ type PasskeyRow = {
   publicKey: string;
   counter: number;
   transports: string | null;
+  name: string | null;
+  createdAt: Date;
 };
 
 function storedPasskey(row: PasskeyRow): StoredPasskey {
@@ -29,6 +34,8 @@ function storedPasskey(row: PasskeyRow): StoredPasskey {
     publicKey: row.publicKey,
     counter: row.counter,
     transports: transportsOf(row.transports),
+    name: row.name,
+    createdAt: fromDate(row.createdAt),
   };
 }
 
@@ -56,6 +63,11 @@ export class PrismaPasskeyRepository extends PasskeyRepository {
       where: { credentialID: credentialId },
       select: passkeySelect,
     });
+    return rows.map(storedPasskey);
+  }
+
+  async findById({ id }: { id: string }): Promise<StoredPasskey[]> {
+    const rows = await this.prisma.passkey.findMany({ where: { id }, select: passkeySelect });
     return rows.map(storedPasskey);
   }
 

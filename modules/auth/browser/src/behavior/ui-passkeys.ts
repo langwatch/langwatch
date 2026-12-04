@@ -11,6 +11,9 @@ import { createAuthClient } from "better-auth/react";
 
 import { linkRefusalReason } from "../model/link-refusal-copy.ts";
 import { rememberPasskeyOnThisDevice } from "../model/passkey-on-this-device.ts";
+import { readHandledError } from "../model/read-handled-error.ts";
+import { signOut } from "./auth-client.tsx";
+import { hardRedirect } from "./hard-redirect.ts";
 
 export type { UiLinkSignInMethodOutcome };
 
@@ -30,7 +33,47 @@ export type UiPasskey = {
 export type UiPasskeyOutcome =
   | { ok: true }
   | { ok: false; cancelled: true }
-  | { ok: false; cancelled: false };
+  | { ok: false; cancelled: false; signingInAgain?: true };
+
+/** The server's answer when a passkey change needs a sign-in from the last few minutes. */
+const REAUTHENTICATION_REQUIRED = "identity_reauthentication_required";
+
+/**
+ * Signs this browser out, then opens sign-in with a way back to where the person was, so the
+ * passkey change can be made again on a fresh session.
+ * specs: modules/auth/specs/recent-sign-in.feature
+ */
+export async function signInAgainAndReturn({
+  signOutHere = () => signOut({ redirect: false }),
+  leave = hardRedirect,
+}: {
+  signOutHere?: () => Promise<void>;
+  leave?: (url: string) => void;
+} = {}): Promise<void> {
+  const { pathname, search, hash } = window.location;
+  try {
+    await signOutHere();
+  } catch {
+    // The logout route still ends the session when the programmatic sign-out could not.
+    leave("/api/auth/logout");
+    return;
+  }
+  leave(`/auth/signin?callbackUrl=${encodeURIComponent(`${pathname}${search}${hash}`)}`);
+}
+
+type PasskeyChangeResult = { error?: { status?: number } | null } | undefined;
+
+/** The outcome, and the trip through sign-in when the server asked for a recent one. */
+async function settlePasskeyChange(
+  result: PasskeyChangeResult,
+  signInAgain: () => Promise<void>,
+): Promise<UiPasskeyOutcome> {
+  const outcome = readPasskeyOutcome(result);
+  if (outcome.ok || outcome.cancelled) return outcome;
+  if (readHandledError(result?.error)?.code !== REAUTHENTICATION_REQUIRED) return outcome;
+  await signInAgain();
+  return { ok: false, cancelled: false, signingInAgain: true };
+}
 
 /** As much of the passkey client as these four calls use. */
 type UiPasskeyClient = {
@@ -90,9 +133,10 @@ export async function listUiPasskeys(
 /** Runs the registration ceremony on this device. */
 export async function registerUiPasskey(
   client: UiPasskeyClient = passkeyAuthClient(),
+  signInAgain: () => Promise<void> = () => signInAgainAndReturn(),
 ): Promise<UiPasskeyOutcome> {
   try {
-    const outcome = readPasskeyOutcome(await client.passkey.addPasskey({}));
+    const outcome = await settlePasskeyChange(await client.passkey.addPasskey({}), signInAgain);
     if (outcome.ok) rememberPasskeyOnThisDevice();
     return outcome;
   } catch {
@@ -104,9 +148,10 @@ export async function registerUiPasskey(
 export async function removeUiPasskey(
   { id }: { id: string },
   client: UiPasskeyClient = passkeyAuthClient(),
+  signInAgain: () => Promise<void> = () => signInAgainAndReturn(),
 ): Promise<UiPasskeyOutcome> {
   try {
-    return readPasskeyOutcome(await client.passkey.deletePasskey({ id }));
+    return await settlePasskeyChange(await client.passkey.deletePasskey({ id }), signInAgain);
   } catch {
     return { ok: false, cancelled: false };
   }
@@ -116,9 +161,10 @@ export async function removeUiPasskey(
 export async function renameUiPasskey(
   { id, name }: { id: string; name: string },
   client: UiPasskeyClient = passkeyAuthClient(),
+  signInAgain: () => Promise<void> = () => signInAgainAndReturn(),
 ): Promise<UiPasskeyOutcome> {
   try {
-    return readPasskeyOutcome(await client.passkey.updatePasskey({ id, name }));
+    return await settlePasskeyChange(await client.passkey.updatePasskey({ id, name }), signInAgain);
   } catch {
     return { ok: false, cancelled: false };
   }

@@ -83,6 +83,7 @@ describe("given a pending request", () => {
     it("signs the server's options and approves with the assertion", async () => {
       backend.overview = {
         hasPasskey: true,
+        approvalPasskey: null,
         requesters: [],
         sessions: [session({ status: "pending" })],
         awaitingYou: [],
@@ -106,6 +107,7 @@ describe("given a pending request", () => {
   it("keeps a session that started before the approval answered", async () => {
     backend.overview = {
       hasPasskey: true,
+      approvalPasskey: null,
       requesters: [],
       sessions: [session({ status: "redeemed" })],
       awaitingYou: [],
@@ -123,6 +125,7 @@ describe("given a pending request", () => {
       const waiting = session({ status: "pending" });
       backend.overview = {
         hasPasskey: true,
+        approvalPasskey: null,
         requesters: [],
         sessions: [waiting],
         awaitingYou: [waiting],
@@ -141,6 +144,7 @@ describe("given a pending request", () => {
       const waiting = session({ status: "pending" });
       const before = {
         hasPasskey: true,
+        approvalPasskey: null,
         requesters: [],
         sessions: [waiting],
         awaitingYou: [waiting],
@@ -554,6 +558,53 @@ describe("given a pending ban-domain request naming two domains", () => {
     expect(screen.getByTestId("staff-access-reason")).toHaveTextContent("Sign-up wave");
     expect(screen.getByTestId("staff-access-banned-domains-limit")).toHaveTextContent(
       "cannot ban any other domain with this approval, and cannot unban",
+    );
+  });
+});
+
+describe("given the operator marked no passkey for approvals", () => {
+  beforeEach(() => {
+    backend.handlers.approvalOptions = () => {
+      throw handledError("staff_approval_passkey_not_marked", 403);
+    };
+  });
+
+  /** @scenario "The approval page explains a refusal for an unmarked passkey" */
+  it("says no passkey is marked and links to the agents page", async () => {
+    renderPage();
+    await userEvent.click(screen.getByTestId("staff-access-approve-button"));
+
+    const failure = await screen.findByTestId("staff-access-ceremony-failed");
+    expect(failure).toHaveTextContent("No passkey is marked for approvals");
+    expect(screen.getByTestId("staff-access-mark-passkey-link")).toHaveAttribute(
+      "href",
+      "/ops/agents",
+    );
+    expect(backend.callsTo("approve")).toEqual([]);
+  });
+});
+
+describe("given the operator's marked passkey is under a day old", () => {
+  beforeEach(() => {
+    backend.handlers.approvalOptions = () => {
+      throw handledError("staff_passkey_too_new", 403, {
+        reason: "too_new",
+        usableFrom: "2026-11-03T08:00:00.000Z",
+      });
+    };
+  });
+
+  /** @scenario "The approval page says when a too-new passkey can approve" */
+  it("says it is too new, when it can approve, and links to the agents page", async () => {
+    renderPage();
+    await userEvent.click(screen.getByTestId("staff-access-approve-button"));
+
+    const failure = await screen.findByTestId("staff-access-ceremony-failed");
+    expect(failure).toHaveTextContent("This passkey is too new to approve staff access");
+    expect(failure).toHaveTextContent(/It can approve from .*2026/);
+    expect(screen.getByTestId("staff-access-mark-passkey-link")).toHaveAttribute(
+      "href",
+      "/ops/agents",
     );
   });
 });

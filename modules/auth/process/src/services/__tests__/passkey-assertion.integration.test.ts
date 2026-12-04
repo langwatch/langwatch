@@ -97,7 +97,9 @@ describe.skipIf(!databaseUrl)("PasskeyAssertionService over Postgres", () => {
   let connection: PrismaConnection;
   let service: PasskeyAssertionService;
   const samKey = new SoftwareAuthenticator();
+  const samSpareKey = new SoftwareAuthenticator();
   const alexKey = new SoftwareAuthenticator();
+  const samKeyRegisteredAt = new Date("2026-11-20T09:30:00.000Z");
 
   const counterOf = async (credentialId: string) =>
     (
@@ -126,13 +128,16 @@ describe.skipIf(!databaseUrl)("PasskeyAssertionService over Postgres", () => {
     for (const id of [samId, alexId]) {
       await prisma.user.create({ data: { id, email: `${id}@example.com`, name: id } });
     }
-    for (const [userId, key] of [
-      [samId, samKey],
-      [alexId, alexKey],
+    for (const [userId, key, name, createdAt] of [
+      [samId, samKey, "Office key", samKeyRegisteredAt],
+      [samId, samSpareKey, null, new Date("2026-11-21T09:30:00.000Z")],
+      [alexId, alexKey, null, new Date("2026-11-22T09:30:00.000Z")],
     ] as const) {
       await prisma.passkey.create({
         data: {
           userId,
+          name,
+          createdAt,
           credentialID: key.credentialId,
           publicKey: key.cosePublicKey,
           counter: 0,
@@ -172,7 +177,35 @@ describe.skipIf(!databaseUrl)("PasskeyAssertionService over Postgres", () => {
         userVerification: "required",
         allowCredentials: [
           { id: samKey.credentialId, type: "public-key", transports: ["internal", "hybrid"] },
+          { id: samSpareKey.credentialId, type: "public-key", transports: ["internal", "hybrid"] },
         ],
+      });
+    });
+
+    /** @scenario "Passkey assertion options offer only the named credentials" */
+    it("offers only the named credentials when credential ids are given", async () => {
+      const options = await service.options({
+        userId: samId,
+        challenge: freshChallenge(),
+        credentialIds: [samSpareKey.credentialId, alexKey.credentialId],
+      });
+
+      expect(options.allowCredentials.map((credential) => credential.id)).toEqual([
+        samSpareKey.credentialId,
+      ]);
+    });
+
+    /** @scenario "Passkey assertion options refuse when no named credential is held" */
+    it("refuses when none of the named credentials is the person's", async () => {
+      await expect(
+        service.options({
+          userId: samId,
+          challenge: freshChallenge(),
+          credentialIds: [alexKey.credentialId],
+        }),
+      ).rejects.toMatchObject({
+        code: "passkey_assertion_refused",
+        meta: { reason: "unknown_credential" },
       });
     });
 
@@ -192,13 +225,18 @@ describe.skipIf(!databaseUrl)("PasskeyAssertionService over Postgres", () => {
   describe("when the person signs the challenge with user verification", () => {
     /** @scenario "A passkey signs one challenge with user verification" */
     /** @scenario "Approving one request with a passkey leaves the session as it was" */
+    /** @scenario "A verified passkey assertion names the passkey and when it was registered" */
     it("verifies, names the passkey and moves its counter forward", async () => {
       const challenge = freshChallenge();
       const before = await counterOf(samKey.credentialId);
 
       await expect(
         service.verify({ userId: samId, challenge, response: samKey.assert({ challenge }) }),
-      ).resolves.toEqual({ credentialId: samKey.credentialId });
+      ).resolves.toEqual({
+        credentialId: samKey.credentialId,
+        name: "Office key",
+        createdAt: samKeyRegisteredAt.toISOString(),
+      });
 
       expect(await counterOf(samKey.credentialId)).toBeGreaterThan(before);
       const session = await connection.client.session.findUniqueOrThrow({

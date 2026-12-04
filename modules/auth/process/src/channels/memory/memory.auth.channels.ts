@@ -7,6 +7,7 @@ import type { ScopedSecrets } from "@langwatch/secrets";
 
 import { deriveTurnstileKeys } from "../../rules/sign-up-challenge.rules.ts";
 import type { AuthChannels } from "../auth.channels.ts";
+import { SesPasskeyChangeMailChannel } from "../ses/ses.passkey-change-mail.channel.ts";
 import { SesPasswordResetMailChannel } from "../ses/ses.password-reset-mail.channel.ts";
 import { SesSignUpVerificationMailChannel } from "../ses/ses.sign-up-verification-mail.channel.ts";
 import { turnstileSecretKey } from "../sign-up-challenge.channel.ts";
@@ -40,6 +41,7 @@ export class MemoryAuthChannels {
       cliSettlements: MemoryCliDeviceSettlementChannel.create(),
       signupAnnouncements: MemorySignupAnnouncementChannel.create(),
       passwordResetMail: SesPasswordResetMailChannel.create({ mailer }),
+      passkeyChangeMail: SesPasskeyChangeMailChannel.create({ mailer }),
       signUpVerificationMail: SesSignUpVerificationMailChannel.create({ mailer }),
       signUpChallenge: turnstile
         ? MemorySignUpChallengeChannel.create({ secretKey: turnstile.secretKey })

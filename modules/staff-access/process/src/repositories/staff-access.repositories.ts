@@ -1,4 +1,5 @@
 import type {
+  StaffAccessApprovalPasskeyRepository,
   StaffAccessChallengeRepository,
   StaffAccessCopyLedgerRepository,
   StaffAccessEventRepository,
@@ -9,6 +10,7 @@ import type {
 export type StaffAccessRepositories = Readonly<{
   requesters: StaffAccessRequesterRepository;
   challenges: StaffAccessChallengeRepository;
+  approvalPasskeys: StaffAccessApprovalPasskeyRepository;
   requests: StaffAccessRequestRepository;
   events: StaffAccessEventRepository;
   copyLedger: StaffAccessCopyLedgerRepository;

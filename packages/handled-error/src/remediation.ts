@@ -86,6 +86,12 @@ const registry = {
       "Sign with a passkey registered to your own account and unlock it with a fingerprint, face or PIN; a fresh request gets a fresh challenge",
     ],
   },
+  identity_reauthentication_required: {
+    tips: [
+      "Adding, renaming or removing a passkey needs a sign-in from the last 10 minutes",
+      "Sign out, sign in again, then change your passkeys straight away",
+    ],
+  },
   identity_password_reset_required: {
     tips: [
       "This password may no longer be used; request a reset link from the forgot-password screen and choose a new password",
@@ -1583,6 +1589,15 @@ const registry = {
   },
   banned_email_domain_not_found: {
     tips: ["Reload Ops: banned email domains to see the current list"],
+  },
+  staff_approval_passkey_not_marked: {
+    tips: ["Mark one of your passkeys for approvals on the ops agents page, then approve with it"],
+  },
+  staff_passkey_too_new: {
+    tips: [
+      "Approve with an older passkey marked for approvals",
+      "Wait until the passkey is a day old; if it is newer than the request, ask the agent for a new request then",
+    ],
   },
   staff_ban_domain_mismatch: {
     tips: ["Request a new approval naming these domains"],

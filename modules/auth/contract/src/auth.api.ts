@@ -33,7 +33,11 @@ import type {
   SignUpEnrollment,
   SignUpVerificationRequest,
 } from "./front-door.responses.ts";
-import type { PasskeyAssertionOptions, PasskeyAssertionResponse } from "./passkey-assertion.ts";
+import type {
+  PasskeyAssertionOptions,
+  PasskeyAssertionResponse,
+  VerifiedPasskeyAssertion,
+} from "./passkey-assertion.ts";
 import type { SignInFacts } from "./sign-in-facts.ts";
 import type {
   ReleaseHeldAccountResult,
@@ -173,6 +177,8 @@ export interface AuthApi {
   passkeyAssertionOptions(input: {
     userId: string;
     challenge: string;
+    /** Offers only these of the person's passkeys; refuses `unknown_credential` when none is held. */
+    credentialIds?: readonly string[];
   }): Promise<PasskeyAssertionOptions>;
   /**
    * Verifies a signature over exactly that challenge by one of this person's passkeys, with user
@@ -182,7 +188,13 @@ export interface AuthApi {
     userId: string;
     challenge: string;
     response: PasskeyAssertionResponse;
-  }): Promise<{ credentialId: string }>;
+  }): Promise<VerifiedPasskeyAssertion>;
+  /**
+   * Refuses with `identity_reauthentication_required` unless `sessionId` is this person's own
+   * browser session and it began within the recent sign-in window (adding or removing a passkey,
+   * marking an ops approval passkey).
+   */
+  assertRecentSignIn(input: { userId: string; sessionId: string | null }): Promise<void>;
   /**
    * Whether Better Auth accepts the token. Carries the RAW auth-session id
    * an impersonation starts/stops against; a process with no sign-in door

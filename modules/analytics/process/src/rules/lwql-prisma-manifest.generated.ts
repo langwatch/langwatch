@@ -3124,6 +3124,13 @@ export interface LwqlPrismaRows {
     readonly usedAt: "DateTime?";
     readonly createdAt: "DateTime";
   };
+  readonly StaffAccessApprovalPasskey: {
+    readonly userId: "String";
+    readonly credentialId: "String";
+    readonly passkeyName: "String?";
+    readonly passkeyCreatedAt: "DateTime";
+    readonly markedAt: "DateTime";
+  };
   readonly StaffAccessRequest: {
     readonly id: "String";
     readonly requesterId: "String";
@@ -3148,6 +3155,7 @@ export interface LwqlPrismaRows {
     readonly approvalCredentialId: "String?";
     readonly approvalSignature: "String?";
     readonly signedHash: "String?";
+    readonly approvalNonce: "String?";
     readonly redeemedAt: "DateTime?";
     readonly pinnedIp: "String?";
     readonly apiKeyId: "String?";

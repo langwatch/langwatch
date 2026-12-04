@@ -12,6 +12,7 @@ import {
   type AuthApi,
   type PasskeyAssertionResponse,
   PasskeyAssertionRefusedError,
+  ReauthenticationRequiredError,
 } from "@langwatch/auth-contract";
 import { namesOrganization, type StaffAccessScope } from "@langwatch/authz-contract";
 import type { CodingAgentApi } from "@langwatch/coding-agent-contract";
@@ -74,20 +75,25 @@ export const AGENT_IP = "203.0.113.7";
 export const VERIFIER = "v".repeat(43);
 export const CHALLENGE = createHash("sha256").update(VERIFIER).digest("base64url");
 
+/** Every operator's first passkey; a second one is `credential2`. */
+export const PASSKEY = "credential1";
+
 /** A fake passkey: it "signs" any challenge it is handed, with or without user verification. */
 export function assertionOver({
   challenge,
   userVerified = true,
+  credentialId = PASSKEY,
 }: {
   challenge: string;
   userVerified?: boolean;
+  credentialId?: string;
 }): PasskeyAssertionResponse {
   const clientDataJSON = Buffer.from(JSON.stringify({ type: "webauthn.get", challenge })).toString(
     "base64url",
   );
   return {
-    id: "credential1",
-    rawId: "credential1",
+    id: credentialId,
+    rawId: credentialId,
     type: "public-key",
     response: {
       clientDataJSON,
@@ -104,6 +110,41 @@ function challengeOf(response: PasskeyAssertionResponse): string {
     Buffer.from(response.response.clientDataJSON, "base64url").toString("utf8"),
   ) as { challenge: string };
   return parsed.challenge;
+}
+
+/** The credentials a ceremony offers: the ones asked for, or the operator's first passkey. */
+function allowedCredentials(credentialIds: readonly string[] | undefined) {
+  return (credentialIds ?? [PASSKEY]).map((id) => ({ id, type: "public-key" as const }));
+}
+
+/** A session is a fresh sign-in when it is the person's own and the test has not aged it. */
+function assertFreshSession({
+  freshSessions,
+  userId,
+  sessionId,
+}: {
+  freshSessions: ReadonlySet<string>;
+  userId: string;
+  sessionId: string | null;
+}): void {
+  if (sessionId !== `session_${userId}` || !freshSessions.has(sessionId)) {
+    throw new ReauthenticationRequiredError();
+  }
+}
+
+/** What auth answers about the passkey that signed, with its registration time. */
+function verifiedPasskey({
+  response,
+  passkeyCreatedAt,
+}: {
+  response: PasskeyAssertionResponse;
+  passkeyCreatedAt: ReadonlyMap<string, string>;
+}) {
+  return {
+    credentialId: response.id,
+    name: `${response.id} name`,
+    createdAt: passkeyCreatedAt.get(response.id) ?? "2026-10-01T00:00:00.000Z",
+  };
 }
 
 export type StaffAccessWorld = ReturnType<typeof staffAccessWorld>;
@@ -132,6 +173,13 @@ export function staffAccessWorld({
     flag: true,
     operators: [OLIVIA, PEDRO],
     passkeys: new Set([OLIVIA]),
+    /** When each passkey was registered: long before the test clock unless a test says so. */
+    passkeyCreatedAt: new Map<string, string>([
+      [PASSKEY, "2026-10-01T00:00:00.000Z"],
+      ["credential2", "2026-10-02T00:00:00.000Z"],
+    ]),
+    /** Browser sessions that are a fresh sign-in; `session_<userId>` is, until a test drops it. */
+    freshSessions: new Set<string>([`session_${OLIVIA}`, `session_${PEDRO}`]),
     audit: [] as RecordAuditLogCommand[],
     auditRefused: false,
     /** Refuses only this action in this organization, counting each refused try. */
@@ -152,6 +200,8 @@ export function staffAccessWorld({
     notificationChoicesRefused: false,
     minted: [] as { apiKeyId: string; organizationId: string; kind: string; expiresAt: Date }[],
     revokedKeys: [] as string[],
+    /** Runs inside a key mint, between the redeem claim and the credentials being stored. */
+    whileMinting: null as (() => Promise<unknown>) | null,
     activityAsks: [] as ActivityAsk[],
     clickHouseErrorAsks: [] as Parameters<OpsApi["findClickHouseQueryErrors"]>[0][],
     platform: platformPeerState(),
@@ -233,13 +283,15 @@ export function staffAccessWorld({
 
   const auth = createApiFixture<AuthApi>({
     hasPasskey: async ({ userId }) => state.passkeys.has(userId),
-    passkeyAssertionOptions: async ({ challenge }) => ({
+    passkeyAssertionOptions: async ({ challenge, credentialIds }) => ({
       challenge,
       rpId: "langwatch.test",
       timeout: 60_000,
       userVerification: "required",
-      allowCredentials: [{ id: "credential1", type: "public-key" }],
+      allowCredentials: allowedCredentials(credentialIds),
     }),
+    assertRecentSignIn: async ({ userId, sessionId }) =>
+      assertFreshSession({ freshSessions: state.freshSessions, userId, sessionId }),
     verifyPasskeyAssertion: async ({ userId, challenge, response }) => {
       if (!state.passkeys.has(userId)) {
         throw new PasskeyAssertionRefusedError({ reason: "unknown_credential" });
@@ -250,7 +302,7 @@ export function staffAccessWorld({
       if (challengeOf(response) !== challenge) {
         throw new PasskeyAssertionRefusedError({ reason: "bad_signature" });
       }
-      return { credentialId: "credential1" };
+      return verifiedPasskey({ response, passkeyCreatedAt: state.passkeyCreatedAt });
     },
     countUsageForMembers: async ({ memberUserIds }) => ({ signedInUsers: memberUserIds.length }),
     findSignInFacts: async ({ email }) =>
@@ -326,6 +378,7 @@ export function staffAccessWorld({
       keyCounter += 1;
       const apiKeyId = `key_${randomUUID()}`;
       state.minted.push({ apiKeyId, organizationId, kind, expiresAt });
+      await state.whileMinting?.();
       return { token: `sk-lw-staff-${keyCounter}`, apiKeyId };
     },
     revokeStaffAccessKey: async ({ apiKeyId }) => {
@@ -550,7 +603,25 @@ export function staffAccessWorld({
     };
   }
 
-  /** Approves with a passkey over exactly the challenge the options offered. */
+  /** Marks one passkey for approvals from a fresh sign-in, signing with that passkey. */
+  async function markPasskey({ userId = OLIVIA, credentialId = PASSKEY } = {}) {
+    const session = { ...operator(userId), sessionId: `session_${userId}` };
+    const options = await app.markApprovalPasskeyOptions(session);
+    return app.markApprovalPasskey({
+      ...session,
+      assertion: assertionOver({ challenge: options.challenge, credentialId }),
+    });
+  }
+
+  const marking = new Map<string, Promise<unknown>>();
+  /** Marks the operator's first passkey once, as every approving operator has. */
+  function ensureMarked(userId: string): Promise<unknown> {
+    const done = marking.get(userId) ?? markPasskey({ userId });
+    marking.set(userId, done);
+    return done;
+  }
+
+  /** Approves with the marked passkey over exactly the challenge the options offered. */
   async function approve({
     userId = OLIVIA,
     choice,
@@ -558,6 +629,7 @@ export function staffAccessWorld({
     userId?: string;
     choice: StaffAccessApprovalChoice;
   }) {
+    await ensureMarked(userId);
     const options = await app.approvalOptions({ ...operator(userId), ...choice });
     return app.approve({
       ...operator(userId),
@@ -583,6 +655,8 @@ export function staffAccessWorld({
     operator,
     enrol,
     approve,
+    markPasskey,
+    ensureMarked,
     advance,
     requesterSession,
     accountSuspensions,

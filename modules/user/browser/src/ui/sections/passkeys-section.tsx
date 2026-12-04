@@ -289,7 +289,7 @@ export function PasskeysSection() {
       await reload();
       return;
     }
-    if (outcome.cancelled) return;
+    if (outcome.cancelled || outcome.signingInAgain) return;
     host.failed({ error: new Error(failed), fallbackTitle: failed, description });
   };
 

@@ -31392,6 +31392,61 @@
       ]
     },
     {
+      "name": "StaffAccessApprovalPasskey",
+      "tableName": "StaffAccessApprovalPasskey",
+      "documentation": "The one passkey an operator marked for approving staff access; no other passkey approves.",
+      "primaryKey": [
+        "userId"
+      ],
+      "fields": [
+        {
+          "name": "userId",
+          "columnName": "userId",
+          "type": "String",
+          "kind": "scalar",
+          "isList": false,
+          "isOptional": false,
+          "documentation": ""
+        },
+        {
+          "name": "credentialId",
+          "columnName": "credentialId",
+          "type": "String",
+          "kind": "scalar",
+          "isList": false,
+          "isOptional": false,
+          "documentation": ""
+        },
+        {
+          "name": "passkeyName",
+          "columnName": "passkeyName",
+          "type": "String",
+          "kind": "scalar",
+          "isList": false,
+          "isOptional": true,
+          "documentation": ""
+        },
+        {
+          "name": "passkeyCreatedAt",
+          "columnName": "passkeyCreatedAt",
+          "type": "DateTime",
+          "kind": "scalar",
+          "isList": false,
+          "isOptional": false,
+          "documentation": "When the passkey itself was registered; the 24-hour rule reads this, not markedAt."
+        },
+        {
+          "name": "markedAt",
+          "columnName": "markedAt",
+          "type": "DateTime",
+          "kind": "scalar",
+          "isList": false,
+          "isOptional": false,
+          "documentation": ""
+        }
+      ]
+    },
+    {
       "name": "StaffAccessRequest",
       "tableName": "StaffAccessRequest",
       "documentation": "One staff access request and, once redeemed, the one-hour session it became.",
@@ -31605,6 +31660,15 @@
           "isList": false,
           "isOptional": true,
           "documentation": ""
+        },
+        {
+          "name": "approvalNonce",
+          "columnName": "approvalNonce",
+          "type": "String",
+          "kind": "scalar",
+          "isList": false,
+          "isOptional": true,
+          "documentation": "The single-use nonce of the ceremony that approved; the passkey signed it with the fields."
         },
         {
           "name": "redeemedAt",

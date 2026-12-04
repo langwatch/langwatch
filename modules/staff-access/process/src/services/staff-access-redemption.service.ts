@@ -1,3 +1,4 @@
+import { StaffAccessRevokedError } from "@langwatch/api";
 import type { ApiKeyApi } from "@langwatch/api-key-contract";
 import { type StaffAccessScope, staffAccessPermissions } from "@langwatch/authz-contract";
 import type { ProjectApi } from "@langwatch/project-contract";
@@ -24,7 +25,7 @@ const PROJECTS_LISTED = 100;
 
 type RedemptionDeps = Readonly<{
   requests: Pick<StaffAccessRequestRepository, "attachCredentials">;
-  apiKeys: Pick<ApiKeyApi, "mintStaffAccessKey">;
+  apiKeys: Pick<ApiKeyApi, "mintStaffAccessKey" | "revokeStaffAccessKey">;
   projects: Pick<ProjectApi, "listByOrganization">;
 }>;
 
@@ -39,6 +40,7 @@ export class StaffAccessRedemptionService {
     return new StaffAccessRedemptionService(deps);
   }
 
+  /** @throws {StaffAccessRevokedError} when the session was revoked before its credentials land */
   async mintCredentials({
     row,
     accessExpiresAt,
@@ -59,12 +61,20 @@ export class StaffAccessRedemptionService {
     const opsToken = mintsOpsToken({ scopes, functions: row.functions })
       ? mintToken(STAFF_ACCESS_OPS_TOKEN_PREFIX)
       : null;
-    await this.deps.requests.attachCredentials({
+    const attached = await this.deps.requests.attachCredentials({
       id: row.id,
       apiKeyId: organizationKey?.apiKeyId ?? null,
       hashedOpsToken: opsToken?.hashedSecret ?? null,
       opsTokenLookupId: opsToken?.lookupId ?? null,
     });
+    if (!attached) {
+      // Revoked while minting: the revoke never saw this key, so it goes here. The ops token
+      // was never stored, so nothing can match it.
+      if (organizationKey) {
+        await this.deps.apiKeys.revokeStaffAccessKey({ apiKeyId: organizationKey.apiKeyId });
+      }
+      throw new StaffAccessRevokedError();
+    }
     const projects =
       row.organizationId && !isCopySide(scopes)
         ? (

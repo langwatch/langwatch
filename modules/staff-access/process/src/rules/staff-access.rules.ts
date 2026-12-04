@@ -34,6 +34,38 @@ export const STAFF_ACCESS_RATE_WINDOW_MS = 60 * 60 * 1000;
 export const STAFF_ACCESS_RECENT_WINDOW_MS = 7 * 24 * 60 * 60 * 1000;
 
 export const STAFF_ACCESS_ENROL_PURPOSE = "enrol";
+export const STAFF_ACCESS_MARK_PASSKEY_PURPOSE = "mark-approval-passkey";
+/** How old the marked passkey must be before it approves anything (ADR-202, 2026-12-04). */
+export const STAFF_ACCESS_APPROVAL_PASSKEY_MIN_AGE_MS = 24 * 60 * 60 * 1000;
+
+/** The challenge store's purpose for one request's approval ceremonies. */
+export function approvalPurposeOf(requestId: string): string {
+  return `approve:${requestId}`;
+}
+
+/**
+ * Whether a passkey may approve this request: it must be registered before the request was
+ * made and at least a day before now. `usableFrom` is when the age rule passes; a passkey
+ * newer than the request needs a new request made after that.
+ */
+export function approvalPasskeyStanding({
+  passkeyCreatedAt,
+  requestCreatedAt,
+  at,
+}: {
+  passkeyCreatedAt: Instant;
+  requestCreatedAt: Instant;
+  at: Instant;
+}):
+  | { standing: "may_approve" }
+  | { standing: "too_new" | "newer_than_request"; usableFrom: Instant } {
+  const usableFrom = later({ at: passkeyCreatedAt, ms: STAFF_ACCESS_APPROVAL_PASSKEY_MIN_AGE_MS });
+  if (Temporal.Instant.compare(passkeyCreatedAt, requestCreatedAt) >= 0) {
+    return { standing: "newer_than_request", usableFrom };
+  }
+  if (Temporal.Instant.compare(usableFrom, at) > 0) return { standing: "too_new", usableFrom };
+  return { standing: "may_approve" };
+}
 
 /** How the usage answer tells UI from API use, for the agent reading it. */
 export const STAFF_ACCESS_USAGE_CLASSIFICATION =
@@ -124,6 +156,8 @@ export type StaffAccessApprovalFields = Readonly<{
   codeChallenge: string;
   spendApproved: boolean;
   expiresAt: string;
+  /** The ceremony's single-use nonce; null only for approvals signed before nonces existed. */
+  nonce: string | null;
 }>;
 
 /** base64url(SHA-256(canonical JSON)): keys sorted, scopes and functions sorted, nothing else. */
@@ -140,6 +174,7 @@ export function approvalChallengeOf(fields: StaffAccessApprovalFields): string {
     expiresAt: fields.expiresAt,
     functions: fields.functions.toSorted(),
     machine: fields.machine,
+    ...(fields.nonce === null ? {} : { nonce: fields.nonce }),
     organizationId: fields.organizationId,
     organizationName: fields.organizationName,
     reason: fields.reason,
@@ -195,6 +230,24 @@ export function pkceChallengeOf(verifier: string): string {
   return createHash("sha256").update(verifier).digest("base64url");
 }
 
+/** Whether the verifier's S256 transform is the stored challenge, compared in constant time. */
+export function pkceVerifierMatches({
+  verifier,
+  challenge,
+}: {
+  verifier: string;
+  challenge: string;
+}): boolean {
+  return sameInConstantTime({ a: pkceChallengeOf(verifier), b: challenge });
+}
+
+/** Text equality whose time does not depend on where two equal-length values differ. */
+export function sameInConstantTime({ a, b }: { a: string; b: string }): boolean {
+  const left = Buffer.from(a, "utf8");
+  const right = Buffer.from(b, "utf8");
+  return left.length === right.length && timingSafeEqual(left, right);
+}
+
 /** A fresh `<prefix><lookupId>_<secret>` token with the hash stored for it. */
 export function mintToken(prefix: string): {
   token: string;
@@ -226,9 +279,7 @@ export function hashSecret(secret: string): string {
 }
 
 export function secretMatches({ secret, hashed }: { secret: string; hashed: string }): boolean {
-  const stored = Buffer.from(hashed, "hex");
-  const candidate = Buffer.from(hashSecret(secret), "hex");
-  return stored.length === candidate.length && timingSafeEqual(stored, candidate);
+  return sameInConstantTime({ a: hashSecret(secret), b: hashed });
 }
 
 /** A fresh base64url challenge for a passkey ceremony. */
@@ -360,6 +411,7 @@ export function pendingRequestRow({
     approvalCredentialId: null,
     approvalSignature: null,
     signedHash: null,
+    approvalNonce: null,
     redeemedAt: null,
     pinnedIp: null,
     apiKeyId: null,
@@ -379,10 +431,12 @@ export function approvalFieldsOf({
   row,
   spendApproved,
   subjectBases,
+  nonce,
 }: {
   row: StaffAccessRequestRow;
   spendApproved: boolean;
   subjectBases: readonly SubjectBasis[];
+  nonce: string | null;
 }): StaffAccessApprovalFields {
   return {
     requestId: row.id,
@@ -402,6 +456,7 @@ export function approvalFieldsOf({
     codeChallenge: row.codeChallenge,
     spendApproved,
     expiresAt: isoText(row.expiresAt),
+    nonce,
   };
 }
 

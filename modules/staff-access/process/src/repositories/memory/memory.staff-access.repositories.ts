@@ -1,4 +1,5 @@
 import type { StaffAccessRepositories } from "../staff-access.repositories.ts";
+import { MemoryStaffAccessApprovalPasskeyRepository } from "./memory.staff-access-approval-passkey.repository.ts";
 import { MemoryStaffAccessChallengeRepository } from "./memory.staff-access-challenge.repository.ts";
 import { MemoryStaffAccessCopyLedgerRepository } from "./memory.staff-access-copy-ledger.repository.ts";
 import { MemoryStaffAccessEventRepository } from "./memory.staff-access-event.repository.ts";
@@ -12,6 +13,7 @@ export class MemoryStaffAccessRepositories {
     return {
       requesters: MemoryStaffAccessRequesterRepository.create(),
       challenges: MemoryStaffAccessChallengeRepository.create(),
+      approvalPasskeys: MemoryStaffAccessApprovalPasskeyRepository.create(),
       requests: MemoryStaffAccessRequestRepository.create(),
       events: MemoryStaffAccessEventRepository.create(),
       copyLedger: MemoryStaffAccessCopyLedgerRepository.create(),

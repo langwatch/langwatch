@@ -203,3 +203,32 @@ Feature: Ops agent access pages
     Given Olivia came from "/ops/agents" to approve a request
     When she approves or denies it and goes back
     Then "/ops/agents" shows its new status, waits on her no more and reads the list again
+
+  @integration
+  Scenario: The agents page offers to mark a passkey for approvals
+    Given Olivia has a passkey and marked none for approvals
+    When Olivia opens the agents page
+    Then she is told only a marked passkey approves staff access
+    And she can mark one with her passkey
+
+  @integration
+  Scenario: The agents page shows the marked passkey and when it can approve
+    Given Olivia marked a passkey added a week ago
+    When Olivia opens the agents page
+    Then the marked passkey shows with when it was added and when it can approve
+
+  @integration
+  Scenario: The approval page explains a refusal for an unmarked passkey
+    Given a pending request from Olivia's agent on ACME
+    And Olivia marked no passkey for approvals
+    When Olivia approves it
+    Then the page says no passkey is marked for approvals
+    And it links to the agents page to mark one
+
+  @integration
+  Scenario: The approval page says when a too-new passkey can approve
+    Given a pending request from Olivia's agent on ACME
+    And Olivia's marked passkey is under a day old
+    When Olivia approves it
+    Then the page says the passkey is too new and the time it can approve from
+    And it links to the agents page

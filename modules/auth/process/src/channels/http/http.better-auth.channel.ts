@@ -80,6 +80,7 @@ import {
   passkeySignUpRegistration,
   type SignUpVerification,
 } from "./http.passkey-sign-up.channel.ts";
+import { type PasskeyStepUp, passkeyStepUpPlugin } from "./http.passkey-step-up.channel.ts";
 import {
   PasswordResetSessionChannel,
   replaceLiveResetLink,
@@ -1134,6 +1135,8 @@ type BetterAuthTransportOptions = Readonly<{
   signUpPolicy: SignUpPolicy;
   /** Whether a proven address still enrols a passkey here, asked at both ends of the ceremony. */
   passkeySignUpEligibility: PasskeySignUpEligibility;
+  /** The fresh sign-in a signed-in passkey change needs, and the owner's notice after it. */
+  passkeyStepUp: PasskeyStepUp;
   /** Identity's answer to what a session records at mint (D06). */
   mintClaims: Pick<IdentityApi, "claimsForMint">;
 }>;
@@ -1172,6 +1175,7 @@ const transportOptions = ({
   findGoverningConnections,
   signUpPolicy,
   passkeySignUpEligibility,
+  passkeyStepUp,
   ssoMigration,
   linkProposals,
   storage,
@@ -1229,6 +1233,7 @@ const transportOptions = ({
                 eligibility: passkeySignUpEligibility,
               }),
             }),
+            passkeyStepUpPlugin({ stepUp: passkeyStepUp, release: releaseHandledRefusal }),
           ]
         : []),
       ssoPlugin({ assertions: ssoAssertions, evidence: callbackEvidence }),
