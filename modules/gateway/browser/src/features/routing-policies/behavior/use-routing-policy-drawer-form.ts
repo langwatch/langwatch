@@ -5,6 +5,7 @@ import { useEffect, useMemo } from "react";
 import { useForm } from "react-hook-form";
 
 import { api } from "../../../behavior/gateway-api.ts";
+import { usePickerTeams } from "../../../behavior/gateway-session.ts";
 /**
  * Everything the routing-policy drawer needs to render, derived in one
  * place: the form, the row being edited, the providers on offer, and the
@@ -88,7 +89,7 @@ export function useRoutingPolicyDrawerForm({
     [values, boundProviderTypes],
   );
 
-  const { availableTeams, availableProjects } = useScopeOptions(organization?.teams);
+  const { availableTeams, availableProjects } = useScopeOptions(usePickerTeams());
 
   const scopesWithNames = useMemo(
     () => namedScopes({ scopes: values.scopes, organization }),

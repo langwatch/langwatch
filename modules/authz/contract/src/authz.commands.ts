@@ -838,6 +838,23 @@ export const authzOffboardInputSchema: AuthzOffboardInputSchema =
   authzOffboardInputSchemaDefinition;
 export type AuthzOffboardInput = z.infer<typeof authzOffboardInputSchema>;
 
+/**
+ * `AuthzApi.recordUserDeactivated` (ADR-210): the deactivation stamp user stored, handed over by
+ * the deactivation itself so standing changes before it returns; the fact folded later repeats it.
+ */
+const authzUserDeactivatedInputSchemaDefinition = z
+  .object({
+    userId: z.string().min(1),
+    occurredAt: z.number().int().nonnegative(),
+  })
+  .strict();
+export interface AuthzUserDeactivatedInputSchema extends Named<
+  typeof authzUserDeactivatedInputSchemaDefinition
+> {}
+export const authzUserDeactivatedInputSchema: AuthzUserDeactivatedInputSchema =
+  authzUserDeactivatedInputSchemaDefinition;
+export type AuthzUserDeactivatedInput = z.infer<typeof authzUserDeactivatedInputSchema>;
+
 const offboardCountsSchemaDefinition = z
   .object({
     bindings: z.number().int().nonnegative(),

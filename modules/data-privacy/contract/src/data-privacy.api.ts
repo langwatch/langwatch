@@ -7,6 +7,8 @@ import type {
   DataPrivacyPiiRedactionLevel,
   DataPrivacyPolicy,
   DataPrivacyScope,
+  PiiRedactionOutcomeCount,
+  PiiRedactionOutcomeQuery,
   PrivacyPolicyRequestMemo,
   ResolvedDataPrivacy,
 } from "./data-privacy.ts";
@@ -109,6 +111,14 @@ export interface DataPrivacyApi {
     input: DataPrivacyScopeTarget & { config: DataPrivacyConfig } & DataPrivacyCallerInput,
   ): Promise<DataPrivacyPolicy>;
   removeScopeRule(input: DataPrivacyScopeTarget & DataPrivacyCallerInput): Promise<void>;
+  /**
+   * Records an organization admin's acceptance of the PII Redaction Model's price, which a
+   * priced Cloud organization needs before Strict runs on the model (ADR-201 decision 15). The
+   * door authorizes the organization; a second acceptance keeps the first.
+   */
+  acceptPiiRedactionModel(
+    input: { organizationId: string } & DataPrivacyCallerInput,
+  ): Promise<void>;
 
   /**
    * True when this project's resolved policy drops any span content at
@@ -116,6 +126,8 @@ export interface DataPrivacyApi {
    * media, so bytes are never stored for content the policy will discard.
    */
   dropsAnyContent(input: { projectId: string }): Promise<boolean>;
+  /** Every organization's tallied PII redaction model outcomes per UTC day over the range. */
+  countPiiRedactionOutcomes(input: PiiRedactionOutcomeQuery): Promise<PiiRedactionOutcomeCount[]>;
 
   redactLog(
     input: DataPrivacyLogRecord,

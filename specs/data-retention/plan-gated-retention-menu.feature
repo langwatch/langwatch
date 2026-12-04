@@ -1,24 +1,39 @@
 Feature: Plan-gated data-retention menu
   As LangWatch
-  I restrict which retention lengths each plan tier can choose
-  So that retention is a clear paid→enterprise packaging lever and no one can
-  set an arbitrary window that is expensive or risky to apply
+  I let every paid plan choose how long its data is kept
+  So that a customer can keep data as briefly as one week, or as long as they pay for
 
   # Retention length is gated by plan:
   #   - Free      cannot configure retention at all (unchanged).
-  #   - Paid      may pick only the Growth options offered at upgrade: "30 days",
-  #               "60 days", "90 days", "180 days" or "1 year", no custom.
-  #   - Enterprise (and self-hosted) get the full menu plus a custom value.
+  #   - Paid      every paid plan gets "7 days", "14 days", "30 days", "60 days",
+  #               "90 days", "180 days", "1 year", plus a custom value of one
+  #               week or more in whole weeks, up to the plan's maximum.
+  #   - Maximum   one year on a paid cloud plan below Enterprise; Enterprise and
+  #               self-hosted also get "5 years" and longer custom values.
+  # Keep-forever stays a platform-admin capability.
   # The server enforces the rule at the write boundary; the menu only mirrors it.
-  # Existing out-of-menu values are grandfathered — never auto-changed or deleted.
+  # Existing out-of-menu values are grandfathered: never auto-changed or deleted.
 
   @unit
-  Scenario: A paid organization sees only the fixed Growth options
+  Scenario: A paid organization sees the full menu and a custom value
     Given an organization on a paid, non-enterprise plan
     When a manager opens the retention policy editor
-    Then the only retention choices are "30 days", "60 days", "90 days", "180 days" and "1 year"
-    And there is no custom option
+    Then the choices are "7 days", "14 days", "30 days", "60 days", "90 days", "180 days" and "1 year"
+    And a custom value is available
     And there is no keep-forever option
+
+  @unit
+  Scenario: An Enterprise or self-hosted organization can also keep data for 5 years
+    Given an organization whose plan may keep data longer than one year
+    When a manager opens the retention policy editor
+    Then "5 years" follows "1 year" in the choices
+
+  @integration
+  Scenario: The editor refuses a custom length longer than the plan allows
+    Given an organization on a paid cloud plan that is not Enterprise
+    When a manager enters a custom retention of 2 years
+    Then the editor refuses to save it, naming the longest length the plan allows
+    And a stored length longer than the plan allows reads as a read-only legacy entry
 
   @unit
   Scenario: A stored preset reads as the option that was picked
@@ -28,20 +43,19 @@ Feature: Plan-gated data-retention menu
     Then it reads "1 year", not the stored number of days
 
   @unit
-  Scenario: A paid organization cannot save an off-menu retention value
+  Scenario: A paid organization can save a retention as short as one week
     Given an organization on a paid, non-enterprise plan
-    When a manager attempts to set a retention of five years
-    Then the change is rejected as not available on their plan
-    And the retention is left unchanged
+    When a manager sets a retention of 7 days
+    Then the change is accepted
+    When the manager enters a custom retention shorter than one week
+    Then the change is rejected as below the minimum
 
   @unit
-  Scenario: An enterprise organization gets the full menu and a custom value
-    Given an organization on an enterprise plan
-    When a manager opens the retention policy editor
-    Then the choices include "30 days", "60 days", "90 days", "180 days", "1 year", and "5 years"
-    And a custom value is available
-    When the manager enters a custom retention shorter than the recovery floor
-    Then the change is rejected as below the minimum for their plan
+  Scenario: A paid organization can save a custom retention
+    Given an organization on a paid, non-enterprise plan
+    When a manager enters a custom retention of 3 weeks
+    Then the editor stores it as 21 days
+    And the plan does not refuse the length
 
   @unit
   Scenario: A self-hosted deployment gets the full retention range on any paid plan
@@ -51,7 +65,7 @@ Feature: Plan-gated data-retention menu
 
   @unit
   Scenario: Keep-forever stays a platform-admin capability on every plan
-    Given an organization on an enterprise plan
+    Given an organization on a paid plan
     And the acting user is not a platform administrator
     When the manager opens the retention policy editor
     Then keep-forever is not offered
@@ -59,7 +73,7 @@ Feature: Plan-gated data-retention menu
 
   @integration
   Scenario: A grandfathered value is shown but never silently changed
-    Given a paid organization whose traces retention was previously set to one year
+    Given a paid organization whose traces retention a platform administrator set to keep forever
     When a manager opens the retention policy editor for that scope
     Then the current value is shown as a read-only "legacy" entry
     And saving is disabled until the manager picks an available option

@@ -8,6 +8,7 @@ import type {
   OrganizationListedInvite,
   OrganizationPendingInviteApplied,
   OrganizationUserRole,
+  OrganizationOpenInviteRefs,
   PendingInvitationsByEmail,
 } from "@langwatch/organization-contract";
 
@@ -82,6 +83,7 @@ export interface OrganizationInvitations {
     }[]
   >;
   findPendingByEmail(input: Readonly<{ email: string }>): Promise<PendingInvitationsByEmail>;
+  findOpenByEmail(input: Readonly<{ email: string }>): Promise<OrganizationOpenInviteRefs>;
   revoke(input: Readonly<{ organizationId: string; inviteId: string }>): Promise<void>;
   /**
    * Throttled per INVITATION, because the thing protected is the recipient's
@@ -164,6 +166,10 @@ export interface OrganizationInvitations {
   ): Promise<void>;
   /** The person behind an invited address, when they already have an account. */
   findUserIdByEmail(input: Readonly<{ email: string }>): Promise<string | null>;
+  /** Refuses with `already_organization_member` when any address is already a member here. */
+  assertNotAlreadyMembers(
+    input: Readonly<{ organizationId: string; emails: readonly string[] }>,
+  ): Promise<void>;
 }
 
 /**
@@ -226,6 +232,15 @@ export class OrganizationInvitationsService implements OrganizationInvitations {
     });
   }
 
+  /** Every open invitation on one address, in any organization; a blank address holds none. */
+  async findOpenByEmail({
+    email,
+  }: Readonly<{ email: string }>): Promise<OrganizationOpenInviteRefs> {
+    const address = email.trim().toLowerCase();
+    if (address === "") return [];
+    return this.options.repository.findOpenInvitesForAddress({ address });
+  }
+
   create(input: OrganizationInvitationsCreateInput): Promise<OrganizationInvitesCreated> {
     return this.options.invites.createInvites({
       organizationId: input.organizationId,
@@ -243,6 +258,15 @@ export class OrganizationInvitationsService implements OrganizationInvitations {
       // accept a batch naming a team outside the organization and answer 201
       // with nothing created.
       validation: input.validation,
+    });
+  }
+
+  assertNotAlreadyMembers(
+    input: Readonly<{ organizationId: string; emails: readonly string[] }>,
+  ): Promise<void> {
+    return this.options.invites.assertNotAlreadyMembers({
+      organizationId: input.organizationId,
+      emails: input.emails.map((email) => email.trim().toLowerCase()),
     });
   }
 

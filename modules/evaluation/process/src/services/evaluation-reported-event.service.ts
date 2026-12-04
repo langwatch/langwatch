@@ -20,6 +20,8 @@ export type EvaluationReportedResult = {
   error?: string;
   errorDetails?: string | null;
   costId?: string | null;
+  /** The evaluator version that judged the run, when the run resolved one. */
+  evaluatorVersion?: number | null;
 };
 
 export class EvaluationReportedEventService {
@@ -56,6 +58,7 @@ export class EvaluationReportedEventService {
       error: result.error ?? null,
       errorDetails: result.errorDetails ?? null,
       costId: result.costId ?? null,
+      evaluatorVersion: result.evaluatorVersion ?? null,
     });
     const event = EventUtils.createEvent<EvaluationReportedEvent>({
       aggregateType: "evaluation",

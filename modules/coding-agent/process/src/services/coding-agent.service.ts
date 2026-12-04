@@ -20,6 +20,7 @@ import {
   type CodingAgentTracePullRequestInput,
   type CodingAgentTracePullRequestLink,
   type CodingAgentUsageCount,
+  type CodingAgentDailySessionCount,
   type CodingAgentUsageTotals,
   type CodingAgentUsageTotalsInput,
 } from "@langwatch/coding-agent-contract";
@@ -40,6 +41,10 @@ import type { CodingAgentTraceSessionRepository } from "../repositories/coding-a
 import type { SessionMetricSeriesRepository } from "../repositories/session-metric-series.repository.ts";
 import type { CodingAgentClock } from "./coding-agent-clock.service.ts";
 import type { CodingAgentBillingPolicy } from "./coding-agent-cost-attribution.service.ts";
+import {
+  type CodingAgentCumulativeMetrics,
+  CodingAgentSessionPeriodUsageService,
+} from "./coding-agent-session-period-usage.service.ts";
 import {
   CodingAgentSessionReadService,
   type CodingAgentStoredTraces,
@@ -88,6 +93,11 @@ export interface CodingAgentSessionService {
     projectIds: readonly string[];
     since?: number;
   }): Promise<CodingAgentUsageCount>;
+  findDailySessionCounts(input: {
+    projectIds: readonly string[];
+    since: number;
+    until: number;
+  }): Promise<CodingAgentDailySessionCount[]>;
 }
 
 /** The one public Coding Agent contract, composed from private role-specific collaborators. */
@@ -96,6 +106,7 @@ export class CodingAgentFeatureService implements CodingAgentSessionService {
     sessions: CodingAgentSessionRepository;
     traceSessions: CodingAgentTraceSessionRepository;
     metricSeries: SessionMetricSeriesRepository;
+    cumulativeMetrics: CodingAgentCumulativeMetrics;
     sessionEvents: CodingAgentSessionEventRepository;
     storedTraces: CodingAgentStoredTraces;
     github: GithubApi;
@@ -108,6 +119,11 @@ export class CodingAgentFeatureService implements CodingAgentSessionService {
       sessions: options.sessions,
       traceSessions: options.traceSessions,
       metricSeries: options.metricSeries,
+      periodUsage: CodingAgentSessionPeriodUsageService.create({
+        metricSeries: options.metricSeries,
+        cumulativeMetrics: options.cumulativeMetrics,
+        sessionEvents: options.sessionEvents,
+      }),
       sessionEvents: options.sessionEvents,
       storedTraces: options.storedTraces,
       clock: options.clock,
@@ -209,6 +225,14 @@ export class CodingAgentFeatureService implements CodingAgentSessionService {
     since?: number;
   }): Promise<CodingAgentUsageCount> {
     return this.collaborators.sessionReads.countUsage(input);
+  }
+
+  findDailySessionCounts(input: {
+    projectIds: readonly string[];
+    since: number;
+    until: number;
+  }): Promise<CodingAgentDailySessionCount[]> {
+    return this.collaborators.sessionReads.findDailySessionCounts(input);
   }
 
   listForProject(

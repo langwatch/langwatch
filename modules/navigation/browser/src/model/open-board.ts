@@ -19,8 +19,8 @@ export type OpenBoard = {
   isProjectShared: boolean;
 };
 
-/** Segments under a Dashboards area that name a page, not a board. */
-const NON_BOARD_SEGMENTS: ReadonlySet<string> = new Set(["templates", "curated"]);
+/** Segments under a Dashboards area that name a page, not a board; "new" is an unsaved draft. */
+const NON_BOARD_SEGMENTS: ReadonlySet<string> = new Set(["templates", "curated", "new"]);
 
 /**
  * The board id `/dashboards/<id>` or `/:project/dashboards/<id>` names; null for the area itself,
@@ -43,4 +43,9 @@ export function openBoardIdAt(pathname: string): string | null {
 /** Whether the address is a From LangWatch board at the organization level. */
 export function isOrganizationCuratedPath(pathname: string): boolean {
   return isPathUnder({ pathname, base: `${ORGANIZATION_DASHBOARDS_PATH}/curated` });
+}
+
+/** Whether the address is the unsaved draft board at the organization level. */
+export function isOrganizationDraftPath(pathname: string): boolean {
+  return pathname.replace(/\/+$/, "") === `${ORGANIZATION_DASHBOARDS_PATH}/new`;
 }

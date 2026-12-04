@@ -46,6 +46,8 @@ function gatewayApp(authz: Partial<AuthzApi>): Promise<GatewayModule> {
       publicUrl: void 0,
       isSaas: false,
       allowLoopbackVoiceProviders: false,
+      blockLocalHttpCalls: false,
+      allowedProxyHosts: [],
     },
     resources: new ResourceScope(),
     secrets: noSecrets,

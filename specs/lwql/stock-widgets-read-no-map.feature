@@ -137,10 +137,12 @@ Feature: The stock widgets that ran out of memory read no map and no FINAL
     When the rewritten queries run
     Then every query returns main's rows
     But the topics table counts the trace's rows, not the trace, in its requests and checks
+    And the stock cost queries of tasks#1125 count the trace's cost once, where main's form added it twice
 
   @integration
   Scenario: A sent outcome whose trace moved into the period counts in the period
     Given a trace that began before the period, whose second trace_metrics row is inside it
     When the outcome and capability-gap queries run
     Then they count the trace by its first row inside the window, so it counts in the period
-    And every other rewritten query returns main's rows
+    And every other rewritten query returns main's rows, but for the stock cost queries of tasks#1125
+    And those date it by its first row, in the period before, so it is out of the period
