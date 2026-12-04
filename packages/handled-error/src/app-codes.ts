@@ -661,6 +661,7 @@ export const APP_ERROR_CODES = [
   "model_default_user_key_required",
   "model_execution_unavailable",
   "model_not_configured",
+  "model_provider_ambiguous",
   "model_provider_anchor_required",
   "model_provider_credentials_required",
   "model_provider_credentials_unreadable",

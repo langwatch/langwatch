@@ -260,9 +260,9 @@ export interface ModelProviderApi {
   /** Stores or replaces a provider row and answers it with its credentials masked. */
   upsert(input: ModelProviderWriteRequest, by: ModelProviderCaller): Promise<ModelProviderSave>;
   /**
-   * The write a project credential makes, which names no person to attribute
-   * it to and no person to authorize it against: the key's own project
-   * permission is the whole gate. Answers the row with its credentials masked.
+   * The write a key makes, which names no person to authorize it against: the
+   * permission the door asked at the project (or, with no project, the
+   * organization) is the whole gate. Answers the row with its credentials masked.
    */
   upsertUnattributed(
     input: ModelProviderWriteRequest & { requestedBy: ModelProviderRequester },
