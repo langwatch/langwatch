@@ -103,6 +103,11 @@
       "seed": "unplanned",
       "note": "needs Evaluator rows without EvaluatorVersion rows, as the previous release wrote them"
     },
+    "identity:clear-stored-oauth-tokens": {
+      "status": "pending",
+      "seed": "unplanned",
+      "note": "needs Account and AccountCredential rows holding OAuth tokens, as the previous release stored them at an OAuth sign-in; no seed signs in through a provider yet"
+    },
     "identity:connection-grandfather": {
       "status": "pending",
       "seed": "tenancy-sql:sso",

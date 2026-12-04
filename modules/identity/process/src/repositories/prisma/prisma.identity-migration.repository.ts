@@ -6,16 +6,19 @@ import {
   type OAuthTokenRowCounts,
 } from "../identity-migration.repository.ts";
 
+/** The raw-SQL surface the steps use: a client, or a transaction a test rolls back. */
+type MigrationDatabase = Pick<PrismaClient, "$queryRaw" | "$executeRaw">;
+
 /**
  * Frozen SQL: the D01 state rows joined to the `User` columns and sign-in rows the hold reads
  * (`unproven-account.rules.ts`). The migration name is written out so it never follows a rename.
  */
 export class PrismaIdentityMigrationRepository extends IdentityMigrationRepository {
-  static create(database: PrismaClient): PrismaIdentityMigrationRepository {
+  static create(database: MigrationDatabase): PrismaIdentityMigrationRepository {
     return new PrismaIdentityMigrationRepository(database);
   }
 
-  private constructor(private readonly database: PrismaClient) {
+  private constructor(private readonly database: MigrationDatabase) {
     super();
   }
 
@@ -133,7 +136,7 @@ export class PrismaIdentityMigrationRepository extends IdentityMigrationReposito
           WHERE "access_token" IS NOT NULL OR "refresh_token" IS NOT NULL OR "id_token" IS NOT NULL
           ORDER BY "id"
           LIMIT ${limit}
-          FOR UPDATE SKIP LOCKED
+          FOR UPDATE
        )
     `;
     const credentialRows = await this.database.$executeRaw`
@@ -148,7 +151,7 @@ export class PrismaIdentityMigrationRepository extends IdentityMigrationReposito
           WHERE "accessToken" IS NOT NULL OR "refreshToken" IS NOT NULL OR "idToken" IS NOT NULL
           ORDER BY "id"
           LIMIT ${limit}
-          FOR UPDATE SKIP LOCKED
+          FOR UPDATE
        )
     `;
     return { accountRows, credentialRows };

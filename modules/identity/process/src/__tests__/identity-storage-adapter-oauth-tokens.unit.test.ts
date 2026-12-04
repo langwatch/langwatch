@@ -16,7 +16,7 @@ const GOOGLE_ISSUER = "local:oauth:google";
 const PROVIDER_TOKENS = {
   accessToken: "ya29.access-token",
   refreshToken: "1//refresh-token",
-  idToken: "eyJhbGciOiJSUzI1NiJ9.eyJzdWIiOiJnLTEyMyJ9.signature",
+  idToken: "id-token",
 } as const;
 
 const TOKEN_FIELDS = ["accessToken", "refreshToken", "idToken"] as const;
@@ -113,9 +113,12 @@ describe("the identity storage adapter and provider tokens", () => {
       const google = listed.find((row) => row.providerId === "google");
       expect(google).toMatchObject({ providerId: "google", accountId: "g-123" });
       expect(tokensOf(google)).toEqual(NO_TOKENS);
-      expect(tokensOf(stack.storage.credentials.get(google?.id as string)?.secrets)).toEqual(
-        NO_TOKENS,
-      );
+      const credential = stack.storage.credentials.get(google?.id as string);
+      expect(credential).toMatchObject({ userId, providerId: "google" });
+      expect(tokensOf(credential?.secrets)).toEqual(NO_TOKENS);
+      const mirror = googleRowOf(stack);
+      expect(mirror).toMatchObject({ userId, providerId: "google", accountId: "g-123" });
+      expect(tokensOf(mirror)).toEqual(NO_TOKENS);
       for (const row of stack.db.account ?? []) {
         expect(tokensOf(row)).toEqual(NO_TOKENS);
       }

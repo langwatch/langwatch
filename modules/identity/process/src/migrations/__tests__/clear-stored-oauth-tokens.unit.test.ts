@@ -1,19 +1,19 @@
 // Spec: modules/identity/specs/oauth-tokens-not-stored.feature
-import type { AuditLogApi } from "@langwatch/audit-log-contract";
-import type { AuthApi } from "@langwatch/auth-contract";
-import type { AuthzApi } from "@langwatch/authz-contract";
-import type { LicensingApi } from "@langwatch/enterprise-licensing-contract";
-import type { ScimApi } from "@langwatch/enterprise-scim-contract";
-import type { EntitlementApi } from "@langwatch/entitlement-contract";
-import { EventSourcing } from "@langwatch/eventing";
-import type { NotificationService } from "@langwatch/notification-contract";
-import type { OrganizationApi } from "@langwatch/organization-contract";
-import { createApp } from "@langwatch/process";
+import { AuditLogApi } from "@langwatch/audit-log-contract";
+import { AuthApi } from "@langwatch/auth-contract";
+import { AuthzApi } from "@langwatch/authz-contract";
+import { LicensingApi } from "@langwatch/enterprise-licensing-contract";
+import { ScimApi } from "@langwatch/enterprise-scim-contract";
+import { EntitlementApi } from "@langwatch/entitlement-contract";
+import { NotificationService } from "@langwatch/notification-contract";
+import { OrganizationApi } from "@langwatch/organization-contract";
+import { bootInstalledProcess } from "@langwatch/process";
 import { memoryStores } from "@langwatch/process-stores";
+import { testPeer } from "@langwatch/process/testing";
 import { SecretsChain, SecretsResolver } from "@langwatch/secrets";
 import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import { isDeclaredMigrationStep, isMigrationStep } from "@langwatch/upgrade/step";
-import type { UserApi } from "@langwatch/user-contract";
+import { UserApi } from "@langwatch/user-contract";
 import { describe, expect, it } from "vitest";
 
 import { identityProcessModule } from "../../identity.module.ts";
@@ -23,13 +23,12 @@ const noSecretsChain = SecretsResolver.over(SecretsChain.start({ environment: {}
 
 /** An email-mode deployment: no federated provider, no licence, no passkeys, its own passwords. */
 async function bootIdentity() {
-  return createApp({
+  return bootInstalledProcess({
     role: "worker",
+    modules: [identityProcessModule],
     secrets: (owner, declared) => noSecretsChain.scopeTo(owner, declared),
-  })
-    .withModules([identityProcessModule])
-    .withStores(memoryStores())
-    .withConfig({
+    stores: memoryStores(),
+    config: {
       identity: {
         ssoDomainProofDnsServers: [],
         outboundProxy: {
@@ -48,24 +47,29 @@ async function bootIdentity() {
         localPasswords: false,
         identifierBackfillMaxQueuedJobs: 5000,
       },
-    })
-    .withEventing(new EventSourcing({ enabled: false, processManagerMode: "producer-only" }))
-    .provide({
-      organization: createApiFixture<OrganizationApi>(),
-      authz: createApiFixture<AuthzApi>(),
-      auth: createApiFixture<AuthApi>({
-        resolveAuthProvider: async () => "email",
-        offersPasskeys: () => false,
-        issuesOwnPasswords: () => false,
+    },
+    peers: [
+      testPeer({ token: OrganizationApi, instance: createApiFixture<OrganizationApi>() }),
+      testPeer({ token: AuthzApi, instance: createApiFixture<AuthzApi>() }),
+      testPeer({
+        token: AuthApi,
+        instance: createApiFixture<AuthApi>({
+          resolveAuthProvider: async () => "email",
+          offersPasskeys: () => false,
+          issuesOwnPasswords: () => false,
+        }),
       }),
-      user: createApiFixture<UserApi>(),
-      entitlement: createApiFixture<EntitlementApi>(),
-      "audit-log": createApiFixture<AuditLogApi>(),
-      licensing: createApiFixture<LicensingApi>({ isPlatformSsoLicensed: async () => false }),
-      scim: createApiFixture<ScimApi>(),
-      notification: createApiFixture<NotificationService>(),
-    })
-    .boot();
+      testPeer({ token: UserApi, instance: createApiFixture<UserApi>() }),
+      testPeer({ token: EntitlementApi, instance: createApiFixture<EntitlementApi>() }),
+      testPeer({ token: AuditLogApi, instance: createApiFixture<AuditLogApi>() }),
+      testPeer({
+        token: LicensingApi,
+        instance: createApiFixture<LicensingApi>({ isPlatformSsoLicensed: async () => false }),
+      }),
+      testPeer({ token: ScimApi, instance: createApiFixture<ScimApi>() }),
+      testPeer({ token: NotificationService, instance: createApiFixture<NotificationService>() }),
+    ],
+  });
 }
 
 const STEP = "identity:clear-stored-oauth-tokens";
