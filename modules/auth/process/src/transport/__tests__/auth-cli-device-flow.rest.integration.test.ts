@@ -1098,6 +1098,36 @@ describe("given a CLI starting a device login", () => {
       expect(approved.status).toBe(200);
       expect(world.mintedKeys).toEqual([]);
     });
+
+    it("refuses a code another tab denied after it was read, and mails nobody", async () => {
+      let denyInAnotherTab = async (): Promise<void> => {};
+      const world = deviceFlowWorld({
+        governanceFlag: async () => {
+          await denyInAnotherTab();
+          return true;
+        },
+      });
+      const api = mount(world);
+      const grant = deviceGrantSchema.parse(
+        await (await api.post("/api/auth/cli/device-code", {})).json(),
+      );
+      denyInAnotherTab = async () => {
+        denyInAnotherTab = async () => {};
+        await api.post("/api/auth/cli/deny", { user_code: grant.user_code });
+      };
+
+      const approved = await api.post("/api/auth/cli/approve", {
+        user_code: grant.user_code,
+        organization_id: ORGANIZATION_ID,
+        key_selection: organizationKey,
+      });
+
+      expect(approved.status).toBe(409);
+      await expect(approved.json()).resolves.toMatchObject({ error: "already_resolved" });
+      await new Promise((resolve) => setTimeout(resolve, 50));
+      expect(world.mails).toEqual([]);
+      expect(world.mintedKeys).toEqual([]);
+    });
   });
 
   /**
