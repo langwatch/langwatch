@@ -143,8 +143,7 @@ default request timeout. A private route that is still unreadable on a current
 installation is therefore held and the run exits 0; before, its reconciler failed the
 run with `reconciler_failed`. Its done target rows reset to `failed` and `pending`,
 and it catches up again once it answers. When `shared` stays unreadable, the run
-still tries goose on it, waiting up to `CLICKHOUSE_MIGRATE_WAIT_SECONDS` (default
-180) for it to connect. If goose succeeds but the history still cannot be read back,
+still tries goose on it, waiting up to `CLICKHOUSE_MIGRATE_WAIT_SECONDS` (default 180) for it to connect. If goose succeeds but the history still cannot be read back,
 the rows stay as they were and a warning says so. If goose fails, the run exits 1
 with `schema_failed`, naming `shared`, goose's error and why it was behind
 (`its goose history could not be read (<error>)`).
