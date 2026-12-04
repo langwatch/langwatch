@@ -3,6 +3,7 @@ import { readHandledError } from "@langwatch/handled-error/read-handled-error";
 /**
  * @vitest-environment jsdom
  */
+import { fetchEventSource } from "@microsoft/fetch-event-source";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { describeError } from "../errors.ts";
@@ -34,7 +35,10 @@ function sse(events: Event[]): string[] {
   return events.map((event) => `data: ${JSON.stringify(event)}\n\n`);
 }
 
-afterEach(() => vi.unstubAllGlobals());
+afterEach(() => {
+  vi.unstubAllGlobals();
+  vi.useRealTimers();
+});
 
 describe("fetchSSE", () => {
   describe("when the stream sends events and closes", () => {
@@ -52,6 +56,74 @@ describe("fetchSSE", () => {
       expect(events).toEqual([{ type: "a" }, { type: "b" }]);
       expect(calls[0]?.method).toBe("POST");
       expect(calls[0]?.body).toBe(JSON.stringify({ run: 1 }));
+    });
+  });
+
+  describe("when the server writes a keep-alive comment between events", () => {
+    it("hands over only the events and reports no error", async () => {
+      const [first, second] = sse([{ type: "a" }, { type: "b" }]);
+      stubFetch(() => streamResponse([first!, ": ping\n\n", ": ping\n\n", second!]));
+      const events: Event[] = [];
+      const errors: Error[] = [];
+
+      await fetchSSE<Event>({
+        endpoint: "/sse",
+        payload: {},
+        onEvent: (event) => events.push(event),
+        onError: (error) => errors.push(error),
+      });
+
+      expect(errors).toEqual([]);
+      expect(events).toEqual([{ type: "a" }, { type: "b" }]);
+    });
+  });
+
+  describe("when the server writes the keep-alive as a lone comment line", () => {
+    it("dispatches no message for it, so an older parser never reads an empty event", async () => {
+      const [first, second] = sse([{ type: "a" }, { type: "b" }]);
+      stubFetch(() => streamResponse([first!, ": ping\n", ": ping\n", second!]));
+      const dispatched: string[] = [];
+
+      await fetchEventSource("/sse", {
+        onmessage: (message) => dispatched.push(message.data),
+        onerror: (error) => {
+          throw error;
+        },
+      });
+
+      expect(dispatched).toEqual([JSON.stringify({ type: "a" }), JSON.stringify({ type: "b" })]);
+    });
+  });
+
+  describe("when the connection drops mid-stream", () => {
+    it("reports the failure once and never sends the request again", async () => {
+      const streamRequests: string[] = [];
+      vi.stubGlobal("fetch", async (url: string) => {
+        // Count only the stream's own requests: other code in the page may fetch too.
+        if (url === "/sse") streamRequests.push(url);
+        const [first] = sse([{ type: "a" }]);
+        const body = new ReadableStream<Uint8Array>({
+          start(controller) {
+            controller.enqueue(new TextEncoder().encode(first!));
+            controller.error(new TypeError("network error"));
+          },
+        });
+        return new Response(body, { headers: { "content-type": "text/event-stream" } });
+      });
+      const errors: Error[] = [];
+      vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+
+      await fetchSSE<Event>({
+        endpoint: "/sse",
+        payload: {},
+        onEvent: () => undefined,
+        onError: (error) => errors.push(error),
+      });
+      // fetch-event-source schedules a retry one second after an error it was not told to stop on.
+      await vi.advanceTimersByTimeAsync(5_000);
+
+      expect(errors.map((error) => error.message)).toEqual(["network error"]);
+      expect(streamRequests).toHaveLength(1);
     });
   });
 

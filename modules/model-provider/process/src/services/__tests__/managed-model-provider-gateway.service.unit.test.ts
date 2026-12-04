@@ -23,7 +23,7 @@ function projectsIn(organizationId: string | undefined) {
 describe("ManagedModelProviderGatewayService", () => {
   describe("given the peer manages Bedrock for one organization", () => {
     const gateway = ManagedModelProviderGatewayService.create({
-      managed: createModelProviderTestManagedProviders(["org-managed"]),
+      managed: createModelProviderTestManagedProviders({ organizationIds: ["org-managed"] }),
       projects: projectsIn("org-managed"),
     });
 

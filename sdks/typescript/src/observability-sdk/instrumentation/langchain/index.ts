@@ -463,10 +463,14 @@ function convertFromLangChainMessage(message: BaseMessage & { id?: string[] }): 
   } else if (Array.isArray(message.content)) {
     content = message.content.map((c): ChatRichContent => {
       if (c?.type === "text") {
-        return { type: "text", text: c.text };
+        // @langchain/core 1.x types content-block fields as `unknown`.
+        return { type: "text", text: c.text as string | undefined };
       }
       if (c?.type === "image_url") {
-        return { type: "image_url", image_url: c.image_url };
+        return {
+          type: "image_url",
+          image_url: c.image_url as Extract<ChatRichContent, { type: "image_url" }>["image_url"],
+        };
       }
       return { type: "text", text: JSON.stringify(c) };
     });

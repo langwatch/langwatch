@@ -1,3 +1,5 @@
+import type { ApiKeyApi } from "@langwatch/api-key-contract";
+import type { AuthzApi } from "@langwatch/authz-contract";
 import { HandledError } from "@langwatch/handled-error";
 import {
   ModelProviderAnchorRequiredError,
@@ -16,6 +18,7 @@ import {
   modelProviderWriteInputSchema,
   type ModelDefaultScope,
   type ModelProvider,
+  type ModelProviderSave,
   type ModelProviderApiKeyValidation,
   type ModelProviderApiKeyValidationInput,
   type ModelProviderCredentialVerdict,
@@ -28,15 +31,22 @@ import { nowInstant, toDate } from "@langwatch/time";
 import type { ModelProviderConnectionPingService } from "../features/credential-probe/services/model-provider-connection-ping.service.ts";
 import type { ModelProviderConnectionRateLimiter } from "../features/credential-probe/services/windowed-model-provider-connection-rate-limiter.service.ts";
 import type { ModelProviderOnboardingDefaultsService } from "../features/defaults/services/model-provider-onboarding-defaults.service.ts";
+import type { ModelProviderModelImportService } from "../features/served-models/services/model-provider-model-import.service.ts";
 import type { ModelDefaultRepository } from "../repositories/model-default.repository.ts";
-import type { ModelProviderRepository } from "../repositories/model-provider.repository.ts";
+import type {
+  ModelProviderLineage,
+  ModelProviderRepository,
+} from "../repositories/model-provider.repository.ts";
 import {
   deriveSkipPermissionsForWrite,
   humanize,
   modelsForWrite,
   rateLimitsForWrite,
 } from "../rules/model-provider-write.rules.ts";
+import { ModelProviderCredentialWriteService } from "./model-provider-credential-write.service.ts";
+import { ModelProviderKeyTargetService } from "./model-provider-key-target.service.ts";
 import type { ModelProviderCredentialPolicy } from "./model-provider-keys.service.ts";
+import { ModelProviderLineageService } from "./model-provider-lineage.service.ts";
 import type { ModelProviderScopeService } from "./model-provider-scope.service.ts";
 import type { ModelProviderWriteAuthorizationService } from "./model-provider-write-authorization.service.ts";
 import type { ModelProviderIdService } from "./prefixed-model-provider-id.service.ts";
@@ -53,16 +63,30 @@ type ModelProviderCommandOptions = {
   onboardingDefaults: ModelProviderOnboardingDefaultsService;
   ids: ModelProviderIdService;
   scopes: ModelProviderScopeService;
+  /** Imports an OpenAI-compatible provider's listed models on save; absent imports nothing. */
+  modelImport?: ModelProviderModelImportService;
+  /** The standing a create is refused on (ADR-210). */
+  standing: Pick<AuthzApi, "getStanding">;
+  /** The requesting key a new row's person is read from (ADR-210). */
+  apiKeys: Pick<ApiKeyApi, "findById">;
 };
 
 export class ModelProviderCommandService {
-  private constructor(private readonly options: ModelProviderCommandOptions) {}
+  private readonly credentials: ModelProviderCredentialWriteService;
+  private readonly lineages: ModelProviderLineageService;
+  private readonly keyTargets: ModelProviderKeyTargetService;
+
+  private constructor(private readonly options: ModelProviderCommandOptions) {
+    this.credentials = ModelProviderCredentialWriteService.create(options);
+    this.lineages = ModelProviderLineageService.create(options);
+    this.keyTargets = ModelProviderKeyTargetService.create(options);
+  }
 
   static create(options: ModelProviderCommandOptions): ModelProviderCommandService {
     return new ModelProviderCommandService(options);
   }
 
-  async upsert(input: ModelProviderWriteInput): Promise<ModelProvider> {
+  async upsert(input: ModelProviderWriteInput): Promise<ModelProviderSave> {
     this.assertTenantAnchor(input);
 
     const parsed = modelProviderWriteInputSchema.parse(input);
@@ -73,6 +97,9 @@ export class ModelProviderCommandService {
     const scopes = this.scopesForWrite(parsed, existing);
     await this.authorizeWrite(parsed.actorId, existing?.scopes, scopes);
     const organizationId = await this.resolveOrganizationId(parsed, existing, scopes);
+    const lineage = existing
+      ? null
+      : await this.lineages.lineageForCreate({ input: parsed, organizationId });
     const provider = await this.providerValue({
       parsed,
       existing,
@@ -80,12 +107,16 @@ export class ModelProviderCommandService {
       organizationId,
       routingHandle,
     });
-    const saved = await this.saveProvider(provider, existing, routingHandle);
+    this.credentials.assertCanBeSwitchedOn({ provider, existing });
+    // Before the write and outside any transaction: this asks the provider over the network.
+    const imported = await this.options.modelImport?.importIntoSave({ provider, existing });
+    const saved = await this.saveProvider(imported?.provider ?? provider, lineage, routingHandle);
 
     await this.seedOnboardingDefaults(existing, saved);
     await this.saveProjectDefault(parsed);
 
-    return this.withMaskedCredentials(saved);
+    const masked = this.withMaskedCredentials(saved);
+    return imported?.outcome ? { ...masked, modelImport: imported.outcome } : masked;
   }
 
   /** A write answers what a read answers: the caller already holds what it sent. */
@@ -97,25 +128,9 @@ export class ModelProviderCommandService {
     };
   }
 
-  /** The project key's legacy shape: the provider string names the one row it already holds. */
-  async upsertByProviderKey(input: ModelProviderWriteInput): Promise<ModelProvider> {
-    const [existing] = await this.findOwnProjectRows(input);
-    return this.upsert(existing ? { ...input, id: existing.id } : input);
-  }
-
-  private findOwnProjectRows(input: ModelProviderWriteInput): Promise<ModelProvider[]> {
-    if (!input.projectId) return Promise.resolve([]);
-
-    return this.options.repository
-      .getByProviderForProject({
-        provider: input.provider,
-        projectScopes: [{ scopeType: "PROJECT", scopeId: input.projectId }],
-      })
-      .then((row) => [row])
-      .catch((error: unknown) => {
-        if (error instanceof ModelProviderNotFoundError) return [];
-        throw error;
-      });
+  /** A key's write that names a provider by string, landed on the row its scope already holds. */
+  async upsertByProviderKey(input: ModelProviderWriteInput): Promise<ModelProviderSave> {
+    return this.upsert(await this.keyTargets.resolve(input));
   }
 
   async delete(input: ModelProviderDeleteInput): Promise<void> {
@@ -357,7 +372,7 @@ export class ModelProviderCommandService {
   }): Promise<ModelProvider> {
     const { parsed, existing, scopes, organizationId, routingHandle } = input;
     const customKeys = await this.credentialsForWrite(parsed, existing);
-    const extraHeaders = this.headersForWrite(parsed, existing);
+    const extraHeaders = this.credentials.headersForWrite({ input: parsed, existing });
     const models = modelsForWrite(parsed, existing);
     const rateLimits = rateLimitsForWrite(parsed, existing);
     const now = toDate(nowInstant());
@@ -381,6 +396,7 @@ export class ModelProviderCommandService {
           ? (existing?.providerConfig ?? null)
           : parsed.providerConfig,
       langySkipPermissionsModels: deriveSkipPermissionsForWrite(parsed, existing),
+      lastListedModelIds: existing?.lastListedModelIds ?? null,
       createdAt: existing?.createdAt ?? now,
       updatedAt: now,
     });
@@ -417,38 +433,16 @@ export class ModelProviderCommandService {
     return merged;
   }
 
-  private headersForWrite(
-    input: ModelProviderWriteInput,
-    existing: ModelProvider | null,
-  ): { key: string; value: string }[] {
-    const policy = this.options.credentialPolicy;
-    const endpointMoved = policy.endpointMoved({
-      incoming:
-        input.customKeys === undefined
-          ? null
-          : policy.normalizeKeys(input.provider, input.customKeys),
-      stored: existing?.customKeys ?? null,
-    });
-    if (input.extraHeaders === undefined) {
-      return endpointMoved ? [] : (existing?.extraHeaders ?? []);
-    }
-
-    return policy.mergeHeaders({
-      incoming: input.extraHeaders ?? [],
-      stored: existing?.extraHeaders ?? [],
-      endpointMoved,
-    });
-  }
-
+  /** No lineage means the row exists: an update never writes lineage again. */
   private async saveProvider(
     provider: ModelProvider,
-    existing: ModelProvider | null,
+    lineage: ModelProviderLineage | null,
     routingHandle: string | null | undefined,
   ): Promise<ModelProvider> {
     try {
-      return existing
-        ? await this.options.repository.update(provider)
-        : await this.options.repository.create(provider);
+      return lineage
+        ? await this.options.repository.create(provider, lineage)
+        : await this.options.repository.update(provider);
     } catch (error) {
       if (routingHandle !== undefined && this.options.repository.isRoutingHandleConflict(error)) {
         throw new ModelProviderRoutingHandleTakenError({ handle: routingHandle ?? "" });

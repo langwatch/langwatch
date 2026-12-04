@@ -15,10 +15,6 @@ import {
   OCCURRED_AT,
 } from "./trace-span-event.fixtures.ts";
 
-vi.mock("@langwatch/observability", () => ({
-  createLogger: () => ({ debug: vi.fn(), info: vi.fn(), warn: vi.fn(), error: vi.fn() }),
-}));
-
 const ONE_HOUR_MS = 60 * 60 * 1000;
 
 function makeEvaluationSink() {
