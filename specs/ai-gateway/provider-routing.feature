@@ -259,3 +259,10 @@ Feature: Model → provider routing via VK config
       When a request arrives on /v1/chat/completions
       Then the route pins no provider
       And the resolved model decides which credential serves the request
+
+    @unit
+    Scenario: A Vertex credential that is not a service account key is refused before dispatch
+      Given a key with a Vertex credential whose JSON is not a service account key
+      When a request reaches the Vertex provider
+      Then the request is refused as a bad request naming the service account key
+      And no call is made to Google

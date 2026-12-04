@@ -165,6 +165,13 @@ Feature: Model Provider service
     And a full URL is accepted
 
   @unit
+  Scenario: A Vertex AI credential that is not a service account key is refused by name
+    Given a Vertex AI provider form
+    When GOOGLE_APPLICATION_CREDENTIALS is JSON that is not a service account key or names a token endpoint other than Google's
+    Then the credential schema refuses it with a message naming the service account key
+    And a service account key is accepted
+
+  @unit
   Scenario: A refused endpoint on save says why
     Given a provider save whose base URL the egress fence refuses
     When the save is refused as a model_provider_invalid error
