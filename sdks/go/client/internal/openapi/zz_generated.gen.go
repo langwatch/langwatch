@@ -32124,6 +32124,7 @@ const (
 	GetApiV1QueryReference200JSONResponseBodyExamplesRequiresGates1LangyUpdate                   GetApiV1QueryReference200JSONResponseBodyExamplesRequiresGates1 = "langy:update"
 	GetApiV1QueryReference200JSONResponseBodyExamplesRequiresGates1LangyView                     GetApiV1QueryReference200JSONResponseBodyExamplesRequiresGates1 = "langy:view"
 	GetApiV1QueryReference200JSONResponseBodyExamplesRequiresGates1MembersView                   GetApiV1QueryReference200JSONResponseBodyExamplesRequiresGates1 = "members:view"
+	GetApiV1QueryReference200JSONResponseBodyExamplesRequiresGates1OpsApiKeyRotateCreate         GetApiV1QueryReference200JSONResponseBodyExamplesRequiresGates1 = "opsApiKeyRotate:create"
 	GetApiV1QueryReference200JSONResponseBodyExamplesRequiresGates1OpsBanDomainCreate            GetApiV1QueryReference200JSONResponseBodyExamplesRequiresGates1 = "opsBanDomain:create"
 	GetApiV1QueryReference200JSONResponseBodyExamplesRequiresGates1OpsCopyCreate                 GetApiV1QueryReference200JSONResponseBodyExamplesRequiresGates1 = "opsCopy:create"
 	GetApiV1QueryReference200JSONResponseBodyExamplesRequiresGates1OpsManage                     GetApiV1QueryReference200JSONResponseBodyExamplesRequiresGates1 = "ops:manage"
@@ -32354,6 +32355,8 @@ func (e GetApiV1QueryReference200JSONResponseBodyExamplesRequiresGates1) Valid()
 	case GetApiV1QueryReference200JSONResponseBodyExamplesRequiresGates1LangyView:
 		return true
 	case GetApiV1QueryReference200JSONResponseBodyExamplesRequiresGates1MembersView:
+		return true
+	case GetApiV1QueryReference200JSONResponseBodyExamplesRequiresGates1OpsApiKeyRotateCreate:
 		return true
 	case GetApiV1QueryReference200JSONResponseBodyExamplesRequiresGates1OpsBanDomainCreate:
 		return true
@@ -32616,6 +32619,7 @@ const (
 	GetApiV1QueryReference200JSONResponseBodyLwqlSchemaAppFunctionsGates1LangyUpdate                   GetApiV1QueryReference200JSONResponseBodyLwqlSchemaAppFunctionsGates1 = "langy:update"
 	GetApiV1QueryReference200JSONResponseBodyLwqlSchemaAppFunctionsGates1LangyView                     GetApiV1QueryReference200JSONResponseBodyLwqlSchemaAppFunctionsGates1 = "langy:view"
 	GetApiV1QueryReference200JSONResponseBodyLwqlSchemaAppFunctionsGates1MembersView                   GetApiV1QueryReference200JSONResponseBodyLwqlSchemaAppFunctionsGates1 = "members:view"
+	GetApiV1QueryReference200JSONResponseBodyLwqlSchemaAppFunctionsGates1OpsApiKeyRotateCreate         GetApiV1QueryReference200JSONResponseBodyLwqlSchemaAppFunctionsGates1 = "opsApiKeyRotate:create"
 	GetApiV1QueryReference200JSONResponseBodyLwqlSchemaAppFunctionsGates1OpsBanDomainCreate            GetApiV1QueryReference200JSONResponseBodyLwqlSchemaAppFunctionsGates1 = "opsBanDomain:create"
 	GetApiV1QueryReference200JSONResponseBodyLwqlSchemaAppFunctionsGates1OpsCopyCreate                 GetApiV1QueryReference200JSONResponseBodyLwqlSchemaAppFunctionsGates1 = "opsCopy:create"
 	GetApiV1QueryReference200JSONResponseBodyLwqlSchemaAppFunctionsGates1OpsManage                     GetApiV1QueryReference200JSONResponseBodyLwqlSchemaAppFunctionsGates1 = "ops:manage"
@@ -32846,6 +32850,8 @@ func (e GetApiV1QueryReference200JSONResponseBodyLwqlSchemaAppFunctionsGates1) V
 	case GetApiV1QueryReference200JSONResponseBodyLwqlSchemaAppFunctionsGates1LangyView:
 		return true
 	case GetApiV1QueryReference200JSONResponseBodyLwqlSchemaAppFunctionsGates1MembersView:
+		return true
+	case GetApiV1QueryReference200JSONResponseBodyLwqlSchemaAppFunctionsGates1OpsApiKeyRotateCreate:
 		return true
 	case GetApiV1QueryReference200JSONResponseBodyLwqlSchemaAppFunctionsGates1OpsBanDomainCreate:
 		return true
@@ -33108,6 +33114,7 @@ const (
 	GetApiV1QueryReference200JSONResponseBodyLwqlSchemaViewsColumnsGates1LangyUpdate                   GetApiV1QueryReference200JSONResponseBodyLwqlSchemaViewsColumnsGates1 = "langy:update"
 	GetApiV1QueryReference200JSONResponseBodyLwqlSchemaViewsColumnsGates1LangyView                     GetApiV1QueryReference200JSONResponseBodyLwqlSchemaViewsColumnsGates1 = "langy:view"
 	GetApiV1QueryReference200JSONResponseBodyLwqlSchemaViewsColumnsGates1MembersView                   GetApiV1QueryReference200JSONResponseBodyLwqlSchemaViewsColumnsGates1 = "members:view"
+	GetApiV1QueryReference200JSONResponseBodyLwqlSchemaViewsColumnsGates1OpsApiKeyRotateCreate         GetApiV1QueryReference200JSONResponseBodyLwqlSchemaViewsColumnsGates1 = "opsApiKeyRotate:create"
 	GetApiV1QueryReference200JSONResponseBodyLwqlSchemaViewsColumnsGates1OpsBanDomainCreate            GetApiV1QueryReference200JSONResponseBodyLwqlSchemaViewsColumnsGates1 = "opsBanDomain:create"
 	GetApiV1QueryReference200JSONResponseBodyLwqlSchemaViewsColumnsGates1OpsCopyCreate                 GetApiV1QueryReference200JSONResponseBodyLwqlSchemaViewsColumnsGates1 = "opsCopy:create"
 	GetApiV1QueryReference200JSONResponseBodyLwqlSchemaViewsColumnsGates1OpsManage                     GetApiV1QueryReference200JSONResponseBodyLwqlSchemaViewsColumnsGates1 = "ops:manage"
@@ -33338,6 +33345,8 @@ func (e GetApiV1QueryReference200JSONResponseBodyLwqlSchemaViewsColumnsGates1) V
 	case GetApiV1QueryReference200JSONResponseBodyLwqlSchemaViewsColumnsGates1LangyView:
 		return true
 	case GetApiV1QueryReference200JSONResponseBodyLwqlSchemaViewsColumnsGates1MembersView:
+		return true
+	case GetApiV1QueryReference200JSONResponseBodyLwqlSchemaViewsColumnsGates1OpsApiKeyRotateCreate:
 		return true
 	case GetApiV1QueryReference200JSONResponseBodyLwqlSchemaViewsColumnsGates1OpsBanDomainCreate:
 		return true
@@ -33720,6 +33729,7 @@ const (
 	GetApiV1QuerySchema200JSONResponseBodyAppFunctionsGates1LangyUpdate                   GetApiV1QuerySchema200JSONResponseBodyAppFunctionsGates1 = "langy:update"
 	GetApiV1QuerySchema200JSONResponseBodyAppFunctionsGates1LangyView                     GetApiV1QuerySchema200JSONResponseBodyAppFunctionsGates1 = "langy:view"
 	GetApiV1QuerySchema200JSONResponseBodyAppFunctionsGates1MembersView                   GetApiV1QuerySchema200JSONResponseBodyAppFunctionsGates1 = "members:view"
+	GetApiV1QuerySchema200JSONResponseBodyAppFunctionsGates1OpsApiKeyRotateCreate         GetApiV1QuerySchema200JSONResponseBodyAppFunctionsGates1 = "opsApiKeyRotate:create"
 	GetApiV1QuerySchema200JSONResponseBodyAppFunctionsGates1OpsBanDomainCreate            GetApiV1QuerySchema200JSONResponseBodyAppFunctionsGates1 = "opsBanDomain:create"
 	GetApiV1QuerySchema200JSONResponseBodyAppFunctionsGates1OpsCopyCreate                 GetApiV1QuerySchema200JSONResponseBodyAppFunctionsGates1 = "opsCopy:create"
 	GetApiV1QuerySchema200JSONResponseBodyAppFunctionsGates1OpsManage                     GetApiV1QuerySchema200JSONResponseBodyAppFunctionsGates1 = "ops:manage"
@@ -33950,6 +33960,8 @@ func (e GetApiV1QuerySchema200JSONResponseBodyAppFunctionsGates1) Valid() bool {
 	case GetApiV1QuerySchema200JSONResponseBodyAppFunctionsGates1LangyView:
 		return true
 	case GetApiV1QuerySchema200JSONResponseBodyAppFunctionsGates1MembersView:
+		return true
+	case GetApiV1QuerySchema200JSONResponseBodyAppFunctionsGates1OpsApiKeyRotateCreate:
 		return true
 	case GetApiV1QuerySchema200JSONResponseBodyAppFunctionsGates1OpsBanDomainCreate:
 		return true
@@ -34212,6 +34224,7 @@ const (
 	GetApiV1QuerySchema200JSONResponseBodyViewsColumnsGates1LangyUpdate                   GetApiV1QuerySchema200JSONResponseBodyViewsColumnsGates1 = "langy:update"
 	GetApiV1QuerySchema200JSONResponseBodyViewsColumnsGates1LangyView                     GetApiV1QuerySchema200JSONResponseBodyViewsColumnsGates1 = "langy:view"
 	GetApiV1QuerySchema200JSONResponseBodyViewsColumnsGates1MembersView                   GetApiV1QuerySchema200JSONResponseBodyViewsColumnsGates1 = "members:view"
+	GetApiV1QuerySchema200JSONResponseBodyViewsColumnsGates1OpsApiKeyRotateCreate         GetApiV1QuerySchema200JSONResponseBodyViewsColumnsGates1 = "opsApiKeyRotate:create"
 	GetApiV1QuerySchema200JSONResponseBodyViewsColumnsGates1OpsBanDomainCreate            GetApiV1QuerySchema200JSONResponseBodyViewsColumnsGates1 = "opsBanDomain:create"
 	GetApiV1QuerySchema200JSONResponseBodyViewsColumnsGates1OpsCopyCreate                 GetApiV1QuerySchema200JSONResponseBodyViewsColumnsGates1 = "opsCopy:create"
 	GetApiV1QuerySchema200JSONResponseBodyViewsColumnsGates1OpsManage                     GetApiV1QuerySchema200JSONResponseBodyViewsColumnsGates1 = "ops:manage"
@@ -34442,6 +34455,8 @@ func (e GetApiV1QuerySchema200JSONResponseBodyViewsColumnsGates1) Valid() bool {
 	case GetApiV1QuerySchema200JSONResponseBodyViewsColumnsGates1LangyView:
 		return true
 	case GetApiV1QuerySchema200JSONResponseBodyViewsColumnsGates1MembersView:
+		return true
+	case GetApiV1QuerySchema200JSONResponseBodyViewsColumnsGates1OpsApiKeyRotateCreate:
 		return true
 	case GetApiV1QuerySchema200JSONResponseBodyViewsColumnsGates1OpsBanDomainCreate:
 		return true
@@ -37242,6 +37257,42 @@ func (e ListStaffAccessFunctions200JSONResponseBodyItemsScope) Valid() bool {
 	}
 }
 
+// Defines values for RotateStaffAccessApiKeyJSONBodyAction.
+const (
+	RotateStaffAccessApiKeyJSONBodyActionRevoke RotateStaffAccessApiKeyJSONBodyAction = "revoke"
+	RotateStaffAccessApiKeyJSONBodyActionRotate RotateStaffAccessApiKeyJSONBodyAction = "rotate"
+)
+
+// Valid indicates whether the value is a known member of the RotateStaffAccessApiKeyJSONBodyAction enum.
+func (e RotateStaffAccessApiKeyJSONBodyAction) Valid() bool {
+	switch e {
+	case RotateStaffAccessApiKeyJSONBodyActionRevoke:
+		return true
+	case RotateStaffAccessApiKeyJSONBodyActionRotate:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for RotateStaffAccessApiKey200JSONResponseBodyAction.
+const (
+	RotateStaffAccessApiKey200JSONResponseBodyActionRevoke RotateStaffAccessApiKey200JSONResponseBodyAction = "revoke"
+	RotateStaffAccessApiKey200JSONResponseBodyActionRotate RotateStaffAccessApiKey200JSONResponseBodyAction = "rotate"
+)
+
+// Valid indicates whether the value is a known member of the RotateStaffAccessApiKey200JSONResponseBodyAction enum.
+func (e RotateStaffAccessApiKey200JSONResponseBodyAction) Valid() bool {
+	switch e {
+	case RotateStaffAccessApiKey200JSONResponseBodyActionRevoke:
+		return true
+	case RotateStaffAccessApiKey200JSONResponseBodyActionRotate:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for BanStaffAccessEmailDomains200JSONResponseBodyBannedVia.
 const (
 	BanStaffAccessEmailDomains200JSONResponseBodyBannedViaAgent BanStaffAccessEmailDomains200JSONResponseBodyBannedVia = "agent"
@@ -37446,6 +37497,24 @@ func (e SuspendStaffAccessAccount200JSONResponseBodyOutcomes1Outcome) Valid() bo
 	}
 }
 
+// Defines values for CreateStaffAccessRequestJSONBodyApiKeyActionAction.
+const (
+	Revoke CreateStaffAccessRequestJSONBodyApiKeyActionAction = "revoke"
+	Rotate CreateStaffAccessRequestJSONBodyApiKeyActionAction = "rotate"
+)
+
+// Valid indicates whether the value is a known member of the CreateStaffAccessRequestJSONBodyApiKeyActionAction enum.
+func (e CreateStaffAccessRequestJSONBodyApiKeyActionAction) Valid() bool {
+	switch e {
+	case Revoke:
+		return true
+	case Rotate:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for CreateStaffAccessRequestJSONBodyCodeChallengeMethod.
 const (
 	S256 CreateStaffAccessRequestJSONBodyCodeChallengeMethod = "S256"
@@ -37464,6 +37533,7 @@ func (e CreateStaffAccessRequestJSONBodyCodeChallengeMethod) Valid() bool {
 // Defines values for CreateStaffAccessRequestJSONBodyScopes.
 const (
 	CreateStaffAccessRequestJSONBodyScopesAccountSuspend  CreateStaffAccessRequestJSONBodyScopes = "account:suspend"
+	CreateStaffAccessRequestJSONBodyScopesApiKeyRotate    CreateStaffAccessRequestJSONBodyScopes = "api-key:rotate"
 	CreateStaffAccessRequestJSONBodyScopesCopySource      CreateStaffAccessRequestJSONBodyScopes = "copy:source"
 	CreateStaffAccessRequestJSONBodyScopesCopyTarget      CreateStaffAccessRequestJSONBodyScopes = "copy:target"
 	CreateStaffAccessRequestJSONBodyScopesOpsLease        CreateStaffAccessRequestJSONBodyScopes = "ops:lease"
@@ -37478,6 +37548,8 @@ const (
 func (e CreateStaffAccessRequestJSONBodyScopes) Valid() bool {
 	switch e {
 	case CreateStaffAccessRequestJSONBodyScopesAccountSuspend:
+		return true
+	case CreateStaffAccessRequestJSONBodyScopesApiKeyRotate:
 		return true
 	case CreateStaffAccessRequestJSONBodyScopesCopySource:
 		return true
@@ -37548,6 +37620,7 @@ func (e EndStaffAccessSession200JSONResponseBodyEnded) Valid() bool {
 // Defines values for RedeemStaffAccessRequest200JSONResponseBodyScopes.
 const (
 	RedeemStaffAccessRequest200JSONResponseBodyScopesAccountSuspend  RedeemStaffAccessRequest200JSONResponseBodyScopes = "account:suspend"
+	RedeemStaffAccessRequest200JSONResponseBodyScopesApiKeyRotate    RedeemStaffAccessRequest200JSONResponseBodyScopes = "api-key:rotate"
 	RedeemStaffAccessRequest200JSONResponseBodyScopesCopySource      RedeemStaffAccessRequest200JSONResponseBodyScopes = "copy:source"
 	RedeemStaffAccessRequest200JSONResponseBodyScopesCopyTarget      RedeemStaffAccessRequest200JSONResponseBodyScopes = "copy:target"
 	RedeemStaffAccessRequest200JSONResponseBodyScopesOpsLease        RedeemStaffAccessRequest200JSONResponseBodyScopes = "ops:lease"
@@ -37562,6 +37635,8 @@ const (
 func (e RedeemStaffAccessRequest200JSONResponseBodyScopes) Valid() bool {
 	switch e {
 	case RedeemStaffAccessRequest200JSONResponseBodyScopesAccountSuspend:
+		return true
+	case RedeemStaffAccessRequest200JSONResponseBodyScopesApiKeyRotate:
 		return true
 	case RedeemStaffAccessRequest200JSONResponseBodyScopesCopySource:
 		return true
@@ -62319,6 +62394,18 @@ type CallStaffAccessFunctionJSONBody struct {
 	Input interface{} `json:"input,omitempty"`
 }
 
+// RotateStaffAccessApiKeyJSONBody defines parameters for RotateStaffAccessApiKey.
+type RotateStaffAccessApiKeyJSONBody struct {
+	Action   RotateStaffAccessApiKeyJSONBodyAction `json:"action"`
+	ApiKeyId string                                `json:"apiKeyId"`
+}
+
+// RotateStaffAccessApiKeyJSONBodyAction defines parameters for RotateStaffAccessApiKey.
+type RotateStaffAccessApiKeyJSONBodyAction string
+
+// RotateStaffAccessApiKey200JSONResponseBodyAction defines parameters for RotateStaffAccessApiKey.
+type RotateStaffAccessApiKey200JSONResponseBodyAction string
+
 // BanStaffAccessEmailDomainsJSONBody defines parameters for BanStaffAccessEmailDomains.
 type BanStaffAccessEmailDomainsJSONBody struct {
 	Domains []string `json:"domains"`
@@ -62471,6 +62558,10 @@ type SuspendStaffAccessAccount200JSONResponseBody_Outcomes_Item struct {
 
 // CreateStaffAccessRequestJSONBody defines parameters for CreateStaffAccessRequest.
 type CreateStaffAccessRequestJSONBody struct {
+	ApiKeyAction *struct {
+		Action   CreateStaffAccessRequestJSONBodyApiKeyActionAction `json:"action"`
+		ApiKeyId string                                             `json:"apiKeyId"`
+	} `json:"apiKeyAction,omitempty"`
 	BannedDomains           *[]string                                           `json:"bannedDomains,omitempty"`
 	CodeChallenge           string                                              `json:"codeChallenge"`
 	CodeChallengeMethod     CreateStaffAccessRequestJSONBodyCodeChallengeMethod `json:"codeChallengeMethod"`
@@ -62483,6 +62574,9 @@ type CreateStaffAccessRequestJSONBody struct {
 	Scopes                  []CreateStaffAccessRequestJSONBodyScopes            `json:"scopes"`
 	SubjectUserIds          *[]string                                           `json:"subjectUserIds,omitempty"`
 }
+
+// CreateStaffAccessRequestJSONBodyApiKeyActionAction defines parameters for CreateStaffAccessRequest.
+type CreateStaffAccessRequestJSONBodyApiKeyActionAction string
 
 // CreateStaffAccessRequestJSONBodyCodeChallengeMethod defines parameters for CreateStaffAccessRequest.
 type CreateStaffAccessRequestJSONBodyCodeChallengeMethod string
@@ -67514,6 +67608,9 @@ type PutApiSecretsByIdJSONRequestBody PutApiSecretsByIdJSONBody
 
 // CallStaffAccessFunctionJSONRequestBody defines body for CallStaffAccessFunction for application/json ContentType.
 type CallStaffAccessFunctionJSONRequestBody CallStaffAccessFunctionJSONBody
+
+// RotateStaffAccessApiKeyJSONRequestBody defines body for RotateStaffAccessApiKey for application/json ContentType.
+type RotateStaffAccessApiKeyJSONRequestBody RotateStaffAccessApiKeyJSONBody
 
 // BanStaffAccessEmailDomainsJSONRequestBody defines body for BanStaffAccessEmailDomains for application/json ContentType.
 type BanStaffAccessEmailDomainsJSONRequestBody BanStaffAccessEmailDomainsJSONBody
@@ -142549,6 +142646,11 @@ type ClientInterface interface {
 
 	CallStaffAccessFunction(ctx context.Context, functionName string, body CallStaffAccessFunctionJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
 
+	// RotateStaffAccessApiKeyWithBody request with any body
+	RotateStaffAccessApiKeyWithBody(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	RotateStaffAccessApiKey(ctx context.Context, body RotateStaffAccessApiKeyJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
+
 	// BanStaffAccessEmailDomainsWithBody request with any body
 	BanStaffAccessEmailDomainsWithBody(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
 
@@ -149326,6 +149428,30 @@ func (c *Client) CallStaffAccessFunctionWithBody(ctx context.Context, functionNa
 
 func (c *Client) CallStaffAccessFunction(ctx context.Context, functionName string, body CallStaffAccessFunctionJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
 	req, err := NewCallStaffAccessFunctionRequest(c.Server, functionName, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+func (c *Client) RotateStaffAccessApiKeyWithBody(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewRotateStaffAccessApiKeyRequestWithBody(c.Server, contentType, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+func (c *Client) RotateStaffAccessApiKey(ctx context.Context, body RotateStaffAccessApiKeyJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewRotateStaffAccessApiKeyRequest(c.Server, body)
 	if err != nil {
 		return nil, err
 	}
@@ -168091,6 +168217,46 @@ func NewCallStaffAccessFunctionRequestWithBody(server string, functionName strin
 	return req, nil
 }
 
+// NewRotateStaffAccessApiKeyRequest calls the generic RotateStaffAccessApiKey builder with application/json body
+func NewRotateStaffAccessApiKeyRequest(server string, body RotateStaffAccessApiKeyJSONRequestBody) (*http.Request, error) {
+	var bodyReader io.Reader
+	buf, err := json.Marshal(body)
+	if err != nil {
+		return nil, err
+	}
+	bodyReader = bytes.NewReader(buf)
+	return NewRotateStaffAccessApiKeyRequestWithBody(server, "application/json", bodyReader)
+}
+
+// NewRotateStaffAccessApiKeyRequestWithBody generates requests for RotateStaffAccessApiKey with any type of body
+func NewRotateStaffAccessApiKeyRequestWithBody(server string, contentType string, body io.Reader) (*http.Request, error) {
+	var err error
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/api/v1/staff-access/ops/api-key-rotations")
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest(http.MethodPost, queryURL.String(), body)
+	if err != nil {
+		return nil, err
+	}
+
+	req.Header.Add("Content-Type", contentType)
+
+	return req, nil
+}
+
 // NewBanStaffAccessEmailDomainsRequest calls the generic BanStaffAccessEmailDomains builder with application/json body
 func NewBanStaffAccessEmailDomainsRequest(server string, body BanStaffAccessEmailDomainsJSONRequestBody) (*http.Request, error) {
 	var bodyReader io.Reader
@@ -172955,6 +173121,11 @@ type ClientWithResponsesInterface interface {
 	CallStaffAccessFunctionWithBodyWithResponse(ctx context.Context, functionName string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*CallStaffAccessFunctionResponse, error)
 
 	CallStaffAccessFunctionWithResponse(ctx context.Context, functionName string, body CallStaffAccessFunctionJSONRequestBody, reqEditors ...RequestEditorFn) (*CallStaffAccessFunctionResponse, error)
+
+	// RotateStaffAccessApiKeyWithBodyWithResponse request with any body
+	RotateStaffAccessApiKeyWithBodyWithResponse(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*RotateStaffAccessApiKeyResponse, error)
+
+	RotateStaffAccessApiKeyWithResponse(ctx context.Context, body RotateStaffAccessApiKeyJSONRequestBody, reqEditors ...RequestEditorFn) (*RotateStaffAccessApiKeyResponse, error)
 
 	// BanStaffAccessEmailDomainsWithBodyWithResponse request with any body
 	BanStaffAccessEmailDomainsWithBodyWithResponse(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*BanStaffAccessEmailDomainsResponse, error)
@@ -201544,6 +201715,41 @@ func (r CallStaffAccessFunctionResponse) ContentType() string {
 	return ""
 }
 
+type RotateStaffAccessApiKeyResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	JSON200      *struct {
+		Action     RotateStaffAccessApiKey200JSONResponseBodyAction `json:"action"`
+		ApiKeyId   string                                           `json:"apiKeyId"`
+		ApiKeyName string                                           `json:"apiKeyName"`
+		Token      *string                                          `json:"token"`
+	}
+}
+
+// Status returns HTTPResponse.Status
+func (r RotateStaffAccessApiKeyResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r RotateStaffAccessApiKeyResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r RotateStaffAccessApiKeyResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
 type BanStaffAccessEmailDomainsResponse struct {
 	Body         []byte
 	HTTPResponse *http.Response
@@ -209834,6 +210040,23 @@ func (c *ClientWithResponses) CallStaffAccessFunctionWithResponse(ctx context.Co
 		return nil, err
 	}
 	return ParseCallStaffAccessFunctionResponse(rsp)
+}
+
+// RotateStaffAccessApiKeyWithBodyWithResponse request with arbitrary body returning *RotateStaffAccessApiKeyResponse
+func (c *ClientWithResponses) RotateStaffAccessApiKeyWithBodyWithResponse(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*RotateStaffAccessApiKeyResponse, error) {
+	rsp, err := c.RotateStaffAccessApiKeyWithBody(ctx, contentType, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseRotateStaffAccessApiKeyResponse(rsp)
+}
+
+func (c *ClientWithResponses) RotateStaffAccessApiKeyWithResponse(ctx context.Context, body RotateStaffAccessApiKeyJSONRequestBody, reqEditors ...RequestEditorFn) (*RotateStaffAccessApiKeyResponse, error) {
+	rsp, err := c.RotateStaffAccessApiKey(ctx, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseRotateStaffAccessApiKeyResponse(rsp)
 }
 
 // BanStaffAccessEmailDomainsWithBodyWithResponse request with arbitrary body returning *BanStaffAccessEmailDomainsResponse
@@ -242046,6 +242269,37 @@ func ParseCallStaffAccessFunctionResponse(rsp *http.Response) (*CallStaffAccessF
 			Name   string      `json:"name"`
 			Output interface{} `json:"output"`
 			Rows   int         `json:"rows"`
+		}
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseRotateStaffAccessApiKeyResponse parses an HTTP response from a RotateStaffAccessApiKeyWithResponse call
+func ParseRotateStaffAccessApiKeyResponse(rsp *http.Response) (*RotateStaffAccessApiKeyResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &RotateStaffAccessApiKeyResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest struct {
+			Action     RotateStaffAccessApiKey200JSONResponseBodyAction `json:"action"`
+			ApiKeyId   string                                           `json:"apiKeyId"`
+			ApiKeyName string                                           `json:"apiKeyName"`
+			Token      *string                                          `json:"token"`
 		}
 		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
 			return nil, err

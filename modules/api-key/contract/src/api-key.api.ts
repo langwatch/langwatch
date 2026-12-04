@@ -55,6 +55,7 @@ import type {
   CliKeySelection,
   CreateApiKeyInput,
   RevokeApiKeyInput,
+  RotateApiKeyInput,
   UpdateApiKeyInput,
 } from "./api-key.ts";
 import type {
@@ -219,6 +220,11 @@ export interface ApiKeyApi {
    */
   listForCaller(input: ApiKeyCredentialCheck): Promise<ApiKey[]>;
   revoke(input: RevokeApiKeyInput): Promise<ApiKey>;
+  /**
+   * A new secret for the same key, answered once; the old secret is refused at once. The caller
+   * rule of `revoke`, and a key LangWatch minted for itself is answered as not found.
+   */
+  rotate(input: RotateApiKeyInput): Promise<{ token: string; apiKey: ApiKey }>;
   ensureCallerIsOrgMember(input: ApiKeyMembershipInput): Promise<void>;
   assertSelectionWithinCeiling(input: ApiKeySelectionInput): Promise<void>;
   isOrgAdmin(input: ApiKeyMembershipInput): Promise<boolean>;

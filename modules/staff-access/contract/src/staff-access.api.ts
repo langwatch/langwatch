@@ -17,6 +17,8 @@ import type {
   StaffAccessSuspendBody,
   StaffAccessBanDomainAnswer,
   StaffAccessBanDomainBody,
+  StaffAccessApiKeyRotationAnswer,
+  StaffAccessApiKeyRotationBody,
   StaffAccessUsage,
 } from "./staff-access-rest.schemas.ts";
 import {
@@ -140,6 +142,14 @@ export interface StaffAccessApi {
   banEmailDomains(
     input: StaffAccessAgent & { body: StaffAccessBanDomainBody },
   ): Promise<StaffAccessBanDomainAnswer>;
+
+  /**
+   * Rotates or revokes exactly the one API key the bearer session's passkey signed (ADR-220),
+   * ending the session first: one approval runs one write. A rotation answers the new secret once.
+   */
+  rotateApiKey(
+    input: StaffAccessAgent & { body: StaffAccessApiKeyRotationBody },
+  ): Promise<StaffAccessApiKeyRotationAnswer>;
 
   /** Audits every session whose hour passed with no revoke, once each. */
   sweepExpiredSessions(input: { at: number }): Promise<{ audited: number }>;

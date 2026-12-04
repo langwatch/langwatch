@@ -115,11 +115,15 @@ type BannedDomainsPeer = Pick<
   "findBannedEmailDomains" | "findListedBannedEmailDomains" | "banEmailDomains"
 >;
 
+/** The customer keys an `api-key:rotate` session reads and changes (ADR-220). */
+export type CustomerKeysPeer = Pick<ApiKeyApi, "findById" | "rotate" | "revoke">;
+
 export function staffAccessWorld({
   repositories,
   publicBaseUrl = "https://app.langwatch.test",
   billing = createApiFixture<BillingApi>({}),
   bans = createApiFixture<BannedDomainsPeer>({}),
+  keys = createApiFixture<CustomerKeysPeer>({}),
   extraOrganizations = [],
 }: {
   repositories: StaffAccessRepositories;
@@ -128,6 +132,8 @@ export function staffAccessWorld({
   billing?: BillingApi;
   /** Organization's banned domains: the real module in the ban suite, unconfigured elsewhere. */
   bans?: BannedDomainsPeer;
+  /** Customer keys: the real api-key module in the rotation suite, unconfigured elsewhere. */
+  keys?: CustomerKeysPeer;
   /** More organizations beside ACME, Globex and Initech, for slug and name resolution. */
   extraOrganizations?: readonly { id: string; slug: string; name: string }[];
 }) {
@@ -342,6 +348,9 @@ export function staffAccessWorld({
 
   let keyCounter = 0;
   const apiKeys = createApiFixture<ApiKeyApi>({
+    findById: (input) => keys.findById(input),
+    rotate: (input) => keys.rotate(input),
+    revoke: (input) => keys.revoke(input),
     mintStaffAccessKey: async ({ organizationId, kind, expiresAt }) => {
       keyCounter += 1;
       const apiKeyId = `key_${randomUUID()}`;
@@ -612,6 +621,7 @@ export function requestBody({
   subjectUserIds,
   bannedDomains,
   leaseMinutes,
+  apiKeyAction,
 }: {
   scopes: StaffAccessScope[];
   organization?: string;
@@ -621,6 +631,7 @@ export function requestBody({
   subjectUserIds?: string[];
   bannedDomains?: string[];
   leaseMinutes?: number;
+  apiKeyAction?: { apiKeyId: string; action: "rotate" | "revoke" };
 }) {
   const metadataOnly =
     scopes.includes("org:metadata") &&
@@ -635,6 +646,7 @@ export function requestBody({
     ...(subjectUserIds ? { subjectUserIds } : {}),
     ...(bannedDomains ? { bannedDomains } : {}),
     ...(leaseMinutes === undefined ? {} : { leaseMinutes }),
+    ...(apiKeyAction ? { apiKeyAction } : {}),
     reason,
     codeChallenge: CHALLENGE,
     codeChallengeMethod: "S256" as const,

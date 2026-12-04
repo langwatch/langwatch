@@ -1,12 +1,16 @@
 from __future__ import annotations
 
 from collections.abc import Mapping
-from typing import Any, Literal, TypeVar, cast
+from typing import TYPE_CHECKING, Any, Literal, TypeVar, cast
 
 from attrs import define as _attrs_define
 
 from ..models.create_staff_access_request_body_scopes_item import CreateStaffAccessRequestBodyScopesItem
 from ..types import UNSET, Unset
+
+if TYPE_CHECKING:
+    from ..models.create_staff_access_request_body_api_key_action import CreateStaffAccessRequestBodyApiKeyAction
+
 
 T = TypeVar("T", bound="CreateStaffAccessRequestBody")
 
@@ -25,6 +29,7 @@ class CreateStaffAccessRequestBody:
         functions (list[str] | Unset):
         subject_user_ids (list[str] | Unset):
         banned_domains (list[str] | Unset):
+        api_key_action (CreateStaffAccessRequestBodyApiKeyAction | Unset):
         lease_minutes (int | Unset):
     """
 
@@ -38,6 +43,7 @@ class CreateStaffAccessRequestBody:
     functions: list[str] | Unset = UNSET
     subject_user_ids: list[str] | Unset = UNSET
     banned_domains: list[str] | Unset = UNSET
+    api_key_action: CreateStaffAccessRequestBodyApiKeyAction | Unset = UNSET
     lease_minutes: int | Unset = UNSET
 
     def to_dict(self) -> dict[str, Any]:
@@ -70,6 +76,10 @@ class CreateStaffAccessRequestBody:
         if not isinstance(self.banned_domains, Unset):
             banned_domains = self.banned_domains
 
+        api_key_action: dict[str, Any] | Unset = UNSET
+        if not isinstance(self.api_key_action, Unset):
+            api_key_action = self.api_key_action.to_dict()
+
         lease_minutes = self.lease_minutes
 
         field_dict: dict[str, Any] = {}
@@ -93,6 +103,8 @@ class CreateStaffAccessRequestBody:
             field_dict["subjectUserIds"] = subject_user_ids
         if banned_domains is not UNSET:
             field_dict["bannedDomains"] = banned_domains
+        if api_key_action is not UNSET:
+            field_dict["apiKeyAction"] = api_key_action
         if lease_minutes is not UNSET:
             field_dict["leaseMinutes"] = lease_minutes
 
@@ -100,6 +112,8 @@ class CreateStaffAccessRequestBody:
 
     @classmethod
     def from_dict(cls: type[T], src_dict: Mapping[str, Any]) -> T:
+        from ..models.create_staff_access_request_body_api_key_action import CreateStaffAccessRequestBodyApiKeyAction
+
         d = dict(src_dict)
         scopes = []
         _scopes = d.pop("scopes")
@@ -128,6 +142,13 @@ class CreateStaffAccessRequestBody:
 
         banned_domains = cast(list[str], d.pop("bannedDomains", UNSET))
 
+        _api_key_action = d.pop("apiKeyAction", UNSET)
+        api_key_action: CreateStaffAccessRequestBodyApiKeyAction | Unset
+        if isinstance(_api_key_action, Unset):
+            api_key_action = UNSET
+        else:
+            api_key_action = CreateStaffAccessRequestBodyApiKeyAction.from_dict(_api_key_action)
+
         lease_minutes = d.pop("leaseMinutes", UNSET)
 
         create_staff_access_request_body = cls(
@@ -141,6 +162,7 @@ class CreateStaffAccessRequestBody:
             functions=functions,
             subject_user_ids=subject_user_ids,
             banned_domains=banned_domains,
+            api_key_action=api_key_action,
             lease_minutes=lease_minutes,
         )
 

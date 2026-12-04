@@ -3,6 +3,7 @@ from enum import Enum
 
 class RedeemStaffAccessRequestResponse200ScopesItem(str, Enum):
     ACCOUNTSUSPEND = "account:suspend"
+    API_KEYROTATE = "api-key:rotate"
     COPYSOURCE = "copy:source"
     COPYTARGET = "copy:target"
     OPSLEASE = "ops:lease"

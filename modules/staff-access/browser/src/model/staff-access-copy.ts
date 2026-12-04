@@ -44,6 +44,10 @@ export const SCOPE_COPY: Readonly<Record<StaffAccessScopeName, ScopeCopy>> = {
     label: "Timed lease: suspend new accounts and ban sign-up domains",
     line: "For the length below, the agent may suspend accounts under two days old that are alone in their organizations and never paid, and ban sign-up domains no established account uses, up to 30 accounts and 12 domains an hour. It cannot undo either; lift or unban from Ops. Revoke it here at any time.",
   },
+  "api-key:rotate": {
+    label: "Rotate or revoke one API key",
+    line: "Rotates or revokes the one API key below, once. A rotation gives the key a new secret, which only the agent sees, and the old secret stops working at once. A revoke stops the key at once. Every other key is left alone.",
+  },
 };
 
 export const STATUS_LABEL: Readonly<Record<StaffAccessRequestStatus, string>> = {

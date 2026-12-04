@@ -32,6 +32,7 @@ import {
   type CliKeySelection,
   type ApiKeySelectionInput,
   type RevokeApiKeyInput,
+  type RotateApiKeyInput,
   type ApiKeyCallerReadInput,
   type CliKeyScopeSummary,
   type CliSessionKeyRevocation,
@@ -450,6 +451,9 @@ export class ApiKeyModule implements ApiKeyApi, ApiKeyProjectsDoorApi, ApiKeyOrg
   }
   async revoke(input: RevokeApiKeyInput): Promise<ApiKey> {
     return this.#service.revoke(input);
+  }
+  async rotate(input: RotateApiKeyInput): Promise<{ token: string; apiKey: ApiKey }> {
+    return this.#service.rotate(input);
   }
   async ensureCallerIsOrgMember(input: { userId: string; organizationId: string }): Promise<void> {
     return this.#service.ensureCallerIsOrgMember(input);

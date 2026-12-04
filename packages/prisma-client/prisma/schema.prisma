@@ -8420,6 +8420,10 @@ model StaffAccessRequest {
   bannedDomains        String[]  @default([])
   /// How long an `ops:lease` lasts from its redeem; the passkey signs it (ADR-219).
   leaseMinutes         Int?
+  /// The one key an `api-key:rotate` request names, its name then, and `rotate` or `revoke` (ADR-220).
+  rotationApiKeyId     String?
+  rotationApiKeyName   String?
+  rotationAction       String?
   reason               String
   codeChallenge        String
   machine              String

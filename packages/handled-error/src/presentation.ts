@@ -2735,6 +2735,24 @@ const presentations = {
     title: "That domain is not banned",
     describe: () => "Someone may have unbanned it already. Reload the list.",
   },
+  staff_api_key_action_mismatch: {
+    title: "This approval covers another key or action",
+    describe: () =>
+      "An approval to rotate or revoke an API key names exactly one key and one action, and this call names others.",
+  },
+  staff_api_key_not_found: {
+    title: "No such API key in this organization",
+    describe: () =>
+      "The key is unknown, belongs to another organization, or is one LangWatch minted for itself.",
+  },
+  staff_api_key_already_revoked: {
+    title: "This API key is already revoked",
+    describe: () => "A revoked key cannot be rotated or revoked again.",
+  },
+  staff_api_key_expired: {
+    title: "This API key has expired",
+    describe: () => "An expired key cannot be rotated. It can still be revoked.",
+  },
   staff_ban_domain_mismatch: {
     title: "This approval bans other domains",
     describe: () =>

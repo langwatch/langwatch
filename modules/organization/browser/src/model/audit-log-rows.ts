@@ -92,6 +92,8 @@ const NAMED_ACTIONS: Readonly<Record<string, string>> = {
   "staffAccess.orgCopy": "LangWatch staff started an organization setup copy",
   "staffAccess.orgCopyPlanned": "LangWatch staff planned an organization setup copy",
   "staffAccess.orgCopyStopped": "LangWatch staff organization setup copy stopped",
+  "staffAccess.apiKeyRotated": "LangWatch staff rotated an API key",
+  "staffAccess.apiKeyRevoked": "LangWatch staff revoked an API key",
   "admin/impersonate": "Started impersonating a member",
   "admin/impersonate.stop": "Stopped impersonating a member",
   "admin/impersonate.expired": "Impersonation ended",

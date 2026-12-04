@@ -21,6 +21,7 @@ import type {
   StaffAccessRequestRow,
 } from "../repositories/staff-access.repository.ts";
 import {
+  parseApiKeyRotation,
   awaitingApproval,
   isoText,
   later,
@@ -374,6 +375,7 @@ export class StaffAccessSessionService {
       })),
       bannedDomains: row.bannedDomains,
       leaseMinutes: row.leaseMinutes,
+      apiKeyAction: parseApiKeyRotation(row) ?? null,
       reason: row.reason,
       machine: row.machine,
       requestIp: row.requestIp,

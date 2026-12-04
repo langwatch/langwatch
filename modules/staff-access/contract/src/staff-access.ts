@@ -105,6 +105,10 @@ const staffAccessSessionViewSchemaDefinition = z.object({
   bannedDomains: z.array(z.string()),
   /** How long an `ops:lease` lasts from its redeem (ADR-219); null for every other request. */
   leaseMinutes: z.number().int().nullable(),
+  /** The one key an `api-key:rotate` request names and what happens to it (ADR-220). */
+  apiKeyAction: z
+    .object({ apiKeyId: z.string(), apiKeyName: z.string(), action: z.enum(["rotate", "revoke"]) })
+    .nullable(),
   reason: z.string(),
   machine: z.string(),
   requestIp: z.string().nullable(),

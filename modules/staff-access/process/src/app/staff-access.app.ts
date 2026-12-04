@@ -58,6 +58,8 @@ import {
   type StaffAccessRequestStatusAnswer,
   type StaffAccessServerConfig,
   type StaffAccessSuspendBody,
+  type StaffAccessApiKeyRotationAnswer,
+  type StaffAccessApiKeyRotationBody,
   type StaffAccessBanDomainAnswer,
   type StaffAccessBanDomainBody,
   type StaffAccessUsage,
@@ -68,6 +70,7 @@ import { UserApi } from "@langwatch/user-contract";
 
 import type { StaffAccessRepositories } from "../repositories/staff-access.repositories.ts";
 import { StaffAccessActivityFunctionReadsService } from "../services/staff-access-activity-function-reads.service.ts";
+import { StaffAccessApiKeyRotateService } from "../services/staff-access-api-key-rotate.service.ts";
 import { StaffAccessAvailabilityService } from "../services/staff-access-availability.service.ts";
 import { StaffAccessBanDomainService } from "../services/staff-access-ban-domain.service.ts";
 import { StaffAccessBillingFunctionReadsService } from "../services/staff-access-billing-function-reads.service.ts";
@@ -171,6 +174,7 @@ export class StaffAccessModule implements StaffAccessApiContract {
   readonly #copies: StaffAccessCopyService;
   readonly #suspensions: StaffAccessSuspendService;
   readonly #bans: StaffAccessBanDomainService;
+  readonly #rotations: StaffAccessApiKeyRotateService;
   readonly #auth: Pick<AuthApi, "hasPasskey">;
   /** The `staff_access` door the REST runtime opens for this module's routes. */
   readonly staffAccessDoor: RestIdentity;
@@ -211,6 +215,15 @@ export class StaffAccessModule implements StaffAccessApiContract {
       facts: this.#facts,
       now,
     });
+    this.#rotations = StaffAccessApiKeyRotateService.create({
+      requests: repositories.requests,
+      events: repositories.events,
+      sessions: this.#sessions,
+      apiKeys: dependencies.apiKeys,
+      auditLog: dependencies.auditLog,
+      refusals,
+      now,
+    });
     this.#requests = StaffAccessRequestService.create({
       requests: repositories.requests,
       requesters: this.#requesters,
@@ -224,6 +237,7 @@ export class StaffAccessModule implements StaffAccessApiContract {
       notices,
       facts: this.#facts,
       sessions: this.#sessions,
+      rotations: this.#rotations,
       publicBaseUrl: config.publicBaseUrl ?? null,
       now,
     });
@@ -570,6 +584,12 @@ export class StaffAccessModule implements StaffAccessApiContract {
     input: StaffAccessAgent & { body: StaffAccessBanDomainBody },
   ): Promise<StaffAccessBanDomainAnswer> {
     return this.#bans.banEmailDomains(input);
+  }
+
+  rotateApiKey(
+    input: StaffAccessAgent & { body: StaffAccessApiKeyRotationBody },
+  ): Promise<StaffAccessApiKeyRotationAnswer> {
+    return this.#rotations.rotateApiKey(input);
   }
 
   sweepExpiredSessions({ at }: { at: number }): Promise<{ audited: number }> {

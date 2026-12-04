@@ -375,6 +375,62 @@ export class StaffBanDomainMismatchError extends HandledError {
   }
 }
 
+/** An api-key approval's ops token names another key or action than its passkey signed. */
+export class StaffApiKeyActionMismatchError extends HandledError {
+  declare readonly code: "staff_api_key_action_mismatch";
+
+  constructor() {
+    super(
+      "staff_api_key_action_mismatch",
+      "This approval covers another key or action. Request a new approval naming these.",
+      { httpStatus: 403, fault: "customer", ...remediation("staff_api_key_action_mismatch") },
+    );
+    this.name = "StaffApiKeyActionMismatchError";
+  }
+}
+
+/** An api-key request names a key the organization has not, or one LangWatch minted itself. */
+export class StaffApiKeyNotFoundError extends HandledError {
+  declare readonly code: "staff_api_key_not_found";
+
+  constructor() {
+    super("staff_api_key_not_found", "This organization has no such API key.", {
+      httpStatus: 404,
+      fault: "customer",
+      ...remediation("staff_api_key_not_found"),
+    });
+    this.name = "StaffApiKeyNotFoundError";
+  }
+}
+
+/** An api-key request names a key already revoked: no approval is spent on it. */
+export class StaffApiKeyAlreadyRevokedError extends HandledError {
+  declare readonly code: "staff_api_key_already_revoked";
+
+  constructor() {
+    super("staff_api_key_already_revoked", "This API key is already revoked.", {
+      httpStatus: 409,
+      fault: "customer",
+      ...remediation("staff_api_key_already_revoked"),
+    });
+    this.name = "StaffApiKeyAlreadyRevokedError";
+  }
+}
+
+/** A rotate request names an expired key, which rotation refuses; revoking it is allowed. */
+export class StaffApiKeyExpiredError extends HandledError {
+  declare readonly code: "staff_api_key_expired";
+
+  constructor() {
+    super("staff_api_key_expired", "This API key has expired and cannot be rotated.", {
+      httpStatus: 409,
+      fault: "customer",
+      ...remediation("staff_api_key_expired"),
+    });
+    this.name = "StaffApiKeyExpiredError";
+  }
+}
+
 /** A suspend approval's ops token names another person than the one its passkey signed. */
 export class StaffSuspendSubjectMismatchError extends HandledError {
   declare readonly code: "staff_suspend_subject_mismatch";

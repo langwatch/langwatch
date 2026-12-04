@@ -63,6 +63,7 @@ export class TestApiKeyService implements ApiKeyApi {
   resolveOrganizationToken = unsupported<ApiKeyApi["resolveOrganizationToken"]>();
   resolveVisibleProjects = unsupported<ApiKeyApi["resolveVisibleProjects"]>();
   revoke = unsupported<ApiKeyApi["revoke"]>();
+  rotate = unsupported<ApiKeyApi["rotate"]>();
   revokeCliLoginKeyForLogout = unsupported<ApiKeyApi["revokeCliLoginKeyForLogout"]>();
   revokeCliSessionKey = unsupported<ApiKeyApi["revokeCliSessionKey"]>();
   revokeCliLoginKeysForDevice = unsupported<ApiKeyApi["revokeCliLoginKeysForDevice"]>();

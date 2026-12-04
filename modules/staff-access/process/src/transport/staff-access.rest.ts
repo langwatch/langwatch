@@ -30,6 +30,8 @@ import {
   staffAccessSuspendAnswerSchema,
   staffAccessSuspendBodySchema,
   staffAccessUsageSchema,
+  staffAccessApiKeyRotationAnswerSchema,
+  staffAccessApiKeyRotationBodySchema,
   staffAccessBanDomainAnswerSchema,
   staffAccessBanDomainBodySchema,
 } from "@langwatch/staff-access-contract";
@@ -168,4 +170,14 @@ export const staffAccessRest = defineRestRouter(StaffAccessApi)
   .withPermission("opsBanDomain:create", OPS_PLATFORM)
   .withOutput(staffAccessBanDomainAnswerSchema)
   .handle(({ app, session, input }) => app.banEmailDomains({ session, body: input }))
+
+  .post("/api/staff-access/ops/api-key-rotations", "rotateStaffAccessApiKey")
+  .keepsRecords()
+  .withoutAudit(
+    "the trail row is written before it runs, and the write records its own customer audit row",
+  )
+  .withInput(staffAccessApiKeyRotationBodySchema)
+  .withPermission("opsApiKeyRotate:create", OPS_PLATFORM)
+  .withOutput(staffAccessApiKeyRotationAnswerSchema)
+  .handle(({ app, session, input }) => app.rotateApiKey({ session, body: input }))
   .build();

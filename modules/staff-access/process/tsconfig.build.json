@@ -165,6 +165,12 @@
       "path": "../../automation/contract/tsconfig.build.json"
     },
     {
+      "path": "../../authz/process/tsconfig.build.json"
+    },
+    {
+      "path": "../../api-key/process/tsconfig.build.json"
+    },
+    {
       "path": "../../account-suspension/process/tsconfig.build.json"
     }
   ]

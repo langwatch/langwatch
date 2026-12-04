@@ -28,6 +28,11 @@ const fields = {
   }[],
   bannedDomains: [] as string[],
   leaseMinutes: null as number | null,
+  apiKeyRotation: null as {
+    apiKeyId: string;
+    apiKeyName: string;
+    action: "rotate" | "revoke";
+  } | null,
   reason: "fix the evaluator",
   machine: "laptop",
   requestIp: "203.0.113.7",
@@ -63,6 +68,31 @@ describe("approvalChallengeOf", () => {
       expect(approvalChallengeOf({ ...ban, bannedDomains })).not.toBe(signed);
     }
     expect(approvalChallengeOf({ ...fields, bannedDomains: [] })).toBe(approvalChallengeOf(fields));
+  });
+
+  /** @scenario "The passkey signs the key and the action" */
+  it("signs the key's id, its name and the action, and leaves other hashes unchanged", () => {
+    const rotation = {
+      ...fields,
+      scopes: ["api-key:rotate"],
+      functions: [],
+      apiKeyRotation: {
+        apiKeyId: "key_mirror",
+        apiKeyName: "Mirror egress",
+        action: "rotate" as const,
+      },
+    };
+    const signed = approvalChallengeOf(rotation);
+    for (const apiKeyRotation of [
+      { ...rotation.apiKeyRotation, apiKeyId: "key_other" },
+      { ...rotation.apiKeyRotation, apiKeyName: "Another name" },
+      { ...rotation.apiKeyRotation, action: "revoke" as const },
+    ]) {
+      expect(approvalChallengeOf({ ...rotation, apiKeyRotation })).not.toBe(signed);
+    }
+    expect(approvalChallengeOf({ ...fields, apiKeyRotation: null })).toBe(
+      approvalChallengeOf(fields),
+    );
   });
 
   /** @scenario "The passkey signs every person to suspend" */
@@ -168,6 +198,12 @@ describe("typedNameRequired", () => {
     expect(typedNameRequired({ scopes: ["org:support"], spendApproved: false })).toBe(true);
     expect(typedNameRequired({ scopes: ["org:support"], spendApproved: true })).toBe(true);
     expect(typedNameRequired({ scopes: ["org:metadata"], spendApproved: false })).toBe(false);
+  });
+
+  /** @scenario "Approving a key rotation needs the organization's name typed" */
+  it("asks the organization's name for a key rotation, with or without spend", () => {
+    expect(typedNameRequired({ scopes: ["api-key:rotate"], spendApproved: false })).toBe(true);
+    expect(typedNameRequired({ scopes: ["api-key:rotate"], spendApproved: true })).toBe(true);
   });
 });
 

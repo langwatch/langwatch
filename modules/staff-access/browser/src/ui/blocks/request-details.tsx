@@ -53,6 +53,7 @@ export function RequestDetails({
     | "subjects"
     | "bannedDomains"
     | "leaseMinutes"
+    | "apiKeyAction"
   >;
   /** The countdown while pending, or the request's outcome once decided. */
   expiry: ReactNode;
@@ -110,6 +111,23 @@ export function RequestDetails({
               >
                 The agent can ban these once, then the approval ends. It cannot ban any other domain
                 with this approval, and cannot unban.
+              </Text>
+            </VStack>
+          </Fact>
+        )}
+        {view.apiKeyAction !== null && (
+          <Fact label={view.apiKeyAction.action === "rotate" ? "Key to rotate" : "Key to revoke"}>
+            <VStack align="stretch" gap={1}>
+              <HStack gap={2} wrap="wrap">
+                <Text fontWeight="semibold" data-testid="staff-access-api-key-name">
+                  {view.apiKeyAction.apiKeyName}
+                </Text>
+                <InlineCode variant="neutral">{view.apiKeyAction.apiKeyId}</InlineCode>
+              </HStack>
+              <Text textStyle="bodySm" color="fg.muted" data-testid="staff-access-api-key-effect">
+                {view.apiKeyAction.action === "rotate"
+                  ? "The key gets a new secret and the old secret stops working at once. Whatever uses this key needs the new secret."
+                  : "The key stops working at once."}
               </Text>
             </VStack>
           </Fact>

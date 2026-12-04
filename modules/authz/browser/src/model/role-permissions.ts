@@ -141,6 +141,11 @@ const RESOURCE_COPY = {
     blurb: "Banning sign-up email domains, by an approved staff agent.",
     area: "Platform operations",
   },
+  opsApiKeyRotate: {
+    label: "API key rotation",
+    blurb: "Rotating or revoking one API key, by an approved staff agent.",
+    area: "Platform operations",
+  },
   auditLog: {
     label: "Audit log",
     blurb: "The record of what was done, and by whom.",
