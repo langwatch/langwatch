@@ -12,15 +12,16 @@ export const ATTRIBUTION_FIELDS = [
   "utmTerm",
   "utmContent",
   "referrer",
+  "websiteDistinctId",
 ] as const;
 
 export type AttributionField = (typeof ATTRIBUTION_FIELDS)[number];
 export type Attribution = Record<AttributionField, string | null>;
 
 /**
- * Maps URL search param -> internal Attribution field. `referrer` is
- * intentionally absent because it comes from `document.referrer`, not the
- * query string.
+ * Maps URL search param -> internal Attribution field. langwatch.ai adds `lw_*` to its app
+ * links: its first-touch referrer (wins over `document.referrer`, the site itself) and the
+ * visitor's PostHog distinct id, so the server can join the sign-up to that visit.
  */
 export const URL_PARAM_TO_FIELD = {
   ref: "leadSource",
@@ -29,6 +30,8 @@ export const URL_PARAM_TO_FIELD = {
   utm_campaign: "utmCampaign",
   utm_term: "utmTerm",
   utm_content: "utmContent",
+  lw_referrer: "referrer",
+  lw_did: "websiteDistinctId",
 } as const satisfies Record<string, AttributionField>;
 
 /**
@@ -43,6 +46,7 @@ export const ATTRIBUTION_FIELD_TO_PROPERTY = {
   utmTerm: "utm_term",
   utmContent: "utm_content",
   referrer: "referrer",
+  websiteDistinctId: "website_distinct_id",
 } as const satisfies Record<AttributionField, string>;
 
 export type AttributionProperty = (typeof ATTRIBUTION_FIELD_TO_PROPERTY)[AttributionField];
