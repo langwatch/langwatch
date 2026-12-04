@@ -55,6 +55,20 @@ Feature: LangWatchQL never answers across a tenant or an instance
     And the executor is never called
 
   @unit
+  Scenario: A gate read that a retry can clear is refused as passing
+    Given a read the gate needs meets a refused or dropped connection, Redis's closed connection, a database connection failure, a proxy's 502 or 503, a timeout, or a server that does not answer
+    When it runs a LangWatchQL query
+    Then it is refused lwql_unavailable marked retryable
+    And the message is the refusal's own from below, or says the gate could not check right now
+
+  @unit
+  Scenario: A gate read that fails for a lasting reason is not refused as passing
+    Given a read the gate needs fails because a private route variable is missing, a refusal from below lasts, or for a reason the gate does not recognise
+    When it runs a LangWatchQL query
+    Then it is refused lwql_unavailable not marked retryable
+    And a refusal from below keeps its own message
+
+  @unit
   Scenario: An organisation recorded private whose route is missing is refused, never shared
     Given an organisation recorded as keeping its data on its own ClickHouse
     And this process has no route variable for it, so the router resolves the shared server
@@ -340,6 +354,15 @@ Feature: LangWatchQL never answers across a tenant or an instance
     Then the next reconcile, within 5 minutes 30 seconds, writes A's conflict marker again and A's runs are refused again
     When the row is deleted and then the clear task runs
     Then A's runs answer, and still answer after the next reconcile
+
+  # The key-map check raises one error for a missing row and a conflicting one, so the run
+  # cannot tell them apart; the push marks a conflict on its next write, at most 5 minutes on.
+  @unit
+  Scenario: A conflict the push has not marked yet reads as passing until it is marked
+    Given a pushed organisation whose key map holds a conflicting row no push has marked yet
+    When a run executes for it
+    Then it is refused lwql_unavailable marked retryable, as a missing row is
+    And once the push marks the conflict, the run is refused before any SQL, not marked retryable
 
   @unit
   Scenario: A conflict marker that cannot be read refuses the run before any SQL
