@@ -19,6 +19,8 @@ describe("openBoardIdAt", () => {
   it.each([
     "/dashboards",
     "/dashboards/templates",
+    "/dashboards/new",
+    "/shop/dashboards/new",
     "/dashboards/curated/release",
     "/shop/dashboards",
     "/shop/dashboards/templates",

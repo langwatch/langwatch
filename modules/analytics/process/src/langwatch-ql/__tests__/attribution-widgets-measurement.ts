@@ -9,6 +9,7 @@ import { lwqlLogComment } from "../../rules/langwatch-ql-tenant-capability.rules
 import { LangWatchQLFlooredReadService } from "../../services/langwatch-ql-floored-read.service.ts";
 import { PARAMETERS, type TenantSeed, VIEWS } from "./attribution-widgets-seed.ts";
 import { type LangWatchQLClickHouseHarness, selectRows } from "./lwql-clickhouse-harness.ts";
+import { COST_COUNTED_ONCE } from "./stock-cost-counted-once.ts";
 
 const flooredRead = LangWatchQLFlooredReadService.create();
 
@@ -29,7 +30,12 @@ function fixture(name: string): readonly StockQuery[] {
   );
 }
 
-const QUERY_LABELS = ["att-change/change", "att-change/units", "att-table/passRates"] as const;
+const QUERY_LABELS = [
+  "att-change/change",
+  "att-change/units",
+  "att-table/passRates",
+  ...COST_COUNTED_ONCE,
+] as const;
 export type QueryLabel = (typeof QUERY_LABELS)[number];
 
 /** Main's SQL for the three, frozen as the catalogue held it before the fix. */

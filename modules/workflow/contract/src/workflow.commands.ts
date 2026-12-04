@@ -151,3 +151,14 @@ export const executeWorkflowComponentInputSchema: ExecuteWorkflowComponentInputS
   executeWorkflowComponentInputSchemaDefinition;
 
 export type ExecuteWorkflowComponentInput = z.infer<typeof executeWorkflowComponentInputSchema>;
+
+/** Suspension (ADR-209): the projects whose per-project workflow runners stop or resume. */
+const workflowProjectRunnersInputSchemaDefinition = z
+  .object({ projectIds: z.array(z.string().min(1)).readonly() })
+  .strict();
+export interface WorkflowProjectRunnersInputSchema extends Named<
+  typeof workflowProjectRunnersInputSchemaDefinition
+> {}
+export const workflowProjectRunnersInputSchema: WorkflowProjectRunnersInputSchema =
+  workflowProjectRunnersInputSchemaDefinition;
+export type WorkflowProjectRunnersInput = z.infer<typeof workflowProjectRunnersInputSchema>;

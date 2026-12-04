@@ -64,7 +64,9 @@ async function mount() {
   const app = await GatewayModule.create({
     channels: MemoryGatewayChannels.create(),
     dependencies: {
-      authz: createApiFixture<AuthzApi>({}),
+      authz: createApiFixture<AuthzApi>({
+        getStanding: async () => ({ person: true, organization: true }),
+      }),
       projects: createApiFixture<ProjectApi>({
         findOrganizationId: async () => ORG_ID,
         listTraceDestinations: async () => [],
@@ -98,6 +100,8 @@ async function mount() {
       publicUrl: void 0,
       isSaas: false,
       allowLoopbackVoiceProviders: false,
+      blockLocalHttpCalls: false,
+      allowedProxyHosts: [],
     },
     resources: new ResourceScope(),
     secrets: testSecrets,

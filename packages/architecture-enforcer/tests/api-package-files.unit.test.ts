@@ -26,6 +26,7 @@ const TARGET_FILES = new Set([
   "output-issue-path.ts",
   "ports.ts",
   "schema.ts",
+  "sse-keepalive.ts",
   "websocket.ts",
   // Raw HTTP and raw socket doors (record section 8).
   "raw-http.ts",
@@ -81,6 +82,7 @@ const TARGET_FILES = new Set([
   "rest/response-kind.ts",
   "rest/runtime.ts",
   "rest/security.ts",
+  "rest/staff-access.ts",
   "rest/repositories/prisma/prisma.idempotency-receipt.ts",
   "trpc/index.ts",
   "trpc/audit.ts",

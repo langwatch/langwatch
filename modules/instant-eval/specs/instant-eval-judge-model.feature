@@ -264,6 +264,13 @@ Feature: Instant Evals answers an LLM-as-a-judge evaluator as its model
       When the result is mapped
       Then the result's cost is that price in USD
 
+    @unit @regression
+    Scenario: A judge call billed before it skipped keeps that price as the evaluation's cost
+      Given a routed judge call whose first leg was paid and whose next leg failed
+      When the result is mapped
+      Then the result is an error or a skip that still carries the billed price in USD
+      And the evaluation and the guardrail check each write a cost row with that price
+
     @unit
     Scenario: A judge call that used no tokens records nothing
       Given a judge call the classifier skipped

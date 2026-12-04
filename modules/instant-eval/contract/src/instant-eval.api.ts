@@ -3,11 +3,13 @@ import type {
   InstantEvalClassifierLimits,
   InstantEvalJudgement,
   InstantEvalQuestion,
+  InstantEvalVerdict,
 } from "@langwatch/instant-eval-judge-contract";
 import { moduleApi } from "@langwatch/module";
 import type { Instant } from "@langwatch/time";
 
 import type {
+  InstantEvalJudgeModel,
   InstantEvalQueryJudging,
   InstantEvalQueryJudgingInput,
 } from "./instant-eval-judging.ts";
@@ -19,6 +21,7 @@ import type {
   InstantEvalRunWire,
   InstantEvalSampleWire,
   InstantEvalShorthandInput,
+  InstantEvalTraceResultWire,
 } from "./instant-eval.schemas.ts";
 
 /**
@@ -93,6 +96,51 @@ export interface InstantEvalUsageCount {
   readonly runs: number;
   readonly judgments: number;
   readonly firstRunAt?: number;
+  /**
+   * Results judged, one per question per judged text, in `eval_results` (a recall adds no row), for
+   * the organizations with `release_instant_eval_results` on; absent when none has it (ADR-189).
+   */
+  readonly judgedResults?: number;
+}
+
+/**
+ * One monitor's Instant Evals judgment of one trace, as it is recalled and kept (ADR-189 section
+ * 5). The mapped texts are hashed into the key and never stored.
+ */
+export interface InstantEvalMonitorJudgment {
+  readonly projectId: string;
+  readonly monitorId: string;
+  readonly traceId: string;
+  /** The trace's start, epoch milliseconds: the row's partition and retention anchor. */
+  readonly occurredAt: number;
+  readonly question: InstantEvalQuestion;
+  readonly inputs: Readonly<{ input?: string; output?: string; contexts?: readonly string[] }>;
+  readonly judgeModel: InstantEvalJudgeModel;
+}
+
+/** What the judge answered a monitor's judgment, as it is kept. */
+export type InstantEvalMonitorJudgementAnswer = Pick<
+  InstantEvalJudgement,
+  "verdicts" | "skippedReason"
+>;
+
+/**
+ * One project's Instant Eval runs created on one UTC day, for staff investigation reads
+ * (ADR-202): counts, codes and USD only. `day` and `lastRunAt` are epoch milliseconds.
+ */
+export interface InstantEvalDailyRunCount {
+  readonly projectId: string;
+  readonly day: number;
+  readonly runs: number;
+  /** Rows the runs judged. */
+  readonly judgedRows: number;
+  /** The most rows one run of the day set out to judge. */
+  readonly largestRun: number;
+  readonly failedRuns: number;
+  /** Failed runs by the code of the failure that ended them. */
+  readonly failedByCode: readonly { readonly code: string; readonly count: number }[];
+  readonly priceUsd: number;
+  readonly lastRunAt: number;
 }
 
 export interface InstantEvalApi {
@@ -192,9 +240,9 @@ export interface InstantEvalApi {
   }): Promise<InstantEvalJudgement>;
 
   /**
-   * One synchronous query's judged columns, their texts in place (Alex, 2026-10-06, "Judge
-   * cycle"): holds the query token budget's price, judges, records the spend once, then drops
-   * the hold. Refuses an exhausted budget or an oversized query before anything is judged.
+   * One synchronous query's judged columns, texts in place: holds its price (the token budget at
+   * the hold rate, or a routed query's cost ceiling at the markup, ADR-190 d13), judges, records
+   * the spend once, then drops the hold. Refuses an exhausted budget or oversized query first.
    */
   judgeQuery(input: InstantEvalQueryJudgingInput): Promise<InstantEvalQueryJudging>;
 
@@ -221,11 +269,52 @@ export interface InstantEvalApi {
     occurredAt: Instant;
   }): Promise<void>;
 
-  /** The usage report's figures (ADR-156, section 10). */
+  /**
+   * A trace's kept results for its drawer (ADR-189 section 3): per span, question and judged
+   * column the latest judged verdict, else a failed or skipped one; never a monitor's, which shows
+   * from evaluation_runs. Empty without reading where `release_instant_eval_results` is off.
+   */
+  findResultsByTrace(input: {
+    projectId: string;
+    traceId: string;
+    /** The trace's time window, epoch milliseconds: what prunes the partitions. */
+    occurredFrom: number;
+    occurredUntil: number;
+  }): Promise<InstantEvalTraceResultWire[]>;
+
+  /**
+   * The usage report's figures (ADR-156, section 10), with the judge-call count read from
+   * `eval_results` (ADR-189).
+   */
   countUsage(input: {
     projectIds: readonly string[];
     since?: number;
   }): Promise<InstantEvalUsageCount>;
+
+  /**
+   * A monitor's kept verdict for this trace, question, judge model and mapped texts (ADR-189
+   * section 5), filed under the question asked: at most one. Empty on a miss, and without
+   * reading where `release_instant_eval_results` is off.
+   */
+  findMonitorJudgments(input: InstantEvalMonitorJudgment): Promise<InstantEvalVerdict[]>;
+
+  /**
+   * Keeps what the judge answered a monitor, as `Source = monitor` and its id (ADR-189 section 5);
+   * writes nothing where `release_instant_eval_results` is off.
+   */
+  keepMonitorJudgment(
+    input: InstantEvalMonitorJudgment & { judgement: InstantEvalMonitorJudgementAnswer },
+  ): Promise<void>;
+
+  /**
+   * Runs created in `[since, until)` per project and UTC day; epoch milliseconds.
+   * The projects are one organization's, read as one set.
+   */
+  findDailyRunCounts(input: {
+    projectIds: readonly string[];
+    since: number;
+    until: number;
+  }): Promise<InstantEvalDailyRunCount[]>;
 }
 
 export const InstantEvalApi = moduleApi<InstantEvalApi>()("instant-eval");

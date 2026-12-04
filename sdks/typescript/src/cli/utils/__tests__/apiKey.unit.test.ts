@@ -28,6 +28,7 @@ vi.mock("dotenv", () => ({ config: vi.fn() }));
 // only needs to not do file or network I/O.
 vi.mock("../identityNotice", () => ({
   maybePrintIdentityNotice: vi.fn(async () => undefined),
+  apiKeyProjectName: vi.fn(async () => undefined),
 }));
 
 // Stored-state boundary: what ~/.langwatch/config.json holds per test.

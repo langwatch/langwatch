@@ -264,6 +264,16 @@ export interface UserAccountInfoSchema extends Named<typeof userAccountInfoSchem
 export const userAccountInfoSchema: UserAccountInfoSchema = userAccountInfoSchemaDefinition;
 export type UserAccountInfo = z.infer<typeof userAccountInfoSchema>;
 
+const userAccountOnDomainSchemaDefinition = z
+  .object({ id: z.string().min(1), createdAt: z.date() })
+  .strict();
+export interface UserAccountOnDomainSchema extends Named<
+  typeof userAccountOnDomainSchemaDefinition
+> {}
+export const userAccountOnDomainSchema: UserAccountOnDomainSchema =
+  userAccountOnDomainSchemaDefinition;
+export type UserAccountOnDomain = z.infer<typeof userAccountOnDomainSchema>;
+
 const userSsoStatusSchemaDefinition = z.object({ pendingSsoSetup: z.boolean() }).strict();
 export interface UserSsoStatusSchema extends Named<typeof userSsoStatusSchemaDefinition> {}
 export const userSsoStatusSchema: UserSsoStatusSchema = userSsoStatusSchemaDefinition;
@@ -286,7 +296,7 @@ export type UserTourPreference = z.infer<typeof userTourPreferenceSchema>;
  * The topics a person can turn browser notifications on or off for. Each
  * feature that notifies names its own topic, so one choice never silences another.
  */
-export const userNotificationTopicSchema = z.enum(["langy"]);
+export const userNotificationTopicSchema = z.enum(["langy", "staff-access"]);
 export type UserNotificationTopic = z.infer<typeof userNotificationTopicSchema>;
 
 /** What a person answered about one topic's notifications. */
@@ -306,6 +316,24 @@ export interface UserNotificationPreferenceSchema extends Named<
 export const userNotificationPreferenceSchema: UserNotificationPreferenceSchema =
   userNotificationPreferenceSchemaDefinition;
 export type UserNotificationPreference = z.infer<typeof userNotificationPreferenceSchema>;
+
+/**
+ * A choice as it was saved. Features share one push subscription per browser, so the page drops
+ * it only when no topic is left on.
+ */
+const userNotificationPreferenceSavedSchemaDefinition = z
+  .object({
+    ...userNotificationPreferenceSchemaDefinition.shape,
+    choice: userNotificationChoiceSchema,
+    isAnyTopicEnabled: z.boolean(),
+  })
+  .strict();
+export interface UserNotificationPreferenceSavedSchema extends Named<
+  typeof userNotificationPreferenceSavedSchemaDefinition
+> {}
+export const userNotificationPreferenceSavedSchema: UserNotificationPreferenceSavedSchema =
+  userNotificationPreferenceSavedSchemaDefinition;
+export type UserNotificationPreferenceSaved = z.infer<typeof userNotificationPreferenceSavedSchema>;
 
 const userNotificationTopicInputSchemaDefinition = z
   .object({ id: z.string().min(1), topic: userNotificationTopicSchema })

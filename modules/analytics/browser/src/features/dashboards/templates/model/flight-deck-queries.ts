@@ -4,21 +4,30 @@
  * page period only through the reserved parameters (ADR-130).
  */
 
-import { bucketOf, inPeriod, inPeriodAndPrevious, START } from "./lwql-period.ts";
+import {
+  bucketOf,
+  firstRowOfEachTrace,
+  IN_PERIOD_AND_PREVIOUS_FIRST_ROWS,
+  IN_PERIOD_FIRST_ROWS,
+  inPeriod,
+  START,
+} from "./lwql-period.ts";
 import { costByModelSql } from "./model-cost-queries.ts";
 
 /** Cost reads `TotalCost` of each trace, so the completeness report counts the unpriced ones. */
 export const PERIOD_COMPARISON_SQL = `SELECT
-  uniqExactIf(TraceId, OccurredAt >= ${START}) AS requests,
-  uniqExactIf(TraceId, OccurredAt < ${START}) AS requests_prev,
-  uniqExactIf(TraceId, OccurredAt >= ${START} AND HasError) AS errors,
-  uniqExactIf(TraceId, OccurredAt < ${START} AND HasError) AS errors_prev,
-  quantileExactIf(0.95)(TotalDurationMs, OccurredAt >= ${START}) AS p95_ms,
-  quantileExactIf(0.95)(TotalDurationMs, OccurredAt < ${START}) AS p95_ms_prev,
-  sumIf(TotalCost, OccurredAt >= ${START}) AS cost,
-  sumIf(TotalCost, OccurredAt < ${START}) AS cost_prev
-FROM trace_metrics
-WHERE ${inPeriodAndPrevious("OccurredAt")}`;
+  countIf(at >= ${START}) AS requests,
+  countIf(at < ${START}) AS requests_prev,
+  countIf(at >= ${START} AND trace_error) AS errors,
+  countIf(at < ${START} AND trace_error) AS errors_prev,
+  quantileExactIf(0.95)(trace_ms, at >= ${START}) AS p95_ms,
+  quantileExactIf(0.95)(trace_ms, at < ${START}) AS p95_ms_prev,
+  sumIf(trace_cost, at >= ${START}) AS cost,
+  sumIf(trace_cost, at < ${START}) AS cost_prev
+FROM (${firstRowOfEachTrace({
+  columns: { trace_error: "HasError", trace_ms: "TotalDurationMs", trace_cost: "TotalCost" },
+  ...IN_PERIOD_AND_PREVIOUS_FIRST_ROWS,
+})})`;
 
 export const THROUGHPUT_SQL = `SELECT ${bucketOf("OccurredAt")} AS bucket,
   uniqExact(TraceId) AS throughput,
@@ -30,13 +39,20 @@ GROUP BY bucket
 ORDER BY bucket`;
 
 export const COST_SUMMARY_SQL = `SELECT
-  uniqExact(TraceId) AS traces,
-  sum(TotalCost) AS cost,
-  countIf(NOT HasError) AS error_free,
-  sum(PromptTokens) AS tokens_in,
-  sum(CompletionTokens) AS tokens_out
-FROM trace_metrics
-WHERE ${inPeriod("OccurredAt")}`;
+  count() AS traces,
+  sum(trace_cost) AS cost,
+  countIf(NOT trace_error) AS error_free,
+  sum(prompt_tokens) AS tokens_in,
+  sum(completion_tokens) AS tokens_out
+FROM (${firstRowOfEachTrace({
+  columns: {
+    trace_cost: "TotalCost",
+    trace_error: "HasError",
+    prompt_tokens: "PromptTokens",
+    completion_tokens: "CompletionTokens",
+  },
+  ...IN_PERIOD_FIRST_ROWS,
+})})`;
 
 export const COST_BY_MODEL_SQL = costByModelSql({ limit: 5 });
 

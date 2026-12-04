@@ -22,6 +22,7 @@ import {
   type OrganizationListedInvite,
   type OrganizationPendingInviteApplied,
   type OrganizationUserRole,
+  type OrganizationOpenInviteRefs,
   type PendingInvitationsByEmail,
   type PendingInvitationsForCaller,
   type OrganizationApiSeatCheckoutInput,
@@ -90,6 +91,11 @@ export class OrganizationInvitationDoorService {
   /** Every pending invitation on one address, in any organization: the operator's lookup. */
   findPendingByEmail(input: Readonly<{ email: string }>): Promise<PendingInvitationsByEmail> {
     return this.deps.invitations.findPendingByEmail(input);
+  }
+
+  /** Every open invitation on one address, in any organization: the operator's lookup. */
+  findOpenByEmail(input: Readonly<{ email: string }>): Promise<OrganizationOpenInviteRefs> {
+    return this.deps.invitations.findOpenByEmail(input);
   }
 
   /**
@@ -163,7 +169,10 @@ export class OrganizationInvitationDoorService {
     return { invite: inviteOnWire(invite) };
   }
 
-  /** Asks the inviter's ceiling for these invitations and writes nothing. */
+  /**
+   * Refuses an address that already belongs to a member, then asks the inviter's ceiling, and
+   * writes nothing: a seat bought for an invitation is refused here before anything is charged.
+   */
   async checkInvitesWithinCaller(
     input: Readonly<{
       organizationId: string;
@@ -171,6 +180,10 @@ export class OrganizationInvitationDoorService {
     }>,
     by: OrganizationCaller,
   ): Promise<void> {
+    await this.deps.invitations.assertNotAlreadyMembers({
+      organizationId: input.organizationId,
+      emails: input.invites.map((invite) => invite.email),
+    });
     await this.deps.ceiling.assertWithinCaller({
       organizationId: input.organizationId,
       caller: grantCallerOf(by),

@@ -83,6 +83,13 @@ Feature: Langy notifies the person when it needs them or has finished
       When they turn Langy notifications off
       Then their Langy notification choice reads declined
 
+    @unit
+    Scenario: Saving a choice says whether any notification is still on
+      Given a person with Langy and staff access notifications on
+      When they turn one of them off
+      Then the answer says one is still on
+      And when they turn the other off the answer says none is
+
   Rule: Langy's menu turns notifications on and off
 
     @integration
@@ -154,6 +161,13 @@ Feature: Langy notifies the person when it needs them or has finished
       When I turn Langy notifications off from the menu
       Then this browser's subscription is removed on the server and in the browser
       And my choice reads declined
+
+    @integration
+    Scenario: Turning Langy off keeps a browser another feature notifies
+      Given Langy notifications and another feature's are on in this browser
+      When I turn Langy notifications off from the menu
+      Then this browser's subscription stays on the server and in the browser
+      And my Langy choice reads declined
 
     @integration
     Scenario: A browser already enabled subscribes again when it opens

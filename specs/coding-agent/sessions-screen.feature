@@ -94,6 +94,77 @@ Rule: The page lists my sessions with their context economics
     And pi's own reported cost is carried separately, never summed into it
     And a cost the catalogue could not price reads blank rather than zero
 
+Rule: A picked period scopes a row's tokens and cost
+
+  An agent can keep one session open for months, so its stored totals are
+  its whole lifetime. Under "Last 7 days" a row must show what the session
+  spent in those seven days, not since it began.
+
+  @unit
+  Scenario: A row's totals count only the model calls inside the picked period
+    Given a session that made model calls before and inside the last seven days
+    When the sessions list is read for the last seven days
+    Then the row's token totals and cost add up only the model calls inside those seven days
+    And the model calls are summed in one read for the whole page
+
+  @unit
+  Scenario: A session with no model call inside the picked period reads zero
+    Given a session listed for the period but with no model call inside it
+    When the sessions list is read for that period
+    Then the row's token totals and cost are zero
+
+  @unit
+  Scenario: A session reported only through metrics keeps its usage for the picked period
+    Given a session with no model call events whose usage arrives only as metrics
+    When the sessions list is read for a period
+    Then the row's totals come from the metrics inside that exact period
+
+  @unit
+  Scenario: A cumulative metric counts only what it grew by inside the picked period
+    Given a session reported only through metrics that repeat a running total
+    And its running total already held usage before the period began
+    When the sessions list is read for that period
+    Then the row's totals are what the running total grew by inside the period
+
+  @unit
+  Scenario: A cost the model calls did not carry is filled from the period's metrics
+    Given a session whose model calls inside the period carry tokens but no cost
+    And its metrics carry a cost inside that period
+    When the sessions list is read for that period
+    Then the row keeps the model calls' tokens and takes the cost from the metrics
+
+  @unit
+  Scenario: A failed metrics read for a picked period fails the list
+    Given a session reported only through metrics
+    When the sessions list is read for a period and the metrics read fails
+    Then the list read fails instead of showing zero usage
+
+  @unit
+  Scenario: Without a picked period a row carries the session's lifetime totals
+    Given a session with stored token totals
+    When the sessions list is read with no period
+    Then the row carries the stored totals and no model call read is made
+
+  @integration
+  Scenario: The model call totals read stops at the end of the period
+    Given model call events before, inside and after a period
+    When the per-session totals are read for that period
+    Then only the events inside the period are summed
+
+  @integration
+  Scenario: Picking a period asks for that period's totals and says so
+    Given the Sessions page with sessions listed
+    When the user picks a period
+    Then the list is read again with that period as its totals window
+    And the Total tooltip says the totals cover the selected period
+
+  @integration
+  Scenario: The previous period's totals are not shown while the picked one loads
+    Given the Sessions page with sessions listed
+    When the user picks a period and its totals are still loading
+    Then the sessions stay listed
+    And their token total and cost cells show a loading placeholder
+
 Rule: A session row exists once the session says something
 
   A coding agent that starts and then dies before its first prompt still
@@ -283,6 +354,14 @@ Rule: The session's own name outranks every derived title
     Given a session row stored before the title source column existed
     When the agent generates a new title
     Then the row wears the generated title
+
+  @unit @integration
+  Scenario: A placeholder name an older hook posted is taken back
+    Given a claude session an older hook named with claude's placeholder "widgets-81"
+    When a context record names that placeholder and carries the first typed prompt as its title
+    Then the row wears the first typed prompt as its title
+    And a generated title later replaces it
+    And a session named by the person keeps its name
 
 Rule: A session lists every pull request it drove
 
@@ -527,3 +606,10 @@ Rule: A helper thread the agent ran for itself is not a session
     When a later version marks it auxiliary
     And the sessions list is read
     Then the session is not in the list
+
+  @unit @integration
+  Scenario: A claude run a tool started for its own job stays off the list
+    Given a claude session and a claude run a tool started from it for a summary or a side question
+    And the run's context record marks it auxiliary and names the session as its parent
+    When the sessions list is read
+    Then only the session is listed

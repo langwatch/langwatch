@@ -40,6 +40,7 @@ import {
   type LangWatchQLClickHouseHarness,
   startLangWatchQLClickHouse,
 } from "./lwql-clickhouse-harness.ts";
+import { COST_COUNTED_ONCE } from "./stock-cost-counted-once.ts";
 
 /**
  * C, below the shipped 1 GB: CI cannot seed production-size history in time. Swept at C, the
@@ -90,6 +91,9 @@ const LIMITS = limitsAt(ATTRIBUTION_MEMORY_CAP_BYTES);
  */
 const UNITS_MEASURE_CAP_BYTES = 1024 * 2 ** 20;
 const UNITS_LIMITS = limitsAt(UNITS_MEASURE_CAP_BYTES);
+
+/** The tasks#1125 cost queries; ship-rollout/traffic reads prompt_versions, a Postgres view. */
+const COST_QUERIES = COST_COUNTED_ONCE.filter((label) => label !== "ship-rollout/traffic");
 
 type SweepCase = { label: QueryLabel; form: Form; tenant: TenantSeed };
 type SweepRow = SweepCase & { runs: readonly Run[] };
@@ -263,6 +267,18 @@ describe("given three tenants' attribution traces, read over a 60-day period and
         expect(drift, `${described(large)} against ${described(bare)}`).toBeLessThanOrEqual(
           HISTORY_TOLERANCE,
         );
+      },
+      CASE_TIMEOUT_MS,
+    );
+  });
+
+  describe("when the tasks#1125 stock cost queries run on the tenant with older history", () => {
+    it.each(COST_QUERIES)(
+      "answers %s within the cap",
+      async (label) => {
+        const tenant = TENANTS.LARGE;
+        const runs = await measurer.measured({ form: "catalogue", label, tenant, runs: 1 });
+        expectAnswered({ runs, context: `${label} on LARGE` });
       },
       CASE_TIMEOUT_MS,
     );

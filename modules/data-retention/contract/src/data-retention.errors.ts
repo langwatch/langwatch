@@ -46,31 +46,21 @@ export class RetentionNotOnPlanError extends HandledError {
   }
 }
 
-/** The length asked for is under the floor this plan sells. */
-export class RetentionLengthBelowPlanMinimumError extends HandledError {
-  declare readonly code: "data_retention_length_below_plan_minimum";
+/** The length asked for is longer than this plan may keep data. */
+export class RetentionLengthAbovePlanMaximumError extends HandledError {
+  declare readonly code: "data_retention_length_above_plan_maximum";
 
-  constructor(readonly minimumDays: number) {
+  constructor(readonly maximumDays: number) {
     super(
-      "data_retention_length_below_plan_minimum",
-      `Retention must be at least ${minimumDays} days on this plan.`,
-      { httpStatus: 403, meta: { minimumDays } },
+      "data_retention_length_above_plan_maximum",
+      `Retention can be at most ${maximumDays} days on this plan.`,
+      {
+        httpStatus: 403,
+        meta: { maximumDays },
+        ...remediation("data_retention_length_above_plan_maximum"),
+      },
     );
-    this.name = "RetentionLengthBelowPlanMinimumError";
-  }
-}
-
-/** The length asked for is not one of the lengths this plan offers. */
-export class RetentionLengthNotOnPlanError extends HandledError {
-  declare readonly code: "data_retention_length_not_on_plan";
-
-  constructor() {
-    super(
-      "data_retention_length_not_on_plan",
-      "That retention length is not available on this plan.",
-      { httpStatus: 403 },
-    );
-    this.name = "RetentionLengthNotOnPlanError";
+    this.name = "RetentionLengthAbovePlanMaximumError";
   }
 }
 

@@ -79,6 +79,7 @@ export const RETENTION_CLASS_BY_AGGREGATE_TYPE: Record<string, EventLogRetention
   billing_report: "indefinite",
   coding_assistant_billing: "indefinite",
   connected_billing: "indefinite",
+  data_retention_project: "indefinite",
   dataset: "indefinite",
   data_retention_drift: "indefinite",
   data_retention_extension: "indefinite",
@@ -96,6 +97,7 @@ export const RETENTION_CLASS_BY_AGGREGATE_TYPE: Record<string, EventLogRetention
   join_request: "indefinite",
   langy_guided_onboarding: "indefinite",
   licensing_customer: "indefinite",
+  nurturing_project_usage_view: "indefinite",
   nurturing_signal: "indefinite",
   organization: "indefinite",
   organization_audit: "indefinite",
@@ -121,6 +123,7 @@ export const RETENTION_CLASS_BY_AGGREGATE_TYPE: Record<string, EventLogRetention
   user_account: "indefinite",
   user_identity: "indefinite",
   workflow: "indefinite",
+  workflow_provider_usage: "indefinite",
 };
 
 /**
