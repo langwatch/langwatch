@@ -17,6 +17,7 @@ import {
   createBeforeUserCreateHook,
   linkCreatedUserScreening,
 } from "../../channels/http/http.better-auth-hooks.channel.ts";
+import { OAuthProfileEmailChannel } from "../../channels/http/http.oauth-profile-email.channel.ts";
 
 const GITHUB_FACTS: SignUpProviderFacts = {
   githubAccountCreatedAt: Date.UTC(2023, 11, 4),
@@ -54,7 +55,11 @@ function userCreateBefore({
   const before = createBeforeUserCreateHook({
     policy: { checkSignUp, ...screening },
     findGoverningConnections,
-    providerFacts: () => GITHUB_FACTS,
+    request: {
+      findProviderFacts: () => GITHUB_FACTS,
+      noteScreening: () => undefined,
+      findScreening: () => undefined,
+    },
   });
 
   const create = (email: string, extra: Record<string, unknown> = {}) =>
@@ -150,20 +155,74 @@ describe("user.create.before", () => {
 });
 
 describe("user.create.after", () => {
-  it("links the account it wrote to the screening the before hook made", async () => {
+  /** @scenario "The social and SSO doors screen in the user-create hook with the name and provider facts" */
+  it("links the account to the screening the before hook made in the same request, screening once", async () => {
+    const screening = screeningPolicy();
+    const slot = OAuthProfileEmailChannel.create();
+    const provider = slot.capturing({ mapProfileToUser: async () => ({}) });
+    const before = createBeforeUserCreateHook({
+      policy: { checkSignUp: async () => ADMITTED, ...screening },
+      findGoverningConnections: async () => [],
+      request: slot,
+    });
+
+    await slot.runWithScope(async () => {
+      await provider.mapProfileToUser({
+        email: "sam@acme.io",
+        created_at: "2023-12-04T00:00:00Z",
+        public_repos: 10,
+      });
+      await Reflect.apply(before, null, [{ email: "sam@acme.io", name: "Sam Jones" }, null]);
+      await linkCreatedUserScreening({
+        policy: screening,
+        user: { id: "user_sam", email: "sam@acme.io", name: "Sam Jones" },
+        request: slot,
+      });
+    });
+
+    expect(screening.screenSignUp).toHaveBeenCalledTimes(1);
+    expect(screening.screenSignUp).toHaveBeenCalledWith({
+      email: "sam@acme.io",
+      door: "social",
+      name: "Sam Jones",
+      providerFacts: GITHUB_FACTS,
+    });
+    expect(screening.linkSignUpScreening).toHaveBeenCalledWith({
+      screeningId: "screening_1",
+      userId: "user_sam",
+    });
+  });
+
+  it("links nothing and screens no second time when the before hook's screening failed", async () => {
+    const screening = screeningPolicy();
+    const slot = OAuthProfileEmailChannel.create();
+
+    await slot.runWithScope(async () => {
+      slot.noteScreening({ outcome: "failed" });
+      await linkCreatedUserScreening({
+        policy: screening,
+        user: { id: "user_sam", email: "sam@acme.io" },
+        request: slot,
+      });
+    });
+
+    expect(screening.screenSignUp).not.toHaveBeenCalled();
+    expect(screening.linkSignUpScreening).not.toHaveBeenCalled();
+  });
+
+  it("outside a request, finds the screening again by its address and links it", async () => {
     const screening = screeningPolicy();
 
     await linkCreatedUserScreening({
       policy: screening,
       user: { id: "user_sam", email: "sam@acme.io", name: "Sam Jones" },
-      providerFacts: () => GITHUB_FACTS,
+      request: OAuthProfileEmailChannel.create(),
     });
 
     expect(screening.screenSignUp).toHaveBeenCalledWith({
       email: "sam@acme.io",
       door: "social",
       name: "Sam Jones",
-      providerFacts: GITHUB_FACTS,
     });
     expect(screening.linkSignUpScreening).toHaveBeenCalledWith({
       screeningId: "screening_1",

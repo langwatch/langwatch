@@ -68,11 +68,12 @@ import {
   createBeforeUserCreateHook,
   type BetterAuthHookCollaborators,
   type FindGoverningConnections,
-  type FindSignUpProviderFacts,
   linkCreatedUserScreening,
+  NO_SIGN_UP_REQUEST_SCOPE,
   PASSWORD_RESET_REQUIRED_CODE,
   type SessionMintClaims,
   type SignUpPolicy,
+  type SignUpRequestScope,
   toConcretePath,
 } from "./http.better-auth-hooks.channel.ts";
 import type { CredentialSessionGuard } from "./http.credential-session-guard.channel.ts";
@@ -528,7 +529,7 @@ export const createAuthOptions = ({
   signInLockout,
   findGoverningConnections,
   signUpPolicy,
-  signUpProviderFacts = () => undefined,
+  signUpRequest = NO_SIGN_UP_REQUEST_SCOPE,
   passwordResetSession,
   idTokenIssuerRefusals,
   sessionClaims,
@@ -546,8 +547,8 @@ export const createAuthOptions = ({
   findGoverningConnections: FindGoverningConnections;
   /** Who the installation lets create an account; asked before every user row is written. */
   signUpPolicy: SignUpPolicy;
-  /** What this request's provider profile said about the person, for the sign-up screening. */
-  signUpProviderFacts?: FindSignUpProviderFacts;
+  /** This request's provider facts and screening, for the sign-up screening. */
+  signUpRequest?: SignUpRequestScope;
   /** Opens the session a completed password reset earned. */
   passwordResetSession?: PasswordResetSessionChannel;
   /** Keeps the issuer of an ID token the engine refused, so the redirect can name it. */
@@ -757,7 +758,7 @@ export const createAuthOptions = ({
         before: createBeforeUserCreateHook({
           policy: signUpPolicy,
           findGoverningConnections,
-          providerFacts: signUpProviderFacts,
+          request: signUpRequest,
         }),
         after: async (user) => {
           await afterUserCreate({
@@ -772,7 +773,7 @@ export const createAuthOptions = ({
           await linkCreatedUserScreening({
             policy: signUpPolicy,
             user,
-            providerFacts: signUpProviderFacts,
+            request: signUpRequest,
           });
         },
       },
@@ -1146,8 +1147,8 @@ type BetterAuthTransportOptions = Readonly<{
   findGoverningConnections: FindGoverningConnections;
   /** Who the installation lets create an account. */
   signUpPolicy: SignUpPolicy;
-  /** What this request's provider profile said about the person, for the sign-up screening. */
-  signUpProviderFacts?: FindSignUpProviderFacts;
+  /** This request's provider facts and screening, for the sign-up screening. */
+  signUpRequest?: SignUpRequestScope;
   /** Whether a proven address still enrols a passkey here, asked at both ends of the ceremony. */
   passkeySignUpEligibility: PasskeySignUpEligibility;
   /** Identity's answer to what a session records at mint (D06). */
@@ -1187,7 +1188,7 @@ const transportOptions = ({
   signInLockout,
   findGoverningConnections,
   signUpPolicy,
-  signUpProviderFacts,
+  signUpRequest,
   passkeySignUpEligibility,
   ssoMigration,
   linkProposals,
@@ -1212,7 +1213,7 @@ const transportOptions = ({
     signInLockout,
     findGoverningConnections,
     signUpPolicy,
-    signUpProviderFacts,
+    signUpRequest,
     passwordResetSession,
     idTokenIssuerRefusals,
     sessionClaims: { identity: mintClaims, evidence: callbackEvidence },

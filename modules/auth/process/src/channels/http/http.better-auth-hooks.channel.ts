@@ -22,6 +22,7 @@ import {
   type OrganizationUserRole,
   type SignUpProviderFacts,
   signUpRefusalFor,
+  type SignUpScreeningResult,
   type SignUpVerdict,
 } from "@langwatch/organization-contract";
 import { fromDate, nowInstant } from "@langwatch/time";
@@ -80,8 +81,22 @@ export type SignUpPolicy = Readonly<{
 /** organization's one screening per sign-up (ADR-219), and the link to the account written. */
 export type SignUpScreeningPeer = Pick<OrganizationApi, "screenSignUp" | "linkSignUpScreening">;
 
-/** What this request's provider profile said about the person, when one was mapped. */
-export type FindSignUpProviderFacts = () => SignUpProviderFacts | undefined;
+/**
+ * This request's slot: what the provider profile said about the person, and the screening the
+ * before hook made, so the after hook links that one. Empty outside a request.
+ */
+export type SignUpRequestScope = Readonly<{
+  findProviderFacts(): SignUpProviderFacts | undefined;
+  noteScreening(result: SignUpScreeningResult): void;
+  findScreening(): SignUpScreeningResult | undefined;
+}>;
+
+/** A scope that keeps nothing, for a build with no request slot. */
+export const NO_SIGN_UP_REQUEST_SCOPE: SignUpRequestScope = {
+  findProviderFacts: () => undefined,
+  noteScreening: () => undefined,
+  findScreening: () => undefined,
+};
 
 const logger = createLogger("langwatch:better-auth:hooks");
 
@@ -91,11 +106,11 @@ const logger = createLogger("langwatch:better-auth:hooks");
 export function createBeforeUserCreateHook({
   policy,
   findGoverningConnections,
-  providerFacts,
+  request,
 }: {
   policy: SignUpPolicy;
   findGoverningConnections: FindGoverningConnections;
-  providerFacts: FindSignUpProviderFacts;
+  request: SignUpRequestScope;
 }): NonNullable<
   NonNullable<
     NonNullable<NonNullable<BetterAuthOptions["databaseHooks"]>["user"]>["create"]
@@ -108,7 +123,7 @@ export function createBeforeUserCreateHook({
     }
     await refuseRestrictedSignUp({ email: user.email, policy, findGoverningConnections });
     // Watch mode only: the screening records its verdict and refuses nobody (ADR-219).
-    await policy.screenSignUp(socialScreeningOf({ user, providerFacts }));
+    request.noteScreening(await policy.screenSignUp(socialScreeningOf({ user, request })));
     // Org auto-assignment happens in the after-create hook so that we have a
     // real user id to link with.
     return undefined;
@@ -116,19 +131,20 @@ export function createBeforeUserCreateHook({
 }
 
 /**
- * After the account is written: the before hook's screening, found again by its address within
- * the reuse window, linked to the new account (ADR-219 decision 5).
+ * After the account is written: the before hook's screening, kept in the request's slot, linked
+ * to the new account (ADR-219 decision 5). Outside a request, it is found again by its address.
  */
 export async function linkCreatedUserScreening({
   policy,
   user,
-  providerFacts,
+  request,
 }: {
   policy: SignUpScreeningPeer;
   user: Readonly<{ id: string; email: string; name?: string | null }>;
-  providerFacts: FindSignUpProviderFacts;
+  request: SignUpRequestScope;
 }): Promise<void> {
-  const result = await policy.screenSignUp(socialScreeningOf({ user, providerFacts }));
+  const result =
+    request.findScreening() ?? (await policy.screenSignUp(socialScreeningOf({ user, request })));
   if (result.outcome === "screened") {
     await policy.linkSignUpScreening({
       screeningId: result.screening.screeningId,
@@ -139,12 +155,12 @@ export async function linkCreatedUserScreening({
 
 function socialScreeningOf({
   user,
-  providerFacts,
+  request,
 }: {
   user: Readonly<{ email: string; name?: string | null }>;
-  providerFacts: FindSignUpProviderFacts;
+  request: SignUpRequestScope;
 }) {
-  const facts = providerFacts();
+  const facts = request.findProviderFacts();
   return {
     email: user.email,
     door: "social" as const,

@@ -1911,7 +1911,7 @@ async function buildBetterAuth(options: BuildBetterAuthOptions): Promise<BetterA
       );
     },
     signUpPolicy: options.signUpPolicy,
-    signUpProviderFacts: () => options.oauthProfileEmails?.findProviderFacts(),
+    ...(options.oauthProfileEmails ? { signUpRequest: options.oauthProfileEmails } : {}),
     passkeySignUpEligibility: options.passkeySignUpEligibility,
     credentialGuard: CredentialSessionGuard.create(
       CredentialSignInPolicyService.create({
