@@ -85,6 +85,12 @@ Feature: A long prompt is priced at the model's long-context rates
       Then it is priced at the base input rate, because a bucket cannot say its calls' sizes
 
     @unit
+    Scenario: A provider usage entry summing several calls is priced at the base rates
+      Given an evaluator run whose Claude Haiku 5.5 calls sum to 150,000 input tokens in one entry
+      When the entry is rated for the spend ledger
+      Then it is priced at the base input rate, because the entry cannot say one call's prompt
+
+    @unit
     Scenario: A single gateway request is priced by its own prompt
       Given one gateway request of 150,000 Claude Haiku 5.5 input tokens
       When its spend is rated
