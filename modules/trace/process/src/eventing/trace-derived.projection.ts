@@ -20,6 +20,7 @@ import {
   evaluationOutcomeRecordedEventSchema,
   firstUsableAnchor,
   foldSpanIntoTraceAnalytics,
+  foldSpanUsageIntoTrace,
   type LogContributedEvent,
   logContributedEventSchema,
   type LogRecordReceivedEvent,
@@ -48,6 +49,7 @@ import {
   type TraceSummaryData,
   trimAttributesForAnalytics,
   UNSTORABLE_SPAN_SKIPPED,
+  traceFoldReadAnchorMs,
 } from "@langwatch/trace-contract";
 
 import { LOG_FILL_ONLY_KEYS } from "../features/derivation/services/trace-attribute-accumulation.service.ts";
@@ -364,7 +366,7 @@ export class TraceAnalyticsFoldProjection
     refoldOnStoreMiss: true,
     trustAbsentMiss: true,
     refoldOnOutOfOrder: false,
-    readWindow: { widthMs: TRACE_ANALYTICS_READ_WINDOW_MS },
+    readWindow: { widthMs: TRACE_ANALYTICS_READ_WINDOW_MS, anchorOf: traceFoldReadAnchorMs },
     coalesceMaxBatch: TRACE_ANALYTICS_COALESCE_MAX_BATCH,
     // Order-insensitive (refoldOnOutOfOrder false): a redriven event folds late, not wrong (§9).
     onExhausted: "dead-letter",
@@ -446,19 +448,14 @@ export class TraceAnalyticsFoldProjection
   }
 
   handleTraceSpanReceived(event: SpanReceivedEvent, state: TraceAnalyticsData): TraceAnalyticsData {
-    // Past the processing cap, keep counting but skip the expensive
-    // normalization + derivation. Mirrors the trace-summary fold so the cap
-    // boundary triggers in both folds at the same span.
-    if (state.spanCount >= MAX_PROCESSED_SPANS) {
-      return { ...state, spanCount: state.spanCount + 1 };
-    }
+    const pastCap = state.spanCount >= MAX_PROCESSED_SPANS;
 
     // A span whose own times cannot be stored throws inside normalization,
     // permanently; leave the state untouched so the trace's other spans fold.
     const storability = spanStorabilityOf({ event, consumer: "traceAnalyticsFold" });
     if (!storability.storable) {
       logger.warn(storability.skip, UNSTORABLE_SPAN_SKIPPED);
-      return state;
+      return pastCap ? { ...state, spanCount: state.spanCount + 1 } : state;
     }
 
     const normalizedSpan = this.runtime.spanNormalization.normalizeSpanReceived({
@@ -467,6 +464,16 @@ export class TraceAnalyticsFoldProjection
       resource: event.data.resource,
       instrumentationScope: event.data.instrumentationScope,
     });
+
+    // Past the processing cap only usage keeps adding up, as in the trace-summary fold.
+    if (pastCap) {
+      return TraceAnalyticsFoldProjection.applySpanUsageToAnalytics({
+        state,
+        span: normalizedSpan,
+        runtime: this.runtime,
+      });
+    }
+
     this.runtime.spanNormalization.enrichRagContextIds(normalizedSpan);
 
     return TraceAnalyticsFoldProjection.applySpanToAnalytics({
@@ -998,6 +1005,38 @@ export class TraceAnalyticsFoldProjection
       lastUsedPromptVersionId: rollup.lastUsedPromptVersionId,
       lastUsedPromptSpanId: rollup.lastUsedPromptSpanId,
       lastUsedPromptStartTimeMs: rollup.lastUsedPromptStartTimeMs,
+    };
+  }
+
+  /** Folds only a span's usage into the analytics state; the past-cap path. */
+  static applySpanUsageToAnalytics({
+    state,
+    span,
+    runtime,
+  }: {
+    state: TraceAnalyticsData;
+    span: NormalizedSpan;
+    runtime: TraceProjectionRuntimeService;
+  }): TraceAnalyticsData {
+    const spanCost = runtime.spanCost.estimateAccumulatedSpanCost(span);
+    const next = foldSpanUsageIntoTrace({
+      state: TraceAnalyticsFoldProjection.asTraceSummaryStateView(state),
+      span,
+      spanCost,
+      spanUnpriced: spanCost <= 0 && runtime.spanCost.isAccumulatedSpanUnpriced(span),
+    });
+
+    return {
+      ...state,
+      spanCount: next.spanCount,
+      models: next.models,
+      totalCost: next.totalCost,
+      nonBilledCost: next.nonBilledCost,
+      unpricedSpanCount: next.unpricedSpanCount ?? 0,
+      unpricedModels: next.unpricedModels ?? [],
+      totalPromptTokenCount: next.totalPromptTokenCount,
+      totalCompletionTokenCount: next.totalCompletionTokenCount,
+      attributes: next.attributes,
     };
   }
 

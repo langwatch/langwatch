@@ -19,6 +19,8 @@ import {
   type SimulationRunData,
   type SimulationSetData,
   type SimulationExportRun,
+  type SimulationProjectRunCount,
+  type SimulationRunCountsInput,
 } from "@langwatch/scenario-contract";
 import { nowInstant } from "@langwatch/time";
 
@@ -35,11 +37,12 @@ import {
 } from "./simulation-run.mapper.ts";
 
 const DEFAULT_SET_ID = "default";
-const INTERNAL_SET_PREFIX = "__internal__";
 
 export const TABLE_NAME = "simulation_runs" as const;
 
 export const RUN_ID_CAP = 10000;
+/** Project ids per run-count statement: one set parameter, far under the statement size cap. */
+const RUN_COUNTS_PROJECT_CHUNK = 1_000;
 
 /**
  * The id-index markers of the set and batch reads; a caller's own date filter stays beside
@@ -1415,36 +1418,6 @@ export class SimulationClickHouseRepository extends SimulationRepository {
     return { runIds, reachedCap: runIds.length === RUN_ID_CAP };
   }
 
-  async findDistinctExternalSetIds({ projectIds }: { projectIds: string[] }): Promise<Set<string>> {
-    const [firstProjectId] = projectIds;
-    if (!firstProjectId) {
-      return new Set();
-    }
-
-    // simulation_runs is a ReplacingMergeTree; fold each run to its latest
-    // version in one GROUP BY (light columns only) rather than the two-scan
-    // IN-tuple dedup. Folds on `argMax(ArchivedAt IS NULL, UpdatedAt)`, not
-    // `argMax(ArchivedAt, ...)`, since argMax skips NULL-first-arg rows and
-    // would otherwise miss a freshly un-archived run's true latest version.
-    const rows = await this.queryRows<{ ScenarioSetId: string }>(
-      `SELECT DISTINCT IF(ScenarioSetId = '', '${DEFAULT_SET_ID}', ScenarioSetId) AS ScenarioSetId
-       FROM (
-         SELECT
-           ScenarioSetId,
-           argMax(ArchivedAt IS NULL, UpdatedAt) AS latestIsActive
-         FROM ${TABLE_NAME}
-         WHERE TenantId IN ({projectIds:Array(String)})
-           AND NOT startsWith(ScenarioSetId, '${INTERNAL_SET_PREFIX}')
-           ${AGENT_TEST_SET_EXCLUSION}
-         GROUP BY TenantId, ScenarioSetId, BatchRunId, ScenarioRunId
-       )
-       WHERE latestIsActive`,
-      { tenantId: firstProjectId, projectIds },
-    );
-
-    return new Set(rows.map((r) => (r.ScenarioSetId === "" ? DEFAULT_SET_ID : r.ScenarioSetId)));
-  }
-
   // ---- Export sweep ----
 
   async countRunsForExport({
@@ -1545,6 +1518,70 @@ export class SimulationClickHouseRepository extends SimulationRepository {
     });
     const [row] = await result.json<{ Total: string }>();
     return Number(row?.Total ?? "0");
+  }
+
+  /**
+   * One set read per chunk of one organization's projects, one chunk after another, each routed
+   * by its first project; latest version per run, one row per project with runs in the window.
+   */
+  async findRunCountsByProject({
+    projectIds,
+    since,
+    until,
+  }: SimulationRunCountsInput): Promise<SimulationProjectRunCount[]> {
+    const asked = [...new Set(projectIds)];
+    const windowOf = (alias: string) =>
+      `${alias}StartedAt >= fromUnixTimestamp64Milli(toInt64({since:String}))
+         AND ${alias}StartedAt < fromUnixTimestamp64Milli(toInt64({until:String}))`;
+    const rows: { ProjectId: string; Runs: string; Suites: string; Failed: string }[] = [];
+    for (let start = 0; start < asked.length; start += RUN_COUNTS_PROJECT_CHUNK) {
+      const tenantIds = asked.slice(start, start + RUN_COUNTS_PROJECT_CHUNK);
+      const [routingTenant] = tenantIds;
+      if (routingTenant === undefined) break;
+      const client = await this.getClient(routingTenant);
+      const result = await client.query({
+        query: `SELECT t.TenantId AS ProjectId,
+                toString(count()) AS Runs,
+                toString(uniqExact(if(t.ScenarioSetId = '', {defaultSetId:String}, t.ScenarioSetId))) AS Suites,
+                toString(countIf(t.Status IN ('FAILED', 'ERROR'))) AS Failed
+         FROM ${TABLE_NAME} AS t
+         WHERE t.TenantId IN ({tenantIds:Array(String)})
+           AND ${windowOf("t.")}
+           AND t.ArchivedAt IS NULL
+           AND (t.TenantId, t.ScenarioSetId, t.BatchRunId, t.ScenarioRunId, t.UpdatedAt) IN (
+             SELECT TenantId, ScenarioSetId, BatchRunId, ScenarioRunId, max(UpdatedAt)
+             FROM ${TABLE_NAME}
+             WHERE TenantId IN ({tenantIds:Array(String)})
+               AND ${windowOf("")}
+             GROUP BY TenantId, ScenarioSetId, BatchRunId, ScenarioRunId
+           )
+         GROUP BY t.TenantId`,
+        query_params: {
+          tenantIds,
+          since: String(since),
+          until: String(until),
+          defaultSetId: DEFAULT_SET_ID,
+        },
+        format: "JSONEachRow",
+        tenantIds,
+      });
+      rows.push(
+        ...(await result.json<{
+          ProjectId: string;
+          Runs: string;
+          Suites: string;
+          Failed: string;
+        }>()),
+      );
+    }
+    return rows
+      .map((row) => ({
+        projectId: row.ProjectId,
+        runs: Number(row.Runs),
+        suites: Number(row.Suites),
+        failedRuns: Number(row.Failed),
+      }))
+      .filter((count) => count.runs > 0);
   }
 
   /**

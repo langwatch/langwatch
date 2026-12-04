@@ -6,9 +6,11 @@
 
 type RunTargetJson = { id: string; [key: string]: unknown };
 
-const LABEL_KEY = "_lwAgentLabel";
-const VERSION_KEY = "_lwAgentVersion";
-const REPEAT_KEY = "_lwRunRepeat";
+/** What every metadata key the platform sets starts with, so the customer's own are told apart. */
+export const PLATFORM_METADATA_PREFIX = "_lw";
+const LABEL_KEY = `${PLATFORM_METADATA_PREFIX}AgentLabel`;
+const VERSION_KEY = `${PLATFORM_METADATA_PREFIX}AgentVersion`;
+const REPEAT_KEY = `${PLATFORM_METADATA_PREFIX}RunRepeat`;
 
 function metadataOf(target: RunTargetJson): Record<string, unknown> {
   const metadata = target.metadata;

@@ -11,7 +11,19 @@ export type SchemaTargetReport =
       error: string | null;
       /** The `clickhouse:<version>` ids goose records applied there; null when unreadable. */
       applied: ReadonlySet<string> | null;
+      /** Why goose's history could not be read back, when `applied` is null. */
+      readError?: string;
     };
+
+/**
+ * What goose records on one configured ClickHouse target; `applied` is null when unreadable, and
+ * `error` then says why, with the target's URL redacted.
+ */
+export type ClickHouseTargetState = {
+  target: string;
+  applied: ReadonlySet<string> | null;
+  error: string | null;
+};
 
 /** How the ledger names a private ClickHouse target: `private:<organizationId>`. */
 export const PRIVATE_TARGET_PREFIX = "private:";
@@ -33,6 +45,25 @@ export interface UpgradeSchemaApplier {
     signal: AbortSignal;
     /** ClickHouse targets this run already holds back; the applier leaves them alone. */
     skipTargets?: ReadonlySet<string>;
+  }): Promise<readonly SchemaTargetReport[]>;
+  /**
+   * Goose's history on every configured ClickHouse target, applying nothing, so a target the
+   * ledger counts current but goose does not is caught up (tasks#1354). Absent: only the private
+   * targets an earlier run held are caught up, every one the ledger names counted configured.
+   */
+  readClickHouseTargets?(args: {
+    skipTargets?: ReadonlySet<string>;
+    /** The upgrade lease's signal: losing the lease abandons the reads. */
+    signal?: AbortSignal;
+  }): Promise<readonly ClickHouseTargetState[]>;
+  /**
+   * Goose up on just the targets named: ClickHouse only, never cached and no Prisma, so a target
+   * behind the ledger really is caught up (tasks#1354). Absent: only the private targets an earlier
+   * run held catch up, through one `apply` of every step; the reads record what goose holds.
+   */
+  catchUpClickHouse?(args: {
+    targets: ReadonlySet<string>;
+    signal: AbortSignal;
   }): Promise<readonly SchemaTargetReport[]>;
   /**
    * `prisma migrate resolve --rolled-back` for one failed migration the image ships. Absent: the

@@ -25,6 +25,8 @@ const ORGANIZATION_GRAPH = {
     {
       id: "team-1",
       name: "Local Dev Team",
+      isPersonal: false,
+      ownerUserId: null,
       projects: [{ id: "proj-1", name: "Local Dev Project", slug: "local-dev-project" }],
     },
   ],

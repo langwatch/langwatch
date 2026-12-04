@@ -7,6 +7,7 @@
 
 import {
   classifierResponseSchema,
+  instantEvalTokenCountSchema,
   toClassifierQuestions,
   type InstantEvalDecisionWire,
   type InstantEvalQuestion,
@@ -102,7 +103,10 @@ const openAiDecisionResponseSchema = z.object({
     }),
   ),
   usage: z
-    .object({ input_tokens: z.number().optional(), output_tokens: z.number().optional() })
+    .object({
+      input_tokens: instantEvalTokenCountSchema,
+      output_tokens: instantEvalTokenCountSchema,
+    })
     .optional(),
 });
 
@@ -110,8 +114,8 @@ const geminiDecisionResponseSchema = z.object({
   answers: z.record(z.string(), z.unknown()),
   usage: z
     .object({
-      total_input_tokens: z.number().optional(),
-      total_output_tokens: z.number().optional(),
+      total_input_tokens: instantEvalTokenCountSchema,
+      total_output_tokens: instantEvalTokenCountSchema,
     })
     .optional(),
 });
@@ -156,12 +160,14 @@ function parseOpenAiDecision(body: unknown): ClassifierResponse | undefined {
 
   const answers = parseOpenAiAnswers(parsed.data.answers);
   const { usage } = parsed.data;
-  return {
+  // Read through the classifier's own schema, so its range checks hold on this wire too.
+  const response = classifierResponseSchema.safeParse({
     ...(parsed.data.model ? { model: parsed.data.model } : {}),
     answers,
     // Both counts carry through, so a hosted leg is billed for every token OpenAI reports.
     ...(usage === undefined ? {} : { usage }),
-  };
+  });
+  return response.success ? response.data : undefined;
 }
 
 type OpenAiAnswer = z.infer<typeof openAiDecisionResponseSchema>["answers"][number];
