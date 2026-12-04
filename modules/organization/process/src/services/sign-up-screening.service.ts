@@ -179,11 +179,8 @@ export class SignUpScreeningService {
       door: "existing",
     });
     await this.dependencies.attempts.linkUser({ screeningId: screening.screeningId, userId });
-    const paying = await this.#holdsPaidMembership({ userId });
-    return this.#recordReview({
-      userId,
-      screening: paying ? { ...screening, decision: "allow", underReview: false } : screening,
-    });
+    const exempt = await this.#holdsPaidMembership({ userId });
+    return this.#recordReview({ userId, screening, exempt });
   }
 
   async #holdsPaidMembership({ userId }: { userId: string }): Promise<boolean> {
@@ -202,14 +199,18 @@ export class SignUpScreeningService {
   async #recordReview({
     userId,
     screening,
+    exempt = false,
   }: {
     userId: string;
     screening: Pick<SignUpScreening, "screeningId" | "decision" | "underReview">;
+    /** A paying organization's member: the verdict is kept, the account is never held. */
+    exempt?: boolean;
   }): Promise<SignUpReviewRow> {
     const row: SignUpReviewRow = {
       userId,
       screeningId: screening.screeningId,
-      underReview: screening.underReview || screening.decision === "refuse",
+      decision: screening.decision,
+      underReview: !exempt && (screening.underReview || screening.decision === "refuse"),
       settledAt: null,
       createdAt: this.dependencies.now(),
     };

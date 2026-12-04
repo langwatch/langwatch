@@ -175,6 +175,7 @@ model SignUpAttempt {           // one screening, its personal details and verdi
 model SignUpReview {            // v6: whether one account waits on review; ids only, never swept
   userId      String    @id
   screeningId String              // the screening that decided it, at sign-up or first gated door
+  decision    String              // that screening's verdict, so Ops can tag a swept hold
   underReview Boolean
   settledAt   DateTime?           // when it was accepted
   createdAt   DateTime  @default(now())
@@ -270,4 +271,6 @@ userId, operatorId }` and `SignUpScreeningSwitchedOff { screeningId, userId }`, 
   (7) An existing account in an organization on a paid plan is screened for the record but never
   held: the hold is for free accounts. (8) A settled or never-waiting review never reopens, so each
   process remembers those accounts (bounded) and stops reading their row. (9) Existing accounts are
-  posted to #new-signups only when held, titled "Existing account under review".
+  posted to #new-signups only when held, titled "Existing account under review". (10) Where an
+  account has a hold, the Ops list reads "under review" from it, and lists a hold whose attempt
+  was swept, so a refused sign-up that got in and a 90-day-old hold can both be accepted.

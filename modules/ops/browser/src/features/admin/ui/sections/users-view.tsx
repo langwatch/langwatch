@@ -17,6 +17,7 @@ import {
   Wrap,
 } from "@langwatch/design-system/primitives";
 import { Switch } from "@langwatch/design-system/switch";
+import { HandledErrorAlert } from "@langwatch/error-views";
 import type { AdminUserSortField } from "@langwatch/ops-contract";
 import { nowInstant, toDate } from "@langwatch/time";
 import { BadgeCheck, MoreVertical, Pencil, PowerOff, SearchX, UserCheck } from "lucide-react";
@@ -93,7 +94,12 @@ export default function UsersView() {
     sort: userSortParams(sort),
     filter: debouncedSearch ? { query: debouncedSearch } : {},
   });
-  const { byUser: reviews, loaded: reviewsLoaded } = useSignUpReviews({
+  const {
+    byUser: reviews,
+    loaded: reviewsLoaded,
+    error: reviewsError,
+    retry: retryReviews,
+  } = useSignUpReviews({
     userIds: list.data?.data.map((user) => user.id) ?? [],
   });
   const toaster = useOpsToaster();
@@ -146,6 +152,13 @@ export default function UsersView() {
           onPageChange: setPage,
         }}
       >
+        {reviewsError ? (
+          <HandledErrorAlert
+            error={reviewsError}
+            fallbackTitle="Couldn't load the sign-up checks"
+            onRetry={retryReviews}
+          />
+        ) : null}
         <ListTable density="compact" scroll="x" scrollLabel="Users table">
           <ListTable.Header>
             <ListTable.Row>

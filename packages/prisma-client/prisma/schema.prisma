@@ -8670,6 +8670,8 @@ model SignUpReview {
   userId      String    @id
   /// The screening that decided it: at sign-up, or at the account's first gated door.
   screeningId String
+  /// That screening's verdict: allow, unsure or refuse.
+  decision    String
   underReview Boolean
   /// When an operator or an agent accepted it; null while it waits or when it never waited.
   settledAt   DateTime?

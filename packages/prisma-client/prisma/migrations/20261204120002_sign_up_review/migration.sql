@@ -4,6 +4,7 @@
 CREATE TABLE IF NOT EXISTS "SignUpReview" (
     "userId" TEXT NOT NULL,
     "screeningId" TEXT NOT NULL,
+    "decision" TEXT NOT NULL,
     "underReview" BOOLEAN NOT NULL,
     "settledAt" TIMESTAMP(3),
     "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,

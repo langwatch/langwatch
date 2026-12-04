@@ -44,21 +44,39 @@ export class SignUpReviewService {
     this.#senders = senders;
   }
 
+  /** The hold, where there is one, decides "under review": it also holds a refusal that got in. */
   async reviews({ userIds }: { userIds: readonly string[] }): Promise<SignUpReview[]> {
-    const states = await this.dependencies.attempts.findLatestForUsers({ userIds });
-    return states.flatMap(({ row, review }) =>
-      row.userId
-        ? [
-            {
-              userId: row.userId,
-              screeningId: row.screeningId,
-              decision: row.decision,
-              underReview: row.underReview,
-              review,
-            },
-          ]
-        : [],
-    );
+    const [states, holds] = await Promise.all([
+      this.dependencies.attempts.findLatestForUsers({ userIds }),
+      this.dependencies.holds.findForUsers({ userIds }),
+    ]);
+    const holdOf = new Map(holds.map((hold) => [hold.userId, hold]));
+    const screened = states.flatMap(({ row, review }): SignUpReview[] => {
+      if (!row.userId) return [];
+      const hold = holdOf.get(row.userId);
+      const waiting = hold ? hold.underReview : row.underReview;
+      return [
+        {
+          userId: row.userId,
+          screeningId: row.screeningId,
+          decision: row.decision,
+          underReview: review === null && waiting,
+          review,
+        },
+      ];
+    });
+    const listed = new Set(screened.map((entry) => entry.userId));
+    // A hold outlives the 90-day attempt sweep; it stays on the list until it is accepted.
+    const swept = holds
+      .filter((hold) => hold.underReview && !listed.has(hold.userId))
+      .map((hold) => ({
+        userId: hold.userId,
+        screeningId: hold.screeningId,
+        decision: hold.decision,
+        underReview: true,
+        review: null,
+      }));
+    return [...screened, ...swept];
   }
 
   async accept({
@@ -69,15 +87,8 @@ export class SignUpReviewService {
     operatorId: string;
   }): Promise<{ accepted: number }> {
     const senders = this.#connected();
-    const open = await this.dependencies.attempts.findOpenReviewsForUser({ userId });
-    const hold = await this.dependencies.holds.find({ userId });
+    const screeningIds = await this.#openScreenings({ userId });
     const now = this.dependencies.now();
-    // A hold whose attempt was swept still gets its accepted fact before it clears.
-    const swept = hold?.underReview && !open.some((row) => row.screeningId === hold.screeningId);
-    const screeningIds = [
-      ...open.map((row) => row.screeningId),
-      ...(swept ? [hold.screeningId] : []),
-    ];
     for (const screeningId of screeningIds) {
       await senders.acceptSignUpScreening.send({
         tenantId: PLATFORM_TENANT_ID,
@@ -95,19 +106,23 @@ export class SignUpReviewService {
   /** The account was deactivated: each open review on it closes as switched off. */
   async switchedOff({ userId, occurredAt }: { userId: string; occurredAt: number }): Promise<void> {
     const senders = this.#connected();
-    const open = await this.dependencies.attempts.findOpenReviewsForUser({ userId });
-    for (const row of open) {
+    for (const screeningId of await this.#openScreenings({ userId })) {
       await senders.recordSignUpScreeningSwitchedOff.send({
         tenantId: PLATFORM_TENANT_ID,
-        screeningId: row.screeningId,
+        screeningId,
         userId,
         occurredAt,
       });
-      await this.dependencies.attempts.settleReview({
-        screeningId: row.screeningId,
-        review: "switched_off",
-      });
+      await this.dependencies.attempts.settleReview({ screeningId, review: "switched_off" });
     }
+  }
+
+  /** Each open review's screening, and a waiting hold's whose attempt the sweep removed. */
+  async #openScreenings({ userId }: { userId: string }): Promise<string[]> {
+    const open = await this.dependencies.attempts.findOpenReviewsForUser({ userId });
+    const hold = await this.dependencies.holds.find({ userId });
+    const ids = open.map((row) => row.screeningId);
+    return hold?.underReview && !ids.includes(hold.screeningId) ? [...ids, hold.screeningId] : ids;
   }
 
   #connected(): SignUpReviewSenders {

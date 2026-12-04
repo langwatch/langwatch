@@ -3863,6 +3863,7 @@ export const prismaModelFieldCatalogue = {
   "SignUpReview": [
     "userId",
     "screeningId",
+    "decision",
     "underReview",
     "settledAt",
     "createdAt"

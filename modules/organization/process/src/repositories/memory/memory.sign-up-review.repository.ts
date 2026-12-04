@@ -16,6 +16,13 @@ export class MemorySignUpReviewRepository extends SignUpReviewRepository {
     return this.rows.get(userId) ?? null;
   }
 
+  async findForUsers({ userIds }: { userIds: readonly string[] }): Promise<SignUpReviewRow[]> {
+    return userIds.flatMap((userId) => {
+      const row = this.rows.get(userId);
+      return row ? [row] : [];
+    });
+  }
+
   async recordIfAbsent({ row }: { row: SignUpReviewRow }): Promise<void> {
     if (!this.rows.has(row.userId)) this.rows.set(row.userId, row);
   }

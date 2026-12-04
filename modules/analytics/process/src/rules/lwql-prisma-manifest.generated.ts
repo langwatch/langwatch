@@ -3293,6 +3293,7 @@ export interface LwqlPrismaRows {
   readonly SignUpReview: {
     readonly userId: "String";
     readonly screeningId: "String";
+    readonly decision: "String";
     readonly underReview: "Boolean";
     readonly settledAt: "DateTime?";
     readonly createdAt: "DateTime";

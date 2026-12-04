@@ -5,7 +5,11 @@
  * @see specs/auth/sign-up-screening.feature
  */
 import { createUiQueryClient } from "@langwatch/browser/query-client";
-import { answeringUiTransport, type UiProcedureCall } from "@langwatch/browser/testing-transport";
+import {
+  answeringUiTransport,
+  type UiProcedureCall,
+  UiProcedureRefusal,
+} from "@langwatch/browser/testing-transport";
 import type { SignUpReview } from "@langwatch/organization-contract";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { screen, waitFor, within } from "@testing-library/react";
@@ -64,9 +68,18 @@ class ReviewBackend {
     },
   ];
   accepted: string[] = [];
+  /** How many reads of the verdicts fail before one answers. */
+  failingReads = 0;
 
   readonly answer = async ({ path, input }: UiProcedureCall): Promise<unknown> => {
-    if (path === "signUpScreening.reviews") return this.reviews;
+    if (path === "signUpScreening.reviews") {
+      if (this.failingReads > 0) {
+        this.failingReads--;
+        // Not retried by the query client, so the page shows it at once.
+        throw new UiProcedureRefusal("unreadable_for_test", 422);
+      }
+      return this.reviews;
+    }
     if (path === "signUpScreening.accept") {
       const { userId } = input as { userId: string };
       this.accepted.push(userId);
@@ -109,6 +122,18 @@ function renderUsers(query: OpsQuery = {}) {
 const rowOf = (name: string) => screen.getByText(name).closest("tr")!;
 
 describe("the Ops users list's sign-up check", () => {
+  /** @scenario "The Ops users list tints each account by its verdict and tags the ones under review" */
+  it("says the checks failed to load, with a Try again that brings them back", async () => {
+    backend.failingReads = 1;
+    renderUsers();
+
+    expect(await screen.findByText("Couldn't load the sign-up checks")).toBeVisible();
+    await userEvent.click(screen.getByRole("button", { name: "Try again" }));
+
+    await waitFor(() => expect(within(rowOf("Sam Jones")).getByText("Unsure")).toBeVisible());
+    expect(screen.queryByText("Couldn't load the sign-up checks")).toBeNull();
+  });
+
   /** @scenario "The Ops users list tints each account by its verdict and tags the ones under review" */
   it("tints each account by its verdict and tags the one under review", async () => {
     renderUsers();

@@ -32816,6 +32816,15 @@
           "documentation": "The screening that decided it: at sign-up, or at the account's first gated door."
         },
         {
+          "name": "decision",
+          "columnName": "decision",
+          "type": "String",
+          "kind": "scalar",
+          "isList": false,
+          "isOptional": false,
+          "documentation": "That screening's verdict: allow, unsure or refuse."
+        },
+        {
           "name": "underReview",
           "columnName": "underReview",
           "type": "Boolean",

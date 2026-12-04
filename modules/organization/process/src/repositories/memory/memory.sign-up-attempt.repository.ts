@@ -59,9 +59,15 @@ export class MemorySignUpAttemptRepository extends SignUpAttemptRepository {
     return this.#deleteWhere((row) => row.userId === userId || emails.has(row.email));
   }
 
+  /** Like the Postgres row, an attempt's announcement and review go with it. */
   #deleteWhere(matches: (row: SignUpAttemptRow) => boolean): number {
     const before = this.rows.length;
     const kept = this.rows.filter((row) => !matches(row));
+    for (const row of this.rows) {
+      if (!matches(row)) continue;
+      this.announcements.delete(row.screeningId);
+      this.reviews.delete(row.screeningId);
+    }
     this.rows.splice(0, this.rows.length, ...kept);
     return before - kept.length;
   }
