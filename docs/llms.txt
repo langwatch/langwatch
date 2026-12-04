@@ -33,6 +33,7 @@ For agents: if anything in these docs is wrong, confusing, or fails when you try
 ### Connect your agent
 
 - [Connect Your Agent](https://langwatch.ai/docs/agent-testing/connect-your-agent.md): Add a small connect function beside your service startup that calls the agent you already have, so your team can run test suites from the platform against the real agent.
+- [Scenario Connector](https://langwatch.ai/docs/agent-testing/scenario-connector.md): Write the calls from LangWatch to your own API as Python blocks in the platform, with optional setup and teardown blocks for test data.
 - [Targets](https://langwatch.ai/docs/agent-testing/targets.md): A target is the agent, prompt, code agent or workflow a run sends the conversation to, together with the parameters it runs with.
 - [Environments and Personal Agents](https://langwatch.ai/docs/agent-testing/environments.md): One agent name, one row per environment. Your machine, staging and production are separate targets that a single run compares.
 - [Linking Your Traces](https://langwatch.ai/docs/agent-testing/linking-your-traces.md): Judge scenario criteria against what your agent did, tool calls, writes and retrievals, read from its own traces rather than from its reply text.
@@ -45,6 +46,7 @@ For agents: if anything in these docs is wrong, confusing, or fails when you try
 - [Test Suites](https://langwatch.ai/docs/agent-testing/test-suites.md): A test suite is a named group of scenarios you run together. It defines the fields a scenario may carry a value for and the evaluators that run after each scenario. The targets, the models and the repeat count are set on the run plan.
 - [Evaluators](https://langwatch.ai/docs/agent-testing/evaluators.md): An evaluator attached to a test suite runs after every scenario run and reports beside the judge's verdict, such as a faithfulness check on a RAG agent, an answer clarity score, a PII scan, or a comparison against a golden answer the scenario carries. A required evaluator fails the run when it fails.
 - [Scenario Run Parameters](https://langwatch.ai/docs/agent-testing/run-parameters.md): Run the same scenario with different parameters, to set different setup conditions or fixtures for your agent.
+- [Test Data: create and remove what a scenario needs](https://langwatch.ai/docs/agent-testing/test-data.md): Create the customers, orders and projects a scenario needs before its first turn and remove them after its last, with pytest fixtures, hooks on a connected agent, a Scenario Connector or a test runner.
 - [Setup and Teardown Hooks](https://langwatch.ai/docs/agent-testing/setup-and-teardown-hooks.md): Create the test data a scenario needs before its first turn and remove it after its last, with setup and teardown hooks on a connected agent.
 
 ### Runs and results
@@ -210,6 +212,7 @@ For agents: if anything in these docs is wrong, confusing, or fails when you try
 - [Evaluating Tool Selection](https://langwatch.ai/docs/cookbooks/tool-selection.md): Understand how to evaluate tools and components in your RAG pipeline, covering retrievers, embedding models, chunking strategies, and vector stores.
 - [Finetuning Agents with GRPO](https://langwatch.ai/docs/cookbooks/finetuning-agents.md): Fine-tuning agentic systems with Group Relative Policy Optimization (GRPO) to improve their performance.
 - [Multi-Turn Conversations](https://langwatch.ai/docs/cookbooks/evaluating-multi-turn-conversations.md): A simulation-based approach for evaluating multi-turn customer support agents, with success criteria on outcomes rather than specific steps.
+- [Test an Agent Against Its Own Data: pytest fixture or Scenario Connector](https://langwatch.ai/docs/cookbooks/test-an-agent-against-its-own-data.md): Create a customer and an order before a scenario runs, pass their ids to the agent and the judge, and delete them afterwards, in code with pytest or in the platform with a Scenario Connector.
 
 ### Use Cases
 

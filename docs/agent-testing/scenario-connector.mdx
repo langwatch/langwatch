@@ -1,0 +1,230 @@
+---
+title: Scenario Connector
+sidebarTitle: Scenario Connector
+keywords: langwatch, agent testing, scenario connector, connector agent, setup, call, teardown, secrets, test data, fixtures, $ref, params, factories, run parameters, timeout, code runner
+description: Write the calls from LangWatch to your own API as Python blocks in the platform, with optional setup and teardown blocks for test data.
+---
+
+A Scenario Connector is an agent type that LangWatch hosts. Its blocks run in LangWatch's own code runner, not in your process: optional **setup** and **teardown** blocks run once per scenario run to make and remove test data, and a **call** block sends each turn to your API.
+
+## When to use a Scenario Connector
+
+Use a Scenario Connector when your agent is reachable through an API and you want to write the calls in the platform, without running a process of your own. For example, a call block can send each message to your support endpoint, and a setup block can create the customer the scenario needs.
+
+Use [`connectAgent`](/agent-testing/connect-your-agent) when the agent's code, database or secrets live in your own process, because the connected agent and its [setup and teardown hooks](/agent-testing/setup-and-teardown-hooks) run there.
+
+## How do I set up a Scenario Connector
+
+1. Open the Agents page, click **New Agent**, and choose **Scenario Connector**, listed after Code Agent.
+2. Enter a **Name**.
+3. Write the **Call** block. Add a **Setup** or **Teardown** block if the scenario needs test data.
+4. Pick the **Secrets** the blocks may read, the **Run parameters** and an optional **Call timeout (seconds)**.
+5. Create the agent, then choose it as the run target of a scenario.
+
+You can also create a connector with `POST /api/v1/agents` and the agent type `connector`. Its config holds the fields `call`, `setup`, `teardown`, `secretNames`, `timeoutMs` and `runParameters`.
+
+## What are the setup, call and teardown blocks
+
+Each block is Python, at most 64 KiB of code, and is a `Code` class that receives one `input` dict. A run calls setup once, then the call block once per turn, then teardown once.
+
+| Block | Required | Runs | Returns |
+|---|---|---|---|
+| Setup | No | Once, before the first turn | `{ "state": {...}, "secrets": {...} }`, where `secrets` is optional |
+| Call | Yes | Every turn | `{ "reply": "...", "state": {...} }`, where `state` is optional |
+| Teardown | No | Once, after the last turn, with the run's latest state | An object, for example what it deleted: `{"deleted": {"orders": 1, "customers": 1}}`; the starter returns `{}` |
+
+Every block receives its inputs in the `input` dict. The table shows which blocks get each key.
+
+| Key | Setup | Call | Teardown | What it holds |
+|---|---|---|---|---|
+| `kind` | Yes | Yes | Yes | The block's name: `setup`, `call` or `teardown` |
+| `run` | Yes | Yes | Yes | An object with the run's `scenarioRunId`, `scenarioName` and `batchRunId`, each absent outside a scenario run |
+| `message` | No | Yes | No | The user's message this turn |
+| `history` | No | Yes | No | The whole conversation, this message included, as `{"role": ..., "content": ...}` items |
+| `state` | No | Yes | Yes | The run's state: setup's, or the latest a call block returned |
+| `params` | Yes | Yes | Yes | The run's parameters |
+| `threadId` | Yes | Yes | Yes | The scenario's conversation id, the same for every block of the run, when the block runs in a scenario run |
+| `idempotencyKey` | Yes | Yes | Yes | A key to send to your API so a retried turn is not applied twice: `<scenarioRunId>:<attemptId>:<kind>`, with the turn added for a call block, so the first call's ends in `:call:0` |
+
+The editor starts each block with this code:
+
+```python
+# Call
+class Code:
+    def __call__(self, input: dict):
+        # input["message"]: the user's message this turn
+        # input["history"]: the whole conversation, this message included, each {"role": ..., "content": ...}
+        # input["state"]: the run's state; input["params"]: the run's parameters
+        # input["threadId"]: the scenario's conversation id, the same for every block of the run
+        # input["idempotencyKey"]: send it so a retried turn is not applied twice
+        # A secret this agent names reads as secrets.NAME
+        # Also return "state" to replace the run's state for later turns, teardown and the judge.
+        return {"reply": f"You said: {input['message']}"}
+```
+
+```python
+# Setup
+class Code:
+    def __call__(self, input: dict):
+        # Make the test data this run needs, for example an account in your API.
+        # input["params"]: the run's parameters, for example the fixtures to create
+        # Return {"state": ...}: the state the call and teardown blocks get, and optional run-scoped secrets.
+        return {"state": {"accountId": "acc_1"}}
+```
+
+```python
+# Teardown
+class Code:
+    def __call__(self, input: dict):
+        # Remove what setup made; input["state"] is the run's state (setup's, or a call's update).
+        return {}
+```
+
+### How does state move between blocks
+
+LangWatch passes the state setup returns to every call and to teardown. If a call block returns a `state`, that state replaces the run's state for later calls, teardown, the simulated user and the judge. A call block that returns only a `reply` leaves the state unchanged.
+
+Return a state that is an object of at most 64 KiB. A call that returns a larger state, or one that is not an object, fails the turn. Setup's state over 64 KiB fails setup.
+
+Setup can also return run-scoped `secrets`, which the call and teardown blocks can read.
+
+## How do secrets work in a Scenario Connector
+
+Pick the project secrets a connector may use in its **Secrets** field. Only the secrets you pick reach the blocks, and a block reads one as `secrets.NAME`. Manage secrets in **Settings > Secrets**.
+
+If a connector names a secret the project does not have, setup fails before any block runs.
+
+LangWatch replaces a secret's value with `[redacted]` in the recorded state, the reply and error messages. In setup's state and teardown's returned object it also does so for the base64, URL-encoded and object-key forms of a secret.
+
+## What are the limits on state and secrets
+
+| What | Limit |
+|---|---|
+| A block's state | An object of at most 64 KiB |
+| Secrets a setup returns | At most 50, and 64 KiB together |
+| Secrets a connector names | At most 50 |
+| A secret name | Capital letters, digits and underscores |
+| A secret a setup returns | Cannot take the name of a project secret |
+
+## How do I give a Scenario Connector test data
+
+Fixtures are the data. Write them as your API's own entities: one run parameter per entity type, named for it, such as `customers` and `orders`, with the field names your API uses. A parameter holds one entity object, or a list of them when there are many. Set only the fields the scenario cares about, and let setup fill in the rest from its defaults.
+
+The best practice is to mock the scenario as closely and repeatably as you can: setup creates the test data and environment the conversation needs, and teardown cleans it up in reverse order.
+
+For example, a refund scenario needs one gold customer with a delivered order:
+
+```json
+{
+  "customers": [{ "name": "Anna", "loyaltyTier": "gold" }],
+  "orders": [{ "customerId": { "$ref": "customers[0].id" }, "status": "delivered" }]
+}
+```
+
+1. **Declare the entity types on the connector.** Add one run parameter per entity type in the connector's **Run parameters**, in dependency order: `customers` before `orders`. The blocks receive the fixtures in that order.
+2. **Write the fixtures on the scenario.** Give each parameter the scenario's entities as its default value, with `POST /api/v1/scenarios` or `PATCH /api/v1/scenarios/{id}`. The scenario editor does not edit fixtures yet. A different world, such as a customer with no orders, is a different scenario, not a parameter that switches between worlds.
+3. **Link entities with `$ref`.** A link is an object with only the key `$ref`, whose value is `entity[index].field`, or `entity.field` for a parameter that holds one object, such as `project.id`. It must point at an entity before it: an earlier parameter, or an earlier item of the same list. A plain string such as `"customers[0].id"` is just text.
+4. **Setup creates each entity in order.** It fills in each factory's defaults, replaces every `$ref` with the real id, and returns the same shape under `{"state": ...}`, with the defaults and ids filled in.
+5. **Teardown deletes in reverse order.** It removes the orders, then the customers, and can return what it deleted, for example counts.
+
+LangWatch checks every `$ref` before the run is scheduled and refuses one that does not point at an earlier entity with `scenario_parameter_fixture_invalid`. It does not resolve them: it passes the fixtures to every block unchanged, because only setup learns the real ids.
+
+All of a run's parameter values together, fixtures included, are limited to 64 KiB.
+
+This setup has one factory per entity type and a small resolver. `api` sends one request to your API; the [cookbook](/cookbooks/test-an-agent-against-its-own-data) has it in full, with the call and teardown blocks.
+
+```python
+import re
+
+# One factory per entity type: its create endpoint and the defaults for fields a fixture leaves out.
+FACTORIES = {
+    "customers": ("/customers", {"name": "Test Customer", "plan": "pro", "loyaltyTier": "standard"}),
+    "orders": ("/orders", {"status": "delivered", "total": 49.9}),
+}
+REF_PATH = re.compile(r"^(\w+)(?:\[(\d+)\])?\.(\w+)$")
+
+
+def resolve(value, created):
+    """Replace every {"$ref": "entity[index].field"} with that field of an entity created earlier."""
+    if isinstance(value, dict):
+        if set(value) == {"$ref"}:
+            entity, index, field = REF_PATH.match(value["$ref"]).groups()
+            target = created[entity]
+            return (target[int(index)] if index is not None else target)[field]
+        return {key: resolve(item, created) for key, item in value.items()}
+    if isinstance(value, list):
+        return [resolve(item, created) for item in value]
+    return value
+
+
+class Code:
+    def __call__(self, input: dict):
+        key = input["idempotencyKey"]
+        created = {}  # the fixtures with defaults and real ids filled in
+        made = []  # paths to delete if a later create fails
+
+        def create(entity, item, suffix):
+            path, defaults = FACTORIES[entity]
+            body = {**defaults, **resolve(item, created)}
+            record = api("POST", path, body, key + ":" + suffix)
+            made.append(path + "/" + record["id"])
+            return {**body, "id": record["id"]}
+
+        try:
+            for entity, fixture in input["params"].items():
+                if not isinstance(fixture, (dict, list)):
+                    continue  # a scalar parameter, not an entity
+                if entity not in FACTORIES:
+                    raise ValueError("No factory for the entity type " + entity)
+                if isinstance(fixture, list):
+                    created[entity] = []
+                    for index, item in enumerate(fixture):
+                        created[entity].append(create(entity, item, f"{entity}:{index}"))
+                else:
+                    created[entity] = create(entity, fixture, entity)
+        except Exception:
+            for path in reversed(made):
+                try:
+                    api("DELETE", path)
+                except Exception:
+                    pass  # keep the original error, not the cleanup's
+            raise
+        return {"state": created}
+```
+
+For the fixtures above, setup returns:
+
+```json
+{
+  "state": {
+    "customers": [{ "id": "cus_1", "name": "Anna", "plan": "pro", "loyaltyTier": "gold" }],
+    "orders": [{ "id": "ord_1", "customerId": "cus_1", "status": "delivered", "total": 49.9 }]
+  }
+}
+```
+
+Teardown reads that state and deletes `orders` and then `customers`. The call block and the judge see the same state. For naming, safe teardown and the other practices, see [Test data](/agent-testing/test-data).
+
+## How do run parameters work in a Scenario Connector
+
+The connector editor has a run-parameters list. Every block receives the values of a run as `input["params"]`: the fixtures, and any plain values the scenario or the run sets. See [Run parameters](/agent-testing/run-parameters).
+
+## What are the timeouts
+
+Setup and teardown each have 60 seconds, and you cannot change that. The call timeout below applies to the call block only.
+
+
+**Call timeout (seconds)** sets how long the call block may take each turn. It must be from 6 to 300 seconds, and the editor refuses a value outside that range.
+
+## What happens when a block fails
+
+| Situation | What happens |
+|---|---|
+| Setup raises an error or runs longer than 60 seconds | No call block runs. The run is not scored, and teardown still runs. |
+| A call block raises an error | The turn fails with the error, with secrets replaced by `[redacted]`. |
+| Teardown fails | The run's verdict does not change, and teardown shows as failed. |
+| The connector names a missing secret or more than 50 secrets | Setup fails and no block runs. |
+
+To keep the data a run made, open the run in **Simulations** and choose **Rerun and keep data**. The rerun does not call the teardown block. See [Setup and teardown hooks](/agent-testing/setup-and-teardown-hooks#where-do-i-see-what-a-hook-did).
+
+Also check: [Connect your agent](/agent-testing/connect-your-agent), [Setup and teardown hooks](/agent-testing/setup-and-teardown-hooks), [Test data](/agent-testing/test-data), [Run parameters](/agent-testing/run-parameters).

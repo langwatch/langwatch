@@ -289,13 +289,13 @@ def seeded_customer():
 
 `create_test_customer` and `delete_test_customer` are your own helpers, for example calls to your API or database.
 
-Pass the customer id to your agent. Then tell the judge about the seeded data with `additional_context` on the `scenario.judge()` script step. The judge reads it as extra context, so your criteria can name the real facts.
+Pass the customer id to your agent, and pass the fixture's values as `state` to `scenario.run`. The judge and the simulated user read the state, so your criteria can name the real facts. The `scenario` marker makes the Scenario pytest plugin report the fixture to LangWatch as setup and teardown. `state=` and the marker need the release of `langwatch-scenario` after 1.7.1.
 
 ```python
 import pytest
 import scenario
 
-@pytest.mark.agent_test
+@pytest.mark.scenario(name="customer asks about their plan")
 @pytest.mark.asyncio
 async def test_support_agent_knows_the_customer(seeded_customer):
     class SupportAgent(scenario.AgentAdapter):
@@ -308,7 +308,6 @@ async def test_support_agent_knows_the_customer(seeded_customer):
             )
 
     result = await scenario.run(
-        name="customer asks about their plan",
         description="The customer asks which plan they are on.",
         agents=[
             SupportAgent(),
@@ -317,20 +316,13 @@ async def test_support_agent_knows_the_customer(seeded_customer):
                 "Agent should state the customer's plan correctly",
             ]),
         ],
-        script=[
-            scenario.user(),
-            scenario.agent(),
-            scenario.judge(
-                additional_context=(
-                    f"Seeded state: customer {seeded_customer['id']} "
-                    f"is on the {seeded_customer['plan']} plan."
-                ),
-            ),
-        ],
+        state=seeded_customer,
     )
 
     assert result.success
 ```
+
+For what the run page shows and the vitest equivalent, see [Test data](/agent-testing/test-data#how-do-pytest-and-vitest-report-setup-and-teardown).
 
 ### One test per region
 
@@ -365,4 +357,4 @@ async def test_support_agent_per_region(seeded_regions, region):
     ...  # build the adapter and run the scenario as above, using customer["id"]
 ```
 
-If your agent is connected to LangWatch and you run scenarios from the platform, use [setup and teardown hooks](/agent-testing/setup-and-teardown-hooks) instead.
+If your agent is connected to LangWatch and you run scenarios from the platform, see [Test data](/agent-testing/test-data) to choose between setup and teardown hooks and a Scenario Connector.

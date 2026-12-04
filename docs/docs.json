@@ -114,6 +114,7 @@
                 "group": "Connect your agent",
                 "pages": [
                   "agent-testing/connect-your-agent",
+                  "agent-testing/scenario-connector",
                   "agent-testing/targets",
                   "agent-testing/environments",
                   "agent-testing/linking-your-traces",
@@ -128,6 +129,7 @@
                   "agent-testing/test-suites",
                   "agent-testing/evaluators",
                   "agent-testing/run-parameters",
+                  "agent-testing/test-data",
                   "agent-testing/setup-and-teardown-hooks"
                 ]
               },
@@ -330,7 +332,8 @@
                   "cookbooks/vector-vs-hybrid-search",
                   "cookbooks/tool-selection",
                   "cookbooks/finetuning-agents",
-                  "cookbooks/evaluating-multi-turn-conversations"
+                  "cookbooks/evaluating-multi-turn-conversations",
+                  "cookbooks/test-an-agent-against-its-own-data"
                 ]
               },
               {

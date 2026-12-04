@@ -14,10 +14,10 @@ Both hooks run in your own process, the one that already answers the agent's tur
 A run goes in this order: setup, then the turns, then teardown.
 
 <Note>
-  Hooks work on agents you connect with `connectAgent` (TypeScript) or `@langwatch.connect_agent` (Python), and only on scenario runs. HTTP agents, code agents, experiments, the Test button and `langwatch agent run` never call them.
+  Hooks work on agents you connect with `connectAgent` (TypeScript) or `@langwatch.connect_agent` (Python). A [Scenario Connector](/agent-testing/scenario-connector) has its own setup and teardown blocks, which treat state and failures the same way. Hooks run only on scenario runs. HTTP agents, code agents, experiments, the Test button and `langwatch agent run` never call them.
 </Note>
 
-## Declare the hooks
+## How do I declare the hooks
 
 Declare the hooks on the agent that `connectAgent` or `@langwatch.connect_agent` returns. See [Connect your agent](/agent-testing/connect-your-agent) for the connect function itself.
 
@@ -91,7 +91,7 @@ The hook arguments:
 | `state` | A JSON object. Setup returns it, every turn receives the latest version, and teardown receives it last. |
 | `params` | The [run parameters](/agent-testing/run-parameters) of the run, with the same values the agent and the scenario read. In Python, declare the parameters a hook uses as keyword arguments with defaults, as `loyalty_tier` above. |
 
-A turn can update the state by returning `{ output, state }` in TypeScript or `langwatch.AgentReply(output, state=...)` in Python. LangWatch keeps the newest state, and a turn that returns none leaves it unchanged. A setup that returns no value starts the run with an empty state.
+Return `{ output, state }` from a turn in TypeScript, or `langwatch.AgentReply(output, state=...)` in Python, to update the state. LangWatch keeps the newest state, and a turn that returns none leaves it unchanged. A setup that returns no value starts the run with an empty state.
 
 Teardown's return value is optional. If it returns an object, the run shows it under **Returned by teardown**.
 
@@ -118,54 +118,39 @@ The simulated user and the judge get the current state on every turn, as a syste
 
 Each hook has a 60 second timeout. The agent's per-turn timeout does not apply to hooks, and you cannot change the hook timeout per scenario.
 
-A failed setup is not scored because a fault in your test data is not the agent failing, so it should not lower the pass rate. Teardown never changes the score, because the score is about the agent's conversation.
+LangWatch does not score a failed setup, because a fault in your test data is not the agent failing, so it should not lower the pass rate. Teardown never changes the score, because the score is about the agent's conversation.
 
-## Where to see what a hook did
+## Where do I see what a hook did
 
 Open the run in **Agent Testing** or in **Simulations**. For each hook, the run shows its status (`ok`, `failed`, `timed_out`, `skipped` or `not_run`), duration, state or returned object, and error, with a **Trace** button for the hook's own trace. The run keeps the first 1,000 characters of an error, and keeps no copy of a state over 64 kilobytes.
 
-### Rerun and keep the test data
+### How do I rerun and keep the test data
 
 To inspect the data a run made, open the run in **Simulations** and choose **Rerun and keep data**. The rerun skips teardown, and the run shows "Teardown skipped". The action appears only for a run that recorded a teardown.
 
 "Teardown not run" means LangWatch called teardown but no instance of the agent was online to take the call, so teardown did not happen even though no one asked to skip it.
 
-### Limits
+### What are the limits of hooks
 
 - Not yet available: teardown for a run whose scenario process is killed. Name your test data with the run id, so you can find what is left behind.
 - Not yet available: teardown for a run you cancel during its turns.
 
-## When your agent acts as a real user
+## What are the best practices for hooks
 
-Some agents act on behalf of a person, so the API key they use has to belong to a user. LangWatch's own assistant, Langy, is one: it refuses a key that no user owns, because it decides access per person.
-
-Making a new user on every run is slow and hard to undo, because a new account needs a confirmed email address or a single sign-on connection. Instead:
-
-- **Keep one test user, in its own test organization.** Create it once, by hand, and give it access to the agent under test.
-- **Give that user a personal API key, and keep it with your other secrets.** Your agent and your hooks read the key from there. It never goes in the state.
-- **In setup, use that key to create what the run needs inside the test organization**, such as a project and its traces. Name everything with the run id.
-- **In teardown, archive what setup made.** If setup made an extra key for the run, revoke it.
-
-The test user stays between runs. Archiving hides a run's project rather than deleting it, so its traces are kept for your retention period. Keeping the user in its own organization keeps test projects out of your real ones.
-
-## Best practices
-
-**Create test data in setup and remove it in teardown.** Data made anywhere else, such as inside a turn, is not in the state, so teardown cannot know about it.
-
-**Return references, not data.** Put ids and URLs in the state, never whole records or secrets. The state goes into every call, into the prompts of the simulated user and the judge, and into the run record, and it is capped at 64 kilobytes.
-
-**Name all test data with the run id.** Use `run.scenarioRunId` (`run.scenario_run_id` in Python) in a name or a tag, as the setup above does with `label`. Runs of a suite can overlap, so a unique name keeps one run's data apart from another's, and lets you find leftovers by name if a teardown is missed.
-
-**Make teardown safe to run twice and safe on partial state.** Teardown runs after a failed setup too, so the state it gets can be missing or incomplete. Check that each id exists before you delete it, treat "already gone" as success, and remove everything you can.
+**Create test data in setup and remove it in teardown.** Data made anywhere else, such as inside a turn, is not in the state, so teardown has no record of it.
 
 **Return what teardown did.** Return what you deleted and what you left behind, so the run shows whether anyone needs to clean up by hand. If setup made something you have no way to delete, say so in the returned object.
 
 **Keep hooks fast.** A hook that runs past 60 seconds counts as failed. Seed slow data once, ahead of time, and have setup pick from it instead of building it on every run.
 
-**Throw in setup when the data cannot be made.** The run is then marked **Not scored** and stays out of the pass rate. If setup catches the error and returns an empty state instead, the agent is graded against data that does not exist.
+**Keep the state under 64 kilobytes.** A larger state fails the call with `agent_payload_too_large`, and the run keeps no copy of it.
 
-**Keep secrets out of the state and the returned object.** Read credentials from your own process's environment, because the state and the returned object are stored on the run and sent to the model provider.
+**Keep secrets out of the state and the returned object.** Read credentials from your own process's environment, because the state and the returned object are stored on the run, and the state is sent to the model provider (see [what the simulated user and judge see](#what-do-the-simulated-user-and-the-judge-see)).
 
 **Use run parameters to pick the test data.** For example, one scenario can cover several loyalty tiers when setup reads the `loyalty_tier` parameter and the scenario text reads the same value as `{{ params.loyalty_tier }}`. See [Run parameters](/agent-testing/run-parameters).
 
-Also check: [Connect your agent](/agent-testing/connect-your-agent), [Run parameters](/agent-testing/run-parameters), [Scenarios](/agent-testing/scenarios), [Results](/agent-testing/results), [TypeScript agent SDK reference](/integration/typescript/agent-reference), [Python agent SDK reference](/integration/python/agent-reference).
+For naming, references, safe teardown and the rest of the practices that apply to any way of creating test data, see [Test data](/agent-testing/test-data).
+
+If you run scenarios from pytest or vitest, your own fixture or `beforeEach` and `afterEach` hooks create the data, and the Scenario pytest plugin or vitest runner reports it to LangWatch. See [Test data](/agent-testing/test-data#how-do-pytest-and-vitest-report-setup-and-teardown).
+
+Also check: [Connect your agent](/agent-testing/connect-your-agent), [Scenario Connector](/agent-testing/scenario-connector), [Run parameters](/agent-testing/run-parameters), [Scenarios](/agent-testing/scenarios), [Results](/agent-testing/results), [TypeScript agent SDK reference](/integration/typescript/agent-reference), [Python agent SDK reference](/integration/python/agent-reference).
