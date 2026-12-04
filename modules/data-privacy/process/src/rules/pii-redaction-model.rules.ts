@@ -29,11 +29,11 @@ type ModelCallRules = Readonly<{ budgetMs: number; slots: number | null }>;
 
 /**
  * Every per-context rule (ADR-207 decision 9); each context also has its own breaker. A split
- * span has 50 s for its wait for slots and all its calls; a single call is unlimited.
+ * span has 50 s for all its calls and takes free slots, never queueing; a single call is unlimited.
  */
 export const MODEL_CALL_RULES: Readonly<Record<ModelCallContext, ModelCallRules>> = {
   single: { budgetMs: PII_REDACTION_MODEL_TIMEOUT_MS, slots: null },
-  split: { budgetMs: PII_REDACTION_MODEL_TIMEOUT_MS, slots: 8 },
+  split: { budgetMs: PII_REDACTION_MODEL_TIMEOUT_MS, slots: 6 },
 };
 
 /** A function ARN, optionally qualified by an alias or version; the region is the fourth field. */
@@ -122,18 +122,4 @@ export function narrowedToPending<T extends NarrowableBatch>({
     spareNamesAndPlaces: spared && pending.map((index) => spared[index] ?? false),
     batchTexts: input.texts,
   };
-}
-
-/** The message of the one usage line each model call leaves, batch or evaluator check. */
-export const PII_REDACTION_MODEL_USAGE_MESSAGE = "PII redaction model call";
-
-/** A usage line's retry fields: `retried`, and `retryOutcome`, why the retry failed too. */
-export function retryFieldsOf<Reason extends string>(tried: {
-  retried: boolean;
-  result: { kind: string; reason?: Reason };
-}): { retried?: true; retryOutcome?: Reason } {
-  if (!tried.retried) return {};
-  const { result } = tried;
-  if (result.kind !== "failed" || result.reason === undefined) return { retried: true };
-  return { retried: true, retryOutcome: result.reason };
 }

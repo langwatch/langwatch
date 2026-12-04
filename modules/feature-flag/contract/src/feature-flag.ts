@@ -24,8 +24,6 @@ export interface FeatureFlagDefinition {
    * name, for a flag migrating from an older, differently-named env var.
    */
   legacyEnvVar?: string;
-  /** Stored key the flag had before a rename, read while no row exists under `key`. */
-  legacyStoredKey?: string;
   /**
    * Set to `false` to opt the flag out of the auto-derived
    * UPPERCASE(key) env-var override, leaving the operator store as the
@@ -80,17 +78,17 @@ export const FEATURE_FLAGS = [
     family: "Event sourcing",
     legacyEnvVar: "LANGWATCH_DISABLE_CAUSALITY_LOOP_GUARD",
   },
-  // Strict PII kill switch. The native secrets and essential PII floor always
-  // runs; this only sheds the strict pass (the PII model, Presidio as fallback).
+  // Strict-PII analysis-service kill switch. The native secrets + essential
+  // PII floor in the ingestion pipeline is light and always runs; this only
+  // sheds the heavy strict pass that calls the external analysis service
+  // (Presidio via langevals). Operators flip it from /ops/feature-flags.
   {
-    key: "ops_pii_strict_redaction_disabled",
+    key: "ops_pii_strict_presidio_redaction_disabled",
     scope: "SYSTEM",
     defaultValue: false,
     description:
-      "Skips the strict PII redaction pass that calls the PII model, or Presidio as its fallback. The native secrets and essential PII redaction in the ingestion pipeline are unaffected. Emergency operator override to shed that load.",
+      "Skips the strict PII redaction pass that calls the external analysis service (Presidio via langevals). The native secrets and essential PII redaction in the ingestion pipeline are unaffected. Emergency operator override to shed analysis-service load.",
     family: "Collector",
-    legacyEnvVar: "OPS_PII_STRICT_PRESIDIO_REDACTION_DISABLED",
-    legacyStoredKey: "ops_pii_strict_presidio_redaction_disabled",
   },
   // Kill switch for the evaluator settings recovery (langwatch#6397): without
   // it, a prompt stored at the top level of `config` was silently dropped and
