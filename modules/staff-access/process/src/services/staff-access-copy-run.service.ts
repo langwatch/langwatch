@@ -16,7 +16,9 @@ import type { StaffAccessCopyLedgerRepository } from "../repositories/staff-acce
 import {
   copyItem,
   copyKeyOf as keyOf,
+  evaluatorCopyDecision,
   failureReason,
+  monitorCopyDecision,
   refusedBeforeMaking,
   selectProjects,
   withinGrant,
@@ -46,7 +48,7 @@ type RunDeps = Readonly<{
   ledger: StaffAccessCopyLedgerRepository;
   organizations: Pick<OrganizationApi, "listTeams">;
   projects: Pick<ProjectApi, "listByOrganization" | "findById" | "createInOrganization">;
-  evaluators: Pick<EvaluatorApi, "getAll" | "create">;
+  evaluators: Pick<EvaluatorApi, "getAll" | "create" | "getById">;
   monitors: Pick<MonitorApi, "list" | "create">;
   prompts: Pick<PromptApi, "getAllPrompts" | "getAllVersions" | "createPrompt" | "updatePrompt">;
   datasets: Pick<DatasetApi, "findDatasetSummaries" | "copyDataset">;
@@ -398,20 +400,16 @@ export class StaffAccessCopyRunService {
     return [
       ...evaluators
         .filter((evaluator) => evaluator.archivedAt === null)
-        .map((evaluator) =>
-          step(
-            { kind: "evaluator", source: evaluator },
-            evaluator.name,
-            evaluator.type === "workflow" ? "workflow_evaluator" : undefined,
-          ),
-        ),
-      ...monitors.map((monitor) =>
-        step(
-          { kind: "monitor", source: monitor },
-          monitor.name,
-          monitor.experimentId ? "experiment_monitor" : undefined,
-        ),
-      ),
+        .map((evaluator) => {
+          const decision = evaluatorCopyDecision(evaluator);
+          const skipped = decision === "copy" ? undefined : decision;
+          return step({ kind: "evaluator", source: evaluator }, evaluator.name, skipped);
+        }),
+      ...monitors.map((monitor) => {
+        const decision = monitorCopyDecision(monitor);
+        const skipped = decision === "copy" ? undefined : decision;
+        return step({ kind: "monitor", source: monitor }, monitor.name, skipped);
+      }),
       ...prompts
         .filter((prompt) => prompt.projectId === project.id)
         .map((prompt) =>
