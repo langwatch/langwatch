@@ -4,7 +4,9 @@
  */
 import { describe, expect, it } from "vitest";
 
-import { supplementalTips } from "../presentation.ts";
+import { explainHandledError, supplementalTips } from "../presentation.ts";
+import type { HandledErrorShape } from "../read-handled-error.ts";
+import { remediation } from "../remediation.ts";
 
 const description = "Narrow the time range or add a filter, then try again.";
 
@@ -30,6 +32,27 @@ describe("supplementalTips", () => {
       expect(
         supplementalTips({ tips: ["Retry shortly", "Read `meta.status`"], description: "" }),
       ).toEqual(["Retry shortly"]);
+    });
+  });
+
+  describe("when lwql_unavailable reaches a person", () => {
+    it("shows no tip, since each one repeats the description", () => {
+      const refusal: HandledErrorShape = {
+        code: "lwql_unavailable",
+        meta: {},
+        httpStatus: 503,
+        fault: "platform",
+        retryable: true,
+        tips: [],
+        docsUrl: undefined,
+        traceId: undefined,
+        reasons: [],
+      };
+      const { description } = explainHandledError(refusal);
+      const tips = remediation("lwql_unavailable").tips ?? [];
+
+      expect(tips.length).toBeGreaterThan(0);
+      expect(supplementalTips({ tips, description })).toEqual([]);
     });
   });
 });
