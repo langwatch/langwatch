@@ -34,6 +34,8 @@ gets the same answer, at no cost. Code: `services/sims/llmsim`, console `apps/si
 - `canned-hello`, `canned-ok`, `canned-json` return that fixed text for every prompt.
 - `error-429` / `error-500` in the model name, or header `X-Llmsim-Error`, force that error,
   in the caller's dialect (Google `RESOURCE_EXHAUSTED`, Bedrock `ThrottlingException`).
+- Settings `retiredModels` (a list of model ids) answers those ids a 404 with Bedrock's
+  "reached the end of its life" sentence, in the caller's dialect, as a retired model does.
 - The seed gives the OpenAI provider custom models `error-429` and `error-500` (on a newly created row), so any member can pick them in a model selector.
 - `X-Llmsim-Seed` pins or (`random`) varies the answer; `X-Llmsim-Mode: langy` echoes.
 - `response_format` json_schema and forced tools get schema-valid output.
@@ -55,7 +57,7 @@ gets the same answer, at no cost. Code: `services/sims/llmsim`, console `apps/si
 GET    /_sim/api/calls          newest first (model, mode, tokens, status)
 GET    /_sim/api/calls/{id}     request and reply
 DELETE /_sim/api/calls          reset
-GET|PUT /_sim/api/settings      {"forcedError": 0|4xx|5xx, "seed": ""|"random"|"<v>", "nextJson": {...}}
+GET|PUT /_sim/api/settings      {"forcedError": 0|4xx|5xx, "seed": ""|"random"|"<v>", "nextJson": {...}, "retiredModels": [...]}
 ```
 
 ## Seed, tests and load

@@ -71,13 +71,16 @@ export class MemoryCodingAgentSessionEventRepository extends CodingAgentSessionE
     tenantIds: string[];
     sessionIds: string[];
     fromMs: number;
+    toMs?: number;
   }): Promise<SessionModelTotalsRow[]> {
     const totals = new Map<string, SessionModelTotalsRow>();
 
     for (const held of this.memory.sessionEvents) {
       if (!input.tenantIds.includes(held.tenantId)) continue;
       if (!input.sessionIds.includes(held.sessionId)) continue;
+      if (held.eventKind !== "model_call") continue;
       if (held.timeUnixMs < input.fromMs) continue;
+      if (input.toMs !== undefined && held.timeUnixMs > input.toMs) continue;
 
       const key = `${held.tenantId}:${held.sessionId}:${held.model}`;
       const row = totals.get(key) ?? emptyTotals(held);
@@ -118,7 +121,19 @@ function emptyTotals(held: CodingAgentSessionEventRecord): SessionModelTotalsRow
 }
 
 function asEvent(record: CodingAgentSessionEventRecord): CodingAgentSessionEvent {
-  const { tenantId: _tenantId, aiUnits: _aiUnits, ...event } = record;
+  const {
+    tenantId: _tenantId,
+    aiUnits: _aiUnits,
+    accountId: _accountId,
+    accountName: _accountName,
+    accountSource: _accountSource,
+    accountUsagePercent: _accountUsagePercent,
+    accountUsageWindow: _accountUsageWindow,
+    accountUsageResetsAtMs: _accountUsageResetsAtMs,
+    accountUsageReadAtMs: _accountUsageReadAtMs,
+    accountLimitedUntilMs: _accountLimitedUntilMs,
+    ...event
+  } = record;
   return event;
 }
 

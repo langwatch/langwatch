@@ -50,6 +50,7 @@ function repository(overrides: Partial<EvaluatorRepository> = {}): EvaluatorRepo
     findCopies: vi.fn().mockResolvedValue([]),
     updateNameAndConfig: vi.fn().mockResolvedValue(undefined),
     latestVersionNumbers: vi.fn().mockResolvedValue(new Map()),
+    findVersion: vi.fn().mockResolvedValue(undefined),
     ...overrides,
   } as EvaluatorRepository;
 }
@@ -209,6 +210,7 @@ describe("EvaluatorService", () => {
       name: "Exact",
       checkType: "langevals/exact_match",
       settings: { case_sensitive: true },
+      version: null,
     });
   });
 

@@ -155,6 +155,13 @@ Feature: The Instant Evals classifier interface — one judged question, priced 
     Then the waits between the five attempts are one, two, four and eight seconds
     And the row is skipped with the failed reason
 
+  @unit @regression
+  Scenario: An answer whose body cannot be read is retried like a failed send
+    Given a classifier answering 200 with a body that is not JSON, or whose body is cut off
+    When a question is asked
+    Then the send is tried again after the usual backoff
+    And if no attempt is readable the row is skipped with the failed reason, never a parser error
+
   @unit
   Scenario: A request gives up after the fifth attempt
     Given a classifier answering 429 to every attempt
@@ -285,6 +292,20 @@ Feature: The Instant Evals classifier interface — one judged question, priced 
     Given an idle bucket
     When a long time passes
     Then at most its capacity is available
+
+  @integration @regression
+  Scenario: Pods whose clocks disagree still share one token rate
+    Given two pods whose clocks are twenty milliseconds apart, taking from one bucket in turn
+    When they take tokens for one second
+    Then the bucket grants one second of its refill, as it does for pods whose clocks agree
+    And a pod whose clock is behind never moves the bucket's last refill back in time
+
+  @integration @regression
+  Scenario: A pod whose clock is behind waits until the bucket can grant it
+    Given a bucket drained by a pod whose clock is twenty milliseconds ahead
+    When a pod whose clock is behind asks for ten tokens
+    Then its wait covers both the gap between the two clocks and the refill it needs
+    And asking again after that wait is granted
 
   @unit
   Scenario: Both buckets share one Redis Cluster hash tag
