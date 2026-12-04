@@ -21,7 +21,6 @@ import {
 import type { UserCaller } from "@langwatch/user-contract";
 import { z } from "zod";
 
-import { blockedSignUpReasonOf, callerCountryOf } from "../rules/blocked-sign-up.rules.ts";
 import { throttleAddressOf } from "../rules/throttle-address.rules.ts";
 
 /**
@@ -144,12 +143,9 @@ export const authTrpcTransport: TrpcRouterDeclaration<AuthApi, typeof authTrpc> 
       origin: headers.get("origin"),
       referer: headers.get("referer"),
     });
+    const callerCountry = headers.get("cf-ipcountry");
     const blocked = (reason: BlockedSignUpReason) =>
-      app.announceBlockedSignUp({
-        email: input.email,
-        reason,
-        country: callerCountryOf(headers.get("cf-ipcountry")),
-      });
+      app.announceBlockedSignUp({ email: input.email, reason, country: callerCountry });
     await spend({
       app,
       key: perCaller({ procedure: "requestSignUpVerification", address }),
@@ -165,17 +161,12 @@ export const authTrpcTransport: TrpcRouterDeclaration<AuthApi, typeof authTrpc> 
       onRefused: () => blocked("all_callers_rate_limited"),
     });
 
-    try {
-      return await app.requestNewAccountVerification({
-        email: input.email,
-        ...(input.callbackUrl === undefined ? {} : { callbackUrl: input.callbackUrl }),
-        ...(input.captchaToken === undefined ? {} : { captchaToken: input.captchaToken }),
-      });
-    } catch (error) {
-      const reason = blockedSignUpReasonOf(error);
-      if (reason) blocked(reason);
-      throw error;
-    }
+    return app.requestNewAccountVerification({
+      email: input.email,
+      ...(input.callbackUrl === undefined ? {} : { callbackUrl: input.callbackUrl }),
+      ...(input.captchaToken === undefined ? {} : { captchaToken: input.captchaToken }),
+      ...(callerCountry === null ? {} : { callerCountry }),
+    });
   })
 
   /**

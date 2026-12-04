@@ -21,16 +21,10 @@ export function blockedSignUpReasonWords(reason: BlockedSignUpReason): string {
   return WORDS[reason];
 }
 
-/** The abuse a sign-up service refusal stands for; null for one that is not (an existing account). */
-export function blockedSignUpReasonOf(error: unknown): BlockedSignUpReason | null {
+/** The abuse a sign-up refusal stands for; `not_abuse` for any other (a registered address). */
+export function blockedSignUpReasonOf(error: unknown): BlockedSignUpReason | "not_abuse" {
   if (error instanceof DisposableEmailRefusedError) return "throwaway_email";
   if (error instanceof SignUpChallengeFailedError) return "challenge_failed";
   if (error instanceof FrontDoorRateLimitedError) return "address_rate_limited";
-  return null;
-}
-
-/** Cloudflare's country header, upper-cased; null where it is absent or empty. */
-export function callerCountryOf(header: string | null): string | null {
-  const country = header?.trim().toUpperCase();
-  return country ? country : null;
+  return "not_abuse";
 }

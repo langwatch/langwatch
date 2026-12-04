@@ -18,7 +18,7 @@ class RecordingChannel extends SignupAnnouncementChannel {
   }
 }
 
-class RefusingChannel extends SignupAnnouncementChannel {
+class DownSlackChannel extends SignupAnnouncementChannel {
   async post(): Promise<void> {
     throw new Error("slack down");
   }
@@ -126,7 +126,7 @@ describe("SignupAnnouncementService.announceBlocked()", () => {
   describe("when Slack or the tally fails", () => {
     /** @scenario "Announcing a refused sign-up never holds up or changes the refusal" */
     it("logs a refused Slack post and resolves", async () => {
-      const { service, lines } = announcerOver({ channel: new RefusingChannel() });
+      const { service, lines } = announcerOver({ channel: new DownSlackChannel() });
 
       await expect(service.announceBlocked(refusal(1, MINUTE_START))).resolves.toBeUndefined();
 

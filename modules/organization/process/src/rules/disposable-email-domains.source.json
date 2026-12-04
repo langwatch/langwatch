@@ -13,11 +13,6 @@
       "domains": 109191
     }
   ],
-  "excluded": [
-    "21cn.com",
-    "99.com",
-    "hola.org",
-    "sify.com"
-  ],
+  "excluded": ["21cn.com", "99.com", "hola.org", "sify.com"],
   "domains": 109196
 }

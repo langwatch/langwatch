@@ -10,14 +10,12 @@ import {
   createTrpcRuntime,
 } from "@langwatch/api/trpc";
 import {
-  FrontDoorRateLimitedError,
+  type FrontDoorRateLimitedError,
   type AuthApi,
   InvalidAuthOriginError,
   NoAddressToConfirmError,
-  SignUpChallengeFailedError,
   SignUpChallengeUnavailableError,
 } from "@langwatch/auth-contract";
-import { DisposableEmailRefusedError } from "@langwatch/organization-contract";
 import { EmailAlreadyRegisteredError } from "@langwatch/user-contract";
 import { initTRPC } from "@trpc/server";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -557,33 +555,24 @@ describe("the signed-out front door", () => {
   describe("when a sign-up is refused as abuse", () => {
     const fromNetherlands = router.createCaller({
       address: "203.0.113.7",
-      headers: { "cf-ipcountry": "nl" },
+      headers: { "cf-ipcountry": "NL" },
     });
 
     /** @scenario "A refused sign-up is announced on the signups channel" */
     it.each([
-      ["a throwaway domain", new DisposableEmailRefusedError(), "throwaway_email"],
-      [
-        "a failed human check",
-        new SignUpChallengeFailedError({ reason: "failed" }),
-        "challenge_failed",
-      ],
-      [
-        "the address's own budget",
-        new FrontDoorRateLimitedError("Too many signup attempts. Please try again later."),
-        "address_rate_limited",
-      ],
+      ["auth.requestSignUpVerification:203.0.113.7", "caller_rate_limited"],
+      ["auth.requestSignUpVerification:all-callers", "all_callers_rate_limited"],
     ] as const)(
-      "announces %s with the address and country, and refuses as before",
-      async (_, error, reason) => {
-        requestNewAccountVerification.mockRejectedValueOnce(error);
+      "announces a refusal by %s as %s, and refuses as before",
+      async (refusedKey, reason) => {
+        isWithinBudget.mockImplementation(async ({ key }) =>
+          key === refusedKey ? { allowed: false, retryAfterSeconds: 60 } : { allowed: true },
+        );
 
-        const refusal = await fromNetherlands
-          .requestSignUpVerification({ email: "riley@temp-mail.cc" })
-          .catch((err: unknown) => err);
-
-        expect(refusal).toMatchObject({ cause: { code: error.code } });
-        expect(announceBlockedSignUp).toHaveBeenCalledWith({
+        await expect(
+          fromNetherlands.requestSignUpVerification({ email: "riley@temp-mail.cc" }),
+        ).rejects.toMatchObject({ cause: { code: "auth_rate_limited" } });
+        expect(announceBlockedSignUp).toHaveBeenCalledExactlyOnceWith({
           email: "riley@temp-mail.cc",
           reason,
           country: "NL",
@@ -591,26 +580,20 @@ describe("the signed-out front door", () => {
       },
     );
 
-    it.each([
-      ["auth.requestSignUpVerification:203.0.113.7", "caller_rate_limited"],
-      ["auth.requestSignUpVerification:all-callers", "all_callers_rate_limited"],
-    ] as const)("announces a refusal by %s as %s", async (refusedKey, reason) => {
-      isWithinBudget.mockImplementation(async ({ key }) =>
-        key === refusedKey ? { allowed: false, retryAfterSeconds: 60 } : { allowed: true },
-      );
+    it("hands auth the caller's country, which announces its own refusals", async () => {
+      requestNewAccountVerification.mockResolvedValue({ sent: true });
 
-      await expect(
-        fromNetherlands.requestSignUpVerification({ email: "riley@temp-mail.cc" }),
-      ).rejects.toMatchObject({ cause: { code: "auth_rate_limited" } });
-      expect(announceBlockedSignUp).toHaveBeenCalledExactlyOnceWith({
+      await fromNetherlands.requestSignUpVerification({ email: "riley@temp-mail.cc" });
+
+      expect(requestNewAccountVerification).toHaveBeenCalledWith({
         email: "riley@temp-mail.cc",
-        reason,
-        country: "NL",
+        callerCountry: "NL",
       });
+      expect(announceBlockedSignUp).not.toHaveBeenCalled();
     });
 
     it("leaves the country empty where Cloudflare named none", async () => {
-      requestNewAccountVerification.mockRejectedValueOnce(new DisposableEmailRefusedError());
+      isWithinBudget.mockResolvedValue({ allowed: false, retryAfterSeconds: 60 });
 
       await visitor
         .requestSignUpVerification({ email: "riley@temp-mail.cc" })
@@ -619,16 +602,6 @@ describe("the signed-out front door", () => {
       expect(announceBlockedSignUp).toHaveBeenCalledWith(
         expect.objectContaining({ country: null }),
       );
-    });
-
-    it("announces nothing for a sign-up that went through or a registered address", async () => {
-      requestNewAccountVerification.mockResolvedValueOnce({ sent: true });
-      requestNewAccountVerification.mockRejectedValueOnce(new EmailAlreadyRegisteredError());
-
-      await visitor.requestSignUpVerification({ email: "ana@acme.com" });
-      await visitor.requestSignUpVerification({ email: "ana@acme.com" }).catch(() => undefined);
-
-      expect(announceBlockedSignUp).not.toHaveBeenCalled();
     });
   });
 

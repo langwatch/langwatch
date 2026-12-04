@@ -1,6 +1,9 @@
 export {
   AuthApi,
   type AuthUsageCount,
+  BLOCKED_SIGN_UP_REASONS,
+  type BlockedSignUp,
+  type BlockedSignUpReason,
   type BrowserSessionApi,
   type CliAccessSession,
   cliAccessSessionSchema,
@@ -10,7 +13,6 @@ export {
   type CliAccessSessionSchema,
 } from "./auth.api.ts";
 export * from "./auth.errors.ts";
-export * from "./blocked-sign-up.ts";
 export * from "./account-lockout.ts";
 export * from "./sign-in-facts.ts";
 export * from "./auth-cli-device-flow.schemas.ts";

@@ -136,7 +136,7 @@ import { CliDeviceSessionService } from "../features/cli-device/services/cli-dev
 import type { AuthRateLimitRepository } from "../repositories/auth-rate-limit.repository.ts";
 import type { AuthRepositories } from "../repositories/auth.repositories.ts";
 import type { AuthSessionPoll } from "../rules/auth-session-poll.rules.ts";
-import { blockedSignUpReasonWords } from "../rules/blocked-sign-up.rules.ts";
+import { blockedSignUpReasonOf, blockedSignUpReasonWords } from "../rules/blocked-sign-up.rules.ts";
 import { mountedSocialMethodIds } from "../rules/mounted-social-methods.rules.ts";
 import { queryCacheKeyDeriver } from "../rules/query-cache-key.rules.ts";
 import { signInHintSealer } from "../rules/sign-in-hint.rules.ts";
@@ -1237,10 +1237,25 @@ export class AuthModule implements AuthApiContract {
     return this.requireSignUp().requestVerification(input);
   }
 
+  /** A refusal as abuse (throwaway address, human check, address budget) is announced. */
   async requestNewAccountVerification(
-    input: Readonly<{ email: string; callbackUrl?: string; captchaToken?: string }>,
+    input: Readonly<{
+      email: string;
+      callbackUrl?: string;
+      captchaToken?: string;
+      callerCountry?: string | null;
+    }>,
   ): Promise<SignUpVerificationRequest> {
-    return this.requireSignUp().requestNewAccountVerification(input);
+    const { callerCountry = null, ...request } = input;
+    try {
+      return await this.requireSignUp().requestNewAccountVerification(request);
+    } catch (error) {
+      const reason = blockedSignUpReasonOf(error);
+      if (reason !== "not_abuse") {
+        this.announceBlockedSignUp({ email: input.email, reason, country: callerCountry });
+      }
+      throw error;
+    }
   }
 
   /** Not awaited: the refusal goes out at once, and `announceBlocked` logs its own failures. */

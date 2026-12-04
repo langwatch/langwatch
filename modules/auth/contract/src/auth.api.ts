@@ -19,7 +19,6 @@ import type {
 import { z } from "zod";
 
 import type { AppPage } from "./auth-lifecycle.events.ts";
-import type { BlockedSignUp } from "./blocked-sign-up.ts";
 import type {
   BrowserSessionInventoryEntry,
   BrowserSessionResolution,
@@ -109,6 +108,24 @@ export type CliTokenRecordEntry = Readonly<{
 export interface AuthUsageCount {
   readonly signedInUsers: number;
 }
+
+/** Why a sign-up was refused as abuse, which the blocked sign-up card names. */
+export const BLOCKED_SIGN_UP_REASONS = [
+  "throwaway_email",
+  "caller_rate_limited",
+  "all_callers_rate_limited",
+  "address_rate_limited",
+  "challenge_failed",
+] as const;
+
+export type BlockedSignUpReason = (typeof BLOCKED_SIGN_UP_REASONS)[number];
+
+/** One refused sign-up: the address as typed and the caller's country, when Cloudflare named it. */
+export type BlockedSignUp = Readonly<{
+  email: string;
+  reason: BlockedSignUpReason;
+  country: string | null;
+}>;
 
 /**
  * Everything the auth module does for a caller: the signed-in browser session,
@@ -310,10 +327,16 @@ export interface AuthApi {
   /**
    * Mails a sign-up confirmation link; a confirmed account gets the same answer and a sign-in
    * mail. With no email at all it mails nothing: an unconfirmed proof, or the account named.
-   * Where a Turnstile challenge is configured, every request passes it first (ADR-211).
+   * Where a Turnstile challenge is configured, every request passes it first (ADR-211). A
+   * refusal as abuse is announced with `callerCountry`, Cloudflare's country header.
    */
   requestNewAccountVerification(
-    input: Readonly<{ email: string; callbackUrl?: string; captchaToken?: string }>,
+    input: Readonly<{
+      email: string;
+      callbackUrl?: string;
+      captchaToken?: string;
+      callerCountry?: string | null;
+    }>,
   ): Promise<SignUpVerificationRequest>;
   /**
    * Posts a refused sign-up to LangWatch's own signups channel, without waiting and never

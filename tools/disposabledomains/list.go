@@ -86,8 +86,8 @@ func ParseList(text string, minimum int) ([]string, error) {
 	return domains, nil
 }
 
-// RenderJSON writes a value as two-space indented JSON with a trailing newline,
-// the shape oxfmt leaves a JSON file in.
+// RenderJSON writes a value as two-space indented JSON with a trailing newline; the
+// package script then runs oxfmt, which puts short arrays on one line.
 func RenderJSON(value any) ([]byte, error) {
 	var out bytes.Buffer
 	encoder := json.NewEncoder(&out)

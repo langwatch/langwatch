@@ -27,19 +27,20 @@ const countryOf = (country: string | null | undefined): string | null => {
   return country === "T1" ? "Tor" : country;
 };
 
+/** The addresses joined, then how many were left out; nothing appended when none were. */
+const withRest = ({ shown, rest }: { shown: readonly string[]; rest: number }): string => {
+  const more = rest > 0 ? `+${count(rest)} more` : "";
+  return [shown.join(", "), more].filter(Boolean).join(" ");
+};
+
 const listed = ({ emails, total }: { emails: readonly string[]; total: number }): string => {
-  let shown = 0;
-  let text = "";
+  const shown: string[] = [];
   for (const email of emails) {
-    const next = shown === 0 ? email : `${text}, ${email}`;
-    const rest = total - shown - 1;
-    if ((rest > 0 ? `${next} +${count(rest)} more` : next).length > BODY_ROOM) break;
-    text = next;
-    shown += 1;
+    const candidate = withRest({ shown: [...shown, email], rest: total - shown.length - 1 });
+    if (candidate.length > BODY_ROOM) break;
+    shown.push(email);
   }
-  const rest = total - shown;
-  if (shown === 0) return `+${count(rest)} more`;
-  return rest > 0 ? `${text} +${count(rest)} more` : text;
+  return withRest({ shown, rest: total - shown.length });
 };
 
 export const blockedSignUpNotice = defineNotice({
