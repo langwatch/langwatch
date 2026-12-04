@@ -169,6 +169,7 @@ describe("the tasks process installation", () => {
         "topic-clustering-run",
         "user-data-erase",
         "webhook-signature-vectors",
+        "workflow-provider-usage-reenter",
       ]);
     } finally {
       await runtime.stop();
