@@ -25,6 +25,9 @@ type Config struct {
 	BlockLocalHTTPCalls           bool   `env:"BLOCK_LOCAL_HTTP_CALLS"`
 	RequireHTTPSCustomerEndpoints bool   `env:"REQUIRE_HTTPS_CUSTOM_ENDPOINTS"`
 	AllowedProxyHosts             string `env:"ALLOWED_PROXY_HOSTS"`
+	// AllowAmbientBedrockCredentials lets a Bedrock provider with no access key
+	// pair sign with this process's own AWS identity. Single-organization installs only.
+	AllowAmbientBedrockCredentials bool `env:"BEDROCK_UNSAFE_ALLOW_AMBIENT_CREDENTIALS"`
 	// InternalSecret is the secret shared with the LangWatch app. When set,
 	// every /go/* route requires it in the X-LangWatch-NLP-Secret header, so
 	// nothing but the app can reach the engine. When empty those routes stay
