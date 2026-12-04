@@ -27,6 +27,7 @@ import {
   type AuditBaseline,
   type AuditReport,
 } from "../rules/catalog-price-audit.rules.ts";
+import { findDelistedModels } from "../rules/delisted-models.rules.ts";
 import { resolveDoublewordEntries } from "../rules/doubleword-models.rules.ts";
 import { applyLitellmPreference } from "../rules/litellm-preferred.rules.ts";
 import {
@@ -284,6 +285,28 @@ async function mergeDoublewordModels({
   );
 }
 
+/** Keeps the previous catalog's models that no source lists any more, at their last price. */
+function keepDelistedModels({
+  transformedModels,
+  overlayModels,
+}: {
+  transformedModels: Record<string, LLMModelEntry>;
+  overlayModels: Record<string, LLMModelEntry>;
+}): void {
+  const delisted = findDelistedModels({
+    previous: readPreviousModels(),
+    generated: transformedModels,
+    overlayIds: new Set(Object.keys(overlayModels)),
+  });
+  for (const entry of delisted) transformedModels[entry.id] = entry;
+  if (delisted.length > 0) {
+    logger.info(
+      { ids: delisted.map((entry) => entry.id) },
+      "Kept models no source lists any more, at their last price",
+    );
+  }
+}
+
 function preferLitellmRates({
   models,
   litellmById,
@@ -374,9 +397,9 @@ function logCatalogSummary(models: Record<string, LLMModelEntry>): void {
 }
 
 /**
- * Fetches every model from OpenRouter (chat plus embeddings), merges in
- * litellm's audio and image families and Doubleword's hosted models, and
- * writes `model-catalog.json`. The overlay file is read, but never written, here.
+ * Fetches OpenRouter's models, merges litellm's audio and image families and Doubleword's
+ * models, keeps the ones no source lists any more, and writes `model-catalog.json`. The
+ * overlay file is read, but never written, here.
  */
 export async function syncModelRegistry({
   apiKey,
@@ -463,6 +486,8 @@ export async function syncModelRegistry({
     apiKey: doublewordApiKey,
     doubleword,
   });
+
+  keepDelistedModels({ transformedModels, overlayModels });
 
   // Where a person decided litellm is the right side of a price disagreement,
   // its rates are taken before the audit runs, so the audit checks what is written.
