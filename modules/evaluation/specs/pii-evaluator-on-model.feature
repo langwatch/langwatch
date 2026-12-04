@@ -1,0 +1,328 @@
+Feature: The PII evaluator and guardrail run on the LangWatch PII model
+
+  As an organization that checks its agents for personal data
+  I want the PII evaluator and the PII guardrail to detect with the LangWatch PII model
+  So that a check finds what Strict redaction finds, and is billed the same way
+
+  ADR-213. The evaluation module asks data-privacy's `evaluatePiiOnModel` for each
+  `presidio/pii_detection` call. data-privacy sends every check to the model: a paid organization
+  on Cloud, billed per character at the PII rate (ADR-201), a licensed one self-hosted, or one on
+  the PII redaction free list, at no charge. Every other organization is refused with an upgrade error. Presidio never answers a
+  check: a model failure ends the evaluation in error, and a guardrail follows its on-error policy.
+
+  Rule: A paid organization's check runs on the model and is billed
+
+    @unit
+    Scenario: A paid organization's evaluator text is answered by the model and billed per character
+      Given a Cloud organization on a paid plan
+      When the PII evaluator checks a text of 40 characters
+      Then the model answers the check
+      And one priced fact of 20,000 nano dollars is recorded for the organization and the project
+      And Presidio is not called
+
+    @unit
+    Scenario: No model flag or price acceptance is asked for an evaluator check
+      Given a Cloud organization on a paid plan without the model flag and without an accepted price
+      When the PII evaluator checks a text
+      Then the model answers the check and the call is billed
+
+    @unit
+    Scenario: Two checks of the same text are billed as two calls
+      Given a Cloud organization on a paid plan
+      When the PII evaluator checks the same text twice
+      Then two priced facts with different request ids are recorded
+
+    @unit
+    Scenario: The evaluator's own entities and threshold are what the model is asked for
+      Given a Cloud organization on a paid plan
+      When the PII evaluator checks a text with only email addresses enabled and a threshold of 0.8
+      Then the model is asked for email addresses only, at a threshold of 0.8
+
+    @unit
+    Scenario: A licensed self-hosted organization's check runs on the model unpriced
+      Given a self-hosted organization with an Enterprise licence
+      When the PII evaluator checks a text
+      Then the model answers the check
+      And the call is recorded at price zero
+
+  Rule: An organization on the PII redaction free list runs the evaluator at no charge
+
+    Organizations that used the PII evaluator before it moved to the model keep it through the same
+    list that makes Strict redaction free, read once a minute per organization.
+
+    @unit
+    Scenario: A free-listed organization without a paid plan runs the PII evaluator at price zero
+      Given a Cloud organization on the free plan that is on the release_pii_redaction_model_free list
+      When the PII evaluator checks a text of 40 characters
+      Then the model answers the check
+      And the call is recorded with its 40 characters at price zero
+
+    @unit
+    Scenario: A free-listed organization on a paid plan is not charged for the PII evaluator
+      Given a Cloud organization on a paid plan that is on the release_pii_redaction_model_free list
+      When the PII evaluator checks a text
+      Then the call is recorded at price zero
+
+    @unit
+    Scenario: A free-listed organization sees the PII evaluator as available
+      Given a Cloud organization on the free plan that is on the release_pii_redaction_model_free list
+      When the evaluator picker asks whether the PII evaluator runs
+      Then data-privacy answers that it is available
+
+    @unit
+    Scenario: The free list is read once a minute for an organization's evaluator checks
+      Given a Cloud organization on the release_pii_redaction_model_free list
+      When the PII evaluator checks two texts within a minute
+      Then the free list is read once
+
+  Rule: An organization without a paid plan is told to upgrade
+
+    @unit
+    Scenario: A Cloud organization on the free plan is refused with an upgrade error
+      Given a Cloud organization on the free plan that is not on the free list
+      When the PII evaluator checks a text
+      Then the check is refused with the code pii_model_plan_required
+      And the model is not called and nothing is recorded
+
+    @unit
+    Scenario: A self-hosted organization without the Enterprise licence is refused with an upgrade error
+      Given a self-hosted organization without an Enterprise licence
+      When the PII evaluator checks a text
+      Then the check is refused with the code pii_model_plan_required
+
+    @unit
+    Scenario: The refusal reaches the caller instead of a Presidio result
+      Given data-privacy refuses the check with the code pii_model_plan_required
+      When the evaluation runs
+      Then the evaluation fails with the code pii_model_plan_required
+      And langevals is not called
+
+    @integration
+    Scenario: The evaluator drawer tells a free organization that PII detection needs a paid plan
+      Given a Cloud organization on the free plan
+      When a user picks PII detection in the evaluator drawer
+      Then the drawer says PII detection needs a paid plan and links to the plans page
+
+  Rule: A check the model does not answer ends in error, never on Presidio
+
+    @unit
+    Scenario: A model failure ends the check in error and is not billed
+      Given a Cloud organization on a paid plan
+      And the model fails the call and its one retry
+      When the PII evaluator checks a text
+      Then data-privacy answers that the check failed
+      And nothing is recorded and Presidio is not called
+
+    @unit
+    Scenario: A model call that fails is tried once more before the check fails
+      Given a Cloud organization on a paid plan
+      And the model fails one call with a timeout, a throttle, a full slot queue or an error
+      When the PII evaluator checks a text
+      Then the model is called once more, with a fresh time cap, while the caller's deadline holds
+      And the check is answered from that retry and billed once
+      And a check stopped by the caller's deadline or met by an open breaker is not retried
+
+    @unit
+    Scenario: A timeout opens the breaker, so the next check fails without a call
+      Given a Cloud organization on a paid plan
+      And the model timed out on the last check and on its retry
+      When the PII evaluator checks a text
+      Then data-privacy answers that the check failed with the breaker open
+
+    @unit
+    Scenario: A check past the caller's deadline fails as a timeout and leaves the breaker alone
+      Given a Cloud organization on a paid plan
+      And the caller's deadline has passed when the model call ends
+      When the PII evaluator checks a text
+      Then data-privacy answers that the check failed as a timeout
+      And the next check still calls the model
+
+    @unit
+    Scenario: A check already past its deadline never reaches the model or the breaker
+      Given the caller's deadline passed before the model is called
+      When the PII evaluator checks a text
+      Then data-privacy answers that the check failed as a timeout without a call
+      And the next check calls the model
+
+    @unit
+    Scenario: An old probe's answer does not close a breaker opened after it
+      Given the breaker opened again while its earlier probe was still running
+      When the earlier probe answers
+      Then the breaker stays open until the next cool-down's own probe answers
+
+    @unit
+    Scenario: A call never sends while the breaker that admitted it has since opened
+      Given a long check or a long redaction batch admitted by the split breaker
+      And another call opens that breaker while it waits for split slots
+      When a slot is freed
+      Then its next call is not sent and it fails as breaker_open, without a retry
+      And a run that already sent calls stops the same way before its next call
+      And a try that found no slots is retried only if the breaker admits it again
+      And a probe keeps its retry only while its own cool-down is the current one
+
+    @unit
+    Scenario: A long check cut by a full queue after a call went out is not retried
+      Given a long check whose first call went out before the slot queue was found full
+      When the check fails as busy
+      Then it is not tried again, so no piece is sent twice
+      And a check that sent nothing before the queue was full is still retried
+
+    @unit
+    Scenario: A caller who stops while the organization's plan is read is answered at once
+      Given the organization's plan is still being read for a check
+      When the caller stops the check
+      Then data-privacy answers that the check failed as a timeout without waiting for the plan
+      And the model is not called
+
+    @unit
+    Scenario: A deployment without the model fails the check
+      Given a deployment that names no PII model
+      When the PII evaluator checks a text
+      Then data-privacy answers that the check failed as not configured
+
+    @unit
+    Scenario: A failed check ends the evaluation in error status
+      Given data-privacy answers that the check failed
+      When the evaluation runs
+      Then the result has the error status and names the reason
+      And langevals is not called
+
+    @unit
+    Scenario: A PII guardrail check whose model call failed is an error decision
+      Given data-privacy answers that the check failed
+      When the gateway runs a PII guardrail check
+      Then the check's result has the error status, so the guardrail's on-error policy decides
+
+  Rule: A text over 8,000 characters is split and sent in parallel, up to 1,000,000 characters
+
+    @unit
+    Scenario: A long evaluator text is split into pieces and their findings are merged
+      Given a Cloud organization on a paid plan
+      When the PII evaluator checks a text of 12,000 characters
+      Then the model is sent the text in pieces of at most 4,000 characters
+      And the findings of every piece are merged in the text's own offsets
+      And one priced fact for all 12,000 characters is recorded
+
+    @unit
+    Scenario: A text over 1,000,000 characters is refused as too long
+      Given a Cloud organization on a paid plan
+      When an evaluator, guardrail or API check sends a text of 1,000,001 characters
+      Then the check is refused with the code pii_text_too_long and the status 413
+      And the model is not called and nothing is recorded
+
+    @unit
+    Scenario: A text of exactly 1,000,000 characters is checked
+      Given a Cloud organization on a paid plan
+      When the PII evaluator checks a text of 1,000,000 characters
+      Then the model answers the check and every character is billed
+
+    @unit
+    Scenario: The too long refusal reaches the caller
+      Given data-privacy refuses the check with the code pii_text_too_long
+      When the evaluation runs
+      Then the evaluation fails with the code pii_text_too_long
+      And langevals is not called
+
+    @unit
+    Scenario: A long text is checked in as many pieces as it needs
+      Given a Cloud organization on a paid plan
+      When the PII evaluator checks a text of more than 100,000 characters
+      Then the model is sent the text in pieces of at most 4,000 characters
+      And one priced fact for every character is recorded
+
+    @unit
+    Scenario: A long text's findings count code points, as a short text's do
+      Given a text over 8,000 characters that holds an emoji before an email address
+      When the PII evaluator checks it
+      Then the finding's offsets count the emoji as one character
+      And the masked text replaces exactly the email address
+
+    @unit
+    Scenario: A long text of only whitespace passes without a call
+      Given a text of more than 8,000 whitespace characters
+      When the PII evaluator checks it
+      Then it is answered with no finding, the model is not called and nothing is recorded
+
+    @unit
+    Scenario: A long text on a model endpoint that takes one request at a time is still checked
+      Given a deployment whose model endpoint takes one request at a time
+      When the PII evaluator checks a text of 12,000 characters
+      Then its pieces are sent one after another and the check is answered
+
+    @unit
+    Scenario: A piece answered without a list of findings fails the whole check
+      Given the model answers one piece of a long text without a list of findings
+      When the PII evaluator checks the text
+      Then data-privacy answers that the check failed and nothing is recorded
+
+    @unit
+    Scenario: A long text whose offsets cannot be trusted has findings and no masked text
+      Given a piece of a long text the model may have unfolded as JSON before it looked
+      When the PII evaluator checks the text
+      Then the findings are answered without a masked text
+
+    @unit
+    Scenario: A long check waits for a split slot while the process is busy
+      Given every split slot of the process is taken
+      When the PII evaluator checks a text of 12,000 characters
+      Then no call is sent while the slots stay taken
+      And the check is answered once a slot is freed
+
+    @unit
+    Scenario: A long check still waiting at the caller's deadline fails as a timeout
+      Given every split slot of the process is taken
+      When the PII evaluator checks a text of 12,000 characters
+      And the caller's deadline passes before a slot is freed
+      Then the check fails without calling the model
+      And the breaker is not opened
+
+  Rule: Callers see the same result shape as the Presidio evaluator
+
+    @unit
+    Scenario: A model answer is shaped as the Presidio evaluator's result
+      Given the model found a phone number and an email address in the evaluated input and output
+      When the evaluation runs
+      Then the result is processed, failed, with a score of 2
+      And its details name each finding with its likelihood
+      And its raw response carries the findings and the anonymized text
+      And langevals is not called
+
+    @unit
+    Scenario: A clean model answer passes with a score of zero
+      Given the model found nothing in the evaluated text
+      When the evaluation runs
+      Then the result is processed, passed, with a score of zero and no details
+
+    @unit
+    Scenario: An empty input and output pass without a call
+      Given an evaluation whose input and output are both empty
+      When the evaluation runs
+      Then the model is not asked and langevals is not called
+      And the result is processed and passed with a score of zero
+
+    @unit
+    Scenario: A model answer still re-fails on values redacted at ingestion
+      Given the model found nothing in a text that holds a PII marker written at ingestion
+      When the evaluation runs
+      Then the result fails, counting the marker
+
+    @unit
+    Scenario: A PII guardrail check runs on the model for a paid organization
+      Given a Cloud organization on a paid plan
+      When the gateway or the API runs a PII guardrail check
+      Then the model answers the check and the call is billed
+
+  Rule: Every Presidio PII call that remains is logged at error and counted
+
+    @unit
+    Scenario: A redaction batch Presidio analyses logs an error line and counts the call
+      Given a trace redaction batch the PII model did not clear
+      When Presidio analyses it
+      Then one error line with the event pii_presidio_called and the PII level is logged
+      And the pii_presidio_calls counter goes up for that level
+
+    @unit
+    Scenario: Repeated Presidio calls log one line per level per minute
+      Given Presidio analysed many batches of one level within a minute
+      Then one error line is logged for that level, carrying how many batches it stands for
+      And every batch is counted
