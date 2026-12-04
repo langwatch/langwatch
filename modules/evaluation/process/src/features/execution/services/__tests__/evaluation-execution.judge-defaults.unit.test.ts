@@ -1,4 +1,3 @@
-import type { DataPrivacyApi } from "@langwatch/data-privacy-contract";
 import type { MappingState } from "@langwatch/dataset-contract";
 import type { EvaluatorApi } from "@langwatch/evaluator-contract";
 /**
@@ -81,7 +80,6 @@ function buildService() {
     monitorJudgments: notKeptMonitorJudgments(),
     projects: createApiFixture<ProjectApi>({ findOrganizationId: async () => "organization-1" }),
     installEnvironment: {},
-    privacy: createApiFixture<DataPrivacyApi>(),
   };
   return {
     service: EvaluationExecutionService.create(deps),
