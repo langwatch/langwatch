@@ -11,7 +11,7 @@ Workflows: definitions, graph versions and the Studio DSL, and executing a workf
 | Classification | core (`modules/catalogue.json`)                                                                            |
 | Subjects       | workflow                                                                                                   |
 | Halves         | [contract](contract) · [process](process/README.md) · [browser](browser) · [client](client)                |
-| Api token      | `WorkflowApi` = `moduleApi<WorkflowApi>()("workflow")`, `contract/src/workflow.api.ts:409` (53 operations) |
+| Api token      | `WorkflowApi` = `moduleApi<WorkflowApi>()("workflow")`, `contract/src/workflow.api.ts:428` (56 operations) |
 | Other token    | `WorkflowBrowserApi`, `process/src/transport/workflow.trpc.ts:26`                                          |
 | Installed by   | api, worker, tasks (process); ui (browser)                                                                 |
 
@@ -21,7 +21,7 @@ Workflows: definitions, graph versions and the Studio DSL, and executing a workf
 | --------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------- |
 | Stores required |                                                                                                                                                                                                                                                                                                                 | `process/src/channels/http/http.workflow.channels.ts:56`             |
 | Stores required | prisma                                                                                                                                                                                                                                                                                                          | `process/src/repositories/prisma/prisma.workflow.repositories.ts:19` |
-| Secrets         | `nlpLambdaFleet` (LANGWATCH_NLP_LAMBDA_CONFIG), `nlpInternal` (LANGWATCH_NLP_INTERNAL_SECRET), `s3KeySalt` (S3_KEY_SALT)                                                                                                                                                                                        | `process/src/app/workflow.app.ts:504`                                |
+| Secrets         | `nlpLambdaFleet` (LANGWATCH_NLP_LAMBDA_CONFIG), `nlpInternal` (LANGWATCH_NLP_INTERNAL_SECRET), `s3KeySalt` (S3_KEY_SALT)                                                                                                                                                                                        | `process/src/app/workflow.app.ts:526`                                |
 | Config          | `nlpServiceUrl` (LANGWATCH_NLP_SERVICE), `stagingThresholdBytes` (LANGEVALS_STAGING_THRESHOLD_BYTES), `stagingTtlSeconds` (LANGEVALS_STAGING_TTL_SECONDS), `relayTurnCeilingMs` (NLP_FETCH_MAX_TIMEOUT_MS), `publicBaseUrl` (BASE_HOST), `nlpCodeBlockTimeoutSeconds` (NLPGO_ENGINE_CODE_BLOCK_TIMEOUT_SECONDS) | `contract/src/workflow.config.ts:123`                                |
 
 Anything else workflow needs belongs to another module and is reached through its `*Api`.
@@ -39,6 +39,6 @@ Anything else workflow needs belongs to another module and is reached through it
 
 ## Who depends on workflow
 
-[evaluation](../evaluation/README.md), [evaluator](../evaluator/README.md), [experiment](../experiment/README.md), [langy](../langy/README.md), [monitor](../monitor/README.md), [onboarding](../onboarding/README.md), [ops](../ops/README.md), [platform-health](../platform-health/README.md), [prompt](../prompt/README.md), [scenario](../scenario/README.md) (as a peer).
+[account-suspension](../account-suspension/README.md), [evaluation](../evaluation/README.md), [evaluator](../evaluator/README.md), [experiment](../experiment/README.md), [langy](../langy/README.md), [monitor](../monitor/README.md), [onboarding](../onboarding/README.md), [ops](../ops/README.md), [platform-health](../platform-health/README.md), [prompt](../prompt/README.md), [scenario](../scenario/README.md) (as a peer).
 
 <!-- readme:generated:end -->

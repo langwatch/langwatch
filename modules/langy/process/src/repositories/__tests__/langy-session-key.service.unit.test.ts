@@ -14,7 +14,6 @@ import {
 } from "@langwatch/authz-contract";
 import { LangySessionKeyScopeError } from "@langwatch/langy-contract";
 import { createApiFixture } from "@langwatch/test-harness/api-fixture";
-import type { Instant } from "@langwatch/time";
 import { describe, expect, it, vi } from "vitest";
 
 import type { LangySessionKeyMetrics } from "../../features/session-key/services/langy-session-key.service.ts";
@@ -30,7 +29,6 @@ import {
 
 class SessionKeyRepository extends LangySessionKeyRepository {
   key: LangySessionKeyRecord | null = null;
-  readonly revocations: { apiKeyId: string; revokedAt: Instant }[] = [];
 
   async getProjectScope() {
     return { teamId: "team-1", organizationId: "organization-1" };
@@ -39,10 +37,6 @@ class SessionKeyRepository extends LangySessionKeyRepository {
   async getById(input: { apiKeyId: string }): Promise<LangySessionKeyRecord> {
     if (!this.key) throw new ApiKeyNotFoundError(input.apiKeyId);
     return this.key;
-  }
-
-  async revoke(apiKeyId: string, revokedAt: Instant): Promise<void> {
-    this.revocations.push({ apiKeyId, revokedAt });
   }
 }
 
@@ -496,6 +490,36 @@ describe("LangySessionKeyService", () => {
         }),
       ).toMatchObject({ allowed: false, denialReason: "owner-ceiling" });
     });
+  });
+
+  /** @scenario Langy revokes its session key through the API key module */
+  it("revokes a live session key through the API key module, in the project's organization", async () => {
+    const repository = new SessionKeyRepository();
+    repository.key = {
+      id: "key-1",
+      name: LANGY_SESSION_API_KEY_NAME,
+      revokedAt: null,
+      isScopedToProject: true,
+    };
+    const apiKeys: ApiKeyApi = Object.create(null);
+    const revokeSystemManagedKey = vi.fn<ApiKeyApi["revokeSystemManagedKey"]>(async () => true);
+    apiKeys.revokeSystemManagedKey = revokeSystemManagedKey;
+    const metrics = new SessionKeyMetrics();
+    const service = createService({
+      repository,
+      apiKeys,
+      authz: createApiFixture<AuthzApi>(),
+      metrics,
+    });
+
+    await expect(
+      service.revokeManaged({ apiKeyId: "key-1", projectId: "project-1" }),
+    ).resolves.toBe("revoked");
+    expect(revokeSystemManagedKey).toHaveBeenCalledWith({
+      apiKeyId: "key-1",
+      organizationId: "organization-1",
+    });
+    expect(metrics.record).toHaveBeenCalledWith({ operation: "revoked" });
   });
 
   it("refuses a non-Langy key", async () => {

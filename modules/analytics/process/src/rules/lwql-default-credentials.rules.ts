@@ -24,6 +24,12 @@ export const LWQL_CREDENTIAL_SECRETS = [
   ...KEY_PEPPER_SOURCES,
 ] as const;
 
+/** `LWQL_PRIVATE_READER_PASSWORD__<label>__<organizationId>`, split as the route family is. */
+export const LWQL_PRIVATE_READER_PASSWORD_ENV_PREFIX = "LWQL_PRIVATE_READER_PASSWORD__";
+
+/** The secret families a runner overlays as it does each single secret, every name under one. */
+const LWQL_CREDENTIAL_SECRET_FAMILIES = [LWQL_PRIVATE_READER_PASSWORD_ENV_PREFIX] as const;
+
 export interface LwqlCredentialInputs {
   readonly clickHousePassword: string | undefined;
   readonly postgresReaderPassword: string | undefined;
@@ -44,7 +50,7 @@ function isSet(value: string | undefined): value is string {
   return value !== undefined && value !== "";
 }
 
-function derive({ keyPepper, label }: { keyPepper: string; label: string }): string {
+export function derive({ keyPepper, label }: { keyPepper: string; label: string }): string {
   return createHmac("sha256", keyPepper).update(label).digest("hex");
 }
 
@@ -158,7 +164,12 @@ function messageOf(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }
 
-function setupFailureOf(error: unknown): LwqlSetupFailure | undefined {
+function otherFailure(summary: string): LwqlSetupFailure {
+  return { kind: "other", store: "unknown", reason: `provisioning failed (${summary})` };
+}
+
+/** One error's known setup gap, or kind "other" when it is none of them. */
+function setupFailureOf({ error, summary }: { error: unknown; summary: string }): LwqlSetupFailure {
   const failure = error as { code?: unknown; meta?: { code?: unknown } } | null;
   const message = messageOf(error);
   const clickHouseCode = Number(failure?.code);
@@ -189,7 +200,7 @@ function setupFailureOf(error: unknown): LwqlSetupFailure | undefined {
       reason: `the PostgreSQL user has no permission to ${grant} (CREATEROLE)`,
     };
   }
-  return undefined;
+  return otherFailure(summary);
 }
 
 /** Classifies a provisioning failure: a missing grant, a missing settings prefix, or other. */
@@ -202,8 +213,39 @@ export function classifyLwqlSetupFailure({
   summary: string;
 }): LwqlSetupFailure {
   for (const link of errorChain(error)) {
-    const failure = setupFailureOf(link);
-    if (failure) return failure;
+    const failure = setupFailureOf({ error: link, summary });
+    if (failure.kind !== "other") return failure;
   }
-  return { kind: "other", store: "unknown", reason: `provisioning failed (${summary})` };
+  return otherFailure(summary);
+}
+
+/** Reads one secret through the runner's chain: the sources the api and worker boot with. */
+export type LwqlSecretLookup = (id: string) => Promise<string | undefined>;
+
+/** Reads every name under one prefix through the runner's chain, as the api's families do. */
+export type LwqlSecretFamilyLookup = (prefix: string) => Promise<ReadonlyMap<string, string>>;
+
+/** The environment with each credential secret, and each family's names, the chain answers. */
+export async function withChainedSecrets({
+  environment,
+  lookup,
+  lookupFamily,
+}: {
+  environment: Record<string, string | undefined>;
+  lookup: LwqlSecretLookup | undefined;
+  lookupFamily?: LwqlSecretFamilyLookup | undefined;
+}): Promise<Record<string, string | undefined>> {
+  const resolved = { ...environment };
+  if (lookup) {
+    for (const id of LWQL_CREDENTIAL_SECRETS) {
+      const value = await lookup(id);
+      if (value !== undefined) resolved[id] = value;
+    }
+  }
+  if (lookupFamily) {
+    for (const prefix of LWQL_CREDENTIAL_SECRET_FAMILIES) {
+      for (const [name, value] of await lookupFamily(prefix)) resolved[name] = value;
+    }
+  }
+  return resolved;
 }

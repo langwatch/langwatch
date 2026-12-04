@@ -524,4 +524,66 @@ describe.each(backends)("given the $name credential repository", ({ create }) =>
       ).resolves.toMatchObject({ passwordHash: "replacement" });
     });
   });
+
+  describe("when accounts are read by creation time or by company domain", () => {
+    async function mint(users: UserRepositories["users"], email: string) {
+      return users.createCredentialUser({
+        name: email,
+        email,
+        passwordHash: "hash",
+        issuer: ISSUER,
+        emailVerified: false,
+      });
+    }
+
+    it("finds the accounts on a domain and its subdomains, oldest first, and no look-alike", async () => {
+      const { users } = create();
+      const first = await mint(users, "a@acme.example");
+      const second = await mint(users, "B@Team.ACME.example");
+      await mint(users, "c@notacme.example");
+      await mint(users, "d@acme.example.org");
+      await mint(users, "acme.example@a.example");
+
+      const found = await users.findAccountsOnDomain({ domains: ["acme.example"], limit: 10 });
+
+      expect(found.map((row) => row.id)).toEqual([first.id, second.id]);
+      expect(found[0]?.createdAt).toBeInstanceOf(Date);
+    });
+
+    it("matches either form of an international domain and respects the limit", async () => {
+      const { users } = create();
+      const first = await mint(users, "a@xn--bcher-kva.example");
+      const second = await mint(users, "b@shop.bücher.example");
+      await mint(users, "c@bücher.example");
+
+      const both = await users.findAccountsOnDomain({
+        domains: ["xn--bcher-kva.example", "bücher.example"],
+        limit: 10,
+      });
+      const limited = await users.findAccountsOnDomain({
+        domains: ["xn--bcher-kva.example", "bücher.example"],
+        limit: 2,
+      });
+
+      expect(both).toHaveLength(3);
+      expect(limited.map((row) => row.id)).toEqual([first.id, second.id]);
+    });
+
+    it("finds accounts created since a moment, newest first, up to the limit", async () => {
+      const { users } = create();
+      await mint(users, "a@a.example");
+      await mint(users, "b@a.example");
+      await mint(users, "c@a.example");
+
+      const recent = await users.findCreatedSince({ since: 0, limit: 2 });
+      const none = await users.findCreatedSince({
+        since: Date.now() + 86_400_000,
+        limit: 5,
+      });
+
+      expect(recent).toHaveLength(2);
+      expect(recent[0]!.createdAt.getTime()).toBeGreaterThanOrEqual(recent[1]!.createdAt.getTime());
+      expect(none).toEqual([]);
+    });
+  });
 });

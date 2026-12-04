@@ -4,6 +4,8 @@ import {
   PasskeyCommandRefusedError,
 } from "@langwatch/identity-contract";
 
+import type { PasskeyAssertionRefusalReason } from "./passkey-assertion.ts";
+
 export class AuthValidateRateLimitedError extends HandledError {
   declare readonly code: "auth_validate_rate_limited";
 
@@ -197,6 +199,41 @@ export class DirectRegistrationUnavailableError extends HandledError {
   }
 }
 
+/** A new address's sign-up came without a passed Turnstile challenge (ADR-211). */
+export class SignUpChallengeFailedError extends HandledError {
+  declare readonly code: "auth_sign_up_challenge_failed";
+
+  constructor(input: { reason: "missing" | "failed" }) {
+    super(
+      "auth_sign_up_challenge_failed",
+      input.reason === "missing"
+        ? "The sign-up request carried no challenge token."
+        : "The sign-up challenge did not pass.",
+      { httpStatus: 403, fault: "customer", ...remediation("auth_sign_up_challenge_failed") },
+    );
+    this.name = "SignUpChallengeFailedError";
+  }
+}
+
+/** Cloudflare could not check a sign-up's Turnstile token, so nothing is sent yet (ADR-211). */
+export class SignUpChallengeUnavailableError extends HandledError {
+  declare readonly code: "auth_sign_up_challenge_unavailable";
+
+  constructor() {
+    super(
+      "auth_sign_up_challenge_unavailable",
+      "Sign-up checking is briefly unavailable. Try again shortly.",
+      {
+        httpStatus: 503,
+        fault: "provider",
+        retryable: true,
+        ...remediation("auth_sign_up_challenge_unavailable"),
+      },
+    );
+    this.name = "SignUpChallengeUnavailableError";
+  }
+}
+
 /** A sign-up request arrived from a web address other than the installation's configured one. */
 export class InvalidAuthOriginError extends HandledError {
   declare readonly code: "auth_invalid_origin";
@@ -279,5 +316,24 @@ export class IdentityPasskeyAlreadyRegisteredError extends PasskeyCommandRefused
       reasons: [new Error(detail)],
     });
     this.name = "IdentityPasskeyAlreadyRegisteredError";
+  }
+}
+
+/**
+ * A passkey signature over one challenge did not prove the person: no such credential, another
+ * person's credential, no user verification, or a signature that does not verify.
+ */
+export class PasskeyAssertionRefusedError extends HandledError {
+  declare readonly code: "passkey_assertion_refused";
+
+  constructor(input: { reason: PasskeyAssertionRefusalReason; detail?: string }) {
+    super("passkey_assertion_refused", "passkey_assertion_refused", {
+      httpStatus: 403,
+      fault: "customer",
+      meta: { reason: input.reason },
+      ...remediation("passkey_assertion_refused"),
+      ...(input.detail ? { reasons: [new Error(input.detail)] } : {}),
+    });
+    this.name = "PasskeyAssertionRefusedError";
   }
 }
