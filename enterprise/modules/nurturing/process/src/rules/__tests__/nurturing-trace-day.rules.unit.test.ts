@@ -8,6 +8,7 @@ import { describe, expect, it } from "vitest";
 import {
   addCountedTrace,
   emptyTraceDay,
+  storedAppliedEventIds,
   type NurturingCountedTrace,
   type NurturingTraceDay,
   traceCountsOf,
@@ -155,5 +156,43 @@ describe("traceCountsOf()", () => {
       lastFailedTraceAt: null,
       activeDays: [],
     });
+  });
+});
+
+describe("storedAppliedEventIds", () => {
+  it("keeps only the last delivery's ids for a spans row", () => {
+    expect(
+      storedAppliedEventIds({ source: "spans", stored: ["a"], applied: ["b", "c"], cap: 1 }),
+    ).toEqual(["b", "c"]);
+  });
+
+  it("keeps each fact's id once for a failures row", () => {
+    expect(
+      storedAppliedEventIds({
+        source: "failures",
+        stored: ["a", "b"],
+        applied: ["b", "c"],
+        cap: 5,
+      }),
+    ).toEqual(["a", "b", "c"]);
+  });
+
+  it("keeps only a failures row's newest `cap` ids, a re-sent one moved last", () => {
+    expect(
+      storedAppliedEventIds({
+        source: "failures",
+        stored: ["a", "b", "c"],
+        applied: ["d"],
+        cap: 3,
+      }),
+    ).toEqual(["b", "c", "d"]);
+    expect(
+      storedAppliedEventIds({
+        source: "failures",
+        stored: ["a", "b", "c"],
+        applied: ["a"],
+        cap: 3,
+      }),
+    ).toEqual(["b", "c", "a"]);
   });
 });

@@ -14,10 +14,10 @@ import type { EvaluationAnalyticsData } from "../evaluation-analytics-row.projec
 import { ExecuteEvaluationCommand } from "../evaluation-execution.intent.ts";
 import {
   createEvaluationProcessingPipeline,
-  type EvaluationTraceReactions,
+  type EvaluationPeerReactions,
 } from "../evaluation-processing-definition.pipeline.ts";
 
-function build({ traceReactions }: { traceReactions?: EvaluationTraceReactions }) {
+function build({ peerReactions }: { peerReactions?: EvaluationPeerReactions }) {
   return createEvaluationProcessingPipeline({
     evalRunStore: createApiFixture<FoldProjectionStore<EvaluationRunData>>({}),
     evaluationAnalyticsStore: createApiFixture<FoldProjectionStore<EvaluationAnalyticsData>>({}),
@@ -27,21 +27,22 @@ function build({ traceReactions }: { traceReactions?: EvaluationTraceReactions }
     executeEvaluationCommand: ExecuteEvaluationCommand.create(
       createApiFixture<Pick<EvaluationExecutionIntentService, "execute">>({}),
     ),
-    traceReactions,
+    peerReactions,
   });
 }
 
-const traceReactions: EvaluationTraceReactions = {
+const peerReactions: EvaluationPeerReactions = {
   evaluationTrigger: vi.fn(async () => undefined),
   customEvaluationSync: vi.fn(async () => undefined),
   collectorEvaluation: vi.fn(async () => undefined),
+  logEvaluationResult: vi.fn(async () => undefined),
 };
 
 describe("evaluation_processing's aliases of main's trace reactor lanes", () => {
   describe("when evaluation registers its reactions to trace's span facts", () => {
     /** @scenario "Trigger jobs the previous release queued on trace run on evaluation's lanes" */
     it("splits main's trigger lane by event type across its two trigger lanes", () => {
-      const { laneAliases } = build({ traceReactions });
+      const { laneAliases } = build({ peerReactions });
 
       expect(
         laneAliases?.filter(({ from }) => from === "trace_processing:reactor:evaluationTrigger"),
@@ -61,7 +62,7 @@ describe("evaluation_processing's aliases of main's trace reactor lanes", () => 
 
     /** @scenario "SDK-evaluation jobs the previous release queued on trace run on evaluation's lane" */
     it("aliases main's SDK-evaluation lane to its own", () => {
-      const { laneAliases } = build({ traceReactions });
+      const { laneAliases } = build({ peerReactions });
 
       expect(
         laneAliases?.filter(({ from }) => from === "trace_processing:reactor:customEvaluationSync"),

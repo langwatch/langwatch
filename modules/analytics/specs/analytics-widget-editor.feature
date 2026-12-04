@@ -42,7 +42,7 @@ Feature: The dashboard widget editor knows the runtime its code runs in
 
     @unit
     Scenario: A limit failure in the preview names the reason and the remedy
-      Given the widget's query fails on the memory or the time limit
+      Given the widget's query fails on the time, memory or data-read limit
       When the editor preview prints the rejection
       Then the title is "Couldn't load" and the message gives the reason, then the remedy
       And any other failure is printed unchanged
