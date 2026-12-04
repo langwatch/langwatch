@@ -53,11 +53,14 @@ async function serve(mode: "off" | "log" | "enforce", exemptAddresses: string[] 
   });
   server = createServer(
     originGuarded({
-      check,
-      logger,
-      now: () => clock,
+      admits,
       listener: (request, response) => {
-        seen = { ...request.headers };
+        seen = {
+          ...request.headers,
+          rawNames: request.rawHeaders
+            .filter((_value, index) => index % 2 === 0)
+            .map((name) => name.toLowerCase()),
+        };
         served();
         response.end("ok");
       },
@@ -223,6 +226,20 @@ describe("originGuarded", () => {
       const { url } = await serve("enforce");
       await fetch(url, { headers: { [HEADER]: SECRET, "x-other": "kept" } });
       expect([seen[HEADER], seen["x-other"]]).toEqual([undefined, "kept"]);
+      expect(seen.rawNames).not.toContain(HEADER);
+      expect(seen.rawNames).toContain("x-other");
+    });
+
+    it.each([
+      ["log", "a wrong value", "wrong-value", []],
+      ["enforce", "an exempt peer", "anything", ["127.0.0.0/8"]],
+    ] as const)("removes it in %s mode for %s too", async (mode, _case, value, exempt) => {
+      const { url } = await serve(mode, [...exempt]);
+      await fetch(url, { headers: { [HEADER]: value } });
+      expect([seen[HEADER], (seen.rawNames as string[]).includes(HEADER)]).toEqual([
+        undefined,
+        false,
+      ]);
     });
   });
 

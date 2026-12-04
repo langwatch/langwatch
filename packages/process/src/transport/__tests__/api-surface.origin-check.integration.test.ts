@@ -9,7 +9,7 @@ import { RawHttpHost, RawHttpProtocol, WebSocketHost } from "@langwatch/api";
 import { type NodeHandler, TransportSelection } from "@langwatch/api/hosting";
 import { parseProcessConfig } from "@langwatch/config";
 import type { ProcessMemberSource } from "@langwatch/process-stores";
-import { ScopedSecrets } from "@langwatch/secrets";
+import { SecretsChain, SecretsResolver } from "@langwatch/secrets";
 import { createTestLogger } from "@langwatch/test-harness";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
@@ -19,7 +19,7 @@ import { processSurface } from "../process-surface.ts";
 
 const SECRET = "wiring-proof-secret-0123456789abcdefghij";
 const HEADER = "x-langwatch-origin-auth";
-const { logger } = createTestLogger();
+const { logger, lines } = createTestLogger();
 
 const members: ProcessMemberSource = {
   order: [],
@@ -48,9 +48,11 @@ beforeAll(async () => {
     owners: [apiOwner],
     environment: { ORIGIN_AUTH_MODE: "enforce" },
   }).http;
-  const secrets = new ScopedSecrets(async (handle, build) =>
-    build(handle.id === "ORIGIN_AUTH_SECRET" ? SECRET : undefined),
-  );
+  // The real resolver: it checks the handle was declared, applies the 32-character schema and
+  // seals the value, as the process does.
+  const secrets = SecretsResolver.over(
+    SecretsChain.start({ environment: { ORIGIN_AUTH_SECRET: SECRET } }).withEnv(),
+  ).scopeTo(apiOwner.name, Object.values(apiOwner.secrets));
   const sockets = WebSocketHost.create();
   sockets.register("/ws", (_request, socket) => {
     socket.end(
@@ -62,7 +64,14 @@ beforeAll(async () => {
     RawHttpProtocol.create({
       paths: ["/raw-door"],
       prefixes: [],
-      open: () => ({ handle: ({ response }) => void response.end("raw"), close: async () => {} }),
+      // Echoes the raw header names it was handed, as Hono's adapter reads them.
+      open: () => ({
+        handle: ({ request, response }) =>
+          void response.end(
+            JSON.stringify(request.rawHeaders.filter((_value, index) => index % 2 === 0)),
+          ),
+        close: async () => {},
+      }),
     }),
     () => ({}),
   );
@@ -113,6 +122,15 @@ function upgradeStatus(headers: Record<string, string> = {}): Promise<number> {
 }
 
 describe("given a process composed with ORIGIN_AUTH_MODE=enforce and a secret", () => {
+  /** @scenario "The app behind the check never sees the secret" */
+  it("hands an admitted request to the app without the origin header", async () => {
+    const response = await fetch(`http://127.0.0.1:${port}/raw-door`, {
+      headers: { [HEADER]: SECRET, "x-other": "kept" },
+    });
+    const names = (JSON.parse(await response.text()) as string[]).map((name) => name.toLowerCase());
+    expect([names.includes(HEADER), names.includes("x-other")]).toEqual([false, true]);
+  });
+
   /** @scenario "A request without the header is refused" */
   it("refuses a route, a raw door and a WebSocket upgrade without the header", async () => {
     expect([
@@ -120,6 +138,8 @@ describe("given a process composed with ORIGIN_AUTH_MODE=enforce and a secret", 
       await status("/raw-door"),
       await upgradeStatus(),
     ]).toEqual([403, 403, 403]);
+    // One log limiter for the process: three refusals in a minute write one line.
+    expect(lines.filter((line) => line.level === 40 && line.verdict === "missing")).toHaveLength(1);
   });
 
   /** @scenario "A request carrying the value is valid" */

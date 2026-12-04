@@ -266,11 +266,7 @@ class ApiSurface {
     // A raw door (hosted MCP) answers ahead of the mux, so it reads the same resolved address.
     const admits = originAdmits({ check: composition.originCheck, logger: composition.logger });
     if (admits) composition.sockets.guardUpgrades(admits);
-    const guarded = originGuarded({
-      check: composition.originCheck,
-      logger: composition.logger,
-      listener,
-    });
+    const guarded = originGuarded({ admits, listener });
     return (request, response) => {
       clientAddress.handleIncoming(request);
       return guarded(request, response);

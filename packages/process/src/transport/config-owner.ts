@@ -21,12 +21,20 @@ const instanceAdminKey = {
   },
 };
 
-/** A guessable origin secret is no check at all: 32 characters or more, not all blank. */
+/**
+ * A guessable origin secret is no check at all: 32 characters or more. Surrounding whitespace (a
+ * trailing newline from a mounted file) is refused, since a header value never carries it.
+ */
 const originSecret = {
   parse(value: string): string {
-    if (value.trim().length >= 32) return value;
+    if (value !== value.trim()) {
+      throw new ConfigParseError([
+        "http.originSecret ← ORIGIN_AUTH_SECRET: must not start or end with whitespace or a newline",
+      ]);
+    }
+    if (value.length >= 32) return value;
     throw new ConfigParseError([
-      "http.originSecret ← ORIGIN_AUTH_SECRET: must be at least 32 characters, not counting spaces",
+      "http.originSecret ← ORIGIN_AUTH_SECRET: must be at least 32 characters",
     ]);
   },
 };

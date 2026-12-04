@@ -113,9 +113,12 @@ describe("ORIGIN_AUTH_*", () => {
     const schema = apiOwner.secrets.originSecret.schema;
 
     /** @scenario "A short or blank secret refuses to boot" */
-    it.each(["short", " ".repeat(40), "a".repeat(31)])("refuses %j", (value) => {
-      expect(() => schema?.parse(value)).toThrow("ORIGIN_AUTH_SECRET");
-    });
+    it.each(["short", " ".repeat(40), "a".repeat(31), `${"a".repeat(40)}\n`, ` ${"a".repeat(40)}`])(
+      "refuses %j",
+      (value) => {
+        expect(() => schema?.parse(value)).toThrow("ORIGIN_AUTH_SECRET");
+      },
+    );
 
     it("keeps a secret of 32 characters or more", () => {
       expect(schema?.parse("a".repeat(32))).toBe("a".repeat(32));

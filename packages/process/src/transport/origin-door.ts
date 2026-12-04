@@ -34,8 +34,8 @@ export function originAdmits(options: {
       report({ verdict, mode: check.mode, request, logger, suppressed: shouldLog(verdict) });
     }
 
-    // Nothing behind the door needs the secret, so nothing behind it can leak it.
-    if (verdict === "valid") stripHeader(request, check.header);
+    // Nothing behind the door needs the header, so nothing behind it can leak the secret.
+    if (!refuse) stripHeader(request, check.header);
 
     return !refuse;
   };
@@ -60,14 +60,15 @@ function report(flagged: {
   );
 }
 
-/** The origin check ahead of a listener, raw doors included: refused is 403 with no body. */
+/**
+ * The origin check ahead of a listener, raw doors included: refused is 403 with no body. Takes
+ * the process's one `originAdmits`, shared with the upgrade router, so one log limit covers both.
+ */
 export function originGuarded(options: {
-  check: OriginCheck | undefined;
-  logger: Logger;
-  now?: () => number;
+  admits: ((request: IncomingMessage) => boolean) | undefined;
   listener: Listener;
 }): Listener {
-  const admits = originAdmits(options);
+  const { admits } = options;
   if (admits === undefined) return options.listener;
 
   return (request, response) => {

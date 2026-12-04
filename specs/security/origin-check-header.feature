@@ -80,8 +80,8 @@ Feature: An optional origin check header
     @integration
     Scenario: The app behind the check never sees the secret
       Given the mode is enforce and the secret is set
-      When a request carries the header with the secret
-      Then the request reaches the app without that header
+      When a request is admitted, with the secret, with a wrong value in log mode, or from an exempt peer
+      Then the request reaches the app without that header, in its parsed and its raw headers
 
   Rule: A mode without a secret refuses to boot
 
@@ -93,7 +93,7 @@ Feature: An optional origin check header
 
     @unit
     Scenario: A short or blank secret refuses to boot
-      Given ORIGIN_AUTH_SECRET is shorter than 32 characters, or only spaces
+      Given ORIGIN_AUTH_SECRET is shorter than 32 characters, or starts or ends with whitespace
       When the process reads its configuration
       Then it refuses to start, naming ORIGIN_AUTH_SECRET
 
