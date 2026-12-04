@@ -111,6 +111,32 @@ describe("instantEvalJudgeResult", () => {
     });
   });
 
+  describe("given a routed judge call billed before it skipped", () => {
+    /** @scenario "A judge call billed before it skipped keeps that price as the evaluation's cost" */
+    it.each([
+      { reason: "classifier_failed", status: "error" },
+      { reason: "classifier_input_too_large", status: "skipped" },
+    ] as const)("keeps the billed price on the $status result", ({ reason, status }) => {
+      expect(
+        instantEvalJudgeResult({
+          judge: booleanJudge,
+          judgement: instantEvalSkipped(reason),
+          priceUsd: 0.0257725,
+        }),
+      ).toMatchObject({ status, cost: { currency: "USD", amount: 0.0257725 } });
+    });
+
+    it("carries no cost when nothing was billed", () => {
+      expect(
+        instantEvalJudgeResult({
+          judge: booleanJudge,
+          judgement: instantEvalSkipped("classifier_failed"),
+          priceUsd: 0,
+        }),
+      ).not.toHaveProperty("cost");
+    });
+  });
+
   describe("given the classifier skipped", () => {
     /** @scenario "A classifier skip maps to a result status" */
     it.each([

@@ -25,6 +25,9 @@ type Config struct {
 	BlockLocalHTTPCalls           bool   `env:"BLOCK_LOCAL_HTTP_CALLS"`
 	RequireHTTPSCustomerEndpoints bool   `env:"REQUIRE_HTTPS_CUSTOM_ENDPOINTS"`
 	AllowedProxyHosts             string `env:"ALLOWED_PROXY_HOSTS"`
+	// AllowAmbientBedrockCredentials lets a Bedrock provider with no access key
+	// pair sign with this process's own AWS identity. Single-organization installs only.
+	AllowAmbientBedrockCredentials bool `env:"BEDROCK_UNSAFE_ALLOW_AMBIENT_CREDENTIALS"`
 	// InternalSecret is the secret shared with the LangWatch app. When set,
 	// every /go/* route requires it in the X-LangWatch-NLP-Secret header, so
 	// nothing but the app can reach the engine. When empty those routes stay
@@ -101,9 +104,6 @@ type EngineConfig struct {
 	// set the unprefixed SANDBOX_PYTHON instead, which resolveSandboxPython
 	// accepts as a fallback.
 	SandboxPython string `env:"SANDBOX_PYTHON"`
-	// CodeBlockAllowVisibleProcess — run code blocks where the platform refuses
-	// to hide the engine's /proc files. Honored only on AWS Lambda (cmd/root.go).
-	CodeBlockAllowVisibleProcess bool `env:"CODE_BLOCK_ALLOW_VISIBLE_PROCESS"`
 	// LangWatchBaseURL — base URL for evaluator + agent-workflow callbacks.
 	// In production this is the public LangWatch app URL (eg.
 	// https://app.langwatch.ai); in dev it's typically http://host.docker.internal:5560

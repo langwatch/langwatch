@@ -1,15 +1,26 @@
 import copy
+import inspect
 import os
 from tempfile import mkdtemp
-from typing import Optional, Tuple
+from typing import Optional
+from urllib.parse import urlsplit
 import warnings
 
+import anyio
 import langevals_core.offline_defaults  # noqa: F401  (before litellm, see module)
 import litellm
 import litellm.cost_calculator
 from openai import OpenAI, AzureOpenAI
 import json
 
+from langevals_core.egress import (
+    EgressDestinationRefusedError,
+    Fence,
+    bare_host,
+    egress_refusal,
+    install_egress_fence,
+    server_egress_policy,
+)
 from langevals_core.model_capabilities import output_tokens_parameter
 from langevals_core.model_pricing import register_langwatch_model_pricing
 from langevals_core.request_env import current_request_env
@@ -589,13 +600,17 @@ def _key_arguments(model: str) -> tuple:
     return ("api_key",)
 
 
+def _chosen_by_request(kwargs: dict, env: dict, argument: str) -> bool:
+    value = kwargs.get(argument)
+    supplied = {value for value in env.values() if isinstance(value, str)}
+    return isinstance(value, str) and value != "" and value in supplied
+
+
 def refuse_request_endpoint_without_key(kwargs: dict, env: dict) -> None:
     """The server's own credentials only ever go to endpoints the server chose."""
-    supplied = {value for value in env.values() if isinstance(value, str)}
 
     def from_request(argument: str) -> bool:
-        value = kwargs.get(argument)
-        return isinstance(value, str) and value != "" and value in supplied
+        return _chosen_by_request(kwargs, env, argument)
 
     if not any(from_request(argument) for argument in ENDPOINT_ARGUMENTS):
         return
@@ -606,15 +621,144 @@ def refuse_request_endpoint_without_key(kwargs: dict, env: dict) -> None:
     )
 
 
+class VertexServiceAccountKeyRequiredError(ValueError):
+    """Vertex AI credentials that are not the service account key the provider documents."""
+
+    def __init__(self):
+        super().__init__(
+            "Vertex AI credentials must be a Google Cloud service account key in JSON"
+            ' ("type": "service_account")'
+        )
+
+
+# The token endpoints a Google Cloud service account key names.
+GOOGLE_TOKEN_URIS = frozenset(
+    {"https://oauth2.googleapis.com/token", "https://accounts.google.com/o/oauth2/token"}
+)
+
+
+def is_service_account_key(credentials) -> bool:
+    """A service account key, as JSON or already parsed, and not an OAuth client file."""
+    try:
+        key = json.loads(credentials) if isinstance(credentials, str) else credentials
+    except ValueError:
+        return False
+    if not isinstance(key, dict):
+        return False
+    token_uri = key.get("token_uri")
+    names_google_token_endpoint = "token_uri" not in key or (
+        isinstance(token_uri, str) and token_uri in GOOGLE_TOKEN_URIS
+    )
+    return (
+        key.get("type") == "service_account"
+        and names_google_token_endpoint
+        and "installed" not in key
+        and "web" not in key
+    )
+
+
+# litellm reads its Vertex credentials under either name.
+VERTEX_CREDENTIAL_ARGUMENTS = ("vertex_credentials", "vertex_ai_credentials")
+
+
+def refuse_vertex_credentials_other_than_a_service_account_key(
+    kwargs: dict, env: dict, settings_prefix: str
+) -> None:
+    """Checks what the caller and the request supplied, never the server's own environment.
+
+    Runs before the server's credentials are merged into kwargs. An absent or
+    empty credential is not checked here.
+    """
+    supplied = [kwargs.get(argument) for argument in VERTEX_CREDENTIAL_ARGUMENTS] + [
+        env.get(settings_prefix + argument) for argument in VERTEX_CREDENTIAL_ARGUMENTS
+    ]
+    for credentials in supplied:
+        if credentials is None or (isinstance(credentials, str) and not credentials.strip()):
+            continue
+        if not is_service_account_key(credentials):
+            raise VertexServiceAccountKeyRequiredError()
+
+
+# litellm falls back to server variables named like these (OPENAI_BASE_URL,
+# AZURE_API_BASE, AWS_BEDROCK_RUNTIME_ENDPOINT, ...) when a call names no endpoint.
+_SERVER_ENDPOINT_SUFFIXES = ("_API_BASE", "_BASE_URL", "_ENDPOINT")
+
+
+def _endpoint_host(url: str) -> str:
+    """An http(s) endpoint's host as the fence compares it, or "" for anything else."""
+    try:
+        parts = urlsplit(url.strip())
+        host = parts.hostname or ""
+    except ValueError:
+        return ""
+    return bare_host(host) if parts.scheme.lower() in ("http", "https") else ""
+
+
+def _server_endpoint_hosts() -> set:
+    """The hosts of the endpoints the server's own environment names."""
+    return {
+        _endpoint_host(value)
+        for name, value in os.environ.items()
+        if name.upper().endswith(_SERVER_ENDPOINT_SUFFIXES)
+    }
+
+
+def egress_fence(kwargs: dict, env: dict) -> Fence:
+    """The fence one call runs under; a request-chosen endpoint is judged up front.
+
+    A server-chosen endpoint is admitted by host: the one the call names, or,
+    for a call that names none, those the server's environment names, which
+    litellm falls back to. Every connection, redirects included, is judged again."""
+    request_fence = Fence(policy=server_egress_policy())
+    endpoints = [
+        (argument, kwargs[argument])
+        for argument in ENDPOINT_ARGUMENTS
+        if isinstance(kwargs.get(argument), str) and kwargs[argument] != ""
+    ]
+    admitted = set() if endpoints else _server_endpoint_hosts()
+    for argument, value in endpoints:
+        if _chosen_by_request(kwargs, env, argument):
+            request_fence.judge_url(value)
+        else:
+            admitted.add(_endpoint_host(value))
+    return Fence(policy=request_fence.policy, admitted_hosts=frozenset(admitted - {""}))
+
+
+def fenced_lazy_stream(response, fence: Fence):
+    """A stream litellm opens on first read opens under the call's fence too."""
+    make_call = getattr(response, "make_call", None)
+    if make_call is None or getattr(response, "completion_stream", None) is not None:
+        return response
+    if inspect.iscoroutinefunction(make_call):
+
+        async def fenced_make_call(*args, **kwargs):
+            with fence.active():
+                return await make_call(*args, **kwargs)
+
+    else:
+
+        def fenced_make_call(*args, **kwargs):
+            with fence.active():
+                return make_call(*args, **kwargs)
+
+    response.make_call = fenced_make_call
+    return response
+
+
+def _raise_egress_refusal(exception: Exception) -> None:
+    """A refusal a client library wrapped as a connection error, raised as itself."""
+    refusal = egress_refusal(exception)
+    if refusal is not None and refusal is not exception:
+        raise EgressDestinationRefusedError(refusal.code, str(refusal)) from exception
+
+
 def patch_litellm_params(kwargs):
-    return patch_litellm_params_with_requested_model(kwargs)[0]
+    return _patch_litellm_params(kwargs)[0]
 
 
-def patch_litellm_params_with_requested_model(
-    kwargs,
-) -> Tuple[dict, Optional[str]]:
-    """The patched kwargs, and the model the evaluator asked for before any
-    Azure deployment rewrite replaced it with a deployment name."""
+def _patch_litellm_params(kwargs) -> tuple[dict, Fence, Optional[str]]:
+    """The patched kwargs, the call's egress fence, and the model the evaluator
+    asked for before any Azure deployment rewrite replaced it."""
     kwargs["drop_params"] = True
     # Caching on disk is timing out for some reason, disable it
     kwargs["cache"] = {"no-cache": True, "no-store": True}
@@ -622,6 +766,9 @@ def patch_litellm_params_with_requested_model(
     request_env = current_request_env()
 
     request_credentials(kwargs)
+    refuse_vertex_credentials_other_than_a_service_account_key(
+        kwargs, request_env, "X_LITELLM_"
+    )
 
     # The server environment is the fallback for vertex, after the request env
     # had its turn through the table above and only when the caller named
@@ -651,6 +798,8 @@ def patch_litellm_params_with_requested_model(
     if "extra_headers" in kwargs and isinstance(kwargs["extra_headers"], str):
         kwargs["extra_headers"] = json.loads(kwargs["extra_headers"])
     refuse_request_endpoint_without_key(kwargs, request_env)
+    # Before the azure rewrite below, which moves api_base into a client object.
+    fence = egress_fence(kwargs, request_env)
 
     # Azure patches. Kept before the rewrite: a deployment name is arbitrary
     # ("prod-judge"), so after this block there is nothing left in the model
@@ -704,10 +853,14 @@ def patch_litellm_params_with_requested_model(
     # X_LITELLM_max_tokens, so this too waits until both have landed.
     kwargs = apply_output_tokens_parameter(kwargs, requested_model=requested_model)
 
-    return kwargs, requested_model
+    return kwargs, fence, requested_model
 
 
 def patch_litellm_embedding_params(kwargs):
+    return _patch_litellm_embedding_params(kwargs)[0]
+
+
+def _patch_litellm_embedding_params(kwargs) -> tuple[dict, Fence]:
     kwargs["drop_params"] = True
 
     request_env = current_request_env()
@@ -717,6 +870,9 @@ def patch_litellm_embedding_params(kwargs):
     ) or os.environ.get("AZURE_EMBEDDINGS_DEPLOYMENT_NAME")
 
     request_credentials(kwargs)
+    refuse_vertex_credentials_other_than_a_service_account_key(
+        kwargs, request_env, "X_LITELLM_EMBEDDINGS_"
+    )
 
     for key, value in {**os.environ, **request_env}.items():
         if key.startswith("X_LITELLM_EMBEDDINGS_"):
@@ -739,7 +895,7 @@ def patch_litellm_embedding_params(kwargs):
         kwargs["extra_headers"] = json.loads(kwargs["extra_headers"])
     refuse_request_endpoint_without_key(kwargs, request_env)
 
-    return kwargs
+    return kwargs, egress_fence(kwargs, request_env)
 
 
 # The unpatched litellm entry points. Tests replace these to capture the
@@ -751,6 +907,10 @@ originals: dict = {}
 def patch_litellm():
     if originals:
         return
+    install_egress_fence()
+    # aiohttp keeps its own DNS cache and connection pool, which the fence cannot
+    # judge; httpx connections are pinned and judged before every write.
+    litellm.disable_aiohttp_transport = True
     register_langwatch_model_pricing()
     originals["completion"] = litellm.completion
     originals["acompletion"] = litellm.acompletion
@@ -814,13 +974,15 @@ def patch_litellm():
 
     def patched_completion(*args, **kwargs):
         requested_model = kwargs.get("model")
-        kwargs, asked_model = patch_litellm_params_with_requested_model(kwargs)
+        kwargs, fence, asked_model = _patch_litellm_params(kwargs)
         while True:
             try:
-                response = complete(args, kwargs)
+                with fence.active():
+                    response = complete(args, kwargs)
                 record_usage(requested_model, response)
-                return response
+                return fenced_lazy_stream(response, fence)
             except Exception as exception:
+                _raise_egress_refusal(exception)
                 adjusted = adjusted_after_refusal(kwargs, exception)
                 if adjusted is None:
                     conflict = tool_reasoning_conflict(
@@ -835,13 +997,18 @@ def patch_litellm():
 
     async def patched_acompletion(*args, **kwargs):
         requested_model = kwargs.get("model")
-        kwargs, asked_model = patch_litellm_params_with_requested_model(kwargs)
+        # Judging a request-chosen endpoint may look its name up: off the event loop.
+        kwargs, fence, asked_model = await anyio.to_thread.run_sync(
+            _patch_litellm_params, kwargs
+        )
         while True:
             try:
-                response = await acomplete(args, kwargs)
+                with fence.active():
+                    response = await acomplete(args, kwargs)
                 record_usage(requested_model, response)
-                return response
+                return fenced_lazy_stream(response, fence)
             except Exception as exception:
+                _raise_egress_refusal(exception)
                 adjusted = adjusted_after_refusal(kwargs, exception)
                 if adjusted is None:
                     conflict = tool_reasoning_conflict(
@@ -856,8 +1023,13 @@ def patch_litellm():
 
     def patched_embedding(*args, **kwargs):
         requested_model = kwargs.get("model")
-        kwargs = patch_litellm_embedding_params(kwargs)
-        response = originals["embedding"](*args, **kwargs)
+        kwargs, fence = _patch_litellm_embedding_params(kwargs)
+        try:
+            with fence.active():
+                response = originals["embedding"](*args, **kwargs)
+        except Exception as exception:
+            _raise_egress_refusal(exception)
+            raise
         record_usage(requested_model, response)
         return response
 

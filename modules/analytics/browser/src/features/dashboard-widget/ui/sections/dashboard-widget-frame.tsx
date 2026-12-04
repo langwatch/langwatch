@@ -19,6 +19,7 @@ import { useColorMode } from "@langwatch/design-system/color-mode";
 import { Box, Text } from "@langwatch/design-system/primitives";
 import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
 
+import { browserTimeZone } from "../../../../behavior/browser-time-zone.ts";
 import { useAnalyticsPeriod } from "../../../../behavior/use-analytics-period.ts";
 import { useFrameDiagnostic } from "../../../../behavior/use-frame-diagnostic.ts";
 import { useManagedPromptVersionFloor } from "../../../../behavior/use-managed-prompt-version-floor.ts";
@@ -30,7 +31,10 @@ import {
   managedPromptVersionGate,
   readsManagedPromptVersionFromTraceMetrics,
 } from "../../../../model/dashboard-widget/managed-prompt-version-floor.ts";
-import { declaredParamDefaults } from "../../../../model/dashboard-widget/params-snapshot.ts";
+import {
+  declaredParamDefaults,
+  declaresTimeZone,
+} from "../../../../model/dashboard-widget/params-snapshot.ts";
 import {
   readsSpanMetrics,
   spanDataFloorNotice,
@@ -135,6 +139,11 @@ type DashboardWidgetFrameOverWindowProps = DashboardWidgetFrameProps & {
   readonly onLimitFailureChange?: (limited: boolean) => void;
   /** Told the messages of what the server limited in the run, joined; "" when it limited none. */
   readonly onLimitsChange?: (limits: string) => void;
+  /**
+   * Told where span history starts when the period begins earlier (ADR-006); "" otherwise. With
+   * it, the caller shows the note, as a card does in its footer; without it, the frame does.
+   */
+  readonly onSpanFloorNoticeChange?: (notice: string) => void;
   /** Handed what "Export CSV" would write now: the rows the widget's queries last returned. */
   readonly onExportChange?: (widgetExport: WidgetExport) => void;
   /** Told whether the card shows none of the widget's data, so a board can offer to set it up. */
@@ -234,6 +243,7 @@ function WidgetFrameOverWindow({
   onFaceChange,
   onLimitFailureChange,
   onLimitsChange,
+  onSpanFloorNoticeChange,
   onExportChange,
   onEmptyChange,
   parsed,
@@ -276,6 +286,10 @@ function WidgetFrameOverWindow({
   const limitsLine = limits.join(" · ");
   useEffect(() => onLimitsChange?.(limitsLine), [onLimitsChange, limitsLine]);
 
+  // An empty span widget may only lack history, so its empty face keeps the notice.
+  const floorShown =
+    (face.kind === "chart" || face.kind === "no_traffic") && readsSpanMetrics(definition.queries);
+
   const hasQueries = definition.queries.length > 0;
   const widgetExport = useMemo(
     () => ({ status: widgetExportStatus({ face: face.kind, hasQueries, results }), results }),
@@ -302,11 +316,13 @@ function WidgetFrameOverWindow({
   // refreshedAt is the dashboard's scheduled-refresh clock: a new value is a
   // context change the frame's useChartQuery re-runs on.
   const canAskLangy = onAskLangyAbout !== undefined;
+  const isTimezoneBound = useMemo(() => declaresTimeZone(definition.queries), [definition.queries]);
   const dashboardContext: ChartFrameDashboardContext = useMemo(
     () => ({
       timeWindow: hostParams.timeWindow,
       granularitySeconds: hostParams.granularitySeconds,
-      timezone: Intl.DateTimeFormat().resolvedOptions().timeZone,
+      timezone: browserTimeZone(),
+      isTimezoneBound,
       theme: colorMode === "dark" ? "dark" : "light",
       widgetId: id,
       projectId,
@@ -315,7 +331,17 @@ function WidgetFrameOverWindow({
       ...(refreshedAt === undefined ? {} : { refreshedAt }),
       canAskLangy,
     }),
-    [hostParams, colorMode, id, projectId, dashboardId, widgetName, refreshedAt, canAskLangy],
+    [
+      hostParams,
+      colorMode,
+      id,
+      projectId,
+      dashboardId,
+      widgetName,
+      refreshedAt,
+      canAskLangy,
+      isTimezoneBound,
+    ],
   );
 
   // LW.params has no other source of a value yet (no dashboard-side
@@ -354,8 +380,13 @@ function WidgetFrameOverWindow({
   // The frame stays mounted under a face, so a refresh of the same period can bring the chart
   // back. Retry remounts it through its key instead.
   return (
-    <Box position="relative" height="full">
-      <Box visibility={cover ? "hidden" : "visible"} aria-hidden={cover ? true : undefined}>
+    <Box position="relative" height="full" display="flex" flexDirection="column">
+      <Box
+        flex={1}
+        minHeight={0}
+        visibility={cover ? "hidden" : "visible"}
+        aria-hidden={cover ? true : undefined}
+      >
         <SandboxedChartFrame
           key={`${id}:${attempt}`}
           code={definition.code}
@@ -376,12 +407,12 @@ function WidgetFrameOverWindow({
           {cover}
         </Box>
       )}
-      {/* An empty span widget may only lack history, so its empty face keeps the notice. */}
-      {(!cover || face.kind === "no_traffic") && readsSpanMetrics(definition.queries) && (
+      {floorShown && (
         <SpanDataFloorNotice
           projectId={projectId}
           queries={definition.queries}
           periodStart={timeWindow.start}
+          onChange={onSpanFloorNoticeChange}
         />
       )}
       <FrameDiagnosticBadge diagnostic={diagnostic} />
@@ -389,25 +420,35 @@ function WidgetFrameOverWindow({
   );
 }
 
-/** Where span history starts, on a span widget whose period begins earlier (analytics ADR-006). */
+/**
+ * Where span history starts, on a span widget whose period begins earlier (analytics ADR-006).
+ * Mounted only for a span widget, so no other frame asks for the floor. Handed to `onChange`
+ * when given, "" once unmounted; else drawn under the plot.
+ */
 function SpanDataFloorNotice({
   projectId,
   queries,
   periodStart,
+  onChange,
 }: {
   readonly projectId: string;
   readonly queries: readonly { readonly sql: string }[];
   readonly periodStart: number;
+  readonly onChange?: (notice: string) => void;
 }) {
   const floor = useSpanDataFloor({ projectId });
-  const notice = spanDataFloorNotice({ queries, periodStart, floor });
-  if (!notice) return null;
+  const notice = spanDataFloorNotice({ queries, periodStart, floor }) ?? "";
+  useEffect(() => {
+    onChange?.(notice);
+    return () => onChange?.("");
+  }, [onChange, notice]);
+  if (onChange || notice === "") return null;
   return (
     <Text
       as="output"
-      position="absolute"
-      bottom={1}
-      left={2}
+      position="relative"
+      flexShrink={0}
+      paddingX={2}
       textStyle="xs"
       color="fg.muted"
       data-testid="widget-span-floor-notice"

@@ -19,6 +19,7 @@ import { SecretsChain, SecretsResolver } from "@langwatch/secrets";
 import { createTestLogger } from "@langwatch/test-harness";
 import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import { nowInstant } from "@langwatch/time";
+import type { UserApi } from "@langwatch/user-contract";
 import { describe, expect, it, vi } from "vitest";
 
 import { organizationProcessModule } from "../../organization.module.ts";
@@ -43,7 +44,7 @@ function worker() {
     .withObservability((observability) => observability.withLogging(createTestLogger().logger))
     .withConfig({
       organization: {
-        signUp: { mode: "open", allowedDomains: [], adminEmails: [] },
+        signUp: { mode: "open", allowedDomains: [], adminEmails: [], disposableEmails: undefined },
         publicBaseUrl: undefined,
         isSaas: false,
       },
@@ -57,6 +58,7 @@ function worker() {
       identity: createApiFixture<IdentityApi>(),
       notification: createApiFixture<NotificationService>(),
       role: createApiFixture<RoleApi>(),
+      user: createApiFixture<UserApi>({ getProfiles: async () => [] }),
     });
   return { app, stores, eventing };
 }

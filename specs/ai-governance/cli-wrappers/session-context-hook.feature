@@ -23,9 +23,9 @@
 # code inside a session, and all three hand that slot the same session id the
 # tool reports in its own telemetry, which is what lets the event join:
 #
-#   - Claude Code: settings hooks. SessionStart and Stop, session id and working
+#   - Claude Code: settings hooks. SessionStart, Stop and SessionEnd, session id and working
 #     directory on stdin, and on Stop the live trace context in the environment.
-#     A `claude` new enough to take a plugin gets the same two hooks from the
+#     A `claude` new enough to take a plugin gets the same hooks from the
 #     LangWatch plugin instead, which carries its own copy of the command and so
 #     never depends on the version of the CLI that happens to be on PATH. The
 #     entries written straight into the settings file are what a `claude` without
@@ -52,7 +52,7 @@ Feature: Coding agent session context hook
 Rule: Installing wires each tool's seam without touching the user's own
 
   @unit
-  Scenario: Installing claude_code merges the SessionStart and Stop hooks idempotently
+  Scenario: Installing claude_code merges the SessionStart, Stop and SessionEnd hooks idempotently
     Given a settings file without the LangWatch hooks
     When the claude_code ingestion install runs twice
     Then the settings carry exactly one LangWatch entry per hook event
@@ -208,6 +208,63 @@ Rule: The session's own name travels with its context
     And claude's live session registry names the session
     When the hook runs
     Then the record carries the newest name the registry holds
+
+  @unit
+  Scenario: Claude's placeholder name never names a session
+    Given claude's live session registry holds only the name claude made up for an unnamed session
+    When the hook runs
+    Then the record carries no session name
+    And a name the person gave the session is still carried
+
+  @unit
+  Scenario: A placeholder an older hook posted is dropped
+    Given claude's live session registry holds only the placeholder for the session
+    When the hook runs
+    Then the record carries the placeholder as langwatch.session.placeholder_name
+    And, when the session logs prompts, the first typed prompt of its transcript as its title
+
+  @unit
+  Scenario: A claude run that keeps no transcript is marked auxiliary
+    Given claude's live session registry names the process running the session
+    And that process was started with --no-session-persistence
+    When the hook runs, in a git repository or outside one
+    Then the record carries langwatch.session.auxiliary "true"
+    And on a platform that loses argument boundaries (macOS ps) the command line never sets the mark
+    And a Stop hook whose transcript_path does not exist sets it on any platform
+
+  # A failed model call ends the run with SessionEnd and no Stop.
+  @unit
+  Scenario: A claude run whose model call failed is still marked auxiliary
+    Given a SessionEnd hook whose transcript_path does not exist
+    When the hook runs
+    Then the record carries langwatch.session.auxiliary "true"
+    And a SessionEnd hook whose transcript_path exists posts nothing
+
+  @unit
+  Scenario: A forked claude run is linked to the session it continues
+    Given the session's process was started with --resume <id> and --fork-session
+    When the hook runs
+    Then the record carries parent_session_id <id>
+
+  @unit
+  Scenario: A plain claude session carries no lineage
+    Given the session's process command line cannot be read, or names neither flag
+    When the hook runs
+    Then the record carries neither the auxiliary mark nor a parent
+
+  @unit
+  Scenario: A session started in rush is named as rush names it
+    Given RUSH_SESSION names a rush session whose config holds this session's id
+    And the person gave the session no name in claude
+    When the hook runs
+    Then the record carries the rush session's name as the session name
+    And a claude started inside that rush session under another session id gets neither its name nor a parent
+
+  @unit
+  Scenario: A rush session another session started is linked to it
+    Given the rush session's config says another rush session spawned it
+    When the hook runs
+    Then the record carries that session's agent session id as its parent
 
   @unit
   Scenario: A named session posts even outside a git repository

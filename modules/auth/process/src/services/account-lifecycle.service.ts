@@ -3,6 +3,7 @@
  * Spec: modules/auth/specs/account-lifecycle.feature.
  */
 import type { AuthApi } from "@langwatch/auth-contract";
+import type { AuthzApi } from "@langwatch/authz-contract";
 import {
   UserAccountAccessDeniedError,
   UserPlatformOperatorEmailLockedError,
@@ -20,34 +21,71 @@ type AccountWrites = Pick<
 
 type CredentialRevokes = Pick<AuthApi, "revokeAllBrowserSessions" | "revokeCliTokens">;
 
+type StandingRecord = Pick<AuthzApi, "recordUserDeactivated">;
+
 export class AccountLifecycleService {
-  private constructor(
-    private readonly users: AccountWrites,
-    private readonly credentials: CredentialRevokes,
-    private readonly operatorAddressesFixed: boolean,
-  ) {}
+  private readonly users: AccountWrites;
+  private readonly credentials: CredentialRevokes;
+  private readonly standing: StandingRecord;
+  private readonly operatorAddressesFixed: boolean;
+
+  private constructor(parts: {
+    users: AccountWrites;
+    credentials: CredentialRevokes;
+    standing: StandingRecord;
+    operatorAddressesFixed: boolean;
+  }) {
+    this.users = parts.users;
+    this.credentials = parts.credentials;
+    this.standing = parts.standing;
+    this.operatorAddressesFixed = parts.operatorAddressesFixed;
+  }
 
   static create({
     users,
     credentials,
+    standing,
     operatorAddressesFixed = true,
   }: {
     users: AccountWrites;
     credentials: CredentialRevokes;
+    /** Authz's standing record, told at once so keys stop before the fact is folded (ADR-210). */
+    standing: StandingRecord;
     /** Where only staff may operate (the hosted service), an operator's address is fixed. */
     operatorAddressesFixed?: boolean;
   }): AccountLifecycleService {
-    return new AccountLifecycleService(users, credentials, operatorAddressesFixed);
+    return new AccountLifecycleService({ users, credentials, standing, operatorAddressesFixed });
   }
 
-  /** Write, revoke, fact: a refused write revokes nothing; a failed fact leaves access ended. */
+  /**
+   * Write, standing, revoke, fact: a refused write revokes nothing; a failed fact leaves access
+   * ended. Each step after the write is attempted whatever the one before did, then the first
+   * failure is thrown, so a cached session left behind never holds back what keys stop on.
+   */
   async deactivate(input: UserLifecycleChangeInput): Promise<UserProfile> {
     const user = await this.users.deactivate(input);
-    await this.credentials.revokeAllBrowserSessions({ userId: input.id });
-    await this.credentials.revokeCliTokens({ userId: input.id });
+    const [standing] = await Promise.allSettled([this.recordStanding({ user })]);
+    const [sessions] = await Promise.allSettled([
+      this.credentials.revokeAllBrowserSessions({ userId: input.id }),
+    ]);
+    const [cliTokens] = await Promise.allSettled([
+      this.credentials.revokeCliTokens({ userId: input.id }),
+    ]);
     await this.users.recordDeactivated(input);
+    for (const outcome of [standing, sessions, cliTokens]) {
+      if (outcome.status === "rejected") throw outcome.reason;
+    }
 
     return user;
+  }
+
+  /** The stamp user stored, so the fact folded later repeats this write and orders after it. */
+  private async recordStanding({ user }: { user: UserProfile }): Promise<void> {
+    if (!user.deactivatedAt) return;
+    await this.standing.recordUserDeactivated({
+      userId: user.id,
+      occurredAt: user.deactivatedAt.getTime(),
+    });
   }
 
   /** Retiring someone else may revoke an operator, so it is never done while impersonating. */

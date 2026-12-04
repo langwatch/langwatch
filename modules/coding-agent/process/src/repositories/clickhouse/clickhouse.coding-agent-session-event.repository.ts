@@ -98,6 +98,14 @@ interface ClickHouseWriteRecord {
   RepositoryOwner: string;
   RepositoryName: string;
   Branch: string;
+  AccountId: string;
+  AccountName: string;
+  AccountSource: string;
+  AccountUsagePercent: number | null;
+  AccountUsageWindow: string;
+  AccountUsageResetsAt: ClickHouseMoment | null;
+  AccountUsageReadAt: ClickHouseMoment | null;
+  AccountLimitedUntil: ClickHouseMoment | null;
   UpdatedAt: ClickHouseMoment;
   _retention_days: number;
 }
@@ -331,10 +339,12 @@ export class CodingAgentSessionEventsClickHouseRepository implements SessionEven
     tenantIds,
     sessionIds,
     fromMs,
+    toMs,
   }: {
     tenantIds: string[];
     sessionIds: string[];
     fromMs: number;
+    toMs?: number;
   }): Promise<SessionModelTotalsRow[]> {
     if (tenantIds.length === 0 || sessionIds.length === 0) return [];
     for (const tenantId of tenantIds) {
@@ -344,7 +354,7 @@ export class CodingAgentSessionEventsClickHouseRepository implements SessionEven
       );
     }
 
-    return this.sumTokensByModel({ tenantIds, sessionIds, fromMs });
+    return this.sumTokensByModel({ tenantIds, sessionIds, fromMs, toMs });
   }
 
   /** The per-model totals, in one statement over an organization's tenants. */
@@ -352,11 +362,15 @@ export class CodingAgentSessionEventsClickHouseRepository implements SessionEven
     tenantIds,
     sessionIds,
     fromMs,
+    toMs,
   }: {
     tenantIds: string[];
     sessionIds: string[];
     fromMs: number;
+    toMs?: number;
   }): Promise<SessionModelTotalsRow[]> {
+    const toFilter =
+      toMs === undefined ? "" : "AND TimeUnixMs <= fromUnixTimestamp64Milli({toMs:Int64})";
     // The inner scope dedups un-merged versions of one row before anything is summed, so a
     // redelivered call cannot be counted twice. `LIMIT 1 BY` is safe here for the same reason
     // it is in `findBySessionId`: every column this table holds is a small scalar.
@@ -399,6 +413,7 @@ export class CodingAgentSessionEventsClickHouseRepository implements SessionEven
           FROM ${TABLE_NAME}
           WHERE TenantId IN ({tenantIds:Array(String)})
             AND TimeUnixMs >= fromUnixTimestamp64Milli({fromMs:Int64})
+            ${toFilter}
             AND SessionId IN {sessionIds:Array(String)}
             AND EventKind = {eventKind:String}
           ORDER BY TenantId, SessionId, TimeUnixMs, RecordId, UpdatedAt DESC
@@ -410,6 +425,7 @@ export class CodingAgentSessionEventsClickHouseRepository implements SessionEven
         tenantIds,
         sessionIds,
         fromMs,
+        ...(toMs === undefined ? {} : { toMs }),
         eventKind: MODEL_CALL_EVENT_KIND,
       },
     });
@@ -484,6 +500,23 @@ export class CodingAgentSessionEventsClickHouseRepository implements SessionEven
       RepositoryOwner: record.repositoryOwner,
       RepositoryName: record.repositoryName,
       Branch: record.branch,
+      AccountId: record.accountId,
+      AccountName: record.accountName,
+      AccountSource: record.accountSource,
+      AccountUsagePercent: record.accountUsagePercent,
+      AccountUsageWindow: record.accountUsageWindow,
+      AccountUsageResetsAt:
+        record.accountUsageResetsAtMs === null
+          ? null
+          : clickHouseMomentOf(record.accountUsageResetsAtMs),
+      AccountUsageReadAt:
+        record.accountUsageReadAtMs === null
+          ? null
+          : clickHouseMomentOf(record.accountUsageReadAtMs),
+      AccountLimitedUntil:
+        record.accountLimitedUntilMs === null
+          ? null
+          : clickHouseMomentOf(record.accountLimitedUntilMs),
       UpdatedAt: writtenAt,
       _retention_days: retentionDays,
     };
