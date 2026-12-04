@@ -115,7 +115,9 @@ class ToolReasoningConflictError(Exception):
 
 
 def tool_reasoning_conflict(
-    kwargs: dict, exception: BaseException
+    kwargs: dict,
+    exception: BaseException,
+    requested_model: Optional[str] = None,
 ) -> Optional[ToolReasoningConflictError]:
     """
     The error to report in place of a provider rejection that is the
@@ -135,7 +137,7 @@ def tool_reasoning_conflict(
     if REASONING_EFFORT_PARAM not in message or "tool" not in message:
         return None
 
-    return ToolReasoningConflictError(kwargs.get("model"))
+    return ToolReasoningConflictError(requested_model or kwargs.get("model"))
 
 
 # Models seen refusing a forced tool_choice in this process, so later calls go
@@ -754,7 +756,9 @@ def patch_litellm_params(kwargs):
     return _patch_litellm_params(kwargs)[0]
 
 
-def _patch_litellm_params(kwargs) -> tuple[dict, Fence]:
+def _patch_litellm_params(kwargs) -> tuple[dict, Fence, Optional[str]]:
+    """The patched kwargs, the call's egress fence, and the model the evaluator
+    asked for before any Azure deployment rewrite replaced it."""
     kwargs["drop_params"] = True
     # Caching on disk is timing out for some reason, disable it
     kwargs["cache"] = {"no-cache": True, "no-store": True}
@@ -849,7 +853,7 @@ def _patch_litellm_params(kwargs) -> tuple[dict, Fence]:
     # X_LITELLM_max_tokens, so this too waits until both have landed.
     kwargs = apply_output_tokens_parameter(kwargs, requested_model=requested_model)
 
-    return kwargs, fence
+    return kwargs, fence, requested_model
 
 
 def patch_litellm_embedding_params(kwargs):
@@ -864,8 +868,6 @@ def _patch_litellm_embedding_params(kwargs) -> tuple[dict, Fence]:
     embeddings_deployment = request_env.get(
         "AZURE_EMBEDDINGS_DEPLOYMENT_NAME"
     ) or os.environ.get("AZURE_EMBEDDINGS_DEPLOYMENT_NAME")
-    if embeddings_deployment is not None:
-        kwargs["model"] = "azure/" + embeddings_deployment
 
     request_credentials(kwargs)
     refuse_vertex_credentials_other_than_a_service_account_key(
@@ -879,6 +881,15 @@ def _patch_litellm_embedding_params(kwargs) -> tuple[dict, Fence]:
             if replaced_key.isupper():
                 continue
             kwargs[replaced_key] = convert_param_type(replaced_key, value)
+
+    # Apply the deployment after X_LITELLM_EMBEDDINGS_model has landed, just
+    # like the completion path. Otherwise the catalog model id overwrites the
+    # mapped Azure deployment selected by the platform.
+    if (
+        embeddings_deployment is not None
+        and (kwargs.get("model") or "").startswith("azure/")
+    ):
+        kwargs["model"] = "azure/" + embeddings_deployment
 
     if "extra_headers" in kwargs and isinstance(kwargs["extra_headers"], str):
         kwargs["extra_headers"] = json.loads(kwargs["extra_headers"])
@@ -963,7 +974,7 @@ def patch_litellm():
 
     def patched_completion(*args, **kwargs):
         requested_model = kwargs.get("model")
-        kwargs, fence = _patch_litellm_params(kwargs)
+        kwargs, fence, asked_model = _patch_litellm_params(kwargs)
         while True:
             try:
                 with fence.active():
@@ -974,7 +985,9 @@ def patch_litellm():
                 _raise_egress_refusal(exception)
                 adjusted = adjusted_after_refusal(kwargs, exception)
                 if adjusted is None:
-                    conflict = tool_reasoning_conflict(kwargs, exception)
+                    conflict = tool_reasoning_conflict(
+                        kwargs, exception, requested_model=asked_model
+                    )
                     if conflict is not None:
                         raise conflict from exception
                     raise
@@ -985,7 +998,9 @@ def patch_litellm():
     async def patched_acompletion(*args, **kwargs):
         requested_model = kwargs.get("model")
         # Judging a request-chosen endpoint may look its name up: off the event loop.
-        kwargs, fence = await anyio.to_thread.run_sync(_patch_litellm_params, kwargs)
+        kwargs, fence, asked_model = await anyio.to_thread.run_sync(
+            _patch_litellm_params, kwargs
+        )
         while True:
             try:
                 with fence.active():
@@ -996,7 +1011,9 @@ def patch_litellm():
                 _raise_egress_refusal(exception)
                 adjusted = adjusted_after_refusal(kwargs, exception)
                 if adjusted is None:
-                    conflict = tool_reasoning_conflict(kwargs, exception)
+                    conflict = tool_reasoning_conflict(
+                        kwargs, exception, requested_model=asked_model
+                    )
                     if conflict is not None:
                         raise conflict from exception
                     raise
