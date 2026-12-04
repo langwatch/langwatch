@@ -130,6 +130,8 @@ async function mountedSpendRead({
       publicUrl: void 0,
       isSaas: false,
       allowLoopbackVoiceProviders: false,
+      blockLocalHttpCalls: false,
+      allowedProxyHosts: [],
     },
     resources: new ResourceScope(),
     secrets,
@@ -140,6 +142,7 @@ async function mountedSpendRead({
       actor: { kind: "legacyProjectKey" },
       actorUserId: "svc_project_1",
       projectId: PROJECT_ID,
+      requestedBy: { apiKeyId: null, userId: null },
     }),
     getVirtualKeyForCaller: async ({ id }) =>
       real.getExistingVirtualKey({ organizationId: ORGANIZATION_ID, id }),

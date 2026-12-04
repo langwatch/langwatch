@@ -136,6 +136,23 @@ describe("PrismaProjectRepository organization listing", () => {
       where: expect.objectContaining({ kind: { notIn: ["internal_governance", "aggregate"] } }),
     });
   });
+
+  it("keeps only the named member's personal workspaces when asked", async () => {
+    const { repository, project } = repositoryWithQueries({ findFirst: [] });
+
+    await repository.listAllByOrganization({
+      organizationId: "org_1",
+      page: 1,
+      limit: 5,
+      personalWorkspacesOf: "user_sam",
+    });
+
+    expect(project.count).toHaveBeenCalledWith({
+      where: expect.objectContaining({
+        OR: [{ isPersonal: false }, { ownerUserId: "user_sam" }],
+      }),
+    });
+  });
 });
 
 describe("PrismaProjectRepository.tryGetTraceDestination", () => {

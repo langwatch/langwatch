@@ -285,6 +285,7 @@ const RECORD_ID_PREFIXES = new Set([
   "toolu",
   "asst",
   "file",
+  "storedobject",
   "batch",
   "evt",
   "acct",

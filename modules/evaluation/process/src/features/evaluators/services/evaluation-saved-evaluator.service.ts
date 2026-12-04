@@ -26,6 +26,7 @@ export class EvaluationSavedEvaluatorService {
       name: resolved.name,
       evaluatorId: resolved.evaluatorId,
       requiredFields: resolved.requiredFields,
+      evaluatorVersion: resolved.version ?? null,
     };
   }
 }

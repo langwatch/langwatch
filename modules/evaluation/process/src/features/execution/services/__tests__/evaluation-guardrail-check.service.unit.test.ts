@@ -4,8 +4,10 @@
  */
 import type { EvaluationCostRecord, RunEvaluatorInput } from "@langwatch/evaluation-contract";
 import type { SingleEvaluationResult } from "@langwatch/evaluator-contract";
+import { instantEvalSkipped } from "@langwatch/instant-eval-judge-contract";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import { instantEvalJudgeResult } from "../../../../rules/instant-eval-judge-result.rules.ts";
 import { EvaluationGuardrailCheckService } from "../evaluation-guardrail-check.service.ts";
 
 const failing: SingleEvaluationResult = {
@@ -97,6 +99,118 @@ describe("EvaluationGuardrailCheckService", () => {
     });
   });
 
+  describe("when the guardrail runs a code, workflow or custom evaluator", () => {
+    const mappings = {
+      mapping: {
+        question: { source: "input" },
+        answer: { source: "output" },
+        sources: { source: "contexts" },
+      },
+      expansions: [],
+    };
+
+    /** @scenario "a code evaluator guardrail runs with the variables its monitor maps" */
+    it.each(["code/evaluator_1", "custom/workflow_1", "workflow"])(
+      "dispatches %s on the custom path with the mapped variables",
+      async (evaluatorType) => {
+        const { service, runEvaluation } = serviceRunning(async () => failing);
+
+        await service.check({ ...checkInput, evaluatorType, mappings });
+
+        expect(runEvaluation).toHaveBeenCalledWith(
+          expect.objectContaining({
+            evaluatorType,
+            data: {
+              type: "custom",
+              data: { input: "hello", output: "", question: "hello", answer: "" },
+            },
+          }),
+        );
+      },
+    );
+
+    /** @scenario "a guardrail reads a legacy monitor mapping like an online evaluation does" */
+    it("migrates a legacy mapping before reading its variables", async () => {
+      const { service, runEvaluation } = serviceRunning(async () => failing);
+
+      await service.check({
+        ...checkInput,
+        evaluatorType: "code/evaluator_1",
+        mappings: { question: "trace.input" },
+      });
+
+      expect(runEvaluation).toHaveBeenCalledWith(
+        expect.objectContaining({
+          data: { type: "custom", data: { input: "hello", output: "", question: "hello" } },
+        }),
+      );
+    });
+
+    it("forwards the saved workflow a workflow evaluator runs", async () => {
+      const { service, runEvaluation } = serviceRunning(async () => failing);
+
+      await service.check({ ...checkInput, evaluatorType: "workflow", workflowId: "workflow_1" });
+
+      expect(runEvaluation).toHaveBeenCalledWith(
+        expect.objectContaining({ evaluatorType: "workflow", workflowId: "workflow_1" }),
+      );
+    });
+
+    it("passes input and output when the monitor maps nothing", async () => {
+      const { service, runEvaluation } = serviceRunning(async () => failing);
+
+      await service.check({ ...checkInput, evaluatorType: "code/evaluator_1", mappings: null });
+
+      expect(runEvaluation).toHaveBeenCalledWith(
+        expect.objectContaining({
+          data: { type: "custom", data: { input: "hello", output: "" } },
+        }),
+      );
+    });
+  });
+
+  describe("when the guardrail runs a built-in evaluator", () => {
+    /** @scenario "a built-in evaluator guardrail keeps the input and output fields" */
+    it("dispatches it on the built-in path over input and output", async () => {
+      const { service, runEvaluation } = serviceRunning(async () => failing);
+
+      await service.check({
+        ...checkInput,
+        mappings: { mapping: { question: { source: "input" } }, expansions: [] },
+      });
+
+      expect(runEvaluation).toHaveBeenCalledWith(
+        expect.objectContaining({
+          data: { type: "default", data: { input: "hello", output: "" } },
+        }),
+      );
+    });
+  });
+
+  describe("when the judge errors after a paid call", () => {
+    /** @scenario "A judge call billed before it skipped keeps that price as the evaluation's cost" */
+    it("still records the billed price against the monitor", async () => {
+      const billedError = instantEvalJudgeResult({
+        judge: { evaluatorType: "langevals/llm_boolean", settings: { prompt: "is it polite?" } },
+        judgement: instantEvalSkipped("classifier_failed"),
+        priceUsd: 0.0257725,
+      });
+      const { service, recordCost } = serviceRunning(async () => billedError);
+
+      await service.check(checkInput);
+
+      await vi.waitFor(() => expect(recordCost).toHaveBeenCalledTimes(1));
+      expect(recordCost).toHaveBeenCalledWith(
+        expect.objectContaining({
+          referenceId: "mon-pii",
+          amount: 0.0257725,
+          currency: "USD",
+          extraInfo: { guardrail_id: "gr-pii", decision: "error" },
+        }),
+      );
+    });
+  });
+
   describe("when the check names its direction", () => {
     /** @scenario "A guardrail passes its direction to the evaluation" */
     it.each(["request", "response", "stream_chunk"] as const)(
@@ -111,5 +225,38 @@ describe("EvaluationGuardrailCheckService", () => {
         );
       },
     );
+  });
+
+  describe("when the guardrail's evaluator reads its own inputs", () => {
+    /** @scenario "a workflow, custom or code guardrail reads the guardrail's fields as sent" */
+    it.each(["custom/workflow_1", "workflow", "code/evaluator_1"])(
+      "sends %s the fields in the custom data shape",
+      async (evaluatorType) => {
+        const { service, runEvaluation } = serviceRunning(async () => failing);
+
+        await service.check({
+          ...checkInput,
+          evaluatorType,
+          data: { input: "hi", output: "there" },
+        });
+
+        expect(runEvaluation.mock.calls[0]?.[0].data).toEqual({
+          type: "custom",
+          data: { input: "hi", output: "there" },
+        });
+      },
+    );
+
+    /** @scenario "a workflow, custom or code guardrail reads the guardrail's fields as sent" */
+    it("sends a built-in evaluator the default data shape", async () => {
+      const { service, runEvaluation } = serviceRunning(async () => failing);
+
+      await service.check(checkInput);
+
+      expect(runEvaluation.mock.calls[0]?.[0].data).toEqual({
+        type: "default",
+        data: { input: "hello", output: "" },
+      });
+    });
   });
 });

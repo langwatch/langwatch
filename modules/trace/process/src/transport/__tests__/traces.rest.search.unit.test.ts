@@ -66,7 +66,11 @@ async function compileExplorerTraceFilter(input: {
 
   return andFilterConditions([
     ...(compiled ? [compiled] : []),
-    ...findHiddenOriginConditions({ hiddenOrigins }),
+    ...findHiddenOriginConditions({
+      hiddenOrigins,
+      timeRange: input.timeRange,
+      ...(input.dateField ? { dateField: input.dateField } : {}),
+    }),
   ]);
 }
 
@@ -662,7 +666,11 @@ describe("POST /search with a trace filter", () => {
     it("sends no condition of the filter's own", async () => {
       const { send, listTraces } = mount();
       await send({ startDate: 1000, endDate: 5000 });
-      expect(Object.keys(filterWhereOf(listTraces)?.params ?? {})).toEqual(["hiddenOrigins"]);
+      expect(Object.keys(filterWhereOf(listTraces)?.params ?? {})).toEqual([
+        "hiddenOrigins",
+        "hiddenOriginsFrom",
+        "hiddenOriginsTo",
+      ]);
     });
   });
 
@@ -671,7 +679,11 @@ describe("POST /search with a trace filter", () => {
     it("is the same request as no filter", async () => {
       const { send, listTraces } = mount();
       await send({ startDate: 1000, endDate: 5000, filter: "   " });
-      expect(Object.keys(filterWhereOf(listTraces)?.params ?? {})).toEqual(["hiddenOrigins"]);
+      expect(Object.keys(filterWhereOf(listTraces)?.params ?? {})).toEqual([
+        "hiddenOrigins",
+        "hiddenOriginsFrom",
+        "hiddenOriginsTo",
+      ]);
     });
   });
 
@@ -684,7 +696,8 @@ describe("POST /search with a trace filter", () => {
         const filterWhere = filterWhereOf(listTraces);
         expect(filterWhere?.params.hiddenOrigins).toEqual(["langy"]);
         expect(filterWhere?.sql).toContain("ContainsErrorStatus");
-        expect(filterWhere?.sql).toContain("NOT IN ({hiddenOrigins:Array(String)})");
+        expect(filterWhere?.sql).toContain("FROM trace_analytics WHERE {{tenantSet}}");
+        expect(filterWhere?.sql).not.toContain("Attributes");
       });
     });
 
