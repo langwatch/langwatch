@@ -5,6 +5,7 @@
 import { renderWithDesignSystem } from "@langwatch/design-system/testing";
 import { findDecisionModel, judgeShownModelIdOf } from "@langwatch/model-provider-contract";
 import { cleanup, screen, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import type { ReactNode } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
@@ -62,6 +63,17 @@ function reasonShown(): string {
   const mark = screen.getByText(/Update needed/i).closest("[data-tooltip]");
 
   return mark?.getAttribute("data-tooltip") ?? "";
+}
+
+/** Opens the picker and picks the row titled `label`, the way a member does. */
+async function pickRow(label: string): Promise<void> {
+  const user = userEvent.setup();
+  await user.click(screen.getByRole("combobox"));
+  const row = (await screen.findAllByRole("option")).find((option) =>
+    option.textContent?.includes(label),
+  );
+  if (!row) throw new Error(`no row titled ${label}`);
+  await user.click(row);
 }
 
 describe("<ModelSelector/>", () => {
@@ -248,6 +260,43 @@ describe("<LLMModelDisplay/>", () => {
     ];
     const shown = ({ id, isJudgeRouted }: { id: string; isJudgeRouted: boolean }) =>
       judgeShownModelIdOf({ id, isJudgeRouted });
+
+    /** @scenario "An LLM judge may pick LangWatch Evals (preview) or LangWatch Instant (preview) where routing is on" */
+    it.each([
+      ["LangWatch Evals (preview)", "langwatch/evals-preview"],
+      ["LangWatch Instant (preview)", "langwatch/instant-preview"],
+    ])("hands back %s's own id, %s, when that row is picked", async (label, id) => {
+      const onChange = vi.fn();
+      renderWithDesignSystem(
+        <ModelSelector
+          model=""
+          options={["openai/gpt-5-mini"]}
+          onChange={onChange}
+          builtInModels={ROUTER_ON}
+        />,
+      );
+
+      await pickRow(label);
+
+      expect(onChange).toHaveBeenCalledWith(id);
+    });
+
+    /** @scenario "Re-picking the row a judge already shows keeps its stored id" */
+    it("hands back the shown row's id when a judge on langwatch/instant-evals picks LangWatch Instant (preview)", async () => {
+      const onChange = vi.fn();
+      renderWithDesignSystem(
+        <ModelSelector
+          model={shown({ id: "langwatch/instant-evals", isJudgeRouted: true })}
+          options={["openai/gpt-5-mini"]}
+          onChange={onChange}
+          builtInModels={ROUTER_ON}
+        />,
+      );
+
+      await pickRow("LangWatch Instant (preview)");
+
+      expect(onChange).toHaveBeenCalledWith("langwatch/instant-preview");
+    });
 
     /** @scenario "A judge stored with the earlier id shows as LangWatch Instant (preview) where routing is off" */
     it("names a judge on langwatch/instant-evals LangWatch Instant (preview) with the router flag off", async () => {

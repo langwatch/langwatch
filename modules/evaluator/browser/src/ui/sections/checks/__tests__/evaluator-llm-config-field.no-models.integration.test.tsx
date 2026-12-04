@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 /**
- * The judges Instant Evals answers are offered LangWatch's models where the server releases them
- * (Evals only where the router flag is on) and own decision models; the stand-in lists each row.
+ * Judges Instant Evals answers are offered LangWatch's models where released (Evals only with the
+ * router flag on) and own decision models; the popover stand-in replays the real popover's pick.
  * @see modules/instant-eval/specs/instant-eval-judge-model.feature
  */
 
@@ -83,8 +83,35 @@ vi.mock("../../../../behavior/lent-model-provider.tsx", () => ({
   ),
 }));
 
-// Lists what it is handed, and picks or edits a parameter the way the real popover does: every
-// key back.
+/**
+ * What prompt's real popover sends on a pick (prompt's llm-config-popover.built-in-pick suite):
+ * the row's own id, as model-provider's real selector hands it back, and every earlier parameter
+ * reset to the registry default under its form key.
+ */
+const popoverPick = vi.hoisted(() => (model: string) => ({
+  model,
+  reasoning: "medium",
+  verbosity: "medium",
+  temperature: 1,
+  max_tokens: undefined,
+  maxTokens: undefined,
+  top_p: undefined,
+  topP: 1,
+  frequency_penalty: undefined,
+  frequencyPenalty: 0,
+  presence_penalty: undefined,
+  presencePenalty: 0,
+  top_k: undefined,
+  topK: 40,
+  min_p: undefined,
+  minP: 0,
+  repetition_penalty: undefined,
+  repetitionPenalty: 1,
+  seed: 0,
+}));
+
+// Lists what it is handed; a pick sends what the real popover sends (above), and a parameter
+// edit sends every key back, as the real popover does.
 vi.mock("../../../../behavior/lent-peers.tsx", () => ({
   LLMConfigPopover: ({
     builtInModels,
@@ -99,7 +126,7 @@ vi.mock("../../../../behavior/lent-peers.tsx", () => ({
       <ul aria-label="model options">
         {builtInModels?.map((model) => (
           <li key={model.label} data-value={model.value}>
-            <button type="button" onClick={() => onChange({ ...values, model: model.value })}>
+            <button type="button" onClick={() => onChange(popoverPick(model.value))}>
               {model.label}
             </button>
           </li>
@@ -131,7 +158,10 @@ function renderField({
   evaluatorType = "langevals/llm_boolean",
 }: { model?: string; evaluatorType?: string } = {}) {
   const FormModel = () => (
-    <output aria-label="form model">{useWatch({ name: "settings.model" })}</output>
+    <>
+      <output aria-label="form model">{useWatch({ name: "settings.model" })}</output>
+      <output aria-label="form temperature">{useWatch({ name: "settings.temperature" })}</output>
+    </>
   );
   const Harness = () => {
     const methods = useForm({ defaultValues: { settings: model ? { model } : {} } });
@@ -170,6 +200,10 @@ function offeredRows(): string[] {
 
 function pick(label: string): void {
   fireEvent.click(screen.getByRole("button", { name: label }));
+}
+
+function storedTemperature(): string {
+  return screen.getByLabelText("form temperature").textContent ?? "";
 }
 
 function storedModel(): string {
@@ -270,6 +304,7 @@ describe("EvaluatorLLMConfigField", () => {
         pick(label);
 
         expect(storedModel()).toBe(saved);
+        expect(storedTemperature()).toBe("1");
       });
 
       /** @scenario "An LLM judge may pick LangWatch Evals (preview) or LangWatch Instant (preview) where routing is on" */
@@ -302,6 +337,7 @@ describe("EvaluatorLLMConfigField", () => {
         pick("LangWatch Evals (preview)");
 
         expect(storedModel()).toBe("langwatch/instant-evals");
+        expect(storedTemperature()).toBe("1");
       });
 
       /** @scenario "Re-picking the row a judge already shows keeps its stored id" */
