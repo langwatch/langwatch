@@ -11,6 +11,7 @@ import { createLogger } from "@langwatch/observability";
 import {
   PrismaConfigService,
   PrismaConnectionService,
+  PrismaShutdownService,
   PrismaTenancyGuardService,
   type PrismaConnection,
 } from "@langwatch/prisma-client";
@@ -46,7 +47,7 @@ describe.skipIf(!DB_URL)("the platform-spend retry against a real Postgres", () 
       await prisma.processManagerInbox.deleteMany({ where: { projectId } });
       await prisma.processManagerInstance.deleteMany({ where: { projectId } });
     }
-    await prisma.$disconnect();
+    await PrismaShutdownService.create().shutdown(connection);
   });
 
   function lane(ledgerAnswers: readonly Answer[]) {

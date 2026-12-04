@@ -40,7 +40,7 @@ Feature: A platform call's provider usage reaches the spend ledger even when the
 
   @unit
   Scenario: Platform call usage the hand-off cannot take either is logged with every figure
-    Given a ledger write that fails and a hand-off that fails too
+    Given a ledger write that fails and a hand-off that fails too or does not answer within 5 seconds
     When the provider answers
-    Then the call's answer reaches the caller unchanged
+    Then the call's answer reaches the caller unchanged, without waiting on the hand-off
     And the usage is logged as not written to the ledger, with every figure it carried
