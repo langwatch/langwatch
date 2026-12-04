@@ -14,7 +14,7 @@ Installed by api, worker, tasks, from each app's generated module list (`pnpm ge
 
 Everything the auth module does for a caller: the signed-in browser session, and the signed-out front door that stands before they have one — one interface because it is one module, meeting at the same person.
 
-Peers call these through the token, declared at `../contract/src/auth.api.ts:117`; nothing else in this package is public.
+Peers call these through the token, declared at `../contract/src/auth.api.ts:135`; nothing else in this package is public.
 
 #### `offersPasskeys`
 
@@ -332,10 +332,18 @@ requestSignUpVerification(input: Readonly<{ email: string }>): Promise<void>;
 
 #### `requestNewAccountVerification`
 
-Mails a sign-up confirmation link, refusing an address that already has an account. Where the installation has no email at all, it mails nothing and answers an unconfirmed proof. Where a Turnstile challenge is configured, every request passes it first (ADR-211).
+Mails a sign-up confirmation link; a confirmed account gets the same answer and a sign-in mail. With no email at all it mails nothing: an unconfirmed proof, or the account named. A Turnstile challenge, where configured, comes first (ADR-211); abuse is announced with `callerCountry`.
 
 ```typescript
-requestNewAccountVerification(input: Readonly<{ email: string; callbackUrl?: string; captchaToken?: string }>): Promise<SignUpVerificationRequest>;
+requestNewAccountVerification(input: Readonly<{ email: string; callbackUrl?: string; captchaToken?: string; callerCountry?: string | null; }>): Promise<SignUpVerificationRequest>;
+```
+
+#### `announceBlockedSignUp`
+
+Posts a refused sign-up to LangWatch's own signups channel, without waiting and never throwing; a minute's flood becomes one card and one summary. Spec: slack-notices.feature
+
+```typescript
+announceBlockedSignUp(input: BlockedSignUp): void;
 ```
 
 #### `sendMyAddressConfirmation`
@@ -710,7 +718,7 @@ type Response = unknown;
 
 ### `auth`
 
-Contract `../contract/src/auth.trpc.ts:42`, router `src/transport/auth.trpc.ts:89`.
+Contract `../contract/src/auth.trpc.ts:42`, router `src/transport/auth.trpc.ts:92`.
 
 | Procedure                        | Kind     | Gate                                                                                                                                                                                                                | Input                              | Output                            |
 | -------------------------------- | -------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------- | --------------------------------- |
@@ -990,7 +998,7 @@ Run by the tasks process, before serve.
 
 | Kind   | Leaf                          | Environment variable                      | Declared at                                          |
 | ------ | ----------------------------- | ----------------------------------------- | ---------------------------------------------------- |
-| secret | `session`                     | `NEXTAUTH_SECRET`                         | `src/app/auth.app.ts:293`                            |
+| secret | `session`                     | `NEXTAUTH_SECRET`                         | `src/app/auth.app.ts:295`                            |
 | secret | `googleClientSecret`          | `GOOGLE_CLIENT_SECRET`                    | `../../../packages/secrets/src/shared-secrets.ts:80` |
 | secret | `githubClientSecret`          | `GITHUB_CLIENT_SECRET`                    | `../../../packages/secrets/src/shared-secrets.ts:81` |
 | secret | `gitlabClientSecret`          | `GITLAB_CLIENT_SECRET`                    | `../../../packages/secrets/src/shared-secrets.ts:82` |
@@ -1000,8 +1008,8 @@ Run by the tasks process, before serve.
 | secret | `cognitoClientSecret`         | `COGNITO_CLIENT_SECRET`                   | `../../../packages/secrets/src/shared-secrets.ts:86` |
 | secret | `oneLoginClientSecret`        | `ONELOGIN_CLIENT_SECRET`                  | `../../../packages/secrets/src/shared-secrets.ts:87` |
 | secret | `oidcClientSecret`            | `OIDC_CLIENT_SECRET`                      | `../../../packages/secrets/src/shared-secrets.ts:88` |
-| secret | `internalSlackSignupsWebhook` | `SLACK_CHANNEL_SIGNUPS`                   | `src/app/auth.app.ts:296`                            |
-| secret | `turnstileSecretKey`          | `TURNSTILE_SECRET_KEY`                    | `src/app/auth.app.ts:298`                            |
+| secret | `internalSlackSignupsWebhook` | `SLACK_CHANNEL_SIGNUPS`                   | `src/app/auth.app.ts:298`                            |
+| secret | `turnstileSecretKey`          | `TURNSTILE_SECRET_KEY`                    | `src/app/auth.app.ts:300`                            |
 | config | `sessionUrl`                  | `NEXTAUTH_URL`                            | `../contract/src/auth.config.ts:48`                  |
 | config | `mfaEnrollmentOpen`           | `MFA_ENROLLMENT_OPEN`                     | `../contract/src/auth.config.ts:50`                  |
 | config | `passkeysEnabled`             | `PASSKEYS_ENABLED`                        | `../contract/src/auth.config.ts:51`                  |

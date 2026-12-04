@@ -150,6 +150,14 @@ Feature: The transactional messages LangWatch sends
     And it says to open the link in the browser the address was added from
 
   @unit
+  Scenario: A sign-up for an address with an account mails a way in, not a link
+    Given somebody started a sign-up with an address that already has a confirmed account
+    When the account-exists email is sent
+    Then it goes to that address, with a sign-in link and a reset-password link
+    And it says no new account was made
+    And it carries no confirmation link
+
+  @unit
   Scenario: An approved device sign-in tells the person where it came from and how to undo it
     Given a person approved a CLI or app sign-in request on the device approval page
     When the notice is sent

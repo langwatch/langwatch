@@ -47,6 +47,7 @@ import { MemorySignupAnnouncementChannel } from "../../channels/memory/memory.au
 import { RecordSignedUpCommand } from "../../eventing/auth-lifecycle.commands.ts";
 import type { SignedUpEvent } from "../../eventing/auth-lifecycle.events.ts";
 import type { BetterAuthHooksRepository } from "../../repositories/better-auth-hooks.repository.ts";
+import { MemoryBlockedSignUpTallyRepository } from "../../repositories/memory/memory.blocked-sign-up-tally.repository.ts";
 import { AuthLifecycleNoticeService } from "../../services/auth-lifecycle-notice.service.ts";
 import { SignupAnnouncementService } from "../../services/signup-announcement.service.ts";
 import { recordingUsers } from "./better-auth-transport.test-helpers.ts";
@@ -94,6 +95,8 @@ function composedAnnouncements() {
     channel: MemorySignupAnnouncementChannel.create(),
     publicBaseUrl: "https://app.langwatch.ai",
     logger,
+    blockedSignUps: MemoryBlockedSignUpTallyRepository.create(),
+    later: () => undefined,
   });
   const announcements = LoggedBetterAuthAnnouncements.create({ logger, signups, lifecycle });
   return { announcements, facts, reportError };

@@ -26,6 +26,15 @@ description = "Stripe catalog lookupKeys are public price handles, not credentia
 targetRules = ["generic-api-key"]
 paths = ['''enterprise/modules/billing/contract/src/stripe-catalog\.json''']
 
+# The vendored disposable email domain list (tools/disposabledomains) holds about 100k
+# domain names, and `generic-api-key` reads names like `y2key.anonbox.net` as a key. The
+# file is a JSON array of lowercase domains the generator validates, so it holds no
+# credential. Scoped to `generic-api-key` so every provider-specific rule still applies.
+[[allowlists]]
+description = "Vendored disposable email domains are domain names, not credentials"
+targetRules = ["generic-api-key"]
+paths = ['''^modules/organization/process/src/rules/disposable-email-domains\.generated\.json$''']
+
 # Two entries stood here and both are gone, because their subjects are.
 #
 # The first allowed the sequential-hex fixture `0123456789abcdef0123456789abcdef`

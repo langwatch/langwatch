@@ -8,11 +8,11 @@ import type {
   OrganizationProvisioningSummary,
 } from "@langwatch/organization-contract";
 import {
-  StaffAccessNotFoundError,
   StaffCopySameOrganizationError,
   type StaffAccessRequestBody,
 } from "@langwatch/staff-access-contract";
 
+import { organizationNamed } from "../rules/staff-access-organization.rules.ts";
 import type { ApiKeyRotationTarget } from "../rules/staff-access.rules.ts";
 import type { StaffAccessApiKeyRotateService } from "./staff-access-api-key-rotate.service.ts";
 
@@ -35,7 +35,8 @@ export class StaffAccessRequestTargetService {
   }
 
   /**
-   * @throws {StaffAccessNotFoundError} for an organization no id or slug names
+   * @throws {StaffAccessNotFoundError} for an organization no id, slug or name names
+   * @throws {StaffAccessOrganizationAmbiguousError} for a slug or name several organizations share
    * @throws {StaffCopySameOrganizationError} when a copy names one organization twice
    */
   async getTargets({ body }: { body: StaffAccessRequestBody }): Promise<StaffAccessRequestTargets> {
@@ -64,9 +65,7 @@ export class StaffAccessRequestTargetService {
   }): Promise<OrganizationProvisioningSummary> {
     const byId = await this.deps.organizations.findProvisioningSummary(organization);
     if (byId) return byId;
-    const all = await this.deps.organizations.listProvisioningSummaries();
-    const bySlug = all.find((summary) => summary.slug === organization);
-    if (!bySlug) throw new StaffAccessNotFoundError();
-    return bySlug;
+    const summaries = await this.deps.organizations.listProvisioningSummaries();
+    return organizationNamed({ query: organization, summaries });
   }
 }
