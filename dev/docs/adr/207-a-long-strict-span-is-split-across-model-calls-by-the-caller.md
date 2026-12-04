@@ -2,10 +2,10 @@
 
 **Date:** 2026-11-25
 
-**Status:** Accepted (v6: a failed model call is tried once more)
+**Status:** Accepted (v4: escaped JSON splits, 6 slots, repeats held)
 
 > One line: a Strict span batch of **8,001 to 32,000 characters** is cut by data-privacy into
-> **pieces of about 4,000** that the model answers in **parallel calls, 8 at a time per
+> **pieces of about 4,000** that the model answers in **parallel calls, 6 at a time per
 > process**; findings are placed back **only on pieces the model cannot have reshaped**, merged
 > by widest union (the model's own name rule across pieces follows, decision 7), and the span
 > is **billed once**;
@@ -28,7 +28,7 @@ Facts the design rests on, read in code:
   points of that prepared text (saas `adapters/httpapi/presidio.go:316-378`).
 - Its name rule masks every word of a found name elsewhere in the text: cased scripts by word
   (3+ letters, capitalised, a stop list), uncased scripts by substring (saas `domain/namerule.go`).
-- Cloud's model Lambda has a reserved concurrency of 300 (250 in v4, 50 before) and 10 warm environments, shared by
+- Cloud's model Lambda has a reserved concurrency of 250 (50 until v4) and 10 warm environments, shared by
   every worker and app pod (saas `infrastructure/modules/workloads/pii_redaction_model_lambda.tf:70,74`).
   A Kubernetes or self-hosted pod answers one request at a time (`PII_MAX_CONCURRENT_REQUESTS=1`).
 - The model can split a text itself across instances, but not as configured: a Lambda as its own
@@ -88,20 +88,18 @@ ModelCallRules>` (the time a batch has, and the slots), so a context without its
    compile; each context also has its own breaker, in a record keyed by the same type; nothing
    tests `context === "split"`. The Lambda channel names the context on each event, in the
    `x-langwatch-pii-call-context` header (`single` when a call names none); the model ignores it
-   today, and it lets the model's own logs tell the two apart. **Slots are waited for within the
-   span's budget.** Split calls go through the existing `ConcurrencyLimiter` (`packages/limiter`)
-   with 8 slots per process (6 in v4, 2 before) and its queue. A span has 50 s for its wait and
-   all its calls (the cap one call has today). It takes every free slot it can use; when fewer
-   are free than the fewest on which its calls fit, it queues for that many, all or none, and
-   waits only while the wait plus the estimated time of its calls still fits the 50 s. It then
-   falls back with reason `busy`, having sent nothing; the slots it held are freed. A span whose
-   calls cannot fit even on every slot falls back before the first call, and one that runs out
-   falls back with `timeout`. A call our own abort
+   today, and it lets the model's own logs tell the two apart. **Slots are taken, never waited for.** Split
+   calls go through the existing `ConcurrencyLimiter` (`packages/limiter`) with 6 slots per
+   process (2 until v4) and no queue. A span takes
+   the free slots, up to 6, at once; with none free it falls back at once with reason `busy`, as
+   fast as `too_long` does today. It then runs its calls over the slots it holds and has 50 s for
+   all of them (the cap one call has today); a span whose planned calls cannot fit falls back
+   before the first call, and one that runs out falls back with `timeout`. A call our own abort
    rejects holds its slot until 60 s after it started (the model's 55 s deadline plus its 5 s
    stop grace). Single-call spans are not limited, as today. **Trade-off, accepted by the owner:** split and
-   single calls share the one function's reserve (300 since v5, 250 in v4, 50 before) and its 10 warm
+   single calls share the one function's reserve (250 since v4, 50 before) and its 10 warm
    environments, so a burst of long spans can take slots short spans would use. It is bounded by
-   the 8 split slots per process
+   the 6 split slots per process
    and the split-only breaker (decision 11), and splitting stays on one organisation until R3's load
    test on the Cloud Lambda passes its bar (Gates). "On for one organisation" is the repo's own
    per-organisation flag: one new entry, `release_pii_redaction_model_split_enabled`, off by default,
@@ -132,27 +130,6 @@ ModelCallRules>` (the time a batch has, and the slots), so a context without its
     sent, and `pii_redaction_model_repeats_held` counts every held text.
     Rejected: a shared Redis cache (cross-process state for a ten-minute saving; masked text
     leaves the process); pricing only what is sent (a retry would bill twice).
-15. **Retry once (v6).** A single call or split span that times out, is throttled, is refused or
-    (split) gets no slots in time is tried once more with a fresh 50 s budget, single and split
-    alike, so a batch takes up to about twice as long before Presidio. Never after `too_long`,
-    `unplaceable` or `breaker_open`, nor after the probe that follows a cool-down. When the
-    failure opened the breaker, the retry is that window's probe, so its answer closes it again.
-    A timeout or throttle that finds the breaker already open is not retried: it goes to Presidio
-    with its own reason, so calls failing together send one retry, not one each. When the retry
-    fails too, the fallback is counted and logged by the first failure's reason, and the usage
-    line records the retry's reason as `retryOutcome`. A retry after a timeout often ends `busy`
-    on slots the aborted calls still hold, and that must not read as slot pressure.
-    Only the answered attempt is priced; the usage line records `retried`. Evaluator checks
-    (ADR-213) retry the same way while the caller's deadline holds. `pii_redaction_model_pressure`
-    counts `slot_wait`, `retry` and `retry_succeeded`.
-    An admission is read again before each call a split run sends: a split call sends only
-    while the breaker is closed or it is the current window's probe, else the span fails as
-    `breaker_open` and is not retried. So a span still running when another span opens the
-    breaker stops as `breaker_open` and drops the pieces it has: a redaction batch goes to
-    Presidio, an evaluator check (ADR-213) fails as `breaker_open`. A try that found no slots
-    retries only if the breaker admits it again. A full slot queue after a call went out is not
-    retried. Presidio's 60 s covers every request of a batch together, so 160 s stays the bound
-    however long the text.
 
 ## Constants
 
@@ -163,7 +140,7 @@ ModelCallRules>` (the time a batch has, and the slots), so a context without its
 | `PII_REDACTION_MODEL_PIECE_CHARACTERS`     | 4,000                                                                                             | most characters in one split call                          |
 | `PII_REDACTION_MODEL_PIECE_OVERLAP`        | 200                                                                                               | characters a piece repeats from the previous one           |
 | aborted call slot hold                     | 60,000 ms from start                                                                              | the model's 55 s deadline + 5 s stop grace                 |
-| `MODEL_CALL_RULES`                         | `single`: 50 s, unlimited; `split`: 50 s for a span's wait and calls, 8 slots per process, queued | the time and slots of each context, in one table           |
+| `MODEL_CALL_RULES`                         | `single`: 50 s, unlimited; `split`: 50 s for all of a span's calls, 6 slots per process, no queue | the time and slots of each context, in one table           |
 
 ## Invariants
 
@@ -172,7 +149,7 @@ ModelCallRules>` (the time a batch has, and the slots), so a context without its
 | never raw                         | no text is stored with a finding the model reported left unmasked                                                                                                                                           | all-or-nothing fallback; seam fixture asserts zero unmasked tokens                                                       |
 | offsets index the raw piece       | a mask lands on the characters the model found                                                                                                                                                              | decision 5 guard; fixtures: JSON lines, `NaN` JSON, U+0085 edge, emoji before a name                                     |
 | no worse than today               | a span under 8,000 and a span that falls back get exactly today's result                                                                                                                                    | single-call result unchanged (its event only gains the context header); existing tests stay green                        |
-| wait no longer than today         | a span reaches Presidio within 50 s, as one call does now, its wait for slots included                                                                                                                      | span budget covers the wait; fake-clock unit test                                                                        |
+| wait no longer than today         | a span reaches Presidio within 50 s, as one call does now, and at once when no slot is free                                                                                                                 | span budget, no queue; fake-clock unit test                                                                              |
 | HTTP targets unchanged            | self-hosted and Kubernetes keep today's 8,000 cap                                                                                                                                                           | target check; unit test on an HTTP target                                                                                |
 | billed once                       | one spend record per span, its characters counted once, overlap never                                                                                                                                       | ADR-201 rev; 20,000-char span bills 20,000                                                                               |
 | short spans unharmed by long ones | a split call's throttle never opens the single-call breaker                                                                                                                                                 | split-only breaker; unit test                                                                                            |
@@ -183,7 +160,7 @@ ModelCallRules>` (the time a batch has, and the slots), so a context without its
 | assumption                                                                                           | what breaks if false                                                                                                              |
 | ---------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------- |
 | a 4,000-character call takes about 9 to 10 s warm (interpolated from 2,000 and 20,000)               | an estimate: an aarch64 dev box measured 18.5 s; if Cloud is that slow, 32,000 misses the 50 s budget and the cap drops (R3 gate) |
-| at most 25 pods call the model at once on Cloud                                                      | the reserve of 300 is shared thinner; throttles rise (R3's load test)                                                             |
+| at most 25 pods call the model at once on Cloud                                                      | the reserve of 250 is shared thinner; throttles rise (R3's load test)                                                             |
 | a cut of escaped JSON rarely reads as JSON on its own (v4: every long text sampled was escaped JSON) | such pieces send the span to Presidio; counted as `unplaceable`                                                                   |
 | the model's prep and name rule stay as read on 2026-11-25                                            | the guard keeps offsets safe (it falls back), but parity of the name rule drifts; the parity fixture catches it on the next run   |
 
@@ -194,7 +171,7 @@ ModelCallRules>` (the time a batch has, and the slots), so a context without its
 | masking of split spans (decisions 3-7, 10)   | no: a missed mask stores customer text | large                                   | human review of the PR, plus the seam fixture and the guard fixtures in CI; ships behind the existing model flag, so one org first                                                                                                                                                                                                                                          |
 | billing of split spans (ADR-201 rev)         | no: money                              | large                                   | human review; unit test of the fact; the Cloud price ADR stays as is                                                                                                                                                                                                                                                                                                        |
 | concurrency, budget, breaker (8, 9, 11)      | yes                                    | large (every Strict org on a pod)       | automated: unit tests with a fake clock; R3 load test on the dev Lambda before the flag widens                                                                                                                                                                                                                                                                              |
-| shared reserve of 300 (decision 9 trade-off) | yes                                    | large (short spans of every Strict org) | R3 load test on the Cloud dev Lambda, before the split flag leaves one organisation. Pass: short-span p95 unchanged with split on, and a 32,000-character span inside 50 s at 8 calls per process. If 32,000 does not fit, `PII_REDACTION_MODEL_MAX_SPLIT_CHARACTERS` drops to the largest size that does. The 9.5 s per piece is an estimate; the last one was off by half |
+| shared reserve of 250 (decision 9 trade-off) | yes                                    | large (short spans of every Strict org) | R3 load test on the Cloud dev Lambda, before the split flag leaves one organisation. Pass: short-span p95 unchanged with split on, and a 32,000-character span inside 50 s at 6 calls per process. If 32,000 does not fit, `PII_REDACTION_MODEL_MAX_SPLIT_CHARACTERS` drops to the largest size that does. The 9.5 s per piece is an estimate; the last one was off by half |
 | split on for one organisation                | yes                                    | small (one organisation)                | the existing per-organisation flag (`feature-flag.ts:55`, new key `release_pii_redaction_model_split_enabled`, off by default); no env var, column or allowlist                                                                                                                                                                                                             |
 | held texts (decision 14)                     | yes                                    | large (every Strict org on the model)   | unit tests: size ranges on the whole span before holding (8,001 split off and 32,001 held go to Presidio, priced for nobody), only alone-answers held, scope keys, ten minutes and 256 entries; human review of the PR                                                                                                                                                      |
 | G1 one channel, no new setting               | yes                                    | small                                   | review: `PII_REDACTION_MODEL_ENDPOINT` is read once; no second channel; split calls use `detect(request, { context })`                                                                                                                                                                                                                                                      |
@@ -264,18 +241,6 @@ ModelCallRules>` (the time a batch has, and the slots), so a context without its
   text would get alone is held (not a text cut only because its span was long). Price and
   request id stay the whole batch's, so a held text bills as before and a retry stays idempotent. Captain: Sergio ("update our implementation so
   it can take this volume").
-- v5, 2026-12-04: about 40% of one organisation's split fallbacks in a day were `busy`, since a
-  span with no free slot fell back at once. A span now waits for its slots within its 50 s
-  budget (decision 9), and split slots per process go from 6 to 8. The model Lambda's reserve
-  goes from 250 to 300 in the same release (saas): the account pool is 1,000, langevals reserves
-  600 and AWS keeps 100 unreserved. 25 pods at 8 split slots take 200, leaving 100 for single
-  calls, the same headroom as v4 (25 x 6 = 150 of 250).
-- v6, 2026-12-04: decision 15, retry once before Presidio (or before an evaluator check fails),
-  accepting up to double latency. No caller cuts a retry short: trace redaction runs in the record
-  span command, whose group-queue job heartbeats with no time cap, so a batch's worst case grows
-  from 110 s (model 50 s, Presidio 60 s) to 160 s before DLP. An evaluator check keeps its
-  caller's deadline (5 min by default, a guardrail's own `deadlineMs`), which ends a retry where
-  it would end the first try.
 
 ## References
 
