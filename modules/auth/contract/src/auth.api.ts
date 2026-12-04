@@ -19,6 +19,7 @@ import type {
 import { z } from "zod";
 
 import type { AppPage } from "./auth-lifecycle.events.ts";
+import type { BlockedSignUp } from "./blocked-sign-up.ts";
 import type {
   BrowserSessionInventoryEntry,
   BrowserSessionResolution,
@@ -307,13 +308,18 @@ export interface AuthApi {
   /** Mails a fresh confirmation link. Asking twice sends twice. */
   requestSignUpVerification(input: Readonly<{ email: string }>): Promise<void>;
   /**
-   * Mails a sign-up confirmation link, refusing an address that already has an account. Where
-   * the installation has no email at all, it mails nothing and answers an unconfirmed proof.
+   * Mails a sign-up confirmation link; a confirmed account gets the same answer and a sign-in
+   * mail. With no email at all it mails nothing: an unconfirmed proof, or the account named.
    * Where a Turnstile challenge is configured, every request passes it first (ADR-211).
    */
   requestNewAccountVerification(
     input: Readonly<{ email: string; callbackUrl?: string; captchaToken?: string }>,
   ): Promise<SignUpVerificationRequest>;
+  /**
+   * Posts a refused sign-up to LangWatch's own signups channel, without waiting and never
+   * throwing; a minute's flood becomes one card and one summary. Spec: slack-notices.feature
+   */
+  announceBlockedSignUp(input: BlockedSignUp): void;
   /**
    * Starts identity's PKCE ceremony for the signed-in caller's own address, metered per caller;
    * refuses an account with no address, and an installation that cannot send email.

@@ -12,10 +12,16 @@ import {
   type TrpcHandlerActor,
   type TrpcRouterDeclaration,
 } from "@langwatch/api/trpc";
-import { AuthApi, authTrpc, FrontDoorRateLimitedError } from "@langwatch/auth-contract";
+import {
+  AuthApi,
+  authTrpc,
+  type BlockedSignUpReason,
+  FrontDoorRateLimitedError,
+} from "@langwatch/auth-contract";
 import type { UserCaller } from "@langwatch/user-contract";
 import { z } from "zod";
 
+import { blockedSignUpReasonOf, callerCountryOf } from "../rules/blocked-sign-up.rules.ts";
 import { throttleAddressOf } from "../rules/throttle-address.rules.ts";
 
 /**
@@ -27,7 +33,8 @@ export const callerEmailContext = defineMiddlewareContext("callerEmail", z.strin
 
 /**
  * The headers this request arrived with, bound by auth's own install. The
- * procedures that read it hand better-auth the caller's own cookie, nothing else.
+ * procedures that read it hand better-auth the caller's own cookie, and sign-up reads
+ * Cloudflare's country header for the blocked sign-up card.
  */
 export const authRequestHeadersContext = defineMiddlewareContext(
   "authRequestHeaders",
@@ -137,24 +144,38 @@ export const authTrpcTransport: TrpcRouterDeclaration<AuthApi, typeof authTrpc> 
       origin: headers.get("origin"),
       referer: headers.get("referer"),
     });
+    const blocked = (reason: BlockedSignUpReason) =>
+      app.announceBlockedSignUp({
+        email: input.email,
+        reason,
+        country: callerCountryOf(headers.get("cf-ipcountry")),
+      });
     await spend({
       app,
       key: perCaller({ procedure: "requestSignUpVerification", address }),
       max: 20,
       refusal: "Too many signup attempts. Please try again later.",
+      onRefused: () => blocked("caller_rate_limited"),
     });
     await spend({
       app,
       key: "auth.requestSignUpVerification:all-callers",
       max: SIGN_UP_REQUESTS_PER_HOUR_FOR_ALL_CALLERS,
       refusal: "Too many signup attempts. Please try again later.",
+      onRefused: () => blocked("all_callers_rate_limited"),
     });
 
-    return app.requestNewAccountVerification({
-      email: input.email,
-      ...(input.callbackUrl === undefined ? {} : { callbackUrl: input.callbackUrl }),
-      ...(input.captchaToken === undefined ? {} : { captchaToken: input.captchaToken }),
-    });
+    try {
+      return await app.requestNewAccountVerification({
+        email: input.email,
+        ...(input.callbackUrl === undefined ? {} : { callbackUrl: input.callbackUrl }),
+        ...(input.captchaToken === undefined ? {} : { captchaToken: input.captchaToken }),
+      });
+    } catch (error) {
+      const reason = blockedSignUpReasonOf(error);
+      if (reason) blocked(reason);
+      throw error;
+    }
   })
 
   /**
@@ -364,15 +385,18 @@ async function spend({
   key,
   max,
   refusal,
+  onRefused,
 }: {
   app: AuthApi;
   key: string;
   max: number;
   refusal: string;
+  onRefused?: () => void;
 }): Promise<void> {
   const budget = await app.isWithinBudget({ key, windowSeconds: HOUR_SECONDS, max });
-
-  if (!budget.allowed) throw throttled(refusal, budget.retryAfterSeconds);
+  if (budget.allowed) return;
+  onRefused?.();
+  throw throttled(refusal, budget.retryAfterSeconds);
 }
 
 /**

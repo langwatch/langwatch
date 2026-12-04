@@ -10,12 +10,14 @@ import {
   createTrpcRuntime,
 } from "@langwatch/api/trpc";
 import {
-  type FrontDoorRateLimitedError,
+  FrontDoorRateLimitedError,
   type AuthApi,
   InvalidAuthOriginError,
   NoAddressToConfirmError,
+  SignUpChallengeFailedError,
   SignUpChallengeUnavailableError,
 } from "@langwatch/auth-contract";
+import { DisposableEmailRefusedError } from "@langwatch/organization-contract";
 import { EmailAlreadyRegisteredError } from "@langwatch/user-contract";
 import { initTRPC } from "@trpc/server";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -35,6 +37,7 @@ const addressIsRegistered = vi.fn<AuthApi["addressIsRegistered"]>();
 const requestSignUpVerification = vi.fn<AuthApi["requestSignUpVerification"]>();
 const assertSignUpOrigin = vi.fn<AuthApi["assertSignUpOrigin"]>();
 const requestNewAccountVerification = vi.fn<AuthApi["requestNewAccountVerification"]>();
+const announceBlockedSignUp = vi.fn<AuthApi["announceBlockedSignUp"]>();
 const sendMyAddressConfirmation = vi.fn<AuthApi["sendMyAddressConfirmation"]>();
 const readInviteLanding = vi.fn<AuthApi["readInviteLanding"]>();
 const requestFreshInvite = vi.fn<AuthApi["requestFreshInvite"]>();
@@ -74,6 +77,7 @@ const door: AuthApi = {
   requestSignUpVerification,
   assertSignUpOrigin,
   requestNewAccountVerification,
+  announceBlockedSignUp,
   sendMyAddressConfirmation,
   claimSignUpAddressProof: () => unreached("claimSignUpAddressProof"),
   claimUnconfirmedSignUpAddressProof: () => unreached("claimUnconfirmedSignUpAddressProof"),
@@ -547,6 +551,84 @@ describe("the signed-out front door", () => {
         max: SIGN_UP_REQUESTS_PER_HOUR_FOR_ALL_CALLERS,
       });
       expect(requestNewAccountVerification).not.toHaveBeenCalled();
+    });
+  });
+
+  describe("when a sign-up is refused as abuse", () => {
+    const fromNetherlands = router.createCaller({
+      address: "203.0.113.7",
+      headers: { "cf-ipcountry": "nl" },
+    });
+
+    /** @scenario "A refused sign-up is announced on the signups channel" */
+    it.each([
+      ["a throwaway domain", new DisposableEmailRefusedError(), "throwaway_email"],
+      [
+        "a failed human check",
+        new SignUpChallengeFailedError({ reason: "failed" }),
+        "challenge_failed",
+      ],
+      [
+        "the address's own budget",
+        new FrontDoorRateLimitedError("Too many signup attempts. Please try again later."),
+        "address_rate_limited",
+      ],
+    ] as const)(
+      "announces %s with the address and country, and refuses as before",
+      async (_, error, reason) => {
+        requestNewAccountVerification.mockRejectedValueOnce(error);
+
+        const refusal = await fromNetherlands
+          .requestSignUpVerification({ email: "riley@temp-mail.cc" })
+          .catch((err: unknown) => err);
+
+        expect(refusal).toMatchObject({ cause: { code: error.code } });
+        expect(announceBlockedSignUp).toHaveBeenCalledWith({
+          email: "riley@temp-mail.cc",
+          reason,
+          country: "NL",
+        });
+      },
+    );
+
+    it.each([
+      ["auth.requestSignUpVerification:203.0.113.7", "caller_rate_limited"],
+      ["auth.requestSignUpVerification:all-callers", "all_callers_rate_limited"],
+    ] as const)("announces a refusal by %s as %s", async (refusedKey, reason) => {
+      isWithinBudget.mockImplementation(async ({ key }) =>
+        key === refusedKey ? { allowed: false, retryAfterSeconds: 60 } : { allowed: true },
+      );
+
+      await expect(
+        fromNetherlands.requestSignUpVerification({ email: "riley@temp-mail.cc" }),
+      ).rejects.toMatchObject({ cause: { code: "auth_rate_limited" } });
+      expect(announceBlockedSignUp).toHaveBeenCalledExactlyOnceWith({
+        email: "riley@temp-mail.cc",
+        reason,
+        country: "NL",
+      });
+    });
+
+    it("leaves the country empty where Cloudflare named none", async () => {
+      requestNewAccountVerification.mockRejectedValueOnce(new DisposableEmailRefusedError());
+
+      await visitor
+        .requestSignUpVerification({ email: "riley@temp-mail.cc" })
+        .catch(() => undefined);
+
+      expect(announceBlockedSignUp).toHaveBeenCalledWith(
+        expect.objectContaining({ country: null }),
+      );
+    });
+
+    it("announces nothing for a sign-up that went through or a registered address", async () => {
+      requestNewAccountVerification.mockResolvedValueOnce({ sent: true });
+      requestNewAccountVerification.mockRejectedValueOnce(new EmailAlreadyRegisteredError());
+
+      await visitor.requestSignUpVerification({ email: "ana@acme.com" });
+      await visitor.requestSignUpVerification({ email: "ana@acme.com" }).catch(() => undefined);
+
+      expect(announceBlockedSignUp).not.toHaveBeenCalled();
     });
   });
 
