@@ -16,6 +16,8 @@ import { AuthApi, authTrpc, FrontDoorRateLimitedError } from "@langwatch/auth-co
 import type { UserCaller } from "@langwatch/user-contract";
 import { z } from "zod";
 
+import { throttleAddressOf } from "../rules/throttle-address.rules.ts";
+
 /**
  * The caller's own address, off the session the process authenticated.
  * `sendMyAddressConfirmation` mails it, so it may come from nowhere the
@@ -45,6 +47,12 @@ export const authRequestHeadersContext = defineMiddlewareContext(
 
 /** An hour: the window every counter on this surface spends its budget over. */
 const HOUR_SECONDS = 60 * 60;
+
+/**
+ * Sign-up links every caller together may ask for in an hour. Far above real sign-ups, it caps
+ * what a run from many addresses can make us mail. Spec: specs/auth/rate-limiting.feature
+ */
+export const SIGN_UP_REQUESTS_PER_HOUR_FOR_ALL_CALLERS = 300;
 
 const ANONYMOUS_ROUTING = publicRoute({
   reason:
@@ -108,8 +116,7 @@ export const authTrpcTransport: TrpcRouterDeclaration<AuthApi, typeof authTrpc> 
   .handle(async ({ app, input }, address) => {
     await spend({
       app,
-      address,
-      procedure: "route",
+      key: perCaller({ procedure: "route", address }),
       max: 200,
       refusal: "Too many sign-in attempts. Please try again later.",
     });
@@ -118,9 +125,8 @@ export const authTrpcTransport: TrpcRouterDeclaration<AuthApi, typeof authTrpc> 
   })
 
   /**
-   * Sends a sign-up address its confirmation link, before a method is chosen
-   * (ADR-117 §6). An address that already has an account is told so: the
-   * no-oracle invariant covers sign-in and reset, not sign-up.
+   * Sends a sign-up address its confirmation link, before a method is chosen (ADR-117 §6).
+   * An address that already has an account gets the same answer and a sign-in notice by mail.
    */
   .procedure("requestSignUpVerification")
   .withMiddlewareContext(callerAddressContext, authRequestHeadersContext)
@@ -133,9 +139,14 @@ export const authTrpcTransport: TrpcRouterDeclaration<AuthApi, typeof authTrpc> 
     });
     await spend({
       app,
-      address,
-      procedure: "requestSignUpVerification",
+      key: perCaller({ procedure: "requestSignUpVerification", address }),
       max: 20,
+      refusal: "Too many signup attempts. Please try again later.",
+    });
+    await spend({
+      app,
+      key: "auth.requestSignUpVerification:all-callers",
+      max: SIGN_UP_REQUESTS_PER_HOUR_FOR_ALL_CALLERS,
       refusal: "Too many signup attempts. Please try again later.",
     });
 
@@ -157,8 +168,7 @@ export const authTrpcTransport: TrpcRouterDeclaration<AuthApi, typeof authTrpc> 
   .handle(async ({ app, input }, address) => {
     await spend({
       app,
-      address,
-      procedure: "inviteLanding",
+      key: perCaller({ procedure: "inviteLanding", address }),
       max: 60,
       refusal: "Too many attempts. Please try again later.",
     });
@@ -177,8 +187,7 @@ export const authTrpcTransport: TrpcRouterDeclaration<AuthApi, typeof authTrpc> 
   .handle(async ({ app, input }, address) => {
     await spend({
       app,
-      address,
-      procedure: "requestFreshInvite",
+      key: perCaller({ procedure: "requestFreshInvite", address }),
       max: 20,
       refusal: "Too many attempts. Please try again later.",
     });
@@ -349,31 +358,29 @@ function deriveKeptSession({
   return callerOf(actor).impersonated ? null : browserSession;
 }
 
-/**
- * One attempt against the counter keyed on the caller's address. `"unknown"`
- * where the process resolved none, so every such caller shares one budget
- * rather than each getting a fresh one.
- */
+/** One attempt against the counter `key` names; refused past `max` in the hour. */
 async function spend({
   app,
-  address,
-  procedure,
+  key,
   max,
   refusal,
 }: {
   app: AuthApi;
-  address: string | null;
-  procedure: string;
+  key: string;
   max: number;
   refusal: string;
 }): Promise<void> {
-  const budget = await app.isWithinBudget({
-    key: `auth.${procedure}:${address ?? "unknown"}`,
-    windowSeconds: HOUR_SECONDS,
-    max,
-  });
+  const budget = await app.isWithinBudget({ key, windowSeconds: HOUR_SECONDS, max });
 
   if (!budget.allowed) throw throttled(refusal, budget.retryAfterSeconds);
+}
+
+/**
+ * A procedure's counter for one caller: its address, an IPv6 caller by its /64. `"unknown"`
+ * where the process resolved none, so every such caller shares one budget.
+ */
+function perCaller({ procedure, address }: { procedure: string; address: string | null }): string {
+  return `auth.${procedure}:${throttleAddressOf(address)}`;
 }
 
 /** The refusal every throttle here raises, with the surface's own wording and

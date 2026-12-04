@@ -16,14 +16,48 @@ import (
 // a broken download than an upstream clean-up.
 const MinimumDomains = 5_000
 
+// MinimumMergedDomains is the same guard for the larger merged list.
+const MinimumMergedDomains = 50_000
+
+// PermanentDomains are real mail providers a merged list still carries after the curated
+// list dropped them as false positives. They never reach the vendored copy.
+var PermanentDomains = []string{"21cn.com", "99.com", "hola.org", "sify.com"}
+
 var domainShape = regexp.MustCompile(`^[a-z0-9](?:[a-z0-9-]*[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]*[a-z0-9])?)+$`)
 
-// Source names where a generated list came from.
+// Source names one upstream list a generated copy was read from.
 type Source struct {
 	Repository string `json:"repository"`
 	File       string `json:"file"`
 	Commit     string `json:"commit"`
 	Domains    int    `json:"domains"`
+}
+
+// Record is what a refresh read and kept out, so it can be reproduced.
+type Record struct {
+	Sources  []Source `json:"sources"`
+	Excluded []string `json:"excluded"`
+	Domains  int      `json:"domains"`
+}
+
+// Merge returns the union of parsed lists, sorted and deduplicated, without PermanentDomains.
+func Merge(lists ...[]string) []string {
+	seen := map[string]bool{}
+	for _, permanent := range PermanentDomains {
+		seen[permanent] = true
+	}
+	var merged []string
+	for _, list := range lists {
+		for _, domain := range list {
+			if seen[domain] {
+				continue
+			}
+			seen[domain] = true
+			merged = append(merged, domain)
+		}
+	}
+	slices.Sort(merged)
+	return merged
 }
 
 // ParseList reads the upstream blocklist: one domain per line, `#` comments,

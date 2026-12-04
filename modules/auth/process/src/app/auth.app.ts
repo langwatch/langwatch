@@ -1394,6 +1394,10 @@ function buildSignUpVerification({
     revokeAllBrowserSessions,
     buildVerificationUrl: ({ token, callbackUrl }) =>
       buildSignUpVerificationUrl({ baseUrl: publicBaseUrl, token, callbackUrl }),
+    accountExistsLinks: () => ({
+      signInUrl: `${publicBaseUrl}/auth/signin`,
+      resetPasswordUrl: `${publicBaseUrl}/auth/forgot-password`,
+    }),
     isEmailUnconfigured,
     challenge,
     now,

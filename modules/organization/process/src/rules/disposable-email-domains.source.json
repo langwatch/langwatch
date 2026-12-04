@@ -1,6 +1,23 @@
 {
-  "repository": "disposable-email-domains/disposable-email-domains",
-  "file": "disposable_email_blocklist.conf",
-  "commit": "9cf2bee345b0276e1b65cee7484beb51e5c715b1",
-  "domains": 10455
+  "sources": [
+    {
+      "repository": "disposable-email-domains/disposable-email-domains",
+      "file": "disposable_email_blocklist.conf",
+      "commit": "0659917089935b00a40c88a550add7609b1ae866",
+      "domains": 10520
+    },
+    {
+      "repository": "disposable/disposable-email-domains",
+      "file": "domains.txt",
+      "commit": "49bf6169f5696adff804cd7a3684cc160b2939aa",
+      "domains": 109191
+    }
+  ],
+  "excluded": [
+    "21cn.com",
+    "99.com",
+    "hola.org",
+    "sify.com"
+  ],
+  "domains": 109196
 }

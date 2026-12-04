@@ -20,7 +20,12 @@ import { EmailAlreadyRegisteredError } from "@langwatch/user-contract";
 import { initTRPC } from "@trpc/server";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-import { authRequestHeadersContext, authTrpcTransport, callerEmailContext } from "../auth.trpc.ts";
+import {
+  authRequestHeadersContext,
+  authTrpcTransport,
+  callerEmailContext,
+  SIGN_UP_REQUESTS_PER_HOUR_FOR_ALL_CALLERS,
+} from "../auth.trpc.ts";
 import { authTrpcTestMembers, type AuthTrpcTestContext } from "./auth.trpc.harness.ts";
 
 const CHALLENGE = "c".repeat(43);
@@ -388,8 +393,8 @@ describe("the signed-out front door", () => {
     });
   });
 
-  describe("when a sign-up address already has an account", () => {
-    it("says so rather than mailing a link, so nobody is stranded half-created", async () => {
+  describe("when auth names a sign-up address as already registered", () => {
+    it("passes the refusal on by its code, for the screen to turn into a log-in", async () => {
       requestNewAccountVerification.mockRejectedValueOnce(new EmailAlreadyRegisteredError());
 
       const refusal = await visitor
@@ -506,6 +511,80 @@ describe("the signed-out front door", () => {
         max: 20,
       });
       expect(requestNewAccountVerification).not.toHaveBeenCalled();
+    });
+
+    /** @scenario "A caller refused by its own budget does not spend the shared ceiling" */
+    it("stops at the caller's own budget without counting the ceiling every caller shares", async () => {
+      isWithinBudget.mockResolvedValue({ allowed: false, retryAfterSeconds: 120 });
+
+      await visitor
+        .requestSignUpVerification({ email: "someone-new@acme.com" })
+        .catch(() => undefined);
+
+      expect(isWithinBudget.mock.calls.map(([input]) => input.key)).toEqual([
+        "auth.requestSignUpVerification:203.0.113.7",
+      ]);
+    });
+  });
+
+  describe("when every caller together has spent the hour's sign-up links", () => {
+    /** @scenario "Sign-up links for every caller together have an hourly ceiling" */
+    it("refuses a caller with budget of its own, with the wait, and mails nothing", async () => {
+      isWithinBudget.mockImplementation(async ({ key }) =>
+        key === "auth.requestSignUpVerification:all-callers"
+          ? { allowed: false, retryAfterSeconds: 300 }
+          : { allowed: true },
+      );
+
+      await expect(
+        visitor.requestSignUpVerification({ email: "someone-new@acme.com" }),
+      ).rejects.toMatchObject({
+        cause: { code: "auth_rate_limited", meta: { retryAfterSeconds: 300 } },
+      });
+      expect(isWithinBudget).toHaveBeenCalledWith({
+        key: "auth.requestSignUpVerification:all-callers",
+        windowSeconds: 3600,
+        max: SIGN_UP_REQUESTS_PER_HOUR_FOR_ALL_CALLERS,
+      });
+      expect(requestNewAccountVerification).not.toHaveBeenCalled();
+    });
+  });
+
+  describe("when callers arrive over IPv6", () => {
+    /** @scenario "Addresses in one IPv6 /64 share one budget" */
+    it("meters sign-up links for a whole /64 under one key", async () => {
+      requestNewAccountVerification.mockResolvedValue({ sent: true });
+
+      for (const address of ["2001:db8:1:2::a", "2001:db8:1:2:ffff::b"]) {
+        await router.createCaller({ address }).requestSignUpVerification({ email: "x@acme.com" });
+      }
+
+      const perCaller = isWithinBudget.mock.calls
+        .map(([input]) => input.key)
+        .filter((key) => !key.endsWith(":all-callers"));
+      expect(perCaller).toEqual([
+        "auth.requestSignUpVerification:2001:0db8:0001:0002::/64",
+        "auth.requestSignUpVerification:2001:0db8:0001:0002::/64",
+      ]);
+    });
+
+    /** @scenario "Addresses in one IPv6 /64 share one budget" */
+    it("meters routing for a whole /64 under one key", async () => {
+      route.mockResolvedValue({
+        outcome: "route_to_signup",
+        methodSet: [],
+        reasonCode: "identifier_unknown",
+      });
+
+      await router
+        .createCaller({ address: "2001:db8:1:2::a" })
+        .route({ identifier: "ana@acme.com", breakGlass: undefined });
+
+      expect(isWithinBudget).toHaveBeenCalledWith({
+        key: "auth.route:2001:0db8:0001:0002::/64",
+        windowSeconds: 3600,
+        max: 200,
+      });
     });
   });
 
@@ -707,7 +786,10 @@ describe("the signed-out front door", () => {
         await entrances[entrance](router.createCaller({ address: "198.51.100.9", headers: claim }));
         await entrances[entrance](router.createCaller({ headers: claim }));
 
-        expect(isWithinBudget.mock.calls.map(([call]) => call.key)).toEqual([
+        const perCaller = isWithinBudget.mock.calls
+          .map(([call]) => call.key)
+          .filter((key) => !key.endsWith(":all-callers"));
+        expect(perCaller).toEqual([
           `auth.${entrance}:203.0.113.7`,
           `auth.${entrance}:198.51.100.9`,
           `auth.${entrance}:unknown`,

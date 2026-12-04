@@ -29,6 +29,16 @@ func TestParseListRefusesAListThatShrankTooFar(t *testing.T) {
 	}
 }
 
+func TestMergeUnitesDeduplicatesSortsAndDropsPermanentProviders(t *testing.T) {
+	merged := disposabledomains.Merge(
+		[]string{"b.example", "a.example"},
+		[]string{"a.example", "c.example", "hola.org", "sify.com"},
+	)
+	if got := strings.Join(merged, ","); got != "a.example,b.example,c.example" {
+		t.Fatalf("got %s", got)
+	}
+}
+
 func TestRenderJSONMatchesTheCheckedInShape(t *testing.T) {
 	rendered, err := disposabledomains.RenderJSON([]string{"a.example", "b.example"})
 	if err != nil {

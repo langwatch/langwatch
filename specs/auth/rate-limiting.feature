@@ -61,3 +61,50 @@ Feature: Per-key rate limiting is observable
       When that address's budget for the hour is spent
       Then the next request for it is refused and says how long to wait
       And no further mail is attempted for that address
+
+    # One run can spread over many addresses. A ceiling on every caller together bounds how
+    # much mail that can make us send in an hour; it sits far above real sign-up traffic.
+    @unit
+    Scenario: Sign-up links for every caller together have an hourly ceiling
+      Given callers from many addresses have together spent the hourly ceiling for confirmation links
+      When another caller with budget of its own asks for a link
+      Then the request is refused and says how long to wait
+      And no mail is attempted for it
+
+    @unit
+    Scenario: A caller refused by its own budget does not spend the shared ceiling
+      Given a caller whose own budget for the hour is spent
+      When it asks for a confirmation link again
+      Then the request is refused by its own budget
+      And the ceiling shared by every caller is not counted
+
+  Rule: A caller is counted by its IPv4 address, or by its IPv6 /64
+
+    # A home connection or a cloud machine is handed a whole IPv6 /64, so counting each IPv6
+    # address on its own would hand one caller billions of fresh budgets. Every front-door
+    # budget keyed on the caller (route, sign-up link, sign-up form, invitations, the legacy
+    # token check) counts the same way.
+
+    @unit
+    Scenario: Addresses in one IPv6 /64 share one budget
+      Given two callers whose IPv6 addresses differ only in their last 64 bits
+      When each asks the front door for something it meters
+      Then both are counted against the same budget
+
+    @unit
+    Scenario: IPv6 addresses in different /64 networks keep their own budgets
+      Given two callers whose IPv6 addresses differ inside their first 64 bits
+      When each asks the front door for something it meters
+      Then each is counted against its own budget
+
+    @unit
+    Scenario: An IPv4 caller keeps a budget of its own, however it is written
+      Given a caller at "203.0.113.7", written plainly or as the IPv4-mapped "::ffff:203.0.113.7"
+      When it asks the front door for something it meters
+      Then it is counted as "203.0.113.7" alone
+
+    @unit
+    Scenario: A caller the process could not resolve shares the one unknown budget
+      Given the process resolved no address for the caller
+      When it asks the front door for something it meters
+      Then it is counted against the budget every unresolved caller shares

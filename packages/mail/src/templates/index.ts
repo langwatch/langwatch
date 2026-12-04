@@ -27,6 +27,7 @@ import {
   seatRequestAnsweredTemplate,
   seatRequestTemplate,
 } from "./seat-request-emails.tsx";
+import { signUpAccountExistsEmailTemplate } from "./sign-up-account-exists-email.tsx";
 import { signUpVerificationEmailTemplate } from "./sign-up-verification-email.tsx";
 import {
   ssoDomainProofLapsedTemplate,
@@ -43,6 +44,7 @@ import { usageLimitEmailTemplate } from "./usage-limit-email.tsx";
  */
 export const mailTemplates: readonly MailTemplate[] = [
   signUpVerificationEmailTemplate,
+  signUpAccountExistsEmailTemplate,
   addressConfirmationEmailTemplate,
   resetPasswordEmailTemplate,
   inviteEmailTemplate,
