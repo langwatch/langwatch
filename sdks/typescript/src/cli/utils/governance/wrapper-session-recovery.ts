@@ -22,6 +22,8 @@ export type IngestionSetupFailureKind = "expired_session" | "tool_disabled" | "o
 export function classifyIngestionSetupError(err: unknown): IngestionSetupFailureKind {
   if (!(err instanceof GovernanceCliError)) return "other";
   if (err.code === "tool_disabled") return "tool_disabled";
+  // A 403 is missing access whatever its code: a fresh login cannot grant it (tasks#1132).
+  if (err.status === 403) return "other";
   if (err.status === 401) return "expired_session";
   if (err.code === "unauthorized" || err.code === "not_logged_in") {
     return "expired_session";

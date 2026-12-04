@@ -39,6 +39,15 @@ describe("classifyIngestionSetupError", () => {
     expect(classifyIngestionSetupError(err)).toBe("tool_disabled");
   });
 
+  /** @scenario "A 403 never offers a fresh login" */
+  it.each(["forbidden", "unauthorized"])(
+    "never reads a 403 as an expired session, even coded %s",
+    (code) => {
+      const err = new GovernanceCliError(403, code, "Forbidden");
+      expect(classifyIngestionSetupError(err)).toBe("other");
+    },
+  );
+
   it("treats a plain network failure as neither", () => {
     expect(classifyIngestionSetupError(new Error("ECONNREFUSED"))).toBe("other");
   });

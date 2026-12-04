@@ -125,6 +125,19 @@ Feature: CLI Projects and API Keys management
       Then the refusal lists those slugs
       And says a permission not listed there is refused whatever the role is
 
+    # A 403 with no error body reads as `forbidden`, not `unauthorized` (tasks#1132).
+    @unit
+    Scenario: a body-less 403 still lists the permissions the login was minted with
+      Given the login recorded the permission slugs its key carries
+      When a command is refused with a 403 that carries no error body
+      Then the refusal lists those slugs
+
+    @unit
+    Scenario: A refusal the CLI could not read says access is missing, not that the login lapsed
+      When a command is refused with a 403 that carries no error body
+      Then the error document's code is "forbidden"
+      And its next steps never say to sign in again
+
     @unit
     Scenario: a login that recorded no permissions adds nothing
       Given the login predates the permissions field
