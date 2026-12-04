@@ -19,7 +19,7 @@ const PII_DETECTION_MIN_THRESHOLD = 0.5;
  * for credit cards, emails, phones and a few more.
  */
 export function presidioDetectionBody(
-  input: Pick<PiiDetectionRequest, "texts" | "entities" | "minThreshold">,
+  input: Pick<PiiDetectionRequest, "texts" | "entities">,
 ): string {
   const selected = new Set(input.entities.map((name) => name.toLowerCase()));
   const known = PRESIDIO_STRICT_ENTITIES.map((name) => name.toLowerCase());
@@ -29,7 +29,7 @@ export function presidioDetectionBody(
       entities: Object.fromEntries(
         [...new Set([...known, ...selected])].map((name) => [name, selected.has(name)]),
       ),
-      min_threshold: input.minThreshold ?? PII_DETECTION_MIN_THRESHOLD,
+      min_threshold: PII_DETECTION_MIN_THRESHOLD,
     },
     env: {},
   });

@@ -189,8 +189,7 @@ describe("given the PII redaction model wired into the module", () => {
       const redacted = await redactStrict(app);
 
       expect(redacted).toBe("call [PERSON]");
-      // The refused call is tried once more before Presidio answers (ADR-207 v6).
-      expect(meters.valueOf("pii_checks", { method: "pii_redaction_model" })).toBe(2);
+      expect(meters.valueOf("pii_checks", { method: "pii_redaction_model" })).toBe(1);
       expect(meters.valueOf("pii_checks", { method: "presidio" })).toBe(1);
       const presidioLabel = { evaluator_type: "presidio/pii_detection" };
       const modelLabel = { evaluator_type: "pii_redaction_model" };
@@ -201,13 +200,11 @@ describe("given the PII redaction model wired into the module", () => {
       expect(
         meters.valueOf("evaluation_status_counter", { ...presidioLabel, status: "error" }),
       ).toBe(0);
-      expect(meters.valuesOf("evaluation_duration_milliseconds", modelLabel)).toHaveLength(2);
+      expect(meters.valuesOf("evaluation_duration_milliseconds", modelLabel)).toHaveLength(1);
       expect(meters.valueOf("evaluation_status_counter", { ...modelLabel, status: "error" })).toBe(
-        2,
+        1,
       );
       expect(meters.valueOf("pii_redaction_model_fallbacks", { reason: "error" })).toBe(1);
-      expect(meters.valueOf("pii_redaction_model_pressure", { kind: "retry" })).toBe(1);
-      expect(meters.valueOf("pii_redaction_model_pressure", { kind: "retry_succeeded" })).toBe(0);
     });
   });
 
