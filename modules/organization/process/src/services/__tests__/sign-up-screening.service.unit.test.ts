@@ -208,6 +208,17 @@ describe("SignUpScreeningService", () => {
       expect(modelAsked).toBe(0);
     });
 
+    /** @scenario "A first and last name joined by a separator is not read as one random run" */
+    it("reads each part of a separated address on its own", async () => {
+      const verdict = await screen({ email: "mark.schmidt88@gmail.com" });
+
+      expect(verdict).toMatchObject({
+        decision: "allow",
+        decidedBy: "score",
+        signalIds: ["numbered_suffix"],
+      });
+    });
+
     /** @scenario "An address between the bands goes to the decision model, which answers unsure for now" */
     it("asks the model once between the bands and records its unsure", async () => {
       const verdict = await screen({ email: "xkqzvbtw@gmail.com" });

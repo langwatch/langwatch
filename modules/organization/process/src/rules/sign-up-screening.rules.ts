@@ -140,15 +140,19 @@ function scoreSignalsOf({
   return (Object.keys(SIGN_UP_SIGNAL_WEIGHTS) as ScoreSignalId[]).filter((id) => present[id]);
 }
 
-/** A run of six consonants, or letters and digits alternating four times or more. */
+/**
+ * A run of six consonants, or letters and digits alternating four times or more, within one part:
+ * a separator (`mark.schmidt`) starts a new part, so a name's end never joins the next one.
+ */
 export function looksRandom({ local }: { local: string }): boolean {
-  const digits = local
-    .replace(/[^a-z\d]/g, "")
-    .split("")
-    .map((character) => /\d/.test(character));
+  return local.split(/[^a-z\d]+/).some((part) => looksRandomPart({ part }));
+}
+
+function looksRandomPart({ part }: { part: string }): boolean {
+  const digits = part.split("").map((character) => /\d/.test(character));
   const alternations = digits.filter((digit, index) => index > 0 && digit !== digits[index - 1]);
   if (alternations.length >= 4) return true;
-  const runs = local.replace(/[^a-z]/g, "").match(/[^aeiouy]+/g) ?? [];
+  const runs = part.replace(/\d/g, "").match(/[^aeiouy]+/g) ?? [];
   return runs.some((run) => run.length >= 6);
 }
 
