@@ -901,12 +901,12 @@ Declared at `src/eventing/workflow-nlp-lambda-cleanup.pipeline.ts:31`.
 
 ### Pipeline `workflow_provider_spend` (aggregate `workflow_provider_usage`)
 
-Declared at `src/eventing/workflow-provider-spend.pipeline.ts:49`. Events: `providerUsageWriteRequestedEventSchema`.
+Declared at `src/eventing/workflow-provider-spend.pipeline.ts:51`. Events: `providerUsageWriteRequestedEventSchema`.
 
 | Kind            | Name                        | Handles                               | Declared at                                           |
 | --------------- | --------------------------- | ------------------------------------- | ----------------------------------------------------- |
-| command         | `requestProviderUsageWrite` | –                                     | `src/eventing/workflow-provider-spend.pipeline.ts:54` |
-| process manager | `workflowProviderSpend`     | intents `writeProviderUsage` (outbox) | `src/eventing/workflow-provider-spend.pipeline.ts:55` |
+| command         | `requestProviderUsageWrite` | –                                     | `src/eventing/workflow-provider-spend.pipeline.ts:56` |
+| process manager | `workflowProviderSpend`     | intents `writeProviderUsage` (outbox) | `src/eventing/workflow-provider-spend.pipeline.ts:57` |
 
 ### Tasks
 

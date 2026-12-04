@@ -25,6 +25,7 @@ export * from "./gateway.config.ts";
 export * from "./features/spend/gateway-spend.schemas.ts";
 export * from "./features/spend/gateway-spend-rest.schemas.ts";
 export * from "./features/spend/gateway.spend-rating.ts";
+export * from "./features/spend/gateway.provider-usage-retry.ts";
 export * from "./gateway-internal.schemas.ts";
 export * from "./features/spend/gateway-spend-event.trpc.ts";
 export * from "./features/spend/gateway-principal-spend.ts";

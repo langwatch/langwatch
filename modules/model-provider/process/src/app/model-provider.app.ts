@@ -3,6 +3,7 @@ import type { Authorization } from "@langwatch/authorization";
 import { AuthzApi } from "@langwatch/authz-contract";
 import { DataPrivacyApi } from "@langwatch/data-privacy-contract";
 import { ManagedProviderApi } from "@langwatch/enterprise-managed-provider-contract";
+import type { EventingCommands } from "@langwatch/eventing";
 /**
  * The model-provider feature's application: what `modelProvider.*`, `llmModelCost.*` and
  * `translate.*` all call, so caller attribution and Codex-role defaults are written once.
@@ -91,6 +92,10 @@ import type {
   ModelProviderChannels,
   ModelProviderSpend,
 } from "../channels/model-provider.channels.ts";
+import {
+  buildModelProviderPlatformSpendPipeline,
+  type ModelProviderPlatformSpendPipeline,
+} from "../eventing/model-provider-platform-spend.pipeline.ts";
 import { CodexAccountService } from "../features/codex/services/codex-account.service.ts";
 import {
   CodexOAuthModelProviderTokenRefresherService,
@@ -124,6 +129,7 @@ import { ManagedModelProviderGatewayService } from "../services/managed-model-pr
 import { ModelProviderAuthorizationService } from "../services/model-provider-authorization.service.ts";
 import { ModelProviderExecutionHandleService } from "../services/model-provider-execution-handle.service.ts";
 import { ModelProviderKeysService } from "../services/model-provider-keys.service.ts";
+import { ModelProviderPlatformSpendHandOffService } from "../services/model-provider-platform-spend-hand-off.service.ts";
 import { ModelProviderPlaygroundService } from "../services/model-provider-playground.service.ts";
 import { ModelProviderStructuredGenerationService } from "../services/model-provider-structured-generation.service.ts";
 import { ModelProviderTextGenerationService } from "../services/model-provider-text-generation.service.ts";
@@ -458,6 +464,10 @@ export class ModelProviderModule implements ModelProviderApi {
   readonly #evaluatorModelEnv: ModelProviderEvaluatorModelEnvService;
   readonly #structuredGeneration: ModelProviderStructuredGenerationService;
   readonly #textGeneration: ModelProviderTextGenerationService;
+  /** Retries a platform call's usage the ledger did not take on the call's own write (ADR-193). */
+  readonly #platformSpend: ModelProviderPlatformSpendPipeline;
+  /** The calls' hand-off of that usage, bound to the pipeline's sender at registration. */
+  readonly #platformSpendHandOff = ModelProviderPlatformSpendHandOffService.create();
 
   private readonly platformChain: PlatformProviderChainService;
 
@@ -533,7 +543,11 @@ export class ModelProviderModule implements ModelProviderApi {
       modelProviders: this,
       environment,
     });
-    const metering = ModelProviderUsageMeteringService.create({ spend: infrastructure.spend });
+    const metering = ModelProviderUsageMeteringService.create({
+      spend: infrastructure.spend,
+      handOff: this.#platformSpendHandOff,
+    });
+    this.#platformSpend = buildModelProviderPlatformSpendPipeline({ ledger: metering });
     this.#playground = ModelProviderPlaygroundService.create({
       modelProviders: this,
       projects: dependencies.projects,
@@ -555,6 +569,18 @@ export class ModelProviderModule implements ModelProviderApi {
       execution,
       aiCallFailures: this.#aiCallFailures,
     });
+  }
+
+  /** The platform-spend retry pipeline this module registers, built once in the constructor. */
+  platformSpendPipeline(): ModelProviderPlatformSpendPipeline {
+    return this.#platformSpend;
+  }
+
+  /** Binds the platform-spend pipeline's sender to the calls' hand-off. */
+  connectPlatformSpendCommands(
+    commands: EventingCommands<ModelProviderPlatformSpendPipeline>,
+  ): void {
+    this.#platformSpendHandOff.connect(commands);
   }
 
   // ── providers ──────────────────────────────────────────────────────────────

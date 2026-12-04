@@ -195,21 +195,28 @@ export interface GatewayPricedSpend {
  * credentials (an evaluator, topic clustering, a decision model). Quantities only: the spine
  * rates them against the model registry like any drained outcome. @see ADR-193
  */
-export interface GatewayProviderUsage {
+const gatewayProviderUsageSchemaDefinition = z.object({
   /** Addresses the call; a repeat under the same id is one ledger row. */
-  readonly requestId: string;
-  readonly projectId: string;
+  requestId: z.string().min(1),
+  projectId: z.string().min(1),
   /** The registry model id the call ran, provider prefixed (`openai/text-embedding-3-large`). */
-  readonly model: string;
+  model: z.string().min(1),
   /** The stored provider row; absent resolves the row serving `model` for the project. */
-  readonly modelProviderId?: string;
+  modelProviderId: z.string().optional(),
   /** What made the call: `evaluation`, `topic_clustering`, ... */
-  readonly requestType: string;
-  readonly usage: z.input<typeof spendUsageSchema>;
-  readonly durationMs?: number;
+  requestType: z.string().min(1),
+  usage: spendUsageSchema,
+  durationMs: z.number().min(0).optional(),
   /** Epoch milliseconds. */
-  readonly occurredAt: number;
-}
+  occurredAt: z.number().int(),
+});
+export interface GatewayProviderUsageSchema extends Named<
+  typeof gatewayProviderUsageSchemaDefinition
+> {}
+/** Parses a usage a writer hands to a queue or an outbox to retry (ADR-193). */
+export const gatewayProviderUsageSchema: GatewayProviderUsageSchema =
+  gatewayProviderUsageSchemaDefinition;
+export type GatewayProviderUsage = Readonly<z.input<typeof gatewayProviderUsageSchema>>;
 
 /** Recorded, or why not: no spend pipeline, or a project with no team to bill. */
 export type GatewayProviderUsageResult =

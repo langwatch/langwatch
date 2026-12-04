@@ -11857,6 +11857,9 @@ importers:
       '@langwatch/enterprise-managed-provider-contract':
         specifier: workspace:*
         version: link:../../../enterprise/modules/managed-provider/contract
+      '@langwatch/eventing':
+        specifier: workspace:*
+        version: link:../../../packages/eventing
       '@langwatch/feature-flag-contract':
         specifier: workspace:*
         version: link:../../feature-flag/contract
