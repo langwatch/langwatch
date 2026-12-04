@@ -1,4 +1,4 @@
-import { createTenantId, type FoldProjectionStore } from "@langwatch/eventing";
+import { createTenantId, type FoldStateRead, type TenantId } from "@langwatch/eventing";
 import { createLogger } from "@langwatch/observability";
 import type { ScenarioApi } from "@langwatch/scenario-contract";
 import type { TraceApi } from "@langwatch/trace-contract";
@@ -29,8 +29,16 @@ export type RunMetricsRecomputeOutcome = {
     | "send_failed";
 };
 
+/** The run fold, read only: its finish time, trace ids and the metrics already on it. */
+type RunStateReads = {
+  get: (
+    scenarioRunId: string,
+    context: { tenantId: TenantId; aggregateId: string },
+  ) => Promise<FoldStateRead<SimulationRunStateData>>;
+};
+
 type Collaborators = Readonly<{
-  runs: Pick<FoldProjectionStore<SimulationRunStateData>, "get">;
+  runs: RunStateReads;
   traces: Pick<TraceApi, "findSummary">;
   metrics: Pick<ScenarioApi, "computeRunMetrics">;
 }>;
