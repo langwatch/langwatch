@@ -126,6 +126,7 @@ async def test_agent_quotes_the_refund(refund_case):
             return support_app.support_agent(input.messages, customer_id=customer_id)
 
     result = await scenario.run(
+        name="refund for a delivered order",
         description="Anna, a gold customer, asks for a refund on her latest order.",
         agents=[
             SupportAgent(),

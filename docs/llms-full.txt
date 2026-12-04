@@ -388,7 +388,7 @@ The practices are the same on every path. What changes is where the scenario, th
 |---|---|---|---|---|---|
 | Tests in your repository, run by pytest or vitest | Code | Your test files | A pytest fixture, or vitest `beforeEach` and `afterEach` | A developer who writes the tests, and the Scenario SDK release after 1.7.1 (Python) or 1.8.2 (TypeScript) | [Test an agent fully in code](/cookbooks/scenario-testing-in-code) |
 | Engineers own the agent and its data, product owns the scenarios | Hybrid | The platform | Setup and teardown hooks on a connected agent, in your process | A developer who connects the agent with the LangWatch SDK and keeps its process running | [Test an agent with code and the platform](/cookbooks/scenario-testing-hybrid) |
-| No process of your own running, the agent reachable through an API | App | The platform | The setup and teardown blocks of a Scenario Connector | An API LangWatch can reach, and a developer to paste the blocks and send one API call: about half an hour if your API matches the example (see [if your API differs](/cookbooks/scenario-testing-in-the-app#if-your-api-differs-from-the-example)) | [Test an agent in the app](/cookbooks/scenario-testing-in-the-app) |
+| No process of your own running, the agent reachable through an API | App | The platform | The setup and teardown blocks of a Scenario Connector | An API LangWatch can reach, and a developer to paste the blocks: about half an hour if your API matches the example. Ask your developer early whether it does, with [the hand-off message](/cookbooks/scenario-testing-in-the-app#if-your-api-differs-from-the-example) | [Test an agent in the app](/cookbooks/scenario-testing-in-the-app) |
 
 Pick the code path when every scenario change goes through code review anyway. Pick the hybrid path when the data needs your database, private network or internal secrets. Pick the app path when your API is reachable from the internet and no one wants to run a process. On every path, fixtures are set as data today through code or the API: there is no fixture editor in the platform yet.
 
@@ -33529,7 +33529,7 @@ async def delete_fixtures(state: dict) -> dict:
     async with _client() as client:
         for entity in reversed(list(FACTORIES)):
             for item in reversed(_as_list(state.get(entity))):
-                if not item.get("id"):
+                if item.get("id") is None:
                     continue
                 response = await client.delete(f"{FACTORIES[entity][0]}/{item['id']}")
                 if response.status_code != 404:  # already gone counts as removed
@@ -33648,7 +33648,7 @@ curl -X PATCH "${LANGWATCH_ENDPOINT:-https://app.langwatch.ai}/api/v1/scenarios/
 
 The `parameters` list replaces the scenario's parameters, so add any other parameter the scenario should keep.
 
-The key needs the `scenarios:manage` permission. A key that reaches more than one project also needs the project named: add `-H "X-Project-Id: ${LANGWATCH_PROJECT_ID}"` to the request. On a self-hosted instance, set `LANGWATCH_ENDPOINT` to its address; the request uses app.langwatch.ai otherwise.
+The key needs the `scenarios:update` permission, which `scenarios:manage` includes. A key that reaches more than one project also needs the project named: add `-H "X-Project-Id: ${LANGWATCH_PROJECT_ID}"` to the request. On a self-hosted instance, set `LANGWATCH_ENDPOINT` to its address; the request uses app.langwatch.ai otherwise.
 
 Plain values that vary between runs of the same world, such as the model the agent uses, are run parameters set in the platform: see [Parameters and suites](/agent-testing/best-practices/parameters-and-suites).
 
@@ -33837,6 +33837,7 @@ async def test_agent_quotes_the_refund(refund_case):
             return support_app.support_agent(input.messages, customer_id=customer_id)
 
     result = await scenario.run(
+        name="refund for a delivered order",
         description="Anna, a gold customer, asks for a refund on her latest order.",
         agents=[
             SupportAgent(),
@@ -34029,7 +34030,7 @@ def refund_case():
 
 A runnable copy is in [`sdks/python/examples/scenario-test-data`](https://github.com/langwatch/langwatch/tree/main/sdks/python/examples/scenario-test-data), with three more tests: setup fills in defaults and ids, teardown deletes in reverse and counts, and a failed setup leaves no records behind.
 
-In TypeScript, this replaces `let refundCase`, `beforeEach` and `afterEach` in `refund.test.ts`, below its imports. The `it` test stays the same.
+In TypeScript, this replaces `let refundCase`, `beforeEach` and `afterEach` in `refund.test.ts`, below its imports. The `it` test stays the same, except that it reads the customer id as `refundCase.customers![0]!.id as string`.
 
 ```typescript refund.test.ts
 type Entity = Record<string, unknown>;
@@ -34099,8 +34100,6 @@ afterEach(async () => {
 });
 ```
 
-With this version, read the customer id in the test as `refundCase.customers![0]!.id as string`.
-
 ## How do pytest and vitest report setup and teardown
 
 The SDK never runs setup or teardown itself: your fixture or hooks create and delete the data. You pass the state to `scenario.run`, and the Scenario pytest plugin or vitest runner reports what your setup and teardown did to LangWatch once the test finishes. The run page shows setup and teardown with their status and duration, any error, and the state.
@@ -34134,14 +34133,17 @@ keywords: langwatch, scenario, cookbook, no code, scenario connector, fixtures, 
 description: Build Anna's refund scenario in the platform, with a Scenario Connector that creates her customer and order before the run and deletes them after, then run it and read the results.
 ---
 
-This cookbook tests a refund-support agent from the LangWatch platform. No process of yours runs during the test: LangWatch runs it. Anna is a gold customer with a delivered order of 49.90, and she asks for a refund. A Scenario Connector creates Anna and her order through your support app's API before the conversation, sends each turn to the agent, and deletes both afterwards. It follows the story in [Scenario testing best practices](/agent-testing/best-practices/overview), on the app path.
+This cookbook tests a refund-support agent from the LangWatch platform. No process of yours runs during the test: LangWatch runs it. Anna is a gold customer with a delivered order of 49.90, and she asks for a refund. A Scenario Connector is an agent you build in LangWatch from three short Python blocks, which reach your app through its API.
+
+Here, the connector creates Anna and her order through your support app's API before the conversation, sends each turn to the agent, and deletes both afterwards. It follows the story in [Scenario testing best practices](/agent-testing/best-practices/overview), on the app path.
 
 A fixture is the test data one scenario needs, written as plain data: here, Anna and her order, with only the fields that matter to the test.
 
-Most of it happens in the platform, but two steps need a developer today: pasting the connector's Python blocks, adapted to your API, and sending one API call that gives the scenario its fixtures, because there is no fixture editor yet. You need:
+Most of it happens in the platform. One step needs a developer: step 2, where they paste the connector's Python blocks, adapted to your API. Step 4 is one API call that gives the scenario its fixtures, because there is no fixture editor yet; you can send it yourself by copying the command as it stands. You need:
 
 - **Your support app's API address and an API key for it**, from the developer who owns the app.
-- **A developer for steps 2 and 4**, about half an hour if your API matches the example below.
+- **A developer for step 2**, about half an hour if your API matches the example below.
+- **Confirmation from the app owner that customers accept an `externalRef` field**, which tags each test customer with its run so leftovers can be found.
 - **A LangWatch API key** for step 4, created as described there.
 
 ### If your API differs from the example
@@ -34169,7 +34171,7 @@ Open **Settings > Secrets** and add two secrets: `SUPPORT_API_URL`, the API addr
 2. **Name**: `Refund support`.
 3. **Secrets**: pick `SUPPORT_API_URL` and `SUPPORT_API_KEY`.
 4. **Run parameters**: open the section and press **Add parameter** twice. Name the first row `customers` and the second `orders`, in that order, and leave **Default** empty, because each scenario brings its own world and a connector default would apply to every scenario. Their order is the order setup creates them in. Each scenario sets their values to its own entities in step 4.
-5. Paste the blocks below into **Setup**, **Call** and **Teardown** (a developer's job if your API differs).
+5. The developer pastes the blocks below into **Setup**, **Call** and **Teardown**, adapted to your API.
 6. Create the agent.
 
 **Setup** creates each entity in order, fills in each factory's defaults, replaces every `$ref` with the real id, and returns the same shape as the run's state. If a create fails partway, it deletes what it already made and raises the original error. Each customer gets an `externalRef` holding the run id, a field the fixtures never set, so the app owner can find a run's leftovers.
@@ -34335,25 +34337,27 @@ class Code:
 
 ## 4. Give the scenario its fixtures
 
-The fixtures are Anna's world: one gold customer and one delivered order linked to her with `{"$ref": "customers[0].id"}`. They are the default values of the scenario's `customers` and `orders` parameters, the names the connector declared in step 2.
+The fixtures are Anna's world: one gold customer and one delivered order linked to her with `{"$ref": "customers[0].id"}`, a pointer to another record, filled in with its real id when the run starts. They are the default values of the scenario's `customers` and `orders` parameters, the names the connector declared in step 2.
 
 <Note>
   There is no fixture editor yet. Fixtures are set on the scenario through the scenario REST API, as below. The scenario editor, the run dialog and the CLI's `--param` flag take plain values only. A run can also override a fixture through the `parameters` of the run REST body, which replaces that entity type's whole list.
 </Note>
 
-1. **Copy the scenario's id.** Open the scenario from the `Refunds` suite. The address bar then looks like this, and the id is the part after `drawer.scenarioId=`, here `scenario_2qPfV1xKz8`:
+**4A. Copy the scenario's id.** Open the scenario from the `Refunds` suite. The address bar then looks like this, and the id is the part after `drawer.scenarioId=`, here `scenario_2qPfV1xKz8`:
 
-   ```text
-   https://app.langwatch.ai/my-project/agent-testing?drawer.open=agentTestingCaseEditor&drawer.scenarioId=scenario_2qPfV1xKz8
-   ```
+```text
+https://app.langwatch.ai/my-project/agent-testing?drawer.open=agentTestingCaseEditor&drawer.scenarioId=scenario_2qPfV1xKz8
+```
 
-   With the CLI instead, install it with `npm install -g langwatch`, sign in with `langwatch login`, and run `langwatch scenario list`.
-2. **Create a LangWatch API key.** Open **Settings > API Keys** and click **Create new secret key**. The current project is picked as its scope. Click **Create secret key** and copy the key, which starts with `sk-lw-`. It is shown once. See [API keys](/platform/api-keys).
-3. **Send the fixtures.** In a terminal, set the two values, then send the request as it stands:
+With the CLI instead, install it with `npm install -g langwatch`, sign in with `langwatch login`, and run `langwatch scenario list`.
+
+**4B. Create a LangWatch API key.** Open **Settings > API Keys** and click **Create new secret key**. The current project is picked as its scope. Click **Create secret key** and copy the key, which starts with `sk-lw-`. It is shown once. See [API keys](/platform/api-keys).
+
+**4C. Send the fixtures.** In a terminal, set the two values, then send the request as it stands:
 
 ```bash
-export LANGWATCH_API_KEY="sk-lw-..."    # the key from step 2
-export SCENARIO_ID="..."                # the id from step 1
+export LANGWATCH_API_KEY="sk-lw-..."    # the key from 4B
+export SCENARIO_ID="..."                # the id from 4A
 
 curl -X PATCH "${LANGWATCH_ENDPOINT:-https://app.langwatch.ai}/api/v1/scenarios/${SCENARIO_ID}" \
   -H "X-Auth-Token: ${LANGWATCH_API_KEY}" \
@@ -34371,7 +34375,7 @@ curl -X PATCH "${LANGWATCH_ENDPOINT:-https://app.langwatch.ai}/api/v1/scenarios/
 
 The `parameters` list replaces the scenario's parameters, so add any other parameter the scenario should keep. Keep `customers` before `orders`: a `$ref` must point at an entity declared before it. One that does not is refused with `scenario_parameter_fixture_invalid` when the run starts, and no run is scheduled.
 
-The key needs the `scenarios:manage` permission. A key that reaches more than one project also needs the project named: add `-H "X-Project-Id: ${LANGWATCH_PROJECT_ID}"` to the request. On a self-hosted instance, set `LANGWATCH_ENDPOINT` to its address; the request uses app.langwatch.ai otherwise.
+The key needs the `scenarios:update` permission, which `scenarios:manage` includes. Leave the project header out unless you added other projects when you created the key. If you did, the request fails with `project_required` and lists the projects the key reaches: add `-H "X-Project-Id: <the project id>"` and send it again. On a self-hosted instance, set `LANGWATCH_ENDPOINT` to its address; the request uses app.langwatch.ai otherwise.
 
 Edit the scenario's title, situation and criteria in the editor as before, but leave these two parameters alone in its **Parameters** dialog.
 
@@ -34389,7 +34393,9 @@ Press a row of the finished run.
 - **A fail** lists the broken criterion under **FAILED CRITERIA**. The agent met Anna's real data and got something wrong: read the reasoning, then the conversation.
 - The **Setup** band lists the state setup returned under **State at start**, and the **Teardown** band shows what teardown returned under **Returned by teardown**, such as `{"deleted": {"orders": 1, "customers": 1}}`.
 
-The suite's run list and the **Results** tab of **Agent Testing** show the run's pass rate. A **Not scored** row shows the words **Not scored** in place of a verdict, and is left out of the pass rate.
+The suite's run list and the **Results** tab of **Agent Testing** show the run's pass rate. A Not scored row says "Not scored" where "Passed" or "Failed" would be, and is left out of the pass rate.
+
+Opened, the run carries a "Not scored" tag and the line "Not scored. Setup did not finish, so no turn ran and no pass rate counts this run." When every row is Not scored, the run has no pass rate: it shows a dash in place of a percentage.
 
 To inspect the data a run made, open **Simulations > Runs** in the sidebar (the page at `/<your-project>/simulations`), open the run, and choose **Rerun and keep data** in its menu: the rerun skips teardown.
 
@@ -34401,7 +34407,11 @@ A row marked **Not scored** has no verdict: setup failed or timed out, so no tur
 2. Fix the cause. Common ones: a secret missing from **Settings > Secrets** or not picked on the connector, the support app unreachable from LangWatch, or a fixture field the app's API refuses.
 3. Run the suite again.
 
-When a create fails partway, the setup block above deletes what it already made before it raises. Teardown still runs, with `{}` when setup raised or timed out, so it has no records to delete. If the run says "Test data may be left behind", ask the app owner to search for customers whose `externalRef` is the run id, and delete them and their orders. The run id is the last part of the run's address in **Simulations > Runs**.
+When a create fails partway, the setup block above deletes what it already made before it raises. Teardown still runs, with `{}` when setup raised or timed out, so it has no records to delete.
+
+A teardown can also fail after a passing run: the verdict stays, and only the **Teardown** band shows the error. In either case, the **Teardown** band says "Test data may be left behind." when the data may still exist.
+
+Then ask the app owner to search for customers whose `externalRef` is the run id, and delete them and their orders. The run id is the last part of the run's address in **Simulations > Runs**.
 
 To run the suite from CI and gate a release on it, see [Running and CI](/agent-testing/best-practices/running-and-ci).
 

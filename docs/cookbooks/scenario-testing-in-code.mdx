@@ -143,6 +143,7 @@ async def test_agent_quotes_the_refund(refund_case):
             return support_app.support_agent(input.messages, customer_id=customer_id)
 
     result = await scenario.run(
+        name="refund for a delivered order",
         description="Anna, a gold customer, asks for a refund on her latest order.",
         agents=[
             SupportAgent(),
@@ -335,7 +336,7 @@ def refund_case():
 
 A runnable copy is in [`sdks/python/examples/scenario-test-data`](https://github.com/langwatch/langwatch/tree/main/sdks/python/examples/scenario-test-data), with three more tests: setup fills in defaults and ids, teardown deletes in reverse and counts, and a failed setup leaves no records behind.
 
-In TypeScript, this replaces `let refundCase`, `beforeEach` and `afterEach` in `refund.test.ts`, below its imports. The `it` test stays the same.
+In TypeScript, this replaces `let refundCase`, `beforeEach` and `afterEach` in `refund.test.ts`, below its imports. The `it` test stays the same, except that it reads the customer id as `refundCase.customers![0]!.id as string`.
 
 ```typescript refund.test.ts
 type Entity = Record<string, unknown>;
@@ -404,8 +405,6 @@ afterEach(async () => {
   }
 });
 ```
-
-With this version, read the customer id in the test as `refundCase.customers![0]!.id as string`.
 
 ## How do pytest and vitest report setup and teardown
 
