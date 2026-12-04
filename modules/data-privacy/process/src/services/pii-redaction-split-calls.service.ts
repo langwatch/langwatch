@@ -1,8 +1,10 @@
-import { ConcurrencyLimiter, QueueFullError } from "@langwatch/limiter";
+import { AcquireAbortedError, ConcurrencyLimiter, QueueFullError } from "@langwatch/limiter";
 import type { PIIRedactionLevel } from "@langwatch/trace-contract";
 
 import { failureOutcomeOf, MODEL_CALL_RULES } from "../rules/pii-redaction-model.rules.ts";
 import {
+  estimatedSpanMs,
+  fewestFittingSlots,
   PII_REDACTION_MODEL_ABORTED_SLOT_HOLD_MS,
   type PieceAnswer,
   pieceTextOf,
@@ -38,15 +40,12 @@ type SplitCallsInput = {
 /** Split slots a process has: the split row of the context table (ADR-207 decision 9). */
 const SPLIT_SLOTS = MODEL_CALL_RULES.split.slots ?? 0;
 
-/**
- * Evaluator calls that may wait for a split slot at once (ADR-213). A span never queues: it takes
- * free slots or none, and a slot is handed to a waiting call first, so a span sees it as taken.
- */
+/** Calls and span slots that may wait for a split slot at once (ADR-207, ADR-213). */
 const SPLIT_QUEUE = 1_000;
 
 /**
  * A split span's calls to the one model endpoint (ADR-207) over the process's split slots: the
- * free slots taken at once, never waited for, and one budget for every call of the span.
+ * slots held before any call, waited for within the span's one budget for its wait and calls.
  */
 export class PiiRedactionSplitCallsService {
   static create(input: {
@@ -160,18 +159,36 @@ export class PiiRedactionSplitCallsService {
   }
 
   /**
-   * The span's calls over `slots` slots it takes now, each slot running calls one after another.
-   * Resolves at the first failure or the budget's end; calls still running finish on their own.
+   * The slots a span runs on (ADR-207 decision 9): every free one it can use, or else the fewest
+   * that fit its budget, waited for only as long as the wait and the calls still fit. `busy` when
+   * they cannot, and nothing was sent.
+   */
+  reserve({ calls }: { calls: readonly SplitCall[] }): Promise<SlotHold | "busy"> {
+    const needed = fewestFittingSlots({ calls, maxSlots: this.slots.capacity() });
+    if (needed < 1) return Promise.resolve("busy");
+    const free = this.freeSlots();
+    const slots = free >= needed ? Math.min(free, calls.length) : needed;
+    if (free >= slots) return holdSlots({ limiter: this.slots, slots, waitMs: 0 });
+    const waitMs = MODEL_CALL_RULES.split.budgetMs - estimatedSpanMs({ calls, slots });
+    if (waitMs <= 0) return Promise.resolve("busy");
+    return holdSlots({ limiter: this.slots, slots, waitMs });
+  }
+
+  /**
+   * The span's calls on the slots it holds, each slot running calls one after another, within
+   * `budgetMs`. Resolves at the first failure or the budget's end; calls still running finish.
    */
   run({
     input,
     calls,
-    slots,
+    hold,
+    budgetMs,
     onUnavailable,
   }: {
     input: SplitCallsInput;
     calls: readonly SplitCall[];
-    slots: number;
+    hold: SlotHold;
+    budgetMs: number;
     onUnavailable: () => void;
   }): Promise<SpanOutcome> {
     const model = this.model;
@@ -205,15 +222,86 @@ export class PiiRedactionSplitCallsService {
           resolve(outcome);
         },
       };
-      const budget = setTimeout(
-        () => run.end({ kind: "failed", reason: "timeout" }),
-        MODEL_CALL_RULES.split.budgetMs,
-      );
-      for (let slot = 0; slot < slots; slot++) {
-        void this.slots.run({ task: () => runSplitSlot(run) }).catch(() => void 0);
-      }
+      const budget = setTimeout(() => run.end({ kind: "failed", reason: "timeout" }), budgetMs);
+      hold.start(() => runSplitSlot(run));
     });
   }
+}
+
+/** Slots a span holds before any call: `start` runs its work on each, `release` frees them. */
+export type SlotHold = Readonly<{
+  slots: number;
+  start: (work: () => Promise<void>) => void;
+  release: () => void;
+}>;
+
+/** A held slot's handle: its work to run, or nothing to free it unused. */
+type GiveWork = (work: (() => Promise<void>) | undefined) => void;
+
+/**
+ * Takes `slots` slots of `limiter`, all or none: each held slot waits for its work. When the
+ * rest are not held within `waitMs`, the held ones are freed and the queued ones withdrawn.
+ */
+function holdSlots({
+  limiter,
+  slots,
+  waitMs,
+}: {
+  limiter: ConcurrencyLimiter;
+  slots: number;
+  waitMs: number;
+}): Promise<SlotHold | "busy"> {
+  return new Promise((resolve) => {
+    const wait = slotWait({ slots, waitMs, resolve });
+    for (let slot = 0; slot < slots; slot++) {
+      limiter.run({ task: wait.task, signal: wait.withdrawn }).catch((error: unknown) => {
+        if (!(error instanceof AcquireAbortedError)) wait.giveUp();
+      });
+    }
+  });
+}
+
+/** One all-or-none wait for `slots` slots: settles `resolve` once, held or `busy`. */
+function slotWait({
+  slots,
+  waitMs,
+  resolve,
+}: {
+  slots: number;
+  waitMs: number;
+  resolve: (hold: SlotHold | "busy") => void;
+}) {
+  const withdraw = new AbortController();
+  const held: GiveWork[] = [];
+  let done = false;
+  const settle = (hold: SlotHold | "busy") => {
+    done = true;
+    clearTimeout(timer);
+    resolve(hold);
+  };
+  const giveUp = () => {
+    if (done) return;
+    withdraw.abort();
+    held.splice(0).forEach((give) => give(undefined));
+    settle("busy");
+  };
+  const timer = waitMs > 0 ? setTimeout(giveUp, waitMs) : undefined;
+  const onHeld = (give: GiveWork) => {
+    if (done) return give(undefined);
+    held.push(give);
+    if (held.length < slots) return;
+    const own = held.slice();
+    settle({
+      slots,
+      start: (work) => own.forEach((each) => each(work)),
+      release: () => own.forEach((each) => each(undefined)),
+    });
+  };
+  const task = async () => {
+    const work = await new Promise<(() => Promise<void>) | undefined>(onHeld);
+    await work?.();
+  };
+  return { task, giveUp, withdrawn: withdraw.signal };
 }
 
 /** An evaluator text's run: a span's, ending on its own outcomes too, settling `settled`. */

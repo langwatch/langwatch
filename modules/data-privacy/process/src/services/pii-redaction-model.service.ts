@@ -18,13 +18,13 @@ import {
   batchCharactersOf,
   failureName,
   failureOutcomeOf,
+  MODEL_CALL_RULES,
   narrowedToPending,
   PII_REDACTION_MODEL_SPLIT_FLAG,
   PII_REDACTION_MODEL_USAGE_MESSAGE,
 } from "../rules/pii-redaction-model.rules.ts";
 import {
   clearSplitSpan,
-  fitsSpanBudget,
   isTooLongForModel,
   isPlaceablePiece,
   pieceTextOf,
@@ -106,7 +106,7 @@ type ModelClearInput = {
 export class PiiRedactionModelService {
   static create(input: {
     model: PresidioRedactionService;
-    /** The process's split call slots; one per process, six by default (ADR-207 decision 9, v4). */
+    /** The process's split call slots; one per process, eight by default (ADR-207 decision 9). */
     splitSlots?: ConcurrencyLimiter | undefined;
     featureFlags: FeatureFlagApi;
     /** Whether an organization admin accepted the model's price, which Cloud needs (ADR-201). */
@@ -362,8 +362,8 @@ export class PiiRedactionModelService {
   }
 
   /**
-   * A long batch through split calls to the model (ADR-207): the free slots taken at once, never
-   * waited for; one 50 s budget for every call; the first failure sends the whole span to Presidio.
+   * A long batch through split calls to the model (ADR-207): its slots waited for and every call
+   * within one 50 s budget, else `busy`; the first failure sends the whole span to Presidio.
    */
   async #clearSplit({
     input,
@@ -397,19 +397,23 @@ export class PiiRedactionModelService {
       .filter((piece) => !piece.whole)
       .every((p) => isPlaceablePiece(pieceTextOf({ texts: input.texts, piece: p })));
     if (!placeable) return fallBack("unplaceable");
-    const slots = Math.min(this.splitCalls.freeSlots(), calls.length);
-    if (slots < 1 || !fitsSpanBudget({ calls, slots })) return fallBack("busy");
-    const admission = this.breakers.admit("split");
-    if (admission === "refused") return fallBack("breaker_open");
-
     const startedAt = performance.now();
+    const hold = await this.splitCalls.reserve({ calls });
+    if (hold === "busy") return fallBack("busy", elapsedSince(startedAt));
+    const admission = this.breakers.admit("split");
+    if (admission === "refused") {
+      hold.release();
+      return fallBack("breaker_open", elapsedSince(startedAt));
+    }
+
     // A sibling's timeout or throttle after the span ended still opens the breaker.
     const late = { settled: false, unavailable: false };
     const onUnavailable = () => {
       late.unavailable = true;
       if (late.settled) this.breakers.open("split");
     };
-    const outcome = await this.splitCalls.run({ input, calls, slots, onUnavailable });
+    const budgetMs = MODEL_CALL_RULES.split.budgetMs - (performance.now() - startedAt);
+    const outcome = await this.splitCalls.run({ input, calls, hold, budgetMs, onUnavailable });
     const durationMs = elapsedSince(startedAt);
     late.settled = true;
     if (outcome.kind === "failed") {

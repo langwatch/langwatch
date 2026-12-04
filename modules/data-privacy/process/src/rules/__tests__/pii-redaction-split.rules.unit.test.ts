@@ -199,7 +199,7 @@ describe("planSpan", () => {
 });
 
 describe("fitsSpanBudget", () => {
-  /** @scenario "A split span runs up to six calls at once and its later pieces on the slots it holds" */
+  /** @scenario "A split span runs up to eight calls at once and its later pieces on the slots it holds" */
   it("fits 32,000 characters on two slots and not on one", () => {
     const calls = splitCalls([filler(32_000)]);
 

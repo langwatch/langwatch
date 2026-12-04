@@ -554,14 +554,22 @@ Feature: Redacting personal data out of a span at ingestion
     And a call the model refuses (not configured, a result missing or failed) counts as failed
 
   @unit
-  Scenario: With no free split slot, a long batch goes to Presidio at once as busy
+  Scenario: A long batch waits for a split slot freed within its budget and reaches the model
     Given a process whose split slots are all taken by other spans
-    When a split batch arrives
-    Then Presidio answers it without waiting for a slot
-    And its usage line records the outcome busy
+    When a split batch arrives and a slot is freed while its calls still fit the 50 second budget
+    Then the batch takes that slot and the model answers it
+    And its usage line records the outcome ok
 
   @unit
-  Scenario: A split span runs up to six calls at once and its later pieces on the slots it holds
+  Scenario: A long batch that cannot get its split slots within its budget goes to Presidio as busy
+    Given a process whose split slots are all taken by other spans
+    When a split batch arrives and no slot is freed before its calls would no longer fit the 50 second budget
+    Then Presidio answers it and the model is sent nothing
+    And its usage line records the outcome busy
+    And the slots it held while waiting are freed, as they are when the split breaker is open
+
+  @unit
+  Scenario: A split span runs up to eight calls at once and its later pieces on the slots it holds
     Given a split batch of five pieces and two free split slots
     Then at most two of its calls are in flight at once and all five pieces are sent
     And with one free slot its pieces are sent one after another

@@ -205,15 +205,39 @@ export function fitsSpanBudget({
   calls: readonly SplitCall[];
   slots: number;
 }): boolean {
-  if (slots < 1) return false;
-  const busyUntil = Array.from({ length: slots }, () => 0);
+  return slots >= 1 && estimatedSpanMs({ calls, slots }) <= MODEL_CALL_RULES.split.budgetMs;
+}
+
+/** How long a split span's calls take warm on `slots` slots, each slot taking the next call. */
+export function estimatedSpanMs({
+  calls,
+  slots,
+}: {
+  calls: readonly SplitCall[];
+  slots: number;
+}): number {
+  const busyUntil = Array.from({ length: Math.max(slots, 1) }, () => 0);
   for (const call of calls) {
     const characters = call.pieces.reduce((total, piece) => total + piece.end - piece.start, 0);
     const soonest = busyUntil.indexOf(Math.min(...busyUntil));
     busyUntil[soonest] =
       (busyUntil[soonest] ?? 0) + characters * PII_REDACTION_MODEL_ESTIMATED_MS_PER_CHARACTER;
   }
-  return Math.max(...busyUntil) <= MODEL_CALL_RULES.split.budgetMs;
+  return Math.max(...busyUntil);
+}
+
+/** The fewest slots, up to `maxSlots`, on which the span fits its budget; 0 when none does. */
+export function fewestFittingSlots({
+  calls,
+  maxSlots,
+}: {
+  calls: readonly SplitCall[];
+  maxSlots: number;
+}): number {
+  for (let slots = 1; slots <= Math.min(maxSlots, calls.length); slots++) {
+    if (fitsSpanBudget({ calls, slots })) return slots;
+  }
+  return 0;
 }
 
 /** The text one piece sends: its slice of its batch text. */

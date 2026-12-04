@@ -29,11 +29,11 @@ type ModelCallRules = Readonly<{ budgetMs: number; slots: number | null }>;
 
 /**
  * Every per-context rule (ADR-207 decision 9); each context also has its own breaker. A split
- * span has 50 s for all its calls and takes free slots, never queueing; a single call is unlimited.
+ * span has 50 s for its wait for slots and all its calls; a single call is unlimited.
  */
 export const MODEL_CALL_RULES: Readonly<Record<ModelCallContext, ModelCallRules>> = {
   single: { budgetMs: PII_REDACTION_MODEL_TIMEOUT_MS, slots: null },
-  split: { budgetMs: PII_REDACTION_MODEL_TIMEOUT_MS, slots: 6 },
+  split: { budgetMs: PII_REDACTION_MODEL_TIMEOUT_MS, slots: 8 },
 };
 
 /** A function ARN, optionally qualified by an alias or version; the region is the fourth field. */
