@@ -87,6 +87,29 @@ export class MemoryGatewayVirtualKeyRepository extends GatewayVirtualKeyReposito
       .map((key) => this.#joined(key));
   }
 
+  async findByIdsInOrganization(input: {
+    organizationId: string;
+    ids: readonly string[];
+  }): Promise<GatewayVirtualKeyRecord[]> {
+    return this.#oldestFirst(
+      (key) => key.organizationId === input.organizationId && input.ids.includes(key.id),
+    );
+  }
+
+  async findRefsForProject(input: {
+    organizationId: string;
+    projectId: string;
+  }): Promise<{ id: string; createdAt: Instant }[]> {
+    return this.#oldestFirst(
+      (key) =>
+        key.organizationId === input.organizationId &&
+        (key.traceProjectId === input.projectId ||
+          key.scopes.some(
+            (scope) => scope.scopeType === "PROJECT" && scope.scopeId === input.projectId,
+          )),
+    ).map((key) => ({ id: key.id, createdAt: key.createdAt }));
+  }
+
   async findAllInOrganization(organizationId: string): Promise<GatewayVirtualKeyRecord[]> {
     return this.#newestFirst(
       (key) => key.organizationId === organizationId && key.purpose === "USER",
@@ -375,6 +398,17 @@ export class MemoryGatewayVirtualKeyRepository extends GatewayVirtualKeyReposito
     const key = this.store.virtualKeys.get(id);
     if (!key) throw new MemoryGatewayRowNotFoundError("virtual key", id);
     this.store.virtualKeys.set(id, { ...key, lastUsedAt: at, updatedAt: nowInstant() });
+  }
+
+  #oldestFirst(keep: (key: GatewayVirtualKeyRecord) => boolean): GatewayVirtualKeyRecord[] {
+    return this.#keys()
+      .filter(keep)
+      .toSorted(
+        (left, right) =>
+          Temporal.Instant.compare(left.createdAt, right.createdAt) ||
+          left.id.localeCompare(right.id),
+      )
+      .map((key) => this.#joined(key));
   }
 
   #keys(): GatewayVirtualKeyRecord[] {

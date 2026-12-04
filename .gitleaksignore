@@ -104,3 +104,8 @@ f483fe302e7c3dfb100e1d6fa9c99b6d9a049c20:specs/server/feature-configuration.feat
 # tree is clean and only this pull request's history still carries the literal.
 f06e730c02b078050502cad0cb8e70547d556583:modules/langy/process/src/rules/__tests__/langy-turn-facts.rules.unit.test.ts:stripe-access-token:20
 f06e730c02b078050502cad0cb8e70547d556583:modules/langy/process/src/rules/__tests__/langy-turn-facts.rules.unit.test.ts:stripe-access-token:21
+
+# An OAuth storage test fed a made-up JWT-shaped idToken to prove the adapter stores no provider token.
+# It was never a credential; the fixture now reads `id-token`, and only this pull request's history
+# still carries the literal.
+1d6037c7304ac4b74b5587aac2a28253362e9d77:modules/identity/process/src/__tests__/identity-storage-adapter-oauth-tokens.unit.test.ts:generic-api-key:19

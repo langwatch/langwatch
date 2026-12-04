@@ -16,6 +16,20 @@ export const SHOP = { id: "proj-shop", slug: "shop-abc123", name: "Shop" };
 export const IN_VIEW = { id: "proj-1", slug: "test-project", name: "Test Project" };
 /** A store project that sorts before the project in view by name. */
 export const ALPHA = { id: "proj-alpha", slug: "alpha", name: "Alpha" };
+/** The member's own personal project; the scope graph names it personal. */
+export const PERSONAL = {
+  id: "proj-personal",
+  slug: "personal-ada-abc123",
+  name: "Personal Workspace",
+};
+const SCOPE_GRAPH = [
+  {
+    teams: [
+      { isPersonal: false, projects: [SHOP, IN_VIEW, ALPHA] },
+      { isPersonal: true, projects: [PERSONAL] },
+    ],
+  },
+];
 
 type StoreProjects = readonly (typeof IN_VIEW)[];
 
@@ -81,6 +95,7 @@ function libraryServer({
     if (call.path === "boards.listInOrganization") return answerOf(listed);
     if (call.path === "boards.getAll") return Promise.resolve([]);
     if (call.path === "boards.storeProjects") return answerOf(storeProjects);
+    if (call.path === "organization.getScopeGraph") return Promise.resolve(SCOPE_GRAPH);
     if (call.path === "boards.move") {
       const { dashboardId, homeProduct } = call.input as {
         dashboardId: string;

@@ -81,6 +81,7 @@ function rotationWorld() {
       createApiFixture<FeatureFlagApi>({ isEnabled: () => Promise.resolve(true) }),
     audit: () => Promise.resolve(),
     publicBaseUrl: () => "https://app.test",
+    noticeSignIn: () => Promise.resolve(),
   };
   const logins = CliDeviceLoginService.create({
     flow,

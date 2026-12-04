@@ -50,6 +50,7 @@ Anything else staff-access needs belongs to another module and is reached throug
 | `gateway`            | `GatewayApi`           | [gateway](../gateway/README.md)                       |
 | `instantEvals`       | `InstantEvalApi`       | [instant-eval](../instant-eval/README.md)             |
 | `langy`              | `LangyApi`             | [langy](../langy/README.md)                           |
+| `modelProviders`     | `ModelProviderApi`     | [model-provider](../model-provider/README.md)         |
 | `monitors`           | `MonitorApi`           | [monitor](../monitor/README.md)                       |
 | `notifications`      | `NotificationService`  | [notification](../notification/README.md)             |
 | `ops`                | `OpsApi`               | [ops](../ops/README.md)                               |
