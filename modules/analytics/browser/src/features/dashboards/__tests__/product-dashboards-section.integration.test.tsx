@@ -441,6 +441,33 @@ describe("a product's Dashboards section", () => {
     });
   });
 
+  describe("given Coding agents with my personal project in view, which is the store project", () => {
+    const PERSONAL = {
+      id: "proj-personal",
+      slug: "personal-ada-abc123",
+      name: "Personal Workspace",
+    };
+
+    /** @scenario "A board in my personal project opens at my personal project's address" */
+    it("opens the new board unsaved at my personal project's address, not /dashboards/new", async () => {
+      const host = new StubAnalyticsHost({
+        project: { ...PERSONAL, hasFirstMessage: true, isPersonal: true },
+        projectPermissions: { [PERSONAL.id]: ["analytics:create", "analytics:update"] },
+      });
+      const { user } = render({
+        element: <ProductDashboardsSection product="me" />,
+        listed: [],
+        host,
+        storeProjects: [IN_VIEW, PERSONAL],
+      });
+
+      await user.click(await screen.findByRole("button", { name: "New dashboard" }));
+      await user.click(await screen.findByRole("button", { name: "Create" }));
+
+      expect(host.navigations).toEqual([`/${PERSONAL.slug}/dashboards/new`]);
+    });
+  });
+
   describe("given Gateway, whose boards open in Dashboards", () => {
     /** @scenario "AC162i A product sidebar's '+' in a project opens the new board in that project" */
     it("opens the new board at /dashboards/new", async () => {
