@@ -20,6 +20,7 @@ import {
   TestMetricSeries,
   createTestProjects,
   TestSessions,
+  cumulativeMetricsFixture,
   storedTracesFixture,
   TestTraceSessions,
   session,
@@ -105,6 +106,7 @@ function backfillOverOneBranch(): {
   const service = CodingAgentFeatureService.create({
     sessions,
     traceSessions: new TestTraceSessions(),
+    cumulativeMetrics: cumulativeMetricsFixture(),
     storedTraces: storedTracesFixture(),
     metricSeries: new TestMetricSeries(),
     sessionEvents: new TestEvents(),

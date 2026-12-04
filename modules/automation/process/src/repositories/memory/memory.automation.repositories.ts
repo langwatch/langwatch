@@ -12,6 +12,7 @@ import { MemoryEmailSuppressionRepository } from "./memory.email-suppression.rep
 import { MemoryGraphTriggerSentRepository } from "./memory.graph-trigger-sent.repository.ts";
 import { MemoryTriggerFireHistoryRepository } from "./memory.trigger-fire-history.repository.ts";
 import { MemoryTriggerLatestEvaluationRepository } from "./memory.trigger-latest-evaluation.repository.ts";
+import { MemoryTriggerSentRetentionRepository } from "./memory.trigger-sent-retention.repository.ts";
 import { MemoryTriggerRepository } from "./memory.trigger.repository.ts";
 
 /** The "memory" tier: every automation row the app is tested without a database. */
@@ -34,6 +35,7 @@ export class MemoryAutomationRepositories {
       names: MemoryEmailSuppressionNameRepository.create(memory),
       customGraphs: MemoryCustomGraphRepository.create(memory),
       graphTriggerSent: MemoryGraphTriggerSentRepository.create(memory),
+      triggerSentRetention: MemoryTriggerSentRetentionRepository.create(memory),
       persistCaps: MemoryAutomationPersistCapRepository.create(),
       callCounter: MemoryAutomationCallCounterRepository.create(),
       containmentClaims: MemoryAutomationContainmentClaimRepository.create(),

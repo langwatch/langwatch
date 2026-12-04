@@ -62,6 +62,10 @@
       "types": "./dist/components/forms/form-error-display.d.ts",
       "default": "./src/components/forms/form-error-display.tsx"
     },
+    "./turnstile-challenge": {
+      "types": "./dist/components/forms/turnstile-challenge.d.ts",
+      "default": "./src/components/forms/turnstile-challenge.tsx"
+    },
     "./use-reduced-motion": {
       "types": "./dist/use-reduced-motion.d.ts",
       "default": "./src/use-reduced-motion.ts"
@@ -555,6 +559,10 @@
       "types": "./dist/components/layout/resource-tile.d.ts",
       "default": "./src/components/layout/resource-tile.tsx"
     },
+    "./resize-handle": {
+      "types": "./dist/components/layout/resize-handle.d.ts",
+      "default": "./src/components/layout/resize-handle.tsx"
+    },
     "./scroll-fade": {
       "types": "./dist/components/layout/scroll-fade.d.ts",
       "default": "./src/components/layout/scroll-fade.tsx"
@@ -662,7 +670,7 @@
     "typecheck": "GOMAXPROCS=2 GOMEMLIMIT=2GiB tsc -b",
     "test": "vitest run",
     "test:repo": "vitest run --config vitest.repo.config.ts",
-    "test:browser": "playwright install --with-deps chromium && vitest run --config vitest.browser.config.ts"
+    "test:browser": "playwright install chromium && vitest run --config vitest.browser.config.ts"
   },
   "dependencies": {
     "@chakra-ui/charts": "^3.36.0",

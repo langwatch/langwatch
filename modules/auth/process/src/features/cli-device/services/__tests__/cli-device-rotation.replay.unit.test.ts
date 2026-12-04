@@ -21,6 +21,8 @@ import {
 } from "../../rules/cli-device-session.rules.ts";
 import type { AuthDirectoryProject, CliDeviceDirectory } from "../cli-device-directory.service.ts";
 import type { CliDeviceFlowCollaborators } from "../cli-device-flow.service.ts";
+import { CliDeviceKeysService } from "../cli-device-keys.service.ts";
+import { CliDeviceLoginService } from "../cli-device-login.service.ts";
 import { CliDeviceRotationService } from "../cli-device-rotation.service.ts";
 import { CliDeviceSessionService, type CliMintedSession } from "../cli-device-session.service.ts";
 
@@ -57,6 +59,8 @@ function rotationWorld() {
     hasActiveMembership: () => Promise.resolve(state.activeMembership),
     findActiveMemberRole: () => Promise.resolve(state.activeMembership ? "ADMIN" : null),
     getLiveProject: () => Promise.reject(new ProjectNotFoundError()),
+    listActiveOrganizationIds: () => Promise.resolve([]),
+    findLiveProjectAnywhere: () => Promise.resolve(null),
     getLiveProjectByRef: () =>
       state.otherProjectReachable
         ? Promise.resolve(OTHER_PROJECT)
@@ -75,9 +79,15 @@ function rotationWorld() {
     canViewProject: () => Promise.resolve(state.otherProjectReachable),
     featureFlags: () =>
       createApiFixture<FeatureFlagApi>({ isEnabled: () => Promise.resolve(true) }),
+    audit: () => Promise.resolve(),
     publicBaseUrl: () => "https://app.test",
+    noticeSignIn: () => Promise.resolve(),
   };
-  const rotation = CliDeviceRotationService.create({ flow });
+  const logins = CliDeviceLoginService.create({
+    flow,
+    keys: CliDeviceKeysService.create({ flow }),
+  });
+  const rotation = CliDeviceRotationService.create({ flow, logins });
   const signIn = ({
     projectId,
     startedAtMs = Date.now(),

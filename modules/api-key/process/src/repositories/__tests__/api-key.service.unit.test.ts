@@ -109,6 +109,9 @@ class MemoryApiKeys extends ApiKeyRepository {
   activate({ id }: { id: string }): Promise<ApiKeyRow> {
     return this.update({ id, revokedAt: null });
   }
+  revokeForSuspension(): Promise<{ id: string; organizationId: string; lookupId: string }[]> {
+    return Promise.resolve([]);
+  }
   revokeExpiredByName({ name, now }: { name: string; now: Instant }): Promise<number> {
     const matched = this.rows.filter(
       (row) =>
@@ -157,6 +160,9 @@ class MemoryApiKeys extends ApiKeyRepository {
     return Promise.resolve(
       this.rows.filter((row) => row.organizationId === organizationId && row.revokedAt === null),
     );
+  }
+  findEveryKeyInOrganization({ organizationId }: { organizationId: string }): Promise<ApiKeyRow[]> {
+    return Promise.resolve(this.rows.filter((row) => row.organizationId === organizationId));
   }
   update(input: ApiKeyUpdateRecord): Promise<ApiKeyRow> {
     const row = this.rows.find((candidate) => candidate.id === input.id);
@@ -385,6 +391,7 @@ function projectPeer(memory: MemoryProjects): ProjectApi {
 function dependencies(overrides: Partial<ApiKeyDependencies> = {}): ApiKeyDependencies {
   return {
     authz: createApiFixture<AuthzApi>({
+      getStanding: async () => ({ person: true, organization: true }),
       listApiKeyBindings,
       can: vi.fn().mockResolvedValue(true),
       findPermissionsBeyondCaller: vi.fn().mockResolvedValue([]),
@@ -395,6 +402,7 @@ function dependencies(overrides: Partial<ApiKeyDependencies> = {}): ApiKeyDepend
       listUserCreatedRoles: vi.fn().mockResolvedValue([]),
     }),
     grants: createApiFixture<AuthzApi>({
+      getStanding: async () => ({ person: true, organization: true }),
       attachBindings: vi.fn().mockResolvedValue({ attached: [], duplicates: [] }),
       revokeBindingsWhere: vi.fn().mockResolvedValue(0),
       defineRole: vi.fn().mockResolvedValue(undefined),
@@ -678,6 +686,7 @@ describe("API-key service", () => {
   it("validates the owner ceiling at the resolved project scope", async () => {
     const findPermissionsBeyondCaller = vi.fn().mockResolvedValue([]);
     const authz = createApiFixture<AuthzApi>({
+      getStanding: async () => ({ person: true, organization: true }),
       listApiKeyBindings,
       can: vi.fn().mockResolvedValue(true),
       findPermissionsBeyondCaller,
@@ -770,6 +779,7 @@ describe("API-key service", () => {
       organizationRole: null,
     });
     const authz = createApiFixture<AuthzApi>({
+      getStanding: async () => ({ person: true, organization: true }),
       listApiKeyBindings,
       can: vi.fn().mockResolvedValue(false),
       canBatchByIds,
@@ -836,6 +846,7 @@ describe("API-key service", () => {
   it("refuses to silently truncate a visibility decision", async () => {
     const repository = new MemoryApiKeys();
     const authz = createApiFixture<AuthzApi>({
+      getStanding: async () => ({ person: true, organization: true }),
       listApiKeyBindings,
       can: vi.fn().mockResolvedValue(false),
       hasPermission: vi.fn().mockResolvedValue(true),
@@ -926,6 +937,7 @@ describe("API keys on a credential's behalf", () => {
       new MemoryApiKeys(),
       dependencies({
         authz: createApiFixture<AuthzApi>({
+          getStanding: async () => ({ person: true, organization: true }),
           listApiKeyBindings,
           hasApiKeyPermission,
           can: vi.fn().mockResolvedValue(true),
@@ -1020,6 +1032,7 @@ describe("a restricted key read back by id", () => {
       new MemoryApiKeys(),
       dependencies({
         authz: createApiFixture<AuthzApi>({
+          getStanding: async () => ({ person: true, organization: true }),
           listApiKeyBindings,
           can: vi.fn().mockResolvedValue(true),
           hasPermission: vi.fn().mockResolvedValue(true),

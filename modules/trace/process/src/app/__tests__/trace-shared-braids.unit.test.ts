@@ -99,6 +99,7 @@ function sharedApp() {
           }) as never,
         findCachedPayload: async () => undefined,
         cachePayload: async () => {},
+        getPictureAddresses: async () => ({}),
       },
       "share",
     ),

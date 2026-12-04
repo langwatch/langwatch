@@ -7,6 +7,7 @@ import type {
   GetAllTracesForProjectInput,
   TracesForProjectResult,
 } from "@langwatch/trace-contract";
+import { explorerHiddenOrigins, LANGY_TRACE_ORIGIN } from "@langwatch/trace-contract";
 import { nanoid } from "nanoid";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
@@ -16,6 +17,10 @@ import {
   startMigratedTraceClickHouse,
   testClickHouseConfigured,
 } from "../../../../../repositories/clickhouse/__tests__/support/clickhouse-endpoint.support.ts";
+import {
+  andFilterConditions,
+  findHiddenOriginConditions,
+} from "../../../../../rules/trace-filter-hidden-origins.rules.ts";
 import { TraceCanonicalisationService } from "../../../../derivation/services/trace-canonicalisation.service.ts";
 import type { LegacyTraceMappingService } from "../../../services/legacy-trace-mapping.service.ts";
 import { mappedLegacyRead } from "./support/legacy-trace-mapping.support.ts";
@@ -44,6 +49,11 @@ const traceLateBumped = `trace-late-${nanoid()}`;
 // the trace is excluded. Separate tenant to not perturb the ordering assertions.
 const filterTenant = `test-filter-drift-${nanoid()}`;
 const traceFilterDrift = `trace-drift-${nanoid()}`;
+// Isolated tenant for the hidden-origin regression (#10121): both traces occurred
+// three days before the window and were updated inside it.
+const hiddenTenant = `test-hidden-updated-${nanoid()}`;
+const customerEarly = `trace-customer-early-${nanoid()}`;
+const langyEarly = `trace-langy-early-${nanoid()}`;
 
 // Latest UpdatedAt per in-window trace → expected updated-axis order (desc).
 const latest: Record<string, number> = {
@@ -187,16 +197,48 @@ describe.skipIf(!clickHouseConfigured)("updated date-axis pagination (integratio
         }),
       },
     ]);
+
+    const occurredEarly = new Date(now - 3 * ONE_DAY);
+    const early = [
+      { traceId: customerEarly, origin: "" },
+      { traceId: langyEarly, origin: LANGY_TRACE_ORIGIN },
+    ];
+    await insert(
+      early.map(({ traceId, origin }) => ({
+        ...makeTraceSummaryRow(traceId, now - 5 * SECOND),
+        TenantId: hiddenTenant,
+        OccurredAt: occurredEarly,
+        Attributes: origin ? { "langwatch.origin": origin } : {},
+      })),
+    );
+    await ch.insert({
+      table: "trace_analytics",
+      values: early.map(({ traceId, origin }) => ({
+        TenantId: hiddenTenant,
+        TraceId: traceId,
+        Version: "v1",
+        OccurredAt: occurredEarly,
+        CreatedAt: occurredEarly,
+        UpdatedAt: new Date(now - 5 * SECOND),
+        Origin: origin,
+      })),
+      format: "JSONEachRow",
+      clickhouse_settings: { async_insert: 0, wait_for_async_insert: 0 },
+    });
   }, 60_000);
 
   afterAll(async () => {
     if (!ch) return;
-    for (const t of [tenantId, filterTenant]) {
+    for (const t of [tenantId, filterTenant, hiddenTenant]) {
       await ch.exec({
         query: "ALTER TABLE trace_summaries DELETE WHERE TenantId = {tenantId:String}",
         query_params: { tenantId: t },
       });
     }
+    await ch.exec({
+      query: "ALTER TABLE trace_analytics DELETE WHERE TenantId = {tenantId:String}",
+      query_params: { tenantId: hiddenTenant },
+    });
   });
 
   describe("given traces inserted as multiple versions", () => {
@@ -278,6 +320,65 @@ describe.skipIf(!clickHouseConfigured)("updated date-axis pagination (integratio
           traceFilterDrift,
         );
       });
+    });
+  });
+  describe("given Langy's turn occurred before the window and was updated inside it", () => {
+    /** @scenario "A search by last update still hides Langy's turns that occurred earlier" */
+    it("leaves Langy's turn out and keeps the customer trace", async () => {
+      const input = makeQueryInput({ projectId: hiddenTenant });
+      const filterWhere = andFilterConditions(
+        findHiddenOriginConditions({
+          hiddenOrigins: explorerHiddenOrigins(""),
+          timeRange: { from: input.startDate, to: input.endDate },
+          dateField: "updated",
+        }),
+      );
+      const res = await service.listAllTracesForProject(input, openProtections, {
+        downloadMode: true,
+        dateField: "updated",
+        filterWhere,
+        authorization: ownProof({ projectId: hiddenTenant }),
+        ownRead: ownProof({ projectId: hiddenTenant }),
+      });
+
+      expect(res).not.toBeNull();
+      const ids = (res as TracesForProjectResult).groups.flat().map((t) => t.trace_id);
+      expect(ids).toEqual([customerEarly]);
+      expect((res as TracesForProjectResult).totalHits).toBe(1);
+    });
+
+    /** @scenario "Hiding Langy's turns does not read every trace's attributes" */
+    it("counts and pages without reading any trace's attributes", async () => {
+      const input = makeQueryInput({ projectId: hiddenTenant });
+      await service.listAllTracesForProject(input, openProtections, {
+        dateField: "updated",
+        filterWhere: andFilterConditions(
+          findHiddenOriginConditions({
+            hiddenOrigins: explorerHiddenOrigins(""),
+            timeRange: { from: input.startDate, to: input.endDate },
+            dateField: "updated",
+          }),
+        ),
+        authorization: ownProof({ projectId: hiddenTenant }),
+        ownRead: ownProof({ projectId: hiddenTenant }),
+      });
+      await ch.exec({ query: "SYSTEM FLUSH LOGS" });
+
+      const result = await ch.query({
+        query: `SELECT columns FROM system.query_log
+          WHERE type = 'QueryFinish' AND event_time > now() - INTERVAL 5 MINUTE
+            AND query LIKE {tenant:String} AND query NOT LIKE '%ts.SpanCount AS%'
+            AND arrayExists((t) -> endsWith(t, '.trace_summaries'), tables)`,
+        query_params: { tenant: `%${hiddenTenant}%` },
+        format: "JSONEachRow",
+      });
+      const countAndPageIds = await result.json<{ columns: string[] }>();
+
+      expect(countAndPageIds.length).toBeGreaterThan(0);
+      for (const { columns } of countAndPageIds) {
+        expect(columns.filter((c) => c.endsWith("trace_summaries.Attributes"))).toEqual([]);
+        expect(columns.some((c) => c.endsWith("trace_analytics.Origin"))).toBe(true);
+      }
     });
   });
 });
