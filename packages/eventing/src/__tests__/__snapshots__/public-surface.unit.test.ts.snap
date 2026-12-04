@@ -76,7 +76,7 @@ exports[`the @langwatch/eventing public surface > given the . entry > exports ex
   "REHYDRATION_WINDOW_MS: number",
   "REPLAY_CURSOR_SKEW_MARGIN_MS: number",
   "RecoverableError: class []",
-  "RedisCachedFoldStore: class [cache, evict, get, getWithApplied, readCached, readDurable, readInnerState, redisKey, replayTier, store]",
+  "RedisCachedFoldStore: class [cache, evict, get, getWithApplied, readCached, readDurable, readInnerState, redisKey, replayTier, store, writeEntry]",
   "RedisReplayMarkerChecker: class [check]",
   "ReplayClaimsIndexNotReadyError: class []",
   "ReplayDeferralError: class []",

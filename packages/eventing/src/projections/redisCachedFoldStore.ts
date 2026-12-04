@@ -97,9 +97,9 @@ export class RedisCachedFoldStore<State> implements FoldProjectionStore<State> {
   }
 
   /**
-   * The durable store behind the cache, which a replay writes directly (ARCHITECTURE §9).
-   * Each write then evicts its aggregate's entry, so a live event inside the TTL folds onto
-   * the rebuilt row instead of the stale cached one.
+   * The durable store behind the cache, which a replay writes directly (ARCHITECTURE §9). Each
+   * write drops its entry (else overwrites it, else fails so the replay retries): a live event in
+   * the TTL must fold onto the rebuilt row, never persist a stale cached one.
    */
   replayTier(): FoldProjectionStore<State> {
     const inner = this.inner;
@@ -109,14 +109,14 @@ export class RedisCachedFoldStore<State> implements FoldProjectionStore<State> {
       ...(inner.getWithApplied ? { getWithApplied: inner.getWithApplied.bind(inner) } : {}),
       store: async (state, context) => {
         const persisted = await inner.store(state, context);
-        await this.evict([context]);
+        await this.evict([{ state: persisted ?? state, context }]);
         return persisted;
       },
       ...(storeBatch
         ? {
             storeBatch: async (entries) => {
               await storeBatch.call(inner, entries);
-              await this.evict(entries.map(({ context }) => context));
+              await this.evict(entries);
             },
           }
         : {}),
@@ -299,16 +299,7 @@ export class RedisCachedFoldStore<State> implements FoldProjectionStore<State> {
     const key = this.redisKey(aggregateId, context);
 
     try {
-      // Applied-event-id set is stamped on context by upstream executor (unions
-      // on retry, resets on fresh). Cache persists it verbatim (dumb tier).
-      const payload = encodeFoldCacheEntry({
-        state,
-        updatedAt: this.updatedAtOf(state),
-        appliedEventIds: context.appliedEventIds ?? [],
-      });
-
-      observeEsFoldCacheEntryBytes(this.keyPrefix, Buffer.byteLength(payload));
-      await this.redis.set(key, payload, "EX", this.ttlSeconds);
+      await this.writeEntry(key, state, context);
     } catch (error) {
       incrementEsFoldCacheRedisError(this.keyPrefix, "set");
       logger.warn(
@@ -318,20 +309,58 @@ export class RedisCachedFoldStore<State> implements FoldProjectionStore<State> {
     }
   }
 
-  /** Best effort, like `cache()`: the durable write stands, and a failed delete is counted. */
-  private async evict(contexts: readonly ProjectionStoreContext[]): Promise<void> {
-    if (contexts.length === 0) return;
-    const keys = contexts.map((context) =>
-      this.redisKey(context.key ?? context.aggregateId, context),
+  /**
+   * Applied-event-id set is stamped on context by upstream executor (unions on retry, resets on
+   * fresh). Cache persists it verbatim (dumb tier).
+   */
+  private async writeEntry(
+    key: string,
+    state: State,
+    context: ProjectionStoreContext,
+  ): Promise<void> {
+    const payload = encodeFoldCacheEntry({
+      state,
+      updatedAt: this.updatedAtOf(state),
+      appliedEventIds: context.appliedEventIds ?? [],
+    });
+    observeEsFoldCacheEntryBytes(this.keyPrefix, Buffer.byteLength(payload));
+    await this.redis.set(key, payload, "EX", this.ttlSeconds);
+  }
+
+  /** Drops each replayed aggregate's entry, else overwrites it with the replayed state. */
+  private async evict(
+    entries: readonly { state: State; context: ProjectionStoreContext }[],
+  ): Promise<void> {
+    const keyed = entries.map((entry) => ({
+      ...entry,
+      key: this.redisKey(entry.context.key ?? entry.context.aggregateId, entry.context),
+    }));
+    // One DEL per key: a cluster refuses a multi-key DEL whose keys span slots.
+    const undropped = await Promise.all(
+      keyed.map(async (entry) => {
+        try {
+          await this.redis.del(entry.key);
+          return [];
+        } catch {
+          return [entry];
+        }
+      }),
     );
+    const stale = undropped.flat();
+    if (stale.length === 0) return;
+    incrementEsFoldCacheRedisError(this.keyPrefix, "del");
     try {
-      // One DEL per key: a cluster refuses a multi-key DEL whose keys span slots.
-      await Promise.all(keys.map((key) => this.redis.del(key)));
-    } catch (error) {
-      incrementEsFoldCacheRedisError(this.keyPrefix, "del");
+      await Promise.all(
+        stale.map(({ key, state, context }) => this.writeEntry(key, state, context)),
+      );
       logger.warn(
-        { keys: keys.length, error: String(error) },
-        "Fold cache eviction failed after a replay write: a live event may fold onto the cached state until it expires",
+        { keys: stale.length },
+        "Fold cache eviction failed after a replay write: overwrote the entries with the replayed state",
+      );
+    } catch (error) {
+      incrementEsFoldCacheRedisError(this.keyPrefix, "set");
+      throw new Error(
+        `Fold cache entries could neither be dropped nor overwritten after a replay write (${stale.length}): ${String(error)}`,
       );
     }
   }
