@@ -362,10 +362,10 @@ Feature: Scenario run hooks: setup and teardown
       And its reply is the agent's answer
 
     @unit
-    Scenario: Every connector block gets the run, the parameters, the fixture rows and its idempotency key
-      Given a run with the parameter persona "gold" and a fixtures dataset of two rows
+    Scenario: Every connector block gets the run, the parameters and its idempotency key
+      Given a run with the parameter persona "gold"
       When the setup, call and teardown blocks are called
-      Then each receives the run ids, the parameters, both rows and the key "<scenarioRunId>:<attemptId>:<kind>", the call block with ":<turn>" added
+      Then each receives the run ids, the parameters and the key "<scenarioRunId>:<attemptId>:<kind>", the call block with ":<turn>" added
       And teardown receives the state setup returned
 
     @unit
@@ -544,20 +544,6 @@ Feature: Scenario run hooks: setup and teardown
       And no secret is read
 
     @unit
-    Scenario: A connector agent whose fixtures are over 64 KiB fails setup before any block runs
-      Given a connector agent whose fixtures dataset is over 64 KiB
-      When the run is prepared and started
-      Then setup records "failed" naming the cap
-      And the code runner is not called
-
-    @unit
-    Scenario: Fixtures over 64 KiB are refused without loading the rest of the dataset
-      Given a fixtures dataset whose first page of rows already passes 64 KiB
-      When the run is prepared
-      Then the run carries a refusal naming the cap
-      And no later page of rows is read
-
-    @unit
     Scenario: A refused connector records its teardown as not run
       Given a connector agent with a teardown block that is refused before it runs
       When a scenario runs against it
@@ -607,12 +593,6 @@ Feature: Scenario run hooks: setup and teardown
       Given a finished run on a connected agent and no target remembered for the scenario
       When the person presses "Run again" on the run
       Then the run modal opens with no target chosen
-
-    @unit
-    Scenario: A connector agent whose fixtures dataset was deleted fails setup before any block runs
-      Given a connector agent whose fixtures dataset no longer exists
-      When the run is prepared
-      Then the run carries a refusal saying the dataset no longer exists
 
     @integration
     Scenario: A secret in a connector block's error is scrubbed

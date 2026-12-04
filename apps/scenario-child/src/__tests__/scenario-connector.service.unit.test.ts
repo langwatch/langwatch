@@ -28,7 +28,6 @@ const config: ConnectorAgentData = {
   setup: block,
   teardown: block,
   secrets: { SHOP_ADMIN_KEY: "shop-admin-key-value" },
-  rows: [{ persona: "gold" }, { persona: "basic" }],
   timeoutMs: 60_000,
 };
 
@@ -88,8 +87,8 @@ describe("connectorRunThreadId", () => {
 
 describe("ScenarioConnectorService", () => {
   describe("when setup, a call and teardown run", () => {
-    /** @scenario "Every connector block gets the run, the parameters, the fixture rows and its idempotency key" */
-    it("sends each block the run, the parameters, the rows and its own key", async () => {
+    /** @scenario "Every connector block gets the run, the parameters and its idempotency key" */
+    it("sends each block the run, the parameters and its own key", async () => {
       const { connector, hooks, posts } = connectorWith(
         {},
         { setup: { state: { accountId: "acc_1" } } },
@@ -104,14 +103,12 @@ describe("ScenarioConnectorService", () => {
           run,
           idempotencyKey: "run_1:att_1:setup",
           params: { persona: "gold" },
-          rows: config.rows,
         },
         {
           kind: "call",
           run,
           idempotencyKey: "run_1:att_1:call:0",
           params: { persona: "gold" },
-          rows: config.rows,
           state: { accountId: "acc_1" },
           message: "hello",
           history: turn.history,
@@ -121,7 +118,6 @@ describe("ScenarioConnectorService", () => {
           run,
           idempotencyKey: "run_1:att_1:teardown",
           params: { persona: "gold" },
-          rows: config.rows,
           state: { accountId: "acc_1" },
         },
       ]);
@@ -622,12 +618,11 @@ describe("ScenarioConnectorService", () => {
   describe("when the connector carries a refusal", () => {
     /**
      * @scenario "A connector agent that names a missing secret fails setup before any block runs"
-     * @scenario "A connector agent whose fixtures are over 64 KiB fails setup before any block runs"
      * @scenario "A refused connector records its teardown as not run"
      */
     it.each([
       "The connector names project secrets that do not exist: GONE_KEY.",
-      "The connector's fixtures dataset is over the 64 KiB a block may receive.",
+      "The connector names 51 secrets; at most 50 may be named.",
     ])("records setup failed with %j and never calls the code runner", async (refusal) => {
       const { connector, hooks, posts } = connectorWith({ refusal, secrets: {} });
 
