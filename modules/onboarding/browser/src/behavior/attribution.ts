@@ -6,6 +6,7 @@ import {
   ATTRIBUTION_FIELDS,
   type Attribution,
   type AttributionField,
+  URL_PARAM_TO_FIELD,
 } from "@langwatch/onboarding-contract";
 
 export {
@@ -63,6 +64,51 @@ export function readAttribution(): Attribution {
   const result = {} as Attribution;
   for (const field of ATTRIBUTION_FIELDS) {
     result[field] = safeGet(field);
+  }
+  return result;
+}
+
+/**
+ * Drops the query and fragment so a referrer's own parameters never travel
+ * onward. Returns null when the referrer is not a URL.
+ */
+export function sanitizeReferrer(referrer: string): string | null {
+  try {
+    const url = new URL(referrer);
+    url.search = "";
+    url.hash = "";
+    return url.toString();
+  } catch {
+    return null;
+  }
+}
+
+/** A PostHog distinct id as posthog-js mints it (a UUID); anything else is dropped. */
+const DISTINCT_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+function urlParamValue({
+  field,
+  value,
+}: {
+  field: AttributionField;
+  value: string;
+}): string | null {
+  if (field === "referrer") return sanitizeReferrer(value);
+  if (field === "websiteDistinctId") return DISTINCT_ID.test(value) ? value : null;
+  return value;
+}
+
+/** The attribution a query string carries, normalised the same way for every reader. */
+export function readUrlAttribution(search: string): Partial<Record<AttributionField, string>> {
+  const params = new URLSearchParams(search);
+  const result: Partial<Record<AttributionField, string>> = {};
+  for (const [urlParam, field] of Object.entries(URL_PARAM_TO_FIELD) as [
+    string,
+    AttributionField,
+  ][]) {
+    const raw = params.get(urlParam);
+    const value = raw ? urlParamValue({ field, value: raw }) : null;
+    if (value) result[field] = value;
   }
   return result;
 }

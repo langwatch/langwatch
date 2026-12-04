@@ -29,6 +29,14 @@ Feature: PostHog campaign conversion events
     And it carries none of the stored attribution
 
   @unit
+  Scenario: Site links with only lw_* params keep the stored campaign on signed_in
+    Given first-touch attribution is stored with utm_source "linkedin" and utm_campaign "launch"
+    And the current URL has only lw_referrer and lw_did from langwatch.ai
+    When an identified user loads the app
+    Then the "signed_in" event carries the stored campaign
+    And it carries the referrer without its query and the website distinct id
+
+  @unit
   Scenario: signed_in without any attribution carries no attribution properties
     Given no attribution is stored and the current URL has no UTM params
     When an identified user loads the app
