@@ -60,6 +60,14 @@ Staff accepted the account's sign-up: every open review on it is cleared and rec
 acceptSignUpReview(input: Readonly<{ userId: string; operatorId: string }>): Promise<{ accepted: number }>;
 ```
 
+#### `isUnderReview`
+
+Whether the account waits on sign-up review, so the doors that spend, mint a credential or send to a URL hold it (ADR-219 decision 3). True only with `SIGN_UP_SCREENING=enforce`; an account never screened is screened now. Never throws: a failed read is reported, answers false.
+
+```typescript
+isUnderReview(input: Readonly<{ userId: string }>): Promise<boolean>;
+```
+
 #### `getPendingInvitation`
 
 The invitation waiting for a caller who belongs to no organization yet, on an installation where accounts are created by invitation. Only addresses the account has proven count.
@@ -2746,7 +2754,7 @@ interface Output {
 
 ### `signUpScreening`
 
-Contract `../contract/src/sign-up-screening.ts:195`, router `src/transport/sign-up-screening.trpc.ts:14`.
+Contract `../contract/src/sign-up-screening.ts:198`, router `src/transport/sign-up-screening.trpc.ts:14`.
 
 | Procedure                 | Kind     | Gate                             | Input                           | Output |
 | ------------------------- | -------- | -------------------------------- | ------------------------------- | ------ |
@@ -2755,11 +2763,11 @@ Contract `../contract/src/sign-up-screening.ts:195`, router `src/transport/sign-
 
 ```typescript
 // signUpScreening.reviews
-// Input: signUpReviewsInputSchema, ../contract/src/sign-up-screening.ts:185
+// Input: signUpReviewsInputSchema, ../contract/src/sign-up-screening.ts:188
 interface Input {
   userIds: string[];
 }
-// Output: inline, ../contract/src/sign-up-screening.ts:198
+// Output: inline, ../contract/src/sign-up-screening.ts:201
 type Output = {
   userId: string;
   screeningId: string;
@@ -2769,11 +2777,11 @@ type Output = {
 }[];
 
 // signUpScreening.accept
-// Input: acceptSignUpReviewInputSchema, ../contract/src/sign-up-screening.ts:192
+// Input: acceptSignUpReviewInputSchema, ../contract/src/sign-up-screening.ts:195
 interface Input {
   userId: string;
 }
-// Output: inline, ../contract/src/sign-up-screening.ts:201
+// Output: inline, ../contract/src/sign-up-screening.ts:204
 interface Output {
   accepted: number;
 }

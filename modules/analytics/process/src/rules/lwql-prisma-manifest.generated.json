@@ -32790,6 +32790,61 @@
       ]
     },
     {
+      "name": "SignUpReview",
+      "tableName": "SignUpReview",
+      "documentation": "Whether one account waits on sign-up review (ADR-219 decision 3): held from the doors that\nspend, mint a credential or send to a URL until accepted. Ids only, so it outlives the attempt\nsweep; deleted when the account is erased. Platform-wide. Owned by the organization module.",
+      "primaryKey": [
+        "userId"
+      ],
+      "fields": [
+        {
+          "name": "userId",
+          "columnName": "userId",
+          "type": "String",
+          "kind": "scalar",
+          "isList": false,
+          "isOptional": false,
+          "documentation": ""
+        },
+        {
+          "name": "screeningId",
+          "columnName": "screeningId",
+          "type": "String",
+          "kind": "scalar",
+          "isList": false,
+          "isOptional": false,
+          "documentation": "The screening that decided it: at sign-up, or at the account's first gated door."
+        },
+        {
+          "name": "underReview",
+          "columnName": "underReview",
+          "type": "Boolean",
+          "kind": "scalar",
+          "isList": false,
+          "isOptional": false,
+          "documentation": ""
+        },
+        {
+          "name": "settledAt",
+          "columnName": "settledAt",
+          "type": "DateTime",
+          "kind": "scalar",
+          "isList": false,
+          "isOptional": true,
+          "documentation": "When an operator or an agent accepted it; null while it waits or when it never waited."
+        },
+        {
+          "name": "createdAt",
+          "columnName": "createdAt",
+          "type": "DateTime",
+          "kind": "scalar",
+          "isList": false,
+          "isOptional": false,
+          "documentation": ""
+        }
+      ]
+    },
+    {
       "name": "PiiRedactionDailyOutcome",
       "tableName": "PiiRedactionDailyOutcome",
       "documentation": "Strict batches routed to the PII redaction model, per UTC day, organization and outcome, owned\nby data-privacy: \"ok\" or \"held\" when the model answered, else the reason it fell back to Presidio.",

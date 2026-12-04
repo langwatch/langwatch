@@ -72,6 +72,35 @@ describe("SignUpScreeningAnnouncementService", () => {
   const colourOf = (message: SlackNoticeMessage | undefined) =>
     message ? toWebhookBody(message).attachments?.[0]?.color : undefined;
 
+  describe("given an account made before screening, screened at its first gated door", () => {
+    /** @scenario "An existing account the screening holds is posted as under review" */
+    it("posts it only when the screening holds it", async () => {
+      const held: SignUpAttemptRow = {
+        ...(await stored({ decision: "unsure" })),
+        door: "existing",
+      };
+      const free: SignUpAttemptRow = { ...(await stored({ decision: "allow" })), door: "existing" };
+      attempts = MemorySignUpAttemptRepository.create();
+      await attempts.create({ row: held });
+      await attempts.create({ row: free });
+      service = SignUpScreeningAnnouncementService.create({
+        mode: "enforce",
+        attempts,
+        announcements: SignupAnnouncementService.create({
+          channel,
+          publicBaseUrl: "https://app.langwatch.example",
+          logger: createTestLogger().logger,
+        }),
+      });
+
+      await service.announce({ screeningId: held.screeningId });
+      await service.announce({ screeningId: free.screeningId });
+
+      expect(channel.posted).toHaveLength(1);
+      expect(channel.posted[0]?.text.startsWith("⚠️ Existing account under review")).toBe(true);
+    });
+  });
+
   describe("given one screened sign-up", () => {
     /** @scenario "Each screened sign-up is posted once, coloured by its verdict" */
     it.each([

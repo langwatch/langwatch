@@ -43,6 +43,7 @@ export abstract class SignUpAttemptRepository {
     email: string;
     since: Instant;
   }): Promise<SignUpAttemptRow | null>;
+  abstract findById(input: { screeningId: string }): Promise<SignUpAttemptRow | null>;
   /** Records the account the door wrote; an unknown screening id changes nothing. */
   abstract linkUser(input: { screeningId: string; userId: string }): Promise<void>;
   /** Deletes one attempt; an unknown screening id changes nothing. */

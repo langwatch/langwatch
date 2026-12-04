@@ -42,6 +42,8 @@ export class SignUpScreeningAnnouncementService {
     const state = await attempts.findState({ screeningId });
     if (!state || state.announcement !== null) return;
     const { row } = state;
+    // Every old account is screened at its first gated door; only the ones held are posted.
+    if (row.door === "existing" && !row.underReview) return;
     if (row.decision === "refuse" && (await this.#flooding(row))) {
       await attempts.recordAnnouncement({ screeningIds: [screeningId], announcement: "held" });
       return;

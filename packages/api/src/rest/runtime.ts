@@ -28,6 +28,7 @@ import {
   type HandlerCredential,
 } from "../access-policy.ts";
 import {
+  assertReviewSettled,
   assertRouteScopePermission,
   assertSecondFactor,
   chosenPermission,
@@ -1506,6 +1507,29 @@ async function assertRouteSecondFactor({
   await assertSecondFactor({ caller: { actor, ...browserSession }, scope, authorize });
 }
 
+/**
+ * ADR-219 decision 3: a route that spends, mints a credential or sends to the caller's URL for
+ * this input asks whether its caller's account waits on sign-up review. A `sendsToUrl` mark whose
+ * input was never read gates the call: it fails closed.
+ */
+async function assertRouteReviewSettled({
+  route,
+  input,
+  actor,
+  authorize,
+}: {
+  route: RestTransportRoute<unknown>;
+  input: unknown;
+  actor: AccessActor | null;
+  authorize: Authorize;
+}): Promise<void> {
+  const fields = input as Readonly<Record<string, unknown>> | undefined;
+  const sendsToUrl = route.sendsToUrl !== undefined && (!fields || route.sendsToUrl.when(fields));
+  if (!route.spends && !sendsToUrl && !route.mintsCredential) return;
+
+  await assertReviewSettled({ actor, authorize });
+}
+
 /** Authenticate, decide, handle, check the answer, respond. */
 function decideRouteCaller<Api>({
   route,
@@ -1641,6 +1665,7 @@ function handlerMiddleware<Api>({
       const authorize = ports.authorization.forRequest(context.req.raw);
 
       await assertRouteSecondFactor({ caller, actor: decision.actor, scope: resolved, authorize });
+      await assertRouteReviewSettled({ route, input, actor: decision.actor, authorize });
 
       if (!planFirst(route)) {
         await checkEntitlement({ route, ports, scope: resolved, input, family });

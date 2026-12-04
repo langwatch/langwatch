@@ -17,6 +17,7 @@ import { MemoryBannedEmailDomainRepository } from "../../repositories/memory/mem
 import { MemoryOrganizationDatabase } from "../../repositories/memory/memory.organization.database.ts";
 import { MemorySignUpAttemptRepository } from "../../repositories/memory/memory.sign-up-attempt.repository.ts";
 import { MemorySignUpPolicyRepository } from "../../repositories/memory/memory.sign-up-policy.repository.ts";
+import { MemorySignUpReviewRepository } from "../../repositories/memory/memory.sign-up-review.repository.ts";
 import { PrismaSignUpAttemptRepository } from "../../repositories/prisma/prisma.sign-up-attempt.repository.ts";
 import type { SignUpAttemptRepository } from "../../repositories/sign-up-attempt.repository.ts";
 import { screeningModeOf } from "../../rules/sign-up-screening.rules.ts";
@@ -71,6 +72,10 @@ describe("SignUpScreeningService", () => {
         findProvenAddresses: async () => [],
       }),
       attempts: store,
+      reviews: MemorySignUpReviewRepository.create(),
+      users: { findById: async () => null },
+      memberships: { findMembershipStates: async () => [] },
+      plans: { getActivePlan: async () => ({ free: true }) },
       model,
       signals: { reportError: (failure) => reported.push(failure) },
       now: () => clock,

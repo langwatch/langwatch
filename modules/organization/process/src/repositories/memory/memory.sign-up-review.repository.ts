@@ -1,0 +1,39 @@
+import { SignUpReviewRepository, type SignUpReviewRow } from "../sign-up-review.repository.ts";
+
+/** In-memory `SignUpReviewRepository`, for tests and a memory-backed boot. */
+export class MemorySignUpReviewRepository extends SignUpReviewRepository {
+  readonly rows = new Map<string, SignUpReviewRow>();
+
+  private constructor() {
+    super();
+  }
+
+  static create(): MemorySignUpReviewRepository {
+    return new MemorySignUpReviewRepository();
+  }
+
+  async find({ userId }: { userId: string }): Promise<SignUpReviewRow | null> {
+    return this.rows.get(userId) ?? null;
+  }
+
+  async recordIfAbsent({ row }: { row: SignUpReviewRow }): Promise<void> {
+    if (!this.rows.has(row.userId)) this.rows.set(row.userId, row);
+  }
+
+  async settle({
+    userId,
+    at,
+  }: {
+    userId: string;
+    at: SignUpReviewRow["createdAt"];
+  }): Promise<boolean> {
+    const row = this.rows.get(userId);
+    if (!row?.underReview) return false;
+    this.rows.set(userId, { ...row, underReview: false, settledAt: at });
+    return true;
+  }
+
+  async deleteForUser({ userId }: { userId: string }): Promise<void> {
+    this.rows.delete(userId);
+  }
+}

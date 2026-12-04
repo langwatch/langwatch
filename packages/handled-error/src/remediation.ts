@@ -1565,6 +1565,12 @@ const registry = {
   account_suspension_user_not_found: {
     tips: ["Copy the user id from Ops: users"],
   },
+  account_under_review: {
+    tips: [
+      "Wait for the review to finish, then try again; reading and setting up keep working meanwhile",
+      "Models, API keys, provider credentials and outbound URLs unlock once the account is accepted",
+    ],
+  },
   banned_email_domain_invalid: {
     tips: ["Enter only the domain, such as spam-domain.example"],
   },

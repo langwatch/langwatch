@@ -3290,6 +3290,13 @@ export interface LwqlPrismaRows {
     readonly review: "String?";
     readonly createdAt: "DateTime";
   };
+  readonly SignUpReview: {
+    readonly userId: "String";
+    readonly screeningId: "String";
+    readonly underReview: "Boolean";
+    readonly settledAt: "DateTime?";
+    readonly createdAt: "DateTime";
+  };
   readonly PiiRedactionDailyOutcome: {
     readonly day: "DateTime";
     readonly organizationId: "String";

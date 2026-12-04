@@ -205,6 +205,15 @@ describe("the sign-up screened notice", () => {
     }
   });
 
+  /** @scenario "An existing account the screening holds is posted as under review" */
+  it("titles an existing account held at its first gated door as under review", () => {
+    const props = { ...(refused?.props as object), door: "existing", mode: "enforce" };
+    const message = render({ notice: signUpScreenedNotice, props });
+    expect(headerOf(message)).toBe("🚨 Existing account under review");
+    expect(message.text).toContain("Door: Existing account, at its first gated door");
+    expect(buttonUrlsOf(message)).toHaveLength(2);
+  });
+
   it("gives an allowed account only its user in ops, and an account never written no buttons", () => {
     expect(buttonUrlsOf(render({ notice: signUpScreenedNotice, props: allowed?.props }))).toEqual([
       "https://app.langwatch.ai/ops/users?q=user_riley",

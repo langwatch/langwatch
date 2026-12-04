@@ -74,6 +74,12 @@ export class PrismaSignUpAttemptRepository
     });
   }
 
+  /** One read on the primary key. */
+  async findById({ screeningId }: { screeningId: string }): Promise<SignUpAttemptRow | null> {
+    const row = await this.prisma.signUpAttempt.findUnique({ where: { screeningId } });
+    return row ? rowOf(row) : null;
+  }
+
   async linkUser({ screeningId, userId }: { screeningId: string; userId: string }): Promise<void> {
     await this.prisma.signUpAttempt.updateMany({ where: { screeningId }, data: { userId } });
   }

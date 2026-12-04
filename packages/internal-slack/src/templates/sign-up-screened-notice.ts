@@ -13,7 +13,8 @@ const signUpScreenedSchema = z.object({
   decision: z.enum(["allow", "unsure", "refuse"]),
   /** `watch` refuses nobody, so a refusal reads "would be refused". */
   mode: z.enum(["watch", "enforce"]),
-  door: z.enum(["social", "passkey", "email"]),
+  /** `existing`: an account made before screening, screened at its first gated door. */
+  door: z.enum(["social", "passkey", "email", "existing"]),
   /** The signals' words, already short and free of personal data. */
   reason: z.string().min(1),
   userEmail: z.string().min(1),
@@ -30,10 +31,16 @@ const COLOUR = { allow: "green", unsure: "amber", refuse: "red" } as const satis
   NoticeColour
 >;
 const TONE = { allow: "signup", unsure: "warning", refuse: "failure" } as const;
-const DOOR = { social: "Google, GitHub or SSO", passkey: "Passkey", email: "Email" } as const;
+const DOOR = {
+  social: "Google, GitHub or SSO",
+  passkey: "Passkey",
+  email: "Email",
+  existing: "Existing account, at its first gated door",
+} as const;
 
 const titleOf = (props: z.output<typeof signUpScreenedSchema>): string => {
   if (props.decision === "allow") return "New sign-up allowed";
+  if (props.door === "existing") return "Existing account under review";
   if (props.decision === "unsure") return "New sign-up under review";
   return props.mode === "watch" ? "New sign-up would be refused" : "Sign-up refused";
 };

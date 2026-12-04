@@ -8663,6 +8663,19 @@ model SignUpAttempt {
   @@index([announcement, createdAt])
 }
 
+/// Whether one account waits on sign-up review (ADR-219 decision 3): held from the doors that
+/// spend, mint a credential or send to a URL until accepted. Ids only, so it outlives the attempt
+/// sweep; deleted when the account is erased. Platform-wide. Owned by the organization module.
+model SignUpReview {
+  userId      String    @id
+  /// The screening that decided it: at sign-up, or at the account's first gated door.
+  screeningId String
+  underReview Boolean
+  /// When an operator or an agent accepted it; null while it waits or when it never waited.
+  settledAt   DateTime?
+  createdAt   DateTime  @default(now())
+}
+
 /// Strict batches routed to the PII redaction model, per UTC day, organization and outcome, owned
 /// by data-privacy: "ok" or "held" when the model answered, else the reason it fell back to Presidio.
 model PiiRedactionDailyOutcome {

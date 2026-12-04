@@ -247,6 +247,7 @@ export const prismaTableCatalogue = {
   "AccountSuspension": "AccountSuspension",
   "BannedEmailDomain": "BannedEmailDomain",
   "SignUpAttempt": "SignUpAttempt",
+  "SignUpReview": "SignUpReview",
   "PiiRedactionDailyOutcome": "PiiRedactionDailyOutcome"
 } as const;
 
@@ -3859,6 +3860,13 @@ export const prismaModelFieldCatalogue = {
     "review",
     "createdAt"
   ],
+  "SignUpReview": [
+    "userId",
+    "screeningId",
+    "underReview",
+    "settledAt",
+    "createdAt"
+  ],
   "PiiRedactionDailyOutcome": [
     "day",
     "organizationId",
@@ -4530,6 +4538,7 @@ export const prismaRelationCatalogue = {
   "AccountSuspension": {},
   "BannedEmailDomain": {},
   "SignUpAttempt": {},
+  "SignUpReview": {},
   "PiiRedactionDailyOutcome": {}
 } as const;
 

@@ -30,6 +30,10 @@ export class MemorySignUpAttemptRepository extends SignUpAttemptRepository {
     this.rows.push(row);
   }
 
+  async findById({ screeningId }: { screeningId: string }): Promise<SignUpAttemptRow | null> {
+    return this.rows.find((row) => row.screeningId === screeningId) ?? null;
+  }
+
   async linkUser({ screeningId, userId }: { screeningId: string; userId: string }): Promise<void> {
     const index = this.rows.findIndex((row) => row.screeningId === screeningId);
     const row = this.rows[index];

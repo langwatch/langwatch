@@ -171,6 +171,16 @@ model SignUpAttempt {           // one screening, its personal details and verdi
 }
 ```
 
+```prisma
+model SignUpReview {            // v6: whether one account waits on review; ids only, never swept
+  userId      String    @id
+  screeningId String              // the screening that decided it, at sign-up or first gated door
+  underReview Boolean
+  settledAt   DateTime?           // when it was accepted
+  createdAt   DateTime  @default(now())
+}
+```
+
 The caller address is not stored yet (follow-up). The verdict sits beside the personal details so the
 30-minute reuse answers without a second model call.
 
@@ -247,3 +257,17 @@ userId, operatorId }` and `SignUpScreeningSwitchedOff { screeningId, userId }`, 
   switches it: `watch` asks and records the answer while the address stays `unsure`; `enforce` lets the
   answer decide; an invited refuse still becomes `unsure`. The fact gains `modelAnswer` and `modelReason`
   (enums: five answer reasons and `model_timed_out`, `model_failed`, `model_capped`, `model_unavailable`).
+- v6 (2026-12-04, builder, slice 3: the review hold): (1) the hold applies only with
+  `SIGN_UP_SCREENING=enforce`, since watch refuses nobody; watch still screens an unscreened account
+  at its first gated door so the watch data covers old accounts. (2) The hold lives in its own
+  ids-only `SignUpReview` row per account, beside the attempt's review mark, because the 90-day sweep
+  deletes attempts and an accepted account would otherwise be screened and held again. (3) An existing
+  account is screened on a new door value `existing`; a refuse verdict there, or a refused sign-up
+  that still got in, waits on review instead of being refused. (4) v4's Accept also settles the
+  `SignUpReview` row, and a hold whose attempt was swept still gets its `SignUpScreeningAccepted`
+  fact. (5) A failed review read holds nobody, as a failed screening refuses nobody. (6) The tRPC door
+  gains the `spends` and `sendsToUrl` marks REST already had, spelled as PR #10242 spells them.
+  (7) An existing account in an organization on a paid plan is screened for the record but never
+  held: the hold is for free accounts. (8) A settled or never-waiting review never reopens, so each
+  process remembers those accounts (bounded) and stops reading their row. (9) Existing accounts are
+  posted to #new-signups only when held, titled "Existing account under review".

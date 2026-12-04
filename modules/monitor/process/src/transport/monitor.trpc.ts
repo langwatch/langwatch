@@ -21,6 +21,7 @@ export const monitorTrpcTransport: TrpcRouterDeclaration<MonitorApi, typeof moni
     .handle(({ app, input }) => app.isNameAvailable(input))
 
     .procedure("create")
+    .spends()
     .withPermission("evaluations:create")
     .handle(async ({ app, input, actor }) => {
       const { settings: parameters, ...rest } = input;
@@ -30,6 +31,7 @@ export const monitorTrpcTransport: TrpcRouterDeclaration<MonitorApi, typeof moni
     })
 
     .procedure("update")
+    .spends()
     .withPermission("evaluations:update")
     .handle(async ({ app, input, actor }) => {
       const { settings: parameters, ...rest } = input;
@@ -39,6 +41,7 @@ export const monitorTrpcTransport: TrpcRouterDeclaration<MonitorApi, typeof moni
     })
 
     .procedure("toggle")
+    .spends()
     .withPermission("evaluations:update")
     .handle(({ app, input }) => app.toggle(input))
 
@@ -49,6 +52,7 @@ export const monitorTrpcTransport: TrpcRouterDeclaration<MonitorApi, typeof moni
     // The declared check covers the project being copied INTO; standing in the
     // project copied FROM is the application's second question.
     .procedure("copy")
+    .spends()
     .withPermission("evaluations:manage")
     .handle(({ app, input, actor }) =>
       app.copy({

@@ -40,6 +40,7 @@ export const APP_ERROR_CODES = [
   "account_suspension_operator_refused",
   "account_suspension_self_refused",
   "account_suspension_user_not_found",
+  "account_under_review",
   "activation_code_already_redeemed",
   "activation_code_expired",
   "activation_code_malformed",

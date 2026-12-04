@@ -17,6 +17,7 @@ export const evaluationTrpcTransport: TrpcRouterDeclaration<EvaluationApi, typeo
     .handle(({ app, input }) => app.listCustomEvaluators(input))
 
     .procedure("runEvaluation")
+    .spends()
     .withPermission("evaluations:manage")
     .handle(({ app, input, actor }) => app.runTraceEvaluation(input, { id: actor.id }))
 

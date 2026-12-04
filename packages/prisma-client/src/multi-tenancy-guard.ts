@@ -155,6 +155,9 @@ const GLOBAL_MODELS = [
   // One sign-up screening's address and verdict (ADR-219): written on the sign-up path before any
   // tenant exists, by screening id, like BannedEmailDomain.
   "SignUpAttempt",
+  // Whether an account waits on sign-up review (ADR-219): read by user id at the door, before any
+  // tenant is named, like SignUpAttempt.
+  "SignUpReview",
 ] as const;
 
 /**

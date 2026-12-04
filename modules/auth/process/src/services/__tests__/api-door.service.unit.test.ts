@@ -116,6 +116,7 @@ const peers: ApiDoorPeers = {
       }),
     getOrganizationIdByTeamId: refuseEverything,
     findPersonalTeamOwners: refuseEverything,
+    isUnderReview: refuseEverything,
   },
   entitlements: { getActivePlan: refuseEverything },
   auditLog: { record: refuseEverything },
@@ -1049,6 +1050,48 @@ describe("the organization's second-factor gate (Q184)", () => {
       await authz.assertSecondFactor?.(at("project", "project-1"));
 
       expect(asked.standings).toHaveLength(2);
+    });
+  });
+});
+
+describe("the door's review hold (ADR-219 decision 3)", () => {
+  function held(underReview: readonly string[]) {
+    const asked: string[] = [];
+    const { authz } = ApiDoorService.create({
+      ...peers,
+      organizations: {
+        ...peers.organizations,
+        isUnderReview: async ({ userId }) => {
+          asked.push(userId);
+          return underReview.includes(userId);
+        },
+      },
+    }).door();
+    return {
+      assertReviewSettled: (input: { userId: string }) => authz.assertReviewSettled(input),
+      asked,
+    };
+  }
+
+  describe("given a person whose account waits on review", () => {
+    /** @scenario "In enforce mode an account under review is refused the doors that spend, mint a credential or send to a URL" */
+    it("refuses with account_under_review and the review words, asking organization by user id", async () => {
+      const { assertReviewSettled, asked } = held(["user-unsure"]);
+
+      await expect(assertReviewSettled({ userId: "user-unsure" })).rejects.toMatchObject({
+        code: "account_under_review",
+        httpStatus: 403,
+        message: "Your account is being reviewed; this unlocks shortly.",
+      });
+      expect(asked).toEqual(["user-unsure"]);
+    });
+  });
+
+  describe("given a person whose account does not wait on review", () => {
+    it("admits", async () => {
+      const { assertReviewSettled } = held(["user-unsure"]);
+
+      await expect(assertReviewSettled({ userId: "user-allowed" })).resolves.toBeUndefined();
     });
   });
 });

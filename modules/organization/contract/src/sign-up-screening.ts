@@ -10,8 +10,11 @@ import { z } from "zod";
 export const signUpScreeningModeSchema = z.enum(["off", "watch", "enforce"]);
 export type SignUpScreeningMode = z.infer<typeof signUpScreeningModeSchema>;
 
-/** Where the account is being written: Better Auth's hook (social and SSO), passkey, or email. */
-export const signUpDoorSchema = z.enum(["social", "passkey", "email"]);
+/**
+ * Where the account is being written: Better Auth's hook (social and SSO), passkey, or email; or
+ * `existing`, an account made before screening, screened at its first gated door (ADR-219 3).
+ */
+export const signUpDoorSchema = z.enum(["social", "passkey", "email", "existing"]);
 export type SignUpDoor = z.infer<typeof signUpDoorSchema>;
 
 export const signUpScreeningDecisionSchema = z.enum(["allow", "refuse", "unsure"]);
@@ -71,7 +74,7 @@ export type SignUpProviderFacts = z.infer<typeof signUpProviderFactsSchema>;
 
 export type SignUpScreeningRequest = Readonly<{
   email: string;
-  door: SignUpDoor;
+  door: Exclude<SignUpDoor, "existing">;
   name?: string | null;
   providerFacts?: SignUpProviderFacts;
 }>;

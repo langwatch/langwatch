@@ -13,6 +13,7 @@ import type {
   RecordSignUpScreeningSwitchedOffCommandData,
 } from "../../eventing/sign-up-screening.events.ts";
 import { MemorySignUpAttemptRepository } from "../../repositories/memory/memory.sign-up-attempt.repository.ts";
+import { MemorySignUpReviewRepository } from "../../repositories/memory/memory.sign-up-review.repository.ts";
 import { SignUpReviewService } from "../sign-up-review.service.ts";
 
 const START = Temporal.Instant.from("2026-12-04T12:00:00Z");
@@ -29,7 +30,11 @@ describe("SignUpReviewService", () => {
     accepted = [];
     switchedOff = [];
     failSends = false;
-    service = SignUpReviewService.create({ attempts, now: () => START.add({ minutes: 5 }) });
+    service = SignUpReviewService.create({
+      attempts,
+      holds: MemorySignUpReviewRepository.create(),
+      now: () => START.add({ minutes: 5 }),
+    });
     service.connect({
       acceptSignUpScreening: {
         send: async (data) => {

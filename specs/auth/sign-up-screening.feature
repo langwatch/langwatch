@@ -343,6 +343,120 @@ Feature: Every sign-up is screened once, and watch mode records the verdict with
     When an operator opens "/ops/suspensions?suspend=user_sam"
     Then the suspend dialog opens with "user_sam" filled in, still signed with the operator's passkey
 
+  # The review hold (ADR-219 decision 3). An account under review is held from every door marked
+  # spends, mintsCredential or sendsToUrl until it is accepted: model calls, API keys, virtual
+  # keys, saved provider credentials, webhooks and other URLs the server calls. organization
+  # answers isUnderReview by user id from its SignUpReview row (ids only, kept past the attempt
+  # sweep); auth's door asks it once per request. The hold applies only with
+  # SIGN_UP_SCREENING=enforce: watch refuses nobody, and off screens nothing.
+
+  @unit
+  Scenario: In enforce mode an account under review is refused the doors that spend, mint a credential or send to a URL
+    Given SIGN_UP_SCREENING is "enforce"
+    And "xkqzvbtw@gmail.com" signed up and the screening put the account under review
+    When the account asks a door that spends, mints a credential or sends to a URL
+    Then the door refuses it with code "account_under_review" and the words "Your account is being reviewed; this unlocks shortly."
+
+  @unit
+  Scenario: Every route and procedure that spends, mints a credential or sends to a URL asks the door about its caller's account
+    Given a REST route and a tRPC procedure marked spends, mintsCredential or sendsToUrl
+    When a person whose account waits on review calls one
+    Then the door asks about that person once per request and refuses the call
+    And an unmarked route, a sendsToUrl mark whose condition does not hold, and a key with no owner ask nothing
+
+  @unit
+  Scenario: Creating keys, saving a provider credential, webhooks and model calls carry their marks
+    Then creating an API key or a virtual key is marked mintsCredential
+    And saving a model provider, a webhook endpoint or a webhook automation is marked sendsToUrl
+    And model calls on the platform's keys are marked spends
+
+  @unit
+  Scenario: An account the screening allowed is never held
+    Given SIGN_UP_SCREENING is "enforce"
+    And "sam.jones@acme.io" signed up and the screening allowed it
+    Then the account is not under review
+
+  @unit
+  Scenario: A sign-up the screening would refuse that still got in waits on review
+    Given SIGN_UP_SCREENING is "enforce"
+    And "xkqzvbt4471@gmail.com" signed up while refusals were not enforced
+    Then the account is under review
+
+  @unit
+  Scenario: Watch mode holds nobody but still screens an account at its first gated door
+    Given SIGN_UP_SCREENING is "watch"
+    And an account "xkqzvbtw@gmail.com" made before screening existed
+    When the account asks a gated door
+    Then the account is not held
+    And the screening records "unsure" on the "existing" door, linked to the account
+
+  @unit
+  Scenario: With screening off nobody is held and nothing is screened
+    Given SIGN_UP_SCREENING is "off"
+    And an account "xkqzvbtw@gmail.com" made before screening existed
+    When the account asks a gated door
+    Then the account is not held
+    And no screening is recorded
+
+  @unit
+  Scenario: An account made before screening is screened at its first gated door
+    Given SIGN_UP_SCREENING is "enforce"
+    And an account "xkqzvbtw@gmail.com" made before screening existed
+    When the account asks a gated door
+    Then the screening runs once on the "existing" door with the account's address and name
+    And the account is under review
+    And a second gated door asks no new screening
+
+  @unit
+  Scenario: An existing account the rules would refuse is held, not refused
+    Given SIGN_UP_SCREENING is "enforce"
+    And an account "sam@mailinator.com" made before screening existed
+    When the account asks a gated door
+    Then the account is under review
+
+  @unit
+  Scenario: An existing account the screening holds is posted as under review
+    Given SIGN_UP_SCREENING is "enforce"
+    And accounts made before screening reach their first gated door
+    Then #new-signups gets an "Existing account under review" card, with Accept and Switch off, for each one held
+    And an existing account the screening allowed is not posted
+
+  @unit
+  Scenario: An existing account in a paying organization is screened for the record but never held
+    Given SIGN_UP_SCREENING is "enforce"
+    And an account "xkqzvbtw@gmail.com" made before screening existed, a member of an organization on a paid plan
+    When the account asks a gated door
+    Then the screening records "unsure" on the "existing" door
+    And the account is not under review
+
+  @unit
+  Scenario: Accept lifts the review hold, even when the attempt was already swept
+    Given SIGN_UP_SCREENING is "enforce"
+    And "xkqzvbtw@gmail.com" signed up and the screening put the account under review
+    When an operator accepts the sign-up in Ops
+    Then the account is not under review and its gated doors work again
+    And an account whose attempt the daily sweep removed still gets its accepted fact and is freed
+
+  @unit
+  Scenario: The hold outlives the 90-day attempt sweep
+    Given SIGN_UP_SCREENING is "enforce"
+    And "xkqzvbtw@gmail.com" signed up, was put under review and was accepted 91 days ago
+    When the daily sweep runs
+    Then the account is still not under review and is not screened again
+
+  @unit
+  Scenario: A review read that fails holds nobody
+    Given SIGN_UP_SCREENING is "enforce"
+    And the review store is unreachable
+    Then the account is not under review
+    And the failure is reported
+
+  @unit
+  Scenario: Erasing an account deletes its review
+    Given "xkqzvbtw@gmail.com" signed up and the screening put the account under review
+    When the account is erased
+    Then no review remains for the account
+
   @unimplemented
   Scenario: In enforce mode a refused sign-up sees that sign-ups are closed
     Given SIGN_UP_SCREENING is "enforce"

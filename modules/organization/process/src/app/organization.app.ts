@@ -561,6 +561,10 @@ export class OrganizationModule implements OrganizationApi, TeamManagementApi {
       }),
       facts: signUpPolicy,
       attempts: setup.repositories.signUpAttempts,
+      reviews: setup.repositories.signUpReviews,
+      users: setup.dependencies.users,
+      memberships: membershipRepository,
+      plans: setup.dependencies.entitlement,
       model: SignUpDecisionModelService.create({
         channel: setup.channels.signUpDecisionModel,
         signals: infrastructure.signals,
@@ -581,6 +585,7 @@ export class OrganizationModule implements OrganizationApi, TeamManagementApi {
     });
     application.#signUpReviews = SignUpReviewService.create({
       attempts: setup.repositories.signUpAttempts,
+      holds: setup.repositories.signUpReviews,
       now: nowInstant,
     });
 
@@ -888,6 +893,11 @@ export class OrganizationModule implements OrganizationApi, TeamManagementApi {
     input: Readonly<{ userId: string; operatorId: string }>,
   ): Promise<{ accepted: number }> {
     return (await this.#signUpReviews?.accept(input)) ?? { accepted: 0 };
+  }
+
+  /** Whether the gated doors hold this account; never true outside enforce. */
+  async isUnderReview(input: Readonly<{ userId: string }>): Promise<boolean> {
+    return (await this.#signUpScreening?.isUnderReview(input)) ?? false;
   }
 
   /** Every invitation waiting on the caller's proven addresses, in any organization. */

@@ -13,6 +13,7 @@ import type {
   RecordSignUpScreeningSwitchedOffCommandData,
 } from "../eventing/sign-up-screening.events.ts";
 import type { SignUpAttemptRepository } from "../repositories/sign-up-attempt.repository.ts";
+import type { SignUpReviewRepository } from "../repositories/sign-up-review.repository.ts";
 
 type SignUpReviewSenders = Readonly<{
   acceptSignUpScreening: Pick<EventingCommandSender<AcceptSignUpScreeningCommandData>, "send">;
@@ -24,6 +25,8 @@ type SignUpReviewSenders = Readonly<{
 
 type SignUpReviewDependencies = Readonly<{
   attempts: SignUpAttemptRepository;
+  /** The account's review hold (ids only), which outlives the attempt sweep. */
+  holds: SignUpReviewRepository;
   now: () => Instant;
 }>;
 
@@ -67,21 +70,26 @@ export class SignUpReviewService {
   }): Promise<{ accepted: number }> {
     const senders = this.#connected();
     const open = await this.dependencies.attempts.findOpenReviewsForUser({ userId });
-    const occurredAt = this.dependencies.now().epochMilliseconds;
-    for (const row of open) {
+    const hold = await this.dependencies.holds.find({ userId });
+    const now = this.dependencies.now();
+    // A hold whose attempt was swept still gets its accepted fact before it clears.
+    const swept = hold?.underReview && !open.some((row) => row.screeningId === hold.screeningId);
+    const screeningIds = [
+      ...open.map((row) => row.screeningId),
+      ...(swept ? [hold.screeningId] : []),
+    ];
+    for (const screeningId of screeningIds) {
       await senders.acceptSignUpScreening.send({
         tenantId: PLATFORM_TENANT_ID,
-        screeningId: row.screeningId,
+        screeningId,
         userId,
         operatorId,
-        occurredAt,
+        occurredAt: now.epochMilliseconds,
       });
-      await this.dependencies.attempts.settleReview({
-        screeningId: row.screeningId,
-        review: "accepted",
-      });
+      await this.dependencies.attempts.settleReview({ screeningId, review: "accepted" });
     }
-    return { accepted: open.length };
+    await this.dependencies.holds.settle({ userId, at: now });
+    return { accepted: screeningIds.length };
   }
 
   /** The account was deactivated: each open review on it closes as switched off. */

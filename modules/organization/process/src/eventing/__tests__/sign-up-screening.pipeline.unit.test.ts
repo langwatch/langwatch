@@ -21,6 +21,7 @@ import { describe, expect, it } from "vitest";
 
 import { MemorySignupAnnouncementChannel } from "../../channels/memory/memory.organization.channels.ts";
 import { MemorySignUpAttemptRepository } from "../../repositories/memory/memory.sign-up-attempt.repository.ts";
+import { MemorySignUpReviewRepository } from "../../repositories/memory/memory.sign-up-review.repository.ts";
 import type { SignUpAttemptRow } from "../../repositories/sign-up-attempt.repository.ts";
 import { SignUpReviewService } from "../../services/sign-up-review.service.ts";
 import { SignUpScreeningAnnouncementService } from "../../services/sign-up-screening-announcement.service.ts";
@@ -55,11 +56,16 @@ function built() {
   const attempts = MemorySignUpAttemptRepository.create();
   const channel = MemorySignupAnnouncementChannel.create();
   const retention = InMemoryProcessStore.createForTesting();
+  const holds = MemorySignUpReviewRepository.create();
   const screening = SignUpScreeningService.create({
     mode: "watch",
     modelMode: "watch",
     facts: { readScreeningFacts: async () => ({}) as never },
     attempts,
+    reviews: holds,
+    users: { findById: async () => null },
+    memberships: { findMembershipStates: async () => [] },
+    plans: { getActivePlan: async () => ({ free: true }) },
     model: { decide: async () => "unsure" as never },
     signals: { reportError: () => undefined },
     now: () => NOW,
@@ -74,7 +80,7 @@ function built() {
       logger: createTestLogger().logger,
     }),
   });
-  const reviews = SignUpReviewService.create({ attempts, now: () => NOW });
+  const reviews = SignUpReviewService.create({ attempts, holds, now: () => NOW });
   const switchedOff: RecordSignUpScreeningSwitchedOffCommandData[] = [];
   reviews.connect({
     acceptSignUpScreening: { send: async () => undefined },

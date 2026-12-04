@@ -338,6 +338,12 @@ export interface OrganizationApi {
     input: Readonly<{ userId: string; operatorId: string }>,
   ): Promise<{ accepted: number }>;
   /**
+   * Whether the account waits on sign-up review, so the doors that spend, mint a credential or
+   * send to a URL hold it (ADR-219 decision 3). True only with `SIGN_UP_SCREENING=enforce`; an
+   * account never screened is screened now. Never throws: a failed read is reported, answers false.
+   */
+  isUnderReview(input: Readonly<{ userId: string }>): Promise<boolean>;
+  /**
    * The invitation waiting for a caller who belongs to no organization yet, on an
    * installation where accounts are created by invitation. Only addresses the account
    * has proven count.
