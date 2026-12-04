@@ -901,12 +901,12 @@ Declared at `src/eventing/workflow-nlp-lambda-cleanup.pipeline.ts:31`.
 
 ### Pipeline `workflow_provider_spend` (aggregate `workflow_provider_usage`)
 
-Declared at `src/eventing/workflow-provider-spend.pipeline.ts:54`. Events: `providerUsageWriteRequestedEventSchema`.
+Declared at `src/eventing/workflow-provider-spend.pipeline.ts:49`. Events: `providerUsageWriteRequestedEventSchema`.
 
 | Kind            | Name                        | Handles                               | Declared at                                           |
 | --------------- | --------------------------- | ------------------------------------- | ----------------------------------------------------- |
-| command         | `requestProviderUsageWrite` | –                                     | `src/eventing/workflow-provider-spend.pipeline.ts:59` |
-| process manager | `workflowProviderSpend`     | intents `writeProviderUsage` (outbox) | `src/eventing/workflow-provider-spend.pipeline.ts:60` |
+| command         | `requestProviderUsageWrite` | –                                     | `src/eventing/workflow-provider-spend.pipeline.ts:54` |
+| process manager | `workflowProviderSpend`     | intents `writeProviderUsage` (outbox) | `src/eventing/workflow-provider-spend.pipeline.ts:55` |
 
 ### Tasks
 
@@ -914,7 +914,7 @@ Run by the tasks process, before serve.
 
 | Task                              | Class                              | Declared at                                            |
 | --------------------------------- | ---------------------------------- | ------------------------------------------------------ |
-| `workflow-provider-usage-reenter` | `WorkflowProviderUsageReenterTask` | `src/tasks/workflow-provider-usage-reenter.task.ts:14` |
+| `workflow-provider-usage-reenter` | `WorkflowProviderUsageReenterTask` | `src/tasks/workflow-provider-usage-reenter.task.ts:15` |
 
 ## Configuration
 

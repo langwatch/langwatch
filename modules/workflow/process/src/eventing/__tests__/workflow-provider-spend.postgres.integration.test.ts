@@ -1,7 +1,7 @@
 /**
  * @vitest-environment node
- * The same retry over the process store production uses: Postgres outbox rows, leases and dead
- * letters. Spec: modules/workflow/specs/workflow-provider-spend.feature
+ * The same retry over the process store production uses: Postgres inbox and outbox rows, leases
+ * and dead letters. Spec: modules/workflow/specs/workflow-provider-spend.feature
  */
 import { randomUUID } from "node:crypto";
 
@@ -25,6 +25,7 @@ describe.skipIf(!DB_URL)("the provider-spend retry against a real Postgres", () 
   let connection: PrismaConnection;
   let prisma: PrismaClient;
   const projectIds: string[] = [];
+  const open: ReturnType<typeof worker>[] = [];
 
   beforeAll(() => {
     connection = PrismaConnectionService.create({
@@ -35,6 +36,7 @@ describe.skipIf(!DB_URL)("the provider-spend retry against a real Postgres", () 
   });
 
   afterAll(async () => {
+    await Promise.all(open.map((opened) => opened.stop()));
     for (const projectId of projectIds) {
       await prisma.processManagerOutbox.deleteMany({ where: { projectId } });
       await prisma.processManagerInbox.deleteMany({ where: { projectId } });
@@ -46,22 +48,24 @@ describe.skipIf(!DB_URL)("the provider-spend retry against a real Postgres", () 
   function lane(ledgerAnswers: readonly Answer[]) {
     const projectId = `project-${randomUUID()}`;
     projectIds.push(projectId);
-    return worker({
+    const opened = worker({
       ledgerAnswers,
       store: PrismaProcessStore.create({ database: prisma }),
       projectId,
-      startAt: Date.now(),
     });
+    open.push(opened);
+    return opened;
   }
 
   /** @scenario "A ledger write that fails once is retried and recorded exactly once" */
   it("records a write that failed once exactly once, however often the hand-off arrives", async () => {
     const spend = lane(["throw", "recorded"]);
     await spend.run();
+    await spend.firstAttempt();
 
-    await spend.deliverHandOffs();
-    await spend.deliverHandOffs();
-    await spend.drain();
+    await spend.handOffAgain();
+    await spend.handOffAgain();
+    await spend.stop();
 
     expect(spend.ledger.recorded.map((entry) => entry.requestId)).toEqual([REQUEST_ID, REQUEST_ID]);
     const messages = await spend.messages();
@@ -75,7 +79,8 @@ describe.skipIf(!DB_URL)("the provider-spend retry against a real Postgres", () 
       "recorded",
     ]);
     await spend.run();
-    await spend.deliverHandOffs();
+    expect(await spend.firstAttempt()).toMatchObject({ status: "pending", attempts: 1 });
+    await spend.stop();
 
     await spend.drain({ passes: WORKFLOW_PROVIDER_SPEND_MAX_ATTEMPTS + 2 });
 

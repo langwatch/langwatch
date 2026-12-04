@@ -1,27 +1,28 @@
-/** One spend lane under test: the run's door, the module's command and the worker's outbox. */
+/**
+ * One spend lane: the run's door, the real hand-off and the pipeline on a memory eventing runtime,
+ * whose own outbox worker makes each first attempt; later attempts run on a test clock.
+ */
 import {
   buildIntentHandlers,
-  buildProcessDefinition,
-  createTenantId,
+  EventSourcing,
   InMemoryProcessStore,
   OutboxDispatcherService,
   type ProcessStore,
-  ProcessManagerService,
 } from "@langwatch/eventing";
+import { EventStoreMemory } from "@langwatch/eventing/testing";
 import type { GatewayProviderUsage, GatewayProviderUsageResult } from "@langwatch/gateway-contract";
 import { createTestLogger } from "@langwatch/test-harness";
+import { expect, vi } from "vitest";
 
 import type { WorkflowNlpRuntime } from "../../../app/workflow.app.ts";
 import { MemoryWorkflowProviderSpendChannel } from "../../../channels/memory/memory.workflow-provider-spend.channel.ts";
+import { WorkflowProviderSpendHandOffService } from "../../../services/workflow-provider-spend-hand-off.service.ts";
 import { WorkflowProviderSpendService } from "../../../services/workflow-provider-spend.service.ts";
-import { RequestProviderUsageWriteCommand } from "../../workflow-provider-spend.commands.ts";
-import { providerUsageWriteRequestSchema } from "../../workflow-provider-spend.events.ts";
 import { buildWorkflowProviderSpendPipeline } from "../../workflow-provider-spend.pipeline.ts";
 import { WORKFLOW_PROVIDER_SPEND_PROCESS_NAME } from "../../workflow-provider-spend.process.ts";
 
 export const PROJECT_ID = "project-1";
 export const REQUEST_ID = "workflow:trace-1:wf-1:llm_call:openai/gpt-5-mini";
-const T0 = Date.UTC(2026, 0, 15, 10, 0, 0);
 
 const metrics = {
   prompt_tokens: 1200,
@@ -63,56 +64,51 @@ function syncRuntime(): WorkflowNlpRuntime {
 /** Over one memory process store unless a test hands it a real one, under its own project. */
 export function worker({
   ledgerAnswers,
-  handOffFails = false,
+  connected = true,
   store = InMemoryProcessStore.createForTesting(),
   projectId = PROJECT_ID,
-  startAt = T0,
 }: {
   ledgerAnswers: readonly Answer[];
-  handOffFails?: boolean;
+  /** False leaves the hand-off unbound, so it refuses as before its pipeline registers. */
+  connected?: boolean;
   store?: ProcessStore;
   projectId?: string;
-  startAt?: number;
 }) {
   const ledger = MemoryWorkflowProviderSpendChannel.create({ answer: scripted(ledgerAnswers) });
   const { logger, lines } = createTestLogger();
-  const handedOff: { entry: GatewayProviderUsage }[] = [];
+  const handOff = WorkflowProviderSpendHandOffService.create();
+  const handedOff: GatewayProviderUsage[] = [];
   const spend = WorkflowProviderSpendService.create({
     spend: ledger,
+    // Passes through to the real hand-off, keeping what the run asked it for.
     handOff: {
-      requestWrite: (request) => {
-        if (handOffFails) return Promise.reject(new Error("queue unavailable"));
-        handedOff.push(request);
-        return Promise.resolve();
+      requestWrite: (input) => {
+        handedOff.push(input.entry);
+        return handOff.requestWrite(input);
       },
     },
     logger,
   });
-  const pipeline = buildWorkflowProviderSpendPipeline({ ledger: spend });
-  const process = pipeline.processManagers.get(WORKFLOW_PROVIDER_SPEND_PROCESS_NAME);
+  const definition = buildWorkflowProviderSpendPipeline({ ledger: spend });
+  const process = definition.processManagers.get(WORKFLOW_PROVIDER_SPEND_PROCESS_NAME);
   if (!process) throw new Error("the declaration built no provider-spend process manager");
-  const manager = new ProcessManagerService({
-    definition: buildProcessDefinition(process.config),
-    store,
+  const eventing = new EventSourcing({
+    eventStore: EventStoreMemory.createForTesting(),
+    processStore: store,
   });
-  const outbox = new OutboxDispatcherService({
-    store,
-    handlers: buildIntentHandlers(process.config),
-    processNames: [WORKFLOW_PROVIDER_SPEND_PROCESS_NAME],
-    ...(process.config.outbox?.maxAttempts
-      ? { maxAttempts: process.config.outbox.maxAttempts }
-      : {}),
-    ...(process.config.outbox?.retryDelayMs
-      ? { retryDelayMs: process.config.outbox.retryDelayMs }
-      : {}),
-  });
-  let clock = startAt;
+  const registered = eventing.register(definition);
+  if (connected) handOff.connect(registered.commands);
+  const ref = { processName: WORKFLOW_PROVIDER_SPEND_PROCESS_NAME, projectId, processKey: REQUEST_ID };
+  const messages = () => store.findMessagesByRef({ ref });
+  let clock = Date.now();
+  let stopped: Promise<void> | undefined;
 
   return {
     ledger,
     lines,
     handedOff,
-    store,
+    handOff,
+    messages,
     async run() {
       const response = await spend.meteredRuntime(syncRuntime()).dispatch({
         projectId,
@@ -121,59 +117,41 @@ export function worker({
       });
       return response.json();
     },
-    /** The worker takes each hand-off as the queue would: command, append, process manager. */
-    async deliverHandOffs() {
-      for (const handed of handedOff) {
-        // The sender parses what it queues, as WorkflowProviderSpendHandOff does.
-        const request = providerUsageWriteRequestSchema.parse(handed);
-        const [event] = await new RequestProviderUsageWriteCommand().handle({
-          tenantId: createTenantId(request.entry.projectId),
-          aggregateId: request.entry.requestId,
-          type: "lw.workflow.provider_usage.request_write",
-          data: {
-            ...request,
-            tenantId: request.entry.projectId,
-            occurredAt: request.entry.occurredAt,
-          },
-        });
-        if (!event) throw new Error("the command appended no event");
-        await manager.handleEvent({
-          envelope: {
-            eventId: event.idempotencyKey ?? event.id,
-            eventType: event.type,
-            occurredAt: event.occurredAt,
-            tenantId: request.entry.projectId,
-            projectId: request.entry.projectId,
-            processKey: event.aggregateId,
-            payload: event.data,
-          },
-          now: clock,
-        });
-      }
+    /** Hands every usage the run handed off to the real hand-off once more. */
+    async handOffAgain() {
+      for (const entry of handedOff) await handOff.requestWrite({ entry });
     },
+    /** Waits for the runtime's outbox worker to make the message's first attempt. */
+    async firstAttempt() {
+      await vi.waitFor(async () => {
+        const [message] = await messages();
+        expect(message?.attempts ?? 0).toBeGreaterThan(0);
+        expect(message?.leaseToken ?? null).toBeNull();
+      });
+      return (await messages())[0];
+    },
+    /** Stops the runtime, so only the test clock below drives the outbox from here. */
+    stop: () => (stopped ??= eventing.close()),
     /** Lets every retry come due, just over the longest delay at a time. */
     async drain({ passes = 2 }: { passes?: number } = {}) {
+      const outbox = new OutboxDispatcherService({
+        store,
+        handlers: buildIntentHandlers(process.config),
+        processNames: [WORKFLOW_PROVIDER_SPEND_PROCESS_NAME],
+        ...(process.config.outbox?.maxAttempts
+          ? { maxAttempts: process.config.outbox.maxAttempts }
+          : {}),
+        ...(process.config.outbox?.retryDelayMs
+          ? { retryDelayMs: process.config.outbox.retryDelayMs }
+          : {}),
+      });
       for (let pass = 0; pass < passes; pass++) {
         clock += 31 * 60 * 1000;
         await outbox.runOnce({ now: clock, limit: 50 });
       }
     },
-    messages() {
-      return store.findMessagesByRef({
-        ref: {
-          processName: WORKFLOW_PROVIDER_SPEND_PROCESS_NAME,
-          projectId,
-          processKey: REQUEST_ID,
-        },
-      });
-    },
     redrive() {
-      return store.requeueDeadMessages({
-        processName: WORKFLOW_PROVIDER_SPEND_PROCESS_NAME,
-        projectId,
-        processKey: REQUEST_ID,
-        now: clock,
-      });
+      return store.requeueDeadMessages({ ...ref, now: clock });
     },
   };
 }

@@ -103,7 +103,6 @@ import {
 import { buildNlpLambdaCleanupPipeline } from "../eventing/workflow-nlp-lambda-cleanup.pipeline.ts";
 import {
   buildWorkflowProviderSpendPipeline,
-  WorkflowProviderSpendHandOff,
   type WorkflowProviderSpendPipeline,
 } from "../eventing/workflow-provider-spend.pipeline.ts";
 import type { WorkflowLineageRepository } from "../repositories/workflow-lineage.repository.ts";
@@ -137,6 +136,7 @@ import { WorkflowLinkedRowsService } from "../services/workflow-linked-rows.serv
 import { WorkflowNlpExecutionService } from "../services/workflow-nlp-execution.service.ts";
 import { WorkflowPermissionService } from "../services/workflow-permission.service.ts";
 import { WorkflowProjectEnvironmentService } from "../services/workflow-project-environment.service.ts";
+import { WorkflowProviderSpendHandOffService } from "../services/workflow-provider-spend-hand-off.service.ts";
 import { WorkflowProviderSpendService } from "../services/workflow-provider-spend.service.ts";
 import { WorkflowPublicationService } from "../services/workflow-publication.service.ts";
 import { WorkflowSignalsService } from "../services/workflow-signals.service.ts";
@@ -337,7 +337,7 @@ interface WorkflowInfrastructure {
   /** Retries a node's usage the ledger did not take on the run's own write (ADR-193). */
   providerSpend: WorkflowProviderSpendPipeline;
   /** The run's hand-off of that usage, bound to the pipeline's sender at registration. */
-  providerSpendHandOff: WorkflowProviderSpendHandOff;
+  providerSpendHandOff: WorkflowProviderSpendHandOffService;
   /**
    * The account the studio's engines are deployed into, for the daily sweep.
    * Absent where the deployment fronts the engine with no Lambdas at all,
@@ -546,7 +546,7 @@ export class WorkflowModule implements WorkflowApi, WorkflowBrowserApi {
       dispatchKeyFloorMs: dispatchKeyFloorMs({ onLambda: engine.fleet !== undefined }),
     });
     const attachmentLimits = WorkflowEngineAttachmentLimitService.create({ datasets });
-    const providerSpendHandOff = WorkflowProviderSpendHandOff.create();
+    const providerSpendHandOff = WorkflowProviderSpendHandOffService.create();
     const spend = WorkflowProviderSpendService.create({
       spend: setup.channels.spend,
       handOff: providerSpendHandOff,

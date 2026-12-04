@@ -1,4 +1,5 @@
 import { ValidationError } from "@langwatch/handled-error";
+import { createLogger, type Logger } from "@langwatch/observability";
 import { Task } from "@langwatch/task";
 
 import { workflowProviderUsageEntrySchema } from "../eventing/workflow-provider-spend.events.ts";
@@ -16,22 +17,34 @@ export class WorkflowProviderUsageReenterTask extends Task {
   readonly description =
     "Re-enters workflow provider usage logged as not written to the spend ledger.";
 
-  private constructor(private readonly handOff: WorkflowProviderUsageHandOff) {
+  private constructor(
+    private readonly handOff: WorkflowProviderUsageHandOff,
+    private readonly logger: Logger,
+  ) {
     super();
   }
 
   static create({
     handOff,
+    logger = createLogger("langwatch:workflows:provider-usage-reenter"),
   }: {
     handOff: WorkflowProviderUsageHandOff;
+    logger?: Logger;
   }): WorkflowProviderUsageReenterTask {
-    return new WorkflowProviderUsageReenterTask(handOff);
+    return new WorkflowProviderUsageReenterTask(handOff, logger);
   }
 
   async run({ args }: { args: readonly string[]; signal: AbortSignal }): Promise<void> {
     if (args.length === 0) throw new ValidationError(`Usage: ${USAGE}`);
     const entries = args.map((line, position) => entryOfLogLine({ line, position }));
-    for (const entry of entries) await this.handOff.requestWrite({ entry });
+    for (const entry of entries) {
+      await this.handOff.requestWrite({ entry });
+      // A request id already handed over is one event: its existing message is what to check.
+      this.logger.info(
+        { requestId: entry.requestId, projectId: entry.projectId },
+        "workflow provider usage handed over; confirm its workflowProviderSpend message in Ops",
+      );
+    }
   }
 }
 

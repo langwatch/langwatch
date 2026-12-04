@@ -5,18 +5,28 @@
  */
 import { EventSourcing, InMemoryProcessStore } from "@langwatch/eventing";
 import { EventStoreMemory } from "@langwatch/eventing/testing";
-import type { GatewayProviderUsage } from "@langwatch/gateway-contract";
+import type {
+  GatewayBudgetResolutionTarget,
+  GatewayProviderUsage,
+  GatewayResolvedBudget,
+} from "@langwatch/gateway-contract";
 import type { ProjectApi } from "@langwatch/project-contract";
 import { createApiFixture } from "@langwatch/test-harness/api-fixture";
+import { Temporal } from "@langwatch/time";
 import { describe, expect, it, vi } from "vitest";
 
+import { GatewayBudgetChangeDedupeService } from "../../features/budget/services/gateway-budget-change-dedupe.service.ts";
+import type { GatewayBudgetCrossingService } from "../../features/budget/services/gateway-budget-crossing.service.ts";
+import { GatewaySpendDebitService } from "../../features/spend/services/gateway-spend-debit.service.ts";
+import { MemoryGatewayBudgetSpendRepository } from "../../repositories/memory/memory.gateway-budget-spend.repository.ts";
+import { MemoryGatewayChangeEventsRepository } from "../../repositories/memory/memory.gateway-change-event.repository.ts";
 import { MemoryGatewaySpendEventsRepository } from "../../repositories/memory/memory.gateway-spend-events.repository.ts";
 import {
   GatewayInternalProtocolService,
   type GatewayInternalProtocolMembers,
   type GatewaySpendCommandSender,
 } from "../../services/gateway-internal-protocol.service.ts";
-import type { WriteGatewayDebitsPayload } from "../gateway-debit.intent.ts";
+import type { GatewayService } from "../../services/gateway.service.ts";
 import { GATEWAY_DEBITS_PROCESS_NAME, GatewayDebitProcess } from "../gateway-debit.process.ts";
 import { EventingGatewaySpendAdapter } from "../gateway-spend.pipeline.ts";
 
@@ -31,8 +41,57 @@ const WORKFLOW_USAGE: GatewayProviderUsage = {
   requestType: "workflow",
   usage: { input_tokens: 1000, output_tokens: 300 },
   durationMs: 450,
-  occurredAt: Date.UTC(2026, 0, 15, 10, 0, 0),
+  occurredAt: Date.now(),
 };
+
+const epoch = Temporal.Instant.fromEpochMilliseconds(0);
+
+/** The project's one monthly budget, which every confirmed workflow call falls under. */
+const PROJECT_BUDGET: GatewayResolvedBudget = {
+  budget: {
+    id: "budget-1",
+    organizationId: "org-1",
+    scopeType: "PROJECT",
+    scopeId: PROJECT.id,
+    providerKey: null,
+    name: "Project budget",
+    description: null,
+    window: "MONTH",
+    limitUsd: { toString: () => "1000", toFixed: () => "1000.00" },
+    onBreach: "WARN",
+    timezone: null,
+    externalId: null,
+    metadata: null,
+    spentUsd: { toString: () => "0", toFixed: () => "0.00" },
+    currentPeriodStartedAt: epoch,
+    resetsAt: epoch,
+    lastResetAt: null,
+    cycleAnchorAt: null,
+    archivedAt: null,
+    createdAt: epoch,
+    updatedAt: epoch,
+    createdById: "usr-1",
+    managedByVirtualKeyId: null,
+  },
+  bucketScopeId: PROJECT.id,
+  principalUserId: null,
+  groupId: null,
+  endUserId: null,
+};
+
+/** Budget resolution is gateway's read over its budget rows; one budget stands for them here. */
+class OneProjectBudget implements Pick<GatewayService, "resolveApplicableBudgets"> {
+  async resolveApplicableBudgets(
+    _target: GatewayBudgetResolutionTarget,
+  ): Promise<GatewayResolvedBudget[]> {
+    return [PROJECT_BUDGET];
+  }
+}
+
+/** Crossing alerts read and record after the debit; they do not decide how often it lands. */
+class NoCrossings implements Pick<GatewayBudgetCrossingService, "detect"> {
+  async detect(): Promise<void> {}
+}
 
 /** Fails on any member the provider-usage path was not meant to reach. */
 function suppliedMembers(
@@ -48,23 +107,24 @@ function suppliedMembers(
 
 function spine() {
   const spendEvents = MemoryGatewaySpendEventsRepository.create();
-  const debits: WriteGatewayDebitsPayload[] = [];
+  const ledger = MemoryGatewayBudgetSpendRepository.create();
+  const processStore = InMemoryProcessStore.createForTesting();
   const eventing = new EventSourcing({
     eventStore: EventStoreMemory.createForTesting(),
-    processStore: InMemoryProcessStore.createForTesting(),
+    processStore,
+  });
+  const debits = GatewaySpendDebitService.create({
+    budgets: new OneProjectBudget(),
+    spend: ledger,
+    dedupe: GatewayBudgetChangeDedupeService.create(null),
+    changes: MemoryGatewayChangeEventsRepository.create(),
+    crossings: new NoCrossings(),
   });
   const adapter = EventingGatewaySpendAdapter.create({
     spendEvents,
     gatewayDebits: {
       name: GATEWAY_DEBITS_PROCESS_NAME,
-      applier: GatewayDebitProcess.create({
-        debits: {
-          write: (payload) => {
-            debits.push(payload);
-            return Promise.resolve();
-          },
-        },
-      }).processManager(),
+      applier: GatewayDebitProcess.create({ debits }).processManager(),
     },
   });
   const sender = eventing.register(adapter.buildProcessing()).commands.confirmSpend;
@@ -83,30 +143,43 @@ function spine() {
       }),
     }),
   );
-  return { eventing, service, spendEvents, debits };
+  const debitMessages = () =>
+    processStore.findMessagesByRef({
+      ref: {
+        processName: GATEWAY_DEBITS_PROCESS_NAME,
+        projectId: PROJECT.id,
+        processKey: WORKFLOW_USAGE.requestId,
+      },
+    });
+  const debitRows = () => ledger.recentEventsForBudget([PROJECT.id], PROJECT_BUDGET.budget.id);
+  return { eventing, service, spendEvents, debitMessages, debitRows };
 }
 
 describe("given a platform call's usage written to the spend spine", () => {
   describe("when the same usage is written again under its request id", () => {
     /** @scenario "A studio workflow's LLM nodes on stored credentials land on the ledger" */
-    it("keeps one ledger row and debits its budgets once", async () => {
-      const { eventing, service, spendEvents, debits } = spine();
+    it("keeps one ledger row and debits its budget once", async () => {
+      const { eventing, service, spendEvents, debitMessages, debitRows } = spine();
 
-      expect(await service.recordProviderUsage(WORKFLOW_USAGE)).toEqual({ status: "recorded" });
-      await vi.waitFor(() => expect(debits).toHaveLength(1));
-      expect(await service.recordProviderUsage(WORKFLOW_USAGE)).toEqual({ status: "recorded" });
-      expect(await service.recordProviderUsage(WORKFLOW_USAGE)).toEqual({ status: "recorded" });
-      await new Promise((settled) => setTimeout(settled, 250));
-
-      expect(debits).toHaveLength(1);
-      expect(debits[0]).toMatchObject({
-        gateway_request_id: WORKFLOW_USAGE.requestId,
-        project_id: PROJECT.id,
-        organization_id: "org-1",
-        team_id: "team-1",
-        cost_nano_usd: 2_500_000,
-        status: "confirmed",
+      for (let write = 0; write < 3; write++) {
+        expect(await service.recordProviderUsage(WORKFLOW_USAGE)).toEqual({ status: "recorded" });
+      }
+      // Every write has been handled once its send returns; wait for the debit outbox to settle.
+      await vi.waitFor(async () => {
+        const messages = await debitMessages();
+        expect(messages.length).toBeGreaterThan(0);
+        expect(messages.every((message) => message.status === "dispatched")).toBe(true);
       });
+
+      expect(await debitMessages()).toHaveLength(1);
+      expect(await debitRows()).toEqual([
+        expect.objectContaining({
+          id: WORKFLOW_USAGE.requestId,
+          budgetId: PROJECT_BUDGET.budget.id,
+          amountUsd: "0.0025",
+          model: WORKFLOW_USAGE.model,
+        }),
+      ]);
       const rows = spendEvents.latestRows();
       expect(rows).toHaveLength(1);
       expect(rows[0]).toMatchObject({ gatewayRequestId: WORKFLOW_USAGE.requestId });

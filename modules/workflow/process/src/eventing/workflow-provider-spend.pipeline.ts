@@ -8,7 +8,6 @@ import {
   defineEventingModule,
   definePipeline,
   type CommandEnvelope,
-  type EventingCommands,
   type EventingSetup,
   type Projection,
   type StaticPipelineDefinition,
@@ -16,10 +15,7 @@ import {
 
 import type { WorkflowModule } from "../app/workflow.app.ts";
 import type { WorkflowRepositories } from "../repositories/workflow-repositories.registry.ts";
-import type {
-  WorkflowProviderSpendService,
-  WorkflowProviderUsageHandOff,
-} from "../services/workflow-provider-spend.service.ts";
+import type { WorkflowProviderSpendService } from "../services/workflow-provider-spend.service.ts";
 import { RequestProviderUsageWriteCommand } from "./workflow-provider-spend.commands.ts";
 import {
   type ProviderUsageWriteRequest,
@@ -28,7 +24,6 @@ import {
   providerUsageWriteRequestSchema,
   WORKFLOW_PROVIDER_SPEND_PIPELINE_NAME,
   WORKFLOW_PROVIDER_USAGE_AGGREGATE_TYPE,
-  workflowProviderUsageEntrySchema,
 } from "./workflow-provider-spend.events.ts";
 import {
   onProviderUsageWriteRequested,
@@ -71,35 +66,6 @@ export function buildWorkflowProviderSpendPipeline({
         }),
     )
     .build();
-}
-
-/** The run's hand-off, bound to the pipeline's sender once it registers; unbound, it refuses. */
-export class WorkflowProviderSpendHandOff implements WorkflowProviderUsageHandOff {
-  static create(): WorkflowProviderSpendHandOff {
-    return new WorkflowProviderSpendHandOff();
-  }
-
-  #commands: EventingCommands<WorkflowProviderSpendPipeline> | undefined;
-
-  private constructor() {}
-
-  connect(commands: EventingCommands<WorkflowProviderSpendPipeline>): void {
-    this.#commands = commands;
-  }
-
-  async requestWrite({
-    entry,
-  }: Parameters<WorkflowProviderUsageHandOff["requestWrite"]>[0]): Promise<void> {
-    const commands = this.#commands;
-    if (!commands)
-      throw new Error("workflow_provider_spend pipeline senders are not connected yet");
-    const parsed = workflowProviderUsageEntrySchema.parse(entry);
-    await commands.requestProviderUsageWrite.send({
-      tenantId: parsed.projectId,
-      occurredAt: parsed.occurredAt,
-      entry: parsed,
-    });
-  }
 }
 
 export const workflowProviderSpendEventing = defineEventingModule({

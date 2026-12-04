@@ -7,9 +7,22 @@
 > until the usage is re-entered. Spec: `modules/workflow/specs/workflow-provider-spend.feature`.
 
 Since the retry pipeline shipped, a write that throws is handed to the worker and retried for
-about six hours (21 attempts, 5 seconds doubling to a 30 minute cap); one that still fails ends **dead** in the process-manager outbox (process
-`workflowProviderSpend`), where Ops > Process managers shows it and an operator redrives it. Only
-two kinds of usage still need this runbook:
+about six hours (21 attempts, 5 seconds doubling to a 30 minute cap); one that still fails ends
+**dead** in the process-manager outbox (process `workflowProviderSpend`), where Ops > Process
+managers shows it and an operator redrives it.
+
+The hop before the outbox is the `workflow_provider_spend` queue: the hand-off command is
+appended and staged to the process manager's inbox, which lives in Postgres. While Postgres is
+down, the group queue retries that command (25 attempts, 0.5 seconds doubling, jittered, to a 10 minute
+cap) and then **blocks** its group. A usage handed over with no `workflowProviderSpend` message
+is therefore waiting in a blocked `workflow_provider_spend` group: unblock or redrive it from
+Ops once Postgres is healthy. Do not re-enter it with the task below; its event already exists,
+so the task changes nothing.
+
+While a usage waits (in the queue, in retry, or dead), the ledger and every budget it falls under
+count less than the provider billed, so a budget can admit spend it would have refused.
+
+Only two kinds of usage still need this runbook:
 
 1. usage dropped before the retry pipeline was deployed, and
 2. usage whose hand-off failed too, logged as `workflow provider usage not written to the
@@ -61,7 +74,9 @@ pnpm task workflow-provider-usage-reenter '<line 1 JSON>' '<line 2 JSON>'
 ```
 
 The task checks every line before it hands any over, so a malformed line re-enters nothing and
-fails with `validation_error`. Each valid line is sent as the `requestProviderUsageWrite`
+fails with `validation_error`. It logs each request id it handed over; check each one in
+step 3, since a request id handed over before is one event and leaves its existing message as it
+was. Each valid line is sent as the `requestProviderUsageWrite`
 command; a worker writes it to the ledger through the outbox, with the same retries and dead
 letter as a live run.
 
