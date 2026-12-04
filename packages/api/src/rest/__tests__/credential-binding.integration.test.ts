@@ -230,4 +230,46 @@ describe("permission targets in declared headers", () => {
 
     expect(authorize).toHaveBeenCalledTimes(2);
   });
+
+  it("answers 422, not a wiring failure, when an optional scope header is absent", async () => {
+    const authorize = vi.fn<NonNullable<RestIdentity["authorize"]>>(() => ({
+      permitted: true,
+      organizationRole: null,
+    }));
+    const server = host({
+      authenticate: () => ({ actor: null, scope: null }),
+      identify: () => ({ actor: { type: "user", id: "user-1" }, scope: null }),
+      authorize,
+    });
+    const declaration = defineRestRouter(Api)
+      .withNamespace("optional-header")
+      .withVersion(MANAGEMENT_API_VERSION)
+      .withAddressing("literal", { v1Twin: false })
+      .withCredential("browser")
+      .post("/api/optional-header", "authorizeHeader")
+      .keepsRecords()
+      .withInput(z.object({ projectId: z.string() }))
+      .withHeaders(z.object({ "x-project-id": z.string().optional() }))
+      .withPermission("playground:view", {
+        at: "header",
+        param: "projectId",
+        header: "x-project-id",
+      })
+      .withOutput(z.object({ ok: z.boolean() }))
+      .withoutAudit("test route")
+      .handle(({ app }) => app.read())
+      .build();
+
+    server.mount(declaration.router(), app);
+
+    const response = await server.app.request("/api/optional-header", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ projectId: "any-project" }),
+    });
+
+    expect(response.status).toBe(422);
+    expect(await response.text()).toContain("validation_error");
+    expect(authorize).not.toHaveBeenCalled();
+  });
 });

@@ -2655,7 +2655,12 @@ function askedAfterBody({
       input,
       context,
     });
-    const target = routeScopeOf({ param: route.permissionTarget.param, input: scopeInput });
+    const target = routeScopeOf({
+      param: route.permissionTarget.param,
+      input: scopeInput,
+      callerSupplied:
+        route.permissionTarget.at === "header" || route.permissionTarget.at === "body",
+    });
 
     return { permissions, target, named: true };
   }
