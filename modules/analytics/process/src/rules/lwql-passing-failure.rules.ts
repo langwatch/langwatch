@@ -39,15 +39,25 @@ const NO_UPSTREAM_STATUSES: ReadonlySet<number> = new Set([502, 503]);
 /** The ClickHouse driver's own request timeout, which carries no code. */
 const DRIVER_TIMEOUT_MESSAGE = "Timeout error.";
 
-/** ioredis 5's words for a connection closed, a command timed out, or one sent mid-reconnect. */
+/**
+ * ioredis 5's words for a lost connection or cluster. Our clients set no command timeout, keep
+ * the offline queue and retry without limit, so the timeout, unwritable-stream and max-retries
+ * errors fire only if those options change; a Redis outage today mostly leaves a read waiting.
+ */
 const REDIS_CONNECTION_LOST_MESSAGES: ReadonlySet<string> = new Set([
   "Connection is closed.",
   "Command timed out",
   "Stream isn't writeable and enableOfflineQueue options is false",
+  "None of startup nodes is available",
+  "Failed to refresh slots cache.",
+  "Cluster isn't ready and enableOfflineQueue options is false",
 ]);
-const REDIS_MAX_RETRIES_ERROR = "MaxRetriesPerRequestError";
+const REDIS_CONNECTION_LOST_ERRORS: ReadonlySet<string> = new Set([
+  "MaxRetriesPerRequestError",
+  "ClusterAllFailedError",
+]);
 
-/** How far down `cause` a dropped connection is looked for under a wrapping error. */
+/** How far down `cause` or ioredis's `lastNodeError` a lost connection is looked for. */
 const CAUSE_DEPTH = 3;
 
 type ConnectionFields = Readonly<{
@@ -70,7 +80,7 @@ const CONNECTION_LOST_SIGNS: readonly ((error: Error) => boolean)[] = [
   },
   (error) => error.message === DRIVER_TIMEOUT_MESSAGE,
   (error) => REDIS_CONNECTION_LOST_MESSAGES.has(error.message),
-  (error) => error.name === REDIS_MAX_RETRIES_ERROR,
+  (error) => REDIS_CONNECTION_LOST_ERRORS.has(error.name),
 ];
 
 /**
@@ -92,7 +102,7 @@ function isDroppedConnection(error: unknown): boolean {
   for (let depth = 0; depth <= CAUSE_DEPTH && current instanceof Error; depth += 1) {
     const candidate: Error = current;
     if (CONNECTION_LOST_SIGNS.some((sign) => sign(candidate))) return true;
-    current = candidate.cause;
+    current = candidate.cause ?? (candidate as { lastNodeError?: unknown }).lastNodeError;
   }
   return false;
 }
