@@ -56,6 +56,8 @@ export type ServerOptions = Readonly<{
   logger: ServerLogger;
   /** The watchdog ceiling for the whole teardown. Absent, there is no watchdog. */
   shutdownDeadlineMs?: number;
+  /** How long in-flight requests may run after a signal before they are cut (default 5.5 s). */
+  applicationDrainMs?: number;
   /**
    * Whether this server owns SIGTERM/SIGINT and the fatal handlers. An embedded
    * server shares a process with another and must not race it to the exit.
@@ -136,6 +138,7 @@ export class Server {
       // An embedded server's process stays up, so a timed-out drain must still release the door.
       terminating: options.ownsProcess !== false,
     });
+    server.applicationDrainMs = options.applicationDrainMs ?? HTTP_DRAIN_GRACE_MS;
     server.longRequestBodies = options.longRequestBodies ?? [];
     server.requestBodyTimeoutMs = options.requestBodyTimeoutMs ?? REQUEST_BODY_TIMEOUT_MS;
     // Hosted first, so it stops LAST: the health door outlives every drain
@@ -193,6 +196,7 @@ export class Server {
 
   readonly name: string;
   private readonly logger: ServerLogger;
+  private applicationDrainMs = HTTP_DRAIN_GRACE_MS;
 
   protected constructor({
     name,
@@ -499,12 +503,12 @@ export class Server {
     });
     // An event stream never finishes on its own; its client reconnects to a pod still serving.
     for (const stream of this.streams) stream.destroy();
-    const graceExpired = delay(HTTP_DRAIN_GRACE_MS, false as const, { ref: false });
+    const graceExpired = delay(this.applicationDrainMs, false as const, { ref: false });
     const drained = await Promise.race([this.whenIdle().then(() => true as const), graceExpired]);
     if (!drained) {
       this.logger.info(
         {
-          graceMs: HTTP_DRAIN_GRACE_MS,
+          graceMs: this.applicationDrainMs,
           requests: this.inFlight.size,
           handlers: this.handlers.size,
         },
@@ -684,7 +688,7 @@ export class Server {
     this.graceful.phase({
       name: `${this.name} application requests`,
       run: () => this.drainApplication(),
-      timeoutMs: HTTP_CLOSE_PHASE_MS,
+      timeoutMs: this.applicationDrainMs + HTTP_CLOSE_PHASE_MS - HTTP_DRAIN_GRACE_MS,
     });
     // After the drain, so a store that stops reconnecting does so once no request still needs it.
     this.graceful.phase({
