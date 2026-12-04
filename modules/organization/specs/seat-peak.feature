@@ -199,7 +199,7 @@ Feature: The most seats an organization held at once in a month
       Then every member and invitation is classified by the roles they hold
       And only those roles are read, not the API key roles
 
-    @unit
+    @integration
     Scenario: A burst of key role deletions corrects an organization's seats one read at a time
       Given the organization's API key roles are deleted many at once
       When each deletion asks for the organization's seats to be corrected

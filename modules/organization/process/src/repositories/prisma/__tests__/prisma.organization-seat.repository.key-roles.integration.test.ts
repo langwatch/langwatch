@@ -27,10 +27,17 @@ import { cleanupTestRows } from "@langwatch/test-harness/prisma";
 import { nanoid } from "nanoid";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
-import type { RecordSeatChangedCommandData } from "../../../eventing/seat-peak.events.ts";
 import { buildSeatPeakPipeline } from "../../../eventing/seat-peak.pipeline.ts";
-import { emptySeatPeak, foldSeatPeak } from "../../../rules/seat-peak.rules.ts";
+import {
+  makeInviteDeps,
+  makePlanProvider,
+} from "../../../features/invite/services/__tests__/support/invite-fakes.ts";
+import { InviteSeatCensusService } from "../../../features/invite/services/invite-seat-census.service.ts";
+import { InviteService } from "../../../features/invite/services/invite.service.ts";
+import { foldSeatPeak } from "../../../rules/seat-peak.rules.ts";
 import { SeatPeakCorrectionService } from "../../../services/seat-peak-correction.service.ts";
+import { MemoryOrganizationSeatPeakRepository } from "../../memory/memory.organization-seat-peak.repository.ts";
+import { PrismaOrganizationInviteRepository } from "../prisma.organization-invite.repository.ts";
 import { PrismaOrganizationSeatRepository } from "../prisma.organization-seat.repository.ts";
 
 const DB_URL = process.env.LANGWATCH_TEST_DATABASE_URL;
@@ -72,6 +79,10 @@ describe.skipIf(!DB_URL)("organization's seat reads beside 40,000 API key roles"
   let viewerId = "";
   let inviteId = "";
   let keyRoleId = "";
+  let editorRoleId = "";
+  let viewerRoleId = "";
+  let otherOrganizationId = "";
+  let otherRoleId = "";
 
   beforeAll(async () => {
     const organization = await prisma.organization.create({
@@ -88,6 +99,22 @@ describe.skipIf(!DB_URL)("organization's seat reads beside 40,000 API key roles"
         }),
       ),
     );
+    editorRoleId = editorRole!.id;
+    viewerRoleId = viewerRole!.id;
+    otherOrganizationId = (
+      await prisma.organization.create({
+        data: { name: "Other", slug: `--test-org-key-roles-other-${suffix}` },
+      })
+    ).id;
+    otherRoleId = (
+      await prisma.customRole.create({
+        data: {
+          organizationId: otherOrganizationId,
+          name: `role-other-${suffix}`,
+          permissions: ["traces:manage"],
+        },
+      })
+    ).id;
     keyRoleId = (
       await prisma.customRole.create({
         data: {
@@ -158,10 +185,10 @@ describe.skipIf(!DB_URL)("organization's seat reads beside 40,000 API key roles"
       await cleanupTestRows(prisma, [
         ["roleBinding", { organizationId }],
         ["organizationInvite", { organizationId }],
-        ["customRole", { organizationId }],
+        ["customRole", { organizationId: { in: [organizationId, otherOrganizationId] } }],
         ["team", { organizationId }],
         ["organizationUser", { organizationId }],
-        ["organization", { id: organizationId }],
+        ["organization", { id: { in: [organizationId, otherOrganizationId] } }],
         ["user", { id: { in: userIds } }],
       ]);
     } finally {
@@ -225,16 +252,19 @@ describe.skipIf(!DB_URL)("organization's seat reads beside 40,000 API key roles"
   });
 
   describe("when a suspension releases a key and deletes its role", () => {
-    /** The worker's seatPeakRoleDeleted lane over the real seat reads, its fold opened empty. */
-    function roleDeletedLane(seats: PrismaOrganizationSeatRepository) {
-      const sent: RecordSeatChangedCommandData[] = [];
-      const opened = foldSeatPeak({
-        state: emptySeatPeak(),
-        fact: {
-          type: "seat_snapshot_taken",
-          data: { tenantId: organizationId, organizationId, holders: [], occurredAt: 0 },
-        },
-      });
+    /** The worker's seatPeakRoleDeleted lane over the real seat reads and the memory peak twin. */
+    async function roleDeletedLane(seats: PrismaOrganizationSeatRepository) {
+      const peaks = MemoryOrganizationSeatPeakRepository.create();
+      const slice = { organizationId, holders: "seated" as const, dueBefore: 0 };
+      await peaks.update(slice, (state) =>
+        foldSeatPeak({
+          state,
+          fact: {
+            type: "seat_snapshot_taken",
+            data: { tenantId: organizationId, organizationId, holders: [], occurredAt: 0 },
+          },
+        }),
+      );
       const pipeline = buildSeatPeakPipeline({
         fold: async () => undefined,
         opener: { open: async () => undefined },
@@ -242,9 +272,14 @@ describe.skipIf(!DB_URL)("organization's seat reads beside 40,000 API key roles"
         retention: { deleteDispatchedBefore: async () => 0 },
         corrections: SeatPeakCorrectionService.create({
           seats,
-          peaks: { getState: async () => opened },
+          peaks,
           organizationIdsForMember: async () => [],
-          changes: () => ({ send: async (change) => void sent.push(change) }),
+          changes: () => ({
+            send: (change) =>
+              peaks.update(slice, (state) =>
+                foldSeatPeak({ state, fact: { type: "seat_changed", data: change } }),
+              ),
+          }),
         }),
       });
       const lanes = new Map<string, EventSubscriberDefinition>();
@@ -254,7 +289,7 @@ describe.skipIf(!DB_URL)("organization's seat reads beside 40,000 API key roles"
       for (const projection of pipeline.globalProjections ?? []) projection.register(registry);
       const lane = lanes.get("organization_seat_peak.seatPeakRoleDeleted");
       if (!lane) throw new Error("no seatPeakRoleDeleted lane mounted");
-      return { lane, sent };
+      return { lane, counts: async () => (await peaks.getState(slice)).counts };
     }
 
     /** @scenario "Seat reads load only the custom roles members and invitations reference" */
@@ -270,15 +305,75 @@ describe.skipIf(!DB_URL)("organization's seat reads beside 40,000 API key roles"
         version: AUTHZ_GRANTS_EVENT_VERSION_LATEST,
         data: { roleId: keyRoleId, actor: { type: "system", id: null } },
       };
-      let sent: RecordSeatChangedCommandData[] = [];
+      let counts: unknown;
       const read = await rowsReadBy(async (seats) => {
-        const mounted = roleDeletedLane(seats);
-        sent = mounted.sent;
+        const mounted = await roleDeletedLane(seats);
         await mounted.lane.handle(deleted, { tenantId: organizationId, aggregateId: keyRoleId });
+        counts = await mounted.counts();
       });
 
-      expect(sent.length).toBeGreaterThan(0);
+      expect(counts).toEqual({ full: 3, lite: 1, developer: 0 });
       expect(read).toBeLessThanOrEqual(3);
+    });
+  });
+
+  describe("when invite creation asks for the roles its invitations name", () => {
+    /** @scenario "Seat reads load only the custom roles members and invitations reference" */
+    it("answers only the named roles of that organization, and reads none for no names", async () => {
+      const counting = countingRoleReads(prisma);
+      const invites = PrismaOrganizationInviteRepository.create({ database: counting.client });
+
+      const named = await invites.findCustomRolePermissions({
+        organizationId,
+        customRoleIds: [editorRoleId, otherRoleId],
+      });
+      const none = await invites.findCustomRolePermissions({ organizationId, customRoleIds: [] });
+
+      expect(named).toEqual([{ id: editorRoleId, permissions: ["traces:manage"] }]);
+      expect(none).toEqual([]);
+      expect(counting.rowsRead()).toBe(1);
+    });
+  });
+
+  describe("when an administrator invites an external person while every full seat is in use", () => {
+    /** Invite creation over the real seat census and its classification, the plan capped at 3. */
+    function invitesAtTheFullSeatCap(client: PrismaClient): InviteService {
+      return InviteService.create(
+        makeInviteDeps({
+          invites: PrismaOrganizationInviteRepository.create({ database: client }),
+          seats: InviteSeatCensusService.create(PrismaOrganizationSeatRepository.create(client), {
+            findHeldEmails: async () => [],
+            takeBackHeldSeat: async () => false,
+          }),
+          plans: makePlanProvider({ maxMembers: 3, maxMembersLite: 5 }),
+        }),
+      );
+    }
+
+    /** @scenario "Seat reads load only the custom roles members and invitations reference" */
+    it("refuses a role that edits, reading only the roles people and the invitation hold", async () => {
+      const counting = countingRoleReads(prisma);
+
+      await expect(
+        invitesAtTheFullSeatCap(counting.client).checkLicenseLimits({
+          organizationId,
+          newInvites: [
+            { role: OrganizationUserRole.EXTERNAL, teams: [{ customRoleId: editorRoleId }] },
+          ],
+        }),
+      ).rejects.toMatchObject({ code: "member_seat_limit_reached" });
+      expect(counting.rowsRead()).toBeLessThanOrEqual(7);
+    });
+
+    it("lets a view-only role through on a Lite seat", async () => {
+      await expect(
+        invitesAtTheFullSeatCap(prisma).checkLicenseLimits({
+          organizationId,
+          newInvites: [
+            { role: OrganizationUserRole.EXTERNAL, teams: [{ customRoleId: viewerRoleId }] },
+          ],
+        }),
+      ).resolves.toBeUndefined();
     });
   });
 });
