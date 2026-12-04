@@ -4,6 +4,11 @@
  * @vitest-environment node
  * @see modules/organization/specs/seat-peak.feature
  */
+import {
+  AUTHZ_GRANTS_EVENT_VERSION_LATEST,
+  ROLE_DELETED_EVENT_TYPE,
+} from "@langwatch/authz-contract";
+import { createTenantId, type Event, type EventSubscriberDefinition } from "@langwatch/eventing";
 import { createLogger } from "@langwatch/observability";
 import {
   PrismaConfigService,
@@ -17,10 +22,15 @@ import {
   RoleBindingScopeType,
   TeamUserRole,
 } from "@langwatch/prisma-client/generated";
+import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import { cleanupTestRows } from "@langwatch/test-harness/prisma";
 import { nanoid } from "nanoid";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
+import type { RecordSeatChangedCommandData } from "../../../eventing/seat-peak.events.ts";
+import { buildSeatPeakPipeline } from "../../../eventing/seat-peak.pipeline.ts";
+import { emptySeatPeak, foldSeatPeak } from "../../../rules/seat-peak.rules.ts";
+import { SeatPeakCorrectionService } from "../../../services/seat-peak-correction.service.ts";
 import { PrismaOrganizationSeatRepository } from "../prisma.organization-seat.repository.ts";
 
 const DB_URL = process.env.LANGWATCH_TEST_DATABASE_URL;
@@ -61,6 +71,7 @@ describe.skipIf(!DB_URL)("organization's seat reads beside 40,000 API key roles"
   let editorId = "";
   let viewerId = "";
   let inviteId = "";
+  let keyRoleId = "";
 
   beforeAll(async () => {
     const organization = await prisma.organization.create({
@@ -77,6 +88,16 @@ describe.skipIf(!DB_URL)("organization's seat reads beside 40,000 API key roles"
         }),
       ),
     );
+    keyRoleId = (
+      await prisma.customRole.create({
+        data: {
+          organizationId,
+          name: `apikey:${suffix}-suspended`,
+          kind: "system_api_key",
+          permissions: KEY_ROLE_PERMISSIONS,
+        },
+      })
+    ).id;
     for (let start = 0; start < KEY_ROLES; start += 5_000) {
       await prisma.customRole.createMany({
         data: Array.from({ length: 5_000 }, (_, i) => ({
@@ -198,5 +219,63 @@ describe.skipIf(!DB_URL)("organization's seat reads beside 40,000 API key roles"
       invitationSeat: "FullMember",
     });
     expect(read).toBeLessThanOrEqual(2);
+  });
+
+  describe("when a suspension releases a key and deletes its role", () => {
+    /** The worker's seatPeakRoleDeleted lane over the real seat reads, its fold opened empty. */
+    function roleDeletedLane(seats: PrismaOrganizationSeatRepository) {
+      const sent: RecordSeatChangedCommandData[] = [];
+      const opened = foldSeatPeak({
+        state: emptySeatPeak(),
+        fact: {
+          type: "seat_snapshot_taken",
+          data: { tenantId: organizationId, organizationId, holders: [], occurredAt: 0 },
+        },
+      });
+      const pipeline = buildSeatPeakPipeline({
+        fold: async () => undefined,
+        opener: { open: async () => undefined },
+        sender: () => ({ send: async () => undefined }),
+        retention: { deleteDispatchedBefore: async () => 0 },
+        corrections: SeatPeakCorrectionService.create({
+          seats,
+          peaks: { getState: async () => opened },
+          organizationIdsForMember: async () => [],
+          changes: () => ({ send: async (change) => void sent.push(change) }),
+        }),
+      });
+      const lanes = new Map<string, EventSubscriberDefinition>();
+      const registry = createApiFixture<
+        Parameters<NonNullable<typeof pipeline.globalProjections>[number]["register"]>[0]
+      >({ registerEventSubscriber: (subscriber) => void lanes.set(subscriber.name, subscriber) });
+      for (const projection of pipeline.globalProjections ?? []) projection.register(registry);
+      const lane = lanes.get("organization_seat_peak.seatPeakRoleDeleted");
+      if (!lane) throw new Error("no seatPeakRoleDeleted lane mounted");
+      return { lane, sent };
+    }
+
+    /** @scenario "Seat reads load only the custom roles members and invitations reference" */
+    it("corrects the organization's seats reading only the three roles its people hold", async () => {
+      const deleted: Event = {
+        id: `evt-role-deleted-${suffix}`,
+        aggregateId: keyRoleId,
+        aggregateType: "authz_role",
+        tenantId: createTenantId(organizationId),
+        createdAt: Date.now(),
+        occurredAt: Date.now(),
+        type: ROLE_DELETED_EVENT_TYPE,
+        version: AUTHZ_GRANTS_EVENT_VERSION_LATEST,
+        data: { roleId: keyRoleId, actor: { type: "system", id: null } },
+      };
+      let sent: RecordSeatChangedCommandData[] = [];
+      const read = await rowsReadBy(async (seats) => {
+        const mounted = roleDeletedLane(seats);
+        sent = mounted.sent;
+        await mounted.lane.handle(deleted, { tenantId: organizationId, aggregateId: keyRoleId });
+      });
+
+      expect(sent.length).toBeGreaterThan(0);
+      expect(read).toBeLessThanOrEqual(3);
+    });
   });
 });
