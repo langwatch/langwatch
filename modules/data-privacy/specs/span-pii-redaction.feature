@@ -415,12 +415,27 @@ Feature: Redacting personal data out of a span at ingestion
     When the model has not answered after 50 seconds
     Then the model invoke is aborted, not just left running in the background
     And the batch is sent to Presidio, which gets its own full 60 second timeout
-    And a batch that neither answers reaches Google DLP after 110 seconds at most
+    And with its one retry, a batch that neither answers reaches Google DLP after 160 seconds at most
+
+  @unit
+  Scenario: A model call that fails is tried once more before the batch goes to Presidio
+    Given an organization allowlisted for the PII redaction model
+    When a model call times out, is throttled, is refused, or a split span cannot get its slots in time
+    Then the model is tried once more with a fresh 50 second budget
+    And a batch the retry answers is priced once and its usage line records retried
+    And the retry is the breaker's probe when the failure opened it, so its answer closes the breaker again
+
+  @unit
+  Scenario: A batch that is too long, unplaceable or met by an open breaker is not retried
+    Given an organization allowlisted for the PII redaction model
+    When a batch goes to Presidio as too_long, unplaceable or breaker_open
+    Then the model is not tried again for it
+    And the try after a two minute cool-down is not retried either
 
   @unit
   Scenario: A model that times out is skipped for two minutes
     Given an organization allowlisted for the PII redaction model
-    When a model call in this process times out or is throttled
+    When a model call in this process times out or is throttled, and so does its retry
     Then for the next two minutes every routed batch goes straight to Presidio without calling the model
     And each such batch logs its usage line and is counted with the reason breaker_open
     And after two minutes one batch tries the model while the others still go to Presidio
@@ -566,7 +581,7 @@ Feature: Redacting personal data out of a span at ingestion
     When a split batch arrives and no slot is freed before its calls would no longer fit the 50 second budget
     Then Presidio answers it and the model is sent nothing
     And its usage line records the outcome busy
-    And the slots it held while waiting are freed, as they are when the split breaker is open
+    And it is retried once with a fresh 50 second budget before it goes to Presidio
 
   @unit
   Scenario: A split span runs up to eight calls at once and its later pieces on the slots it holds

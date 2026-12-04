@@ -26,7 +26,10 @@ import { piiRedactionRequestIdKey } from "../../rules/pii-redaction-spend.rules.
 import { planSpan, type SplitCall } from "../../rules/pii-redaction-split.rules.ts";
 import { DataPrivacyProjectScopeService } from "../data-privacy-project-scope.service.ts";
 import { GoogleDlpRedactionService } from "../google-dlp-redaction.service.ts";
-import type { PiiRedactionModelFallbackReason } from "../pii-analysis-metrics-otel.service.ts";
+import type {
+  PiiRedactionModelFallbackReason,
+  PiiRedactionModelPressure,
+} from "../pii-analysis-metrics-otel.service.ts";
 import { PiiAnalysisService, type PresidioCallsLine } from "../pii-analysis.service.ts";
 import {
   type PiiRedactionModelUsage,
@@ -65,6 +68,7 @@ export function planSpanCalls(texts: readonly string[]): readonly SplitCall[] {
 function observations() {
   return {
     fallbacks: [] as PiiRedactionModelFallbackReason[],
+    pressure: [] as PiiRedactionModelPressure[],
     usage: [] as PiiRedactionModelUsage[],
     priced: [] as PiiRedactionSpendPricedEventData[],
     contexts: [] as ModelCallContext[],
@@ -158,6 +162,7 @@ function analysisOver({
         modelFellBack: (reason) => seen.fallbacks.push(reason),
         modelRepeatsHeld: () => {},
         evaluationFailed: () => {},
+        modelPressure: (kind) => seen.pressure.push(kind),
         modelCleared: () => {},
       },
       log: {
@@ -229,6 +234,7 @@ export function setup({
     contexts: seen.contexts,
     flagReads: () => seen.splitFlagReads,
     fallbacks: seen.fallbacks,
+    pressure: seen.pressure,
     usage: seen.usage,
     warnings: seen.warnings,
     priced: seen.priced,

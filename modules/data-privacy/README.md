@@ -75,17 +75,21 @@ organization.
   be loaded stay on Presidio exactly as today, without reading the flag. The request's own level
   is not enough on its own: both of those send `STRICT` batches too.
 
-- **Time cap.** A model call is aborted after 50 s (`PII_REDACTION_MODEL_TIMEOUT_MS`) and the batch
-  goes to Presidio. Presidio then gets its own 60 s timeout: the two timers are separate, so a
-  batch can wait up to 110 s (50 + 60) before it reaches Google DLP.
+- **Time cap and retry.** A model call is aborted after 50 s (`PII_REDACTION_MODEL_TIMEOUT_MS`).
+  A call that times out, is throttled or refused, or a split span that gets no slots in time, is
+  tried once more with a fresh 50 s before the batch goes to Presidio (ADR-207 decision 15).
+  Presidio then gets its own 60 s timeout, so a batch can wait up to 160 s (50 + 50 + 60) before
+  it reaches Google DLP.
   The abort cancels the invoke request; the function itself may run on until its own timeout.
 - **Usage log.** Each batch routed to the model leaves one `PII redaction model call` log line
   with `organizationId`, `projectId`, `texts`, `characters`, `findings`, `outcome` (`ok`, or the
-  fallback reason) and `durationMs`; an error adds its class name only. It never holds a text, a
+  fallback reason) and `durationMs`, plus `retried` after a retry; an error adds its class name
+  only. It never holds a text, a
   finding's value or an error message. Fallbacks are also counted by `reason` on
   `pii_redaction_model_fallbacks` (`too_long`, `timeout`, `throttled`, `error`, `breaker_open`,
   `busy`, `unplaceable`,
-  and `routing_error` when the flag or the project could not be read). A model call counts on
+  and `routing_error` when the flag or the project could not be read). Slot waits and retries
+  count on `pii_redaction_model_pressure` by `kind` (`slot_wait`, `retry`, `retry_succeeded`). A model call counts on
   `pii_checks` under `method="pii_redaction_model"`, and its duration and outcome go on
   `evaluation_duration_milliseconds` and `evaluation_status_counter` under
   `evaluator_type="pii_redaction_model"`, never under Presidio's `presidio/pii_detection`.

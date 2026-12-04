@@ -29,6 +29,10 @@ import {
 } from "../rules/pii-redaction-split.rules.ts";
 import type { PiiAnalysisMetricsOtelService } from "./pii-analysis-metrics-otel.service.ts";
 import type { PiiRedactionModelBreakersService } from "./pii-redaction-model-breakers.service.ts";
+import type {
+  AttemptVerdict,
+  PiiRedactionModelRetryService,
+} from "./pii-redaction-model-retry.service.ts";
 import type { PiiRedactionModelRoutingService } from "./pii-redaction-model-routing.service.ts";
 import type { PiiRedactionSpendService } from "./pii-redaction-spend.service.ts";
 import type { PiiRedactionSplitCallsService } from "./pii-redaction-split-calls.service.ts";
@@ -53,6 +57,8 @@ export type PiiEvaluationModelUsage = Readonly<{
   calls?: number;
   /** On an error only: the failure's class name. */
   errorName?: string;
+  /** The model was tried once more after a failure (ADR-207 v6); the line is the last try's. */
+  retried?: boolean;
 }>;
 
 /** Where an evaluator check's usage line goes: the module's logger, or a recorder in a test. */
@@ -84,6 +90,7 @@ type EvaluationDependencies = {
   splitCalls: PiiRedactionSplitCallsService;
   routing: PiiRedactionModelRoutingService;
   breakers: PiiRedactionModelBreakersService;
+  retry: PiiRedactionModelRetryService;
   spend: PiiRedactionSpendService;
   metrics: Pick<PiiAnalysisMetricsOtelService, "evaluationFailed">;
   log: EvaluationLogger;
@@ -104,6 +111,7 @@ export class PiiEvaluationModelService {
   private readonly splitCalls: PiiRedactionSplitCallsService;
   private readonly routing: PiiRedactionModelRoutingService;
   private readonly breakers: PiiRedactionModelBreakersService;
+  private readonly retry: PiiRedactionModelRetryService;
   private readonly spend: PiiRedactionSpendService;
   private readonly metrics: Pick<PiiAnalysisMetricsOtelService, "evaluationFailed">;
   private readonly log: EvaluationLogger;
@@ -114,6 +122,7 @@ export class PiiEvaluationModelService {
     this.splitCalls = input.splitCalls;
     this.routing = input.routing;
     this.breakers = input.breakers;
+    this.retry = input.retry;
     this.spend = input.spend;
     this.metrics = input.metrics;
     this.log = input.log;
@@ -184,7 +193,7 @@ export class PiiEvaluationModelService {
     }
   }
 
-  /** One evaluator text in one call, under the single-call breaker. */
+  /** One evaluator text in one call, under the single-call breaker, retried once (ADR-207 v6). */
   async #evaluateSingle({
     input,
     call,
@@ -197,46 +206,30 @@ export class PiiEvaluationModelService {
     const admission = this.breakers.admit("single");
     if (admission === "refused") return this.#evaluationFailed({ call, reason: "breaker_open" });
     const startedAt = performance.now();
-    try {
-      const answer = await this.model.answerText({
-        text: input.text,
-        entities: input.entities,
-        minThreshold: input.minThreshold,
-        projectId: input.projectId,
-        signal: deadline,
-      });
-      const findings = piiModelFindingsOf(answer.findings);
-      const durationMs = elapsedSince(startedAt);
-      this.breakers.settle({ kind: "single", admission, unavailable: false });
-      this.log.info(
-        { ...call, findings: findings.length, outcome: "ok", durationMs },
-        PII_REDACTION_MODEL_USAGE_MESSAGE,
-      );
-      return {
-        kind: "answered",
-        findings,
-        anonymized: piiModelAnonymizedOf({ raw: answer.anonymized, text: input.text, findings }),
-        callDurationsMs: [durationMs],
-      };
-    } catch (error) {
-      // The caller's deadline says nothing about the model: the breaker stays as it was.
-      const callerDeadline = deadline.aborted;
-      const reason = callerDeadline ? "timeout" : failureOutcomeOf(error);
-      if (!callerDeadline) {
-        this.breakers.settle({ kind: "single", admission, unavailable: reason !== "error" });
-      }
-      return this.#evaluationFailed({
-        call,
-        reason,
-        durationMs: elapsedSince(startedAt),
-        errorName: failureName(error),
-      });
+    const { result, retried } = await this.retry.once({
+      kind: "single",
+      admission,
+      attempt: () => singleEvaluation({ model: this.model, input, deadline }),
+      mayRetry: () => !deadline.aborted,
+    });
+    const durationMs = elapsedSince(startedAt);
+    const line = { ...call, ...(retried ? { retried } : {}) };
+    if (result.kind === "failed") {
+      const errorName = failureName(result.error);
+      return this.#evaluationFailed({ call: line, reason: result.reason, durationMs, errorName });
     }
+    const findings = result.findings.length;
+    this.log.info(
+      { ...line, findings, outcome: "ok", durationMs },
+      PII_REDACTION_MODEL_USAGE_MESSAGE,
+    );
+    return result;
   }
 
   /**
    * One evaluator text over 8,000 characters, cut as a span text is (ADR-207), its calls queued
-   * for the process's split slots until the caller's deadline, under the split breaker.
+   * for the process's split slots until the caller's deadline, under the split breaker, and
+   * retried once on a model failure or a full queue (v6).
    */
   async #evaluateSplit({
     input,
@@ -255,6 +248,36 @@ export class PiiEvaluationModelService {
       return this.#evaluationFailed({ call: spanCall, reason: "breaker_open" });
     }
     const startedAt = performance.now();
+    const { result, retried } = await this.retry.once({
+      kind: "split",
+      admission,
+      attempt: () => this.#splitEvaluation({ input, calls, deadline }),
+      mayRetry: () => !deadline.aborted,
+    });
+    const durationMs = elapsedSince(startedAt);
+    const line = { ...spanCall, ...(retried ? { retried } : {}) };
+    if (result.kind === "failed") {
+      const errorName = result.error === undefined ? undefined : failureName(result.error);
+      return this.#evaluationFailed({ call: line, reason: result.reason, durationMs, errorName });
+    }
+    const findings = result.findings.length;
+    this.log.info(
+      { ...line, findings, outcome: "ok", durationMs },
+      PII_REDACTION_MODEL_USAGE_MESSAGE,
+    );
+    return result;
+  }
+
+  /** One try of a split check: its calls queued for slots until the caller's deadline. */
+  async #splitEvaluation({
+    input,
+    calls,
+    deadline,
+  }: {
+    input: PiiEvaluationOnModelInput;
+    calls: readonly SplitCall[];
+    deadline: AbortSignal;
+  }): Promise<EvaluationAttempt> {
     // A sibling's timeout or throttle after the check ended still opens the breaker.
     const late = { settled: false };
     const onUnavailable = () => {
@@ -272,34 +295,16 @@ export class PiiEvaluationModelService {
       deadline,
       onUnavailable,
     });
-    const durationMs = elapsedSince(startedAt);
     late.settled = true;
-    if (outcome.kind === "failed") {
-      // The caller's deadline or a full queue says nothing about the model.
-      if (outcome.reason !== "deadline" && outcome.reason !== "busy") {
-        const unavailable = outcome.reason !== "error";
-        this.breakers.settle({ kind: "split", admission, unavailable });
-      }
-      return this.#evaluationFailed({
-        call: spanCall,
-        reason: outcome.reason === "deadline" ? "timeout" : outcome.reason,
-        durationMs,
-        errorName: outcome.error === undefined ? undefined : failureName(outcome.error),
-      });
-    }
-    this.breakers.settle({ kind: "split", admission, unavailable: false });
+    if (outcome.kind === "failed") return failedSplitEvaluation(outcome);
     // As the single call: an answer without a readable list is never a clean text.
     if (!outcome.answers.every((answer) => isPiiModelFindings(answer.findings))) {
-      return this.#evaluationFailed({ call: spanCall, reason: "error", durationMs });
+      return { kind: "failed", reason: "error", verdict: "refusal" };
     }
     const { findings, anonymized } = splitEvaluationOf({
       text: input.text,
       answers: outcome.answers,
     });
-    this.log.info(
-      { ...spanCall, findings: findings.length, outcome: "ok", durationMs },
-      PII_REDACTION_MODEL_USAGE_MESSAGE,
-    );
     return { kind: "answered", findings, anonymized, callDurationsMs: outcome.callDurationsMs };
   }
 
@@ -310,7 +315,11 @@ export class PiiEvaluationModelService {
     durationMs = 0,
     errorName,
   }: {
-    call: Partial<EvaluationCall> & { projectId: string; calls?: number };
+    call: Partial<EvaluationCall> & {
+      projectId: string;
+      calls?: number;
+      retried?: boolean;
+    };
     reason: PiiEvaluationFailure;
     durationMs?: number;
     errorName?: string | undefined;
@@ -332,4 +341,66 @@ export class PiiEvaluationModelService {
 
 function elapsedSince(startedAt: number): number {
   return Math.round(performance.now() - startedAt);
+}
+
+/** One try of an evaluator check: its findings, or why it failed and what that says of it. */
+type EvaluationAttempt =
+  | Extract<EvaluationAnswer, { kind: "answered" }>
+  | Readonly<{
+      kind: "failed";
+      reason: PiiEvaluationFailure;
+      verdict: AttemptVerdict;
+      error?: unknown;
+    }>;
+
+/** A failed split check's try: the caller's deadline blames nothing, a full queue sent nothing. */
+function failedSplitEvaluation(
+  outcome: Readonly<{
+    reason: "deadline" | "busy" | "timeout" | "throttled" | "error";
+    error?: unknown;
+  }>,
+): EvaluationAttempt {
+  const { reason, error } = outcome;
+  if (reason === "deadline")
+    return { kind: "failed", reason: "timeout", verdict: "unblamed", error };
+  if (reason === "busy") return { kind: "failed", reason, verdict: "untried", error };
+  return { kind: "failed", reason, verdict: reason === "error" ? "refusal" : "unavailable", error };
+}
+
+/** One try of a single-call check; a stop by the caller's deadline blames nothing. */
+async function singleEvaluation({
+  model,
+  input,
+  deadline,
+}: {
+  model: PresidioRedactionService;
+  input: PiiEvaluationOnModelInput;
+  deadline: AbortSignal;
+}): Promise<EvaluationAttempt> {
+  const startedAt = performance.now();
+  try {
+    const answer = await model.answerText({
+      text: input.text,
+      entities: input.entities,
+      minThreshold: input.minThreshold,
+      projectId: input.projectId,
+      signal: deadline,
+    });
+    const findings = piiModelFindingsOf(answer.findings);
+    return {
+      kind: "answered",
+      findings,
+      anonymized: piiModelAnonymizedOf({ raw: answer.anonymized, text: input.text, findings }),
+      callDurationsMs: [elapsedSince(startedAt)],
+    };
+  } catch (error) {
+    if (deadline.aborted) return { kind: "failed", reason: "timeout", verdict: "unblamed", error };
+    const reason = failureOutcomeOf(error);
+    return {
+      kind: "failed",
+      reason,
+      verdict: reason === "error" ? "refusal" : "unavailable",
+      error,
+    };
+  }
 }

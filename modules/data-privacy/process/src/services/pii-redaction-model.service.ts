@@ -17,8 +17,6 @@ import { presidioEntitiesFor } from "../rules/pii-analysis.rules.ts";
 import {
   batchCharactersOf,
   failureName,
-  failureOutcomeOf,
-  MODEL_CALL_RULES,
   narrowedToPending,
   PII_REDACTION_MODEL_SPLIT_FLAG,
   PII_REDACTION_MODEL_USAGE_MESSAGE,
@@ -42,6 +40,7 @@ import {
   PiiEvaluationModelService,
 } from "./pii-evaluation-model.service.ts";
 import { PiiRedactionModelBreakersService } from "./pii-redaction-model-breakers.service.ts";
+import { PiiRedactionModelRetryService } from "./pii-redaction-model-retry.service.ts";
 import { PiiRedactionModelRoutingService } from "./pii-redaction-model-routing.service.ts";
 import { PiiRedactionRepeatsService } from "./pii-redaction-repeats.service.ts";
 import type { PiiRedactionSpendService } from "./pii-redaction-spend.service.ts";
@@ -81,6 +80,8 @@ export type PiiRedactionModelUsage = Readonly<{
   calls?: number;
   /** On an error only: the failure's class name. */
   errorName?: string;
+  /** The model was tried once more after a failure (ADR-207 v6); the line is the last try's. */
+  retried?: boolean;
 }>;
 
 /** One strict-analysis batch, as the redaction pass hands it to Presidio. */
@@ -132,6 +133,8 @@ export class PiiRedactionModelService {
   /** Evaluator and guardrail checks on the same model (ADR-213). */
   private readonly evaluation: PiiEvaluationModelService;
   private readonly model: PresidioRedactionService;
+  /** One more try of a failed model call, under the breakers (ADR-207 v6). */
+  private readonly retry: PiiRedactionModelRetryService;
   /** The model's split calls over the process's split slots (ADR-207). */
   private readonly splitCalls: PiiRedactionSplitCallsService;
   /** Where each project's batches go: the model, priced or not, or Presidio. */
@@ -168,11 +171,16 @@ export class PiiRedactionModelService {
     this.metrics = input.metrics;
     this.log = input.log;
     this.breakers = PiiRedactionModelBreakersService.create({ now: input.now });
+    this.retry = PiiRedactionModelRetryService.create({
+      breakers: this.breakers,
+      metrics: input.metrics,
+    });
     this.evaluation = PiiEvaluationModelService.create({
       model: input.model,
       splitCalls: this.splitCalls,
       routing: this.routing,
       breakers: this.breakers,
+      retry: this.retry,
       spend: input.spend,
       metrics: input.metrics,
       log: input.log,
@@ -300,7 +308,7 @@ export class PiiRedactionModelService {
     return this.#clearSingle({ input, organizationId, priced, projectId, call });
   }
 
-  /** A batch of 8,000 characters or less in one call, as before ADR-207. */
+  /** A batch of 8,000 characters or less in one call, as before ADR-207, retried once (v6). */
   async #clearSingle({
     input,
     organizationId,
@@ -318,52 +326,42 @@ export class PiiRedactionModelService {
     const admission = this.breakers.admit("single");
     if (admission === "refused") {
       this.metrics.modelFellBack("breaker_open", { organizationId });
-      this.log.info(
-        { ...call, findings: 0, outcome: "breaker_open", durationMs: 0 },
-        PII_REDACTION_MODEL_USAGE_MESSAGE,
-      );
+      this.#logUnsent({ ...call, outcome: "breaker_open" });
       return null;
     }
 
     const startedAt = performance.now();
-    try {
-      const { cleared, findings } = await this.model.clearCounting(input);
-      const durationMs = elapsedSince(startedAt);
-      this.breakers.settle({ kind: "single", admission, unavailable: false });
-      this.log.info(
-        { ...call, findings, outcome: "ok", durationMs },
-        PII_REDACTION_MODEL_USAGE_MESSAGE,
-      );
-      await this.spend.record({
-        organizationId,
-        projectId,
-        texts: input.batchTexts ?? input.texts,
-        recordKey: input.recordKey,
-        callDurationsMs: [durationMs],
-        priced,
-      });
-      return cleared;
-    } catch (error) {
-      const outcome = failureOutcomeOf(error);
-      this.breakers.settle({ kind: "single", admission, unavailable: outcome !== "error" });
-      this.metrics.modelFellBack(outcome, { organizationId });
+    const { result, retried } = await this.retry.once({
+      kind: "single",
+      admission,
+      attempt: () => this.model.clearAttempt(input),
+    });
+    const line = { ...call, durationMs: elapsedSince(startedAt), ...(retried ? { retried } : {}) };
+    if (result.kind === "failed") {
+      this.metrics.modelFellBack(result.reason, { organizationId });
+      const errorName = failureName(result.error);
       this.log.warn(
-        {
-          ...call,
-          findings: 0,
-          outcome,
-          durationMs: elapsedSince(startedAt),
-          errorName: failureName(error),
-        },
+        { ...line, findings: 0, outcome: result.reason, errorName },
         PII_REDACTION_MODEL_USAGE_MESSAGE,
       );
       return null;
     }
+    const { cleared, findings } = result;
+    this.log.info({ ...line, findings, outcome: "ok" }, PII_REDACTION_MODEL_USAGE_MESSAGE);
+    await this.spend.record({
+      organizationId,
+      projectId,
+      texts: input.batchTexts ?? input.texts,
+      recordKey: input.recordKey,
+      callDurationsMs: [result.durationMs],
+      priced,
+    });
+    return cleared;
   }
 
   /**
    * A long batch through split calls to the model (ADR-207): its slots waited for and every call
-   * within one 50 s budget, else `busy`; the first failure sends the whole span to Presidio.
+   * within one 50 s budget, tried once more on any failure; then the span goes to Presidio.
    */
   async #clearSplit({
     input,
@@ -381,15 +379,15 @@ export class PiiRedactionModelService {
     call: Omit<PiiRedactionModelUsage, "findings" | "outcome" | "durationMs">;
     calls: readonly SplitCall[];
   }): Promise<(string | null)[] | null> {
+    const spanCall = { ...call, calls: calls.length };
     const fallBack = (
       outcome: Exclude<PiiRedactionModelUsage["outcome"], "ok" | "held">,
-      durationMs = 0,
+      line: Omit<PiiRedactionModelUsage, "findings" | "outcome"> = { ...spanCall, durationMs: 0 },
+      errorName?: string,
     ) => {
       this.metrics.modelFellBack(outcome, { organizationId });
-      this.log.info(
-        { ...call, findings: 0, outcome, durationMs, calls: calls.length },
-        PII_REDACTION_MODEL_USAGE_MESSAGE,
-      );
+      const fields = { ...line, findings: 0, outcome, ...(errorName ? { errorName } : {}) };
+      this.log.warn(fields, PII_REDACTION_MODEL_USAGE_MESSAGE);
       return null;
     };
     const placeable = calls
@@ -397,60 +395,44 @@ export class PiiRedactionModelService {
       .filter((piece) => !piece.whole)
       .every((p) => isPlaceablePiece(pieceTextOf({ texts: input.texts, piece: p })));
     if (!placeable) return fallBack("unplaceable");
-    const startedAt = performance.now();
-    const hold = await this.splitCalls.reserve({ calls });
-    if (hold === "busy") return fallBack("busy", elapsedSince(startedAt));
     const admission = this.breakers.admit("split");
-    if (admission === "refused") {
-      hold.release();
-      return fallBack("breaker_open", elapsedSince(startedAt));
-    }
+    if (admission === "refused") return fallBack("breaker_open");
 
-    // A sibling's timeout or throttle after the span ended still opens the breaker.
-    const late = { settled: false, unavailable: false };
-    const onUnavailable = () => {
-      late.unavailable = true;
-      if (late.settled) this.breakers.open("split");
+    const startedAt = performance.now();
+    const { result, retried } = await this.retry.once({
+      kind: "split",
+      admission,
+      attempt: () =>
+        this.splitCalls.attempt({
+          input,
+          calls,
+          onWait: () => this.metrics.modelPressure("slot_wait"),
+          onLateUnavailable: () => this.breakers.open("split"),
+        }),
+    });
+    const line = {
+      ...spanCall,
+      durationMs: elapsedSince(startedAt),
+      ...(retried ? { retried } : {}),
     };
-    const budgetMs = MODEL_CALL_RULES.split.budgetMs - (performance.now() - startedAt);
-    const outcome = await this.splitCalls.run({ input, calls, hold, budgetMs, onUnavailable });
-    const durationMs = elapsedSince(startedAt);
-    late.settled = true;
-    if (outcome.kind === "failed") {
-      const unavailable = outcome.reason !== "error" || late.unavailable;
-      this.breakers.settle({ kind: "split", admission, unavailable });
-      this.metrics.modelFellBack(outcome.reason, { organizationId });
-      this.log.warn(
-        {
-          ...call,
-          findings: 0,
-          outcome: outcome.reason,
-          durationMs,
-          calls: calls.length,
-          ...(outcome.error === undefined ? {} : { errorName: failureName(outcome.error) }),
-        },
-        PII_REDACTION_MODEL_USAGE_MESSAGE,
-      );
-      return null;
+    if (result.kind === "failed") {
+      const errorName = result.error === undefined ? undefined : failureName(result.error);
+      return fallBack(result.reason, line, errorName);
     }
-    this.breakers.settle({ kind: "split", admission, unavailable: false });
     const cleared = clearSplitSpan({
       texts: input.texts,
-      answers: outcome.answers,
+      answers: result.answers,
       spareNamesAndPlaces: input.spareNamesAndPlaces,
     });
-    if (cleared === "unplaceable") return fallBack("unplaceable", durationMs);
-    const findings = splitFindingsCount({ texts: input.texts, answers: outcome.answers });
-    this.log.info(
-      { ...call, findings, outcome: "ok", durationMs, calls: calls.length },
-      PII_REDACTION_MODEL_USAGE_MESSAGE,
-    );
+    if (cleared === "unplaceable") return fallBack("unplaceable", line);
+    const findings = splitFindingsCount({ texts: input.texts, answers: result.answers });
+    this.log.info({ ...line, findings, outcome: "ok" }, PII_REDACTION_MODEL_USAGE_MESSAGE);
     await this.spend.record({
       organizationId,
       projectId,
       texts: input.batchTexts ?? input.texts,
       recordKey: input.recordKey,
-      callDurationsMs: outcome.callDurationsMs,
+      callDurationsMs: result.callDurationsMs,
       priced,
     });
     return cleared;

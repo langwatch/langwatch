@@ -2,7 +2,7 @@
 
 **Date:** 2026-11-25
 
-**Status:** Accepted (v5: 8 slots, a span waits for slots within its budget)
+**Status:** Accepted (v6: a failed model call is tried once more)
 
 > One line: a Strict span batch of **8,001 to 32,000 characters** is cut by data-privacy into
 > **pieces of about 4,000** that the model answers in **parallel calls, 8 at a time per
@@ -132,6 +132,14 @@ ModelCallRules>` (the time a batch has, and the slots), so a context without its
     sent, and `pii_redaction_model_repeats_held` counts every held text.
     Rejected: a shared Redis cache (cross-process state for a ten-minute saving; masked text
     leaves the process); pricing only what is sent (a retry would bill twice).
+15. **Retry once (v6).** A single call or split span that times out, is throttled, is refused or
+    (split) gets no slots in time is tried once more with a fresh 50 s budget, single and split
+    alike, so a batch takes up to about twice as long before Presidio. Never after `too_long`,
+    `unplaceable` or `breaker_open`, nor after the probe that follows a cool-down. When the
+    failure opened the breaker, the retry is that window's probe, so its answer closes it again.
+    Only the answered attempt is priced; the usage line records `retried`. Evaluator checks
+    (ADR-213) retry the same way while the caller's deadline holds. `pii_redaction_model_pressure`
+    counts `slot_wait`, `retry` and `retry_succeeded`.
 
 ## Constants
 
@@ -249,6 +257,12 @@ ModelCallRules>` (the time a batch has, and the slots), so a context without its
   goes from 250 to 300 in the same release (saas): the account pool is 1,000, langevals reserves
   600 and AWS keeps 100 unreserved. 25 pods at 8 split slots take 200, leaving 100 for single
   calls, the same headroom as v4 (25 x 6 = 150 of 250).
+- v6, 2026-12-04: decision 15, retry once before Presidio (or before an evaluator check fails),
+  accepting up to double latency. No caller cuts a retry short: trace redaction runs in the record
+  span command, whose group-queue job heartbeats with no time cap, so a batch's worst case grows
+  from 110 s (model 50 s, Presidio 60 s) to 160 s before DLP. An evaluator check keeps its
+  caller's deadline (5 min by default, a guardrail's own `deadlineMs`), which ends a retry where
+  it would end the first try.
 
 ## References
 

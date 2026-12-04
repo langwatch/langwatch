@@ -144,8 +144,8 @@ describe("given an evaluator text checked on the PII model", () => {
     });
 
     /** @scenario "A piece answered without a list of findings fails the whole check" */
-    it("fails the check when one piece comes back without a list of findings", async () => {
-      const org = await dataPrivacyOverMemory({ failures: ["unlisted"] });
+    it("fails the check when a piece comes back without a list of findings, retry included", async () => {
+      const org = await dataPrivacyOverMemory({ failures: Array(10).fill("unlisted") });
 
       const answer = await org.app.evaluatePiiOnModel({
         ...CHECK,

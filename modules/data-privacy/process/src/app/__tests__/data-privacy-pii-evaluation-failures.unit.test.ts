@@ -20,29 +20,45 @@ const CHECK = {
 describe("given an evaluator text checked on the PII model", () => {
   describe("when the model does not answer", () => {
     /** @scenario "A model failure ends the check in error and is not billed" */
-    it("answers failed, records nothing and never calls Presidio", async () => {
-      const org = await dataPrivacyOverMemory({ failures: ["refused"] });
+    it("answers failed after one retry, records nothing and never calls Presidio", async () => {
+      const org = await dataPrivacyOverMemory({ failures: ["refused", "refused"] });
 
       const answer = await org.app.evaluatePiiOnModel(CHECK);
 
       expect(answer).toEqual({ kind: "failed", reason: "error" });
-      expect(org.modelCalls()).toHaveLength(1);
+      expect(org.modelCalls()).toHaveLength(2);
       expect(org.presidioCalls()).toEqual([]);
       expect(await org.priced()).toEqual([]);
     });
 
     /** @scenario "A timeout opens the breaker, so the next check fails without a call" */
-    it("fails the next check without a call after the model timed out", async () => {
-      const org = await dataPrivacyOverMemory({ failures: ["aborted"] });
+    it("fails the next check without a call after the model timed out on its retry too", async () => {
+      const org = await dataPrivacyOverMemory({ failures: ["aborted", "aborted"] });
 
       const first = await org.app.evaluatePiiOnModel(CHECK);
       const next = await org.app.evaluatePiiOnModel(CHECK);
 
       expect(first).toEqual({ kind: "failed", reason: "timeout" });
       expect(next).toEqual({ kind: "failed", reason: "breaker_open" });
-      expect(org.modelCalls()).toHaveLength(1);
+      expect(org.modelCalls()).toHaveLength(2);
       expect(org.presidioCalls()).toEqual([]);
     });
+
+    /** @scenario "A model call that fails is tried once more before the check fails" */
+    it.each(["refused", "aborted"] as const)(
+      "answers from the retry after one %s call, priced once and logged as retried",
+      async (failure) => {
+        const org = await dataPrivacyOverMemory({ failures: [failure] });
+
+        const answer = await org.app.evaluatePiiOnModel(CHECK);
+        const next = await org.app.evaluatePiiOnModel(CHECK);
+
+        expect(answer.kind).toBe("answered");
+        expect(next.kind).toBe("answered");
+        expect(org.modelCalls()).toHaveLength(3);
+        expect(await org.priced()).toHaveLength(2);
+      },
+    );
 
     /** @scenario "A check past the caller's deadline fails as a timeout and leaves the breaker alone" */
     it("fails a check past the caller's deadline as a timeout and keeps calling the model", async () => {
@@ -82,8 +98,8 @@ describe("given an evaluator text checked on the PII model", () => {
       },
     );
 
-    it("answers failed when the model sends no list of findings", async () => {
-      const org = await dataPrivacyOverMemory({ failures: ["unlisted"] });
+    it("answers failed when the model sends no list of findings, retry included", async () => {
+      const org = await dataPrivacyOverMemory({ failures: ["unlisted", "unlisted"] });
 
       const answer = await org.app.evaluatePiiOnModel(CHECK);
 

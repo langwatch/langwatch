@@ -3,10 +3,12 @@ import type { PIIRedactionLevel } from "@langwatch/trace-contract";
 
 import { canSplit, type PresidioChannel } from "../channels/presidio.channel.ts";
 import { clearingOfAnswer, presidioEntitiesFor } from "../rules/pii-analysis.rules.ts";
+import { failureOutcomeOf } from "../rules/pii-redaction-model.rules.ts";
 import type {
   PiiAnalysisMethod,
   PiiAnalysisMetricsOtelService,
 } from "./pii-analysis-metrics-otel.service.ts";
+import type { AttemptVerdict } from "./pii-redaction-model-retry.service.ts";
 
 /** One batch for `clear`, as the redaction pass hands it over. */
 type PresidioClearInput = {
@@ -64,6 +66,23 @@ export class PresidioRedactionService {
   /** One anonymized text per input, or null where Presidio left it as it was. */
   async clear(input: PresidioClearInput): Promise<(string | null)[]> {
     return (await this.clearCounting(input)).cleared;
+  }
+
+  /**
+   * One try of a clearing on the model (ADR-207 v6): answered, or why not and what that says of
+   * the model, for the caller to retry once.
+   */
+  async clearAttempt(input: PresidioClearInput): Promise<SingleAttempt> {
+    const startedAt = performance.now();
+    try {
+      const { cleared, findings } = await this.clearCounting(input);
+      const durationMs = Math.round(performance.now() - startedAt);
+      return { kind: "answered", cleared, findings, durationMs };
+    } catch (error) {
+      const reason = failureOutcomeOf(error);
+      const verdict = reason === "error" ? "refusal" : "unavailable";
+      return { kind: "failed", reason, verdict, error };
+    }
   }
 
   /** As `clear`, plus how many findings the service reported across the batch, for a usage log. */
@@ -237,3 +256,18 @@ function findingsIn(rawResponse: unknown): number {
   const results = "results" in rawResponse ? rawResponse.results : undefined;
   return Array.isArray(results) ? results.length : 0;
 }
+
+/** One try of a single call: the clearing, or why it failed and what that says of the model. */
+export type SingleAttempt =
+  | Readonly<{
+      kind: "answered";
+      cleared: (string | null)[];
+      findings: number;
+      durationMs: number;
+    }>
+  | Readonly<{
+      kind: "failed";
+      reason: "timeout" | "throttled" | "error";
+      verdict: AttemptVerdict;
+      error: unknown;
+    }>;

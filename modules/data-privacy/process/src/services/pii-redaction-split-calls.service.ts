@@ -10,6 +10,7 @@ import {
   pieceTextOf,
   type SplitCall,
 } from "../rules/pii-redaction-split.rules.ts";
+import type { AttemptVerdict } from "./pii-redaction-model-retry.service.ts";
 import type { PresidioRedactionService } from "./presidio-redaction.service.ts";
 
 /** How a split span's calls ended: every answer, or the first failure that ends the span. */
@@ -24,6 +25,16 @@ type SpanOutcome =
 type SplitOutcome =
   | SpanOutcome
   | Readonly<{ kind: "failed"; reason: "deadline" | "busy"; error?: unknown }>;
+
+/** One try of a split span: its answers, or why it failed and what that says of the model. */
+type SplitAttempt =
+  | Extract<SpanOutcome, { kind: "answered" }>
+  | Readonly<{
+      kind: "failed";
+      reason: "busy" | "timeout" | "throttled" | "error";
+      verdict: AttemptVerdict;
+      error?: unknown;
+    }>;
 
 /** What a split span's calls send of its batch. */
 type SplitCallsInput = {
@@ -163,7 +174,14 @@ export class PiiRedactionSplitCallsService {
    * that fit its budget, waited for only as long as the wait and the calls still fit. `busy` when
    * they cannot, and nothing was sent.
    */
-  reserve({ calls }: { calls: readonly SplitCall[] }): Promise<SlotHold | "busy"> {
+  reserve({
+    calls,
+    onWait,
+  }: {
+    calls: readonly SplitCall[];
+    /** Told when the span queues for its slots rather than finding them free. */
+    onWait: () => void;
+  }): Promise<SlotHold | "busy"> {
     const needed = fewestFittingSlots({ calls, maxSlots: this.slots.capacity() });
     if (needed < 1) return Promise.resolve("busy");
     const free = this.freeSlots();
@@ -171,7 +189,39 @@ export class PiiRedactionSplitCallsService {
     if (free >= slots) return holdSlots({ limiter: this.slots, slots, waitMs: 0 });
     const waitMs = MODEL_CALL_RULES.split.budgetMs - estimatedSpanMs({ calls, slots });
     if (waitMs <= 0) return Promise.resolve("busy");
+    onWait();
     return holdSlots({ limiter: this.slots, slots, waitMs });
+  }
+
+  /**
+   * One try of a split span (ADR-207 v6): its slots, then its calls within what is left of the
+   * 50 s. A sibling's timeout or throttle after the try ended still reaches `onLateUnavailable`.
+   */
+  async attempt({
+    input,
+    calls,
+    onWait,
+    onLateUnavailable,
+  }: {
+    input: SplitCallsInput;
+    calls: readonly SplitCall[];
+    onWait: () => void;
+    onLateUnavailable: () => void;
+  }): Promise<SplitAttempt> {
+    const startedAt = performance.now();
+    const hold = await this.reserve({ calls, onWait });
+    if (hold === "busy") return { kind: "failed", reason: "busy", verdict: "untried" };
+    const late = { settled: false, unavailable: false };
+    const onUnavailable = () => {
+      late.unavailable = true;
+      if (late.settled) onLateUnavailable();
+    };
+    const budgetMs = MODEL_CALL_RULES.split.budgetMs - (performance.now() - startedAt);
+    const outcome = await this.run({ input, calls, hold, budgetMs, onUnavailable });
+    late.settled = true;
+    if (outcome.kind === "answered") return outcome;
+    const unavailable = outcome.reason !== "error" || late.unavailable;
+    return { ...outcome, verdict: unavailable ? "unavailable" : "refusal" };
   }
 
   /**

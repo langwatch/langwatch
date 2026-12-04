@@ -108,15 +108,24 @@ Feature: The PII evaluator and guardrail run on the LangWatch PII model
     @unit
     Scenario: A model failure ends the check in error and is not billed
       Given a Cloud organization on a paid plan
-      And the model fails the call
+      And the model fails the call and its one retry
       When the PII evaluator checks a text
       Then data-privacy answers that the check failed
       And nothing is recorded and Presidio is not called
 
     @unit
+    Scenario: A model call that fails is tried once more before the check fails
+      Given a Cloud organization on a paid plan
+      And the model fails one call with a timeout, a throttle, a full slot queue or an error
+      When the PII evaluator checks a text
+      Then the model is called once more, with a fresh time cap, while the caller's deadline holds
+      And the check is answered from that retry and billed once
+      And a check stopped by the caller's deadline or met by an open breaker is not retried
+
+    @unit
     Scenario: A timeout opens the breaker, so the next check fails without a call
       Given a Cloud organization on a paid plan
-      And the model timed out on the last check
+      And the model timed out on the last check and on its retry
       When the PII evaluator checks a text
       Then data-privacy answers that the check failed with the breaker open
 

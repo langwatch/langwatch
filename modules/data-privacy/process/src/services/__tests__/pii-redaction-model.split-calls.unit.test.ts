@@ -84,27 +84,30 @@ describe("PiiRedactionModelService, running a split span's calls (ADR-207)", () 
   it("falls back as busy, calling nothing, once its calls could no longer fit the budget", async () => {
     vi.useFakeTimers();
     const { slots, free } = takenSlots();
-    const { clear, presidio, usage, splitModel } = setup({ slots });
+    const { clear, presidio, usage, splitModel, pressure } = setup({ slots });
     presidio.answerWith(presidioAnswer(1));
     const clearing = clear([filler(9_000)]);
-    // 9,400 characters on one slot take about 23.5 s, so the wait ends near 26.5 s.
-    await vi.advanceTimersByTimeAsync(26_000);
+    // 9,400 characters on one slot take about 23.5 s, so each wait ends near 26.5 s.
+    await vi.advanceTimersByTimeAsync(27_000);
+    expect(pressure).toEqual(["slot_wait", "retry", "slot_wait"]);
+    await vi.advanceTimersByTimeAsync(25_000);
     expect(usage).toHaveLength(0);
     await vi.advanceTimersByTimeAsync(1_000);
 
     expect(await clearing).toEqual([PRESIDIO_MASK]);
-    expect(usage.map((line) => line.outcome)).toEqual(["busy"]);
+    expect(usage.map((line) => [line.outcome, line.retried])).toEqual([["busy", true]]);
     expect(splitModel.calls).toHaveLength(0);
     expect(slots.stats()).toEqual({ inFlight: 2, queued: 0 });
     free();
   });
 
   /** @scenario "A long batch that cannot get its split slots within its budget goes to Presidio as busy" */
-  it("frees the slots it waited for when the split breaker is open", async () => {
+  /** @scenario "A batch that is too long, unplaceable or met by an open breaker is not retried" */
+  it("goes to Presidio as breaker_open without taking a slot or retrying", async () => {
     const slots = new ConcurrencyLimiter({ maxConcurrent: 2, maxQueued: 0 });
     const { clear, presidio, splitModel, fallbacks } = setup({
       slots,
-      turns: ["throttle", "answer"],
+      turns: ["throttle", "answer", "throttle", "throttle"],
     });
     presidio.answerWith(presidioAnswer(1));
     await clear([filler(9_000)]);
@@ -209,7 +212,8 @@ describe("PiiRedactionModelService, running a split span's calls (ADR-207)", () 
   /** @scenario "A split span gets 50 seconds for all its calls, then goes to Presidio" */
   it("falls back as timeout 50 seconds after the span's first call, its second wave included", async () => {
     vi.useFakeTimers();
-    const { clear, presidio, presidioCalls, usage, splitModel } = setup({
+    const { clear, presidio, presidioCalls, usage, splitModel, pressure } = setup({
+      slots: new ConcurrencyLimiter({ maxConcurrent: 2, maxQueued: 10 }),
       turns: [{ slowMs: 30_000 }, { slowMs: 30_000 }, "hold", "hold"],
     });
     presidio.answerWith(presidioAnswer(1));
@@ -218,11 +222,32 @@ describe("PiiRedactionModelService, running a split span's calls (ADR-207)", () 
     await vi.advanceTimersByTimeAsync(30_000);
     expect(splitModel.held).toHaveLength(2);
     await vi.advanceTimersByTimeAsync(19_999);
-    expect(presidioCalls()).toHaveLength(0);
+    expect(pressure).toEqual([]);
     await vi.advanceTimersByTimeAsync(1);
+    expect(pressure).toContain("retry");
+    expect(presidioCalls()).toHaveLength(0);
 
+    // The aborted calls hold both slots to 90 s, so the retry cannot get one in time.
+    await vi.advanceTimersByTimeAsync(20_000);
     expect(await clearing).toEqual([PRESIDIO_MASK]);
-    expect(usage.map((line) => line.outcome)).toEqual(["timeout"]);
+    expect(usage.map((line) => [line.outcome, line.retried])).toEqual([["busy", true]]);
+  });
+
+  /** @scenario "A model call that fails is tried once more before the batch goes to Presidio" */
+  it("answers a span from its retry after one call failed, priced once", async () => {
+    const { clear, presidioCalls, usage, priced, pressure, splitModel } = setup({
+      slots: new ConcurrencyLimiter({ maxConcurrent: 2, maxQueued: 10 }),
+      turns: ["fail"],
+    });
+
+    await clear([filler(9_000)]);
+
+    expect(presidioCalls()).toHaveLength(0);
+    expect(usage.map((line) => [line.outcome, line.retried])).toEqual([["ok", true]]);
+    expect(priced).toHaveLength(1);
+    // The failed try's slots are freed a tick after it ends, so the retry queues for one.
+    expect(pressure).toEqual(["retry", "slot_wait", "retry_succeeded"]);
+    expect(splitModel.calls.length).toBeGreaterThan(planSpanCalls([filler(9_000)]).length);
   });
 
   /** @scenario "A split call's timeout or throttle never stops short batches reaching the model" */
