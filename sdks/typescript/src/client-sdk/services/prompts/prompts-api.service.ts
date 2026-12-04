@@ -95,7 +95,7 @@ export class PromptsApiService {
       },
     });
 
-    throw new PromptsApiError(message, operation, error);
+    throw new PromptsApiError(message, operation, error, resolvedStatus);
   }
 
   /**
@@ -439,11 +439,13 @@ export class PromptsApiService {
       throw new PromptsApiError(message, "sync", error);
     }
 
-    if (response?.error) {
-      const err: unknown = response.error;
-      const status = response.response?.status ?? extractStatusFromResponse(err);
+    // A body-less refusal leaves `error` empty; the status alone still says it failed.
+    const failedStatus = (response?.response?.status ?? 0) >= 400;
+    if (response?.error || failedStatus) {
+      const err: unknown = response?.error;
+      const status = response?.response?.status ?? extractStatusFromResponse(err);
       const message = formatApiErrorMessage({ error: err, options: { status } });
-      throw new PromptsApiError(`Failed to sync prompt: ${message}`, "sync", err);
+      throw new PromptsApiError(`Failed to sync prompt: ${message}`, "sync", err, status);
     }
 
     // Validate the shape at the boundary so a malformed 2xx payload

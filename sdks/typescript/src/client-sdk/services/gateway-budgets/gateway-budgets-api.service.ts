@@ -149,6 +149,8 @@ export class GatewayBudgetsApiError extends Error {
     message: string,
     public readonly operation: string,
     public readonly originalError?: unknown,
+    /** The HTTP status the platform answered with; a body-less refusal is read by it. */
+    public readonly status?: number,
   ) {
     super(message);
     this.name = "GatewayBudgetsApiError";
@@ -194,11 +196,13 @@ export class GatewayBudgetsApiService {
       headers: mergeHeaders(this.headers(), init?.headers),
     });
     if (!response.ok) {
+      // One read: a body consumed by a failed `json()` cannot be read again.
+      const rawBody = await response.text();
       let parsedBody: unknown;
       try {
-        parsedBody = await response.json();
+        parsedBody = JSON.parse(rawBody);
       } catch {
-        parsedBody = await response.text();
+        parsedBody = rawBody;
       }
       const message = formatApiErrorForOperation({
         operation,
@@ -211,7 +215,7 @@ export class GatewayBudgetsApiService {
         status: response.status,
         message,
       });
-      throw new GatewayBudgetsApiError(message, operation, parsedBody);
+      throw new GatewayBudgetsApiError(message, operation, parsedBody, response.status);
     }
     init?.onResponse?.(response);
     return (await response.json()) as T;

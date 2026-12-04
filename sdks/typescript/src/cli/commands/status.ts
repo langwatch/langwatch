@@ -413,6 +413,13 @@ function printFetchFailure({
     console.log(
       chalk.gray(`    Or add to .env: ${chalk.cyan("LANGWATCH_PROJECT_ID=<your-project-id>")}`),
     );
+  } else if (allUnauthorized && statuses.includes(403)) {
+    // A 403 means the key authenticated but lacks access, so a re-login would not help.
+    console.log(
+      chalk.gray(
+        `    Your key works but lacks access to this project's resources. Ask a project admin for access, or check which project the key belongs to.`,
+      ),
+    );
   } else if (allUnauthorized) {
     console.log(
       chalk.gray(
@@ -645,7 +652,8 @@ export const statusCommand = async (options?: RawOutputFlags): Promise<void> => 
         const status =
           (result as { status?: number; response?: { status?: number } }).status ??
           (result as { response?: { status?: number } }).response?.status;
-        if (error) {
+        // openapi-fetch leaves `error` undefined for a non-2xx with no body (e.g. a 403).
+        if (error || (status !== undefined && status >= 400)) {
           results[key] = {
             count: 0,
             error: formatApiErrorMessage({ error, options: { status } }),

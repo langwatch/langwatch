@@ -723,9 +723,9 @@ async function resolveSessionCredential(
 }
 
 /**
- * The liveness probe failed. A refusal (401 or 403) drops both cached keys so the retained config
- * can no longer authenticate; offline, the last-known key answers and the clock is left alone so
- * the next reachable command revalidates.
+ * The liveness probe failed. Only a 401 (session gone) drops the cached keys. A 403 is missing
+ * access, never a lapsed sign-in (tasks#1132): as offline, the last-known key answers so the
+ * command's own refusal names what is missing, and the clock stays so the next command probes.
  */
 function sessionProbeFailed({
   cfg,
@@ -738,7 +738,7 @@ function sessionProbeFailed({
   cached: string | undefined;
   loginKey: string | undefined;
 }): SessionCredential | undefined {
-  if (err instanceof SessionApiError && (err.status === 401 || err.status === 403)) {
+  if (err instanceof SessionApiError && err.status === 401) {
     delete cfg.personal_project;
     delete cfg.cli_api_key;
     delete cfg.cli_api_key_scope;

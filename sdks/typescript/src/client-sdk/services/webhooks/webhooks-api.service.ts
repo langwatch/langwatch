@@ -188,6 +188,8 @@ export class WebhooksApiError extends Error {
     message: string,
     public readonly operation: string,
     public readonly originalError?: unknown,
+    /** The HTTP status the platform answered with; a body-less refusal is read by it. */
+    public readonly status?: number,
   ) {
     super(message);
     this.name = "WebhooksApiError";
@@ -227,11 +229,13 @@ export class WebhooksApiService {
       ),
     });
     if (!response.ok) {
+      // One read: a body consumed by a failed `json()` cannot be read again.
+      const rawBody = await response.text();
       let parsedBody: unknown;
       try {
-        parsedBody = await response.json();
+        parsedBody = JSON.parse(rawBody);
       } catch {
-        parsedBody = await response.text();
+        parsedBody = rawBody;
       }
       const message = formatApiErrorForOperation({
         operation,
@@ -244,7 +248,7 @@ export class WebhooksApiService {
         status: response.status,
         message,
       });
-      throw new WebhooksApiError(message, operation, parsedBody);
+      throw new WebhooksApiError(message, operation, parsedBody, response.status);
     }
     init?.onResponse?.(response);
     return (await response.json()) as T;

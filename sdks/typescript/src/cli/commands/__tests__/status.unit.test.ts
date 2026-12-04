@@ -241,6 +241,40 @@ describe("statusCommand", () => {
     });
   });
 
+  describe("when every resource fetch fails with 403", () => {
+    beforeEach(() => {
+      mockGET.mockResolvedValue({
+        data: undefined,
+        error: undefined,
+        response: { ok: false, status: 403 } as Response,
+      });
+      mockPOST.mockResolvedValue({
+        data: undefined,
+        error: undefined,
+        response: { ok: false, status: 403 } as Response,
+      });
+      global.fetch = vi.fn().mockResolvedValue({
+        ok: false,
+        status: 403,
+        statusText: "Forbidden",
+        json: async () => ({}),
+      }) as unknown as typeof fetch;
+    });
+
+    /** @scenario "langwatch status reads refusals as missing access, not an expired login" */
+    it("says the key works but lacks access, and never tells the person to log in again", async () => {
+      await expect(statusCommand()).rejects.toThrow(ProcessExitError);
+
+      const combined = [
+        ...consoleLogSpy.mock.calls.flat(),
+        ...consoleErrorSpy.mock.calls.flat(),
+      ].join("\n");
+
+      expect(combined).toContain("lacks access to this project's resources");
+      expect(combined).not.toContain("langwatch login");
+    });
+  });
+
   describe("when every resource fetch fails with a non-auth status", () => {
     beforeEach(() => {
       mockGET.mockResolvedValue({
@@ -416,6 +450,7 @@ describe("statusCommand", () => {
             status: 403,
             statusText: "Forbidden",
             json: async () => ({ error: "Forbidden" }),
+            text: async () => JSON.stringify({ error: "Forbidden" }),
           };
         }
         return baseFetch(input as Parameters<typeof fetch>[0]);
@@ -494,6 +529,7 @@ describe("statusCommand", () => {
             status: 403,
             statusText: "Forbidden",
             json: async () => ({ error: "Forbidden" }),
+            text: async () => JSON.stringify({ error: "Forbidden" }),
           };
         }
         return baseFetch(input as Parameters<typeof fetch>[0]);

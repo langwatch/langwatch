@@ -70,6 +70,15 @@ Feature: /me credentials just work - CLI credential resolution after device logi
     And the cached personal project key is deleted from ~/.langwatch/config.json
     # so a copied config is now inert
 
+  # The CLI runs for a signed-in person, so a 403 is missing access, never a lapsed sign-in (tasks#1132).
+  @bdd @cli-onboarding @credentials @revocation @unit
+  Scenario: a revalidation refused with 403 keeps the login and the last-known key
+    Given a device login whose cached key's validation is past the window
+    When the session-authenticated revalidation is refused with 403
+    Then the login key, its scope and the personal project stay in ~/.langwatch/config.json
+    And the last-known key is used for this command, so its own refusal reports the missing access
+    And the validation clock is NOT advanced, so the next command revalidates again
+
   @bdd @cli-onboarding @credentials @revocation @unit
   Scenario: a transient/offline revalidation keeps the last-known key without extending trust
     Given a stale cached key and an unreachable control plane

@@ -95,6 +95,8 @@ export class ApiKeysApiError extends Error {
     message: string,
     public readonly operation: string,
     public readonly originalError?: unknown,
+    /** The HTTP status the platform answered with; a body-less refusal is read by it. */
+    public readonly status?: number,
   ) {
     super(message);
     this.name = "ApiKeysApiError";
@@ -124,11 +126,13 @@ export class ApiKeysApiService {
       headers: mergeHeaders(this.headers(), init?.headers),
     });
     if (!response.ok) {
+      // One read: a body consumed by a failed `json()` cannot be read again.
+      const rawBody = await response.text();
       let parsedBody: unknown;
       try {
-        parsedBody = await response.json();
+        parsedBody = JSON.parse(rawBody);
       } catch {
-        parsedBody = await response.text();
+        parsedBody = rawBody;
       }
       const message = formatApiErrorForOperation({
         operation,
@@ -141,7 +145,7 @@ export class ApiKeysApiService {
         status: response.status,
         message,
       });
-      throw new ApiKeysApiError(message, operation, parsedBody);
+      throw new ApiKeysApiError(message, operation, parsedBody, response.status);
     }
     return (await response.json()) as T;
   }

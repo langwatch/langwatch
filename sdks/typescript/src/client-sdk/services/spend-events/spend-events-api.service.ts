@@ -271,6 +271,8 @@ export class SpendEventsApiError extends Error {
     message: string,
     public readonly operation: string,
     public readonly originalError?: unknown,
+    /** The HTTP status the platform answered with; a body-less refusal is read by it. */
+    public readonly status?: number,
   ) {
     super(message);
     this.name = "SpendEventsApiError";
@@ -305,11 +307,13 @@ export class SpendEventsApiService {
       ),
     });
     if (!response.ok) {
+      // One read: a body consumed by a failed `json()` cannot be read again.
+      const rawBody = await response.text();
       let parsedBody: unknown;
       try {
-        parsedBody = await response.json();
+        parsedBody = JSON.parse(rawBody);
       } catch {
-        parsedBody = await response.text();
+        parsedBody = rawBody;
       }
       const message = formatApiErrorForOperation({
         operation,
@@ -322,7 +326,7 @@ export class SpendEventsApiService {
         status: response.status,
         message,
       });
-      throw new SpendEventsApiError(message, operation, parsedBody);
+      throw new SpendEventsApiError(message, operation, parsedBody, response.status);
     }
     return (await response.json()) as T;
   }

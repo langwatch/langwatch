@@ -13,6 +13,8 @@ export type ManagementErrorFactory = (params: {
   message: string;
   operation: string;
   body: unknown;
+  /** The HTTP status, so a body-less refusal is still read by it. */
+  status: number;
 }) => Error;
 
 /**
@@ -126,7 +128,7 @@ export const createManagementRequest = ({
         status: response.status,
         message,
       });
-      throw errorFactory({ message, operation, body: parsedBody });
+      throw errorFactory({ message, operation, body: parsedBody, status: response.status });
     }
 
     // A 204 carries no body, and `json()` on an empty one throws a bare
