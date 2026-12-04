@@ -295,7 +295,8 @@ function RowList({ label, children }: { label: string; children: ReactNode }) {
 
 /**
  * The "+" opens the library's create dialog with the product fixed; made, the board opens
- * unsaved. In LLM Ops inside the store project it opens in that project, so this sidebar lists it.
+ * unsaved. In LLM Ops inside the store project, or in the personal project in view, it opens at
+ * that project's address: a personal project is in view only while the address names it.
  */
 function ProductNewDashboard({
   product,
@@ -314,8 +315,8 @@ function ProductNewDashboard({
   const { organizationName } = useBoardReader();
   if (!store.storeProject) return null;
   const inView = host.project();
-  const projectDraft =
-    product === "llm-ops" && inView?.id === store.storeProject.id ? inView : void 0;
+  const isOwnAddress = product === "llm-ops" || !!inView?.isPersonal;
+  const projectDraft = isOwnAddress && inView?.id === store.storeProject.id ? inView : void 0;
   const create: typeof creating.createBoard = projectDraft
     ? (choices) => {
         startDraft({ projectId: projectDraft.id, projectSlug: projectDraft.slug, ...choices });
