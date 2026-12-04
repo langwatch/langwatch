@@ -8,14 +8,18 @@ import {
   LangWatchQLUnavailableError,
 } from "@langwatch/analytics-contract";
 import type { TenantRoute } from "@langwatch/clickhouse-client";
-import { HandledError } from "@langwatch/handled-error";
-import { describe, expect, it } from "vitest";
+import { PrivateDataplaneUnavailableError } from "@langwatch/process-stores";
+import { describe, expect, it, vi } from "vitest";
 
 import {
   createLangWatchQLService,
   EVERY_CATALOGUE_PERMISSION,
   RecordingLangWatchQLExecutor,
 } from "../../app/__tests__/analytics.fixture.ts";
+import {
+  keyMapCheckingExecutor,
+  keyMapIncompleteRaised,
+} from "../../repositories/clickhouse/__tests__/lwql-key-map-refusal.fixture.ts";
 import type { LangWatchQLTarget } from "../../repositories/clickhouse/clickhouse.langwatch-ql-executor.repository.ts";
 import { RoutedLangWatchQLExecutorRepository } from "../../repositories/clickhouse/clickhouse.langwatch-ql-routed-executor.repository.ts";
 import {
@@ -23,6 +27,7 @@ import {
   type LangWatchQLAccessModelAnswer,
   type LangWatchQLAccessModelAnswerRepository,
 } from "../../repositories/langwatch-ql-access-model-answer.repository.ts";
+import type { LangWatchQLExecutorRepository } from "../../repositories/langwatch-ql-executor.repository.ts";
 import type { LwqlKeyMapConflictRepository } from "../../repositories/langwatch-ql-key-map-conflict.repository.ts";
 import type { LangWatchQLPlacementRepository } from "../../repositories/langwatch-ql-placement.repository.ts";
 import { MemoryLangWatchQLAccessModelAnswerRepository } from "../../repositories/memory/memory.langwatch-ql-access-model-answer.repository.ts";
@@ -35,6 +40,14 @@ import type { LwqlAccessModelOwner } from "../../rules/langwatch-ql-config-store
 import type { LwqlKeyMapModeResult } from "../../rules/lwql-private-key-map-mode.rules.ts";
 import { privateReaderOf } from "../../rules/lwql-private-reader.rules.ts";
 import { LangWatchQLPlacementGateService } from "../langwatch-ql-placement-gate.service.ts";
+
+const { queryMock } = vi.hoisted(() => ({ queryMock: vi.fn() }));
+
+/** The ClickHouse client double the shipped executor sends through: `queryMock` answers. */
+vi.mock("@clickhouse/client", async (importOriginal) => ({
+  ...(await importOriginal<Record<string, unknown>>()),
+  createClient: () => ({ query: queryMock, close: async () => undefined }),
+}));
 
 const TEST_READER = ({ organizationId }: { organizationId: string }) =>
   privateReaderOf({ keyPepper: "test-pepper", organizationId });
@@ -73,25 +86,13 @@ const UNDECIDED_RIGHT_NOW_MESSAGE =
   "LangWatchQL could not check where this organisation's data is right now. Try again shortly.";
 
 /** The router's refusal for an organisation recorded private whose route variable is unset. */
-class RouteVariableMissingError extends HandledError {
-  constructor() {
-    super(
-      "private_dataplane_unavailable",
-      "This organization keeps its data on its own ClickHouse, which this deployment cannot reach",
-      { httpStatus: 503, fault: "platform", retryable: false },
-    );
-  }
-}
-
-/** The pushed executor's refusal for a key map that does not cover the run. */
-class KeyMapIncompleteExecutor extends RecordingLangWatchQLExecutor {
-  override execute(request: Parameters<RecordingLangWatchQLExecutor["execute"]>[0]) {
-    this.calls.push(request);
-    return Promise.reject(
-      new LangWatchQLUnavailableError({ message: KEY_MAP_INCOMPLETE_MESSAGE, retryable: true }),
-    );
-  }
-}
+const routeVariableMissing = () =>
+  new PrivateDataplaneUnavailableError({
+    organizationId: "org-routed",
+    kind: "clickhouse",
+    variable: "CLICKHOUSE_URL__org-routed",
+    problem: "missing",
+  });
 
 /** A refusal's code, or `answered`. */
 function codeOf(run: Promise<unknown>): Promise<string> {
@@ -183,7 +184,7 @@ function serviceOver({
   }),
   conflicts = MemoryLwqlKeyMapConflictRepository.create(),
   mode = POSTGRES,
-  executor = new RecordingLangWatchQLExecutor(),
+  sendTo,
 }: {
   owner?: () => Promise<LwqlAccessModelOwner>;
   configured?: boolean;
@@ -195,12 +196,14 @@ function serviceOver({
   placement?: Pick<LangWatchQLPlacementRepository, "placementOf">;
   conflicts?: Pick<LwqlKeyMapConflictRepository, "findMarkedOrganizationIds">;
   mode?: LwqlKeyMapModeResult;
-  executor?: RecordingLangWatchQLExecutor;
+  /** The executor an admitted run goes to, in place of the recording one. */
+  sendTo?: LangWatchQLExecutorRepository;
 } = {}) {
+  const executor = new RecordingLangWatchQLExecutor();
   let probes = 0;
   let privateProbes = 0;
   const service = createLangWatchQLService({
-    executor,
+    executor: sendTo ?? executor,
     database: "analytics",
     placement: LangWatchQLPlacementGateService.create({
       placement,
@@ -348,7 +351,7 @@ describe("LangWatchQLPlacementGateService", () => {
     /** @scenario "A gate read that fails for a lasting reason is not refused as passing" */
     it("marks a missing route variable not retryable", async () => {
       const { refusal } = serviceOver({
-        privateAnswer: () => Promise.reject(new RouteVariableMissingError()),
+        privateAnswer: () => Promise.reject(routeVariableMissing()),
       });
 
       expect(await refusal(ROUTED)).toMatchObject({ code: "lwql_unavailable", retryable: false });
@@ -565,19 +568,26 @@ describe("LangWatchQLPlacementGateService", () => {
 
     /** @scenario "A conflict the push has not marked yet reads as passing until it is marked" */
     it("when a conflict is unmarked, then it reads as passing until a push marks it", async () => {
+      queryMock.mockReset();
+      queryMock.mockRejectedValue(keyMapIncompleteRaised());
       const conflicts = MemoryLwqlKeyMapConflictRepository.create();
       const { refusal } = serviceOver({
         conflicts,
         mode: PUSHED,
-        executor: new KeyMapIncompleteExecutor(),
+        sendTo: keyMapCheckingExecutor(),
       });
 
-      expect(await refusal(ROUTED)).toMatchObject({ retryable: true });
+      expect(await refusal(ROUTED)).toMatchObject({
+        code: "lwql_unavailable",
+        message: KEY_MAP_INCOMPLETE_MESSAGE,
+        retryable: true,
+      });
       await conflicts.mark({ organizationId: ROUTED.id });
       expect(await refusal(ROUTED)).toMatchObject({
         message: KEY_MAP_CONFLICT_MESSAGE,
         retryable: false,
       });
+      expect(queryMock).toHaveBeenCalledTimes(1);
     });
 
     it("when only another organisation is marked, then the run answers", async () => {
