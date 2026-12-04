@@ -124,7 +124,6 @@ Reusable framework decisions live with their packages:
 | [209](./209-suspend-an-abusive-account-in-one-step.md)                                | Suspend an abusive account in one step, through each owner's API, and undo it                                              | Accepted                  |
 | [210](./210-credentials-record-their-lineage-and-stop-with-their-person.md)           | Credentials record their lineage and stop with the person they descend from                                                | Accepted                  |
 | [212](./212-one-cli-login-reaches-every-organization.md)                              | One CLI login reaches every organization, one key per organization following its owner                                     | Accepted                  |
-| [213](./213-the-pii-evaluator-runs-on-the-pii-redaction-model.md)                     | The PII evaluator and guardrail run only on the PII model, for paid organizations                                          | Accepted                  |
 
 Package-local decisions are indexed beside their owners. The framework
 records are the [Eventing ADR index](../../../packages/eventing/adrs/README.md)

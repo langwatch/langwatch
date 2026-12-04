@@ -117,44 +117,6 @@ describe("EvaluatorTypePicker", () => {
     });
   });
 
-  describe("given an organization without a paid plan", () => {
-    const availability = {
-      "presidio/pii_detection": {
-        unavailable: {
-          reason: "PII detection runs on the LangWatch PII model, which needs a paid plan.",
-          howToEnable: "Upgrade your plan to use it.",
-          upgrade: true,
-        },
-      },
-    };
-
-    /** @scenario "The evaluator drawer tells a free organization that PII detection needs a paid plan" */
-    it("disables PII detection, says it needs a paid plan and links to the plans", async () => {
-      const onUpgradePlan = vi.fn();
-      const onSelect = vi.fn();
-      const user = userEvent.setup();
-      renderWithDesignSystem(
-        <EvaluatorTypePicker
-          category="safety"
-          availability={availability}
-          onSelect={onSelect}
-          onUpgradePlan={onUpgradePlan}
-        />,
-      );
-
-      const card = await screen.findByTestId("evaluator-type-presidio-pii_detection");
-      expect(card).toHaveAttribute("data-disabled", "true");
-      expect(
-        screen.getByTestId("evaluator-type-presidio-pii_detection-unavailable"),
-      ).toHaveTextContent("needs a paid plan");
-
-      await user.click(screen.getByTestId("evaluator-type-presidio-pii_detection-cta"));
-
-      expect(onUpgradePlan).toHaveBeenCalled();
-      expect(onSelect).not.toHaveBeenCalled();
-    });
-  });
-
   describe("given the project has azure_safety configured with valid keys", () => {
     /** @scenario Configuring Azure Safety enables all three Azure evaluators */
     it("leaves all three Azure evaluator cards enabled", async () => {
