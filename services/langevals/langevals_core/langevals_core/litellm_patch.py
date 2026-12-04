@@ -619,6 +619,56 @@ def refuse_request_endpoint_without_key(kwargs: dict, env: dict) -> None:
     )
 
 
+class VertexServiceAccountKeyRequiredError(ValueError):
+    """Vertex AI credentials that are not the service account key the provider documents."""
+
+    def __init__(self):
+        super().__init__(
+            "Vertex AI credentials must be a Google Cloud service account key in JSON"
+            ' ("type": "service_account")'
+        )
+
+
+# The token endpoints a Google Cloud service account key names.
+GOOGLE_TOKEN_URIS = frozenset(
+    {"https://oauth2.googleapis.com/token", "https://accounts.google.com/o/oauth2/token"}
+)
+
+
+def is_service_account_key(credentials) -> bool:
+    """A service account key, as JSON or already parsed, and not an OAuth client file."""
+    try:
+        key = json.loads(credentials) if isinstance(credentials, str) else credentials
+    except ValueError:
+        return False
+    if not isinstance(key, dict):
+        return False
+    token_uri = key.get("token_uri")
+    names_google_token_endpoint = "token_uri" not in key or (
+        isinstance(token_uri, str) and token_uri in GOOGLE_TOKEN_URIS
+    )
+    return (
+        key.get("type") == "service_account"
+        and names_google_token_endpoint
+        and "installed" not in key
+        and "web" not in key
+    )
+
+
+# litellm reads its Vertex credentials under either name.
+VERTEX_CREDENTIAL_ARGUMENTS = ("vertex_credentials", "vertex_ai_credentials")
+
+
+def refuse_vertex_credentials_other_than_a_service_account_key(kwargs: dict) -> None:
+    """An absent or empty credential is not checked here."""
+    for argument in VERTEX_CREDENTIAL_ARGUMENTS:
+        credentials = kwargs.get(argument)
+        if credentials is None or (isinstance(credentials, str) and not credentials.strip()):
+            continue
+        if not is_service_account_key(credentials):
+            raise VertexServiceAccountKeyRequiredError()
+
+
 # litellm falls back to server variables named like these (OPENAI_BASE_URL,
 # AZURE_API_BASE, AWS_BEDROCK_RUNTIME_ENDPOINT, ...) when a call names no endpoint.
 _SERVER_ENDPOINT_SUFFIXES = ("_API_BASE", "_BASE_URL", "_ENDPOINT")
@@ -733,6 +783,7 @@ def _patch_litellm_params(kwargs) -> tuple[dict, Fence]:
     if "extra_headers" in kwargs and isinstance(kwargs["extra_headers"], str):
         kwargs["extra_headers"] = json.loads(kwargs["extra_headers"])
     refuse_request_endpoint_without_key(kwargs, request_env)
+    refuse_vertex_credentials_other_than_a_service_account_key(kwargs)
     # Before the azure rewrite below, which moves api_base into a client object.
     fence = egress_fence(kwargs, request_env)
 
@@ -819,6 +870,7 @@ def _patch_litellm_embedding_params(kwargs) -> tuple[dict, Fence]:
     if "extra_headers" in kwargs and isinstance(kwargs["extra_headers"], str):
         kwargs["extra_headers"] = json.loads(kwargs["extra_headers"])
     refuse_request_endpoint_without_key(kwargs, request_env)
+    refuse_vertex_credentials_other_than_a_service_account_key(kwargs)
 
     return kwargs, egress_fence(kwargs, request_env)
 
