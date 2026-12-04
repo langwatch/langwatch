@@ -28,6 +28,8 @@ export const STAFF_ACCESS_REQUEST_TTL_MS = 2 * 60 * 60 * 1000;
 export const STAFF_ACCESS_SESSION_TTL_MS = 60 * 60 * 1000;
 export const STAFF_ACCESS_REQUESTER_TTL_MS = 90 * 24 * 60 * 60 * 1000;
 export const STAFF_ACCESS_CHALLENGE_TTL_MS = 5 * 60 * 1000;
+/** How long a revoked agent stays listed on the agents page with its Revoked badge. */
+export const STAFF_ACCESS_REVOKED_REQUESTER_LISTED_MS = 7 * 24 * 60 * 60 * 1000;
 export const STAFF_ACCESS_REQUESTS_PER_HOUR = 5;
 export const STAFF_ACCESS_RATE_WINDOW_MS = 60 * 60 * 1000;
 /** How far back the console lists sessions. */
@@ -274,6 +276,19 @@ export function isoText(at: Instant): string {
 /** Whether `moment` is at or before `at`. */
 export function hasPassed({ moment, at }: { moment: Instant; at: Instant }): boolean {
   return Temporal.Instant.compare(moment, at) <= 0;
+}
+
+/** Whether a requester is still listed: live, or revoked no more than seven days before `at`. */
+export function isRequesterListed({
+  revokedAt,
+  at,
+}: {
+  revokedAt: Instant | null;
+  at: Instant;
+}): boolean {
+  if (revokedAt === null) return true;
+  const hiddenFrom = later({ at: revokedAt, ms: STAFF_ACCESS_REVOKED_REQUESTER_LISTED_MS });
+  return Temporal.Instant.compare(at, hiddenFrom) <= 0;
 }
 
 /** `at` moved forward by `ms` milliseconds. */
