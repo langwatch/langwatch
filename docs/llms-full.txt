@@ -14892,10 +14892,9 @@ Write `maxRequestBodyBytes` as an integer literal. The chart renders it with `%d
 
 The gateway verifies a JWT against `LW_GATEWAY_JWT_SECRET` first, then against `LW_GATEWAY_JWT_SECRET_PREVIOUS` when that variable is set. The control plane signs with the `LW_GATEWAY_JWT_SECRET` key of the same Secret, and a JWT lives 15 minutes.
 
-1. In one Secret update (`kubectl apply` or `kubectl patch`), add a key `LW_GATEWAY_JWT_SECRET_PREVIOUS` holding the current `LW_GATEWAY_JWT_SECRET` value and set `LW_GATEWAY_JWT_SECRET` to the new value.
-2. Set `gateway.secrets.jwtSecretPreviousKey: LW_GATEWAY_JWT_SECRET_PREVIOUS` and run `helm upgrade`. The gateway pods restart with both values. Wait for `kubectl -n langwatch rollout status deploy/langwatch-gateway`.
-3. Run `kubectl -n langwatch rollout restart deploy/langwatch-app`. New JWTs are signed with the new value; JWTs signed before the restart still verify against the previous value.
-4. After 15 minutes, clear `jwtSecretPreviousKey`, run `helm upgrade` and wait for the gateway rollout. Then delete the `LW_GATEWAY_JWT_SECRET_PREVIOUS` key from the Secret. The pods reference that key without `optional: true`, so a pod that starts after the key is gone but before the upgrade fails to start.
+1. Add a key `LW_GATEWAY_JWT_SECRET_PREVIOUS` holding the new value to the Secret, set `gateway.secrets.jwtSecretPreviousKey: LW_GATEWAY_JWT_SECRET_PREVIOUS` and run `helm upgrade`. Wait for `kubectl -n langwatch rollout status deploy/langwatch-gateway`. Every gateway pod now accepts the old and the new value.
+2. Swap the two values in one Secret update (`kubectl apply` or `kubectl patch` with both keys): `LW_GATEWAY_JWT_SECRET` gets the new value and `LW_GATEWAY_JWT_SECRET_PREVIOUS` the old one. Restart the gateway and wait for its rollout, then run `kubectl -n langwatch rollout restart deploy/langwatch-app` and wait for `kubectl -n langwatch rollout status deploy/langwatch-app`. New JWTs are signed with the new value; JWTs signed before still verify against the previous value.
+3. Wait 15 minutes after the app rollout finishes. Then clear `jwtSecretPreviousKey`, run `helm upgrade` and wait for the gateway rollout. Then delete the `LW_GATEWAY_JWT_SECRET_PREVIOUS` key from the Secret. The pods reference that key without `optional: true`, so a pod that starts after the key is gone but before the upgrade fails to start.
 
 ## Rotate the internal secret without downtime
 
