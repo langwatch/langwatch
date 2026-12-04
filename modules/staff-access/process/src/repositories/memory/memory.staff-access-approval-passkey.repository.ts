@@ -15,6 +15,11 @@ export class MemoryStaffAccessApprovalPasskeyRepository implements StaffAccessAp
     return row ? [row] : [];
   }
 
+  /** Read in the same tick as a claim, as the Postgres row lock does. */
+  isMarked({ userId, credentialId }: { userId: string; credentialId: string }): boolean {
+    return this.#rows.get(userId)?.credentialId === credentialId;
+  }
+
   async put(row: StaffAccessApprovalPasskeyRow): Promise<void> {
     this.#rows.set(row.userId, row);
   }

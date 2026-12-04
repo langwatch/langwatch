@@ -345,6 +345,15 @@ Feature: Ops agent access approval
     And the request is still pending
 
   @integration
+  Scenario: An approval claim waits for a passkey re-mark that is being written
+    Given a pending request from Olivia's agent on ACME
+    And Olivia marked her first passkey for approvals
+    And a re-mark of her second passkey is being written and not yet committed
+    When the approval claim for her first passkey runs
+    Then the claim waits for the re-mark and is refused
+    And the request is still pending
+
+  @integration
   Scenario: A marked passkey under a day old cannot approve and says when it can
     Given Olivia registered a passkey 2 hours ago, before the request was made
     And she marked it for approvals

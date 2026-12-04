@@ -139,7 +139,8 @@ export class PrismaStaffAccessRequestRepository
         AND EXISTS (
           SELECT 1 FROM "StaffAccessApprovalPasskey" AS marked
           WHERE marked."userId" = "StaffAccessRequest"."ownerUserId"
-            AND marked."credentialId" = ${input.credentialId})`;
+            AND marked."credentialId" = ${input.credentialId}
+          FOR SHARE OF marked)`;
     return changed === 1;
   }
 

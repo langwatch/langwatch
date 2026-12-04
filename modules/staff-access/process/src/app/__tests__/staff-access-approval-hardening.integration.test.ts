@@ -409,4 +409,58 @@ describe.skipIf(!connection)("on Postgres", () => {
       return PostgresStaffAccessRepositories.create({ prisma: connection.client });
     },
   });
+
+  describe("when a re-mark is being written while the approval claim runs", () => {
+    /** @scenario "An approval claim waits for a passkey re-mark that is being written" */
+    it("waits for the re-mark to commit and refuses the claim", async () => {
+      const prisma = connection!.client;
+      const w = staffAccessWorld({
+        repositories: PostgresStaffAccessRepositories.create({ prisma }),
+      });
+      await w.ensureMarked(OLIVIA);
+      const agent = await w.enrol({ userId: OLIVIA });
+      const { requestId } = await w.app.createRequest({
+        session: agent.session,
+        body: requestBody({ scopes: ["org:metadata"] }),
+      });
+      let commitRemark = () => {};
+      const committing = new Promise<void>((resolve) => (commitRemark = resolve));
+      let remarkWritten = () => {};
+      const written = new Promise<void>((resolve) => (remarkWritten = resolve));
+      const remark = prisma.$transaction(
+        async (tx) => {
+          await tx.staffAccessApprovalPasskey.update({
+            where: { userId: OLIVIA },
+            data: { credentialId: "credential2" },
+          });
+          remarkWritten();
+          await committing;
+        },
+        { timeout: 10_000 },
+      );
+      await written;
+
+      const claim = w.repositories.requests.claimApproval({
+        id: requestId,
+        at: w.state.at,
+        spendApproved: false,
+        credentialId: PASSKEY,
+        signature: "c2lnbmVk",
+        signedHash: "hash",
+        nonce: "nonce",
+      });
+      const settledEarly = await Promise.race([
+        claim.then(() => true),
+        new Promise<false>((resolve) => setTimeout(() => resolve(false), 300)),
+      ]);
+      commitRemark();
+      await remark;
+
+      expect(settledEarly).toBe(false);
+      await expect(claim).resolves.toBe(false);
+      await expect(
+        w.app.getApprovalRequest({ ...w.operator(OLIVIA), requestId }),
+      ).resolves.toMatchObject({ status: "pending" });
+    });
+  });
 });

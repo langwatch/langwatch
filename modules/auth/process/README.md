@@ -117,7 +117,7 @@ findSignInFacts(input: Readonly<{ email: string }>): Promise<SignInFacts[]>;
 The WebAuthn request options for this person's own passkeys over a caller-chosen base64url challenge, user verification required. Refuses `unknown_credential` when they hold none.
 
 ```typescript
-passkeyAssertionOptions(input: { userId: string; challenge: string; /** Offers only these of the person's passkeys; refuses `unknown_credential` when none is held. */ credentialIds?: readonly string[]; }): Promise<PasskeyAssertionOptions>;
+passkeyAssertionOptions(input: { userId: string; challenge: string; /** Offers only these of the person's passkeys; refuses `unknown_credential` if none held. */ credentialIds?: readonly string[]; }): Promise<PasskeyAssertionOptions>;
 ```
 
 #### `verifyPasskeyAssertion`

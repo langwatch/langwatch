@@ -2,11 +2,11 @@ import { type Instant, Temporal } from "@langwatch/time";
 
 import type {
   StaffAccessApproval,
-  StaffAccessApprovalPasskeyRepository,
   StaffAccessRedemption,
   StaffAccessRequestRepository,
   StaffAccessRequestRow,
 } from "../staff-access.repository.ts";
+import type { MemoryStaffAccessApprovalPasskeyRepository } from "./memory.staff-access-approval-passkey.repository.ts";
 
 const UNDECIDED = ["pending", "approving", "approved"];
 
@@ -21,13 +21,15 @@ function newestFirst(a: { createdAt: Instant }, b: { createdAt: Instant }): numb
 export class MemoryStaffAccessRequestRepository implements StaffAccessRequestRepository {
   readonly #rows = new Map<string, StaffAccessRequestRow>();
 
-  private constructor(private readonly approvalPasskeys: StaffAccessApprovalPasskeyRepository) {}
+  private constructor(
+    private readonly approvalPasskeys: MemoryStaffAccessApprovalPasskeyRepository,
+  ) {}
 
   /** Reads the marked approval passkeys the way the Postgres claim joins them. */
   static create({
     approvalPasskeys,
   }: {
-    approvalPasskeys: StaffAccessApprovalPasskeyRepository;
+    approvalPasskeys: MemoryStaffAccessApprovalPasskeyRepository;
   }): MemoryStaffAccessRequestRepository {
     return new MemoryStaffAccessRequestRepository(approvalPasskeys);
   }
@@ -115,8 +117,11 @@ export class MemoryStaffAccessRequestRepository implements StaffAccessRequestRep
   async claimApproval(input: StaffAccessApproval): Promise<boolean> {
     const row = this.#rows.get(input.id);
     if (!row || row.status !== "pending" || !isAfter(row.expiresAt, input.at)) return false;
-    const [marked] = await this.approvalPasskeys.findByUser({ userId: row.ownerUserId });
-    if (marked?.credentialId !== input.credentialId) return false;
+    const marked = this.approvalPasskeys.isMarked({
+      userId: row.ownerUserId,
+      credentialId: input.credentialId,
+    });
+    if (!marked) return false;
     this.#rows.set(input.id, {
       ...row,
       status: "approving",
