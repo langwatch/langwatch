@@ -14,11 +14,11 @@ import (
 	"github.com/langwatch/langwatch/services/langyagent/domain"
 )
 
-// sigOf computes a worker credential signature exactly as the production Acquire
-// path does — capabilitiesFor → app.SignatureKeys → domain.SignatureOf — so tests
-// exercise the real composition rather than a hand-spelled copy that could drift.
+// sigOf computes a worker credential signature through the production Acquire
+// path's own signatureFor, so tests exercise the real composition rather than a
+// hand-spelled copy that could drift.
 func sigOf(creds domain.Credentials) domain.CredentialSignature {
-	return domain.SignatureOf(creds.ProjectID, creds.ActorUserID, creds.Model, creds.EgressAllowlist, app.SignatureKeys((&Pool{}).capabilitiesFor(creds)), creds.DisabledSkillIds, creds.MirrorTier)
+	return (&Pool{}).signatureFor(creds)
 }
 
 type recordingRevoker struct {
@@ -214,6 +214,28 @@ func TestHasLiveWorker_MatchesOnCapabilitySignature(t *testing.T) {
 
 	assert.False(t, p.HasLiveWorker("conv-unknown", sig),
 		"no worker means the control plane must mint")
+}
+
+// A project's revoked gateway key is replaced by the control plane; a worker
+// booted on the dead key must not be reused, or every turn keeps failing with
+// virtual_key_revoked.
+//
+// @scenario "A worker booted on a replaced Langy key is not reused"
+func TestHasLiveWorker_MissesAWorkerBootedOnAReplacedVirtualKey(t *testing.T) {
+	p := newLifecyclePool(t, nil)
+	t.Cleanup(p.Shutdown)
+
+	booted := domain.Credentials{LangwatchAPIKey: "k", Model: "m", LLMVirtualKey: "vk-revoked"}
+	p.mu.Lock()
+	p.workers["conv-vk"] = &Worker{conversationID: "conv-vk", credSig: sigOf(booted)}
+	p.mu.Unlock()
+
+	replaced := booted
+	replaced.LLMVirtualKey = "vk-fresh"
+	assert.False(t, p.HasLiveWorker("conv-vk", sigOf(replaced)),
+		"a turn on the project's new virtual key must recycle the worker")
+	assert.True(t, p.HasLiveWorker("conv-vk", sigOf(booted)),
+		"a turn on the same virtual key reuses the worker")
 }
 
 func TestSignatureOf_IgnoresTheSessionKey(t *testing.T) {

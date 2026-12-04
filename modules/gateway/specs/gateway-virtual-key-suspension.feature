@@ -25,6 +25,12 @@ Feature: A suspension revokes the suspended person's virtual keys
     And a key of Sam's in an organization not named stays live
 
   @unit
+  Scenario: A suspension in a shared organization leaves product-managed keys live
+    Given an organization shared with other members, where Sam's chat minted the project's Langy key
+    When Sam's keys in that organization are revoked for a suspension
+    Then the Langy key stays live, since a product-managed key answers to no person (ADR-210)
+
+  @unit
   Scenario: Revoking a person's virtual keys twice changes nothing more
     Given Sam's keys in the organization were already revoked
     When they are revoked again

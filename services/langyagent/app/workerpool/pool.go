@@ -506,8 +506,15 @@ func (p *Pool) revokeUnusedWarmKey(w *Worker, creds domain.Credentials, conversa
 	}
 }
 
+// signatureFor is the signature a worker for these credentials must carry to be
+// reused, including the virtual key it calls the gateway with.
+func (p *Pool) signatureFor(creds domain.Credentials) domain.CredentialSignature {
+	return domain.SignatureOf(creds.ProjectID, creds.ActorUserID, creds.Model, creds.EgressAllowlist, app.SignatureKeys(p.capabilitiesFor(creds)), creds.DisabledSkillIds, creds.MirrorTier).
+		WithLLMVirtualKeyHash(domain.LLMVirtualKeyHash(creds.LLMVirtualKey))
+}
+
 func (p *Pool) acquire(ctx context.Context, conversationID, turnID string, creds domain.Credentials, forTurn bool) (app.Worker, error) {
-	wantedSig := domain.SignatureOf(creds.ProjectID, creds.ActorUserID, creds.Model, creds.EgressAllowlist, app.SignatureKeys(p.capabilitiesFor(creds)), creds.DisabledSkillIds, creds.MirrorTier)
+	wantedSig := p.signatureFor(creds)
 
 	p.mu.Lock()
 	if w, ok := p.workers[conversationID]; ok {

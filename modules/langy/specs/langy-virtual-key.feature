@@ -13,9 +13,25 @@ Feature: Langy's gateway virtual key
   @unit
   Scenario: A project's stored Langy key is reused, never minted again
     Given a project that already stores its Langy key
+    And the gateway still accepts that key
     When Langy needs its credentials for that project
     Then the stored key is used
     And the gateway mints nothing
+
+  @unit
+  Scenario: A revoked Langy key is replaced on the next turn
+    Given the project's stored Langy key was revoked, disabled, has expired or no longer exists
+    When the next turn needs Langy's credentials for that project
+    Then the gateway mints a new Langy key for the project
+    And its secret replaces the stored one under the reserved Langy secret name
+    And the turn runs on the new key instead of failing with virtual_key_revoked
+
+  @unit
+  Scenario: A worker booted on a replaced Langy key is not reused
+    Given a conversation's worker was booted with the project's previous Langy key
+    When a turn arrives carrying the project's new Langy key
+    Then the turn's probe asks for a worker on the new key, so it reads as a miss
+    And the manager replaces the old worker instead of reusing it
 
   @unit
   Scenario: Two first chats racing on one project agree on one key

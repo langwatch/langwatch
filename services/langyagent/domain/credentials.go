@@ -1,6 +1,8 @@
 package domain
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"net/url"
 	"regexp"
 	"sort"
@@ -165,6 +167,28 @@ type CredentialSignature struct {
 	// flip changes what the worker must hide, so it must recycle rather than
 	// keep running under the set it booted with.
 	DisabledSkillIds string
+	// LLMVirtualKeyHash is the SHA-256 hex of the gateway virtual key the worker
+	// booted with, never the key. The control plane replaces a project's revoked
+	// key; folding the hash in recycles a worker still holding the dead one.
+	LLMVirtualKeyHash string
+}
+
+// WithLLMVirtualKeyHash binds the signature to one gateway virtual key. The
+// spawn path passes LLMVirtualKeyHash(creds.LLMVirtualKey); the probe passes
+// the hash the control plane sent, so neither side puts the key on the wire twice.
+func (s CredentialSignature) WithLLMVirtualKeyHash(hash string) CredentialSignature {
+	s.LLMVirtualKeyHash = hash
+	return s
+}
+
+// LLMVirtualKeyHash is the SHA-256 hex digest the control plane also computes
+// for the probe. Empty in, empty out.
+func LLMVirtualKeyHash(key string) string {
+	if key == "" {
+		return ""
+	}
+	sum := sha256.Sum256([]byte(key))
+	return hex.EncodeToString(sum[:])
 }
 
 // SignatureOf derives the comparable signature from the parts that must match for

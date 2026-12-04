@@ -121,9 +121,7 @@ export class SecretService {
 
   /** Outside the per-project limit, as on main: a reserved row is not the customer's. */
   async createReserved(input: CreateReservedSecretInput): Promise<{ value: string }> {
-    if (!this.reservedNames.has(input.name)) {
-      throw new Error(`"${input.name}" is not a reserved project secret name`);
-    }
+    this.assertReserved(input.name);
 
     try {
       await this.options.repository.create({
@@ -141,9 +139,34 @@ export class SecretService {
     }
   }
 
+  /** Last writer wins: every value a racing owner stores is a working credential. */
+  async replaceReserved(input: CreateReservedSecretInput): Promise<void> {
+    this.assertReserved(input.name);
+
+    const rows = await this.options.repository.findAll({ projectId: input.projectId });
+    const stored = rows.find((row) => row.name === input.name);
+    if (!stored) {
+      await this.createReserved(input);
+      return;
+    }
+
+    await this.options.repository.update({
+      projectId: input.projectId,
+      id: stored.id,
+      value: input.value,
+      actorId: input.actorId,
+    });
+  }
+
   async delete(input: DeleteSecretInput): Promise<void> {
     await this.getMutableSecret(input);
     await this.options.repository.delete({ projectId: input.projectId, id: input.id });
+  }
+
+  private assertReserved(name: string): void {
+    if (!this.reservedNames.has(name)) {
+      throw new Error(`"${name}" is not a reserved project secret name`);
+    }
   }
 
   private async getStoredValue(input: { projectId: string; name: string }): Promise<string> {

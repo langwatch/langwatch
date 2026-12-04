@@ -104,6 +104,26 @@ func TestProbe_SignatureCarriesDisabledSkills(t *testing.T) {
 	}
 }
 
+// The probe carries the hash of the turn's virtual key, so a worker booted on a
+// project's revoked key reads as a miss and the turn's dispatch replaces it.
+//
+// @scenario "A worker booted on a replaced Langy key is not reused"
+func TestProbe_SignatureCarriesTheVirtualKeyHash(t *testing.T) {
+	pool := &stubPool{liveWorker: true}
+	router := newTestRouter(pool)
+	hash := domain.LLMVirtualKeyHash("vk-fresh")
+	rec := post(t, router, "/worker/probe", `{"conversationId":"c1","projectId":"project-1","actorUserId":"user-a","model":"m","llmVirtualKeyHash":"`+hash+`"}`)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d, want 200", rec.Code)
+	}
+	want := domain.SignatureOf("project-1", "user-a", "m", nil,
+		app.SignatureKeys([]app.Capability{github.New("", "", "")}), nil, "").
+		WithLLMVirtualKeyHash(hash)
+	if pool.lastSig != want {
+		t.Fatalf("probe signature = %+v, want the one a turn on that key acquires: %+v", pool.lastSig, want)
+	}
+}
+
 // A cancel is the token-burn half of the user's Stop (ADR-078): fire-and-forget,
 // 204 with no body, handed straight to the pool for the named conversation+turn.
 //
