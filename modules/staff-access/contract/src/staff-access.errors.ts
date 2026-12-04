@@ -233,9 +233,9 @@ export class StaffFunctionBadInputError extends HandledError {
 }
 
 /** Which of the platform's observability stores a function reads. */
-export type StaffObservabilityStore = "grafana" | "prometheus";
+export type StaffObservabilityStore = "prometheus";
 
-/** The deployment names no address, or no read token, for the store. */
+/** The deployment names no address for the store. */
 export class StaffObservabilityNotConfiguredError extends HandledError {
   declare readonly code: "staff_observability_not_configured";
 

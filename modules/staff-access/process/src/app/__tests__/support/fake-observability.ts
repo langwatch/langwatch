@@ -1,5 +1,5 @@
 /**
- * A local HTTP stand-in for Grafana and Prometheus: it records every request and answers with
+ * A local HTTP stand-in for Prometheus: it records every request and answers with
  * whatever the test sets, so the HTTP channels run for real with no container.
  */
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
@@ -55,46 +55,6 @@ export async function startFakeStore(): Promise<FakeStore> {
         server.close(() => resolve());
       }),
   };
-}
-
-/** A ruler answer for `rules`, grouped by folder and group, with the fields never answered. */
-export function rulerOf(
-  rules: readonly {
-    uid: string;
-    title: string;
-    folder: string;
-    group: string;
-    isPaused?: boolean;
-    updated?: string;
-  }[],
-): Record<string, unknown> {
-  const folders: Record<string, { name: string; interval: string; rules: unknown[] }[]> = {};
-  for (const rule of rules) {
-    const groups = (folders[rule.folder] ??= []);
-    let group = groups.find((one) => one.name === rule.group);
-    if (!group) {
-      group = { name: rule.group, interval: "1m", rules: [] };
-      groups.push(group);
-    }
-    group.rules.push({
-      expr: "",
-      for: "5m",
-      labels: { team: "secret-team-label" },
-      annotations: { summary: "annotation-text-never-answered" },
-      grafana_alert: {
-        uid: rule.uid,
-        title: rule.title,
-        condition: "C",
-        data: [{ refId: "A", model: { expr: "sum(rate(never_answered_query[5m]))" } }],
-        updated: rule.updated ?? "2026-11-30T12:00:00Z",
-        namespace_uid: "folder-uid",
-        rule_group: rule.group,
-        is_paused: rule.isPaused ?? false,
-        notification_settings: { receiver: "contact-point-never-answered" },
-      },
-    });
-  }
-  return folders;
 }
 
 /** A query_range answer of `series`, each a label set and `[unix seconds, value]` points. */

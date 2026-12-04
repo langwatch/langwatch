@@ -1,6 +1,6 @@
 /**
- * The observability ops functions (ADR-202, amendment 2026-12-04): Grafana's alert rules by
- * title and state, and the rate of an allowlisted Prometheus counter. No query text either way.
+ * The observability ops function (ADR-202, amendment 2026-12-04): the rate of an allowlisted
+ * Prometheus counter, summed by its one label. No caller text reaches Prometheus.
  * Spec: modules/staff-access/specs/staff-access-functions-observability.feature
  */
 import { z } from "zod";
@@ -24,8 +24,6 @@ export const STAFF_ACCESS_OBSERVABILITY_LIMITS = {
   minRateSeconds: 5 * 60,
   maxPoints: 1_000,
   maxSeries: 200,
-  /** Titles, folders and groups are cut at this many characters. */
-  maxTextLength: 200,
   timeoutMs: 10_000,
   maxBytes: 8 * 1024 * 1024,
 } as const;
@@ -60,34 +58,18 @@ const metricRateInput = z
   .partial({ windowSeconds: true, stepSeconds: true, until: true })
   .strict()
   .refine(
+    /** Prometheus answers both ends of the range, so a window of n steps holds n + 1 points. */
     (input) =>
-      (input.windowSeconds ?? limits.defaultWindowSeconds) /
-        (input.stepSeconds ?? limits.defaultStepSeconds) <=
+      Math.floor(
+        (input.windowSeconds ?? limits.defaultWindowSeconds) /
+          (input.stepSeconds ?? limits.defaultStepSeconds),
+      ) +
+        1 <=
       limits.maxPoints,
-    { message: `a window holds at most ${limits.maxPoints} steps`, path: ["stepSeconds"] },
+    { message: `a window holds at most ${limits.maxPoints} points`, path: ["stepSeconds"] },
   );
 
 export const STAFF_ACCESS_OBSERVABILITY_FUNCTIONS = {
-  "platform.alert_rules": entry({
-    title: "Grafana's alert rules: uid, title, folder, rule group, paused and last change",
-    scope: "platform",
-    answers:
-      "Which alert rules Grafana holds and when each changed, to find rules no file in code " +
-      "manages. No query, label, annotation or contact point is answered.",
-    input: z.object({ ...pageInput }).strict(),
-    output: staffAccessPageSchema(
-      z
-        .object({
-          uid: z.string(),
-          title: z.string(),
-          folder: z.string(),
-          ruleGroup: z.string(),
-          isPaused: z.boolean(),
-          updatedAt: isoTime.nullable(),
-        })
-        .strict(),
-    ),
-  }),
   "platform.metric_rate": entry({
     title: "The per-second rate of an allowlisted Prometheus counter, summed by its one label",
     scope: "platform",

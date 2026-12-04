@@ -36,7 +36,6 @@ import { ScenarioApi } from "@langwatch/scenario-contract";
 import {
   StaffAccessApi,
   staffAccessConfig,
-  staffAccessSecrets,
   StaffAccessNotFoundError,
   type StaffAccessAgent,
   type StaffAccessApi as StaffAccessApiContract,
@@ -108,7 +107,6 @@ type StaffAccessRequesterSession = Extract<StaffAccessDoorSession, { kind: "requ
 export class StaffAccessModule implements StaffAccessApiContract {
   static readonly contract = StaffAccessApi;
   static readonly config = staffAccessConfig;
-  static readonly secrets = staffAccessSecrets;
   static readonly dependencies = {
     /** Whether this deployment offers cloud ops, the operators, and the queue summary. */
     ops: OpsApi,

@@ -1,12 +1,7 @@
 /** @see modules/staff-access/specs/staff-access-functions-observability.feature */
 import { describe, expect, it } from "vitest";
 
-import {
-  alertRulesOfRuler,
-  foldSeries,
-  metricRateQuery,
-  rateSecondsOf,
-} from "../staff-access-observability.rules.ts";
+import { foldSeries, metricRateQuery, rateSecondsOf } from "../staff-access-observability.rules.ts";
 
 const series = (labels: Record<string, string>, points: [number, number][]) => ({
   labels: new Map(Object.entries(labels)),
@@ -14,20 +9,6 @@ const series = (labels: Record<string, string>, points: [number, number][]) => (
 });
 
 describe("the observability rules", () => {
-  /** @scenario "A rule title or folder longer than 200 characters is cut" */
-  it("cuts a long title and folder at 200 characters", () => {
-    const [rule] = alertRulesOfRuler({
-      ["f".repeat(250)]: [
-        { name: "group", rules: [{ grafana_alert: { uid: "u", title: "t".repeat(300) } }] },
-      ],
-    });
-
-    expect(rule?.title).toHaveLength(200);
-    expect(rule?.folder).toHaveLength(200);
-    expect(rule?.isPaused).toBe(false);
-    expect(rule?.updatedAt).toBeNull();
-  });
-
   /** @scenario "Each allowlisted counter is summed by its own label" */
   it.each([
     ["pii_redaction_model_fallbacks_total", "reason"],

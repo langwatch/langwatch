@@ -65,10 +65,10 @@ export class HttpObservabilityStoreChannel {
     } catch {
       return this.fail(timeout.aborted ? "timeout" : "unreachable");
     }
-    const refusal = failureOfStatus(response.status);
-    if (refusal) {
+    const outcome = outcomeOfStatus(response.status);
+    if (outcome !== "answered") {
       await response.body?.cancel().catch(() => undefined);
-      return this.fail(refusal);
+      return this.fail(outcome);
     }
     const text = await this.textOf({ response, timeout });
     try {
@@ -108,8 +108,8 @@ export class HttpObservabilityStoreChannel {
   }
 }
 
-function failureOfStatus(status: number): StaffObservabilityStoreFailure | undefined {
-  if (status >= 200 && status < 300) return undefined;
+function outcomeOfStatus(status: number): StaffObservabilityStoreFailure | "answered" {
+  if (status >= 200 && status < 300) return "answered";
   if (status >= 300 && status < 400) return "redirected";
   return status >= 400 && status < 500 ? "refused" : "failed";
 }

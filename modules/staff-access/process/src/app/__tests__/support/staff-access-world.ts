@@ -128,7 +128,7 @@ export function staffAccessWorld({
   billing?: BillingApi;
   /** Organization's banned domains: the real module in the ban suite, unconfigured elsewhere. */
   bans?: BannedDomainsPeer;
-  /** Grafana and Prometheus as the deployment names them; neither by default. */
+  /** Prometheus as the deployment names it; none by default. */
   channels?: StaffAccessChannels;
 }) {
   const state = {
@@ -414,7 +414,7 @@ export function staffAccessWorld({
     channels,
     resources: new ResourceScope(),
     secrets: new ScopedSecrets(async (_handle, build) => build(undefined)),
-    config: { publicBaseUrl, grafanaUrl: undefined, prometheusQueryEndpoint: undefined },
+    config: { publicBaseUrl, prometheusQueryEndpoint: undefined },
     dependencies: {
       ops,
       langy: langyStandIn(state.platform),

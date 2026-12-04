@@ -1,6 +1,6 @@
 /**
- * The observability functions' pure decisions (ADR-202, amendment 2026-12-04): reading Grafana's
- * ruler answer and Prometheus's matrix, writing the one PromQL shape, folding series by label.
+ * platform.metric_rate's pure decisions (ADR-202, amendment 2026-12-04): reading Prometheus's
+ * matrix, writing the one PromQL shape, folding series by label.
  * Spec: modules/staff-access/specs/staff-access-functions-observability.feature
  */
 import {
@@ -10,70 +10,10 @@ import {
 } from "@langwatch/staff-access-contract";
 import { z } from "zod";
 
-import type { GrafanaAlertRule } from "../channels/grafana.channel.ts";
 import type { PrometheusSeries } from "../channels/prometheus.channel.ts";
 import { plainWordOf } from "./staff-access-platform-function.rules.ts";
 
 const limits = STAFF_ACCESS_OBSERVABILITY_LIMITS;
-
-/** Text an operator wrote in Grafana, cut so one rule cannot fill an answer. */
-export function cutText(value: string): string {
-  return [...value].slice(0, limits.maxTextLength).join("");
-}
-
-/** The fields of a ruler rule read; everything else, queries included, is never parsed. */
-const rulerAnswer = z.record(
-  z.string(),
-  z.array(
-    z.object({
-      name: z.string(),
-      rules: z.array(
-        z.object({
-          grafana_alert: z
-            .object({
-              uid: z.string(),
-              title: z.string(),
-              is_paused: z.boolean().optional(),
-              updated: z.string().optional(),
-            })
-            .optional(),
-        }),
-      ),
-    }),
-  ),
-);
-
-/**
- * Grafana's `/api/ruler/grafana/api/v1/rules` answer, keyed by folder, as alert rules.
- * @throws {z.ZodError} for an answer of another shape
- */
-export function alertRulesOfRuler(answer: unknown): GrafanaAlertRule[] {
-  const folders = rulerAnswer.parse(answer);
-  return Object.entries(folders).flatMap(([folder, groups]) =>
-    groups.flatMap((group) =>
-      group.rules.flatMap(({ grafana_alert: rule }) =>
-        rule
-          ? [
-              {
-                uid: cutText(rule.uid),
-                title: cutText(rule.title),
-                folder: cutText(folder),
-                ruleGroup: cutText(group.name),
-                isPaused: rule.is_paused ?? false,
-                updatedAt: isoOrNull(rule.updated),
-              },
-            ]
-          : [],
-      ),
-    ),
-  );
-}
-
-function isoOrNull(value: string | undefined): string | null {
-  if (value === undefined) return null;
-  const ms = Date.parse(value);
-  return Number.isNaN(ms) || ms <= 0 ? null : new Date(ms).toISOString();
-}
 
 const matrixAnswer = z.object({
   status: z.literal("success"),

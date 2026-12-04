@@ -11,7 +11,6 @@ import { type Instant, Temporal } from "@langwatch/time";
 import type { StaffAccessChannels } from "../channels/staff-access.channels.ts";
 import {
   isoOfMs,
-  pageInputOf,
   pageOf,
   type StaffAccessFunctionRuns,
 } from "../rules/staff-access-function.rules.ts";
@@ -22,41 +21,23 @@ import {
 } from "../rules/staff-access-observability.rules.ts";
 
 type ObservabilityReadsDeps = Readonly<{
-  channels: Pick<StaffAccessChannels, "grafana" | "prometheus">;
+  channels: Pick<StaffAccessChannels, "prometheus">;
 }>;
 
 const limits = STAFF_ACCESS_OBSERVABILITY_LIMITS;
 
-/** The observability functions' reads: Grafana's alert rules and allowlisted counter rates. */
+/** The observability function's read: an allowlisted counter's rate. */
 export class StaffAccessObservabilityFunctionReadsService {
   readonly reads: StaffAccessFunctionRuns<keyof typeof STAFF_ACCESS_OBSERVABILITY_FUNCTIONS>;
 
   private constructor(private readonly deps: ObservabilityReadsDeps) {
     this.reads = {
-      "platform.alert_rules": (call) => this.alertRules(call),
       "platform.metric_rate": (call) => this.metricRate(call),
     };
   }
 
   static create(deps: ObservabilityReadsDeps): StaffAccessObservabilityFunctionReadsService {
     return new StaffAccessObservabilityFunctionReadsService(deps);
-  }
-
-  /** @throws {StaffObservabilityNotConfiguredError} when Grafana's address or token is unset */
-  private async alertRules({
-    input,
-  }: {
-    input: StaffAccessFunctionInput<"platform.alert_rules">;
-  }): Promise<StaffAccessFunctionOutput<"platform.alert_rules">> {
-    const grafana = this.deps.channels.grafana;
-    if (!grafana.configured) throw new StaffObservabilityNotConfiguredError({ store: "grafana" });
-    const rules = await grafana.channel.findAlertRules();
-    return pageOf({
-      rows: [...rules],
-      keyOf: (rule) => `${rule.folder}\u0000${rule.ruleGroup}\u0000${rule.uid}`,
-      name: "platform.alert_rules",
-      ...pageInputOf(input),
-    });
   }
 
   /** @throws {StaffObservabilityNotConfiguredError} when Prometheus's address is unset */
