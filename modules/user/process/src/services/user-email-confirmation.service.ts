@@ -6,19 +6,30 @@ import {
 
 import type { UserRepository } from "../repositories/user.repository.ts";
 
-/** Never deletes a sign-in method or a passkey: unlike an adoption, nothing predates it. */
+/** Confirming in place keeps every method; a reset's adoption keeps only the password it set. */
 export class UserEmailConfirmationService {
   static create(options: {
-    repository: Pick<UserRepository, "markEmailConfirmed">;
+    repository: Pick<UserRepository, "markEmailConfirmed" | "adoptByPasswordReset">;
   }): UserEmailConfirmationService {
     return new UserEmailConfirmationService(options.repository);
   }
 
-  private constructor(private readonly repository: Pick<UserRepository, "markEmailConfirmed">) {}
+  private constructor(
+    private readonly repository: Pick<
+      UserRepository,
+      "markEmailConfirmed" | "adoptByPasswordReset"
+    >,
+  ) {}
 
   markEmailConfirmed(input: MarkEmailConfirmedInput): Promise<EmailConfirmationOutcome> {
     const parsed = markEmailConfirmedInputSchema.parse(input);
 
     return this.repository.markEmailConfirmed({ id: parsed.userId, email: parsed.email });
+  }
+
+  adoptByPasswordReset(input: MarkEmailConfirmedInput): Promise<EmailConfirmationOutcome> {
+    const parsed = markEmailConfirmedInputSchema.parse(input);
+
+    return this.repository.adoptByPasswordReset({ id: parsed.userId, email: parsed.email });
   }
 }

@@ -1,6 +1,7 @@
 /**
  * @vitest-environment node
- * Adopting an unfinished account against a real Postgres: one transaction, memberships kept.
+ * Adopting an unfinished account against a real Postgres, by an address proof or a completed
+ * password reset: one transaction, memberships kept.
  * @see modules/user/specs/user.feature
  */
 import { randomUUID } from "node:crypto";
@@ -135,6 +136,56 @@ describe.skipIf(!databaseUrl)("given accounts on addresses nobody has proven yet
 
       await expect(standing(confirmed)).resolves.toEqual(before.confirmed);
       await expect(standing(used)).resolves.toEqual(before.used);
+    });
+  });
+
+  describe("when a completed password reset adopts one awaiting confirmation that was signed into", () => {
+    /** @scenario "A completed password reset adopts an unconfirmed account, keeping only the password it set" */
+    it("confirms it, drops the linked method and the passkey, and keeps the password and membership", async () => {
+      const users = PrismaUserRepository.create({ prisma: connection.client });
+      const userId = await seedAccount({ label: "reset", emailVerified: false, signedIn: true });
+
+      await expect(
+        users.adoptByPasswordReset({ id: userId, email: `RESET@${RUN}.test` }),
+      ).resolves.toBe("confirmed");
+
+      await expect(standing(userId)).resolves.toEqual({
+        emailVerified: true,
+        signupConfirmationPending: false,
+        passkeySignupClaimHash: null,
+        accounts: 1,
+        passkeys: 0,
+        memberships: 1,
+      });
+      await expect(users.hasPassword(userId)).resolves.toBe(true);
+    });
+  });
+
+  describe("when a completed password reset meets a confirmed account, or one holding another address", () => {
+    /** @scenario "A completed password reset leaves a confirmed account's sign-in methods alone" */
+    it("names why and changes nothing", async () => {
+      const users = PrismaUserRepository.create({ prisma: connection.client });
+      const confirmed = await seedAccount({
+        label: "reset-confirmed",
+        emailVerified: true,
+        signedIn: true,
+      });
+      const moved = await seedAccount({
+        label: "reset-moved",
+        emailVerified: false,
+        signedIn: true,
+      });
+      const before = { confirmed: await standing(confirmed), moved: await standing(moved) };
+
+      await expect(
+        users.adoptByPasswordReset({ id: confirmed, email: `reset-confirmed@${RUN}.test` }),
+      ).resolves.toBe("already_confirmed");
+      await expect(
+        users.adoptByPasswordReset({ id: moved, email: `elsewhere@${RUN}.test` }),
+      ).resolves.toBe("not_held");
+
+      await expect(standing(confirmed)).resolves.toEqual(before.confirmed);
+      await expect(standing(moved)).resolves.toEqual(before.moved);
     });
   });
 

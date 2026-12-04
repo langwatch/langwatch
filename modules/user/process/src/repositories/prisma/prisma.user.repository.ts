@@ -551,6 +551,39 @@ export class PrismaUserRepository
     return row?.emailVerified ? "already_confirmed" : "not_held";
   }
 
+  /** Serializable, as adoption is: a method added while this runs is seen here or retried. */
+  async adoptByPasswordReset({
+    id,
+    email,
+  }: {
+    id: string;
+    email: string;
+  }): Promise<EmailConfirmationOutcome> {
+    return this.serializableTransaction<EmailConfirmationOutcome>(async (transaction) => {
+      const row = await transaction.user.findFirst({
+        where: { id, email: { equals: email, mode: "insensitive" } },
+        select: { emailVerified: true },
+      });
+      if (!row) return "not_held";
+      if (row.emailVerified) return "already_confirmed";
+
+      await transaction.account.deleteMany({
+        where: { userId: id, provider: { not: CREDENTIAL_PROVIDER } },
+      });
+      await transaction.passkey.deleteMany({ where: { userId: id } });
+      await transaction.user.update({
+        where: { id },
+        data: {
+          emailVerified: true,
+          signupConfirmationPending: false,
+          passkeySignupClaimHash: null,
+        },
+      });
+
+      return "confirmed";
+    });
+  }
+
   async findPasskeyNudgeStatus(id: string): Promise<UserPasskeyNudgeStatus> {
     const [passkeyCount, user] = await Promise.all([
       this.prisma.passkey.count({ where: { userId: id } }),

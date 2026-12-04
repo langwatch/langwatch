@@ -323,6 +323,22 @@ Feature: Canonical user lifecycle
     When an address proof asks to adopt it
     Then the answer names why, and nothing about the account changes
 
+  # A completed password reset proves the mailbox too (ADR-210 decision 6). It set the password
+  # just now, so that stays; being signed into does not refuse it, as a stranger may have been.
+  @integration
+  Scenario: A completed password reset adopts an unconfirmed account, keeping only the password it set
+    Given an account awaiting confirmation that has been signed into
+    And it holds a password, another linked sign-in method and a passkey
+    When a completed password reset adopts it
+    Then in one transaction the address is confirmed and the linked method and the passkey are gone
+    And the password and its organization membership are kept
+
+  @integration
+  Scenario: A completed password reset leaves a confirmed account's sign-in methods alone
+    Given a confirmed account, or one that holds another address now
+    When a completed password reset asks to adopt it
+    Then the answer names why, and nothing about the account changes
+
   Rule: Every backend the feature stores accounts in answers the same way
 
     @unit

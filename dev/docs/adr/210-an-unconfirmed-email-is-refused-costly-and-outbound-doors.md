@@ -41,7 +41,10 @@
 6. **Confirmed by construction:** a password reset completed, an SSO sign-in on an organization's
    verified domain, SCIM creation, a social provider's verified flag, passkey sign-up, and the
    sign-up link mailed to an invited new account. The mailbox or the directory is the proof.
-   Accepting an invitation confirms nothing: the inviter holds the invite link too.
+   Accepting an invitation confirms nothing: the inviter holds the invite link too. A reset of an
+   unconfirmed account adopts it (`UserApi.adoptByPasswordReset`): every passkey and sign-in
+   method but the password it just set goes, in the transaction that confirms, then its sessions
+   end. Whoever made the account before the proof keeps no way in. A confirmed account keeps all.
 7. **A way out for someone already signed in:** a mailed link that confirms in place. It does
    not use `adoptUnconfirmed`, which refuses a signed-in account and deletes sign-in methods.
    A signed-in person identity has not taken on yet is taken on by the request (that one
@@ -120,6 +123,9 @@ None. `User.emailVerified` already exists.
 
 ## Revisions
 
+- v5 (2026-12-04): decision 6: a completed reset of an unconfirmed account drops the passkeys
+  and sign-in methods set before it, keeping the new password, before it confirms; being
+  signed into does not refuse it. Captain: Sergio Esteban.
 - v4 (2026-12-02): decision 4 judges an ownerless key that names no project by its own
   organization; decision 6 drops invitation accept, as v2 ruled. Captain: Sergio Esteban.
 - v3 (2026-12-02): decision 7 takes on, on request, a signed-in person identity has not taken on

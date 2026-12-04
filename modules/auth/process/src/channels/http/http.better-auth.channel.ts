@@ -1246,31 +1246,33 @@ const transportOptions = ({
       },
       onPasswordReset: async ({ user }, request) => {
         await database.clearPasswordResetRequirement({ userId: user.id });
+        // Adopt first, so the revocation also ends a session a dropped method opened meanwhile.
+        await adoptByReset({ users, user });
         await auth.revokeAllBrowserSessions({ userId: user.id });
         passwordResetSession.recordPasswordReset({ userId: user.id, request });
-        await confirmResetAddress({ users, user });
       },
     },
   } satisfies BetterAuthOptions;
 };
 
 /**
- * The reset link was mailed to this address, so spending it proves the mailbox (ADR-210, 6).
- * The password is already replaced: a failed confirmation leaves the address unconfirmed, logged.
+ * The reset link was mailed to this address, so spending it proves the mailbox (ADR-210, 6): an
+ * unconfirmed account drops every way in set before it but the new password, then is confirmed.
+ * The password is already replaced: a failed adoption leaves the account as it was, logged.
  */
-async function confirmResetAddress({
+async function adoptByReset({
   users,
   user,
 }: {
-  users: Pick<UserApi, "markEmailConfirmed">;
+  users: Pick<UserApi, "adoptByPasswordReset">;
   user: { id: string; email: string };
 }): Promise<void> {
   try {
-    await users.markEmailConfirmed({ userId: user.id, email: user.email });
+    await users.adoptByPasswordReset({ userId: user.id, email: user.email });
   } catch (error) {
     logger.warn(
       { error, userId: user.id },
-      "a password reset completed but its address could not be confirmed; it stays unconfirmed",
+      "a password reset completed but could not adopt the account; it stays as it was",
     );
   }
 }

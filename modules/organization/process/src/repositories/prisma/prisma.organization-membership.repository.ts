@@ -1742,6 +1742,18 @@ export class PrismaOrganizationMembershipRepository implements OrganizationMembe
     return users.map(userFromRecord);
   }
 
+  async hasConfirmedActiveMember({ organizationId }: { organizationId: string }): Promise<boolean> {
+    const member = await this.prisma.user.findFirst({
+      where: {
+        deactivatedAt: null,
+        emailVerified: true,
+        orgMemberships: { some: { organizationId, disabledAt: null } },
+      },
+      select: { id: true },
+    });
+    return member !== null;
+  }
+
   async findMemberUsersIncludingDeactivated({
     organizationId,
   }: {

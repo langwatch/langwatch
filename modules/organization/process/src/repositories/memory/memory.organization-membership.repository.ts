@@ -414,6 +414,14 @@ export class MemoryOrganizationMembershipRepository implements OrganizationMembe
       .map(toUser);
   }
 
+  async hasConfirmedActiveMember({ organizationId }: { organizationId: string }): Promise<boolean> {
+    return this.memory.organizationUsers.some((row) => {
+      if (row.organizationId !== organizationId || row.disabledAt !== null) return false;
+      const user = this.userRow(row.userId);
+      return user.deactivatedAt === null && user.emailVerified === true;
+    });
+  }
+
   async findMemberUsersIncludingDeactivated({
     organizationId,
   }: {

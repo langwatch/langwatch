@@ -420,6 +420,10 @@ export class UserModule implements UserApi {
     return this.#emailConfirmation.markEmailConfirmed(input);
   }
 
+  adoptByPasswordReset(input: MarkEmailConfirmedInput): Promise<EmailConfirmationOutcome> {
+    return this.#emailConfirmation.adoptByPasswordReset(input);
+  }
+
   /** Mints the account a passkey ceremony is about to register its key against. */
   createPasskeyUser(input: CreatePasskeyUserInput): Promise<CreatedUser> {
     return this.#users.createPasskeyUser(input);

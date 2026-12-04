@@ -108,6 +108,8 @@ export interface UserRepository {
   adoptUnconfirmed(input: { id: string }): Promise<AdoptUnconfirmedAccountOutcome>;
   /** Confirms the address only while the row holds `email`, case aside; touches no other row. */
   markEmailConfirmed(input: { id: string; email: string }): Promise<EmailConfirmationOutcome>;
+  /** Drops every method but the credential password, then confirms, only while unconfirmed. */
+  adoptByPasswordReset(input: { id: string; email: string }): Promise<EmailConfirmationOutcome>;
   findPasskeyNudgeStatus(id: string): Promise<UserPasskeyNudgeStatus>;
   setPasskeyNudgeDismissedAt(input: { id: string; dismissedAt: Instant }): Promise<void>;
   findJoinOfferDismissedDomains(id: string): Promise<string[]>;

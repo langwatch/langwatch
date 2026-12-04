@@ -186,6 +186,14 @@ Confirms the account's address in place, only while it still holds `email`, keep
 markEmailConfirmed(input: MarkEmailConfirmedInput): Promise<EmailConfirmationOutcome>;
 ```
 
+#### `adoptByPasswordReset`
+
+A completed password reset proves the address: an unconfirmed account drops every sign-in method and passkey but the password the reset set, then is confirmed, in one transaction. A confirmed account keeps them all (ADR-210 decision 6).
+
+```typescript
+adoptByPasswordReset(input: MarkEmailConfirmedInput): Promise<EmailConfirmationOutcome>;
+```
+
 #### `registerCredentialAccount`
 
 Mints the account auth's register door cleared, its address proof already spent (D-A1U-2).

@@ -33,12 +33,15 @@ Feature: An address is confirmed by a mailbox or a directory, and a signed-in pe
       When they open the sign-up link mailed to that address and create their account
       Then the account's address is confirmed
 
-    # EC-03
+    # EC-03. Whoever made the account before the proof may have added a passkey or a social
+    # sign-in; adoption drops them, keeping only the password the reset just set (ADR-210, 6).
     @integration
     Scenario: Completing a mailed password reset confirms the address
-      Given an account whose address is unconfirmed
+      Given an account whose address is unconfirmed, holding a passkey and a social sign-in
       When the person completes a password reset from the link mailed to that address
-      Then the account's address is confirmed
+      Then the passkey and the social sign-in are gone and the new password is kept
+      And the account's address is confirmed
+      And every session on the account is ended after they are gone
 
     # EC-04
     @integration
@@ -46,6 +49,14 @@ Feature: An address is confirmed by a mailbox or a directory, and a signed-in pe
       Given an account whose address is unconfirmed
       When a password reset is requested for it and its link is never opened
       Then the account's address is unconfirmed
+      And no sign-in method is removed
+
+    # EC-19. Nothing on a confirmed account predates a proof, so a reset there removes nothing.
+    @integration
+    Scenario: A completed password reset of a confirmed account keeps every way in
+      Given an account whose address is confirmed, holding a passkey and a social sign-in
+      When the person completes a password reset from the link mailed to that address
+      Then the passkey, the social sign-in and the new password all remain
 
     # EC-05
     @unit

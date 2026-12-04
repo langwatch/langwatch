@@ -357,6 +357,9 @@ export abstract class OrganizationMembershipRepository {
 
   abstract findActiveMemberUsers(organizationId: string): Promise<User[]>;
 
+  /** Whether an enabled membership of an active, confirmed person exists (ADR-210 decision 4). */
+  abstract hasConfirmedActiveMember(input: { organizationId: string }): Promise<boolean>;
+
   abstract findMemberUsersIncludingDeactivated(input: { organizationId: string }): Promise<User[]>;
 
   abstract findMembersWithDepartments(input: { organizationId: string }): Promise<
