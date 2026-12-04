@@ -165,13 +165,27 @@ func TestControlPlaneMaterialiserEmitsTheBudgetContract(t *testing.T) {
 		`principal_id`,
 		`providers_allowed: config.providersAllowed`,
 		`routing_mode: routingModeToWire(vk.routingMode)`,
-		`routing_excluded_providers: routingExcluded.map(providerExclusionWire)`,
-		`access_excluded_providers: accessExcluded.map(providerExclusionWire)`,
-		`routing_policy_name: vk.routingPolicy?.name ?? null`,
 	} {
 		if !strings.Contains(src, needle) {
 			t.Errorf("gateway-config-materialisation.service.ts no longer emits %q: the bundle contract has drifted", needle)
 		}
+	}
+
+	// The exclusion fields come from the dispatch-chain service the materialiser calls.
+	dispatchSrc := readControlPlaneSource(t,
+		"modules", "gateway", "process", "src", "services",
+		"gateway-dispatch-chain.service.ts")
+	for _, needle := range []string{
+		`routing_excluded_providers: routingExcluded.map(providerExclusionWire)`,
+		`access_excluded_providers: accessExcluded.map(providerExclusionWire)`,
+		`routing_policy_name: vk.routingPolicy?.name ?? null`,
+	} {
+		if !strings.Contains(dispatchSrc, needle) {
+			t.Errorf("gateway-dispatch-chain.service.ts no longer emits %q: the bundle contract has drifted", needle)
+		}
+	}
+	if !strings.Contains(src, `this.dispatch.dispatchAndExclusions(`) {
+		t.Error("gateway-config-materialisation.service.ts no longer takes its exclusions from the dispatch-chain service")
 	}
 
 	// The per-bucket wire shape (provider_key, scope_id) was extracted into

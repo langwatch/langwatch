@@ -25,6 +25,7 @@ import { GatewayApi } from "@langwatch/gateway-contract";
 import { InstantEvalApi } from "@langwatch/instant-eval-contract";
 import { LangyApi } from "@langwatch/langy-contract";
 import { ReactEmailMailRenderer } from "@langwatch/mail";
+import { ModelProviderApi } from "@langwatch/model-provider-contract";
 import { MonitorApi } from "@langwatch/monitor-contract";
 import { NotificationService } from "@langwatch/notification-contract";
 import { OpsApi } from "@langwatch/ops-contract";
@@ -82,6 +83,7 @@ import { StaffAccessNoticeService } from "../services/staff-access-notice.servic
 import { StaffAccessOpsReadService } from "../services/staff-access-ops-read.service.ts";
 import { StaffAccessPeopleFunctionReadsService } from "../services/staff-access-people-function-reads.service.ts";
 import { StaffAccessPlatformFunctionReadsService } from "../services/staff-access-platform-function-reads.service.ts";
+import { StaffAccessProviderFunctionReadsService } from "../services/staff-access-provider-function-reads.service.ts";
 import { StaffAccessRefusalTrailService } from "../services/staff-access-refusal-trail.service.ts";
 import {
   StaffAccessRequestFactsService,
@@ -125,7 +127,10 @@ export class StaffAccessModule implements StaffAccessApiContract {
     /** Emails the operators; pushes to an agent's owner that a request waits. */
     notifications: NotificationService,
     codingAgents: CodingAgentApi,
+    /** Gateway spend, and each virtual key's dispatch chain as its config resolves it. */
     gateway: GatewayApi,
+    /** The organization's provider rows with a fingerprint of each stored key, never the key. */
+    modelProviders: ModelProviderApi,
     /** Trace counts and presence for the ops functions, and usage. */
     traces: TraceApi,
     /** The plan and its limits beside what the organization used. */
@@ -301,6 +306,11 @@ export class StaffAccessModule implements StaffAccessApiContract {
         experiments: StaffAccessExperimentFunctionReadsService.create({
           projects: dependencies.projects,
           experiments: dependencies.experiments,
+        }),
+        providers: StaffAccessProviderFunctionReadsService.create({
+          modelProviders: dependencies.modelProviders,
+          gateway: dependencies.gateway,
+          projects: dependencies.projects,
         }),
       }),
       refusals,

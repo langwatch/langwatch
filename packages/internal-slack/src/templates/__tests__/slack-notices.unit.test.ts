@@ -4,6 +4,7 @@ import { describe, expect, it } from "vitest";
 import { NOTICE_TONES, type RegisteredNotice, type SlackNoticeMessage } from "../../notice.ts";
 import {
   billingThresholdFailureNotice,
+  blockedSignUpNotice,
   licensePurchaseNotice,
   newOrganizationNotice,
   newUserNotice,
@@ -256,6 +257,50 @@ describe("the SCIM sync summary notice", () => {
     const card = cardOf(render({ notice: scimSyncSummaryNotice, props: deactivations?.props }));
     expect(card.subtitle?.text).toBe("2 deactivated");
     expect(card.body).toBeUndefined();
+  });
+});
+
+describe("the blocked sign-up notice", () => {
+  const [throwaway, unknownCountry, flood] = blockedSignUpNotice.fixtures;
+
+  /** @scenario "A blocked sign-up card names the full address, the reason and the country" */
+  it("names the full address, the reason and the country", () => {
+    const card = cardOf(render({ notice: blockedSignUpNotice, props: throwaway?.props }));
+    expect(card.title?.text).toBe("⚠️ Blocked sign up: riley@temp-mail.cc");
+    expect(card.subtitle?.text).toBe("Throwaway email domain · NL");
+    expect(card.body).toBeUndefined();
+  });
+
+  it("leaves the country out where it is not known", () => {
+    const card = cardOf(render({ notice: blockedSignUpNotice, props: unknownCountry?.props }));
+    expect(card.subtitle?.text).toBe("Too many sign-ups from one network");
+  });
+
+  /** @scenario "A blocked sign-up summary counts the refusals and lists the addresses that fit" */
+  it("counts a minute's refusals and lists the full addresses that fit, then the rest", () => {
+    const card = cardOf(render({ notice: blockedSignUpNotice, props: flood?.props }));
+    expect(card.title?.text).toBe("⚠️ 41 more sign ups blocked in the same minute");
+    expect(card.subtitle?.text).toBe("Throwaway email domain · Failed the human check · NL · Tor");
+    expect(card.body?.text).toBe(
+      "riley@temp-mail.cc, morgan@temp-mail.io, sam.okafor@acme.example, noa.bar@acme.example, alex.long-name-for-testing@acme.example, jamie.another-long-address@acme.example +35 more",
+    );
+    expect(card.body?.text.length).toBeLessThanOrEqual(200);
+  });
+
+  it("lists every address when they all fit", () => {
+    const card = cardOf(
+      render({
+        notice: blockedSignUpNotice,
+        props: {
+          blocked: [
+            { email: "a@temp-mail.cc", reason: "Throwaway email domain" },
+            { email: "b@temp-mail.cc", reason: "Throwaway email domain" },
+          ],
+          total: 2,
+        },
+      }),
+    );
+    expect(card.body?.text).toBe("a@temp-mail.cc, b@temp-mail.cc");
   });
 });
 

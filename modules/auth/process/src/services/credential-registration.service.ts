@@ -27,6 +27,7 @@ import type {
 } from "@langwatch/user-contract";
 
 import { decideLocalSignUp, isSettledByRouting } from "../rules/local-sign-up.rules.ts";
+import { throttleAddressOf } from "../rules/throttle-address.rules.ts";
 
 type AccountWrites = Pick<UserApi, "registerCredentialAccount">;
 type SignUpPolicy = Readonly<{
@@ -97,7 +98,7 @@ export class CredentialRegistrationService {
     }
 
     const allowance = await this.peers.auth.isWithinBudget({
-      key: `user.register:${input.callerAddress}`,
+      key: `user.register:${throttleAddressOf(input.callerAddress)}`,
       ...SIGNUP_BUDGET,
     });
 

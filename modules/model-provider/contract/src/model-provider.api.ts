@@ -43,6 +43,7 @@ import type {
   ModelProviderListProjectInput,
   ModelProviderRequester,
   ModelProviderResolution,
+  ModelProviderScope,
   ModelProviderSummary,
   TranslateInput,
   TranslateOutput,
@@ -193,6 +194,24 @@ export interface ModelCostPreviewRequest {
 export interface ModelProviderUsageCount {
   readonly providers: string[];
   readonly firstModelProviderAt?: number;
+}
+
+/**
+ * One provider row as a staff investigation reads it (ADR-202): its settings, whether a key is
+ * stored and a short fingerprint of it, never key material or the row's own name. Times are
+ * epoch milliseconds.
+ */
+export interface ModelProviderOpsFacts {
+  readonly id: string;
+  readonly provider: string;
+  readonly scopes: readonly ModelProviderScope[];
+  readonly enabled: boolean;
+  readonly fallbackPriority: number | null;
+  readonly createdAt: number;
+  readonly updatedAt: number;
+  readonly hasStoredKey: boolean;
+  /** A keyed hash of the secret key fields, per organization; null when none can be read. */
+  readonly keyFingerprint: string | null;
 }
 
 /** One provider row's custom keys, decrypted, with the row facts a keyless caller scopes by. */
@@ -398,6 +417,8 @@ export interface ModelProviderApi {
     modelProviderIds: readonly string[];
   }): Promise<number>;
   countUsage(input: { organizationIds: readonly string[] }): Promise<ModelProviderUsageCount>;
+  /** Every row of the organization, at any of its scopes, as staff investigation reads it. */
+  findOpsFactsForOrganization(input: { organizationId: string }): Promise<ModelProviderOpsFacts[]>;
   /**
    * One row's decrypted custom keys, for a peer with no session to authorize with (the gateway's
    * signed webhook and voice reconciler). Throws `ModelProviderNotFoundError` for an unknown id

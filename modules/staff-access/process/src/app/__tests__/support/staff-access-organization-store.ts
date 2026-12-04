@@ -91,6 +91,8 @@ async function organizationsOn({ stores }: { stores: StoresMemberSource }) {
       role: createApiFixture(),
       auth: createApiFixture(),
       "stored-object": createApiFixture(),
+      // The sign-up decision model's channel binds here; no scan asks it.
+      "model-provider": createApiFixture({}, "ModelProviderApi"),
     })
     .boot();
   return { organizations: runtime.service(OrganizationApi), stop: () => runtime.stop() };

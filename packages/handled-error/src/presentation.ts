@@ -3407,6 +3407,11 @@ const presentations = {
     describe: () =>
       "The agent that redeems a request must present the verifier behind the challenge it sent.",
   },
+  organization_ambiguous: {
+    title: "Several organizations match",
+    describe: () =>
+      "More than one organization answers to that slug or name. Name the one you mean by its id.",
+  },
   organization_name_mismatch: {
     title: "The organization name does not match",
     describe: () => "This approval needs the organization's name typed exactly as shown.",

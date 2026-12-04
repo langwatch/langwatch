@@ -28,6 +28,12 @@ export abstract class ModelProviderCredentialCipher {
   abstract decrypt(value: string): string;
 }
 
+/** A row with how its stored key read back: `unreadable` is a key this process cannot open. */
+export type ModelProviderWithKeyState = Readonly<{
+  provider: ModelProvider;
+  keyState: CustomKeysRead["state"];
+}>;
+
 /** The provider row as it is stored: the contract's own shape, whole. */
 export type ModelProviderRecord = ModelProvider;
 
@@ -68,6 +74,8 @@ export interface ModelProviderRepository {
   }): Promise<ModelProvider>;
   findForProject(projectScopes: ModelDefaultScope[]): Promise<ModelProvider[]>;
   findForOrganization(organizationId: string): Promise<ModelProvider[]>;
+  /** Every row of the organization with its key's read state, in one query, oldest first. */
+  findWithKeyStateForOrganization(organizationId: string): Promise<ModelProviderWithKeyState[]>;
   create(input: ModelProviderRecord, lineage: ModelProviderLineage): Promise<ModelProvider>;
   update(input: ModelProviderRecord): Promise<ModelProvider>;
   delete(input: { id: string; organizationId?: string; projectId?: string }): Promise<void>;
