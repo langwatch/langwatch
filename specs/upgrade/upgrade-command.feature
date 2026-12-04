@@ -267,6 +267,53 @@ Feature: The upgrade command
     And the route's rows stay as they were
 
   @integration
+  Scenario: Rows a failed catch-up reset turn done once their targets read current
+    Given a catch-up whose goose failed on "shared" and "private:org_1", resetting their rows
+    When the upgrade runs again and both targets read current
+    Then the rows of "shared" are rewritten done and "private:org_1" is caught up
+    And the run exits 0
+
+  @integration
+  Scenario: A release whose goose read-back fails on a route still succeeds
+    Given an installation on 3.20.1 with a route "private:org_1"
+    And goose succeeds on the route for 3.21.0, but its history cannot be read back
+    When the upgrade applies 3.21.0
+    Then it exits 0, the route's rows are left alone and a warning says why
+    And the next read of the route records its rows done
+
+  @integration
+  Scenario: A run that loses its lease during a release's apply writes no target rows
+    Given an installation on 3.20.1
+    And the upgrade lease is lost while 3.21.0 applies
+    When the apply returns
+    Then the run ends "lease_lost" and every ClickHouse target row stays as it was
+
+  @integration
+  Scenario: A catch-up that loses its lease part-way writes no further target's rows
+    Given two routes behind, caught up in one goose run
+    And the lease is lost once the first route's rows are written
+    Then the run ends "lease_lost" and the second route has no rows
+
+  @integration
+  Scenario: Recording held steps that loses its lease writes no further target's rows
+    Given two routes holding a step the ledger has no rows for
+    And the lease is lost once the first route's rows are recorded
+    Then the run ends "lease_lost" and the second route has no row for that step
+
+  @integration
+  Scenario: A route an earlier run held is caught up by an applier that cannot read goose
+    Given an earlier run that held the private route "private:org_1"
+    And an applier that catches up but cannot read goose's history
+    When the upgrade runs again
+    Then it catches up "private:org_1" from the ledger's rows and exits 0
+
+  @unit
+  Scenario: A goose history read whose client fails to close keeps its result
+    Given a ClickHouse target whose goose history reads, but whose client then fails to close
+    When the upgrade reads each target's goose history
+    Then the read's result stands and the close's failure does not fail the run
+
+  @integration
   Scenario: A current installation applies nothing to its ClickHouse targets
     Given an upgrade that brought "shared" and "private:org_1" to the image
     When the upgrade runs again

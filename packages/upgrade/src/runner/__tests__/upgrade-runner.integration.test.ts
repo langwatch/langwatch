@@ -1690,6 +1690,154 @@ describe.skipIf(!DB_URL)("the upgrade runner over a ClickHouse server behind its
     });
   });
 
+  describe("when targets a failed catch-up reset read current again", () => {
+    /** @scenario "Rows a failed catch-up reset turn done once their targets read current" */
+    it("rewrites the shared rows done, catches up the held route and exits 0", async () => {
+      await upgradedOnShared();
+      const targets = ["shared", "private:org_1"];
+      const failing = fakeApplier({ release: "3.21.0", targets, failOn: targets });
+      const failed = await run(runnerFor({ release: "3.21.0", applier: failing }));
+      expect(failed).toMatchObject({ code: "schema_failed", exitCode: 1 });
+      expect(await rowsOf("clickhouse:00001")).toContainEqual(
+        expect.objectContaining({ target: "shared", status: "failed" }),
+      );
+      const applier = fakeApplier({ release: "3.21.0", targets, current: targets });
+      const { lines, log } = captured();
+      const outcome = await run(runnerFor({ release: "3.21.0", applier, log }));
+      expect(outcome).toMatchObject({ exitCode: 0, code: "done" });
+      expect(applier.catchUps).toEqual([["private:org_1"]]);
+      for (const id of ["clickhouse:00001", "clickhouse:00002"]) {
+        expect(await rowsOf(id)).toEqual([
+          { target: "private:org_1", status: "done", lastError: null },
+          { target: "shared", status: "done", lastError: null },
+        ]);
+      }
+      expect(lines).toContain("recorded 2 steps goose already holds on ClickHouse target shared");
+      expect(lines).toContain("caught up ClickHouse target private:org_1: an earlier run held it");
+    });
+  });
+
+  describe("when a release's goose succeeds but a route's history cannot be read back", () => {
+    /** @scenario "A release whose goose read-back fails on a route still succeeds" */
+    it("leaves the route's rows alone, warns, records them on the next read", async () => {
+      const targets = ["shared", "private:org_1"];
+      const installing = fakeApplier({ release: "3.20.1", targets });
+      await run(runnerFor({ release: "3.20.1", applier: installing }));
+      const applier = fakeApplier({
+        release: "3.21.0",
+        targets,
+        holding: { shared: ["clickhouse:00001"], "private:org_1": ["clickhouse:00001"] },
+        unreadableAfterApply: ["private:org_1"],
+      });
+      const { lines, log } = captured();
+      const outcome = await run(
+        runnerFor({ release: "3.21.0", applier, log, codeSteps: [copyKeys] }),
+      );
+      expect(outcome).toMatchObject({ exitCode: 0, code: "done" });
+      expect(await statusOf("clickhouse:00002")).toBe("done");
+      const what = "its history could not be read back, so its rows stay as they were";
+      expect(lines).toContain(`goose applied on ClickHouse target private:org_1, but ${what}`);
+      expect(lines).toContain(
+        "recorded 1 step goose already holds on ClickHouse target private:org_1",
+      );
+      expect(await rowsOf("clickhouse:00002")).toEqual([
+        { target: "private:org_1", status: "done", lastError: null },
+        { target: "shared", status: "done", lastError: null },
+      ]);
+    });
+  });
+
+  describe("when the lease is lost while a release applies", () => {
+    /** @scenario "A run that loses its lease during a release's apply writes no target rows" */
+    it("ends lease_lost and leaves every target row as it was", async () => {
+      await run(runnerFor({ release: "3.20.1", applier: fakeApplier({ release: "3.20.1" }) }));
+      const before = await ledger().findClickHouseTargets();
+      const lease = new AbortController();
+      const applier = fakeApplier({
+        release: "3.21.0",
+        holding: { shared: ["clickhouse:00001"] },
+        during: async () => lease.abort(),
+      });
+      const outcome = await runnerFor({ release: "3.21.0", applier, codeSteps: [copyKeys] }).run({
+        signal: lease.signal,
+      });
+      expect(outcome.code).toBe("lease_lost");
+      expect(applier.catchUps).toEqual([]);
+      expect(await ledger().findClickHouseTargets()).toEqual(before);
+    });
+  });
+
+  describe("when the lease is lost part-way through the catch-up's writes", () => {
+    const abortingOn = ({ line, lease }: { line: string; lease: AbortController }) => ({
+      info: (message: string) => {
+        if (message === line) lease.abort();
+      },
+      warn: () => {},
+    });
+
+    /** @scenario "A catch-up that loses its lease part-way writes no further target's rows" */
+    it("writes no rows for the targets after the one it was on", async () => {
+      await upgradedOnShared();
+      const lease = new AbortController();
+      const applier = fakeApplier({
+        release: "3.21.0",
+        targets: ["shared", "private:org_1", "private:org_2"],
+        current: ["shared"],
+      });
+      const line = "caught up ClickHouse target private:org_1: it holds no goose history";
+      const log = abortingOn({ line, lease });
+      const outcome = await runnerFor({ release: "3.21.0", applier, log }).run({
+        signal: lease.signal,
+      });
+      expect(outcome.code).toBe("lease_lost");
+      const targets = (await rowsOf("clickhouse:00001")).map((row) => row.target);
+      expect(targets).toEqual(["private:org_1", "shared"]);
+    });
+
+    /** @scenario "Recording held steps that loses its lease writes no further target's rows" */
+    it("records no rows for the targets after the one it was on", async () => {
+      await run(runnerFor({ release: "3.20.1", applier: fakeApplier({ release: "3.20.1" }) }));
+      const lease = new AbortController();
+      const applier = fakeApplier({
+        release: "3.21.0",
+        targets: ["shared", "private:org_2", "private:org_3"],
+        holding: { shared: ["clickhouse:00001"] },
+      });
+      const line = "recorded 1 step goose already holds on ClickHouse target private:org_2";
+      const log = abortingOn({ line, lease });
+      const outcome = await runnerFor({
+        release: "3.21.0",
+        applier,
+        log,
+        codeSteps: [copyKeys],
+      }).run({ signal: lease.signal });
+      expect(outcome.code).toBe("lease_lost");
+      const targets = (await rowsOf("clickhouse:00001")).map((row) => row.target);
+      expect(targets).toEqual(["private:org_2", "shared"]);
+    });
+  });
+
+  describe("when the applier cannot read goose's history", () => {
+    /** @scenario "A route an earlier run held is caught up by an applier that cannot read goose" */
+    it("still catches up the held route from the ledger's rows", async () => {
+      const targets = ["shared", "private:org_1"];
+      const first = fakeApplier({ release: "3.21.0", targets, failOn: ["private:org_1"] });
+      await run(runnerFor({ release: "3.21.0", applier: first }));
+      const fake = fakeApplier({ release: "3.21.0", targets, current: ["shared"] });
+      const applier = { ...fake, readClickHouseTargets: undefined };
+      const outcome = await run(runnerFor({ release: "3.21.0", applier }));
+      expect(outcome).toMatchObject({ exitCode: 0, code: "done" });
+      expect(fake.catchUps).toEqual([["private:org_1"]]);
+      for (const id of ["clickhouse:00001", "clickhouse:00002"]) {
+        expect(await rowsOf(id)).toContainEqual({
+          target: "private:org_1",
+          status: "done",
+          lastError: null,
+        });
+      }
+    });
+  });
+
   describe("when every configured ClickHouse target holds what the ledger counts done", () => {
     /** @scenario "A current installation applies nothing to its ClickHouse targets" */
     it("reads each target's goose history and applies nothing", async () => {

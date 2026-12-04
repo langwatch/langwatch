@@ -136,6 +136,44 @@ function targetStatus({
 
 type ClickHouseReport = Extract<SchemaTargetReport, { engine: "clickhouse" }>;
 
+/**
+ * Against each read target the run does not hold: the done steps goose lacks, with why, and the
+ * steps goose holds that have no done row (`recorded`: "<target> <stepId>").
+ */
+function gooseGaps({
+  states,
+  done,
+  recorded,
+  held,
+}: {
+  states: readonly ClickHouseTargetState[];
+  done: readonly string[];
+  recorded: ReadonlySet<string>;
+  held: ReadonlyMap<string, string | null>;
+}): {
+  missing: { target: string; ids: string[]; why: string }[];
+  unrecorded: Map<string, string[]>;
+} {
+  const missingOn: { target: string; ids: string[]; why: string }[] = [];
+  const unrecorded = new Map<string, string[]>();
+  for (const { target, applied, error } of states) {
+    if (held.has(target)) continue;
+    const missing = done.filter((id) => applied?.has(id) !== true);
+    const rowless = done.filter(
+      (id) => applied?.has(id) === true && !recorded.has(`${target} ${id}`),
+    );
+    if (rowless.length > 0) unrecorded.set(target, rowless);
+    const why = behindReason({ applied, missing, error });
+    if (missing.length > 0) missingOn.push({ target, ids: missing, why });
+  }
+  return { missing: missingOn, unrecorded };
+}
+
+/** Goose succeeded, but its history could not be read back to say which steps it holds. */
+function unreadAfterApply({ report }: { report: ClickHouseReport }): boolean {
+  return report.ok && report.applied === null;
+}
+
 /** The catch-up's findings: the configured targets behind with why, steps held but unrecorded. */
 type TargetsBehind = {
   behind: Map<string, { open: Set<string>; why: string }>;
@@ -827,6 +865,7 @@ export class UpgradeRunnerService {
       if (open.length > 0) await phases.start({ name, release: release.release });
     }
     const { reports, attempts } = await this.applyWithRetry({ release, signal });
+    signal.throwIfAborted();
     const prismaDone = await this.recordPrisma({ open: engines[0].open, runId });
     const gooseDone = await this.recordClickHouse({ open: engines[1].open, reports, runId });
     const done = new Set([...prismaDone, ...gooseDone]);
@@ -1029,12 +1068,7 @@ export class UpgradeRunnerService {
   }): Promise<string[]> {
     const targets = reports.flatMap((report) => (report.engine === "clickhouse" ? [report] : []));
     if (targets.length === 0 || open.length === 0) return [];
-    const statuses = new Map<string, TargetStatus[]>();
-    for (const target of targets) {
-      const rows = await this.writeTargetRows({ target, open });
-      if (this.held.has(target.target)) continue;
-      for (const [id, status] of rows) statuses.set(id, [...(statuses.get(id) ?? []), status]);
-    }
+    const statuses = await this.recordTargetRows({ targets, open });
     const failedOn = targets
       .filter((target) => !target.ok && !this.held.has(target.target))
       .map((target) => target.target);
@@ -1049,6 +1083,26 @@ export class UpgradeRunnerService {
       }
     }
     return done;
+  }
+
+  /** Writes each target's rows; answers every step's status on each target the run did not hold. */
+  private async recordTargetRows({
+    targets,
+    open,
+  }: {
+    targets: readonly ClickHouseReport[];
+    open: readonly string[];
+  }): Promise<Map<string, TargetStatus[]>> {
+    const statuses = new Map<string, TargetStatus[]>();
+    for (const target of targets) {
+      // Goose succeeded up to this release, so the steps count done; the rows wait for a read.
+      const rows = unreadAfterApply({ report: target })
+        ? this.unreadAfterGoose({ report: target, open })
+        : await this.writeTargetRows({ target, open });
+      if (this.held.has(target.target)) continue;
+      for (const [id, status] of rows) statuses.set(id, [...(statuses.get(id) ?? []), status]);
+    }
+    return statuses;
   }
 
   private async runBlockingStep({
@@ -1182,7 +1236,7 @@ export class UpgradeRunnerService {
     const { behind, unrecorded } = await this.targetsBehind({ signal });
     // An aborted read looks like a dead target; a run that lost its lease writes no rows.
     signal.throwIfAborted();
-    await this.recordHeldSteps({ unrecorded });
+    await this.recordHeldSteps({ unrecorded, signal });
     const { applier } = this.options;
     if (behind.size === 0 || !applier.catchUpClickHouse) return;
     const targets = new Set(behind.keys());
@@ -1190,12 +1244,13 @@ export class UpgradeRunnerService {
     signal.throwIfAborted();
     const failing: SchemaTargetReport[] = [];
     for (const [name, { open, why }] of behind) {
+      signal.throwIfAborted();
       const report =
         reports.find(
           (each): each is ClickHouseReport => each.engine === "clickhouse" && each.target === name,
         ) ?? unreported({ target: name });
-      if (report.ok && report.applied === null) {
-        this.unreadAfterGoose({ report });
+      if (unreadAfterApply({ report })) {
+        this.unreadAfterGoose({ report, open: [...open] });
         continue;
       }
       const rows = await this.writeTargetRows({ target: report, open: [...open] });
@@ -1216,8 +1271,17 @@ export class UpgradeRunnerService {
     if (failure) throw failure;
   }
 
-  /** Goose ran, but its history could not be read back: the rows stay, the run does not fail. */
-  private unreadAfterGoose({ report }: { report: ClickHouseReport }): void {
+  /**
+   * Goose ran, but its history could not be read back: the rows stay and the run does not fail.
+   * Goose's success counts its open steps done for the step's own status.
+   */
+  private unreadAfterGoose({
+    report,
+    open,
+  }: {
+    report: ClickHouseReport;
+    open: readonly string[];
+  }): Map<string, TargetStatus> {
     const what = "its history could not be read back, so its rows stay as they were";
     this.narrate.warn(`goose applied on ClickHouse target ${report.target}, but ${what}`, {
       phase: "schema",
@@ -1226,15 +1290,19 @@ export class UpgradeRunnerService {
       waitingOn: "nothing",
       next: "nothing to do: the next run reads it again and records it",
     });
+    return new Map(open.map((id) => [id, "done" as const]));
   }
 
   /** Done rows for steps goose already holds on a target the ledger has none for (tasks#1354). */
   private async recordHeldSteps({
     unrecorded,
+    signal,
   }: {
     unrecorded: ReadonlyMap<string, readonly string[]>;
+    signal: AbortSignal;
   }): Promise<void> {
     for (const [target, ids] of unrecorded) {
+      signal.throwIfAborted();
       for (const id of ids) {
         const version = id.slice("clickhouse:".length);
         await this.ledger.upsertTarget({ stepId: id, target, status: "done", version });
@@ -1281,28 +1349,25 @@ export class UpgradeRunnerService {
     };
     const states = await this.readTargets({ signal });
     // A route removed from the config keeps its rows as they are: nothing is left to catch up.
+    const reads = this.options.applier.readClickHouseTargets !== undefined;
     const configured = new Set(states.map((state) => state.target));
     for (const { stepId, target } of await this.ledger.findTargetsBehind()) {
-      if (this.heldEarlier({ stepId, target }) && configured.has(target))
+      const known = !reads || configured.has(target);
+      if (known && this.heldEarlier({ stepId, target }))
         add({ target, ids: [stepId], why: "an earlier run held it" });
     }
     const done = (await this.ledger.findSteps())
       .filter((step) => isGoose(step.id) && step.status === "done" && this.shippedIds.has(step.id))
       .map((step) => step.id);
     const rows = await this.ledger.findClickHouseTargets();
-    const recorded = new Set(rows.map(({ target, stepId }) => `${target} ${stepId}`));
-    const unrecorded = new Map<string, string[]>();
-    for (const { target, applied, error } of states) {
-      if (this.held.has(target)) continue;
-      const missing = done.filter((id) => applied?.has(id) !== true);
-      const rowless = done.filter(
-        (id) => applied?.has(id) === true && !recorded.has(`${target} ${id}`),
-      );
-      if (rowless.length > 0) unrecorded.set(target, rowless);
-      const why = behindReason({ applied, missing, error });
-      if (missing.length > 0) add({ target, ids: missing, why });
-    }
-    return { behind, unrecorded };
+    // Only done rows count: a row a failed catch-up reset turns done once goose holds the step.
+    const recorded = new Set(
+      rows.filter((row) => row.status === "done").map((row) => `${row.target} ${row.stepId}`),
+    );
+    for (const [target, { open }] of behind) for (const id of open) recorded.add(`${target} ${id}`);
+    const gaps = gooseGaps({ states, done, recorded, held: this.held });
+    for (const each of gaps.missing) add(each);
+    return { behind, unrecorded: gaps.unrecorded };
   }
 
   /** A shipped step an earlier run left open on a private target this run does not hold. */

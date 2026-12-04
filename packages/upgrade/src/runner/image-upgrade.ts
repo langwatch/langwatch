@@ -296,6 +296,20 @@ function redactedFailure({
  */
 const PRIVATE_READ_TIMEOUT_MS = PRIVATE_TARGET_WAIT_SECONDS * 1000;
 
+/** Opens the reader one goose history read queries, then closes. */
+export type GooseHistoryConnect = (config: {
+  url: string;
+  requestTimeoutMs?: number;
+  signal?: AbortSignal;
+}) => { clickhouse: UpgradeClickHouse; close(): Promise<void> };
+
+/** The image's reader: a ClickHouse client over `sqlReader`. */
+const connectClickHouse: GooseHistoryConnect = ({ url, requestTimeoutMs, signal }) => {
+  const timeout = requestTimeoutMs === undefined ? {} : { request_timeout: requestTimeoutMs };
+  const client = createClient({ url, ...timeout });
+  return { clickhouse: sqlReader({ client, signal }), close: () => client.close() };
+};
+
 /**
  * The step ids goose records on one target. A missing database reads empty: the URL names it, so
  * ClickHouse answers UNKNOWN_DATABASE, which `sqlReader` reads as no rows. Any other failure, a
@@ -305,26 +319,29 @@ async function readGooseApplied({
   name,
   url,
   signal,
+  connect = connectClickHouse,
 }: {
   name: string;
   url: string;
   signal?: AbortSignal;
+  connect?: GooseHistoryConnect;
 }): Promise<Pick<ClickHouseTargetState, "applied" | "error">> {
   const timeout = isPrivateTarget({ target: name })
-    ? { request_timeout: PRIVATE_READ_TIMEOUT_MS }
+    ? { requestTimeoutMs: PRIVATE_READ_TIMEOUT_MS }
     : {};
   const secrets = [url];
-  let client: ClickHouseClient | undefined;
+  let client: ReturnType<GooseHistoryConnect> | undefined;
   try {
     const { databaseUrl } = parseConnectionUrl({ connectionUrl: url });
     secrets.push(databaseUrl);
-    client = createClient({ url: databaseUrl, ...timeout });
-    const applied = await gooseAppliedStepIds({ clickhouse: sqlReader({ client, signal }) });
+    client = connect({ url: databaseUrl, signal, ...timeout });
+    const applied = await gooseAppliedStepIds({ clickhouse: client.clickhouse });
     return { applied, error: null };
   } catch (failure) {
     return { applied: null, error: redactedFailure({ failure, secrets }) };
   } finally {
-    await client?.close();
+    // A failed close must not replace the read's result and fail the run.
+    await client?.close().catch(() => undefined);
   }
 }
 
@@ -333,17 +350,19 @@ export async function readClickHouseTargets({
   inputs,
   skipTargets,
   signal,
+  connect = connectClickHouse,
 }: {
   inputs: Pick<ImageUpgradeInputs, "environment">;
   skipTargets?: ReadonlySet<string>;
   signal?: AbortSignal;
+  connect?: GooseHistoryConnect;
 }): Promise<ClickHouseTargetState[]> {
   const { targets } = clickhouseTargets(inputs);
   const reading = targets.filter(({ name }) => !skipTargets?.has(name));
   return Promise.all(
     reading.map(async ({ name, url }) => ({
       target: name,
-      ...(await readGooseApplied({ name, url, signal })),
+      ...(await readGooseApplied({ name, url, signal, connect })),
     })),
   );
 }

@@ -48,8 +48,8 @@ export interface UpgradeSchemaApplier {
   }): Promise<readonly SchemaTargetReport[]>;
   /**
    * Goose's history on every configured ClickHouse target, applying nothing, so a target the
-   * ledger counts current but goose does not is caught up (tasks#1354). Absent: the runner reads
-   * only the ledger's target rows.
+   * ledger counts current but goose does not is caught up (tasks#1354). Absent: only the private
+   * targets an earlier run held are caught up, every one the ledger names counted configured.
    */
   readClickHouseTargets?(args: {
     skipTargets?: ReadonlySet<string>;
@@ -58,7 +58,8 @@ export interface UpgradeSchemaApplier {
   }): Promise<readonly ClickHouseTargetState[]>;
   /**
    * Goose up on just the targets named: ClickHouse only, never cached and no Prisma, so a target
-   * behind the ledger really is caught up (tasks#1354). Absent: the runner catches no target up.
+   * behind the ledger really is caught up (tasks#1354). Absent: no target is caught up, held or
+   * behind, and the reads only record the steps goose already holds.
    */
   catchUpClickHouse?(args: {
     targets: ReadonlySet<string>;
