@@ -43,11 +43,11 @@ Feature: Model params preparation error feedback
     And the error message mentions missing API key or model
 
   @unit
-  Scenario: A Vertex AI model with no stored service account is accepted
-    Given a Vertex AI provider with a project and a location but no stored service account
+  Scenario: A Vertex AI model with no service account still asks for a key
+    Given a Vertex AI model whose prepared params name a project and a location but no service account
     When model params preparation runs
-    Then it succeeds, so the call uses the deployment's own Google credentials
-    And a model of another provider without an API key still fails with reason "missing_params"
+    Then it returns failure with reason "missing_params"
+    And the same model with a service account succeeds
 
   @unit @unimplemented
   Scenario: Reject when resolved params are missing model

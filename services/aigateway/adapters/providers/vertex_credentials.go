@@ -5,6 +5,8 @@ import (
 	"errors"
 	"strings"
 
+	bfschemas "github.com/maximhq/bifrost/core/schemas"
+
 	"github.com/langwatch/langwatch/services/aigateway/domain"
 )
 
@@ -39,12 +41,23 @@ var googleTokenURIs = map[string]bool{
 	"https://accounts.google.com/o/oauth2/token": true,
 }
 
+// validateVertexCredential checks the key a Vertex credential signs in to Google with.
+// Every credential comes from a tenant, so one with no key is refused: bifrost would
+// otherwise sign in with the gateway's own Google credentials. A base URL override
+// never reaches Google, so there only a key the credential does carry is checked.
+func validateVertexCredential(cred domain.Credential) error {
+	key := vertexKeyFieldsOf(cred).AuthCredentials
+	if strings.TrimSpace(key) == "" && mapProvider(cred) != bfschemas.Vertex {
+		return nil
+	}
+	return validateVertexServiceAccountKey(key)
+}
+
 // validateVertexServiceAccountKey accepts the service account key JSON the Vertex AI
-// provider documents. An empty value, when no route supplied a key, is left to the
-// deployment's own Google credentials.
+// provider documents, and nothing else, an empty value included.
 func validateVertexServiceAccountKey(raw string) error {
 	if strings.TrimSpace(raw) == "" {
-		return nil
+		return errors.New("vertex credentials need a service account key in JSON")
 	}
 	var key struct {
 		Type      string          `json:"type"`

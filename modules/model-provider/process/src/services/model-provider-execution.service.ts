@@ -175,17 +175,13 @@ export class ModelProviderExecutionService {
       return;
     }
 
-    // Only a stored service account is sent: with none, the gateway uses the deployment's
-    // own Google credentials, the same rule the control plane follows.
+    // Only the row's own service account is sent. With none, the "invalid" sentinel makes the
+    // gateway refuse the call instead of signing in with the deployment's Google login.
     const definition = this.options.catalog.pickExecutionDefinition({
       provider: provider.provider,
     });
-    const storedKey = definition?.apiKey
-      ? this.storedExecutionValue(provider, definition.apiKey)
-      : null;
-    if (storedKey) {
-      parameters.vertex_credentials = storedKey;
-    }
+    parameters.vertex_credentials =
+      (definition ? this.storedExecutionValue(provider, definition.apiKey) : null) ?? "invalid";
     parameters.vertex_project = this.executionValue(provider, "VERTEXAI_PROJECT") ?? "invalid";
     parameters.vertex_location = this.executionValue(provider, "VERTEXAI_LOCATION") ?? "invalid";
   }

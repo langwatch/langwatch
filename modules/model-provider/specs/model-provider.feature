@@ -59,12 +59,12 @@ Feature: Model Provider service
     And the service account is never sent as api_key
 
   @unit
-  Scenario: A Vertex AI provider that stores no service account sends no credentials
+  Scenario: A Vertex AI provider that stores no service account is refused
     Given a project has a Vertex AI provider with a project and a location but no stored service account
     And the deployment has its own Google credentials configured
     When a Vertex AI model call is prepared for the project
-    Then no vertex_credentials are sent, so the call uses the deployment's own Google credentials
-    And vertex_project and vertex_location are still sent
+    Then vertex_credentials carry the "invalid" sentinel, which the gateway refuses
+    And the deployment's own Google credentials are never sent for the project
 
   @unit
   Scenario: An evaluator's max tokens fits the model it runs on, Vertex AI included

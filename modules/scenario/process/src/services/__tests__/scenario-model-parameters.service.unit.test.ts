@@ -14,25 +14,29 @@ const prepareWith = (params: Record<string, string>) =>
       findProviderForProject: async () => null,
       prepareExecution: async () => params,
     }),
-  ).prepare({ projectId: "project-1", model: "vertex_ai/gemini-2.5-pro" });
+  ).prepare({ projectId: "project-1", model: params.model ?? "vertex_ai/gemini-2.5-pro" });
 
 describe("ScenarioModelParametersService", () => {
-  /** @scenario "A Vertex AI model with no stored service account is accepted" */
-  it("accepts a Vertex model that names a project but carries no service account", async () => {
+  /** @scenario "A Vertex AI model with no service account still asks for a key" */
+  it("refuses a Vertex model that names a project but carries no service account", async () => {
+    await expect(
+      prepareWith({
+        model: "vertex_ai/gemini-2.5-pro",
+        vertex_project: "acme-ai",
+        vertex_location: "us-central1",
+      }),
+    ).resolves.toMatchObject({ success: false, reason: "missing_params" });
+  });
+
+  /** @scenario "A Vertex AI model with no service account still asks for a key" */
+  it("accepts a Vertex model that carries a service account", async () => {
     const params = {
       model: "vertex_ai/gemini-2.5-pro",
+      vertex_credentials: '{"type":"service_account"}',
       vertex_project: "acme-ai",
       vertex_location: "us-central1",
     };
 
     await expect(prepareWith(params)).resolves.toEqual({ success: true, params });
-  });
-
-  /** @scenario "A Vertex AI model with no stored service account is accepted" */
-  it("still asks for a key when a non-Vertex model carries none", async () => {
-    await expect(prepareWith({ model: "openai/gpt-5-mini" })).resolves.toMatchObject({
-      success: false,
-      reason: "missing_params",
-    });
   });
 });

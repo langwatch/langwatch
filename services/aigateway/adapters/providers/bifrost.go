@@ -213,7 +213,7 @@ func (r *BifrostRouter) Close() {
 func (r *BifrostRouter) validateCredentialEndpoints(ctx context.Context, cred domain.Credential) error {
 	err := validateCredentialEndpoints(ctx, cred, r.endpointPolicy)
 	if err == nil && cred.ProviderID == domain.ProviderVertex {
-		err = validateVertexServiceAccountKey(vertexKeyFieldsOf(cred).AuthCredentials)
+		err = validateVertexCredential(cred)
 	}
 	if err != nil {
 		code := domain.ErrBadRequest
