@@ -126,7 +126,10 @@ jobs:
         run: go run cmd/main.go --ci run-examples
         env:
           LANGWATCH_API_KEY: ${{ secrets.GO_SDK_LANGWATCH_API_KEY }}
+          # A LangWatch AI Gateway virtual key (project SDK CI, 2 USD a day,
+          # gpt-4o and gpt-4o-mini only); openai-go reads OPENAI_BASE_URL.
           OPENAI_API_KEY: ${{ secrets.GO_SDK_OPENAI_API_KEY }}
+          OPENAI_BASE_URL: https://gateway.langwatch.ai/v1
 
   typecheck:
     needs: changes
