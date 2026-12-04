@@ -197,6 +197,7 @@ export class ModelProviderExecutionService {
     } else if (!parameters.api_base && !this.options.catalog.usesDeploymentGoogleCredentials()) {
       throw new ModelProviderInvalidError(
         "This Vertex AI provider has no service account key: save a service account key on the provider in Settings > Model Providers.",
+        "service_account_key_missing",
       );
     }
     parameters.vertex_project = this.executionValue(provider, "VERTEXAI_PROJECT") ?? "invalid";

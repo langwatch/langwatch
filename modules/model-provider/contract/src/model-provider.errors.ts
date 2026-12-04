@@ -334,7 +334,7 @@ export class ModelProviderInvalidError extends HandledError {
 
   constructor(
     message = "Invalid model provider",
-    reason?: "endpoint_not_allowed",
+    reason?: "endpoint_not_allowed" | "service_account_key_missing",
     refusal?: ProviderEndpointRefusal,
   ) {
     super("model_provider_invalid", message, {

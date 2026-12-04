@@ -70,6 +70,15 @@ Feature: Model Provider service
     And vertex_project and vertex_location are still sent
 
   @unit
+  Scenario: Test Connection on a Vertex AI provider without a saved service account asks for a key
+    Given a project has a Vertex AI provider with no stored service account
+    And the deployment has not opted in to its own Google credentials
+    When the person runs Test Connection on that provider
+    Then the refusal says the provider has no service account key
+    And it asks them to save a service account key on the provider
+    And it does not talk about a save that failed
+
+  @unit
   Scenario: A Vertex AI row stored with something other than a service account key is refused when it runs
     Given a Vertex AI provider saved before keys were checked on write, holding an OAuth client file
     When a Vertex AI model call is prepared for the project

@@ -58,14 +58,12 @@ function setup(
 describe("ModelProviderConnectionPingService", () => {
   describe("given a row its call cannot be prepared for", () => {
     /** @scenario "A Vertex AI provider without a saved service account is refused unless the deployment opts in" */
+    /** @scenario "Test Connection on a Vertex AI provider without a saved service account asks for a key" */
     it("reports the configuration refusal by name, never as unreachable", async () => {
       const message =
         "This Vertex AI provider has no service account key: save a service account key on the provider in Settings > Model Providers.";
-      const { pings, channel } = setup(
-        undefined,
-        undefined,
-        new ModelProviderInvalidError(message),
-      );
+      const refusal = new ModelProviderInvalidError(message, "service_account_key_missing");
+      const { pings, channel } = setup(undefined, undefined, refusal);
 
       const verdict = await pings.verify({
         row: ROW,
@@ -76,7 +74,10 @@ describe("ModelProviderConnectionPingService", () => {
       expect(verdict).toEqual({
         outcome: "refused",
         valid: false,
-        domainError: new ModelProviderInvalidError(message).serialize(),
+        domainError: refusal.serialize(),
+      });
+      expect(verdict).toMatchObject({
+        domainError: { meta: { reason: "service_account_key_missing" } },
       });
       expect(channel.sent).toHaveLength(0);
     });

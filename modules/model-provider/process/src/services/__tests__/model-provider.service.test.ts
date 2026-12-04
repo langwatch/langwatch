@@ -1867,6 +1867,21 @@ describe("ModelProviderService", () => {
         /save a service account key on the provider/i.test(error.message),
     );
   });
+  /** @scenario "Test Connection on a Vertex AI provider without a saved service account asks for a key" */
+  it("names the missing service account key in the refusal it hands Test Connection", async () => {
+    const providers = new Providers();
+    providers.rows = [vertexRowWithoutAKey()];
+
+    await expect(
+      service(providers, new ExecutionCatalog(VERTEX_DEPLOYMENT_SETTINGS)).prepareExecution({
+        projectId: "project_1",
+        model: "vertex_ai/gemini-2.5-pro",
+      }),
+    ).rejects.toMatchObject({
+      code: "model_provider_invalid",
+      meta: { reason: "service_account_key_missing" },
+    });
+  });
   /** @scenario "A Vertex AI provider without a saved service account is refused unless the deployment opts in" */
   it("sends no vertex_credentials for such a row when the deployment opts in to its own Google credentials", async () => {
     const providers = new Providers();
