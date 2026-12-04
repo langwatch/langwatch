@@ -60,7 +60,7 @@ export function customKeysFromEnv({
   return Object.fromEntries(
     fields.map((name) => {
       assertFieldName(name, "--custom-keys-from-env");
-      return [name, env[name] as string];
+      return [name, env[name] ?? ""];
     }),
   );
 }
