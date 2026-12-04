@@ -27,6 +27,16 @@ function sanitizeReferrer(referrer: string): string | null {
   }
 }
 
+/** A PostHog distinct id as posthog-js mints it (a UUID); anything else is dropped. */
+const DISTINCT_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/** The value to store for a URL param, or null when it is not one we keep. */
+function paramValue({ field, value }: { field: AttributionField; value: string }): string | null {
+  if (field === "referrer") return sanitizeReferrer(value);
+  if (field === "websiteDistinctId") return DISTINCT_ID.test(value) ? value : null;
+  return value;
+}
+
 export function useAttributionCapture(): void {
   useEffect(() => {
     if (typeof window === "undefined") return;
@@ -36,7 +46,8 @@ export function useAttributionCapture(): void {
       string,
       AttributionField,
     ][]) {
-      const value = params.get(urlParam);
+      const raw = params.get(urlParam);
+      const value = raw ? paramValue({ field, value: raw }) : null;
       if (value) setAttributionIfAbsent(field, value);
     }
 
