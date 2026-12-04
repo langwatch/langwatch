@@ -16,6 +16,11 @@ Feature: SSRF blocking via BLOCK_LOCAL_HTTP_CALLS toggle (TS + Go parity)
     - TS: packages/ssrf/src/index.ts (scenario runner, webhooks)
     - Go: services/nlpgo/app/engine/blocks/httpblock/ssrf.go (workflow HTTP
       nodes, which is what an HTTP agent runs as, and remote attachments)
+    - Go: services/aigateway/adapters/egress (model provider calls from the
+      gateway and from the NLP service's in-process dispatcher)
+    - Both Go paths connect through pkg/ssrf/dial.go (PinnedDialer)
+    - Python: services/langevals/langevals_core/langevals_core/egress_policy.py
+      and egress.py (evaluator model calls, through litellm's httpx clients)
 
   # ============================================================================
   # Default behavior — toggle unset/false
@@ -276,7 +281,117 @@ Feature: SSRF blocking via BLOCK_LOCAL_HTTP_CALLS toggle (TS + Go parity)
       And the first address does not answer
       When the NLP service's HTTP block connects to that hostname
       Then it connects to the next checked address, never to one it did not check
-      And each address gets an equal share of the time left, so one silent address cannot spend it all
+      And each address of one family gets an equal share of the time left, so one silent address cannot spend it all
+      And the other address family starts after a short delay while the first is still trying
+      And one deadline covers the lookup and every connection attempt
+
+  Rule: Link-local addresses are never a destination
+    Link-local is where platform services answer (cloud metadata, the AWS
+    Lambda runtime API). The AI gateway already refuses it whatever the
+    policy; the NLP service's HTTP block does too, allowlist included.
+
+    @unit
+    Scenario: A workflow HTTP call never reaches a link-local address
+      Given BLOCK_LOCAL_HTTP_CALLS is "false", or ALLOWED_PROXY_HOSTS names the host
+      When a workflow HTTP call targets a link-local literal or a name resolving to one
+      Then the check and the connection both refuse it with an SSRF block error
+      And a redirect the client would follow to one is refused before it is sent, through an outbound proxy too
+      But through an outbound proxy the proxy resolves the name itself, as the app's fenced fetch does, so its own policy governs what a name reaches
+
+  Rule: Loopback is never reached by rebinding a name
+    The early check and the connection each resolve the name, so a name can
+    answer a public address to the check and 127.0.0.1 to the connection.
+    Every connection resolves once, judges each address and connects only to
+    one it judged. Local calls allowed still admit private addresses, but
+    loopback only through a loopback literal, localhost or a .localhost name,
+    or a host ALLOWED_PROXY_HOSTS names: a public name pointing at 127.0.0.1
+    reaches the service's own listeners, which no operator means to permit.
+
+    @unit
+    Scenario: Loopback is reached only through a loopback name or the allowlist
+      Given BLOCK_LOCAL_HTTP_CALLS is "false"
+      When a connection to "rebind.example" resolves to 127.0.0.1
+      Then it is refused
+      But a connection to 127.0.0.1, localhost, a .localhost name or an allowlisted host is made
+      And a connection to 0.0.0.0 or ::, as a literal or through any name, allowlisted or not, is refused, as in the AI gateway
+
+    @unit
+    Scenario: A provider endpoint that resolves to loopback only at connect time is not reached
+      Given a provider base URL whose name resolves to a public address for the endpoint check
+      And to 127.0.0.1 when the gateway connects
+      When a model call is dispatched through it
+      Then the call fails and the loopback listener never sees a request
+
+    @unit
+    Scenario: An allowlisted provider host on loopback is still reached
+      Given BLOCK_LOCAL_HTTP_CALLS is "true" and ALLOWED_PROXY_HOSTS names "localhost"
+      When a model call is dispatched to a provider on localhost
+      Then the provider receives it
+
+    @unit
+    Scenario: A provider endpoint that names loopback or metadata directly is refused
+      Given BLOCK_LOCAL_HTTP_CALLS is "true"
+      When a model call is dispatched to a provider at 127.0.0.1 or 169.254.169.254
+      Then the call is refused and nothing on loopback sees it
+
+    @unit
+    Scenario: A workflow HTTP call whose name resolves to loopback only at connect time is not reached
+      Given BLOCK_LOCAL_HTTP_CALLS is "false"
+      And a workflow HTTP call whose host resolves to a public address for the check and 127.0.0.1 for the connection
+      When the NLP service's HTTP block runs it
+      Then it fails with an SSRF block error and the loopback listener never sees it
+
+  Rule: Evaluator model calls follow the same egress policy
+    The evaluations service reads BLOCK_LOCAL_HTTP_CALLS and ALLOWED_PROXY_HOSTS
+    from its own environment, never from a request's env, and judges every
+    connection litellm's httpx clients make. The Helm chart turns blocking on.
+
+    @unit
+    Scenario: An evaluator call to a private or loopback endpoint is refused when local calls are blocked
+      Given BLOCK_LOCAL_HTTP_CALLS is "true"
+      When an evaluator's model call names a private, shared or loopback address, or a name resolving to one
+      Then it is refused with "private_address" before anything is sent
+      And a request's own env cannot lift the block
+
+    @unit
+    Scenario: An allow-listed or server-chosen evaluator endpoint reaches its private address
+      Given BLOCK_LOCAL_HTTP_CALLS is "true"
+      And ALLOWED_PROXY_HOSTS names the host, or the server's own environment names the endpoint
+      When an evaluator's model call is sent there
+      Then it reaches the endpoint
+      But a request that names the server's private endpoint itself is still refused
+
+    @unit
+    Scenario: An evaluator call never reaches cloud metadata
+      Given any BLOCK_LOCAL_HTTP_CALLS value, with or without the host in ALLOWED_PROXY_HOSTS
+      When an evaluator's model call targets a metadata address or a name resolving to one
+      Then it is refused with "metadata_endpoint"
+
+    @unit @regression
+    Scenario: An evaluator call with local calls allowed still refuses what the gateway refuses
+      Given BLOCK_LOCAL_HTTP_CALLS is unset
+      When an evaluator's model call targets a link-local or unspecified address, as a literal or through any name, allow-listed or not
+      Then it is refused with "private_address"
+      And a public name resolving to 127.0.0.1 is refused
+      But 127.0.0.1, localhost or an allow-listed host on loopback is reached, and other private addresses are let through
+
+    @unit
+    Scenario: An evaluator call's redirects and connections are each judged
+      Given BLOCK_LOCAL_HTTP_CALLS is "true"
+      When a permitted endpoint redirects onto the local network, a name rebinds after the check, or a pooled connection is reused for a call whose fence does not admit its peer
+      Then nothing is written to the refused destination, on the sync and async paths, streams included
+
+    @unit
+    Scenario: An evaluator endpoint name that does not resolve is refused only where the fence must judge it
+      Given an endpoint name the local resolver cannot answer
+      When local calls are blocked and the call is direct
+      Then it is refused with "unresolvable_host"
+      But with local calls allowed the connection resolves it, and through an outbound proxy the proxy does
+
+    @unit
+    Scenario: An awaited evaluator call looks its endpoint up off the event loop
+      When an awaited evaluator model call is judged
+      Then its endpoint's lookup runs in a worker thread, so it never stalls other calls
 
   # ============================================================================
   # Migration — IS_SAAS no longer drives SSRF blocking
@@ -301,3 +416,14 @@ Feature: SSRF blocking via BLOCK_LOCAL_HTTP_CALLS toggle (TS + Go parity)
       And BLOCK_LOCAL_HTTP_CALLS is "true"
       When the TS validator processes "http://10.0.5.3/"
       Then the validation fails with an SSRF block error
+
+  Rule: A refusal names its reason
+    A caller explains a refused destination to the person who configured it.
+    It reads the reason the policy refused it, never the message text.
+
+    @unit
+    Scenario: The address policy refusal carries the reason it was refused
+      Given a destination on a cloud internal domain, a private address, a .local name or a metadata endpoint
+      When the address policy refuses it
+      Then the refusal names that reason, so a caller can tell which setting, if any, lifts it
+

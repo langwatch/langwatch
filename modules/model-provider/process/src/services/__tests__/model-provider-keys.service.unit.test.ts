@@ -1,5 +1,6 @@
 import { MASKED_KEY_PLACEHOLDER } from "@langwatch/model-provider-contract";
 import { describe, expect, it } from "vitest";
+import { ZodError } from "zod";
 
 import { ModelProviderKeysService } from "../model-provider-keys.service.ts";
 
@@ -490,5 +491,54 @@ describe("ModelProviderKeysService merge when the endpoint changes", () => {
         endpointMoved,
       }),
     ).toEqual([{ key: "X-Typed", value: "typed-value" }]);
+  });
+});
+
+describe("ModelProviderKeysService Bedrock keys", () => {
+  const keyPair = { AWS_ACCESS_KEY_ID: "AKIAEXAMPLE", AWS_SECRET_ACCESS_KEY: "secret" };
+
+  describe("given an install that serves many organizations", () => {
+    const keys = ModelProviderKeysService.create();
+
+    /** @scenario "A Bedrock provider is saved only with its own access key pair" */
+    it("refuses a row with no access key pair", () => {
+      expect(() => keys.normalizeKeys("bedrock", { AWS_REGION_NAME: "eu-central-1" })).toThrow(
+        ZodError,
+      );
+      expect(() =>
+        keys.normalizeKeys("bedrock", {
+          AWS_ACCESS_KEY_ID: "AKIAEXAMPLE",
+          AWS_SECRET_ACCESS_KEY: " ",
+        }),
+      ).toThrow(ZodError);
+      expect(keys.hasUsableCredentials({ provider: "bedrock", readValue: () => null })).toBe(false);
+    });
+
+    /** @scenario "A Bedrock provider is saved only with its own access key pair" */
+    it("accepts a row with its access key pair", () => {
+      expect(
+        keys.normalizeKeys("bedrock", { ...keyPair, AWS_REGION_NAME: "eu-central-1" }),
+      ).toEqual({
+        ...keyPair,
+        AWS_REGION_NAME: "eu-central-1",
+      });
+    });
+
+    /** @scenario "A managed Bedrock row is saved without a key pair" */
+    it("accepts a managed row, whose session the platform mints", () => {
+      expect(keys.normalizeKeys("bedrock", { MANAGED: "true" })).toEqual({ MANAGED: "true" });
+    });
+  });
+
+  describe("given a single-organization install that opted in to its own AWS identity", () => {
+    const keys = ModelProviderKeysService.create({ allowAmbientBedrockCredentials: true });
+
+    /** @scenario "A single-organization install may save a Bedrock provider with no key pair" */
+    it("accepts a row with only a region", () => {
+      expect(keys.normalizeKeys("bedrock", { AWS_REGION_NAME: "eu-central-1" })).toEqual({
+        AWS_REGION_NAME: "eu-central-1",
+      });
+      expect(keys.normalizeKeys("bedrock", keyPair)).toEqual(keyPair);
+    });
   });
 });

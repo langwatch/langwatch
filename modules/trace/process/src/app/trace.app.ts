@@ -35,7 +35,10 @@ import {
 } from "@langwatch/eventing";
 import { FeatureFlagApi } from "@langwatch/feature-flag-contract";
 import { ValidationError } from "@langwatch/handled-error";
-import type { InstantEvalRunReference } from "@langwatch/instant-eval-contract";
+import type {
+  InstantEvalRunReference,
+  InstantEvalTraceResultWire,
+} from "@langwatch/instant-eval-contract";
 import { generate } from "@langwatch/ksuid";
 import { ModelProviderApi } from "@langwatch/model-provider-contract";
 import { createLogger } from "@langwatch/observability";
@@ -160,6 +163,8 @@ import {
   type TraceModelSpend,
   type TraceModelSpendWindow,
   type TraceSpendSummary,
+  type TraceIngestionCount,
+  type TracePresence,
   type TraceUsageCount,
   type EvaluationTraceEvent,
   type EvaluationTraceSpan,
@@ -185,6 +190,7 @@ import {
   type TraceTopicClusteringPageInput,
   type TraceServerConfig,
   traceConfig,
+  DEFAULT_OTLP_TRACES_MAX_BODY_BYTES,
   TraceIdAmbiguousError,
   TraceNotFoundError,
   type TraceListTracesInput,
@@ -194,6 +200,8 @@ import {
   type TraceReadOrderedSpansInput,
   type TraceReadThreadTracesInput,
   type TraceReadThreadsTracesInput,
+  type TraceReadThreadsTraceIdsInput,
+  type ThreadTraceIds,
   type TraceReadSampleTracesInput,
   TrackedEventInvalidError,
   trackEventRESTParamsValidatorSchema,
@@ -227,6 +235,7 @@ import {
 import type { ConversationView } from "@langwatch/trace-contract/conversation";
 import type { z } from "zod";
 
+import type { TraceInstantEvalResults } from "../channels/trace-instant-eval-results.channel.ts";
 import type { TraceChannels } from "../channels/trace.channels.ts";
 import type { TraceProcessingPipelineDefinition } from "../eventing/trace-processing-projections.pipeline.ts";
 import { TraceProcessingRuntimeAdapter } from "../eventing/trace-processing-runtime.pipeline.ts";
@@ -294,6 +303,7 @@ import { TraceEdgeSpoolService } from "../features/ingestion/services/trace-edge
 import { TraceIngestAllowanceService } from "../features/ingestion/services/trace-ingest-allowance.service.ts";
 import { TraceIngestCredentialService } from "../features/ingestion/services/trace-ingest-credential.service.ts";
 import { TraceIngestSourceBillingService } from "../features/ingestion/services/trace-ingest-source-billing.service.ts";
+import { TraceIngestionCountService } from "../features/ingestion/services/trace-ingestion-count.service.ts";
 import {
   TraceIngestionService,
   type CodingAgentIngestFilter,
@@ -337,11 +347,21 @@ import {
   TraceLegacyReadService,
   type BlobResolutionDeps,
 } from "../features/legacy/services/trace-legacy-read.service.ts";
-import { TraceBlobStoreService } from "../features/media/services/trace-blob-store.service.ts";
+import {
+  spoolReadCapBytes,
+  TraceBlobStoreService,
+} from "../features/media/services/trace-blob-store.service.ts";
 import { TraceEdgeMediaPayloadService } from "../features/media/services/trace-edge-media-payload.service.ts";
 import { TraceEdgeMediaTelemetryService } from "../features/media/services/trace-edge-media-telemetry.service.ts";
+import {
+  TraceMediaOwnerLinkBackfillService,
+  type TraceMediaOwnerLinkOutcome,
+} from "../features/media/services/trace-media-owner-link-backfill.service.ts";
+import {
+  TRACE_CONTENT_MEDIA,
+  TraceMediaStoreService,
+} from "../features/media/services/trace-media-store.service.ts";
 import { TraceScenarioEventMediaService } from "../features/media/services/trace-scenario-event-media.service.ts";
-import { TraceStoredMediaStoreService } from "../features/media/services/trace-stored-media-store.service.ts";
 import {
   IO_PREVIEW_BYTES,
   utf8Preview,
@@ -821,6 +841,8 @@ export interface TraceAppDependencies {
   >;
   /** Dates eval chips' runs from instant-eval's shared table; absent, chips stay pending. */
   explorerEvalRuns?: TraceInstantEvalRunService;
+  /** Instant-eval's kept results for the drawer; absent, that read refuses by name. */
+  instantEvalResults?: TraceInstantEvalResults;
   /** The AI search composer's model seam; absent, the three AI operations refuse by name. */
   models?: Pick<ModelProviderApi, "generateText" | "generateStructured">;
   presence?: PresenceApi;
@@ -1062,7 +1084,10 @@ export class TraceModule implements TraceApi, CollectorApp {
         braidPlans: dependencies.plans,
         braidSettings: dependencies.authz,
         braidDirectory: { authz: dependencies.authz, projects: dependencies.projects },
-        ingestAllowance: TraceIngestAllowanceService.create({ entitlement: dependencies.plans }),
+        ingestAllowance: TraceIngestAllowanceService.create({
+          entitlement: dependencies.plans,
+          refusals: repositories.planLimitRefusals,
+        }),
         exportBounds: TraceExportBoundsService.create({
           entitlement: dependencies.plans,
           projects: dependencies.projects,
@@ -1081,12 +1106,17 @@ export class TraceModule implements TraceApi, CollectorApp {
           fallbackVisibilityDays: TRACE_FALLBACK_VISIBILITY_DAYS,
         },
       }),
+      instantEvalResults: setup.channels.instantEvalResults,
     });
     app.#processingCommands = commands;
     app.#modelSpend = setup.repositories.modelSpend;
     app.#attributeSpend = setup.repositories.attributeSpend;
     app.#attributedRollup = setup.repositories.attributedRollup;
     app.#usageCount = setup.repositories.usageCount;
+    app.#ingestionCounts = TraceIngestionCountService.create({
+      existence: setup.repositories.existence,
+      refusals: setup.repositories.planLimitRefusals,
+    });
     app.#agentTraffic = setup.repositories.agentTraffic;
     app.#spanAnalyticsFloor = setup.repositories.spanAnalyticsFloor;
     app.#managedPromptVersionFloor = TraceManagedPromptVersionFloorService.create({
@@ -1110,6 +1140,11 @@ export class TraceModule implements TraceApi, CollectorApp {
       resolve: (tenantId) =>
         setup.dependencies.dataRetention.getResolvedForProject({ projectId: tenantId }),
     };
+    app.#otlpTracesMaxBodyBytes = setup.config.otlpTracesMaxBodyBytes;
+    app.#mediaOwnerLinks = TraceMediaOwnerLinkBackfillService.create({
+      storedObjects: setup.dependencies.storedObjects,
+      retention: setup.dependencies.dataRetention,
+    });
     app.#collectorEvaluations = TraceCollectorEvaluationsService.create({ role });
     const authorizeFoldRead = foldReadAuthorizer({
       authz: setup.dependencies.authz,
@@ -1165,10 +1200,11 @@ export class TraceModule implements TraceApi, CollectorApp {
     channels: Pick<TraceSetup["channels"], "legacySpool">;
     config: Pick<
       TraceSetup["config"],
-      "objectRetentionConfirmed" | "legacySpoolRetentionConfirmed"
+      "objectRetentionConfirmed" | "legacySpoolRetentionConfirmed" | "otlpTracesMaxBodyBytes"
     >;
   }): TraceBlobStoreService {
     return TraceBlobStoreService.create({
+      maxSpoolBytes: spoolReadCapBytes({ maxBodyBytes: config.otlpTracesMaxBodyBytes }),
       legacySpool: channels.legacySpool,
       payloads: repositories.eventPayloads,
       spoolStorage: {
@@ -1207,7 +1243,11 @@ export class TraceModule implements TraceApi, CollectorApp {
             hasContentDropRules: (projectId) =>
               options.protections.dataPrivacy.dropsAnyContent({ projectId }),
             telemetry: TraceEdgeMediaTelemetryService.create(),
-            service: TraceStoredMediaStoreService.create(options.storedObjects),
+            store: TraceMediaStoreService.create({
+              storedObjects: options.storedObjects,
+              purpose: TRACE_CONTENT_MEDIA,
+              retention: options.dataRetention,
+            }),
           },
           logger: createLogger("langwatch:traces:edge-media-extraction"),
           next: edgeSpool,
@@ -1476,13 +1516,16 @@ export class TraceModule implements TraceApi, CollectorApp {
   #milestones: TraceProjectMilestonesService | null = null;
   #traceMonthIds: TraceMonthIdsMigrationService | null = null;
   #evaluationOutcomesBackfill: TraceEvaluationOutcomesMigrationService | null = null;
+  #mediaOwnerLinks: TraceMediaOwnerLinkBackfillService | null = null;
   #retention: RetentionPolicyResolver | null = null;
+  #otlpTracesMaxBodyBytes = DEFAULT_OTLP_TRACES_MAX_BODY_BYTES;
   #collectorEvaluations: TraceCollectorEvaluationsService | null = null;
   #processingCommands: TraceProcessingCommandsService | null = null;
   #modelSpend: TraceModelSpendRepository | null = null;
   #attributeSpend: TraceAttributeSpendRepository | null = null;
   #attributedRollup: TraceAttributedRollupRepository | null = null;
   #usageCount: TraceUsageCountRepository | null = null;
+  #ingestionCounts: TraceIngestionCountService | null = null;
   #agentTraffic: TraceAgentTrafficRepository | null = null;
   #spanAnalyticsFloor: SpanAnalyticsFloorRepository | null = null;
   #managedPromptVersionFloor = TraceManagedPromptVersionFloorService.create({ ledger: null });
@@ -1530,6 +1573,17 @@ export class TraceModule implements TraceApi, CollectorApp {
       throw new TraceCapabilityUnavailableError("this process", "the month trace ids migration");
     }
     return this.#traceMonthIds.sendMonthTraceIds(input);
+  }
+
+  /** Links one project's trace media stored before owner links, for the upgrade step. */
+  linkUnownedTraceMedia(input: {
+    tenantId: string;
+    signal?: AbortSignal;
+  }): Promise<TraceMediaOwnerLinkOutcome> {
+    if (!this.#mediaOwnerLinks) {
+      throw new TraceCapabilityUnavailableError("this process", "the trace media owner links");
+    }
+    return this.#mediaOwnerLinks.linkProject(input);
   }
 
   /** Records the last 62 days of evaluation outcomes on their traces, for the upgrade step. */
@@ -2246,6 +2300,7 @@ export class TraceModule implements TraceApi, CollectorApp {
     const protections = await this.resolveApiKeyProtections({
       projectId: input.projectId,
       principal: input.principal,
+      authorization: input.authorization,
     });
     const facetKey = this.#dependencies.traces.list.resolveFacetKey({ field, protections });
     const result = await this.readFacetValues({
@@ -2503,6 +2558,17 @@ export class TraceModule implements TraceApi, CollectorApp {
       }),
     });
   }
+  async readThreadsTraceIds(input: TraceReadThreadsTraceIdsInput): Promise<ThreadTraceIds[]> {
+    await this.#readBounds.assertIdsWithinBound(input.projectId, input.threadIds);
+
+    return this.#contentReader.readThreadsTraceIds({
+      ...input,
+      authorization: await this.#authorizeContentRead({
+        projectId: input.projectId,
+        route: "TraceApi.readThreadsTraceIds",
+      }),
+    });
+  }
   async readSampleTraces(input: TraceReadSampleTracesInput): Promise<Trace[]> {
     const pageSize = await this.#readBounds.clampPageSize(input.query.projectId, input.pageSize);
 
@@ -2538,10 +2604,25 @@ export class TraceModule implements TraceApi, CollectorApp {
   resolveApiKeyProtections(input: {
     projectId: string;
     principal: PrincipalRef | null;
+    authorization?: Authorization;
   }): Promise<Protections> {
     if (!this.#dependencies.protections)
       throw new Error("Trace protections service is unavailable");
     return this.#dependencies.protections.resolveForApiKey(input);
+  }
+
+  /** A credential's read of another project: an access token is capped at its own project. */
+  #publicProtectionsElsewhere(input: {
+    projectId: string;
+    principal: PrincipalRef | null;
+  }): Promise<Protections> {
+    if (!this.#dependencies.protections)
+      throw new Error("Trace protections service is unavailable");
+    return this.#dependencies.protections.resolveForApiKey({
+      projectId: input.projectId,
+      principal: input.principal,
+      readsAsPerson: false,
+    });
   }
 
   /**
@@ -2967,7 +3048,11 @@ export class TraceModule implements TraceApi, CollectorApp {
 
     return andFilterConditions([
       ...(compiled ? [compiled] : []),
-      ...findHiddenOriginConditions({ hiddenOrigins }),
+      ...findHiddenOriginConditions({
+        hiddenOrigins,
+        timeRange: input.timeRange,
+        ...(input.dateField ? { dateField: input.dateField } : {}),
+      }),
     ]);
   }
 
@@ -3117,6 +3202,7 @@ export class TraceModule implements TraceApi, CollectorApp {
           projectId: input.projectId,
           query: input.query,
         }),
+        timeRange: input.timeRange,
       }),
     });
 
@@ -3854,6 +3940,21 @@ export class TraceModule implements TraceApi, CollectorApp {
     return this.#modelSpend;
   }
 
+  countIngestionByProject(input: {
+    projectIds: string[];
+    since: number;
+    until: number;
+  }): Promise<TraceIngestionCount[]> {
+    if (!this.#ingestionCounts) {
+      throw new TraceCapabilityUnavailableError("this process", "the ingestion count read");
+    }
+    return this.#ingestionCounts.countIngestionByProject(input);
+  }
+
+  findTracePresence(input: { projectId: string; traceId: string }): Promise<TracePresence[]> {
+    return this.#dependencies.traces.existence.findTracePresence(input);
+  }
+
   #usageCountRead(): TraceUsageCountRepository {
     if (!this.#usageCount) {
       throw new TraceCapabilityUnavailableError("this process", "the trace count read");
@@ -3976,6 +4077,37 @@ export class TraceModule implements TraceApi, CollectorApp {
     return runs.map((evaluation) => gateEvaluationContent({ evaluation, protections }));
   }
 
+  /** The trace member's kept Instant Evals results, asked of instant-eval (ADR-189 section 3). */
+  async readInstantEvalResults(input: {
+    projectId: string;
+    traceId: string;
+    tenantId?: string | undefined;
+    occurredFrom: number;
+    occurredUntil: number;
+    authorization: Authorization;
+    viewerUserId: string;
+  }): Promise<InstantEvalTraceResultWire[]> {
+    const results = this.#dependencies.instantEvalResults;
+    if (!results) {
+      throw new TraceCapabilityUnavailableError("this process", "the Instant Evals results read");
+    }
+    const { tenantId, protections, authorization } = await this.#readTraceMember(input);
+    if (tenantId === undefined) return [];
+    await this.assertTraceNotWithheld({
+      authorization,
+      traceId: input.traceId,
+      tenantId,
+      occurredAtMs: input.occurredFrom,
+      protections,
+    });
+    return results.findResultsByTrace({
+      projectId: tenantId,
+      traceId: input.traceId,
+      occurredFrom: input.occurredFrom,
+      occurredUntil: input.occurredUntil,
+    });
+  }
+
   /** The trace's member (none while the proof reads several), and protections through it. */
   async #readTraceMember(input: {
     projectId: string;
@@ -4067,6 +4199,7 @@ export class TraceModule implements TraceApi, CollectorApp {
           ...input,
           projectId: located.project.id,
           projectSlug: located.project.slug,
+          outsideOwnProject: true,
         });
         return {
           ...served,
@@ -4093,8 +4226,11 @@ export class TraceModule implements TraceApi, CollectorApp {
     format: "digest" | "json";
     projectSlug: string;
     principal: PrincipalRef | null;
+    outsideOwnProject?: boolean;
   }): Promise<Record<string, unknown>> {
-    const protections = await this.resolveApiKeyProtections(input);
+    const protections = input.outsideOwnProject
+      ? await this.#publicProtectionsElsewhere(input)
+      : await this.resolveApiKeyProtections(input);
     const trace = await this.#getTraceByIdOrPrefix({
       ...input,
       protections,
@@ -4539,6 +4675,10 @@ export class TraceModule implements TraceApi, CollectorApp {
     }
 
     return this.#dependencies.ingestCredential.resolveForOtlp(input);
+  }
+
+  otlpTracesMaxBodyBytes(): number {
+    return this.#otlpTracesMaxBodyBytes;
   }
 
   otlpMarkCredentialUsed(input: { apiKeyId: string }): void {

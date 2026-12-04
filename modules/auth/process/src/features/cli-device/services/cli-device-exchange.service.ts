@@ -19,6 +19,8 @@ import {
 } from "../rules/cli-device-flow.rules.ts";
 import type { CliDeviceFlowCollaborators } from "./cli-device-flow.service.ts";
 import type { CliDeviceKeysService } from "./cli-device-keys.service.ts";
+import { loginSessionAnswer } from "./cli-device-login-exchange.service.ts";
+import type { CliDeviceLoginService } from "./cli-device-login.service.ts";
 import { type CliClientInfo, type CliDeviceCodeRecord } from "./cli-device-session.service.ts";
 
 const logger = createLogger("langwatch:auth-cli");
@@ -117,6 +119,10 @@ async function activeMemberOf({
     throw refused("server_error", "User or organization no longer exists", 500);
   });
 
+  // A login across organizations re-checks membership per organization when it
+  // mints, and anchors in another part when the approving one is gone (ADR-212).
+  if (record.reach && record.login_plan) return { user, organization };
+
   // Membership is re-derived HERE, not trusted from approval time: an admin
   // can disable the seat between approve and exchange. Refused, the device
   // code is consumed and answered with the same fatal 410 a removed member's
@@ -145,10 +151,12 @@ async function activeMemberOf({
 async function exchange({
   flow,
   keys,
+  logins,
   raw,
 }: {
   flow: CliDeviceFlowCollaborators;
   keys: CliDeviceKeysService;
+  logins: CliDeviceLoginService;
   raw: string;
 }): Promise<CliDeviceFlowAnswer> {
   const parsed = exchangeRequestSchema.safeParse(posted(raw));
@@ -173,6 +181,48 @@ async function exchange({
     });
   }
 
+  if (record.reach && record.login_plan) {
+    return loginSessionAnswer({
+      flow,
+      keys,
+      logins,
+      record: { ...record, reach: record.reach, login_plan: record.login_plan },
+      user,
+      organization,
+      endpoint,
+      clientInfo: parsed.data.client_info,
+    });
+  }
+
+  return deviceSessionAnswer({
+    flow,
+    keys,
+    record,
+    user,
+    organization,
+    endpoint,
+    clientInfo: parsed.data.client_info,
+  });
+}
+
+/** A login in one organization, the flow older CLIs ask for: one key, one session. */
+async function deviceSessionAnswer({
+  flow,
+  keys,
+  record,
+  user,
+  organization,
+  endpoint,
+  clientInfo,
+}: {
+  flow: CliDeviceFlowCollaborators;
+  keys: CliDeviceKeysService;
+  record: CliDeviceCodeRecord;
+  user: Readonly<{ id: string; email: string | null; name: string | null }>;
+  organization: Readonly<{ id: string; name: string; slug: string }>;
+  endpoint: string;
+  clientInfo: z.output<typeof clientInfoSchema>;
+}): Promise<CliDeviceFlowAnswer> {
   const personalProject = await keys.personalProjectFieldsOf({ user, organization });
   // One instant stamps the session and anchors the login key's expiry.
   const sessionStartedAtMs = nowInstant().epochMilliseconds;
@@ -180,20 +230,20 @@ async function exchange({
     record,
     user,
     organization,
-    clientInfo: parsed.data.client_info,
+    clientInfo,
     sessionStartedAtMs,
   });
 
   // Stamp the device info so the devices inventory can show a recognisable
   // entry. `session_started_at` is preserved through later rotations so the
   // dashboard shows "logged in 5 days ago" rather than the rotation moment.
-  const clientInfo: CliClientInfo | undefined = parsed.data.client_info
-    ? { ...parsed.data.client_info, session_started_at: sessionStartedAtMs }
+  const stampedClientInfo: CliClientInfo | undefined = clientInfo
+    ? { ...clientInfo, session_started_at: sessionStartedAtMs }
     : undefined;
   const session = await flow.sessions().mintSession({
     userId: user.id,
     organizationId: organization.id,
-    clientInfo,
+    clientInfo: stampedClientInfo,
     cliApiKeyId: minted.apiKeyId,
   });
 
@@ -355,19 +405,22 @@ export class CliDeviceExchangeService {
   static create({
     flow,
     keys,
+    logins,
   }: {
     flow: CliDeviceFlowCollaborators;
     keys: CliDeviceKeysService;
+    logins: CliDeviceLoginService;
   }): CliDeviceExchangeService {
-    return new CliDeviceExchangeService(flow, keys);
+    return new CliDeviceExchangeService(flow, keys, logins);
   }
 
   private constructor(
     private readonly flow: CliDeviceFlowCollaborators,
     private readonly keys: CliDeviceKeysService,
+    private readonly logins: CliDeviceLoginService,
   ) {}
 
   exchangeDeviceCode({ raw }: { raw: string }): Promise<CliDeviceFlowAnswer> {
-    return exchange({ flow: this.flow, keys: this.keys, raw });
+    return exchange({ flow: this.flow, keys: this.keys, logins: this.logins, raw });
   }
 }

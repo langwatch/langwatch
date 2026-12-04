@@ -60,6 +60,7 @@
   },
   "devDependencies": {
     "@langwatch/clickhouse-migrations": "workspace:*",
+    "@langwatch/data-privacy-contract": "workspace:*",
     "@langwatch/group-queue": "workspace:*",
     "@langwatch/metric-process": "workspace:*",
     "@langwatch/process-stores": "workspace:*",

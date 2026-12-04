@@ -213,7 +213,13 @@ export class LangySessionKeyService extends LangySessionKey {
       return "already_revoked";
     }
 
-    await this.repository.revoke(key.id, nowInstant());
+    // The API key module retires the key and releases its grants in one step.
+    const { organizationId } = await this.repository.getProjectScope(input.projectId);
+    const isRevoked = await this.apiKeys.revokeSystemManagedKey({
+      apiKeyId: key.id,
+      organizationId,
+    });
+    if (!isRevoked) return "already_revoked";
     this.metrics.record({ operation: "revoked" });
 
     return "revoked";

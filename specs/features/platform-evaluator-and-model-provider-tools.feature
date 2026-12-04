@@ -141,3 +141,28 @@ Feature: Platform MCP tools for evaluators and model providers
     And the response confirms the provider is enabled
     And API keys are masked in the response
     And omitted fields are not overwritten
+
+  # Organization-level rows (shared by every project in the organization) are
+  # written by any API key that holds organization:manage at its organization,
+  # so an agent can store a credential from a vault without a person seeing it.
+  @unit
+  Scenario: An API key lists its organization's own model providers
+    Given an API key that holds organization:view at its organization
+    When I send a GET request to /api/model-providers/organization
+    Then I receive only the organization-level provider rows, each with its id and name
+    And all API key values are masked
+
+  @unit
+  Scenario: An API key saves an organization-level provider's credentials
+    Given an API key that holds organization:manage at its organization
+    When I send a PUT request to /api/model-providers/organization/bedrock with customKeys
+    Then the organization's one bedrock row is updated, or created at the organization when there is none
+    And the response masks the API keys
+    And the write records the key it came in on
+
+  @unit
+  Scenario: A write naming a provider the organization holds twice is refused
+    Given the organization holds two organization-level bedrock rows
+    When I send a PUT request to /api/model-providers/organization/bedrock without an id
+    Then I receive a 409 with code "model_provider_ambiguous" listing both ids
+    And nothing is written

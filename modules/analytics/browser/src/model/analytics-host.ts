@@ -90,6 +90,8 @@ export type AnalyticsLangyAskRequest = {
   /** What the draft is about; left unsent, it is dropped once that leaves the screen. */
   about?: AnalyticsLangyDraftAbout;
   context: readonly AnalyticsLangyContext[];
+  /** Where it was asked (`dashboard:<id>`): the next question there continues the conversation. */
+  askedFrom?: string;
 };
 
 /** The release flags an Analytics screen reads; the mount answers each one. */
@@ -132,6 +134,11 @@ export abstract class AnalyticsHostApi {
   abstract featureFlag(flag: AnalyticsReleaseFlag): boolean | undefined;
 
   abstract route(): AnalyticsRouteReading;
+
+  /** The drawn address with the mount's last query write that no render has drawn yet. */
+  addressNow(): AnalyticsRouteReading {
+    return this.route();
+  }
 
   /** Replaces the WHOLE query, so a screen can remove a key as well as set one. */
   abstract setQuery(

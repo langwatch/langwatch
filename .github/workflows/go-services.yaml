@@ -66,6 +66,7 @@ concurrency:
 
 jobs:
   changes:
+    timeout-minutes: 5
     runs-on: ubuntu-latest
     outputs:
       service: ${{ github.event_name == 'workflow_dispatch' || steps.filter.outputs.service }}
@@ -220,6 +221,10 @@ jobs:
         uses: azure/setup-helm@9bc31f4ebc9c6b171d7bfbaa5d006ae7abdb4310 # v4
         with:
           version: v3.18.0
+      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        with:
+          go-version-file: go.work
+          cache-dependency-path: "*/go.sum"
 
       - name: helm lint (gateway)
         working-directory: charts/gateway
@@ -270,9 +275,9 @@ jobs:
             echo "shutdown.timeoutSeconds ($graceful) must exceed the ${heartbeat}s non-streaming heartbeat interval"; exit 1
           fi
 
-      - name: helm dependency update (umbrella)
-        working-directory: charts/langwatch
-        run: helm dependency update
+      - uses: ./.github/actions/helm-subchart-cache
+      - name: helm dependency build (umbrella)
+        run: go run ./cmd/chartdeps -chart charts/langwatch
 
       - name: helm template (umbrella includes gateway)
         working-directory: charts/langwatch
