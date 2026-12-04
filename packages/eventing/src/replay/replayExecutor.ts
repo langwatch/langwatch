@@ -1,5 +1,10 @@
 import { createTenantId } from "../domain/tenantId.ts";
 import type { Event } from "../domain/types.ts";
+import {
+  type AppliedArrival,
+  newestApplied,
+  withAppliedArrival,
+} from "../projections/appliedToken.ts";
 import type { FoldProjectionDefinition } from "../projections/foldProjection.types.ts";
 import type {
   BulkAppendContext,
@@ -72,6 +77,8 @@ export class FoldAccumulator<State, E extends Event = Event> {
   private keyStates = new Map<string, State>();
   private keyAggregateIds = new Map<string, string>();
   private keyTenantIds = new Map<string, string>();
+  /** Each key's newest folded events, stored as its applied set so redelivery is not re-folded. */
+  private keyApplied = new Map<string, AppliedArrival[]>();
   private touchedKeys = new Set<string>();
   private _processed = 0;
   private readonly eventTypeSet: Set<string>;
@@ -110,6 +117,10 @@ export class FoldAccumulator<State, E extends Event = Event> {
     const state = this.keyStates.get(scopedKey) ?? this.projection.init();
     const newState = this.projection.apply(state, domainEvent);
     this.keyStates.set(scopedKey, newState);
+    this.keyApplied.set(
+      scopedKey,
+      withAppliedArrival(this.keyApplied.get(scopedKey) ?? [], domainEvent),
+    );
     this.keyAggregateIds.set(scopedKey, event.aggregateId);
     this.keyTenantIds.set(scopedKey, event.tenantId);
     this.touchedKeys.add(scopedKey);
@@ -138,6 +149,9 @@ export class FoldAccumulator<State, E extends Event = Event> {
         // policy, matching the live dispatch path (buildStoreContext).
         retentionPolicy: await this.resolveRetention(tenantId),
         isReplay: true,
+        appliedEventIds: newestApplied(this.keyApplied.get(scopedKey) ?? []).map(
+          ({ token }) => token,
+        ),
       };
       const entry = { state, context };
 

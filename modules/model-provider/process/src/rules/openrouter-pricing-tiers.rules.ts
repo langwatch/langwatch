@@ -9,14 +9,27 @@ const price = z
   .transform((value) => Number(value))
   .pipe(z.number().finite().nonnegative());
 
+/** The keys an override may carry and still be a pure prompt-size tier: its threshold and rates. */
+const PROMPT_SIZE_TIER_KEYS = new Set([
+  "min_prompt_tokens",
+  "prompt",
+  "completion",
+  "input_cache_read",
+  "input_cache_write",
+  "input_cache_write_1h",
+  "audio",
+  "image",
+  "input_audio_cache",
+  "web_search",
+  "internal_reasoning",
+]);
+
 /**
- * One entry of OpenRouter's raw `pricing.overrides`: rates that replace the base ones once the
- * prompt reaches `min_prompt_tokens`, or for an hour-of-day window (`utc_start`/`utc_end`).
+ * One entry of OpenRouter's raw `pricing.overrides`: rates that replace the base ones once every
+ * condition holds, the prompt reaching `min_prompt_tokens` or a time window (`utc_*`) among them.
  */
 const openRouterOverrideSchema = z.looseObject({
   min_prompt_tokens: z.number().int().positive().optional(),
-  utc_start: z.number().optional(),
-  utc_end: z.number().optional(),
   prompt: price.optional(),
   completion: price.optional(),
   input_cache_read: price.optional(),
@@ -28,8 +41,8 @@ const openRouterOverrideSchema = z.looseObject({
 const openRouterOverridesSchema = z.array(z.unknown()).catch([]);
 
 /**
- * The prompt-size tiers in OpenRouter's raw `pricing.overrides`, lowest threshold first. An
- * hour-of-day override or one that does not parse is dropped: the catalogue prices by prompt size.
+ * The prompt-size tiers in OpenRouter's raw `pricing.overrides`, lowest threshold first. One
+ * with any other condition (hour, weekday) or that does not parse is dropped.
  * Spec: modules/model-provider/specs/model-price-long-context-tiers.feature
  */
 export function pricingTiersOfOpenRouterOverrides(overrides: unknown): LLMModelPricingTier[] {
@@ -39,8 +52,10 @@ export function pricingTiersOfOpenRouterOverrides(overrides: unknown): LLMModelP
       const parsed = openRouterOverrideSchema.safeParse(entry);
       if (!parsed.success) return [];
       const override = parsed.data;
-      const isTimeOfDay = override.utc_start !== undefined || override.utc_end !== undefined;
-      if (override.min_prompt_tokens === undefined || isTimeOfDay) return [];
+      const hasOtherCondition = Object.keys(override).some(
+        (key) => !PROMPT_SIZE_TIER_KEYS.has(key),
+      );
+      if (override.min_prompt_tokens === undefined || hasOtherCondition) return [];
       return [
         withoutUnset({
           promptTokensAbove: override.min_prompt_tokens,

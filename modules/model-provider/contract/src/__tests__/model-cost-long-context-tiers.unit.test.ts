@@ -98,6 +98,32 @@ describe("long-context tiers", () => {
       expect(cost).toBeCloseTo(atRates(LONG), 12);
       expect(cost / atRates(BASE)).toBeCloseTo(5, 9);
     });
+
+    /** @scenario "Cache reads and writes count towards the prompt size" */
+    it("crosses the threshold on a cache write alone, five-minute or hour-long", () => {
+      const fiveMinute = priceHaiku({
+        input: 2_000,
+        output: 0,
+        cacheRead: 90_000,
+        cacheWrite: 8_001,
+      });
+      const hourLong = priceHaiku({
+        input: 2_000,
+        output: 0,
+        cacheRead: 90_000,
+        cacheWrite: 8_001,
+        cacheWrite1h: 8_001,
+      });
+
+      expect(fiveMinute).toBeCloseTo(
+        2_000 * LONG.input + 90_000 * LONG.cacheRead + 8_001 * LONG.cacheWrite,
+        12,
+      );
+      expect(hourLong).toBeCloseTo(
+        2_000 * LONG.input + 90_000 * LONG.cacheRead + 8_001 * LONG.cacheWrite1h,
+        12,
+      );
+    });
   });
 
   describe("given a rate with tiers", () => {

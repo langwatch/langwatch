@@ -50,3 +50,11 @@ Feature: Stored coding agent session costs are corrected for long-context rates 
       When a replay writes its corrected cost
       And a live event for the session is folded inside the cache's lifetime
       Then the live event folds onto the corrected cost
+      # A failed eviction is counted and logged; the stale entry then lives out its TTL.
+
+    @unit
+    Scenario: A call redelivered after the refold is not counted twice
+      Given a replay refolded a session from its calls
+      When the queue redelivers one of those calls
+      Then the stored session already records the call as applied
+      And the redelivered call is not folded again

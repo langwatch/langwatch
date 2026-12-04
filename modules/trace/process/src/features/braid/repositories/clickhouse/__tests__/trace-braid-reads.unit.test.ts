@@ -494,5 +494,16 @@ describe("ClickHouseTraceBraidReadsRepository", () => {
       expect(statement.sql).toContain("{tierThresholds:Array(Float64)}");
       expect(statement.params).toMatchObject({ tierThresholds: [...pricingTierThresholds()] });
     });
+
+    it("counts a span's input audio and image tokens towards its prompt band", async () => {
+      const { statement } = await ownerCost([haikuGroup({ spans: 1, band: 0, maxPrompt: 1 })]);
+
+      const band = statement.sql.slice(
+        statement.sql.indexOf("arrayCount("),
+        statement.sql.indexOf("AS PromptBand"),
+      );
+      expect(band).toContain("gen_ai.usage.input_audio_tokens");
+      expect(band).toContain("gen_ai.usage.input_image_tokens");
+    });
   });
 });
