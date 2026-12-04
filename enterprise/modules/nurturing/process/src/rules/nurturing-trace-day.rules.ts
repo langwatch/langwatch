@@ -128,3 +128,24 @@ export function traceCountsOf({
     activeDays: [...new Set(inWindow.map((day) => day.day))].toSorted(),
   };
 }
+
+/**
+ * A row's applied ids after a write: a spans row's last delivery, a failures row's newest `cap`
+ * facts, so a re-sent fact among them counts once (project-usage.feature, "A usage fact re-sent
+ * after it already folded is counted once"). The Postgres twin runs the same union in SQL.
+ */
+export function storedAppliedEventIds({
+  source,
+  stored,
+  applied,
+  cap,
+}: Readonly<{
+  source: NurturingTraceDaySource;
+  stored: readonly string[];
+  applied: readonly string[];
+  cap: number;
+}>): string[] {
+  if (source !== "failures") return [...applied];
+  const fresh = new Set(applied);
+  return [...stored.filter((id) => !fresh.has(id)), ...applied].slice(-cap);
+}

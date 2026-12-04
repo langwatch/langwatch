@@ -123,6 +123,12 @@ class StubRepository extends OrganizationRepository {
 
   async recordInstantEvalsOptIn(): Promise<void> {}
 
+  async isPiiRedactionModelAccepted(): Promise<boolean> {
+    return false;
+  }
+
+  async recordPiiRedactionModelAcceptance(): Promise<void> {}
+
   async getGuidedOnboarding(): Promise<GuidedOnboardingRecord> {
     return this.guidedOnboarding;
   }
@@ -309,6 +315,9 @@ class UnusedTeams extends TeamRepository {
     throw new Error("not used by this test");
   }
   findActive(): Promise<OrganizationTeam[]> {
+    throw new Error("not used by this test");
+  }
+  countActive(): Promise<{ shared: number; personal: number }> {
     throw new Error("not used by this test");
   }
   fenceMembershipChange(): Promise<OrganizationTeam> {
@@ -535,6 +544,9 @@ class MemoryTeams extends TeamRepository {
   }
   findActive(): Promise<OrganizationTeam[]> {
     return Promise.resolve([this.team]);
+  }
+  countActive(): Promise<{ shared: number; personal: number }> {
+    throw new Error("not used by this test");
   }
   async fenceMembershipChange(input: {
     name?: string;

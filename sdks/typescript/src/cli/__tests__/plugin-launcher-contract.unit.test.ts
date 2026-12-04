@@ -106,9 +106,14 @@ describe("the launcher's command contract", () => {
         group.hooks.map((hook) => hook.command),
       );
 
-      expect(Object.keys(commands).toSorted()).toEqual(["session-context", "session-guidance"]);
+      expect(Object.keys(commands).toSorted()).toEqual([
+        "session-context",
+        "session-end",
+        "session-guidance",
+      ]);
+      expect(commands["session-end"]).toEqual(commands["session-context"]);
       expect(rawCommands.toSorted()).toEqual(
-        Object.values(commands)
+        [commands["session-context"]!, commands["session-guidance"]!]
           .map((argv) => `langwatch ${argv.join(" ")}`)
           .toSorted(),
       );

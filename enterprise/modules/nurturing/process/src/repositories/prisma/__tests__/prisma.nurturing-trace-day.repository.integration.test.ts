@@ -8,12 +8,13 @@
 import { randomUUID } from "node:crypto";
 
 import type { CioBatchCall } from "@langwatch/enterprise-nurturing-contract";
-import { createTenantId } from "@langwatch/eventing";
+import { createTenantId, MAX_APPLIED_EVENT_IDS } from "@langwatch/eventing";
 import { createLogger } from "@langwatch/observability";
 import {
   PrismaConfigService,
   PrismaConnectionService,
   PrismaTenancyGuardService,
+  skipTenantCheck,
   type PrismaConnection,
 } from "@langwatch/prisma-client";
 import { createTestLogger } from "@langwatch/test-harness";
@@ -83,6 +84,23 @@ describe.skipIf(!databaseUrl)("given nurturing's trace-day rows in Postgres", ()
       facts,
     });
 
+  /** The other project's row of `day`, as a failures write of one failed trace at `at`. */
+  const failuresRowOf = (day: string, at = NOON) => {
+    const key = traceDayKeyOf({ projectId: otherProjectId, day });
+    return {
+      key,
+      context: { aggregateId: key, tenantId: createTenantId(otherProjectId), key },
+      state: {
+        projectId: otherProjectId,
+        day,
+        traceCount: 0,
+        errorCount: 1,
+        lastTraceAt: null,
+        lastFailedTraceAt: at,
+      },
+    };
+  };
+
   describe("when root spans and failures of one project and day are folded", () => {
     /** @scenario "A trace is its root span, counted on its project's day" */
     it("keeps a spans row and a failures row of the day, which the read sums", async () => {
@@ -149,6 +167,108 @@ describe.skipIf(!databaseUrl)("given nurturing's trace-day rows in Postgres", ()
       await expect(
         repository.forSource("failures").getWithApplied?.(key, context),
       ).resolves.toMatchObject({ appliedEventIds: ["failed-event"], state: { errorCount: 1 } });
+    });
+
+    /** @scenario "A usage fact re-sent after it already folded is counted once" */
+    it("keeps every fact a failures row counted, and only a spans row's last delivery", async () => {
+      const key = traceDayKeyOf({ projectId: otherProjectId, day: "2026-12-04" });
+      const context = { aggregateId: key, tenantId: createTenantId(otherProjectId), key };
+      const day = { projectId: otherProjectId, day: "2026-12-04" };
+      const spans = { ...day, errorCount: 0, lastFailedTraceAt: null, lastTraceAt: NOON };
+      const failures = { ...day, traceCount: 0, lastTraceAt: null, lastFailedTraceAt: NOON };
+      for (const [errorCount, ids] of [
+        [1, ["failed-1"]],
+        [2, ["failed-2"]],
+        [3, ["failed-3"]],
+      ] as const) {
+        await repository
+          .forSource("failures")
+          .store({ ...failures, errorCount }, { ...context, appliedEventIds: ids });
+      }
+      await repository
+        .forSource("spans")
+        .store({ ...spans, traceCount: 1 }, { ...context, appliedEventIds: ["span-1"] });
+      await repository
+        .forSource("spans")
+        .store({ ...spans, traceCount: 2 }, { ...context, appliedEventIds: ["span-2"] });
+
+      await expect(
+        repository.forSource("failures").getWithApplied?.(key, context),
+      ).resolves.toMatchObject({ appliedEventIds: ["failed-1", "failed-2", "failed-3"] });
+      await expect(
+        repository.forSource("spans").getWithApplied?.(key, context),
+      ).resolves.toMatchObject({ appliedEventIds: ["span-2"] });
+    });
+
+    /** @scenario "A usage fact re-sent after it already folded is counted once" */
+    it("keeps a failures row's stored ids once when a write repeats some of them", async () => {
+      const { key, context, state } = failuresRowOf("2026-12-05");
+      const failures = repository.forSource("failures");
+      await failures.store(state, { ...context, appliedEventIds: ["a", "b"] });
+      await failures.store(state, { ...context, appliedEventIds: ["b", "c"] });
+
+      await expect(failures.getWithApplied?.(key, context)).resolves.toMatchObject({
+        appliedEventIds: ["a", "b", "c"],
+      });
+    });
+
+    /** @scenario "A usage fact re-sent after it already folded is counted once" */
+    it("keeps a failures row's newest ids up to the cap, a re-sent one moved last", async () => {
+      const { key, context, state } = failuresRowOf("2026-12-06");
+      const failures = repository.forSource("failures");
+      const full = Array.from({ length: MAX_APPLIED_EVENT_IDS }, (_, i) => `failed-${i}`);
+      await failures.store(state, { ...context, appliedEventIds: full });
+      await failures.store(state, { ...context, appliedEventIds: ["failed-500"] });
+
+      await expect(failures.getWithApplied?.(key, context)).resolves.toMatchObject({
+        appliedEventIds: [...full.filter((id) => id !== "failed-500"), "failed-500"],
+      });
+
+      await failures.store(state, { ...context, appliedEventIds: ["fresh"] });
+
+      const { appliedEventIds } = (await failures.getWithApplied?.(key, context)) ?? {};
+      expect(appliedEventIds).toHaveLength(MAX_APPLIED_EVENT_IDS);
+      expect(appliedEventIds?.slice(0, 1)).toEqual(["failed-1"]);
+      expect(appliedEventIds?.slice(-2)).toEqual(["failed-500", "fresh"]);
+    });
+
+    /** @scenario "A usage fact re-sent after it already folded is counted once" */
+    it("keeps none of the ids of a failures row of another version", async () => {
+      const { key, context, state } = failuresRowOf("2026-12-07");
+      const failures = repository.forSource("failures");
+      await failures.store(state, { ...context, appliedEventIds: ["before"] });
+      await connection.client.nurturingProjectTraceDayCount.updateMany({
+        where: { projectId: otherProjectId, day: "2026-12-07" },
+        data: { projectionVersion: "an-older-version" },
+      });
+      await failures.store(state, { ...context, appliedEventIds: ["rebuilt"] });
+
+      await expect(failures.getWithApplied?.(key, context)).resolves.toMatchObject({
+        appliedEventIds: ["rebuilt"],
+      });
+    });
+
+    /** @scenario "A trace is its root span, counted on its project's day" */
+    it("stores each row's newest times exactly, whatever the session's time zone", async () => {
+      const at = NOON + 123;
+      const failed = failuresRowOf("2026-12-08", at);
+      const spans = { ...failed.state, traceCount: 1, errorCount: 0, lastTraceAt: at };
+      await connection.client.$transaction(async (tx) => {
+        await tx.$executeRaw`SET LOCAL TIME ZONE 'Europe/Amsterdam' ${skipTenantCheck({
+          // A session setting, scoped to this test's transaction; it reads or writes no row.
+          SKIP_TENANT_CHECK: true,
+        })}`;
+        const zoned = PrismaNurturingTraceDayRepository.create({ prisma: tx });
+        await zoned.forSource("failures").store(failed.state, failed.context);
+        await zoned.forSource("spans").store({ ...spans, lastFailedTraceAt: null }, failed.context);
+      });
+
+      await expect(
+        repository.forSource("failures").getWithApplied?.(failed.key, failed.context),
+      ).resolves.toMatchObject({ state: { lastFailedTraceAt: at, lastTraceAt: null } });
+      await expect(
+        repository.forSource("spans").getWithApplied?.(failed.key, failed.context),
+      ).resolves.toMatchObject({ state: { lastTraceAt: at, lastFailedTraceAt: null } });
     });
   });
 

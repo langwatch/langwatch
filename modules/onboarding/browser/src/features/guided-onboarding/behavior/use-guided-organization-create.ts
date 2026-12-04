@@ -8,6 +8,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 
 import { onboardingApi } from "../../../behavior/onboarding-api.ts";
 import { registerOnboardingExperiment } from "../../../behavior/onboarding-experiment-registration.ts";
+import { recordSignUpCompleted } from "../../../behavior/sign-up-completed.ts";
 import type { useOnboardingFlow } from "../../../behavior/use-onboarding-flow.ts";
 import { useOnboardingHost } from "../../../model/onboarding-host.ts";
 
@@ -25,11 +26,14 @@ export function useGuidedOrganizationCreate({
   getFormData,
   navigation,
   fadeMs,
+  isFirstOrganization,
 }: {
   getFormData: OnboardingFlow["getFormData"];
   navigation: OnboardingFlow["navigation"];
   /** How long the card fades out before the takeover comes in. */
   fadeMs: number;
+  /** Whether the reader had no organization before this one: then creating it is their sign-up. */
+  isFirstOrganization: boolean;
 }): {
   created: GuidedOrganization | null;
   leavingCard: boolean;
@@ -66,6 +70,7 @@ export function useGuidedOrganizationCreate({
       {
         onSuccess: (response) => {
           registerOnboardingExperiment({ analytics, variant: "guided" });
+          recordSignUpCompleted({ analytics, isFirstOrganization });
           setCreated({
             organizationId: response.organizationId,
             projectSlug: response.projectSlug ?? "",
@@ -83,7 +88,7 @@ export function useGuidedOrganizationCreate({
         onError: (error) => host.failed({ error, fallbackTitle: ORG_SETUP_FAILED }),
       },
     );
-  }, [analytics, getFormData, mutate, navigation, utils, fadeMs, host]);
+  }, [analytics, getFormData, mutate, navigation, utils, fadeMs, host, isFirstOrganization]);
 
   return {
     created,

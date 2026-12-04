@@ -20,6 +20,7 @@ import {
   NavigationHostProvider,
   type NavigationAccountMenu,
   type NavigationCommandBar,
+  type NavigationHistoryAction,
   type NavigationLangy,
 } from "./model/navigation-host.ts";
 
@@ -35,6 +36,7 @@ export type StubNavigationReadings = {
   currentUser?: NavigationUser;
   organizationRole?: string;
   rememberedProjectSlug?: string;
+  historyAction?: NavigationHistoryAction;
   permissions?: readonly string[];
   /** Held across the organization on top of `permissions`, as the session's own read adds them. */
   organizationPermissions?: readonly string[];
@@ -168,6 +170,10 @@ export class StubNavigationHost extends NavigationHost {
 
   pathname(): string {
     return this.readings.pathname ?? "/";
+  }
+
+  override historyAction(): NavigationHistoryAction {
+    return this.readings.historyAction ?? "push";
   }
 
   search(): string {
