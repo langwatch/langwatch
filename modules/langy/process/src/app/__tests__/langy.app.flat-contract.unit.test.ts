@@ -110,7 +110,7 @@ describe("LangyModule", () => {
         }),
       }),
     ).toThrow(expect.objectContaining({ code: "unauthorized" }));
-    expect(handles).toHaveLength(1);
+    expect(handles).toHaveLength(2);
   });
 
   /** @scenario "A pod that shuts down retires its long-poll shares before closing the session store" */
