@@ -10,7 +10,7 @@ import {
   type ProcessStore,
 } from "@langwatch/eventing";
 import { EventStoreMemory } from "@langwatch/eventing/testing";
-import type { GatewayProviderUsage, GatewayProviderUsageResult } from "@langwatch/gateway-contract";
+import type { GatewayProviderUsageResult } from "@langwatch/gateway-contract";
 import { createTestLogger } from "@langwatch/test-harness";
 import { expect, vi } from "vitest";
 
@@ -18,6 +18,7 @@ import type { WorkflowNlpRuntime } from "../../../app/workflow.app.ts";
 import { MemoryWorkflowProviderSpendChannel } from "../../../channels/memory/memory.workflow-provider-spend.channel.ts";
 import { WorkflowProviderSpendHandOffService } from "../../../services/workflow-provider-spend-hand-off.service.ts";
 import { WorkflowProviderSpendService } from "../../../services/workflow-provider-spend.service.ts";
+import { providerUsageWriteRequestSchema } from "../../workflow-provider-spend.events.ts";
 import { buildWorkflowProviderSpendPipeline } from "../../workflow-provider-spend.pipeline.ts";
 import { WORKFLOW_PROVIDER_SPEND_PROCESS_NAME } from "../../workflow-provider-spend.process.ts";
 
@@ -77,18 +78,7 @@ export function worker({
   const ledger = MemoryWorkflowProviderSpendChannel.create({ answer: scripted(ledgerAnswers) });
   const { logger, lines } = createTestLogger();
   const handOff = WorkflowProviderSpendHandOffService.create();
-  const handedOff: GatewayProviderUsage[] = [];
-  const spend = WorkflowProviderSpendService.create({
-    spend: ledger,
-    // Passes through to the real hand-off, keeping what the run asked it for.
-    handOff: {
-      requestWrite: (input) => {
-        handedOff.push(input.entry);
-        return handOff.requestWrite(input);
-      },
-    },
-    logger,
-  });
+  const spend = WorkflowProviderSpendService.create({ spend: ledger, handOff, logger });
   const definition = buildWorkflowProviderSpendPipeline({ ledger: spend });
   const process = definition.processManagers.get(WORKFLOW_PROVIDER_SPEND_PROCESS_NAME);
   if (!process) throw new Error("the declaration built no provider-spend process manager");
@@ -106,7 +96,6 @@ export function worker({
   return {
     ledger,
     lines,
-    handedOff,
     handOff,
     messages,
     async run() {
@@ -117,9 +106,12 @@ export function worker({
       });
       return response.json();
     },
-    /** Hands every usage the run handed off to the real hand-off once more. */
+    /** Hands the usage in the outbox message to the real hand-off once more. */
     async handOffAgain() {
-      for (const entry of handedOff) await handOff.requestWrite({ entry });
+      const [message] = await messages();
+      if (!message) throw new Error("no provider-spend message to hand off again");
+      const { entry } = providerUsageWriteRequestSchema.parse(message.payload);
+      await handOff.requestWrite({ entry });
     },
     /** Waits for the runtime's outbox worker to make the message's first attempt. */
     async firstAttempt() {

@@ -66,7 +66,6 @@ describe("given a project the gateway cannot attribute to a team", () => {
 
     expect(await spend.run()).toEqual(answer);
 
-    expect(spend.handedOff).toEqual([]);
     expect(await spend.messages()).toEqual([]);
     expect(spend.ledger.recorded).toHaveLength(1);
     const logged = spend.lines.filter(
@@ -161,7 +160,6 @@ describe("given a deployment whose gateway has no spend pipeline", () => {
 
     await spend.run();
 
-    expect(spend.handedOff).toEqual([]);
     expect(await spend.messages()).toEqual([]);
   });
 });

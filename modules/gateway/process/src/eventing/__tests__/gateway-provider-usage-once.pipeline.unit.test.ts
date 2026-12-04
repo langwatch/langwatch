@@ -5,32 +5,43 @@
  */
 import { EventSourcing, InMemoryProcessStore } from "@langwatch/eventing";
 import { EventStoreMemory } from "@langwatch/eventing/testing";
-import type {
-  GatewayBudgetResolutionTarget,
-  GatewayProviderUsage,
-  GatewayResolvedBudget,
+import {
+  nanoUsdToDecimalString,
+  spendUsageSchema,
+  type GatewayProviderUsage,
 } from "@langwatch/gateway-contract";
 import type { ProjectApi } from "@langwatch/project-contract";
 import { createApiFixture } from "@langwatch/test-harness/api-fixture";
-import { Temporal } from "@langwatch/time";
 import { describe, expect, it, vi } from "vitest";
 
+import {
+  memoryBudgetSeed,
+  memoryProjectWithTeam,
+} from "../../__tests__/support/gateway-memory-seeds.fixture.ts";
+import { memoryGatewayService } from "../../__tests__/support/memory.gateway-service.ts";
 import { GatewayBudgetChangeDedupeService } from "../../features/budget/services/gateway-budget-change-dedupe.service.ts";
-import type { GatewayBudgetCrossingService } from "../../features/budget/services/gateway-budget-crossing.service.ts";
+import { GatewayBudgetCrossingService } from "../../features/budget/services/gateway-budget-crossing.service.ts";
 import { GatewaySpendDebitService } from "../../features/spend/services/gateway-spend-debit.service.ts";
-import { MemoryGatewayBudgetSpendRepository } from "../../repositories/memory/memory.gateway-budget-spend.repository.ts";
-import { MemoryGatewayChangeEventsRepository } from "../../repositories/memory/memory.gateway-change-event.repository.ts";
+import { ModelCatalogGatewaySpendRatingService } from "../../features/spend/services/model-catalog-gateway-spend-rating.service.ts";
 import { MemoryGatewaySpendEventsRepository } from "../../repositories/memory/memory.gateway-spend-events.repository.ts";
+import { MemoryGatewayStore } from "../../repositories/memory/memory.gateway.store.ts";
+import { GatewayGovernanceEventsService } from "../../services/gateway-governance-events.service.ts";
 import {
   GatewayInternalProtocolService,
   type GatewayInternalProtocolMembers,
   type GatewaySpendCommandSender,
 } from "../../services/gateway-internal-protocol.service.ts";
-import type { GatewayService } from "../../services/gateway.service.ts";
 import { GATEWAY_DEBITS_PROCESS_NAME, GatewayDebitProcess } from "../gateway-debit.process.ts";
 import { EventingGatewaySpendAdapter } from "../gateway-spend.pipeline.ts";
 
-const PROJECT = { id: "project-1", team: { id: "team-1", organizationId: "org-1" } };
+const PROJECT = memoryProjectWithTeam({
+  projectId: "project_01",
+  teamId: "team_01",
+  organizationId: "org_01",
+});
+
+/** The project's one monthly budget, which every confirmed workflow call falls under. */
+const PROJECT_BUDGET = memoryBudgetSeed({ scopeId: PROJECT.id });
 
 /** A studio workflow node's usage, under the request id workflow derives from the run. */
 const WORKFLOW_USAGE: GatewayProviderUsage = {
@@ -43,55 +54,6 @@ const WORKFLOW_USAGE: GatewayProviderUsage = {
   durationMs: 450,
   occurredAt: Date.now(),
 };
-
-const epoch = Temporal.Instant.fromEpochMilliseconds(0);
-
-/** The project's one monthly budget, which every confirmed workflow call falls under. */
-const PROJECT_BUDGET: GatewayResolvedBudget = {
-  budget: {
-    id: "budget-1",
-    organizationId: "org-1",
-    scopeType: "PROJECT",
-    scopeId: PROJECT.id,
-    providerKey: null,
-    name: "Project budget",
-    description: null,
-    window: "MONTH",
-    limitUsd: { toString: () => "1000", toFixed: () => "1000.00" },
-    onBreach: "WARN",
-    timezone: null,
-    externalId: null,
-    metadata: null,
-    spentUsd: { toString: () => "0", toFixed: () => "0.00" },
-    currentPeriodStartedAt: epoch,
-    resetsAt: epoch,
-    lastResetAt: null,
-    cycleAnchorAt: null,
-    archivedAt: null,
-    createdAt: epoch,
-    updatedAt: epoch,
-    createdById: "usr-1",
-    managedByVirtualKeyId: null,
-  },
-  bucketScopeId: PROJECT.id,
-  principalUserId: null,
-  groupId: null,
-  endUserId: null,
-};
-
-/** Budget resolution is gateway's read over its budget rows; one budget stands for them here. */
-class OneProjectBudget implements Pick<GatewayService, "resolveApplicableBudgets"> {
-  async resolveApplicableBudgets(
-    _target: GatewayBudgetResolutionTarget,
-  ): Promise<GatewayResolvedBudget[]> {
-    return [PROJECT_BUDGET];
-  }
-}
-
-/** Crossing alerts read and record after the debit; they do not decide how often it lands. */
-class NoCrossings implements Pick<GatewayBudgetCrossingService, "detect"> {
-  async detect(): Promise<void> {}
-}
 
 /** Fails on any member the provider-usage path was not meant to reach. */
 function suppliedMembers(
@@ -106,19 +68,31 @@ function suppliedMembers(
 }
 
 function spine() {
+  // ProjectApi is another module's contract and project-process has no testing entry.
+  const projects = createApiFixture<ProjectApi>({
+    findWithTeam: async (id) => (id === PROJECT.id ? PROJECT : null),
+    listIdsByOrganization: async () => [PROJECT.id],
+  });
+  const store = MemoryGatewayStore.create();
+  store.budgets.set(PROJECT_BUDGET.id, PROJECT_BUDGET);
+  const { service: budgets, repositories } = memoryGatewayService({ store, projects });
+  const rating = ModelCatalogGatewaySpendRatingService.create();
   const spendEvents = MemoryGatewaySpendEventsRepository.create();
-  const ledger = MemoryGatewayBudgetSpendRepository.create();
   const processStore = InMemoryProcessStore.createForTesting();
   const eventing = new EventSourcing({
     eventStore: EventStoreMemory.createForTesting(),
     processStore,
   });
   const debits = GatewaySpendDebitService.create({
-    budgets: new OneProjectBudget(),
-    spend: ledger,
-    dedupe: GatewayBudgetChangeDedupeService.create(null),
-    changes: MemoryGatewayChangeEventsRepository.create(),
-    crossings: new NoCrossings(),
+    budgets,
+    spend: repositories.budgetSpend,
+    dedupe: GatewayBudgetChangeDedupeService.create(repositories.budgetChangeDedupe),
+    changes: repositories.changeEvents,
+    crossings: GatewayBudgetCrossingService.create({
+      budgets,
+      spend: repositories.budgetSpend,
+      facts: GatewayGovernanceEventsService.create({ projects }),
+    }),
   });
   const adapter = EventingGatewaySpendAdapter.create({
     spendEvents,
@@ -133,15 +107,7 @@ function spine() {
     send: (payload) => sender.send(payload as never),
   };
   const service = GatewayInternalProtocolService.create(
-    suppliedMembers({
-      spend: {
-        commands: { confirmSpend },
-        rating: { rate: () => ({ costNanoUsd: 2_500_000, rateVersion: "registry@test" }) },
-      },
-      projects: createApiFixture<ProjectApi>({
-        findWithTeam: async () => PROJECT as Awaited<ReturnType<ProjectApi["findWithTeam"]>>,
-      }),
-    }),
+    suppliedMembers({ spend: { commands: { confirmSpend }, rating }, projects }),
   );
   const debitMessages = () =>
     processStore.findMessagesByRef({
@@ -151,15 +117,31 @@ function spine() {
         processKey: WORKFLOW_USAGE.requestId,
       },
     });
-  const debitRows = () => ledger.recentEventsForBudget([PROJECT.id], PROJECT_BUDGET.budget.id);
-  return { eventing, service, spendEvents, debitMessages, debitRows };
+  const debitRows = () =>
+    repositories.budgetSpend.recentEventsForBudget([PROJECT.id], PROJECT_BUDGET.id, 10);
+  const expectedAmountUsd = nanoUsdToDecimalString(
+    rating.rate({
+      model: WORKFLOW_USAGE.model,
+      usage: spendUsageSchema.parse(WORKFLOW_USAGE.usage),
+    }).costNanoUsd,
+  );
+  return {
+    eventing,
+    service,
+    spendEvents,
+    debitMessages,
+    debitRows,
+    expectedAmountUsd,
+  };
 }
 
 describe("given a platform call's usage written to the spend spine", () => {
   describe("when the same usage is written again under its request id", () => {
     /** @scenario "A studio workflow's LLM nodes on stored credentials land on the ledger" */
     it("keeps one ledger row and debits its budget once", async () => {
-      const { eventing, service, spendEvents, debitMessages, debitRows } = spine();
+      const { eventing, service, spendEvents, debitMessages, debitRows, expectedAmountUsd } =
+        spine();
+      expect(Number(expectedAmountUsd)).toBeGreaterThan(0);
 
       for (let write = 0; write < 3; write++) {
         expect(await service.recordProviderUsage(WORKFLOW_USAGE)).toEqual({ status: "recorded" });
@@ -175,8 +157,8 @@ describe("given a platform call's usage written to the spend spine", () => {
       expect(await debitRows()).toEqual([
         expect.objectContaining({
           id: WORKFLOW_USAGE.requestId,
-          budgetId: PROJECT_BUDGET.budget.id,
-          amountUsd: "0.0025",
+          budgetId: PROJECT_BUDGET.id,
+          amountUsd: expectedAmountUsd,
           model: WORKFLOW_USAGE.model,
         }),
       ]);
