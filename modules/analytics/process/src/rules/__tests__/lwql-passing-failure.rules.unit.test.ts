@@ -84,6 +84,12 @@ describe("isPassingReadFailure", () => {
         ),
       ],
       [
+        "ioredis's cluster read that ran out of redirections while a failover moves its slot",
+        new Error(
+          "Too many Cluster redirections. Last error: ReplyError: MOVED 1234 10.0.0.5:6379",
+        ),
+      ],
+      [
         "ioredis's cluster that is not ready with the offline queue off",
         new Error("Cluster isn't ready and enableOfflineQueue options is false"),
       ],

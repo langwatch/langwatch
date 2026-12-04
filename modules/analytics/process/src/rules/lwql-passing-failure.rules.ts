@@ -56,8 +56,11 @@ const REDIS_CONNECTION_LOST_ERRORS: ReadonlySet<string> = new Set(["MaxRetriesPe
 /** The cluster client's refusal once redirections run out; the last node's error follows. */
 const REDIS_CLUSTER_REDIRECTIONS_PREFIX = "Too many Cluster redirections. Last error: ";
 
-/** A cluster reply that clears by itself; MOVED or ASK looping means a misconfigured cluster. */
-const PASSING_CLUSTER_REPLY = /^(ReplyError: )?(CLUSTERDOWN|TRYAGAIN)\b/;
+/**
+ * A cluster reply seen during failover or resharding. A misconfigured MOVED loop looks the same
+ * and is accepted as passing too: refusing a routine failover hard is the worse mistake.
+ */
+const PASSING_CLUSTER_REPLY = /^(ReplyError: )?(CLUSTERDOWN|TRYAGAIN|MOVED|ASK)\b/;
 
 /** How far down `cause` a lost connection is looked for under a wrapping error. */
 const CAUSE_DEPTH = 3;
