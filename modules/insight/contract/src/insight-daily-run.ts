@@ -111,6 +111,9 @@ export const INSIGHT_DAILY_RUN_MAX_ATTEMPTS = 4;
 /** Longer than a run may wait for Langy, so a slow run is never handed to a second pod. */
 export const INSIGHT_DAILY_RUN_LEASE_MS = 20 * 60_000;
 
+/** A run's held Langy key must outlive the run's lease, with five minutes to settle. */
+export const INSIGHT_DAILY_RUN_HELD_KEY_MIN_REMAINING_MS = INSIGHT_DAILY_RUN_LEASE_MS + 5 * 60_000;
+
 /** A run that recorded no outcome within every attempt's lease is lost, and blocks no more. */
 export const INSIGHT_DAILY_RUN_EXPIRY_MS =
   INSIGHT_DAILY_RUN_LEASE_MS * INSIGHT_DAILY_RUN_MAX_ATTEMPTS;

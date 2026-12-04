@@ -88,6 +88,8 @@ describe.skipIf(!DB_URL)("staff access keys on Postgres", () => {
       }),
       defineRole,
       attachBindings,
+      resolveGrantId: async ({ principal, scope, resourceToken }) =>
+        `grant:${principal.id}:${scope.type}:${scope.id}:${resourceToken}`,
       listApiKeyBindings: async ({ apiKeyIds }) =>
         apiKeyIds.map((apiKeyId): AuthzAccessBinding => ({
           id: `grant-${apiKeyId}`,

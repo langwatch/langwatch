@@ -263,10 +263,8 @@ export class LangyTurnPreparationService {
       projectId: args.projectId,
       organizationId: args.credentials.organizationId,
       ...(args.readOnly ? { ceiling: "unattended" as const } : {}),
-      ...(args.holdKey ? { holdKey: args.holdKey } : {}),
-      ...(args.unattended?.heldKeyMinRemainingMs
-        ? { heldKeyMinRemainingMs: args.unattended.heldKeyMinRemainingMs }
-        : {}),
+      holdKey: args.holdKey,
+      heldKeyMinRemainingMs: args.unattended?.heldKeyMinRemainingMs,
       conversation: { id: args.conversation.id, turnId: args.turnId },
     });
     args.credentials.langwatchApiKey = minted.token;

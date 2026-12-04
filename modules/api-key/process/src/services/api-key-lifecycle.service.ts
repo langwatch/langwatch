@@ -23,7 +23,12 @@ import { fromDate, nowInstant, type Instant } from "@langwatch/time";
 import type { z } from "zod";
 
 import type { ApiKeyRepository, StoredApiKey } from "../repositories/api-key.repository.ts";
-import { createRecord, type KeyLineage } from "../rules/api-key-record.rules.ts";
+import {
+  actor,
+  createRecord,
+  grantCaller,
+  type KeyLineage,
+} from "../rules/api-key-record.rules.ts";
 import { ApiKeyBindingValidationService } from "./api-key-binding-validation.service.ts";
 import type { ApiKeyGrantPolicyService } from "./api-key-grant-policy.service.ts";
 import { ApiKeyGrantReleaseService } from "./api-key-grant-release.service.ts";
@@ -40,22 +45,6 @@ function publicApiKey(row: StoredApiKey): ApiKey {
   const { hashedSecret: _hashedSecret, ...key } = row;
 
   return key;
-}
-
-type Requester = { userId?: string | null | undefined; apiKeyId?: string | null | undefined };
-
-/** Who answers for a key's grants: the requesting key, else the person, else the system act. */
-function grantCaller({ userId, apiKeyId }: Requester): AuthzGrantCaller {
-  if (apiKeyId) return { type: "apiKey", id: apiKeyId };
-
-  return userId ? { type: "user", id: userId } : { type: "system" };
-}
-
-function actor(userId: string | null | undefined): {
-  type: "user" | "system";
-  id: string | null;
-} {
-  return userId ? { type: "user", id: userId } : { type: "system", id: null };
 }
 
 /** A key written revoked and not yet granted and activated: its token lives only here. */

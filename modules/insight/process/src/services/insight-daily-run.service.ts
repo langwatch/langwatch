@@ -9,7 +9,7 @@ import type { AnalyticsApi } from "@langwatch/analytics-contract";
 import type { ProcessStore } from "@langwatch/eventing";
 import { HandledError } from "@langwatch/handled-error";
 import {
-  INSIGHT_DAILY_RUN_LEASE_MS,
+  INSIGHT_DAILY_RUN_HELD_KEY_MIN_REMAINING_MS,
   type InsightEntry,
   type InsightRunBoard,
   type InsightRunFailureReason,
@@ -44,7 +44,7 @@ import {
   openInsightsOfBoard,
   runInsightId,
 } from "../rules/insight-daily-run.rules.ts";
-import { isLastSkippedDay } from "../rules/insight-daily-skip-streak.rules.ts";
+import { turnsScheduleOff } from "../rules/insight-daily-skip-streak.rules.ts";
 import type { InsightCommandsService } from "./insight-commands.service.ts";
 import type { InsightDailyRunCommandsService } from "./insight-daily-run-commands.service.ts";
 import type { InsightDailyRunMetricsService } from "./insight-daily-run-metrics.service.ts";
@@ -58,9 +58,6 @@ const RUN_TIMEZONE = "UTC";
 
 /** How long a run waits for Langy; shorter than the outbox lease, so the run ends first. */
 const TURN_DEADLINE_MS = 10 * 60_000;
-
-/** A run's held Langy key must outlive the run's lease, with five minutes to settle. */
-const HELD_KEY_MIN_REMAINING_MS = INSIGHT_DAILY_RUN_LEASE_MS + 5 * 60_000;
 
 /** As many of the person's newest insights as their inbox reads. */
 const OPEN_INSIGHTS_READ_LIMIT = 500;
@@ -113,22 +110,6 @@ function codeOf(error: unknown): string {
 
 function failed(reason: InsightRunFailureReason, conversationId: string | null): RunEnd {
   return { outcome: "failed", reason, ...NOTHING_WRITTEN, conversationId };
-}
-
-/**
- * Whether a run's end turns its schedule off: the board is gone for this person, or this
- * skipped day is one too many in a row. Only a scheduled run carries the days before it.
- */
-function turnsScheduleOff({
-  end,
-  skippedDaysBefore,
-}: {
-  end: Pick<RunEnd, "outcome" | "reason">;
-  skippedDaysBefore: number | undefined;
-}): boolean {
-  if (end.reason === "board_deleted") return true;
-  if (end.outcome !== "skipped" || skippedDaysBefore === undefined) return false;
-  return isLastSkippedDay({ skippedDaysBefore });
 }
 
 type InsightDailyRunMembers = Readonly<{
@@ -256,7 +237,7 @@ export class InsightDailyRunService implements InsightDailyRunExecutor {
         userId,
         // The run is the key: a repeat with the same brief is answered with the same turn.
         idempotencyKey: `insight-daily-run:${scheduleId}:${runId}`,
-        heldKeyMinRemainingMs: HELD_KEY_MIN_REMAINING_MS,
+        heldKeyMinRemainingMs: INSIGHT_DAILY_RUN_HELD_KEY_MIN_REMAINING_MS,
         text: buildDailyRunBrief({
           projectId,
           board: gate.board,
