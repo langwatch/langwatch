@@ -6,6 +6,7 @@ import {
   ClickHouseUnavailableError,
   LangWatchQLUnavailableError,
 } from "@langwatch/analytics-contract";
+import { Prisma } from "@langwatch/prisma-client/generated";
 import { PrivateDataplaneUnavailableError } from "@langwatch/process-stores";
 import { describe, expect, it } from "vitest";
 
@@ -20,6 +21,32 @@ const routeVariableMissing = new PrivateDataplaneUnavailableError({
 
 const withCode = (message: string, code: string) => Object.assign(new Error(message), { code });
 
+/** ioredis 5's own class (errors/MaxRetriesPerRequestError.js), named after itself as it is. */
+class MaxRetriesPerRequestError extends Error {
+  constructor(maxRetriesPerRequest: number) {
+    super(
+      `Reached the max retries per request limit (which is ${maxRetriesPerRequest}). ` +
+        `Refer to "maxRetriesPerRequest" option for details.`,
+    );
+    this.name = "MaxRetriesPerRequestError";
+  }
+}
+
+/** Prisma's refusals for a database it cannot reach, as its client raises them. */
+const databaseUnreachable = new Prisma.PrismaClientInitializationError(
+  "Can't reach database server at `db:5432`",
+  "test",
+  "P1001",
+);
+const poolTimedOut = new Prisma.PrismaClientKnownRequestError(
+  "Timed out fetching a new connection from the connection pool.",
+  { code: "P2024", clientVersion: "test" },
+);
+const uniqueViolation = new Prisma.PrismaClientKnownRequestError("Unique constraint failed", {
+  code: "P2002",
+  clientVersion: "test",
+});
+
 /** A proxy's answer when nothing behind it answered, as the driver reports it. */
 const withStatus = (field: "statusCode" | "status", value: number) =>
   Object.assign(new Error(`Request failed with status ${value}`), { [field]: value });
@@ -30,6 +57,15 @@ describe("isPassingReadFailure", () => {
     it.each([
       ["a refused connection", withCode("connect ECONNREFUSED 10.0.0.1:6379", "ECONNREFUSED")],
       ["a dropped connection", withCode("socket hang up", "ECONNRESET")],
+      ["a host name that did not resolve", withCode("getaddrinfo ENOTFOUND ch", "ENOTFOUND")],
+      [
+        "a dropped connection under a wrapping error",
+        new Error("read failed", { cause: withCode("connect ECONNREFUSED", "ECONNREFUSED") }),
+      ],
+      ["ioredis's closed connection", new Error("Connection is closed.")],
+      ["ioredis giving up on a request while it reconnects", new MaxRetriesPerRequestError(20)],
+      ["a database Prisma cannot reach", databaseUnreachable],
+      ["a Prisma connection pool that timed out", poolTimedOut],
       ["the driver's timeout", new Error("Timeout error.")],
       ["a proxy's 502 as statusCode", withStatus("statusCode", 502)],
       ["a proxy's 503 as status", withStatus("status", 503)],
@@ -48,6 +84,7 @@ describe("isPassingReadFailure", () => {
     /** @scenario "A gate read that fails for a lasting reason is not refused as passing" */
     it.each([
       ["a missing private route variable", routeVariableMissing],
+      ["a Prisma refusal of the statement itself", uniqueViolation],
       ["a 500 from behind the proxy", withStatus("statusCode", 500)],
       ["a lasting unavailable refusal", new LangWatchQLUnavailableError()],
       ["an unrecognised error", new Error("tenant has no known organisation")],

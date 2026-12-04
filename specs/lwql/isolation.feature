@@ -56,7 +56,7 @@ Feature: LangWatchQL never answers across a tenant or an instance
 
   @unit
   Scenario: A gate read that a retry can clear is refused as passing
-    Given a read the gate needs meets a refused or dropped connection, a proxy's 502 or 503, a timeout, or a server that does not answer
+    Given a read the gate needs meets a refused or dropped connection, Redis's closed connection, a database connection failure, a proxy's 502 or 503, a timeout, or a server that does not answer
     When it runs a LangWatchQL query
     Then it is refused lwql_unavailable marked retryable
     And the message is the refusal's own from below, or says the gate could not check right now
