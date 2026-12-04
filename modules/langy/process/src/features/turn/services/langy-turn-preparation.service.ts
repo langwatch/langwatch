@@ -297,7 +297,7 @@ export class LangyTurnPreparationService {
     const seedBlocks = [transcript, memory].filter(
       (block): block is string => !!block && block.trim().length > 0,
     );
-    // A read-only turn is offered no live UI actions: a run has no page, and its history is unvetted.
+    // A read-only turn is offered no live UI actions: a run has no page, its history is unvetted.
     const isUiActionSurfaceOpen = !args.readOnly;
     const { prompt, labelled } = LANGY_TURN_SHARED.composeLangyTurnPrompt({
       viewer: args.session.user,

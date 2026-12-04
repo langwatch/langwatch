@@ -252,10 +252,8 @@ export interface LangyPanelTurnRefs {
  * the `onTurnStream` subscription into the UIMessageChunk stream useChat consumes.
  */
 export function useLangyPanelTransport({
-  projectId,
   actionHandlersRef,
 }: {
-  projectId: string | undefined;
   actionHandlersRef?: RefObject<LangyUiActionHandlers>;
 }) {
   const utils = api.useUtils();

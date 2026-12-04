@@ -126,7 +126,8 @@ export function parseAdvancedDraft(draft: ModelProviderAdvancedDraft): ParsedAdv
 
 /**
  * Collapsed by default so first-setup knobs stay out of sight. `showSkipPermissionsField`
- * gates the Langy skip-permissions list; the gateway knobs always render. Pure UI — state and the persisting Save button both live in the parent form.
+ * gates the Langy skip-permissions list; the gateway knobs always render. Pure UI: state and
+ * the persisting Save button both live in the parent form.
  */
 export function ModelProviderAdvancedSection({
   modelProviderId,

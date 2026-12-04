@@ -207,7 +207,7 @@ describe("ModelProviderDefaultsWriteService and LangWatch Judge (preview)", () =
 });
 
 describe("ModelProviderDefaultsWriteService and the Instant Evals column", () => {
-  describe("LangWatch's model and kept picks", () => {
+  describe("when LangWatch's model and kept picks are written", () => {
     /** @scenario "Keeping an already stored own decision model is not refused" */
     it("accepts a change to another column of a config that already stores one", async () => {
       const writer = await writerOver({ stored: { INSTANT_EVALS: MERCURY } });
@@ -275,7 +275,7 @@ describe("ModelProviderDefaultsWriteService and the Instant Evals column", () =>
     });
   });
 
-  describe("own decision models", () => {
+  describe("when own decision models are written", () => {
     it("accepts an own decision model", async () => {
       const writer = await writerOver({});
 

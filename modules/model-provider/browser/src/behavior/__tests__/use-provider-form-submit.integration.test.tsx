@@ -685,7 +685,7 @@ describe("useProviderFormSubmit()", () => {
     });
   });
 
-  describe("given the parent form provides an advanced payload ", () => {
+  describe("given the parent form provides an advanced payload", () => {
     /** @scenario Single Save persists basic credentials and advanced gateway fields together */
     it("spreads the advanced fields into the same update mutation", async () => {
       const snapshot = buildSnapshot({
