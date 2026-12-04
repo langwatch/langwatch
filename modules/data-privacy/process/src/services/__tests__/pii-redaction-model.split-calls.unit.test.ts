@@ -227,10 +227,13 @@ describe("PiiRedactionModelService, running a split span's calls (ADR-207)", () 
     expect(pressure).toContain("retry");
     expect(presidioCalls()).toHaveLength(0);
 
-    // The aborted calls hold both slots to 90 s, so the retry cannot get one in time.
+    // The aborted calls hold both slots to 90 s, so the retry cannot get one in time; the span
+    // still counts as the timeout it was.
     await vi.advanceTimersByTimeAsync(20_000);
     expect(await clearing).toEqual([PRESIDIO_MASK]);
-    expect(usage.map((line) => [line.outcome, line.retried])).toEqual([["busy", true]]);
+    expect(usage.map((line) => [line.outcome, line.retried, line.retryOutcome])).toEqual([
+      ["timeout", true, "busy"],
+    ]);
   });
 
   /** @scenario "A model call that fails is tried once more before the batch goes to Presidio" */

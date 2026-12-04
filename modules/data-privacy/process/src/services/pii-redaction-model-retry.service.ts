@@ -17,9 +17,17 @@ type ModelAttempt =
   | Readonly<{ kind: "failed"; verdict: AttemptVerdict }>;
 
 /**
+ * How a call went: the last attempt, and on a retry the first one, whose failure names the
+ * fallback (a retry after a timeout often ends `busy` on the slots the aborted calls still hold).
+ */
+export type RetriedAttempt<Attempt extends ModelAttempt> =
+  | Readonly<{ result: Attempt; retried: false }>
+  | Readonly<{ result: Attempt; retried: true; first: Extract<Attempt, { kind: "failed" }> }>;
+
+/**
  * Every model call, redaction or evaluator, tried once more before it fails (ADR-207 v6): after a
- * timeout, a throttle, a model error or no slot, never after a probe or a caller's stop. The
- * retry runs as the probe of the window its own failure opened, so the breaker hears both tries.
+ * timeout, a throttle, a model error or no slot, never after a probe or a caller's stop. A timeout
+ * or throttle retries only when it opened the breaker, as that window's probe.
  */
 export class PiiRedactionModelRetryService {
   static create(input: {
@@ -48,15 +56,15 @@ export class PiiRedactionModelRetryService {
     admission: BreakerAdmission;
     attempt: () => Promise<Attempt>;
     mayRetry?: () => boolean;
-  }): Promise<{ result: Attempt; retried: boolean }> {
+  }): Promise<RetriedAttempt<Attempt>> {
     const first = await attempt();
     const next = this.#retryAdmission({ kind, admission, first, mayRetry });
-    if (next === "refused") return { result: first, retried: false };
+    if (next === "refused" || !isFailed(first)) return { result: first, retried: false };
     this.metrics.modelPressure("retry");
     const second = await attempt();
     this.#settle({ kind, admission: next, attempt: second });
     if (second.kind === "answered") this.metrics.modelPressure("retry_succeeded");
-    return { result: second, retried: true };
+    return { result: second, retried: true, first };
   }
 
   /** Settles the first attempt and answers the retry's admission, or `refused` for none. */
@@ -97,4 +105,10 @@ export class PiiRedactionModelRetryService {
     const unavailable = attempt.kind === "failed" && attempt.verdict === "unavailable";
     this.breakers.settle({ kind, admission, unavailable });
   }
+}
+
+function isFailed<Attempt extends ModelAttempt>(
+  attempt: Attempt,
+): attempt is Extract<Attempt, { kind: "failed" }> {
+  return attempt.kind === "failed";
 }

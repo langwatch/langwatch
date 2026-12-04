@@ -126,3 +126,14 @@ export function narrowedToPending<T extends NarrowableBatch>({
 
 /** The message of the one usage line each model call leaves, batch or evaluator check. */
 export const PII_REDACTION_MODEL_USAGE_MESSAGE = "PII redaction model call";
+
+/** A usage line's retry fields: `retried`, and `retryOutcome`, why the retry failed too. */
+export function retryFieldsOf<Reason extends string>(tried: {
+  retried: boolean;
+  result: { kind: string; reason?: Reason };
+}): { retried?: true; retryOutcome?: Reason } {
+  if (!tried.retried) return {};
+  const { result } = tried;
+  if (result.kind !== "failed" || result.reason === undefined) return { retried: true };
+  return { retried: true, retryOutcome: result.reason };
+}

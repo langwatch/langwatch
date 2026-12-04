@@ -20,6 +20,7 @@ import {
   narrowedToPending,
   PII_REDACTION_MODEL_SPLIT_FLAG,
   PII_REDACTION_MODEL_USAGE_MESSAGE,
+  retryFieldsOf,
 } from "../rules/pii-redaction-model.rules.ts";
 import {
   clearSplitSpan,
@@ -80,8 +81,10 @@ export type PiiRedactionModelUsage = Readonly<{
   calls?: number;
   /** On an error only: the failure's class name. */
   errorName?: string;
-  /** The model was tried once more after a failure (ADR-207 v6); the line is the last try's. */
+  /** The model was tried once more after a failure (ADR-207 v6); `outcome` is the first try's. */
   retried?: boolean;
+  /** When the retry failed too: its own reason. */
+  retryOutcome?: PiiRedactionModelFallbackReason;
 }>;
 
 /** One strict-analysis batch, as the redaction pass hands it to Presidio. */
@@ -331,17 +334,20 @@ export class PiiRedactionModelService {
     }
 
     const startedAt = performance.now();
-    const { result, retried } = await this.retry.once({
+    const tried = await this.retry.once({
       kind: "single",
       admission,
       attempt: () => this.model.clearAttempt(input),
     });
-    const line = { ...call, durationMs: elapsedSince(startedAt), ...(retried ? { retried } : {}) };
+    const { result } = tried;
+    const line = { ...call, durationMs: elapsedSince(startedAt), ...retryFieldsOf(tried) };
     if (result.kind === "failed") {
-      this.metrics.modelFellBack(result.reason, { organizationId });
-      const errorName = failureName(result.error);
+      // A fallback is counted by its first failure; the retry's is `retryOutcome` (ADR-207 v6).
+      const failure = tried.retried ? tried.first : result;
+      this.metrics.modelFellBack(failure.reason, { organizationId });
+      const errorName = failureName(failure.error);
       this.log.warn(
-        { ...line, findings: 0, outcome: result.reason, errorName },
+        { ...line, findings: 0, outcome: failure.reason, errorName },
         PII_REDACTION_MODEL_USAGE_MESSAGE,
       );
       return null;
@@ -399,7 +405,7 @@ export class PiiRedactionModelService {
     if (admission === "refused") return fallBack("breaker_open");
 
     const startedAt = performance.now();
-    const { result, retried } = await this.retry.once({
+    const tried = await this.retry.once({
       kind: "split",
       admission,
       attempt: () =>
@@ -410,14 +416,12 @@ export class PiiRedactionModelService {
           onLateUnavailable: () => this.breakers.open("split"),
         }),
     });
-    const line = {
-      ...spanCall,
-      durationMs: elapsedSince(startedAt),
-      ...(retried ? { retried } : {}),
-    };
+    const { result } = tried;
+    const line = { ...spanCall, durationMs: elapsedSince(startedAt), ...retryFieldsOf(tried) };
     if (result.kind === "failed") {
-      const errorName = result.error === undefined ? undefined : failureName(result.error);
-      return fallBack(result.reason, line, errorName);
+      const failure = tried.retried ? tried.first : result;
+      const errorName = failure.error === undefined ? undefined : failureName(failure.error);
+      return fallBack(failure.reason, line, errorName);
     }
     const cleared = clearSplitSpan({
       texts: input.texts,

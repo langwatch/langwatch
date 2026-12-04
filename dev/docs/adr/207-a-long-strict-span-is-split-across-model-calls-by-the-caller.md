@@ -137,6 +137,11 @@ ModelCallRules>` (the time a batch has, and the slots), so a context without its
     alike, so a batch takes up to about twice as long before Presidio. Never after `too_long`,
     `unplaceable` or `breaker_open`, nor after the probe that follows a cool-down. When the
     failure opened the breaker, the retry is that window's probe, so its answer closes it again.
+    A timeout or throttle that finds the breaker already open is not retried: it goes to Presidio
+    with its own reason, so calls failing together send one retry, not one each. When the retry
+    fails too, the fallback is counted and logged by the first failure's reason, and the usage
+    line records the retry's reason as `retryOutcome`. A retry after a timeout often ends `busy`
+    on slots the aborted calls still hold, and that must not read as slot pressure.
     Only the answered attempt is priced; the usage line records `retried`. Evaluator checks
     (ADR-213) retry the same way while the caller's deadline holds. `pii_redaction_model_pressure`
     counts `slot_wait`, `retry` and `retry_succeeded`.

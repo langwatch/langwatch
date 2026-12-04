@@ -21,6 +21,7 @@ import {
   failureName,
   failureOutcomeOf,
   PII_REDACTION_MODEL_USAGE_MESSAGE,
+  retryFieldsOf,
 } from "../rules/pii-redaction-model.rules.ts";
 import {
   planEvaluationText,
@@ -57,8 +58,10 @@ export type PiiEvaluationModelUsage = Readonly<{
   calls?: number;
   /** On an error only: the failure's class name. */
   errorName?: string;
-  /** The model was tried once more after a failure (ADR-207 v6); the line is the last try's. */
+  /** The model was tried once more after a failure (ADR-207 v6); `outcome` is the first try's. */
   retried?: boolean;
+  /** When the retry failed too: its own reason. */
+  retryOutcome?: PiiEvaluationFailure;
 }>;
 
 /** Where an evaluator check's usage line goes: the module's logger, or a recorder in a test. */
@@ -206,17 +209,19 @@ export class PiiEvaluationModelService {
     const admission = this.breakers.admit("single");
     if (admission === "refused") return this.#evaluationFailed({ call, reason: "breaker_open" });
     const startedAt = performance.now();
-    const { result, retried } = await this.retry.once({
+    const tried = await this.retry.once({
       kind: "single",
       admission,
       attempt: () => singleEvaluation({ model: this.model, input, deadline }),
       mayRetry: () => !deadline.aborted,
     });
+    const { result } = tried;
     const durationMs = elapsedSince(startedAt);
-    const line = { ...call, ...(retried ? { retried } : {}) };
+    const line = { ...call, ...retryFieldsOf(tried) };
     if (result.kind === "failed") {
-      const errorName = failureName(result.error);
-      return this.#evaluationFailed({ call: line, reason: result.reason, durationMs, errorName });
+      const failure = tried.retried ? tried.first : result;
+      const errorName = failureName(failure.error);
+      return this.#evaluationFailed({ call: line, reason: failure.reason, durationMs, errorName });
     }
     const findings = result.findings.length;
     this.log.info(
@@ -248,17 +253,19 @@ export class PiiEvaluationModelService {
       return this.#evaluationFailed({ call: spanCall, reason: "breaker_open" });
     }
     const startedAt = performance.now();
-    const { result, retried } = await this.retry.once({
+    const tried = await this.retry.once({
       kind: "split",
       admission,
       attempt: () => this.#splitEvaluation({ input, calls, deadline }),
       mayRetry: () => !deadline.aborted,
     });
+    const { result } = tried;
     const durationMs = elapsedSince(startedAt);
-    const line = { ...spanCall, ...(retried ? { retried } : {}) };
+    const line = { ...spanCall, ...retryFieldsOf(tried) };
     if (result.kind === "failed") {
-      const errorName = result.error === undefined ? undefined : failureName(result.error);
-      return this.#evaluationFailed({ call: line, reason: result.reason, durationMs, errorName });
+      const failure = tried.retried ? tried.first : result;
+      const errorName = failure.error === undefined ? undefined : failureName(failure.error);
+      return this.#evaluationFailed({ call: line, reason: failure.reason, durationMs, errorName });
     }
     const findings = result.findings.length;
     this.log.info(
@@ -318,7 +325,8 @@ export class PiiEvaluationModelService {
     call: Partial<EvaluationCall> & {
       projectId: string;
       calls?: number;
-      retried?: boolean;
+      retried?: true;
+      retryOutcome?: PiiEvaluationFailure;
     };
     reason: PiiEvaluationFailure;
     durationMs?: number;

@@ -424,6 +424,15 @@ Feature: Redacting personal data out of a span at ingestion
     Then the model is tried once more with a fresh 50 second budget
     And a batch the retry answers is priced once and its usage line records retried
     And the retry is the breaker's probe when the failure opened it, so its answer closes the breaker again
+    And when the retry fails too, the batch is counted and logged by the first failure's reason
+    And its usage line records the retry's own reason as retryOutcome
+
+  @unit
+  Scenario: Calls that fail together while the breaker is open are not retried
+    Given many model calls of one kind in flight in this process
+    When they all time out or are throttled
+    Then only the call whose failure opened the breaker is tried once more, as its probe
+    And every other call goes to Presidio with its own failure's reason, without a retry
 
   @unit
   Scenario: A batch that is too long, unplaceable or met by an open breaker is not retried

@@ -1717,6 +1717,21 @@ describe("PiiRedactionModelService", () => {
       },
     );
 
+    /** @scenario "A model call that fails is tried once more before the batch goes to Presidio" */
+    it("counts a batch whose retry fails too by its first failure, logging the retry's apart", async () => {
+      const { analysis, fallbacks, usage } = setupWith([{ kind: "throttle" }, { kind: "refuse" }]);
+
+      await analysis.clearPresidio(strictBatch());
+
+      expect(fallbacks).toEqual(["throttled"]);
+      expect(usage[0]!.fields).toMatchObject({
+        outcome: "throttled",
+        errorName: "TooManyRequestsException",
+        retried: true,
+        retryOutcome: "error",
+      });
+    });
+
     /** @scenario "A batch that is too long, unplaceable or met by an open breaker is not retried" */
     it("logs a long batch as too_long, not breaker_open, while the model is skipped", async () => {
       const { analysis, fallbacks } = setupWith([{ kind: "hang" }, { kind: "hang" }]);

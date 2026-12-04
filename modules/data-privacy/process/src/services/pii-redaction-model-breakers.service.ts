@@ -76,7 +76,8 @@ export class PiiRedactionModelBreakersService {
 
   /**
    * Settles a failed attempt and says how its one retry goes (ADR-207 v6): never after a probe;
-   * as the probe of the window the attempt itself opened; else as a fresh admission.
+   * as the probe of the window a timeout or throttle opened; never when it found the breaker
+   * already open, so calls failing together send one retry. Else as a fresh admission.
    */
   settleForRetry({
     kind,
@@ -91,8 +92,10 @@ export class PiiRedactionModelBreakersService {
       this.settle({ kind, admission, unavailable });
       return "refused";
     }
-    if (unavailable) return { kind: "probe", window: this.open(kind) };
-    return this.admit(kind);
+    if (!unavailable) return this.admit(kind);
+    if (this.#breakers[kind].kind === "closed") return { kind: "probe", window: this.open(kind) };
+    this.settle({ kind, admission, unavailable });
+    return "refused";
   }
 
   /** Opens the breaker for one cool-down from now; answers that cool-down's window. */
