@@ -8,10 +8,16 @@ import {
 } from "@langwatch/account-suspension-contract";
 import {
   namesOrganization,
+  STAFF_ACCESS_BAN_DOMAIN_SCOPE,
   STAFF_ACCESS_COPY_SCOPES,
+  STAFF_ACCESS_LEASE_SCOPE,
   STAFF_ACCESS_SUSPEND_SCOPE,
 } from "@langwatch/authz-contract";
 import type { Named } from "@langwatch/module";
+import {
+  bannedEmailDomainListSchema,
+  bannedEmailDomainSchema,
+} from "@langwatch/organization-contract";
 import { z } from "zod";
 
 import {
@@ -20,6 +26,7 @@ import {
   staffAccessPageSchema,
 } from "./staff-access-functions.ts";
 import {
+  STAFF_ACCESS_LEASE_LIMITS,
   STAFF_ACCESS_MACHINE_MAX_LENGTH,
   STAFF_ACCESS_REASON_MAX_LENGTH,
   staffAccessRequestStatusSchema,
@@ -47,6 +54,15 @@ const staffAccessRequestBodySchemaDefinition = z
       .optional(),
     /** The 1 to 25 people an `account:suspend` request names, and only it (ADR-209). */
     subjectUserIds: accountSuspensionUserIdsSchema.optional(),
+    /** The 1 to 25 domains a `signup:ban-domain` request names, and only it (ADR-218). */
+    bannedDomains: bannedEmailDomainListSchema.optional(),
+    /** How long an `ops:lease` lasts from its redeem, 60 to 480; 60 when left out (ADR-219). */
+    leaseMinutes: z
+      .number()
+      .int()
+      .min(STAFF_ACCESS_LEASE_LIMITS.minMinutes)
+      .max(STAFF_ACCESS_LEASE_LIMITS.maxMinutes)
+      .optional(),
   })
   .strict()
   .superRefine((body, context) => {
@@ -85,7 +101,61 @@ const staffAccessRequestBodySchemaDefinition = z
     }
     refineCopySide({ body, context });
     refineSuspend({ body, context });
+    refineBanDomain({ body, context });
+    refineLease({ body, context });
   });
+/** A lease is approved alone, names no target, and only it carries a length (ADR-219). */
+function refineLease({
+  body,
+  context,
+}: {
+  body: {
+    scopes: string[];
+    leaseMinutes?: number;
+    subjectUserIds?: string[];
+    bannedDomains?: string[];
+  };
+  context: z.RefinementCtx;
+}): void {
+  const lease = body.scopes.includes(STAFF_ACCESS_LEASE_SCOPE);
+  if (lease && body.scopes.length !== 1) {
+    context.addIssue({ code: "custom", path: ["scopes"], message: "A lease is approved alone." });
+  }
+  if (!lease && body.leaseMinutes !== undefined) {
+    context.addIssue({
+      code: "custom",
+      path: ["leaseMinutes"],
+      message: "Only ops:lease carries a lease length.",
+    });
+  }
+}
+/** A ban-domain request is approved alone and names its domains, nothing else (ADR-218). */
+function refineBanDomain({
+  body,
+  context,
+}: {
+  body: { scopes: string[]; bannedDomains?: string[]; functions?: string[] };
+  context: z.RefinementCtx;
+}): void {
+  const ban = body.scopes.includes(STAFF_ACCESS_BAN_DOMAIN_SCOPE);
+  if (ban && body.scopes.length !== 1) {
+    context.addIssue({ code: "custom", path: ["scopes"], message: "A ban is approved alone." });
+  }
+  if (ban !== (body.bannedDomains !== undefined)) {
+    context.addIssue({
+      code: "custom",
+      path: ["bannedDomains"],
+      message: "signup:ban-domain names the domains to ban, and only it names any.",
+    });
+  }
+  if (ban && (body.functions ?? []).length > 0) {
+    context.addIssue({
+      code: "custom",
+      path: ["functions"],
+      message: "signup:ban-domain calls no function.",
+    });
+  }
+}
 /** A suspend request is approved alone and names its people, no organization and no function. */
 function refineSuspend({
   body,
@@ -453,3 +523,29 @@ export const staffAccessSuspendBodySchema: StaffAccessSuspendBodySchema =
 export const staffAccessSuspendAnswerSchema = accountSuspensionBatchResultSchema;
 
 export type StaffAccessSuspendBody = z.infer<typeof staffAccessSuspendBodySchema>;
+
+/** `POST /api/staff-access/ops/banned-email-domains`: exactly the domains the passkey signed. */
+const staffAccessBanDomainBodySchemaDefinition = z
+  .object({ domains: bannedEmailDomainListSchema })
+  .strict();
+export interface StaffAccessBanDomainBodySchema extends Named<
+  typeof staffAccessBanDomainBodySchemaDefinition
+> {}
+export const staffAccessBanDomainBodySchema: StaffAccessBanDomainBodySchema =
+  staffAccessBanDomainBodySchemaDefinition;
+export type StaffAccessBanDomainBody = z.infer<typeof staffAccessBanDomainBodySchema>;
+
+/** The ban's answer: each domain it wrote, and each signed one already banned (ADR-218). */
+const staffAccessBanDomainAnswerSchemaDefinition = z.object({
+  banned: z.array(bannedEmailDomainSchema),
+  /** Signed domains someone banned before this ban wrote; left as they were. */
+  alreadyBanned: z.array(z.string()),
+  /** Domains a lease left alone, each with why (ADR-219); always empty for a one-write ban. */
+  refused: z.array(z.object({ domain: z.string(), code: z.string(), message: z.string() })),
+});
+export interface StaffAccessBanDomainAnswerSchema extends Named<
+  typeof staffAccessBanDomainAnswerSchemaDefinition
+> {}
+export const staffAccessBanDomainAnswerSchema: StaffAccessBanDomainAnswerSchema =
+  staffAccessBanDomainAnswerSchemaDefinition;
+export type StaffAccessBanDomainAnswer = z.infer<typeof staffAccessBanDomainAnswerSchema>;

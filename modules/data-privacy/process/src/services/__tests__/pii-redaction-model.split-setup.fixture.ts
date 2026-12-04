@@ -1,4 +1,4 @@
-import { DATA_PRIVACY_PRESIDIO_TIMEOUT_MS } from "@langwatch/data-privacy-contract";
+import { DATA_PRIVACY_PRESIDIO_TIMEOUT_MS, type PiiLevel } from "@langwatch/data-privacy-contract";
 import type { PiiRedactionSpendPricedEventData } from "@langwatch/data-privacy-contract/pii-redaction-spend";
 import type { EntitlementApi } from "@langwatch/entitlement-contract";
 import type { PiiDetectionOutcome } from "@langwatch/evaluation-contract";
@@ -26,8 +26,11 @@ import { piiRedactionRequestIdKey } from "../../rules/pii-redaction-spend.rules.
 import { planSpan, type SplitCall } from "../../rules/pii-redaction-split.rules.ts";
 import { DataPrivacyProjectScopeService } from "../data-privacy-project-scope.service.ts";
 import { GoogleDlpRedactionService } from "../google-dlp-redaction.service.ts";
-import type { PiiRedactionModelFallbackReason } from "../pii-analysis-metrics-otel.service.ts";
-import { PiiAnalysisService } from "../pii-analysis.service.ts";
+import type {
+  PiiRedactionModelFallbackReason,
+  PiiRedactionModelPressure,
+} from "../pii-analysis-metrics-otel.service.ts";
+import { PiiAnalysisService, type PresidioCallsLine } from "../pii-analysis.service.ts";
 import {
   type PiiRedactionModelUsage,
   PiiRedactionModelService,
@@ -65,11 +68,15 @@ export function planSpanCalls(texts: readonly string[]): readonly SplitCall[] {
 function observations() {
   return {
     fallbacks: [] as PiiRedactionModelFallbackReason[],
+    pressure: [] as PiiRedactionModelPressure[],
     usage: [] as PiiRedactionModelUsage[],
     priced: [] as PiiRedactionSpendPricedEventData[],
     contexts: [] as ModelCallContext[],
     warnings: [] as string[],
     splitFlagReads: 0,
+    /** The level of every batch Presidio analysed, and the error lines it logged. */
+    presidioLevels: [] as string[],
+    presidioLines: [] as { fields: PresidioCallsLine; message: string }[],
   };
 }
 type Observations = ReturnType<typeof observations>;
@@ -154,16 +161,23 @@ function analysisOver({
       metrics: {
         modelFellBack: (reason) => seen.fallbacks.push(reason),
         modelRepeatsHeld: () => {},
+        evaluationFailed: () => {},
+        modelPressure: (kind) => seen.pressure.push(kind),
+        modelCleared: () => {},
       },
       log: {
-        info: (fields) => seen.usage.push(fields),
+        info: (fields) => seen.usage.push(fields as PiiRedactionModelUsage),
         warn: (fields, message) => {
-          if ("outcome" in fields) seen.usage.push(fields);
+          // A redaction batch never logs an evaluator check's line.
+          if ("outcome" in fields) seen.usage.push(fields as PiiRedactionModelUsage);
           else seen.warnings.push(message);
         },
       },
       now: () => Date.now(),
     }),
+    metrics: { presidioCalled: (level) => seen.presidioLevels.push(level) },
+    log: { error: (fields, message) => seen.presidioLines.push({ fields, message }) },
+    now: () => Date.now(),
     dlp: GoogleDlpRedactionService.create({
       dlp: MemoryGoogleDlpChannel.create(),
       disabled: false,
@@ -198,7 +212,11 @@ export function setup({
 
   const clear = (
     texts: string[],
-    extra: { spareNamesAndPlaces?: boolean[]; recordKey?: string } = {},
+    extra: {
+      spareNamesAndPlaces?: boolean[];
+      recordKey?: string;
+      effectivePiiLevel?: PiiLevel;
+    } = {},
   ) =>
     analysis.clearPresidio({
       texts,
@@ -216,9 +234,12 @@ export function setup({
     contexts: seen.contexts,
     flagReads: () => seen.splitFlagReads,
     fallbacks: seen.fallbacks,
+    pressure: seen.pressure,
     usage: seen.usage,
     warnings: seen.warnings,
     priced: seen.priced,
+    presidioLevels: seen.presidioLevels,
+    presidioLines: seen.presidioLines,
   };
 }
 

@@ -27,6 +27,7 @@ import {
   createTestPrismaClient,
   createTestAuthzApi,
   idService,
+  lineageCollaborators,
   noopConnectionRateLimiter,
   noopOnboardingDefaults,
   testNamespace,
@@ -84,6 +85,7 @@ describe.skipIf(!DB_URL)(
         onboardingDefaults: noopOnboardingDefaults,
         ids: idService,
         defaults: {} as never,
+        ...lineageCollaborators,
       } as never);
     }
     beforeAll(async () => {
@@ -193,7 +195,7 @@ describe.skipIf(!DB_URL)(
             actorId: fixture.adminUserId,
             provider: "bedrock",
             enabled: true,
-            customKeys: { AWS_ACCESS_KEY_ID: `ak-${ns}` },
+            customKeys: { AWS_ACCESS_KEY_ID: `ak-${ns}`, AWS_SECRET_ACCESS_KEY: `sk-${ns}` },
             scopes: [{ scopeType: "ORGANIZATION", scopeId: fixture.organizationId }],
           } as never);
 

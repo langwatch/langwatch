@@ -114,10 +114,14 @@
     organization is still listed under `needsHuman`. Unsuspend gives back no virtual key.
 12. **Several people per decision.** A decision names 1 to 25 different people and one reason.
     The Ops challenge hashes the sorted list, each person's newest suspension id and its status,
-    the reason, the operator and the moment, so a signature over a re-run cannot open a new
+    whether a lift of it is under way (amended 2026-12-02), the reason, the operator and the moment, so a signature over a re-run cannot open a new
     suspension after a lift. An `account:suspend` request names `subjectUserIds`; the approval hash
-    covers the sorted list; the approver types every account's email (any order, one per line);
-    the route refuses any body but exactly the signed list, ends the session, then runs the batch.
+    covers the sorted list and each person's basis, with whether a lift of it is still under way
+    (amended 2026-12-02); the approver types every account's email (any order, one per line);
+    the route refuses any body but exactly the signed list, ends the session, re-reads the bases
+    and refuses the whole run with `account_suspension_decision_changed` unless they are the
+    signed ones and no lift is under way, then runs the batch over them as `signedBases`; a
+    change after that check is refused for that person alone by the guarded write.
     Each person gets their own row and their own outcome; a refusal (operator, self, unknown) is
     reported by user id and does not stop the others.
 13. **A part-way failure is retried, then alerted.** A scheduled process manager on the worker
@@ -269,3 +273,35 @@
 | Re-enabling at the seat limit throws                  | Yes    | Decision 7: reported per membership                       |
 | An agent approval is rubber-stamped                   | Yes    | Decision 6: preview on the page, email typed              |
 | Store a runner's prior reserved concurrency           | No     | Runners carry none today; resume clears the reserve       |
+
+## Amendment 2026-12-02: an agent approval signs each person's suspension
+
+An agent approval signed while a person's suspension was open still ran after an operator lifted
+it, and opened a new suspension. The approval hash now covers each person's basis and whether a
+lift is under way (`AccountSuspensionApi.findSuspensionBases`), and the run checks them against
+the stored signed hash, as the Ops decision checks its signature. An approval signed while a lift
+was under way never runs: once the lift finishes the basis reads the same, so it is refused
+outright. The Ops challenge signs the unfinished lift too, so an Ops signature made during a lift
+no longer verifies once it finishes. Trade-offs: a person changed before the check refuses the whole run, as one changed basis
+fails an Ops signature, while a change after it refuses that person only; an approval signed before this
+change no longer matches and is refused, so its agent asks again; no column stores the bases, the
+signed hash pins them.
+
+## Amendment 2026-12-03: what descends from the person goes too
+
+Credentials now record the person they descend from (ADR-210), so a service key the person made in
+a shared organisation, and every key and virtual key made through it, answers to them. Standing
+alone would only pause those while the account is retired, and a lift would give them back, which
+decision 7 rules out. So the `api_keys` step also revokes every key whose lineage person is the
+suspended person, in every organisation, and the `attributed_virtual_keys` step also revokes the
+virtual keys whose lineage person they are, in every organisation they belong to. Keys of the
+organisation that descend from another member stay as they are. No index serves the key's
+lineage column, so each run of the `api_keys` step reads the whole key table once; a suspension
+is rare and operator-run, so that cost is accepted until it shows.
+
+## Amendment: a time-boxed lease (ADR-219)
+
+The one-approval-one-suspension rule of decision 6 holds for `account:suspend`. A second scope,
+`ops:lease`, lets one approval suspend many accounts over 1 to 8 hours, through the same route,
+door permission and `suspend`, only for accounts its guards allow and within hourly caps; it never
+unsuspends. ADR-219 decides it.

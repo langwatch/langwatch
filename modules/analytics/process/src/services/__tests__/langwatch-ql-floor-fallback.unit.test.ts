@@ -3,9 +3,11 @@
  * A deployment whose floored twin is not provisioned yet (a rolling deploy) answers a floored read
  * as written, from the whole-history view, instead of refusing it.
  * @see specs/lwql/dedup-floor.feature
+ * @see specs/lwql/isolation.feature
  * @see modules/analytics/adrs/005-evaluation-metrics-dedup-floor.md
  */
 import {
+  ClickHouseUnavailableError,
   LangWatchQLProvisioningIncompleteError,
   LangWatchQLUnavailableError,
 } from "@langwatch/analytics-contract";
@@ -58,7 +60,19 @@ class DeploymentWithout extends LangWatchQLExecutorRepository {
   }
 }
 
-async function run(executor: DeploymentWithout) {
+/** A pushed server that does not answer, as the executor refuses it once the gate has admitted. */
+class UnreachablePushedServer extends LangWatchQLExecutorRepository {
+  readonly sent: string[] = [];
+
+  execute(request: LangWatchQLExecutionRequest): Promise<LangWatchQLExecutionResult> {
+    this.sent.push(request.sql);
+    return Promise.reject(
+      new LangWatchQLUnavailableError({ reasons: [new ClickHouseUnavailableError()] }),
+    );
+  }
+}
+
+async function run(executor: LangWatchQLExecutorRepository) {
   const service = LangWatchQLService.create({
     runTelemetry: TEST_RUN_TELEMETRY,
     placement: ADMIT_EVERY_PLACEMENT,
@@ -124,5 +138,19 @@ describe("given a deployment missing the view itself", () => {
     const refusal = await run(executor).catch((error: unknown) => error);
 
     expect((refusal as { code?: string }).code).toBe("lwql_unavailable");
+  });
+});
+
+describe("given an admitted run, its access model answered from the cache", () => {
+  describe("when the pushed route's server does not answer", () => {
+    /** @scenario "A run while the link is down is refused unavailable" */
+    it("is refused lwql_unavailable, without a second try as written", async () => {
+      const executor = new UnreachablePushedServer();
+
+      const refusal = await run(executor).catch((error: unknown) => error);
+
+      expect((refusal as { code?: string }).code).toBe("lwql_unavailable");
+      expect(executor.sent).toHaveLength(1);
+    });
   });
 });

@@ -1,9 +1,12 @@
+import type { PiiEvaluationFailure } from "@langwatch/data-privacy-contract";
 import {
   counter,
   histogram,
   type CounterHandle,
   type HistogramHandle,
 } from "@langwatch/observability/metrics";
+
+import type { PiiRedactionOutcomeTallyService } from "./pii-redaction-outcome-tally.service.ts";
 
 /** How a Presidio batch ended, as the counter labels it. */
 export type PiiAnalysisOutcome = "processed" | "skipped" | "error";
@@ -20,6 +23,12 @@ export const PII_ANALYSIS_EVALUATOR_TYPE = "presidio/pii_detection";
 export const PII_REDACTION_MODEL_EVALUATOR_TYPE = "pii_redaction_model";
 export const PII_REDACTION_MODEL_FALLBACKS_METRIC_NAME = "pii_redaction_model_fallbacks";
 export const PII_REDACTION_MODEL_REPEATS_HELD_METRIC_NAME = "pii_redaction_model_repeats_held";
+/** Evaluator and guardrail checks the model did not answer, by reason (ADR-213). */
+export const PII_EVALUATION_MODEL_FAILURES_METRIC_NAME = "pii_evaluation_model_failures";
+/** Model calls that waited for a split slot or were retried once, by kind (ADR-207 v6). */
+export const PII_REDACTION_MODEL_PRESSURE_METRIC_NAME = "pii_redaction_model_pressure";
+/** Redaction batches Presidio analysed, by the level in force: alerted on (ADR-213). */
+export const PII_PRESIDIO_CALLS_METRIC_NAME = "pii_presidio_calls";
 
 /** Which analysis service answered a batch; each keeps its own label on the shared series. */
 export type PiiAnalysisMethod = "presidio" | "pii_redaction_model";
@@ -28,6 +37,14 @@ const EVALUATOR_TYPE_BY_METHOD: Readonly<Record<PiiAnalysisMethod, string>> = {
   presidio: PII_ANALYSIS_EVALUATOR_TYPE,
   pii_redaction_model: PII_REDACTION_MODEL_EVALUATOR_TYPE,
 };
+
+/** A batch the model cleared, answered now ("ok") or wholly from earlier answers ("held"). */
+type ClearedBatch = Readonly<{ organizationId: string; outcome: "ok" | "held" }>;
+
+/**
+ * Pressure on the model: a span that queued for split slots, a retry, a retry the model answered.
+ */
+export type PiiRedactionModelPressure = "slot_wait" | "retry" | "retry_succeeded";
 
 /** Why a batch routed to the PII redaction model went to Presidio instead. */
 export type PiiRedactionModelFallbackReason =
@@ -45,8 +62,11 @@ export type PiiRedactionModelFallbackReason =
 
 /** External PII analysis counts and durations, pushed over OTLP. */
 export class PiiAnalysisMetricsOtelService {
-  static create(): PiiAnalysisMetricsOtelService {
-    return new PiiAnalysisMetricsOtelService({
+  /** `outcomes`: where routed batches are tallied per organization, when the process keeps it. */
+  static create(
+    input: { outcomes?: Pick<PiiRedactionOutcomeTallyService, "record"> } = {},
+  ): PiiAnalysisMetricsOtelService {
+    const series = {
       checks: counter({
         name: PII_CHECKS_METRIC_NAME,
         description: "Number of PII checks for the given method",
@@ -68,7 +88,20 @@ export class PiiAnalysisMetricsOtelService {
         description:
           "Texts the PII redaction model cleared from an earlier answer, in a cleared span",
       }),
-    });
+      evaluationFailures: counter({
+        name: PII_EVALUATION_MODEL_FAILURES_METRIC_NAME,
+        description: "PII evaluator and guardrail checks the PII model did not answer, by reason",
+      }),
+      presidioCalls: counter({
+        name: PII_PRESIDIO_CALLS_METRIC_NAME,
+        description: "PII redaction batches analysed by Presidio, by the PII level in force",
+      }),
+      modelPressure: counter({
+        name: PII_REDACTION_MODEL_PRESSURE_METRIC_NAME,
+        description: "PII model calls that waited for a split slot or were retried once, by kind",
+      }),
+    };
+    return new PiiAnalysisMetricsOtelService(series, input.outcomes);
   }
 
   private constructor(
@@ -78,7 +111,11 @@ export class PiiAnalysisMetricsOtelService {
       status: CounterHandle;
       modelFallbacks: CounterHandle;
       modelRepeatsHeld: CounterHandle;
+      evaluationFailures: CounterHandle;
+      presidioCalls: CounterHandle;
+      modelPressure: CounterHandle;
     },
+    private readonly outcomes: Pick<PiiRedactionOutcomeTallyService, "record"> | undefined,
   ) {}
 
   analysisCalled(method: string): void {
@@ -93,12 +130,39 @@ export class PiiAnalysisMetricsOtelService {
     this.series.status.inc({ evaluator_type: EVALUATOR_TYPE_BY_METHOD[method], status: outcome });
   }
 
-  modelFellBack(reason: PiiRedactionModelFallbackReason): void {
+  /** With its organization, a fallback is also tallied for staff to read per day. */
+  modelFellBack(reason: PiiRedactionModelFallbackReason, scope?: { organizationId: string }): void {
     this.series.modelFallbacks.inc({ reason });
+    if (scope) this.outcomes?.record({ organizationId: scope.organizationId, outcome: reason });
+  }
+
+  /** A slot wait or a retry, for redaction spans and evaluator checks alike. */
+  modelPressure(kind: PiiRedactionModelPressure): void {
+    this.series.modelPressure.inc({ kind });
+  }
+
+  evaluationFailed(reason: PiiEvaluationFailure): void {
+    this.series.evaluationFailures.inc({ reason });
+  }
+
+  /** `level`: the effective PII level, or `unresolved` when none was resolved. */
+  presidioCalled(level: string): void {
+    this.series.presidioCalls.inc({ level });
   }
 
   /** A span that held none adds nothing, so every cleared span may report its count. */
   modelRepeatsHeld(texts: number): void {
     if (texts > 0) this.series.modelRepeatsHeld.inc({}, texts);
   }
+
+  /** A batch the model cleared, tallied for staff to read per day beside the fallbacks. */
+  modelCleared(batch: ClearedBatch): void {
+    this.outcomes?.record(batch);
+  }
 }
+
+/** What the model service counts: its fallbacks, the batches it cleared and the texts it held. */
+export type PiiModelMetrics = Pick<
+  PiiAnalysisMetricsOtelService,
+  "modelFellBack" | "modelRepeatsHeld" | "modelCleared" | "evaluationFailed" | "modelPressure"
+>;

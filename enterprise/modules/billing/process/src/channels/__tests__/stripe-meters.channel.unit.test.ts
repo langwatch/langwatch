@@ -47,10 +47,10 @@ function overTheProvider({ refused }: { refused?: Error } = {}): Composed {
         create: async (params: Stripe.Billing.MeterEventCreateParams) => {
           if (refused) throw refused;
           if (sent.some((held) => held.identifier === params.identifier)) {
+            // Stripe's own answer: no code, only the message names the repeat.
             throw new Stripe.errors.StripeInvalidRequestError({
               type: "invalid_request_error",
-              code: "resource_already_exists",
-              message: "duplicate",
+              message: `An event already exists with identifier ${params.identifier}.`,
             });
           }
           sent.push(params);
@@ -135,12 +135,41 @@ describe.each(tiers)("Stripe meters over $tier", ({ compose }) => {
       expect(recorded()).toEqual([EVENT]);
     });
 
-    it("refuses a second event with the same identifier with resource_already_exists", async () => {
-      const { meters } = compose();
-      await meters.createMeterEvent(EVENT);
+    /** @scenario "Stripe usage meters record and summarise alike over the provider and its memory twin" */
+    it("answers a second event with the same identifier as already recorded, keeping one", async () => {
+      const { meters, recorded } = compose();
+
+      const first = await meters.createMeterEvent(EVENT);
+      const second = await meters.createMeterEvent(EVENT);
+
+      expect([first, second]).toEqual(["recorded", "already_recorded"]);
+      expect(recorded()).toEqual([EVENT]);
+    });
+
+    it("still raises any other refusal Stripe gives", async () => {
+      const { meters } = compose({
+        refused: new Stripe.errors.StripeInvalidRequestError({
+          type: "invalid_request_error",
+          message: "No such customer: 'cus_1'",
+        }),
+      });
 
       await expect(meters.createMeterEvent(EVENT)).rejects.toMatchObject({
-        code: "resource_already_exists",
+        type: "StripeInvalidRequestError",
+      });
+    });
+
+    /** @scenario "Stripe usage meters record and summarise alike over the provider and its memory twin" */
+    it("still raises a repeat refusal that names another event's identifier", async () => {
+      const { meters } = compose({
+        refused: new Stripe.errors.StripeInvalidRequestError({
+          type: "invalid_request_error",
+          message: "An event already exists with identifier another-event.",
+        }),
+      });
+
+      await expect(meters.createMeterEvent(EVENT)).rejects.toMatchObject({
+        type: "StripeInvalidRequestError",
       });
     });
 
@@ -181,5 +210,19 @@ describe.each(tiers)("Stripe meters over $tier", ({ compose }) => {
         type: "StripeRateLimitError",
       });
     });
+  });
+});
+
+describe("Stripe meters over the provider, when Stripe words its repeat answer differently", () => {
+  /** @scenario "Stripe usage meters record and summarise alike over the provider and its memory twin" */
+  it("still takes a refusal saying the event's identifier already exists as already recorded", async () => {
+    const { meters } = overTheProvider({
+      refused: new Stripe.errors.StripeInvalidRequestError({
+        type: "invalid_request_error",
+        message: `Event with identifier ${EVENT.identifier} already exists`,
+      }),
+    });
+
+    await expect(meters.createMeterEvent(EVENT)).resolves.toBe("already_recorded");
   });
 });

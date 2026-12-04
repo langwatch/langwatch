@@ -34,7 +34,28 @@ export function staffAccessApprovalPath({ requestId }: { requestId: string }): s
 }
 
 export const STAFF_ACCESS_REASON_MAX_LENGTH = 500;
+
+/** What an `ops:lease` may do and for how long (ADR-219); the rationale is decision 11 there. */
+export const STAFF_ACCESS_LEASE_LIMITS = {
+  minMinutes: 60,
+  maxMinutes: 480,
+  defaultMinutes: 60,
+  targetsPerCall: 10,
+  accountsPerHour: 30,
+  domainsPerHour: 12,
+  accountAgeHours: 48,
+  /** A domain more accounts use than this is established, whatever their age. */
+  domainAccountsMax: 25,
+} as const;
 export const STAFF_ACCESS_MACHINE_MAX_LENGTH = 200;
+
+/** A lease's length in the operator's words: "1 hour", "4 hours", "1 hour 30 minutes". */
+export function leaseLengthText(minutes: number): string {
+  const hours = Math.floor(minutes / 60);
+  const rest = minutes % 60;
+  const hourText = hours === 1 ? "1 hour" : `${hours} hours`;
+  return rest === 0 ? hourText : `${hourText} ${rest} minutes`;
+}
 export const STAFF_ACCESS_REQUESTER_NAME_MAX_LENGTH = 80;
 
 export const staffAccessScopeSchema = z.enum(STAFF_ACCESS_SCOPES);
@@ -80,6 +101,10 @@ const staffAccessSessionViewSchemaDefinition = z.object({
   counterpartOrganizationName: z.string().nullable(),
   /** The people an `account:suspend` request names (ADR-209), each with their email. */
   subjects: z.array(z.object({ userId: z.string(), email: z.string().nullable() })),
+  /** The sign-up email domains a `signup:ban-domain` request names (ADR-218). */
+  bannedDomains: z.array(z.string()),
+  /** How long an `ops:lease` lasts from its redeem (ADR-219); null for every other request. */
+  leaseMinutes: z.number().int().nullable(),
   reason: z.string(),
   machine: z.string(),
   requestIp: z.string().nullable(),

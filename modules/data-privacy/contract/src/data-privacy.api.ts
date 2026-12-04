@@ -1,12 +1,19 @@
 import { moduleApi } from "@langwatch/module";
 import type { OtlpResource, OtlpSpan } from "@langwatch/otlp/trace-request";
 
+import type {
+  PiiEvaluationAccess,
+  PiiEvaluationOnModel,
+  PiiEvaluationOnModelInput,
+} from "./data-privacy.pii-evaluation.ts";
 import type { DataPrivacySnapshot } from "./data-privacy.snapshot.ts";
 import type {
   DataPrivacyConfig,
   DataPrivacyPiiRedactionLevel,
   DataPrivacyPolicy,
   DataPrivacyScope,
+  PiiRedactionOutcomeCount,
+  PiiRedactionOutcomeQuery,
   PrivacyPolicyRequestMemo,
   ResolvedDataPrivacy,
 } from "./data-privacy.ts";
@@ -124,6 +131,8 @@ export interface DataPrivacyApi {
    * media, so bytes are never stored for content the policy will discard.
    */
   dropsAnyContent(input: { projectId: string }): Promise<boolean>;
+  /** Every organization's tallied PII redaction model outcomes per UTC day over the range. */
+  countPiiRedactionOutcomes(input: PiiRedactionOutcomeQuery): Promise<PiiRedactionOutcomeCount[]>;
 
   redactLog(
     input: DataPrivacyLogRecord,
@@ -143,6 +152,13 @@ export interface DataPrivacyApi {
     piiRedactionLevel: DataPrivacyPiiRedactionLevel;
     tenantId: string;
   }): Promise<void>;
+  /**
+   * Checks one evaluator or guardrail text on the PII model (ADR-213), billed on a paid plan.
+   * `failed` when the model gave no answer; throws `PiiModelPlanRequiredError` without a plan.
+   */
+  evaluatePiiOnModel(input: PiiEvaluationOnModelInput): Promise<PiiEvaluationOnModel>;
+  /** Whether the project's organization can run the PII evaluator, for the picker (ADR-213). */
+  getPiiEvaluationAccess(input: { projectId: string }): Promise<PiiEvaluationAccess>;
   /** Strips the content the project's policy never stores; fail-open, never throws. */
   dropSpanContent(input: { span: OtlpSpan; projectId: string }): Promise<SpanContentDropResult>;
 }

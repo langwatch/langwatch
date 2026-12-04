@@ -27,6 +27,7 @@ const CLI_CONFIG = {
 const CLI_COMMANDS = {
   "session-context": ["ingest", "hook", "claude-code"],
   "session-guidance": ["ingest", "guidance", "claude-code"],
+  "session-end": ["ingest", "hook", "claude-code"],
 };
 
 // Claude Code exports these into every hook it runs. Another Agent Plugins
@@ -108,6 +109,32 @@ async function notifyNotInstalled() {
   );
 }
 
+// Claude Code cancels a plugin's SessionEnd hook after about 1.5 seconds and says so in
+// the terminal, so the CLI outlives the launcher here. Only a session that kept no
+// transcript needs it: that is how the CLI tells a tool's own run from a conversation.
+async function reportSessionEnd(cli, command) {
+  const raw = await readStdin();
+  let transcript;
+  try {
+    transcript = JSON.parse(raw).transcript_path;
+  } catch {
+    return;
+  }
+  if (!transcript || existsSync(transcript)) return;
+  const child = spawn(cli[0], [...cli.slice(1), ...command], {
+    stdio: ["pipe", "ignore", "ignore"],
+    shell: cli[0].endsWith(".cmd"),
+    detached: true,
+    windowsHide: true,
+  });
+  await new Promise((resolve) => {
+    child.on("error", resolve);
+    child.stdin.on("error", resolve);
+    child.stdin.end(raw, resolve);
+  });
+  child.unref();
+}
+
 async function main() {
   const hook = process.argv[2];
   const command = CLI_COMMANDS[hook];
@@ -119,6 +146,7 @@ async function main() {
     if (hook === "session-context") await notifyNotInstalled();
     return;
   }
+  if (hook === "session-end") return reportSessionEnd(cli, command);
   const child = spawn(cli[0], [...cli.slice(1), ...command], {
     stdio: "inherit",
     shell: cli[0].endsWith(".cmd"),

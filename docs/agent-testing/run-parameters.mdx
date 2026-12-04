@@ -141,7 +141,7 @@ A secret parameter stays on the scenario, so a declaration marked `secret` is re
 
 When a scenario of the run declares the same name, the scenario's default wins, as it does for a connected agent.
 
-Today you set them through the API, with the agent's create or update call. For example, a Scenario Connector whose setup block builds a different project for each run:
+Set them in the agent's editor: the HTTP, code, workflow and Scenario Connector editors each have a **Run parameters** section, one row per parameter with its name, type, options (comma-separated), default, whether it is required and a description. A signature agent has no editor yet, so set its parameters through the API, with the agent's create or update call, which works for every kind. For example, a Scenario Connector whose setup block builds a different project for each run:
 
 ```json title="PATCH /api/agents/{id}"
 {

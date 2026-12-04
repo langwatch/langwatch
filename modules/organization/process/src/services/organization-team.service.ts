@@ -55,6 +55,14 @@ export class OrganizationTeamService {
     return this.deps.teams.listPage(listOrganizationTeamsInputSchema.parse(input));
   }
 
+  /** Shared teams apart from personal workspaces, for counts that must not read every team. */
+  countTeams(input: Readonly<{ organizationId: string }>): Promise<{
+    shared: number;
+    personal: number;
+  }> {
+    return this.deps.teams.countActive(input);
+  }
+
   async createTeam(input: CreateOrganizationTeamInput): Promise<OrganizationTeam> {
     const parsed = createOrganizationTeamInputSchema.parse(input);
     const identity = this.deps.teamIdentities.createTeam({ name: parsed.name });

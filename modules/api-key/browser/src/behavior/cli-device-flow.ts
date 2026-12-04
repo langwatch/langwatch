@@ -9,18 +9,28 @@ import type {
   CliDeviceApproval,
   CliDeviceClient,
   CliDeviceCodeLookup,
+  CliLoginReach,
+  CliReachedOrganization,
 } from "../model/api-key-host.ts";
 
 type LookupBody = {
   user_code: string;
   status: string;
+  created_at: number;
   expires_at: number;
   credential_type: "device_session" | "project_api_key";
   /** Absent from deployments that predate `--management`. */
   management?: boolean;
   /** Absent from deployments that predate known clients. */
   client?: string | null;
+  /** Absent from deployments and CLIs that predate multi-organization logins. */
+  multi_organization?: boolean;
+  /** Absent from deployments that predate showing where a request came from. */
+  requester_address?: string | null;
+  requester_country?: string | null;
 };
+
+type ApproveBody = { organizations?: CliReachedOrganization[] };
 
 type ErrorBody = { error?: string; error_description?: string; client?: string };
 
@@ -63,6 +73,10 @@ export async function lookupCliDeviceCode(userCode: string): Promise<CliDeviceCo
     credentialType: body.credential_type,
     management: body.management === true,
     client: knownClientOf(body.client),
+    multiOrganization: body.multi_organization === true,
+    createdAt: body.created_at,
+    requesterAddress: body.requester_address ?? null,
+    requesterCountry: body.requester_country ?? null,
   };
 }
 
@@ -85,11 +99,32 @@ async function postCliDeviceFlow(path: string, body: unknown): Promise<CliDevice
       message: parsed.error_description ?? parsed.error ?? response.statusText,
     };
   }
-  return { outcome: "ok" };
+  const answer = await readJson<ApproveBody>(response).catch((): ApproveBody => ({}));
+  return Array.isArray(answer.organizations)
+    ? { outcome: "ok", organizations: answer.organizations }
+    : { outcome: "ok" };
+}
+
+function reachWire(reach: CliLoginReach) {
+  switch (reach.kind) {
+    case "all":
+      return { kind: "all" };
+    case "organizations":
+      return { kind: "organizations", organization_ids: reach.organizationIds };
+    case "projects":
+      return { kind: "projects", project_ids: reach.projectIds };
+  }
 }
 
 /** Approves a device code with the reviewed selection. */
 export function approveCliDeviceCode(approval: CliDeviceApproval): Promise<CliDeviceActionResult> {
+  if (approval.reach) {
+    return postCliDeviceFlow("/api/auth/cli/approve", {
+      user_code: approval.userCode,
+      organization_id: approval.organizationId,
+      reach: reachWire(approval.reach),
+    });
+  }
   return postCliDeviceFlow("/api/auth/cli/approve", {
     user_code: approval.userCode,
     organization_id: approval.organizationId,

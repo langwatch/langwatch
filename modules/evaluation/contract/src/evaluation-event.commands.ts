@@ -117,6 +117,8 @@ const reportEvaluationCommandDataSchemaDefinition = z.object({
   error: z.string().nullable().optional(),
   errorDetails: z.string().nullable().optional(),
   costId: z.string().nullable().optional(),
+  /** The evaluator version that judged the run, when the caller resolved one. */
+  evaluatorVersion: z.number().int().positive().nullish(),
   occurredAt: z.number(),
 });
 export interface ReportEvaluationCommandDataSchema extends Named<

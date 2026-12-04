@@ -115,6 +115,8 @@ import {
   gatewaySpendEventEnvelopeSchema,
   type GatewayUsageCount,
   type GatewayDailyKeySpend,
+  type GatewayKeyDispatchChain,
+  type GatewayProjectKeyRef,
   gatewayBrowserConfig,
   gatewayConfig,
   type GatewayDeploymentAddresses,
@@ -793,6 +795,8 @@ const virtualKeyDtos = GatewayVirtualKeyDtoService.create();
 type GatewayControlPlanePeers = Readonly<{
   /** The permission service every other surface on this process authorizes with. */
   authz: AuthzApi;
+  /** The requesting API key a new virtual key's person is read from (ADR-210). */
+  apiKeys: Pick<ApiKeyApi, "findById">;
   /** The project directory the tenancy graph composed. */
   projects: ProjectApi;
   /** The organization directory: existence, membership, groups and their members. */
@@ -862,6 +866,8 @@ function gatewayControlPlane(options: GatewayControlPlaneOptions): GatewayContro
     auditLog: repositories.audit,
     crypto: VirtualKeyCryptoService.create({ pepper: options.virtualKeyPepper }),
     ...(options.governanceSignals ? { governanceSignals: options.governanceSignals } : {}),
+    standing: peers.authz,
+    apiKeys: peers.apiKeys,
   });
   const { budgetSpend, principalSpend, openAdmissions } = repositories;
   const spendLedger = repositories.spendEvents;
@@ -1198,14 +1204,23 @@ export class GatewayModule implements GatewayApi, GatewayInternalDoorApi, Gatewa
    */
   static readonly secrets = {
     internalSecret: gatewayInternalSecret,
+    /** Also admitted on the internal door while the internal secret rotates. */
+    internalSecretPrevious: Secret.load("LW_GATEWAY_INTERNAL_SECRET_PREVIOUS", { optional: true }),
     jwtSecret: Secret.load("LW_GATEWAY_JWT_SECRET", { optional: true }),
     virtualKeyPepper,
   } as const;
   static async create(setup: GatewaySetup): Promise<GatewayModule> {
     return setup.secrets.into(GatewayModule.secrets.internalSecret, (internalSecret) =>
-      setup.secrets.into(GatewayModule.secrets.jwtSecret, (jwtSecret) =>
-        setup.secrets.into(GatewayModule.secrets.virtualKeyPepper, (virtualKeyPepper) =>
-          GatewayModule.#createWithSecrets(setup, { internalSecret, jwtSecret, virtualKeyPepper }),
+      setup.secrets.into(GatewayModule.secrets.internalSecretPrevious, (internalSecretPrevious) =>
+        setup.secrets.into(GatewayModule.secrets.jwtSecret, (jwtSecret) =>
+          setup.secrets.into(GatewayModule.secrets.virtualKeyPepper, (virtualKeyPepper) =>
+            GatewayModule.#createWithSecrets(setup, {
+              internalSecret,
+              internalSecretPrevious,
+              jwtSecret,
+              virtualKeyPepper,
+            }),
+          ),
         ),
       ),
     );
@@ -1215,6 +1230,7 @@ export class GatewayModule implements GatewayApi, GatewayInternalDoorApi, Gatewa
     setup: GatewaySetup,
     secrets: Readonly<{
       internalSecret: string | undefined;
+      internalSecretPrevious: string | undefined;
       jwtSecret: string | undefined;
       virtualKeyPepper: string | undefined;
     }>,
@@ -1227,6 +1243,7 @@ export class GatewayModule implements GatewayApi, GatewayInternalDoorApi, Gatewa
       repositories,
       peers: {
         authz: setup.dependencies.authz,
+        apiKeys: setup.dependencies.apiKeys,
         projects: setup.dependencies.projects,
         organizations: setup.dependencies.organizations,
         evaluators: setup.dependencies.evaluators,
@@ -1318,6 +1335,7 @@ export class GatewayModule implements GatewayApi, GatewayInternalDoorApi, Gatewa
     const internalProtocol = GatewayInternalProtocolService.create({
       virtualKeys: controlPlane.internalVirtualKeys,
       projects: setup.dependencies.projects,
+      standing: setup.dependencies.authz,
       jwt: secrets.jwtSecret ? GatewayJwtService.create({ secret: secrets.jwtSecret }) : void 0,
       store: repositories.internalStore,
       changes: controlPlane.internalChanges,
@@ -1350,7 +1368,10 @@ export class GatewayModule implements GatewayApi, GatewayInternalDoorApi, Gatewa
         }),
       },
       internalProtocol,
-      internalDoor: GatewayInternalIdentityService.create({ secret: secrets.internalSecret }),
+      internalDoor: GatewayInternalIdentityService.create({
+        secret: secrets.internalSecret,
+        previousSecret: secrets.internalSecretPrevious,
+      }),
       spendPipeline: {
         ledger: controlPlane.spendLedger,
         commands: spendCommands,
@@ -1596,6 +1617,10 @@ export class GatewayModule implements GatewayApi, GatewayInternalDoorApi, Gatewa
     return this.#internalProtocol.findVirtualKeyBySecret(secret);
   }
 
+  getPersonStanding(input: { organizationId: string; userId: string }): Promise<boolean> {
+    return this.#internalProtocol.getPersonStanding(input);
+  }
+
   resolveLicenseToken(input: {
     token: string;
     instanceId: string | undefined;
@@ -1628,6 +1653,21 @@ export class GatewayModule implements GatewayApi, GatewayInternalDoorApi, Gatewa
 
   configVersionToken(input: VirtualKeyWithScopes): Promise<string> {
     return this.#internalProtocol.configVersionToken(input);
+  }
+
+  /** Staff investigation reads (ADR-202): each key's dispatch chain, as its bundle resolves it. */
+  findKeyDispatchChains(input: {
+    organizationId: string;
+    virtualKeyIds: readonly string[];
+  }): Promise<GatewayKeyDispatchChain[]> {
+    return this.#internalProtocol.findKeyDispatchChains(input);
+  }
+
+  findVirtualKeysForProject(input: {
+    organizationId: string;
+    projectId: string;
+  }): Promise<GatewayProjectKeyRef[]> {
+    return this.#internalProtocol.findVirtualKeysForProject(input);
   }
 
   materialiseConfig(input: VirtualKeyWithScopes): Promise<unknown> {
@@ -2986,6 +3026,7 @@ export class GatewayModule implements GatewayApi, GatewayInternalDoorApi, Gatewa
           projectId: caller.projectId,
           actor: { kind: "legacyProjectKey", projectId: caller.projectId },
           actorUserId: `svc_${caller.projectId}`,
+          requestedBy: { apiKeyId: null, userId: null },
         };
       case "cliAccessToken":
         return {
@@ -2993,6 +3034,7 @@ export class GatewayModule implements GatewayApi, GatewayInternalDoorApi, Gatewa
           projectId: caller.projectId,
           actor: { kind: "cliAccessToken", userId: caller.userId, projectId: caller.projectId },
           actorUserId: caller.userId,
+          requestedBy: { apiKeyId: null, userId: caller.userId },
         };
       case "apiKey":
         return {
@@ -3005,6 +3047,7 @@ export class GatewayModule implements GatewayApi, GatewayInternalDoorApi, Gatewa
             organizationId: caller.organizationId,
           },
           actorUserId: caller.userId ?? `svc_${caller.resolvedProject?.id ?? caller.apiKeyId}`,
+          requestedBy: { apiKeyId: caller.apiKeyId, userId: caller.userId },
         };
     }
   }

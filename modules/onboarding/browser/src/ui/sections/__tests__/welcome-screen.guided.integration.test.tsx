@@ -73,11 +73,6 @@ vi.mock("../../../behavior/onboarding-experiment-registration.ts", () => ({
   registerOnboardingExperiment: registerExperiment,
 }));
 
-const { recordSignUp } = vi.hoisted(() => ({ recordSignUp: vi.fn() }));
-vi.mock("../../../behavior/sign-up-completed.ts", () => ({
-  recordSignUpCompleted: recordSignUp,
-}));
-
 type MutateOptions = {
   onSuccess?: (data: { organizationId: string; projectSlug: string | null }) => void;
   onError?: (error: Error) => void;
@@ -125,6 +120,7 @@ vi.mock("../../../features/guided-onboarding/ui/takeover/guided-takeover.tsx", (
   ),
 }));
 
+import { createBrowserUiAnalytics } from "@langwatch/browser-host/browser-analytics";
 import {
   UiHostServicesContextProvider,
   type UiDeployment,
@@ -214,6 +210,22 @@ class WelcomeTestHost extends OnboardingHostApi {
 
 afterEach(cleanup);
 
+type PostHogClient = NonNullable<Parameters<typeof createBrowserUiAnalytics>[0]["posthogClient"]>;
+
+/** PostHog is the vendor boundary; the analytics capability in front of it is the real one. */
+const posthogCapture = vi.fn();
+const posthog: Partial<PostHogClient> = { capture: posthogCapture };
+
+beforeEach(() => {
+  posthogCapture.mockReset();
+  vi.spyOn(console, "dir").mockImplementation(() => undefined);
+});
+
+/** The sign-up completed events that reached PostHog. */
+function signUpsSent() {
+  return posthogCapture.mock.calls.filter(([name]) => name === "completed.sign_up");
+}
+
 function renderWelcome() {
   return render(
     <DesignSystemProvider forcedTheme="light">
@@ -228,6 +240,12 @@ function renderWelcome() {
             navigate: (to: string) => push(to),
           }),
           deployment: SAAS_DEPLOYMENT,
+          analytics: createBrowserUiAnalytics({
+            isSaaS: true,
+            posthogClient: posthog as PostHogClient,
+            isGtagReady: false,
+            isDevelopment: true,
+          }),
         }}
       >
         <OnboardingHostProvider value={new WelcomeTestHost()}>
@@ -282,7 +300,6 @@ describe("WelcomeScreen in the guided variant", () => {
     initializeOrganization.mockReset();
     invalidateOrganizations.mockReset();
     registerExperiment.mockReset();
-    recordSignUp.mockReset();
   });
 
   describe("when the tailor step opens", () => {
@@ -344,10 +361,7 @@ describe("WelcomeScreen in the guided variant", () => {
       expect(registerExperiment).toHaveBeenCalledWith(
         expect.objectContaining({ variant: "guided" }),
       );
-      expect(recordSignUp).toHaveBeenCalledTimes(1);
-      expect(recordSignUp).toHaveBeenCalledWith(
-        expect.objectContaining({ isFirstOrganization: true }),
-      );
+      expect(signUpsSent()).toHaveLength(1);
       expect(invalidateOrganizations).toHaveBeenCalledTimes(1);
 
       const takeover = await screen.findByTestId("guided-takeover");
@@ -392,9 +406,7 @@ describe("WelcomeScreen in the guided variant", () => {
       fireEvent.click(next());
 
       expect(initializeOrganization).toHaveBeenCalledTimes(1);
-      expect(recordSignUp).toHaveBeenCalledWith(
-        expect.objectContaining({ isFirstOrganization: false }),
-      );
+      expect(signUpsSent()).toHaveLength(0);
     });
 
     /** @scenario "A failed organization creation keeps the user on the tailor step" */
@@ -413,7 +425,7 @@ describe("WelcomeScreen in the guided variant", () => {
       ]);
       expect(screen.queryByTestId("guided-takeover")).not.toBeInTheDocument();
       expect(usageRadio("Company")).toBeChecked();
-      expect(recordSignUp).not.toHaveBeenCalled();
+      expect(signUpsSent()).toHaveLength(0);
     });
   });
 
@@ -559,7 +571,6 @@ describe("WelcomeScreen in the classic variant", () => {
     routerState.query = {};
     hardRedirects.length = 0;
     lentJoinInstead = null;
-    recordSignUp.mockReset();
     initializeOrganization.mockReset();
     initializeOrganization.mockImplementation((_input, options) =>
       options.onSuccess?.({ organizationId: "org_new", projectSlug: "acme-proj" }),
@@ -609,10 +620,7 @@ describe("WelcomeScreen in the classic variant", () => {
     it("records the sign-up of a person creating their first organization", async () => {
       await finishClassicFlow();
 
-      expect(recordSignUp).toHaveBeenCalledTimes(1);
-      expect(recordSignUp).toHaveBeenCalledWith(
-        expect.objectContaining({ isFirstOrganization: true }),
-      );
+      expect(signUpsSent()).toHaveLength(1);
     });
 
     it("creates the organization with the full sign-up answers and lands on the product step", async () => {

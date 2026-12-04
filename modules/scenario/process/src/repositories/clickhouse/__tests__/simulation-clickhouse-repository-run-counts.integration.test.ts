@@ -18,6 +18,8 @@ const acme = `test-run-counts-${nanoid()}`;
 const globex = `test-run-counts-other-${nanoid()}`;
 const ch = useSimulationClickHouse({ tenantId: acme });
 const other = useSimulationClickHouse({ tenantId: globex });
+const initech = `test-run-counts-wide-${nanoid()}`;
+const wide = useSimulationClickHouse({ tenantId: initech });
 
 describe.skipIf(databaseUrl === null)("scenario runs per project", () => {
   /** @scenario "Scenario runs per project count each run once at its latest version" */
@@ -78,5 +80,28 @@ describe.skipIf(databaseUrl === null)("scenario runs per project", () => {
       ].toSorted((a, b) => a.projectId.localeCompare(b.projectId)),
     );
     await expect(ch.repo.countOrganizationRuns({ projectIds: [acme, globex] })).resolves.toBe(5);
+  });
+
+  /** @scenario "Scenario runs per project count each run once at its latest version" */
+  it("answers an organisation of 7,000 projects instead of refusing the statement's size", async () => {
+    const startedAt = new Date(Date.now() - 60 * 60 * 1000);
+    await wide.insertRows([
+      simulationRunRow({
+        tenantId: initech,
+        scenarioSetId: "set-a",
+        batchRunId: "batch-5",
+        metadata: null,
+        startedAt,
+      }),
+    ]);
+    const empties = Array.from({ length: 6_999 }, (_, index) => `${initech}-empty-${index}`);
+
+    const counts = await wide.repo.findRunCountsByProject({
+      projectIds: [...empties, initech],
+      since: startedAt.getTime() - 60_000,
+      until: Date.now() + 60_000,
+    });
+
+    expect(counts).toEqual([{ projectId: initech, runs: 1, suites: 1, failedRuns: 0 }]);
   });
 });

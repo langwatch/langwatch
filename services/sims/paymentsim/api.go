@@ -781,7 +781,8 @@ func (s *Server) createMeterEvent(_ *http.Request, p params) (any, error) {
 	}
 	for _, e := range s.st.meterEvents {
 		if e.Identifier == id {
-			return nil, &apiError{status: http.StatusBadRequest, errType: "invalid_request_error", code: "resource_already_exists", message: "An event already exists with identifier " + id + "."}
+			// Stripe names the repeat only in the message: its refusal carries no code.
+			return nil, &apiError{status: http.StatusBadRequest, errType: "invalid_request_error", message: "An event already exists with identifier " + id + "."}
 		}
 	}
 	cus := payload.str("stripe_customer_id")

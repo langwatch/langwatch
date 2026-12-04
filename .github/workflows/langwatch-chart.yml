@@ -20,6 +20,9 @@ on:
       - "cmd/charts3region/**"
       - "tools/chartnumbers/**"
       - "cmd/chartnumbers/**"
+      - "tools/chartdeps/**"
+      - "cmd/chartdeps/**"
+      - ".github/actions/helm-subchart-cache/**"
       # Where the processes declare what they read. The shutdown deadline must
       # agree with the pod's grace period (workers-shutdown.sh), and every
       # variable the chart sets must still be declared somewhere
@@ -62,6 +65,9 @@ on:
       - "cmd/charts3region/**"
       - "tools/chartnumbers/**"
       - "cmd/chartnumbers/**"
+      - "tools/chartdeps/**"
+      - "cmd/chartdeps/**"
+      - ".github/actions/helm-subchart-cache/**"
       # Where the processes declare what they read. The shutdown deadline must
       # agree with the pod's grace period (workers-shutdown.sh), and every
       # variable the chart sets must still be declared somewhere
@@ -175,6 +181,11 @@ jobs:
       - uses: azure/setup-helm@9bc31f4ebc9c6b171d7bfbaa5d006ae7abdb4310 # v5
         with:
           version: v3.12.0
+      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        with:
+          go-version-file: go.work
+          cache-dependency-path: "*/go.sum"
+      - uses: ./.github/actions/helm-subchart-cache
       - uses: ./.github/actions/setup-pnpm-node
         with:
           install: "@langwatch/workspace"
@@ -317,6 +328,12 @@ jobs:
         if: "!cancelled()"
         run: ./tests/workers-extra-envs.sh
 
+      # The app, workers, NLP service and gateway each decide whether a keyless
+      # Bedrock row may sign as the deployment, so they must carry one value.
+      - name: "assert Bedrock ambient credentials reach every component"
+        if: "!cancelled()"
+        run: ./tests/bedrock-ambient-credentials.sh
+
       - name: "assert ClickHouse pool sizing follows fleet capacity"
         if: "!cancelled()"
         run: ./tests/clickhouse-pool-sizing.sh
@@ -330,11 +347,6 @@ jobs:
 
       # The app's and the worker's heap ceiling follows the memory limit, so a heavy
       # request or job does not exhaust a half-size heap with the container half empty.
-      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
-        if: "!cancelled()"
-        with:
-          go-version-file: go.work
-          cache-dependency-path: "*/go.sum"
       - name: "assert app and worker heap ceiling follows the memory limit"
         if: "!cancelled()"
         working-directory: .
@@ -423,6 +435,14 @@ jobs:
         if: "!cancelled()"
         run: ./tests/credentials-secret-previous.sh
 
+      - name: "assert the previous Langy internal secret renders only when set, on app, workers and agent"
+        if: "!cancelled()"
+        run: ./tests/langy-internal-secret-previous.sh
+
+      - name: "assert the previous gateway internal secret renders only when set, on app, workers and gateway"
+        if: "!cancelled()"
+        run: ./tests/gateway-internal-secret-previous.sh
+
       # Both scrape jobs discover every pod in the namespace. Which pods each
       # one keeps, and whether the workers pods carry what their job keeps on,
       # is relabeling against pod metadata: only the render shows it.
@@ -482,6 +502,11 @@ jobs:
       - uses: azure/setup-helm@9bc31f4ebc9c6b171d7bfbaa5d006ae7abdb4310 # v5
         with:
           version: v3.12.0
+      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        with:
+          go-version-file: go.work
+          cache-dependency-path: "*/go.sum"
+      - uses: ./.github/actions/helm-subchart-cache
       - uses: ./.github/actions/setup-pnpm-node
         with:
           install: "@langwatch/platform-api... @langwatch/langy-browser..."

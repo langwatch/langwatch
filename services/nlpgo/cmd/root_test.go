@@ -16,7 +16,7 @@ import (
 // logger: these tests are about which operator knob reaches which option, and
 // the logger only ever reports a teardown that did not finish.
 func newCodeExecutorForTest(engineCfg nlpgo.EngineConfig, getenv func(string) string) (*codeblock.Executor, error) {
-	return newCodeExecutor(engineCfg, getenv, zap.NewNop())
+	return newCodeExecutor(&nlpgo.Config{Engine: engineCfg}, getenv, zap.NewNop())
 }
 
 // TestResolveLangWatchBaseURL_FallsBackToLangwatchEndpoint pins the
@@ -320,5 +320,34 @@ func TestCodeBlockTimeout_ReachesTheExecutorFromTheEnvironment(t *testing.T) {
 
 	if got, want := exec.DefaultTimeout(), 7*time.Second; got != want {
 		t.Errorf("DefaultTimeout() = %v; want %v (NLPGO_ENGINE_CODE_BLOCK_TIMEOUT_SECONDS=7)", got, want)
+	}
+}
+
+// @scenario "a code block reaches a host the operator allow-listed"
+func TestCodeBlock_OperatorAllowListReachesTheExecutor(t *testing.T) {
+	cfg := &nlpgo.Config{AllowedProxyHosts: "internal.example, other.example"}
+	got := resolveAllowedProxyHosts(cfg)
+	exec, err := newCodeExecutor(cfg, os.Getenv, zap.NewNop())
+	if err != nil {
+		t.Fatalf("newCodeExecutor: %v", err)
+	}
+	if exec == nil || len(got) != 2 || got[0] != "internal.example" {
+		t.Errorf("allow-list = %v; want the two configured hosts", got)
+	}
+}
+
+// @scenario "with local calls allowed, a code block reaches the operator's own network but never metadata"
+func TestCodeBlock_EgressFollowsTheOperatorsLocalCallsSetting(t *testing.T) {
+	open := codeExecutorOptionsFor(&nlpgo.Config{}, os.Getenv, zap.NewNop())
+	if !open.EgressAllowLocal || open.EgressStrictPublicOnly {
+		t.Errorf("default install: AllowLocal=%v Strict=%v; want local calls allowed as for HTTP nodes", open.EgressAllowLocal, open.EgressStrictPublicOnly)
+	}
+	blocked := codeExecutorOptionsFor(&nlpgo.Config{BlockLocalHTTPCalls: true}, os.Getenv, zap.NewNop())
+	if blocked.EgressAllowLocal {
+		t.Error("BLOCK_LOCAL_HTTP_CALLS=true must refuse private addresses to code blocks too")
+	}
+	strict := codeExecutorOptionsFor(&nlpgo.Config{Engine: nlpgo.EngineConfig{EgressStrictPublicOnly: true}}, os.Getenv, zap.NewNop())
+	if !strict.EgressStrictPublicOnly {
+		t.Error("the operator's strict mode must reach code blocks, whatever BLOCK_LOCAL_HTTP_CALLS says")
 	}
 }

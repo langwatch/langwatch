@@ -619,6 +619,64 @@ def refuse_request_endpoint_without_key(kwargs: dict, env: dict) -> None:
     )
 
 
+class VertexServiceAccountKeyRequiredError(ValueError):
+    """Vertex AI credentials that are not the service account key the provider documents."""
+
+    def __init__(self):
+        super().__init__(
+            "Vertex AI credentials must be a Google Cloud service account key in JSON"
+            ' ("type": "service_account")'
+        )
+
+
+# The token endpoints a Google Cloud service account key names.
+GOOGLE_TOKEN_URIS = frozenset(
+    {"https://oauth2.googleapis.com/token", "https://accounts.google.com/o/oauth2/token"}
+)
+
+
+def is_service_account_key(credentials) -> bool:
+    """A service account key, as JSON or already parsed, and not an OAuth client file."""
+    try:
+        key = json.loads(credentials) if isinstance(credentials, str) else credentials
+    except ValueError:
+        return False
+    if not isinstance(key, dict):
+        return False
+    token_uri = key.get("token_uri")
+    names_google_token_endpoint = "token_uri" not in key or (
+        isinstance(token_uri, str) and token_uri in GOOGLE_TOKEN_URIS
+    )
+    return (
+        key.get("type") == "service_account"
+        and names_google_token_endpoint
+        and "installed" not in key
+        and "web" not in key
+    )
+
+
+# litellm reads its Vertex credentials under either name.
+VERTEX_CREDENTIAL_ARGUMENTS = ("vertex_credentials", "vertex_ai_credentials")
+
+
+def refuse_vertex_credentials_other_than_a_service_account_key(
+    kwargs: dict, env: dict, settings_prefix: str
+) -> None:
+    """Checks what the caller and the request supplied, never the server's own environment.
+
+    Runs before the server's credentials are merged into kwargs. An absent or
+    empty credential is not checked here.
+    """
+    supplied = [kwargs.get(argument) for argument in VERTEX_CREDENTIAL_ARGUMENTS] + [
+        env.get(settings_prefix + argument) for argument in VERTEX_CREDENTIAL_ARGUMENTS
+    ]
+    for credentials in supplied:
+        if credentials is None or (isinstance(credentials, str) and not credentials.strip()):
+            continue
+        if not is_service_account_key(credentials):
+            raise VertexServiceAccountKeyRequiredError()
+
+
 # litellm falls back to server variables named like these (OPENAI_BASE_URL,
 # AZURE_API_BASE, AWS_BEDROCK_RUNTIME_ENDPOINT, ...) when a call names no endpoint.
 _SERVER_ENDPOINT_SUFFIXES = ("_API_BASE", "_BASE_URL", "_ENDPOINT")
@@ -704,6 +762,9 @@ def _patch_litellm_params(kwargs) -> tuple[dict, Fence]:
     request_env = current_request_env()
 
     request_credentials(kwargs)
+    refuse_vertex_credentials_other_than_a_service_account_key(
+        kwargs, request_env, "X_LITELLM_"
+    )
 
     # The server environment is the fallback for vertex, after the request env
     # had its turn through the table above and only when the caller named
@@ -807,6 +868,9 @@ def _patch_litellm_embedding_params(kwargs) -> tuple[dict, Fence]:
         kwargs["model"] = "azure/" + embeddings_deployment
 
     request_credentials(kwargs)
+    refuse_vertex_credentials_other_than_a_service_account_key(
+        kwargs, request_env, "X_LITELLM_EMBEDDINGS_"
+    )
 
     for key, value in {**os.environ, **request_env}.items():
         if key.startswith("X_LITELLM_EMBEDDINGS_"):

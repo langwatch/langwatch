@@ -154,10 +154,11 @@ const budgetMetaWord = (
   return Object.hasOwn(words, value) ? words[value] : undefined;
 };
 
-/** The request field that sets each list name, which the supplied-parameter copy points at. */
+/** The request field that sets each reserved name, which the supplied-parameter copy points at. */
 const LIST_REQUEST_FIELDS: Readonly<Record<string, string>> = {
   dashboard_context_sources: "sources",
   dashboard_context_projects: "projects",
+  dashboard_context_timezone: "timeZone",
 };
 
 /**
@@ -631,6 +632,11 @@ const presentations = {
     title: "Queries are queued up right now",
     describe: () => "Too many queries were running at once. Try again in a few seconds.",
   },
+  lwql_source_unavailable: {
+    title: "A table could not be reached",
+    describe: () =>
+      "A table this query reads could not be reached. Try again in a few seconds, or contact support if it keeps failing.",
+  },
   lwql_member_grant_closed: {
     title: "A member project is shared up to a date",
     describe: (error) => {
@@ -678,6 +684,11 @@ const presentations = {
     title: "Too many queries just now",
     describe: () => "Wait a minute, then run the query again.",
   },
+  lwql_dataset_not_on_server: {
+    title: "That dataset isn't on this organisation's own server",
+    describe: () =>
+      "This organisation's analytics run on its own server, which does not hold that dataset. Remove it from the query and run it again.",
+  },
   lwql_table_modifier_unsupported: {
     title: "FINAL and SAMPLE can't be used here",
     describe: () =>
@@ -721,13 +732,23 @@ const presentations = {
       const lists = names.filter(
         (name) => name === "dashboard_context_sources" || name === "dashboard_context_projects",
       );
-      const listRule = `Declare ${listLabels(lists)} as Array(String), for example {dashboard_context_sources:Array(String)}`;
-      const windowRule =
-        "Declare period_start and period_end as DateTime, for example {period_start:DateTime}";
-      if (lists.length === 0) return `${windowRule}, and run the query again.`;
-      if (lists.length === names.length) return `${listRule}, and run the query again.`;
+      const zone = names.includes("dashboard_context_timezone");
+      const zoneCount = zone ? 1 : 0;
+      const declaresWindow = names.length === 0 || lists.length + zoneCount < names.length;
+      const rules = [
+        ...(lists.length > 0
+          ? [
+              `Declare ${listLabels(lists)} as Array(String), for example {dashboard_context_sources:Array(String)}`,
+            ]
+          : []),
+        ...(zone ? ["Declare the time zone as String: {dashboard_context_timezone:String}"] : []),
+        ...(declaresWindow
+          ? ["Declare period_start and period_end as DateTime, for example {period_start:DateTime}"]
+          : []),
+      ];
+      if (rules.length === 1) return `${rules[0]}, and run the query again.`;
 
-      return `${listRule}. ${windowRule}. Then run the query again.`;
+      return `${rules.join(". ")}. Then run the query again.`;
     },
   },
   lwql_result_too_large: {
@@ -910,6 +931,10 @@ const presentations = {
   cli_session_record_not_found: {
     title: "This sign-in session has ended",
     describe: () => "Run langwatch login again to sign the command line back in.",
+  },
+  cli_session_revoke_incomplete: {
+    title: "This device is still signed in to some organizations",
+    describe: () => "We could not sign it out everywhere. Try again.",
   },
   clickhouse_unavailable: {
     // Every surface that reads the analytics store raises this code: a trace
@@ -1797,6 +1822,11 @@ const presentations = {
         : "Check the provider's fields, then save again.";
     },
   },
+  model_provider_ambiguous: {
+    title: "More than one provider matches",
+    describe: () =>
+      "This organization has several providers of this kind. Pass the id of the one to update, then try again.",
+  },
   model_provider_custom_keys_missing: {
     title: "This provider has no credentials saved",
     describe: () => "Add the provider's API key in Model Providers settings, then try again.",
@@ -2683,6 +2713,81 @@ const presentations = {
     title: "No account has this id",
     describe: () => "Check the user id and try again.",
   },
+  banned_email_domain_invalid: {
+    title: "That is not a valid domain name",
+    describe: () => "Enter a domain such as spam-domain.example, without an address or a path.",
+  },
+  banned_email_domain_mail_provider: {
+    title: "That is a consumer mail provider",
+    describe: () =>
+      "Banning it would refuse everyone who signs up with an address there. Ban only domains used for throwaway sign-ups.",
+  },
+  banned_email_domain_bare_suffix: {
+    title: "That is a bare or public suffix",
+    describe: () =>
+      "Banning a top-level domain such as com, or a public suffix such as co.uk, would refuse everyone registered under it. Enter a domain such as spam-domain.example.",
+  },
+  banned_email_domain_duplicate: {
+    title: "That domain is already banned",
+    describe: () => "It is in the list already, with every subdomain.",
+  },
+  banned_email_domain_not_found: {
+    title: "That domain is not banned",
+    describe: () => "Someone may have unbanned it already. Reload the list.",
+  },
+  staff_ban_domain_mismatch: {
+    title: "This approval bans other domains",
+    describe: () =>
+      "An approval to ban sign-up domains names exactly the domains it covers, and this call names others.",
+  },
+  staff_lease_account_domain_in_use: {
+    title: "This account's email domain is used by an established team",
+    describe: () =>
+      "A lease suspends only accounts on a domain no established, shared or paying account uses.",
+  },
+  staff_lease_account_not_recent: {
+    title: "This account is too old for a lease",
+    describe: () => "A lease suspends only accounts created in the last 48 hours.",
+  },
+  staff_lease_account_paying: {
+    title: "This account's organization has a plan or subscription",
+    describe: () =>
+      "A lease never suspends an account in an organization with a subscription or a paid plan, or one whose billing it cannot read.",
+  },
+  staff_lease_account_shared: {
+    title: "This account shares an organization",
+    describe: () =>
+      "A lease suspends only accounts alone in their organizations, with no other member and no open invitation.",
+  },
+  staff_lease_account_suspended_before: {
+    title: "This account was suspended before",
+    describe: () =>
+      "A lease never suspends again an account that was suspended before, so a person's lift stays.",
+  },
+  staff_lease_batch_too_large: {
+    title: "Too many targets in one call",
+    describe: () => "A lease call names at most 10 accounts or domains.",
+  },
+  staff_lease_cap_reached: {
+    title: "This lease reached its hourly limit",
+    describe: () => "A lease suspends at most 30 accounts and bans at most 12 domains an hour.",
+  },
+  staff_lease_domain_established: {
+    title: "An established account uses this domain",
+    describe: () =>
+      "A lease bans only domains no account older than 48 hours uses, and that at most 25 accounts use.",
+  },
+  staff_lease_domain_in_use: {
+    title: "A shared or paying account uses this domain",
+    describe: () =>
+      "A lease never bans a domain an account in a shared or paying organization uses.",
+  },
+  staff_lease_target_failed: {
+    title: "This target's outcome is unknown",
+    describe: () =>
+      "The change failed part way for this target only, so it may or may not have taken effect. " +
+      "Check its state before you try it again.",
+  },
   staff_suspend_subject_mismatch: {
     title: "This approval suspends someone else",
     describe: () =>
@@ -2880,6 +2985,14 @@ const presentations = {
     describe: () =>
       "Ask an administrator to invite your email address, then use the link in the invitation to create your account.",
   },
+  auth_sign_up_challenge_failed: {
+    title: "We could not confirm you are a person",
+    describe: () => "Complete the check on this page, then try again.",
+  },
+  auth_sign_up_challenge_unavailable: {
+    title: "Sign-up checking is briefly unavailable",
+    describe: () => "No link was sent. Try again shortly.",
+  },
   auth_sign_up_disposable_email: {
     title: "Please use a permanent email address",
     describe: () =>
@@ -2893,6 +3006,12 @@ const presentations = {
   organization_slug_taken: {
     title: "That organization slug is already in use",
     describe: () => "Pick a different slug, or leave it out to generate one from the name.",
+  },
+  organization_suspended: {
+    // Nobody in the organization is in standing (ADR-210), so no new credential may be made in it.
+    title: "This organization can't create new keys",
+    describe: () =>
+      "None of its members is active. An administrator needs to bring a member back before new API keys, virtual keys or model providers can be created.",
   },
   scim_sync_not_found: {
     title: "Directory sync not found",
@@ -3301,6 +3420,11 @@ const presentations = {
     title: "The code verifier does not match",
     describe: () =>
       "The agent that redeems a request must present the verifier behind the challenge it sent.",
+  },
+  organization_ambiguous: {
+    title: "Several organizations match",
+    describe: () =>
+      "More than one organization answers to that slug or name. Name the one you mean by its id.",
   },
   organization_name_mismatch: {
     title: "The organization name does not match",
@@ -4674,6 +4798,16 @@ const presentations = {
     describe: () =>
       "Set the rule on the organization, a team or a project instead — every project in the department will follow the one you pick.",
   },
+  pii_model_plan_required: {
+    title: "PII detection needs a paid plan",
+    describe: () =>
+      "PII detection runs on the LangWatch PII model, which needs a paid plan, or an Enterprise licence on a self-hosted deployment. Upgrade the organization to use it.",
+  },
+  pii_text_too_long: {
+    title: "That text is too long for PII detection",
+    describe: () =>
+      "PII detection takes at most 1,000,000 characters per text. Split it into shorter parts and check each one.",
+  },
 
   // ---- data retention ----
   data_retention_not_on_plan: {
@@ -4681,20 +4815,15 @@ const presentations = {
     describe: () =>
       "Every project keeps data for the platform default until the organization upgrades.",
   },
-  data_retention_length_below_plan_minimum: {
-    // `meta.minimumDays` is the floor this plan sells, and it is the whole
-    // remediation: the reader raises the number and saves again.
-    title: "That retention length is too short",
+  data_retention_length_above_plan_maximum: {
+    // `meta.maximumDays` is the ceiling this plan sells; a shorter length saves.
+    title: "That retention length is too long for this plan",
     describe: (error) => {
-      const minimum = str(error, "minimumDays", "");
-      return minimum
-        ? `The shortest length on this plan is ${minimum} days. Pick that or longer.`
-        : "Pick a longer retention length, or one of the offered options.";
+      const maximum = num(error, "maximumDays", 0);
+      return maximum > 0
+        ? `The longest length on this plan is ${maximum} days. Pick that or shorter, or contact us about Enterprise.`
+        : "Pick a shorter retention length, or contact us about Enterprise.";
     },
-  },
-  data_retention_length_not_on_plan: {
-    title: "That retention length isn't on this plan",
-    describe: () => "Choose one of the offered lengths, or contact us to unlock more.",
   },
   data_retention_scope_write_forbidden: {
     // `meta.requiredPermission` is the exact permission the tier asks for, so

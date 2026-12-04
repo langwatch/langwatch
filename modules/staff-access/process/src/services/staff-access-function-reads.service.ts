@@ -2,8 +2,9 @@ import type { ApiKeyApi } from "@langwatch/api-key-contract";
 import type { AuthApi } from "@langwatch/auth-contract";
 import type { EntitlementApi } from "@langwatch/entitlement-contract";
 import type { EvaluationApi } from "@langwatch/evaluation-contract";
+import { pMapLimited } from "@langwatch/eventing";
 import type { FeatureFlagApi } from "@langwatch/feature-flag-contract";
-import type { MonitorApi } from "@langwatch/monitor-contract";
+import type { Monitor, MonitorApi } from "@langwatch/monitor-contract";
 import type { OpsApi } from "@langwatch/ops-contract";
 import type { OrganizationApi } from "@langwatch/organization-contract";
 import type { ProjectApi } from "@langwatch/project-contract";
@@ -20,6 +21,7 @@ import type { TraceApi } from "@langwatch/trace-contract";
 import type { StaffAccessTraceFunctionReadsService } from "../features/traces/services/staff-access-trace-function-reads.service.ts";
 import {
   pageOf,
+  PROJECT_READS_IN_FLIGHT,
   rangeOf,
   isoOfMs,
   pageInputOf,
@@ -34,6 +36,7 @@ import type { StaffAccessExperimentFunctionReadsService } from "./staff-access-e
 import type { StaffAccessLangyFunctionReadsService } from "./staff-access-langy-function-reads.service.ts";
 import type { StaffAccessPeopleFunctionReadsService } from "./staff-access-people-function-reads.service.ts";
 import type { StaffAccessPlatformFunctionReadsService } from "./staff-access-platform-function-reads.service.ts";
+import type { StaffAccessProviderFunctionReadsService } from "./staff-access-provider-function-reads.service.ts";
 import type { StaffAccessTelemetryFunctionReadsService } from "./staff-access-telemetry-function-reads.service.ts";
 
 type ReadsDeps = Readonly<{
@@ -55,6 +58,7 @@ type ReadsDeps = Readonly<{
   billing: Pick<StaffAccessBillingFunctionReadsService, "reads">;
   experiments: Pick<StaffAccessExperimentFunctionReadsService, "reads">;
   platformTraces: Pick<StaffAccessTraceFunctionReadsService, "reads" | "trailInputOf">;
+  providers: Pick<StaffAccessProviderFunctionReadsService, "reads">;
 }>;
 
 /**
@@ -83,6 +87,7 @@ export class StaffAccessFunctionReadsService {
       ...deps.billing.reads,
       ...deps.experiments.reads,
       ...deps.platformTraces.reads,
+      ...deps.providers.reads,
     };
   }
 
@@ -313,13 +318,16 @@ export class StaffAccessFunctionReadsService {
       ids.add(outcome.evaluatorId);
       idsByProject.set(outcome.projectId, ids);
     }
-    const found = await Promise.all(
-      [...idsByProject.entries()].map(([projectId, ids]) =>
-        this.deps.monitors.getAllByIds({ projectId, monitorIds: [...ids] }),
-      ),
-    );
+    const found: Monitor[] = [];
+    await pMapLimited({
+      items: [...idsByProject.entries()],
+      concurrency: PROJECT_READS_IN_FLIGHT,
+      fn: async ([projectId, ids]) => {
+        found.push(...(await this.deps.monitors.getAllByIds({ projectId, monitorIds: [...ids] })));
+      },
+    });
     return new Map(
-      found.flat().map((monitor) => [
+      found.map((monitor) => [
         `${monitor.projectId}/${monitor.id}`,
         {
           enabled: monitor.enabled,

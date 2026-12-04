@@ -154,7 +154,9 @@ export class MemoryApiKeyRepository implements ApiKeyRepository {
       .filter(
         (key) =>
           key.revokedAt === null &&
-          (key.userId === input.userId || input.organizationIds.includes(key.organizationId)),
+          (key.userId === input.userId ||
+            key.lineageUserId === input.userId ||
+            input.organizationIds.includes(key.organizationId)),
       );
     for (const key of live) {
       this.#database.replaceKey({ ...key, revokedAt: now, revocationCause: input.cause });
@@ -166,7 +168,9 @@ export class MemoryApiKeyRepository implements ApiKeyRepository {
           key.revokedAt !== null &&
           key.revokedAt.getTime() > now.getTime() - API_KEY_SUSPENSION_PENDING_WINDOW_MS &&
           key.revocationCause == null &&
-          (key.userId === input.userId || input.organizationIds.includes(key.organizationId)),
+          (key.userId === input.userId ||
+            key.lineageUserId === input.userId ||
+            input.organizationIds.includes(key.organizationId)),
       );
     for (const key of pending) this.#database.replaceKey({ ...key, revocationCause: input.cause });
 
@@ -289,7 +293,9 @@ export class MemoryApiKeyRepository implements ApiKeyRepository {
           key.expiresAt.getTime() <= now.getTime(),
       );
 
-    for (const key of elapsed) this.#database.replaceKey({ ...key, revokedAt: now });
+    for (const key of elapsed) {
+      this.#database.replaceKey({ ...key, revokedAt: now, revocationCause: "expired" });
+    }
 
     return elapsed.length;
   }

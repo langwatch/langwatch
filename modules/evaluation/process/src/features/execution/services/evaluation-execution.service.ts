@@ -1,5 +1,6 @@
 import { type Authorization, internalActor } from "@langwatch/authorization";
 import type { AuthzApi } from "@langwatch/authz-contract";
+import type { DataPrivacyApi } from "@langwatch/data-privacy-contract";
 import { mappingsReadEvaluationsSource, mappingStateSchema } from "@langwatch/dataset-contract";
 import type { MappingState } from "@langwatch/dataset-contract";
 import {
@@ -20,6 +21,7 @@ import {
 } from "@langwatch/evaluator-contract";
 import type { InstantEvalJudgeApi } from "@langwatch/instant-eval-judge-contract";
 import type { ModelProviderApi } from "@langwatch/model-provider-contract";
+import type { ProjectApi } from "@langwatch/project-contract";
 import type { Protections, Trace, TraceApi } from "@langwatch/trace-contract";
 
 import type { EvaluationRunRepository } from "../../../repositories/evaluation.repository.ts";
@@ -30,6 +32,7 @@ import { hasThreadMappings } from "../../../rules/evaluation-thread-mapping-serv
 import { traceEvaluationOf } from "../../../rules/evaluation-trace-evaluations.rules.ts";
 import { type EvaluatorInstallEnvironment } from "../../../rules/evaluator-availability-service.rules.ts";
 import { instantEvalJudgeOf } from "../../../rules/instant-eval-judge-dispatch.rules.ts";
+import { PII_DETECTION_EVALUATOR } from "../../../rules/pii-evaluation-on-model.rules.ts";
 import { EvaluationDataService } from "../../../services/evaluation-data.service.ts";
 import type { EvaluatorModelEnvService } from "../../evaluators/services/evaluator-model-env.service.ts";
 import type { LangevalsEvaluatorService } from "../../evaluators/services/langevals-evaluator.service.ts";
@@ -40,6 +43,12 @@ import {
   EvaluationJudgingService,
   type EvaluationJudgeRouting,
 } from "./evaluation-judging.service.ts";
+import type {
+  EvaluationMonitorJudgmentsService,
+  EvaluationMonitorReference,
+  EvaluationMonitorRun,
+} from "./evaluation-monitor-judgments.service.ts";
+import { EvaluationPiiModelService } from "./evaluation-pii-model.service.ts";
 import type { EvaluationSpanDigestService } from "./evaluation-span-digest.service.ts";
 
 // Evaluations need full access to trace data — no user-facing redaction.
@@ -75,10 +84,16 @@ export interface EvaluationExecutionDeps {
   workflowExecutor: Pick<WorkflowEvaluationService, "run">;
   /** Answers a judge whose model is Instant Evals (ADR-174 decision 1). */
   judges: Pick<InstantEvalJudgeApi, "judge">;
+  /** Checks a PII evaluator's text on the PII redaction model where routed (ADR-213). */
+  privacy: Pick<DataPrivacyApi, "evaluatePiiOnModel">;
   /** The project's Instant Evals column: LangWatch's classifier or its own model (ADR-182). */
   decisionModels: Pick<ModelProviderApi, "resolveDecisionModel">;
   /** Whether an organization's Instant Evals judges go through the judge router (ADR-190). */
   judgeRouting: EvaluationJudgeRouting;
+  /** A monitor's kept Instant Evals verdicts, behind `release_instant_eval_results` (ADR-189). */
+  monitorJudgments: Pick<EvaluationMonitorJudgmentsService, "recall" | "keep">;
+  /** The project's organization, looked up at most once per judge call for every flag read. */
+  projects: Pick<ProjectApi, "findOrganizationId">;
   /**
    * The install environment the optional evaluators read their opt-out
    * switches from. Stated by the process rather than read here, because a
@@ -92,6 +107,11 @@ export interface EvaluationExecutionDeps {
 // ---------------------------------------------------------------------------
 // Internal types
 // ---------------------------------------------------------------------------
+
+/** A queued command, and the monitor it runs for when a monitor queued it (ADR-189 section 5). */
+export type EvaluationExecutionCommand = ExecuteEvaluationCommand & {
+  monitor?: EvaluationMonitorReference | undefined;
+};
 
 /**
  * What the evaluator dispatch is handed, in the engine's own terms.
@@ -108,9 +128,12 @@ type TraceEvaluationParams = {
   mappings: MappingState | null;
   level?: "trace" | "thread";
   workflowId?: string | null;
+  /** The evaluator version a code evaluator runs; absent, its latest. */
+  evaluatorVersion?: number | null;
   idempotencyKey?: string;
   /** The reader's redactions; a monitor or queued run reads with full access. */
   protections?: ReadProtections;
+  monitor?: EvaluationMonitorReference | undefined;
 };
 
 /** One trace scored, or the reason it was not, before either caller shapes it. */
@@ -134,10 +157,12 @@ type RunEvaluationParams = {
   settings?: Record<string, unknown>;
   trace?: Trace;
   workflowId?: string | null;
+  evaluatorVersion?: number | null;
   parentCausalityDepth?: number;
   idempotencyKey?: string;
   signal?: AbortSignal | undefined;
   guardrailDirection?: GuardrailCheckDirection | undefined;
+  monitor?: EvaluationMonitorRun | undefined;
 };
 
 export class EvaluationExecutionService {
@@ -148,15 +173,17 @@ export class EvaluationExecutionService {
   private readonly evaluationData: EvaluationDataService;
   private readonly instantEvals: EvaluationJudgingService;
   private readonly customEvaluations: EvaluationCustomEvaluationService;
+  private readonly piiModel: EvaluationPiiModelService;
 
   private constructor(private readonly deps: EvaluationExecutionDeps) {
     this.evaluationData = EvaluationDataService.create(deps);
     this.instantEvals = EvaluationJudgingService.create(deps);
     this.customEvaluations = EvaluationCustomEvaluationService.create(deps);
+    this.piiModel = EvaluationPiiModelService.create(deps);
   }
 
   /** The command carries its mappings as JSON; the engine reads them parsed. */
-  execute(input: ExecuteEvaluationCommand): Promise<EvaluationExecutionResult> {
+  execute(input: EvaluationExecutionCommand): Promise<EvaluationExecutionResult> {
     return this.executeForTrace({
       ...input,
       mappings: input.mappings === null ? null : mappingStateSchema.parse(input.mappings),
@@ -201,8 +228,10 @@ export class EvaluationExecutionService {
       mappings,
       level,
       workflowId,
+      evaluatorVersion,
       idempotencyKey,
       protections = INTERNAL_PROTECTIONS,
+      monitor,
     } = params;
 
     const trace = await this.loadTraceForEvaluation({ projectId, traceId, mappings, protections });
@@ -252,8 +281,10 @@ export class EvaluationExecutionService {
       settings: normalizedSettings,
       trace,
       workflowId,
+      evaluatorVersion,
       parentCausalityDepth,
       idempotencyKey,
+      monitor: monitor === undefined ? undefined : { ...monitor, isThreadLevel },
     });
 
     return { kind: "scored", result, evaluationThreadId, inputs: data.data };
@@ -315,6 +346,7 @@ export class EvaluationExecutionService {
     data: DataForEvaluation;
     settings?: Record<string, unknown>;
     workflowId?: string | null;
+    evaluatorVersion?: number | null;
     idempotencyKey?: string;
     signal?: AbortSignal | undefined;
     guardrailDirection?: GuardrailCheckDirection | undefined;
@@ -352,6 +384,7 @@ export class EvaluationExecutionService {
       settings,
       trace,
       workflowId,
+      evaluatorVersion,
       parentCausalityDepth,
       idempotencyKey,
       signal,
@@ -364,7 +397,9 @@ export class EvaluationExecutionService {
         data: data.data,
         trace,
         workflowId,
+        evaluatorVersion,
         parentCausalityDepth,
+        signal,
       });
     }
 
@@ -385,12 +420,13 @@ export class EvaluationExecutionService {
     // Native evaluators skip the analysis service; both kinds run through the shared
     // augmenter so redaction or drop at ingestion never hides a leak from the result.
     if (isNativeEvaluatorType(builtInType)) {
-      return this.runNativeEvaluation({
-        builtInType,
-        data: data.data,
-        settings,
-        droppedCategories,
-      });
+      const native = { builtInType, data: data.data, settings };
+      return this.runNativeEvaluation({ ...native, droppedCategories });
+    }
+
+    if (builtInType === PII_DETECTION_EVALUATOR) {
+      const check = { projectId, data: data.data, settings, idempotencyKey, signal };
+      return this.piiModel.run({ ...check, droppedCategories });
     }
 
     const evaluatorEnv = await this.deps.modelEnvResolver.resolveForEvaluator({

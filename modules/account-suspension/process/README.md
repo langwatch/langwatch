@@ -14,14 +14,22 @@ Installed by api, worker, tasks, from each app's generated module list (`pnpm ge
 
 The one operation that suspends an abusive account, and its undo (ADR-209). Peers call `suspend`; the Ops page calls the passkey-signed procedures, which run the same operation.
 
-Peers call these through the token, declared at `../contract/src/account-suspension.api.ts:24`; nothing else in this package is public.
+Peers call these through the token, declared at `../contract/src/account-suspension.api.ts:25`; nothing else in this package is public.
 
 #### `suspend`
 
 Retires each person, ends their credentials and stops what runs where only they belong. One result per person, in the order named; a refusal for one does not stop the others.
 
 ```typescript
-suspend(input: { userIds: readonly string[]; reason: string; actor: AccountSuspensionActor; /** What a passkey signed for each person; a run whose basis changed is refused. */ signedBases?: readonly { userId: string; basis: string }[]; }): Promise<AccountSuspensionBatchResult>;
+suspend(input: { userIds: readonly string[]; reason: string; actor: AccountSuspensionActor; /** * What a passkey signed for each person; a run whose basis changed, or that was signed with * a lift under way, is refused for that person. */ signedBases?: readonly { userId: string; basis: string; liftUnfinished?: boolean }[]; }): Promise<AccountSuspensionBatchResult>;
+```
+
+#### `findSuspensionBases`
+
+Each person's basis now, in the order named: what an agent approval signs, and checks again before it runs, so a suspension that changed since is never acted on (ADR-209, decision 12).
+
+```typescript
+findSuspensionBases(input: { userIds: readonly string[]; }): Promise<readonly AccountSuspensionBasis[]>;
 ```
 
 #### `unsuspend`
@@ -85,27 +93,27 @@ Contract `../contract/src/account-suspension.trpc.ts:18`, router `src/transport/
 // accountSuspension.overview
 // Input: inline, ../contract/src/account-suspension.trpc.ts:20
 type Input = unknown;
-type Output = z.infer<typeof accountSuspensionListSchema>; // ../contract/src/account-suspension.ts:389
+type Output = z.infer<typeof accountSuspensionListSchema>; // ../contract/src/account-suspension.ts:409
 
 // accountSuspension.preview
-// Input: accountSuspensionUserInputSchema, ../contract/src/account-suspension.ts:308
+// Input: accountSuspensionUserInputSchema, ../contract/src/account-suspension.ts:328
 interface Input {
   userIds: string[];
 }
-type Output = z.infer<typeof accountSuspensionPreviewListSchema>; // ../contract/src/account-suspension.ts:229
+type Output = z.infer<typeof accountSuspensionPreviewListSchema>; // ../contract/src/account-suspension.ts:249
 
 // accountSuspension.decisionOptions
-// Input: accountSuspensionDecisionSchema, ../contract/src/account-suspension.ts:322
+// Input: accountSuspensionDecisionSchema, ../contract/src/account-suspension.ts:342
 interface Input {
   action: "suspend" | "unsuspend";
   userIds: string[];
   reason: string;
 }
-type Output = z.infer<typeof accountSuspensionCeremonySchema>; // ../contract/src/account-suspension.ts:351
+type Output = z.infer<typeof accountSuspensionCeremonySchema>; // ../contract/src/account-suspension.ts:371
 
 // accountSuspension.decide
-type Input = z.infer<typeof accountSuspensionSignedDecisionSchema>; // ../contract/src/account-suspension.ts:337
-type Output = z.infer<typeof accountSuspensionDecidedSchema>; // ../contract/src/account-suspension.ts:379
+type Input = z.infer<typeof accountSuspensionSignedDecisionSchema>; // ../contract/src/account-suspension.ts:357
+type Output = z.infer<typeof accountSuspensionDecidedSchema>; // ../contract/src/account-suspension.ts:399
 ```
 
 ## Sockets

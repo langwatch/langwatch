@@ -175,6 +175,42 @@ export class PrismaGatewayVirtualKeyRepository extends GatewayVirtualKeyReposito
     );
   }
 
+  async findByIdsInOrganization(input: {
+    organizationId: string;
+    ids: readonly string[];
+  }): Promise<VirtualKeyWithScopes[]> {
+    if (input.ids.length === 0) return [];
+    return toVirtualKeyRecordsFrom(
+      this.client().virtualKey.findMany({
+        where: { organizationId: input.organizationId, id: { in: [...input.ids] } },
+        include: {
+          scopes: true,
+          principalUser: { select: { id: true, name: true, email: true } },
+          routingPolicy: { select: gatewayRoutingPolicySelect },
+        },
+        orderBy: [{ createdAt: "asc" }, { id: "asc" }],
+      }),
+    );
+  }
+
+  async findRefsForProject(input: {
+    organizationId: string;
+    projectId: string;
+  }): Promise<{ id: string; createdAt: Instant }[]> {
+    const rows = await this.client().virtualKey.findMany({
+      where: {
+        organizationId: input.organizationId,
+        OR: [
+          { traceProjectId: input.projectId },
+          { scopes: { some: { scopeType: "PROJECT", scopeId: input.projectId } } },
+        ],
+      },
+      select: { id: true, createdAt: true },
+      orderBy: [{ createdAt: "asc" }, { id: "asc" }],
+    });
+    return rows.map((row) => ({ id: row.id, createdAt: fromDate(row.createdAt) }));
+  }
+
   async findAllInOrganization(
     organizationId: string,
     tx?: GatewayPersistenceTransaction,
@@ -218,7 +254,11 @@ export class PrismaGatewayVirtualKeyRepository extends GatewayVirtualKeyReposito
         where: {
           organizationId: { in: [...input.organizationIds] },
           revokedAt: null,
-          OR: [{ createdById: input.userId }, { principalUserId: input.userId }],
+          OR: [
+            { createdById: input.userId },
+            { principalUserId: input.userId },
+            { lineageUserId: input.userId },
+          ],
         },
         include: {
           scopes: true,
@@ -321,6 +361,8 @@ export class PrismaGatewayVirtualKeyRepository extends GatewayVirtualKeyReposito
           hashedSecret: data.hashedSecret,
           displayPrefix: data.displayPrefix,
           principalUserId: data.principalUserId ?? null,
+          lineageUserId: data.lineageUserId ?? null,
+          lineageApiKeyId: data.lineageApiKeyId ?? null,
           traceProjectId: data.traceProjectId ?? null,
           expiresAt: data.expiresAt ? toDate(data.expiresAt) : null,
           config: jsonInput(data.config),

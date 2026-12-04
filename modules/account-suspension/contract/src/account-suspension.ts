@@ -189,6 +189,26 @@ export const accountSuspensionResultSchema: AccountSuspensionResultSchema =
   accountSuspensionResultSchemaDefinition;
 export type AccountSuspensionResult = z.infer<typeof accountSuspensionResultSchema>;
 
+/**
+ * A person's basis as a passkey signs it: their newest suspension and whether it was lifted, or
+ * none, whether a lift of it is still under way, and whether they are suspended now, were lifted
+ * or never were.
+ */
+const accountSuspensionBasisSchemaDefinition = z
+  .object({
+    userId: z.string(),
+    basis: z.string(),
+    liftUnfinished: z.boolean(),
+    suspension: z.enum(["none", "open", "lifted"]),
+  })
+  .strict();
+export interface AccountSuspensionBasisSchema extends Named<
+  typeof accountSuspensionBasisSchemaDefinition
+> {}
+export const accountSuspensionBasisSchema: AccountSuspensionBasisSchema =
+  accountSuspensionBasisSchemaDefinition;
+export type AccountSuspensionBasis = z.infer<typeof accountSuspensionBasisSchema>;
+
 /** A person a decision named that it would not or did not touch, by the refusal's code. */
 const accountSuspensionRefusalSchemaDefinition = z
   .object({

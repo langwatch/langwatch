@@ -20,6 +20,7 @@ import { STAFF_ACCESS_EXPERIMENT_FUNCTIONS } from "./staff-access-functions-expe
 import { STAFF_ACCESS_LANGY_FUNCTIONS } from "./staff-access-functions-langy.ts";
 import { STAFF_ACCESS_PEOPLE_FUNCTIONS } from "./staff-access-functions-people.ts";
 import { STAFF_ACCESS_PLATFORM_FUNCTIONS } from "./staff-access-functions-platform.ts";
+import { STAFF_ACCESS_PROVIDER_FUNCTIONS } from "./staff-access-functions-providers.ts";
 import { STAFF_ACCESS_TELEMETRY_FUNCTIONS } from "./staff-access-functions-telemetry.ts";
 import { STAFF_ACCESS_TRACE_FUNCTIONS } from "./staff-access-functions-traces.ts";
 
@@ -32,6 +33,7 @@ export {
   STAFF_ACCESS_PLATFORM_FUNCTIONS,
   STAFF_ACCESS_BILLING_FUNCTIONS,
   STAFF_ACCESS_EXPERIMENT_FUNCTIONS,
+  STAFF_ACCESS_PROVIDER_FUNCTIONS,
 };
 export { STAFF_ACCESS_EXPERIMENT_LIMITS } from "./staff-access-functions-experiments.ts";
 export { STAFF_ACCESS_TRACE_LIMITS } from "./staff-access-functions-traces.ts";
@@ -39,6 +41,7 @@ export {
   STAFF_ACCESS_FUNCTION_LIMITS,
   staffAccessFunctionScopeSchema,
   staffAccessPageSchema,
+  type StaffAccessFunctionEntry,
   type StaffAccessFunctionScope,
   type StaffAccessPageSchema,
 } from "./staff-access-function-shapes.ts";
@@ -218,6 +221,7 @@ export const STAFF_ACCESS_FUNCTIONS = {
   ...STAFF_ACCESS_PLATFORM_FUNCTIONS,
   ...STAFF_ACCESS_BILLING_FUNCTIONS,
   ...STAFF_ACCESS_EXPERIMENT_FUNCTIONS,
+  ...STAFF_ACCESS_PROVIDER_FUNCTIONS,
 } as const satisfies Record<string, StaffAccessFunctionEntry>;
 
 export type StaffAccessFunctionName = keyof typeof STAFF_ACCESS_FUNCTIONS;

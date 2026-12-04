@@ -127,9 +127,13 @@ import {
   type PricingModel,
   type OrganizationCurrency,
   type PendingInvitationForCaller,
+  type OrganizationOpenInviteRefs,
   type PendingInvitationsByEmail,
   type PendingInvitationsForCaller,
   type SignUpVerdict,
+  type BanEmailDomainsActor,
+  type BannedEmailDomainOnListed,
+  type BannedEmailDomain,
   type SignInSecurityPolicy,
   type DocsPlaygroundPolicy,
   type OrganizationApiSeatCheckoutInput,
@@ -153,6 +157,7 @@ import { PROJECT_KIND, projectKindsHiddenFrom } from "@langwatch/project-contrac
 import { RoleApi } from "@langwatch/role-contract";
 import { internalSlackSignupsWebhook } from "@langwatch/secrets";
 import { type Instant, nowInstant, toDate } from "@langwatch/time";
+import { UserApi } from "@langwatch/user-contract";
 
 import type { OrganizationChannels } from "../channels/organization.channels.ts";
 import type { RecordAuditCommandData } from "../eventing/organization-audit.commands.ts";
@@ -200,6 +205,7 @@ import { grantCallerOf } from "../rules/grant-caller.rules.ts";
 import type { TeamRoleValue } from "../rules/member-role-constraints.rules.ts";
 import { isTeamRoleAllowedForOrganizationRole } from "../rules/member-role-constraints.rules.ts";
 import type { SeatPaymentRef } from "../rules/seat-role-change.rules.ts";
+import { BannedEmailDomainService } from "../services/banned-email-domain.service.ts";
 import { LicenseLimitService } from "../services/license-limit.service.ts";
 import { MemberProvenanceService } from "../services/member-provenance.service.ts";
 import { MemberRoleSeatPurchaseService } from "../services/member-role-seat-purchase.service.ts";
@@ -356,6 +362,8 @@ export class OrganizationModule implements OrganizationApi, TeamManagementApi {
     notifications: NotificationService,
     /** The seat checkout the invite door opens after bounding its invitations (C2 A). */
     billing: BillingApi,
+    /** The operator emails beside each banned email domain; user owns the `User` table. */
+    users: UserApi,
   };
   /** Sign-up policy settings (specs/auth/sign-up-restriction.feature) and the public origin. */
   static readonly config = organizationServerConfig;
@@ -514,6 +522,7 @@ export class OrganizationModule implements OrganizationApi, TeamManagementApi {
         }),
       },
       repository: setup.repositories.signUpPolicy,
+      bannedDomains: setup.repositories.bannedEmailDomains,
       authorization: setup.dependencies.permissions,
       // The addresses accepting an invitation takes; an account identity has not resolved yet
       // answers with none, and the caller's session address stands in.
@@ -521,6 +530,12 @@ export class OrganizationModule implements OrganizationApi, TeamManagementApi {
         const verified = await setup.dependencies.identity.verifiedEmailsOf({ userId });
         return verified.kind === "resolved" ? verified.emails.map((email) => email.value) : [];
       },
+    });
+
+    application.#bannedEmailDomains = BannedEmailDomainService.create({
+      repository: setup.repositories.bannedEmailDomains,
+      users: setup.dependencies.users,
+      now: nowInstant,
     });
 
     application.#seatRequests = OrganizationModule.#composeSeatRequests({
@@ -746,6 +761,7 @@ export class OrganizationModule implements OrganizationApi, TeamManagementApi {
   #seatPeakCorrections!: SeatPeakCorrectionService;
   /** Who may sign up and found an organization; absent only in a test's app, which is open. */
   #signUpPolicy: SignUpPolicyService | null = null;
+  #bannedEmailDomains!: BannedEmailDomainService;
   /** organization_audit's sender, once registration answers with it. */
   #auditSender: OrganizationAuditSender | undefined;
 
@@ -802,6 +818,13 @@ export class OrganizationModule implements OrganizationApi, TeamManagementApi {
     input: Readonly<{ email: string }>,
   ): Promise<PendingInvitationsByEmail> {
     return this.#invitationDoor.findPendingByEmail(input);
+  }
+
+  /** Every open invitation on one address, in any organization: ids only. */
+  async findPendingInvitesForEmail(
+    input: Readonly<{ email: string }>,
+  ): Promise<OrganizationOpenInviteRefs> {
+    return this.#invitationDoor.findOpenByEmail(input);
   }
 
   /** The invitation waiting for a caller who belongs to no organization yet. */
@@ -2192,6 +2215,29 @@ export class OrganizationModule implements OrganizationApi, TeamManagementApi {
     return this.#seatPeak.getChangeSender();
   }
 
+  findBannedEmailDomains(): Promise<BannedEmailDomain[]> {
+    return this.#bannedEmailDomains.find();
+  }
+
+  findListedBannedEmailDomains(input: Readonly<{ domains: readonly string[] }>): Promise<string[]> {
+    return this.#bannedEmailDomains.findListed({ domains: input.domains });
+  }
+
+  banEmailDomains(
+    input: Readonly<{
+      domains: readonly string[];
+      reason: string | null;
+      by: BanEmailDomainsActor;
+      onListed?: BannedEmailDomainOnListed;
+    }>,
+  ): Promise<BannedEmailDomain[]> {
+    return this.#bannedEmailDomains.ban(input);
+  }
+
+  async unbanEmailDomain(input: Readonly<{ domain: string }>): Promise<void> {
+    await this.#bannedEmailDomains.unban({ domain: input.domain });
+  }
+
   async getSeatPeak(input: Readonly<{ organizationId: string }>): Promise<OrganizationSeatPeak> {
     return this.#seatPeak.read({
       organizationId: input.organizationId,
@@ -2330,7 +2376,7 @@ export class OrganizationModule implements OrganizationApi, TeamManagementApi {
       this.listPendingInvitations({ organizationId }),
       this.#joinRequests.pendingForOrganization({ organizationId }),
       this.listGroups({ organizationId, page: 1, limit: 1 }),
-      this.listTeams({ organizationId, page: 1, limit: 1 }),
+      this.#dependencies.organizations.teamService.countTeams({ organizationId }),
     ]);
 
     return {
@@ -2340,7 +2386,8 @@ export class OrganizationModule implements OrganizationApi, TeamManagementApi {
       ).length,
       joinRequests: requests.length,
       groups: groups.pagination.total,
-      teams: teams.pagination.total,
+      teams: teams.shared,
+      personalWorkspaces: teams.personal,
     };
   }
 

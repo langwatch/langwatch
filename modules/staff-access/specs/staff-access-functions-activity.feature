@@ -72,6 +72,13 @@ Feature: Activity ops functions
     When the agent calls it for 27 weeks, or for 0
     Then it is refused 422 with "staff_function_bad_input"
 
+  @unit
+  Scenario: org.activity_weekly reads a large organization's projects in sets of at most 1,000
+    Given an organization with thousands of projects
+    When its daily coding agent sessions, gateway spend, Instant Eval runs or scenario runs are counted
+    Then each count reads one set of at most 1,000 projects at a time, one after another
+    And every project's figures land under that project
+
   @integration
   Scenario: scenarios.runs_by_org answers organizations that ran scenarios, by id and plan
     Given ACME ran scenarios in the range and Globex ran none
@@ -86,6 +93,18 @@ Feature: Activity ops functions
     Given Olivia enrolled "laptop agent"
     When the agent asks for "org:metadata" on ACME naming "scenarios.runs_by_org"
     Then it is refused 422 with "staff_function_scope_mismatch"
+
+  @integration
+  Scenario: scenarios.runs_by_org checks at most 500 organizations a call and pages through every one
+    Given 1,201 organizations, four of them with scenario runs in the range, two of those within eight of each other
+    When the agent calls "scenarios.runs_by_org" with limit 1 and reads on with each next cursor
+    Then no call checks more than 500 organizations
+    And the walk answers those four organizations once each, in the store's order of ids
+
+  @integration
+  Scenario: scenarios.runs_by_org refuses a cursor handed out before scans were bounded
+    When the agent reads on with a cursor naming "scenarios.runs_by_org" alone
+    Then it is refused with "staff_function_bad_cursor", and the agent starts the walk again
 
   @integration
   Scenario: Coding agent sessions per day count a refolded session once

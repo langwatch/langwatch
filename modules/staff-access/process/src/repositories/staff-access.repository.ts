@@ -42,6 +42,10 @@ export type StaffAccessRequestRow = Readonly<{
   copyGrant: string[];
   /** The people an `account:suspend` request names; empty for every other request. */
   subjectUserIds: string[];
+  /** The domains a `signup:ban-domain` request names, canonical; empty for every other request. */
+  bannedDomains: string[];
+  /** How long an `ops:lease` lasts from its redeem (ADR-219); null for every other request. */
+  leaseMinutes: number | null;
   reason: string;
   codeChallenge: string;
   machine: string;
@@ -209,6 +213,17 @@ export interface StaffAccessEventRepository {
     functionNames: readonly string[];
     since: Instant;
   }): Promise<StaffAccessEventRow[]>;
+
+  /**
+   * Writes the trail row only while the targets its request's calls of the same operation named
+   * since `since`, plus this row's `rowCount`, stay within `cap` (ADR-219, decision 5). Two writes
+   * at once are serialised on the request row, so they cannot both take the last slot.
+   */
+  createWithinCap(input: {
+    row: StaffAccessEventRow;
+    since: Instant;
+    cap: number;
+  }): Promise<boolean>;
 }
 
 export interface StaffAccessCopyLedgerRepository {

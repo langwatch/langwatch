@@ -26,11 +26,13 @@ import type {
 } from "../repositories/staff-access.repository.ts";
 import { functionFitsScopes } from "../rules/staff-access-function.rules.ts";
 import type { StaffAccessFunctionReadsService } from "./staff-access-function-reads.service.ts";
+import type { StaffAccessRefusalTrailService } from "./staff-access-refusal-trail.service.ts";
 
 type FunctionDeps = Readonly<{
   requests: Pick<StaffAccessRequestRepository, "findById">;
   events: StaffAccessEventRepository;
   reads: StaffAccessFunctionReadsService;
+  refusals: Pick<StaffAccessRefusalTrailService, "markWritten">;
   now: () => Instant;
 }>;
 
@@ -118,6 +120,7 @@ export class StaffAccessFunctionService {
         issues: parsed.error.issues.map((issue) => `${issue.path.join(".")}: ${issue.message}`),
       });
       await finish(refused.httpStatus, refused.code);
+      this.deps.refusals.markWritten(refused);
       throw refused;
     }
     try {
@@ -140,6 +143,7 @@ export class StaffAccessFunctionService {
     } catch (error) {
       const handled = HandledError.isHandled(error) ? error : null;
       await finish(handled?.httpStatus ?? 500, handled?.code ?? null);
+      this.deps.refusals.markWritten(error);
       throw error;
     }
   }

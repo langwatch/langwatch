@@ -156,7 +156,7 @@ countUsage(input: { projectIds: readonly string[]; since?: number; }): Promise<C
 
 #### `findDailySessionCounts`
 
-Sessions started in `[since, until)` per project, UTC day and agent; epoch milliseconds.
+Sessions started in `[since, until)` per project, UTC day and agent; epoch milliseconds. The projects are one organization's, read as one set.
 
 ```typescript
 findDailySessionCounts(input: { projectIds: readonly string[]; since: number; until: number; }): Promise<CodingAgentDailySessionCount[]>;
@@ -251,13 +251,13 @@ type Response = z.infer<typeof pullRequestUsageResponseSchema>; // src/rules/pul
 
 ### `codingAgents`
 
-Contract `../contract/src/coding-agent.trpc.ts:27`, router `src/transport/coding-agent.trpc.ts:29`.
+Contract `../contract/src/coding-agent.trpc.ts:28`, router `src/transport/coding-agent.trpc.ts:29`.
 
 | Procedure                        | Kind  | Gate                     | Input                                         | Output                                                    |
 | -------------------------------- | ----- | ------------------------ | --------------------------------------------- | --------------------------------------------------------- |
 | `codingAgents.usageTotals`       | query | Permission `traces:view` | `codingAgentTrpcUsageTotalsInputSchema`       | `codingAgentUsageTotalsSchema`                            |
 | `codingAgents.recentSessions`    | query | Permission `traces:view` | `codingAgentTrpcRecentSessionsInputSchema`    | inline                                                    |
-| `codingAgents.sessionsList`      | query | Permission `traces:view` | `codingAgentTrpcProjectScopeSchema`           | inline                                                    |
+| `codingAgents.sessionsList`      | query | Permission `traces:view` | `codingAgentTrpcSessionsListInputSchema`      | inline                                                    |
 | `codingAgents.pullRequestUsage`  | query | Permission `traces:view` | `codingAgentTrpcProjectScopeSchema`           | `codingAgentPersonalPullRequestUsageWithConnectionSchema` |
 | `codingAgents.pullRequestDetail` | query | Permission `traces:view` | `codingAgentTrpcPullRequestDetailInputSchema` | `codingAgentPullRequestDetailSchema`                      |
 | `codingAgents.session`           | query | Permission `traces:view` | inline                                        | inline                                                    |
@@ -267,7 +267,7 @@ Contract `../contract/src/coding-agent.trpc.ts:27`, router `src/transport/coding
 
 ```typescript
 // codingAgents.usageTotals
-// Input: codingAgentTrpcUsageTotalsInputSchema, ../contract/src/coding-agent-trpc.schemas.ts:50
+// Input: codingAgentTrpcUsageTotalsInputSchema, ../contract/src/coding-agent-trpc.schemas.ts:61
 interface Input {
   projectId: string;
   fromMs?: number;
@@ -286,58 +286,65 @@ interface Output {
 }
 
 // codingAgents.recentSessions
-// Input: codingAgentTrpcRecentSessionsInputSchema, ../contract/src/coding-agent-trpc.schemas.ts:62
+// Input: codingAgentTrpcRecentSessionsInputSchema, ../contract/src/coding-agent-trpc.schemas.ts:73
 interface Input {
   projectId: string;
   fromMs?: number;
   toMs?: number;
   limit?: number;
 }
-// Output: codingAgentSessionSchema.array() (inline, ../contract/src/coding-agent.trpc.ts:37)
+// Output: codingAgentSessionSchema.array() (inline, ../contract/src/coding-agent.trpc.ts:38)
 
 // codingAgents.sessionsList
+// Input: codingAgentTrpcSessionsListInputSchema, ../contract/src/coding-agent-trpc.schemas.ts:26
+interface Input {
+  projectId: string;
+  usageWindow?: {
+    fromMs: number;
+    toMs: number;
+  };
+}
+// Output: codingAgentSessionListRowSchema.array() (inline, ../contract/src/coding-agent.trpc.ts:44)
+
+// codingAgents.pullRequestUsage
 // Input: codingAgentTrpcProjectScopeSchema, ../contract/src/coding-agent-trpc.schemas.ts:15
 interface Input {
   projectId: string;
 }
-// Output: codingAgentSessionListRowSchema.array() (inline, ../contract/src/coding-agent.trpc.ts:43)
-
-// codingAgents.pullRequestUsage
-type Input = z.infer<typeof codingAgentTrpcProjectScopeSchema>; // ../contract/src/coding-agent-trpc.schemas.ts:15
-type Output = z.infer<typeof codingAgentPersonalPullRequestUsageWithConnectionSchema>; // ../contract/src/coding-agent.ts:927
+type Output = z.infer<typeof codingAgentPersonalPullRequestUsageWithConnectionSchema>; // ../contract/src/coding-agent.ts:934
 
 // codingAgents.pullRequestDetail
-// Input: codingAgentTrpcPullRequestDetailInputSchema, ../contract/src/coding-agent-trpc.schemas.ts:74
+// Input: codingAgentTrpcPullRequestDetailInputSchema, ../contract/src/coding-agent-trpc.schemas.ts:85
 interface Input {
   projectId: string;
   repositoryHost: string;
   repositoryFullName: string;
   prNumber: number;
 }
-type Output = z.infer<typeof codingAgentPullRequestDetailSchema>; // ../contract/src/coding-agent.ts:836
+type Output = z.infer<typeof codingAgentPullRequestDetailSchema>; // ../contract/src/coding-agent.ts:843
 
 // codingAgents.session
-// Input: inline, ../contract/src/coding-agent.trpc.ts:60
+// Input: inline, ../contract/src/coding-agent.trpc.ts:61
 interface Input {
   projectId: string;
   traceId: string;
 }
-// Output: codingAgentSessionSchema.nullable() (inline, ../contract/src/coding-agent.trpc.ts:61)
+// Output: codingAgentSessionSchema.nullable() (inline, ../contract/src/coding-agent.trpc.ts:62)
 
 // codingAgents.lastTurn
-// Input: codingAgentTrpcSessionScopeSchema, ../contract/src/coding-agent-trpc.schemas.ts:26
+// Input: codingAgentTrpcSessionScopeSchema, ../contract/src/coding-agent-trpc.schemas.ts:37
 interface Input {
   projectId: string;
   sessionId: string;
 }
-// Output: inline, ../contract/src/coding-agent.trpc.ts:67
+// Output: inline, ../contract/src/coding-agent.trpc.ts:68
 type Output = {
   traceId: string;
   occurredAtMs: number;
 } | null;
 
 // codingAgents.transcript
-// Input: codingAgentTrpcTraceScopeSchema, ../contract/src/coding-agent-trpc.schemas.ts:38
+// Input: codingAgentTrpcTraceScopeSchema, ../contract/src/coding-agent-trpc.schemas.ts:49
 interface Input {
   projectId: string;
   traceId: string;
@@ -346,7 +353,7 @@ interface Input {
 type Output = z.infer<typeof codingAgentTranscriptSchema>; // ../contract/src/coding-agent-transcript.ts:107
 
 // codingAgents.sessionGroups
-type Input = z.infer<typeof traceSessionGroupsInputSchema>; // ../../trace/contract/src/traces.trpc.ts:164
+type Input = z.infer<typeof traceSessionGroupsInputSchema>; // ../../trace/contract/src/traces.trpc.ts:165
 type Output = z.infer<typeof tracesSessionsPageSchema>; // ../../trace/contract/src/trace.responses.ts:148
 ```
 
@@ -389,8 +396,8 @@ Declared at `src/eventing/coding-agent-project-milestones.pipeline.ts:18`. Event
 
 | Kind   | Leaf                    | Environment variable               | Declared at                                |
 | ------ | ----------------------- | ---------------------------------- | ------------------------------------------ |
-| secret | `repositoryKey`         | `CREDENTIALS_SECRET`               | `src/app/coding-agent.app.ts:159`          |
-| secret | `repositoryKeyFallback` | `NEXTAUTH_SECRET`                  | `src/app/coding-agent.app.ts:160`          |
+| secret | `repositoryKey`         | `CREDENTIALS_SECRET`               | `src/app/coding-agent.app.ts:161`          |
+| secret | `repositoryKeyFallback` | `NEXTAUTH_SECRET`                  | `src/app/coding-agent.app.ts:162`          |
 | config | `foldCacheTtlSeconds`   | `LANGWATCH_FOLD_CACHE_TTL_SECONDS` | `../contract/src/coding-agent.config.ts:4` |
 
 <!-- readme:generated:end -->
