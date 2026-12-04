@@ -63,6 +63,14 @@ describe("pricingTiersOfOpenRouterOverrides", () => {
 
       expect(tiers).toEqual([]);
     });
+
+    it("carries no tier for a prompt-size override that also names a weekday", () => {
+      const tiers = pricingTiersOfOpenRouterOverrides([
+        { min_prompt_tokens: 100000, utc_days: ["monday"], prompt: "0.0000005" },
+      ]);
+
+      expect(tiers).toEqual([]);
+    });
   });
 
   describe("given overrides that are missing or malformed", () => {

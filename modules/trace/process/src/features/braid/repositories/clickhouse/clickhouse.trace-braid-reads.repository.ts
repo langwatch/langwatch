@@ -96,12 +96,13 @@ const PRICE_COUNTS = [
   ["langwatch.span.cost", "SpanCost"],
 ] as const;
 const total = z.coerce.number().catch(0);
-/** One span's prompt as a tier reads it: fresh input, cache reads, cache writes, input audio. */
+/** One span's prompt as a tier reads it: input, cache reads and writes, input audio and images. */
 const SPAN_PROMPT_TOKENS = [
   attributeNumber("gen_ai.usage.input_tokens"),
   attributeNumber("gen_ai.usage.cache_read.input_tokens"),
   `greatest(${attributeNumber("gen_ai.usage.cache_creation.input_tokens")}, ${attributeNumber("gen_ai.usage.cache_creation_1h.input_tokens")})`,
   attributeNumber("gen_ai.usage.input_audio_tokens"),
+  attributeNumber("gen_ai.usage.input_image_tokens"),
 ].join(" + ");
 const spanTotalsRowsSchema = z.array(
   z

@@ -203,4 +203,24 @@ describe("the long-context repricing refold of a coding agent session", () => {
       );
     });
   });
+
+  describe("given a replay refolded the session from its calls", () => {
+    /** @scenario "A call redelivered after the refold is not counted twice" */
+    it("stores the replayed calls as applied, so the redelivered call is dropped", async () => {
+      const { projection, store, persistence } = sessionLane();
+
+      await durableFoldStoreOf(store).store(refold({ projection, events: [longPromptCall] }), {
+        ...replayContext,
+        appliedEventIds: [longPromptCall.id],
+      });
+
+      const found = await persistence.loadSessionWithApplied({
+        tenantId: TENANT,
+        sessionId: SESSION_ID,
+      });
+      expect(found.kind === "hit" ? found.appliedEventIds : []).toEqual([longPromptCall.id]);
+      const read = await store.getWithApplied?.(SESSION_ID, { ...context, deliveryAttempt: 2 });
+      expect(read?.appliedEventIds).toEqual([longPromptCall.id]);
+    });
+  });
 });
