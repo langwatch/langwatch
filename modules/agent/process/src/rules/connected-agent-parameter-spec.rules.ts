@@ -6,6 +6,7 @@
 
 import {
   AgentParameterInvalidError,
+  type ConnectedParameterDefinition,
   parameterNameSchema,
   TURN_FIELD_NAMES,
 } from "@langwatch/agent-contract";
@@ -21,7 +22,7 @@ import {
 } from "@langwatch/scenario-contract";
 
 export interface NormalizedParameters {
-  parameters: ScenarioParameterDefinition[];
+  parameters: ConnectedParameterDefinition[];
   /** What was changed on the way in, one line each, for the SDK to print. */
   notes: string[];
 }
@@ -207,7 +208,7 @@ function normalizeProperty({
   raw: unknown;
   required: boolean;
   notes: string[];
-}): ScenarioParameterDefinition {
+}): ConnectedParameterDefinition {
   assertUsableName(name);
   const property = propertyObjectOf(raw);
   assertNotSecret({ name, property });
@@ -233,7 +234,7 @@ function normalizeProperty({
     ...(defaultValue !== undefined && { defaultValue }),
     ...(options !== undefined && { options }),
     ...(required && defaultValue === undefined && { required: true }),
-  } as ScenarioParameterDefinition;
+  } as ConnectedParameterDefinition;
 }
 
 /**

@@ -4,24 +4,25 @@ import {
   type AgentType,
   type AgentWithFields,
   type ConnectedAgentConfig,
+  type ConnectedParameterDefinition,
   type WorkflowAgentConfig,
   workflowAgentFieldsSchema,
 } from "@langwatch/agent-contract";
 import {
+  isFixtureValue,
   MAX_SCENARIO_PARAMETER_DEFINITIONS,
   scenarioParameterDefinitionSchema,
-  type ScenarioParameterDefinition,
 } from "@langwatch/scenario-contract";
 
 /**
- * The run parameters an agent declares: a connected agent's from its code, as stored, an
- * authored agent's from `runParameters` in its config, read per entry: one this version cannot
- * read, a repeated name or a secret is dropped without hiding the rest. Voice declares none.
+ * The run parameters an agent declares: a connected agent's from its code, as stored, an authored
+ * agent's from `runParameters` in its config, read per entry: one this version cannot read (its
+ * config holds only scalar defaults), a repeated name or a secret is dropped. Voice declares none.
  */
 export function declaredAgentParameters(agent: {
   type?: AgentType | null;
   config: unknown;
-}): ScenarioParameterDefinition[] {
+}): ConnectedParameterDefinition[] {
   if (agent.type === "voice" || !isRecord(agent.config)) return [];
   if (agent.type === "connected") {
     const { parameters } = agent.config as Partial<ConnectedAgentConfig>;
@@ -30,11 +31,13 @@ export function declaredAgentParameters(agent: {
   const declared = agent.config.runParameters;
   if (!Array.isArray(declared)) return [];
   const names = new Set<string>();
-  const readable = declared.flatMap((entry: unknown) => {
+  const readable = declared.flatMap((entry: unknown): ConnectedParameterDefinition[] => {
     const parsed = scenarioParameterDefinitionSchema.safeParse(entry);
     if (!parsed.success || parsed.data.secret === true || names.has(parsed.data.name)) return [];
-    names.add(parsed.data.name);
-    return [parsed.data];
+    const { defaultValue, ...definition } = parsed.data;
+    if (defaultValue !== undefined && isFixtureValue(defaultValue)) return [];
+    names.add(definition.name);
+    return [defaultValue === undefined ? definition : { ...definition, defaultValue }];
   });
   return readable.slice(0, MAX_SCENARIO_PARAMETER_DEFINITIONS);
 }

@@ -168,6 +168,9 @@ const parameterValueSchema = z.preprocess<
   if (nestsTooDeep(value)) context.addIssue({ code: "custom", message: fixtureDepthMessage });
   return value;
 }, parameterValueUnionSchema);
+export interface ScenarioParameterValueSchema extends Named<typeof parameterValueSchema> {}
+/** One run parameter value, for a peer that carries run values under its own record. */
+export const scenarioParameterValueSchema: ScenarioParameterValueSchema = parameterValueSchema;
 /** A scalar, or a fixture: one entity object or a list of them. */
 export type ScenarioParameterValue = z.infer<typeof parameterValueSchema>;
 
