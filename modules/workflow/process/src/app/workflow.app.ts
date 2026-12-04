@@ -13,6 +13,7 @@ import { AuthzApi } from "@langwatch/authz-contract";
  */
 import { DatasetApi } from "@langwatch/dataset-contract";
 import type { EventingCommands, StaticPipelineDefinition } from "@langwatch/eventing";
+import type { GatewayProviderUsage } from "@langwatch/gateway-contract";
 import { NotFoundError, ValidationError } from "@langwatch/handled-error";
 import { generate } from "@langwatch/ksuid";
 import { ModelProviderApi } from "@langwatch/model-provider-contract";
@@ -100,6 +101,11 @@ import {
   type WorkflowLifecyclePipeline,
 } from "../eventing/workflow-lifecycle.pipeline.ts";
 import { buildNlpLambdaCleanupPipeline } from "../eventing/workflow-nlp-lambda-cleanup.pipeline.ts";
+import {
+  buildWorkflowProviderSpendPipeline,
+  WorkflowProviderSpendHandOff,
+  type WorkflowProviderSpendPipeline,
+} from "../eventing/workflow-provider-spend.pipeline.ts";
 import type { WorkflowLineageRepository } from "../repositories/workflow-lineage.repository.ts";
 import {
   workflowRepositories,
@@ -328,6 +334,10 @@ interface WorkflowInfrastructure {
   signals: WorkflowSignals;
   /** The workflow's own lifecycle pipeline, whose event nurturing reacts to (§9). */
   lifecycle: WorkflowLifecyclePipeline;
+  /** Retries a node's usage the ledger did not take on the run's own write (ADR-193). */
+  providerSpend: WorkflowProviderSpendPipeline;
+  /** The run's hand-off of that usage, bound to the pipeline's sender at registration. */
+  providerSpendHandOff: WorkflowProviderSpendHandOff;
   /**
    * The account the studio's engines are deployed into, for the daily sweep.
    * Absent where the deployment fronts the engine with no Lambdas at all,
@@ -536,7 +546,11 @@ export class WorkflowModule implements WorkflowApi, WorkflowBrowserApi {
       dispatchKeyFloorMs: dispatchKeyFloorMs({ onLambda: engine.fleet !== undefined }),
     });
     const attachmentLimits = WorkflowEngineAttachmentLimitService.create({ datasets });
-    const spend = WorkflowProviderSpendService.create({ spend: setup.channels.spend });
+    const providerSpendHandOff = WorkflowProviderSpendHandOff.create();
+    const spend = WorkflowProviderSpendService.create({
+      spend: setup.channels.spend,
+      handOff: providerSpendHandOff,
+    });
     const nlpRuntime = spend.meteredRuntime(attachmentLimits.limitedRuntime(engine.runtime));
     const ids = KsuidWorkflowId.create();
     const workflows = WorkflowService.create({
@@ -595,6 +609,8 @@ export class WorkflowModule implements WorkflowApi, WorkflowBrowserApi {
         turnCeilingMs: relayTurnCeilingMs({ configured: setup.config.relayTurnCeilingMs }),
       }),
       lifecycle: buildWorkflowLifecyclePipeline(),
+      providerSpend: buildWorkflowProviderSpendPipeline({ ledger: spend }),
+      providerSpendHandOff,
     });
   }
 
@@ -848,6 +864,21 @@ export class WorkflowModule implements WorkflowApi, WorkflowBrowserApi {
   /** Binds the built lifecycle pipeline's own senders. */
   connectLifecycleCommands(commands: EventingCommands<WorkflowLifecyclePipeline>): void {
     this.#lifecycleCommands = commands;
+  }
+
+  /** The provider-spend retry pipeline this module registers, built once by {@link create}. */
+  providerSpendPipeline(): WorkflowProviderSpendPipeline {
+    return this.#infrastructure.providerSpend;
+  }
+
+  /** Binds the provider-spend pipeline's sender to the runs' hand-off. */
+  connectProviderSpendCommands(commands: EventingCommands<WorkflowProviderSpendPipeline>): void {
+    this.#infrastructure.providerSpendHandOff.connect(commands);
+  }
+
+  /** An operator's re-entry of one usage that never reached the ledger: the same hand-off. */
+  requestProviderUsageWrite(input: { entry: GatewayProviderUsage }): Promise<void> {
+    return this.#infrastructure.providerSpendHandOff.requestWrite(input);
   }
 
   /** Records a live workflow's current version with its fields, for the backfill; false if none. */
