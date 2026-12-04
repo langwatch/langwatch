@@ -132,6 +132,8 @@ export type RestProtocolProducer<Produces extends string | readonly string[] = s
       headers?: Readonly<Record<string, string>>;
     }>,
   ): RestAnswer<"protocol">;
+  /** The same answer as an event stream, framed and kept alive by the framework. */
+  events(source: AsyncIterable<RestEvent>): RestAnswer<"protocol">;
 }>;
 
 /**
@@ -362,6 +364,14 @@ const PROTOCOL_PRODUCER: RestProtocolProducer = Object.freeze({
       status: options.status,
       headers: { "Content-Type": options.mediaType, ...options.headers },
       body: { form: "bytes", bytes: options.body === null ? null : bytesOf(options.body) },
+    });
+  },
+  events(source) {
+    return answer({
+      kind: "protocol",
+      status: 200,
+      headers: { ...EVENT_STREAM_HEADERS },
+      body: { form: "events", events: source },
     });
   },
 });

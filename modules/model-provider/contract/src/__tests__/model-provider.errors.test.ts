@@ -9,6 +9,7 @@ import {
   ModelDefaultValidationError,
   ModelNotConfiguredError,
   ModelProviderAnchorRequiredError,
+  ModelProviderCredentialsRequiredError,
   ModelProviderCredentialsUnreadableError,
   ModelProviderCredentialsWouldBeDroppedError,
   ModelProviderDeprecatedError,
@@ -148,6 +149,12 @@ describe("model provider handled errors", () => {
         httpStatus: 400,
         meta: { provider: "azure" },
       });
+      expectHandledWire(new ModelProviderCredentialsRequiredError({ provider: "openai" }), {
+        code: "model_provider_credentials_required",
+        message: "This provider can't be switched on without credentials. Add them and save again.",
+        httpStatus: 400,
+        meta: { provider: "openai" },
+      });
       expectHandledWire(new ModelProviderCredentialsUnreadableError("azure"), {
         code: "model_provider_credentials_unreadable",
         message:
@@ -262,5 +269,19 @@ describe("ModelProviderInvalidError", () => {
     const error = new ModelProviderInvalidError("blocked", "endpoint_not_allowed");
 
     expect(error.meta).toEqual({ reason: "endpoint_not_allowed" });
+  });
+
+  /** @scenario "A save refused for its base URL says why in the form" */
+  it("carries which part of the outbound policy refused the endpoint", () => {
+    const error = new ModelProviderInvalidError(
+      "blocked",
+      "endpoint_not_allowed",
+      "cloud_internal_domain",
+    );
+
+    expect(error.meta).toEqual({
+      reason: "endpoint_not_allowed",
+      refusal: "cloud_internal_domain",
+    });
   });
 });

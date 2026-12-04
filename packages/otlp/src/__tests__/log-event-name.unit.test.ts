@@ -93,6 +93,26 @@ describe("parseOtlpLogs", () => {
       ).toEqual({ eventName: "grok_code.session_start" });
     });
 
+    /** @scenario "A JSON log export with a charset keeps its event name and trace" */
+    it.each(["application/json; charset=utf-8", "Application/JSON"])(
+      "reads %s as JSON, keeping the event name and the hex ids",
+      (contentType) => {
+        const record = {
+          traceId: "aaaa0000000000000000000000000001",
+          spanId: "bbbb000000000001",
+          eventName: "gen_ai.evaluation.result",
+        };
+        const json = { resourceLogs: [{ scopeLogs: [{ logRecords: [record] }] }] };
+        const body = new TextEncoder().encode(JSON.stringify(json)).buffer as ArrayBuffer;
+
+        const parsed = parseOtlpLogs(body, contentType);
+
+        expect(
+          parsed.ok && parsed.request.resourceLogs?.[0]?.scopeLogs?.[0]?.logRecords?.[0],
+        ).toEqual(record);
+      },
+    );
+
     // The field walk cannot read JSON bytes; it must give up without failing the parse.
     it("still parses it when the request labels it protobuf", () => {
       const json = {

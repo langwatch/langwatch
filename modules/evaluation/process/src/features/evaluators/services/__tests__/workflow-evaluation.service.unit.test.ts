@@ -82,4 +82,23 @@ describe("WorkflowEvaluationService.run", () => {
       });
     });
   });
+
+  describe("given the caller has already stopped waiting", () => {
+    /** @scenario "the control plane stops a request-direction check at its 800ms deadline" */
+    it("starts no workflow run and answers an error result", async () => {
+      const run = vi.fn<WorkflowApi["run"]>();
+      const caller = new AbortController();
+      caller.abort();
+
+      const outcome = await WorkflowEvaluationService.create(stubWorkflows(run)).run({
+        workflowId: "workflow-1",
+        projectId: "project-1",
+        inputs: {},
+        signal: caller.signal,
+      });
+
+      expect(outcome.status).toBe("error");
+      expect(run).not.toHaveBeenCalled();
+    });
+  });
 });

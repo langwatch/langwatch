@@ -1,0 +1,81 @@
+/**
+ * The provider ops functions (ADR-202): which model provider rows an organization holds and which
+ * of them a virtual key dispatches to, in order. Ids, types, settings and times; never a key.
+ * Spec: modules/staff-access/specs/staff-access-functions-providers.feature
+ */
+import { z } from "zod";
+
+import {
+  entry,
+  isoTime,
+  pageInput,
+  staffAccessPageSchema,
+  type StaffAccessFunctionEntry,
+} from "./staff-access-function-shapes.ts";
+
+/** A provider in a key's chain; every list is a page, always whole, so never a next cursor. */
+const chainPage = staffAccessPageSchema(
+  z.object({ modelProviderId: z.string(), provider: z.string() }).strict(),
+);
+
+export const STAFF_ACCESS_PROVIDER_FUNCTIONS = {
+  "org.model_providers": entry({
+    title: "Model provider rows, one per scope, with a fingerprint of each stored key",
+    scope: "org",
+    answers:
+      "Which provider rows the organization, its teams and its projects hold, which are on, and whether two rows store the same key or a key was rotated.",
+    input: z.object({ ...pageInput }).strict(),
+    output: staffAccessPageSchema(
+      z
+        .object({
+          id: z.string(),
+          provider: z.string(),
+          /** Null for a row attached to no scope, which no key reaches. */
+          scopeType: z.enum(["ORGANIZATION", "TEAM", "PROJECT"]).nullable(),
+          scopeId: z.string().nullable(),
+          enabled: z.boolean(),
+          /** Lower is tried first when a key has no routing policy. */
+          fallbackPriority: z.number().int().nullable(),
+          createdAt: isoTime,
+          updatedAt: isoTime,
+          hasStoredKey: z.boolean(),
+          /** A keyed hash of the secret key fields, per organization; null when unreadable. */
+          keyFingerprint: z.string().nullable(),
+        })
+        .strict(),
+    ),
+  }),
+  "org.gateway_key_chain": entry({
+    title: "A virtual key's allowlist, routing policy and provider chain in dispatch order",
+    scope: "org",
+    answers:
+      "Which provider row a virtual key actually uses, in which order, and why a provider it reaches is left out. Name one key, or a project for each of its keys.",
+    input: z
+      .object({
+        virtualKeyId: z.string().min(1).max(128).optional(),
+        projectId: z.string().min(1).max(128).optional(),
+        ...pageInput,
+      })
+      .strict(),
+    output: staffAccessPageSchema(
+      z
+        .object({
+          virtualKeyId: z.string(),
+          traceProjectId: z.string().nullable(),
+          status: z.string(),
+          purpose: z.string(),
+          routingMode: z.string(),
+          routingPolicyId: z.string().nullable(),
+          /** Null allows every provider the key reaches. */
+          providersAllowed: z.array(z.string()).nullable(),
+          /** In the order the gateway tries them. */
+          chain: chainPage,
+          /** Reached and allowed, but the routing policy leaves them out. */
+          routingExcluded: chainPage,
+          /** Reached, but the allowlist leaves them out. */
+          accessExcluded: chainPage,
+        })
+        .strict(),
+    ),
+  }),
+} as const satisfies Record<string, StaffAccessFunctionEntry>;

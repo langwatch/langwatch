@@ -196,6 +196,164 @@ No such price",
 }
 `;
 
+exports[`given the Slack notice registry > when blocked-sign-up / a minute's flood is rendered > matches its stored rendering 1`] = `
+{
+  "blocks": [
+    {
+      "body": {
+        "text": "riley@temp-mail.cc, morgan@temp-mail.io, sam.okafor@acme.example, noa.bar@acme.example, alex.long-name-for-testing@acme.example, jamie.another-long-address@acme.example +35 more",
+        "type": "mrkdwn",
+      },
+      "subtitle": {
+        "text": "Throwaway email domain · Failed the human check · NL · Tor",
+        "type": "mrkdwn",
+      },
+      "title": {
+        "text": "⚠️ 41 more sign ups blocked in the same minute",
+        "type": "mrkdwn",
+      },
+      "type": "card",
+    },
+    {
+      "elements": [
+        {
+          "text": "app.langwatch.ai · <!date^1790000000^{date_short_pretty} at {time}|2026-09-21T14:13Z>",
+          "type": "mrkdwn",
+        },
+      ],
+      "type": "context",
+    },
+  ],
+  "text": "⚠️ 41 more sign ups blocked in the same minute · Throwaway email domain · Failed the human check · NL · Tor · riley@temp-mail.cc, morgan@temp-mail.io, sam.okafor@acme.example, noa.bar@acme.example, alex.long-name-for-testing@acme.example, jamie.another-long-address@acme.example +35 more",
+}
+`;
+
+exports[`given the Slack notice registry > when blocked-sign-up / a rate limit from an … is rendered > matches its stored rendering 1`] = `
+{
+  "blocks": [
+    {
+      "subtitle": {
+        "text": "Too many sign-ups from one network",
+        "type": "mrkdwn",
+      },
+      "title": {
+        "text": "⚠️ Blocked sign up: riley.chen@acme.example",
+        "type": "mrkdwn",
+      },
+      "type": "card",
+    },
+    {
+      "elements": [
+        {
+          "text": "app.langwatch.ai · <!date^1790000000^{date_short_pretty} at {time}|2026-09-21T14:13Z>",
+          "type": "mrkdwn",
+        },
+      ],
+      "type": "context",
+    },
+  ],
+  "text": "⚠️ Blocked sign up: riley.chen@acme.example · Too many sign-ups from one network",
+}
+`;
+
+exports[`given the Slack notice registry > when blocked-sign-up / a throwaway address is rendered > matches its stored rendering 1`] = `
+{
+  "blocks": [
+    {
+      "subtitle": {
+        "text": "Throwaway email domain · NL",
+        "type": "mrkdwn",
+      },
+      "title": {
+        "text": "⚠️ Blocked sign up: riley@temp-mail.cc",
+        "type": "mrkdwn",
+      },
+      "type": "card",
+    },
+    {
+      "elements": [
+        {
+          "text": "app.langwatch.ai · <!date^1790000000^{date_short_pretty} at {time}|2026-09-21T14:13Z>",
+          "type": "mrkdwn",
+        },
+      ],
+      "type": "context",
+    },
+  ],
+  "text": "⚠️ Blocked sign up: riley@temp-mail.cc · Throwaway email domain · NL",
+}
+`;
+
+exports[`given the Slack notice registry > when duplicate-active-subscriptions / an ops… is rendered > matches its stored rendering 1`] = `
+{
+  "blocks": [
+    {
+      "text": {
+        "emoji": true,
+        "text": "⚠️ More than one active subscription",
+        "type": "plain_text",
+      },
+      "type": "header",
+    },
+    {
+      "fields": [
+        {
+          "text": "*Organization*
+Acme Robotics",
+          "type": "mrkdwn",
+        },
+        {
+          "text": "*Admin*
+morgan@acme.example",
+          "type": "mrkdwn",
+        },
+        {
+          "text": "*Plan*
+Growth",
+          "type": "mrkdwn",
+        },
+        {
+          "text": "*Subscription 1*
+\`subscription_2nVvAcmeNew\`",
+          "type": "mrkdwn",
+        },
+        {
+          "text": "*Subscription 2*
+\`subscription_2nVvAcmeOld\`",
+          "type": "mrkdwn",
+        },
+      ],
+      "type": "section",
+    },
+    {
+      "elements": [
+        {
+          "action_id": "duplicate-active-subscriptions_0",
+          "style": "primary",
+          "text": {
+            "text": "Open org in admin",
+            "type": "plain_text",
+          },
+          "type": "button",
+          "url": "https://app.langwatch.ai/ops/cloud/subscriptions?q=organization_acme",
+        },
+      ],
+      "type": "actions",
+    },
+    {
+      "elements": [
+        {
+          "text": "app.langwatch.ai · <!date^1790000000^{date_short_pretty} at {time}|2026-09-21T14:13Z>",
+          "type": "mrkdwn",
+        },
+      ],
+      "type": "context",
+    },
+  ],
+  "text": "⚠️ More than one active subscription · Organization: Acme Robotics · Admin: morgan@acme.example · Plan: Growth · Subscription 1: subscription_2nVvAcmeNew · Subscription 2: subscription_2nVvAcmeOld",
+}
+`;
+
 exports[`given the Slack notice registry > when license-purchase / an annual licence is rendered > matches its stored rendering 1`] = `
 {
   "blocks": [

@@ -244,6 +244,19 @@ Feature: The checkup page of a self-hosted install
     When the explicit gateway control plane check runs
     Then the gateway control plane row reads fail with code "checkup_gateway_control_plane_mismatch"
 
+  @unit @regression
+  Scenario: The control plane check asks the gateway on its signed internal route
+    Given the app holds the gateway's internal secret
+    When the explicit gateway control plane check runs
+    Then the gateway is asked on "/internal/control-plane" with a request signed by that secret
+
+  @unit
+  Scenario: The control plane check is not checked when the app holds no gateway internal secret
+    Given LW_GATEWAY_INTERNAL_SECRET is not set on the app
+    When the explicit gateway control plane check runs
+    Then the gateway control plane row reads not checked and names LW_GATEWAY_INTERNAL_SECRET
+    And the gateway is not asked
+
   @unit
   Scenario: The chart tells the app the control plane address its gateway dials
     Given the chart runs the gateway beside the app

@@ -2,6 +2,7 @@ import type { PrismaClient } from "@langwatch/prisma-client/generated";
 
 import type { OrganizationRepositories } from "../organization.repositories.ts";
 import type { OrganizationSettingsCipher } from "../organization.repository.ts";
+import { PrismaBannedEmailDomainRepository } from "./prisma.banned-email-domain.repository.ts";
 import { PrismaGroupRepository } from "./prisma.group.repository.ts";
 import { PrismaOrganizationAccessNoticeRepository } from "./prisma.organization-access-notice.repository.ts";
 import { PrismaOrganizationInviteRepository } from "./prisma.organization-invite.repository.ts";
@@ -28,7 +29,12 @@ export const PostgresOrganizationRepositories = {
     encryption: OrganizationSettingsCipher;
   }): Omit<
     OrganizationRepositories,
-    "inviteRateLimit" | "privateClickHouseRoutes" | "privateS3Accounts" | "departures"
+    | "inviteRateLimit"
+    | "pendingSeatRoleChanges"
+    | "seatApprovalPayments"
+    | "privateClickHouseRoutes"
+    | "privateS3Accounts"
+    | "departures"
   > => ({
     organization: PrismaOrganizationRepository.create({ database: prisma, cipher: encryption }),
     team: PrismaTeamRepository.create(prisma),
@@ -42,6 +48,7 @@ export const PostgresOrganizationRepositories = {
     personalTeamScope: PrismaPersonalTeamScopeRepository.bindReader(prisma),
     scopeGraph: PrismaScopeGraphRepository.create(prisma),
     signUpPolicy: PrismaSignUpPolicyRepository.create(prisma),
+    bannedEmailDomains: PrismaBannedEmailDomainRepository.create(prisma),
     invite: PrismaOrganizationInviteRepository.create({ database: prisma }),
     seats: PrismaOrganizationSeatRepository.create(prisma),
     seatPeak: PrismaOrganizationSeatPeakRepository.create(prisma),

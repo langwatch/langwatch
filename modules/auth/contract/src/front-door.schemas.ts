@@ -37,6 +37,8 @@ export type FrontDoorEmailInput = z.infer<typeof frontDoorEmailInputSchema>;
 const signUpVerificationInputSchemaDefinition = z.object({
   ...frontDoorEmailInputSchema.shape,
   callbackUrl: z.string().max(2048).optional(),
+  /** The Turnstile token the address step's challenge returned (ADR-211); at most 2048 long. */
+  captchaToken: z.string().max(2048).optional(),
 });
 export interface SignUpVerificationInputSchema extends Named<
   typeof signUpVerificationInputSchemaDefinition

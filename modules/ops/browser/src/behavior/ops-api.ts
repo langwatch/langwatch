@@ -18,7 +18,10 @@ import type {
   selfHostedInstancesTrpc,
   selfHostedNoticesTrpc,
 } from "@langwatch/ops-contract";
-import type { organizationSeatPeakTrpc } from "@langwatch/organization-contract";
+import type {
+  organizationBannedEmailDomainsTrpc,
+  organizationSeatPeakTrpc,
+} from "@langwatch/organization-contract";
 import type { promptTrpc } from "@langwatch/prompt-contract";
 import type { TimeInput } from "@langwatch/time";
 
@@ -77,7 +80,8 @@ type BorrowedProcedures = {
 
 /**
  * The whole `ops.*`, `selfHostedNotices.*`, `bugReports.*`, `prompts.*`, `ssoConnections.*`,
- * `identityLookup.*`, `organizationSeatPeak.*` and `organization.*` surface this package calls.
+ * `identityLookup.*`, `organizationSeatPeak.*`, `bannedEmailDomains.*` and `organization.*` surface
+ * this package calls.
  */
 export type OpsApiMap = ContractApiMap<typeof opsDashboardTrpc> &
   ContractApiMap<typeof opsEventLogTrpc> &
@@ -93,6 +97,7 @@ export type OpsApiMap = ContractApiMap<typeof opsDashboardTrpc> &
   ContractApiMap<typeof ssoConnectionTrpc> &
   ContractApiMap<typeof identityLookupTrpc> &
   ContractApiMap<typeof organizationSeatPeakTrpc> &
+  ContractApiMap<typeof organizationBannedEmailDomainsTrpc> &
   BorrowedProcedures;
 
 /**

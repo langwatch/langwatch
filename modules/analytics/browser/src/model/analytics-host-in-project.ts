@@ -71,6 +71,10 @@ class AnalyticsHostInProject extends AnalyticsHostApi {
     return this.host.route();
   }
 
+  override addressNow(): AnalyticsRouteReading {
+    return this.host.addressNow();
+  }
+
   setQuery(
     next: Readonly<Record<string, string | undefined>>,
     options?: { replace?: boolean },
