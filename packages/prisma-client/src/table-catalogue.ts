@@ -1018,6 +1018,7 @@ export const prismaModelFieldCatalogue = {
     "slug",
     "apiKey",
     "legacyApiKeyLastUsedAt",
+    "apiKeyHash",
     "lwqlKey",
     "teamId",
     "team",

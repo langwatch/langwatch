@@ -7076,6 +7076,15 @@
           "documentation": "When the legacy apiKey last authenticated a request, written at most once a\nminute per project and process. Spec: modules/api-key/specs/request-credential-type.feature"
         },
         {
+          "name": "apiKeyHash",
+          "columnName": "apiKeyHash",
+          "type": "String",
+          "kind": "scalar",
+          "isList": false,
+          "isOptional": true,
+          "documentation": "SHA-256 hex digest of a live legacy `apiKey`, the column the door looks the key up by; NULL\nfor a revoked key and for a row an older release wrote. Spec:\nmodules/project/specs/legacy-key-hash-lookup.feature"
+        },
+        {
           "name": "lwqlKey",
           "columnName": "lwqlKey",
           "type": "String",
