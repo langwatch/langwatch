@@ -11,6 +11,7 @@ import {
   closingLines,
   PRIVATE_TARGET_WAIT_SECONDS,
   noClickHouseLine,
+  readClickHouseTargets,
   sqlReader,
   upcastStepsOf,
 } from "../image-upgrade.ts";
@@ -31,6 +32,14 @@ describe("the upgrade's ClickHouse reader", () => {
 
     const denied = sqlReader({ client: failingClient({ code: "497", type: "ACCESS_DENIED" }) });
     await expect(denied.queryRows("SELECT 1")).rejects.toMatchObject({ code: "497" });
+  });
+
+  /** @scenario "A private ClickHouse route with no database in its URL reads as unreadable" */
+  it("reads a private route whose URL names no database as unreadable instead of throwing", async () => {
+    const environment = { CLICKHOUSE_URL__eu__org_1: "http://clickhouse-eu.invalid:8123" };
+    await expect(readClickHouseTargets({ inputs: { environment } })).resolves.toEqual([
+      { target: "private:org_1", applied: null },
+    ]);
   });
 });
 

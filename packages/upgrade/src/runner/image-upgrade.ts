@@ -269,30 +269,41 @@ async function migrateClickHouse({
  */
 const GOOSE_READ_TIMEOUT_MS = PRIVATE_TARGET_WAIT_SECONDS * 1000;
 
-/** The step ids goose records on one target; a missing database reads empty, an error as null. */
+/**
+ * The step ids goose records on one target; a missing database reads empty. Any failure, a
+ * malformed URL included, reads as null so the target is caught up and held, never the run failed.
+ */
 async function readGooseApplied({ url }: { url: string }): Promise<Set<string> | null> {
-  const client = createClient({
-    url: parseConnectionUrl({ connectionUrl: url }).databaseUrl,
-    request_timeout: GOOSE_READ_TIMEOUT_MS,
-  });
-  return gooseAppliedStepIds({ clickhouse: sqlReader({ client }) })
-    .catch(() => null)
-    .finally(() => client.close());
+  let client: ClickHouseClient | undefined;
+  try {
+    client = createClient({
+      url: parseConnectionUrl({ connectionUrl: url }).databaseUrl,
+      request_timeout: GOOSE_READ_TIMEOUT_MS,
+    });
+    return await gooseAppliedStepIds({ clickhouse: sqlReader({ client }) });
+  } catch {
+    return null;
+  } finally {
+    await client?.close();
+  }
 }
 
-/** Goose's history on each configured target the runner does not hold, applying nothing. */
-async function readClickHouseTargets({
+/** Goose's history on each configured target the runner does not hold, read at once, in order. */
+export async function readClickHouseTargets({
   inputs,
   skipTargets,
 }: {
-  inputs: ImageUpgradeInputs;
+  inputs: Pick<ImageUpgradeInputs, "environment">;
   skipTargets?: ReadonlySet<string>;
 }): Promise<ClickHouseTargetState[]> {
   const { targets } = clickhouseTargets(inputs);
-  const states: ClickHouseTargetState[] = [];
-  for (const target of targets.filter(({ name }) => !skipTargets?.has(name)))
-    states.push({ target: target.name, applied: await readGooseApplied({ url: target.url }) });
-  return states;
+  const reading = targets.filter(({ name }) => !skipTargets?.has(name));
+  return Promise.all(
+    reading.map(async ({ name, url }) => ({
+      target: name,
+      applied: await readGooseApplied({ url }),
+    })),
+  );
 }
 
 /**

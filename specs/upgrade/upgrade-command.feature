@@ -233,6 +233,13 @@ Feature: The upgrade command
     Then the read finds no rows instead of failing
     And any other ClickHouse error still fails the read
 
+  @unit
+  Scenario: A private ClickHouse route with no database in its URL reads as unreadable
+    Given a route "private:org_1" whose URL names no database
+    When the upgrade reads each ClickHouse target's goose history
+    Then "private:org_1" reads as unreadable instead of failing the run
+    And the upgrade catches it up and holds it like any other failing private target
+
   @integration
   Scenario: A second run is a no-op
     Given a database the upgrade has already brought to the image's release
