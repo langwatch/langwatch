@@ -212,7 +212,7 @@ For agents: if anything in these docs is wrong, confusing, or fails when you try
 - [Evaluating Tool Selection](https://langwatch.ai/docs/cookbooks/tool-selection.md): Understand how to evaluate tools and components in your RAG pipeline, covering retrievers, embedding models, chunking strategies, and vector stores.
 - [Finetuning Agents with GRPO](https://langwatch.ai/docs/cookbooks/finetuning-agents.md): Fine-tuning agentic systems with Group Relative Policy Optimization (GRPO) to improve their performance.
 - [Multi-Turn Conversations](https://langwatch.ai/docs/cookbooks/evaluating-multi-turn-conversations.md): A simulation-based approach for evaluating multi-turn customer support agents, with success criteria on outcomes rather than specific steps.
-- [Test an Agent Against Its Own Data: pytest fixture or Scenario Connector](https://langwatch.ai/docs/cookbooks/test-an-agent-against-its-own-data.md): Create a customer and an order before a scenario runs, pass their ids to the agent and the judge, and delete them afterwards, in code with pytest or in the platform with a Scenario Connector.
+- [Test an Agent Against Its Own Data](https://langwatch.ai/docs/cookbooks/test-an-agent-against-its-own-data.md): Create a customer and an order before a scenario runs, pass their ids to the agent and the judge, and delete them afterwards, in code with pytest or in the platform with a Scenario Connector.
 
 ### Use Cases
 

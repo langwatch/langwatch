@@ -291,9 +291,13 @@ type Params = z.infer<typeof runPlanIdParamsSchema>; // ../contract/src/suite-re
 // Body: rerunInputSchema, src/rules/suite-wire-v1.rules.ts:145
 interface Body {
   idempotencyKey?: string;
-  parameters?: Record<string, string | number | boolean>;
+  parameters?: Record<
+    string,
+    string | number | boolean | Record<string, BodySchema0> | Record<string, BodySchema0>[]
+  >;
   note?: string;
 }
+type BodySchema0 = string | number | boolean | null | BodySchema0[] | Record<string, BodySchema0>;
 type Response = z.infer<typeof runPlanRunResultSchema>; // src/rules/suite-wire-v1.rules.ts:189
 ```
 
@@ -634,15 +638,7 @@ interface Output {
 }
 
 // suites.run
-// Input: runSuiteTrpcInputSchema, ../contract/src/suite-trpc.schemas.ts:134
-interface Input {
-  projectId: string;
-  id: string;
-  idempotencyKey: string;
-  batchRunId?: string;
-  parameters?: Record<string, string | number | boolean>;
-  note?: string;
-}
+type Input = z.infer<typeof runSuiteTrpcInputSchema>; // ../contract/src/suite-trpc.schemas.ts:134
 type Output = z.infer<typeof suiteRunReceiptSchema>; // ../contract/src/suite-trpc.schemas.ts:270
 
 // suites.runPlan

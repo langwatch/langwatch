@@ -19,11 +19,13 @@
 /agent-testing/run-from-ci
 /agent-testing/run-parameters
 /agent-testing/run-plans
+/agent-testing/scenario-connector
 /agent-testing/scenarios
 /agent-testing/scenarios-in-code
 /agent-testing/setup-and-teardown-hooks
 /agent-testing/simulated-users
 /agent-testing/targets
+/agent-testing/test-data
 /agent-testing/test-from-the-platform
 /agent-testing/test-suites
 /agent-testing/voice-agents
@@ -671,6 +673,7 @@
 /cookbooks/evaluating-multi-turn-conversations
 /cookbooks/finetuning-agents
 /cookbooks/finetuning-embedding-models
+/cookbooks/test-an-agent-against-its-own-data
 /cookbooks/tool-selection
 /cookbooks/vector-vs-hybrid-search
 /datasets

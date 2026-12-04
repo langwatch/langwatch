@@ -591,7 +591,7 @@ Permission `scenarios:create`. Declared at `src/transport/scenario-event.rest.ts
 Answers at `/api/scenario-events`, `/api/v1/scenario-events`; also, undocumented, `/api/scenario-events/2026-08-07`, `/api/v1/scenario-events/2026-08-07`, `/api/scenario-events/latest`, `/api/v1/scenario-events/latest`.
 
 ```typescript
-type Body = z.infer<typeof scenarioEventSchema>; // ../contract/src/schemas/event-schemas.ts:510
+type Body = z.infer<typeof scenarioEventSchema>; // ../contract/src/schemas/event-schemas.ts:528
 // Response: inline, src/transport/scenario-event.rest.ts:29
 interface Response {
   success: boolean;
@@ -1387,13 +1387,7 @@ type Output = {
 
 // scenarios.getRunTargets
 type Input = z.infer<typeof windowSchema>; // ../contract/src/scenario.trpc.ts:197
-// Output: inline, ../contract/src/scenario.trpc.ts:456
-type Output = {
-  key: string;
-  referenceId: string | null;
-  parameters: Record<string, string | number | boolean> | null;
-  name: string;
-}[];
+// Output: runTargetSchema.array() (inline, ../contract/src/scenario.trpc.ts:456)
 
 // scenarios.getResultsOverview
 // Input: inline, ../contract/src/scenario.trpc.ts:467
