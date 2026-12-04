@@ -6,13 +6,13 @@ The server half of [organization](../README.md). Organisations and who is in the
 
 ## Installation
 
-`defineProcessModule("organization").withRepositories(organizationRepositories).withChannels(organizationChannels).withApi(OrganizationModule).withTransports(organizationTrpcTransport, inviteTrpcTransport, teamTrpcTransport, groupTrpcTransport, licenseEnforcementTrpcTransport, personalWorkspaceFeaturesTrpcTransport, seatRequestTrpcTransport, seatPeakTrpcTransport, organizationManagementRest, organizationsProvisioningRest, groupsRest, teamsRest).provideMiddlewareContext(…).withEventing(seatLimitEventing).withEventing(seatPeakEventing).withEventing(organizationLifecycleEventing).withEventing(organizationAuditEventing).withEventing(privateDataplaneRecorderEventing).withEventing(seatHoldCheckEventing).withMigrations(…)`, `src/organization.module.ts:34`.
+`defineProcessModule("organization").withRepositories(organizationRepositories).withChannels(organizationChannels).withApi(OrganizationModule).withTransports(organizationTrpcTransport, inviteTrpcTransport, teamTrpcTransport, groupTrpcTransport, licenseEnforcementTrpcTransport, personalWorkspaceFeaturesTrpcTransport, seatRequestTrpcTransport, seatPeakTrpcTransport, bannedEmailDomainsTrpcTransport, organizationManagementRest, organizationsProvisioningRest, groupsRest, teamsRest).provideMiddlewareContext(…).withEventing(seatLimitEventing).withEventing(seatPeakEventing).withEventing(organizationLifecycleEventing).withEventing(organizationAuditEventing).withEventing(privateDataplaneRecorderEventing).withEventing(seatHoldCheckEventing).withMigrations(…)`, `src/organization.module.ts:35`.
 
 Installed by api, worker, tasks, from each app's generated module list (`pnpm generate:modules`).
 
 ## Module API (`OrganizationApi`)
 
-Peers call these through the token, declared at `../contract/src/organization.api.ts:287`; nothing else in this package is public.
+Peers call these through the token, declared at `../contract/src/organization.api.ts:292`; nothing else in this package is public.
 
 #### `createAndAssign`
 
@@ -22,7 +22,7 @@ createAndAssign(input: Readonly<{ orgName?: string; phoneNumber?: string; signUp
 
 #### `checkSignUp`
 
-Whether this address may create a new account on the installation (`SIGN_UP_MODE`, `SIGN_UP_ALLOWED_DOMAINS`). The default settings answer without a read; `hasAnyAccount` (the caller's read) lets the first account bootstrap an invite-only one.
+Whether this address may create a new account on the installation (`SIGN_UP_MODE`, `SIGN_UP_ALLOWED_DOMAINS`, the banned domains). One indexed read at least; `hasAnyAccount` (the caller's read) lets the first account bootstrap an invite-only one.
 
 ```typescript
 checkSignUp(input: Readonly<{ email: string; hasAnyAccount: boolean }>): Promise<SignUpVerdict>;
@@ -1078,6 +1078,38 @@ The most full and Lite Member seats held at once in each month, beside the plan'
 getSeatPeak(input: Readonly<{ organizationId: string }>): Promise<OrganizationSeatPeak>;
 ```
 
+#### `findBannedEmailDomains`
+
+Every email domain a platform operator banned from signing up, newest first (ADR-218).
+
+```typescript
+findBannedEmailDomains(): Promise<BannedEmailDomain[]>;
+```
+
+#### `findListedBannedEmailDomains`
+
+Which of these stored domain names are banned now: one indexed read, no operator lookup.
+
+```typescript
+findListedBannedEmailDomains(input: Readonly<{ domains: readonly string[] }>): Promise<string[]>;
+```
+
+#### `banEmailDomains`
+
+Bans 1 to 25 domains from signing up; each bans its subdomains too. By default all or none; `onListed: "skip"` leaves a listed domain as it is and answers only the rows it wrote.
+
+```typescript
+banEmailDomains(input: Readonly<{ domains: readonly string[]; reason: string | null; by: BanEmailDomainsActor; onListed?: BannedEmailDomainOnListed; }>): Promise<BannedEmailDomain[]>;
+```
+
+#### `unbanEmailDomain`
+
+Lets a banned domain sign up again; never reached by an agent (ADR-218, decision 6).
+
+```typescript
+unbanEmailDomain(input: Readonly<{ domain: string }>): Promise<void>;
+```
+
 #### `checkLimit`
 
 Whether one more of a limited resource fits the organization's plan, for this caller.
@@ -1912,6 +1944,63 @@ interface Response {
 ```
 
 ## tRPC transport
+
+### `bannedEmailDomains`
+
+Contract `../contract/src/banned-email-domains.ts:155`, router `src/transport/banned-email-domains.trpc.ts:17`.
+
+| Procedure                  | Kind     | Gate                             | Input                         | Output |
+| -------------------------- | -------- | -------------------------------- | ----------------------------- | ------ |
+| `bannedEmailDomains.find`  | query    | Platform permission `ops:view`   | inline                        | inline |
+| `bannedEmailDomains.ban`   | mutation | Platform permission `ops:manage` | `banEmailDomainInputSchema`   | inline |
+| `bannedEmailDomains.unban` | mutation | Platform permission `ops:manage` | `unbanEmailDomainInputSchema` | inline |
+
+```typescript
+// bannedEmailDomains.find
+// Input: inline, ../contract/src/banned-email-domains.ts:157
+type Input = unknown;
+// Output: inline, ../contract/src/banned-email-domains.ts:158
+type Output = {
+  domain: string;
+  reason: string | null;
+  bannedBy: {
+    userId: string;
+    email: string | null;
+  };
+  via: "ops" | "agent";
+  staffAccessRequestId: string | null;
+  createdAt: number;
+}[];
+
+// bannedEmailDomains.ban
+// Input: banEmailDomainInputSchema, ../contract/src/banned-email-domains.ts:137
+interface Input {
+  domain: string;
+  reason?: string;
+}
+// Output: inline, ../contract/src/banned-email-domains.ts:161
+type Output = {
+  domain: string;
+  reason: string | null;
+  bannedBy: {
+    userId: string;
+    email: string | null;
+  };
+  via: "ops" | "agent";
+  staffAccessRequestId: string | null;
+  createdAt: number;
+}[];
+
+// bannedEmailDomains.unban
+// Input: unbanEmailDomainInputSchema, ../contract/src/banned-email-domains.ts:144
+interface Input {
+  domain: string;
+}
+// Output: inline, ../contract/src/banned-email-domains.ts:164
+interface Output {
+  ok: true;
+}
+```
 
 ### `group`
 
@@ -2804,7 +2893,7 @@ Declared at `src/eventing/seat-peak.pipeline.ts:66`. Events: `seatChangedEventSc
 
 | Kind   | Leaf                          | Environment variable        | Declared at                                 |
 | ------ | ----------------------------- | --------------------------- | ------------------------------------------- |
-| secret | `internalSlackSignupsWebhook` | `SLACK_CHANNEL_SIGNUPS`     | `src/app/organization.app.ts:364`           |
+| secret | `internalSlackSignupsWebhook` | `SLACK_CHANNEL_SIGNUPS`     | `src/app/organization.app.ts:371`           |
 | config | `signUp.mode`                 | `SIGN_UP_MODE`              | `../contract/src/organization.config.ts:21` |
 | config | `signUp.allowedDomains`       | `SIGN_UP_ALLOWED_DOMAINS`   | `../contract/src/organization.config.ts:22` |
 | config | `signUp.adminEmails`          | `ADMIN_EMAILS`              | `../contract/src/organization.config.ts:23` |

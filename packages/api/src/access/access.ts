@@ -1315,10 +1315,13 @@ function denied({
     return denials.developerSeatRestricted(permission.split(":")[0] ?? "unknown");
   }
 
+  const denialReason = denialReasonOf(decision);
   return new PermissionDeniedError({
     permission,
     scope: { type: scope.tier, id: scope.id },
-    denialReason: denialReasonOf(decision),
+    denialReason,
+    // A member learns their own role; a non-member learns nothing new about the scope.
+    role: denialReason === "no-membership" ? null : decision.organizationRole,
   });
 }
 

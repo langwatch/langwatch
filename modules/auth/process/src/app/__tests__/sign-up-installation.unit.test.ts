@@ -59,6 +59,7 @@ async function bootAuth({
           microsoft: undefined,
         },
         cliRefreshTokenTtlSeconds: undefined,
+        turnstileSiteKey: undefined,
         isSaas: false,
         signInProviders: NO_SIGN_IN_PROVIDERS,
         signUpMode: "open",

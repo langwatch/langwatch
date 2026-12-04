@@ -5,7 +5,9 @@
 import { Command, Option } from "commander";
 
 import {
+  setRequestedOrganization,
   setRequestedProject,
+  setRunsInOrganization,
   setRunsOutsideProject,
   setUsesOpsSession,
 } from "../internal/credentialContext";
@@ -34,13 +36,16 @@ import {
   type RawOutputFlags,
 } from "./utils/output";
 import {
+  applyOrganizationOption,
   applyProjectOption,
   COMMANDS_ACROSS_PROJECTS,
   COMMANDS_WITHOUT_PROJECT,
   commandPath,
+  organizationSelectorOf,
   PROJECT_FLAG_HELP,
   projectSelectorOf,
   QUERY_PROJECT_FLAG_HELP,
+  runsInOrganizationPath,
 } from "./utils/projectOption";
 import {
   DEFAULT_LOOKBACK,
@@ -350,6 +355,8 @@ export function buildProgram({ bin }: { bin?: string } = {}): Command {
     setRequestedProject(projectSelectorOf(actionCommand));
     const path = commandPath(actionCommand);
     setRunsOutsideProject(path in COMMANDS_WITHOUT_PROJECT || path in COMMANDS_ACROSS_PROJECTS);
+    setRequestedOrganization(organizationSelectorOf(actionCommand));
+    setRunsInOrganization(runsInOrganizationPath(path));
     setUsesOpsSession(commandUsesOpsSession(actionCommand));
     const endpointFlag: unknown = actionCommand.opts().endpoint;
     trustLocalDevCa({
@@ -363,6 +370,7 @@ export function buildProgram({ bin }: { bin?: string } = {}): Command {
   registerConfigCommands(program);
   registerOpenCommands(program);
   registerWhoamiCommands(program);
+  registerSwitchCommands(program);
   registerClaudeCommands(program);
   registerCodexCommands(program);
   registerCopilotCommands(program);
@@ -449,6 +457,7 @@ export function buildProgram({ bin }: { bin?: string } = {}): Command {
   // with no way to name a project. The two exemption lists live with the
   // helper (utils/projectOption.ts).
   applyProjectOption(program);
+  applyOrganizationOption(program);
 
   // `--ops-session` on every command outside `ops`: the ops session acts on a customer
   // organization, so a normal command uses it only when asked (ADR-202).
@@ -591,6 +600,28 @@ function registerWhoamiCommands(program: Command): void {
       try {
         const { whoamiCommand } = await import("./commands/whoami.js");
         return await whoamiCommand();
+      } catch (error) {
+        const { reportCommandError } = await import("./utils/errorOutput.js");
+        reportCommandError({ error });
+        process.exit(1);
+      }
+    },
+  );
+}
+
+function registerSwitchCommands(program: Command): void {
+  emitsResult(
+    program
+      .command("switch [project]")
+      .description(
+        "Set the default project (org/project, or a slug unique across your login) or organization for the commands your login runs. With no argument, pick from what the login reaches.",
+      )
+      .option("--org <slugOrId>", "Set the default organization instead of a project")
+      .option("--clear", "Remove the default"),
+    async (project: string | undefined, options: { org?: string; clear?: boolean }) => {
+      try {
+        const { switchCommand } = await import("./commands/switch.js");
+        return await switchCommand({ project, org: options.org, clear: options.clear === true });
       } catch (error) {
         const { reportCommandError } = await import("./utils/errorOutput.js");
         reportCommandError({ error });
@@ -6516,6 +6547,44 @@ function registerOpsCommands(program: Command): void {
       const { opsSuspendCommand } = await import("./commands/ops/suspend.js");
       return (userIds: string[], options: { reason?: string }) =>
         opsSuspendCommand({ userIds, reason: options.reason });
+    }),
+  );
+
+  emitsResult(
+    opsCmd
+      .command("ban-domain <domains...>")
+      .description(
+        "Ban up to 25 sign-up email domains, and their subdomains, after your passkey approval; asks one approval naming them",
+      )
+      .option("--reason <text>", "Why; shown to the approver and recorded with each ban")
+      .option("-f, --format <format>", "Output format: table (default) or json", "table"),
+    run(async () => {
+      const { opsBanDomainCommand } = await import("./commands/ops/ban-domain.js");
+      return (domains: string[], options: { reason?: string }) =>
+        opsBanDomainCommand({ domains, reason: options.reason });
+    }),
+  );
+
+  emitsResult(
+    opsCmd
+      .command("banned-domains")
+      .description(
+        "List the banned sign-up email domains (needs a session approved for signup.banned_domains)",
+      )
+      .option("-f, --format <format>", "Output format: table (default) or json", "table"),
+    run(async () => {
+      const { opsBannedDomainsCommand } = await import("./commands/ops/ban-domain.js");
+      return () => opsBannedDomainsCommand();
+    }),
+  );
+
+  emitsResult(
+    opsCmd
+      .command("unban-domain <domain>")
+      .description("Not available to agents: a person unbans from the Ops screen"),
+    run(async () => {
+      const { opsUnbanDomainCommand } = await import("./commands/ops/ban-domain.js");
+      return () => opsUnbanDomainCommand();
     }),
   );
 }

@@ -2964,17 +2964,7 @@ Contract `../contract/src/features/personal/personal-sessions.trpc.ts:12`, route
 interface Input {
   organizationId: string;
 }
-// Output: inline, ../contract/src/features/personal/personal-sessions.trpc.ts:15
-type Output = {
-  sessionStartedAtMs: number;
-  deviceLabel: string;
-  hostname: string | null;
-  uname: string | null;
-  platform: string | null;
-  cliApiKeyId: string | null;
-  lastSeenMs: number;
-  expiresAtMs: number;
-}[];
+// Output: cliSessionCardSchema.array() (inline, ../contract/src/features/personal/personal-sessions.trpc.ts:15)
 
 // personalSessions.revoke
 // Input: inline, ../contract/src/features/personal/personal-sessions.trpc.ts:19
@@ -2982,7 +2972,7 @@ interface Input {
   organizationId: string;
   sessionStartedAtMs: number;
 }
-// Output: cliSessionRevocationSchema, ../contract/src/features/cli/cli-sessions.ts:72
+// Output: cliSessionRevocationSchema, ../contract/src/features/cli/cli-sessions.ts:81
 interface Output {
   ok: boolean;
   revokedTokens: number;
@@ -2991,7 +2981,7 @@ interface Output {
 
 // personalSessions.revokeAll
 type Input = z.infer<typeof organizationScope>; // ../contract/src/features/personal/personal-sessions.trpc.ts:9
-type Output = z.infer<typeof cliSessionRevocationSchema>; // ../contract/src/features/cli/cli-sessions.ts:72
+type Output = z.infer<typeof cliSessionRevocationSchema>; // ../contract/src/features/cli/cli-sessions.ts:81
 
 // personalSessions.listWebSessions
 // Input: inline, ../contract/src/features/personal/personal-sessions.trpc.ts:28

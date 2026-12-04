@@ -154,10 +154,11 @@ const budgetMetaWord = (
   return Object.hasOwn(words, value) ? words[value] : undefined;
 };
 
-/** The request field that sets each list name, which the supplied-parameter copy points at. */
+/** The request field that sets each reserved name, which the supplied-parameter copy points at. */
 const LIST_REQUEST_FIELDS: Readonly<Record<string, string>> = {
   dashboard_context_sources: "sources",
   dashboard_context_projects: "projects",
+  dashboard_context_timezone: "timeZone",
 };
 
 /**
@@ -631,6 +632,11 @@ const presentations = {
     title: "Queries are queued up right now",
     describe: () => "Too many queries were running at once. Try again in a few seconds.",
   },
+  lwql_source_unavailable: {
+    title: "A table could not be reached",
+    describe: () =>
+      "A table this query reads could not be reached. Try again in a few seconds, or contact support if it keeps failing.",
+  },
   lwql_member_grant_closed: {
     title: "A member project is shared up to a date",
     describe: (error) => {
@@ -721,13 +727,23 @@ const presentations = {
       const lists = names.filter(
         (name) => name === "dashboard_context_sources" || name === "dashboard_context_projects",
       );
-      const listRule = `Declare ${listLabels(lists)} as Array(String), for example {dashboard_context_sources:Array(String)}`;
-      const windowRule =
-        "Declare period_start and period_end as DateTime, for example {period_start:DateTime}";
-      if (lists.length === 0) return `${windowRule}, and run the query again.`;
-      if (lists.length === names.length) return `${listRule}, and run the query again.`;
+      const zone = names.includes("dashboard_context_timezone");
+      const zoneCount = zone ? 1 : 0;
+      const declaresWindow = names.length === 0 || lists.length + zoneCount < names.length;
+      const rules = [
+        ...(lists.length > 0
+          ? [
+              `Declare ${listLabels(lists)} as Array(String), for example {dashboard_context_sources:Array(String)}`,
+            ]
+          : []),
+        ...(zone ? ["Declare the time zone as String: {dashboard_context_timezone:String}"] : []),
+        ...(declaresWindow
+          ? ["Declare period_start and period_end as DateTime, for example {period_start:DateTime}"]
+          : []),
+      ];
+      if (rules.length === 1) return `${rules[0]}, and run the query again.`;
 
-      return `${listRule}. ${windowRule}. Then run the query again.`;
+      return `${rules.join(". ")}. Then run the query again.`;
     },
   },
   lwql_result_too_large: {
@@ -910,6 +926,10 @@ const presentations = {
   cli_session_record_not_found: {
     title: "This sign-in session has ended",
     describe: () => "Run langwatch login again to sign the command line back in.",
+  },
+  cli_session_revoke_incomplete: {
+    title: "This device is still signed in to some organizations",
+    describe: () => "We could not sign it out everywhere. Try again.",
   },
   clickhouse_unavailable: {
     // Every surface that reads the analytics store raises this code: a trace
@@ -2690,6 +2710,33 @@ const presentations = {
     title: "No account has this id",
     describe: () => "Check the user id and try again.",
   },
+  banned_email_domain_invalid: {
+    title: "That is not a valid domain name",
+    describe: () => "Enter a domain such as spam-domain.example, without an address or a path.",
+  },
+  banned_email_domain_mail_provider: {
+    title: "That is a consumer mail provider",
+    describe: () =>
+      "Banning it would refuse everyone who signs up with an address there. Ban only domains used for throwaway sign-ups.",
+  },
+  banned_email_domain_bare_suffix: {
+    title: "That is a bare or public suffix",
+    describe: () =>
+      "Banning a top-level domain such as com, or a public suffix such as co.uk, would refuse everyone registered under it. Enter a domain such as spam-domain.example.",
+  },
+  banned_email_domain_duplicate: {
+    title: "That domain is already banned",
+    describe: () => "It is in the list already, with every subdomain.",
+  },
+  banned_email_domain_not_found: {
+    title: "That domain is not banned",
+    describe: () => "Someone may have unbanned it already. Reload the list.",
+  },
+  staff_ban_domain_mismatch: {
+    title: "This approval bans other domains",
+    describe: () =>
+      "An approval to ban sign-up domains names exactly the domains it covers, and this call names others.",
+  },
   staff_suspend_subject_mismatch: {
     title: "This approval suspends someone else",
     describe: () =>
@@ -2887,6 +2934,14 @@ const presentations = {
     describe: () =>
       "Ask an administrator to invite your email address, then use the link in the invitation to create your account.",
   },
+  auth_sign_up_challenge_failed: {
+    title: "We could not confirm you are a person",
+    describe: () => "Complete the check on this page, then try again.",
+  },
+  auth_sign_up_challenge_unavailable: {
+    title: "Sign-up checking is briefly unavailable",
+    describe: () => "No link was sent. Try again shortly.",
+  },
   auth_sign_up_disposable_email: {
     title: "Please use a permanent email address",
     describe: () =>
@@ -2900,6 +2955,12 @@ const presentations = {
   organization_slug_taken: {
     title: "That organization slug is already in use",
     describe: () => "Pick a different slug, or leave it out to generate one from the name.",
+  },
+  organization_suspended: {
+    // Nobody in the organization is in standing (ADR-210), so no new credential may be made in it.
+    title: "This organization can't create new keys",
+    describe: () =>
+      "None of its members is active. An administrator needs to bring a member back before new API keys, virtual keys or model providers can be created.",
   },
   scim_sync_not_found: {
     title: "Directory sync not found",
@@ -4667,20 +4728,15 @@ const presentations = {
     describe: () =>
       "Every project keeps data for the platform default until the organization upgrades.",
   },
-  data_retention_length_below_plan_minimum: {
-    // `meta.minimumDays` is the floor this plan sells, and it is the whole
-    // remediation: the reader raises the number and saves again.
-    title: "That retention length is too short",
+  data_retention_length_above_plan_maximum: {
+    // `meta.maximumDays` is the ceiling this plan sells; a shorter length saves.
+    title: "That retention length is too long for this plan",
     describe: (error) => {
-      const minimum = str(error, "minimumDays", "");
-      return minimum
-        ? `The shortest length on this plan is ${minimum} days. Pick that or longer.`
-        : "Pick a longer retention length, or one of the offered options.";
+      const maximum = num(error, "maximumDays", 0);
+      return maximum > 0
+        ? `The longest length on this plan is ${maximum} days. Pick that or shorter, or contact us about Enterprise.`
+        : "Pick a shorter retention length, or contact us about Enterprise.";
     },
-  },
-  data_retention_length_not_on_plan: {
-    title: "That retention length isn't on this plan",
-    describe: () => "Choose one of the offered lengths, or contact us to unlock more.",
   },
   data_retention_scope_write_forbidden: {
     // `meta.requiredPermission` is the exact permission the tier asks for, so

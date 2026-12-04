@@ -118,6 +118,8 @@
   "nx": {
     "sync": {
       "ignoredDependencies": [
+        "@langwatch/api-key-process",
+        "@langwatch/authz-process",
         "@langwatch/data-privacy-contract",
         "@langwatch/enterprise-billing-contract",
         "@langwatch/enterprise-licensing-contract",

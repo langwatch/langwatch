@@ -23,7 +23,9 @@ import {
 import { createLogger } from "@langwatch/observability";
 
 import { toCanonicalCustomModelList } from "../rules/custom-model-list.rules.ts";
+import { modelProviderRequesterOf } from "../rules/model-provider-lineage.rules.ts";
 import { namesProviderAddress } from "../rules/provider-address.rules.ts";
+import { modelDefaultsRestCredential } from "./model-defaults.rest.ts";
 
 const logger = createLogger("langwatch:api:model-providers");
 
@@ -61,7 +63,8 @@ export const modelProviderRest = defineRestRouter(ModelProviderApi)
     responses: { ...baseResponses, ...conflictResponses },
   })
   .withAudit("management.model-provider.update")
-  .handle(async ({ app, input, scope }) => {
+  .withMiddlewareContext(modelDefaultsRestCredential)
+  .handle(async ({ app, input, scope }, credential) => {
     const { provider, ...data } = input;
 
     logger.info({ projectId: scope.id, provider }, "Upserting model provider");
@@ -78,6 +81,7 @@ export const modelProviderRest = defineRestRouter(ModelProviderApi)
       customEmbeddingsModels: toCanonicalCustomModelList(data.customEmbeddingsModels, "embedding"),
       extraHeaders: data.extraHeaders,
       defaultModel: deriveQualifiedDefaultModel({ provider, model: data.defaultModel }),
+      requestedBy: modelProviderRequesterOf({ credential }),
     });
 
     const providers = await app.getForProject({ projectId: scope.id });

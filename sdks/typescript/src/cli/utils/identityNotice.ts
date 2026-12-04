@@ -112,6 +112,35 @@ async function fetchProjectName(
   }
 }
 
+/**
+ * The name of the project a project key belongs to, from the cache or one bounded lookup;
+ * undefined when neither answers. Never throws.
+ */
+export async function apiKeyProjectName({
+  apiKey,
+  endpoint,
+  fetchImpl = langwatchFetch,
+}: {
+  apiKey: string;
+  endpoint: string;
+  fetchImpl?: typeof fetch;
+}): Promise<string | undefined> {
+  try {
+    const state = loadState();
+    const nameKey = hashCredential(apiKey);
+    const cached = state.projectNames?.[nameKey];
+    if (cached) return cached;
+    const name = await fetchProjectName(apiKey, endpoint, fetchImpl);
+    if (name) {
+      state.projectNames = { ...state.projectNames, [nameKey]: name };
+      saveState(state);
+    }
+    return name;
+  } catch {
+    return undefined;
+  }
+}
+
 function renderLine(mode: NoticeMode, projectName: string | undefined): string {
   if (mode === "device") {
     return "Using your personal project (device login). Read another project: langwatch login --project";

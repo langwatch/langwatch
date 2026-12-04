@@ -107,7 +107,9 @@ export class MemoryGatewayVirtualKeyRepository extends GatewayVirtualKeyReposito
       (key) =>
         input.organizationIds.includes(key.organizationId) &&
         key.revokedAt === null &&
-        (key.createdById === input.userId || key.principalUserId === input.userId),
+        (key.createdById === input.userId ||
+          key.principalUserId === input.userId ||
+          key.lineageUserId === input.userId),
     );
   }
 
@@ -182,6 +184,8 @@ export class MemoryGatewayVirtualKeyRepository extends GatewayVirtualKeyReposito
       hashedSecret: input.hashedSecret,
       displayPrefix: input.displayPrefix,
       principalUserId: input.principalUserId ?? null,
+      lineageUserId: input.lineageUserId ?? null,
+      lineageApiKeyId: input.lineageApiKeyId ?? null,
       traceProjectId: input.traceProjectId ?? null,
       config: structuredClone(input.config),
       revision: 1n,

@@ -20,6 +20,7 @@ export type DeviceCodeLookupState =
       credentialType: CliCredentialType;
       management: boolean;
       client: CliDeviceClient | null;
+      multiOrganization: boolean;
     }
   | { kind: "error"; message: string }
   | { kind: "expired"; client: CliDeviceClient | null };
@@ -50,6 +51,7 @@ function lookupStateFrom({
         credentialType: result.credentialType,
         management: result.management,
         client: result.client,
+        multiOrganization: result.multiOrganization,
       };
   }
 }

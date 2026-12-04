@@ -77,6 +77,7 @@ export function session(overrides: Partial<StaffAccessSessionView> = {}) {
     counterpartOrganizationId: null,
     counterpartOrganizationName: null,
     subjects: [],
+    bannedDomains: [],
     reason: "check why the ACME evaluator fails",
     machine: "olivia-mbp",
     requestIp: "203.0.113.7",

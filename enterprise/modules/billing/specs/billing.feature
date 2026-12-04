@@ -186,7 +186,7 @@ Feature: Enterprise billing compatibility
     Then each tier records the event with its name, customer, value, identifier and timestamp
     And each tier answers each meter with its event name and status, a page at a time
     And each tier answers that customer's summarised values for the window and none for another customer
-    And each tier refuses a second event with the same identifier with resource_already_exists
+    And each tier answers a second event with the same identifier as already recorded, keeping one, as Stripe refuses it by message with no code
     And each tier passes a refused meter event through as the provider's own error
 
   # Round 37 D3 (Alex, 2026-10-08): billing records the audit fact; audit-log writes the row.

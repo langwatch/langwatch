@@ -74,6 +74,7 @@ async function installed({ addressConfirmed }: { addressConfirmed: boolean }) {
       billing: createApiFixture<BillingApi>({}, "BillingApi"),
       "audit-log": createApiFixture<AuditLogApi>({}, "AuditLogApi"),
       "data-privacy": createApiFixture<DataPrivacyApi>({}, "DataPrivacyApi"),
+      user: users,
     })
     .expose(() => {
       trpc = TrpcHost.create({

@@ -31,7 +31,9 @@ describe("insight tRPC gating marks", () => {
       const procedures = declared();
 
       expect(
-        ["configureBoardDailyRun"].filter((name) => procedures.get(name)?.spends !== true),
+        ["configureBoardDailyRun", "runBoardDailyRunNow"].filter(
+          (name) => procedures.get(name)?.spends !== true,
+        ),
       ).toEqual([]);
     });
   });

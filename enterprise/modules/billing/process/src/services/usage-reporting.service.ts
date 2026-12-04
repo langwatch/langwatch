@@ -118,7 +118,7 @@ export class StripeUsageReportingService implements UsageReportingService {
     identifier: string;
   }): Promise<MeterEventResult> {
     try {
-      await this.meters.createMeterEvent({
+      const outcome = await this.meters.createMeterEvent({
         eventName,
         customerId: stripeCustomerId,
         value: formatMeterValue(value),
@@ -128,21 +128,14 @@ export class StripeUsageReportingService implements UsageReportingService {
 
       logger.info(
         { organizationId, identifier, valueSent: value, reported: true },
-        "[billing] Meter event sent",
+        outcome === "recorded"
+          ? "[billing] Meter event sent"
+          : "[billing] Meter event already held by Stripe under its identifier; counted as sent",
       );
 
       return { identifier, reported: true, valueSent: value };
     } catch (error) {
       if (isStripeInvalidRequestError(error)) {
-        if (error.code === "resource_already_exists") {
-          logger.info(
-            { organizationId, identifier, valueSent: value, reported: true },
-            "[billing] Meter event already exists (duplicate identifier)",
-          );
-
-          return { identifier, reported: true, valueSent: value };
-        }
-
         logger.warn(
           {
             organizationId,

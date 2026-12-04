@@ -43,6 +43,12 @@
       "path": "./tsconfig.build.json"
     },
     {
+      "path": "../../authz/process/tsconfig.build.json"
+    },
+    {
+      "path": "../../api-key/process/tsconfig.build.json"
+    },
+    {
       "path": "../../../packages/test-harness/tsconfig.build.json"
     }
   ]

@@ -2,8 +2,9 @@ import type { Named } from "@langwatch/module";
 import { z } from "zod";
 
 /**
- * `ApiKeyApi.revokeForSuspension` (ADR-209): the suspended person, whose own keys die in every
- * organization, and the organizations only they belong to, whose every key dies too.
+ * `ApiKeyApi.revokeForSuspension` (ADR-209): the suspended person, whose own keys and the keys
+ * descending from them (ADR-210 lineage) die in every organisation, and the organisations only
+ * they belong to, whose every key dies too.
  */
 const revokeForSuspensionInputSchemaDefinition = z
   .object({
