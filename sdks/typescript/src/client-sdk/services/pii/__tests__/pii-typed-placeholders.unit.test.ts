@@ -181,12 +181,12 @@ describe("piiMiddleware with a typed placeholder", () => {
     const session = new PiiSession({ service: new PiiEndpointDouble().service, mapping: MAPPING });
     const middleware = piiMiddleware({ session });
 
-    const params = await middleware.transformParams({
+    const params: any = await middleware.transformParams({
       params: {
         prompt: [{ role: "user", content: [{ type: "text", text: "Ship to [ADDRESS_1]" }] }],
       },
     });
-    const result = await middleware.wrapGenerate({
+    const result: any = await middleware.wrapGenerate({
       doGenerate: async () => ({
         content: [
           {

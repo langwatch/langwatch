@@ -180,7 +180,7 @@ describe("JSON tool arguments with personal data in keys and numbers", () => {
   it("redacts AI SDK tool call inputs token by token, keeping them objects", async () => {
     const { session } = newSession();
     const middleware = piiMiddleware({ session });
-    const params = await middleware.transformParams({
+    const params: any = await middleware.transformParams({
       params: {
         prompt: [
           {
@@ -347,7 +347,7 @@ describe("piiMiddleware", () => {
     const { session } = newSession();
     const middleware = piiMiddleware({ session });
     const original = prompt();
-    const params = await middleware.transformParams({ params: { prompt: original } });
+    const params: any = await middleware.transformParams({ params: { prompt: original } });
 
     expect(JSON.stringify(params.prompt)).not.toMatch(/Alice Smith|alice@acme\.com/);
     expect(params.prompt[1].content[0].text).toBe("Welcome [NAME_1], [EMAIL_1]");
@@ -360,7 +360,7 @@ describe("piiMiddleware", () => {
     const { session } = newSession();
     await session.redactTexts(["Alice Smith alice@acme.com"]);
     const middleware = piiMiddleware({ session });
-    const result = await middleware.wrapGenerate({
+    const result: any = await middleware.wrapGenerate({
       doGenerate: async () => ({
         content: [
           { type: "text", text: "Mailing [NAME_1]" },
