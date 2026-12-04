@@ -83,11 +83,16 @@ export interface UpgradeRunnerOptions {
   lease?: Partial<UpgradeLeaseTiming>;
   lockTimeoutMs?: number;
   retry?: { attempts: number; backoffMs: number };
+  /** The wait before a failed goose history read is read again; `READ_RETRY_WAIT_MS` unset. */
+  readRetryMs?: number;
   /** Publishes the read hint for each phase change and the finish (round 8, U2-LIVE). */
   hints?: UpgradeReadHintPublish;
   /** Masks what the ledger stores; `ledgerRedactor` with the store URLs, else pattern-only. */
   redact?: LedgerTextRedactor;
 }
+
+/** How long a failed goose history read waits before its one retry: a blip, not an outage. */
+const READ_RETRY_WAIT_MS = 1_000;
 
 type LedgerFacts = readonly Pick<UpgradeStep, "id" | "status">[];
 type TargetStatus = Extract<UpgradeStepStatus, "done" | "failed" | "pending">;
@@ -179,6 +184,10 @@ type TargetsBehind = {
   behind: Map<string, { open: Set<string>; why: string }>;
   /** Per target, the done steps goose holds there but the ledger has no row for. */
   unrecorded: Map<string, string[]>;
+  /** The behind targets an earlier run held. */
+  earlier: ReadonlySet<string>;
+  /** The targets read, so configured; empty for an applier that cannot read goose. */
+  configured: ReadonlySet<string>;
 };
 
 /** A behind target the catch-up returned nothing for: failed, so it is held or fails the run. */
@@ -206,7 +215,7 @@ function behindReason({
 
 /**
  * A schema apply that reported success but left open steps unapplied (a skipped engine, no
- * ClickHouse target, an unreadable goose history): the run fails rather than succeed behind.
+ * ClickHouse target, shared's goose history unreadable after it): the run fails, not behind.
  * Spec: packages/upgrade/specs/unfinished-steps.feature.
  */
 function unfinishedSchemaFailure({
@@ -1095,8 +1104,11 @@ export class UpgradeRunnerService {
   }): Promise<Map<string, TargetStatus[]>> {
     const statuses = new Map<string, TargetStatus[]>();
     for (const target of targets) {
-      // Goose succeeded up to this release, so the steps count done; the rows wait for a read.
-      const rows = unreadAfterApply({ report: target })
+      // Goose succeeded on a private route its 5 s read missed: done, the rows wait for a read.
+      // Shared unread stays pending, so the run fails rather than succeed behind.
+      const privateRoute = isPrivateTarget({ target: target.target });
+      const unread = privateRoute && unreadAfterApply({ report: target });
+      const rows = unread
         ? this.unreadAfterGoose({ report: target, open })
         : await this.writeTargetRows({ target, open });
       if (this.held.has(target.target)) continue;
@@ -1233,17 +1245,15 @@ export class UpgradeRunnerService {
    * on (T7-F1); a failing shared target fails the run. specs/upgrade/upgrade-command.feature.
    */
   private async catchUpTargets({ signal }: { signal: AbortSignal }): Promise<void> {
-    const { behind, unrecorded } = await this.targetsBehind({ signal });
+    const found = await this.targetsBehind({ signal });
     // An aborted read looks like a dead target; a run that lost its lease writes no rows.
     signal.throwIfAborted();
-    await this.recordHeldSteps({ unrecorded, signal });
-    const { applier } = this.options;
-    if (behind.size === 0 || !applier.catchUpClickHouse) return;
-    const targets = new Set(behind.keys());
-    const reports = await applier.catchUpClickHouse({ targets, signal });
+    await this.recordHeldSteps({ unrecorded: found.unrecorded, signal });
+    if (found.behind.size === 0) return;
+    const { catching, reports } = await this.catchUpReports({ found, signal });
     signal.throwIfAborted();
     const failing: SchemaTargetReport[] = [];
-    for (const [name, { open, why }] of behind) {
+    for (const [name, { open, why }] of catching) {
       signal.throwIfAborted();
       const report =
         reports.find(
@@ -1269,6 +1279,32 @@ export class UpgradeRunnerService {
     }
     const failure = schemaFailure({ reports: failing, unfinished: [] });
     if (failure) throw failure;
+  }
+
+  /**
+   * Goose alone on the targets behind. An applier without that catches up only the targets an
+   * earlier run held, with one `apply` of every step the image ships, as before tasks#1354.
+   */
+  private async catchUpReports({
+    found,
+    signal,
+  }: {
+    found: TargetsBehind;
+    signal: AbortSignal;
+  }): Promise<{ catching: TargetsBehind["behind"]; reports: readonly SchemaTargetReport[] }> {
+    const { applier } = this.options;
+    const { behind, earlier, configured } = found;
+    if (applier.catchUpClickHouse) {
+      const reports = await applier.catchUpClickHouse({ targets: new Set(behind.keys()), signal });
+      return { catching: behind, reports };
+    }
+    const catching = new Map([...behind].filter(([target]) => earlier.has(target)));
+    if (catching.size === 0) return { catching, reports: [] };
+    const lockTimeoutMs = this.options.lockTimeoutMs ?? DEFAULT_LOCK_TIMEOUT_MS;
+    const others = [...configured].filter((target) => !catching.has(target));
+    const skipTargets = new Set([...this.held.keys(), ...others]);
+    const reports = await applier.apply({ release: null, lockTimeoutMs, signal, skipTargets });
+    return { catching, reports };
   }
 
   /**
@@ -1316,8 +1352,8 @@ export class UpgradeRunnerService {
   }
 
   /**
-   * Each target's goose history, a failed read read once more before it counts: one blip must
-   * not start a catch-up on a current target.
+   * Each target's goose history, a failed read read once more, after a short wait, before it
+   * counts: one blip must not start a catch-up on a current target.
    */
   private async readTargets({
     signal,
@@ -1330,6 +1366,7 @@ export class UpgradeRunnerService {
     const first = (await applier.readClickHouseTargets?.(asked)) ?? [];
     const read = first.filter((state) => state.applied !== null);
     if (read.length === first.length) return first;
+    await sleep(this.options.readRetryMs ?? READ_RETRY_WAIT_MS, undefined, { signal });
     const skipTargets = new Set([...held, ...read.map((state) => state.target)]);
     const again = (await applier.readClickHouseTargets?.({ skipTargets, signal })) ?? [];
     return [...read, ...again];
@@ -1351,10 +1388,18 @@ export class UpgradeRunnerService {
     // A route removed from the config keeps its rows as they are: nothing is left to catch up.
     const reads = this.options.applier.readClickHouseTargets !== undefined;
     const configured = new Set(states.map((state) => state.target));
+    const appliedOn = new Map<string, ReadonlySet<string> | null>(
+      states.map((state) => [state.target, state.applied]),
+    );
+    const earlier = new Set<string>();
     for (const { stepId, target } of await this.ledger.findTargetsBehind()) {
       const known = !reads || configured.has(target);
-      if (known && this.heldEarlier({ stepId, target }))
+      // A step goose already holds is recorded from the read below, not run again.
+      const holds = appliedOn.get(target)?.has(stepId) === true;
+      if (known && !holds && this.heldEarlier({ stepId, target })) {
         add({ target, ids: [stepId], why: "an earlier run held it" });
+        earlier.add(target);
+      }
     }
     const done = (await this.ledger.findSteps())
       .filter((step) => isGoose(step.id) && step.status === "done" && this.shippedIds.has(step.id))
@@ -1367,7 +1412,7 @@ export class UpgradeRunnerService {
     for (const [target, { open }] of behind) for (const id of open) recorded.add(`${target} ${id}`);
     const gaps = gooseGaps({ states, done, recorded, held: this.held });
     for (const each of gaps.missing) add(each);
-    return { behind, unrecorded: gaps.unrecorded };
+    return { behind, unrecorded: gaps.unrecorded, earlier, configured };
   }
 
   /** A shipped step an earlier run left open on a private target this run does not hold. */

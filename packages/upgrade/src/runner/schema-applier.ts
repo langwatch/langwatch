@@ -58,8 +58,8 @@ export interface UpgradeSchemaApplier {
   }): Promise<readonly ClickHouseTargetState[]>;
   /**
    * Goose up on just the targets named: ClickHouse only, never cached and no Prisma, so a target
-   * behind the ledger really is caught up (tasks#1354). Absent: no target is caught up, held or
-   * behind, and the reads only record the steps goose already holds.
+   * behind the ledger really is caught up (tasks#1354). Absent: only the private targets an earlier
+   * run held catch up, through one `apply` of every step; the reads record what goose holds.
    */
   catchUpClickHouse?(args: {
     targets: ReadonlySet<string>;

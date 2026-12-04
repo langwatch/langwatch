@@ -270,7 +270,7 @@ Feature: The upgrade command
   Scenario: Rows a failed catch-up reset turn done once their targets read current
     Given a catch-up whose goose failed on "shared" and "private:org_1", resetting their rows
     When the upgrade runs again and both targets read current
-    Then the rows of "shared" are rewritten done and "private:org_1" is caught up
+    Then the rows of both targets are rewritten done from the reads, with no goose run
     And the run exits 0
 
   @integration
@@ -280,6 +280,27 @@ Feature: The upgrade command
     When the upgrade applies 3.21.0
     Then it exits 0, the route's rows are left alone and a warning says why
     And the next read of the route records its rows done
+
+  @integration
+  Scenario: A release whose goose read-back fails on shared fails the run
+    Given an installation on 3.20.1
+    And goose succeeds on "shared" for 3.21.0, but its history cannot be read back
+    When the upgrade applies 3.21.0
+    Then it ends schema_failed and the release's ClickHouse step is not done
+
+  @integration
+  Scenario: A route an earlier run held is caught up by an applier that can only apply
+    Given a route "private:org_1" an earlier run held
+    And an applier that neither reads goose's history nor catches up goose alone
+    When the upgrade runs again
+    Then one apply of every step catches up the route and its rows read done
+
+  @integration
+  Scenario: A held route that reads current again is recorded without running goose
+    Given a route "private:org_1" an earlier run held
+    And goose's history on the route now holds every step
+    When the upgrade runs again
+    Then no goose runs on the route and its rows are recorded done from the read
 
   @integration
   Scenario: A run that loses its lease during a release's apply writes no target rows

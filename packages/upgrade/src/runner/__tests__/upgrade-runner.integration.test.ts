@@ -232,6 +232,7 @@ function runnerFor({
     log: { info: () => {}, warn: () => {} },
     lease: { ttlMs: 60_000, heartbeatMs: 10_000, waitMs: 2_000, pollMs: 50 },
     retry: { attempts: 1, backoffMs: 1 },
+    readRetryMs: 1,
     ...overrides,
   });
 }
@@ -1320,7 +1321,8 @@ describe.skipIf(!DB_URL)("the upgrade runner over a private ClickHouse target", 
   });
 });
 
-describe.skipIf(!DB_URL)("the upgrade runner over a ClickHouse server behind its ledger", () => {
+/** What both suites over a ClickHouse server behind its ledger set up with. */
+function behindLedgerHelpers() {
   const upgradedOnShared = () =>
     run(runnerFor({ release: "3.21.0", applier: fakeApplier({ release: "3.21.0" }) }));
   const copyKeys = defineMigrationStep({
@@ -1338,6 +1340,11 @@ describe.skipIf(!DB_URL)("the upgrade runner over a ClickHouse server behind its
     };
     return { lines, log };
   };
+  return { upgradedOnShared, copyKeys, captured };
+}
+
+describe.skipIf(!DB_URL)("the upgrade runner over a ClickHouse server behind its ledger", () => {
+  const { upgradedOnShared, copyKeys, captured } = behindLedgerHelpers();
   const provisioning = ({ target, into }: { target: string; into: string[] }) => [
     { name: `langwatchql:${target}`, target, run: async () => void into.push(target) },
   ];
@@ -1689,10 +1696,14 @@ describe.skipIf(!DB_URL)("the upgrade runner over a ClickHouse server behind its
       expect(await removed()).toEqual(before);
     });
   });
+});
+
+describe.skipIf(!DB_URL)("the upgrade runner catching up after a failed or lost run", () => {
+  const { upgradedOnShared, copyKeys, captured } = behindLedgerHelpers();
 
   describe("when targets a failed catch-up reset read current again", () => {
     /** @scenario "Rows a failed catch-up reset turn done once their targets read current" */
-    it("rewrites the shared rows done, catches up the held route and exits 0", async () => {
+    it("rewrites every row done from the reads and exits 0", async () => {
       await upgradedOnShared();
       const targets = ["shared", "private:org_1"];
       const failing = fakeApplier({ release: "3.21.0", targets, failOn: targets });
@@ -1705,15 +1716,18 @@ describe.skipIf(!DB_URL)("the upgrade runner over a ClickHouse server behind its
       const { lines, log } = captured();
       const outcome = await run(runnerFor({ release: "3.21.0", applier, log }));
       expect(outcome).toMatchObject({ exitCode: 0, code: "done" });
-      expect(applier.catchUps).toEqual([["private:org_1"]]);
+      expect(applier.catchUps).toEqual([]);
       for (const id of ["clickhouse:00001", "clickhouse:00002"]) {
         expect(await rowsOf(id)).toEqual([
           { target: "private:org_1", status: "done", lastError: null },
           { target: "shared", status: "done", lastError: null },
         ]);
       }
-      expect(lines).toContain("recorded 2 steps goose already holds on ClickHouse target shared");
-      expect(lines).toContain("caught up ClickHouse target private:org_1: an earlier run held it");
+      for (const target of ["shared", "private:org_1"]) {
+        expect(lines).toContain(
+          `recorded 2 steps goose already holds on ClickHouse target ${target}`,
+        );
+      }
     });
   });
 
@@ -1835,6 +1849,68 @@ describe.skipIf(!DB_URL)("the upgrade runner over a ClickHouse server behind its
           lastError: null,
         });
       }
+    });
+  });
+
+  describe("when a release's goose succeeds on shared but its history cannot be read back", () => {
+    /** @scenario "A release whose goose read-back fails on shared fails the run" */
+    it("ends schema_failed and leaves the release's step undone", async () => {
+      await run(runnerFor({ release: "3.20.1", applier: fakeApplier({ release: "3.20.1" }) }));
+      const applier = fakeApplier({
+        release: "3.21.0",
+        holding: { shared: ["clickhouse:00001"] },
+        unreadableAfterApply: ["shared"],
+      });
+      const outcome = await run(runnerFor({ release: "3.21.0", applier, codeSteps: [copyKeys] }));
+      expect(outcome).toMatchObject({ code: "schema_failed", exitCode: 1 });
+      expect(await statusOf("clickhouse:00002")).not.toBe("done");
+    });
+  });
+
+  describe("when the applier can only apply", () => {
+    /** @scenario "A route an earlier run held is caught up by an applier that can only apply" */
+    it("catches up the held route with one apply of every step", async () => {
+      const targets = ["shared", "private:org_1"];
+      const first = fakeApplier({ release: "3.21.0", targets, failOn: ["private:org_1"] });
+      await run(runnerFor({ release: "3.21.0", applier: first }));
+      const fake = fakeApplier({ release: "3.21.0", targets, current: ["shared"] });
+      const applier: UpgradeSchemaApplier = { apply: (args) => fake.apply(args) };
+      const outcome = await run(runnerFor({ release: "3.21.0", applier }));
+      expect(outcome).toMatchObject({ exitCode: 0, code: "done" });
+      expect(fake.calls).toEqual([null]);
+      for (const id of ["clickhouse:00001", "clickhouse:00002"]) {
+        expect(await rowsOf(id)).toContainEqual({
+          target: "private:org_1",
+          status: "done",
+          lastError: null,
+        });
+      }
+    });
+  });
+
+  describe("when a route an earlier run held reads current again", () => {
+    /** @scenario "A held route that reads current again is recorded without running goose" */
+    it("runs no goose on it and records its rows done", async () => {
+      const targets = ["shared", "private:org_1"];
+      const first = fakeApplier({ release: "3.21.0", targets, failOn: ["private:org_1"] });
+      await run(runnerFor({ release: "3.21.0", applier: first }));
+      const applier = fakeApplier({ release: "3.21.0", targets, current: targets });
+      const { lines, log } = captured();
+      const outcome = await run(runnerFor({ release: "3.21.0", applier, log }));
+      expect(outcome).toMatchObject({ exitCode: 0, code: "done" });
+      expect(applier.catchUps).toEqual([]);
+      expect(applier.asked).toEqual([]);
+      for (const id of ["clickhouse:00001", "clickhouse:00002"]) {
+        expect(await rowsOf(id)).toContainEqual({
+          target: "private:org_1",
+          status: "done",
+          lastError: null,
+        });
+      }
+      expect(lines).toContain(
+        "recorded 2 steps goose already holds on ClickHouse target private:org_1",
+      );
+      expect(await ledger().findTargetsBehind()).toEqual([]);
     });
   });
 

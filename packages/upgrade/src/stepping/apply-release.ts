@@ -126,7 +126,10 @@ async function deployPrisma({
   });
 }
 
-/** Goose `up-to` one version on one target, with no Prisma: a lone ClickHouse catch-up. */
+/**
+ * Goose `up-to` one version on one ClickHouse target: `applyRelease` runs it per target after
+ * Prisma, and the e2e suite's applier runs it alone to catch a target up.
+ */
 export async function gooseUpToVersion({
   target,
   version,
