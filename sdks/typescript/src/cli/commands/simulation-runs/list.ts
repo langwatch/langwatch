@@ -10,6 +10,7 @@ import { resolveCredentials } from "../../utils/apiKey.ts";
 import { readFetchFailure } from "../../utils/formatFetchError.ts";
 import { formatRelativeTime } from "../../utils/formatting.ts";
 import type { CommandResult } from "../../utils/output.ts";
+import { parsePositiveIntOrNull } from "../../utils/positiveInt.ts";
 import { createSpinner } from "../../utils/spinner.ts";
 import { failSpinner } from "../../utils/spinnerError.ts";
 
@@ -82,9 +83,7 @@ async function fetchRunsPage({
   });
 
   if (!response.ok) {
-    // The status and the body go to the reader together, so a handled
-    // failure keeps its code — a 422 for `--limit 200` names
-    // validation_error and the ceiling, instead of degrading to network_error.
+    // Preserve the platform's error code and validation details.
     failSpinner({
       spinner,
       error: await readFetchFailure(response),
@@ -227,6 +226,14 @@ function printRunsTable({
 export const listSimulationRunsCommand = async (
   options: ListOptions,
 ): Promise<CommandResult | void> => {
+  if (options.limit !== void 0) {
+    const limit = parsePositiveIntOrNull(options.limit);
+    if (limit === null || limit > 100) {
+      console.error(chalk.red("Error: --limit must be between 1 and 100"));
+      process.exit(1);
+    }
+  }
+
   await resolveCredentials();
 
   const apiKey = scopedApiKey() ?? process.env.LANGWATCH_API_KEY ?? "";
