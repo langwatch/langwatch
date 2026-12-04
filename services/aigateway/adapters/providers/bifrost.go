@@ -213,7 +213,7 @@ func (r *BifrostRouter) Close() {
 func (r *BifrostRouter) validateCredentialEndpoints(ctx context.Context, cred domain.Credential) error {
 	err := validateCredentialEndpoints(ctx, cred, r.endpointPolicy)
 	if err == nil && cred.ProviderID == domain.ProviderVertex {
-		err = validateVertexServiceAccountKey(cred.Extra["auth_credentials"])
+		err = validateVertexCredential(cred)
 	}
 	if err != nil {
 		code := domain.ErrBadRequest
@@ -1561,11 +1561,12 @@ func credentialToBifrostKey(cred domain.Credential, provider bfschemas.ModelProv
 		k.BedrockKeyConfig = cfg
 
 	case bfschemas.Vertex:
+		fields := vertexKeyFieldsOf(cred)
 		k.VertexKeyConfig = &bfschemas.VertexKeyConfig{
-			ProjectID:       envVar(cred.Extra["project_id"]),
-			ProjectNumber:   envVar(cred.Extra["project_number"]),
-			Region:          envVar(cred.Extra["region"]),
-			AuthCredentials: envVar(cred.Extra["auth_credentials"]),
+			ProjectID:       envVar(fields.ProjectID),
+			ProjectNumber:   envVar(fields.ProjectNumber),
+			Region:          envVar(fields.Region),
+			AuthCredentials: envVar(fields.AuthCredentials),
 		}
 
 	case bfschemas.VLLM:

@@ -1832,7 +1832,8 @@ describe("ModelProviderService", () => {
       region: "europe-west4",
     });
   });
-  it("uses injected configuration when preparing a Vertex execution", async () => {
+  /** @scenario "A Vertex AI provider that stores no service account is refused" */
+  it("sends the invalid sentinel for a Vertex row that stores no service account", async () => {
     const providers = new Providers();
     providers.rows = [
       provider({
@@ -1856,7 +1857,7 @@ describe("ModelProviderService", () => {
       }),
     ).resolves.toEqual({
       model: "vertex_ai/gemini-2.5-pro",
-      vertex_credentials: "vertex-credential",
+      vertex_credentials: "invalid",
       vertex_project: "vertex-project",
       vertex_location: "europe-west4",
     });
