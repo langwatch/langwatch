@@ -60,7 +60,7 @@ async def main(message: cl.Message):
     )
 
     completion = client.chat.completions.create(
-        model="gpt-35-turbo-0613",
+        model=os.environ["AZURE_OPENAI_DEPLOYMENT"],
         messages=[
             {
                 "role": "system",
@@ -75,7 +75,7 @@ async def main(message: cl.Message):
     results = "\n".join([f"{docs['id']}: {docs['content']}" for docs in search_results])
 
     completion = client.chat.completions.create(
-        model="gpt-35-turbo-0613",
+        model=os.environ["AZURE_OPENAI_DEPLOYMENT"],
         messages=[
             {
                 "role": "system",

@@ -5,6 +5,7 @@ Feature: PostHog campaign conversion events
 
   Background:
     Given the browser stores first-touch attribution from "ref" and "utm_*" URL params and the referrer
+    And langwatch.ai adds its first-touch referrer as "lw_referrer" and its PostHog id as "lw_did" to app links
     And posthog-js identifies a browser person by the user id
     And trackServerEvent uses that same user id as the distinct id so both sides join
 
@@ -26,6 +27,14 @@ Feature: PostHog campaign conversion events
     When an identified user loads the app
     Then the "signed_in" event carries utm_source "newsletter" and utm_content "cta"
     And it carries none of the stored attribution
+
+  @unit
+  Scenario: Site links with only lw_* params keep the stored campaign on signed_in
+    Given first-touch attribution is stored with utm_source "linkedin" and utm_campaign "launch"
+    And the current URL has only lw_referrer and lw_did from langwatch.ai
+    When an identified user loads the app
+    Then the "signed_in" event carries the stored campaign
+    And it carries the referrer without its query and the website distinct id
 
   @unit
   Scenario: signed_in without any attribution carries no attribution properties
@@ -71,6 +80,18 @@ Feature: PostHog campaign conversion events
     Then an "organization_created" PostHog event is tracked for that user id
     And it carries the organization id, utm_source "newsletter" and utm_medium "email"
     And the person properties signup_utm_source and signup_utm_medium are set once
+
+  @unit
+  Scenario: A sign-up from langwatch.ai joins the visitor's website journey in PostHog
+    Given a user completes onboarding with the website PostHog id the site forwarded
+    When the organization is initialized
+    Then that website id is aliased to the user id in PostHog
+
+  @unit
+  Scenario: A sign-up without a website PostHog id sends no alias
+    Given a user completes onboarding with no website id, the cookieless placeholder or their own user id
+    When the organization is initialized
+    Then no alias is sent
 
   @unit
   Scenario: Organization creation without attribution tracks no attribution properties
