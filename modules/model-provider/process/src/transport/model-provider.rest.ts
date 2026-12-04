@@ -176,7 +176,7 @@ function isOrganizationRow({
 }
 
 function publishedOrganizationProvider(
-  provider: ModelProviderSummary,
+  provider: PublishableProvider,
 ): ApiResponseOrganizationModelProvider {
   return { ...publishedProvider(provider), id: provider.id, name: provider.name };
 }
@@ -209,7 +209,10 @@ function published(
 /**
  * A registry default carries no id or custom models; a stored row's empty custom list reads null.
  */
-function publishedProvider(provider: ModelProviderSummary): ApiResponseModelProvider {
+/** What the REST answer reads from a provider; a saved row carries no embeddings verdict. */
+type PublishableProvider = Omit<ModelProviderSummary, "embeddingsUnsupported">;
+
+function publishedProvider(provider: PublishableProvider): ApiResponseModelProvider {
   const shared = {
     provider: provider.provider,
     enabled: provider.enabled,
