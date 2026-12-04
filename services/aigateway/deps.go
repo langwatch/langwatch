@@ -171,10 +171,11 @@ func NewDeps(ctx context.Context, cfg Config) (context.Context, *Deps, error) {
 	}
 
 	router, err := providers.NewBifrostRouter(ctx, providers.BifrostOptions{
-		Logger:                        logger,
-		BlockLocalHTTPCalls:           cfg.BlockLocalHTTPCalls,
-		RequireHTTPSCustomerEndpoints: cfg.RequireHTTPSCustomerEndpoints,
-		AllowedEndpointHosts:          splitAllowedHosts(cfg.AllowedProxyHosts),
+		Logger:                         logger,
+		BlockLocalHTTPCalls:            cfg.BlockLocalHTTPCalls,
+		RequireHTTPSCustomerEndpoints:  cfg.RequireHTTPSCustomerEndpoints,
+		AllowedEndpointHosts:           splitAllowedHosts(cfg.AllowedProxyHosts),
+		AllowAmbientBedrockCredentials: cfg.AllowAmbientBedrockCredentials,
 		// The control plane owns codex OAuth sessions; the router calls back
 		// through it to refresh a 401'd access token once.
 		CodexRefresher:  cpClient,

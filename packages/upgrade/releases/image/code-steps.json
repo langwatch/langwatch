@@ -567,6 +567,14 @@
     "needsOldWritersGone": true
   },
   {
+    "id": "project:hash-legacy-api-keys",
+    "kind": "data",
+    "mode": "background",
+    "owner": "project",
+    "description": "Stores the SHA-256 digest of every live legacy project key, the value the key is looked up by, and clears digests of revoked keys.",
+    "needsOldWritersGone": true
+  },
+  {
     "id": "prompt:seed-tags-for-untagged-organizations",
     "kind": "tenant",
     "mode": "background",

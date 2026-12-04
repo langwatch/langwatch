@@ -149,8 +149,11 @@ jobs:
       GEMINI_API_KEY: ${{ secrets.MATRIX_GEMINI_API_KEY }}
       AZURE_OPENAI_ENDPOINT: ${{ secrets.MATRIX_AZURE_OPENAI_ENDPOINT }}
       AZURE_OPENAI_API_KEY: ${{ secrets.MATRIX_AZURE_OPENAI_API_KEY }}
-      # Bedrock credentials come from the AWS credentials steps below.
+      # Bedrock credentials come from the AWS credentials steps below. The seed
+      # stores the Bedrock provider with no key pair, which the app and the
+      # gateway accept only with this opt-in: this stack serves one organization.
       AWS_DEFAULT_REGION: eu-central-1
+      BEDROCK_UNSAFE_ALLOW_AMBIENT_CREDENTIALS: "true"
       VERTEX_PROJECT: langwatch
       VERTEX_LOCATION: us-central1
       # VERTEX_ACCESS_TOKEN is minted from the service-account secret below.
