@@ -18,7 +18,8 @@ Feature: A studio workflow's provider usage reaches the spend ledger even when t
   @unit
   Scenario: A ledger write that keeps failing ends dead in the outbox, not dropped
     Given a workflow node's usage whose every ledger write fails
-    When the worker's retries run out
+    When the worker's retries run out: 21 attempts, 5 seconds doubling to a 30 minute cap,
+      spanning 6 hours 12 minutes 35 seconds from the first retry to the last
     Then the outbox message for its request id is dead, with every figure it carried
     And it is visible to an operator to redrive
 
@@ -27,6 +28,13 @@ Feature: A studio workflow's provider usage reaches the spend ledger even when t
     Given a deployment whose gateway has no spend pipeline
     When a workflow node's usage is written
     Then nothing is handed to the worker
+
+  @unit
+  Scenario: Usage for a project with no team to bill is logged once, not retried
+    Given a project the gateway cannot attribute to a team, which no retry can change
+    When a workflow node's usage for it is written, by the run or by a handed-off retry
+    Then nothing more is handed to the worker and no retry is scheduled
+    And the usage is logged once as not written to the ledger, with every figure it carried
 
   @unit
   Scenario: Usage the hand-off cannot take either is logged with every figure

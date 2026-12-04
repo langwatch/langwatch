@@ -6,8 +6,8 @@
 > provider had already billed the call, so the ledger, the budgets and the provider bill disagree
 > until the usage is re-entered. Spec: `modules/workflow/specs/workflow-provider-spend.feature`.
 
-Since the retry pipeline shipped, a failed write is handed to the worker and retried for about
-an hour; one that still fails ends **dead** in the process-manager outbox (process
+Since the retry pipeline shipped, a write that throws is handed to the worker and retried for
+about six hours (21 attempts, 5 seconds doubling to a 30 minute cap); one that still fails ends **dead** in the process-manager outbox (process
 `workflowProviderSpend`), where Ops > Process managers shows it and an operator redrives it. Only
 two kinds of usage still need this runbook:
 
@@ -21,6 +21,10 @@ Every dropped entry is one error line from logger `langwatch:workflows:provider-
 message `workflow provider usage not written to the ledger`. The entry's figures are top-level
 fields on that line: `requestId`, `projectId`, `model`, `requestType`, `usage`, `durationMs`,
 `occurredAt` (and `modelProviderId` when the run named one). Either `status` or `error` says why.
+
+Re-enter only lines carrying `error` (the ledger threw). A line with `status: "unattributed"` is
+a project with no team to bill and one with `status: "unavailable"` a deployment with no spend
+pipeline: no retry changes either, and re-entering them only logs them again.
 
 LogQL (Grafana / Loki). Set the stream selector to the deployment's api and worker streams; the
 filters after it are what matter:

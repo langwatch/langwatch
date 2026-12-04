@@ -24,11 +24,12 @@ import { buildWorkflowProviderSpendPipeline } from "../workflow-provider-spend.p
 import {
   WORKFLOW_PROVIDER_SPEND_MAX_ATTEMPTS,
   WORKFLOW_PROVIDER_SPEND_PROCESS_NAME,
+  workflowProviderSpendRetryDelayMs,
 } from "../workflow-provider-spend.process.ts";
 
 const PROJECT_ID = "project-1";
 const REQUEST_ID = "workflow:trace-1:wf-1:llm_call:openai/gpt-5-mini";
-const T0 = Date.UTC(2026, 11, 3, 23, 9, 19);
+const T0 = Date.UTC(2026, 0, 15, 10, 0, 0);
 
 const metrics = {
   prompt_tokens: 1200,
@@ -153,10 +154,10 @@ function worker({
         });
       }
     },
-    /** Lets every retry come due, a quarter of an hour at a time. */
+    /** Lets every retry come due, just over the longest delay at a time. */
     async drain({ passes = 2 }: { passes?: number } = {}) {
       for (let pass = 0; pass < passes; pass++) {
-        clock += 16 * 60 * 1000;
+        clock += 31 * 60 * 1000;
         await outbox.runOnce({ now: clock, limit: 50 });
       }
     },
@@ -206,20 +207,57 @@ describe("given a workflow node's usage whose first ledger write fails", () => {
     const messages = await lane.messages();
     expect(messages.map((message) => message.status)).toEqual(["dispatched"]);
   });
+});
 
-  describe("when the project resolves to no team on the run's write", () => {
-    /** @scenario "A ledger write that fails once is retried and recorded exactly once" */
-    it("hands the usage to the worker too", async () => {
-      const lane = worker({ ledgerAnswers: ["unattributed", "recorded"] });
+describe("given a project the gateway cannot attribute to a team", () => {
+  /** @scenario "Usage for a project with no team to bill is logged once, not retried" */
+  it("hands nothing to the worker and logs the usage once with every figure", async () => {
+    const lane = worker({ ledgerAnswers: ["unattributed"] });
 
-      await lane.run();
+    expect(await lane.run()).toEqual(answer);
 
-      expect(lane.handedOff.map(({ entry }) => entry.requestId)).toEqual([REQUEST_ID]);
-    });
+    expect(lane.handedOff).toEqual([]);
+    expect(lane.ledger.recorded).toHaveLength(1);
+    const logged = lane.lines.filter(
+      (line) => line.msg === "workflow provider usage not written to the ledger",
+    );
+    expect(logged).toEqual([
+      expect.objectContaining({
+        requestId: REQUEST_ID,
+        projectId: PROJECT_ID,
+        status: "unattributed",
+        usage: expect.objectContaining({ input_tokens: 1000, output_tokens: 300 }),
+      }),
+    ]);
+  });
+
+  /** @scenario "Usage for a project with no team to bill is logged once, not retried" */
+  it("ends a handed-off write the gateway cannot attribute without retrying it", async () => {
+    const lane = worker({ ledgerAnswers: ["throw", "unattributed"] });
+    await lane.run();
+    await lane.deliverHandOffs();
+
+    await lane.drain();
+
+    const messages = await lane.messages();
+    expect(messages.map((message) => message.status)).toEqual(["dispatched"]);
+    expect(lane.ledger.recorded).toHaveLength(2);
   });
 });
 
 describe("given a workflow node's usage whose every ledger write fails", () => {
+  /** @scenario "A ledger write that keeps failing ends dead in the outbox, not dropped" */
+  it("keeps retrying for over six hours before it gives up", () => {
+    const delays = Array.from({ length: WORKFLOW_PROVIDER_SPEND_MAX_ATTEMPTS - 1 }, (_, index) =>
+      workflowProviderSpendRetryDelayMs({ attempt: index + 1 }),
+    );
+    const spanSeconds = delays.reduce((sum, delay) => sum + delay, 0) / 1000;
+
+    expect(WORKFLOW_PROVIDER_SPEND_MAX_ATTEMPTS).toBe(21);
+    expect(Math.max(...delays)).toBe(30 * 60 * 1000);
+    expect(spanSeconds).toBe(6 * 3600 + 12 * 60 + 35);
+  });
+
   /** @scenario "A ledger write that keeps failing ends dead in the outbox, not dropped" */
   it("ends dead in the outbox with every figure once the retries run out", async () => {
     const lane = worker({ ledgerAnswers: ["throw"] });

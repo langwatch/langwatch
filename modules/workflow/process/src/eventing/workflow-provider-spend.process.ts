@@ -9,11 +9,11 @@ import type {
 export const WORKFLOW_PROVIDER_SPEND_PROCESS_NAME = "workflowProviderSpend";
 export const WRITE_PROVIDER_USAGE_INTENT = "writeProviderUsage" as const;
 
-/** About an hour of retries (5s, 10s, 20s ... capped at 15 minutes), then the message is dead. */
-export const WORKFLOW_PROVIDER_SPEND_MAX_ATTEMPTS = 12;
+/** 5s doubling to a 30 minute cap: 21 attempts span 6 h 12 min 35 s, then the message is dead. */
+export const WORKFLOW_PROVIDER_SPEND_MAX_ATTEMPTS = 21;
 
 export function workflowProviderSpendRetryDelayMs({ attempt }: { attempt: number }): number {
-  return Math.min(5_000 * 2 ** Math.max(0, attempt - 1), 15 * 60 * 1000);
+  return Math.min(5_000 * 2 ** Math.max(0, attempt - 1), 30 * 60 * 1000);
 }
 
 export const workflowProviderSpendStateSchema = z.object({

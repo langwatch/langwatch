@@ -12,7 +12,7 @@ const REQUEST_ID = "workflow:trace-1:wf-1:llm_call:openai/gpt-5-mini";
 /** The line the run logged, as the log store returns it: the entry's figures beside pino's own. */
 const loggedLine = JSON.stringify({
   level: "error",
-  time: "2026-12-03T23:09:19.412Z",
+  time: "2026-01-15T10:00:00.000Z",
   name: "langwatch:workflows:provider-spend",
   requestId: REQUEST_ID,
   projectId: "project-1",
@@ -20,7 +20,7 @@ const loggedLine = JSON.stringify({
   requestType: "workflow",
   usage: { input_tokens: 1000, output_tokens: 300, cache_read_input_tokens: 200 },
   durationMs: 450,
-  occurredAt: Date.UTC(2026, 11, 3, 23, 9, 19),
+  occurredAt: Date.UTC(2026, 0, 15, 10, 0, 0),
   error: { type: "Error", message: "timed out fetching a new connection from the pool" },
   msg: "workflow provider usage not written to the ledger",
 });
@@ -54,7 +54,7 @@ describe("the workflow-provider-usage-reenter task", () => {
           model: "openai/gpt-5-mini",
           requestType: "workflow",
           durationMs: 450,
-          occurredAt: Date.UTC(2026, 11, 3, 23, 9, 19),
+          occurredAt: Date.UTC(2026, 0, 15, 10, 0, 0),
           usage: expect.objectContaining({ input_tokens: 1000, output_tokens: 300 }),
         }),
       ]);
