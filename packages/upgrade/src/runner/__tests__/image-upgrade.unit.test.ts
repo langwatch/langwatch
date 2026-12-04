@@ -38,16 +38,20 @@ describe("the upgrade's ClickHouse reader", () => {
   it("reads a private route whose URL names no database as unreadable instead of throwing", async () => {
     const environment = {
       CLICKHOUSE_URL__eu__org_1: "http://eu:s3cret@clickhouse-eu.invalid:8123",
+      CLICKHOUSE_URL__us__org_3: "http://us:t0psecret@clickhouse-us.invalid:8123/?database=x",
     };
     const states = await readClickHouseTargets({ inputs: { environment } });
+    const unreadable = ({ target }: { target: string }) => ({
+      target,
+      applied: null,
+      error: expect.stringContaining("Database name must be specified"),
+    });
     expect(states).toEqual([
-      {
-        target: "private:org_1",
-        applied: null,
-        error: expect.stringContaining("Database name must be specified"),
-      },
+      unreadable({ target: "private:org_1" }),
+      unreadable({ target: "private:org_3" }),
     ]);
     expect(JSON.stringify(states)).not.toContain("s3cret");
+    expect(JSON.stringify(states)).not.toContain("t0psecret");
   });
 });
 

@@ -129,20 +129,25 @@ five while it stays down) and the target catches up with no operator action. A
 failing shared target still fails the run.
 
 Every run also reads each configured ClickHouse target's `goose_db_version`, and
-applies the image's ClickHouse steps to any target missing a step the ledger counts
-done: a private route added since the last upgrade, or a shared `CLICKHOUSE_URL`
-pointed at an empty server, before the reconcilers provision it. The log says
+runs goose alone (no Prisma) on any target missing a step the ledger counts done: a
+private route added since the last upgrade, or a shared `CLICKHOUSE_URL` pointed at
+an empty server, before the reconcilers provision it. The log says
 `caught up ClickHouse target <name>: <why>`, and the same hold and fail rules apply.
+A target goose already brought up but the ledger has no rows for, such as a route
+added in a run that applies a release, gets its done rows written:
+`recorded <n> steps goose already holds on ClickHouse target <name>`.
 
-A private route that is down on a current installation is therefore held and the
-run exits 0; before, its reconciler failed the run with `reconciler_failed`. Its
-done target rows reset to `failed` and `pending`, and it catches up again once it
-answers. A private read gives up after 5 seconds. A shared read waits the ClickHouse
-client's default request timeout; when it fails, the run still tries goose on
-`shared`, waiting up to `CLICKHOUSE_MIGRATE_WAIT_SECONDS` (default 180) for it to
-connect. If that apply fails too, the run exits 1 with `schema_failed`, naming
-`shared`, the apply's error and why it was behind (`its goose history could not be
-read (<error>)`).
+A failed read is retried once before the target counts as behind. A private read
+gives up after 5 seconds each time; a shared read waits the ClickHouse client's
+default request timeout. A private route that is still unreadable on a current
+installation is therefore held and the run exits 0; before, its reconciler failed the
+run with `reconciler_failed`. Its done target rows reset to `failed` and `pending`,
+and it catches up again once it answers. When `shared` stays unreadable, the run
+still tries goose on it, waiting up to `CLICKHOUSE_MIGRATE_WAIT_SECONDS` (default
+180) for it to connect. If goose succeeds but the history still cannot be read back,
+the rows stay as they were and a warning says so. If goose fails, the run exits 1
+with `schema_failed`, naming `shared`, goose's error and why it was behind
+(`its goose history could not be read (<error>)`).
 
 ## Reading the console
 

@@ -87,13 +87,18 @@ export type ImageUpgradeInputs = Readonly<{
 /** Rows as JSON; a database goose has not created yet holds none (upgrade-command.feature). */
 export function sqlReader({
   client,
+  signal,
 }: {
   client: Pick<ClickHouseClient, "query">;
+  /** Abandons a query in flight once the upgrade loses its lease. */
+  signal?: AbortSignal;
 }): UpgradeClickHouse {
+  const abort = signal ? { abort_signal: signal } : {};
   return {
     async queryRows<Row extends object>(sql: string): Promise<Row[]> {
       try {
-        return await (await client.query({ query: sql, format: "JSONEachRow" })).json<Row>();
+        const result = await client.query({ query: sql, format: "JSONEachRow", ...abort });
+        return await result.json<Row>();
       } catch (error) {
         if (error instanceof ClickHouseError && error.type === "UNKNOWN_DATABASE") return [];
         throw error;
@@ -230,17 +235,21 @@ async function migrateClickHouse({
   upTo,
   signal,
   skipTargets,
+  only,
 }: {
   inputs: ImageUpgradeInputs;
   upTo?: number;
   signal: AbortSignal;
   /** Targets the runner holds back this run: a down private target is waited for once. */
   skipTargets?: ReadonlySet<string>;
+  /** The only targets to migrate, as the runner's catch-up names them; absent: every target. */
+  only?: ReadonlySet<string>;
 }): Promise<SchemaTargetReport[]> {
   const { config, targets } = clickhouseTargets(inputs);
   const settings = config.settings;
   const reports: SchemaTargetReport[] = [];
-  for (const target of targets.filter(({ name }) => !skipTargets?.has(name))) {
+  const chosen = targets.filter(({ name }) => (only?.has(name) ?? true) && !skipTargets?.has(name));
+  for (const target of chosen) {
     let error: string | null = null;
     try {
       await runMigrations(
@@ -253,19 +262,32 @@ async function migrateClickHouse({
         }),
       );
     } catch (failure) {
-      error = redactedFailure({ failure, url: target.url });
+      error = redactedFailure({ failure, secrets: [target.url] });
     }
-    const { applied } = await readGooseApplied(target);
-    reports.push({ engine: "clickhouse", target: target.name, ok: error === null, error, applied });
+    const { applied, error: readError } = await readGooseApplied({ ...target, signal });
+    reports.push({
+      engine: "clickhouse",
+      target: target.name,
+      ok: error === null,
+      error,
+      applied,
+      ...(readError === null ? {} : { readError }),
+    });
   }
   return reports;
 }
 
-/** A failure's message with the target's URL, and so its credentials, redacted. */
-function redactedFailure({ failure, url }: { failure: unknown; url: string }): string {
-  return String(failure instanceof Error ? failure.message : failure)
-    .split(url)
-    .join("<redacted>");
+/** A failure's message with each URL given, and any other credential, redacted. */
+function redactedFailure({
+  failure,
+  secrets,
+}: {
+  failure: unknown;
+  secrets: readonly string[];
+}): string {
+  let message = String(failure instanceof Error ? failure.message : failure);
+  for (const secret of secrets) message = message.split(secret).join("<redacted>");
+  return redactSecrets(message);
 }
 
 /**
@@ -282,21 +304,25 @@ const PRIVATE_READ_TIMEOUT_MS = PRIVATE_TARGET_WAIT_SECONDS * 1000;
 async function readGooseApplied({
   name,
   url,
+  signal,
 }: {
   name: string;
   url: string;
+  signal?: AbortSignal;
 }): Promise<Pick<ClickHouseTargetState, "applied" | "error">> {
   const timeout = isPrivateTarget({ target: name })
     ? { request_timeout: PRIVATE_READ_TIMEOUT_MS }
     : {};
+  const secrets = [url];
   let client: ClickHouseClient | undefined;
   try {
     const { databaseUrl } = parseConnectionUrl({ connectionUrl: url });
+    secrets.push(databaseUrl);
     client = createClient({ url: databaseUrl, ...timeout });
-    const applied = await gooseAppliedStepIds({ clickhouse: sqlReader({ client }) });
+    const applied = await gooseAppliedStepIds({ clickhouse: sqlReader({ client, signal }) });
     return { applied, error: null };
   } catch (failure) {
-    return { applied: null, error: redactedFailure({ failure, url }) };
+    return { applied: null, error: redactedFailure({ failure, secrets }) };
   } finally {
     await client?.close();
   }
@@ -306,16 +332,18 @@ async function readGooseApplied({
 export async function readClickHouseTargets({
   inputs,
   skipTargets,
+  signal,
 }: {
   inputs: Pick<ImageUpgradeInputs, "environment">;
   skipTargets?: ReadonlySet<string>;
+  signal?: AbortSignal;
 }): Promise<ClickHouseTargetState[]> {
   const { targets } = clickhouseTargets(inputs);
   const reading = targets.filter(({ name }) => !skipTargets?.has(name));
   return Promise.all(
     reading.map(async ({ name, url }) => ({
       target: name,
-      ...(await readGooseApplied({ name, url })),
+      ...(await readGooseApplied({ name, url, signal })),
     })),
   );
 }
@@ -386,7 +414,10 @@ function oneReleaseApplier({ inputs }: { inputs: ImageUpgradeInputs }): UpgradeS
     },
     resolveRolledBack: ({ migration, signal }) =>
       resolvePrismaRolledBack({ inputs, migration, signal }),
-    readClickHouseTargets: ({ skipTargets }) => readClickHouseTargets({ inputs, skipTargets }),
+    readClickHouseTargets: ({ skipTargets, signal }) =>
+      readClickHouseTargets({ inputs, skipTargets, signal }),
+    catchUpClickHouse: ({ targets, signal }) =>
+      migrateClickHouse({ inputs, signal, only: targets }),
   };
 }
 

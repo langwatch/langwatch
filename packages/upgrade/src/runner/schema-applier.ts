@@ -11,6 +11,8 @@ export type SchemaTargetReport =
       error: string | null;
       /** The `clickhouse:<version>` ids goose records applied there; null when unreadable. */
       applied: ReadonlySet<string> | null;
+      /** Why goose's history could not be read back, when `applied` is null. */
+      readError?: string;
     };
 
 /**
@@ -51,7 +53,17 @@ export interface UpgradeSchemaApplier {
    */
   readClickHouseTargets?(args: {
     skipTargets?: ReadonlySet<string>;
+    /** The upgrade lease's signal: losing the lease abandons the reads. */
+    signal?: AbortSignal;
   }): Promise<readonly ClickHouseTargetState[]>;
+  /**
+   * Goose up on just the targets named: ClickHouse only, never cached and no Prisma, so a target
+   * behind the ledger really is caught up (tasks#1354). Absent: the runner catches up via `apply`.
+   */
+  catchUpClickHouse?(args: {
+    targets: ReadonlySet<string>;
+    signal: AbortSignal;
+  }): Promise<readonly SchemaTargetReport[]>;
   /**
    * `prisma migrate resolve --rolled-back` for one failed migration the image ships. Absent: the
    * runner never resolves and names the command instead

@@ -196,7 +196,7 @@ type PrivateRoute = { organizationId: string; database: string };
 type ClickHouseTarget = { name: string; database: string };
 
 /** The test ClickHouse's URL naming one database, as CLICKHOUSE_URL and its routes do. */
-function databaseUrl(database: string): string {
+function databaseUrl({ database }: { database: string }): string {
   const url = new URL(CH_URL ?? "");
   url.pathname = `/${database}`;
   return url.toString();
@@ -216,10 +216,12 @@ function realApplier({
   const upTo = (release: string | null) =>
     FIXTURE.filter((each) => each.release <= (release ?? image));
   const clickhouse: ClickHouseTarget[] = [{ name: "shared", database: scratch.name }];
-  const environment: Record<string, string> = { CLICKHOUSE_URL: databaseUrl(scratch.name) };
+  const environment: Record<string, string> = {
+    CLICKHOUSE_URL: databaseUrl({ database: scratch.name }),
+  };
   for (const { organizationId, database } of privateRoutes) {
     clickhouse.push({ name: `private:${organizationId}`, database });
-    environment[`CLICKHOUSE_URL__e2e__${organizationId}`] = databaseUrl(database);
+    environment[`CLICKHOUSE_URL__e2e__${organizationId}`] = databaseUrl({ database });
   }
   const stepTarget = ({ name, database }: ClickHouseTarget) => {
     const dsn = new URL(CH_URL ?? "");
@@ -278,8 +280,8 @@ function realApplier({
       for (const target of targets) reports.push(await clickhouseOf({ report, target }));
       return reports;
     },
-    readClickHouseTargets: ({ skipTargets }) =>
-      readClickHouseTargets({ inputs: { environment }, skipTargets }),
+    readClickHouseTargets: ({ skipTargets, signal }) =>
+      readClickHouseTargets({ inputs: { environment }, skipTargets, signal }),
   };
 }
 

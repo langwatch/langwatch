@@ -151,6 +151,7 @@ Feature: The upgrade command
     And a configured route "private:org_2" whose goose history is empty
     When the upgrade runs again with nothing else to apply
     Then it applies the image's ClickHouse steps once, on "private:org_2" only
+    And it does not apply the Postgres schema again
     And every ClickHouse step reads done on both targets
     And the route's LangWatchQL provisioning runs after that apply
     And the log says "caught up ClickHouse target private:org_2: it holds no goose history"
@@ -210,6 +211,46 @@ Feature: The upgrade command
     And the log says why each was behind
 
   @integration
+  Scenario: A ClickHouse target whose read fails once is read again before catching up
+    Given an upgrade that brought "shared" to the image
+    And the first read of goose's history on "shared" fails, the second succeeds
+    When the upgrade runs again
+    Then it reads "shared" twice, finds it current and runs no goose
+    And the rows of "shared" stay done
+
+  @integration
+  Scenario: A shared target goose ran on but could not read back keeps its rows
+    Given an upgrade that brought "shared" to the image
+    And goose's history on "shared" cannot be read, before goose runs or after
+    When the upgrade runs again and goose succeeds on "shared"
+    Then it exits 0 and the rows of "shared" stay done
+    And the log warns that the history could not be read back
+
+  @integration
+  Scenario: A target behind after the plan applies a release is caught up by goose
+    Given an installation on 3.20.1 and an image on 3.21.0
+    And a route "private:org_2" the release's apply leaves alone
+    When the upgrade runs
+    Then the release is applied once and goose runs on "private:org_2" in the catch-up
+    And every ClickHouse step reads done on both targets
+
+  @integration
+  Scenario: A private ClickHouse target the catch-up returns no report for is held
+    Given an upgrade that brought "shared" to the image
+    And a route "private:org_2" behind, which the catch-up returns no report for
+    When the upgrade runs again
+    Then it exits 0 and reports "private:org_2" held
+    And the route's first step failed, naming the missing report
+
+  @integration
+  Scenario: A route added in a run applying a release gets rows for every goose step
+    Given an installation on 3.20.1 and an image on 3.21.0
+    And a route "private:org_2" added since
+    When the upgrade applies 3.21.0 on both targets
+    Then the route has a done row for the 3.20.1 step as well as the 3.21.0 one
+    And it runs no catch-up goose
+
+  @integration
   Scenario: A current installation applies nothing to its ClickHouse targets
     Given an upgrade that brought "shared" and "private:org_1" to the image
     When the upgrade runs again
@@ -265,7 +306,7 @@ Feature: The upgrade command
     Given a route "private:org_1" whose URL names no database
     When the upgrade reads each ClickHouse target's goose history
     Then "private:org_1" reads as unreadable instead of failing the run
-    And the upgrade catches it up and holds it like any other failing private target
+    And the read's error carries no password, the database in the path or in a parameter
 
   @integration
   Scenario: A second run is a no-op
