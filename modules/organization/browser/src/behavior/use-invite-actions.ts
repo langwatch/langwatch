@@ -4,12 +4,12 @@ import { useHumanCheck, withCaptchaToken } from "@langwatch/auth-client";
 import { useUiAnalytics } from "@langwatch/browser-host/analytics";
 import { useLentHooks } from "@langwatch/browser-host/lent";
 import { UpgradeModalToken } from "@langwatch/enterprise-licensing-client";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import type { SubmitHandler } from "react-hook-form";
 
 import type { MembersForm } from "../model/member-invite-form.ts";
+import { useOrganizationHost } from "../model/organization-host.ts";
 import { OrganizationUserRole } from "../model/prisma-types.ts";
-import { readAuthTurnstileSiteKey } from "./auth-turnstile-site-key.ts";
 import { api } from "./organization-api.ts";
 import {
   type OrganizationToaster,
@@ -172,6 +172,57 @@ function toInviteInput(invite: MembersForm["invites"][number]) {
   };
 }
 
+/** One press's token, the form busy meanwhile; `required` refuses a check that gave none. */
+async function pressToken({
+  humanCheck,
+  required,
+  setWaiting,
+}: {
+  humanCheck: ReturnType<typeof useHumanCheck>;
+  required: boolean;
+  setWaiting: (waiting: boolean) => void;
+}): Promise<string | undefined> {
+  setWaiting(true);
+  try {
+    return await (required ? humanCheck.requireToken() : humanCheck.takeToken());
+  } finally {
+    setWaiting(false);
+  }
+}
+
+/** Buys the seats only once the press holds its token, so a refused check buys nothing. */
+async function confirmSeatsThenInvite({
+  pressing,
+  take,
+  fail,
+  expandSeats,
+  invite,
+}: {
+  pressing: { current: boolean };
+  take: (input: { required: boolean }) => Promise<string | undefined>;
+  fail: (error: unknown, fallbackTitle: string) => void;
+  expandSeats: () => Promise<unknown>;
+  invite: (captchaToken: string | undefined) => void;
+}): Promise<void> {
+  if (pressing.current) return;
+  pressing.current = true;
+  let captchaToken: string | undefined;
+  try {
+    captchaToken = await take({ required: true });
+  } catch (error) {
+    pressing.current = false;
+    fail(error, "Couldn't send the invites");
+    return;
+  }
+  try {
+    await expandSeats();
+    invite(captchaToken);
+  } catch (error) {
+    pressing.current = false;
+    fail(error, "Couldn't expand seats");
+  }
+}
+
 /**
  * Invite mutation handlers: create, resend, revoke. All pricing models go
  * through enforcement first — SEAT_EVENT with an active subscription opens
@@ -219,14 +270,18 @@ export function useInviteActions({
 
   const createInvitesMutation = api.invite.createInvites.useMutation();
   // Sending is what a script would repeat, so it passes auth's human check (ADR-211 v5).
-  const [turnstileSiteKey] = useState(readAuthTurnstileSiteKey);
-  const humanCheck = useHumanCheck({ siteKey: turnstileSiteKey });
+  const humanCheck = useHumanCheck({ siteKey: useOrganizationHost().turnstileSiteKey() });
+  // A press waits for its token; a second press meanwhile would send the batch twice.
+  const pressing = useRef(false);
+  const [waitingForCheck, setWaitingForCheck] = useState(false);
   const deleteInviteMutation = api.invite.deleteInvite.useMutation();
   const resendInviteMutation = api.invite.resendInvite.useMutation();
 
-  const performAdminInvite = async (data: MembersForm) => {
+  const take = ({ required }: { required: boolean }) =>
+    pressToken({ humanCheck, required, setWaiting: setWaitingForCheck });
+
+  const performAdminInvite = (data: MembersForm, captchaToken: string | undefined) => {
     const billingOnlyEmail = soleBillingOnlyEmail(data.invites);
-    const captchaToken = await humanCheck.takeToken();
     createInvitesMutation.mutate(
       {
         organizationId,
@@ -248,12 +303,19 @@ export function useInviteActions({
             },
           }),
         onError: (error) => showErrorToast({ error, fallbackTitle: "Couldn't send the invites" }),
+        onSettled: () => {
+          pressing.current = false;
+        },
       },
     );
   };
 
   const onSubmit: SubmitHandler<MembersForm> = (data) => {
-    const performMutation = (form: MembersForm) => void performAdminInvite(form);
+    if (pressing.current) return;
+    const performMutation = (form: MembersForm) => {
+      pressing.current = true;
+      void take({ required: false }).then((token) => performAdminInvite(form, token));
+    };
     const proceedAfterLiteCheck = () => {
       // Billing only takes no seat (ADR-205), so only a real Lite invite asks the Lite pool.
       const asksLiteSeat = data.invites.some(
@@ -293,21 +355,22 @@ export function useInviteActions({
       organizationId,
       currentSeats,
       newSeats,
-      onConfirm: async () => {
-        try {
-          await expandSeatsMutation.mutateAsync({
-            organizationId,
-            plan: activePlanType,
-            upgradeMembers: true,
-            upgradeTraces: false,
-            totalMembers: newSeats,
-            totalTraces: 0,
-          });
-          performMutation(data);
-        } catch (err) {
-          showErrorToast({ error: err, fallbackTitle: "Couldn't expand seats" });
-        }
-      },
+      onConfirm: () =>
+        confirmSeatsThenInvite({
+          pressing,
+          take,
+          fail: (error, fallbackTitle) => showErrorToast({ error, fallbackTitle }),
+          expandSeats: () =>
+            expandSeatsMutation.mutateAsync({
+              organizationId,
+              plan: activePlanType,
+              upgradeMembers: true,
+              upgradeTraces: false,
+              totalMembers: newSeats,
+              totalTraces: 0,
+            }),
+          invite: (captchaToken) => performAdminInvite(data, captchaToken),
+        }),
     });
   };
 
@@ -359,7 +422,7 @@ export function useInviteActions({
     );
   };
 
-  const isSubmitting = createInvitesMutation.isPending;
+  const isSubmitting = createInvitesMutation.isPending || waitingForCheck;
 
   return {
     onSubmit,

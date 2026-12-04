@@ -6,9 +6,9 @@ import {
 import { identityClient } from "@langwatch/identity-client";
 import { useCallback, useEffect, useRef, useState } from "react";
 
-import { readAuthTurnstileSiteKey } from "../../../behavior/auth-turnstile-site-key.ts";
 import { api } from "../../../behavior/organization-api.ts";
 import { useShowErrorToast } from "../../../behavior/organization-feedback.ts";
+import { useOrganizationHost } from "../../../model/organization-host.ts";
 import { joinOfferView, type JoinOfferView } from "../model/join-offer.ts";
 
 type JoinOrigin = "web" | "cli";
@@ -43,8 +43,8 @@ export function useJoinOffer({
   const askToJoin = identityClient.identity.joinRequests.request.useMutation();
   const acceptInvite = api.invite.acceptInvite.useMutation();
   // Accepting is the invitation's one write, so it passes auth's human check first (ADR-211 v5).
-  const [turnstileSiteKey] = useState(readAuthTurnstileSiteKey);
-  const humanCheck = useHumanCheck({ siteKey: turnstileSiteKey });
+  const humanCheck = useHumanCheck({ siteKey: useOrganizationHost().turnstileSiteKey() });
+  const [waitingForCheck, setWaitingForCheck] = useState(false);
   const utils = api.useUtils();
   const joinUtils = identityClient.useUtils();
   const showErrorToast = useShowErrorToast();
@@ -90,9 +90,11 @@ export function useJoinOffer({
 
   const { takeToken } = humanCheck;
   const accept = useCallback(
-    async (inviteCode: string) =>
+    async (inviteCode: string) => {
+      setWaitingForCheck(true);
+      const token = await takeToken().finally(() => setWaitingForCheck(false));
       acceptInvite.mutate(
-        { inviteCode, ...withCaptchaToken(await takeToken()) },
+        { inviteCode, ...withCaptchaToken(token) },
         {
           onSuccess: () => {
             void utils.organization.getAll.invalidate();
@@ -107,7 +109,8 @@ export function useJoinOffer({
             void utils.invite.pendingForMe.invalidate();
           },
         },
-      ),
+      );
+    },
     [acceptInvite, utils, showErrorToast, joinUtils, takeToken],
   );
 
@@ -133,7 +136,7 @@ export function useJoinOffer({
     view,
     asking: askToJoin.isPending,
     dismissing: dismissOffer.isPending,
-    accepting: acceptInvite.isPending,
+    accepting: acceptInvite.isPending || waitingForCheck,
     humanCheck: humanCheck.widget,
     ask,
     dismiss,

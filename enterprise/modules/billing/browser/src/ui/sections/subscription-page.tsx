@@ -8,6 +8,7 @@ import type { OrganizationStorageEstimate } from "@langwatch/data-retention-cont
 import { Banner } from "@langwatch/design-system/banner";
 import { Skeleton, SkeletonText, Text, VStack } from "@langwatch/design-system/primitives";
 import { StatusChip } from "@langwatch/design-system/settings-card";
+import { TurnstileChallenge } from "@langwatch/design-system/turnstile-challenge";
 import { CONTACT_SALES_URL, type PlanInfo } from "@langwatch/enterprise-licensing-contract";
 import { planSeatsAndVolume } from "@langwatch/plans";
 import { nowInstant } from "@langwatch/time";
@@ -644,6 +645,9 @@ export function SubscriptionPage() {
         onOpenMember={(userId) => host.navigate(memberAddress(userId))}
         isUpgradeLoading={isUpgradeLoading}
       />
+      {seatPurchase.humanCheck ? (
+        <TurnstileChallenge key={seatPurchase.humanCheck.round} {...seatPurchase.humanCheck} />
+      ) : null}
 
       <UpgradeSeatsDialog
         open={isUpgradeDialogOpen}

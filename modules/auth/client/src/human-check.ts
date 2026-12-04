@@ -1,3 +1,4 @@
+import { HumanCheckFailedError } from "@langwatch/auth-contract";
 import { useEffect, useState, useSyncExternalStore } from "react";
 
 /** How long a press waits for a check still running before it goes on without a token. */
@@ -67,6 +68,16 @@ export class HumanCheckTokens {
     return token;
   }
 
+  /** As `take`, but where this page runs the check and no token came, refuses like the server. */
+  async require({ waitMs = HUMAN_CHECK_WAIT_MS }: { waitMs?: number } = {}): Promise<
+    string | undefined
+  > {
+    const checked = this.#mounted > 0;
+    const token = await this.take({ waitMs });
+    if (checked && !token) throw new HumanCheckFailedError({ reason: "missing" });
+    return token;
+  }
+
   #next({ waitMs }: { waitMs: number }): Promise<string | undefined> {
     return new Promise((resolve) => {
       const waiter = (token: string | undefined) => {
@@ -109,16 +120,21 @@ export function useHumanCheckWidget({
 }
 
 /**
- * A screen asks auth's human check before an act it guards: render `widget` with the design
- * system's TurnstileChallenge, and send `takeToken()`'s answer as the request's `captchaToken`.
- * `siteKey` is auth's browser config `turnstileSiteKey`, set only where auth runs the check.
+ * Render `widget` with the design system's TurnstileChallenge and send `takeToken()` as the
+ * request's `captchaToken`. Before an act that cannot be undone, such as buying seats,
+ * `requireToken()` throws `auth_human_check_failed` rather than going on without a token.
  */
 export function useHumanCheck({ siteKey }: { siteKey: string | null | undefined }): {
   widget: HumanCheckWidgetProps | null;
   takeToken: () => Promise<string | undefined>;
+  requireToken: () => Promise<string | undefined>;
 } {
   const [tokens] = useState(() => new HumanCheckTokens());
-  return { widget: useHumanCheckWidget({ tokens, siteKey }), takeToken: () => tokens.take() };
+  return {
+    widget: useHumanCheckWidget({ tokens, siteKey }),
+    takeToken: () => tokens.take(),
+    requireToken: () => tokens.require(),
+  };
 }
 
 /** The request field a taken token rides in; nothing at all where no check ran. */

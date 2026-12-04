@@ -68,4 +68,25 @@ describe("HumanCheckTokens", () => {
       await expect(tokens.take()).resolves.toBeUndefined();
     });
   });
+
+  describe("when a press must not go on without the check, as before buying seats", () => {
+    it("refuses as the server would where the page's check issued no token", async () => {
+      const tokens = new HumanCheckTokens();
+      tokens.mount();
+
+      const missed = tokens.require();
+      tokens.lapsed();
+
+      await expect(missed).rejects.toMatchObject({ code: "auth_human_check_failed" });
+    });
+
+    it("hands out the token, or nothing at all where the page has no check", async () => {
+      const tokens = new HumanCheckTokens();
+      await expect(tokens.require()).resolves.toBeUndefined();
+
+      tokens.mount();
+      tokens.issued("token-1");
+      await expect(tokens.require()).resolves.toBe("token-1");
+    });
+  });
 });

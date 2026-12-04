@@ -12,11 +12,7 @@ import { cleanup, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import {
-  FakeOrganizationHost,
-  installAuthTurnstileSiteKey,
-  renderWithOrganizationHost,
-} from "../../../testing.tsx";
+import { FakeOrganizationHost, renderWithOrganizationHost } from "../../../testing.tsx";
 import { InviteMemberDrawer } from "../invite-member-drawer.tsx";
 
 const calls = vi.hoisted(() => ({
@@ -123,9 +119,11 @@ describe("the invite drawer", () => {
     /** @scenario "The invite form sends a challenge token with the invitations" */
     it("sends the invisible challenge's token with the batch", async () => {
       const turnstile = installFakeTurnstile();
-      const uninstallSiteKey = installAuthTurnstileSiteKey("1x00000000000000000000AA");
       try {
-        const host = new FakeOrganizationHost({ grants: new Set(["organization:manage"]) });
+        const host = new FakeOrganizationHost({
+          grants: new Set(["organization:manage"]),
+          turnstileSiteKey: "1x00000000000000000000AA",
+        });
         renderWithOrganizationHost(<InviteMemberDrawer open={true} />, host);
 
         await userEvent.type(
@@ -140,7 +138,6 @@ describe("the invite drawer", () => {
           captchaToken: "dummy-token-1",
         });
       } finally {
-        uninstallSiteKey();
         turnstile.uninstall();
       }
     });

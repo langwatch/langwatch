@@ -80,10 +80,7 @@ vi.mock("../../../../../behavior/organization-feedback.ts", () => ({
   useShowErrorToast: () => () => {},
 }));
 
-import {
-  installAuthTurnstileSiteKey,
-  renderWithOrganizationHost,
-} from "../../../../../testing.tsx";
+import { FakeOrganizationHost, renderWithOrganizationHost } from "../../../../../testing.tsx";
 import { JoinYourTeamTakeover } from "../join-your-team-takeover.tsx";
 
 const acme = { organizationId: "org_acme", name: "Acme", colleagues: 3 };
@@ -220,11 +217,13 @@ describe("given the welcome screen and an invitation already waiting (ADR-171 v6
   /** @scenario "The join offer's accept button sends a challenge token" */
   it("sends the invisible challenge's token with the acceptance, where auth runs the check", async () => {
     const turnstile = installFakeTurnstile();
-    const uninstallSiteKey = installAuthTurnstileSiteKey("1x00000000000000000000AA");
     try {
       state.invitations = { ...state.invitations, data: [invitation] };
 
-      renderWithOrganizationHost(<JoinYourTeamTakeover currentOrganizationId={null} />);
+      renderWithOrganizationHost(
+        <JoinYourTeamTakeover currentOrganizationId={null} />,
+        new FakeOrganizationHost({ turnstileSiteKey: "1x00000000000000000000AA" }),
+      );
       fireEvent.click(screen.getByRole("button", { name: /Accept the invitation to Acme/ }));
 
       await waitFor(() =>
@@ -232,7 +231,6 @@ describe("given the welcome screen and an invitation already waiting (ADR-171 v6
       );
       expect(turnstile.widgets[0]).toMatchObject({ appearance: "interaction-only" });
     } finally {
-      uninstallSiteKey();
       turnstile.uninstall();
     }
   });

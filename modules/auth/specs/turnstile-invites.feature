@@ -50,7 +50,8 @@ Feature: A human check before an invitation is accepted or sent
     Then the acceptance is refused with "auth_human_check_unavailable"
     And they join nothing
 
-  # Sending: the browser's invite form is asked; the management API and approvals are not.
+  # Sending: the browser's invite form and Manage seats are asked; the management API and
+  # approvals are not.
 
   @unit
   Scenario: Sending invitations from the browser passes the human check first
@@ -97,3 +98,33 @@ Feature: A human check before an invitation is accepted or sent
     Given the page carries a Turnstile site key
     When an administrator sends invitations
     Then the request carries the token the challenge issued
+
+  @unit
+  Scenario: Screens outside auth read auth's Turnstile site key from the deployment
+    Given auth's browser config carries a Turnstile site key
+    When the shell reads the deployment
+    Then the deployment host service answers that site key, and none where auth sets none
+
+  @integration
+  Scenario: The invite form takes its token before buying a seat
+    Given an invitation that needs one more paid seat, on a page that runs the check
+    When the administrator confirms the seat
+    Then the token is taken first, the seat is bought, and the invitations carry that token
+
+  @integration
+  Scenario: The invite form buys no seat when the check gives no token
+    Given an invitation that needs one more paid seat, on a page that runs the check
+    When the check issues no token before the seat would be bought
+    Then no seat is bought, no invitation is sent and the refusal is explained
+
+  @integration
+  Scenario: Buying seats with invitations takes the token before the seat is bought
+    Given Manage seats on the subscription page, on a page that runs the check
+    When the administrator buys a seat for somebody and confirms
+    Then the seat is bought and the invitation carries the token taken before it
+
+  @integration
+  Scenario: Buying seats with invitations buys nothing when the check gives no token
+    Given Manage seats on the subscription page, on a page that runs the check
+    When the check issues no token
+    Then no seat is bought, nobody is invited and the refusal is explained

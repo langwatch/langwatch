@@ -55,10 +55,12 @@ Nothing asks whether a person or a script is signing up. Better-auth's own `/sig
 
 ## Gates
 
-| path                 | reversible?         | blast radius    | gate                                                                                                |
-| -------------------- | ------------------- | --------------- | --------------------------------------------------------------------------------------------------- |
-| the check on sign-up | yes, unset the keys | large (sign-up) | failing specs first, integration test with the always-fail key, haven proof with pass and fail keys |
-| new config keys      | yes                 | small           | documented, optional                                                                                |
+| path                            | reversible?         | blast radius                           | gate                                                                                                                                             |
+| ------------------------------- | ------------------- | -------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------ |
+| the check on sign-up            | yes, unset the keys | large (sign-up)                        | failing specs first, integration test with the always-fail key, haven proof with pass and fail keys                                              |
+| new config keys                 | yes                 | small                                  | documented, optional                                                                                                                             |
+| provider sign-in starts (v5)    | yes, unset the keys | large (every social and OAuth sign-in) | door unit specs for missing, failed, passed, unavailable and unset; installed-module test with the always-pass and always-fail keys; haven proof |
+| invitation accept and send (v5) | yes, unset the keys | medium (invites, Manage seats)         | composition specs for accept and send; screen specs per button; the token is taken before any seat is bought                                     |
 
 ## Rejected alternatives
 

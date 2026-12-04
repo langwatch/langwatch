@@ -1,0 +1,145 @@
+/**
+ * @vitest-environment jsdom
+ * The members page's invite form takes its human-check token before it buys a seat, so a check
+ * that fails costs nothing (ADR-211 v5).
+ * @see modules/auth/specs/turnstile-invites.feature
+ */
+import { installFakeTurnstile, type FakeTurnstile } from "@langwatch/design-system/testing";
+import { TurnstileChallenge } from "@langwatch/design-system/turnstile-challenge";
+import { act, cleanup, waitFor } from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+import { OrganizationUserRole } from "../../model/prisma-types.ts";
+import { FakeOrganizationHost, renderWithOrganizationHost } from "../../testing.tsx";
+import { useInviteActions } from "../use-invite-actions.ts";
+
+const { calls, modal } = vi.hoisted(() => ({
+  calls: [] as { path: string; input: unknown }[],
+  modal: { onConfirm: undefined as (() => Promise<void>) | undefined },
+}));
+
+vi.mock("@langwatch/browser-host/lent", async (importOriginal) => ({
+  ...(await importOriginal<object>()),
+  useLentHooks: () => ({
+    openSeats: (input: { onConfirm: () => Promise<void> }) => {
+      modal.onConfirm = input.onConfirm;
+    },
+  }),
+}));
+
+vi.mock("../organization-api.ts", () => {
+  const answers: Record<string, unknown> = {
+    "licenseEnforcement.checkLimit": { allowed: false, current: 1, max: 1 },
+  };
+  const endpoint = (path: string) => ({
+    useQuery: () => ({ data: answers[path], isLoading: false, refetch: vi.fn() }),
+    useMutation: () => ({
+      mutate: (input: unknown, handlers?: { onSuccess?: (data: unknown) => void }) => {
+        calls.push({ path, input });
+        handlers?.onSuccess?.([]);
+      },
+      mutateAsync: async (input: unknown) => {
+        calls.push({ path, input });
+        return {};
+      },
+      isPending: false,
+    }),
+    invalidate: vi.fn(),
+  });
+  const namespace = (prefix: string): Record<string, unknown> =>
+    new Proxy(endpoint(prefix) as Record<string, unknown>, {
+      get: (target: Record<string, unknown>, name) => {
+        if (name in target) return target[name as string];
+        if (typeof name !== "string") return void 0;
+        return namespace(prefix ? `${prefix}.${name}` : name);
+      },
+    }) as Record<string, unknown>;
+  const root = namespace("");
+  root.useUtils = () => root;
+  return { api: root };
+});
+
+const SITE_KEY = "1x00000000000000000000AA";
+const ONE_MEMBER = {
+  invites: [{ email: "sam@acme.example", orgRole: OrganizationUserRole.MEMBER, teams: [] }],
+};
+
+let actions: ReturnType<typeof useInviteActions> | undefined;
+
+/** The invite form's actions on a Growth seat subscription already at its seat count. */
+function InviteForm() {
+  actions = useInviteActions({
+    organizationId: "org-1",
+    hasEmailProvider: true,
+    onInviteCreated: () => {},
+    onClose: () => {},
+    refetchInvites: () => {},
+    pricingModel: "SEAT_EVENT",
+    activePlanFree: false,
+    activePlanType: "GROWTH_SEAT_EUR_MONTHLY",
+    activePlanSource: "subscription",
+  });
+  return actions.humanCheck ? (
+    <TurnstileChallenge key={actions.humanCheck.round} {...actions.humanCheck} />
+  ) : null;
+}
+
+const paths = () => calls.map(({ path }) => path);
+
+let turnstile: FakeTurnstile;
+
+beforeEach(() => {
+  calls.length = 0;
+  modal.onConfirm = undefined;
+});
+
+afterEach(() => {
+  cleanup();
+  turnstile?.uninstall();
+  vi.useRealTimers();
+});
+
+describe("given an invitation that needs one more paid seat, on a page that runs the check", () => {
+  describe("when the administrator confirms the seat", () => {
+    /** @scenario "The invite form takes its token before buying a seat" */
+    it("takes the token, buys the seat, then sends the invitations with that token", async () => {
+      turnstile = installFakeTurnstile();
+      renderWithOrganizationHost(
+        <InviteForm />,
+        new FakeOrganizationHost({ turnstileSiteKey: SITE_KEY }),
+      );
+      await waitFor(() => expect(turnstile.widgets).toHaveLength(1));
+
+      act(() => void actions!.onSubmit(ONE_MEMBER));
+      await act(() => modal.onConfirm!());
+
+      await waitFor(() =>
+        expect(paths()).toEqual(["subscription.addTeamMemberOrEvents", "invite.createInvites"]),
+      );
+      expect(calls[1]?.input).toMatchObject({ captchaToken: "dummy-token-1" });
+    });
+  });
+
+  describe("when the check issues no token before the seat would be bought", () => {
+    /** @scenario "The invite form buys no seat when the check gives no token" */
+    it("buys nothing, sends nothing, and explains the refusal", async () => {
+      vi.useFakeTimers({ shouldAdvanceTime: true });
+      turnstile = installFakeTurnstile({ issue: "on-demand" });
+      const host = new FakeOrganizationHost({ turnstileSiteKey: SITE_KEY });
+      renderWithOrganizationHost(<InviteForm />, host);
+      await waitFor(() => expect(turnstile.widgets).toHaveLength(1));
+
+      act(() => void actions!.onSubmit(ONE_MEMBER));
+      const confirmed = act(() => modal.onConfirm!());
+      await act(() => vi.advanceTimersByTimeAsync(30_000));
+      await confirmed;
+
+      expect(paths()).toEqual([]);
+      expect(host.failures).toEqual([
+        expect.objectContaining({
+          error: expect.objectContaining({ code: "auth_human_check_failed" }),
+        }),
+      ]);
+    });
+  });
+});
