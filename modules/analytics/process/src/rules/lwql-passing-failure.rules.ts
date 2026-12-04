@@ -6,8 +6,9 @@ import { isUnreachableServerRefusal } from "./lwql-unreachable-server.rules.ts";
 const PASSING_HANDLED_CODES: ReadonlySet<string> = new Set(["clickhouse_unavailable"]);
 
 /**
- * Node's own socket codes for a connection refused, dropped or timed out: the same for Redis and
- * ClickHouse. The one list: the ClickHouse query-error mapper reads it too.
+ * Node's socket codes for a lost connection, the same for Redis and ClickHouse; the query-error
+ * mapper reads this list too. It mirrors `TRANSIENT_NETWORK_CODES` in
+ * packages/clickhouse-client/src/resilience.ts plus ENOTFOUND; rules may not import that client.
  */
 export const DROPPED_CONNECTION_CODES: ReadonlySet<string> = new Set([
   "ECONNRESET",
@@ -38,8 +39,12 @@ const NO_UPSTREAM_STATUSES: ReadonlySet<number> = new Set([502, 503]);
 /** The ClickHouse driver's own request timeout, which carries no code. */
 const DRIVER_TIMEOUT_MESSAGE = "Timeout error.";
 
-/** ioredis's words for a connection closed or still reconnecting; neither carries a code. */
-const REDIS_CONNECTION_CLOSED_MESSAGE = "Connection is closed.";
+/** ioredis 5's words for a connection closed, a command timed out, or one sent mid-reconnect. */
+const REDIS_CONNECTION_LOST_MESSAGES: ReadonlySet<string> = new Set([
+  "Connection is closed.",
+  "Command timed out",
+  "Stream isn't writeable and enableOfflineQueue options is false",
+]);
 const REDIS_MAX_RETRIES_ERROR = "MaxRetriesPerRequestError";
 
 /** How far down `cause` a dropped connection is looked for under a wrapping error. */
@@ -64,7 +69,7 @@ const CONNECTION_LOST_SIGNS: readonly ((error: Error) => boolean)[] = [
     return typeof httpStatus === "number" && NO_UPSTREAM_STATUSES.has(httpStatus);
   },
   (error) => error.message === DRIVER_TIMEOUT_MESSAGE,
-  (error) => error.message === REDIS_CONNECTION_CLOSED_MESSAGE,
+  (error) => REDIS_CONNECTION_LOST_MESSAGES.has(error.message),
   (error) => error.name === REDIS_MAX_RETRIES_ERROR,
 ];
 

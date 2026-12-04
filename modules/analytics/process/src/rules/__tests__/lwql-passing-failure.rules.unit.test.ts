@@ -63,6 +63,11 @@ describe("isPassingReadFailure", () => {
         new Error("read failed", { cause: withCode("connect ECONNREFUSED", "ECONNREFUSED") }),
       ],
       ["ioredis's closed connection", new Error("Connection is closed.")],
+      ["ioredis's command timeout", new Error("Command timed out")],
+      [
+        "ioredis sending while it reconnects with the offline queue off",
+        new Error("Stream isn't writeable and enableOfflineQueue options is false"),
+      ],
       ["ioredis giving up on a request while it reconnects", new MaxRetriesPerRequestError(20)],
       ["a database Prisma cannot reach", databaseUnreachable],
       ["a Prisma connection pool that timed out", poolTimedOut],
