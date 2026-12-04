@@ -10,14 +10,15 @@ import {
   StripeMetersChannel,
 } from "../stripe-meters.channel.ts";
 
-/** Stripe names a repeated identifier only in the message; the refusal carries no code. */
-const duplicateIdentifierMessage = (identifier: string) =>
-  `An event already exists with identifier ${identifier}.`;
-
+/**
+ * Stripe names a repeat only in its message, with no code:
+ * "An event already exists with identifier <id>."
+ */
 const isDuplicateOf = ({ error, identifier }: { error: unknown; identifier: string }): boolean =>
   error instanceof Error &&
   (error as Stripe.errors.StripeError).type === "StripeInvalidRequestError" &&
-  error.message === duplicateIdentifierMessage(identifier);
+  /already exists/i.test(error.message) &&
+  error.message.includes(identifier);
 
 /** Stripe's billing meters over billing's one client. */
 export class HttpStripeMetersChannel extends StripeMetersChannel {

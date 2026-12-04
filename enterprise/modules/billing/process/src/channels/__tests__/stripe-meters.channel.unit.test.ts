@@ -212,3 +212,17 @@ describe.each(tiers)("Stripe meters over $tier", ({ compose }) => {
     });
   });
 });
+
+describe("Stripe meters over the provider, when Stripe words its repeat answer differently", () => {
+  /** @scenario "Stripe usage meters record and summarise alike over the provider and its memory twin" */
+  it("still takes a refusal saying the event's identifier already exists as already recorded", async () => {
+    const { meters } = overTheProvider({
+      refused: new Stripe.errors.StripeInvalidRequestError({
+        type: "invalid_request_error",
+        message: `Event with identifier ${EVENT.identifier} already exists`,
+      }),
+    });
+
+    await expect(meters.createMeterEvent(EVENT)).resolves.toBe("already_recorded");
+  });
+});

@@ -188,6 +188,7 @@ Feature: Enterprise billing compatibility
     And each tier answers that customer's summarised values for the window and none for another customer
     And each tier answers a second event with the same identifier as already recorded, keeping one, as Stripe refuses it by message with no code, naming that identifier
     And a refusal naming another event's identifier is raised, not taken as a repeat
+    And a refusal saying this event's identifier already exists, in other words or punctuation, is still taken as a repeat
     And each tier passes a refused meter event through as the provider's own error
 
   @unit

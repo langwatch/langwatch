@@ -1,19 +1,8 @@
 /** @see enterprise/modules/billing/specs/billing.feature */
 import type { HandledError } from "@langwatch/handled-error";
+import { createTestLogger } from "@langwatch/test-harness";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { ZodError } from "zod";
-
-const { loggedError } = vi.hoisted(() => ({ loggedError: vi.fn() }));
-
-vi.mock("@langwatch/observability", () => ({
-  createLogger: () => ({
-    error: loggedError,
-    warn: vi.fn(),
-    debug: vi.fn(),
-    info: vi.fn(),
-    trace: vi.fn(),
-  }),
-}));
 
 import { HttpStripeMetersChannel } from "../channels/http/http.stripe-meters.channel.ts";
 import { StripeUsageReportingService } from "../services/usage-reporting.service.ts";
@@ -54,12 +43,16 @@ const makeStripeError = ({
 describe("usageReportingService", () => {
   let stripe: ReturnType<typeof createMockStripe>;
   let service: StripeUsageReportingService;
+  let logged: ReturnType<typeof createTestLogger>["lines"];
 
   beforeEach(() => {
     stripe = createMockStripe();
+    const { logger, lines } = createTestLogger();
+    logged = lines;
     service = StripeUsageReportingService.create({
       meters: HttpStripeMetersChannel.create({ stripe: stripe as any }),
       meterId: "mtr_test_abc123",
+      logger,
     });
   });
 
@@ -224,7 +217,6 @@ describe("usageReportingService", () => {
 
       /** @scenario "A refusal naming the event in unknown words raises an alert and is not counted as sent" */
       it("raises no alert when the refusal does not name the event", async () => {
-        loggedError.mockClear();
         stripe.billing.meterEvents.create.mockRejectedValue(
           makeStripeError({
             type: "StripeInvalidRequestError",
@@ -239,14 +231,13 @@ describe("usageReportingService", () => {
           events: [makeEvent()],
         });
 
-        expect(loggedError).not.toHaveBeenCalled();
+        expect(logged.findLine("error", "Unrecognised Stripe refusal")).toBeUndefined();
       });
     });
 
     describe("when Stripe refuses naming the event's identifier in words billing does not know", () => {
       /** @scenario "A refusal naming the event in unknown words raises an alert and is not counted as sent" */
       it("does not count it as sent and raises an alert naming the identifier", async () => {
-        loggedError.mockClear();
         const identifier = "org_1:langwatch_billable_events:2026-02-19:d100";
         stripe.billing.meterEvents.create.mockRejectedValue(
           makeStripeError({
@@ -263,10 +254,10 @@ describe("usageReportingService", () => {
         });
 
         expect(results[0]).toMatchObject({ identifier, reported: false, valueSent: 0 });
-        expect(loggedError).toHaveBeenCalledWith(
-          expect.objectContaining({ identifier }),
-          expect.stringContaining("before the range is sent again"),
-        );
+        expect(logged.findLine("error", "Unrecognised Stripe refusal")).toMatchObject({
+          identifier,
+          msg: expect.stringContaining("before the range is sent again"),
+        });
       });
     });
 
