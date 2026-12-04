@@ -31,7 +31,12 @@ import {
 import { createUpgradeRunner, type UpgradeRunnerOptions } from "../runner/upgrade-runner.ts";
 import { createServingRoster } from "../serving-roster/serving-roster.service.ts";
 import { defineMigrationStep, type MigrationStep } from "../step/migration-step.ts";
-import { applyRelease, type ReleaseApplyReport } from "../stepping/apply-release.ts";
+import {
+  applyRelease,
+  gooseUpToVersion,
+  type ReleaseApplyReport,
+  type StepTargetReport,
+} from "../stepping/apply-release.ts";
 
 const DB_URL = process.env.LANGWATCH_TEST_DATABASE_URL;
 const CH_URL = process.env.LANGWATCH_TEST_CLICKHOUSE_URL;
@@ -252,13 +257,12 @@ function realApplier({
     return { engine: "postgres", target: "postgres", ok, error };
   };
   const clickhouseOf = async ({
-    report,
+    outcome,
     target,
   }: {
-    report: ReleaseApplyReport;
+    outcome: StepTargetReport | undefined;
     target: ClickHouseTarget;
   }): Promise<SchemaTargetReport> => {
-    const outcome = report.targets.find((each) => each.target === target.name);
     const failed = outcome?.status === "failed" ? outcome.message : null;
     const client = createClient({ url: CH_URL, database: target.database });
     const applied = await gooseAppliedStepIds({ clickhouse: reader(client) }).finally(() =>
@@ -267,17 +271,43 @@ function realApplier({
     const ok = failed === null;
     return { engine: "clickhouse", target: target.name, ok, error: failed, applied };
   };
+  // Bare goose cannot create a database; the image's bootstrapDatabase does
+  // (clickhouse-migrations goose.migration-runner.ts), so this stands in for it.
+  const bootstrap = async ({ targets }: { targets: ClickHouseTarget[] }) => {
+    for (const { database } of targets) {
+      await scratch.root.command({ query: `CREATE DATABASE IF NOT EXISTS ${database}` });
+    }
+  };
+  const outcomeOn = ({ report, target }: { report: ReleaseApplyReport; target: string }) =>
+    report.targets.find((each) => each.target === target);
+  const lastGoose = Math.max(...upTo(null).flatMap((each) => Object.keys(each.goose).map(Number)));
   return {
     async apply({ release, signal, skipTargets }) {
       const targets = clickhouse.filter(({ name }) => !skipTargets?.has(name));
-      // Bare goose cannot create a database; the image's bootstrapDatabase does
-      // (clickhouse-migrations goose.migration-runner.ts), so this stands in for it.
-      for (const { database } of targets) {
-        await scratch.root.command({ query: `CREATE DATABASE IF NOT EXISTS ${database}` });
-      }
+      await bootstrap({ targets });
       const report = await apply(upTo(release), targets, signal);
       const reports: SchemaTargetReport[] = [postgresOf(report)];
-      for (const target of targets) reports.push(await clickhouseOf({ report, target }));
+      for (const target of targets) {
+        const outcome = outcomeOn({ report, target: target.name });
+        reports.push(await clickhouseOf({ outcome, target }));
+      }
+      return reports;
+    },
+    // As the image's catch-up does: goose alone on the targets named, no Prisma, no cache.
+    async catchUpClickHouse({ targets: named, signal }) {
+      const targets = clickhouse.filter(({ name }) => named.has(name));
+      await bootstrap({ targets });
+      const reports: SchemaTargetReport[] = [];
+      for (const target of targets) {
+        const outcome = await gooseUpToVersion({
+          target: stepTarget(target),
+          version: lastGoose,
+          environment: ENVIRONMENT,
+          tools: { goose: GOOSE },
+          signal,
+        });
+        reports.push(await clickhouseOf({ outcome, target }));
+      }
       return reports;
     },
     readClickHouseTargets: ({ skipTargets, signal }) =>
@@ -433,6 +463,44 @@ describe.skipIf(!DB_URL || !CH_URL)("the upgrade, end to end over live stores", 
           report: { copied: 1 },
         },
       );
+    });
+
+    /** @scenario "A private route the release apply leaves behind is caught up by goose alone" */
+    it("applies the release once, then runs goose alone on the route", async () => {
+      const database = `${scratch.name}_org_3`;
+      const route = createClient({ url: CH_URL, database });
+      const real = realApplier({
+        image: "3.21.0",
+        privateRoutes: [{ organizationId: "org_3", database }],
+      });
+      const calls: (string | null)[] = [];
+      const catchUps: string[][] = [];
+      // The route is unreachable while the release applies and answers by the catch-up.
+      const applier: UpgradeSchemaApplier = {
+        ...real,
+        apply: (args) => {
+          calls.push(args.release);
+          const skipTargets = new Set([...(args.skipTargets ?? []), "private:org_3"]);
+          return real.apply({ ...args, skipTargets });
+        },
+        catchUpClickHouse: async (args) => {
+          catchUps.push([...args.targets]);
+          return (await real.catchUpClickHouse?.(args)) ?? [];
+        },
+      };
+      try {
+        const steps = [copyNotes(async () => ({}))];
+        const outcome = await run(runnerFor({ release: "3.21.0", applier, codeSteps: steps }));
+        expect(outcome).toMatchObject({ code: "done", exitCode: 0 });
+        expect(calls).toEqual(["3.21.0"]);
+        expect(catchUps).toEqual([["private:org_3"]]);
+        const applied = await gooseAppliedStepIds({ clickhouse: reader(route) });
+        expect([...applied].toSorted()).toEqual(["clickhouse:00001", "clickhouse:00002"]);
+        expect(await clickhouseColumns(route)).toEqual(["id", "note"]);
+      } finally {
+        await route.close();
+        await scratch.root.command({ query: `DROP DATABASE IF EXISTS ${database}` });
+      }
     });
 
     /** @scenario "Each phase is logged as it starts and ends, with its elapsed time and the next action" */

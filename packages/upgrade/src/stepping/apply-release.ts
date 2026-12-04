@@ -126,7 +126,8 @@ async function deployPrisma({
   });
 }
 
-async function gooseUpToVersion({
+/** Goose `up-to` one version on one target, with no Prisma: a lone ClickHouse catch-up. */
+export async function gooseUpToVersion({
   target,
   version,
   environment,

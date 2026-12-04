@@ -251,6 +251,22 @@ Feature: The upgrade command
     And it runs no catch-up goose
 
   @integration
+  Scenario: A run that loses its lease reading goose's history writes no target rows
+    Given an upgrade that brought "shared" to the image
+    And the upgrade lease is lost while goose's history on "shared" is read
+    When the upgrade runs again
+    Then it ends "lease_lost" and runs no goose
+    And every ClickHouse target row stays as it was
+
+  @integration
+  Scenario: A private route removed from the config is not caught up or held
+    Given an earlier run that held the private route "private:org_1"
+    And the route since removed from the config
+    When the upgrade runs again
+    Then it exits 0, holds nothing and runs no goose
+    And the route's rows stay as they were
+
+  @integration
   Scenario: A current installation applies nothing to its ClickHouse targets
     Given an upgrade that brought "shared" and "private:org_1" to the image
     When the upgrade runs again

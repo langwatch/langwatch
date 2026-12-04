@@ -109,6 +109,7 @@ function fakeApplier({
   unreported = [],
   failOnce = false,
   during,
+  onRead,
 }: {
   release: string;
   targets?: string[];
@@ -121,6 +122,8 @@ function fakeApplier({
   unreported?: string[];
   failOnce?: boolean;
   during?: () => Promise<void>;
+  /** Runs as each read of goose's history starts. */
+  onRead?: () => void;
 }): UpgradeSchemaApplier & {
   calls: (string | null)[];
   catchUps: string[][];
@@ -175,6 +178,7 @@ function fakeApplier({
     },
     async readClickHouseTargets({ skipTargets }) {
       reads++;
+      onRead?.();
       return [...goose]
         .filter(([target]) => !skipTargets?.has(target))
         .map(([target, applied]) => readOne({ target, applied }));
@@ -1640,6 +1644,49 @@ describe.skipIf(!DB_URL)("the upgrade runner over a ClickHouse server behind its
       expect(lines).toContain(
         "recorded 1 step goose already holds on ClickHouse target private:org_2",
       );
+    });
+  });
+
+  describe("when the lease is lost while goose's history is read", () => {
+    /** @scenario "A run that loses its lease reading goose's history writes no target rows" */
+    it("ends lease_lost, runs no goose and leaves every target row as it was", async () => {
+      await upgradedOnShared();
+      const before = await ledger().findClickHouseTargets();
+      const lease = new AbortController();
+      const applier = fakeApplier({
+        release: "3.21.0",
+        current: ["shared"],
+        unreadableReads: { shared: 2 },
+        onRead: () => lease.abort(),
+      });
+      const outcome = await runnerFor({ release: "3.21.0", applier }).run({
+        signal: lease.signal,
+      });
+      expect(outcome.code).toBe("lease_lost");
+      expect(applier.catchUps).toEqual([]);
+      expect(await ledger().findClickHouseTargets()).toEqual(before);
+    });
+  });
+
+  describe("when a held private route is removed from the config", () => {
+    /** @scenario "A private route removed from the config is not caught up or held" */
+    it("leaves its rows as they are, holds nothing and exits 0", async () => {
+      const first = fakeApplier({
+        release: "3.21.0",
+        targets: ["shared", "private:org_1"],
+        failOn: ["private:org_1"],
+      });
+      await run(runnerFor({ release: "3.21.0", applier: first }));
+      const removed = async () =>
+        (await ledger().findClickHouseTargets()).filter((row) => row.target === "private:org_1");
+      const before = await removed();
+      const applier = fakeApplier({ release: "3.21.0", current: ["shared"] });
+      const outcome = await run(runnerFor({ release: "3.21.0", applier }));
+      expect(outcome).toMatchObject({ exitCode: 0, code: "done" });
+      expect(outcome.detail).not.toHaveProperty("heldTargets");
+      expect(applier.catchUps).toEqual([]);
+      expect(before.length).toBeGreaterThan(0);
+      expect(await removed()).toEqual(before);
     });
   });
 
