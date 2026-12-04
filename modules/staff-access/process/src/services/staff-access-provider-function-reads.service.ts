@@ -70,7 +70,8 @@ export class StaffAccessProviderFunctionReadsService {
 
   /**
    * One key's chain, or each key of one project, a page at a time.
-   * @throws {StaffFunctionBadInputError} unless exactly one of a key id or a project id is given
+   * @throws {StaffFunctionBadInputError} unless exactly one of a key id or a project id is given,
+   *   or for a cursor beside a key id
    * @throws {StaffFunctionNotFoundError} for a key or project outside the organization
    */
   private async keyChains({
@@ -79,6 +80,9 @@ export class StaffAccessProviderFunctionReadsService {
   }: Call<"org.gateway_key_chain">): Promise<StaffAccessFunctionOutput<"org.gateway_key_chain">> {
     if ((input.virtualKeyId === undefined) === (input.projectId === undefined)) {
       throw new StaffFunctionBadInputError({ issues: ["name one of virtualKeyId or projectId"] });
+    }
+    if (input.virtualKeyId !== undefined && input.cursor !== undefined) {
+      throw new StaffFunctionBadInputError({ issues: ["a cursor pages a project's keys only"] });
     }
     const ids = await this.keyIdsOf({ input, organizationId });
     const page = pageOf({

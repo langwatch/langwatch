@@ -42,6 +42,7 @@ Feature: Model provider and gateway key chain ops functions
     And a redeemed "org:metadata" session on ACME naming "org.gateway_key_chain"
     When the agent calls "org.gateway_key_chain" with that key's id
     Then it answers the key's allowlist, routing policy id, routing mode and the chain in dispatch order
+    And a product-managed key of ACME answers its chain the same way
     And the providers the routing policy or the allowlist dropped
     And no key secret, key or policy name, or provider credential
 
@@ -61,6 +62,8 @@ Feature: Model provider and gateway key chain ops functions
   @integration
   Scenario: org.gateway_key_chain needs exactly one of a key id or a project id
     When the agent calls "org.gateway_key_chain" with neither, or with both
+    Then it is refused 422 with "staff_function_bad_input"
+    When the agent calls "org.gateway_key_chain" with a key id and a page cursor
     Then it is refused 422 with "staff_function_bad_input"
 
   @integration

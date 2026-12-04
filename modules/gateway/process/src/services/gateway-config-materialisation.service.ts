@@ -42,7 +42,11 @@ import {
   type ProviderExclusionWire,
 } from "../rules/gateway-config-wire.rules.ts";
 import type { GatewayA2aTargetService } from "./gateway-a2a-target.service.ts";
-import { GatewayConnectUpstreamService } from "./gateway-connect-upstream.service.ts";
+import {
+  CONNECT_LANGWATCH_PROVIDER_ID,
+  CONNECT_LANGWATCH_PROVIDER_TYPE,
+  GatewayConnectUpstreamService,
+} from "./gateway-connect-upstream.service.ts";
 import type { GatewayScopeResolutionService } from "./gateway-scope-resolution.service.ts";
 import type { GatewayTraceExportKeyService } from "./gateway-trace-export-key.service.ts";
 import type { GatewayService } from "./gateway.service.ts";
@@ -267,7 +271,9 @@ export class GatewayConfigMaterialiserService {
       eligibleProviders,
       config.providersAllowed,
     );
-    const upstream = await this.upstreamOf(vk.organizationId);
+    const connected = this.connectUpstream
+      ? await this.connectUpstream.existsForOrganization(vk.organizationId)
+      : false;
     const entryOf = (wire: { id: string; type: string }): GatewayDispatchChainEntry => ({
       modelProviderId: wire.id,
       provider: wire.type,
@@ -282,8 +288,11 @@ export class GatewayConfigMaterialiserService {
       routingPolicyId: vk.routingPolicyId,
       routingPolicyName: exclusions.routing_policy_name,
       providersAllowed: config.providersAllowed,
-      chain: upstream
-        ? [...own, entryOf(GatewayConnectUpstreamService.providerSlot(upstream, own.length))]
+      chain: connected
+        ? [
+            ...own,
+            entryOf({ id: CONNECT_LANGWATCH_PROVIDER_ID, type: CONNECT_LANGWATCH_PROVIDER_TYPE }),
+          ]
         : own,
       routingExcluded: exclusions.routing_excluded_providers.map(entryOf),
       accessExcluded: exclusions.access_excluded_providers.map(entryOf),

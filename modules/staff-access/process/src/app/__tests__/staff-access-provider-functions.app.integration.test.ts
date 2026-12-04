@@ -168,7 +168,7 @@ describe("given ACME's project has virtual keys on a routing policy", () => {
     });
   });
 
-  describe("when the agent names neither or both", () => {
+  describe("when the agent names neither, both, or a key id with a cursor", () => {
     /** @scenario "org.gateway_key_chain needs exactly one of a key id or a project id" */
     it("refuses the input", async () => {
       const { call } = await sessionFor({ functions: ["org.gateway_key_chain"] });
@@ -178,6 +178,11 @@ describe("given ACME's project has virtual keys on a routing policy", () => {
       );
       await expect(
         codeOf(call("org.gateway_key_chain", { virtualKeyId: "vk_acme_one", projectId: PROJECT })),
+      ).resolves.toBe("staff_function_bad_input");
+      await expect(
+        codeOf(
+          call("org.gateway_key_chain", { virtualKeyId: "vk_acme_one", cursor: "vk_acme_one" }),
+        ),
       ).resolves.toBe("staff_function_bad_input");
     });
   });

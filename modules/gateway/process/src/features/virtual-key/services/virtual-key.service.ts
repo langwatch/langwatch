@@ -174,6 +174,11 @@ export class VirtualKeyService {
     return vk;
   }
 
+  /** The organization's key of any purpose, product-managed ones included, for staff reads. */
+  async findByIdInternal(id: string, organizationId: string): Promise<VirtualKeyWithScopes | null> {
+    return this.repository.findById({ id, organizationId });
+  }
+
   /** Used by the `/resolve-key` hot path — do not expose on public tRPC. */
   async findByHashedSecretInternal(hashedSecret: string): Promise<VirtualKeyWithScopes | null> {
     return this.repository.findByHashedSecret(hashedSecret);

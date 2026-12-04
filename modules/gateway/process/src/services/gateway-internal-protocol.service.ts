@@ -191,14 +191,14 @@ export class GatewayInternalProtocolService implements GatewayInternalProtocol {
     return this.#members.config.versionToken(input);
   }
 
-  /** Each of the organization's named keys' dispatch chains; other ids are left out. */
+  /** Each named key's dispatch chain, product-managed ones included, inside the organization. */
   async findKeyDispatchChains(input: {
     organizationId: string;
     virtualKeyIds: readonly string[];
   }): Promise<GatewayKeyDispatchChain[]> {
     const chains: GatewayKeyDispatchChain[] = [];
     for (const id of new Set(input.virtualKeyIds)) {
-      const vk = await this.#members.virtualKeys.findById(id, input.organizationId);
+      const vk = await this.#members.virtualKeys.findByIdInternal(id, input.organizationId);
       if (vk) chains.push(await this.#members.config.dispatchChain(vk));
     }
     return chains;
