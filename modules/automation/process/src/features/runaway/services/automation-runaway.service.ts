@@ -83,8 +83,8 @@ export class AutomationRunawayService extends AutomationRunawayRepository {
     super();
   }
 
-  countProjectTracesOnDay(projectId: string, day: number): Promise<number> {
-    return this.input.traces.countTracesOnUtcDay({ projectId, day });
+  countProjectTracesOnDay(input: { projectId: string; day: number }): Promise<number> {
+    return this.input.traces.countTracesOnUtcDay(input);
   }
 
   async notificationRecipients(input: { projectId: string; triggerId: string }): Promise<string[]> {

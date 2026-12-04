@@ -5,7 +5,7 @@ export type ClaimLease = { key: string; token: string };
 /** The data this containment policy reads and the leases it claims. */
 export abstract class AutomationRunawayRepository {
   /** The project's distinct traces that occurred on UTC day `day` (whole days since the epoch). */
-  abstract countProjectTracesOnDay(projectId: string, day: number): Promise<number>;
+  abstract countProjectTracesOnDay(params: { projectId: string; day: number }): Promise<number>;
   abstract notificationRecipients(params: {
     projectId: string;
     triggerId: string;

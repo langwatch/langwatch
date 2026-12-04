@@ -62,7 +62,8 @@ export class RunawayContainmentService {
       this.runaway.onCeilingBreach();
       if (
         (await this.runaway.claimOnce(
-          `automation-containment-check:${trigger.id}`,
+          // Per breached day, so one replayed day's check cannot suppress another's.
+          `automation-containment-check:${trigger.id}:${input.day}`,
           CONTAINMENT_CHECK_CLAIM_SECONDS,
         )) === "already-claimed"
       ) {
@@ -105,7 +106,10 @@ export class RunawayContainmentService {
 
     // Traffic over the same UTC day the breached counter covers (#8893): a
     // replayed backlog is compared with its own day's traces, not with today's.
-    const projectTraces = await this.runaway.countProjectTracesOnDay(input.projectId, input.day);
+    const projectTraces = await this.runaway.countProjectTracesOnDay({
+      projectId: input.projectId,
+      day: input.day,
+    });
 
     return (
       projectTraces >= RUNAWAY_MIN_PROJECT_TRACES &&

@@ -36,7 +36,8 @@ type PersistPage = {
   trigger: TriggerSummary;
   project: { id: string; name: string; slug: string };
   cap: number;
-  breachReported: boolean;
+  /** UTC days whose breach this page already reported; a replayed page can span several. */
+  breachReportedDays: Set<number>;
   unclaimed: string[];
   retryableFailures: unknown[];
 };
@@ -85,7 +86,7 @@ export class TriggerSettlementPersistenceService {
       trigger,
       project,
       cap: await this.composition.automation.resolvePersistDailyCap(input.projectId),
-      breachReported: false,
+      breachReportedDays: new Set(),
       unclaimed: [],
       retryableFailures: [],
     };
@@ -197,11 +198,11 @@ export class TriggerSettlementPersistenceService {
       },
       "Automation passed its daily match ceiling — skipping this match for its trace's UTC day",
     );
-    if (page.breachReported) {
+    const day = derivePersistCapDay(bucketAt);
+    if (page.breachReportedDays.has(day)) {
       return false;
     }
-
-    page.breachReported = true;
+    page.breachReportedDays.add(day);
 
     try {
       await this.composition.automation.handlePersistCapBreach({
@@ -210,7 +211,7 @@ export class TriggerSettlementPersistenceService {
         count: slot.count,
         cap: slot.cap,
         skipped: slot.skipped,
-        day: derivePersistCapDay(bucketAt),
+        day,
       });
     } catch (error) {
       this.capture(error, {

@@ -143,7 +143,9 @@ describe("given a project whose traces the runaway check counts", () => {
         baseHost: "https://app.langwatch.test",
       });
 
-      await expect(service.countProjectTracesOnDay("project-1", 20_000)).resolves.toBe(42);
+      await expect(
+        service.countProjectTracesOnDay({ projectId: "project-1", day: 20_000 }),
+      ).resolves.toBe(42);
       expect(countTracesOnUtcDay).toHaveBeenCalledWith({ projectId: "project-1", day: 20_000 });
     });
   });

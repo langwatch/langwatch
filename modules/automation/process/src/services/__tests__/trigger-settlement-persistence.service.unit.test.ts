@@ -34,6 +34,7 @@ function runtime(
     capDecision?: { allowed: boolean; count: number; cap: number; skipped: number };
     breachThrows?: Error;
     occurredAt?: number;
+    occurredAtByTrace?: Record<string, number>;
   } = {},
 ) {
   const consumePersistCapSlot = vi
@@ -61,11 +62,10 @@ function runtime(
     } as never,
     // Anything but findSummary throws by name, so a new trace read cannot pass unnoticed.
     traces: createApiFixture<AutomationSettlementTraceRepository>({
-      findSummary: vi
-        .fn()
-        .mockResolvedValue(
-          overrides.occurredAt === undefined ? fold : { ...fold, occurredAt: overrides.occurredAt },
-        ),
+      findSummary: vi.fn(async ({ traceId }: { traceId: string }) => {
+        const occurredAt = overrides.occurredAtByTrace?.[traceId] ?? overrides.occurredAt;
+        return occurredAt === undefined ? fold : { ...fold, traceId, occurredAt };
+      }),
     }),
     confirmation: { confirms: vi.fn().mockResolvedValue(overrides.confirms ?? true) } as never,
     persistActions: { dispatch } as never,
@@ -150,7 +150,7 @@ describe("given a confirmed match, the day its ceiling slot is counted on", () =
   const dispatchOne = (service: TriggerSettlementPersistenceService) =>
     service.dispatch({ projectId: "project-1", triggerId: "trigger-1", traceIds: ["trace-1"] });
   const countedAt = (consume: ReturnType<typeof vi.fn>) =>
-    (consume.mock.calls[0]?.[0] as { now: Instant }).now.epochMilliseconds;
+    (consume.mock.calls[0]![0] as { now: Instant }).now.epochMilliseconds;
 
   describe("when the trace occurred on an earlier day (a replayed backlog)", () => {
     /** @scenario "A replayed trace counts toward the day it occurred" */
@@ -182,6 +182,25 @@ describe("given a confirmed match, the day its ceiling slot is counted on", () =
 
       expect(countedAt(consumePersistCapSlot)).toBe(NOW.epochMilliseconds);
       expect(handlePersistCapBreach).toHaveBeenCalledWith(expect.objectContaining({ day: TODAY }));
+    });
+  });
+  describe("when one replayed page holds matches from two days past their ceiling", () => {
+    /** @scenario "One replayed page reports a breach for each day it passes the ceiling on" */
+    it("reports a breach for each of the two days", async () => {
+      const { service, handlePersistCapBreach } = runtime({
+        occurredAtByTrace: {
+          "trace-a": Temporal.Instant.from("2025-12-29T10:00:00Z").epochMilliseconds,
+          "trace-b": Temporal.Instant.from("2025-12-30T10:00:00Z").epochMilliseconds,
+        },
+        capDecision: { allowed: false, count: 101, cap: 100, skipped: 1 },
+      });
+      await service.dispatch({
+        projectId: "project-1",
+        triggerId: "trigger-1",
+        traceIds: ["trace-a", "trace-b"],
+      });
+      const days = handlePersistCapBreach.mock.calls.map(([call]) => (call as { day: number }).day);
+      expect(days.toSorted((a, b) => a - b)).toEqual([TODAY - 3, TODAY - 2]);
     });
   });
 });

@@ -9,10 +9,9 @@ export function derivePersistCapDay(now: Instant): number {
 }
 
 /**
- * The instant a confirmed match is counted at: when its trace occurred, so a
- * replayed backlog fills each past day's counter rather than today's. A trace
- * dated after `now` (an SDK clock ahead of ours) counts at `now`, so nothing
- * lands in tomorrow's counter (#8893).
+ * When a confirmed match is counted: at its trace's time, so a replayed backlog
+ * fills each past day's counter. A trace dated after `now` (an SDK clock ahead
+ * of ours) counts at `now`, never in tomorrow's counter (#8893).
  */
 export function persistCapBucketInstant({
   occurredAtMs,
@@ -22,7 +21,11 @@ export function persistCapBucketInstant({
   now: Instant;
 }): Instant {
   // A missing time (0, negative, NaN) counts at `now` too, never in day 0.
-  if (!Number.isFinite(occurredAtMs) || occurredAtMs <= 0 || occurredAtMs >= now.epochMilliseconds) {
+  if (
+    !Number.isFinite(occurredAtMs) ||
+    occurredAtMs <= 0 ||
+    occurredAtMs >= now.epochMilliseconds
+  ) {
     return now;
   }
   return Temporal.Instant.fromEpochMilliseconds(occurredAtMs);

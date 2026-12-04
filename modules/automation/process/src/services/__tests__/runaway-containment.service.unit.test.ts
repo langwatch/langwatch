@@ -40,7 +40,7 @@ class TestRunawaySignals
   readonly countByDay = new Map<number, number>();
   readonly countedDays: number[] = [];
   failEmail = false;
-  async countProjectTracesOnDay(_projectId: string, day: number): Promise<number> {
+  async countProjectTracesOnDay({ day }: { projectId: string; day: number }): Promise<number> {
     this.calls.push("count-project-traces");
     this.countedDays.push(day);
     return this.countByDay.get(day) ?? this.count;
@@ -194,8 +194,8 @@ describe("runaway containment policy", () => {
   it("claims the containment check first and mails once for the UTC day", async () => {
     const { signals, service } = runtime();
     const check = {
-      key: "automation-containment-check:trigger-1",
-      token: "automation-containment-check:trigger-1",
+      key: "automation-containment-check:trigger-1:20454",
+      token: "automation-containment-check:trigger-1:20454",
     };
     const pause = { key: "automation-pause:trigger-1", token: "automation-pause:trigger-1" };
 
@@ -224,8 +224,8 @@ describe("runaway containment policy", () => {
         skipped: 799,
       });
     const check = {
-      key: "automation-containment-check:trigger-1",
-      token: "automation-containment-check:trigger-1",
+      key: "automation-containment-check:trigger-1:20454",
+      token: "automation-containment-check:trigger-1:20454",
     };
 
     await service.handle(filtered());
@@ -317,6 +317,20 @@ describe("runaway containment policy", () => {
     expect(signals.emailed).toHaveBeenCalledWith(expect.objectContaining({ kind: "paused" }));
   });
 
+  /** @scenario "A selective replayed day does not hold back another day's pause" */
+  it("still pauses on a day that matches almost all its traces after a selective day's check", async () => {
+    const signals = new TestRunawaySignals();
+    signals.countByDay.set(TODAY - 3, 5_000);
+    signals.countByDay.set(TODAY - 2, 1_000);
+    const { service } = runtime(signals);
+    const selective = trigger({ filters: { status: ["error"] } });
+    await service.handle(breach({ trigger: selective, count: 101, day: TODAY - 3 }));
+    await service.handle(breach({ trigger: selective, count: 950, day: TODAY - 2 }));
+    expect(signals.countedDays).toEqual([TODAY - 3, TODAY - 2]);
+    expect(signals.paused).toHaveBeenCalledWith(
+      expect.objectContaining({ pausedReason: RUNAWAY_PAUSE_REASON }),
+    );
+  });
   /** @scenario "A breach storm measures the project's traffic once per window" */
   it("measures the project's traffic once per containment-check window", async () => {
     const signals = new TestRunawaySignals();
@@ -362,8 +376,8 @@ describe("runaway containment policy", () => {
     // The attempt gate (60s) has expired, so a later breach retries the pause
     // rather than finding it permanently claimed away.
     await signals.releaseClaim({
-      key: "automation-containment-check:trigger-1",
-      token: "automation-containment-check:trigger-1",
+      key: "automation-containment-check:trigger-1:20454",
+      token: "automation-containment-check:trigger-1:20454",
     });
     await signals.releaseClaim({
       key: "automation-pause:trigger-1",
@@ -439,7 +453,9 @@ describe("runaway containment policy", () => {
       signals.countByDay.set(REPLAYED_DAY, 5_000);
       const { service } = runtime(signals);
 
-      await service.handle(breach({ trigger: selective(), count: 200, skipped: 100, day: REPLAYED_DAY }));
+      await service.handle(
+        breach({ trigger: selective(), count: 200, skipped: 100, day: REPLAYED_DAY }),
+      );
 
       expect(signals.countedDays).toEqual([REPLAYED_DAY]);
       expect(signals.paused).not.toHaveBeenCalled();
@@ -452,7 +468,9 @@ describe("runaway containment policy", () => {
       signals.countByDay.set(REPLAYED_DAY, 1_000);
       const { service } = runtime(signals);
 
-      await service.handle(breach({ trigger: selective(), count: 950, skipped: 850, day: REPLAYED_DAY }));
+      await service.handle(
+        breach({ trigger: selective(), count: 950, skipped: 850, day: REPLAYED_DAY }),
+      );
 
       expect(signals.countedDays).toEqual([REPLAYED_DAY]);
       expect(signals.paused).toHaveBeenCalledWith(

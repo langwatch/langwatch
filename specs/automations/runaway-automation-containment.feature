@@ -151,6 +151,13 @@ Feature: Runaway automations are contained without punishing the customer
       When its confirmed match is dispatched
       Then the ceiling slot is counted today, not on a later day
 
+    @unit
+    Scenario: One replayed page reports a breach for each day it passes the ceiling on
+      Given a replayed page holds matches from two earlier days
+      And both days have passed their ceiling
+      When the page is dispatched
+      Then a breach is reported for each of the two days
+
   Rule: At the ceiling the automation is throttled, not broken
 
     @unit
@@ -338,6 +345,13 @@ Feature: Runaway automations are contained without punishing the customer
       Given a replayed backlog breaches the ceiling on an earlier day
       And its matches cover almost all of that day's traces
       When the breach is handled
+      Then the trigger is paused with a runaway-volume reason
+
+    @unit
+    Scenario: A selective replayed day does not hold back another day's pause
+      Given a replayed backlog breaches the ceiling on one day where its matches are a small share
+      And it then breaches on another day where its matches cover almost all traces
+      When both breaches are handled within the containment window
       Then the trigger is paused with a runaway-volume reason
 
     @integration
