@@ -3,14 +3,25 @@ import type { AddressInfo } from "node:net";
 
 import { WebSocketHost } from "@langwatch/api";
 import { OriginCheck } from "@langwatch/api/policy";
+import { createRecordingMeterProvider } from "@langwatch/observability/metrics/testing";
 import { createTestLogger } from "@langwatch/test-harness";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { originAdmits, originGuarded } from "../origin-door.ts";
 
 const SECRET = "s3cr3t-value-of-some-length-0123456789";
 const HEADER = "x-origin-check";
 
+const METRIC = "http_origin_check_total";
+let meter = createRecordingMeterProvider();
+beforeEach(() => {
+  meter = createRecordingMeterProvider();
+  meter.install();
+});
+afterEach(() => meter.uninstall());
+
+let clock = 0;
+let seen: Record<string, unknown> = {};
 let server: Server | undefined;
 afterEach(() => new Promise<void>((done) => (server ? server.close(() => done()) : done())));
 
@@ -18,9 +29,9 @@ afterEach(() => new Promise<void>((done) => (server ? server.close(() => done())
 function warnings(lines: ReturnType<typeof createTestLogger>["lines"]) {
   return lines
     .filter((line) => line.level === 40)
-    .map(({ verdict, mode, path, userAgent, cfWorker, cfRay }) =>
+    .map(({ verdict, mode, path, userAgent, cfWorker, cfRay, suppressed }) =>
       Object.fromEntries(
-        Object.entries({ verdict, mode, path, userAgent, cfWorker, cfRay }).filter(
+        Object.entries({ verdict, mode, path, userAgent, cfWorker, cfRay, suppressed }).filter(
           ([, value]) => value !== undefined,
         ),
       ),
@@ -32,7 +43,8 @@ async function serve(mode: "off" | "log" | "enforce", exemptAddresses: string[] 
   const served = vi.fn();
   const check = OriginCheck.create({ mode, header: HEADER, secret: SECRET, exemptAddresses });
   const sockets = WebSocketHost.create();
-  const admits = originAdmits({ check, logger });
+  clock = 1_000_000;
+  const admits = originAdmits({ check, logger, now: () => clock });
   if (admits) sockets.guardUpgrades(admits);
   sockets.register("/ws", (_request, socket) => {
     socket.end(
@@ -43,7 +55,9 @@ async function serve(mode: "off" | "log" | "enforce", exemptAddresses: string[] 
     originGuarded({
       check,
       logger,
-      listener: (_request, response) => {
+      now: () => clock,
+      listener: (request, response) => {
+        seen = { ...request.headers };
         served();
         response.end("ok");
       },
@@ -160,6 +174,55 @@ describe("originGuarded", () => {
       await fetch(url, { headers: { "cf-worker": "a".repeat(500), "user-agent": "x\ty" } });
       const logged = warn()[0] as { cfWorker: string; userAgent: string };
       expect([logged.cfWorker.length, logged.userAgent]).toEqual([200, "x y"]);
+    });
+  });
+
+  describe("when requests are counted", () => {
+    /** @scenario "A request that would be refused is counted and served in log mode" */
+    it("counts each flagged request by verdict and mode, and nothing for a valid one", async () => {
+      const { url } = await serve("enforce");
+      await fetch(url);
+      await fetch(url, { headers: { [HEADER]: "nope" } });
+      await fetch(url, { headers: { [HEADER]: SECRET } });
+      expect([
+        meter.valueOf(METRIC, { verdict: "missing", mode: "enforce" }),
+        meter.valueOf(METRIC, { verdict: "wrong", mode: "enforce" }),
+        meter.valueOf(METRIC),
+      ]).toEqual([1, 1, 2]);
+    });
+
+    it("counts in log mode and records nothing for an exempt peer", async () => {
+      const logged = await serve("log");
+      await fetch(logged.url);
+      expect(meter.valueOf(METRIC, { verdict: "missing", mode: "log" })).toBe(1);
+      const exempt = await serve("enforce", ["127.0.0.0/8"]);
+      await fetch(exempt.url);
+      expect(meter.valueOf(METRIC)).toBe(1);
+    });
+  });
+
+  describe("when many flagged requests arrive", () => {
+    /** @scenario "Flagged requests are logged at most once a minute per verdict" */
+    it("writes one line a minute per verdict, then says how many it skipped", async () => {
+      const { url, warn } = await serve("log");
+      await fetch(url);
+      await fetch(url);
+      await fetch(url);
+      expect(warn()).toHaveLength(1);
+      expect(meter.valueOf(METRIC)).toBe(3);
+      clock += 60_000;
+      await fetch(url);
+      expect(warn()).toHaveLength(2);
+      expect(warn()[1]).toMatchObject({ suppressed: 2 });
+    });
+  });
+
+  describe("when a request is admitted with the header", () => {
+    /** @scenario "The app behind the check never sees the secret" */
+    it("removes the header before the app reads the request", async () => {
+      const { url } = await serve("enforce");
+      await fetch(url, { headers: { [HEADER]: SECRET, "x-other": "kept" } });
+      expect([seen[HEADER], seen["x-other"]]).toEqual([undefined, "kept"]);
     });
   });
 

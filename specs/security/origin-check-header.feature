@@ -68,6 +68,21 @@ Feature: An optional origin check header
       Then it is served
       And one log line and one metric increment record it, without the value or the header
 
+    @integration
+    Scenario: Flagged requests are logged at most once a minute per verdict
+      Given the mode is log and the secret is set
+      When three requests without the header arrive within a minute, and one more a minute later
+      Then the counter records four
+      And two log lines are written, the second saying two were skipped
+
+  Rule: The app behind the check never sees the secret
+
+    @integration
+    Scenario: The app behind the check never sees the secret
+      Given the mode is enforce and the secret is set
+      When a request carries the header with the secret
+      Then the request reaches the app without that header
+
   Rule: A mode without a secret refuses to boot
 
     @unit
@@ -75,6 +90,12 @@ Feature: An optional origin check header
       Given ORIGIN_AUTH_MODE is log or enforce and ORIGIN_AUTH_SECRET is not set
       When the process reads its configuration
       Then it refuses to start, naming both settings
+
+    @unit
+    Scenario: A short or blank secret refuses to boot
+      Given ORIGIN_AUTH_SECRET is shorter than 32 characters, or only spaces
+      When the process reads its configuration
+      Then it refuses to start, naming ORIGIN_AUTH_SECRET
 
     @unit
     Scenario: An unusable header name refuses to boot

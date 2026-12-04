@@ -21,6 +21,16 @@ const instanceAdminKey = {
   },
 };
 
+/** A guessable origin secret is no check at all: 32 characters or more, not all blank. */
+const originSecret = {
+  parse(value: string): string {
+    if (value.trim().length >= 32) return value;
+    throw new ConfigParseError([
+      "http.originSecret ← ORIGIN_AUTH_SECRET: must be at least 32 characters, not counting spaces",
+    ]);
+  },
+};
+
 const ORIGIN_HEADER = "x-langwatch-origin-auth";
 /** An HTTP field name: one or more token characters (RFC 9110 section 5.1). */
 const HTTP_FIELD_NAME = /^[!#$%&'*+\-.^_`|~0-9A-Za-z]+$/;
@@ -93,7 +103,7 @@ export const apiOwner = {
     docsOrigins,
   })),
   secrets: {
-    originSecret: Secret.load("ORIGIN_AUTH_SECRET", { optional: true }),
+    originSecret: Secret.load("ORIGIN_AUTH_SECRET", { optional: true, schema: originSecret }),
     instanceAdmin: Secret.load("LANGWATCH_INSTANCE_ADMIN_API_KEY", {
       optional: true,
       schema: instanceAdminKey,

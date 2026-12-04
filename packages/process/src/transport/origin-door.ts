@@ -14,9 +14,12 @@ type Listener = (request: IncomingMessage, response: ServerResponse) => void | P
 export function originAdmits(options: {
   check: OriginCheck | undefined;
   logger: Logger;
+  /** The clock the log limit reads; tests pass their own. */
+  now?: () => number;
 }): ((request: IncomingMessage) => boolean) | undefined {
   const { check, logger } = options;
   if (check === undefined || check.mode === "off") return void 0;
+  const shouldLog = logLimit(options.now ?? Date.now);
 
   return (request) => {
     const { verdict, refuse } = check.judge({
@@ -28,21 +31,40 @@ export function originAdmits(options: {
     });
 
     if (verdict === "missing" || verdict === "wrong") {
-      recordOriginCheck({ verdict, mode: check.mode === "enforce" ? "enforce" : "log" });
-      logger.warn(
-        { verdict, mode: check.mode, ...whoItSaysItIs(request) },
-        "a request lacked a valid origin header",
-      );
+      report({ verdict, mode: check.mode, request, logger, suppressed: shouldLog(verdict) });
     }
+
+    // Nothing behind the door needs the secret, so nothing behind it can leak it.
+    if (verdict === "valid") stripHeader(request, check.header);
 
     return !refuse;
   };
+}
+
+/** Counts a flagged request, and logs it unless the per-minute limit skips it. */
+function report(flagged: {
+  verdict: "missing" | "wrong";
+  mode: OriginCheck["mode"];
+  request: IncomingMessage;
+  logger: Logger;
+  suppressed: number | false;
+}): void {
+  const { verdict, mode, request, logger, suppressed } = flagged;
+  recordOriginCheck({ verdict, mode: mode === "enforce" ? "enforce" : "log" });
+  if (suppressed === false) return;
+
+  const skipped = suppressed > 0 ? { suppressed } : {};
+  logger.warn(
+    { verdict, mode, ...whoItSaysItIs(request), ...skipped },
+    "a request lacked a valid origin header",
+  );
 }
 
 /** The origin check ahead of a listener, raw doors included: refused is 403 with no body. */
 export function originGuarded(options: {
   check: OriginCheck | undefined;
   logger: Logger;
+  now?: () => number;
   listener: Listener;
 }): Listener {
   const admits = originAdmits(options);
@@ -55,6 +77,33 @@ export function originGuarded(options: {
     response.setHeader("content-length", "0");
     response.end();
   };
+}
+
+/** One log line a minute per verdict; the counter carries the total. */
+const LOG_INTERVAL_MS = 60_000;
+
+/** False to skip; else how many lines were skipped since the last one (0 for none). */
+function logLimit(now: () => number): (verdict: string) => number | false {
+  const last = new Map<string, { at: number; skipped: number }>();
+
+  return (verdict) => {
+    const entry = last.get(verdict);
+    if (entry && now() - entry.at < LOG_INTERVAL_MS) {
+      entry.skipped++;
+      return false;
+    }
+    last.set(verdict, { at: now(), skipped: 0 });
+    return entry?.skipped ?? 0;
+  };
+}
+
+/** Drops the origin header, and its raw pair, from a request the check admitted. */
+function stripHeader(request: IncomingMessage, header: string): void {
+  delete request.headers[header];
+  const raw = request.rawHeaders;
+  for (let index = raw.length - 2; index >= 0; index -= 2) {
+    if ((raw[index] ?? "").toLowerCase() === header) raw.splice(index, 2);
+  }
 }
 
 /** What a caller chose to say, bounded and stripped of control characters. */

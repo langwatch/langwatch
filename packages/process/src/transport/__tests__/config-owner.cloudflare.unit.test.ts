@@ -109,6 +109,19 @@ describe("ORIGIN_AUTH_*", () => {
     });
   });
 
+  describe("when the secret is read", () => {
+    const schema = apiOwner.secrets.originSecret.schema;
+
+    /** @scenario "A short or blank secret refuses to boot" */
+    it.each(["short", " ".repeat(40), "a".repeat(31)])("refuses %j", (value) => {
+      expect(() => schema?.parse(value)).toThrow("ORIGIN_AUTH_SECRET");
+    });
+
+    it("keeps a secret of 32 characters or more", () => {
+      expect(schema?.parse("a".repeat(32))).toBe("a".repeat(32));
+    });
+  });
+
   describe("when the header name is read", () => {
     /** @scenario "An unusable header name refuses to boot" */
     it.each(["bad header", "x:y", "a\u00e9"])("refuses %j", (name) => {
@@ -122,10 +135,15 @@ describe("ORIGIN_AUTH_*", () => {
 
   describe("when the mode is not off and no secret is set", () => {
     /** @scenario "log or enforce with no secret is a configuration error" */
-    it.each(["log", "enforce"] as const)("refuses %s naming both settings", (mode) => {
-      expect(() =>
-        originCheckOf({ originMode: mode, originHeader: "x", originExempt: [] }, undefined),
-      ).toThrow(expect.objectContaining({ code: "config_refused" }));
+    it.each([
+      ["log", undefined],
+      ["enforce", undefined],
+      ["enforce", ""],
+    ] as const)("refuses %s with secret %j, naming both settings", (mode, secret) => {
+      const refuse = () =>
+        originCheckOf({ originMode: mode, originHeader: "x", originExempt: [] }, secret);
+      expect(refuse).toThrow(expect.objectContaining({ code: "config_refused" }));
+      expect(refuse).toThrow(/ORIGIN_AUTH_MODE[\s\S]*ORIGIN_AUTH_SECRET/);
     });
 
     it("accepts off without a secret", () => {
