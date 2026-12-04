@@ -91,6 +91,7 @@ export class LangWatchQLPlacementGateService {
       throw this.#undecided({
         projectIds,
         error: new Error("No LangWatchQL server is configured"),
+        retryable: false,
       });
     }
     const placements = await this.#decide({
@@ -126,12 +127,13 @@ export class LangWatchQLPlacementGateService {
   }): LangWatchQLPlacedOn | null {
     if (placements.some((each) => each.recordedPrivate && !each.routedPrivately)) {
       const error = new Error("An organisation recorded private has no route in this process");
-      throw this.#undecided({ projectIds, error });
+      throw this.#undecided({ projectIds, error, retryable: false });
     }
     if (placements.length === 0) return { kind: "shared", origin: shared };
     const origins = [...new Set(placements.map((each) => each.origin))];
     if (origins.includes(null)) {
-      throw this.#undecided({ projectIds, error: new Error("A project's server has no origin") });
+      const error = new Error("A project's server has no origin");
+      throw this.#undecided({ projectIds, error, retryable: false });
     }
     const [origin] = origins;
     if (origin === undefined || origin === null || origins.length !== 1) return null;
@@ -226,18 +228,23 @@ export class LangWatchQLPlacementGateService {
     try {
       return await read();
     } catch (error) {
-      throw this.#undecided({ projectIds, error });
+      // A refusal from below, such as a misconfigured private route, already names its cause.
+      const retryable = LangWatchQLUnavailableError.is(error) ? error.retryable : true;
+      throw this.#undecided({ projectIds, error, retryable });
     }
   }
 
+  /** Retryable where a read failed and may answer next time; not where config lacks the answer. */
   #undecided({
     projectIds,
     error,
+    retryable,
   }: {
     projectIds: readonly string[];
     error: unknown;
+    retryable: boolean;
   }): LangWatchQLUnavailableError {
     logger.error({ projectIds, error }, "LangWatchQL refused: the placement gate cannot decide");
-    return new LangWatchQLUnavailableError({ reasons: [toError(error)] });
+    return new LangWatchQLUnavailableError({ reasons: [toError(error)], retryable });
   }
 }

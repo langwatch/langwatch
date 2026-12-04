@@ -893,13 +893,17 @@ const presentations = {
       "The new order wasn't saved. Reload to see the current list, then arrange it again.",
   },
   lwql_unavailable: {
-    // Three meanings: a pushed key map filling in or own ClickHouse silent (clears
-    // on retry); not set up here; a key map problem such as a conflict, which
-    // stays until an operator fixes it. Administrator first: on self-hosted the
-    // reader's own operator controls the set-up, and LangWatch support cannot.
-    title: "Analytics SQL can't answer for this workspace right now",
-    describe: () =>
-      "If your organisation uses its own ClickHouse, its key map may still be filling in or the server may not be answering. This usually clears within a few minutes, so try again shortly. If it keeps happening, it may not be set up here, or your organisation's key map may need a fix only an administrator can make. Ask your workspace administrator or contact support.",
+    // `retryable` names the cause: a key map filling in or a server not answering
+    // clears on retry; not set up, or a key map conflict, lasts until someone fixes
+    // it, so that copy gives the setup step and no retry. Administrator first: on
+    // self-hosted the reader's own operator controls the set-up, not LangWatch.
+    title: "Analytics SQL can't answer for this workspace",
+    titleFor: (error) =>
+      error.retryable ? "Analytics SQL can't answer for this workspace right now" : undefined,
+    describe: (error) =>
+      error.retryable
+        ? "This usually clears within a few minutes, so try again shortly. If your organisation uses its own ClickHouse, its key map may still be filling in or the server may not be answering. If it keeps happening, ask your workspace administrator or contact support."
+        : "Analytics SQL isn't set up on the server that holds this workspace's data, or its set-up needs a fix only an administrator can make. Ask your workspace administrator to check how analytics SQL is set up, or contact LangWatch support.",
   },
   lwql_provisioning_incomplete: {
     // Deliberately does NOT name the workspace administrator: unlike

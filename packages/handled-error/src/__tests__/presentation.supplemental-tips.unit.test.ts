@@ -35,21 +35,25 @@ describe("supplementalTips", () => {
     });
   });
 
-  describe("when lwql_unavailable reaches a person", () => {
-    it("shows no tip, since each one repeats the description", () => {
+  describe.each([
+    ["a cause a retry can clear", true],
+    ["a lasting cause", false],
+  ])("when lwql_unavailable for %s reaches a person", (_cause, retryable) => {
+    /** @scenario "A tip that repeats our copy is dropped, one that adds to it is kept" */
+    it("shows no tip, since each one repeats that cause's description", () => {
       const refusal: HandledErrorShape = {
         code: "lwql_unavailable",
         meta: {},
         httpStatus: 503,
         fault: "platform",
-        retryable: true,
+        retryable,
         tips: [],
         docsUrl: undefined,
         traceId: undefined,
         reasons: [],
       };
       const { description } = explainHandledError(refusal);
-      const tips = remediation("lwql_unavailable").tips ?? [];
+      const tips = remediation("lwql_unavailable", { retryable }).tips ?? [];
 
       expect(tips.length).toBeGreaterThan(0);
       expect(supplementalTips({ tips, description })).toEqual([]);

@@ -49,19 +49,32 @@ describe("error remediation registry", () => {
   });
 
   describe("when LangWatchQL cannot answer for a workspace", () => {
-    it("never says retrying will not help, since a filling key map clears on retry", () => {
-      const tips = remediation("lwql_unavailable").tips ?? [];
+    describe("when the cause can clear on retry, such as a key map still filling in", () => {
+      /** @scenario "An analytics SQL refusal a retry can clear says to try again shortly" */
+      it("says to try again shortly", () => {
+        const tips = remediation("lwql_unavailable", { retryable: true }).tips ?? [];
 
-      expect(tips.some((tip) => /retrying will not help/i.test(tip))).toBe(false);
-      expect(tips.some((tip) => tip.includes("try again"))).toBe(true);
+        expect(tips.some((tip) => tip.includes("try again shortly"))).toBe(true);
+        expect(tips.some((tip) => tip.includes("key map may still be filling in"))).toBe(true);
+      });
     });
 
-    it("sends the lasting cases, not set up or a key map conflict, to an administrator", () => {
-      const tips = remediation("lwql_unavailable").tips ?? [];
-      const lasting = tips.find((tip) => tip.includes("administrator"));
+    describe("when the cause lasts, such as LangWatchQL not set up or a key map conflict", () => {
+      /** @scenario "An analytics SQL refusal that lasts gives the setup step and no retry" */
+      it("sends the reader to an administrator and never mentions a retry", () => {
+        const tips = remediation("lwql_unavailable").tips ?? [];
 
-      expect(lasting).toContain("not be set up");
-      expect(lasting).toContain("key map");
+        expect(tips.some((tip) => tip.includes("administrator"))).toBe(true);
+        expect(tips.some((tip) => /try again|retry/i.test(tip))).toBe(false);
+      });
+    });
+  });
+
+  describe("when a code registers no separate tips for a retryable cause", () => {
+    it("gives the same tips whether or not the error is retryable", () => {
+      expect(remediation("clickhouse_unavailable", { retryable: true })).toEqual(
+        remediation("clickhouse_unavailable"),
+      );
     });
   });
 

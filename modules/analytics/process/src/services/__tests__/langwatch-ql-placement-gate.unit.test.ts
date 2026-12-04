@@ -3,6 +3,7 @@
  * Spec: specs/lwql/isolation.feature
  * @vitest-environment node
  */
+import { LangWatchQLUnavailableError } from "@langwatch/analytics-contract";
 import type { TenantRoute } from "@langwatch/clickhouse-client";
 import { describe, expect, it } from "vitest";
 
@@ -134,6 +135,7 @@ function routedServiceOver({
 function serviceOver({
   owner = () => Promise.resolve("sql_store"),
   configured = true,
+  targetConfigured = true,
   privateAnswer = () => Promise.resolve("provisioned"),
   origin = MEMORY_SHARED_ORIGIN,
   answers = MemoryLangWatchQLAccessModelAnswerRepository.create(),
@@ -146,6 +148,8 @@ function serviceOver({
 }: {
   owner?: () => Promise<LwqlAccessModelOwner>;
   configured?: boolean;
+  /** Whether config names a LangWatchQL server at all. */
+  targetConfigured?: boolean;
   privateAnswer?: () => Promise<LangWatchQLAccessModelAnswer>;
   origin?: string;
   answers?: LangWatchQLAccessModelAnswerRepository;
@@ -161,7 +165,7 @@ function serviceOver({
     database: "analytics",
     placement: LangWatchQLPlacementGateService.create({
       placement,
-      target: { configured: true, origin },
+      target: targetConfigured ? { configured: true, origin } : { configured: false },
       accessModel: {
         configured,
         probeOwner: () => {
@@ -290,6 +294,22 @@ describe("LangWatchQLPlacementGateService", () => {
       expect(await run(ROUTED)).toBe("lwql_unavailable");
       expect(executor.calls).toEqual([]);
     });
+
+    it("marks the refusal retryable, since the server may answer the next probe", async () => {
+      const { refusal } = serviceOver({
+        privateAnswer: () => Promise.reject(new Error("connect ECONNREFUSED")),
+      });
+
+      expect(await refusal(ROUTED)).toMatchObject({ code: "lwql_unavailable", retryable: true });
+    });
+
+    it("keeps a lasting refusal from the probe's route lasting", async () => {
+      const { refusal } = serviceOver({
+        privateAnswer: () => Promise.reject(new LangWatchQLUnavailableError()),
+      });
+
+      expect(await refusal(ROUTED)).toMatchObject({ code: "lwql_unavailable", retryable: false });
+    });
   });
 
   describe("given a routed organisation behind a routed executor", () => {
@@ -346,6 +366,12 @@ describe("LangWatchQLPlacementGateService", () => {
       expect(await run(UNROUTED)).toBe("lwql_unavailable");
       expect(executor.calls).toEqual([]);
     });
+
+    it("marks the refusal not retryable, since only setting the route variable clears it", async () => {
+      const { refusal } = serviceOver();
+
+      expect(await refusal(UNROUTED)).toMatchObject({ code: "lwql_unavailable", retryable: false });
+    });
   });
 
   describe("given LangWatchQL pointed at a server other than the shared one", () => {
@@ -366,6 +392,12 @@ describe("LangWatchQLPlacementGateService", () => {
       expect(executor.calls).toEqual([]);
     });
 
+    it("marks the refusal retryable, since the read may succeed next time", async () => {
+      const { refusal } = serviceOver({ placement: UNREADABLE_ROUTE });
+
+      expect(await refusal(SHARED)).toMatchObject({ code: "lwql_unavailable", retryable: true });
+    });
+
     it("refuses lwql_unavailable when the access model cannot be probed", async () => {
       const { executor, run } = serviceOver({
         owner: () => Promise.reject(new Error("connect ECONNREFUSED")),
@@ -381,6 +413,15 @@ describe("LangWatchQLPlacementGateService", () => {
       expect(await run(SHARED)).toBe("lwql_unavailable");
       expect(executor.calls).toEqual([]);
       expect(probes()).toBe(0);
+    });
+  });
+
+  describe("given config names no LangWatchQL server at all", () => {
+    it("refuses lwql_unavailable, not retryable, so it reads as not set up", async () => {
+      const { executor, refusal } = serviceOver({ targetConfigured: false });
+
+      expect(await refusal(SHARED)).toMatchObject({ code: "lwql_unavailable", retryable: false });
+      expect(executor.calls).toEqual([]);
     });
   });
 
@@ -434,7 +475,11 @@ describe("LangWatchQLPlacementGateService", () => {
 
       const error = await refusal(ROUTED);
 
-      expect(error).toMatchObject({ code: "lwql_unavailable", message: KEY_MAP_CONFLICT_MESSAGE });
+      expect(error).toMatchObject({
+        code: "lwql_unavailable",
+        message: KEY_MAP_CONFLICT_MESSAGE,
+        retryable: false,
+      });
       expect(executor.calls).toEqual([]);
       expect(privateProbes()).toBe(0);
     });
