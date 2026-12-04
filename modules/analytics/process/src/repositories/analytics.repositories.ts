@@ -6,6 +6,8 @@ import type { AnalyticsRepository } from "./analytics.repository.ts";
 import type { FilterOptionsRepository } from "./filter-options.repository.ts";
 import type { LangWatchQLAccessModelAnswerRepository } from "./langwatch-ql-access-model-answer.repository.ts";
 import type { LangWatchQLAppFunctionStoreRepository } from "./langwatch-ql-app-function-store.repository.ts";
+import type { LangWatchQLTenantRouting } from "./langwatch-ql-executor.repository.ts";
+import type { LwqlKeyMapConflictRepository } from "./langwatch-ql-key-map-conflict.repository.ts";
 import type { LangWatchQLPlacementRepository } from "./langwatch-ql-placement.repository.ts";
 import type { LwqlProvisioningDatabase } from "./langwatch-ql-postgres.repository.ts";
 import type { ClickHouseAdminStatements } from "./langwatch-ql-provisioning.repository.ts";
@@ -40,6 +42,8 @@ export type LangWatchQlSupply = Readonly<{
   database: () => LwqlProvisioningDatabase;
   /** The fleet's first failure to show the collection loaded, for the check's alert. */
   unconfirmedSince: LwqlUnconfirmedSinceRepository;
+  /** Which ClickHouse a statement's projects live on: shared, or their organization's own. */
+  routeTenantSet: LangWatchQLTenantRouting;
 }>;
 
 /** What the analytics module reads and counts, chosen once at boot. */
@@ -64,5 +68,7 @@ export interface AnalyticsRepositories {
   readonly lwqlPlacement: LangWatchQLPlacementRepository;
   /** The fleet's last answer to whether the access model is provisioned, kept for minutes. */
   readonly lwqlAccessModelAnswer: LangWatchQLAccessModelAnswerRepository;
+  /** Organisations whose pushed key map holds another organisation's project (ADR-200). */
+  readonly lwqlKeyMapConflicts: LwqlKeyMapConflictRepository;
   readonly langWatchQl: LangWatchQlSupply;
 }

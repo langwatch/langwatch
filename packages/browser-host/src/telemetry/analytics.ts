@@ -30,6 +30,18 @@ export type UiAnalyticsEvent = {
 };
 
 /**
+ * A person finished signing up: their first organization exists. Shared vocabulary between the
+ * module that emits it and the destinations that report it as a conversion.
+ * @see specs/analytics/linkedin-signup-conversion.feature
+ */
+export const UI_SIGN_UP_COMPLETED = { name: "sign_up", action: "completed" } as const;
+
+/** Whether an event is the sign-up, whatever boundary the shell mounted above it. */
+export function isSignUpCompleted(event: Pick<UiAnalyticsEvent, "name" | "action">): boolean {
+  return event.name === UI_SIGN_UP_COMPLETED.name && event.action === UI_SIGN_UP_COMPLETED.action;
+}
+
+/**
  * A crash a screen caught and drew around. It should never happen, so it goes out as an
  * exception, not a product event; `properties` say where, never a secret or any SQL.
  */

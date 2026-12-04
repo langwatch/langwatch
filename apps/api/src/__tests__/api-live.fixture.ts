@@ -412,7 +412,45 @@ export async function seedTraceSummary({
   });
 }
 
-/** Removes the trace rows {@link seedTraceSummary} wrote for these tenants. */
+/** One processed online evaluation run in the live ClickHouse, as the worker folds it. */
+export async function seedEvaluationRun({
+  tenantId,
+  evaluatorId,
+  evaluatorType,
+}: {
+  tenantId: string;
+  evaluatorId: string;
+  evaluatorType: string;
+}): Promise<void> {
+  const { client } = await startMigratedClickHouseEndpoint();
+  const at = new Date();
+  await client.insert({
+    table: "evaluation_runs",
+    values: [
+      {
+        ProjectionId: `projection-${generate("test").toString()}`,
+        TenantId: tenantId,
+        EvaluationId: `eval-${generate("test").toString()}`,
+        Version: "1",
+        EvaluatorId: evaluatorId,
+        EvaluatorType: evaluatorType,
+        TraceId: `trace-${generate("test").toString()}`,
+        IsGuardrail: 0,
+        Status: "processed",
+        Score: null,
+        Passed: 1,
+        Label: null,
+        ScheduledAt: at,
+        UpdatedAt: at,
+        LastProcessedEventId: `event-${generate("test").toString()}`,
+      },
+    ],
+    format: "JSONEachRow",
+    clickhouse_settings: { async_insert: 0, wait_for_async_insert: 0 },
+  });
+}
+
+/** Removes the trace and evaluation rows the seeds above wrote for these tenants. */
 export async function removeSeededTraces({
   tenantIds,
 }: {

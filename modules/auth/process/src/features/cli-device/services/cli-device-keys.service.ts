@@ -32,7 +32,7 @@ function refused(error: string, description: string, status: number): CliDeviceF
   });
 }
 
-const CLI_LOGIN_UNKNOWN_DEVICE_LABEL = "unknown-device";
+export const CLI_LOGIN_UNKNOWN_DEVICE_LABEL = "unknown-device";
 
 /** What one exchange minted; nothing when the approval stamped no selection. */
 type MintedCliKey = Readonly<{

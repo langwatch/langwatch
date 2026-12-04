@@ -177,9 +177,10 @@ export class OrganizationTeamMembersService {
     input: ListOrganizationTeamsWithMembersInput,
   ): Promise<OrganizationTeamWithMembers[]> {
     const parsed = listOrganizationTeamsWithMembersInputSchema.parse(input);
+    // Somebody else's personal workspace is theirs alone, an administrator's listing included.
     const teams = await this.deps.teams.findActive({
       organizationId: parsed.organizationId,
-      visibleToUserId: parsed.callerCanManage ? undefined : parsed.callerUserId,
+      visibleToUserId: parsed.callerUserId,
     });
     const bindings = await this.deps.authz.listTeamMemberBindings({
       organizationId: parsed.organizationId,
