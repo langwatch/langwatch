@@ -256,6 +256,23 @@ function scenarios(backend: Backend): void {
       expect(w.state.audit.map((entry) => entry.action)).toContain("staffAccess.apiKeyRevoked");
     });
 
+    /** @scenario "A customer audit row that cannot be written is tried three times and the secret still answered" */
+    it("tries the audit row three times and still answers the new secret", async () => {
+      const w = world();
+      const key = await customerKey({ apiKeys: apiKeys() });
+      const { session } = await liveRotation({ w, agent: await w.enrol(), apiKeyId: key.id });
+      w.state.auditRefusedFor = { organizationId: ACME.id, action: "staffAccess.apiKeyRotated" };
+
+      const rotated = await w.app.rotateApiKey({
+        session,
+        body: { apiKeyId: key.id, action: "rotate" },
+      });
+
+      expect(w.state.auditRefusedTries).toBe(3);
+      await expect(resolves(key.token)).resolves.toBeNull();
+      await expect(resolves(rotated.token ?? "")).resolves.toBe(key.id);
+    });
+
     /** @scenario "A body naming another key or another action than the passkey signed is refused" */
     it("refuses another key or action, then still runs the signed write", async () => {
       const w = world();

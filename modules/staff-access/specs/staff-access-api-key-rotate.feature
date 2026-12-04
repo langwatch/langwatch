@@ -45,6 +45,14 @@ Feature: An agent rotates or revokes one API key after its operator approves it 
     And ACME's audit log records the revocation
 
   @integration
+  Scenario: A customer audit row that cannot be written is tried three times and the secret still answered
+    Given Olivia approved rotating "Mirror egress" with her passkey
+    And ACME's audit log refuses every write
+    When the agent posts the key and "rotate" with the session's ops token
+    Then the audit row is tried three times
+    And the answer still carries the new secret, since the old one already stopped working
+
+  @integration
   Scenario: A body naming another key or another action than the passkey signed is refused
     Given Olivia approved rotating "Mirror egress" with her passkey
     When the agent posts another key, or the same key with "revoke"

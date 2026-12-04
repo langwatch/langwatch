@@ -37,6 +37,7 @@ const logger = createLogger("langwatch:staff-access:api-key-rotate");
 
 const ROTATE_OPERATION = "staffAccess.rotateApiKey";
 const ROTATE_PATH = "/api/staff-access/ops/api-key-rotations";
+const AUDIT_ATTEMPTS = 3;
 const AUDIT_ACTION = {
   rotate: "staffAccess.apiKeyRotated",
   revoke: "staffAccess.apiKeyRevoked",
@@ -121,7 +122,12 @@ export class StaffAccessApiKeyRotateService {
           errorCode,
           durationMs: this.deps.now().epochMilliseconds - startedAt.epochMilliseconds,
         })
-        .catch(() => undefined);
+        .catch((error: unknown) =>
+          logger.error(
+            { error, eventId, approval: row.id },
+            "a staff access api key trail outcome was not written",
+          ),
+        );
     try {
       if (!(await this.deps.sessions.endSession({ row, byUserId: null, cause: "api_key_ran" }))) {
         throw new StaffAccessRevokedError();
@@ -197,8 +203,9 @@ export class StaffAccessApiKeyRotateService {
   }
 
   /**
-   * The customer's record of the write. The key already changed, so a failed row is logged and
-   * the answer still carries the secret: withholding it would leave the key with no usable secret.
+   * The customer's record of the write, tried three times. The key already changed, so a row that
+   * never lands is logged and the answer still carries the secret: withholding it would leave the
+   * key with no usable secret.
    */
   private async recordAudit({
     row,
@@ -209,8 +216,8 @@ export class StaffAccessApiKeyRotateService {
     session: Extract<StaffAccessDoorSession, { kind: "ops" }>;
     signed: ApiKeyRotationTarget;
   }): Promise<void> {
-    try {
-      await this.deps.auditLog.record({
+    const record = () =>
+      this.deps.auditLog.record({
         organizationId: row.organizationId ?? "",
         userId: row.ownerUserId,
         actorUserId: row.ownerUserId,
@@ -227,11 +234,18 @@ export class StaffAccessApiKeyRotateService {
           apiKeyName: signed.apiKeyName,
         },
       });
-    } catch (error) {
-      logger.error(
-        { error, approval: row.id, apiKeyId: signed.apiKeyId },
-        "a staff access api key audit row was not written",
-      );
+    for (let attempt = 1; attempt <= AUDIT_ATTEMPTS; attempt++) {
+      try {
+        await record();
+        return;
+      } catch (error) {
+        if (attempt === AUDIT_ATTEMPTS) {
+          logger.error(
+            { error, approval: row.id, apiKeyId: signed.apiKeyId },
+            "a staff access api key audit row was not written",
+          );
+        }
+      }
     }
   }
 }
