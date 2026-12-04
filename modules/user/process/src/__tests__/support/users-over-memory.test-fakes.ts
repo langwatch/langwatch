@@ -1,0 +1,85 @@
+/**
+ * The real user module over its memory repositories, for a peer's suite. Its auth reads, grants
+ * and stored objects throw by name. Sign-in methods Better Auth writes itself (a passkey, a
+ * provider's link) are seeded through `signInMethods`, as auth's own tables would hold them.
+ */
+import type { AuthApi } from "@langwatch/auth-contract";
+import type { AuthzApi } from "@langwatch/authz-contract";
+import { InMemoryProcessStore } from "@langwatch/eventing";
+import type { StoredObjectApi } from "@langwatch/stored-object-contract";
+import { createApiFixture } from "@langwatch/test-harness/api-fixture";
+import type { UserApi } from "@langwatch/user-contract";
+
+import { UserModule } from "../../app/user.app.ts";
+import { MemoryUserBudgetRequestMailChannel } from "../../channels/memory/memory.user-budget-request-mail.channel.ts";
+import { MemoryUserDatabase } from "../../repositories/memory/memory.user.database.ts";
+import { memoryUserRepositoriesOver } from "../../repositories/memory/memory.user.repositories.ts";
+import type { UserLifecycleSenders } from "../../services/user-lifecycle-notice.service.ts";
+import type { UserPasswordHasher } from "../../services/user-password.service.ts";
+
+/** A reversible hash, so a suite never waits on bcrypt. */
+const plainHasher: UserPasswordHasher = {
+  hash: async ({ password }) => `hashed:${password}`,
+  matches: async ({ password, hash }) => hash === `hashed:${password}`,
+};
+
+const accepted = { send: async () => undefined, sendBatch: async () => undefined };
+
+/** user_lifecycle's senders, accepting each fact: the outbox already holds what a suite reads. */
+const acceptingLifecycle: UserLifecycleSenders = {
+  recordUserDeactivated: accepted,
+  recordUserReactivated: accepted,
+  recordUserRegistered: accepted,
+  recordUserCreated: accepted,
+  recordUserErased: accepted,
+};
+
+/** What Better Auth writes beside user's own rows, seeded and read back as its tables hold it. */
+export type SeededSignInMethods = {
+  /** A passkey registered on the account. */
+  addPasskey: (input: { userId: string }) => void;
+  /** A federated link (single sign-on or a social provider), keyed by the provider's id. */
+  linkProvider: (input: { userId: string; provider: string }) => void;
+  passkeyCount: (input: { userId: string }) => number;
+};
+
+export type UsersOverMemory = { users: UserApi; signInMethods: SeededSignInMethods };
+
+/** `UserApi` as the user module answers it, over empty memory repositories. */
+export function usersOverMemory(): UsersOverMemory {
+  const database = MemoryUserDatabase.create({
+    processStore: InMemoryProcessStore.createForTesting(),
+  });
+  const users = UserModule.createForTesting({
+    repositories: memoryUserRepositoriesOver({ database }),
+    channels: { authReads: createApiFixture<AuthApi>({}, "AuthApi") },
+    facts: { passkeysEnabled: true, mfaEnrollmentOpen: false, localPasswords: true },
+    budgetRequests: MemoryUserBudgetRequestMailChannel.create(),
+    passwords: plainHasher,
+    dependencies: {
+      authz: createApiFixture<AuthzApi>({}, "AuthzApi"),
+      storedObjects: createApiFixture<StoredObjectApi>({}, "StoredObjectApi"),
+    },
+  });
+  users.connectLifecycle(acceptingLifecycle);
+  let seeded = 0;
+  const nextId = (prefix: string) => `${prefix}_seeded_${(seeded += 1)}`;
+
+  return {
+    users,
+    signInMethods: {
+      addPasskey: ({ userId }) => database.writePasskey({ id: nextId("passkey"), userId }),
+      linkProvider: ({ userId, provider }) =>
+        database.writeAccount({
+          id: nextId("account"),
+          userId,
+          type: "oauth",
+          provider,
+          issuer: provider,
+          providerAccountId: nextId(provider),
+          password: null,
+        }),
+      passkeyCount: ({ userId }) => database.passkeyCount(userId),
+    },
+  };
+}

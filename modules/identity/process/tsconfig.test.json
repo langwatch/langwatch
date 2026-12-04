@@ -24,6 +24,9 @@
 
   "references": [
     {
+      "path": "../../user/process/tsconfig.build.json"
+    },
+    {
       "path": "./tsconfig.build.json"
     },
     {

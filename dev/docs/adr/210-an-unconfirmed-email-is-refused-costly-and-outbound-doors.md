@@ -44,7 +44,9 @@
    Accepting an invitation confirms nothing: the inviter holds the invite link too. A reset of an
    unconfirmed account adopts it (`UserApi.adoptByPasswordReset`): every passkey and sign-in
    method but the password it just set goes, in the transaction that confirms, then its sessions
-   end. Whoever made the account before the proof keeps no way in. A confirmed account keeps all.
+   end. An SSO sign-in on a verified domain adopts the same way (`adoptByFederatedSignIn`): the
+   password and passkeys go, federated links stay. Whoever made the account before the proof
+   keeps no sign-in method. A confirmed account keeps all.
 7. **A way out for someone already signed in:** a mailed link that confirms in place. It does
    not use `adoptUnconfirmed`, which refuses a signed-in account and deletes sign-in methods.
    A signed-in person identity has not taken on yet is taken on by the request (that one
@@ -106,6 +108,9 @@ None. `User.emailVerified` already exists.
 - Positive: a throwaway account reaches nothing that costs or goes outside; one rule, in one place.
 - Negative: legacy unconfirmed people see a refusal until they confirm; a confirmed mailbox the
   attacker controls still unlocks (confirmation proves a mailbox, not a person).
+- Negative: a legitimate unconfirmed person who confirms through a reset loses their passkeys and
+  federated links, and one who confirms through SSO loses their password and passkeys; each adds
+  them again. An SSO adoption does not end sessions already open (a reset does).
 - Neutral: read-only product use stays open to an unconfirmed account.
 - Staff access and impersonation (ADR-202), read from `packages/api` runtimes: on tRPC the new
   `spends`/`sendsToUrl` marks reach only the email check (no staff key uses tRPC; impersonation
@@ -123,6 +128,8 @@ None. `User.emailVerified` already exists.
 
 ## Revisions
 
+- v6 (2026-12-04): decision 6: an SSO sign-in that confirms an unconfirmed account drops the
+  password and passkeys set before it, keeping its federated links. Captain: Sergio Esteban.
 - v5 (2026-12-04): decision 6: a completed reset of an unconfirmed account drops the passkeys
   and sign-in methods set before it, keeping the new password, before it confirms; being
   signed into does not refuse it. Captain: Sergio Esteban.

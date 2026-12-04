@@ -366,6 +366,26 @@ export class MemoryUserRepository implements UserRepository {
     return "confirmed";
   }
 
+  async adoptByFederatedSignIn({
+    id,
+    email,
+  }: {
+    id: string;
+    email: string;
+  }): Promise<EmailConfirmationOutcome> {
+    const [row] = this.#database.usersById([id]);
+    if (!row || row.email?.toLowerCase() !== email.toLowerCase()) return "not_held";
+    if (row.emailVerified) return "already_confirmed";
+
+    for (const account of this.#database.accountsOf(id)) {
+      if (account.provider === CREDENTIAL_PROVIDER) this.#database.deleteAccount(account.id);
+    }
+    this.#database.deletePasskeysOf(id);
+    this.#database.writeUser({ ...row, emailVerified: true, updatedAt: nowInstant() });
+
+    return "confirmed";
+  }
+
   async findPasskeyNudgeStatus(id: string): Promise<UserPasskeyNudgeStatus> {
     const [user] = this.#database.usersById([id]);
     const dismissedAt = user?.passkeyNudgeDismissedAt ?? null;

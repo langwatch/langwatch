@@ -424,6 +424,10 @@ export class UserModule implements UserApi {
     return this.#emailConfirmation.adoptByPasswordReset(input);
   }
 
+  adoptByFederatedSignIn(input: MarkEmailConfirmedInput): Promise<EmailConfirmationOutcome> {
+    return this.#emailConfirmation.adoptByFederatedSignIn(input);
+  }
+
   /** Mints the account a passkey ceremony is about to register its key against. */
   createPasskeyUser(input: CreatePasskeyUserInput): Promise<CreatedUser> {
     return this.#users.createPasskeyUser(input);

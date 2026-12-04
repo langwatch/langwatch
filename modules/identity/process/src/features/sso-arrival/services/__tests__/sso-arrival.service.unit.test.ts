@@ -13,7 +13,7 @@ import {
  * @see specs/identity/join-requests.feature
  */
 import { createApiFixture } from "@langwatch/test-harness/api-fixture";
-import type { UserApi } from "@langwatch/user-contract";
+import { type UsersOverMemory, usersOverMemory } from "@langwatch/user-process/testing";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const log = vi.hoisted(() => ({ info: vi.fn(), error: vi.fn(), warn: vi.fn(), debug: vi.fn() }));
@@ -80,6 +80,7 @@ function serviceOver({
   existingSeat,
   pendingAdmission = null,
   held = false,
+  users = usersOverMemory(),
 }: {
   row: SsoConnectionState | null;
   member?: boolean;
@@ -92,6 +93,8 @@ function serviceOver({
   /** The seat given is held pending: no seat was free (seat-limit-at-provisioning.feature). */
   held?: boolean;
   pendingAdmission?: AuthzPendingAdmission | null;
+  /** user's module over memory: whose address an arrival confirms. */
+  users?: UsersOverMemory;
 }) {
   let pending = pendingAdmission;
   const isMember = vi.fn().mockResolvedValue(member);
@@ -147,14 +150,6 @@ function serviceOver({
   const startNurturing = vi.fn();
   const adopt = vi.fn<() => Promise<void>>().mockResolvedValue();
 
-  // user's confirmation over one account row: only the address the account holds is confirmed.
-  const account = { id: USER.id, email: USER.email, emailVerified: false };
-  const markEmailConfirmed = vi.fn<UserApi["markEmailConfirmed"]>(async ({ userId, email }) => {
-    if (userId !== account.id || email !== account.email) return "not_held";
-    if (account.emailVerified) return "already_confirmed";
-    account.emailVerified = true;
-    return "confirmed";
-  });
   const connections = new OneConnectionReads(getConnection);
   const authz = createApiFixture<AuthzApi>({
     attachBindings,
@@ -178,10 +173,9 @@ function serviceOver({
       notifications: { joinedAutomatically, startNurturing },
       signups: { announceJoin: announceSignup },
       adoption: { adopt },
-      addresses: createApiFixture<Pick<UserApi, "markEmailConfirmed">>({ markEmailConfirmed }),
+      addresses: users.users,
     }),
-    account,
-    markEmailConfirmed,
+    users,
     isMember,
     getMemberSeat,
     getConnection,
@@ -903,9 +897,7 @@ describe("given a process that composed nowhere for a join request to be raised"
         findOrganization: vi.fn(),
       },
       adoption: { adopt },
-      addresses: createApiFixture<Pick<UserApi, "markEmailConfirmed">>({
-        markEmailConfirmed: async () => "confirmed",
-      }),
+      addresses: usersOverMemory().users,
     });
 
     await service.admit({ user: USER, connectionId: CONNECTION_ID, domain: "acme.com" });
@@ -916,32 +908,72 @@ describe("given a process that composed nowhere for a join request to be raised"
   });
 });
 
+/** The account behind the address as user holds it: confirmed, sign-in methods, passkeys. */
+async function standingOf({ users: seam, userId }: { users: UsersOverMemory; userId: string }) {
+  const { users, signInMethods } = seam;
+  const accounts = await users.findSignInAccounts({ email: USER.email });
+  return {
+    confirmed: (await users.findById({ id: userId }))?.emailVerified,
+    methods: accounts.find((account) => account.userId === userId)?.methods,
+    passkeys: signInMethods.passkeyCount({ userId }),
+  };
+}
+
+/** An account on the address with a password and a passkey, as a sign-up through auth leaves it. */
+async function accountHoldingPasswordAndPasskey({
+  users,
+  addressConfirmed,
+}: {
+  users: UsersOverMemory;
+  addressConfirmed: boolean;
+}) {
+  const { id } = await users.users.registerCredentialAccount({
+    name: null,
+    email: USER.email,
+    password: "a password of their own",
+    addressConfirmed,
+  });
+  users.signInMethods.addPasskey({ userId: id });
+  return { ...USER, id };
+}
+
+/** Better Auth links the connection's account before the arrival runs. */
+function signsInThroughConnection({ users, userId }: { users: UsersOverMemory; userId: string }) {
+  users.signInMethods.linkProvider({ userId, provider: CONNECTION_ID });
+}
+
 describe("given a person signing in through a connection for the first time", () => {
   describe("when the connection's organization has verified the domain of their address", () => {
     /** @scenario "An SSO sign-in on an organization's verified domain confirms the address" */
     it("confirms the address the account holds, and a second sign-in leaves it confirmed", async () => {
-      const parts = serviceOver({ row: connection({ arrivalPolicy: "admit" }) });
+      const users = usersOverMemory();
+      const person = {
+        ...USER,
+        id: (await users.users.create({ name: USER.name, email: USER.email })).id,
+      };
+      signsInThroughConnection({ users, userId: person.id });
+      const parts = serviceOver({ row: connection({ arrivalPolicy: "admit" }), users });
 
-      await admit(parts);
-      await admit(parts);
+      await parts.service.admit({ user: person, connectionId: CONNECTION_ID, domain: "acme.com" });
+      const first = await standingOf({ users, userId: person.id });
+      await parts.service.admit({ user: person, connectionId: CONNECTION_ID, domain: "acme.com" });
 
-      expect(parts.account.emailVerified).toBe(true);
-      expect(parts.markEmailConfirmed).toHaveBeenNthCalledWith(1, {
-        userId: USER.id,
-        email: USER.email,
-      });
-      await expect(parts.markEmailConfirmed.mock.results[1]?.value).resolves.toBe(
-        "already_confirmed",
-      );
+      expect([first, await standingOf({ users, userId: person.id })]).toEqual([
+        { confirmed: true, methods: ["sso"], passkeys: 0 },
+        { confirmed: true, methods: ["sso"], passkeys: 0 },
+      ]);
     });
 
     it("still admits the person when the confirmation itself fails", async () => {
       const parts = serviceOver({ row: connection({ arrivalPolicy: "admit" }) });
-      parts.markEmailConfirmed.mockRejectedValueOnce(new Error("store unavailable"));
 
-      await admit(parts);
+      // user refuses an address it cannot parse: the confirmation throws, the admission stands.
+      await parts.service.admit({
+        user: { ...USER, email: "not an address" },
+        connectionId: CONNECTION_ID,
+        domain: "acme.com",
+      });
 
-      expect(parts.account.emailVerified).toBe(false);
       expect(parts.createMembership).toHaveBeenCalledOnce();
       expect(log.warn).toHaveBeenCalled();
     });
@@ -949,28 +981,75 @@ describe("given a person signing in through a connection for the first time", ()
 
   describe("when the address is on a domain the organization has not verified", () => {
     /** @scenario "An SSO sign-in for an address outside the organization's verified domains leaves it unconfirmed" */
-    it("leaves the address unconfirmed and asks user nothing", async () => {
-      const parts = serviceOver({ row: connection({ arrivalPolicy: "admit" }) });
+    it("leaves the address unconfirmed", async () => {
+      const users = usersOverMemory();
+      const elsewhere = "ana@elsewhere.test";
+      const { id } = await users.users.create({ name: USER.name, email: elsewhere });
+      const parts = serviceOver({ row: connection({ arrivalPolicy: "admit" }), users });
 
       await parts.service.admit({
-        user: { ...USER, email: "ana@elsewhere.test" },
+        user: { ...USER, id, email: elsewhere },
         connectionId: CONNECTION_ID,
         domain: "elsewhere.test",
       });
 
-      expect(parts.account.emailVerified).toBe(false);
-      expect(parts.markEmailConfirmed).not.toHaveBeenCalled();
+      expect((await users.users.findById({ id }))?.emailVerified).toBe(false);
     });
   });
 
   describe("when the domain's proof has lapsed", () => {
     it("leaves the address unconfirmed", async () => {
+      const users = usersOverMemory();
+      const person = {
+        ...USER,
+        id: (await users.users.create({ name: USER.name, email: USER.email })).id,
+      };
       const lapsed = { ...DOMAIN_PROOF, proofState: "LAPSED" as const, firstAbsentAtMs: 1 };
-      const parts = serviceOver({ row: connection({ domainVerifications: [lapsed] }) });
+      const parts = serviceOver({ row: connection({ domainVerifications: [lapsed] }), users });
 
-      await admit(parts);
+      await parts.service.admit({ user: person, connectionId: CONNECTION_ID, domain: "acme.com" });
 
-      expect(parts.markEmailConfirmed).not.toHaveBeenCalled();
+      expect((await users.users.findById({ id: person.id }))?.emailVerified).toBe(false);
+    });
+  });
+});
+
+describe("given an unconfirmed account somebody made on the address with a password and a passkey", () => {
+  describe("when the owner of the address signs in through the connection on its verified domain", () => {
+    /** @scenario "An SSO sign-in that confirms an address removes the password and passkeys set before it" */
+    it("confirms the address and keeps only the single sign-on link", async () => {
+      const users = usersOverMemory();
+      const account = await accountHoldingPasswordAndPasskey({ users, addressConfirmed: false });
+      signsInThroughConnection({ users, userId: account.id });
+      const parts = serviceOver({ row: connection({ arrivalPolicy: "admit" }), users });
+
+      await parts.service.admit({ user: account, connectionId: CONNECTION_ID, domain: "acme.com" });
+
+      expect(await standingOf({ users, userId: account.id })).toEqual({
+        confirmed: true,
+        methods: ["sso"],
+        passkeys: 0,
+      });
+    });
+  });
+});
+
+describe("given a confirmed account holding a password and a passkey", () => {
+  describe("when its owner signs in through the connection on its verified domain", () => {
+    /** @scenario "An SSO sign-in leaves a confirmed account's sign-in methods as they were" */
+    it("keeps the password, the passkey and the single sign-on link", async () => {
+      const users = usersOverMemory();
+      const account = await accountHoldingPasswordAndPasskey({ users, addressConfirmed: true });
+      signsInThroughConnection({ users, userId: account.id });
+      const parts = serviceOver({ row: connection({ arrivalPolicy: "admit" }), users });
+
+      await parts.service.admit({ user: account, connectionId: CONNECTION_ID, domain: "acme.com" });
+
+      expect(await standingOf({ users, userId: account.id })).toEqual({
+        confirmed: true,
+        methods: ["password", "sso"],
+        passkeys: 1,
+      });
     });
   });
 });

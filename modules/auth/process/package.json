@@ -67,7 +67,13 @@
     "zod": "catalog:"
   },
   "devDependencies": {
+    "@langwatch/data-privacy-contract": "workspace:*",
+    "@langwatch/enterprise-billing-contract": "workspace:*",
+    "@langwatch/organization-process": "workspace:*",
+    "@langwatch/project-process": "workspace:*",
+    "@langwatch/role-contract": "workspace:*",
     "@langwatch/test-harness": "workspace:*",
+    "@langwatch/user-process": "workspace:*",
     "@types/bcrypt": "catalog:",
     "typescript": "catalog:",
     "vitest": "catalog:"

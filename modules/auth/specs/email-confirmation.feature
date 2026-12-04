@@ -72,6 +72,23 @@ Feature: An address is confirmed by a mailbox or a directory, and a signed-in pe
       When a person with that address signs in through the connection for the first time
       Then the account's address is unconfirmed
 
+    # EC-20. Somebody who made an account on the address before the owner proved it keeps no way
+    # in once the organization's directory vouches for the owner (ADR-210 decision 6).
+    @unit
+    Scenario: An SSO sign-in that confirms an address removes the password and passkeys set before it
+      Given an unconfirmed account on an address of an organization's verified domain, holding a password and a passkey
+      When the owner of the address signs in through the organization's SSO connection
+      Then the account's address is confirmed
+      And the password and the passkey are gone
+      And the single sign-on link remains
+
+    # EC-21
+    @unit
+    Scenario: An SSO sign-in leaves a confirmed account's sign-in methods as they were
+      Given a confirmed account on an address of an organization's verified domain, holding a password and a passkey
+      When its owner signs in through the organization's SSO connection
+      Then the password, the passkey and the single sign-on link all remain
+
     # EC-07
     @unit
     Scenario: A person created by an organization's SCIM directory is confirmed

@@ -59,6 +59,7 @@
   },
   "devDependencies": {
     "@langwatch/test-harness": "workspace:*",
+    "@langwatch/user-process": "workspace:*",
     "@langwatch/vitest-config": "workspace:*",
     "@trpc/server": "catalog:",
     "@types/node": "catalog:",

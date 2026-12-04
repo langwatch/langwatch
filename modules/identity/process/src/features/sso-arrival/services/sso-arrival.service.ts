@@ -30,8 +30,8 @@ interface SsoArrivalServiceDeps {
   memberships: SsoArrivalMemberships;
   authz: AuthzApi;
   adoption: SsoArrivalIdentityAdoption;
-  /** user's confirmation: a connection on a domain its organization proved vouches for it. */
-  addresses: Pick<UserApi, "markEmailConfirmed">;
+  /** user's adoption: a connection on a domain its organization proved vouches for the address. */
+  addresses: Pick<UserApi, "adoptByFederatedSignIn">;
   /** Where a connection that ASKS raises its request. Absent, an arrival on
    *  such a connection admits nobody and says so, which is the safe
    *  direction for an unwired collaborator. */
@@ -239,12 +239,13 @@ export class SsoArrivalService {
   }
 
   /**
-   * ADR-210 decision 6: the directory is the proof, whatever the arrival policy. Only the address
-   * the account still holds is confirmed; a failure leaves it unconfirmed and admits as before.
+   * ADR-210 decision 6: the directory is the proof, whatever the arrival policy. Confirming an
+   * unconfirmed account drops the password and passkeys set before the proof, keeping this link.
+   * A failure leaves it unconfirmed and admits as before.
    */
   private async confirmAddress(user: SsoArrivingUser): Promise<void> {
     try {
-      await this.deps.addresses.markEmailConfirmed({ userId: user.id, email: user.email });
+      await this.deps.addresses.adoptByFederatedSignIn({ userId: user.id, email: user.email });
     } catch (error) {
       logger.warn(
         { error, userId: user.id },

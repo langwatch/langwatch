@@ -110,6 +110,8 @@ export interface UserRepository {
   markEmailConfirmed(input: { id: string; email: string }): Promise<EmailConfirmationOutcome>;
   /** Drops every method but the credential password, then confirms, only while unconfirmed. */
   adoptByPasswordReset(input: { id: string; email: string }): Promise<EmailConfirmationOutcome>;
+  /** Drops the credential password and every passkey, then confirms, only while unconfirmed. */
+  adoptByFederatedSignIn(input: { id: string; email: string }): Promise<EmailConfirmationOutcome>;
   findPasskeyNudgeStatus(id: string): Promise<UserPasskeyNudgeStatus>;
   setPasskeyNudgeDismissedAt(input: { id: string; dismissedAt: Instant }): Promise<void>;
   findJoinOfferDismissedDomains(id: string): Promise<string[]>;

@@ -6,10 +6,16 @@ import {
 
 import type { UserRepository } from "../repositories/user.repository.ts";
 
-/** Confirming in place keeps every method; a reset's adoption keeps only the password it set. */
+/**
+ * Confirming in place keeps every method; a reset's adoption keeps only the password it set, a
+ * single sign-on's only the federated links.
+ */
 export class UserEmailConfirmationService {
   static create(options: {
-    repository: Pick<UserRepository, "markEmailConfirmed" | "adoptByPasswordReset">;
+    repository: Pick<
+      UserRepository,
+      "markEmailConfirmed" | "adoptByPasswordReset" | "adoptByFederatedSignIn"
+    >;
   }): UserEmailConfirmationService {
     return new UserEmailConfirmationService(options.repository);
   }
@@ -17,7 +23,7 @@ export class UserEmailConfirmationService {
   private constructor(
     private readonly repository: Pick<
       UserRepository,
-      "markEmailConfirmed" | "adoptByPasswordReset"
+      "markEmailConfirmed" | "adoptByPasswordReset" | "adoptByFederatedSignIn"
     >,
   ) {}
 
@@ -31,5 +37,11 @@ export class UserEmailConfirmationService {
     const parsed = markEmailConfirmedInputSchema.parse(input);
 
     return this.repository.adoptByPasswordReset({ id: parsed.userId, email: parsed.email });
+  }
+
+  adoptByFederatedSignIn(input: MarkEmailConfirmedInput): Promise<EmailConfirmationOutcome> {
+    const parsed = markEmailConfirmedInputSchema.parse(input);
+
+    return this.repository.adoptByFederatedSignIn({ id: parsed.userId, email: parsed.email });
   }
 }

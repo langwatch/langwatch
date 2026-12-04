@@ -152,6 +152,9 @@ export class TestUserApi implements UserApi {
   adoptByPasswordReset: UserApi["adoptByPasswordReset"] = (input) =>
     this.overrides.adoptByPasswordReset?.(input) ?? this.unimplemented("adoptByPasswordReset");
 
+  adoptByFederatedSignIn: UserApi["adoptByFederatedSignIn"] = (input) =>
+    this.overrides.adoptByFederatedSignIn?.(input) ?? this.unimplemented("adoptByFederatedSignIn");
+
   deactivate: UserApi["deactivate"] = (input) =>
     this.overrides.deactivate?.(input) ?? this.unimplemented("deactivate");
 

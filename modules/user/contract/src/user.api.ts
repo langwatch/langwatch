@@ -119,6 +119,12 @@ export interface UserApi {
    * A confirmed account keeps them all (ADR-210 decision 6).
    */
   adoptByPasswordReset(input: MarkEmailConfirmedInput): Promise<EmailConfirmationOutcome>;
+  /**
+   * A single sign-on that vouches for the address proves it: an unconfirmed account drops its
+   * password and passkeys, keeping its federated links, then is confirmed, in one transaction.
+   * A confirmed account keeps them all (ADR-210 decision 6).
+   */
+  adoptByFederatedSignIn(input: MarkEmailConfirmedInput): Promise<EmailConfirmationOutcome>;
   /** Mints the account auth's register door cleared, its address proof already spent (D-A1U-2). */
   registerCredentialAccount(input: CredentialAccountInput): Promise<CreatedUser>;
   hasPassword(input: UserIdInput): Promise<boolean>;

@@ -2,13 +2,13 @@
 /**
  * A person the directory mints on a domain its organization verified is born confirmed: the
  * directory is the proof (ADR-210 decision 6). Off that domain, or an account it only links, it
- * changes nothing about the address.
+ * changes nothing about the address. The accounts are the real user module's, over memory.
  * @see modules/auth/specs/email-confirmation.feature
  */
 import type { ScimCreateUserRequest } from "@langwatch/enterprise-scim-contract";
 import type { EntitlementApi } from "@langwatch/entitlement-contract";
-import type { CreateUserInput } from "@langwatch/user-contract";
-import { describe, expect, it, vi } from "vitest";
+import { usersOverMemory } from "@langwatch/user-process/testing";
+import { describe, expect, it } from "vitest";
 
 import { GrantsFake } from "../../__tests__/support/grants-fake.ts";
 import { HeldConnectionsFake } from "../../__tests__/support/held-connections-fake.ts";
@@ -17,7 +17,7 @@ import {
   OrganizationAdministrationFake,
 } from "../../__tests__/support/organization-administration-fake.ts";
 import { MemoryScimRepository } from "../../repositories/memory/memory.scim.repository.ts";
-import type { ScimCostCenterFacts } from "../scim-cost-center.service.ts";
+import { ScimCostCenterFactsService } from "../scim-cost-center-facts.service.ts";
 import type { ScimUserProvisioning } from "../scim-provisioning.service.ts";
 import { ScimService } from "../scim.service.ts";
 import { QuietScimSyncLifecycle } from "./support/quiet-scim-sync-lifecycle.ts";
@@ -54,67 +54,30 @@ class EnterpriseEntitlements implements Pick<EntitlementApi, "getActivePlan"> {
   }
 }
 
-function storedUser({
-  id,
-  name,
-  email,
-  emailVerified,
-}: {
-  id: string;
-  name: string | null;
-  email: string;
-  emailVerified: boolean;
-}) {
-  return {
-    id,
-    name,
-    email,
-    emailVerified,
-    image: null,
-    pendingSsoSetup: false,
-    createdAt: new Date(0),
-    updatedAt: new Date(0),
-    lastLoginAt: null,
-    deactivatedAt: null,
-  };
-}
-
-/** user's mint over the store's rows: born confirmed only when the caller says the proof holds. */
+/** SCIM's service over the real user module: an account it mints is user's, as in production. */
 function world() {
   const store = MemoryScimRepository.create();
   const connections = HeldConnectionsFake.of([OKTA]);
   connections.hold({ connectionId: OKTA, verifiedDomains: ["acme.test"] });
-  const mints: CreateUserInput[] = [];
-  const users = {
-    findById: vi.fn(async ({ id }) => store.users.get(id) ?? null),
-    findByEmail: vi.fn(
-      async ({ email }) =>
-        [...store.users.values()].find((row) => row.email?.toLowerCase() === email.toLowerCase()) ??
-        null,
-    ),
-    create: vi.fn(async (input: CreateUserInput) => {
-      mints.push(input);
-      const id = `user_${store.users.size + 1}`;
-      store.users.set(
-        id,
-        storedUser({
-          id,
-          name: input.name,
-          email: input.email,
-          emailVerified: input.addressConfirmed === true,
-        }),
-      );
-      return store.users.get(id)!;
-    }),
-  } satisfies ScimUserProvisioning;
+  const { users } = usersOverMemory();
+  // One User table in Postgres, two memory stores here: SCIM's reads each row user writes.
+  const shared: ScimUserProvisioning = {
+    findById: (input) => users.findById(input),
+    findByEmail: (input) => users.findByEmail(input),
+    create: async (input) => {
+      const created = await users.create(input);
+      store.users.set(created.id, created);
+      return created;
+    },
+  };
+  const costCenterFacts = ScimCostCenterFactsService.create();
+  costCenterFacts.connect({ recordCostCenterChanged: { send: async () => undefined } });
   const service = ScimService.create({
     members: new MembersFake(),
     prisma: store,
     writer: new GrantsFake(),
-    users,
-    costCenterFacts: {
-      recordCostCenterChanged: vi.fn(async () => undefined),
-    } satisfies ScimCostCenterFacts,
+    users: shared,
+    costCenterFacts,
     organization: new OrganizationAdministrationFake(),
     entitlements: new EnterpriseEntitlements(),
     lifecycle: new QuietScimSyncLifecycle(),
@@ -124,8 +87,14 @@ function world() {
     connections,
   });
 
-  const confirmed = (id: string) => store.users.get(id)?.emailVerified;
-  return { store, service, mints, confirmed };
+  /** One account behind `email`, as user stores it; SCIM's own store reads the same row. */
+  const signedUp = async ({ email }: { email: string }) => {
+    const created = await users.create({ name: "Ada", email });
+    store.users.set(created.id, created);
+    return created;
+  };
+  const stored = (email: string) => users.findByEmail({ email });
+  return { service, users, signedUp, stored };
 }
 
 function createRequest({ userName }: { userName: string }): ScimCreateUserRequest {
@@ -144,8 +113,11 @@ describe("an organization whose directory provisions people on a domain it verif
         request: createRequest({ userName: "ada@acme.test" }),
       });
 
-      expect(w.confirmed(created.id)).toBe(true);
-      expect(w.mints).toEqual([{ name: "ada", email: "ada@acme.test", addressConfirmed: true }]);
+      expect(await w.stored("ada@acme.test")).toMatchObject({
+        id: created.id,
+        name: "ada",
+        emailVerified: true,
+      });
     });
   });
 
@@ -160,8 +132,10 @@ describe("an organization whose directory provisions people on a domain it verif
         request: createRequest({ userName: "ada@gmail.test" }),
       });
 
-      expect(w.confirmed(created.id)).toBe(false);
-      expect(w.mints).toEqual([{ name: "ada", email: "ada@gmail.test", addressConfirmed: false }]);
+      expect(await w.stored("ada@gmail.test")).toMatchObject({
+        id: created.id,
+        emailVerified: false,
+      });
     });
   });
 
@@ -169,15 +143,7 @@ describe("an organization whose directory provisions people on a domain it verif
     /** @scenario "A SCIM change to a person the directory did not create leaves their confirmation as it was" */
     it("mints nothing and leaves the address unconfirmed", async () => {
       const w = world();
-      w.store.users.set(
-        "user_signed_up",
-        storedUser({
-          id: "user_signed_up",
-          name: "Ada",
-          email: "ada@acme.test",
-          emailVerified: false,
-        }),
-      );
+      const signedUp = await w.signedUp({ email: "ada@acme.test" });
 
       const linked = await w.service.createUser({
         organizationId: ACME,
@@ -194,9 +160,11 @@ describe("an organization whose directory provisions people on a domain it verif
         },
       });
 
-      expect(linked.id).toBe("user_signed_up");
-      expect(w.mints).toEqual([]);
-      expect(w.confirmed("user_signed_up")).toBe(false);
+      expect(linked.id).toBe(signedUp.id);
+      expect(await w.stored("ada@acme.test")).toMatchObject({
+        id: signedUp.id,
+        emailVerified: false,
+      });
     });
   });
 });

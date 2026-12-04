@@ -189,6 +189,52 @@ describe.skipIf(!databaseUrl)("given accounts on addresses nobody has proven yet
     });
   });
 
+  describe("when a single sign-on adopts one awaiting confirmation that was signed into", () => {
+    /** @scenario "A single sign-on adopts an unconfirmed account, keeping only its federated links" */
+    it("confirms it, drops the password and the passkey, and keeps the link and membership", async () => {
+      const users = PrismaUserRepository.create({ prisma: connection.client });
+      const userId = await seedAccount({ label: "sso", emailVerified: false, signedIn: true });
+
+      await expect(
+        users.adoptByFederatedSignIn({ id: userId, email: `SSO@${RUN}.test` }),
+      ).resolves.toBe("confirmed");
+
+      await expect(standing(userId)).resolves.toEqual({
+        emailVerified: true,
+        signupConfirmationPending: false,
+        passkeySignupClaimHash: null,
+        accounts: 1,
+        passkeys: 0,
+        memberships: 1,
+      });
+      await expect(users.hasPassword(userId)).resolves.toBe(false);
+    });
+  });
+
+  describe("when a single sign-on meets a confirmed account, or one holding another address", () => {
+    /** @scenario "A single sign-on leaves a confirmed account's sign-in methods alone" */
+    it("names why and changes nothing", async () => {
+      const users = PrismaUserRepository.create({ prisma: connection.client });
+      const confirmed = await seedAccount({
+        label: "sso-confirmed",
+        emailVerified: true,
+        signedIn: true,
+      });
+      const moved = await seedAccount({ label: "sso-moved", emailVerified: false, signedIn: true });
+      const before = { confirmed: await standing(confirmed), moved: await standing(moved) };
+
+      await expect(
+        users.adoptByFederatedSignIn({ id: confirmed, email: `sso-confirmed@${RUN}.test` }),
+      ).resolves.toBe("already_confirmed");
+      await expect(
+        users.adoptByFederatedSignIn({ id: moved, email: `elsewhere@${RUN}.test` }),
+      ).resolves.toBe("not_held");
+
+      await expect(standing(confirmed)).resolves.toEqual(before.confirmed);
+      await expect(standing(moved)).resolves.toEqual(before.moved);
+    });
+  });
+
   describe("when the account does not exist", () => {
     it("answers no_account", async () => {
       const users = PrismaUserRepository.create({ prisma: connection.client });

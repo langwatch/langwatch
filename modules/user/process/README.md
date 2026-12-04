@@ -194,6 +194,14 @@ A completed password reset proves the address: an unconfirmed account drops ever
 adoptByPasswordReset(input: MarkEmailConfirmedInput): Promise<EmailConfirmationOutcome>;
 ```
 
+#### `adoptByFederatedSignIn`
+
+A single sign-on that vouches for the address proves it: an unconfirmed account drops its password and passkeys, keeping its federated links, then is confirmed, in one transaction. A confirmed account keeps them all (ADR-210 decision 6).
+
+```typescript
+adoptByFederatedSignIn(input: MarkEmailConfirmedInput): Promise<EmailConfirmationOutcome>;
+```
+
 #### `registerCredentialAccount`
 
 Mints the account auth's register door cleared, its address proof already spent (D-A1U-2).

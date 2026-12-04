@@ -339,6 +339,22 @@ Feature: Canonical user lifecycle
     When a completed password reset asks to adopt it
     Then the answer names why, and nothing about the account changes
 
+  # A single sign-on on a domain its organization verified proves the address too (ADR-210
+  # decision 6). Its federated link stays; a password or passkey set before the proof goes.
+  @integration
+  Scenario: A single sign-on adopts an unconfirmed account, keeping only its federated links
+    Given an account awaiting confirmation that has been signed into
+    And it holds a password, a federated sign-in and a passkey
+    When a single sign-on on a domain its organization verified adopts it
+    Then in one transaction the address is confirmed and the password and the passkey are gone
+    And the federated sign-in and its organization membership are kept
+
+  @integration
+  Scenario: A single sign-on leaves a confirmed account's sign-in methods alone
+    Given a confirmed account, or one that holds another address now
+    When a single sign-on asks to adopt it
+    Then the answer names why, and nothing about the account changes
+
   Rule: Every backend the feature stores accounts in answers the same way
 
     @unit

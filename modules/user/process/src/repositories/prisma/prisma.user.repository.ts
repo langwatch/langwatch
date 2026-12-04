@@ -552,12 +552,29 @@ export class PrismaUserRepository
   }
 
   /** Serializable, as adoption is: a method added while this runs is seen here or retried. */
-  async adoptByPasswordReset({
+  async adoptByPasswordReset(input: {
+    id: string;
+    email: string;
+  }): Promise<EmailConfirmationOutcome> {
+    return this.#adoptByProof({ ...input, dropped: { not: CREDENTIAL_PROVIDER } });
+  }
+
+  async adoptByFederatedSignIn(input: {
+    id: string;
+    email: string;
+  }): Promise<EmailConfirmationOutcome> {
+    return this.#adoptByProof({ ...input, dropped: { equals: CREDENTIAL_PROVIDER } });
+  }
+
+  /** Drops the accounts whose provider `dropped` matches and every passkey, then confirms. */
+  async #adoptByProof({
     id,
     email,
+    dropped,
   }: {
     id: string;
     email: string;
+    dropped: { not: string } | { equals: string };
   }): Promise<EmailConfirmationOutcome> {
     return this.serializableTransaction<EmailConfirmationOutcome>(async (transaction) => {
       const row = await transaction.user.findFirst({
@@ -567,9 +584,7 @@ export class PrismaUserRepository
       if (!row) return "not_held";
       if (row.emailVerified) return "already_confirmed";
 
-      await transaction.account.deleteMany({
-        where: { userId: id, provider: { not: CREDENTIAL_PROVIDER } },
-      });
+      await transaction.account.deleteMany({ where: { userId: id, provider: dropped } });
       await transaction.passkey.deleteMany({ where: { userId: id } });
       await transaction.user.update({
         where: { id },
