@@ -40,9 +40,9 @@ const NO_UPSTREAM_STATUSES: ReadonlySet<number> = new Set([502, 503]);
 const DRIVER_TIMEOUT_MESSAGE = "Timeout error.";
 
 /**
- * ioredis 5's words for a lost connection. Our standalone clients set no command timeout and keep
- * the offline queue, so a standalone outage mostly leaves a read waiting. The cluster client
- * rejects a read past its redirection limit, or flushes queued reads when no startup node answers.
+ * ioredis 5's words for a lost connection. Standalone and cluster clients keep reconnecting with
+ * the offline queue on, so an outage mostly leaves a read waiting. Queued reads fail only once
+ * shutdown starts; the cluster also rejects a read out of redirections on a lost node.
  */
 const REDIS_CONNECTION_LOST_MESSAGES: ReadonlySet<string> = new Set([
   "Connection is closed.",
@@ -53,8 +53,11 @@ const REDIS_CONNECTION_LOST_MESSAGES: ReadonlySet<string> = new Set([
 ]);
 const REDIS_CONNECTION_LOST_ERRORS: ReadonlySet<string> = new Set(["MaxRetriesPerRequestError"]);
 
-/** The cluster client's refusal once redirections run out; the node's error follows as text. */
-const REDIS_CLUSTER_REDIRECTIONS_PREFIX = "Too many Cluster redirections.";
+/** The cluster client's refusal once redirections run out; the last node's error follows. */
+const REDIS_CLUSTER_REDIRECTIONS_PREFIX = "Too many Cluster redirections. Last error: ";
+
+/** A cluster reply that clears by itself; MOVED or ASK looping means a misconfigured cluster. */
+const PASSING_CLUSTER_REPLY = /^(ReplyError: )?(CLUSTERDOWN|TRYAGAIN)\b/;
 
 /** How far down `cause` a lost connection is looked for under a wrapping error. */
 const CAUSE_DEPTH = 3;
@@ -80,7 +83,7 @@ const CONNECTION_LOST_SIGNS: readonly ((error: Error) => boolean)[] = [
   (error) => error.message === DRIVER_TIMEOUT_MESSAGE,
   (error) => REDIS_CONNECTION_LOST_MESSAGES.has(error.message),
   (error) => REDIS_CONNECTION_LOST_ERRORS.has(error.name),
-  (error) => error.message.startsWith(REDIS_CLUSTER_REDIRECTIONS_PREFIX),
+  (error) => isPassingRedirectionLimit({ message: error.message }),
 ];
 
 /**
@@ -105,6 +108,16 @@ function isDroppedConnection(error: unknown): boolean {
     current = candidate.cause;
   }
   return false;
+}
+
+/** Redirections ran out on a lost node or a cluster that is down, judged by its last error. */
+function isPassingRedirectionLimit({ message }: { message: string }): boolean {
+  if (!message.startsWith(REDIS_CLUSTER_REDIRECTIONS_PREFIX)) return false;
+  const lastError = message.slice(REDIS_CLUSTER_REDIRECTIONS_PREFIX.length);
+  const namesLostConnection = [...DROPPED_CONNECTION_CODES, "Connection is closed."].some((sign) =>
+    lastError.includes(sign),
+  );
+  return namesLostConnection || PASSING_CLUSTER_REPLY.test(lastError);
 }
 
 function isOneOf({ value, set }: { value: unknown; set: ReadonlySet<string> }): boolean {

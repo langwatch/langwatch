@@ -78,6 +78,12 @@ describe("isPassingReadFailure", () => {
         new Error("Too many Cluster redirections. Last error: Error: Connection is closed."),
       ],
       [
+        "ioredis's cluster read that ran out of redirections while the cluster is down",
+        new Error(
+          "Too many Cluster redirections. Last error: ReplyError: CLUSTERDOWN The cluster is down",
+        ),
+      ],
+      [
         "ioredis's cluster that is not ready with the offline queue off",
         new Error("Cluster isn't ready and enableOfflineQueue options is false"),
       ],
@@ -101,6 +107,13 @@ describe("isPassingReadFailure", () => {
     /** @scenario "A gate read that fails for a lasting reason is not refused as passing" */
     it.each([
       ["a missing private route variable", routeVariableMissing],
+      [
+        "ioredis's cluster read that ran out of redirections on a full node",
+        new Error(
+          "Too many Cluster redirections. Last error: ReplyError: OOM command not allowed " +
+            "when used memory > 'maxmemory'.",
+        ),
+      ],
       ["a Prisma refusal of the statement itself", uniqueViolation],
       ["a 500 from behind the proxy", withStatus("statusCode", 500)],
       ["a lasting unavailable refusal", new LangWatchQLUnavailableError()],
