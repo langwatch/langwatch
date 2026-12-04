@@ -1,0 +1,85 @@
+/**
+ * @vitest-environment node
+ * The sign-up attempt store through the real Prisma client and tenancy guard: the table is
+ * platform-wide, so the guard has to admit every statement without a tenant.
+ * @see specs/auth/sign-up-screening.feature
+ */
+import { createLogger } from "@langwatch/observability";
+import {
+  PrismaConfigService,
+  PrismaConnectionService,
+  PrismaTenancyGuardService,
+} from "@langwatch/prisma-client";
+import { Temporal } from "@langwatch/time";
+import { nanoid } from "nanoid";
+import { afterAll, describe, expect, it } from "vitest";
+
+import type { SignUpAttemptRow } from "../../sign-up-attempt.repository.ts";
+import { PrismaSignUpAttemptRepository } from "../prisma.sign-up-attempt.repository.ts";
+
+const DB_URL = process.env.LANGWATCH_TEST_DATABASE_URL;
+const START = Temporal.Instant.from("2026-12-04T12:00:00Z");
+
+describe.skipIf(!DB_URL)("PrismaSignUpAttemptRepository", () => {
+  const namespace = nanoid(8)
+    .toLowerCase()
+    .replace(/[^a-z0-9]/g, "x");
+  const connection = PrismaConnectionService.create({
+    guard: PrismaTenancyGuardService.create(),
+    logger: createLogger("langwatch:organization:test:sign-up-attempt-repository"),
+  }).connect(PrismaConfigService.create().resolve({ databaseUrl: DB_URL ?? "", log: ["error"] }));
+  const repository = PrismaSignUpAttemptRepository.create(connection.client);
+
+  const row = ({ email, minutes }: { email: string; minutes: number }): SignUpAttemptRow => ({
+    screeningId: `screening_${namespace}_${nanoid(8)}`,
+    email,
+    name: "Sam Jones",
+    door: "social",
+    decision: "unsure",
+    decidedBy: "model",
+    signalIds: ["random_address", "numbered_suffix"],
+    underReview: true,
+    userId: null,
+    createdAt: START.add({ minutes }),
+  });
+
+  afterAll(async () => {
+    await connection.client.signUpAttempt.deleteMany({
+      where: { screeningId: { startsWith: `screening_${namespace}_` } },
+    });
+    await connection.client.$disconnect();
+  });
+
+  /** @scenario "A repeat screening within 30 minutes reuses the verdict and records nothing new" */
+  it("finds the newest attempt for an address at or after the given instant, with its signals", async () => {
+    const email = `sam-${namespace}@acme.io`;
+    const older = row({ email, minutes: 0 });
+    const newer = row({ email, minutes: 5 });
+    await repository.create({ row: older });
+    await repository.create({ row: newer });
+
+    await expect(
+      repository.findLatestSince({ email, since: START.subtract({ minutes: 1 }) }),
+    ).resolves.toEqual(newer);
+    await expect(
+      repository.findLatestSince({ email, since: START.add({ minutes: 6 }) }),
+    ).resolves.toBeNull();
+    await expect(
+      repository.findLatestSince({ email: `other-${email}`, since: START }),
+    ).resolves.toBeNull();
+  });
+
+  it("links the account a door wrote, and changes nothing for an unknown screening id", async () => {
+    const email = `link-${namespace}@acme.io`;
+    const stored = row({ email, minutes: 0 });
+    await repository.create({ row: stored });
+
+    await repository.linkUser({ screeningId: stored.screeningId, userId: "user_sam" });
+    await repository.linkUser({ screeningId: `screening_${namespace}_unknown`, userId: "user_x" });
+
+    await expect(repository.findLatestSince({ email, since: START })).resolves.toEqual({
+      ...stored,
+      userId: "user_sam",
+    });
+  });
+});
