@@ -1,6 +1,5 @@
 import { type Authorization, internalActor } from "@langwatch/authorization";
 import type { AuthzApi } from "@langwatch/authz-contract";
-import type { DataPrivacyApi } from "@langwatch/data-privacy-contract";
 import { mappingsReadEvaluationsSource, mappingStateSchema } from "@langwatch/dataset-contract";
 import type { MappingState } from "@langwatch/dataset-contract";
 import {
@@ -32,7 +31,6 @@ import { hasThreadMappings } from "../../../rules/evaluation-thread-mapping-serv
 import { traceEvaluationOf } from "../../../rules/evaluation-trace-evaluations.rules.ts";
 import { type EvaluatorInstallEnvironment } from "../../../rules/evaluator-availability-service.rules.ts";
 import { instantEvalJudgeOf } from "../../../rules/instant-eval-judge-dispatch.rules.ts";
-import { PII_DETECTION_EVALUATOR } from "../../../rules/pii-evaluation-on-model.rules.ts";
 import { EvaluationDataService } from "../../../services/evaluation-data.service.ts";
 import type { EvaluatorModelEnvService } from "../../evaluators/services/evaluator-model-env.service.ts";
 import type { LangevalsEvaluatorService } from "../../evaluators/services/langevals-evaluator.service.ts";
@@ -48,7 +46,6 @@ import type {
   EvaluationMonitorReference,
   EvaluationMonitorRun,
 } from "./evaluation-monitor-judgments.service.ts";
-import { EvaluationPiiModelService } from "./evaluation-pii-model.service.ts";
 import type { EvaluationSpanDigestService } from "./evaluation-span-digest.service.ts";
 
 // Evaluations need full access to trace data — no user-facing redaction.
@@ -84,8 +81,6 @@ export interface EvaluationExecutionDeps {
   workflowExecutor: Pick<WorkflowEvaluationService, "run">;
   /** Answers a judge whose model is Instant Evals (ADR-174 decision 1). */
   judges: Pick<InstantEvalJudgeApi, "judge">;
-  /** Checks a PII evaluator's text on the PII redaction model where routed (ADR-213). */
-  privacy: Pick<DataPrivacyApi, "evaluatePiiOnModel">;
   /** The project's Instant Evals column: LangWatch's classifier or its own model (ADR-182). */
   decisionModels: Pick<ModelProviderApi, "resolveDecisionModel">;
   /** Whether an organization's Instant Evals judges go through the judge router (ADR-190). */
@@ -173,13 +168,11 @@ export class EvaluationExecutionService {
   private readonly evaluationData: EvaluationDataService;
   private readonly instantEvals: EvaluationJudgingService;
   private readonly customEvaluations: EvaluationCustomEvaluationService;
-  private readonly piiModel: EvaluationPiiModelService;
 
   private constructor(private readonly deps: EvaluationExecutionDeps) {
     this.evaluationData = EvaluationDataService.create(deps);
     this.instantEvals = EvaluationJudgingService.create(deps);
     this.customEvaluations = EvaluationCustomEvaluationService.create(deps);
-    this.piiModel = EvaluationPiiModelService.create(deps);
   }
 
   /** The command carries its mappings as JSON; the engine reads them parsed. */
@@ -420,13 +413,12 @@ export class EvaluationExecutionService {
     // Native evaluators skip the analysis service; both kinds run through the shared
     // augmenter so redaction or drop at ingestion never hides a leak from the result.
     if (isNativeEvaluatorType(builtInType)) {
-      const native = { builtInType, data: data.data, settings };
-      return this.runNativeEvaluation({ ...native, droppedCategories });
-    }
-
-    if (builtInType === PII_DETECTION_EVALUATOR) {
-      const check = { projectId, data: data.data, settings, idempotencyKey, signal };
-      return this.piiModel.run({ ...check, droppedCategories });
+      return this.runNativeEvaluation({
+        builtInType,
+        data: data.data,
+        settings,
+        droppedCategories,
+      });
     }
 
     const evaluatorEnv = await this.deps.modelEnvResolver.resolveForEvaluator({

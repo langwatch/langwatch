@@ -3,7 +3,6 @@
  * Spec: specs/ai-gateway/guardrails.feature (code and workflow guardrails)
  */
 import type { AuthzApi } from "@langwatch/authz-contract";
-import type { DataPrivacyApi } from "@langwatch/data-privacy-contract";
 import type { EvaluatorApi, SingleEvaluationResult } from "@langwatch/evaluator-contract";
 import type { InstantEvalJudgeApi } from "@langwatch/instant-eval-judge-contract";
 import type { ModelProviderApi } from "@langwatch/model-provider-contract";
@@ -65,7 +64,6 @@ function guardrailsOver({
     workflowExecutor: { run: runWorkflow },
     judges: createApiFixture<InstantEvalJudgeApi>({}),
     decisionModels: createApiFixture<ModelProviderApi>({}),
-    privacy: createApiFixture<DataPrivacyApi>({}),
     judgeRouting: {
       isRouted: unused("judgeRouting.isRouted"),
       isHostedOff: unused("judgeRouting.isHostedOff"),
