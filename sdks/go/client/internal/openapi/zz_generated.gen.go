@@ -1602,6 +1602,39 @@ func (e TraceSpans2Type16) Valid() bool {
 	}
 }
 
+// Defines values for Hoisted0Type.
+const (
+	Hoisted0TypeArray   Hoisted0Type = "array"
+	Hoisted0TypeBoolean Hoisted0Type = "boolean"
+	Hoisted0TypeInteger Hoisted0Type = "integer"
+	Hoisted0TypeNull    Hoisted0Type = "null"
+	Hoisted0TypeNumber  Hoisted0Type = "number"
+	Hoisted0TypeObject  Hoisted0Type = "object"
+	Hoisted0TypeString  Hoisted0Type = "string"
+)
+
+// Valid indicates whether the value is a known member of the Hoisted0Type enum.
+func (e Hoisted0Type) Valid() bool {
+	switch e {
+	case Hoisted0TypeArray:
+		return true
+	case Hoisted0TypeBoolean:
+		return true
+	case Hoisted0TypeInteger:
+		return true
+	case Hoisted0TypeNull:
+		return true
+	case Hoisted0TypeNumber:
+		return true
+	case Hoisted0TypeObject:
+		return true
+	case Hoisted0TypeString:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for GetApiGatewayV1Budgets200JSONResponseBodyDataOnBreach.
 const (
 	GetApiGatewayV1Budgets200JSONResponseBodyDataOnBreachBlock GetApiGatewayV1Budgets200JSONResponseBodyDataOnBreach = "block"
@@ -35909,13 +35942,13 @@ func (e PostApiScenarioEventsJSONBody2Messages2Parts7Type) Valid() bool {
 
 // Defines values for PostApiScenarioEventsJSONBody2Messages2Parts8Type.
 const (
-	Image PostApiScenarioEventsJSONBody2Messages2Parts8Type = "image"
+	PostApiScenarioEventsJSONBody2Messages2Parts8TypeImage PostApiScenarioEventsJSONBody2Messages2Parts8Type = "image"
 )
 
 // Valid indicates whether the value is a known member of the PostApiScenarioEventsJSONBody2Messages2Parts8Type enum.
 func (e PostApiScenarioEventsJSONBody2Messages2Parts8Type) Valid() bool {
 	switch e {
-	case Image:
+	case PostApiScenarioEventsJSONBody2Messages2Parts8TypeImage:
 		return true
 	default:
 		return false
@@ -45954,6 +45987,34 @@ type Trace_Spans_Item struct {
 	union json.RawMessage
 }
 
+// UnderscoreUnderscoreHoisted0 defines model for __hoisted0.
+type UnderscoreUnderscoreHoisted0 struct {
+	Default     *JsonValue                               `json:"default,omitempty"`
+	Description *string                                  `json:"description,omitempty"`
+	Enum        *[]*Hoisted0_Enum_Item                   `json:"enum,omitempty"`
+	Items       *UnderscoreUnderscoreHoisted0            `json:"items,omitempty"`
+	Properties  *map[string]UnderscoreUnderscoreHoisted0 `json:"properties,omitempty"`
+	Required    *[]string                                `json:"required,omitempty"`
+	Type        *Hoisted0Type                            `json:"type,omitempty"`
+}
+
+// Hoisted0Enum0 defines model for .
+type Hoisted0Enum0 = string
+
+// Hoisted0Enum1 defines model for .
+type Hoisted0Enum1 = float32
+
+// Hoisted0Enum2 defines model for .
+type Hoisted0Enum2 = bool
+
+// Hoisted0_Enum_Item defines model for __hoisted0.enum.Item.
+type Hoisted0_Enum_Item struct {
+	union json.RawMessage
+}
+
+// Hoisted0Type defines model for Hoisted0.Type.
+type Hoisted0Type string
+
 // adminApiKeyContextKey is the context key for admin_api_key security scheme
 type adminApiKeyContextKey string
 
@@ -49886,8 +49947,18 @@ type CreateAgentJSONBody6 struct {
 			Code     string                                 `json:"code"`
 			Language CreateAgentJSONBody6ConfigCallLanguage `json:"language"`
 		} `json:"call"`
-		Cls               *string `json:"cls,omitempty"`
-		Description       *string `json:"description,omitempty"`
+		Cls         *string `json:"cls,omitempty"`
+		Description *string `json:"description,omitempty"`
+
+		// FixtureTypes The fixture entity types this connector's setup creates, up to 20: name, list, description and a JSON Schema whose defaults fill the fields a scenario leaves out.
+		FixtureTypes *[]struct {
+			Description *string                      `json:"description,omitempty"`
+			List        bool                         `json:"list"`
+			Name        string                       `json:"name"`
+			Schema      UnderscoreUnderscoreHoisted0 `json:"schema"`
+		} `json:"fixtureTypes,omitempty"`
+
+		// FixturesDatasetId Deprecated and ignored. Kept so stored configs read and save unchanged.
 		FixturesDatasetId *string `json:"fixturesDatasetId,omitempty"`
 		Inputs            *[]struct {
 			Desc       *string                              `json:"desc,omitempty"`
@@ -89016,6 +89087,94 @@ func (t Trace_Spans_Item) MarshalJSON() ([]byte, error) {
 }
 
 func (t *Trace_Spans_Item) UnmarshalJSON(b []byte) error {
+	err := t.union.UnmarshalJSON(b)
+	return err
+}
+
+// AsHoisted0Enum0 returns the union data inside the Hoisted0_Enum_Item as a Hoisted0Enum0
+func (t Hoisted0_Enum_Item) AsHoisted0Enum0() (Hoisted0Enum0, error) {
+	var body Hoisted0Enum0
+	err := json.Unmarshal(t.union, &body)
+	return body, err
+}
+
+// FromHoisted0Enum0 overwrites any union data inside the Hoisted0_Enum_Item as the provided Hoisted0Enum0
+func (t *Hoisted0_Enum_Item) FromHoisted0Enum0(v Hoisted0Enum0) error {
+	b, err := json.Marshal(v)
+	t.union = b
+	return err
+}
+
+// MergeHoisted0Enum0 performs a merge with any union data inside the Hoisted0_Enum_Item, using the provided Hoisted0Enum0
+func (t *Hoisted0_Enum_Item) MergeHoisted0Enum0(v Hoisted0Enum0) error {
+	b, err := json.Marshal(v)
+	if err != nil {
+		return err
+	}
+
+	merged, err := runtime.JSONMerge(t.union, b)
+	t.union = merged
+	return err
+}
+
+// AsHoisted0Enum1 returns the union data inside the Hoisted0_Enum_Item as a Hoisted0Enum1
+func (t Hoisted0_Enum_Item) AsHoisted0Enum1() (Hoisted0Enum1, error) {
+	var body Hoisted0Enum1
+	err := json.Unmarshal(t.union, &body)
+	return body, err
+}
+
+// FromHoisted0Enum1 overwrites any union data inside the Hoisted0_Enum_Item as the provided Hoisted0Enum1
+func (t *Hoisted0_Enum_Item) FromHoisted0Enum1(v Hoisted0Enum1) error {
+	b, err := json.Marshal(v)
+	t.union = b
+	return err
+}
+
+// MergeHoisted0Enum1 performs a merge with any union data inside the Hoisted0_Enum_Item, using the provided Hoisted0Enum1
+func (t *Hoisted0_Enum_Item) MergeHoisted0Enum1(v Hoisted0Enum1) error {
+	b, err := json.Marshal(v)
+	if err != nil {
+		return err
+	}
+
+	merged, err := runtime.JSONMerge(t.union, b)
+	t.union = merged
+	return err
+}
+
+// AsHoisted0Enum2 returns the union data inside the Hoisted0_Enum_Item as a Hoisted0Enum2
+func (t Hoisted0_Enum_Item) AsHoisted0Enum2() (Hoisted0Enum2, error) {
+	var body Hoisted0Enum2
+	err := json.Unmarshal(t.union, &body)
+	return body, err
+}
+
+// FromHoisted0Enum2 overwrites any union data inside the Hoisted0_Enum_Item as the provided Hoisted0Enum2
+func (t *Hoisted0_Enum_Item) FromHoisted0Enum2(v Hoisted0Enum2) error {
+	b, err := json.Marshal(v)
+	t.union = b
+	return err
+}
+
+// MergeHoisted0Enum2 performs a merge with any union data inside the Hoisted0_Enum_Item, using the provided Hoisted0Enum2
+func (t *Hoisted0_Enum_Item) MergeHoisted0Enum2(v Hoisted0Enum2) error {
+	b, err := json.Marshal(v)
+	if err != nil {
+		return err
+	}
+
+	merged, err := runtime.JSONMerge(t.union, b)
+	t.union = merged
+	return err
+}
+
+func (t Hoisted0_Enum_Item) MarshalJSON() ([]byte, error) {
+	b, err := t.union.MarshalJSON()
+	return b, err
+}
+
+func (t *Hoisted0_Enum_Item) UnmarshalJSON(b []byte) error {
 	err := t.union.UnmarshalJSON(b)
 	return err
 }
@@ -182562,6 +182721,14 @@ type ListAgentsResponse struct {
 			// Environment The environment a connected agent registered with, for example production or development. Null for every other kind.
 			Environment *string `json:"environment"`
 
+			// FixtureTypes The fixture entity types a Scenario Connector declares, each with a JSON Schema whose defaults fill the fields a scenario leaves out. Empty for every other kind.
+			FixtureTypes *[]struct {
+				Description *string                      `json:"description,omitempty"`
+				List        bool                         `json:"list"`
+				Name        string                       `json:"name"`
+				Schema      UnderscoreUnderscoreHoisted0 `json:"schema"`
+			} `json:"fixtureTypes,omitempty"`
+
 			// HostLabel The machine a development agent registered from with a project or service key. Null when the agent is personal or shared.
 			HostLabel *string `json:"hostLabel"`
 			Id        string  `json:"id"`
@@ -182675,6 +182842,14 @@ type CreateAgentResponse struct {
 
 		// Environment The environment a connected agent registered with, for example production or development. Null for every other kind.
 		Environment *string `json:"environment"`
+
+		// FixtureTypes The fixture entity types a Scenario Connector declares, each with a JSON Schema whose defaults fill the fields a scenario leaves out. Empty for every other kind.
+		FixtureTypes *[]struct {
+			Description *string                      `json:"description,omitempty"`
+			List        bool                         `json:"list"`
+			Name        string                       `json:"name"`
+			Schema      UnderscoreUnderscoreHoisted0 `json:"schema"`
+		} `json:"fixtureTypes,omitempty"`
 
 		// HostLabel The machine a development agent registered from with a project or service key. Null when the agent is personal or shared.
 		HostLabel *string `json:"hostLabel"`
@@ -183037,6 +183212,14 @@ type GetAgentResponse struct {
 		// Environment The environment a connected agent registered with, for example production or development. Null for every other kind.
 		Environment *string `json:"environment"`
 
+		// FixtureTypes The fixture entity types a Scenario Connector declares, each with a JSON Schema whose defaults fill the fields a scenario leaves out. Empty for every other kind.
+		FixtureTypes *[]struct {
+			Description *string                      `json:"description,omitempty"`
+			List        bool                         `json:"list"`
+			Name        string                       `json:"name"`
+			Schema      UnderscoreUnderscoreHoisted0 `json:"schema"`
+		} `json:"fixtureTypes,omitempty"`
+
 		// HostLabel The machine a development agent registered from with a project or service key. Null when the agent is personal or shared.
 		HostLabel *string `json:"hostLabel"`
 		Id        string  `json:"id"`
@@ -183144,6 +183327,14 @@ type UpdateAgentResponse struct {
 		// Environment The environment a connected agent registered with, for example production or development. Null for every other kind.
 		Environment *string `json:"environment"`
 
+		// FixtureTypes The fixture entity types a Scenario Connector declares, each with a JSON Schema whose defaults fill the fields a scenario leaves out. Empty for every other kind.
+		FixtureTypes *[]struct {
+			Description *string                      `json:"description,omitempty"`
+			List        bool                         `json:"list"`
+			Name        string                       `json:"name"`
+			Schema      UnderscoreUnderscoreHoisted0 `json:"schema"`
+		} `json:"fixtureTypes,omitempty"`
+
 		// HostLabel The machine a development agent registered from with a project or service key. Null when the agent is personal or shared.
 		HostLabel *string `json:"hostLabel"`
 		Id        string  `json:"id"`
@@ -183250,6 +183441,14 @@ type ReplaceAgentResponse struct {
 
 		// Environment The environment a connected agent registered with, for example production or development. Null for every other kind.
 		Environment *string `json:"environment"`
+
+		// FixtureTypes The fixture entity types a Scenario Connector declares, each with a JSON Schema whose defaults fill the fields a scenario leaves out. Empty for every other kind.
+		FixtureTypes *[]struct {
+			Description *string                      `json:"description,omitempty"`
+			List        bool                         `json:"list"`
+			Name        string                       `json:"name"`
+			Schema      UnderscoreUnderscoreHoisted0 `json:"schema"`
+		} `json:"fixtureTypes,omitempty"`
 
 		// HostLabel The machine a development agent registered from with a project or service key. Null when the agent is personal or shared.
 		HostLabel *string `json:"hostLabel"`
@@ -220622,6 +220821,14 @@ func ParseListAgentsResponse(rsp *http.Response) (*ListAgentsResponse, error) {
 				// Environment The environment a connected agent registered with, for example production or development. Null for every other kind.
 				Environment *string `json:"environment"`
 
+				// FixtureTypes The fixture entity types a Scenario Connector declares, each with a JSON Schema whose defaults fill the fields a scenario leaves out. Empty for every other kind.
+				FixtureTypes *[]struct {
+					Description *string                      `json:"description,omitempty"`
+					List        bool                         `json:"list"`
+					Name        string                       `json:"name"`
+					Schema      UnderscoreUnderscoreHoisted0 `json:"schema"`
+				} `json:"fixtureTypes,omitempty"`
+
 				// HostLabel The machine a development agent registered from with a project or service key. Null when the agent is personal or shared.
 				HostLabel *string `json:"hostLabel"`
 				Id        string  `json:"id"`
@@ -220731,6 +220938,14 @@ func ParseCreateAgentResponse(rsp *http.Response) (*CreateAgentResponse, error) 
 
 			// Environment The environment a connected agent registered with, for example production or development. Null for every other kind.
 			Environment *string `json:"environment"`
+
+			// FixtureTypes The fixture entity types a Scenario Connector declares, each with a JSON Schema whose defaults fill the fields a scenario leaves out. Empty for every other kind.
+			FixtureTypes *[]struct {
+				Description *string                      `json:"description,omitempty"`
+				List        bool                         `json:"list"`
+				Name        string                       `json:"name"`
+				Schema      UnderscoreUnderscoreHoisted0 `json:"schema"`
+			} `json:"fixtureTypes,omitempty"`
 
 			// HostLabel The machine a development agent registered from with a project or service key. Null when the agent is personal or shared.
 			HostLabel *string `json:"hostLabel"`
@@ -221061,6 +221276,14 @@ func ParseGetAgentResponse(rsp *http.Response) (*GetAgentResponse, error) {
 			// Environment The environment a connected agent registered with, for example production or development. Null for every other kind.
 			Environment *string `json:"environment"`
 
+			// FixtureTypes The fixture entity types a Scenario Connector declares, each with a JSON Schema whose defaults fill the fields a scenario leaves out. Empty for every other kind.
+			FixtureTypes *[]struct {
+				Description *string                      `json:"description,omitempty"`
+				List        bool                         `json:"list"`
+				Name        string                       `json:"name"`
+				Schema      UnderscoreUnderscoreHoisted0 `json:"schema"`
+			} `json:"fixtureTypes,omitempty"`
+
 			// HostLabel The machine a development agent registered from with a project or service key. Null when the agent is personal or shared.
 			HostLabel *string `json:"hostLabel"`
 			Id        string  `json:"id"`
@@ -221164,6 +221387,14 @@ func ParseUpdateAgentResponse(rsp *http.Response) (*UpdateAgentResponse, error) 
 			// Environment The environment a connected agent registered with, for example production or development. Null for every other kind.
 			Environment *string `json:"environment"`
 
+			// FixtureTypes The fixture entity types a Scenario Connector declares, each with a JSON Schema whose defaults fill the fields a scenario leaves out. Empty for every other kind.
+			FixtureTypes *[]struct {
+				Description *string                      `json:"description,omitempty"`
+				List        bool                         `json:"list"`
+				Name        string                       `json:"name"`
+				Schema      UnderscoreUnderscoreHoisted0 `json:"schema"`
+			} `json:"fixtureTypes,omitempty"`
+
 			// HostLabel The machine a development agent registered from with a project or service key. Null when the agent is personal or shared.
 			HostLabel *string `json:"hostLabel"`
 			Id        string  `json:"id"`
@@ -221266,6 +221497,14 @@ func ParseReplaceAgentResponse(rsp *http.Response) (*ReplaceAgentResponse, error
 
 			// Environment The environment a connected agent registered with, for example production or development. Null for every other kind.
 			Environment *string `json:"environment"`
+
+			// FixtureTypes The fixture entity types a Scenario Connector declares, each with a JSON Schema whose defaults fill the fields a scenario leaves out. Empty for every other kind.
+			FixtureTypes *[]struct {
+				Description *string                      `json:"description,omitempty"`
+				List        bool                         `json:"list"`
+				Name        string                       `json:"name"`
+				Schema      UnderscoreUnderscoreHoisted0 `json:"schema"`
+			} `json:"fixtureTypes,omitempty"`
 
 			// HostLabel The machine a development agent registered from with a project or service key. Null when the agent is personal or shared.
 			HostLabel *string `json:"hostLabel"`
