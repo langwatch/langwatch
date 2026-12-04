@@ -53,4 +53,3 @@ export * from "./templating/sandboxed-liquid.ts";
 export * from "./templating/template-context.ts";
 export * from "./templating/validate.ts";
 export * from "./automation.config.ts";
-export * from "./automation-trace-erasure.constants.ts";

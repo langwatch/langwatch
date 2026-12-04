@@ -5,8 +5,6 @@ export * from "./webhook.events.ts";
 export * from "./webhook.api.ts";
 export * from "./webhook-spend-envelope.ts";
 export * from "./webhook-governance-delivery.ts";
-export * from "./webhook-ocsf-body.ts";
-export * from "./webhook-trace-erasure.constants.ts";
 export * from "./webhook-endpoint.trpc.ts";
 export * from "./webhook-rest.schemas.ts";
 export * from "./webhook-spend-replay.schemas.ts";

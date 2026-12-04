@@ -308,9 +308,18 @@ describe.skipIf(!DB_URL || !testClickHouseConfigured()).each(["postgres", "memor
         await storage.seedEvents({ tenantId: SUPPORT, ...milestones });
         const milestonesBefore = await storage.countEvents({ tenantId: SUPPORT, ...milestones });
 
+        const evaluations = (aggregateIds: string[]) => ({
+          tenantId: SUPPORT,
+          aggregateType: "trace_collector_evaluation",
+          aggregateIds,
+        });
+        await storage.seedEvents(evaluations([traceId, kept]));
+
         const requestId = await deleteForever([traceId]);
         await settle();
 
+        expect(await storage.countEvents(evaluations([traceId]))).toBe(0);
+        expect(await storage.countEvents(evaluations([kept]))).toBe(1);
         for (const table of ["trace_summaries", "stored_spans"] as const) {
           expect(await storage.countRows({ table, ...inSupport([traceId]) })).toBe(0);
           expect(await storage.countRows({ table, ...inSupport([kept]) })).toBe(1);

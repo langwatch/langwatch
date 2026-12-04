@@ -6,12 +6,12 @@ import {
   TraceErasureStorageRepository,
 } from "../../features/removal/repositories/trace-erasure-storage.repository.ts";
 
-/** The trace aggregate's type in the event log; its id is the trace id. */
-const TRACE_AGGREGATE_TYPE = "trace";
+/** Trace's aggregates whose id is the trace id: the spans, and the evaluations sent with them. */
+const TRACE_KEYED_AGGREGATE_TYPES = ["trace", "trace_collector_evaluation"] as const;
 
 /**
  * Deletes a trace's rows from each trace-owned table, waiting for every replica, then erases the
- * trace aggregates' events through eventing's own operation, which owns the event log.
+ * trace-keyed aggregates' events through eventing's own operation, which owns the event log.
  */
 export class ClickHouseTraceErasureStorageRepository extends TraceErasureStorageRepository {
   readonly #clickhouse: ClickHouseQueryClient;
@@ -46,10 +46,8 @@ export class ClickHouseTraceErasureStorageRepository extends TraceErasureStorage
         settings: { mutations_sync: 2 },
       });
     }
-    await this.#eventLog.eraseAggregates({
-      tenantId,
-      aggregateType: TRACE_AGGREGATE_TYPE,
-      aggregateIds: traceIds,
-    });
+    for (const aggregateType of TRACE_KEYED_AGGREGATE_TYPES) {
+      await this.#eventLog.eraseAggregates({ tenantId, aggregateType, aggregateIds: traceIds });
+    }
   }
 }

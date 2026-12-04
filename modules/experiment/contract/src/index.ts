@@ -19,7 +19,6 @@ export * from "./experiment-execution.errors.ts";
 export * from "./experiment.errors.ts";
 export * from "./experiment.api.ts";
 export * from "./experiment.config.ts";
-export * from "./experiment-trace-erasure.constants.ts";
 export * from "./human-readable-id.ts";
 export * from "./workbench/connected-agent-target.ts";
 export * from "./workbench/empty-row-detection.ts";

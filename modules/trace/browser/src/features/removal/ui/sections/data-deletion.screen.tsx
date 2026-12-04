@@ -8,8 +8,8 @@ import { Skeleton, Text, VStack } from "@langwatch/design-system/primitives";
 import { useMemo } from "react";
 
 import { api } from "../../../../behavior/trace-api.ts";
+import { traceRemovalApi } from "../../../../behavior/trace-api.ts";
 import { useTraceHost } from "../../../../behavior/trace-host.ts";
-import { traceRemovalApi } from "../../behavior/trace-removal-api.ts";
 import { useCanRemoveTraces } from "../../behavior/use-trace-removal.ts";
 import { BILLING_LINE_PAGE, KEPT_AFTER_DELETION_LINE } from "../../model/removal-copy.ts";
 import { MemberLockedPanel } from "../blocks/member-locked-panel.tsx";

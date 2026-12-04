@@ -145,6 +145,7 @@ Feature: Archive traces and delete them forever (GDPR)
     When the erasure job runs
     Then no span, summary, analytics or evaluation row of those traces is left in storage
     And the trace's events are erased from the event log, keeping only the erasure record's own events
+    And the events of the evaluations sent with those traces are erased, with their label and details
     And the request's status is "Done" with the time it finished
 
   @integration

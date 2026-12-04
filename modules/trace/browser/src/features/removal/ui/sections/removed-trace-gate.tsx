@@ -1,8 +1,8 @@
 import { Skeleton, VStack } from "@langwatch/design-system/primitives";
 import type { ReactNode } from "react";
 
+import { traceRemovalApi } from "../../../../behavior/trace-api.ts";
 import { useDrawerProjectId } from "../../../trace-drawer/behavior/use-drawer-project-id.ts";
-import { traceRemovalApi } from "../../behavior/trace-removal-api.ts";
 import { useCanRemoveTraces, useRestoreTraces } from "../../behavior/use-trace-removal.ts";
 import { dataDeletionHref } from "../../model/removal-copy.ts";
 import { RemovedTraceState } from "../blocks/removed-trace-state.tsx";

@@ -9,8 +9,8 @@ import {
 } from "@langwatch/design-system/primitives";
 import { Download, FileCheck } from "lucide-react";
 
+import { traceRemovalApi } from "../../../../behavior/trace-api.ts";
 import { downloadCsv, printRecord, recordCsvFilename } from "../../behavior/record-export.ts";
-import { traceRemovalApi } from "../../behavior/trace-removal-api.ts";
 import { useRetryErasure } from "../../behavior/use-trace-removal.ts";
 import { type ErasureRow, recordCsv, requestsCsv } from "../../model/erasure-request-format.ts";
 import { ErasureRecordDrawer } from "../blocks/erasure-record-drawer.tsx";

@@ -9,7 +9,7 @@ export const TRACE_ERASURE_TABLES = [
 
 /**
  * Erases trace's own stored rows of named traces: every trace-owned ClickHouse table, and the
- * trace aggregates' events in the event log (which also hold every offloaded span payload).
+ * events of the trace and of the evaluations its collector received (which hold their text).
  * Resolves only once the deletes are done; throws to be retried.
  */
 export abstract class TraceErasureStorageRepository {

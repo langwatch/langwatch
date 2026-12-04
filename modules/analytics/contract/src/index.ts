@@ -10,7 +10,6 @@ export {
   type PreconditionTraceData,
 } from "./analytics.precondition-matchers.ts";
 export * from "./analytics.api.ts";
-export * from "./analytics-trace-erasure.constants.ts";
 export * from "./analytics.trpc.ts";
 export * from "./analytics.input-schemas.ts";
 export * from "./features/lwql/analytics-lwql.trpc.ts";

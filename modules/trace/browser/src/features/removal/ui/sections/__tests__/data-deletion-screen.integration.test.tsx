@@ -15,8 +15,8 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import "@testing-library/jest-dom/vitest";
 
 import { traceApi } from "../../../../../behavior/trace-api.ts";
+import { traceRemovalApi } from "../../../../../behavior/trace-api.ts";
 import { type TraceHostApi, TraceHostProvider } from "../../../../../behavior/trace-host.ts";
-import { traceRemovalApi } from "../../../behavior/trace-removal-api.ts";
 import { BILLING_LINE_PAGE, KEPT_AFTER_DELETION_LINE } from "../../../model/removal-copy.ts";
 import DataDeletionScreen from "../data-deletion.screen.tsx";
 

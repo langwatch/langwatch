@@ -14,7 +14,7 @@ import { toaster } from "@langwatch/design-system/toaster";
 import { useMemo, useState } from "react";
 
 import { showErrorToast } from "../../../../behavior/errors/logic/show-error-toast.ts";
-import { traceRemovalApi } from "../../behavior/trace-removal-api.ts";
+import { traceRemovalApi } from "../../../../behavior/trace-api.ts";
 import { BILLING_LINE_MANY, requestRecordedToast } from "../../model/removal-copy.ts";
 import { EraseTracesDialog } from "../blocks/erase-traces-dialog.tsx";
 import { PersonSearchResult } from "../blocks/person-search-result.tsx";

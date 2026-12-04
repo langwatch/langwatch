@@ -7,6 +7,7 @@ import { toaster } from "@langwatch/design-system/toaster";
 
 import { showErrorToast } from "../../../behavior/errors/logic/show-error-toast.ts";
 import { api } from "../../../behavior/trace-api.ts";
+import { traceRemovalApi } from "../../../behavior/trace-api.ts";
 import { useTraceHost } from "../../../behavior/trace-host.ts";
 import {
   archivedToast,
@@ -16,7 +17,6 @@ import {
   RESTORED_TOAST,
   RETRY_STARTED_TOAST,
 } from "../model/removal-copy.ts";
-import { traceRemovalApi } from "./trace-removal-api.ts";
 
 /** Whether the reader may archive, restore or erase traces in the project in scope. */
 export function useCanRemoveTraces(): boolean {
