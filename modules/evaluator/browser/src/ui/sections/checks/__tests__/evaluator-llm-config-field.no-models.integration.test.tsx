@@ -8,6 +8,7 @@
 import { renderWithDesignSystem } from "@langwatch/design-system/testing";
 import { INSTANT_EVALS_FLAG } from "@langwatch/instant-eval-contract";
 import { findSelectedOption } from "@langwatch/model-provider-contract";
+import { LLM_CONFIG_POPOVER_PICK_DEFAULTS } from "@langwatch/prompt-client";
 import { cleanup, fireEvent, screen } from "@testing-library/react";
 import { FormProvider, useForm, useWatch } from "react-hook-form";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -83,35 +84,9 @@ vi.mock("../../../../behavior/lent-model-provider.tsx", () => ({
   ),
 }));
 
-/**
- * What prompt's real popover sends on a pick (prompt's llm-config-popover.built-in-pick suite):
- * the row's own id, as model-provider's real selector hands it back, and every earlier parameter
- * reset to the registry default under its form key.
- */
-const popoverPick = vi.hoisted(() => (model: string) => ({
-  model,
-  reasoning: "medium",
-  verbosity: "medium",
-  temperature: 1,
-  max_tokens: undefined,
-  maxTokens: undefined,
-  top_p: undefined,
-  topP: 1,
-  frequency_penalty: undefined,
-  frequencyPenalty: 0,
-  presence_penalty: undefined,
-  presencePenalty: 0,
-  top_k: undefined,
-  topK: 40,
-  min_p: undefined,
-  minP: 0,
-  repetition_penalty: undefined,
-  repetitionPenalty: 1,
-  seed: 0,
-}));
-
-// Lists what it is handed; a pick sends what the real popover sends (above), and a parameter
-// edit sends every key back, as the real popover does.
+// Lists what it is handed. A pick sends the picked id with the shared pick defaults, which
+// prompt's llm-config-popover.built-in-pick suite pins on the real popover; a parameter edit
+// sends every key.
 vi.mock("../../../../behavior/lent-peers.tsx", () => ({
   LLMConfigPopover: ({
     builtInModels,
@@ -126,7 +101,10 @@ vi.mock("../../../../behavior/lent-peers.tsx", () => ({
       <ul aria-label="model options">
         {builtInModels?.map((model) => (
           <li key={model.label} data-value={model.value}>
-            <button type="button" onClick={() => onChange(popoverPick(model.value))}>
+            <button
+              type="button"
+              onClick={() => onChange({ model: model.value, ...LLM_CONFIG_POPOVER_PICK_DEFAULTS })}
+            >
               {model.label}
             </button>
           </li>

@@ -6,6 +6,7 @@
  */
 import { Popover } from "@langwatch/design-system/popover";
 import { renderWithDesignSystem } from "@langwatch/design-system/testing";
+import { LLM_CONFIG_POPOVER_PICK_DEFAULTS } from "@langwatch/prompt-client";
 import { cleanup, fireEvent, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
@@ -49,24 +50,8 @@ const HOSTED_ROWS = [
   { value: "langwatch/instant-preview", label: "LangWatch Instant (preview)" },
 ];
 
-/**
- * What the popover sends on a pick of a row with no catalogue metadata: the picked id and the
- * registry's defaults under their form keys, every earlier parameter cleared. evaluator's
- * evaluator-llm-config-field suite replays this same payload from its popover stand-in.
- */
-const pickPayload = (model: string) => ({
-  model,
-  reasoning: "medium",
-  verbosity: "medium",
-  temperature: 1,
-  topP: 1,
-  frequencyPenalty: 0,
-  presencePenalty: 0,
-  topK: 40,
-  minP: 0,
-  repetitionPenalty: 1,
-  seed: 0,
-});
+/** What the popover sends on a pick of a row with no catalogue metadata. */
+const pickPayload = (model: string) => ({ model, ...LLM_CONFIG_POPOVER_PICK_DEFAULTS });
 
 afterEach(() => cleanup());
 
