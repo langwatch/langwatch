@@ -16,6 +16,8 @@ Open **Settings > Model Providers**, click **Add Model Provider** and select **V
 
 Save the row. Every virtual key whose scope can see the row can now dispatch to it, unless the key restricts its providers. See [Virtual keys](/ai-gateway/virtual-keys#create-a-virtual-key).
 
+The service account key is required. A Vertex AI provider without one is refused, with a message asking to save a key, unless a self-hosted deployment opts in to its own Google credentials with [`LW_GATEWAY_VERTEX_DEPLOYMENT_CREDENTIALS`](/ai-gateway/self-hosting/config#vertex-ai-without-a-saved-key).
+
 <Frame caption="The Vertex AI row: the service account JSON, VERTEXAI_PROJECT and VERTEXAI_LOCATION, all three required. The routing handle defaults to vertex_ai.">
   <img
     src="/images/ai-gateway/model-provider-vertex-form.png"

@@ -282,6 +282,12 @@ terminationGracePeriodSeconds: 75
 # Under the langwatch chart, global.bedrockAmbientCredentials also turns it on.
 bedrockAmbientCredentials: false
 
+# Let a Vertex AI provider without a saved service account key sign in with the
+# gateway's own Google credentials (LW_GATEWAY_VERTEX_DEPLOYMENT_CREDENTIALS).
+# Off, such a provider is refused and asked for a key. Under the langwatch chart,
+# global.vertexDeploymentCredentials also turns it on.
+vertexDeploymentCredentials: false
+
 # Edge protection. Caps request body size so a misconfigured (or
 # hostile) caller can't OOM the pod with a multi-GB body. 10 MiB fits
 # ~3 MiB prompts plus base64 images with room to spare, and sits well

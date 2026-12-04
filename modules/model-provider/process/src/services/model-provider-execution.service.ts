@@ -177,19 +177,28 @@ export class ModelProviderExecutionService {
       return;
     }
 
-    // Only the row's own service account is sent. With none, the "invalid" sentinel makes the
-    // gateway refuse the call instead of signing in with the deployment's Google login.
+    // Only a stored service account is sent. Without one, the call may use the deployment's
+    // own Google credentials only when the deployment opts in, and a base URL stand-in (llmsim)
+    // needs none; the gateway applies the same rule.
     const definition = this.options.catalog.pickExecutionDefinition({
       provider: provider.provider,
     });
-    const credentials = definition ? this.storedExecutionValue(provider, definition.apiKey) : null;
+    const credentials = definition?.apiKey
+      ? this.storedExecutionValue(provider, definition.apiKey)
+      : null;
     // A row saved before keys were checked on write is checked again here.
-    if (credentials !== null && !isServiceAccountKey(credentials)) {
+    if (credentials && !isServiceAccountKey(credentials)) {
       throw new ModelProviderInvalidError(
         'Vertex AI credentials must be a Google Cloud service account key in JSON ("type": "service_account")',
       );
     }
-    parameters.vertex_credentials = credentials ?? "invalid";
+    if (credentials) {
+      parameters.vertex_credentials = credentials;
+    } else if (!parameters.api_base && !this.options.catalog.usesDeploymentGoogleCredentials()) {
+      throw new ModelProviderInvalidError(
+        "This Vertex AI provider has no service account key: save a service account key on the provider in Settings > Model Providers.",
+      );
+    }
     parameters.vertex_project = this.executionValue(provider, "VERTEXAI_PROJECT") ?? "invalid";
     parameters.vertex_location = this.executionValue(provider, "VERTEXAI_LOCATION") ?? "invalid";
   }

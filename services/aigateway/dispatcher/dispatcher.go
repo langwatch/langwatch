@@ -56,6 +56,9 @@ type Options struct {
 	// AllowAmbientBedrockCredentials lets a Bedrock provider with no access key
 	// pair sign with this process's own AWS identity. Single-organization installs only.
 	AllowAmbientBedrockCredentials bool
+	// VertexDeploymentCredentials lets a Vertex credential with no saved key use
+	// this process's own Google credentials (LW_GATEWAY_VERTEX_DEPLOYMENT_CREDENTIALS).
+	VertexDeploymentCredentials bool
 }
 
 // New constructs a Dispatcher backed by Bifrost. Returns an error if
@@ -70,6 +73,7 @@ func New(ctx context.Context, opts Options) (*Dispatcher, error) {
 		RequireHTTPSCustomerEndpoints:  opts.RequireHTTPSCustomerEndpoints,
 		AllowedEndpointHosts:           opts.AllowedEndpointHosts,
 		AllowAmbientBedrockCredentials: opts.AllowAmbientBedrockCredentials,
+		VertexDeploymentCredentials:    opts.VertexDeploymentCredentials,
 	})
 	if err != nil {
 		return nil, err

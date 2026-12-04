@@ -176,6 +176,7 @@ func NewDeps(ctx context.Context, cfg Config) (context.Context, *Deps, error) {
 		RequireHTTPSCustomerEndpoints:  cfg.RequireHTTPSCustomerEndpoints,
 		AllowedEndpointHosts:           splitAllowedHosts(cfg.AllowedProxyHosts),
 		AllowAmbientBedrockCredentials: cfg.AllowAmbientBedrockCredentials,
+		VertexDeploymentCredentials:    cfg.VertexDeploymentCredentials,
 		// The control plane owns codex OAuth sessions; the router calls back
 		// through it to refresh a 401'd access token once.
 		CodexRefresher:  cpClient,

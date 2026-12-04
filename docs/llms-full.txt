@@ -12857,6 +12857,8 @@ Open **Settings > Model Providers**, click **Add Model Provider** and select **V
 
 Save the row. Every virtual key whose scope can see the row can now dispatch to it, unless the key restricts its providers. See [Virtual keys](/ai-gateway/virtual-keys#create-a-virtual-key).
 
+The service account key is required. A Vertex AI provider without one is refused, with a message asking to save a key, unless a self-hosted deployment opts in to its own Google credentials with [`LW_GATEWAY_VERTEX_DEPLOYMENT_CREDENTIALS`](/ai-gateway/self-hosting/config#vertex-ai-without-a-saved-key).
+
 <Frame caption="The Vertex AI row: the service account JSON, VERTEXAI_PROJECT and VERTEXAI_LOCATION, all three required. The routing handle defaults to vertex_ai.">
   <img
     src="/images/ai-gateway/model-provider-vertex-form.png"
@@ -14213,6 +14215,14 @@ An `ALLOWED_PROXY_HOSTS` entry matches the host a URL names, as written: a hostn
 
 With `BLOCK_LOCAL_HTTP_CALLS` off, loopback is still reached only through a URL that names it: `127.0.0.1`, `::1`, `localhost` or a name under `.localhost`. A public hostname that resolves to `127.0.0.1` is refused unless `ALLOWED_PROXY_HOSTS` lists it, so a name cannot be pointed at the gateway's own listeners.
 
+## Vertex AI without a saved key
+
+| Var                                       | Default | Purpose |
+| ----------------------------------------- | ------- | ------- |
+| `LW_GATEWAY_VERTEX_DEPLOYMENT_CREDENTIALS` | `false` | Let a Vertex AI provider without a saved service account key sign in with the gateway's own Google credentials (the identity of the pod or machine it runs on). Off, such a provider is refused with `400` and asked to save a service account key on the provider |
+
+Turn it on only for a self-hosted gateway whose own Google identity should serve every Vertex AI provider that has no key. Set the same value on the app, the workers and the NLP service, which read the same variable; the `langwatch` Helm chart does this from `global.vertexDeploymentCredentials`, and the `gateway` chart from `vertexDeploymentCredentials`. A provider with a saved service account key always uses that key.
+
 ## A2A proxy
 
 | Var                   | Default | Purpose                                                                                                                                                                                                                                                                                       |
@@ -14886,6 +14896,7 @@ The chart passes these environment variables to the container. Every other key i
 | `ALLOWED_PROXY_HOSTS`                                  | `security.allowedProxyHosts`, comma-joined                           | Private hostnames exempt from the block        |
 | `SSL_CERT_DIR`                                         | set to `/etc/langwatch/ca` when `security.extraCACertsConfigMap` is set | Extra CA certificates to trust              |
 | `LW_GATEWAY_CORS_ALLOWED_ORIGINS`                      | `security.corsAllowedOrigins`, comma-joined                          | Browser origins allowed to call `/v1`          |
+| `LW_GATEWAY_VERTEX_DEPLOYMENT_CREDENTIALS`             | `vertexDeploymentCredentials`, or `global.vertexDeploymentCredentials` under the `langwatch` chart | A Vertex AI provider without a saved key uses the gateway's own Google credentials |
 | `LW_GATEWAY_INTERNAL_SECRET`                           | Secret `secrets.existingSecretName`, key `secrets.internalSecretKey` | HMAC secret for control plane calls            |
 | `LW_GATEWAY_JWT_SECRET`                                | Secret `secrets.existingSecretName`, key `secrets.jwtSecretKey`      | JWT verification secret                        |
 | `LW_GATEWAY_INTERNAL_SECRET_PREVIOUS`                  | Secret, key `secrets.internalSecretPreviousKey`, only when set       | Previous internal secret during rotation       |
