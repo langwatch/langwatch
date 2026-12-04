@@ -659,10 +659,18 @@ def is_service_account_key(credentials) -> bool:
 VERTEX_CREDENTIAL_ARGUMENTS = ("vertex_credentials", "vertex_ai_credentials")
 
 
-def refuse_vertex_credentials_other_than_a_service_account_key(kwargs: dict) -> None:
-    """An absent or empty credential is not checked here."""
-    for argument in VERTEX_CREDENTIAL_ARGUMENTS:
-        credentials = kwargs.get(argument)
+def refuse_vertex_credentials_other_than_a_service_account_key(
+    kwargs: dict, env: dict, settings_prefix: str
+) -> None:
+    """Checks what the caller and the request supplied, never the server's own environment.
+
+    Runs before the server's credentials are merged into kwargs. An absent or
+    empty credential is not checked here.
+    """
+    supplied = [kwargs.get(argument) for argument in VERTEX_CREDENTIAL_ARGUMENTS] + [
+        env.get(settings_prefix + argument) for argument in VERTEX_CREDENTIAL_ARGUMENTS
+    ]
+    for credentials in supplied:
         if credentials is None or (isinstance(credentials, str) and not credentials.strip()):
             continue
         if not is_service_account_key(credentials):
@@ -754,6 +762,9 @@ def _patch_litellm_params(kwargs) -> tuple[dict, Fence]:
     request_env = current_request_env()
 
     request_credentials(kwargs)
+    refuse_vertex_credentials_other_than_a_service_account_key(
+        kwargs, request_env, "X_LITELLM_"
+    )
 
     # The server environment is the fallback for vertex, after the request env
     # had its turn through the table above and only when the caller named
@@ -783,7 +794,6 @@ def _patch_litellm_params(kwargs) -> tuple[dict, Fence]:
     if "extra_headers" in kwargs and isinstance(kwargs["extra_headers"], str):
         kwargs["extra_headers"] = json.loads(kwargs["extra_headers"])
     refuse_request_endpoint_without_key(kwargs, request_env)
-    refuse_vertex_credentials_other_than_a_service_account_key(kwargs)
     # Before the azure rewrite below, which moves api_base into a client object.
     fence = egress_fence(kwargs, request_env)
 
@@ -858,6 +868,9 @@ def _patch_litellm_embedding_params(kwargs) -> tuple[dict, Fence]:
         kwargs["model"] = "azure/" + embeddings_deployment
 
     request_credentials(kwargs)
+    refuse_vertex_credentials_other_than_a_service_account_key(
+        kwargs, request_env, "X_LITELLM_EMBEDDINGS_"
+    )
 
     for key, value in {**os.environ, **request_env}.items():
         if key.startswith("X_LITELLM_EMBEDDINGS_"):
@@ -870,7 +883,6 @@ def _patch_litellm_embedding_params(kwargs) -> tuple[dict, Fence]:
     if "extra_headers" in kwargs and isinstance(kwargs["extra_headers"], str):
         kwargs["extra_headers"] = json.loads(kwargs["extra_headers"])
     refuse_request_endpoint_without_key(kwargs, request_env)
-    refuse_vertex_credentials_other_than_a_service_account_key(kwargs)
 
     return kwargs, egress_fence(kwargs, request_env)
 

@@ -165,13 +165,73 @@ def test_an_embeddings_call_is_refused_too(provider):
     assert provider.requests == []
 
 
-# @scenario "The server's own Vertex credential is held to the same rule"
-def test_the_server_credential_that_is_not_a_service_account_key_is_refused(provider, monkeypatch):
-    monkeypatch.setenv("GOOGLE_APPLICATION_CREDENTIALS", key_json(type="authorized_user"))
+SERVER_CREDENTIAL_FILE = "/var/secrets/google/key.json"
+AUTHORIZED_USER = json.dumps(
+    {
+        "type": "authorized_user",
+        "client_id": "gcloud-client.apps.googleusercontent.com",
+        "client_secret": "gcloud-client-secret",
+        "refresh_token": "1//refresh-token",
+    }
+)
+
+
+def embed(**overrides):
+    return litellm_patch.litellm.embedding(model=EMBEDDINGS_MODEL, input=["hello"], **overrides)
+
+
+# @scenario "The deployment's own Google credentials are not checked"
+@pytest.mark.parametrize(
+    "server_credentials", [SERVER_CREDENTIAL_FILE, AUTHORIZED_USER], ids=["file path", "authorized user"]
+)
+def test_the_server_google_credentials_go_out_unchecked(provider, monkeypatch, server_credentials):
+    monkeypatch.setenv("GOOGLE_APPLICATION_CREDENTIALS", server_credentials)
 
     with request_env({}):
-        with pytest.raises(VertexServiceAccountKeyRequiredError, match="service account key"):
+        judge()
+
+    assert provider.requests[-1]["vertex_credentials"] == server_credentials
+
+
+# @scenario "The deployment's own Google credentials are not checked"
+@pytest.mark.parametrize("argument", ["vertex_credentials", "vertex_ai_credentials"])
+@pytest.mark.parametrize(
+    "server_credentials", [SERVER_CREDENTIAL_FILE, AUTHORIZED_USER], ids=["file path", "authorized user"]
+)
+def test_the_server_litellm_settings_go_out_unchecked(provider, monkeypatch, argument, server_credentials):
+    monkeypatch.setenv(f"X_LITELLM_{argument}", server_credentials)
+    monkeypatch.setenv(f"X_LITELLM_EMBEDDINGS_{argument}", server_credentials)
+
+    with request_env({}):
+        judge()
+        embed()
+
+    assert [request[argument] for request in provider.requests] == [server_credentials] * 2
+
+
+# @scenario "A request credential is checked even when the deployment has its own"
+@pytest.mark.parametrize("argument", ["vertex_credentials", "vertex_ai_credentials"])
+def test_a_request_credential_is_refused_over_a_good_server_one(provider, monkeypatch, argument):
+    monkeypatch.setenv("GOOGLE_APPLICATION_CREDENTIALS", key_json())
+    monkeypatch.setenv(f"X_LITELLM_{argument}", key_json())
+    monkeypatch.setenv(f"X_LITELLM_EMBEDDINGS_{argument}", key_json())
+
+    with request_env({"GOOGLE_APPLICATION_CREDENTIALS": AUTHORIZED_USER}):
+        with pytest.raises(VertexServiceAccountKeyRequiredError):
             judge()
+        with pytest.raises(VertexServiceAccountKeyRequiredError):
+            embed()
+    with request_env({f"X_LITELLM_{argument}": AUTHORIZED_USER}):
+        with pytest.raises(VertexServiceAccountKeyRequiredError):
+            judge()
+    with request_env({f"X_LITELLM_EMBEDDINGS_{argument}": AUTHORIZED_USER}):
+        with pytest.raises(VertexServiceAccountKeyRequiredError):
+            embed()
+    with request_env({}):
+        with pytest.raises(VertexServiceAccountKeyRequiredError):
+            judge(**{argument: AUTHORIZED_USER})
+        with pytest.raises(VertexServiceAccountKeyRequiredError):
+            embed(**{argument: AUTHORIZED_USER})
 
     assert provider.requests == []
 
