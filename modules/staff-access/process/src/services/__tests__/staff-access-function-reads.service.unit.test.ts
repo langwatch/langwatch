@@ -90,6 +90,7 @@ function evaluatorErrorsOver({ count }: { count: number }) {
       entitlements: createApiFixture({}),
       auth: createApiFixture({}),
       dataPrivacy: createApiFixture({}),
+      lease: createApiFixture({}),
     }),
     billing: StaffAccessBillingFunctionReadsService.create({ billing: createApiFixture({}) }),
     experiments: StaffAccessExperimentFunctionReadsService.create({

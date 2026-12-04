@@ -49,6 +49,7 @@ function readsOver({
     entitlements: createApiFixture({}),
     auth: createApiFixture({}),
     dataPrivacy: createApiFixture({}),
+    lease: createApiFixture({}),
   }).reads;
 }
 
@@ -97,6 +98,7 @@ function retentionStore({ count }: { count: number }) {
     entitlements: createApiFixture({}),
     auth: createApiFixture({}),
     dataPrivacy: createApiFixture({}),
+    lease: createApiFixture({}),
   }).reads;
   return {
     reads,
@@ -204,6 +206,7 @@ function typeStore({
       findSessionUsersSince: async ({ userIds }) => [...userIds],
     }),
     dataPrivacy: createApiFixture({}),
+    lease: createApiFixture({}),
   }).reads;
   return { reads, read };
 }

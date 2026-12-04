@@ -9,21 +9,46 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"time"
 )
 
 const (
-	repository = "disposable-email-domains/disposable-email-domains"
-	listFile   = "disposable_email_blocklist.conf"
-	rulesDir   = "modules/organization/process/src/rules"
-	listOut    = "disposable-email-domains.generated.json"
-	sourceOut  = "disposable-email-domains.source.json"
+	rulesDir  = "modules/organization/process/src/rules"
+	listOut   = "disposable-email-domains.generated.json"
+	sourceOut = "disposable-email-domains.source.json"
 )
+
+// List is one upstream blocklist the vendored copy is the union of.
+type List struct {
+	Repository string
+	Branch     string
+	File       string
+	// Minimum guards a refresh against a broken download of this list.
+	Minimum int
+}
+
+// Lists are read in order and merged. The first is curated by hand; the second is far larger
+// and catches throwaway services the first has not listed yet.
+var Lists = []List{
+	{
+		Repository: "disposable-email-domains/disposable-email-domains",
+		Branch:     "main",
+		File:       "disposable_email_blocklist.conf",
+		Minimum:    MinimumDomains,
+	},
+	{
+		Repository: "disposable/disposable-email-domains",
+		Branch:     "master",
+		File:       "domains.txt",
+		Minimum:    MinimumMergedDomains,
+	},
+}
 
 var commitShape = regexp.MustCompile(`^[0-9a-f]{40}$`)
 
-// Upstream is where the list is read from; tests point it at a local server.
+// Upstream is where the lists are read from; tests point it at a local server.
 type Upstream struct {
 	API    string
 	Raw    string
@@ -38,7 +63,7 @@ var GitHub = Upstream{
 }
 
 // Run refreshes the list from GitHub. It returns the process exit code: 0 when
-// both files are written, 2 when the list could not be read or failed a guard.
+// both files are written, 2 when a list could not be read or failed a guard.
 func Run(args []string, stdout, stderr io.Writer) int {
 	return GitHub.Run(args, stdout, stderr)
 }
@@ -48,47 +73,75 @@ func (upstream Upstream) Run(args []string, stdout, stderr io.Writer) int {
 	flags := flag.NewFlagSet("disposabledomains", flag.ContinueOnError)
 	flags.SetOutput(stderr)
 	root := flags.String("root", ".", "repository root")
-	commit := flags.String("commit", "", "upstream commit to read; empty reads what main points at")
+	commit := flags.String("commit", "", "commit of the first list to read; empty reads its branch head")
+	mergedCommit := flags.String("merged-commit", "", "commit of the second list to read; empty reads its branch head")
 	if err := flags.Parse(args); err != nil {
 		return 2
 	}
-	source, err := refresh(upstream, *root, *commit)
+	record, err := refresh(upstream, *root, []string{*commit, *mergedCommit})
 	if err != nil {
 		fmt.Fprintln(stderr, err)
 		return 2
 	}
-	fmt.Fprintf(stdout, "Wrote %d domains from %s@%s\n", source.Domains, source.Repository, source.Commit)
+	for _, source := range record.Sources {
+		fmt.Fprintf(stdout, "Read %d domains from %s@%s\n", source.Domains, source.Repository, source.Commit)
+	}
+	fmt.Fprintf(stdout, "Wrote %d domains\n", record.Domains)
 	return 0
 }
 
-func refresh(upstream Upstream, root, commit string) (Source, error) {
-	if commit == "" {
-		resolved, err := upstream.mainCommit()
+func refresh(upstream Upstream, root string, commits []string) (Record, error) {
+	var sources []Source
+	var lists [][]string
+	for index, list := range Lists {
+		commit := ""
+		if index < len(commits) {
+			commit = commits[index]
+		}
+		domains, source, err := upstream.read(list, commit)
 		if err != nil {
-			return Source{}, err
+			return Record{}, err
+		}
+		sources = append(sources, source)
+		lists = append(lists, domains)
+	}
+	domains, suffixes := DropPublicSuffixes(Merge(lists...))
+	record := Record{
+		Sources:        sources,
+		Excluded:       slices.Clone(PermanentDomains),
+		PublicSuffixes: suffixes,
+		Domains:        len(domains),
+	}
+	if err := writeJSON(filepath.Join(root, rulesDir, listOut), domains); err != nil {
+		return Record{}, err
+	}
+	return record, writeJSON(filepath.Join(root, rulesDir, sourceOut), record)
+}
+
+func (upstream Upstream) read(list List, commit string) ([]string, Source, error) {
+	if commit == "" {
+		resolved, err := upstream.headCommit(list)
+		if err != nil {
+			return nil, Source{}, err
 		}
 		commit = resolved
 	}
 	if !commitShape.MatchString(commit) {
-		return Source{}, fmt.Errorf("not a full commit sha: %q", commit)
+		return nil, Source{}, fmt.Errorf("not a full commit sha for %s: %q", list.Repository, commit)
 	}
-	text, err := upstream.get(fmt.Sprintf("%s/%s/%s/%s", upstream.Raw, repository, commit, listFile), "")
+	text, err := upstream.get(fmt.Sprintf("%s/%s/%s/%s", upstream.Raw, list.Repository, commit, list.File), "")
 	if err != nil {
-		return Source{}, err
+		return nil, Source{}, err
 	}
-	domains, err := ParseList(text, MinimumDomains)
+	domains, err := ParseList(text, list.Minimum)
 	if err != nil {
-		return Source{}, err
+		return nil, Source{}, fmt.Errorf("%s: %w", list.Repository, err)
 	}
-	source := Source{Repository: repository, File: listFile, Commit: commit, Domains: len(domains)}
-	if err := writeJSON(filepath.Join(root, rulesDir, listOut), domains); err != nil {
-		return Source{}, err
-	}
-	return source, writeJSON(filepath.Join(root, rulesDir, sourceOut), source)
+	return domains, Source{Repository: list.Repository, File: list.File, Commit: commit, Domains: len(domains)}, nil
 }
 
-func (upstream Upstream) mainCommit() (string, error) {
-	body, err := upstream.get(fmt.Sprintf("%s/repos/%s/commits/main", upstream.API, repository), "application/vnd.github.sha")
+func (upstream Upstream) headCommit(list List) (string, error) {
+	body, err := upstream.get(fmt.Sprintf("%s/repos/%s/commits/%s", upstream.API, list.Repository, list.Branch), "application/vnd.github.sha")
 	return strings.TrimSpace(body), err
 }
 

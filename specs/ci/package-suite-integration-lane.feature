@@ -319,7 +319,8 @@ Feature: A package's integration suite runs in CI when it declares one
     # @langwatch/platform-api is in the excluded register because test-unit runs its suite, and
     # test-unit starts no datastore. Its suites that open the test Postgres themselves run in the
     # package suites job instead (cmd/apipostgressuites). The live api suites, which also need
-    # Redis and ClickHouse beside a booted api, are not picked here.
+    # Redis and ClickHouse beside a booted api, are picked only when named in LiveAdmitted
+    # (tools/apipostgres), once seen passing in that job, which stands up all three stores.
 
     @unit
     Scenario: An api suite that reads the test database itself is run by the package suites job
@@ -332,6 +333,12 @@ Feature: A package's integration suite runs in CI when it declares one
       Given an api integration suite that reaches the stores only through the live fixture
       When the api's Postgres suites are picked
       Then it is not picked
+
+    @unit
+    Scenario: A live api suite admitted by name is run by the package suites job
+      Given a live api suite named in the admitted list, beside one that is not
+      When the api's Postgres suites are picked
+      Then only the admitted one is picked, and a skipped run of it fails the job
 
     @unit
     Scenario: An api Postgres suite that passes no test fails the job

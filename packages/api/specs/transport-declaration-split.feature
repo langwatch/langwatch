@@ -283,6 +283,14 @@ Feature: Transport declaration split
     And a configured secret with whitespace around it is compared trimmed
 
   @unit
+  Scenario: The deployment-secret door admits the previous secret while it rotates
+    Given a family behind a deployment secret with a previous secret configured beside it
+    When a caller presents the current or the previous secret
+    Then the door admits the caller
+    And any other secret is refused as unverified
+    And with no previous secret, or a blank one, the retired secret is refused
+
+  @unit
   Scenario: A family behind a deployment secret publishes the secret's own scheme
     Given the deployment-secret and SCIM-token credentials
     When the document asks what each of them publishes

@@ -9,9 +9,15 @@ import {
   type ApiKey,
   type CliKeySelection,
 } from "@langwatch/api-key-contract";
-import { createRestRuntime } from "@langwatch/api/rest";
+import {
+  bindMiddlewareContext,
+  callerAddressContext,
+  callerCountryContext,
+  createRestRuntime,
+} from "@langwatch/api/rest";
 import { cliRefreshTokenKey } from "@langwatch/auth-contract";
 import { OrganizationSuspendedError } from "@langwatch/authz-contract";
+import type { EmailContent } from "@langwatch/mail";
 import { OrganizationNotFoundError } from "@langwatch/organization-contract";
 import { ProjectNotFoundError } from "@langwatch/project-contract";
 import { MemorySharedCredentialStore } from "@langwatch/secrets/shared-credential";
@@ -21,13 +27,16 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { z } from "zod";
 
 import { MemoryCliDeviceSettlementChannel } from "../../channels/memory/memory.cli-device-settlement.channel.ts";
+import { SesCliSignInNoticeMailChannel } from "../../channels/ses/ses.cli-sign-in-notice-mail.channel.ts";
 import type { CliDeviceDirectory } from "../../features/cli-device/services/cli-device-directory.service.ts";
 import {
   CliDeviceFlowService,
   type CliDeviceFlowCollaborators,
   type CliLoginAuditEntry,
+  type CliSignInNotice,
 } from "../../features/cli-device/services/cli-device-flow.service.ts";
 import { CliDeviceSessionService } from "../../features/cli-device/services/cli-device-session.service.ts";
+import { CliSignInNoticeService } from "../../features/cli-device/services/cli-sign-in-notice.service.ts";
 import { MemoryCliDeviceSessionRepository } from "../../repositories/memory/memory.cli-device-session.repository.ts";
 import { authCliDeviceFlowRest, type AuthCliDeviceFlowApi } from "../auth-cli-device-flow.rest.ts";
 
@@ -128,7 +137,19 @@ function loginWorld() {
     maxSessionDays: new Map<string, number>(),
     keys: new Map<string, HeldKey>(),
     audits: [] as CliLoginAuditEntry[],
+    notices: [] as CliSignInNotice[],
+    /** Every mail the notices sent, rendered from the real template. */
+    mails: [] as EmailContent[],
   };
+  const noticeService = CliSignInNoticeService.create({
+    mail: SesCliSignInNoticeMailChannel.create({
+      mailer: { send: async (content) => world.mails.push(content) },
+    }),
+    publicBaseUrl: () => "https://app.test",
+    reportError: (error) => {
+      throw error;
+    },
+  });
   const projects = [SUPPORT_AGENT, CHECKOUT, BILLING, SECRET];
   const organizationOf = (id: string): Organization => {
     const found = ORGANIZATIONS.find((organization) => organization.id === id);
@@ -286,6 +307,10 @@ function loginWorld() {
           ),
       }),
     publicBaseUrl: () => "https://app.test",
+    noticeSignIn: (notice) => {
+      world.notices.push(notice);
+      return noticeService.notice(notice);
+    },
     audit: (entry) => {
       world.audits.push(entry);
       return Promise.resolve();
@@ -322,6 +347,10 @@ function mount(door: AuthCliDeviceFlowApi) {
   const hono = runtime.mount(authCliDeviceFlowRest.router(), {
     app: () => door,
     credential: "public",
+    middlewareContext: [
+      bindMiddlewareContext(callerAddressContext, () => null),
+      bindMiddlewareContext(callerCountryContext, () => null),
+    ],
     onError: (error, context) => {
       const code = Reflect.get(error as object, "code");
       const status = Reflect.get(error as object, "httpStatus");
@@ -439,6 +468,7 @@ describe("given Sam in LangWatch, his personal organization and ACME", () => {
     });
 
     /** @scenario "Approval is in each reached organization's audit log" */
+    /** @scenario approving a login for every organization says it also reaches organizations joined later */
     it("writes an approval row in each organization when he approves, then a started row naming the device", async () => {
       const world = loginWorld();
       const grant = await startGrant(world);
@@ -450,6 +480,15 @@ describe("given Sam in LangWatch, his personal organization and ACME", () => {
       });
 
       const approvals = world.audits.filter(({ action }) => action === "auth.cli_login.approved");
+      expect(world.notices).toHaveLength(1);
+      expect(world.notices[0]?.reaches.toSorted()).toEqual(
+        [ACME.name, LANGWATCH.name, PERSONAL.name].toSorted(),
+      );
+      expect(world.notices[0]?.reachesLaterOrganizations).toBe(true);
+      await vi.waitFor(() => expect(world.mails).toHaveLength(1));
+      for (const name of [ACME.name, LANGWATCH.name, PERSONAL.name]) {
+        expect(world.mails[0]?.html).toContain(name);
+      }
       expect(approvals.map(({ organizationId }) => organizationId).toSorted()).toEqual(
         [ACME.id, LANGWATCH.id, PERSONAL.id].toSorted(),
       );

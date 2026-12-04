@@ -3,7 +3,7 @@
 import { Card } from "@langwatch/design-system/card";
 import { InlineCode } from "@langwatch/design-system/inline-code";
 import { Box, Grid, HStack, Text, VStack } from "@langwatch/design-system/primitives";
-import type { StaffAccessApprovalView } from "@langwatch/staff-access-contract";
+import { leaseLengthText, type StaffAccessApprovalView } from "@langwatch/staff-access-contract";
 import type { ReactNode } from "react";
 
 import { copyDirection } from "../../model/staff-access-copy.ts";
@@ -21,8 +21,13 @@ function Fact({ label, children }: { label: string; children: ReactNode }) {
 }
 
 /** What the Organization line says for a request that names none. */
-function noOrganizationLine(view: Pick<StaffAccessApprovalView, "subjects" | "bannedDomains">) {
+function noOrganizationLine(
+  view: Pick<StaffAccessApprovalView, "subjects" | "bannedDomains" | "leaseMinutes">,
+) {
   if (view.subjects.length > 0) return "None directly. See what the suspension changes below.";
+  if (view.leaseMinutes !== null) {
+    return "None directly. The lease reaches new accounts across the installation.";
+  }
   if (view.bannedDomains.length > 0) {
     return "None. A ban refuses new sign-ups across the installation.";
   }
@@ -47,6 +52,7 @@ export function RequestDetails({
     | "requesterName"
     | "subjects"
     | "bannedDomains"
+    | "leaseMinutes"
   >;
   /** The countdown while pending, or the request's outcome once decided. */
   expiry: ReactNode;
@@ -106,6 +112,13 @@ export function RequestDetails({
                 with this approval, and cannot unban.
               </Text>
             </VStack>
+          </Fact>
+        )}
+        {view.leaseMinutes !== null && (
+          <Fact label="Lease">
+            <Text fontWeight="semibold" data-testid="staff-access-lease-length">
+              {leaseLengthText(view.leaseMinutes)}, from when the agent starts it
+            </Text>
           </Fact>
         )}
         <Fact label="Access">

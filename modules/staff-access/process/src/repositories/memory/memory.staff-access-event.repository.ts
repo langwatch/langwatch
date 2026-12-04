@@ -1,3 +1,5 @@
+import { type Instant, Temporal } from "@langwatch/time";
+
 import type {
   StaffAccessEventRepository,
   StaffAccessEventRow,
@@ -39,5 +41,29 @@ export class MemoryStaffAccessEventRepository implements StaffAccessEventReposit
 
   async findByRequest({ requestId }: { requestId: string }): Promise<StaffAccessEventRow[]> {
     return [...this.#rows.values()].filter((row) => row.requestId === requestId);
+  }
+
+  /** One write at a time in memory: the check and the write run with no await between them. */
+  async createWithinCap({
+    row,
+    since,
+    cap,
+  }: {
+    row: StaffAccessEventRow;
+    since: Instant;
+    cap: number;
+  }): Promise<boolean> {
+    if (this.refuseWrites) throw new Error("the trail store refused the write");
+    const named = [...this.#rows.values()]
+      .filter(
+        (event) =>
+          event.requestId === row.requestId &&
+          event.operation === row.operation &&
+          Temporal.Instant.compare(event.at, since) >= 0,
+      )
+      .reduce((sum, event) => sum + (event.rowCount ?? 0), 0);
+    if (named + (row.rowCount ?? 0) > cap) return false;
+    this.#rows.set(row.id, row);
+    return true;
   }
 }

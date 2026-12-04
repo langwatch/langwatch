@@ -21,7 +21,7 @@ import { describe, expect, it, vi } from "vitest";
 
 import { ModelProviderKeysService } from "../../services/model-provider-keys.service.ts";
 import { modelDefaultsRestCredential } from "../model-defaults.rest.ts";
-import { modelProviderRest } from "../model-provider.rest.ts";
+import { modelProviderKeyCaller, modelProviderRest } from "../model-provider.rest.ts";
 import { mountableModelProviderApp } from "./model-provider.harness.ts";
 
 const PROJECT_ID = "project-1";
@@ -113,11 +113,21 @@ function mount(modelProviders: Partial<ModelProviderApi>, credential: KeyCredent
         scope: { tier: "project", id: PROJECT_ID },
       }),
     },
+    doors: {
+      api_key: {
+        authenticate: () => {
+          throw new Error("the project routes never ask the key door");
+        },
+      },
+    },
   }).mount(modelProviderRest.router(), {
     app: () => app,
     credential: "project",
     onError: canonicalErrorResponse,
-    middlewareContext: [bindMiddlewareContext(modelDefaultsRestCredential, () => credential)],
+    middlewareContext: [
+      bindMiddlewareContext(modelDefaultsRestCredential, () => credential),
+      bindMiddlewareContext(modelProviderKeyCaller, () => ({ apiKeyId: null, userId: null })),
+    ],
   });
 
   const send = (method: string, path: string, body?: unknown) =>
