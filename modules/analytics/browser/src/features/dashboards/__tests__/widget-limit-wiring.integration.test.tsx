@@ -43,7 +43,7 @@ const DEFINITION = {
   queries: [{ name: "main", sql: "SELECT count() AS n FROM analytics.traces" }],
 };
 const BUILT_IN_WORDS =
-  "This widget hit a LangWatch limit in the selected period. This is not a problem with your data.";
+  "Nothing is broken. This widget needed more memory than LangWatch allows. Pick a shorter time range.";
 
 const overMemory: UiProcedureAnswer = (call) => {
   if (call.path === "analytics.lwql.query") {
@@ -76,8 +76,8 @@ afterEach(() => {
 });
 
 describe("given a limit failure on a From LangWatch widget", () => {
-  /** @scenario "A built-in widget that fails on a limit says the limit is LangWatch's" */
-  it("says the limit is LangWatch's and offers Retry and no edit action", async () => {
+  /** @scenario "A built-in widget that fails on a limit says nothing is broken" */
+  it("says nothing is broken and offers Retry and no edit action", async () => {
     renderDashboards({
       element: (
         <CuratedWidgetCard
@@ -92,6 +92,7 @@ describe("given a limit failure on a From LangWatch widget", () => {
           boardName="Release check"
           projectId="proj-1"
           projectSlug="test-project"
+          colSpan={4}
           rowSpan={4}
           timeWindow={{ start: 1_000, end: 2_000 }}
           granularitySeconds={3600}

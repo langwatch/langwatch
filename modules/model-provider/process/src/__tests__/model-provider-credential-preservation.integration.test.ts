@@ -23,6 +23,7 @@ import {
   createTestPrismaClient,
   createTestAuthzApi,
   idService,
+  lineageCollaborators,
   noopConnectionRateLimiter,
   noopOnboardingDefaults,
   testNamespace,
@@ -63,6 +64,7 @@ describe.skipIf(!DB_URL)(
       onboardingDefaults: noopOnboardingDefaults,
       ids: idService,
       defaults: {} as never,
+      ...lineageCollaborators,
     } as never);
 
     const ns = testNamespace("mp-cred");

@@ -44,6 +44,7 @@ import {
   type CancelScenarioRunInput,
   resolveRunParameters,
   readScenarioFieldValues,
+  type RunTargetDeclarations,
   type SimulationService,
 } from "@langwatch/scenario-contract";
 
@@ -428,6 +429,8 @@ export class ScenarioService {
     const [forScenario] = await this.resolveRunParametersForScenarios({
       scenarios: [config],
       values,
+      targetDefinitions: input.targetDefinitions,
+      targetLabel: input.targetLabel,
     });
     if (!forScenario) {
       throw new ScenarioNotFoundError(parsed.id);
@@ -440,10 +443,12 @@ export class ScenarioService {
     };
   }
 
-  async resolveRunParametersForScenarios(input: {
-    scenarios: ScenarioRunConfig[];
-    values?: ResolveScenarioRunParametersInput["values"];
-  }): Promise<ResolvedScenarioRunParametersForScenario[]> {
+  async resolveRunParametersForScenarios(
+    input: {
+      scenarios: ScenarioRunConfig[];
+      values?: ResolveScenarioRunParametersInput["values"];
+    } & RunTargetDeclarations,
+  ): Promise<ResolvedScenarioRunParametersForScenario[]> {
     const resolved = await resolveRunParameters(input);
     const versionsById = new Map(
       input.scenarios.map((scenario) => [scenario.id, scenario.version]),

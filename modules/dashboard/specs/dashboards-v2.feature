@@ -50,6 +50,44 @@ Feature: Dashboards v2 polish and bring-your-own-AI
     And a cost of 12345 dollars shows as "$12.3K"
     # Evidence: unit test of the formatter and a board screenshot showing a cost
 
+  @unit
+  Scenario: AC214 Count axis whole numbers
+    Given a count chart whose largest value is 0, 1 or 2
+    Then every y-axis tick is a whole number
+    # Evidence: errors-by-day card, haven screenshot
+
+  @unit
+  Scenario: AC215 Partial cost: no span priced
+    Given a per-source cost row where no span has a cost
+    Then it shows "Not priced"
+    And never "$0.00+"
+    # Deferred: a card whose figure has no priced span shows the cost setup view (langwatch/tasks#1263)
+
+  @unit
+  Scenario: AC215b Partial cost: some spans priced at zero
+    Given at least one span is priced, every priced span is priced at 0, and some spans have no cost
+    Then the card figure or source row shows "$0.00, some requests not priced"
+    And never "$0.00+"
+
+  @unit
+  Scenario: AC215c Partial cost: the loops card cannot count priced spans
+    Given the "up-loops" card, whose sum is 0 and some of whose repeats have no cost
+    Then it shows "$0.00, some requests not priced"
+    And never "Not priced" or "$0.00+"
+
+  @unit
+  Scenario: AC215d Partial cost: a sum above 0 with some requests not priced
+    Given a cost card or a per-source cost row where at least one span is priced above 0 and some spans have no cost
+    Then it shows the sum marked "+"
+    And a sum with every span priced shows no "+"
+
+  @unit
+  Scenario: AC215e Partial cost: the evaluations source row keeps the dash for a null cost
+    Given the evaluations source row, whose unpriced count is a constant 0
+    When its cost sums to null, which may mean its spans are not priced
+    Then it shows "–"
+    And never "$0.00"
+
   @e2e @unimplemented
   Scenario: AC5 The board uses a wide screen
     Given a 1440px wide window
@@ -107,6 +145,32 @@ Feature: Dashboards v2 polish and bring-your-own-AI
     Then every widget reads the same length of range, now ending at the minute of the refresh
     And a trace that arrived since the board opened shows
     # Decision: the end rounds up to the minute, as Live does, so a re-render does not refetch
+
+  @unit @integration
+  Scenario: AC19e A custom range reads a fixed window from a start to an end
+    Given a member opens the period menu on a board
+    When they pick "Custom" under Range and choose a start and an end in the date range fields
+      the traces page and Analytics Reports use
+    Then every widget on the board reads exactly that window
+    And the pill shows the window's first and last day
+    And auto grain picks the grain it picks for a preset range of that length
+    And a grain the window cannot carry is greyed out
+    And the window is written to the address, so a reload or a shared link opens the same window
+    # Decision: range=custom with from and to as ISO instants; a preset range reads as before
+
+  @unit @integration
+  Scenario: AC19f Refresh does not apply to a custom range that has ended
+    Given a board on a custom range whose end has passed
+    Then the Refresh choices are greyed out with a note that refresh applies only when the range
+      ends now
+    And the board does not poll, whatever refresh the member picked
+    And Refresh now still re-reads the window
+    # Decision: a custom range whose end is still ahead keeps the member's refresh
+
+  @unit
+  Scenario: AC19g An address without a usable custom window reads the default range
+    Given an address with range=custom and a from or to that is missing, unreadable or reversed
+    Then the board reads the default range of 30 days
 
   # ---------------------------------------------------------------------------
   # Bring-your-own-AI
@@ -211,6 +275,11 @@ Feature: Dashboards v2 polish and bring-your-own-AI
     And with one empty widget, without Langy, or in a project that has received traces, the board offers no such button
     # A quiet period is not a setup step (AC13)
     # Evidence: a new project's board with the banner and Langy's drafted prompt
+
+  @unit
+  Scenario: AC217 Needs model
+    Given an evaluations widget whose query reads a model column no row carries
+    Then it reads "Choose a model in the evaluator's settings."
 
   @unit
   Scenario: AC14 Reviewer thumbs are named as reviewer thumbs
@@ -454,6 +523,14 @@ Feature: Dashboards v2 polish and bring-your-own-AI
     And it marks each prompt version and each newly used model in the period on the time axis
     # Decision: LangWatch records no deploys, so deploys are not marked
 
+  @integration
+  Scenario: AC216 Change markers
+    Given Errors per day, Wrong tool rate, Conversations resolved per day and Cost per document at 1280 px and at the narrowest card width, with markers 1 day apart
+    Then no marker label is drawn on the plot or past the right axis
+    And hovering a marker shows its readable name, never a raw id
+    And the "Span data from" note sits clear of the x-axis and the legend
+    # Evidence: haven screenshots at both widths
+
   @unit
   Scenario: AC61 Where my agent breaks: failing steps show the failures that reached the user
     Given the "up-where-fails" widget
@@ -553,7 +630,7 @@ Feature: Dashboards v2 polish and bring-your-own-AI
     Then a trace has looped when it calls one tool 3 or more times with the same input
     And a trace has retried when a failed span is followed under the same parent by the same step, or by another model call
     And it shows those traces per bucket, their share of all traces, and the cost of the repeated calls
-    And that cost reads as a lower bound, marked "+", when a repeated span carries no cost
+    And that cost reads as a lower bound, marked "+", when its sum is above 0 and a repeated span carries no cost
 
   @unit
   Scenario: AC63 Where my agent breaks: tool error rate says how many tool errors the agent recovered
@@ -593,7 +670,7 @@ Feature: Dashboards v2 polish and bring-your-own-AI
   @unit
   Scenario: AC68 Release check: production is compared before and after the newest change
     Given the "ship-rollout" widget
-    Then it compares up to 7 days after the newest prompt or model change with the same days a week earlier
+    Then it compares up to 7 days after the newest release, prompt or model change with the same days a week earlier
     And it shows the error rate, p95 response time and cost per trace on both sides
     And the checks passed after the change are reweighted to the topic mix before it
     And with no change in the period it says there is nothing to compare around
@@ -742,31 +819,33 @@ Feature: Dashboards v2 polish and bring-your-own-AI
       in its trunk's colour
     # Owner, 2026-11-24: "All" is ranked by what customers need most, not grouped by category
 
-  @unit
-  Scenario: AC102 Templates library: search matches name, job, widget questions and agent kinds
-    When the member searches the library
-    Then a template is listed when its name, its job, one of its widgets' questions
-      or one of its agent kinds contains the search, ignoring case
+  # Owner, 2026-11-25: "there is yet another search bar that looks like it but this one is not
+  # 'what do you want to know?', I don't like it I would just drop it".
+  @integration
+  Scenario: AC102 Templates library: the finder has no search box of its own
+    Given the templates finder, or the templates on an empty board
+    Then there is no template search box: "What do you want to know?" is the one search
+    And the chips are the way to narrow the templates
 
   @unit @integration
   Scenario: AC103 Templates library: one category chip and one agent-type chip narrow the finder
-    Given one plain search, the category chips "All", Grow, Protect, Profit and Trust,
+    Given the category chips "All", Grow, Protect, Profit and Trust,
       and a chip for each agent type with something made for it
     When the member picks a category
-    Then only that category's templates are listed, with the search applied
+    Then only that category's templates are listed
     And clicking the picked category again, or "All", clears it
     And there is no "Any agent" chip and no coding agent chip
-    And each category counts the templates it would show with the search applied
+    And each category counts the templates it would show
 
   @unit @integration
-  Scenario: AC104 Templates library: the search and filters are kept in the address
-    When the member searches or picks a chip
-    Then the address carries the search, the category and the agent type
+  Scenario: AC104 Templates library: the filters are kept in the address
+    When the member picks a chip on the templates finder
+    Then the address carries the category and the agent type
     And opening that address shows the same view
 
   @integration
   Scenario: AC105 Templates library: no match says so and offers to clear the filters
-    Given a search and filters that match no template
+    Given filters that match no template
     Then the library says no template matches
     And clearing the filters shows every template again
 
@@ -1404,6 +1483,16 @@ Feature: Dashboards v2 polish and bring-your-own-AI
     And an unnamed new board is listed as "Untitled dashboard <n>"
     And once it is stored, or the member leaves it unedited, that row is gone
 
+  # Owner, 2026-11-25: "when i hover on the menu the ... are not there ... still i wish i could
+  # remove it already".
+  @integration
+  Scenario: AC162k The new board's sidebar row has its menu before it is stored
+    Given the member opened a new board in a project
+    When they hover its sidebar row
+    Then its "⋮" shows, offering Rename and Delete
+    And Rename stores the board under the new name (AC162d)
+    And Delete throws the new board away without storing anything, and leaves for the project's dashboards
+
   @integration
   Scenario: AC162i A product sidebar's '+' in a project opens the new board in that project
     Given the member is in a project where they may create dashboards
@@ -1438,6 +1527,15 @@ Feature: Dashboards v2 polish and bring-your-own-AI
     When they ask Langy about it
     Then the board is stored first, and the ask names the stored board's id
 
+  # Owner, 2026-11-25 (screen recording): a question typed into the bar of a new board opened
+  # "Add a widget" again on the stored board, with Langy already answering behind it.
+  @integration
+  Scenario: AC162l A question asked from a new board's ask bar only goes to Langy
+    Given the member opened a new board with "+"
+    When they type a question in the ask bar's "Add a widget" and press Enter
+    Then the board is stored and its address moves to it in place, with no "addBlock=open"
+    And "Add a widget" stays closed, and Langy is asked the question
+
   @integration
   Scenario: AC162f A refused store keeps the new board open
     Given the member opened a new board with "+"
@@ -1461,8 +1559,24 @@ Feature: Dashboards v2 polish and bring-your-own-AI
   @integration
   Scenario: AC163 My dashboard cannot be deleted
     When the member opens the "⋮" menu of their My dashboard
-    Then Rename and Delete are disabled
+    Then Delete is disabled and Rename is offered
     And its scope is not locked: the menu offers the three scope choices (AC178)
+
+  # Teammate report, 2026-11-25: "I can't rename 'My dashboard'". A stored mark, not the name,
+  # says whose My dashboard a board is, so a new name keeps it theirs.
+  @integration
+  Scenario: My dashboard can be renamed and stays the member's My dashboard
+    Given a member's My dashboard
+    When they rename it to "Team pulse" from its row menu
+    Then "Team pulse" is still first in the sidebar and still cannot be deleted
+    And /[project]/dashboards opens "Team pulse", and no new "My dashboard" is made
+
+  @unit
+  Scenario: My dashboards made before the mark are marked by a background step
+    Given a member made boards named "My dashboard" before boards carried the mark
+    When the upgrade's background step runs
+    Then the first of them in each project is marked theirs, and a second run changes nothing
+    And until it runs, that board is found by its name and creator, and Rename is not offered on it
 
   @integration
   Scenario: AC164 From LangWatch folds only when the member clicks it
@@ -1493,13 +1607,27 @@ Feature: Dashboards v2 polish and bring-your-own-AI
   # Owner, 2026-11-23: "templates should only be llm ops, not also on the dashboards page".
   # A board homed elsewhere shows no templates; an LLM Ops one shows them at "/dashboards/<id>" too
   # (dashboards-organization-area.feature, "Only an empty LLM Ops board offers templates").
+  # Owner, 2026-11-25: "the untitled dashboard part below the search, until you add a first widget
+  # or so should actually be just the view all templates page"; "if I created a new and started
+  # from template I expected it to replace my current".
   @integration
   Scenario: Boards: every empty board shows one view
     Given an LLM Ops board with no widgets, opened in its project
-    Then it shows the ask bar, the suggested questions,
-      "Or start from a template" with the three From LangWatch boards and "View all templates"
-    And each card makes the member's own board from that template and opens it
-    And a card whose board cannot be made leaves the member on the empty board, told why
+    Then it shows the ask bar, the suggested questions, and under "Or start from a template"
+      every template with the category and agent-type chips, as the templates finder lists them
+    And there is no "View all templates" card and no template search box
+    And once the board has a widget the templates are gone
+
+  @integration
+  Scenario: Boards: a template used on an empty board fills that board
+    Given an empty LLM Ops board, stored or new
+    When the member presses "Use this template" on a template's card
+    Then the template's widgets land on this board, and no other dashboard is made
+    And a board still named "Untitled dashboard <n>" takes the template's name
+    And a board with no description takes the template's job
+    And on a new board this is its first edit: it stores the board once (AC162c)
+    And Langy drafts the template's report, unsent, as AC140 does
+    And a template whose widgets cannot be added leaves the board empty, told why
 
   @integration
   Scenario: Boards: the suggested questions show in full at every width
@@ -1525,7 +1653,7 @@ Feature: Dashboards v2 polish and bring-your-own-AI
   # dashboard pages". Rename is offered by the rule the library and sidebar menus use.
   @integration
   Scenario: Boards: clicking the title renames the board
-    Given a board of a project where the member holds analytics:update, not their My dashboard
+    Given a board of a project where the member holds analytics:update, their My dashboard included
     When they click the board's title
     Then the title becomes a field holding the name
     When they type a new name and press Enter, or leave the field
@@ -1542,7 +1670,7 @@ Feature: Dashboards v2 polish and bring-your-own-AI
 
   @integration
   Scenario: Boards: a reader who may not rename sees a plain title
-    Given a board of a project where the member does not hold analytics:update, or their own My dashboard
+    Given a board of a project where the member does not hold analytics:update
     Then its title is plain text, and clicking it edits nothing
     # Evidence: a haven browser screenshot of a view-only member's board title
 
@@ -1769,19 +1897,50 @@ Feature: Dashboards v2 polish and bring-your-own-AI
     # Changed (2026-11-24): the queries and the period's instants moved out of the draft into
     # the widget's context (AC247)
 
-  @integration
-  Scenario: AC121b Ask Langy: clicking opens the widget large beside Langy
+  @unit @integration
+  Scenario: AC121b Ask Langy: clicking opens the widget in a centred dialog shaped like its card
     Given a widget card on a saved board or a From LangWatch board, with Langy available
     When the member clicks its "Ask Langy" button
-    Then a drawer opens with the widget's chart drawn large over the board's period,
-      under its name and description, with its Langy actions and its sources line
-    And Langy rides beside it as it rides beside the trace drawer: a docked panel pops up as the
-      drawer's floating companion, a floating panel hops to the left out of its way
-    And the draft about the widget and the widget's context stay in Langy while it pops up
-    And clicking a bar, point or row in the large chart drafts Langy about that value, as on the card
-    And closing the drawer leaves the board as it was, and a docked panel returns to its dock
-    # Changed (2026-11-25): the drawer opened from the left beside a docked Langy; it now counts as
-    # an open drawer for Langy, so Langy pops up beside it (specs/langy/langy-panel-layout.feature)
+    Then a dialog opens in the middle of the room the window leaves beside a docked Langy, with the
+      board blurred behind it, and the widget's chart over the board's period under its name and
+      description, with its Langy actions and its sources line under the chart
+    And the chart keeps its card's shape, its columns by its rows, grown to read
+    And the dialog is never wider or taller than that room
+    And no line under the chart tells the member where to ask
+    # Changed (2026-11-27): the chart opened in a drawer Langy rode beside; the owner asked for a
+    # centred dialog shaped like the card, with Langy left where it is
+
+  @unit
+  Scenario: AC121c Ask Langy: in a room smaller than the smallest readable chart, the dialog scrolls
+    Given a window too small for the widget's chart at its smallest readable size
+    When the member clicks its "Ask Langy" button
+    Then the dialog fills the room and the chart keeps that smallest size, scrolling inside the dialog
+
+  @integration
+  Scenario: AC121d Ask Langy: Langy stays usable above the widget dialog
+    Given the widget dialog is open, with Langy docked or floating
+    Then Langy shows above the blurred board, where it was, and a floating Langy does not move aside
+    And typing in Langy, clicking in it and pressing Escape in it leave the dialog open
+    And Escape elsewhere, the dialog's close button and a click on the blurred board close it
+
+  @integration
+  Scenario: AC121e Ask Langy: clicking a value in the dialog drafts Langy about it, as on the card
+    Given the widget dialog is open
+    When the member clicks a bar, point or row in its chart
+    Then Langy drafts about that value with the board and the widget, and the dialog stays open
+
+  @integration
+  Scenario: AC121f Ask Langy: the widget stays in Langy's context after the dialog closes
+    Given the member asked Langy about a widget and closed its dialog
+    Then Langy still lists the widget as context, as "widget:" and its name
+    And the member's next message carries that widget's context
+
+  @unit
+  Scenario: AC121g Ask Langy: each chart asked about is one entry the member can remove
+    Given the member asked Langy about one chart, then about another
+    Then Langy lists both widgets as context
+    And removing one takes it out of the composer and out of the next message's context
+    And asking about the same chart twice lists it once
 
   @unit
   Scenario: AC122 Ask Langy: a widget without a stored prompt gets a fallback
@@ -2424,7 +2583,7 @@ Feature: Dashboards v2 polish and bring-your-own-AI
     Given a stored widget whose query stores no projects, on a board open in project "P"
     When the card runs
     Then the run reads project "P" alone and {dashboard_context_projects:Array(String)} is bound to ["P"]
-    And the card line reads "Project: " and the project's name
+    And the card line names no project, since the board already says whose data it is
     # Evidence: a haven browser screenshot of the card line, and the params of the same run
 
   @unit @integration
@@ -2831,6 +2990,23 @@ Feature: Dashboards v2 polish and bring-your-own-AI
     Then the skill says to chart the one or two numbers in the project's traces that speak to it and say what the widget cannot tell
     And to stay in the skill until the widget is on the board, without switching skills or looking outside the LangWatch data
 
+  @unit
+  Scenario: AC264d Langy follow-ups: a question from a board's ask bar names that board as where it came from
+    Given a member asks Langy from the ask bar, the suggested questions or "Add a widget" of a board
+    Then the ask carries that board as where it came from, the stored board's id on a new board
+
+  @unit
+  Scenario: AC264e Langy follow-ups: a second question from the same board continues the conversation
+    Given a member asked Langy a question from a board, and that started a conversation
+    When they ask another question from the same board within 6 hours, with that conversation still open
+    Then Langy sends it in that conversation, keeping its messages, instead of starting a new one
+
+  @unit
+  Scenario: AC264f Langy follow-ups: another board, a stale conversation or a new chat starts a new conversation
+    Given a member asked Langy a question from a board, and that started a conversation
+    When they ask from another board, or more than 6 hours later, or after New chat or opening another conversation
+    Then Langy starts a new conversation for the question
+
   # ---------------------------------------------------------------------------
   # Guard rails
   # ---------------------------------------------------------------------------
@@ -2889,10 +3065,11 @@ Feature: Dashboards v2 polish and bring-your-own-AI
   # AC 199: "Dashboards and Analytics Reports keep their boards apart" (changed on 2026-10-15: Dashboards v2 moves onto DashboardsV2 and DashboardWidget) → Scenario: AC199 Split: Dashboards and Analytics Reports each list and open only their own boards; Scenario: AC199b Split: a Dashboards delete removes the board and its stale copy, and keeps every Reports chart; Scenario: AC199c Legacy board: Langy saves a chart only onto a board made in Analytics Reports; Scenario: AC199d Split: a Reports delete leaves the Dashboards area unchanged; Scenario: AC199e Split: each existing board lands in Dashboards, Reports or both by what it holds; Scenario: AC199f Split: a copied board and widget keep their ids; Scenario: AC199h Split: the LangWatchQL views leave out the stale copies; Scenario: AC199i Split: a board made in Analytics Reports is not pinned and not Only me; Scenario: AC199j Split: a Reports write refuses the id of a board only Dashboards holds; Scenario: AC199k Split: a saved workbench chart is placed only on a Reports board; Scenario: AC199l Split: the public API reads Dashboards boards apart from the Reports boards; Scenario: AC199m Split: Analytics Reports keeps another member's Only me board hidden; Scenario: AC199n Split: the public API creates, renames and deletes Dashboards boards; Scenario: AC199o Split: a member's REST create follows the board scope rules; Scenario: AC199p Split: a board's widgets are a sub-resource of the board; Scenario: AC199q Split: /api/v1/dashboards is not there while Dashboards is off; Scenario: Split: /api/v1/dashboards stays shut when the Dashboards flag cannot be read; Scenario: AC199r Split: the Reports boards answer at /api/v1/analytics/reports; Scenario: AC199s Split: the CLI and MCP manage Dashboards boards at /api/v1/dashboards; Scenario: AC199t The MCP widget tools use only the board routes; Scenario: AC199u Split: /api/v1/dashboards answers by the API version the caller names; Scenario: AC199v Split: /api/dashboards answers as /api/v1/dashboards, deprecated; Scenario: AC199w Names: the SDKs call the Dashboards API dashboards and the Reports API analytics reports; Scenario: AC199x Names: the CLI has one dashboard tree and no old command names; Scenario: AC199y Names: the project-path dashboards read answers at /analytics/dashboards; Scenario: AC199z Names: Langy opens a Dashboards board in Dashboards and a report in Analytics Reports
   # AC 160-165: "Sidebar, My dashboard and From LangWatch" (langwatch/tasks#911; changed on 2026-10-08: My dashboard starts pinned) → Scenario: AC160 The dashboards area lands on My dashboard; Scenario: AC160b A member with no My dashboard gets one made, pinned for them; Scenario: AC160c A member who unpins My dashboard keeps it unpinned; Scenario: AC161 The sidebar lists Your dashboards, Pinned and From LangWatch in order; Scenario: AC161b Your dashboards: My dashboard first, then the team's unpinned boards by name; Scenario: AC161c Pinned shows only when the member has pins, in their own order; Scenario: AC162 The '+' on Your dashboards makes a blank board at once; Scenario: AC163 My dashboard cannot be deleted; Scenario: AC164 From LangWatch folds only when the member clicks it; Scenario: AC165 A pin can point at a From LangWatch board
   # Boards, From LangWatch and Langy drafts (langwatch/tasks#911) → the "Boards:", "From LangWatch:" and "Langy drafts:" scenarios
-  # AC 120-126: "Ask Langy: hand any widget to Langy with a ready draft" → Scenario: AC120 Ask Langy: each widget card offers Ask Langy only when Langy is available; Scenario: AC120b Ask Langy: every widget on every board has Ask Langy, From LangWatch boards included; Scenario: AC121 Ask Langy: clicking drafts the widget's prompt with its name, queries and the period; Scenario: AC121b Ask Langy: clicking opens the widget large beside Langy; Scenario: AC122 Ask Langy: a widget without a stored prompt gets a fallback; Scenario: AC123 Ask Langy: the prompt is stored on built widgets and kept on edit and duplicate; Scenario: AC124 Chart asks: clicking a bar or a point drafts Langy about that category and the period; Scenario: AC124b Chart asks: a clickable bar is a keyboard-reachable button with a name; Scenario: AC124c Chart asks: a chart with nothing to investigate offers no click; Scenario: AC125 Widget actions: a problem widget offers its declared actions under the chart; Scenario: AC125b Widget actions: each action drafts its own prompt about the widget; Scenario: AC125c Widget actions: a widget that declares no actions shows no action row; Scenario: AC126 Widget asks on a new board store the board first; Scenario: AC126b Langy context: the open board is listed once, and a widget says what Langy reads; Scenario: AC126c Langy context: a board and a widget asked about again are still listed once
+  # AC 120-126: "Ask Langy: hand any widget to Langy with a ready draft" → Scenario: AC120 Ask Langy: each widget card offers Ask Langy only when Langy is available; Scenario: AC120b Ask Langy: every widget on every board has Ask Langy, From LangWatch boards included; Scenario: AC121 Ask Langy: clicking drafts the widget's prompt with its name, queries and the period; Scenario: AC121b Ask Langy: clicking opens the widget in a centred dialog shaped like its card; Scenario: AC121c Ask Langy: in a room smaller than the smallest readable chart, the dialog scrolls; Scenario: AC121d Ask Langy: Langy stays usable above the widget dialog; Scenario: AC121e Ask Langy: clicking a value in the dialog drafts Langy about it, as on the card; Scenario: AC121f Ask Langy: the widget stays in Langy's context after the dialog closes; Scenario: AC121g Ask Langy: each chart asked about is one entry the member can remove; Scenario: AC122 Ask Langy: a widget without a stored prompt gets a fallback; Scenario: AC123 Ask Langy: the prompt is stored on built widgets and kept on edit and duplicate; Scenario: AC124 Chart asks: clicking a bar or a point drafts Langy about that category and the period; Scenario: AC124b Chart asks: a clickable bar is a keyboard-reachable button with a name; Scenario: AC124c Chart asks: a chart with nothing to investigate offers no click; Scenario: AC125 Widget actions: a problem widget offers its declared actions under the chart; Scenario: AC125b Widget actions: each action drafts its own prompt about the widget; Scenario: AC125c Widget actions: a widget that declares no actions shows no action row; Scenario: AC126 Widget asks on a new board store the board first; Scenario: AC126b Langy context: the open board is listed once, and a widget says what Langy reads; Scenario: AC126c Langy context: a board and a widget asked about again are still listed once
   # AC 130-139: "Picker filters: 'Add a widget' narrows like the templates finder" → Scenario: AC130 Picker filters: the picker offers the finder's search and chips; Scenario: AC131 Picker filters: chips narrow the widgets by category and agent type; Scenario: AC132 Picker filters: each chip counts the widgets it would show; Scenario: AC133 Picker filters: search matches the question, line, prompt, branch and agent kinds; Scenario: AC134 Picker filters: a category lists its branches as sections, the best-ranked first; Scenario: AC135 Picker filters: a widget picked from a filtered list is added and drafts its Langy prompt; Scenario: AC136 Picker filters: the filters reset when the picker closes; Scenario: AC137 Picker filters: no match says so and offers to clear the search and filters; Scenario: AC138 Picker filters: a row names the agent types its widget is made for; Scenario: AC139 Picker copy: a widget is named by its question in plain words; Scenario: AC139b Picker copy: a retired widget is not offered, and saved boards still draw it
   # AC 240-241: "What a card says: names, not internal ids, and a sources line only when it informs" (owner, 2026-11-24) → Scenario: AC240 Card sources line: a widget counting only the default application source shows no sources line; Scenario: AC240b Card sources line: a widget whose views keep no origin shows no sources line; Scenario: AC240c Card sources line: a widget counting more or other sources than the default names them; Scenario: AC241 Widget labels: the test pass rate widget names each suite by its own name; Scenario: AC241b Widget labels: a managed prompt version reads as its prompt handle and number; Scenario: AC241c Widget labels: a scenario or a topic with no name reads as unnamed, never as its id; Scenario: AC242 Widget cards speak the reader's words: no request-internal terms on any card face; Scenario: AC242b Model usage: each model's share is of the requests that call a model; Scenario: AC242c Widget cards: a narrow card wraps its title to a second line; Scenario: AC242d Widget cards: the chart fits between the title and the footer
   # AC 166b-166e: "The data completeness card counts each field against the requests it applies to" (owner, 2026-11-24) → Scenario: AC166b Data health: model name and cost count only the requests that call a model; Scenario: AC166c Data health: conversation id and user id rows show only for chat agents; Scenario: AC166d Data health: the headline names what is missing; Scenario: AC166e Data health: each gap asks Langy its own question and links to the fix
   # AC 243-247: "Per-widget Langy actions, problem-only Investigate, clicks that say what was clicked" (owner, 2026-11-24) → Scenario: AC243 Widget actions: each catalogue widget asks Langy its own question for each action and each kind of value; Scenario: AC244 Widget actions: Investigate and Propose a fix show only while the widget reports its problem; Scenario: AC245 Chart asks: a click says what kind of value was clicked, its raw value and the bucket it starts; Scenario: AC246 Chart asks: a table row is a button that asks Langy about that row; Scenario: AC247 Langy drafts: the visible draft is in the reader's words, the queries ride in the context
   # AC 248: "No error is not success" (owner, 2026-11-24) → Scenario: AC248 Widget words: a card never calls requests without an error a success; Scenario: AC248b Widget words: a cost card with only errors to go on offers to score how conversations end
   # AC 140-145: "Product direction: templates and widgets hand off to Langy; alerts and reports are widget actions" → Scenario: AC140 Template pick: the new board opens with the template's report drafted in Langy; Scenario: AC140b Template pick: without Langy the board is made and nothing is drafted; Scenario: AC141 Picker add: a picked widget drafts its own prompt with the widget, as Ask Langy does; Scenario: AC142 Widget menu: Set an alert drafts Langy to alert on that widget; Scenario: AC143 Widget menu: Send as a report drafts Langy to schedule that widget; Scenario: AC143b Widget menu: without Langy the menu offers no alert or report; Scenario: AC144 Template card: the primary button reads Add to this project; Scenario: AC145 Template card: a template already added shows Added, linking to its board; Scenario: AC145b Template card: a board made under a template's former name still counts as added
+  # AC 214-217: "Widget UI fixes: whole-number count axes, partial cost words, change markers on hover, the Needs model line" (langwatch/tasks#1187, 2026-11-21) → Scenario: AC214 Count axis whole numbers; Scenario: AC215 Partial cost: no span priced; Scenario: AC215b Partial cost: some spans priced at zero; Scenario: AC215c Partial cost: the loops card cannot count priced spans; Scenario: AC215d Partial cost: a sum above 0 with some requests not priced; Scenario: AC215e Partial cost: the evaluations source row keeps the dash for a null cost; Scenario: AC216 Change markers; Scenario: AC217 Needs model

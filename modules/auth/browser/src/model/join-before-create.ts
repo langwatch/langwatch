@@ -1,6 +1,7 @@
 import {
   isPublicEmailDomain,
   type JoinLookupDecision,
+  type JoinRequestMine,
   extractJoinDomain,
 } from "@langwatch/identity-contract";
 import { z } from "zod";
@@ -23,10 +24,17 @@ export interface JoinBeforeCreateInput {
    * caller has not asked — all of which render nothing.
    */
   lookup?: JoinLookupDecision;
-  /** Whether this person already has a request waiting on one of these
-   *  organizations, so the screen says so rather than offering the ask twice. */
-  pendingOrganizationId?: string | null;
+  /** Every request this person is already waiting on, named by the server. A
+   *  request on an organization the lookup never offers (the single sign-on
+   *  owner's) still counts: the screen says so rather than offering an ask. */
+  pending?: readonly PendingJoinRequest[];
 }
+
+/** One request the person is waiting on, as `identity.joinRequests.mine` names it. */
+export type PendingJoinRequest = Pick<
+  JoinRequestMine[number],
+  "organizationId" | "organizationName"
+>;
 
 /** An organization the person could join instead of creating their own. */
 export interface JoinableOrganization {
@@ -47,16 +55,26 @@ export type JoinBeforeCreateDecision =
   | { outcome: "already_joined"; organization: JoinableOrganization }
   /** They have already asked. The screen says who it is waiting on, and
    *  creating an organization anyway stays a plain, explicit choice. */
-  | { outcome: "awaiting_approval"; organization: JoinableOrganization };
+  | { outcome: "awaiting_approval"; organizationNames: readonly string[] }
+  /** The domain's single sign-on owner decides who joins: it is named, no
+   *  workspace on the domain is offered, and creating one stays explicit. */
+  | { outcome: "company_sso"; organizationName: string };
 
 /** Resolves join offer after address verification; re-checks domain independently. */
 export function resolveJoinBeforeCreate({
   verifiedEmail,
   verified,
   lookup,
-  pendingOrganizationId,
+  pending = [],
 }: JoinBeforeCreateInput): JoinBeforeCreateDecision {
   if (!verified) return { outcome: "create_workspace" };
+  // Read from the person's own requests, never from the lookup (#10158).
+  if (pending.length > 0) {
+    return {
+      outcome: "awaiting_approval",
+      organizationNames: pending.map((request) => request.organizationName),
+    };
+  }
   if (!lookup) return { outcome: "create_workspace" };
 
   const domain = extractJoinDomain(verifiedEmail);
@@ -73,13 +91,8 @@ export function resolveJoinBeforeCreate({
     };
   }
 
-  const waiting = pendingOrganizationId
-    ? lookup.organizations.find(
-        (organization) => organization.organizationId === pendingOrganizationId,
-      )
-    : undefined;
-  if (waiting) {
-    return { outcome: "awaiting_approval", organization: joinableOf(waiting) };
+  if (lookup.outcome === "sso") {
+    return { outcome: "company_sso", organizationName: lookup.organization.name };
   }
 
   if (lookup.organizations.length === 0) {
@@ -122,5 +135,9 @@ export const joinLookupDecisionSchema: z.ZodType<JoinLookupDecision> = z.discrim
     z.object({ outcome: z.literal("none") }),
     z.object({ outcome: z.literal("ask"), organizations: z.array(joinOfferSchema) }),
     z.object({ outcome: z.literal("auto"), organization: joinOfferSchema }),
+    z.object({
+      outcome: z.literal("sso"),
+      organization: z.object({ organizationId: z.string(), name: z.string() }),
+    }),
   ],
 );

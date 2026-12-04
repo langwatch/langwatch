@@ -8,9 +8,17 @@ import * as fs from "node:fs";
 import * as path from "node:path";
 
 import {
+  type ProcessArgsReader,
+  readClaudeLaunch,
+  readProcessArgs,
+} from "@/cli/utils/governance/claude-launch";
+import {
   defaultClaudeSessionRegistryDir,
+  readClaudePlaceholderName,
   readClaudeSessionName,
+  readClaudeSessionPid,
 } from "@/cli/utils/governance/claude-session-registry";
+import { readClaudeFirstPromptTitle } from "@/cli/utils/governance/claude-transcript-title";
 import { type GovernanceConfig, loadConfig } from "@/cli/utils/governance/config";
 import {
   defaultStateDir,
@@ -21,6 +29,7 @@ import {
 } from "@/cli/utils/governance/hook-state";
 import { type HealOutcome, healRevokedIngestKey } from "@/cli/utils/governance/ingest-key-heal";
 import { TOOL_BY_SOURCE_TYPE } from "@/cli/utils/governance/otel-env-block";
+import { readRushSession } from "@/cli/utils/governance/rush-session";
 import {
   buildSessionContextLogPayload,
   normalizeSessionName,
@@ -73,6 +82,8 @@ export interface HookCommandOptions {
   stateDir?: string;
   /** Claude's live session registry. Defaults under claude's config home. */
   claudeRegistryDir?: string;
+  /** Reads a process's command line. Defaults to /proc on Linux and `ps` elsewhere. */
+  readProcessArgs?: ProcessArgsReader;
   /** Reads the CLI's device config, the fallback telemetry target. */
   readCliConfig?: () => CliTelemetryConfig;
   /**
@@ -126,6 +137,7 @@ export async function hookCommand({
   now = Date.now,
   stateDir = defaultStateDir(),
   claudeRegistryDir,
+  readProcessArgs: readArgs = readProcessArgs,
   readCliConfig = loadConfig,
   healRevokedKey = healRevokedIngestKey,
   readWiredTarget = readWiredExporterTarget,
@@ -140,6 +152,7 @@ export async function hookCommand({
       now,
       stateDir,
       claudeRegistryDir,
+      readArgs,
       readCliConfig,
       healRevokedKey,
       readWiredTarget,
@@ -173,6 +186,7 @@ async function runHook({
   now,
   stateDir,
   claudeRegistryDir,
+  readArgs,
   readCliConfig,
   healRevokedKey,
   readWiredTarget,
@@ -185,6 +199,7 @@ async function runHook({
   now: () => number;
   stateDir: string;
   claudeRegistryDir?: string;
+  readArgs: ProcessArgsReader;
   readCliConfig: () => CliTelemetryConfig;
   healRevokedKey: NonNullable<HookCommandOptions["healRevokedKey"]>;
   readWiredTarget: NonNullable<HookCommandOptions["readWiredTarget"]>;
@@ -237,6 +252,12 @@ async function runHook({
     env,
   });
 
+  // The end of a session that kept its transcript: its last Stop said everything.
+  if (agent === "claude_code" && input.hookEventName === "SessionEnd" && !keptNoTranscript(input)) {
+    debug({ message: "the session kept its transcript, nothing to add at its end", env });
+    return;
+  }
+
   const own = await postOwnSessionContext({
     spec,
     agent,
@@ -249,6 +270,7 @@ async function runHook({
     now,
     stateDir,
     claudeRegistryDir,
+    readArgs,
     target,
   });
 
@@ -697,6 +719,81 @@ function notifyClaude(message: string): void {
   process.stdout.write(`${JSON.stringify({ systemMessage: message })}\n`);
 }
 
+/** The claude events by which every session that keeps a transcript has written it. */
+const TRANSCRIPT_WRITTEN_EVENTS: ReadonlySet<string> = new Set(["Stop", "SessionEnd"]);
+
+/**
+ * A claude run started with `--no-session-persistence` never writes the transcript
+ * its hooks are told about; by the end of a turn, every other session has. A turn
+ * whose model call failed fires no Stop, only the SessionEnd that follows it.
+ */
+function keptNoTranscript(input: ReturnType<typeof parseHookInput>): boolean {
+  if (!TRANSCRIPT_WRITTEN_EVENTS.has(input.hookEventName ?? "") || !input.transcriptPath) {
+    return false;
+  }
+  return !fs.existsSync(input.transcriptPath);
+}
+
+/** The session's name, lineage and title fix, from the harness, rush and claude's command line. */
+function readSessionIdentity({
+  agent,
+  sessionId,
+  parentSessionId,
+  input,
+  env,
+  registryDir,
+  readArgs,
+}: {
+  agent: string;
+  sessionId: string;
+  parentSessionId?: string;
+  input: ReturnType<typeof parseHookInput>;
+  env: NodeJS.ProcessEnv;
+  registryDir: string;
+  readArgs: ProcessArgsReader;
+}): {
+  name: string | null;
+  lineageParent: string | undefined;
+  auxiliary: boolean;
+  placeholderName: string | null;
+  title: string | null;
+} {
+  // The session's own name: the harness's (pi sends it, claude's registry shows a
+  // mid-session /rename), else the rush session's. A session another rush
+  // session started is linked to that one.
+  const rush = readRushSession({ sessionId, env });
+  const name = normalizeSessionName(
+    input.sessionTitle ??
+      (agent === "claude_code" ? readClaudeSessionName({ sessionId, registryDir }) : null) ??
+      rush?.name ??
+      null,
+  );
+  // Claude's telemetry says neither whether a run keeps a transcript nor which
+  // session a fork continues; its command line does. A tool's own claude job
+  // (no transcript) is marked so the Sessions list leaves it out, and a fork
+  // is linked to the session it was forked from.
+  const launch =
+    agent === "claude_code"
+      ? readClaudeLaunch({ pid: readClaudeSessionPid({ sessionId, registryDir }), readArgs })
+      : null;
+  const lineageParent = parentSessionId ?? launch?.forkedFrom ?? rush?.spawnedBy ?? undefined;
+  const auxiliary =
+    launch?.isHelper === true || (agent === "claude_code" && keptNoTranscript(input));
+  // An unnamed claude session only holds the placeholder claude made up
+  // (`langwatch-81`), which an older hook posted as the session's name. It
+  // rides along so the platform drops it, with the first typed prompt as the
+  // title to put back, when prompts are logged at all.
+  const placeholderName =
+    agent === "claude_code" && name === null
+      ? readClaudePlaceholderName({ sessionId, registryDir })
+      : null;
+  const title =
+    placeholderName !== null && arePromptsLogged(env)
+      ? readClaudeFirstPromptTitle(input.transcriptPath)
+      : null;
+  return { name, lineageParent, auxiliary, placeholderName, title };
+}
+
 /**
  * Post the context of the directory this hook runs in. Every reason not to
  * post is a debug line and a return: a hook is never allowed to be why a
@@ -714,6 +811,7 @@ async function postOwnSessionContext({
   now,
   stateDir,
   claudeRegistryDir,
+  readArgs,
   target,
 }: {
   spec: SessionContextAgent;
@@ -727,27 +825,26 @@ async function postOwnSessionContext({
   now: () => number;
   stateDir: string;
   claudeRegistryDir?: string;
+  readArgs: ProcessArgsReader;
   target: TelemetryTarget;
 }): Promise<OwnContextOutcome> {
   const projectDir = spec.projectDirVar ? env[spec.projectDirVar] : undefined;
   const directory = firstNonEmpty(input.cwd, projectDir) ?? process.cwd();
-  // The session's own name, as the harness holds it. Claude's live registry
-  // makes a mid-session /rename observable from the Stop hook. pi sends its
-  // name on every run start. Agents that send none are named by the harvest.
-  const name = normalizeSessionName(
-    input.sessionTitle ??
-      (agent === "claude_code"
-        ? readClaudeSessionName({
-            sessionId,
-            registryDir: claudeRegistryDir ?? defaultClaudeSessionRegistryDir(env),
-          })
-        : null),
-  );
-  // Outside a repository the record can still carry the session's name, and
-  // the name alone is worth a post: it is what labels the session before its
-  // first prompt. With neither identity nor a name there is nothing to say.
+  const { name, lineageParent, auxiliary, placeholderName, title } = readSessionIdentity({
+    agent,
+    sessionId,
+    parentSessionId,
+    input,
+    env,
+    registryDir: claudeRegistryDir ?? defaultClaudeSessionRegistryDir(env),
+    readArgs,
+  });
+  // Outside a repository the record can still carry the session's name or its
+  // lineage, and either alone is worth a post: the name labels the session
+  // before its first prompt, the lineage keeps a helper run off the list.
   const context = readSessionContext({ directory, runGit }) ?? {};
-  if (!context.repository && !name) {
+  const hasIdentity = Boolean(name ?? lineageParent ?? placeholderName) || auxiliary;
+  if (!context.repository && !hasIdentity) {
     debug({
       message: `no git repository with an origin remote at ${directory}`,
       env,
@@ -755,7 +852,13 @@ async function postOwnSessionContext({
     return { httpStatus: null };
   }
 
-  const fingerprint = sessionContextFingerprint(context, { name });
+  const fingerprint = sessionContextFingerprint(context, {
+    title,
+    name,
+    parentSessionId: lineageParent,
+    auxiliary,
+    placeholderName,
+  });
   pruneStaleState({ stateDir, now });
 
   const stateFile = stateFilePath({ stateDir, agent, sessionId });
@@ -772,8 +875,11 @@ async function postOwnSessionContext({
     timeUnixNano: `${now()}000000`,
     scopeVersion: LANGWATCH_SDK_VERSION,
     trace: parseTraceparent(env.TRACEPARENT),
+    title,
     name,
-    parentSessionId,
+    parentSessionId: lineageParent,
+    auxiliary,
+    placeholderName,
   });
 
   const recordFingerprint = (): void => {
@@ -943,4 +1049,13 @@ function firstNonEmpty(...values: (string | undefined)[]): string | undefined {
 function debug({ message, env }: { message: string; env: NodeJS.ProcessEnv }): void {
   if (!env.DEBUG?.includes("langwatch")) return;
   process.stderr.write(`langwatch:hook ${message}\n`);
+}
+
+/**
+ * Whether the session's own telemetry carries prompt text. A title read from
+ * the transcript is prompt text, so it is only sent where prompts already go.
+ */
+function arePromptsLogged(env: NodeJS.ProcessEnv): boolean {
+  const value = env.OTEL_LOG_USER_PROMPTS?.trim().toLowerCase();
+  return value === "1" || value === "true";
 }

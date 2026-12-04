@@ -43,6 +43,9 @@ export type CreateGatewayVirtualKeyInput = {
   hashedSecret: string;
   displayPrefix: string;
   principalUserId?: string | null;
+  /** Written once, at creation (ADR-210). */
+  lineageUserId?: string | null;
+  lineageApiKeyId?: string | null;
   config: unknown;
   externalId?: string | null;
   metadata?: unknown;
@@ -109,10 +112,27 @@ export abstract class GatewayVirtualKeyRepository {
     cursor: { createdAt: Instant; id: string } | null;
     externalId?: string;
   }): Promise<GatewayVirtualKeyRecord[]>;
+  /** The organization's keys among these ids, product-managed ones included, oldest first. */
+  abstract findByIdsInOrganization(input: {
+    organizationId: string;
+    ids: readonly string[];
+  }): Promise<GatewayVirtualKeyRecord[]>;
+  /** Every key of the organization scoped to, or tracing into, the project, oldest first. */
+  abstract findRefsForProject(input: {
+    organizationId: string;
+    projectId: string;
+  }): Promise<{ id: string; createdAt: Instant }[]>;
   abstract findAllInOrganization(
     organizationId: string,
     transaction?: GatewayPersistenceTransaction,
   ): Promise<GatewayVirtualKeyRecord[]>;
+  /** Every unrevoked key of the organization, product-managed ones too: a suspension's read. */
+  abstract findUnrevokedInOrganization(organizationId: string): Promise<GatewayVirtualKeyRecord[]>;
+  /** Unrevoked keys in these organizations the person created or holds: a suspension's read. */
+  abstract findUnrevokedOfUser(input: {
+    organizationIds: readonly string[];
+    userId: string;
+  }): Promise<GatewayVirtualKeyRecord[]>;
   /**
    * Live keys held by a person (any person when unnamed), newest first: main's
    * personal-key reads.

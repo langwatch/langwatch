@@ -183,7 +183,7 @@ helm search repo langwatch/langwatch --versions
 # x-release-please-start-version
 helm upgrade langwatch langwatch/langwatch \
   --namespace langwatch \
-  --version 3.29.0 \
+  --version 3.31.0 \
   -f values-production.yaml
 # x-release-please-end
 ```
@@ -366,6 +366,23 @@ docker compose up -d
 ```
 
 ## Breaking Changes
+
+### Evaluator model calls refuse local addresses (Helm)
+
+LLM evaluators now follow the same outbound policy as workflows and the AI gateway, and the chart turns it on for them: `langevals.security.blockLocalHTTPCalls` defaults to `true`. Workflows (`langwatch_nlp`) and the gateway still default to `false`.
+
+After the upgrade, an evaluator whose model server sits on a private or loopback address, such as an Ollama or vLLM host on your network, an internal LiteLLM proxy or an Azure private endpoint, gets a "private or local address" error instead of an answer. To keep reaching it, list each such host in `langevals.security.allowedProxyHosts`:
+
+```yaml
+langevals:
+  security:
+    allowedProxyHosts:
+      - ollama.internal.example.com
+```
+
+Or set `langevals.security.blockLocalHTTPCalls: false` to keep the old behaviour. `helm upgrade` prints a note while the setting is on.
+
+Whatever the setting, evaluators, workflow HTTP calls and gateway model calls now refuse link-local addresses (`169.254.0.0/16`, `fe80::/10`) and `0.0.0.0` or `::`, and reach loopback only through `127.0.0.1`, `localhost`, a `.localhost` name or a host in the allowlist. A public name that points at `127.0.0.1` is refused.
 
 ### Internal authentication for the NLP service
 

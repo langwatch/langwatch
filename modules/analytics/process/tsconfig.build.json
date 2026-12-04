@@ -74,6 +74,9 @@
       "path": "../../../packages/limiter/tsconfig.build.json"
     },
     {
+      "path": "../../../packages/ksuid/tsconfig.build.json"
+    },
+    {
       "path": "../../instant-eval/contract/tsconfig.build.json"
     },
     {
@@ -125,6 +128,7 @@
       "ignoredDependencies": [
         "@langwatch/coding-agent-contract",
         "@langwatch/model-provider-contract",
+        "@langwatch/project-process",
         "@langwatch/span-normalisation",
         "@langwatch/test-harness"
       ]
