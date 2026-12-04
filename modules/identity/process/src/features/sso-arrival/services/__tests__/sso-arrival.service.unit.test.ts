@@ -1,3 +1,4 @@
+import type { AuthApi } from "@langwatch/auth-contract";
 import type { AuthzApi, AuthzPendingAdmission } from "@langwatch/authz-contract";
 import {
   emptySsoConnection,
@@ -41,6 +42,8 @@ class OneConnectionReads extends SsoConnectionReadRepository {
 const CONNECTION_ID = "local_ssoc_0005NmMMMX8uk3JfupN0JsNdW368m";
 const USER = { id: "user_ana", email: "ana@acme.com", name: "Ana" };
 const ORG = { id: "org_acme", name: "Acme" };
+/** The account row this sign-in wrote: the link that vouched, which the adoption keeps. */
+const VOUCHING = { providerId: CONNECTION_ID, accountId: "ana-at-the-idp" };
 
 const DOMAIN_PROOF: SsoDomainVerification = {
   domain: "acme.com",
@@ -81,6 +84,7 @@ function serviceOver({
   pendingAdmission = null,
   held = false,
   users = usersOverMemory(),
+  revocation = async () => undefined,
 }: {
   row: SsoConnectionState | null;
   member?: boolean;
@@ -95,11 +99,20 @@ function serviceOver({
   pendingAdmission?: AuthzPendingAdmission | null;
   /** user's module over memory: whose address an arrival confirms. */
   users?: UsersOverMemory;
+  /** auth's answer to ending the account's sessions, reached through identity's bound channel. */
+  revocation?: () => Promise<void>;
 }) {
   let pending = pendingAdmission;
+  /** What the arrival did to the account and the organization, in order. */
+  const events: string[] = [];
+  const revokeAllBrowserSessions = vi.fn(async () => {
+    events.push("revokeAllBrowserSessions");
+    await revocation();
+  });
   const isMember = vi.fn().mockResolvedValue(member);
   const getMemberSeat = vi.fn(async () => existingSeat ?? joinerSeat);
   const createMembership = vi.fn(async () => {
+    events.push("createMembership");
     const outcome = await membership();
     if (outcome === "created") {
       isMember.mockResolvedValue(true);
@@ -174,8 +187,13 @@ function serviceOver({
       signups: { announceJoin: announceSignup },
       adoption: { adopt },
       addresses: users.users,
+      sessions: createApiFixture<Pick<AuthApi, "revokeAllBrowserSessions">>({
+        revokeAllBrowserSessions,
+      }),
     }),
     users,
+    events,
+    revokeAllBrowserSessions,
     isMember,
     getMemberSeat,
     getConnection,
@@ -195,7 +213,7 @@ function serviceOver({
 }
 
 const admit = (parts: ReturnType<typeof serviceOver>, domain = "acme.com"): Promise<void> =>
-  parts.service.admit({ user: USER, connectionId: CONNECTION_ID, domain });
+  parts.service.admit({ user: USER, connectionId: CONNECTION_ID, account: VOUCHING, domain });
 
 beforeEach(() => {
   vi.clearAllMocks();
@@ -332,7 +350,12 @@ describe("given an account that is not a connection at all", () => {
   it("does not ask the database about it", async () => {
     const parts = serviceOver({ row: null });
 
-    await parts.service.admit({ user: USER, connectionId: "google", domain: "acme.com" });
+    await parts.service.admit({
+      user: USER,
+      connectionId: "google",
+      account: { providerId: "google", accountId: "ana" },
+      domain: "acme.com",
+    });
 
     expect(parts.getConnection).not.toHaveBeenCalled();
   });
@@ -345,7 +368,12 @@ describe("given an arrival this connection was never going to admit", () => {
     it("logs once at debug with reason not_a_connection_id and admits nobody", async () => {
       const parts = serviceOver({ row: null });
 
-      await parts.service.admit({ user: USER, connectionId: "google", domain: "acme.com" });
+      await parts.service.admit({
+        user: USER,
+        connectionId: "google",
+        account: { providerId: "google", accountId: "ana" },
+        domain: "acme.com",
+      });
 
       expect(log.info).not.toHaveBeenCalled();
       expect(log.debug).toHaveBeenCalledWith(
@@ -898,9 +926,15 @@ describe("given a process that composed nowhere for a join request to be raised"
       },
       adoption: { adopt },
       addresses: usersOverMemory().users,
+      sessions: createApiFixture<Pick<AuthApi, "revokeAllBrowserSessions">>({}),
     });
 
-    await service.admit({ user: USER, connectionId: CONNECTION_ID, domain: "acme.com" });
+    await service.admit({
+      user: USER,
+      connectionId: CONNECTION_ID,
+      account: VOUCHING,
+      domain: "acme.com",
+    });
 
     expect(createMembership).not.toHaveBeenCalled();
     expect(adopt).not.toHaveBeenCalled();
@@ -939,7 +973,11 @@ async function accountHoldingPasswordAndPasskey({
 
 /** Better Auth links the connection's account before the arrival runs. */
 function signsInThroughConnection({ users, userId }: { users: UsersOverMemory; userId: string }) {
-  users.signInMethods.linkProvider({ userId, provider: CONNECTION_ID });
+  users.signInMethods.linkProvider({
+    userId,
+    provider: VOUCHING.providerId,
+    providerAccountId: VOUCHING.accountId,
+  });
 }
 
 describe("given a person signing in through a connection for the first time", () => {
@@ -954,9 +992,19 @@ describe("given a person signing in through a connection for the first time", ()
       signsInThroughConnection({ users, userId: person.id });
       const parts = serviceOver({ row: connection({ arrivalPolicy: "admit" }), users });
 
-      await parts.service.admit({ user: person, connectionId: CONNECTION_ID, domain: "acme.com" });
+      await parts.service.admit({
+        user: person,
+        connectionId: CONNECTION_ID,
+        account: VOUCHING,
+        domain: "acme.com",
+      });
       const first = await standingOf({ users, userId: person.id });
-      await parts.service.admit({ user: person, connectionId: CONNECTION_ID, domain: "acme.com" });
+      await parts.service.admit({
+        user: person,
+        connectionId: CONNECTION_ID,
+        account: VOUCHING,
+        domain: "acme.com",
+      });
 
       expect([first, await standingOf({ users, userId: person.id })]).toEqual([
         { confirmed: true, methods: ["sso"], passkeys: 0 },
@@ -964,18 +1012,23 @@ describe("given a person signing in through a connection for the first time", ()
       ]);
     });
 
-    it("still admits the person when the confirmation itself fails", async () => {
+    /** @scenario "An SSO arrival whose adoption fails admits nobody" */
+    it("admits nobody when the adoption itself fails, and says so, so the next arrival adopts first", async () => {
       const parts = serviceOver({ row: connection({ arrivalPolicy: "admit" }) });
 
-      // user refuses an address it cannot parse: the confirmation throws, the admission stands.
+      // user refuses an address it cannot parse: the adoption throws, so nobody is admitted.
       await parts.service.admit({
         user: { ...USER, email: "not an address" },
         connectionId: CONNECTION_ID,
+        account: VOUCHING,
         domain: "acme.com",
       });
 
-      expect(parts.createMembership).toHaveBeenCalledOnce();
-      expect(log.warn).toHaveBeenCalled();
+      expect(parts.events).toEqual([]);
+      expect(log.error).toHaveBeenCalledWith(
+        expect.objectContaining({ userId: USER.id }),
+        expect.stringContaining("not admitted"),
+      );
     });
   });
 
@@ -990,6 +1043,7 @@ describe("given a person signing in through a connection for the first time", ()
       await parts.service.admit({
         user: { ...USER, id, email: elsewhere },
         connectionId: CONNECTION_ID,
+        account: VOUCHING,
         domain: "elsewhere.test",
       });
 
@@ -1007,7 +1061,12 @@ describe("given a person signing in through a connection for the first time", ()
       const lapsed = { ...DOMAIN_PROOF, proofState: "LAPSED" as const, firstAbsentAtMs: 1 };
       const parts = serviceOver({ row: connection({ domainVerifications: [lapsed] }), users });
 
-      await parts.service.admit({ user: person, connectionId: CONNECTION_ID, domain: "acme.com" });
+      await parts.service.admit({
+        user: person,
+        connectionId: CONNECTION_ID,
+        account: VOUCHING,
+        domain: "acme.com",
+      });
 
       expect((await users.users.findById({ id: person.id }))?.emailVerified).toBe(false);
     });
@@ -1023,7 +1082,12 @@ describe("given an unconfirmed account somebody made on the address with a passw
       signsInThroughConnection({ users, userId: account.id });
       const parts = serviceOver({ row: connection({ arrivalPolicy: "admit" }), users });
 
-      await parts.service.admit({ user: account, connectionId: CONNECTION_ID, domain: "acme.com" });
+      await parts.service.admit({
+        user: account,
+        connectionId: CONNECTION_ID,
+        account: VOUCHING,
+        domain: "acme.com",
+      });
 
       expect(await standingOf({ users, userId: account.id })).toEqual({
         confirmed: true,
@@ -1043,13 +1107,139 @@ describe("given a confirmed account holding a password and a passkey", () => {
       signsInThroughConnection({ users, userId: account.id });
       const parts = serviceOver({ row: connection({ arrivalPolicy: "admit" }), users });
 
-      await parts.service.admit({ user: account, connectionId: CONNECTION_ID, domain: "acme.com" });
+      await parts.service.admit({
+        user: account,
+        connectionId: CONNECTION_ID,
+        account: VOUCHING,
+        domain: "acme.com",
+      });
 
       expect(await standingOf({ users, userId: account.id })).toEqual({
         confirmed: true,
         methods: ["password", "sso"],
         passkeys: 1,
       });
+    });
+  });
+});
+
+/** The stranger's account on the owner's address, which the owner's sign-in has just linked. */
+async function strangersAccountLinked() {
+  const users = usersOverMemory();
+  const account = await accountHoldingPasswordAndPasskey({ users, addressConfirmed: false });
+  signsInThroughConnection({ users, userId: account.id });
+  return { users, account };
+}
+
+describe("given an unconfirmed account somebody made on the address and stayed signed in to", () => {
+  describe("when the owner of the address signs in through the connection on its verified domain", () => {
+    /** @scenario "An SSO sign-in that adopts an account ends its sessions before the organization admits it" */
+    it("ends every session on the account before the organization admits it", async () => {
+      const { users, account } = await strangersAccountLinked();
+      const parts = serviceOver({ row: connection({ arrivalPolicy: "admit" }), users });
+
+      await parts.service.admit({
+        user: account,
+        connectionId: CONNECTION_ID,
+        account: VOUCHING,
+        domain: "acme.com",
+      });
+
+      expect(parts.events).toEqual(["revokeAllBrowserSessions", "createMembership"]);
+      expect(parts.revokeAllBrowserSessions).toHaveBeenCalledWith({ userId: account.id });
+    });
+
+    it("admits nobody when ending the sessions fails", async () => {
+      const { users, account } = await strangersAccountLinked();
+      const parts = serviceOver({
+        row: connection({ arrivalPolicy: "admit" }),
+        users,
+        revocation: async () => {
+          throw new Error("the session store is unavailable");
+        },
+      });
+
+      await parts.service.admit({
+        user: account,
+        connectionId: CONNECTION_ID,
+        account: VOUCHING,
+        domain: "acme.com",
+      });
+
+      expect(parts.events).toEqual(["revokeAllBrowserSessions"]);
+    });
+  });
+
+  describe("when the account also holds a social link and another subject on the connection", () => {
+    it("keeps only the link this sign-in wrote, matched by provider and account id", async () => {
+      const users = usersOverMemory();
+      const account = await accountHoldingPasswordAndPasskey({ users, addressConfirmed: false });
+      users.signInMethods.linkProvider({ userId: account.id, provider: "github" });
+      users.signInMethods.linkProvider({
+        userId: account.id,
+        provider: CONNECTION_ID,
+        providerAccountId: "a-stranger-at-the-idp",
+      });
+      signsInThroughConnection({ users, userId: account.id });
+      const parts = serviceOver({ row: connection({ arrivalPolicy: "admit" }), users });
+
+      await parts.service.admit({
+        user: account,
+        connectionId: CONNECTION_ID,
+        account: VOUCHING,
+        domain: "acme.com",
+      });
+
+      const links = await users.users.listLinkedAccounts({ userId: account.id });
+      expect(links.map((link) => `${link.provider}:${link.providerAccountId}`)).toEqual([
+        `${VOUCHING.providerId}:${VOUCHING.accountId}`,
+      ]);
+    });
+
+    it("keeps the link by the provider it was written under while the connection is being migrated", async () => {
+      const users = usersOverMemory();
+      const account = await accountHoldingPasswordAndPasskey({ users, addressConfirmed: false });
+      const written = users.signInMethods.linkProvider({
+        userId: account.id,
+        provider: "local_ssoc_the_connection_it_replaces",
+        providerAccountId: VOUCHING.accountId,
+      });
+      const parts = serviceOver({ row: connection({ arrivalPolicy: "admit" }), users });
+
+      await parts.service.admit({
+        user: account,
+        connectionId: CONNECTION_ID,
+        account: { providerId: written.provider, accountId: written.providerAccountId },
+        domain: "acme.com",
+      });
+
+      const links = await users.users.listLinkedAccounts({ userId: account.id });
+      expect(links.map((link) => link.provider)).toEqual([written.provider]);
+    });
+  });
+});
+
+describe("given a newcomer whose account this sign-in created", () => {
+  describe("when the arrival confirms the address", () => {
+    /** @scenario "An SSO sign-in that adopts an account ends its sessions before the organization admits it" */
+    it("keeps the session this sign-in gave them, as no way in was dropped", async () => {
+      const users = usersOverMemory();
+      const person = {
+        ...USER,
+        id: (await users.users.create({ name: USER.name, email: USER.email })).id,
+      };
+      signsInThroughConnection({ users, userId: person.id });
+      const parts = serviceOver({ row: connection({ arrivalPolicy: "admit" }), users });
+
+      await parts.service.admit({
+        user: person,
+        connectionId: CONNECTION_ID,
+        account: VOUCHING,
+        domain: "acme.com",
+      });
+
+      expect(parts.events).toEqual(["createMembership"]);
+      expect((await users.users.findById({ id: person.id }))?.emailVerified).toBe(true);
     });
   });
 });

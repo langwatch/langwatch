@@ -1,7 +1,7 @@
 /**
  * @vitest-environment node
  * The existence query the door's ownerless-key check asks, against a real Postgres: one row
- * read, whatever the organisation's size (ADR-219 decision 4). The memory twin answers alike in
+ * read, whatever the organisation's size (ADR-220 decision 4). The memory twin answers alike in
  * repositories/__tests__/confirmed-active-member.repository.contract.test.ts.
  * @see packages/api/specs/email-confirmed-door.feature
  */

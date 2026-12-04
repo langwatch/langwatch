@@ -47,7 +47,7 @@ interface AccountIdentifiersServiceDeps {
   hasMailDelivery: () => Promise<boolean>;
   /** The per-user write gate: an unadopted user's address is never attached here. */
   isLatched: IdentityUserGate;
-  /** Takes one signed-in person on, so a link only identity completes can work (ADR-219 v3). */
+  /** Takes one signed-in person on, so a link only identity completes can work (ADR-220 v3). */
   adoption: Pick<IdentityRequestedAdoptionService, "adopt">;
   now?: () => number;
 }

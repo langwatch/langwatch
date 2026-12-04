@@ -76,7 +76,7 @@ import {
 import { INSIGHT_SCHEDULE_RECONCILE_INTENT } from "../../eventing/insight-daily-schedule-reconcile.intent.ts";
 import { INSIGHT_SCHEDULE_RECONCILE_PROCESS_NAME } from "../../eventing/insight-daily-schedule-reconcile.process.ts";
 import { dailyScheduleId } from "../../rules/insight-daily-run.rules.ts";
-import { installInsight, PROJECT } from "./insight.fixture.ts";
+import { installInsight, type InsightRunPeers, PROJECT } from "./insight.fixture.ts";
 
 export const MEMBER = "user-member";
 export const OTHER_MEMBER = "user-other";
@@ -505,7 +505,13 @@ function intentContext({ attempt }: { attempt: number }): IntentContext {
   };
 }
 
-export async function installDailyRuns(world: RunWorld = runWorld()) {
+/** Who in the organisation confirmed, and how mail is sent; left out, no mail is sent. */
+type ConfirmationPeers = Pick<InsightRunPeers, "organization" | "notification">;
+
+export async function installDailyRuns(
+  world: RunWorld = runWorld(),
+  confirmation: ConfirmationPeers = {},
+) {
   const langy = scriptedLangy(world);
   const { dashboard, boardReads } = scriptedDashboard(world);
   const { analytics, ...lwql } = scriptedAnalytics(world);
@@ -518,8 +524,10 @@ export async function installDailyRuns(world: RunWorld = runWorld()) {
       dashboard,
       analytics,
       langy: langy.api,
+      ...confirmation,
       project: {
         findById: async () => (world.project ? project(world.project) : null),
+        findOrganizationId: async (projectId) => (projectId === PROJECT ? ORGANIZATION : void 0),
         listIdsByOrganization: async ({ organizationId }) => {
           listedOrganizations.push(organizationId);
           return world.organizationProjects;

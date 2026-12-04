@@ -71,9 +71,9 @@ export type ApiDoorPeers = Readonly<{
     OrganizationApi,
     "getSettings" | "getOrganizationIdByTeamId" | "findPersonalTeamOwners" | "holdsConfirmedMember"
   >;
-  /** Whose address is confirmed, for the door's email check (ADR-219). */
+  /** Whose address is confirmed, for the door's email check (ADR-220). */
   users: Pick<UserApi, "findById">;
-  /** Whether this installation sends email at all; with none, nobody is refused (ADR-219). */
+  /** Whether this installation sends email at all; with none, nobody is refused (ADR-220). */
   mail: Pick<NotificationService, "getMailDelivery">;
   entitlements: Pick<EntitlementApi, "getActivePlan">;
   auditLog: Pick<AuditLogApi, "record">;

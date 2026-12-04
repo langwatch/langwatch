@@ -209,7 +209,7 @@ export const adoptUnconfirmedAccountOutcomeSchema = z.enum([
 ]);
 export type AdoptUnconfirmedAccountOutcome = z.infer<typeof adoptUnconfirmedAccountOutcomeSchema>;
 
-/** A proof of one account's address: a mailed link spent, or a directory vouching (ADR-219). */
+/** A proof of one account's address: a mailed link spent, or a directory vouching (ADR-220). */
 const markEmailConfirmedInputSchemaDefinition = z
   .object({ userId: z.string().min(1), email: userEmailSchema })
   .strict();
@@ -227,6 +227,35 @@ export const emailConfirmationOutcomeSchema = z.enum([
   "not_held",
 ]);
 export type EmailConfirmationOutcome = z.infer<typeof emailConfirmationOutcomeSchema>;
+
+/** A single sign-on's proof: the link that vouched, by provider and the provider's account id. */
+const adoptByFederatedSignInInputSchemaDefinition = z
+  .object({
+    userId: z.string().min(1),
+    email: userEmailSchema,
+    vouchedBy: z
+      .object({ provider: z.string().min(1), providerAccountId: z.string().min(1) })
+      .strict(),
+  })
+  .strict();
+export interface AdoptByFederatedSignInInputSchema extends Named<
+  typeof adoptByFederatedSignInInputSchemaDefinition
+> {}
+export const adoptByFederatedSignInInputSchema: AdoptByFederatedSignInInputSchema =
+  adoptByFederatedSignInInputSchemaDefinition;
+export type AdoptByFederatedSignInInput = z.infer<typeof adoptByFederatedSignInInputSchema>;
+
+/**
+ * What an adoption by a proof did. `droppedWaysIn` counts the passwords, passkeys and provider
+ * links it removed, each of which could have opened a session before the proof.
+ */
+const proofAdoptionSchemaDefinition = z.object({
+  outcome: emailConfirmationOutcomeSchema,
+  droppedWaysIn: z.number().int().nonnegative(),
+});
+export interface ProofAdoptionSchema extends Named<typeof proofAdoptionSchemaDefinition> {}
+export const proofAdoptionSchema: ProofAdoptionSchema = proofAdoptionSchemaDefinition;
+export type ProofAdoption = z.infer<typeof proofAdoptionSchema>;
 
 /** What an unlink did. `last_account` is a refusal, not a failure. */
 export const unlinkUserAccountOutcomeSchema = z.enum(["unlinked", "last_account", "not_found"]);

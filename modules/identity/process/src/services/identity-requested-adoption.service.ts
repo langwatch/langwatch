@@ -5,7 +5,7 @@ import type { CachedIdentityLatchService } from "./per-subject-cached-latch.serv
 /**
  * Taking one signed-in person on when they ask for something only identity can do, rather than
  * waiting for the runner: the runner's per-user backfill, whose own hold still keeps an unproven
- * account out (ADR-219 v3). Shaped as an SSO arrival's adoption (sso-arrival-adoption.service.ts).
+ * account out (ADR-220 v3). Shaped as an SSO arrival's adoption (sso-arrival-adoption.service.ts).
  */
 export class IdentityRequestedAdoptionService {
   static create({

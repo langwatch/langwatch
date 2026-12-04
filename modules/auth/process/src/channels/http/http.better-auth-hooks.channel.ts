@@ -599,6 +599,7 @@ const admitArrival = async ({
     user: { id: user.id, email, name: user.name ?? "" },
     connectionId,
     domain,
+    account: { providerId: account.providerId, accountId: account.accountId },
   });
   return migration;
 };

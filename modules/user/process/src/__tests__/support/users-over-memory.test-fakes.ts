@@ -39,8 +39,14 @@ export type SeededSignInMethods = {
   /** A passkey registered on the account. */
   addPasskey: (input: { userId: string }) => void;
   /** A federated link (single sign-on or a social provider), keyed by the provider's id. */
-  linkProvider: (input: { userId: string; provider: string }) => void;
+  linkProvider: (input: { userId: string; provider: string; providerAccountId?: string }) => {
+    provider: string;
+    providerAccountId: string;
+  };
   passkeyCount: (input: { userId: string }) => number;
+  /** An authenticator app enrolled for two-step verification, as the plugin records it. */
+  enrolTwoFactor: (input: { userId: string }) => void;
+  twoFactorCount: (input: { userId: string }) => number;
 };
 
 export type UsersOverMemory = { users: UserApi; signInMethods: SeededSignInMethods };
@@ -69,17 +75,25 @@ export function usersOverMemory(): UsersOverMemory {
     users,
     signInMethods: {
       addPasskey: ({ userId }) => database.writePasskey({ id: nextId("passkey"), userId }),
-      linkProvider: ({ userId, provider }) =>
+      linkProvider: ({ userId, provider, providerAccountId = nextId(provider) }) => {
         database.writeAccount({
           id: nextId("account"),
           userId,
           type: "oauth",
           provider,
           issuer: provider,
-          providerAccountId: nextId(provider),
+          providerAccountId,
           password: null,
-        }),
+        });
+        return { provider, providerAccountId };
+      },
       passkeyCount: ({ userId }) => database.passkeyCount(userId),
+      enrolTwoFactor: ({ userId }) => {
+        const [row] = database.usersById([userId]);
+        if (row) database.writeUser({ ...row, twoFactorEnabled: true });
+        database.writeTwoFactor({ id: nextId("two-factor"), userId });
+      },
+      twoFactorCount: ({ userId }) => database.twoFactorCount(userId),
     },
   };
 }

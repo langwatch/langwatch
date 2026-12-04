@@ -1,4 +1,4 @@
-# The door's email check (packages/api/src/access): ADR-219. An account whose address is not
+# The door's email check (packages/api/src/access): ADR-220. An account whose address is not
 # confirmed can read, but cannot spend, mint a credential or reach outside until it confirms.
 # Scenario ids (ECD-nn) are the handles spec/red.log and the build rows use.
 Feature: The door refuses costly and outbound declarations to an unconfirmed owner
@@ -215,3 +215,12 @@ Feature: The door refuses costly and outbound declarations to an unconfirmed own
       When an update names a new HTTP address, a new queue address or any other queue field
       Then the door marks it as sending to a URL the caller names
       And an update that changes no delivery address stays unmarked
+
+  Rule: A save that asks a stored provider address is gated whatever it names
+
+    # ECD-23
+    @unit
+    Scenario: A model provider save is gated even when it names no address
+      Given the model provider update door on tRPC and the provider write route on REST
+      When a save names a custom address, names only a key, or leaves its keys out
+      Then the door marks each as sending to a URL, since the save asks the stored provider's model list

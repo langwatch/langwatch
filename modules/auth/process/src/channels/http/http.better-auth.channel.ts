@@ -1,12 +1,7 @@
 import { AsyncLocalStorage } from "node:async_hooks";
 
 import { passkey } from "@better-auth/passkey";
-import type {
-  SSOOptions,
-  SSOUserResolution,
-  SSOUserResolutionContext,
-  SSOUserResolutionInput,
-} from "@better-auth/sso";
+import type { SSOOptions, SSOUserResolution, SSOUserResolutionInput } from "@better-auth/sso";
 import { sso } from "@better-auth/sso";
 import {
   isCredentialMutationPath,
@@ -967,9 +962,13 @@ export const ssoSamlOptions: NonNullable<SSOOptions["saml"]> = {
 function ssoPlugin({
   assertions,
   evidence,
+  users,
+  sessions,
 }: {
   assertions: SsoAssertions;
   evidence: Pick<SessionCallbackEvidenceChannel, "recordAuthenticatedSsoAccount">;
+  users: Pick<UserApi, "adoptByFederatedSignIn">;
+  sessions: Pick<AuthApi, "revokeAllBrowserSessions">;
 }): ReturnType<typeof sso> {
   return sso({
     /**
@@ -993,8 +992,8 @@ function ssoPlugin({
       clockTolerance: SIGN_IN_CLOCK_TOLERANCE_SECONDS,
       maxTokenAge: ID_TOKEN_MAX_AGE_SECONDS,
     },
-    resolveUser: async (input, context) => {
-      const resolution = await resolveSsoUser({ assertions, input, context });
+    resolveUser: async (input) => {
+      const resolution = await resolveSsoUser({ assertions, input, users, sessions });
       // The exact account admitted here is the one the session it mints is attributed to.
       if (resolution.action !== "reject") {
         evidence.recordAuthenticatedSsoAccount({
@@ -1027,11 +1026,14 @@ function emailVerificationOf(input: SSOUserResolutionInput): AssertedEmailVerifi
 export async function resolveSsoUser({
   assertions,
   input,
-  context,
+  users,
+  sessions,
 }: {
   assertions: SsoAssertions;
   input: SSOUserResolutionInput;
-  context: SSOUserResolutionContext;
+  /** user's adoption, asked when the connection's domain proof vouches for an account. */
+  users: Pick<UserApi, "adoptByFederatedSignIn">;
+  sessions: Pick<AuthApi, "revokeAllBrowserSessions">;
 }): Promise<SSOUserResolution> {
   try {
     const decision = await assertions.decide({
@@ -1054,12 +1056,7 @@ export async function resolveSsoUser({
       emailVerification: emailVerificationOf(input),
     });
     if (resolution.action !== "link" || !resolution.confirmAddress) return resolution;
-    // Inside the library's callback transaction, so a failed link leaves the address unconfirmed.
-    await context.database.update({
-      model: "user",
-      where: [{ field: "id", value: resolution.userId }],
-      update: { emailVerified: true },
-    });
+    await adoptBySsoProof({ users, sessions, userId: resolution.userId, input });
     return { action: "link", userId: resolution.userId, profile: resolution.profile };
   } catch (error) {
     /** We log our own failure because nobody else will: the plugin discards
@@ -1070,6 +1067,34 @@ export async function resolveSsoUser({
     );
     throw error;
   }
+}
+
+/**
+ * ADR-220 decision 6: the domain proof vouches for an unconfirmed account. Its sessions end, then
+ * every way in goes and it is confirmed, before the library writes the link and its session. Any
+ * failure refuses the sign-in; ending sessions again catches one a dropped way opened meanwhile.
+ */
+async function adoptBySsoProof({
+  users,
+  sessions,
+  userId,
+  input,
+}: {
+  users: Pick<UserApi, "adoptByFederatedSignIn">;
+  sessions: Pick<AuthApi, "revokeAllBrowserSessions">;
+  userId: string;
+  input: SSOUserResolutionInput;
+}): Promise<void> {
+  await sessions.revokeAllBrowserSessions({ userId });
+  const adoption = await users.adoptByFederatedSignIn({
+    userId,
+    email: input.providerUser.email,
+    vouchedBy: { provider: input.providerId, providerAccountId: input.accountKey.accountId },
+  });
+  if (adoption.outcome === "not_held") {
+    throw new Error("the account no longer holds the address the connection vouched for");
+  }
+  if (adoption.droppedWaysIn > 0) await sessions.revokeAllBrowserSessions({ userId });
 }
 
 /**
@@ -1231,7 +1256,7 @@ const transportOptions = ({
             }),
           ]
         : []),
-      ssoPlugin({ assertions: ssoAssertions, evidence: callbackEvidence }),
+      ssoPlugin({ assertions: ssoAssertions, evidence: callbackEvidence, users, sessions: auth }),
       signUpConfirmationPlugin({ verification: signUpVerification, users }),
     ],
     secondaryStorage,
@@ -1246,9 +1271,7 @@ const transportOptions = ({
       },
       onPasswordReset: async ({ user }, request) => {
         await database.clearPasswordResetRequirement({ userId: user.id });
-        // Adopt first, so the revocation also ends a session a dropped method opened meanwhile.
-        await adoptByReset({ users, user });
-        await auth.revokeAllBrowserSessions({ userId: user.id });
+        await adoptByReset({ users, sessions: auth, user });
         passwordResetSession.recordPasswordReset({ userId: user.id, request });
       },
     },
@@ -1256,25 +1279,22 @@ const transportOptions = ({
 };
 
 /**
- * The reset link was mailed to this address, so spending it proves the mailbox (ADR-219, 6): an
- * unconfirmed account drops every way in set before it but the new password, then is confirmed.
- * The password is already replaced: a failed adoption leaves the account as it was, logged.
+ * Spending the mailed link proves the mailbox (ADR-220, 6): sessions end, then an unconfirmed
+ * account drops every way in but the new password and is confirmed. The password is already set,
+ * so a failure fails the reset unconfirmed and the person asks again (ADR-220, revision v7).
  */
 async function adoptByReset({
   users,
+  sessions,
   user,
 }: {
   users: Pick<UserApi, "adoptByPasswordReset">;
+  sessions: Pick<AuthApi, "revokeAllBrowserSessions">;
   user: { id: string; email: string };
 }): Promise<void> {
-  try {
-    await users.adoptByPasswordReset({ userId: user.id, email: user.email });
-  } catch (error) {
-    logger.warn(
-      { error, userId: user.id },
-      "a password reset completed but could not adopt the account; it stays as it was",
-    );
-  }
+  await sessions.revokeAllBrowserSessions({ userId: user.id });
+  const adoption = await users.adoptByPasswordReset({ userId: user.id, email: user.email });
+  if (adoption.droppedWaysIn > 0) await sessions.revokeAllBrowserSessions({ userId: user.id });
 }
 
 export type BetterAuthTransport = Auth<TransportOptions>;

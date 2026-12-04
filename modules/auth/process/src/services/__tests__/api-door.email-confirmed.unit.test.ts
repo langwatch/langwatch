@@ -1,33 +1,42 @@
 /**
- * auth answers the door's email check (ADR-219): a person by their own confirmed address, an
- * ownerless key by its project's organization (else its own), and nobody is refused where no
- * email is set up. The people and members are the real user and organization modules, over memory.
+ * auth answers the door's email check (ADR-220): a person by their own address, an ownerless key
+ * by its project's organization (else its own), nobody where no email is sent. User,
+ * organization, authz (the project's scope) and notification are the real modules, over memory.
  * @see packages/api/specs/email-confirmed-door.feature
  */
+import { authzOverMemory } from "@langwatch/authz-process/testing";
+import { notificationsOverMemory } from "@langwatch/notification-process/testing";
 import { organizationsOverMemory } from "@langwatch/organization-process/testing";
 import { usersOverMemory } from "@langwatch/user-process/testing";
 import { describe, expect, it } from "vitest";
 
 import { ApiDoorService } from "../api-door.service.ts";
-import { DOOR_PROJECT, emailCheckDoorPeers } from "./support/email-check-door-peers.ts";
+import {
+  DOOR_PROJECT,
+  emailCheckDoorPeers,
+  placeDoorProject,
+} from "./support/email-check-door-peers.ts";
 
 const ACME = DOOR_PROJECT.organizationId;
 
 /**
- * The door over user's and organization's modules. `members` seats people in ACME, each
- * confirmed or not; `sam` is the person checked, confirmed or not.
+ * The door over the real modules. `members` seats people in ACME, each confirmed or not; `sam` is
+ * the person checked, confirmed or not. Authz places the project in ACME; mail names SMTP or none.
  */
 async function door({
   samConfirmed = false,
-  mailConfigured = true,
+  sendsEmail = true,
   members = [],
 }: {
   samConfirmed?: boolean;
-  mailConfigured?: boolean;
+  sendsEmail?: boolean;
   members?: { email: string; emailVerified: boolean }[];
 }) {
   const { users } = usersOverMemory();
   const { organizations, seatMember } = await organizationsOverMemory();
+  const { authz: scopes, placeProject } = authzOverMemory();
+  placeDoorProject({ placeProject });
+  const { notifications } = await notificationsOverMemory({ sendsEmail });
   const sam = await users.create({
     name: "Sam",
     email: "sam@acme.test",
@@ -41,7 +50,7 @@ async function door({
     });
     seatMember({ organizationId: ACME, user: { id, ...member } });
   }
-  const peers = emailCheckDoorPeers({ users, organizations, mailConfigured });
+  const peers = emailCheckDoorPeers({ users, organizations, authz: scopes, notifications });
   const { authz } = ApiDoorService.create(peers).door();
 
   const check = ({
@@ -145,7 +154,7 @@ describe("given an installation with no way to send email", () => {
   describe("when a person whose address is unconfirmed is checked", () => {
     /** @scenario "An installation with no email configured refuses nobody for an unconfirmed address" */
     it("lets the person and an ownerless key pass", async () => {
-      const { check, sam } = await door({ mailConfigured: false });
+      const { check, sam } = await door({ sendsEmail: false });
 
       const answers = [
         await refusalOf(check({ userId: sam, projectId: DOOR_PROJECT.id })),
@@ -157,7 +166,7 @@ describe("given an installation with no way to send email", () => {
 
     /** @scenario "An installation with no email configured refuses nobody for an unconfirmed address" */
     it("does not look the caller up: a person and a project no store holds pass too", async () => {
-      const { check } = await door({ mailConfigured: false });
+      const { check } = await door({ sendsEmail: false });
 
       const answers = [
         await refusalOf(check({ userId: "user_nobody", projectId: "project_gone" })),

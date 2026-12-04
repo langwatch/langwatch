@@ -13,8 +13,10 @@ import type {
   CreateUserInput,
   CreatedUser,
   UserEmailInput,
+  AdoptByFederatedSignInInput,
   EmailConfirmationOutcome,
   MarkEmailConfirmedInput,
+  ProofAdoption,
   MeProject,
   CredentialAccountInput,
   RemoveUserAvatarInput,
@@ -420,11 +422,11 @@ export class UserModule implements UserApi {
     return this.#emailConfirmation.markEmailConfirmed(input);
   }
 
-  adoptByPasswordReset(input: MarkEmailConfirmedInput): Promise<EmailConfirmationOutcome> {
+  adoptByPasswordReset(input: MarkEmailConfirmedInput): Promise<ProofAdoption> {
     return this.#emailConfirmation.adoptByPasswordReset(input);
   }
 
-  adoptByFederatedSignIn(input: MarkEmailConfirmedInput): Promise<EmailConfirmationOutcome> {
+  adoptByFederatedSignIn(input: AdoptByFederatedSignInInput): Promise<ProofAdoption> {
     return this.#emailConfirmation.adoptByFederatedSignIn(input);
   }
 

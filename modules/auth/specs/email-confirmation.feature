@@ -1,4 +1,4 @@
-# Which sign-in paths confirm an address, and how a signed-in person confirms one: ADR-219
+# Which sign-in paths confirm an address, and how a signed-in person confirms one: ADR-220
 # decisions 6 and 7. The door's refusal is packages/api/specs/email-confirmed-door.feature.
 # Scenario ids (EC-nn) are the handles spec/red.log and the build rows use.
 @auth
@@ -14,7 +14,7 @@ Feature: An address is confirmed by a mailbox or a directory, and a signed-in pe
 
   Rule: A path that proves the mailbox or is vouched for by a directory confirms the address
 
-    # EC-01. Ruled (ADR-219 v2): the inviter holds the invitation link too, so opening it proves
+    # EC-01. Ruled (ADR-220 v2): the inviter holds the invitation link too, so opening it proves
     # nothing about the mailbox. An unconfirmed invitee joins and stays unconfirmed.
     @unit
     Scenario: Accepting an invitation leaves an unconfirmed address unconfirmed
@@ -34,14 +34,23 @@ Feature: An address is confirmed by a mailbox or a directory, and a signed-in pe
       Then the account's address is confirmed
 
     # EC-03. Whoever made the account before the proof may have added a passkey or a social
-    # sign-in; adoption drops them, keeping only the password the reset just set (ADR-219, 6).
+    # sign-in; adoption drops them, keeping only the password the reset just set (ADR-220, 6).
     @integration
     Scenario: Completing a mailed password reset confirms the address
-      Given an account whose address is unconfirmed, holding a passkey and a social sign-in
+      Given an account whose address is unconfirmed, holding a passkey, a social sign-in and a live session
       When the person completes a password reset from the link mailed to that address
       Then the passkey and the social sign-in are gone and the new password is kept
       And the account's address is confirmed
-      And every session on the account is ended after they are gone
+      And the session is ended before the address is confirmed
+
+    # EC-22. The password is already replaced when the adoption runs, so a failure cannot be undone:
+    # the reset answers an error, nothing is confirmed, and the person asks for a new link.
+    @integration
+    Scenario: A password reset whose adoption or session ending fails confirms nothing
+      Given an account whose address is unconfirmed, holding a passkey and a live session
+      When the person completes a password reset and ending its sessions or adopting it fails
+      Then the reset answers an error
+      And the account's address is unconfirmed
 
     # EC-04
     @integration
@@ -73,7 +82,7 @@ Feature: An address is confirmed by a mailbox or a directory, and a signed-in pe
       Then the account's address is unconfirmed
 
     # EC-20. Somebody who made an account on the address before the owner proved it keeps no way
-    # in once the organization's directory vouches for the owner (ADR-219 decision 6).
+    # in once the organization's directory vouches for the owner (ADR-220 decision 6).
     @unit
     Scenario: An SSO sign-in that confirms an address removes the password and passkeys set before it
       Given an unconfirmed account on an address of an organization's verified domain, holding a password and a passkey
@@ -88,6 +97,33 @@ Feature: An address is confirmed by a mailbox or a directory, and a signed-in pe
       Given a confirmed account on an address of an organization's verified domain, holding a password and a passkey
       When its owner signs in through the organization's SSO connection
       Then the password, the passkey and the single sign-on link all remain
+
+    # EC-23. Somebody who registered the address and stayed signed in must not ride the owner's
+    # proof into a confirmed account and the organization (sessions roll for 30 days).
+    @unit
+    Scenario: An SSO sign-in that adopts an account ends its sessions before the organization admits it
+      Given an unconfirmed account on an address of an organization's verified domain, holding a password and a live session
+      When the owner of the address signs in through the organization's SSO connection
+      Then the session is ended before the account is admitted to the organization
+      And a newcomer whose account this sign-in created keeps the session it was given
+
+    # EC-24
+    @unit
+    Scenario: An SSO arrival whose adoption fails admits nobody
+      Given an unconfirmed account on an address of an organization's verified domain
+      When the owner signs in through the organization's SSO connection and the adoption fails
+      Then the account is not admitted to the organization
+      And the next arrival adopts it first
+
+    # EC-25. The connection's domain proof vouching for an unconfirmed account used to confirm it in
+    # the sign-in's own commit, before the arrival looked, so nothing set before the proof was removed.
+    @unit
+    Scenario: An SSO link that confirms an unconfirmed account removes every other way in before the link is written
+      Given an unconfirmed account holding a password, a passkey, a social link and a live session
+      And the connection's verified domain vouches for its address
+      When the owner signs in through the connection
+      Then the session ends, the password, the passkey and the social link are gone and the address is confirmed
+      And all of it happens before the single sign-on link and its session are written
 
     # EC-07
     @unit
@@ -112,7 +148,7 @@ Feature: An address is confirmed by a mailbox or a directory, and a signed-in pe
 
   Rule: A signed-in unconfirmed person confirms in place
     # Bound to identity's own-address ceremony (ruled: reuse, no second path); the link is its
-    # 15-minute PKCE ceremony, so ADR-219's one-hour constant awaits the same edit.
+    # 15-minute PKCE ceremony, so ADR-220's one-hour constant awaits the same edit.
 
     # EC-09
     @unit
@@ -168,7 +204,7 @@ Feature: An address is confirmed by a mailbox or a directory, and a signed-in pe
       And the social sign-in still signs them in
 
     # EC-16. Identity takes a person's history on in passes; one who has signed in is past the
-    # pass's hold, so asking for a link takes that one person on first (ADR-219 v3).
+    # pass's hold, so asking for a link takes that one person on first (ADR-220 v3).
     @unit
     Scenario: A signed-in unconfirmed person whose history identity has not taken on yet is mailed a link that works
       Given a person signed in with a password to an account whose address is unconfirmed

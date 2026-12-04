@@ -99,7 +99,7 @@ export const projectTrpcTransport: TrpcRouterDeclaration<ProjectBrowserApi, type
      * which is what `PersonalWorkspaceBoundaryError` refuses.
      */
     .procedure("create")
-    // Onboarding creates the first project through the app, never through this door (ADR-219).
+    // Onboarding creates the first project through the app, never through this door (ADR-220).
     .spends()
     .serviceAuthorized({
       reason: CREATE_RESOLVES_ITS_OWN_TIER,

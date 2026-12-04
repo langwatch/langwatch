@@ -283,7 +283,7 @@ export class EvaluationModule implements EvaluationApiContract {
     projects: ProjectApi,
     /** Whether an organization holds a confirmed member, before an unattended run spends. */
     organizations: OrganizationApi,
-    /** Whether this installation sends email at all: without it nobody can confirm (ADR-219). */
+    /** Whether this installation sends email at all: without it nobody can confirm (ADR-220). */
     notifications: NotificationService,
   };
   static readonly secrets = {

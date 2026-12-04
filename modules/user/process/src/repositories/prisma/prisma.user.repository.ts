@@ -23,6 +23,7 @@ import {
   type AdoptUnconfirmedAccountOutcome,
   type CreateUserInput,
   type EmailConfirmationOutcome,
+  type ProofAdoption,
   type UserAccountInfo,
   type UserFullProfile,
   type UserPasskeyNudgeStatus,
@@ -48,6 +49,7 @@ import type {
   UserDeactivationOutcome,
   UserRepository,
   StoredProfileChange,
+  FederatedProof,
 } from "../user.repository.ts";
 import { PrismaUserLifecycleOutboxStore } from "./prisma.user-lifecycle-outbox.store.ts";
 
@@ -74,7 +76,7 @@ function storedPreferenceMap(value: Prisma.JsonValue): Prisma.JsonObject {
 /** The four models, the transaction runner, and the raw read of the database's clock. */
 export type UserDatabase = Pick<
   PrismaClient,
-  "user" | "account" | "passkey" | "userErasure" | "$transaction" | "$queryRaw"
+  "user" | "account" | "passkey" | "userErasure" | "twoFactor" | "$transaction" | "$queryRaw"
 >;
 
 const userProfileSelect = {
@@ -104,7 +106,13 @@ const userFullProfileSelect = {
 const createdUserSelect = { id: true } satisfies Prisma.UserSelect;
 
 export class PrismaUserRepository
-  extends PrismaRepository.transactionalFor("User", "Account", "Passkey", "UserErasure")
+  extends PrismaRepository.transactionalFor(
+    "User",
+    "Account",
+    "Passkey",
+    "UserErasure",
+    "TwoFactor",
+  )
   implements UserRepository
 {
   static create({ prisma }: { prisma: UserDatabase }): PrismaUserRepository {
@@ -532,7 +540,7 @@ export class PrismaUserRepository
     });
   }
 
-  /** Compare-and-set on the address, as identity's projection confirms one (ADR-219 decision 7). */
+  /** Compare-and-set on the address, as identity's projection confirms one (ADR-220 decision 7). */
   async markEmailConfirmed({
     id,
     email,
@@ -552,50 +560,54 @@ export class PrismaUserRepository
   }
 
   /** Serializable, as adoption is: a method added while this runs is seen here or retried. */
-  async adoptByPasswordReset(input: {
-    id: string;
-    email: string;
-  }): Promise<EmailConfirmationOutcome> {
-    return this.#adoptByProof({ ...input, dropped: { not: CREDENTIAL_PROVIDER } });
+  async adoptByPasswordReset(input: { id: string; email: string }): Promise<ProofAdoption> {
+    return this.#adoptByProof({ ...input, kept: { provider: CREDENTIAL_PROVIDER } });
   }
 
-  async adoptByFederatedSignIn(input: {
-    id: string;
-    email: string;
-  }): Promise<EmailConfirmationOutcome> {
-    return this.#adoptByProof({ ...input, dropped: { equals: CREDENTIAL_PROVIDER } });
-  }
-
-  /** Drops the accounts whose provider `dropped` matches and every passkey, then confirms. */
-  async #adoptByProof({
+  async adoptByFederatedSignIn({
     id,
     email,
-    dropped,
+    vouchedBy,
   }: {
     id: string;
     email: string;
-    dropped: { not: string } | { equals: string };
-  }): Promise<EmailConfirmationOutcome> {
-    return this.serializableTransaction<EmailConfirmationOutcome>(async (transaction) => {
+    vouchedBy: FederatedProof;
+  }): Promise<ProofAdoption> {
+    return this.#adoptByProof({ id, email, kept: vouchedBy });
+  }
+
+  /** Drops every account but `kept`, every passkey and two-step enrolment, then confirms. */
+  async #adoptByProof({
+    id,
+    email,
+    kept,
+  }: {
+    id: string;
+    email: string;
+    kept: { provider: string; providerAccountId?: string };
+  }): Promise<ProofAdoption> {
+    return this.serializableTransaction<ProofAdoption>(async (transaction) => {
       const row = await transaction.user.findFirst({
         where: { id, email: { equals: email, mode: "insensitive" } },
         select: { emailVerified: true },
       });
-      if (!row) return "not_held";
-      if (row.emailVerified) return "already_confirmed";
+      if (!row) return { outcome: "not_held", droppedWaysIn: 0 };
+      if (row.emailVerified) return { outcome: "already_confirmed", droppedWaysIn: 0 };
 
-      await transaction.account.deleteMany({ where: { userId: id, provider: dropped } });
-      await transaction.passkey.deleteMany({ where: { userId: id } });
+      const accounts = await transaction.account.deleteMany({ where: { userId: id, NOT: kept } });
+      const passkeys = await transaction.passkey.deleteMany({ where: { userId: id } });
+      await transaction.twoFactor.deleteMany({ where: { userId: id } });
       await transaction.user.update({
         where: { id },
         data: {
           emailVerified: true,
           signupConfirmationPending: false,
           passkeySignupClaimHash: null,
+          twoFactorEnabled: false,
         },
       });
 
-      return "confirmed";
+      return { outcome: "confirmed", droppedWaysIn: accounts.count + passkeys.count };
     });
   }
 

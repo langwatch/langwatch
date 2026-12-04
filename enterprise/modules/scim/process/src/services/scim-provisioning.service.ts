@@ -229,7 +229,7 @@ export class ScimProvisioningService {
 
   /**
    * A concurrent push that loses the mint answers as the sequential duplicate does. On a verified
-   * domain the directory is the proof, so the account is born confirmed (ADR-219 decision 6).
+   * domain the directory is the proof, so the account is born confirmed (ADR-220 decision 6).
    */
   private async mintUser({
     organizationId,

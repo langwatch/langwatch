@@ -206,7 +206,7 @@ export interface Authorize {
     scope: AuthzDeclaredScopeId;
   }): Promise<void>;
   /**
-   * Refuses an unconfirmed address behind a gated declaration (ADR-219): the person, or for an
+   * Refuses an unconfirmed address behind a gated declaration (ADR-220): the person, or for an
    * ownerless key (no `userId`) the organization holding `projectId`, else `organizationId`.
    */
   assertEmailConfirmed(input: {
@@ -715,7 +715,7 @@ export async function assertSecondFactor({
 }
 
 /**
- * ADR-219: asked by both runtimes for a declaration that spends, mints a credential or sends to a
+ * ADR-220: asked by both runtimes for a declaration that spends, mints a credential or sends to a
  * caller's URL. A system or internal actor is no person and passes; a key with no owner (or an
  * `api_key` actor) is judged by the organization holding `projectId`, else by `organizationId`.
  */

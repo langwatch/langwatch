@@ -123,6 +123,7 @@
         "@langwatch/data-privacy-contract",
         "@langwatch/enterprise-billing-contract",
         "@langwatch/enterprise-licensing-contract",
+        "@langwatch/notification-process",
         "@langwatch/organization-process",
         "@langwatch/project-process",
         "@langwatch/role-contract",

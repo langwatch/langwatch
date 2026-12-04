@@ -98,6 +98,7 @@
     "sync": {
       "ignoredDependencies": [
         "@langwatch/automation-contract",
+        "@langwatch/notification-process",
         "@langwatch/organization-process",
         "@langwatch/secrets",
         "@langwatch/test-harness",

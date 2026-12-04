@@ -323,7 +323,7 @@ Feature: Canonical user lifecycle
     When an address proof asks to adopt it
     Then the answer names why, and nothing about the account changes
 
-  # A completed password reset proves the mailbox too (ADR-219 decision 6). It set the password
+  # A completed password reset proves the mailbox too (ADR-220 decision 6). It set the password
   # just now, so that stays; being signed into does not refuse it, as a stranger may have been.
   @integration
   Scenario: A completed password reset adopts an unconfirmed account, keeping only the password it set
@@ -339,15 +339,24 @@ Feature: Canonical user lifecycle
     When a completed password reset asks to adopt it
     Then the answer names why, and nothing about the account changes
 
-  # A single sign-on on a domain its organization verified proves the address too (ADR-219
-  # decision 6). Its federated link stays; a password or passkey set before the proof goes.
+  # A single sign-on on a domain its organization verified proves the address too (ADR-220
+  # decision 6). Only the link that vouched stays, matched by provider and account id: a social
+  # link or another subject set before the proof may come from a provider that never checked it.
   @integration
-  Scenario: A single sign-on adopts an unconfirmed account, keeping only its federated links
+  Scenario: A single sign-on adopts an unconfirmed account, keeping only the link that vouched
     Given an account awaiting confirmation that has been signed into
-    And it holds a password, a federated sign-in and a passkey
-    When a single sign-on on a domain its organization verified adopts it
-    Then in one transaction the address is confirmed and the password and the passkey are gone
-    And the federated sign-in and its organization membership are kept
+    And it holds a password, a social link, two subjects on one connection and a passkey
+    When a single sign-on through one of those subjects adopts it
+    Then in one transaction the address is confirmed and every other way in is gone
+    And the vouching link, unchanged, and its organization membership are kept
+
+  # Two-step enrolment is open to an unconfirmed account; one left behind would lock the owner of
+  # the address out of the account their proof just adopted.
+  @integration
+  Scenario: Adopting an account by a proof removes the two-step verification enrolled before it
+    Given an account awaiting confirmation with an authenticator app enrolled for two-step verification
+    When a completed password reset or a single sign-on adopts it
+    Then in the same transaction the authenticator app is gone and two-step verification is off
 
   @integration
   Scenario: A single sign-on leaves a confirmed account's sign-in methods alone

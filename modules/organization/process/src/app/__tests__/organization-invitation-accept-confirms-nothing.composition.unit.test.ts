@@ -1,6 +1,6 @@
 /**
  * Accepting an invitation is not a proof of the mailbox: the inviter holds the link too
- * (ADR-219 v2), so the invitee joins and their address stays as it was. Through
+ * (ADR-220 v2), so the invitee joins and their address stays as it was. Through
  * `OrganizationModule.create` over the memory registry.
  * @see modules/auth/specs/email-confirmation.feature
  */

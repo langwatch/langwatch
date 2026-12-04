@@ -1,7 +1,7 @@
 /**
  * @vitest-environment node
- * Adopting an unfinished account against a real Postgres, by an address proof or a completed
- * password reset: one transaction, memberships kept.
+ * Adopting an unfinished account against a real Postgres, by an address proof, a completed
+ * password reset or a single sign-on: one transaction, memberships kept.
  * @see modules/user/specs/user.feature
  */
 import { randomUUID } from "node:crypto";
@@ -19,12 +19,17 @@ import { PrismaUserRepository } from "../prisma.user.repository.ts";
 
 const databaseUrl = process.env.LANGWATCH_TEST_DATABASE_URL ?? process.env.DATABASE_URL;
 const RUN = `adopt-${randomUUID()}`;
+const CONNECTION = `local_ssoc_${RUN}`;
+const PRE_PROOF_HASH = "pre-proof-hash";
 
 describe.skipIf(!databaseUrl)("given accounts on addresses nobody has proven yet", () => {
   let connection: PrismaConnection;
   let organizationId: string;
 
-  /** An account holding a password, a second linked method and a passkey. */
+  /**
+   * An account holding a password, a social link, two subjects on one connection (the owner's,
+   * which vouches, and another), a passkey and an authenticator app.
+   */
   async function seedAccount({
     label,
     emailVerified,
@@ -42,17 +47,21 @@ describe.skipIf(!databaseUrl)("given accounts on addresses nobody has proven yet
         signupConfirmationPending: !emailVerified,
         passkeySignupClaimHash: emailVerified ? null : "claim-hash",
         lastLoginAt: signedIn ? new Date() : null,
+        twoFactorEnabled: true,
       },
     });
     await client.account.createMany({
       data: [
-        { userId: id, provider: "credential", providerAccountId: id, password: "pre-proof-hash" },
+        { userId: id, provider: "credential", providerAccountId: id, password: PRE_PROOF_HASH },
         { userId: id, provider: "github", providerAccountId: `${RUN}-${label}` },
+        { userId: id, provider: CONNECTION, providerAccountId: `${label}-owner` },
+        { userId: id, provider: CONNECTION, providerAccountId: `${label}-stranger` },
       ],
     });
     await client.passkey.create({
       data: { userId: id, publicKey: "key", credentialID: `${RUN}-${label}`, deviceType: "x" },
     });
+    await client.twoFactor.create({ data: { userId: id, secret: "totp", backupCodes: "codes" } });
     await client.organizationUser.create({ data: { userId: id, organizationId, role: "MEMBER" } });
 
     return id;
@@ -60,21 +69,30 @@ describe.skipIf(!databaseUrl)("given accounts on addresses nobody has proven yet
 
   async function standing(userId: string) {
     const client = connection.client;
-    const [user, accounts, passkeys, memberships] = await Promise.all([
+    const [user, accounts, passkeys, authenticatorApps, memberships] = await Promise.all([
       client.user.findUniqueOrThrow({
         where: { id: userId },
         select: {
           emailVerified: true,
           signupConfirmationPending: true,
           passkeySignupClaimHash: true,
+          twoFactorEnabled: true,
         },
       }),
-      client.account.count({ where: { userId } }),
+      client.account.findMany({
+        where: { userId },
+        select: { provider: true, providerAccountId: true, password: true },
+      }),
       client.passkey.count({ where: { userId } }),
+      client.twoFactor.count({ where: { userId } }),
       client.organizationUser.count({ where: { userId, organizationId } }),
     ]);
+    const links = accounts
+      .map((account) => `${account.provider}:${account.providerAccountId}`)
+      .toSorted();
+    const password = accounts.find((account) => account.provider === "credential")?.password;
 
-    return { ...user, accounts, passkeys, memberships };
+    return { ...user, links, password: password ?? null, passkeys, authenticatorApps, memberships };
   }
 
   beforeAll(async () => {
@@ -112,8 +130,11 @@ describe.skipIf(!databaseUrl)("given accounts on addresses nobody has proven yet
         emailVerified: true,
         signupConfirmationPending: false,
         passkeySignupClaimHash: null,
-        accounts: 0,
+        twoFactorEnabled: true,
+        links: [],
+        password: null,
         passkeys: 0,
+        authenticatorApps: 1,
         memberships: 1,
       });
     });
@@ -141,23 +162,26 @@ describe.skipIf(!databaseUrl)("given accounts on addresses nobody has proven yet
 
   describe("when a completed password reset adopts one awaiting confirmation that was signed into", () => {
     /** @scenario "A completed password reset adopts an unconfirmed account, keeping only the password it set" */
-    it("confirms it, drops the linked method and the passkey, and keeps the password and membership", async () => {
+    /** @scenario "Adopting an account by a proof removes the two-step verification enrolled before it" */
+    it("confirms it, drops every link, the passkey and the authenticator app, and keeps the password unchanged", async () => {
       const users = PrismaUserRepository.create({ prisma: connection.client });
       const userId = await seedAccount({ label: "reset", emailVerified: false, signedIn: true });
 
       await expect(
         users.adoptByPasswordReset({ id: userId, email: `RESET@${RUN}.test` }),
-      ).resolves.toBe("confirmed");
+      ).resolves.toEqual({ outcome: "confirmed", droppedWaysIn: 4 });
 
       await expect(standing(userId)).resolves.toEqual({
         emailVerified: true,
         signupConfirmationPending: false,
         passkeySignupClaimHash: null,
-        accounts: 1,
+        twoFactorEnabled: false,
+        links: [`credential:${userId}`],
+        password: PRE_PROOF_HASH,
         passkeys: 0,
+        authenticatorApps: 0,
         memberships: 1,
       });
-      await expect(users.hasPassword(userId)).resolves.toBe(true);
     });
   });
 
@@ -179,10 +203,10 @@ describe.skipIf(!databaseUrl)("given accounts on addresses nobody has proven yet
 
       await expect(
         users.adoptByPasswordReset({ id: confirmed, email: `reset-confirmed@${RUN}.test` }),
-      ).resolves.toBe("already_confirmed");
+      ).resolves.toEqual({ outcome: "already_confirmed", droppedWaysIn: 0 });
       await expect(
         users.adoptByPasswordReset({ id: moved, email: `elsewhere@${RUN}.test` }),
-      ).resolves.toBe("not_held");
+      ).resolves.toEqual({ outcome: "not_held", droppedWaysIn: 0 });
 
       await expect(standing(confirmed)).resolves.toEqual(before.confirmed);
       await expect(standing(moved)).resolves.toEqual(before.moved);
@@ -190,24 +214,31 @@ describe.skipIf(!databaseUrl)("given accounts on addresses nobody has proven yet
   });
 
   describe("when a single sign-on adopts one awaiting confirmation that was signed into", () => {
-    /** @scenario "A single sign-on adopts an unconfirmed account, keeping only its federated links" */
-    it("confirms it, drops the password and the passkey, and keeps the link and membership", async () => {
+    /** @scenario "A single sign-on adopts an unconfirmed account, keeping only the link that vouched" */
+    /** @scenario "Adopting an account by a proof removes the two-step verification enrolled before it" */
+    it("confirms it and keeps only the vouching link unchanged, dropping every other way in", async () => {
       const users = PrismaUserRepository.create({ prisma: connection.client });
       const userId = await seedAccount({ label: "sso", emailVerified: false, signedIn: true });
 
       await expect(
-        users.adoptByFederatedSignIn({ id: userId, email: `SSO@${RUN}.test` }),
-      ).resolves.toBe("confirmed");
+        users.adoptByFederatedSignIn({
+          id: userId,
+          email: `SSO@${RUN}.test`,
+          vouchedBy: { provider: CONNECTION, providerAccountId: "sso-owner" },
+        }),
+      ).resolves.toEqual({ outcome: "confirmed", droppedWaysIn: 4 });
 
       await expect(standing(userId)).resolves.toEqual({
         emailVerified: true,
         signupConfirmationPending: false,
         passkeySignupClaimHash: null,
-        accounts: 1,
+        twoFactorEnabled: false,
+        links: [`${CONNECTION}:sso-owner`],
+        password: null,
         passkeys: 0,
+        authenticatorApps: 0,
         memberships: 1,
       });
-      await expect(users.hasPassword(userId)).resolves.toBe(false);
     });
   });
 
@@ -223,12 +254,17 @@ describe.skipIf(!databaseUrl)("given accounts on addresses nobody has proven yet
       const moved = await seedAccount({ label: "sso-moved", emailVerified: false, signedIn: true });
       const before = { confirmed: await standing(confirmed), moved: await standing(moved) };
 
+      const vouchedBy = { provider: CONNECTION, providerAccountId: "sso-confirmed-owner" };
       await expect(
-        users.adoptByFederatedSignIn({ id: confirmed, email: `sso-confirmed@${RUN}.test` }),
-      ).resolves.toBe("already_confirmed");
+        users.adoptByFederatedSignIn({
+          id: confirmed,
+          email: `sso-confirmed@${RUN}.test`,
+          vouchedBy,
+        }),
+      ).resolves.toEqual({ outcome: "already_confirmed", droppedWaysIn: 0 });
       await expect(
-        users.adoptByFederatedSignIn({ id: moved, email: `elsewhere@${RUN}.test` }),
-      ).resolves.toBe("not_held");
+        users.adoptByFederatedSignIn({ id: moved, email: `elsewhere@${RUN}.test`, vouchedBy }),
+      ).resolves.toEqual({ outcome: "not_held", droppedWaysIn: 0 });
 
       await expect(standing(confirmed)).resolves.toEqual(before.confirmed);
       await expect(standing(moved)).resolves.toEqual(before.moved);

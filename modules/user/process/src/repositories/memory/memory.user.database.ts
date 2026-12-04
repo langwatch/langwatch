@@ -51,10 +51,17 @@ type MemoryUserPasskeyRow = {
   userId: string;
 };
 
+/** An authenticator app enrolled for two-step verification, as the `TwoFactor` table holds it. */
+type MemoryUserTwoFactorRow = {
+  id: string;
+  userId: string;
+};
+
 export class MemoryUserDatabase {
   #users = new Map<string, MemoryUserRow>();
   #accounts = new Map<string, MemoryUserAccountRow>();
   #passkeys = new Map<string, MemoryUserPasskeyRow>();
+  #twoFactors = new Map<string, MemoryUserTwoFactorRow>();
   #erasedAccountsCreatedAt: Instant[] = [];
 
   private constructor(private readonly processStore: InMemoryProcessStore) {}
@@ -101,6 +108,7 @@ export class MemoryUserDatabase {
     this.#users.delete(id);
     for (const account of this.accountsOf(id)) this.#accounts.delete(account.id);
     this.deletePasskeysOf(id);
+    this.deleteTwoFactorsOf(id);
   }
 
   /** An erased account's creation time, all the erasure keeps of it, as `UserErasure` does. */
@@ -143,6 +151,20 @@ export class MemoryUserDatabase {
   deletePasskeysOf(userId: string): void {
     for (const [passkeyId, passkey] of this.#passkeys) {
       if (passkey.userId === userId) this.#passkeys.delete(passkeyId);
+    }
+  }
+
+  twoFactorCount(userId: string): number {
+    return [...this.#twoFactors.values()].filter((row) => row.userId === userId).length;
+  }
+
+  writeTwoFactor(row: MemoryUserTwoFactorRow): void {
+    this.#twoFactors.set(row.id, row);
+  }
+
+  deleteTwoFactorsOf(userId: string): void {
+    for (const [twoFactorId, twoFactor] of this.#twoFactors) {
+      if (twoFactor.userId === userId) this.#twoFactors.delete(twoFactorId);
     }
   }
 }

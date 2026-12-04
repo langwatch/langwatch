@@ -2,7 +2,7 @@
 import { defineTrpcRouter, type TrpcRouterDeclaration } from "@langwatch/api/trpc";
 import { GatewayApi, gatewayA2aTargetTrpc } from "@langwatch/gateway-contract";
 
-/** An edit that names a new Agent Card or upstream address the gateway will dial (ADR-219). */
+/** An edit that names a new Agent Card or upstream address the gateway will dial (ADR-220). */
 const namesA2aAddress = (input: Readonly<Record<string, unknown>>): boolean =>
   input.cardUrl !== undefined || input.upstreamUrl !== undefined;
 

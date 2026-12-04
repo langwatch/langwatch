@@ -1,4 +1,4 @@
-# ADR-219: An unconfirmed email is refused every costly or outbound door
+# ADR-220: An unconfirmed email is refused every costly or outbound door
 
 **Date:** 2026-12-02
 
@@ -37,16 +37,23 @@
    it names no project: refused unless that organization holds at least one confirmed member. A
    caller known by no person, project or organization is refused.
 5. **Creating a second organization or project is gated; onboarding's first organization and
-   project are not.** The first project's key stays unable to spend (decision 4).
-6. **Confirmed by construction:** a password reset completed, an SSO sign-in on an organization's
-   verified domain, SCIM creation, a social provider's verified flag, passkey sign-up, and the
-   sign-up link mailed to an invited new account. The mailbox or the directory is the proof.
-   Accepting an invitation confirms nothing: the inviter holds the invite link too. A reset of an
-   unconfirmed account adopts it (`UserApi.adoptByPasswordReset`): every passkey and sign-in
-   method but the password it just set goes, in the transaction that confirms, then its sessions
-   end. An SSO sign-in on a verified domain adopts the same way (`adoptByFederatedSignIn`): the
-   password and passkeys go, federated links stay. Whoever made the account before the proof
-   keeps no sign-in method. A confirmed account keeps all.
+   project are not.** The first project's key spends only once its organization holds a confirmed
+   member (decision 4), or on an installation with no email configured (decision 8).
+6. **Confirmed by construction:** a password reset completed, an SSO sign-in on a domain the
+   organization proved, SCIM creation of a person on a domain the organization proved (a SCIM
+   creation off those domains stays unconfirmed), a social provider's verified flag, passkey
+   sign-up, and the sign-up link mailed to an invited new account. The mailbox or the directory
+   is the proof. Accepting an invitation confirms nothing: the inviter holds the invite link too.
+   A proof that confirms an unconfirmed account adopts it, in the transaction that confirms: a
+   reset (`UserApi.adoptByPasswordReset`) keeps only the password it set; an SSO sign-in
+   (`adoptByFederatedSignIn`) keeps only the link that vouched, matched by provider and account
+   id. Every other password, passkey and provider link goes, and so does any two-step enrolment.
+   Sessions end before the account is confirmed (a reset; an SSO link the domain proof vouches
+   for, before the link is written) or, at an SSO arrival whose adoption dropped a way in, before
+   the organization admits it; a newcomer keeps the session its sign-in minted. A failed adoption
+   fails the reset (the person asks again) or admits nobody (the next arrival adopts first).
+   Whoever made the account before the proof keeps no password, passkey or provider link. A
+   confirmed account keeps all.
 7. **A way out for someone already signed in:** a mailed link that confirms in place. It does
    not use `adoptUnconfirmed`, which refuses a signed-in account and deletes sign-in methods.
    A signed-in person identity has not taken on yet is taken on by the request (that one
@@ -67,14 +74,14 @@
 
 ## Invariants
 
-| Invariant                              | Meaning                                                       | Test anchor                         |
-| -------------------------------------- | ------------------------------------------------------------- | ----------------------------------- |
-| Gate is in the door only               | no route calls the check itself                               | door unit test per declaration kind |
-| Confirmed passes, unconfirmed refused  | same route, two callers                                       | door + REST + tRPC integration      |
-| Ownerless key follows its organization | an unconfirmed-only organization is refused by its legacy key | integration with the legacy key     |
-| A mark's unread input gates            | a `sendsToUrl` route whose input the door never read is gated | REST integration                    |
-| System work is never refused           | unattended runs keep running                                  | door unit test                      |
-| Confirming unlocks at once             | no restart, no cache                                          | integration: confirm then retry     |
+| Invariant                              | Meaning                                                                                                                                                                 | Test anchor                         |
+| -------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------- |
+| Gate is in the door only               | no route calls the check itself                                                                                                                                         | door unit test per declaration kind |
+| Confirmed passes, unconfirmed refused  | same route, two callers                                                                                                                                                 | door + REST + tRPC integration      |
+| Ownerless key follows its organization | an unconfirmed-only organization is refused by its legacy key                                                                                                           | integration with the legacy key     |
+| A mark's unread input gates            | a `sendsToUrl` route whose input the door never read is gated                                                                                                           | REST integration                    |
+| System actors pass the door            | `system` and `internal` callers are never refused by the door; the worker still skips work it gates (monitors, evaluators) for an organization with no confirmed member | door unit test; worker skip tests   |
+| Confirming unlocks at once             | no restart, no cache                                                                                                                                                    | integration: confirm then retry     |
 
 ## Assumptions
 
@@ -105,12 +112,24 @@ None. `User.emailVerified` already exists.
 
 ## Consequences
 
-- Positive: a throwaway account reaches nothing that costs or goes outside; one rule, in one place.
+- Positive: one rule, in one place: a throwaway account is refused every door marked `spends`,
+  `sendsToUrl` or `mintsCredential`, and creating a second organization or project.
+- Limits: not covered here are the hosted MCP door, the trigger test-fire route, `warmupLambda`,
+  the codex sign-in and the worker paths that do not skip (only monitors and evaluators do);
+  installations with no email configured are exempt (decision 8); and pre-proof sign-in methods
+  are dropped only on the proof paths of decision 6, while confirming in place (decision 7) keeps
+  every method a signed-in stranger set.
 - Negative: legacy unconfirmed people see a refusal until they confirm; a confirmed mailbox the
   attacker controls still unlocks (confirmation proves a mailbox, not a person).
-- Negative: a legitimate unconfirmed person who confirms through a reset loses their passkeys and
-  federated links, and one who confirms through SSO loses their password and passkeys; each adds
-  them again. An SSO adoption does not end sessions already open (a reset does).
+- Negative: a legitimate unconfirmed person who confirms through a reset loses their passkeys,
+  provider links and two-step enrolment, and one who confirms through SSO loses their password,
+  passkeys, other links and two-step enrolment; their sessions end; each adds them again. An SSO
+  arrival that drops a way in ends every session, the one its own sign-in minted included, so
+  that person signs in once more.
+- Negative: the reset's password is written before the adoption runs, so a failed adoption leaves
+  the new password set and the account unconfirmed, other ways in included, until a retry
+  succeeds. At an SSO arrival, a session ending that fails after the adoption committed admits
+  nobody, but the next arrival finds the account confirmed and ends nothing.
 - Neutral: read-only product use stays open to an unconfirmed account.
 - Staff access and impersonation (ADR-202), read from `packages/api` runtimes: on tRPC the new
   `spends`/`sendsToUrl` marks reach only the email check (no staff key uses tRPC; impersonation
@@ -128,6 +147,11 @@ None. `User.emailVerified` already exists.
 
 ## Revisions
 
+- v7 (2026-12-04): renumbered from 219 to 220 (langwatch/langwatch#10279 holds 219). Decision 5
+  states when the first project's key spends; decision 6 limits SCIM to proved domains, keeps
+  only the vouching link (SSO) or the new password (reset), drops two-step enrolments, ends
+  sessions before confirming or admitting, and fails closed on a failed adoption. The system
+  invariant and the consequences state the limits. Captain: Sergio Esteban.
 - v6 (2026-12-04): decision 6: an SSO sign-in that confirms an unconfirmed account drops the
   password and passkeys set before it, keeping its federated links. Captain: Sergio Esteban.
 - v5 (2026-12-04): decision 6: a completed reset of an unconfirmed account drops the passkeys

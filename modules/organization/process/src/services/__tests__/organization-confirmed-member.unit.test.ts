@@ -1,6 +1,6 @@
 /**
  * An ownerless project key is judged by its organization: it passes the door's email check only
- * while an active member has confirmed their address (ADR-219 decision 4).
+ * while an active member has confirmed their address (ADR-220 decision 4).
  * @see packages/api/specs/email-confirmed-door.feature
  */
 import { OrganizationUserRole } from "@langwatch/organization-contract";

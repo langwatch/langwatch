@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: LicenseRef-LangWatch-Enterprise
 /**
  * A person the directory mints on a domain its organization verified is born confirmed: the
- * directory is the proof (ADR-219 decision 6). Off that domain, or an account it only links, it
+ * directory is the proof (ADR-220 decision 6). Off that domain, or an account it only links, it
  * changes nothing about the address. The accounts are the real user module's, over memory.
  * @see modules/auth/specs/email-confirmation.feature
  */

@@ -7,6 +7,7 @@
 import { randomUUID } from "node:crypto";
 
 import { createApiFixture } from "@langwatch/test-harness/api-fixture";
+import { usersOverMemory } from "@langwatch/user-process/testing";
 import { hash } from "bcrypt";
 import { memoryAdapter } from "better-auth/adapters/memory";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -85,6 +86,8 @@ function transportOver({ db }: { db: MemoryDb }) {
           revoked.push(userId);
         },
       } as never,
+      // The user module holds no such account, so a completed reset adopts nothing.
+      users: usersOverMemory().users,
     },
   );
 

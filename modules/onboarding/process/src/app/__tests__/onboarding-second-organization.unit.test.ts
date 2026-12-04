@@ -1,9 +1,8 @@
 /**
  * @vitest-environment node
  * @see packages/api/specs/email-confirmed-door.feature
- * ADR-219 decision 5: onboarding founds a person's first organization whatever their address;
- * another waits for a confirmed one, unless the installation sends no email at all. The
- * organizations and the person are the real organization and user modules, over memory.
+ * ADR-220 decision 5: onboarding founds a first organization whatever the address; another waits
+ * for a confirmed one unless no email is sent. Organization, user and notification are real.
  */
 import type { AuthzApi } from "@langwatch/authz-contract";
 import type { DashboardApi } from "@langwatch/dashboard-contract";
@@ -11,7 +10,7 @@ import type { DatasetApi } from "@langwatch/dataset-contract";
 import type { GatewayApi } from "@langwatch/gateway-contract";
 import type { ModelProviderApi } from "@langwatch/model-provider-contract";
 import type { MonitorApi } from "@langwatch/monitor-contract";
-import type { NotificationService } from "@langwatch/notification-contract";
+import { notificationsOverMemory } from "@langwatch/notification-process/testing";
 import { organizationsOverMemory } from "@langwatch/organization-process/testing";
 import { ResourceScope } from "@langwatch/process";
 import type { ProjectApi } from "@langwatch/project-contract";
@@ -32,16 +31,17 @@ const INPUT = {
   framework: "other",
 };
 
-/** Onboarding over user's and organization's modules; `mailProvider` absent sends no email. */
+/** Onboarding over user's, organization's and notification's modules, with SMTP or none. */
 async function onboarding({
   addressConfirmed,
-  mailProvider,
+  sendsEmail,
 }: {
   addressConfirmed: boolean;
-  mailProvider?: string;
+  sendsEmail: boolean;
 }) {
   const { users } = usersOverMemory();
   const { organizations } = await organizationsOverMemory();
+  const { notifications } = await notificationsOverMemory({ sendsEmail });
   const person = await users.create({ name: "Ana", email: "ana@acme.test", addressConfirmed });
   const caller = { id: person.id, name: "Ana", email: "ana@acme.test" };
 
@@ -50,14 +50,7 @@ async function onboarding({
       permissions: createApiFixture<AuthzApi>({}),
       organizations,
       users,
-      notifications: createApiFixture<NotificationService>({
-        getMailDelivery: async () => ({
-          provider: mailProvider,
-          smtpConfigured: false,
-          smtpSendsCredentials: false,
-          misconfigured: false,
-        }),
-      }),
+      notifications,
       gateway: createApiFixture<GatewayApi>({}),
       projects: createApiFixture<ProjectApi>({}),
       workflows: createApiFixture<WorkflowApi>({}),
@@ -84,7 +77,7 @@ describe("onboarding founds an organization", () => {
     it("founds the first organization and refuses the second with email_confirmation_required", async () => {
       const { found, memberships } = await onboarding({
         addressConfirmed: false,
-        mailProvider: "smtp",
+        sendsEmail: true,
       });
 
       await expect(found()).resolves.toMatchObject({ success: true });
@@ -100,7 +93,7 @@ describe("onboarding founds an organization", () => {
     it("founds a second organization", async () => {
       const { found, memberships } = await onboarding({
         addressConfirmed: true,
-        mailProvider: "smtp",
+        sendsEmail: true,
       });
 
       await found();
@@ -112,7 +105,10 @@ describe("onboarding founds an organization", () => {
 
   describe("given an installation that sends no email", () => {
     it("founds a second organization for a person whose address is unconfirmed", async () => {
-      const { found, memberships } = await onboarding({ addressConfirmed: false });
+      const { found, memberships } = await onboarding({
+        addressConfirmed: false,
+        sendsEmail: false,
+      });
 
       await found();
       await found();

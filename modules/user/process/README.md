@@ -14,7 +14,7 @@ Installed by api, worker, tasks, from each app's generated module list (`pnpm ge
 
 Portable User use cases exposed to process peers and transports.
 
-Peers call these through the token, declared at `../contract/src/user.api.ts:61`; nothing else in this package is public.
+Peers call these through the token, declared at `../contract/src/user.api.ts:63`; nothing else in this package is public.
 
 #### `findById`
 
@@ -180,7 +180,7 @@ adoptUnconfirmedAccount(input: UserEmailInput): Promise<AdoptUnconfirmedAccountO
 
 #### `markEmailConfirmed`
 
-Confirms the account's address in place, only while it still holds `email`, keeping every sign-in method. Called by the owner of a flow that proved it (ADR-219 decisions 6 and 7).
+Confirms the account's address in place, only while it still holds `email`, keeping every sign-in method. Called by the owner of a flow that proved it (ADR-220 decisions 6 and 7).
 
 ```typescript
 markEmailConfirmed(input: MarkEmailConfirmedInput): Promise<EmailConfirmationOutcome>;
@@ -188,18 +188,18 @@ markEmailConfirmed(input: MarkEmailConfirmedInput): Promise<EmailConfirmationOut
 
 #### `adoptByPasswordReset`
 
-A completed password reset proves the address: an unconfirmed account drops every sign-in method and passkey but the password the reset set, then is confirmed, in one transaction. A confirmed account keeps them all (ADR-219 decision 6).
+A completed password reset proves the address: an unconfirmed account drops every link, passkey and two-step enrolment but the password the reset set, then is confirmed, in one transaction. A confirmed account keeps them all (ADR-220 decision 6).
 
 ```typescript
-adoptByPasswordReset(input: MarkEmailConfirmedInput): Promise<EmailConfirmationOutcome>;
+adoptByPasswordReset(input: MarkEmailConfirmedInput): Promise<ProofAdoption>;
 ```
 
 #### `adoptByFederatedSignIn`
 
-A single sign-on that vouches for the address proves it: an unconfirmed account drops its password and passkeys, keeping its federated links, then is confirmed, in one transaction. A confirmed account keeps them all (ADR-219 decision 6).
+A single sign-on that vouches for the address proves it: an unconfirmed account drops every way in and two-step enrolment but `vouchedBy`, then is confirmed, in one transaction. A confirmed account keeps them all (ADR-220 decision 6).
 
 ```typescript
-adoptByFederatedSignIn(input: MarkEmailConfirmedInput): Promise<EmailConfirmationOutcome>;
+adoptByFederatedSignIn(input: AdoptByFederatedSignInInput): Promise<ProofAdoption>;
 ```
 
 #### `registerCredentialAccount`
@@ -539,7 +539,7 @@ Contract `../contract/src/user.trpc.ts:40`, router `src/transport/user.trpc.ts:3
 ```typescript
 // user.getAvatarUrl
 type Input = z.infer<typeof userAvatarRestParamsSchema>; // ../contract/src/user-rest.schemas.ts:32
-// Output: userAvatarUrlSchema, ../contract/src/user.ts:429
+// Output: userAvatarUrlSchema, ../contract/src/user.ts:458
 interface Output {
   url: string;
 }
@@ -547,7 +547,7 @@ interface Output {
 // user.getTraceExplorerTourPreference
 // Input: userApiEmptyInputSchema, ../contract/src/user.schemas.ts:18
 type Input = Record<string, unknown>;
-// Output: userTourPreferenceSchema, ../contract/src/user.ts:302
+// Output: userTourPreferenceSchema, ../contract/src/user.ts:331
 interface Output {
   dismissed: boolean;
   dismissedAt: unknown | null;
@@ -555,14 +555,14 @@ interface Output {
 
 // user.dismissTraceExplorerTour
 type Input = z.infer<typeof userApiEmptyInputSchema>; // ../contract/src/user.schemas.ts:18
-type Output = z.infer<typeof userTourPreferenceSchema>; // ../contract/src/user.ts:302
+type Output = z.infer<typeof userTourPreferenceSchema>; // ../contract/src/user.ts:331
 
 // user.getNotificationPreference
 // Input: userApiNotificationTopicInputSchema, ../contract/src/user.schemas.ts:28
 interface Input {
   topic: "langy" | "staff-access";
 }
-// Output: userNotificationPreferenceSchema, ../contract/src/user.ts:327
+// Output: userNotificationPreferenceSchema, ../contract/src/user.ts:356
 interface Output {
   topic: "langy" | "staff-access";
   choice: "enabled" | "declined" | null;
@@ -574,7 +574,7 @@ interface Input {
   topic: "langy" | "staff-access";
   choice: "enabled" | "declined";
 }
-// Output: userNotificationPreferenceSavedSchema, ../contract/src/user.ts:345
+// Output: userNotificationPreferenceSavedSchema, ../contract/src/user.ts:374
 interface Output {
   topic: "langy" | "staff-access";
   choice: "enabled" | "declined";
@@ -593,14 +593,14 @@ type Input = z.infer<typeof userApiEmptyInputSchema>; // ../contract/src/user.sc
 
 // user.getSsoStatus
 type Input = z.infer<typeof userApiEmptyInputSchema>; // ../contract/src/user.schemas.ts:18
-// Output: userSsoStatusSchema, ../contract/src/user.ts:289
+// Output: userSsoStatusSchema, ../contract/src/user.ts:318
 interface Output {
   pendingSsoSetup: boolean;
 }
 
 // user.getAccountInfo
 type Input = z.infer<typeof userApiEmptyInputSchema>; // ../contract/src/user.schemas.ts:18
-// Output: userAccountInfoSchema, ../contract/src/user.ts:284
+// Output: userAccountInfoSchema, ../contract/src/user.ts:313
 interface Output {
   createdAt: unknown;
 }
@@ -616,7 +616,7 @@ type Output = {
 
 // user.secureAccountNudge
 type Input = z.infer<typeof userApiEmptyInputSchema>; // ../contract/src/user.schemas.ts:18
-// Output: userSecureAccountOfferSchema, ../contract/src/user.ts:557
+// Output: userSecureAccountOfferSchema, ../contract/src/user.ts:586
 interface Output {
   offer: boolean;
   passkey: boolean;
@@ -661,7 +661,7 @@ interface Input {
   organizationId: string;
   imageDataUrl: string;
 }
-// Output: userAvatarResultSchema, ../contract/src/user.ts:423
+// Output: userAvatarResultSchema, ../contract/src/user.ts:452
 interface Output {
   image: string;
 }

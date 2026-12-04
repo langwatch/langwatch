@@ -9,7 +9,7 @@ import type { ApiDoorAuditService } from "./api-door-audit.service.ts";
 type EmailCheckInput = Parameters<ApiDoor["authz"]["assertEmailConfirmed"]>[0];
 
 /**
- * The door's email check (ADR-219): a person passes on their own confirmed address, an ownerless
+ * The door's email check (ADR-220): a person passes on their own confirmed address, an ownerless
  * key on its project's organization (else its own organization) holding a confirmed member. A
  * caller known by nothing is refused. An installation that sends no email refuses nobody.
  */

@@ -55,16 +55,18 @@ Anything else insight needs belongs to another module and is reached through its
 
 ## Peers (static dependencies)
 
-| Name           | Token            | Module                                    |
-| -------------- | ---------------- | ----------------------------------------- |
-| `analytics`    | `AnalyticsApi`   | [analytics](../analytics/README.md)       |
-| `auditLog`     | `AuditLogApi`    | [audit-log](../audit-log/README.md)       |
-| `authz`        | `AuthzApi`       | [authz](../authz/README.md)               |
-| `dashboards`   | `DashboardApi`   | [dashboard](../dashboard/README.md)       |
-| `featureFlags` | `FeatureFlagApi` | [feature-flag](../feature-flag/README.md) |
-| `langy`        | `LangyApi`       | [langy](../langy/README.md)               |
-| `projects`     | `ProjectApi`     | [project](../project/README.md)           |
-| `users`        | `UserApi`        | [user](../user/README.md)                 |
+| Name            | Token                 | Module                                    |
+| --------------- | --------------------- | ----------------------------------------- |
+| `analytics`     | `AnalyticsApi`        | [analytics](../analytics/README.md)       |
+| `auditLog`      | `AuditLogApi`         | [audit-log](../audit-log/README.md)       |
+| `authz`         | `AuthzApi`            | [authz](../authz/README.md)               |
+| `dashboards`    | `DashboardApi`        | [dashboard](../dashboard/README.md)       |
+| `featureFlags`  | `FeatureFlagApi`      | [feature-flag](../feature-flag/README.md) |
+| `langy`         | `LangyApi`            | [langy](../langy/README.md)               |
+| `notifications` | `NotificationService` | [notification](../notification/README.md) |
+| `organizations` | `OrganizationApi`     | [organization](../organization/README.md) |
+| `projects`      | `ProjectApi`          | [project](../project/README.md)           |
+| `users`         | `UserApi`             | [user](../user/README.md)                 |
 
 ## Who depends on insight
 

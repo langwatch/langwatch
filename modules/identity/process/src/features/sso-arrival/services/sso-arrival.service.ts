@@ -1,8 +1,10 @@
+import type { AuthApi } from "@langwatch/auth-contract";
 import { SYSTEM_ACTORS } from "@langwatch/authorization";
 import { type AuthzApi, AuthzGrantNotConfirmedError } from "@langwatch/authz-contract";
 import { HandledError } from "@langwatch/handled-error";
 import {
   looksLikeSsoConnectionId,
+  type SsoArrivalAdmission,
   type SsoArrivalPolicy,
   type SsoArrivingUser,
   ssoDomainStanding,
@@ -32,6 +34,8 @@ interface SsoArrivalServiceDeps {
   adoption: SsoArrivalIdentityAdoption;
   /** user's adoption: a connection on a domain its organization proved vouches for the address. */
   addresses: Pick<UserApi, "adoptByFederatedSignIn">;
+  /** auth's sessions, through identity's bound channel: ended when an adoption dropped a way in. */
+  sessions: Pick<AuthApi, "revokeAllBrowserSessions">;
   /** Where a connection that ASKS raises its request. Absent, an arrival on
    *  such a connection admits nobody and says so, which is the safe
    *  direction for an unwired collaborator. */
@@ -55,20 +59,12 @@ export class SsoArrivalService {
 
   private constructor(private readonly deps: SsoArrivalServiceDeps) {}
 
-  async admit({
-    user,
-    connectionId,
-    domain,
-  }: {
-    user: SsoArrivingUser;
-    connectionId: string;
-    domain: string;
-  }): Promise<void> {
+  async admit({ user, connectionId, domain, account }: SsoArrivalAdmission): Promise<void> {
     try {
       const decision = await this.arrivalDecisionFor({ connectionId, domain });
       if (!decision) return;
       const { organizationId } = decision;
-      await this.confirmAddress(user);
+      if (!(await this.confirmAddress({ user, account }))) return;
 
       if (await this.deps.memberships.isMember({ organizationId, userId: user.id })) {
         // A retry resumes the grant the stored seat is worth: a Lite Member's is a Viewer.
@@ -239,19 +235,32 @@ export class SsoArrivalService {
   }
 
   /**
-   * ADR-219 decision 6: the directory is the proof, whatever the arrival policy. Confirming an
-   * unconfirmed account drops the password and passkeys set before the proof, keeping this link.
-   * A failure leaves it unconfirmed and admits as before.
+   * ADR-220 decision 6: the directory is the proof, whatever the arrival policy. Adopting drops
+   * every way in but the link this sign-in wrote; the sessions those ways could open end before
+   * any admission. A newcomer's own session stays. False: adoption failed, so admit nobody.
    */
-  private async confirmAddress(user: SsoArrivingUser): Promise<void> {
-    try {
-      await this.deps.addresses.adoptByFederatedSignIn({ userId: user.id, email: user.email });
-    } catch (error) {
-      logger.warn(
-        { error, userId: user.id },
-        "a single sign-on arrival on a proved domain could not confirm the address; it stays unconfirmed",
-      );
+  private async confirmAddress({
+    user,
+    account,
+  }: Pick<SsoArrivalAdmission, "user" | "account">): Promise<boolean> {
+    const adoption = await this.deps.addresses
+      .adoptByFederatedSignIn({
+        userId: user.id,
+        email: user.email,
+        vouchedBy: { provider: account.providerId, providerAccountId: account.accountId },
+      })
+      .catch((error: unknown) => {
+        logger.error(
+          { error, userId: user.id },
+          "a single sign-on arrival on a proved domain could not adopt the account, so it was not admitted; the next arrival adopts first",
+        );
+        return null;
+      });
+    if (!adoption) return false;
+    if (adoption.droppedWaysIn > 0) {
+      await this.deps.sessions.revokeAllBrowserSessions({ userId: user.id });
     }
+    return true;
   }
 
   private async adoptIdentity(userId: string): Promise<void> {

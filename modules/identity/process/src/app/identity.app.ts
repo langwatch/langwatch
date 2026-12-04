@@ -738,6 +738,7 @@ export class IdentityModule
         latch: setup.repositories.latch,
       }),
       addresses: setup.dependencies.users,
+      sessions: setup.channels.authCommands,
       signups: signupAnnouncements,
       notifications: SsoArrivalNoticeService.create({ notifier: joinRequestNotifier }),
     });

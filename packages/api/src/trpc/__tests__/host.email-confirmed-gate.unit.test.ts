@@ -1,6 +1,6 @@
 /**
  * The door asks whether the person behind a call has confirmed their address for every procedure
- * marked spends, sendsToUrl or mintsCredential, whatever its declaration kind (ADR-219).
+ * marked spends, sendsToUrl or mintsCredential, whatever its declaration kind (ADR-220).
  * @see packages/api/specs/email-confirmed-door.feature
  */
 
@@ -18,7 +18,7 @@ import { composeTrpcRouters } from "../compose.ts";
 import { TrpcHost } from "../host.ts";
 import { defineTrpcRouter } from "../runtime.ts";
 
-/** auth's refusal as the port raises it; the code and status are ADR-219's constants. */
+/** auth's refusal as the port raises it; the code and status are ADR-220's constants. */
 class EmailConfirmationRequired extends HandledError {
   constructor() {
     super("email_confirmation_required", "confirm your email address first", { httpStatus: 403 });
@@ -91,7 +91,7 @@ function keyProcedures() {
     .build();
 }
 
-/** Built inside the test: `.spends()` and `.sendsToUrl()` are ADR-219 decision 2's new marks. */
+/** Built inside the test: `.spends()` and `.sendsToUrl()` are ADR-220 decision 2's new marks. */
 function outboundProcedures({ heard }: { heard: unknown[] }) {
   return defineTrpcRouter(KeyApi, outboundContract)
     .procedure("spend")

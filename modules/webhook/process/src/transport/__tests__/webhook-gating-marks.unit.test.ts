@@ -1,7 +1,7 @@
 /**
  * @vitest-environment node
  * @see packages/api/specs/email-confirmed-door.feature
- * Every change to an endpoint's delivery address carries `sendsToUrl`, on tRPC and REST (ADR-219).
+ * Every change to an endpoint's delivery address carries `sendsToUrl`, on tRPC and REST (ADR-220).
  */
 import type { TrpcProcedureFactory, TrpcProcedureRequest } from "@langwatch/api/trpc";
 import { describe, expect, it } from "vitest";

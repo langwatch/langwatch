@@ -8,6 +8,7 @@ import type {
   UserApiRequestBudgetIncreaseInput,
 } from "./user.schemas.ts";
 import type {
+  AdoptByFederatedSignInInput,
   AdoptUnconfirmedAccountOutcome,
   CreatePasskeyUserInput,
   CreateUserInput,
@@ -16,6 +17,7 @@ import type {
   EmailConfirmationOutcome,
   MarkEmailConfirmedInput,
   PasswordHolder,
+  ProofAdoption,
   RemoveUserAvatarInput,
   RotateUserPasswordInput,
   SetOwnAvatarInput,
@@ -110,21 +112,21 @@ export interface UserApi {
   adoptUnconfirmedAccount(input: UserEmailInput): Promise<AdoptUnconfirmedAccountOutcome>;
   /**
    * Confirms the account's address in place, only while it still holds `email`, keeping every
-   * sign-in method. Called by the owner of a flow that proved it (ADR-219 decisions 6 and 7).
+   * sign-in method. Called by the owner of a flow that proved it (ADR-220 decisions 6 and 7).
    */
   markEmailConfirmed(input: MarkEmailConfirmedInput): Promise<EmailConfirmationOutcome>;
   /**
-   * A completed password reset proves the address: an unconfirmed account drops every sign-in
-   * method and passkey but the password the reset set, then is confirmed, in one transaction.
-   * A confirmed account keeps them all (ADR-219 decision 6).
+   * A completed password reset proves the address: an unconfirmed account drops every link,
+   * passkey and two-step enrolment but the password the reset set, then is confirmed, in one
+   * transaction. A confirmed account keeps them all (ADR-220 decision 6).
    */
-  adoptByPasswordReset(input: MarkEmailConfirmedInput): Promise<EmailConfirmationOutcome>;
+  adoptByPasswordReset(input: MarkEmailConfirmedInput): Promise<ProofAdoption>;
   /**
-   * A single sign-on that vouches for the address proves it: an unconfirmed account drops its
-   * password and passkeys, keeping its federated links, then is confirmed, in one transaction.
-   * A confirmed account keeps them all (ADR-219 decision 6).
+   * A single sign-on that vouches for the address proves it: an unconfirmed account drops every
+   * way in and two-step enrolment but `vouchedBy`, then is confirmed, in one transaction. A
+   * confirmed account keeps them all (ADR-220 decision 6).
    */
-  adoptByFederatedSignIn(input: MarkEmailConfirmedInput): Promise<EmailConfirmationOutcome>;
+  adoptByFederatedSignIn(input: AdoptByFederatedSignInInput): Promise<ProofAdoption>;
   /** Mints the account auth's register door cleared, its address proof already spent (D-A1U-2). */
   registerCredentialAccount(input: CredentialAccountInput): Promise<CreatedUser>;
   hasPassword(input: UserIdInput): Promise<boolean>;

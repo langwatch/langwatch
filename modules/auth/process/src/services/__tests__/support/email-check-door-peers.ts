@@ -1,10 +1,12 @@
 /**
- * What auth's real door is built from when a suite asks its email check (ADR-219): the user and
- * organization modules the suite hands in, the installation's mail delivery, and a scope graph
- * holding one project. Every peer the check never asks refuses, so reaching past it fails loudly.
+ * What auth's real door is built from when a suite asks its email check (ADR-220): the user,
+ * organization, authz and notification modules the suite hands in, each real over memory. Peers
+ * the check never asks refuse, so reaching past it fails loudly.
  */
-import { AuthzScopeNotFoundError, type AuthzApi } from "@langwatch/authz-contract";
+import type { AuthzApi } from "@langwatch/authz-contract";
+import type { AuthzOverMemory } from "@langwatch/authz-process/testing";
 import type { FeatureFlagApi } from "@langwatch/feature-flag-contract";
+import type { NotificationService } from "@langwatch/notification-contract";
 import type { OrganizationApi } from "@langwatch/organization-contract";
 import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import type { UserApi } from "@langwatch/user-contract";
@@ -13,23 +15,29 @@ import type { ApiDoorPeers } from "../../api-door.service.ts";
 
 const refuseEverything = () => Promise.reject(new Error("this check asks nothing of it"));
 
-/** The one project the scope graph holds, and the organization it lives in. */
+/** The one project a suite places in authz's scope graph, and the organization it lives in. */
 export const DOOR_PROJECT = { id: "project_1", teamId: "team_1", organizationId: "org_acme" };
+
+/** Places {@link DOOR_PROJECT} where authz's scope reads find it, as its tables would hold it. */
+export function placeDoorProject({ placeProject }: Pick<AuthzOverMemory, "placeProject">): void {
+  placeProject({
+    projectId: DOOR_PROJECT.id,
+    teamId: DOOR_PROJECT.teamId,
+    organizationId: DOOR_PROJECT.organizationId,
+  });
+}
 
 export function emailCheckDoorPeers({
   users,
   organizations,
-  mailConfigured = true,
+  authz,
+  notifications,
 }: {
   users: UserApi;
   organizations: OrganizationApi;
-  mailConfigured?: boolean;
+  authz: AuthzApi;
+  notifications: NotificationService;
 }): ApiDoorPeers {
-  const getScope: AuthzApi["getScope"] = async (ids) => {
-    if (ids.projectId === DOOR_PROJECT.id) return { type: "project", ...DOOR_PROJECT };
-    throw new AuthzScopeNotFoundError(ids);
-  };
-
   return {
     sessions: { verifyBrowserSession: refuseEverything, resolveBrowserSession: refuseEverything },
     twoStep: { offersTwoStepVerification: () => false },
@@ -42,33 +50,10 @@ export function emailCheckDoorPeers({
     },
     featureFlags: createApiFixture<FeatureFlagApi>({}),
     cliProjects: { getCliAccessProject: refuseEverything },
-    authz: {
-      hasApiKeyPermission: refuseEverything,
-      hasProjectPermission: refuseEverything,
-      getApiKeyProjectDecision: refuseEverything,
-      listApiKeyBindings: refuseEverything,
-      getDecision: refuseEverything,
-      getProjectAnyDecision: refuseEverything,
-      checkScopeLineage: async () => ({ kind: "consistent" }),
-      getSessionVersion: refuseEverything,
-      getScope,
-      can: refuseEverything,
-      authorize: refuseEverything,
-      authorizeInternal: refuseEverything,
-    },
+    authz,
     organizations,
     users,
-    mail: {
-      getMailDelivery: async () =>
-        mailConfigured
-          ? {
-              provider: "smtp",
-              smtpConfigured: true,
-              smtpSendsCredentials: false,
-              misconfigured: false,
-            }
-          : { smtpConfigured: false, smtpSendsCredentials: false, misconfigured: false },
-    },
+    mail: notifications,
     entitlements: { getActivePlan: refuseEverything },
     auditLog: { record: refuseEverything },
   };
