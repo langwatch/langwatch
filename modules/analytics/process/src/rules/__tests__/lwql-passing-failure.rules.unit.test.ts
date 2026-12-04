@@ -32,17 +32,6 @@ class MaxRetriesPerRequestError extends Error {
   }
 }
 
-/** ioredis 5's own class (errors/ClusterAllFailedError.js), carrying the last node's error. */
-class ClusterAllFailedError extends Error {
-  readonly lastNodeError: Error | undefined;
-
-  constructor(message: string, lastNodeError?: Error) {
-    super(message);
-    this.name = "ClusterAllFailedError";
-    this.lastNodeError = lastNodeError;
-  }
-}
-
 /** Prisma's refusals for a database it cannot reach, as its client raises them. */
 const databaseUnreachable = new Prisma.PrismaClientInitializationError(
   "Can't reach database server at `db:5432`",
@@ -85,22 +74,12 @@ describe("isPassingReadFailure", () => {
         new Error("None of startup nodes is available"),
       ],
       [
-        "ioredis's cluster that could not refresh its slots",
-        new ClusterAllFailedError("Failed to refresh slots cache."),
+        "ioredis's cluster read that ran out of redirections",
+        new Error("Too many Cluster redirections. Last error: Error: Connection is closed."),
       ],
       [
         "ioredis's cluster that is not ready with the offline queue off",
         new Error("Cluster isn't ready and enableOfflineQueue options is false"),
-      ],
-      [
-        "a lost node under an ioredis cluster error renamed by a wrapper",
-        Object.assign(
-          new ClusterAllFailedError(
-            "refresh failed",
-            withCode("connect ECONNREFUSED", "ECONNREFUSED"),
-          ),
-          { name: "Error" },
-        ),
       ],
       ["a database Prisma cannot reach", databaseUnreachable],
       ["a Prisma connection pool that timed out", poolTimedOut],

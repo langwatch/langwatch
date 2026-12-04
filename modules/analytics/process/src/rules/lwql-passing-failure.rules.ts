@@ -40,24 +40,23 @@ const NO_UPSTREAM_STATUSES: ReadonlySet<number> = new Set([502, 503]);
 const DRIVER_TIMEOUT_MESSAGE = "Timeout error.";
 
 /**
- * ioredis 5's words for a lost connection or cluster. Our clients set no command timeout, keep
- * the offline queue and retry without limit, so the timeout, unwritable-stream and max-retries
- * errors fire only if those options change; a Redis outage today mostly leaves a read waiting.
+ * ioredis 5's words for a lost connection. Our standalone clients set no command timeout and keep
+ * the offline queue, so a standalone outage mostly leaves a read waiting. The cluster client
+ * rejects a read past its redirection limit, or flushes queued reads when no startup node answers.
  */
 const REDIS_CONNECTION_LOST_MESSAGES: ReadonlySet<string> = new Set([
   "Connection is closed.",
   "Command timed out",
   "Stream isn't writeable and enableOfflineQueue options is false",
   "None of startup nodes is available",
-  "Failed to refresh slots cache.",
   "Cluster isn't ready and enableOfflineQueue options is false",
 ]);
-const REDIS_CONNECTION_LOST_ERRORS: ReadonlySet<string> = new Set([
-  "MaxRetriesPerRequestError",
-  "ClusterAllFailedError",
-]);
+const REDIS_CONNECTION_LOST_ERRORS: ReadonlySet<string> = new Set(["MaxRetriesPerRequestError"]);
 
-/** How far down `cause` or ioredis's `lastNodeError` a lost connection is looked for. */
+/** The cluster client's refusal once redirections run out; the node's error follows as text. */
+const REDIS_CLUSTER_REDIRECTIONS_PREFIX = "Too many Cluster redirections.";
+
+/** How far down `cause` a lost connection is looked for under a wrapping error. */
 const CAUSE_DEPTH = 3;
 
 type ConnectionFields = Readonly<{
@@ -81,6 +80,7 @@ const CONNECTION_LOST_SIGNS: readonly ((error: Error) => boolean)[] = [
   (error) => error.message === DRIVER_TIMEOUT_MESSAGE,
   (error) => REDIS_CONNECTION_LOST_MESSAGES.has(error.message),
   (error) => REDIS_CONNECTION_LOST_ERRORS.has(error.name),
+  (error) => error.message.startsWith(REDIS_CLUSTER_REDIRECTIONS_PREFIX),
 ];
 
 /**
@@ -102,7 +102,7 @@ function isDroppedConnection(error: unknown): boolean {
   for (let depth = 0; depth <= CAUSE_DEPTH && current instanceof Error; depth += 1) {
     const candidate: Error = current;
     if (CONNECTION_LOST_SIGNS.some((sign) => sign(candidate))) return true;
-    current = candidate.cause ?? (candidate as { lastNodeError?: unknown }).lastNodeError;
+    current = candidate.cause;
   }
   return false;
 }
