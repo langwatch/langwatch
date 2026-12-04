@@ -152,6 +152,31 @@ describe("SignUpDecisionModelService", () => {
       expect(reported).toHaveLength(1);
     });
 
+    /** @scenario "A decision model that fails answers unsure and never refuses" */
+    it("reports the failure without the prompt the provider error carries", async () => {
+      channel.reply = async (question) => {
+        throw Object.assign(new Error("Too Many Requests"), {
+          statusCode: 429,
+          requestBodyValues: { messages: [{ role: "user", content: question.prompt }] },
+        });
+      };
+
+      await model().decide(QUESTION);
+
+      const [failure] = reported;
+      const reportedText = JSON.stringify(
+        Object.fromEntries(
+          Object.getOwnPropertyNames(failure).map((key) => [
+            key,
+            Reflect.get(Object(failure), key),
+          ]),
+        ),
+      );
+      expect(reportedText).toContain("429");
+      expect(reportedText).not.toContain("xkqzvbtw");
+      expect(reportedText).not.toContain("Sam Jones");
+    });
+
     /** @scenario "Past the hourly cap the decision model is not called and the address stays unsure" */
     it("gives no answer past the hourly cap", async () => {
       channel.reply = async () => ({ outcome: "capped" });

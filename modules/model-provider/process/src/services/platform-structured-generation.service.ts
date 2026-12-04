@@ -61,6 +61,7 @@ export class PlatformStructuredGenerationService {
         parameters: this.#parameters({ providerKey, model, apiKey: entry.credential }),
         executionProxyBaseUrl: this.options.executionProxyBaseUrl,
         internalSecret: this.options.nlpInternalSecret,
+        structuredOutputs: true,
       }),
       schema: input.schema,
       system: input.system,

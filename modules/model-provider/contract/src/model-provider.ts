@@ -3,6 +3,7 @@ import type { Named } from "@langwatch/module";
 import { z } from "zod";
 
 import { MODEL_ROLES } from "./catalog/model-feature-registry.ts";
+import type { PlatformFeatureKey } from "./catalog/platform-feature-registry.ts";
 import type { ModelImportOutcome } from "./model-listing-import.ts";
 
 export const MODEL_PROVIDER_FEATURE_ID = "model-provider" as const;
@@ -167,8 +168,7 @@ export type ModelProviderStructuredGenerationInput = Readonly<{
 
 /** A platform feature's structured prompt, run on LangWatch's own key with no project (ADR-219). */
 export type ModelProviderPlatformGenerationInput = Readonly<{
-  /** A key `PLATFORM_FEATURES` declares; any other key is refused. */
-  featureKey: string;
+  featureKey: PlatformFeatureKey;
   system: string;
   prompt: string;
   schema: z.ZodType;

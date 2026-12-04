@@ -106,6 +106,8 @@ describe("PlatformStructuredGenerationService", () => {
       expect(seen[0]?.headers["x-litellm-api_base"]).toBe("http://llm.example.test");
       expect(seen[0]?.headers["x-litellm-model"]).toBe("anthropic/claude-haiku-5-5");
       expect(seen[0]?.body.model).toBe("anthropic/claude-haiku-5-5");
+      // The proxy's Anthropic lane enforces json_schema and refuses json_object.
+      expect(seen[0]?.body.response_format).toMatchObject({ type: "json_schema" });
     });
 
     it("throws without retrying when the provider fails", async () => {
@@ -148,14 +150,5 @@ describe("PlatformStructuredGenerationService", () => {
       });
       expect(seen).toHaveLength(0);
     });
-  });
-
-  it("refuses a key no platform feature declares", async () => {
-    const { seen, baseUrl } = await proxy({ content: '{"decision":"allow"}' });
-
-    await expect(
-      service({ baseUrl }).generate({ ...ASK, featureKey: "traces.ai_search" }),
-    ).rejects.toThrow(/not a platform feature/);
-    expect(seen).toHaveLength(0);
   });
 });

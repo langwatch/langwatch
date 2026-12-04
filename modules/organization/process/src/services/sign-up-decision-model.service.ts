@@ -49,6 +49,9 @@ export type SignUpModelAnswer = Readonly<{
   reason: SignUpModelReason;
 }>;
 
+/** How the model call ended, as the span records it. */
+type Outcome = "answered" | "capped" | "unavailable" | "timed_out" | "failed";
+
 /** Our own limit passing, told apart from a provider failure. */
 class SignUpModelTimedOut extends Error {}
 
@@ -89,7 +92,7 @@ export class SignUpDecisionModelService {
 
   async #ask(
     question: SignUpModelQuestion,
-  ): Promise<{ outcome: string; answer: SignUpModelAnswer }> {
+  ): Promise<{ outcome: Outcome; answer: SignUpModelAnswer }> {
     try {
       const reply = await this.#withinLimit(
         this.dependencies.channel.ask({
@@ -113,7 +116,9 @@ export class SignUpDecisionModelService {
       return { outcome: "answered", answer: { answer: decision, reason } };
     } catch (failure) {
       if (isTimeout(failure)) return noAnswer({ outcome: "timed_out", reason: "model_timed_out" });
-      this.dependencies.signals.reportError(failure, { tags: { part: "sign-up-decision-model" } });
+      this.dependencies.signals.reportError(summaryOf(failure), {
+        tags: { part: "sign-up-decision-model" },
+      });
       return noAnswer({ outcome: "failed", reason: "model_failed" });
     }
   }
@@ -132,11 +137,22 @@ export class SignUpDecisionModelService {
   }
 }
 
-function noAnswer({ outcome, reason }: { outcome: string; reason: SignUpModelReason }) {
+function noAnswer({ outcome, reason }: { outcome: Outcome; reason: SignUpModelReason }) {
   return { outcome, answer: { answer: null, reason } };
 }
 
 function isTimeout(failure: unknown): boolean {
   if (failure instanceof SignUpModelTimedOut) return true;
   return failure instanceof Error && failure.name === "TimeoutError";
+}
+
+/**
+ * A provider error carries the request it sent, and so the address and name: only its kind and
+ * status are reported, so neither reaches a log line the attempt store's retention cannot reach.
+ */
+function summaryOf(failure: unknown): Error {
+  const kind = failure instanceof Error ? failure.name : typeof failure;
+  const status =
+    failure instanceof Error && "statusCode" in failure ? ` ${String(failure.statusCode)}` : "";
+  return new Error(`sign-up decision model failed: ${kind}${status}`);
 }
