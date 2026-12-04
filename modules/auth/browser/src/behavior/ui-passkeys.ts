@@ -58,7 +58,11 @@ export async function signInAgainAndReturn({
     leave("/api/auth/logout");
     return;
   }
-  leave(`/auth/signin?callbackUrl=${encodeURIComponent(`${pathname}${search}${hash}`)}`);
+  const query = new URLSearchParams({
+    callbackUrl: `${pathname}${search}${hash}`,
+    reason: REAUTHENTICATION_REQUIRED,
+  });
+  leave(`/auth/signin?${query.toString()}`);
 }
 
 type PasskeyChangeResult = { error?: { status?: number } | null } | undefined;

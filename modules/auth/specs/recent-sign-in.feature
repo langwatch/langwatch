@@ -67,6 +67,19 @@ Feature: Changing passkeys needs a recent sign-in
     And the sign-in page opens with a way back to the same page
     And no failure is reported
 
+  @integration
+  Scenario: The sign-in page says why it opened after a passkey change asked for a recent sign-in
+    Given the sign-in page was opened by a passkey change that needs a recent sign-in
+    When the page renders
+    Then the card says "Sign in again to change your passkeys"
+    And the address form is still offered
+
+  @integration
+  Scenario: The sign-in page ignores a reason it does not know
+    Given the sign-in page was opened with a reason it has no words for
+    When the page renders
+    Then the card greets the person as "Log in to LangWatch"
+
   @unit
   Scenario: A passkey change notice that cannot be sent leaves the change standing
     Given the mail delivery fails

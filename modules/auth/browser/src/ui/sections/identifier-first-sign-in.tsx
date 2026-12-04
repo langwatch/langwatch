@@ -92,6 +92,7 @@ export function IdentifierFirstSignIn() {
   const callbackUrl = query?.get("callbackUrl") ?? undefined;
   const breakGlass = query?.get("local") === "1";
   const error = normalizeSignInErrorCode(query?.get("error"));
+  const reason = query?.get("reason");
 
   const { data: session } = useSession();
   const routing = useSignInRouting();
@@ -261,7 +262,7 @@ export function IdentifierFirstSignIn() {
 
   if (showPicker) {
     return (
-      <AuthCard {...signInGreeting(recoveredEmail)}>
+      <AuthCard {...signInGreeting({ recoveredEmail, reason })}>
         <HandledErrorAlert error={passkeyError} fallbackTitle="Could not use a passkey" />
         <SignInMethodPicker
           methodSet={decision.methodSet}
@@ -300,7 +301,7 @@ export function IdentifierFirstSignIn() {
   }
 
   return (
-    <AuthCard {...signInGreeting(recoveredEmail)} finePrint={<FrontDoorFinePrint />}>
+    <AuthCard {...signInGreeting({ recoveredEmail, reason })} finePrint={<FrontDoorFinePrint />}>
       {/* The alert explains the form; it does not replace it. A failure to
           reach the router is nearly always worth retrying, and the retry is
           typing the address again — so taking the field away leaves somebody

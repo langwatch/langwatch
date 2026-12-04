@@ -319,7 +319,8 @@ describe("given a passkey change refused because the sign-in is not recent", () 
 
     expect(order).toEqual([
       "signed out",
-      `/auth/signin?callbackUrl=${encodeURIComponent("/settings/security?tab=keys#passkeys")}`,
+      `/auth/signin?callbackUrl=${encodeURIComponent("/settings/security?tab=keys#passkeys")}` +
+        "&reason=identity_reauthentication_required",
     ]);
   });
 
