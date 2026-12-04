@@ -293,7 +293,9 @@ export class MemoryApiKeyRepository implements ApiKeyRepository {
           key.expiresAt.getTime() <= now.getTime(),
       );
 
-    for (const key of elapsed) this.#database.replaceKey({ ...key, revokedAt: now });
+    for (const key of elapsed) {
+      this.#database.replaceKey({ ...key, revokedAt: now, revocationCause: "expired" });
+    }
 
     return elapsed.length;
   }

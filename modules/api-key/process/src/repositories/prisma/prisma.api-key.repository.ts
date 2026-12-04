@@ -282,6 +282,7 @@ export class PrismaApiKeyRepository implements ApiKeyRepository {
       })}
       UPDATE "ApiKey"
          SET "revokedAt" = ${now},
+             "revocationCause" = 'expired',
              "updatedAt" = now()
        WHERE "name" = ${input.name}
          AND "revokedAt" IS NULL

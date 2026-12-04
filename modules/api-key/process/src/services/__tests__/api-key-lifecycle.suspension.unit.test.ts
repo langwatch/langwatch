@@ -24,14 +24,15 @@ const OWN_ORG = "org_own";
 const SHARED_ORG = "org_shared";
 const ELSEWHERE_ORG = "org_elsewhere";
 
-function harness() {
+function harness({ unreadableOrganizationId }: { unreadableOrganizationId?: string } = {}) {
   const repository = MemoryApiKeyRepository.create({ memory: MemoryApiKeyDatabase.create() });
   const forgotten: { lookupId: string; revoked: boolean }[] = [];
   const bindingsRevoked: { organizationId: string; apiKeyId: string | undefined }[] = [];
   const rolesDeleted: string[] = [];
   const authz = createApiFixture<AuthzApi>({
-    listApiKeyBindings: async ({ organizationId, apiKeyIds }) =>
-      apiKeyIds.map((apiKeyId): AuthzAccessBinding => ({
+    listApiKeyBindings: async ({ organizationId, apiKeyIds }) => {
+      if (organizationId === unreadableOrganizationId) throw new Error("authz unavailable");
+      return apiKeyIds.map((apiKeyId): AuthzAccessBinding => ({
         id: `grant-${apiKeyId}`,
         organizationId,
         userId: null,
@@ -46,7 +47,8 @@ function harness() {
         group: null,
         apiKey: null,
         customRole: null,
-      })),
+      }));
+    },
     revokeBindingsWhere: async ({ organizationId, where }) => {
       bindingsRevoked.push({ organizationId, apiKeyId: where.apiKeyId ?? void 0 });
       return 1;
@@ -102,8 +104,8 @@ function harness() {
 
 describe("ApiKeyLifecycleService.revokeForSuspension", () => {
   describe("given the person's keys, their sole-member organization's keys and someone else's", () => {
-    async function seeded() {
-      const h = harness();
+    async function seeded(options: Parameters<typeof harness>[0] = {}) {
+      const h = harness(options);
       const keys = {
         ownInShared: await h.key("own-in-shared", SHARED_ORG, SUSPENDED),
         ownInOwn: await h.key("own-in-own", OWN_ORG, SUSPENDED),
@@ -167,6 +169,26 @@ describe("ApiKeyLifecycleService.revokeForSuspension", () => {
           ]),
         );
         expect(rolesDeleted).toHaveLength(3);
+      });
+    });
+
+    describe("when one organization's grants cannot be read", () => {
+      /** @scenario "A suspension revokes the person's keys and their sole-member organizations' keys" */
+      it("still releases the keys of every other organization", async () => {
+        const { lifecycle, keys, bindingsRevoked } = await seeded({
+          unreadableOrganizationId: SHARED_ORG,
+        });
+
+        const answer = await lifecycle.revokeForSuspension({
+          userId: SUSPENDED,
+          organizationIds: [OWN_ORG],
+        });
+
+        expect(answer).toEqual({ revoked: 3 });
+        expect(bindingsRevoked).toEqual([
+          { organizationId: OWN_ORG, apiKeyId: keys.ownInOwn.id },
+          { organizationId: OWN_ORG, apiKeyId: keys.serviceInOwn.id },
+        ]);
       });
     });
 
