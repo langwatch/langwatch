@@ -7,7 +7,10 @@
 import type {
   CliDeviceActionResult,
   CliDeviceApproval,
+  CliDeviceClient,
   CliDeviceCodeLookup,
+  CliLoginReach,
+  CliReachedOrganization,
 } from "../model/api-key-host.ts";
 
 type LookupBody = {
@@ -17,9 +20,19 @@ type LookupBody = {
   credential_type: "device_session" | "project_api_key";
   /** Absent from deployments that predate `--management`. */
   management?: boolean;
+  /** Absent from deployments that predate known clients. */
+  client?: string | null;
+  /** Absent from deployments and CLIs that predate multi-organization logins. */
+  multi_organization?: boolean;
 };
 
-type ErrorBody = { error?: string; error_description?: string };
+type ApproveBody = { organizations?: CliReachedOrganization[] };
+
+type ErrorBody = { error?: string; error_description?: string; client?: string };
+
+function knownClientOf(value: string | null | undefined): CliDeviceClient | null {
+  return value === "laze" ? "laze" : null;
+}
 
 async function readJson<T>(response: Response): Promise<T> {
   return (await response.json()) as T;
@@ -36,7 +49,10 @@ export async function lookupCliDeviceCode(userCode: string): Promise<CliDeviceCo
     return { outcome: "failed", message: error instanceof Error ? error.message : "network error" };
   }
   if (response.status === 404) return { outcome: "unknown" };
-  if (response.status === 410) return { outcome: "expired" };
+  if (response.status === 410) {
+    const body = await readJson<ErrorBody>(response).catch((): ErrorBody => ({}));
+    return { outcome: "expired", client: knownClientOf(body.client) };
+  }
   if (!response.ok) {
     const body = await readJson<ErrorBody>(response).catch((): ErrorBody => ({}));
     return {
@@ -52,6 +68,8 @@ export async function lookupCliDeviceCode(userCode: string): Promise<CliDeviceCo
     expiresAt: body.expires_at,
     credentialType: body.credential_type,
     management: body.management === true,
+    client: knownClientOf(body.client),
+    multiOrganization: body.multi_organization === true,
   };
 }
 
@@ -74,11 +92,32 @@ async function postCliDeviceFlow(path: string, body: unknown): Promise<CliDevice
       message: parsed.error_description ?? parsed.error ?? response.statusText,
     };
   }
-  return { outcome: "ok" };
+  const answer = await readJson<ApproveBody>(response).catch((): ApproveBody => ({}));
+  return Array.isArray(answer.organizations)
+    ? { outcome: "ok", organizations: answer.organizations }
+    : { outcome: "ok" };
+}
+
+function reachWire(reach: CliLoginReach) {
+  switch (reach.kind) {
+    case "all":
+      return { kind: "all" };
+    case "organizations":
+      return { kind: "organizations", organization_ids: reach.organizationIds };
+    case "projects":
+      return { kind: "projects", project_ids: reach.projectIds };
+  }
 }
 
 /** Approves a device code with the reviewed selection. */
 export function approveCliDeviceCode(approval: CliDeviceApproval): Promise<CliDeviceActionResult> {
+  if (approval.reach) {
+    return postCliDeviceFlow("/api/auth/cli/approve", {
+      user_code: approval.userCode,
+      organization_id: approval.organizationId,
+      reach: reachWire(approval.reach),
+    });
+  }
   return postCliDeviceFlow("/api/auth/cli/approve", {
     user_code: approval.userCode,
     organization_id: approval.organizationId,

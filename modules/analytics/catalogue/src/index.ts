@@ -33,10 +33,14 @@ export {
   canFollowSources,
   namedViews,
   PRESENCE_QUERY,
-  readsSourcesParameter,
   SOURCE_VIEWS,
   SOURCES_PLACEHOLDER,
   TRACE_VIEWS,
   VIEWS_WITH_ORIGIN,
 } from "./model/sources-parameter.ts";
+export type {
+  WidgetAction,
+  WidgetButtonAction,
+  WidgetClickAction,
+} from "./model/widget-actions.ts";
 export type { WidgetQuestion, WidgetQuestionIcon } from "./model/widget-questions.ts";

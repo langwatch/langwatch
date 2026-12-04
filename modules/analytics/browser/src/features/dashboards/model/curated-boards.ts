@@ -11,10 +11,10 @@ import {
 
 import { TEMPLATE_LIBRARY, type LibraryTemplate } from "./template-library.ts";
 
-/** What the From LangWatch group is, under its heading's (i); the prototype says the same. */
+/** What the From LangWatch group is, under its heading's (i) (owner, 2026-11-24). */
 export const FROM_LANGWATCH_ABOUT =
-  "Dashboards LangWatch made for you. They are read-only and improve over time. Duplicate one to " +
-  "make a copy you can edit.";
+  "Dashboards LangWatch made for you. They improve over time. Change one and it becomes your " +
+  "own copy.";
 
 /** One From LangWatch board as the browser shows it: its definition and its library card. */
 export interface CuratedBoard extends CuratedBoardDefinition {

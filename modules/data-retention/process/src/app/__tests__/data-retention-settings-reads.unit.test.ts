@@ -60,4 +60,22 @@ describe("the retention settings page reads", () => {
       expect(snapshot.canConfigureRetention).toBe(false);
     });
   });
+
+  describe("when entitlement answers a paid cloud plan below Enterprise", () => {
+    /** @scenario "A paid cloud plan below Enterprise keeps data for at most one year" */
+    it("hands the page the one-year ceiling", async () => {
+      const app = createDataRetentionTestApp({
+        dependencies: {
+          entitlement: createDataRetentionTestEntitlement({ free: false, type: "LAUNCH" }),
+        },
+      });
+
+      const snapshot = await app.getPolicySnapshot({
+        projectId: retentionTestGraph.projectId,
+        ...reader,
+      });
+
+      expect(snapshot.maxRetentionDays).toBe(371);
+    });
+  });
 });

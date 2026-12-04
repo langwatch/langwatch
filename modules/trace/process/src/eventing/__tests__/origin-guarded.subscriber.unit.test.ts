@@ -80,6 +80,17 @@ describe("passesTraceOriginGuards", () => {
     });
   });
 
+  describe("given an old trace with no span start", () => {
+    it("judges its age by the storage anchor", () => {
+      expect(
+        passesTraceOriginGuards(
+          event(),
+          fold({ occurredAt: 0, storageAnchorMs: NOW - 24 * 60 * 60 * 1000 - 1 }),
+        ),
+      ).toBe(false);
+    });
+  });
+
   describe("given a trace without a usable resolved origin", () => {
     it("rejects unresolved and guardrail-blocked folds", () => {
       expect(passesTraceOriginGuards(event(), fold({ attributes: {} }))).toBe(false);

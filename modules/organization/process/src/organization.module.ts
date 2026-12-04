@@ -14,6 +14,7 @@ import { seatPeakEventing } from "./eventing/seat-peak.pipeline.ts";
 import { organizationRepositories } from "./repositories/organization-repositories.registry.ts";
 import { OrganizationPageBackfillService } from "./services/organization-page-backfill.service.ts";
 import { OrganizationPresenceSettingBackfillService } from "./services/organization-presence-setting-backfill.service.ts";
+import { bannedEmailDomainsTrpcTransport } from "./transport/banned-email-domains.trpc.ts";
 import { groupsRest } from "./transport/group.rest.ts";
 import { groupTrpcTransport } from "./transport/group.trpc.ts";
 import { inviteTrpcTransport } from "./transport/invite.trpc.ts";
@@ -44,6 +45,7 @@ export const organizationProcessModule: PublishedProcessModule<
     personalWorkspaceFeaturesTrpcTransport,
     seatRequestTrpcTransport,
     seatPeakTrpcTransport,
+    bannedEmailDomainsTrpcTransport,
     organizationManagementRest,
     organizationsProvisioningRest,
     groupsRest,
@@ -108,6 +110,35 @@ export const organizationProcessModule: PublishedProcessModule<
           onPage: (page) => checkpoint.save({ report: page }),
         });
         return { ...report, opened: changed, dryRun };
+      },
+    }),
+    // Peers kept their own member copies before organization recorded member facts; this lists
+    // the memberships from then, so a peer's copy can be rebuilt from organization's log.
+    defineMigrationStep({
+      id: "organization:list-member-facts",
+      kind: "data",
+      mode: "background",
+      // An old pod changes memberships without recording a member fact, so list once it is gone.
+      needsOldWritersGone: true,
+      description:
+        "Lists every organization's active members, neither disabled nor deactivated, with when each joined.",
+      run: async ({ checkpoint, dryRun, signal }) => {
+        const resumed = checkpoint.resumeFrom?.afterOrganizationId;
+        const { changed, ...report } = await OrganizationPageBackfillService.create({
+          peers: {
+            page: async (input) => {
+              const { listed, ...page } = await app.listMemberFactsPage(input);
+              return { ...page, changed: listed };
+            },
+          },
+          pageSize: 200,
+        }).backfill({
+          after: typeof resumed === "string" ? resumed : undefined,
+          dryRun,
+          signal,
+          onPage: (page) => checkpoint.save({ report: page }),
+        });
+        return { ...report, listed: changed, dryRun };
       },
     }),
   ]);

@@ -146,12 +146,15 @@ describe("the tasks process installation", () => {
     try {
       const names = runtime.tasks(isTask).map((task) => task.name);
       expect(names).toEqual([
+        "lwql-key-map-conflict-clear",
         "clear-stale-pending-sso-setup",
         "require-password-reset",
         "slack-alert",
         "tiered-free-to-seat-event",
+        "customer-io-plan-resync",
         "stripe-prices-sync",
         "retention-storage-report",
+        "retention-drift-check",
         "demo-data",
         "trace-destination-report",
         "insight-daily-run-request",
@@ -163,9 +166,11 @@ describe("the tasks process installation", () => {
         "grant-platform-operator",
         "system-migrations-pass",
         "request-system-migrations-pass",
+        "scenario-run-metrics-recompute",
         "topic-clustering-run",
         "user-data-erase",
         "webhook-signature-vectors",
+        "workflow-provider-usage-reenter",
       ]);
     } finally {
       await runtime.stop();

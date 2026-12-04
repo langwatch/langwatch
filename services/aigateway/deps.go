@@ -154,24 +154,28 @@ func NewDeps(ctx context.Context, cfg Config) (context.Context, *Deps, error) {
 	})
 
 	authSvc, err := authresolver.New(authresolver.Options{
-		Resolver:      cpClient,
-		ConfigFetcher: cpClient,
-		ChangePoller:  changePollerAdapter{client: cpClient},
-		Logger:        logger,
-		Metrics:       metrics,
-		SoftBump:      time.Duration(cfg.AuthCache.SoftBumpSeconds) * time.Second,
-		HardGrace:     time.Duration(cfg.AuthCache.HardGraceSeconds) * time.Second,
-		ConfigTTL:     time.Duration(cfg.AuthCache.ConfigTTLSeconds) * time.Second,
+		Resolver:        cpClient,
+		ConfigFetcher:   cpClient,
+		ChangePoller:    changePollerAdapter{client: cpClient},
+		Logger:          logger,
+		Metrics:         metrics,
+		SoftBump:        time.Duration(cfg.AuthCache.SoftBumpSeconds) * time.Second,
+		HardGrace:       time.Duration(cfg.AuthCache.HardGraceSeconds) * time.Second,
+		ConfigTTL:       time.Duration(cfg.AuthCache.ConfigTTLSeconds) * time.Second,
+		FailClosedAfter: time.Duration(cfg.AuthCache.FailClosedAfterSeconds) * time.Second,
+		KeyRecheckAfter: time.Duration(cfg.AuthCache.KeyRecheckAfterSeconds) * time.Second,
+		KeyRecheckWait:  time.Duration(cfg.AuthCache.KeyRecheckWaitSeconds) * time.Second,
 	})
 	if err != nil {
 		return ctx, nil, fmt.Errorf("auth service init: %w", err)
 	}
 
 	router, err := providers.NewBifrostRouter(ctx, providers.BifrostOptions{
-		Logger:                        logger,
-		BlockLocalHTTPCalls:           cfg.BlockLocalHTTPCalls,
-		RequireHTTPSCustomerEndpoints: cfg.RequireHTTPSCustomerEndpoints,
-		AllowedEndpointHosts:          splitAllowedHosts(cfg.AllowedProxyHosts),
+		Logger:                         logger,
+		BlockLocalHTTPCalls:            cfg.BlockLocalHTTPCalls,
+		RequireHTTPSCustomerEndpoints:  cfg.RequireHTTPSCustomerEndpoints,
+		AllowedEndpointHosts:           splitAllowedHosts(cfg.AllowedProxyHosts),
+		AllowAmbientBedrockCredentials: cfg.AllowAmbientBedrockCredentials,
 		// The control plane owns codex OAuth sessions; the router calls back
 		// through it to refresh a 401'd access token once.
 		CodexRefresher:  cpClient,

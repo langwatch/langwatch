@@ -17,7 +17,7 @@
   "scripts": {
     "typecheck": "GOMAXPROCS=2 GOMEMLIMIT=2GiB tsc -b",
     "test": "vitest run",
-    "test:browser": "playwright install --with-deps chromium && vitest run --config vitest.browser.config.ts"
+    "test:browser": "playwright install chromium && vitest run --config vitest.browser.config.ts"
   },
   "dependencies": {
     "@chakra-ui/react": "catalog:",
@@ -29,6 +29,8 @@
     "@langwatch/analytics-contract": "workspace:*",
     "@langwatch/analytics-filters": "workspace:*",
     "@langwatch/api": "workspace:*",
+    "@langwatch/authorization": "workspace:*",
+    "@langwatch/authz-contract": "workspace:*",
     "@langwatch/automation-contract": "workspace:*",
     "@langwatch/browser": "workspace:*",
     "@langwatch/browser-host": "workspace:*",
@@ -84,6 +86,7 @@
     "jsdom": "catalog:",
     "playwright": "catalog:",
     "react-dom": "catalog:",
+    "react-router": "catalog:",
     "typescript": "catalog:",
     "vitest": "catalog:",
     "vitest-browser-react": "catalog:"

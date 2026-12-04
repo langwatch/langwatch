@@ -58,6 +58,10 @@ export const RETENTION_CLASS_BY_AGGREGATE_TYPE: Record<string, EventLogRetention
   pulled_usage: "traces",
   webhook_spend_delivery: "traces",
   ingestion_pull: "traces",
+  // Digest's weekly facts from spans, evaluations, scenario runs and coding-agent sessions.
+  digest_week: "traces",
+  // The send claim lives in the DigestSend row; the event only needs to outlive its week.
+  digest_send: "traces",
   experiment_run: "experiments",
   // Edit and save nudges for a dataset's history; the versions themselves live in Postgres.
   dataset_history: "experiments",
@@ -66,6 +70,7 @@ export const RETENTION_CLASS_BY_AGGREGATE_TYPE: Record<string, EventLogRetention
   suite_run: "scenarios",
   // Everything else: lifecycle, configuration, billing, authz, identity, governance, meters.
   agent: "indefinite",
+  agent_stop: "indefinite",
   annotation: "indefinite",
   authz_aggregate_read: "indefinite",
   authz_grant: "indefinite",
@@ -74,7 +79,9 @@ export const RETENTION_CLASS_BY_AGGREGATE_TYPE: Record<string, EventLogRetention
   billing_report: "indefinite",
   coding_assistant_billing: "indefinite",
   connected_billing: "indefinite",
+  data_retention_project: "indefinite",
   dataset: "indefinite",
+  data_retention_drift: "indefinite",
   data_retention_extension: "indefinite",
   data_retention_storage: "indefinite",
   entitlement_organization: "indefinite",
@@ -83,12 +90,14 @@ export const RETENTION_CLASS_BY_AGGREGATE_TYPE: Record<string, EventLogRetention
   gateway_connect_managed_key: "indefinite",
   github_installation: "indefinite",
   global: "indefinite",
+  governance_ingestion_source: "indefinite",
   governance_subject: "indefinite",
   guided_onboarding: "indefinite",
   instant_eval_judge_spend: "indefinite",
   join_request: "indefinite",
   langy_guided_onboarding: "indefinite",
   licensing_customer: "indefinite",
+  nurturing_project_usage_view: "indefinite",
   nurturing_signal: "indefinite",
   organization: "indefinite",
   organization_audit: "indefinite",
@@ -114,6 +123,7 @@ export const RETENTION_CLASS_BY_AGGREGATE_TYPE: Record<string, EventLogRetention
   user_account: "indefinite",
   user_identity: "indefinite",
   workflow: "indefinite",
+  workflow_provider_usage: "indefinite",
 };
 
 /**

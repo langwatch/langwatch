@@ -18,11 +18,11 @@ import {
 
 describe("CURATED_BOARD_DEFINITIONS", () => {
   /** @scenario "AC161 The sidebar lists Your dashboards, Pinned and From LangWatch in order" */
-  it("is Release check, Can I trust my numbers? and Where my agent breaks, in that order", () => {
+  it("is Ready to ship?, Fix missing data and Errors and failures, in that order", () => {
     expect(CURATED_BOARD_DEFINITIONS.map(({ name }) => name)).toEqual([
-      "Release check",
-      "Can I trust my numbers?",
-      "Where my agent breaks",
+      "Ready to ship?",
+      "Fix missing data",
+      "Errors and failures",
     ]);
   });
 

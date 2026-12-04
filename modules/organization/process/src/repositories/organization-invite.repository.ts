@@ -18,6 +18,8 @@ export type WriteInviteInput = {
   role: OrganizationUserRole;
   /** The user who sent it; null for an invitation a service created. */
   requestedBy?: string | null;
+  /** The Billing grant and no seat (ADR-205). */
+  billingOnly?: boolean;
 };
 
 /** One listed invitation, with the admin who asked for it. */
@@ -71,9 +73,10 @@ export abstract class OrganizationInviteRepository {
     teamIds: string[];
     organizationId: string;
   }): Promise<string[]>;
-  /** Each custom role in the organization with its stored `permissions` value. */
+  /** Each of these custom roles in the organization with its stored `permissions` value. */
   abstract findCustomRolePermissions(input: {
     organizationId: string;
+    customRoleIds: string[];
   }): Promise<{ id: string; permissions: unknown }[]>;
   /** Throws `OrganizationNotFoundError`. */
   abstract getOrganization(input: { organizationId: string }): Promise<Organization>;
@@ -91,6 +94,8 @@ export abstract class OrganizationInviteRepository {
     input: WriteInviteInput & { subscriptionId: string },
   ): Promise<OrganizationInvite>;
   abstract findListableInvites(input: { organizationId: string }): Promise<InviteWithRequester[]>;
+  /** Every invitation of the organization, whatever its status, newest first. */
+  abstract findAllInvites(input: { organizationId: string }): Promise<OrganizationInvite[]>;
   /** Answers how many rows moved; zero means the invite was not open. */
   abstract revokeOpenInvite(input: { inviteId: string; organizationId: string }): Promise<number>;
   /** Throws `InviteNotFoundError`. */
@@ -170,6 +175,8 @@ export abstract class OrganizationInviteRepository {
     organizationId: string;
     role: OrganizationUserRole;
     admission?: { inviteId: string; actorUserId: string | null };
+    /** A Billing-only membership (ADR-205): no team, no seat. */
+    billingOnly?: boolean;
   }): Promise<void>;
   /** Throws `InviteNotFoundError`. */
   abstract getInviteStatus(input: { inviteId: string }): Promise<{ status: string }>;

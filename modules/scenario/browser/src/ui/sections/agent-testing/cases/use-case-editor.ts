@@ -11,6 +11,8 @@ import {
   DEFAULT_CALLER_VOICE,
   type CallerVoiceConfig,
   coerceFieldValue,
+  type InlineDeclaration,
+  inlineDeclarationsOf,
   parseCallerVoiceConfig,
   parseScenarioFieldValues,
   parseScenarioParameterDefinitions,
@@ -28,6 +30,13 @@ import {
   formatParameterLine,
   toParameterDefinitions,
 } from "../../../../model/agent-testing/run/parameter-line.ts";
+import {
+  EMPTY_JUDGE_TRACE_WAIT_INPUT,
+  type JudgeTraceWaitInput,
+  judgeTraceWaitInputOf,
+  judgeTraceWaitMsOf,
+  judgeTraceWaitProblemOf,
+} from "../../../../model/judge-trace-wait.ts";
 import { type CaseCustomizeBlocks, useCaseCustomizeBlocks } from "./use-case-customize-blocks.ts";
 
 /** What a person types into the editor. */
@@ -47,6 +56,8 @@ export type CaseDraft = {
   testSuiteId: string | null;
   simulatorModel: string | null;
   judgeModel: string | null;
+  /** How long the judge waits for the agent's trace, in seconds as typed. */
+  traceWait: JudgeTraceWaitInput;
   maxTurns: number | null;
   minTurns: number | null;
   /** The simulated caller's voice for a voice target. Null follows the
@@ -64,6 +75,7 @@ const EMPTY_DRAFT: CaseDraft = {
   testSuiteId: null,
   simulatorModel: null,
   judgeModel: null,
+  traceWait: EMPTY_JUDGE_TRACE_WAIT_INPUT,
   maxTurns: null,
   minTurns: null,
   callerVoice: null,
@@ -96,6 +108,7 @@ function draftFromScenario(scenario: Scenario): CaseDraft {
     testSuiteId: scenario.testSuiteId,
     simulatorModel: scenario.simulatorModel,
     judgeModel: scenario.judgeModel,
+    traceWait: judgeTraceWaitInputOf(scenario),
     maxTurns: scenario.maxTurns,
     minTurns: scenario.minTurns,
     callerVoice: callerVoiceFromScenario(scenario.callerVoice),
@@ -171,6 +184,8 @@ export type CaseEditorState = {
   save: (options: { shouldRunAfterSave: boolean }) => void;
   /** The optional blocks the chips of the dialog open. */
   customize: CaseCustomizeBlocks;
+  /** The `{ name: value }` declarations of the situation, as a run reads them. */
+  inlineDeclarations: InlineDeclaration[];
   /** The attack a red team scenario runs, or null for a standard one. */
   redTeam: RedTeamConfig | null;
 };
@@ -331,6 +346,7 @@ function savePayload({
     testSuiteId: draft.testSuiteId,
     simulatorModel: draft.simulatorModel,
     judgeModel: draft.judgeModel,
+    ...judgeTraceWaitMsOf(draft.traceWait),
     maxTurns: draft.maxTurns,
     minTurns: draft.minTurns,
     // The column is not nullable, so the removed block sends the default
@@ -341,12 +357,34 @@ function savePayload({
 }
 
 /** Says what a save would refuse, or nothing when the draft is complete. */
-function useCaseProblem(draft: CaseDraft): string | null {
+function useCaseProblem({
+  draft,
+  inlineDeclarations,
+}: {
+  draft: CaseDraft;
+  inlineDeclarations: InlineDeclaration[];
+}): string | null {
   return useMemo(() => {
     if (!draft.title.trim()) return "A scenario needs a title.";
     if (criteriaOf(draft).length === 0) return "A scenario needs at least one criterion.";
-    return null;
-  }, [draft]);
+    return secretInSituationProblem(inlineDeclarations) ?? judgeTraceWaitProblemOf(draft.traceWait);
+  }, [draft, inlineDeclarations]);
+}
+
+/** What declaring a stored secret inline reads as; a run of it is refused. */
+export const SECRET_IN_SITUATION_MESSAGE = "A secret cannot be declared in the situation";
+
+/** Names the secrets the situation declares, which a run would refuse. */
+export function secretInSituationProblem(
+  inlineDeclarations: readonly InlineDeclaration[],
+): string | undefined {
+  const names = new Set(
+    inlineDeclarations
+      .filter((declaration) => declaration.status.kind === "secret")
+      .map((declaration) => declaration.name),
+  );
+  if (names.size === 0) return void 0;
+  return `${SECRET_IN_SITUATION_MESSAGE}: ${[...names].join(", ")}`;
 }
 
 /** Sends the draft: an update when it came from a stored scenario, else a create. */
@@ -475,8 +513,19 @@ function useCaseDerived({
     () => parseScenarioParameterDefinitions(scenario?.parameters),
     [scenario?.parameters],
   );
-  const problem = useCaseProblem(draft);
-  return { fieldDefinitions, existingParameters, problem };
+  const inlineDeclarations = useMemo(
+    () =>
+      inlineDeclarationsOf({
+        text: draft.situation,
+        parameters: toParameterDefinitions({
+          line: draft.parameters,
+          existing: existingParameters,
+        }),
+      }),
+    [draft.situation, draft.parameters, existingParameters],
+  );
+  const problem = useCaseProblem({ draft, inlineDeclarations });
+  return { fieldDefinitions, existingParameters, inlineDeclarations, problem };
 }
 
 /** Rereads the scenario, seeds the draft from it, and clears the stale flag. */
@@ -533,7 +582,18 @@ export function useCaseEditor({
     scenario,
   });
 
-  const customize = useCaseCustomizeBlocks({ seedCount, draft, setDraft });
+  const { fieldDefinitions, existingParameters, inlineDeclarations, problem } = useCaseDerived({
+    suites,
+    draft,
+    scenario,
+  });
+
+  const customize = useCaseCustomizeBlocks({
+    seedCount,
+    draft,
+    setDraft,
+    hasInlineParameters: inlineDeclarations.length > 0,
+  });
 
   const {
     createMutation,
@@ -545,12 +605,6 @@ export function useCaseEditor({
   } = useCaseWrites({ projectId, onSaved, runAfterSave });
 
   useCaseErrorReset({ open, scenarioId, setStaleVersion, setFieldsError });
-
-  const { fieldDefinitions, existingParameters, problem } = useCaseDerived({
-    suites,
-    draft,
-    scenario,
-  });
 
   const save = useCaseSave({
     problem,
@@ -584,6 +638,7 @@ export function useCaseEditor({
     problem,
     save,
     customize,
+    inlineDeclarations,
     redTeam: scenario?.kind === "red_team" ? (scenario.redTeam ?? null) : null,
   };
 }

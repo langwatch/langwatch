@@ -1,21 +1,36 @@
 /**
- * Billing against paymentsim, the local Stripe stand-in run as the Go dev service: real SDK
+ * Billing against paymentsim, the local Stripe stand-in built from cmd/paymentsim: real SDK
  * calls, real signed deliveries into the mounted Stripe callback, over the memory tier.
  * @vitest-environment node
  * @see specs/setup/payment-simulator.feature
+ * @see enterprise/modules/billing/specs/euro-usage-prices.feature
+ * @see specs/licensing/role-change-seat.feature
  */
-import { type ChildProcess, spawn, spawnSync } from "node:child_process";
+import { type ChildProcess, execFile, spawn, spawnSync } from "node:child_process";
+import { mkdtempSync, rmSync } from "node:fs";
 import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { promisify } from "node:util";
 
 import { RestHost } from "@langwatch/api/rest";
-import { BILLING_REPORT_COMMAND_TYPES } from "@langwatch/enterprise-billing-contract";
+import {
+  PII_REDACTION_NANO_USD_PER_CHARACTER,
+  PII_REDACTION_REQUEST_TYPE,
+} from "@langwatch/data-privacy-contract/pii-redaction-spend";
+import {
+  BILLING_REPORT_COMMAND_TYPES,
+  type ReportUsageForMonthCommandData,
+} from "@langwatch/enterprise-billing-contract";
 import type { LicensingApi } from "@langwatch/enterprise-licensing-contract";
-import { createTenantId } from "@langwatch/eventing";
+import { createTenantId, type Event, type EventSubscriberDefinition } from "@langwatch/eventing";
+import { GATEWAY_SPEND_CONFIRMED_EVENT_TYPE } from "@langwatch/gateway-contract";
 import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import { restTestAuthorization } from "@langwatch/test-harness/trpc-members";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { Temporal } from "@langwatch/time";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { z } from "zod";
 
 import { type ConnectedBillingPeers, BillingModule } from "../app/billing.app.ts";
@@ -23,15 +38,24 @@ import { createStripeUsageReporting } from "../billing.module.ts";
 import { composeHttpBillingStripe } from "../channels/http/http.billing-stripe.channels.ts";
 import { HttpStripeWebhooksChannel } from "../channels/http/http.billing.channels.ts";
 import { MemoryBillingWebhookHostChannel } from "../channels/memory/memory.billing-webhook-host.channel.ts";
-import { ReportUsageForMonthCommandHandler } from "../eventing/report-usage-for-month.commands.ts";
+import {
+  BILLING_SPEND_CONFIRMED_SUBSCRIBER_NAME,
+  BillingReportingPipeline,
+} from "../eventing/billing-reporting.pipeline.ts";
+import {
+  ReportUsageForMonthCommandHandler,
+  type ReportUsageForMonthCommandDeps,
+} from "../eventing/report-usage-for-month.commands.ts";
 import { MemoryBillingOrganizationRepository } from "../repositories/memory/memory.billing-account-facts.repository.ts";
 import { MemoryBillingReportOrganizationRepository } from "../repositories/memory/memory.billing-report-organization.repository.ts";
 import { MemoryBillingWebhookOrganizationRepository } from "../repositories/memory/memory.billing-webhook-organization.repository.ts";
 import { MemoryBillingWebhookSubscriptionRepository } from "../repositories/memory/memory.billing-webhook-subscription.repository.ts";
 import { MemoryBillingRepositories } from "../repositories/memory/memory.billing.repositories.ts";
 import { MemoryBillingStore } from "../repositories/memory/memory.billing.store.ts";
+import { MemorySeatEventSubscriptionRepository } from "../repositories/memory/memory.seat-event-subscription.repository.ts";
 import { MemoryBillingSubscriptionRepository } from "../repositories/memory/memory.subscription.repository.ts";
-import { carriesPiiRedactionPrice } from "../rules/pii-redaction-meter.rules.ts";
+import { priceLineOf } from "../rules/price-line.rules.ts";
+import { SEAT_INVOICE_LIFETIME_SECONDS } from "../rules/seat-invoice.rules.ts";
 import { BillingErrorReporter } from "../services/billing-error-reporter.service.ts";
 import { PiiRedactionSpendQueryService } from "../services/pii-redaction-spend-query.service.ts";
 import type { ResourceLimitAlertService } from "../services/resource-limit-alert.service.ts";
@@ -42,7 +66,14 @@ const SECRET_KEY = "sk_test_paymentsim";
 const WEBHOOK_SECRET = "whsec_paymentsim";
 const LAUNCH_PRICE = "price_1R9LHnIMsTw08cudoc9eO4L8";
 const GROWTH_SEAT_USD_MONTHLY = "price_1SzP11IMsTw08cudRhGETYNa";
+const GROWTH_EVENTS_USD_MONTHLY = "price_1T8nfzIMsTw08cudahMR8H7U";
 const GROWTH_PII_REDACTION_USD = "price_1Uat9tIMsTw08cudpWWrZG4a";
+const GROWTH_SEAT_EUR_MONTHLY = "price_1SyxCwIMsTw08cudPPOqniRl";
+const GROWTH_INSTANT_EVAL_USD = "price_instant_eval_usd_sim";
+const INSTANT_EVAL_METER = "mtr_instant_eval_usd_sim";
+const GROWTH_INSTANT_EVAL_USD_REPRICED = "price_instant_eval_usd_sim_v2";
+const GROWTH_INSTANT_EVAL_EUR = "price_instant_eval_eur_sim";
+const NICKNAMED_LOOKALIKE = "price_instant_eval_lookalike_sim";
 const REPO_ROOT = fileURLToPath(new URL("../../../../../../", import.meta.url));
 const CATALOG = fileURLToPath(
   new URL("../../../contract/src/stripe-catalog.json", import.meta.url),
@@ -56,7 +87,9 @@ const eventList = z.object({
       event: z.object({
         id: z.string(),
         type: z.string(),
-        data: z.object({ object: z.looseObject({ customer: z.string().nullish() }) }),
+        data: z.object({
+          object: z.looseObject({ id: z.string().optional(), customer: z.string().nullish() }),
+        }),
       }),
     }),
   ),
@@ -67,6 +100,66 @@ const usageTotals = z.object({
 });
 const stripeObject = z.looseObject({ id: z.string() });
 
+/** Billing's subscriber on gateway's confirmed spend, as the global registry receives it. */
+function confirmedSpendSubscriber({
+  reporting,
+}: {
+  reporting: BillingReportingPipeline;
+}): EventSubscriberDefinition<Event> {
+  const subscribers: EventSubscriberDefinition<Event>[] = [];
+  const definition = reporting.buildProcessing({ participation: "produce" });
+  for (const projection of definition.globalProjections ?? []) {
+    projection.register(
+      createApiFixture<Parameters<typeof projection.register>[0]>({
+        registerEventSubscriber: (subscriber) => void subscribers.push(subscriber),
+      }),
+    );
+  }
+  const lane = `billing_reporting.${BILLING_SPEND_CONFIRMED_SUBSCRIBER_NAME}`;
+  const subscriber = subscribers.find(({ name }) => name === lane);
+  if (!subscriber) throw new Error("billing registers no confirmed-spend subscriber");
+  return subscriber;
+}
+
+/** Gateway's confirmed pii_redaction spend for the organization, as the event bus delivers it. */
+function piiRedactionSpendConfirmed({ organizationId }: { organizationId: string }): Event {
+  const occurredAt = Date.now();
+  const tenantId = `${organizationId}-project-1`;
+  return {
+    id: `evt_spend_${occurredAt}`,
+    aggregateId: "gwreq_late",
+    aggregateType: "gateway_spend",
+    tenantId: createTenantId(tenantId),
+    createdAt: occurredAt,
+    occurredAt,
+    type: GATEWAY_SPEND_CONFIRMED_EVENT_TYPE,
+    version: "2026-01-01",
+    data: {
+      gateway_request_id: "gwreq_late",
+      occurred_at: occurredAt,
+      tenantId,
+      organization_id: organizationId,
+      request_type: PII_REDACTION_REQUEST_TYPE,
+      usage: {},
+    },
+  };
+}
+
+/** Compiles cmd/paymentsim (the sim alone, not the dev mono-binary) and returns its path. */
+async function buildPaymentsim({ dir }: { dir: string }): Promise<string> {
+  const binary = join(dir, "paymentsim");
+  try {
+    await promisify(execFile)("go", ["build", "-o", binary, "./cmd/paymentsim"], {
+      cwd: REPO_ROOT,
+      timeout: 150_000,
+    });
+  } catch (error) {
+    const { stderr } = error as { stderr?: string };
+    throw new Error(`go build ./cmd/paymentsim failed: ${stderr ?? String(error)}`);
+  }
+  return binary;
+}
+
 async function freePort(): Promise<number> {
   const probe = createServer();
   await new Promise<void>((resolve) => probe.listen(0, "127.0.0.1", resolve));
@@ -75,12 +168,27 @@ async function freePort(): Promise<number> {
   return port;
 }
 
+async function waitForPaymentsim({ base }: { base: string }): Promise<void> {
+  const deadline = Date.now() + 15_000;
+  for (;;) {
+    const up = await fetch(`${base}/healthz`).then(
+      (answer) => answer.ok,
+      () => false,
+    );
+    if (up) return;
+    if (Date.now() > deadline) throw new Error("paymentsim did not answer within 15s");
+    await new Promise((resolve) => setTimeout(resolve, 250));
+  }
+}
+
 describe.skipIf(!goPresent)(
   "billing against paymentsim (skipped where no Go toolchain is on PATH)",
   () => {
     let sim: ChildProcess;
     let receiver: Server;
     let simBase = "";
+    let app: BillingModule;
+    let buildDir = "";
     const store = MemoryBillingStore.create();
     const subscriptions = MemoryBillingSubscriptionRepository.create(store);
 
@@ -163,10 +271,11 @@ describe.skipIf(!goPresent)(
           store,
         }),
         webhookOrganizations: MemoryBillingWebhookOrganizationRepository.create(store),
+        seatEventSubscriptions: MemorySeatEventSubscriptionRepository.create(store),
       };
       const simPort = await freePort();
       simBase = `http://127.0.0.1:${simPort}`;
-      const app = BillingModule.assemble({
+      app = BillingModule.assemble({
         repositories,
         config: {
           bankDetails: undefined,
@@ -187,6 +296,11 @@ describe.skipIf(!goPresent)(
               apiBase: simBase,
             }),
           },
+        },
+        // Composed so seat purchases run; nothing here reads its notices or facts.
+        subscription: {
+          notifier: { send: async () => {} },
+          facts: { seatCheckoutsAbandoned: async () => {}, audited: async () => {} },
         },
         usageReporting: () =>
           createStripeUsageReporting({
@@ -246,9 +360,9 @@ describe.skipIf(!goPresent)(
       await new Promise<void>((resolve) => receiver.listen(0, "127.0.0.1", resolve));
       const { port: receiverPort } = receiver.address() as AddressInfo;
 
-      sim = spawn("go", ["run", "-tags", "dev", "./cmd/service", "paymentsim"], {
+      buildDir = mkdtempSync(join(tmpdir(), "paymentsim-"));
+      sim = spawn(await buildPaymentsim({ dir: buildDir }), [], {
         cwd: REPO_ROOT,
-        detached: true,
         stdio: "ignore",
         env: {
           ...process.env,
@@ -258,23 +372,14 @@ describe.skipIf(!goPresent)(
           PAYMENTSIM_CATALOG: CATALOG,
         },
       });
-      const deadline = Date.now() + 120_000;
-      for (;;) {
-        const up = await fetch(`${simBase}/healthz`).then(
-          (answer) => answer.ok,
-          () => false,
-        );
-        if (up) break;
-        if (Date.now() > deadline) throw new Error("paymentsim did not answer within 120s");
-        await new Promise((resolve) => setTimeout(resolve, 250));
-      }
+      await waitForPaymentsim({ base: simBase });
       // Every delivery is driven by hand, so each case controls its order and signature.
       await control("/webhooks/hold", { body: { held: true } });
     }, 180_000);
 
     afterAll(async () => {
-      // `go run` leaves the built binary as a child: the group goes down together.
-      if (sim?.pid) process.kill(-sim.pid, "SIGTERM");
+      sim?.kill("SIGTERM");
+      if (buildDir) rmSync(buildDir, { recursive: true, force: true });
       await new Promise((resolve) => (receiver ? receiver.close(resolve) : resolve(undefined)));
     });
 
@@ -348,10 +453,19 @@ describe.skipIf(!goPresent)(
       expect(totals).toEqual([expect.objectContaining({ value: 1234, events: 1 })]);
     }, 30_000);
 
-    /** @scenario "The month's PII redaction total reaches the Stripe simulator" */
-    /** @scenario "Usage is held while the subscription carries no PII redaction price" */
-    it("holds the month until the subscription carries the PII redaction price, then reports it once", async () => {
-      const organizationId = "org-pii";
+    /**
+     * A usage-billed organization on a Growth subscription in dollars, with or without the PII
+     * redaction line at the provider, whose ledger holds `nanoUsd` of pii_redaction rows.
+     */
+    async function piiRedactionCustomer({
+      organizationId,
+      withPiiRedactionLine,
+      nanoUsd,
+    }: {
+      organizationId: string;
+      withPiiRedactionLine: boolean;
+      nanoUsd: number;
+    }) {
       const customer = (await stripe("/customers", { name: organizationId })).id;
       store.organizations.set(organizationId, {
         id: organizationId,
@@ -362,19 +476,21 @@ describe.skipIf(!goPresent)(
         selfHostedCustomer: false,
         teamIds: [],
         signupData: {},
+        // An admin accepted the PII Redaction Model's price before any month reported here.
+        piiRedactionModelAcceptedAt: Temporal.Instant.from("2020-01-01T00:00:00Z"),
       });
       const pending = await subscriptions.createPending({
         organizationId,
         plan: "GROWTH_SEAT_USD_MONTHLY",
       });
       await subscriptions.updateStatus({ id: pending.id, status: "ACTIVE" });
-      // A Growth subscription at the provider bought before the PII redaction price existed.
       const session = await stripe("/checkout/sessions", {
         mode: "subscription",
         customer,
         success_url: "http://langwatch.test/settings/subscription",
         "line_items[0][price]": GROWTH_SEAT_USD_MONTHLY,
         "line_items[0][quantity]": "1",
+        ...(withPiiRedactionLine ? { "line_items[1][price]": GROWTH_PII_REDACTION_USD } : {}),
       });
       const completed = z
         .object({ subscription: z.string() })
@@ -392,17 +508,22 @@ describe.skipIf(!goPresent)(
         }
       })();
       const ledgerReads: { requestType: string }[] = [];
+      const windowStarts: (number | undefined)[] = [];
+      const ledger = { nanoUsd };
+      const reportOrganizations = MemoryBillingReportOrganizationRepository.create(store);
       const piiRedactionSpend = PiiRedactionSpendQueryService.create({
         isSpendSourceAvailable: () => true,
-        listProjectIds: async () => ["project-pii-1", "project-pii-2"],
-        // 0.60 + 0.5234 dollars of pii_redaction rows across the two projects.
+        listProjectIds: async () => [`${organizationId}-project-1`, `${organizationId}-project-2`],
+        findPiiRedactionModelAcceptedAtMs: (input) =>
+          reportOrganizations.findPiiRedactionModelAcceptedAtMs(input),
         sumSpendNanoUsdByRequestType: async (input) => {
           ledgerReads.push({ requestType: input.requestType });
-          return 1_123_400_000;
+          windowStarts.push(input.fromMs);
+          return ledger.nanoUsd;
         },
       });
-      const handler = ReportUsageForMonthCommandHandler.create({
-        organizations: MemoryBillingReportOrganizationRepository.create(store),
+      const reportDeps: Omit<ReportUsageForMonthCommandDeps, "selfDispatch"> = {
+        organizations: reportOrganizations,
         billingCheckpoints: repositories.checkpoints,
         organizationCache: repositories.organizationCache,
         getUsageReportingService: () =>
@@ -416,47 +537,709 @@ describe.skipIf(!goPresent)(
         queryPiiRedactionSpendTotal: (input) =>
           piiRedactionSpend.queryPiiRedactionSpendTotal(input),
         isPiiRedactionMeterProvisioned: () => true,
-        hasPiiRedactionPrice: async ({ stripeCustomerId }) =>
-          carriesPiiRedactionPrice({
+        subscriptionPriceLine: async ({ stripeCustomerId, prices, billingMonth }) =>
+          priceLineOf({
             subscriptions: await stripeChannels.subscriptions.listCustomerSubscriptions({
               customerId: stripeCustomerId,
             }),
-            priceId: GROWTH_PII_REDACTION_USD,
+            prices: prices.map((priceName) => ({
+              priceName,
+              priceId:
+                priceName === "GROWTH_PII_REDACTION_USD" ? GROWTH_PII_REDACTION_USD : undefined,
+            })),
+            billingMonth,
           }),
-        selfDispatch: async () => {},
         errorReporter,
         connectedUsageCeiling: async () => null,
+      };
+      // Every report the roll-up dispatches, from the spend subscriber or from a report itself.
+      const dispatched: ReportUsageForMonthCommandData[] = [];
+      const handler = ReportUsageForMonthCommandHandler.create({
+        ...reportDeps,
+        selfDispatch: async (data) => void dispatched.push(data),
       });
+      const reporting = BillingReportingPipeline.create({
+        ...reportDeps,
+        usageWarnings: createApiFixture<UsageWarningService>({}),
+      });
+      reporting.connectSelfDispatch(async (data) => void dispatched.push(data));
+      const spendSubscriber = confirmedSpendSubscriber({ reporting });
       const now = new Date();
       const billingMonth = `${now.getUTCFullYear()}-${String(now.getUTCMonth() + 1).padStart(2, "0")}`;
-      const command = {
-        tenantId: createTenantId(organizationId),
-        aggregateId: organizationId,
-        type: BILLING_REPORT_COMMAND_TYPES.REPORT_USAGE_FOR_MONTH,
-        data: { organizationId, billingMonth, tenantId: organizationId, occurredAt: Date.now() },
-      };
-
+      const run = (data: ReportUsageForMonthCommandData) =>
+        handler.handle({
+          tenantId: createTenantId(organizationId),
+          aggregateId: organizationId,
+          type: BILLING_REPORT_COMMAND_TYPES.REPORT_USAGE_FOR_MONTH,
+          data,
+        });
+      const reportMonth = () =>
+        run({ organizationId, billingMonth, tenantId: organizationId, occurredAt: Date.now() });
+      const confirmSpend = () =>
+        spendSubscriber.handle(piiRedactionSpendConfirmed({ organizationId }), {
+          tenantId: `${organizationId}-project-1`,
+          aggregateId: "gwreq_late",
+        });
       const piiUsage = async () =>
         usageTotals.parse(
           await control(`/usage?customer=${customer}&event_name=langwatch_pii_redaction_usd`),
         ).totals;
+      const subscriptionLines = async () =>
+        (
+          await stripeChannels.subscriptions.getSubscription({
+            subscriptionId: completed.subscription,
+          })
+        ).items;
+      return {
+        subscription: completed.subscription,
+        reportMonth,
+        piiUsage,
+        subscriptionLines,
+        windowStarts,
+        errors,
+        ledgerReads,
+        ledger,
+        dispatched,
+        confirmSpend,
+        run,
+      };
+    }
 
-      await handler.handle(command);
-      expect(await piiUsage()).toEqual([]);
+    /** @scenario "The month's PII redaction total reaches the Stripe simulator" */
+    /** @scenario "Usage is held while the subscription carries no PII redaction price" */
+    it("holds the month until the subscription carries the PII redaction price, then reports it once", async () => {
+      // A Growth subscription at the provider bought before the PII redaction price existed,
+      // with 0.60 + 0.5234 dollars of pii_redaction rows across its two projects.
+      const customer = await piiRedactionCustomer({
+        organizationId: "org-pii",
+        withPiiRedactionLine: false,
+        nanoUsd: 1_123_400_000,
+      });
 
-      await stripe(`/subscriptions/${completed.subscription}`, {
+      await customer.reportMonth();
+      expect(await customer.piiUsage()).toEqual([]);
+
+      await stripe(`/subscriptions/${customer.subscription}`, {
         "items[0][price]": GROWTH_PII_REDACTION_USD,
       });
-      await handler.handle(command);
-      await handler.handle(command);
+      await customer.reportMonth();
+      await customer.reportMonth();
 
-      const totals = await piiUsage();
-      expect(errors).toEqual([]);
-      expect(ledgerReads).toEqual([
+      expect(customer.errors).toEqual([]);
+      // The held run reads the ledger too, to log what it holds.
+      expect(customer.ledgerReads).toEqual([
+        { requestType: "pii_redaction" },
         { requestType: "pii_redaction" },
         { requestType: "pii_redaction" },
       ]);
-      expect(totals).toEqual([expect.objectContaining({ value: 1.1234, events: 1 })]);
+      expect(await customer.piiUsage()).toEqual([
+        expect.objectContaining({ value: 1.1234, events: 1 }),
+      ]);
+      // Once the line is there, the month is read from no earlier than the provider says it was
+      // added (the seat start, to the millisecond, can sit inside that second).
+      const lines = await customer.subscriptionLines();
+      const piiLine = lines.find(({ priceId }) => priceId === GROWTH_PII_REDACTION_USD);
+      expect(piiLine).toMatchObject({ createdAt: expect.any(Number) });
+      expect(Math.min(...customer.windowStarts.slice(1).map(Number))).toBeGreaterThanOrEqual(
+        Number(piiLine?.createdAt) * 1000,
+      );
+    }, 30_000);
+
+    /** @scenario "Spend confirmed after the month's last trace is invoiced through the Stripe simulator" */
+    /** @scenario "PII redaction spend after the month's last trace reaches the Stripe simulator" */
+    it("invoices PII redaction spend confirmed after the month's last trace, with no later trace", async () => {
+      const customer = await piiRedactionCustomer({
+        organizationId: "org-pii-late",
+        withPiiRedactionLine: true,
+        nanoUsd: 600_000_000,
+      });
+      // The month's last trace was counted and reported: 0.60 dollars so far.
+      await customer.reportMonth();
+      expect(await customer.piiUsage()).toEqual([expect.objectContaining({ value: 0.6 })]);
+      customer.dispatched.length = 0;
+
+      // A redaction confirmed after it; gateway has not written its ledger row yet.
+      await customer.confirmSpend();
+      const [spendReport] = customer.dispatched;
+      expect(spendReport?.trigger).toBe("spend_confirmed");
+      await customer.run(spendReport!);
+      expect(await customer.piiUsage()).toEqual([expect.objectContaining({ value: 0.6 })]);
+
+      // The row lands within the follow-up's delay, and no trace ever follows.
+      customer.ledger.nanoUsd = 1_123_400_000;
+      const followUps = customer.dispatched.filter(({ trigger }) => trigger === "spend_follow_up");
+      expect(followUps).toHaveLength(1);
+      await customer.run(followUps[0]!);
+
+      expect(customer.errors).toEqual([]);
+      expect(await customer.piiUsage()).toEqual([
+        expect.objectContaining({ value: 1.1234, events: 2 }),
+      ]);
+      expect(
+        customer.dispatched.filter(({ trigger }) => trigger === "spend_follow_up"),
+      ).toHaveLength(1);
+    }, 30_000);
+
+    /** @scenario "A paying organization's month reaches Stripe at 0.50 dollars per million characters" */
+    it("sends a paying organization's whole month at the published rate, nothing taken off", async () => {
+      // 250 long spans of 7,900 characters and 1,000 simple ones of 120, all answered by the model.
+      const characters = 2_095_000;
+      const customer = await piiRedactionCustomer({
+        organizationId: "org-pii-paying",
+        withPiiRedactionLine: true,
+        nanoUsd: characters * PII_REDACTION_NANO_USD_PER_CHARACTER,
+      });
+
+      await customer.reportMonth();
+
+      expect(customer.errors).toEqual([]);
+      expect(await customer.piiUsage()).toEqual([
+        expect.objectContaining({ value: 1.0475, events: 1 }),
+      ]);
+    }, 30_000);
+
+    /** @scenario "A free organization's month sends nothing to Stripe" */
+    it("sends a free organization nothing when every row of its month is priced at zero", async () => {
+      const customer = await piiRedactionCustomer({
+        organizationId: "org-pii-free",
+        withPiiRedactionLine: true,
+        nanoUsd: 0,
+      });
+
+      await customer.reportMonth();
+
+      expect(customer.errors).toEqual([]);
+      expect(customer.ledgerReads).toEqual([{ requestType: "pii_redaction" }]);
+      expect(await customer.piiUsage()).toEqual([]);
+    }, 30_000);
+
+    /** @scenario "Only a subscription with the Instant Evals price reaches the Stripe simulator" */
+    /** @scenario "A re-priced Instant Evals line is still recognised" */
+    /** @scenario "A euro subscription's Instant Evals usage is invoiced at 0.85 euros per dollar" */
+    /** @scenario "An organization whose currency disagrees with its Stripe subscription is reported on the subscription's price" */
+    it("reports Instant Eval usage only to the subscription that carries its price", async () => {
+      // The catalog maps no Instant Evals meter or price in test mode yet, so both are seeded here.
+      await control("/meters", {
+        body: { id: INSTANT_EVAL_METER, event_name: "langwatch_instant_eval_usd" },
+      });
+      await control("/prices", {
+        body: {
+          id: GROWTH_INSTANT_EVAL_USD,
+          currency: "usd",
+          unit_amount: 100,
+          interval: "month",
+          usage_type: "metered",
+          meter: INSTANT_EVAL_METER,
+          lookup_key: "GROWTH_INSTANT_EVAL_USD",
+        },
+      });
+      // The euro price on the same dollar meter, at 0.85 euros per dollar of usage.
+      await control("/prices", {
+        body: {
+          id: GROWTH_INSTANT_EVAL_EUR,
+          currency: "eur",
+          unit_amount: 85,
+          interval: "month",
+          usage_type: "metered",
+          meter: INSTANT_EVAL_METER,
+          lookup_key: "GROWTH_INSTANT_EVAL_EUR",
+        },
+      });
+      const instantEvalCatalogue: Record<string, string | undefined> = {
+        GROWTH_INSTANT_EVAL_USD,
+        GROWTH_INSTANT_EVAL_EUR,
+      };
+      // A re-price under the same keys with another nickname, and a price only named alike.
+      await control("/prices", {
+        body: {
+          id: GROWTH_INSTANT_EVAL_USD_REPRICED,
+          currency: "usd",
+          unit_amount: 120,
+          interval: "month",
+          usage_type: "metered",
+          meter: INSTANT_EVAL_METER,
+          lookup_key: "GROWTH_INSTANT_EVAL_USD",
+          nickname: "Instant Evals, renamed in the dashboard",
+          metadata: { langwatch_key: "GROWTH_INSTANT_EVAL_USD" },
+        },
+      });
+      await control("/prices", {
+        body: {
+          id: NICKNAMED_LOOKALIKE,
+          currency: "usd",
+          unit_amount: 100,
+          interval: "month",
+          usage_type: "metered",
+          meter: INSTANT_EVAL_METER,
+          nickname: "GROWTH_INSTANT_EVAL_USD",
+        },
+      });
+      const growth = async ({
+        organizationId,
+        currency,
+        organizationCurrency = currency,
+        lines,
+      }: {
+        organizationId: string;
+        currency: "USD" | "EUR";
+        /** The organization's own currency field, which may disagree with Stripe's. */
+        organizationCurrency?: "USD" | "EUR";
+        lines: string[];
+      }) => {
+        const customer = (await stripe("/customers", { name: organizationId })).id;
+        store.organizations.set(organizationId, {
+          id: organizationId,
+          name: organizationId,
+          stripeCustomerId: customer,
+          pricingModel: "SEAT_EVENT",
+          currency: organizationCurrency,
+          selfHostedCustomer: false,
+          teamIds: [],
+          signupData: {},
+        });
+        const pending = await subscriptions.createPending({
+          organizationId,
+          plan: `GROWTH_SEAT_${currency}_MONTHLY`,
+        });
+        await subscriptions.updateStatus({ id: pending.id, status: "ACTIVE" });
+        const session = await stripe("/checkout/sessions", {
+          mode: "subscription",
+          customer,
+          success_url: "http://langwatch.test/settings/subscription",
+          ...Object.fromEntries(
+            lines.map((price, index) => [`line_items[${index}][price]`, price]),
+          ),
+          "line_items[0][quantity]": "1",
+        });
+        await control(`/checkout/${session.id}/complete`, { body: {} });
+        return customer;
+      };
+      // Bought before the Instant Evals price existed, a euro plan, and a paying dollar plan.
+      const oldUsd = await growth({
+        organizationId: "org-instant-old-usd",
+        currency: "USD",
+        lines: [GROWTH_SEAT_USD_MONTHLY],
+      });
+      const eur = await growth({
+        organizationId: "org-instant-eur",
+        currency: "EUR",
+        lines: [GROWTH_SEAT_EUR_MONTHLY],
+      });
+      const paying = await growth({
+        organizationId: "org-instant-paying",
+        currency: "USD",
+        lines: [GROWTH_SEAT_USD_MONTHLY, GROWTH_INSTANT_EVAL_USD],
+      });
+      const repriced = await growth({
+        organizationId: "org-instant-repriced",
+        currency: "USD",
+        lines: [GROWTH_SEAT_USD_MONTHLY, GROWTH_INSTANT_EVAL_USD_REPRICED],
+      });
+      const lookalike = await growth({
+        organizationId: "org-instant-lookalike",
+        currency: "USD",
+        lines: [GROWTH_SEAT_USD_MONTHLY, NICKNAMED_LOOKALIKE],
+      });
+      // A euro plan with the euro price, and a euro organization whose Stripe plan is in dollars.
+      const eurPriced = await growth({
+        organizationId: "org-instant-eur-priced",
+        currency: "EUR",
+        lines: [GROWTH_SEAT_EUR_MONTHLY, GROWTH_INSTANT_EVAL_EUR],
+      });
+      const disagreeing = await growth({
+        organizationId: "org-instant-eur-org-usd-plan",
+        currency: "USD",
+        organizationCurrency: "EUR",
+        lines: [GROWTH_SEAT_USD_MONTHLY, GROWTH_INSTANT_EVAL_USD],
+      });
+      // The month's Instant Eval spend in the meter's units: 0.30, 0.30, 5.0428, 0.30 and 0.30.
+      const spend: Record<string, number> = {
+        "org-instant-old-usd": 3_000,
+        "org-instant-eur": 3_000,
+        "org-instant-paying": 50_428,
+        "org-instant-repriced": 3_000,
+        "org-instant-lookalike": 3_000,
+        "org-instant-eur-priced": 3_000,
+        "org-instant-eur-org-usd-plan": 3_000,
+      };
+      const stripeChannels = composeHttpBillingStripe({
+        secretKey: SECRET_KEY,
+        nodeEnvironment: "test",
+        apiBase: simBase,
+      });
+      const repositories = MemoryBillingRepositories.create();
+      const errors: Error[] = [];
+      const handler = ReportUsageForMonthCommandHandler.create({
+        organizations: MemoryBillingReportOrganizationRepository.create(store),
+        billingCheckpoints: repositories.checkpoints,
+        organizationCache: repositories.organizationCache,
+        getUsageReportingService: () =>
+          createStripeUsageReporting({
+            secretKey: SECRET_KEY,
+            nodeEnvironment: "test",
+            apiBase: simBase,
+          }),
+        queryInstantEvalSpendTotal: async ({ organizationId }) => ({
+          outcome: "counted",
+          total: spend[organizationId] ?? 0,
+        }),
+        isInstantEvalMeterProvisioned: () => true,
+        queryPiiRedactionSpendTotal: async () => ({ outcome: "unavailable" }),
+        isPiiRedactionMeterProvisioned: () => false,
+        subscriptionPriceLine: async ({ stripeCustomerId, prices, billingMonth }) =>
+          priceLineOf({
+            subscriptions: await stripeChannels.subscriptions.listCustomerSubscriptions({
+              customerId: stripeCustomerId,
+            }),
+            prices: prices.map((priceName) => ({
+              priceName,
+              priceId: instantEvalCatalogue[priceName],
+            })),
+            billingMonth,
+          }),
+        selfDispatch: async () => {},
+        errorReporter: new (class extends BillingErrorReporter {
+          capture(error: Error): void {
+            errors.push(error);
+          }
+        })(),
+        connectedUsageCeiling: async () => null,
+      });
+      const now = new Date();
+      const billingMonth = `${now.getUTCFullYear()}-${String(now.getUTCMonth() + 1).padStart(2, "0")}`;
+      const instantUsage = async (customer: string) =>
+        usageTotals.parse(
+          await control(`/usage?customer=${customer}&event_name=langwatch_instant_eval_usd`),
+        ).totals;
+
+      for (const organizationId of Object.keys(spend)) {
+        await handler.handle({
+          tenantId: createTenantId(organizationId),
+          aggregateId: organizationId,
+          type: BILLING_REPORT_COMMAND_TYPES.REPORT_USAGE_FOR_MONTH,
+          data: { organizationId, billingMonth, tenantId: organizationId, occurredAt: Date.now() },
+        });
+      }
+
+      expect(errors).toEqual([]);
+      expect(await instantUsage(oldUsd)).toEqual([]);
+      expect(await instantUsage(eur)).toEqual([]);
+      expect(await instantUsage(paying)).toEqual([
+        expect.objectContaining({ value: 5.0428, events: 1 }),
+      ]);
+      expect(await instantUsage(repriced)).toEqual([
+        expect.objectContaining({ value: 0.3, events: 1 }),
+      ]);
+      expect(await instantUsage(lookalike)).toEqual([]);
+      expect(await instantUsage(eurPriced)).toEqual([
+        expect.objectContaining({ value: 0.3, events: 1 }),
+      ]);
+      const [eurSubscription] = await stripeChannels.subscriptions.listCustomerSubscriptions({
+        customerId: eurPriced,
+      });
+      expect(eurSubscription?.items).toContainEqual(
+        expect.objectContaining({ priceId: GROWTH_INSTANT_EVAL_EUR, unitAmount: 85 }),
+      );
+      expect(await instantUsage(disagreeing)).toEqual([
+        expect.objectContaining({ value: 0.3, events: 1 }),
+      ]);
+    }, 30_000);
+
+    /** @scenario "Two paid seat checkouts keep one plan" */
+    it("cancels and refunds a second paid seat checkout at the provider, keeping the first plan", async () => {
+      const organizationId = "org-second-checkout";
+      const customer = (await stripe("/customers", { name: organizationId })).id;
+      store.organizations.set(organizationId, {
+        id: organizationId,
+        name: organizationId,
+        stripeCustomerId: customer,
+        pricingModel: "SEAT_EVENT",
+        currency: "USD",
+        selfHostedCustomer: false,
+        teamIds: [],
+        signupData: {},
+      });
+      const live = await subscriptions.createPending({
+        organizationId,
+        plan: "GROWTH_SEAT_USD_MONTHLY",
+      });
+      await subscriptions.updateStatus({ id: live.id, status: "ACTIVE" });
+      await subscriptions.linkStripeId({ id: live.id, stripeSubscriptionId: "sub_first_plan" });
+      const second = await subscriptions.createPending({
+        organizationId,
+        plan: "GROWTH_SEAT_USD_MONTHLY",
+      });
+      const session = await stripe("/checkout/sessions", {
+        mode: "subscription",
+        customer,
+        success_url: "http://langwatch.test/settings/subscription",
+        client_reference_id: `subscription_setup_${second.id}`,
+        "line_items[0][price]": GROWTH_SEAT_USD_MONTHLY,
+        "line_items[0][quantity]": "1",
+      });
+      const paid = z
+        .looseObject({ subscription: z.string() })
+        .parse(await control(`/checkout/${session.id}/complete`, { body: {} }));
+
+      expect(await deliver([await checkoutCompleted(customer)])).toEqual([200]);
+
+      const atProvider = z.looseObject({ status: z.string() }).parse(
+        await fetch(`${simBase}/v1/subscriptions/${paid.subscription}`, {
+          headers: { authorization: `Bearer ${SECRET_KEY}` },
+        }).then((answer) => answer.json()),
+      );
+      expect(atProvider.status).toBe("canceled");
+      const { refunds } = z
+        .object({ refunds: z.array(z.looseObject({ status: z.string(), amount: z.number() })) })
+        .parse(await control("/refunds"));
+      expect(refunds).toEqual([expect.objectContaining({ status: "succeeded" })]);
+      expect(refunds[0]?.amount).toBeGreaterThan(0);
+      const rows = store.subscriptions.filter((row) => row.organizationId === organizationId);
+      expect(rows.filter((row) => row.status === "ACTIVE").map((row) => row.id)).toEqual([live.id]);
+      expect(rows.find((row) => row.id === second.id)).toMatchObject({
+        status: "CANCELLED",
+        stripeSubscriptionId: paid.subscription,
+      });
+    }, 30_000);
+
+    /** @scenario "An unpaid seat invoice never takes the period's usage" */
+    it("bills a seat on its own invoice and leaves the period's usage to the renewal", async () => {
+      const organizationId = "org-seat-unpaid";
+      const customer = (await stripe("/customers", { name: organizationId })).id;
+      store.organizations.set(organizationId, {
+        id: organizationId,
+        name: organizationId,
+        stripeCustomerId: customer,
+        pricingModel: "SEAT_EVENT",
+        currency: "USD",
+        selfHostedCustomer: false,
+        teamIds: [],
+        signupData: {},
+      });
+      const session = await stripe("/checkout/sessions", {
+        mode: "subscription",
+        customer,
+        success_url: "http://langwatch.test/settings/subscription",
+        "line_items[0][price]": GROWTH_SEAT_USD_MONTHLY,
+        "line_items[0][quantity]": "2",
+        "line_items[1][price]": GROWTH_EVENTS_USD_MONTHLY,
+      });
+      const paid = z
+        .looseObject({ subscription: z.string() })
+        .parse(await control(`/checkout/${session.id}/complete`, { body: {} }));
+      const row = await subscriptions.createPending({
+        organizationId,
+        plan: "GROWTH_SEAT_USD_MONTHLY",
+      });
+      await subscriptions.linkStripeId({ id: row.id, stripeSubscriptionId: paid.subscription });
+      await subscriptions.updateStatus({ id: row.id, status: "ACTIVE" });
+      const stored = store.subscriptions.find((each) => each.id === row.id);
+      if (stored) Object.assign(stored, { maxMembers: 2 });
+      const metered = await fetch(`${simBase}/v1/billing/meter_events`, {
+        method: "POST",
+        headers: { authorization: `Bearer ${SECRET_KEY}` },
+        body: new URLSearchParams({
+          event_name: "langwatch_billable_events",
+          "payload[stripe_customer_id]": customer,
+          "payload[value]": "1500",
+          identifier: "seat-unpaid-usage",
+        }),
+      });
+      expect(metered.ok).toBe(true);
+      await control("/payment-failures", { body: { customer, kind: "requires_action" } });
+
+      const purchase = await app.addFullSeat({
+        organizationId,
+        baseUrl: "http://langwatch.test",
+        successPath: "/settings/members",
+        customerEmail: null,
+      });
+
+      expect(purchase).toMatchObject({ status: "payment_required", payment: { kind: "invoice" } });
+      const invoiceId =
+        purchase.status === "payment_required" && purchase.payment.kind === "invoice"
+          ? purchase.payment.invoiceId
+          : "";
+      const read = async (path: string) =>
+        fetch(`${simBase}/v1${path}`, { headers: { authorization: `Bearer ${SECRET_KEY}` } }).then(
+          (answer) => answer.json(),
+        );
+      const seatInvoice = z
+        .looseObject({
+          status: z.string(),
+          lines: z.object({ data: z.array(z.looseObject({ type: z.string() })) }),
+        })
+        .parse(await read(`/invoices/${invoiceId}`));
+      expect(seatInvoice.status).toBe("open");
+      expect(seatInvoice.lines.data.map((line) => line.type)).toEqual(["invoiceitem"]);
+      const lineQuantity = z.object({
+        pending_update: z.unknown(),
+        items: z.object({
+          data: z.array(
+            z.object({ price: z.object({ id: z.string() }), quantity: z.number().nullish() }),
+          ),
+        }),
+      });
+      const seatLine = async () => {
+        const sub = lineQuantity.parse(await read(`/subscriptions/${paid.subscription}`));
+        return {
+          pending: sub.pending_update ?? null,
+          seats: sub.items.data.find((item) => item.price.id === GROWTH_SEAT_USD_MONTHLY)?.quantity,
+        };
+      };
+      expect(await seatLine()).toEqual({ pending: null, seats: 2 });
+
+      // Left unpaid past Stripe's 23h pending lifetime, then voided as billing voids a lapsed one.
+      await control("/clock/advance", { body: { seconds: 24 * 60 * 60 } });
+      await stripe(`/invoices/${invoiceId}/void`, {});
+      expect(
+        await app.settleSeatPayment({
+          organizationId,
+          payment: { kind: "invoice", invoiceId, seats: 3 },
+        }),
+      ).toEqual({ status: "failed" });
+      expect(await seatLine()).toEqual({ pending: null, seats: 2 });
+
+      await control("/clock/advance", { body: { seconds: 31 * 24 * 60 * 60 } });
+      const renewals = z
+        .object({
+          data: z.array(
+            z.looseObject({
+              billing_reason: z.string(),
+              lines: z.object({
+                data: z.array(
+                  z.looseObject({ price: z.object({ id: z.string() }), quantity: z.number() }),
+                ),
+              }),
+            }),
+          ),
+        })
+        .parse(await read(`/invoices?subscription=${paid.subscription}&limit=10`));
+      const renewal = renewals.data.find(
+        (invoice) => invoice.billing_reason === "subscription_cycle",
+      );
+      expect(
+        renewal?.lines.data.find((line) => line.price.id === GROWTH_EVENTS_USD_MONTHLY)?.quantity,
+      ).toBe(1500);
+    }, 30_000);
+
+    /** A seat-event organization on a two-seat Stripe plan whose next seat charge needs 3DS. */
+    async function twoSeatPlanNeedingTheCustomer(organizationId: string) {
+      const customer = (await stripe("/customers", { name: organizationId })).id;
+      store.organizations.set(organizationId, {
+        id: organizationId,
+        name: organizationId,
+        stripeCustomerId: customer,
+        pricingModel: "SEAT_EVENT",
+        currency: "USD",
+        selfHostedCustomer: false,
+        teamIds: [],
+        signupData: {},
+      });
+      const session = await stripe("/checkout/sessions", {
+        mode: "subscription",
+        customer,
+        success_url: "http://langwatch.test/settings/subscription",
+        "line_items[0][price]": GROWTH_SEAT_USD_MONTHLY,
+        "line_items[0][quantity]": "2",
+      });
+      const paid = z
+        .looseObject({ subscription: z.string() })
+        .parse(await control(`/checkout/${session.id}/complete`, { body: {} }));
+      const row = await subscriptions.createPending({
+        organizationId,
+        plan: "GROWTH_SEAT_USD_MONTHLY",
+      });
+      await subscriptions.linkStripeId({ id: row.id, stripeSubscriptionId: paid.subscription });
+      await subscriptions.updateStatus({ id: row.id, status: "ACTIVE" });
+      const stored = store.subscriptions.find((each) => each.id === row.id);
+      if (stored) Object.assign(stored, { maxMembers: 2 });
+      await control("/payment-failures", { body: { customer, kind: "requires_action" } });
+      const purchase = await app.addFullSeat({
+        organizationId,
+        baseUrl: "http://langwatch.test",
+        successPath: "/settings/members",
+        customerEmail: null,
+      });
+      if (purchase.status !== "payment_required" || purchase.payment.kind !== "invoice") {
+        throw new Error(`expected a seat invoice to pay, got ${purchase.status}`);
+      }
+      const { payment } = purchase;
+      const read = async (path: string) =>
+        fetch(`${simBase}/v1${path}`, { headers: { authorization: `Bearer ${SECRET_KEY}` } }).then(
+          (answer) => answer.json(),
+        );
+      const seatLine = async () => {
+        const sub = z
+          .object({
+            items: z.object({
+              data: z.array(
+                z.object({ price: z.object({ id: z.string() }), quantity: z.number().nullish() }),
+              ),
+            }),
+          })
+          .parse(await read(`/subscriptions/${paid.subscription}`));
+        return sub.items.data.find((item) => item.price.id === GROWTH_SEAT_USD_MONTHLY)?.quantity;
+      };
+      const invoiceStatus = async () =>
+        z.looseObject({ status: z.string() }).parse(await read(`/invoices/${payment.invoiceId}`))
+          .status;
+      return { customer, rowId: row.id, payment, seatLine, invoiceStatus };
+    }
+
+    /** @scenario "A paid seat invoice raises the seat line with no tab and no waiting change" */
+    it("raises the seat line exactly once from the paid callback alone", async () => {
+      const organizationId = "org-seat-paid-no-tab";
+      const { customer, rowId, payment, seatLine } =
+        await twoSeatPlanNeedingTheCustomer(organizationId);
+      expect(await seatLine()).toBe(2);
+
+      // The customer pays on the hosted page; no tab, role change or approval ever asks again.
+      const paidOnPage = await fetch(`${simBase}/invoice/${payment.invoiceId}`, {
+        method: "POST",
+        redirect: "manual",
+      });
+      expect(paidOnPage.status).toBe(303);
+      const forTheInvoice = (await eventsOf(customer)).filter(
+        (event) => event.data.object.id === payment.invoiceId,
+      );
+      expect(forTheInvoice.map((event) => event.type)).toContain("invoice.paid");
+
+      const statuses = await deliver(forTheInvoice.map((event) => event.id));
+      expect(statuses.every((status) => status === 200)).toBe(true);
+      expect(await seatLine()).toBe(3);
+      expect(store.subscriptions.find((each) => each.id === rowId)?.maxMembers).toBe(3);
+
+      // Stripe delivering it again, then a late return, raise nothing more.
+      expect(await deliver(forTheInvoice.map((event) => event.id))).toEqual(statuses);
+      expect(await app.settleSeatPayment({ organizationId, payment })).toEqual({ status: "paid" });
+      expect(await seatLine()).toBe(3);
+    }, 30_000);
+
+    /** @scenario "An open seat invoice past its lifetime is voided by the schedule" */
+    /** @scenario "A seat invoice voided by the schedule answers over and adds no seat" */
+    it("voids an open seat invoice past its lifetime, and its late return adds no seat", async () => {
+      const organizationId = "org-seat-lapsed";
+      const { payment, seatLine, invoiceStatus } =
+        await twoSeatPlanNeedingTheCustomer(organizationId);
+
+      await app.voidLapsedSeatInvoices();
+      expect(await invoiceStatus()).toBe("open");
+
+      const { now } = z.object({ now: z.number() }).parse(await control("/status"));
+      vi.useFakeTimers({ toFake: ["Date"] });
+      try {
+        vi.setSystemTime((now + SEAT_INVOICE_LIFETIME_SECONDS + 60) * 1000);
+        expect(await app.voidLapsedSeatInvoices()).toMatchObject({ failed: 0 });
+      } finally {
+        vi.useRealTimers();
+      }
+
+      expect(await invoiceStatus()).toBe("void");
+      expect(await app.settleSeatPayment({ organizationId, payment })).toEqual({
+        status: "failed",
+      });
+      expect(await seatLine()).toBe(2);
     }, 30_000);
 
     /** @scenario "A failed renewal payment is recorded" */

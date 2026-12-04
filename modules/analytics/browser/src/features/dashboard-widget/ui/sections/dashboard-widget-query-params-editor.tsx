@@ -4,8 +4,12 @@
  * Run button's only value source; the built-in `sources` row leads them, as the query runs.
  */
 
-import { readsSourcesParameter } from "@langwatch/analytics-catalogue";
-import { effectiveSources, TRACE_SOURCES, type TraceSource } from "@langwatch/analytics-contract";
+import {
+  effectiveSources,
+  readsSourcesParameter,
+  TRACE_SOURCES,
+  type TraceSource,
+} from "@langwatch/analytics-contract";
 import {
   type DashboardWidgetQuery,
   type DashboardWidgetQueryParameterDeclaration,

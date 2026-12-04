@@ -37,7 +37,6 @@ const logger = createLogger("langwatch:gateway-internal");
 
 const PRODUCES_JSON = "application/json";
 const CHANGES_PAGE = 500;
-const CHANGES_POLL_MS = 2000;
 
 /** 503 when no session store: the gateway must refuse the mint, not book an unbilled call. */
 const realtimeSessionsUnavailable = () =>
@@ -197,8 +196,10 @@ export class GatewayInternalDoorService {
     }
 
     const timeoutSeconds = Math.max(1, Math.min(25, Number.parseInt(query.timeout_s, 10) || 10));
-    const deadline = nowInstant().epochMilliseconds + timeoutSeconds * 1000;
-    while (nowInstant().epochMilliseconds < deadline) {
+    const deadline = nowInstant().add({ seconds: timeoutSeconds });
+    // One feed read now, then one more only when the shared scan says this organization moved.
+    let after = since;
+    while (Temporal.Instant.compare(nowInstant(), deadline) < 0) {
       const { events, currentRevision } = await this.protocol.listChanges(
         orgId,
         since,
@@ -217,7 +218,10 @@ export class GatewayInternalDoorService {
           })),
         });
       }
-      await new Promise((resolve) => setTimeout(resolve, CHANGES_POLL_MS));
+      const wait = await this.protocol.awaitChange({ organizationId: orgId, after, deadline });
+      if (wait.outcome === "timed_out") break;
+      // A hint the read did not confirm (a deleted row) must not wake this poll again.
+      if (wait.head > after) after = wait.head;
     }
 
     // Echo `since`, never the newest revision: one committed after the last read is unseen.

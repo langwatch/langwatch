@@ -5,7 +5,11 @@
 
 import { useUiDeployment } from "@langwatch/browser-host/capabilities";
 import { EnterpriseLock } from "@langwatch/browser-host/enterprise-lock";
-import { type ScopeAssignment } from "@langwatch/data-retention-contract";
+import {
+  MAX_RETENTION_DAYS,
+  type ScopeAssignment,
+  type StoredApplyStatus,
+} from "@langwatch/data-retention-contract";
 import { Card } from "@langwatch/design-system/card";
 import { MoreVerticalIcon } from "@langwatch/design-system/icons";
 import { ListTable } from "@langwatch/design-system/list-table";
@@ -58,6 +62,7 @@ import {
   type RetentionScopeGroup,
 } from "../../model/retention-grouping.ts";
 import { retentionRemovalPreviewQuery } from "../../model/retention-removal-preview.ts";
+import { storedApplyLabel } from "../../model/stored-retention-copy.ts";
 import { AddOverrideDrawer, type RetentionEditTarget } from "../blocks/add-override-drawer.tsx";
 import { ApplyStoredRetentionDialog } from "../blocks/apply-stored-retention-dialog.tsx";
 import { RemoveScopeConfirmDialog } from "../blocks/remove-scope-confirm-dialog.tsx";
@@ -168,9 +173,6 @@ function DataRetentionPage({ host, projectId }: { host: DataRetentionHostApi; pr
   // disable retention; the route enforces this independently. It decides
   // nothing here but whether the drawer offers the "No retention" option.
   const isPlatformAdmin = host.isPlatformAdmin();
-  // Enterprise (and self-hosted, which resolves to enterprise) gets the full
-  // retention menu + custom; paid non-enterprise gets the fixed short pair.
-  const isEnterprise = host.isEnterprise();
   const { isSaaS } = useUiDeployment();
 
   const [drawerOpen, setDrawerOpen] = useState(false);
@@ -245,6 +247,7 @@ function DataRetentionPage({ host, projectId }: { host: DataRetentionHostApi; pr
   const canWrite = canConfigureRetention && hasWritableScope(available);
   const storageBilled = !!snapshot?.storageBilled;
   const billedLocked = storageBilled && !host.hasPermission("subscription:manage");
+  const maxRetentionDays = snapshot?.maxRetentionDays ?? MAX_RETENTION_DAYS;
 
   // Open the Add drawer in edit mode for a scope group. The drawer edits one
   // retention value applied to all categories, so we seed it with the group's
@@ -321,13 +324,14 @@ function DataRetentionPage({ host, projectId }: { host: DataRetentionHostApi; pr
       </PageLayout.Header>
       <VStack gap={6} width="full" align="start">
         <Text color="fg.muted">
-          How long your traces, scenarios and experiments are kept before deletion.
+          How long your traces, logs, metrics, scenarios and experiments are kept before deletion.
+          Logs and metrics follow the traces setting.
         </Text>
         {!canConfigureRetention && snapshot && !isSaaS && (
           <EnterpriseLock
             compact
             feature="Data retention"
-            description="Set how long traces, scenarios and experiments are kept, per organization, team or project."
+            description="Set how long traces, logs, metrics, scenarios and experiments are kept, per organization, team or project."
             canManage={host.hasPermission("organization:manage")}
             data-testid="retention-enterprise-upsell"
           />
@@ -367,6 +371,7 @@ function DataRetentionPage({ host, projectId }: { host: DataRetentionHostApi; pr
             ruleCount={snapshot.rules.length}
             defaultDays={snapshot.effective.traces}
             scopeGroups={scopeGroups}
+            storedApply={snapshot.storedApply}
             canWrite={canWrite}
             onAdd={() => setDrawerOpen(true)}
             onEdit={openEditForGroup}
@@ -388,8 +393,8 @@ function DataRetentionPage({ host, projectId }: { host: DataRetentionHostApi; pr
             available={available}
             currentProjectId={projectId}
             isPlatformAdmin={isPlatformAdmin}
-            isEnterprise={isEnterprise}
             billedLocked={billedLocked}
+            maxRetentionDays={maxRetentionDays}
             isSaving={setForScope.isPending || setBilledForScope.isPending}
             scopePicker={({ value, onChange }) => (
               <ScopeChipPicker
@@ -474,6 +479,8 @@ type RetentionPolicyListProps = {
   /** With no policies written, the effective value is the deployment's platform default. */
   defaultDays: number;
   scopeGroups: RetentionScopeGroup[];
+  /** Per scope with a recorded change, whether that change reached stored data. */
+  storedApply: readonly StoredApplyStatus[];
   canWrite: boolean;
   onAdd: () => void;
   onEdit: (group: RetentionScopeGroup) => void;
@@ -485,11 +492,15 @@ function RetentionPolicyList({
   ruleCount,
   defaultDays,
   scopeGroups,
+  storedApply,
   canWrite,
   onAdd,
   onEdit,
   onRemove,
 }: RetentionPolicyListProps) {
+  const applyByScope = new Map(
+    storedApply.map((status) => [`${status.scopeType}:${status.scopeId}`, status]),
+  );
   if (ruleCount === 0) {
     return (
       <NoDataInfoBlock
@@ -523,12 +534,14 @@ function RetentionPolicyList({
         <ListTable.Row>
           <ListTable.ColumnHeader>Scope</ListTable.ColumnHeader>
           <ListTable.ColumnHeader>Policy</ListTable.ColumnHeader>
+          <ListTable.ColumnHeader>Stored data</ListTable.ColumnHeader>
           <ListTable.ActionHeader />
         </ListTable.Row>
       </ListTable.Header>
       <ListTable.Body>
         {scopeGroups.map((group) => {
           const Icon = SCOPE_ICON[group.scopeType];
+          const applied = applyByScope.get(`${group.scopeType}:${group.scopeId}`);
           return (
             <ListTable.Row key={`${group.scopeType}:${group.scopeId}`}>
               <ListTable.Cell>
@@ -543,6 +556,17 @@ function RetentionPolicyList({
                 </HStack>
               </ListTable.Cell>
               <ListTable.Cell>{renderPolicyValue(group.byCategory)}</ListTable.Cell>
+              <ListTable.Cell>
+                {applied && (
+                  <Text
+                    fontSize="sm"
+                    color={applied.status === "applied" ? "fg.muted" : "orange.fg"}
+                    data-testid="stored-apply-status"
+                  >
+                    {storedApplyLabel(applied)}
+                  </Text>
+                )}
+              </ListTable.Cell>
               <ListTable.ActionCell>
                 {canWrite && (
                   <Menu.Root>

@@ -10,6 +10,8 @@ import {
   createTestProjects,
   type TestProjects,
   TestSessions,
+  cumulativeMetricsFixture,
+  storedTracesFixture,
   TestTraceSessions,
   session,
 } from "../../../../__tests__/fixtures/coding-agent.fixture.ts";
@@ -29,6 +31,8 @@ function serviceWith(input: {
   return CodingAgentFeatureService.create({
     sessions: input.sessions,
     traceSessions: new TestTraceSessions(),
+    cumulativeMetrics: cumulativeMetricsFixture(),
+    storedTraces: storedTracesFixture(),
     metricSeries: new TestMetricSeries(),
     sessionEvents: new TestEvents(),
     github: input.github,

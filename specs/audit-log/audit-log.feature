@@ -172,6 +172,29 @@ Feature: Unified Audit Log
     Given a row whose actorUserId (or metadata.impersonatorId) names an operator other than its user
     Then the entry reads "<operator> as <user>", marked as an impersonation
 
+  @integration
+  Scenario: LangWatch staff access reads as LangWatch Support with its approver and reason
+    Given a row recorded as "staffAccess.write" acting as "LangWatch Support" with a reason, approved by an operator
+    Then the entry reads "LangWatch Support" as its actor with "Approved by <email>"
+    And its detail shows the approver and the reason
+
+  @unit
+  Scenario: A revoked or expired staff access row names its approver, not whoever ended it
+    Given a "staffAccess.revoked" row Olivia approved and Pedro revoked, and a "staffAccess.expired" row with no actor
+    Then each reads "Approved by" Olivia from the row's metadata
+    And the revoked row shows "Revoked by" Pedro
+
+  @unit
+  Scenario: An exported report keeps the LangWatch staff identity
+    Given a row LangWatch staff wrote
+    Then the exported row carries the staff principal, the approver, the revoker and the reason
+
+  @integration
+  Scenario: An operator's impersonation reads in the customer's audit log
+    Given a row recorded as "admin/impersonate" in the customer's organization, written by an operator with a reason
+    Then the entry names the operator, marked as a LangWatch operator, and reads "Started impersonating a member"
+    And its detail shows the reason
+
   @unit
   Scenario: An audit row reads as a sentence, with the recorded action kept beside it
     Given a row recorded as "authz.grants.attach"
@@ -195,6 +218,11 @@ Feature: Unified Audit Log
     Then the line under its phrase reads "Braid owned by <project>", with no rolebinding id
     And a braid row with no project reads "Braid" alone
     And any other target keeps its id on that line
+
+  @unit
+  Scenario: An entry row names its target by the name the row recorded
+    Given a row whose metadata records its target's name
+    Then the line under its phrase reads that name, not the target id
 
   @integration
   Scenario: The feed reads by day
@@ -285,6 +313,15 @@ Feature: Unified Audit Log
     Then the table reads the last thirty days
     And an unrecognised `?period=` falls back to the same window rather than
       asking for one nobody defined
+
+  @integration
+  Scenario: The audit table opens on the whole organization
+    Given alice is working in one of her organization's projects
+    And the address carries no project filter
+    When she opens the audit log
+    Then the table reads every project and the organization-level rows
+    And a LangWatch staff access row, which belongs to no project, is among them
+    And a project filter in the address still narrows the table to that project
 
   @unit
   Scenario: A picked range is carried in the address

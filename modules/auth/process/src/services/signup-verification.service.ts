@@ -3,6 +3,7 @@ import { randomBytes } from "node:crypto";
 import {
   DirectRegistrationUnavailableError,
   FrontDoorRateLimitedError,
+  SignUpChallengeFailedError,
   type SignUpVerificationRequest,
 } from "@langwatch/auth-contract";
 import {
@@ -11,10 +12,11 @@ import {
   normalizeIdentifierValue,
   type RoutingDecision,
 } from "@langwatch/identity-contract";
-import { SignUpRestrictedError, type SignUpVerdict } from "@langwatch/organization-contract";
+import { signUpRefusalFor, type SignUpVerdict } from "@langwatch/organization-contract";
 import { nowInstant, type Instant } from "@langwatch/time";
 import { EmailAlreadyRegisteredError, type UserApi } from "@langwatch/user-contract";
 
+import type { SignUpChallengeChannel } from "../channels/sign-up-challenge.channel.ts";
 import type { SignUpVerificationMailChannel } from "../channels/sign-up-verification-mail.channel.ts";
 import type { SignUpVerificationTokenRepository } from "../repositories/signup-verification.repository.ts";
 
@@ -43,6 +45,8 @@ export interface SignUpVerificationDeps {
   buildVerificationUrl(input: { token: string; callbackUrl?: string }): string;
   /** No email configured at all; a named but unusable provider is a misconfiguration, not this. */
   isEmailUnconfigured(): Promise<boolean>;
+  /** The human check every new-account link request passes first; null without Turnstile keys. */
+  challenge: SignUpChallengeChannel | null;
   now?: () => Instant;
   mintToken?: () => string;
 }
@@ -130,24 +134,29 @@ export class SignUpVerificationService {
   async requestNewAccountVerification({
     email,
     callbackUrl,
+    captchaToken,
   }: {
     email: string;
     callbackUrl?: string;
+    /** The Turnstile token every request carries where a challenge is set up. */
+    captchaToken?: string;
   }): Promise<SignUpVerificationRequest> {
+    // The route answers per domain, as the public sign-in router already does, so it leaks nothing.
     const decision = await this.deps.route({ identifier: email, breakGlass: false });
     if (isOrganizationManagedDecision(decision)) {
       throw new DirectRegistrationUnavailableError();
     }
+    // Before the address lookup, so without a solve every address gets the same answer (ADR-211).
+    await this.assertChallengePassed({ token: captchaToken });
     const withoutEmail = await this.deps.isEmailUnconfigured();
     const state = await this.addressState({ email });
     if (state === "confirmed" || (withoutEmail && state !== "unknown")) {
       throw new EmailAlreadyRegisteredError();
     }
-    // An address with an account is only finishing its confirmation, so the
-    // sign-up policy is asked of a new address alone.
+    // An address with an account is only finishing its confirmation: the policy asks a new one.
     if (state === "unknown") {
       const verdict = await this.deps.checkSignUp({ email });
-      if (!verdict.allowed) throw new SignUpRestrictedError(verdict.reason);
+      if (!verdict.allowed) throw signUpRefusalFor({ reason: verdict.reason });
     }
 
     const budget = await this.deps.isWithinBudget({
@@ -166,6 +175,13 @@ export class SignUpVerificationService {
     }
     await this.requestVerification({ email, callbackUrl });
     return { sent: true };
+  }
+
+  /** Refuses a request whose Turnstile token did not pass; no keys, no check (ADR-211). */
+  private async assertChallengePassed({ token }: { token: string | undefined }): Promise<void> {
+    if (!this.deps.challenge) return;
+    const verdict = await this.deps.challenge.verify({ token });
+    if (verdict !== "passed") throw new SignUpChallengeFailedError({ reason: verdict });
   }
 
   /** Mints a single-use proof for an address that could not be mailed; it confirms nothing. */

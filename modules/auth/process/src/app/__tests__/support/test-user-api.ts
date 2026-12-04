@@ -84,6 +84,8 @@ export class TestUserApi implements UserApi {
     this.overrides.searchForOperators?.(input) ?? this.unimplemented("searchForOperators");
   findByEmail: UserApi["findByEmail"] = (input) =>
     this.overrides.findByEmail?.(input) ?? this.unimplemented("findByEmail");
+  findSignInAccounts: UserApi["findSignInAccounts"] = (input) =>
+    this.overrides.findSignInAccounts?.(input) ?? this.unimplemented("findSignInAccounts");
 
   create: UserApi["create"] = (input) =>
     this.overrides.create?.(input) ?? this.unimplemented("create");
@@ -149,6 +151,9 @@ export class TestUserApi implements UserApi {
 
   reactivate: UserApi["reactivate"] = (input) =>
     this.overrides.reactivate?.(input) ?? this.unimplemented("reactivate");
+
+  setSuspensionHold: UserApi["setSuspensionHold"] = (input) =>
+    this.overrides.setSuspensionHold?.(input) ?? this.unimplemented("setSuspensionHold");
 
   recordDeactivated: UserApi["recordDeactivated"] = (input) =>
     this.overrides.recordDeactivated?.(input) ?? this.unimplemented("recordDeactivated");

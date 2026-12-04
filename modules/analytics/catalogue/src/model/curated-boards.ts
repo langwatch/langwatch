@@ -1,5 +1,6 @@
 /**
- * The From LangWatch boards: catalogue templates rendered live and read-only, never stored.
+ * The From LangWatch boards: catalogue templates rendered live and never stored; a change makes
+ * the member's own copy.
  * Pure definitions, so the browser draws them and a server reads their widgets alike.
  * @see modules/dashboard/specs/dashboards-v2.feature
  */
@@ -14,7 +15,7 @@ import type { BoardTemplateWidget } from "../templates/index.ts";
 
 /**
  * The one From LangWatch list, in order; every surface follows it (the sidebar group and
- * the empty board's cards). Release check, then "Can I trust my numbers?", then where it breaks.
+ * the empty board's cards). Ready to ship?, then Fix missing data, then Errors and failures.
  */
 export const CURATED_TEMPLATE_IDS = ["release", "data", "breaks"] as const;
 

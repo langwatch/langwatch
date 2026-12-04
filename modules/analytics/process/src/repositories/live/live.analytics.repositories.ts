@@ -13,6 +13,10 @@ import type { LwqlProvisioningDatabase } from "../langwatch-ql-postgres.reposito
 import { RedisAnalyticsRateLimitRepository } from "../redis/redis.analytics-rate-limit.repository.ts";
 import { RedisLangWatchQLAccessModelAnswerRepository } from "../redis/redis.langwatch-ql-access-model-answer.repository.ts";
 import {
+  type LwqlKeyMapConflictRedis,
+  RedisLwqlKeyMapConflictRepository,
+} from "../redis/redis.langwatch-ql-key-map-conflict.repository.ts";
+import {
   type LwqlUnconfirmedSinceRedis,
   RedisLwqlUnconfirmedSinceRepository,
 } from "../redis/redis.langwatch-ql-unconfirmed-since.repository.ts";
@@ -41,7 +45,7 @@ export class LiveAnalyticsRepositories {
     clickhouseAdmin: LangWatchQlSupply["admin"];
     databaseTarget: LangWatchQlSupply["postgres"];
     prisma: LwqlProvisioningDatabase;
-    redis: LwqlUnconfirmedSinceRedis;
+    redis: LwqlUnconfirmedSinceRedis & LwqlKeyMapConflictRedis;
   }>): AnalyticsRepositories {
     const sessions = ClickHouseAnalyticsSessionsRepository.create(clickhouse);
     const resolveClient = (tenantId: string) => sessions.resolve(tenantId);
@@ -62,11 +66,13 @@ export class LiveAnalyticsRepositories {
       rateLimits: RedisAnalyticsRateLimitRepository.create(rateLimiter),
       lwqlPlacement: ClickHouseLangWatchQLPlacementRepository.create({ clickhouse }),
       lwqlAccessModelAnswer: RedisLangWatchQLAccessModelAnswerRepository.create({ redis }),
+      lwqlKeyMapConflicts: RedisLwqlKeyMapConflictRepository.create({ redis }),
       langWatchQl: {
         admin: clickhouseAdmin,
         postgres: databaseTarget,
         database: () => prisma,
         unconfirmedSince: RedisLwqlUnconfirmedSinceRepository.create({ redis }),
+        routeTenantSet: ({ tenantIds }) => clickhouse.routeOfTenantSet({ tenantIds }),
       },
     };
   }
