@@ -27,6 +27,9 @@ export type ApiKeyCreateRecord = {
   isSystemManaged?: boolean;
   /** The browser session minting a docs session key, so its sign-out revokes it. */
   createdByBrowserSessionId?: string | null;
+  /** The person and the requesting key this key descends from (ADR-210). */
+  lineageUserId?: string | null;
+  lineageApiKeyId?: string | null;
   startsDisabled: boolean;
   grants: ApiKeyScope[];
 };
@@ -42,6 +45,9 @@ export type ApiKeyUpdateRecord = {
   lookupId?: string;
 };
 
+/** A key a suspension revoked: enough to forget its answer and release its grants. */
+export type SuspensionRevokedKey = Pick<ApiKeyRow, "id" | "organizationId" | "lookupId">;
+
 /** What the auth path reads about a key's ancestor: whether it is live, its kind and its parent. */
 export type KeyLiveness = {
   revokedAt: Instant | null;
@@ -55,6 +61,10 @@ export type KeyLiveness = {
 /** Private persistence boundary for the API-key aggregate. */
 export abstract class ApiKeyRepository {
   abstract create(input: ApiKeyCreateRecord): Promise<ApiKeyRow>;
+  /**
+   * Activates a key written revoked, unless something revoked it for a cause meanwhile.
+   * @throws {ApiKeyAlreadyRevokedError} when a suspension or a revoke reached it first
+   */
   abstract activate(input: { id: string }): Promise<ApiKeyRow>;
   abstract findByLookupId(input: { lookupId: string }): Promise<ApiKeyRow | null>;
   abstract findById(input: { id: string }): Promise<ApiKeyRow | null>;
@@ -64,6 +74,11 @@ export abstract class ApiKeyRepository {
   }): Promise<ApiKeyRow | null>;
   abstract findForUser(input: { organizationId: string; userId: string }): Promise<ApiKeyRow[]>;
   abstract findForOrganization(input: { organizationId: string }): Promise<ApiKeyRow[]>;
+  /** Every key of the organization, system and revoked ones included: live first, then newest. */
+  abstract findEveryKeyInOrganization(input: {
+    organizationId: string;
+    limit: number;
+  }): Promise<ApiKeyRow[]>;
   abstract update(input: ApiKeyUpdateRecord): Promise<ApiKeyRow>;
   /**
    * Marks a key revoked, keeping the FIRST cause ever recorded: the fence
@@ -75,6 +90,16 @@ export abstract class ApiKeyRepository {
     organizationId: string;
     cause: ApiKeyRevocationCause;
   }): Promise<ApiKeyRow>;
+  /**
+   * Suspension (ADR-209): revokes every live key the person owns, in any organization, and every
+   * live key of the organizations named, fenced on `revokedAt` like `revoke`. Answers only the
+   * keys this call revoked, so a rerun answers none.
+   */
+  abstract revokeForSuspension(input: {
+    userId: string;
+    organizationIds: readonly string[];
+    cause: ApiKeyRevocationCause;
+  }): Promise<SuspensionRevokedKey[]>;
   /**
    * Swaps a live key's secret for a new lookup id and hash, fenced on `revokedAt` like
    * `revoke`. Throws `ApiKeyAlreadyRevokedError` when no live key of that id is in the org.

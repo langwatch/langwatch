@@ -5,11 +5,15 @@
  */
 import type { EvaluationApi, EvaluationCostRecord } from "@langwatch/evaluation-contract";
 import type { EvaluatorApi } from "@langwatch/evaluator-contract";
+import type { FeatureFlagApi } from "@langwatch/feature-flag-contract";
 import type { InstantEvalJudgeApi } from "@langwatch/instant-eval-judge-contract";
+import type { ProjectApi } from "@langwatch/project-contract";
 import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 
+import { MemoryEvaluationInstantEvalResultsChannel } from "../../channels/memory/memory.evaluation-instant-eval-results.channel.ts";
 import { EvaluationExecutionService } from "../../features/execution/services/evaluation-execution.service.ts";
 import { EvaluationGuardrailCheckService } from "../../features/execution/services/evaluation-guardrail-check.service.ts";
+import { EvaluationMonitorJudgmentsService } from "../../features/execution/services/evaluation-monitor-judgments.service.ts";
 
 function unreachable(what: string): () => never {
   return () => {
@@ -44,6 +48,11 @@ export function instantEvalGuardrailCheckOver({
     judges,
     decisionModels: { resolveDecisionModel: async () => ({ kind: "langwatch" }) },
     judgeRouting: { isRouted: async () => false, isHostedOff: async () => false },
+    monitorJudgments: EvaluationMonitorJudgmentsService.create({
+      results: MemoryEvaluationInstantEvalResultsChannel.create(),
+      flags: createApiFixture<FeatureFlagApi>({ isEnabled: async () => false }),
+    }),
+    projects: createApiFixture<ProjectApi>({ findOrganizationId: async () => "organization-1" }),
     installEnvironment: {},
   });
   const check = EvaluationGuardrailCheckService.create({

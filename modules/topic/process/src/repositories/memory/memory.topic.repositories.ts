@@ -27,7 +27,7 @@ export class MemoryTopicRepositories {
       processStore,
       runStatus: MemoryTopicClusteringRunProjectionRepository.create(),
       runHistory: MemoryTopicClusteringRunHistoryProjectionRepository.create(),
-      topicModel: MemoryTopicModelProjectionRepository.create(),
+      topicModel: MemoryTopicModelProjectionRepository.create(store),
       claims: MemoryTopicClusteringClaimRepository.create(),
     };
   }

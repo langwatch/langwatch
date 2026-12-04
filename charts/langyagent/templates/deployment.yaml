@@ -84,6 +84,14 @@ spec:
                 secretKeyRef:
                   name: {{ .Values.secrets.existingSecretName }}
                   key: {{ .Values.secrets.internalSecretKey }}
+            {{- if .Values.secrets.internalSecretPreviousKey }}
+            # Also accepted on the inbound routes while the secret rotates.
+            - name: LANGY_INTERNAL_SECRET_PREVIOUS
+              valueFrom:
+                secretKeyRef:
+                  name: {{ .Values.secrets.existingSecretName }}
+                  key: {{ .Values.secrets.internalSecretPreviousKey }}
+            {{- end }}
             {{- with .Values.mirror.existingSecretName }}
             # Mirror lane (ADR-061): the mirror project's API key, paired with
             # LANGY_MIRROR_TRACE_ENDPOINT from the ConfigMap. The manager

@@ -15,7 +15,7 @@ import {
   normalizeIdentifierValue,
   type SignInMethod,
 } from "@langwatch/identity-contract";
-import { SignUpRestrictedError, type SignUpVerdict } from "@langwatch/organization-contract";
+import { signUpRefusalFor, type SignUpVerdict } from "@langwatch/organization-contract";
 import type {
   CreatedUser,
   RegisterCredentialAccountInput,
@@ -23,6 +23,7 @@ import type {
 } from "@langwatch/user-contract";
 
 import { decideLocalSignUp, isSettledByRouting } from "../rules/local-sign-up.rules.ts";
+import { throttleAddressOf } from "../rules/throttle-address.rules.ts";
 
 type AccountWrites = Pick<UserApi, "registerCredentialAccount">;
 type SignUpPolicy = Readonly<{
@@ -92,7 +93,7 @@ export class CredentialRegistrationService {
     }
 
     const allowance = await this.peers.auth.isWithinBudget({
-      key: `user.register:${input.callerAddress}`,
+      key: `user.register:${throttleAddressOf(input.callerAddress)}`,
       ...SIGNUP_BUDGET,
     });
 
@@ -106,7 +107,7 @@ export class CredentialRegistrationService {
     // administrator invites it.
     const verdict = await this.peers.organizations.checkSignUp({ email });
 
-    if (!verdict.allowed) throw new SignUpRestrictedError(verdict.reason);
+    if (!verdict.allowed) throw signUpRefusalFor({ reason: verdict.reason });
 
     // The mailbox proof is the authority to enrol a credential, bound to this exact address.
     const addressConfirmed = await this.#claimProof({ token: input.addressProof, email });
