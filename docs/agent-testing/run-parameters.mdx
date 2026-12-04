@@ -302,7 +302,7 @@ langwatch run-plan run --target http:<agent-id> --all --param plan=free
 
 ### With the API
 
-`POST /api/v1/test-suites/{id}/run` takes a `parameters` object. Values are strings, numbers or booleans:
+`POST /api/v1/test-suites/{id}/run` takes a `parameters` object. Values are strings, numbers or booleans, or a fixture (an object or a list of objects), which replaces that parameter's whole default:
 
 ```bash
 curl -X POST "https://app.langwatch.ai/api/v1/test-suites/suite_abc123/run" \
