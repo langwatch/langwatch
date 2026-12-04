@@ -15,7 +15,9 @@ export class BearerIdentity implements RestIdentity {
     this.#token = token;
     this.#previousToken = previousToken;
   }
-  /** `previousToken` is also admitted while the secret rotates; unset or blank admits `token` only. */
+  /**
+   * `previousToken` is also admitted while the secret rotates; unset or blank admits `token` only.
+   */
   static create(options: {
     name: string;
     token: string | undefined;
