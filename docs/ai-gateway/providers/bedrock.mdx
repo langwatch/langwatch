@@ -27,7 +27,9 @@ All three fields are required. The form has no field for a session token, so use
 
 A row with no access key or secret is refused when it is saved and when it is called.
 
-A self-hosted install that serves one organization can instead let such a row sign with the AWS identity the platform runs as (an instance role, IRSA or environment keys). Set `BEDROCK_UNSAFE_ALLOW_AMBIENT_CREDENTIALS=true` on the app, the AI gateway and the NLP service. Leave it unset on any install that serves more than one organization, since every Bedrock row without keys would then spend that identity's AWS access.
+A self-hosted install that serves one organization can instead let such a row sign with the AWS identity the platform runs as (an instance role, IRSA or environment keys). Set `BEDROCK_UNSAFE_ALLOW_AMBIENT_CREDENTIALS=true` on the app, the AI gateway and the NLP service, or `global.bedrockAmbientCredentials: true` in the Helm chart. Leave it unset on any install that serves more than one organization, since every Bedrock row without keys would then spend that identity's AWS access.
+
+The form still asks for a key pair. To save a Bedrock row with only a region, use the [model providers API](/api-reference/model-providers/update-model-providers).
 
 ## Model names
 

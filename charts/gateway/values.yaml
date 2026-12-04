@@ -270,6 +270,12 @@ shutdown:
 # preDrainWaitSeconds.
 terminationGracePeriodSeconds: 75
 
+# Let a Bedrock provider with no saved access key pair sign with the gateway's
+# own AWS identity: instance role, IRSA or environment keys
+# (BEDROCK_UNSAFE_ALLOW_AMBIENT_CREDENTIALS). Off, such a provider is refused.
+# Under the langwatch chart, global.bedrockAmbientCredentials also turns it on.
+bedrockAmbientCredentials: false
+
 # Edge protection. Caps request body size so a misconfigured (or
 # hostile) caller can't OOM the pod with a multi-GB body. 10 MiB fits
 # ~3 MiB prompts plus base64 images with room to spare, and sits well

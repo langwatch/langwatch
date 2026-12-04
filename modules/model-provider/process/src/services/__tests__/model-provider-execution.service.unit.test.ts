@@ -235,4 +235,48 @@ describe("ModelProviderExecutionService.prepare", () => {
       expect(prepared).toMatchObject({ vertex_credentials: serviceAccount });
     });
   });
+  describe("given a Bedrock row with no key pair", () => {
+    const bedrockService = (allowAmbientBedrockCredentials: boolean) => {
+      const bedrock = {
+        provider: "bedrock",
+        enabled: true,
+        models: ["anthropic.claude-sonnet-4"],
+        customKeys: { AWS_REGION_NAME: "eu-central-1" } as Record<string, string>,
+      };
+      return ModelProviderExecutionService.create({
+        query: {
+          getExecutionProviders: async () => ({ bedrock }),
+          getByIdForProject: async () => bedrock,
+          findRowServingModel: async () => null,
+        },
+        catalog: {
+          prepareExecution: async ({ parameters }: { parameters: Record<string, unknown> }) =>
+            parameters,
+          pickExecutionDefinition: () => null,
+          pickExecutionValue: ({ key }: { key: string }) => bedrock.customKeys[key] ?? null,
+          pickStoredExecutionValue: ({ key }: { key: string }) => bedrock.customKeys[key] ?? null,
+        },
+        allowAmbientBedrockCredentials,
+      } as never);
+    };
+
+    /** @scenario "A keyless Bedrock row never runs as the server's own AWS identity" */
+    it("sends placeholder keys so no runner signs as the server", async () => {
+      const prepared = await prepare(bedrockService(false), "bedrock/anthropic.claude-sonnet-4");
+
+      expect(prepared).toMatchObject({
+        aws_access_key_id: "invalid",
+        aws_secret_access_key: "invalid",
+      });
+    });
+
+    /** @scenario "An operator opt-in lets a keyless Bedrock row use the server's AWS identity" */
+    it("leaves the keys out when the operator opted into ambient credentials", async () => {
+      const prepared = await prepare(bedrockService(true), "bedrock/anthropic.claude-sonnet-4");
+
+      expect(prepared).not.toHaveProperty("aws_access_key_id");
+      expect(prepared).not.toHaveProperty("aws_secret_access_key");
+      expect(prepared).toMatchObject({ aws_region_name: "eu-central-1" });
+    });
+  });
 });

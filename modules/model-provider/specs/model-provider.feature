@@ -93,6 +93,19 @@ Feature: Model Provider service
     Then the write is accepted, and calls sign with the deployment's own AWS identity
 
   @unit
+  Scenario: A keyless Bedrock row never runs as the server's own AWS identity
+    Given a Bedrock provider row with no access key pair
+    And the deployment does not set BEDROCK_UNSAFE_ALLOW_AMBIENT_CREDENTIALS
+    When the row is prepared for a Studio, workflow or evaluator call
+    Then the call carries placeholder keys that AWS refuses
+
+  @unit
+  Scenario: An operator opt-in lets a keyless Bedrock row use the server's AWS identity
+    Given the deployment sets BEDROCK_UNSAFE_ALLOW_AMBIENT_CREDENTIALS
+    When a Bedrock row with only a region is prepared for a call
+    Then the call carries no access keys, so the runner signs with its own AWS identity
+
+  @unit
   Scenario: An evaluator's max tokens fits the model it runs on, Vertex AI included
     Given an LLM evaluator whose max tokens is not set
     When it is prepared to run on a model served by Vertex AI

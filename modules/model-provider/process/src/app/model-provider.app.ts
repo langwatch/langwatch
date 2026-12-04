@@ -493,6 +493,7 @@ export class ModelProviderModule implements ModelProviderApi {
       authorization: dependencies.permissions,
       apiKeys: dependencies.apiKeys,
       credentialPolicy: ModelProviderKeysService.create({ allowAmbientBedrockCredentials }),
+      allowAmbientBedrockCredentials,
       catalog: infrastructure.catalog,
       translation: infrastructure.translation,
       connectionPing: infrastructure.connectionPing,
