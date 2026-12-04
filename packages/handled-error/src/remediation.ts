@@ -15,6 +15,8 @@ function docsUrl(path: string): string {
 
 interface RemediationEntry {
   readonly tips?: readonly string[];
+  /** Tips for a retryable cause where the code has a lasting one too; `tips` holds the lasting. */
+  readonly tipsWhenRetryable?: readonly string[];
   /** Leading-slashed Mintlify path, e.g. "/platform/data-retention". */
   readonly docsPath?: string;
 }
@@ -378,9 +380,18 @@ const registry = {
     ],
   },
   lwql_unavailable: {
+    // Split by `retryable`: lasting (not set up, a key map conflict or unreadable
+    // mode) gets the setup step and no retry wording; passing (a key map filling
+    // in, a server not answering) gets the retry. Each tip is one sentence of the
+    // presentation description, so the app does not show it twice.
     tips: [
-      "The LangWatchQL analytics SQL API is not provisioned on this deployment; retrying will not help",
-      "Contact support to have it enabled for this workspace",
+      "Analytics SQL isn't set up on the server that holds this workspace's data, or its set-up needs a fix only an administrator can make",
+      "Ask your workspace administrator to check how analytics SQL is set up, or contact LangWatch support",
+    ],
+    tipsWhenRetryable: [
+      "This usually clears within a few minutes, so try again shortly",
+      "If your organisation uses its own ClickHouse, its key map may still be filling in or the server may not be answering",
+      "If it keeps happening, ask your workspace administrator or contact support",
     ],
   },
   lwql_provisioning_incomplete: {
@@ -1650,17 +1661,21 @@ export const REMEDIATION_DOC_PATHS: readonly string[] = Object.values(
   .filter((p): p is string => p !== undefined);
 
 /**
- * The remediation fields for a handled-error code, ready to spread into a
- * HandledError constructor's options: `{ tips, docsUrl }`, omitting either
- * when the registry has none.
+ * The remediation fields for a handled-error code, ready to spread into a HandledError
+ * constructor's options: `{ tips, docsUrl }`, omitting either when the registry has none.
+ * `retryable` picks `tipsWhenRetryable` where the code registers them.
  */
-export function remediation(code: RemediationCode): {
+export function remediation(
+  code: RemediationCode,
+  { retryable = false }: { retryable?: boolean } = {},
+): {
   tips?: readonly string[];
   docsUrl?: string;
 } {
   const entry = registry[code] as RemediationEntry;
+  const tips = (retryable ? entry.tipsWhenRetryable : undefined) ?? entry.tips;
   return {
-    ...(entry.tips ? { tips: entry.tips } : {}),
+    ...(tips ? { tips } : {}),
     ...(entry.docsPath ? { docsUrl: docsUrl(entry.docsPath) } : {}),
   };
 }

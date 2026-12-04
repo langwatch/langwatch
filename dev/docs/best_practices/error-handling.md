@@ -92,6 +92,12 @@ Each field earns its place:
 `packages/handled-error/src/remediation.ts`. Add remediation copy there,
 not inline at the throw site.
 
+When one code has a cause a retry clears and a cause that lasts, keep one
+code: register the passing cause's tips as `tipsWhenRetryable`, raise the
+error with `retryable` set per cause, spread
+`remediation(code, { retryable })`, and let the presentation entry read
+`error.retryable`. `lwql_unavailable` is the worked example.
+
 ### `meta` is a contract, not a scratchpad
 
 The client only reads `meta` for codes where it knows the shape. A field nothing
