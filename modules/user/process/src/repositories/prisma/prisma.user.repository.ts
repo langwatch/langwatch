@@ -532,7 +532,7 @@ export class PrismaUserRepository
     });
   }
 
-  /** Compare-and-set on the address, as identity's projection confirms one (ADR-210 decision 7). */
+  /** Compare-and-set on the address, as identity's projection confirms one (ADR-219 decision 7). */
   async markEmailConfirmed({
     id,
     email,

@@ -1256,7 +1256,7 @@ const transportOptions = ({
 };
 
 /**
- * The reset link was mailed to this address, so spending it proves the mailbox (ADR-210, 6): an
+ * The reset link was mailed to this address, so spending it proves the mailbox (ADR-219, 6): an
  * unconfirmed account drops every way in set before it but the new password, then is confirmed.
  * The password is already replaced: a failed adoption leaves the account as it was, logged.
  */

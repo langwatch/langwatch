@@ -1508,7 +1508,7 @@ async function assertRouteSecondFactor({
 }
 
 /**
- * ADR-210: a route that spends, mints a credential or sends to the caller's URL for this input asks
+ * ADR-219: a route that spends, mints a credential or sends to the caller's URL for this input asks
  * whether its caller's owner confirmed their address, at the project (else the organization)
  * access resolved. A `sendsToUrl` mark whose input was never read gates the call: it fails closed.
  */

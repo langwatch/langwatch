@@ -194,7 +194,7 @@ export class EvaluationExecutionPreparationService {
     return { kind: "reported-skip", details: AZURE_SAFETY_NOT_CONFIGURED_MESSAGE, resolved };
   }
 
-  /** ADR-210: an organization with no confirmed member runs no unattended spend. */
+  /** ADR-219: an organization with no confirmed member runs no unattended spend. */
   private async unconfirmedSkip({
     data,
     resolved,

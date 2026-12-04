@@ -1,7 +1,7 @@
 /**
  * @vitest-environment node
  * A single sign-on that vouches for the address, over the memory twins: on an unconfirmed account
- * the password and passkeys set before the proof go, its federated links stay (ADR-210 decision 6).
+ * the password and passkeys set before the proof go, its federated links stay (ADR-219 decision 6).
  * @see modules/user/specs/user.feature
  */
 import { InMemoryProcessStore } from "@langwatch/eventing";

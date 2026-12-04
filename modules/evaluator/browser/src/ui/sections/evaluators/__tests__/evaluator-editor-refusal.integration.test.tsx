@@ -1,6 +1,6 @@
 /**
  * @vitest-environment jsdom
- * A save refused with no field named (here ADR-210's email_confirmation_required) shows in the
+ * A save refused with no field named (here ADR-219's email_confirmation_required) shows in the
  * drawer's whole-form slot, in the registry's words, and raises no toast beside it. The client,
  * the browser host and the drawer are real; only the network answers from the test.
  */

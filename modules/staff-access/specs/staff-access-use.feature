@@ -162,7 +162,7 @@ Feature: Using ops agent access
     When the agent lists or changes members, creates an API key or reads secrets
     Then each is refused
 
-  # ADR-210: the door's email check runs before the staff gate; an ownerless staff key is judged
+  # ADR-219: the door's email check runs before the staff gate; an ownerless staff key is judged
   # by its organization holding a confirmed member. Bound by the door's ECD-09 for any ownerless
   # key; a staff-key test is open (email-confirmed-gate-final handoff).
   @unimplemented

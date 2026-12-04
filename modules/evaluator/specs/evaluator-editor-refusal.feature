@@ -1,4 +1,4 @@
-# The evaluator drawer's whole-form slot. The example refusal is ADR-210's.
+# The evaluator drawer's whole-form slot. The example refusal is ADR-219's.
 # Scenario ids (EVD-nn) are the handles spec/red.log uses.
 Feature: The evaluator drawer says why a save was refused
   A refusal that names no field has no input to sit beside, so the create and edit drawer shows it

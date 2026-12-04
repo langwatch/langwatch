@@ -1,7 +1,7 @@
 /**
  * @vitest-environment node
  * @see packages/api/specs/email-confirmed-door.feature
- * ADR-210 decision 5: onboarding founds a person's first organization whatever their address;
+ * ADR-219 decision 5: onboarding founds a person's first organization whatever their address;
  * another waits for a confirmed one, unless the installation sends no email at all. The
  * organizations and the person are the real organization and user modules, over memory.
  */

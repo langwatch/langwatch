@@ -1,7 +1,7 @@
 /**
  * @vitest-environment node
  * @see packages/api/specs/email-confirmed-door.feature
- * Costly procedures here carry `spends`, as their REST twins do (ADR-210).
+ * Costly procedures here carry `spends`, as their REST twins do (ADR-219).
  */
 import type { TrpcProcedureFactory, TrpcProcedureRequest } from "@langwatch/api/trpc";
 import { describe, expect, it } from "vitest";

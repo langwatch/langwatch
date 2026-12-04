@@ -47,7 +47,7 @@ class EmailConfirmationRequired extends HandledError {
   }
 }
 
-/** A signed-in caller whose address the door finds unconfirmed (ADR-210). */
+/** A signed-in caller whose address the door finds unconfirmed (ADR-219). */
 const unconfirmedAuthorization = (): Readonly<{ forRequest(): Authorize }> => ({
   forRequest: () => ({
     ...restTestAuthorization().forRequest(),

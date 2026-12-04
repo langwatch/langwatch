@@ -109,7 +109,7 @@ export interface ExecuteEvaluationCommandDeps {
   executionReceipt: Pick<EvaluationExecutionReceiptService, "execute">;
   azureSafetyCredentials: Pick<AzureSafetyCredentialsService, "resolveForTenant">;
   settingsRecovery: Pick<EvaluationSettingsRecoverySwitchService, "isDisabled">;
-  /** Unattended runs spend only for an organization holding a confirmed member (ADR-210). */
+  /** Unattended runs spend only for an organization holding a confirmed member (ADR-219). */
   confirmedOrganization: Pick<EvaluationConfirmedOrganizationService, "allowsUnattendedSpend">;
   inputsOffload: EvaluationInputsOffload;
   /** How long an evaluator service that is not up is retried (evaluatorRetryWindowMinutes). */

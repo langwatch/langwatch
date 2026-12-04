@@ -1,6 +1,6 @@
 /**
  * @vitest-environment node
- * An unattended monitor run skips an organization with no confirmed member (ADR-210, worker
+ * An unattended monitor run skips an organization with no confirmed member (ADR-219, worker
  * half). @see modules/evaluation/specs/unconfirmed-organization-skip.feature
  */
 import type { EvaluationProcessingEvent } from "@langwatch/evaluation-contract";

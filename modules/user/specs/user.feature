@@ -323,7 +323,7 @@ Feature: Canonical user lifecycle
     When an address proof asks to adopt it
     Then the answer names why, and nothing about the account changes
 
-  # A completed password reset proves the mailbox too (ADR-210 decision 6). It set the password
+  # A completed password reset proves the mailbox too (ADR-219 decision 6). It set the password
   # just now, so that stays; being signed into does not refuse it, as a stranger may have been.
   @integration
   Scenario: A completed password reset adopts an unconfirmed account, keeping only the password it set
@@ -339,7 +339,7 @@ Feature: Canonical user lifecycle
     When a completed password reset asks to adopt it
     Then the answer names why, and nothing about the account changes
 
-  # A single sign-on on a domain its organization verified proves the address too (ADR-210
+  # A single sign-on on a domain its organization verified proves the address too (ADR-219
   # decision 6). Its federated link stays; a password or passkey set before the proof goes.
   @integration
   Scenario: A single sign-on adopts an unconfirmed account, keeping only its federated links

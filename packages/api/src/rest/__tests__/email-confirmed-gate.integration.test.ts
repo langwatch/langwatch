@@ -1,7 +1,7 @@
 /** @vitest-environment node */
 /**
  * A REST route marked spends, sendsToUrl or mintsCredential asks whether the person behind the
- * caller has confirmed their address, after the permit and the second-factor step (ADR-210).
+ * caller has confirmed their address, after the permit and the second-factor step (ADR-219).
  * @see packages/api/specs/email-confirmed-door.feature
  */
 import type { Actor } from "@langwatch/authorization";
@@ -17,7 +17,7 @@ import type { RestCaller } from "../../hosting/api-door.ts";
 import { defineRestRouter } from "../declaration.ts";
 import { createRestRuntime } from "../runtime.ts";
 
-/** auth's refusal as the port raises it; the code and status are ADR-210's constants. */
+/** auth's refusal as the port raises it; the code and status are ADR-219's constants. */
 class EmailConfirmationRequired extends HandledError {
   constructor() {
     super("email_confirmation_required", "confirm your email address first", { httpStatus: 403 });
@@ -37,7 +37,7 @@ const UNAUDITED = "a test stand-in that records nothing";
 
 type DoorCredential = "browser" | "project" | "api_key" | "cli_token";
 
-/** What the door asks auth (ADR-210): the person, else the key's project or organization. */
+/** What the door asks auth (ADR-219): the person, else the key's project or organization. */
 type EmailCheck = {
   userId: string | null;
   projectId: string | null;

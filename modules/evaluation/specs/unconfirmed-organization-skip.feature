@@ -1,4 +1,4 @@
-# The worker half of ADR-210: monitors run unattended on ingested traces, so the door never sees
+# The worker half of ADR-219: monitors run unattended on ingested traces, so the door never sees
 # them. An organization nobody has confirmed an address in records a named skip instead of
 # spending. Ids ECW-nn are the handles spec/red.log uses.
 @evaluation

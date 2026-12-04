@@ -11,7 +11,7 @@ export type OnboardingFoundingPeers = Readonly<{
 }>;
 
 /**
- * ADR-210 decision 5: a person's first organization is onboarding's whatever their address;
+ * ADR-219 decision 5: a person's first organization is onboarding's whatever their address;
  * another waits for a confirmed one. An installation that sends no email refuses nobody.
  */
 export class OnboardingFoundingService {

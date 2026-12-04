@@ -1,7 +1,7 @@
 /**
  * @vitest-environment node
  * @see packages/api/specs/email-confirmed-door.feature
- * Webhook writes and test fires here carry `sendsToUrl`, as the REST twins do (ADR-210).
+ * Webhook writes and test fires here carry `sendsToUrl`, as the REST twins do (ADR-219).
  */
 import type { TrpcProcedureFactory, TrpcProcedureRequest } from "@langwatch/api/trpc";
 import { describe, expect, it } from "vitest";

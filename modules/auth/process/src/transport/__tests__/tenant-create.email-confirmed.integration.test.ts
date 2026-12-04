@@ -1,7 +1,7 @@
 /**
  * @vitest-environment node
  * @see packages/api/specs/email-confirmed-door.feature
- * Creating an organization or a project spends (ADR-210): the organization and project modules,
+ * Creating an organization or a project spends (ADR-219): the organization and project modules,
  * installed over memory, serve their own tRPC procedures behind auth's real door, which refuses
  * an unconfirmed person with email_confirmation_required before anything is stored.
  */

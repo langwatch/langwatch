@@ -9,7 +9,7 @@ import { IDENTIFIER_VERIFIED_EVENT_TYPE } from "@langwatch/identity-contract";
 import { memoryRateLimiter } from "@langwatch/test-harness";
 /**
  * @vitest-environment node
- * Confirm in place (ADR-210 decision 7) over the real identifier service, PKCE ceremony, guards
+ * Confirm in place (ADR-219 decision 7) over the real identifier service, PKCE ceremony, guards
  * and fold; heads, ceremony records and mail are in memory. `User.emailVerified` follows a
  * VERIFIED own address through the projection (prisma.identity-projection.repository.ts).
  */

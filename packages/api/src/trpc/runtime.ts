@@ -440,7 +440,7 @@ export type TrpcProcedureRequest<TContext extends object> = Readonly<{
   entitlement?: EntitlementGate;
   /** Present exactly when the procedure mints a credential. */
   mintsCredential?: true;
-  /** Present exactly when the procedure spends the organization's money (ADR-210). */
+  /** Present exactly when the procedure spends the organization's money (ADR-219). */
   spends?: true;
   /** Present exactly when the procedure sends to a caller-named URL, for inputs `when` holds. */
   sendsToUrl?: SendsToUrlMark;
@@ -571,12 +571,12 @@ export interface TrpcRouterAccess<
   mintsCredential(): TrpcRouterAccess<Api, Contract, Implemented, Name, Contexts>;
   /**
    * The procedure spends the organization's money (models, evaluators, a new tenant), as REST's
-   * `spends()`: the door refuses it to a caller whose address is unconfirmed (ADR-210).
+   * `spends()`: the door refuses it to a caller whose address is unconfirmed (ADR-219).
    */
   spends(): TrpcRouterAccess<Api, Contract, Implemented, Name, Contexts>;
   /**
    * When `when` holds for the parsed input, the procedure sends to a URL the caller names, as
-   * REST's `sendsToUrl()`: the door refuses it to a caller whose address is unconfirmed (ADR-210).
+   * REST's `sendsToUrl()`: the door refuses it to a caller whose address is unconfirmed (ADR-219).
    */
   sendsToUrl(mark: SendsToUrlMark): TrpcRouterAccess<Api, Contract, Implemented, Name, Contexts>;
   /**
@@ -1809,7 +1809,7 @@ function check<TContext extends object>({
       return next({ ctx: { handlerArguments: anonymous } });
     }
 
-    // Every refusal the door makes is heard once, the email check's included (ADR-210).
+    // Every refusal the door makes is heard once, the email check's included (ADR-219).
     const heard = async (failure: unknown): Promise<never> => {
       if (onRefused && isRefusal(failure)) {
         await onRefused({ app: app(ctx), input, actor: members.identity.caller(ctx).actor });
@@ -1872,7 +1872,7 @@ function inputFields(input: unknown): Readonly<Record<string, unknown>> {
   return typeof input === "object" && input !== null ? (input as Record<string, unknown>) : {};
 }
 
-/** ADR-210: after access and its second-factor step, whatever the declaration kind. */
+/** ADR-219: after access and its second-factor step, whatever the declaration kind. */
 async function assertProcedureEmailConfirmed({
   marks,
   decision,
@@ -1940,7 +1940,7 @@ function assertGatedHasCaller({
   if (marks.spends || marks.sendsToUrl) {
     throw new Error(
       `tRPC ${contract.namespace}.${name} spends or sends to a URL, so it cannot run with no ` +
-        "caller whose address the door asks about (ADR-210)",
+        "caller whose address the door asks about (ADR-219)",
     );
   }
 }

@@ -526,7 +526,7 @@ countMembershipsForUser(input: Readonly<{ userId: string }>): Promise<number>;
 
 #### `holdsConfirmedMember`
 
-Whether an active member confirmed their address: an ownerless key's email check (ADR-210).
+Whether an active member confirmed their address: an ownerless key's email check (ADR-219).
 
 ```typescript
 holdsConfirmedMember(input: Readonly<{ organizationId: string }>): Promise<boolean>;

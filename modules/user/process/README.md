@@ -180,7 +180,7 @@ adoptUnconfirmedAccount(input: UserEmailInput): Promise<AdoptUnconfirmedAccountO
 
 #### `markEmailConfirmed`
 
-Confirms the account's address in place, only while it still holds `email`, keeping every sign-in method. Called by the owner of a flow that proved it (ADR-210 decisions 6 and 7).
+Confirms the account's address in place, only while it still holds `email`, keeping every sign-in method. Called by the owner of a flow that proved it (ADR-219 decisions 6 and 7).
 
 ```typescript
 markEmailConfirmed(input: MarkEmailConfirmedInput): Promise<EmailConfirmationOutcome>;
@@ -188,7 +188,7 @@ markEmailConfirmed(input: MarkEmailConfirmedInput): Promise<EmailConfirmationOut
 
 #### `adoptByPasswordReset`
 
-A completed password reset proves the address: an unconfirmed account drops every sign-in method and passkey but the password the reset set, then is confirmed, in one transaction. A confirmed account keeps them all (ADR-210 decision 6).
+A completed password reset proves the address: an unconfirmed account drops every sign-in method and passkey but the password the reset set, then is confirmed, in one transaction. A confirmed account keeps them all (ADR-219 decision 6).
 
 ```typescript
 adoptByPasswordReset(input: MarkEmailConfirmedInput): Promise<EmailConfirmationOutcome>;
@@ -196,7 +196,7 @@ adoptByPasswordReset(input: MarkEmailConfirmedInput): Promise<EmailConfirmationO
 
 #### `adoptByFederatedSignIn`
 
-A single sign-on that vouches for the address proves it: an unconfirmed account drops its password and passkeys, keeping its federated links, then is confirmed, in one transaction. A confirmed account keeps them all (ADR-210 decision 6).
+A single sign-on that vouches for the address proves it: an unconfirmed account drops its password and passkeys, keeping its federated links, then is confirmed, in one transaction. A confirmed account keeps them all (ADR-219 decision 6).
 
 ```typescript
 adoptByFederatedSignIn(input: MarkEmailConfirmedInput): Promise<EmailConfirmationOutcome>;

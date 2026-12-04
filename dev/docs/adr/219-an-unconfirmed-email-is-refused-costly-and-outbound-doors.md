@@ -1,4 +1,4 @@
-# ADR-210: An unconfirmed email is refused every costly or outbound door
+# ADR-219: An unconfirmed email is refused every costly or outbound door
 
 **Date:** 2026-12-02
 

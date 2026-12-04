@@ -1,5 +1,5 @@
 /**
- * auth answers the door's email check (ADR-210): a person by their own confirmed address, an
+ * auth answers the door's email check (ADR-219): a person by their own confirmed address, an
  * ownerless key by its project's organization (else its own), and nobody is refused where no
  * email is set up. The people and members are the real user and organization modules, over memory.
  * @see packages/api/specs/email-confirmed-door.feature

@@ -110,19 +110,19 @@ export interface UserApi {
   adoptUnconfirmedAccount(input: UserEmailInput): Promise<AdoptUnconfirmedAccountOutcome>;
   /**
    * Confirms the account's address in place, only while it still holds `email`, keeping every
-   * sign-in method. Called by the owner of a flow that proved it (ADR-210 decisions 6 and 7).
+   * sign-in method. Called by the owner of a flow that proved it (ADR-219 decisions 6 and 7).
    */
   markEmailConfirmed(input: MarkEmailConfirmedInput): Promise<EmailConfirmationOutcome>;
   /**
    * A completed password reset proves the address: an unconfirmed account drops every sign-in
    * method and passkey but the password the reset set, then is confirmed, in one transaction.
-   * A confirmed account keeps them all (ADR-210 decision 6).
+   * A confirmed account keeps them all (ADR-219 decision 6).
    */
   adoptByPasswordReset(input: MarkEmailConfirmedInput): Promise<EmailConfirmationOutcome>;
   /**
    * A single sign-on that vouches for the address proves it: an unconfirmed account drops its
    * password and passkeys, keeping its federated links, then is confirmed, in one transaction.
-   * A confirmed account keeps them all (ADR-210 decision 6).
+   * A confirmed account keeps them all (ADR-219 decision 6).
    */
   adoptByFederatedSignIn(input: MarkEmailConfirmedInput): Promise<EmailConfirmationOutcome>;
   /** Mints the account auth's register door cleared, its address proof already spent (D-A1U-2). */

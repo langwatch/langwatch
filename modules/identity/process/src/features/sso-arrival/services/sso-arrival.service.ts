@@ -239,7 +239,7 @@ export class SsoArrivalService {
   }
 
   /**
-   * ADR-210 decision 6: the directory is the proof, whatever the arrival policy. Confirming an
+   * ADR-219 decision 6: the directory is the proof, whatever the arrival policy. Confirming an
    * unconfirmed account drops the password and passkeys set before the proof, keeping this link.
    * A failure leaves it unconfirmed and admits as before.
    */

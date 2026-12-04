@@ -46,7 +46,7 @@ export class NoAddressToConfirmError extends HandledError {
 
 /**
  * The door refuses a costly, credential-minting or outbound declaration until the address behind
- * the caller is confirmed (ADR-210); reading stays open, and the UI offers the resend.
+ * the caller is confirmed (ADR-219); reading stays open, and the UI offers the resend.
  */
 export class EmailConfirmationRequiredError extends HandledError {
   declare readonly code: "email_confirmation_required";

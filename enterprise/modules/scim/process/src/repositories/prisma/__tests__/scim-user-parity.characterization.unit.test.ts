@@ -163,7 +163,7 @@ describe("SCIM user parity", () => {
         },
       }),
     ).resolves.toMatchObject({ id: "user-1", userName: "alice@acme.com" });
-    // acme.com is a verified domain here, so the directory confirms the address (ADR-210 d6).
+    // acme.com is a verified domain here, so the directory confirms the address (ADR-219 d6).
     expect(users.create).toHaveBeenCalledWith({
       name: "Alice Smith",
       email: "alice@acme.com",

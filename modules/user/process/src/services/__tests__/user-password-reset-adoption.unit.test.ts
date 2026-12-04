@@ -1,7 +1,7 @@
 /**
  * @vitest-environment node
  * A completed password reset over the memory twins: on an unconfirmed account every sign-in
- * method set before the proof goes but the password the reset set (ADR-210 decision 6).
+ * method set before the proof goes but the password the reset set (ADR-219 decision 6).
  * @see modules/user/specs/user.feature
  */
 import { InMemoryProcessStore } from "@langwatch/eventing";

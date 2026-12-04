@@ -619,7 +619,7 @@ export interface OrganizationApi {
   ): Promise<{ id: string; name: string; ssoProvider: string | null } | null>;
   /** How many organizations this person has a membership row in, disabled ones included. */
   countMembershipsForUser(input: Readonly<{ userId: string }>): Promise<number>;
-  /** Whether an active member confirmed their address: an ownerless key's email check (ADR-210). */
+  /** Whether an active member confirmed their address: an ownerless key's email check (ADR-219). */
   holdsConfirmedMember(input: Readonly<{ organizationId: string }>): Promise<boolean>;
   getOrganizationMembers(input: GetOrganizationMembersInput): Promise<string[]>;
   getOldestTeamId(input: GetOldestTeamInput): Promise<string>;

@@ -504,7 +504,7 @@ function decidingOnce(authz: Authorize): Required<Authorize> {
         () => authz.assertSecondFactor(input),
       ),
     projectKindOf: (projectId) => askOnce(kinds, projectId, () => authz.projectKindOf(projectId)),
-    // A batch asks about one person (or one key's project or organization) once (ADR-210).
+    // A batch asks about one person (or one key's project or organization) once (ADR-219).
     assertEmailConfirmed: (input) =>
       askOnce(
         emailConfirmations,

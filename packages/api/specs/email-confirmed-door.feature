@@ -1,4 +1,4 @@
-# The door's email check (packages/api/src/access): ADR-210. An account whose address is not
+# The door's email check (packages/api/src/access): ADR-219. An account whose address is not
 # confirmed can read, but cannot spend, mint a credential or reach outside until it confirms.
 # Scenario ids (ECD-nn) are the handles spec/red.log and the build rows use.
 Feature: The door refuses costly and outbound declarations to an unconfirmed owner

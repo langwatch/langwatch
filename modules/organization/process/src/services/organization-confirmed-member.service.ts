@@ -4,7 +4,7 @@ type OrganizationConfirmedMemberDependencies = {
   repository: Pick<OrganizationMembershipRepository, "hasConfirmedActiveMember">;
 };
 
-/** ADR-210: an active, enabled member with a confirmed address vouches for the ownerless keys. */
+/** ADR-219: an active, enabled member with a confirmed address vouches for the ownerless keys. */
 export class OrganizationConfirmedMemberService {
   static create(
     dependencies: OrganizationConfirmedMemberDependencies,

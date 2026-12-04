@@ -209,7 +209,7 @@ export const adoptUnconfirmedAccountOutcomeSchema = z.enum([
 ]);
 export type AdoptUnconfirmedAccountOutcome = z.infer<typeof adoptUnconfirmedAccountOutcomeSchema>;
 
-/** A proof of one account's address: a mailed link spent, or a directory vouching (ADR-210). */
+/** A proof of one account's address: a mailed link spent, or a directory vouching (ADR-219). */
 const markEmailConfirmedInputSchemaDefinition = z
   .object({ userId: z.string().min(1), email: userEmailSchema })
   .strict();

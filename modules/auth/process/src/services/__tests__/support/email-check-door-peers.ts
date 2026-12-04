@@ -1,5 +1,5 @@
 /**
- * What auth's real door is built from when a suite asks its email check (ADR-210): the user and
+ * What auth's real door is built from when a suite asks its email check (ADR-219): the user and
  * organization modules the suite hands in, the installation's mail delivery, and a scope graph
  * holding one project. Every peer the check never asks refuses, so reaching past it fails loudly.
  */

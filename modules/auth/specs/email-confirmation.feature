@@ -1,4 +1,4 @@
-# Which sign-in paths confirm an address, and how a signed-in person confirms one: ADR-210
+# Which sign-in paths confirm an address, and how a signed-in person confirms one: ADR-219
 # decisions 6 and 7. The door's refusal is packages/api/specs/email-confirmed-door.feature.
 # Scenario ids (EC-nn) are the handles spec/red.log and the build rows use.
 @auth
@@ -14,7 +14,7 @@ Feature: An address is confirmed by a mailbox or a directory, and a signed-in pe
 
   Rule: A path that proves the mailbox or is vouched for by a directory confirms the address
 
-    # EC-01. Ruled (ADR-210 v2): the inviter holds the invitation link too, so opening it proves
+    # EC-01. Ruled (ADR-219 v2): the inviter holds the invitation link too, so opening it proves
     # nothing about the mailbox. An unconfirmed invitee joins and stays unconfirmed.
     @unit
     Scenario: Accepting an invitation leaves an unconfirmed address unconfirmed
@@ -34,7 +34,7 @@ Feature: An address is confirmed by a mailbox or a directory, and a signed-in pe
       Then the account's address is confirmed
 
     # EC-03. Whoever made the account before the proof may have added a passkey or a social
-    # sign-in; adoption drops them, keeping only the password the reset just set (ADR-210, 6).
+    # sign-in; adoption drops them, keeping only the password the reset just set (ADR-219, 6).
     @integration
     Scenario: Completing a mailed password reset confirms the address
       Given an account whose address is unconfirmed, holding a passkey and a social sign-in
@@ -73,7 +73,7 @@ Feature: An address is confirmed by a mailbox or a directory, and a signed-in pe
       Then the account's address is unconfirmed
 
     # EC-20. Somebody who made an account on the address before the owner proved it keeps no way
-    # in once the organization's directory vouches for the owner (ADR-210 decision 6).
+    # in once the organization's directory vouches for the owner (ADR-219 decision 6).
     @unit
     Scenario: An SSO sign-in that confirms an address removes the password and passkeys set before it
       Given an unconfirmed account on an address of an organization's verified domain, holding a password and a passkey
@@ -112,7 +112,7 @@ Feature: An address is confirmed by a mailbox or a directory, and a signed-in pe
 
   Rule: A signed-in unconfirmed person confirms in place
     # Bound to identity's own-address ceremony (ruled: reuse, no second path); the link is its
-    # 15-minute PKCE ceremony, so ADR-210's one-hour constant awaits the same edit.
+    # 15-minute PKCE ceremony, so ADR-219's one-hour constant awaits the same edit.
 
     # EC-09
     @unit
@@ -168,7 +168,7 @@ Feature: An address is confirmed by a mailbox or a directory, and a signed-in pe
       And the social sign-in still signs them in
 
     # EC-16. Identity takes a person's history on in passes; one who has signed in is past the
-    # pass's hold, so asking for a link takes that one person on first (ADR-210 v3).
+    # pass's hold, so asking for a link takes that one person on first (ADR-219 v3).
     @unit
     Scenario: A signed-in unconfirmed person whose history identity has not taken on yet is mailed a link that works
       Given a person signed in with a password to an account whose address is unconfirmed

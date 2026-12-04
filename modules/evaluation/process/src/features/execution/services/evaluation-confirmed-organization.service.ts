@@ -8,7 +8,7 @@ export const UNCONFIRMED_ORGANIZATION_SKIP_DETAILS =
 
 /**
  * Whether unattended evaluation may spend for a project: its organization holds a confirmed
- * member, or the installation sends no email (ADR-210 decisions 4 and 8). Read per run, so a
+ * member, or the installation sends no email (ADR-219 decisions 4 and 8). Read per run, so a
  * confirmation unlocks the next trace at once.
  */
 export class EvaluationConfirmedOrganizationService {
