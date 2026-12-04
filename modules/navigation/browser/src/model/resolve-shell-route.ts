@@ -71,8 +71,8 @@ function seatRefusalAt({
 
 /**
  * An open board draws its home product, whatever its address. With the organization's library on,
- * a project's Dashboards pages are LLM Ops (owner decision D1); without it the LLM Ops hint holds,
- * except in the library. Dashboards beats the personal plane: Coding agents lists no dashboards.
+ * a project's Dashboards pages are LLM Ops (owner decision D1), the own personal project's are
+ * Coding agents; without it the LLM Ops hint holds, except in the library.
  */
 function activeProductFor({
   isSettingsRoute,
@@ -95,7 +95,7 @@ function activeProductFor({
   if (addressedProductId === "dashboards") {
     if (boardHomeProduct) return boardHomeProduct;
     if (isOrganizationLibrary) return "dashboards";
-    if (hasOrganizationLibrary) return "llm-ops";
+    if (hasOrganizationLibrary) return isPersonalScopeRoute ? "me" : "llm-ops";
     return sidebarHint === "llm-ops" ? "llm-ops" : "dashboards";
   }
   if (isPersonalScopeRoute) return "me";
