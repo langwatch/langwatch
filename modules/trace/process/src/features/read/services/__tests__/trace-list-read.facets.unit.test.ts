@@ -114,7 +114,10 @@ async function facetsFor({
           queryText: text,
           timeRange: window,
         }) ?? undefined,
-      hide: explorerOriginExclusion({ hiddenOrigins: explorerHiddenOrigins(query) }),
+      hide: explorerOriginExclusion({
+        hiddenOrigins: explorerHiddenOrigins(query),
+        timeRange: window,
+      }),
     }),
   });
   return { facets, calls };

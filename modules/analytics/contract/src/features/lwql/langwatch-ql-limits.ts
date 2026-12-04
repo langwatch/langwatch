@@ -84,7 +84,7 @@ export interface LangWatchQLResourceLimits {
 /**
  * The shipped ceilings. `maxMemoryUsageBytes` was measured on `clickhouse-server:25.10.2.65`;
  * 60 s is the owner's cap for a slow widget, which the UI marks as slow (2026-11-11). The rest
- * refuse a runaway query, order-of-magnitude guesses proven accepted by the integration suites.
+ * refuse a runaway query, guesses proven accepted by the integration suites. Bytes: ADR-008.
  */
 export const DEFAULT_LWQL_RESOURCE_LIMITS: LangWatchQLResourceLimits = {
   maxExecutionTimeSeconds: 60,
@@ -92,7 +92,7 @@ export const DEFAULT_LWQL_RESOURCE_LIMITS: LangWatchQLResourceLimits = {
   maxThreads: 4,
   maxConcurrentQueriesForUser: 10,
   maxRowsToRead: 1_000_000_000,
-  maxBytesToRead: 10_000_000_000,
+  maxBytesToRead: 30_000_000_000,
   maxResultRows: LWQL_MAX_RESULT_ROWS,
   maxResultBytes: LWQL_MAX_RESULT_BYTES,
   maxBytesBeforeExternalGroupBy: 500_000_000,

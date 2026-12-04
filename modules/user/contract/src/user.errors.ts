@@ -317,6 +317,25 @@ export class UserCapabilityUnavailableError extends HandledError {
   }
 }
 
+/** A suspension holds this account; only lifting the suspension reactivates it (ADR-209). */
+export class UserSuspendedError extends HandledError {
+  declare readonly code: "user_suspended";
+
+  constructor(userId: string) {
+    super(
+      "user_suspended",
+      "This account is suspended; lift the suspension in Ops to reactivate it.",
+      {
+        httpStatus: 409,
+        fault: "customer",
+        meta: { userId },
+        ...remediation("user_suspended"),
+      },
+    );
+    this.name = "UserSuspendedError";
+  }
+}
+
 /** Deactivating the last active platform operator would leave the installation with none. */
 export class UserLastPlatformOperatorError extends HandledError {
   declare readonly code: "user_last_platform_operator";

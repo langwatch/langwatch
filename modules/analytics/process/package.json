@@ -52,6 +52,7 @@
     "@langwatch/feature-flag-contract": "workspace:*",
     "@langwatch/handled-error": "workspace:*",
     "@langwatch/instant-eval-contract": "workspace:*",
+    "@langwatch/ksuid": "workspace:*",
     "@langwatch/limiter": "workspace:*",
     "@langwatch/model-provider-contract": "workspace:*",
     "@langwatch/module": "workspace:*",
@@ -76,6 +77,7 @@
     "zod": "catalog:"
   },
   "devDependencies": {
+    "@langwatch/project-process": "workspace:*",
     "@langwatch/test-harness": "workspace:*",
     "@testcontainers/clickhouse": "catalog:",
     "@testcontainers/postgresql": "^12.1.0",

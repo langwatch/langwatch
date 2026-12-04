@@ -164,6 +164,8 @@ async function mountWebhook(): Promise<MountableRestApp> {
         publicUrl: undefined,
         isSaas: false,
         allowLoopbackVoiceProviders: false,
+        blockLocalHttpCalls: false,
+        allowedProxyHosts: [],
       },
     })
     // The live tier, over only the stores supplied here: real Postgres, no ClickHouse.
