@@ -311,6 +311,7 @@ export class StaffAccessModule implements StaffAccessApiContract {
           modelProviders: dependencies.modelProviders,
           gateway: dependencies.gateway,
           projects: dependencies.projects,
+          organizations: dependencies.organizations,
         }),
       }),
       refusals,
