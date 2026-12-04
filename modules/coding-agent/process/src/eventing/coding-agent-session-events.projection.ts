@@ -107,6 +107,9 @@ export const EVENT_KIND_BY_RAW_NAME: Record<string, string> = {
   subagent_completed: "subagent_completed",
 };
 
+/** The session events map's lane name, which a replay step names. */
+export const CODING_AGENT_SESSION_EVENTS_PROJECTION_NAME = "codingAgentSessionEvents";
+
 /** The row kinds that carry the account they ran on. */
 const ACCOUNT_STAMPED_KINDS: ReadonlySet<string> = new Set(["model_call", "rate_limit"]);
 
@@ -117,7 +120,7 @@ export class CodingAgentSessionEventsMapProjection
   extends AbstractMapProjection<CodingAgentSessionEventRecord, typeof events>
   implements MapEventHandlers<typeof events, CodingAgentSessionEventRecord>
 {
-  readonly name = "codingAgentSessionEvents";
+  readonly name = CODING_AGENT_SESSION_EVENTS_PROJECTION_NAME;
   readonly targetTable = "coding_agent_session_events";
   readonly store: AppendStore<CodingAgentSessionEventRecord>;
   protected readonly events = events;

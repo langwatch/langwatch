@@ -109,6 +109,22 @@
     "needsOldWritersGone": true
   },
   {
+    "id": "coding-agent:reprice-long-context-session-costs",
+    "kind": "data",
+    "mode": "background",
+    "owner": "coding-agent",
+    "description": "Recomputes the cost of stored coding agent sessions so calls with long prompts are priced at their long-context rates.",
+    "needsOldWritersGone": true
+  },
+  {
+    "id": "coding-agent:reprice-long-context-call-costs",
+    "kind": "data",
+    "mode": "background",
+    "owner": "coding-agent",
+    "description": "Recomputes the cost of each stored coding agent model call so calls with long prompts are priced at their long-context rates.",
+    "needsOldWritersGone": true
+  },
+  {
     "id": "coding-agent:fill-id-indexes",
     "kind": "data",
     "mode": "background",

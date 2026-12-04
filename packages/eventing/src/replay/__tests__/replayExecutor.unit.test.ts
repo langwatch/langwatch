@@ -263,6 +263,18 @@ describe("FoldAccumulator", () => {
     expect(batch[0]!.state).toEqual({ total: 60, count: 3 });
   });
 
+  it("marks every write it flushes as a replay write", async () => {
+    const { projection, storeBatchSpy } = createTestProjection();
+    const accumulator = new FoldAccumulator(projection);
+
+    accumulator.apply(makeEvent({ aggregateId: "agg-A" }));
+    accumulator.apply(makeEvent({ aggregateId: "agg-B" }));
+    await accumulator.flush();
+
+    const batch = storeBatchSpy.mock.calls[0]![0] as { context: { isReplay?: boolean } }[];
+    expect(batch.map(({ context }) => context.isReplay)).toEqual([true, true]);
+  });
+
   it("isolates state by tenant when fed interleaved events", async () => {
     const { projection, storeBatchSpy } = createTestProjection();
     const accumulator = new FoldAccumulator(projection);
@@ -501,6 +513,7 @@ describe("MapAccumulator", () => {
       });
       expect(appendSpy.mock.calls[1]![1]).toMatchObject({
         aggregateId: "agg-B",
+        isReplay: true,
       });
     });
   });
