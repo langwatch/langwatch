@@ -1,10 +1,11 @@
+import type { GatewayProviderUsage } from "@langwatch/gateway-contract";
 /**
  * Writes the usage of every platform call on stored credentials to the gateway spend ledger
- * (ADR-193). Best effort: the provider already billed the call, so a ledger failure is logged
- * with every figure and never fails the generation.
+ * (ADR-193). A throw never fails the generation: the usage goes to the worker, which retries it
+ * until it lands or ends dead in the outbox. Spec: specs/model-provider-platform-spend.feature
  */
 import { generate } from "@langwatch/ksuid";
-import { createLogger } from "@langwatch/observability";
+import { createLogger, type Logger } from "@langwatch/observability";
 import { nowInstant } from "@langwatch/time";
 import { type LanguageModelMiddleware, wrapLanguageModel } from "ai";
 
@@ -17,7 +18,14 @@ import {
   vercelSpendUsageOf,
 } from "../rules/vercel-provider-usage.rules.ts";
 
-const logger = createLogger("langwatch:model-provider:usage-metering");
+const defaultLogger = createLogger("langwatch:model-provider:usage-metering");
+
+/** The module's own durable hand-off: a command the worker retries through the outbox. */
+export interface PlatformUsageHandOff {
+  requestWrite(input: { entry: GatewayProviderUsage }): Promise<void>;
+}
+
+const NOT_WRITTEN = "platform call usage not written to the ledger";
 
 /** The ledger's request type for calls LangWatch features make through the execution proxy. */
 const PLATFORM_REQUEST_TYPE = "platform";
@@ -34,11 +42,31 @@ type MeteredCall = Readonly<{
 export class ModelProviderUsageMeteringService {
   static create(input: {
     spend: ModelProviderSpend | undefined;
+    handOff: PlatformUsageHandOff;
+    logger?: Logger;
   }): ModelProviderUsageMeteringService {
-    return new ModelProviderUsageMeteringService(input.spend);
+    return new ModelProviderUsageMeteringService(
+      input.spend,
+      input.handOff,
+      input.logger ?? defaultLogger,
+    );
   }
 
-  private constructor(private readonly spend: ModelProviderSpend | undefined) {}
+  private constructor(
+    private readonly spend: ModelProviderSpend | undefined,
+    private readonly handOff: PlatformUsageHandOff,
+    private readonly logger: Logger,
+  ) {}
+
+  /** The worker's retry of one handed-off usage: a throw is retried by the outbox. */
+  async writeHandedOff({ entry }: { entry: GatewayProviderUsage }): Promise<void> {
+    if (!this.spend) {
+      this.logger.error({ ...entry, status: "unavailable" }, NOT_WRITTEN);
+      return;
+    }
+    const { status } = await this.spend.recordProviderUsage(entry);
+    if (status !== "recorded") this.logger.error({ ...entry, status }, NOT_WRITTEN);
+  }
 
   /** The same model, writing each answered call's usage to the ledger. */
   metered(model: MeterableModel, call: MeteredCall): MeterableModel {
@@ -104,11 +132,26 @@ export class ModelProviderUsageMeteringService {
     };
     try {
       const { status } = await this.spend.recordProviderUsage(entry);
-      if (status !== "recorded") {
-        logger.error({ ...entry, status }, "platform call usage not written to the ledger");
-      }
+      // No spend pipeline, or a project with no team to bill: no retry can change either.
+      if (status !== "recorded") this.logger.error({ ...entry, status }, NOT_WRITTEN);
     } catch (error) {
-      logger.error({ ...entry, error }, "platform call usage not written to the ledger");
+      await this.retryLater({ entry, error });
+    }
+  }
+
+  /** Hands a failed write to the worker; only a hand-off that fails too is logged and left. */
+  private async retryLater({
+    entry,
+    error,
+  }: {
+    entry: GatewayProviderUsage;
+    error: unknown;
+  }): Promise<void> {
+    try {
+      await this.handOff.requestWrite({ entry });
+      this.logger.warn({ ...entry, error }, "platform call usage handed to the worker to retry");
+    } catch (handOffError) {
+      this.logger.error({ ...entry, error, reason: handOffError }, NOT_WRITTEN);
     }
   }
 }
