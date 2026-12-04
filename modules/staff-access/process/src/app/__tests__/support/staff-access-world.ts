@@ -202,6 +202,8 @@ export function staffAccessWorld({
     revokedKeys: [] as string[],
     /** Runs inside a key mint, between the redeem claim and the credentials being stored. */
     whileMinting: null as (() => Promise<unknown>) | null,
+    /** Runs inside a passkey verification, between reading the approver and the claim. */
+    whileVerifying: null as (() => Promise<unknown>) | null,
     activityAsks: [] as ActivityAsk[],
     clickHouseErrorAsks: [] as Parameters<OpsApi["findClickHouseQueryErrors"]>[0][],
     platform: platformPeerState(),
@@ -293,6 +295,7 @@ export function staffAccessWorld({
     assertRecentSignIn: async ({ userId, sessionId }) =>
       assertFreshSession({ freshSessions: state.freshSessions, userId, sessionId }),
     verifyPasskeyAssertion: async ({ userId, challenge, response }) => {
+      await state.whileVerifying?.();
       if (!state.passkeys.has(userId)) {
         throw new PasskeyAssertionRefusedError({ reason: "unknown_credential" });
       }

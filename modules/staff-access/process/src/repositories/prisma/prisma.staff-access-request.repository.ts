@@ -135,7 +135,11 @@ export class PrismaStaffAccessRequestRepository
           "approvalCredentialId" = ${input.credentialId},
           "approvalSignature" = ${input.signature}, "signedHash" = ${input.signedHash},
           "approvalNonce" = ${input.nonce}
-      WHERE "id" = ${input.id} AND "status" = 'pending' AND "expiresAt" > ${toDate(input.at)}`;
+      WHERE "id" = ${input.id} AND "status" = 'pending' AND "expiresAt" > ${toDate(input.at)}
+        AND EXISTS (
+          SELECT 1 FROM "StaffAccessApprovalPasskey" AS marked
+          WHERE marked."userId" = "StaffAccessRequest"."ownerUserId"
+            AND marked."credentialId" = ${input.credentialId})`;
     return changed === 1;
   }
 

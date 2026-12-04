@@ -67,7 +67,7 @@ export const passkeyAssertionResponseSchema: PasskeyAssertionResponseSchema =
   passkeyAssertionResponseSchemaDefinition;
 export type PasskeyAssertionResponse = z.infer<typeof passkeyAssertionResponseSchema>;
 
-/** The passkey that signed: its credential id, its name if it has one, and when it was registered. */
+/** The passkey that signed: its credential id, its name if any, and when it was registered. */
 export type VerifiedPasskeyAssertion = Readonly<{
   credentialId: string;
   name: string | null;

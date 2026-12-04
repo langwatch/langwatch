@@ -16,13 +16,14 @@ export function PasskeyFailure({ failure, onRetry }: { failure: unknown; onRetry
     return (
       <Banner
         status="warning"
-        title="No passkey is marked for approvals"
+        title="Approve with the passkey marked for approvals"
         data-testid="staff-access-ceremony-failed"
       >
         <Text as="span">
-          Only the passkey you mark for approvals can approve staff access.{" "}
+          Only the passkey you mark for approvals can approve staff access. If you have not marked
+          one yet,{" "}
           <Link href={AGENTS_PAGE} data-testid="staff-access-mark-passkey-link">
-            Mark one on the agents page
+            mark one on the agents page
           </Link>
           , then approve with it.
         </Text>

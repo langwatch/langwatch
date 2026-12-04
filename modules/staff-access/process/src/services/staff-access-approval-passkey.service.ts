@@ -106,7 +106,7 @@ export class StaffAccessApprovalPasskeyService {
       challenge: challenge.challenge,
       response: assertion,
     });
-    if (!(await this.deps.challenges.claim({ id: challenge.id, at }))) {
+    if (!(await this.deps.challenges.claim({ id: challenge.id, at: this.deps.now() }))) {
       throw new PasskeyAssertionRefusedError({ reason: "bad_signature" });
     }
     const row: StaffAccessApprovalPasskeyRow = {

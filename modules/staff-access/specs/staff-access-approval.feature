@@ -336,6 +336,15 @@ Feature: Ops agent access approval
     And the request is still pending
 
   @integration
+  Scenario: A passkey replaced during the ceremony no longer approves
+    Given a pending request from Olivia's agent on ACME
+    And Olivia marked her first passkey for approvals
+    And Olivia marks her second passkey while her first one's signature is being checked
+    When the approval with her first passkey is claimed
+    Then it is refused with "staff_approval_passkey_not_marked"
+    And the request is still pending
+
+  @integration
   Scenario: A marked passkey under a day old cannot approve and says when it can
     Given Olivia registered a passkey 2 hours ago, before the request was made
     And she marked it for approvals

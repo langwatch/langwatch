@@ -208,6 +208,27 @@ export function namedTargetLines({
   return subjects.length > 0 ? [{ label: "Accounts to suspend", value: subjects.join(", ") }] : [];
 }
 
+/** What the other operators are told about an approval. */
+export function approvedNoticeLines({
+  row,
+  spendApproved,
+}: {
+  row: StaffAccessRequestRow;
+  spendApproved: boolean;
+}): { label: string; value: string }[] {
+  return [
+    ...organizationLines(row),
+    { label: "Scopes", value: row.scopes.join(", ") },
+    ...(row.functions.length > 0 ? [{ label: "Functions", value: row.functions.join(", ") }] : []),
+    ...(row.counterpartOrganizationName
+      ? [{ label: "Other organization of the copy", value: row.counterpartOrganizationName }]
+      : []),
+    { label: "Reason", value: row.reason },
+    { label: "Machine", value: row.machine },
+    { label: "Runs that spend allowed", value: spendApproved ? "Yes" : "No" },
+  ];
+}
+
 /** The mail lines naming where a request reaches: its organization, or the domains it bans. */
 export function organizationLines({
   organizationName,

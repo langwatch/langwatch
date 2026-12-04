@@ -245,4 +245,3 @@ Adding or removing a passkey now needs a fresh sign-in on the auth side too
 (`identity_reauthentication_required`), so a stolen session cannot add a passkey and wait out
 the day. Trade-off: an operator whose only passkey is under a day old cannot approve until it
 ages, and every operator marks a passkey once before their first approval after this change.
-

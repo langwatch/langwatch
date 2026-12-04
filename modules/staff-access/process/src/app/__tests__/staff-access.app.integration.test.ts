@@ -1015,6 +1015,7 @@ function scenarios(backend: Backend): void {
           credentialId: "credential1",
           signature: "c2lnbmVk",
           signedHash: "hash",
+          nonce: "nonce",
         });
 
         await expect(

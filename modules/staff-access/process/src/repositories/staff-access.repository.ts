@@ -179,8 +179,9 @@ export interface StaffAccessRequestRepository {
    */
   findEndedUnaudited(input: { at: Instant; limit: number }): Promise<StaffAccessRequestRow[]>;
   /**
-   * pending -> approving while unexpired; false when another decision or the clock won. An
-   * approving request is never redeemable: it stands only once its audit row exists.
+   * pending -> approving while unexpired and while the signing credential is still the owner's
+   * marked approval passkey; false otherwise. An approving request is never redeemable: it
+   * stands only once its audit row exists.
    */
   claimApproval(input: StaffAccessApproval): Promise<boolean>;
   /** approving -> approved once the customer's audit row exists; false when it was revoked. */

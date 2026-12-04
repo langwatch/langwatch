@@ -2731,9 +2731,9 @@ const presentations = {
     describe: () => "Someone may have unbanned it already. Reload the list.",
   },
   staff_approval_passkey_not_marked: {
-    title: "No passkey is marked for approvals",
+    title: "Approve with the passkey marked for approvals",
     describe: () =>
-      "Only the passkey you marked for approvals on the ops agents page can approve staff access. Mark one there, then approve with it.",
+      "Only the passkey you marked for approvals on the ops agents page can approve staff access. If you have not marked one yet, mark one there, then approve with it.",
   },
   staff_passkey_too_new: {
     title: "This passkey is too new to approve staff access",

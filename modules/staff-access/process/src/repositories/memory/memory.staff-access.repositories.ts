@@ -10,11 +10,12 @@ export class MemoryStaffAccessRepositories {
   static readonly requires = [] as const;
 
   static create(): StaffAccessRepositories {
+    const approvalPasskeys = MemoryStaffAccessApprovalPasskeyRepository.create();
     return {
       requesters: MemoryStaffAccessRequesterRepository.create(),
       challenges: MemoryStaffAccessChallengeRepository.create(),
-      approvalPasskeys: MemoryStaffAccessApprovalPasskeyRepository.create(),
-      requests: MemoryStaffAccessRequestRepository.create(),
+      approvalPasskeys,
+      requests: MemoryStaffAccessRequestRepository.create({ approvalPasskeys }),
       events: MemoryStaffAccessEventRepository.create(),
       copyLedger: MemoryStaffAccessCopyLedgerRepository.create(),
     };

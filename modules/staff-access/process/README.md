@@ -12,7 +12,7 @@ Installed by api, worker, tasks, from each app's generated module list (`pnpm ge
 
 ## Module API (`StaffAccessApi`)
 
-Peers call these through the token, declared at `../contract/src/staff-access.api.ts:65`; nothing else in this package is public.
+Peers call these through the token, declared at `../contract/src/staff-access.api.ts:66`; nothing else in this package is public.
 
 #### `overview`
 
@@ -36,6 +36,22 @@ Verifies the passkey over the stored challenge and mints a 90-day requester key,
 
 ```typescript
 enrol(input: StaffAccessOperator & { name: string; assertion: PasskeyAssertionResponse }): Promise<StaffAccessEnrolled>;
+```
+
+#### `markApprovalPasskeyOptions`
+
+A challenge for marking one of the operator's passkeys for approvals. Refuses `identity_reauthentication_required` unless the browser session is a fresh sign-in.
+
+```typescript
+markApprovalPasskeyOptions(input: StaffAccessOperator & { sessionId: string | null }): Promise<PasskeyAssertionOptions>;
+```
+
+#### `markApprovalPasskey`
+
+Marks the passkey that signed as the operator's only approval passkey, after the same fresh sign-in check, and emails the other operators.
+
+```typescript
+markApprovalPasskey(input: StaffAccessOperator & { sessionId: string | null; assertion: PasskeyAssertionResponse }): Promise<StaffAccessApprovalPasskeyView>;
 ```
 
 #### `revokeRequester`
@@ -420,31 +436,33 @@ type Response = z.infer<typeof staffAccessBanDomainAnswerSchema>; // ../contract
 
 ### `staffAccess`
 
-Contract `../contract/src/staff-access.trpc.ts:24`, router `src/transport/staff-access.trpc.ts:14`.
+Contract `../contract/src/staff-access.trpc.ts:26`, router `src/transport/staff-access.trpc.ts:18`.
 
-| Procedure                        | Kind     | Gate                             | Input                               | Output                              |
-| -------------------------------- | -------- | -------------------------------- | ----------------------------------- | ----------------------------------- |
-| `staffAccess.overview`           | query    | Platform permission `ops:manage` | inline                              | `staffAccessOverviewSchema`         |
-| `staffAccess.enrolOptions`       | mutation | Platform permission `ops:manage` | inline                              | `staffAccessAssertionOptionsSchema` |
-| `staffAccess.enrol`              | mutation | Platform permission `ops:manage` | `staffAccessEnrolInputSchema`       | `staffAccessEnrolledSchema`         |
-| `staffAccess.revokeRequester`    | mutation | Platform permission `ops:manage` | `staffAccessRequesterIdInputSchema` | `staffAccessOkSchema`               |
-| `staffAccess.getApprovalRequest` | query    | Platform permission `ops:manage` | `staffAccessRequestIdInputSchema`   | `staffAccessApprovalViewSchema`     |
-| `staffAccess.approvalOptions`    | mutation | Platform permission `ops:manage` | `staffAccessApprovalChoiceSchema`   | `staffAccessAssertionOptionsSchema` |
-| `staffAccess.approve`            | mutation | Platform permission `ops:manage` | `staffAccessApproveInputSchema`     | `staffAccessApprovalViewSchema`     |
-| `staffAccess.deny`               | mutation | Platform permission `ops:manage` | `staffAccessRequestIdInputSchema`   | `staffAccessApprovalViewSchema`     |
-| `staffAccess.revokeSession`      | mutation | Platform permission `ops:manage` | `staffAccessRequestIdInputSchema`   | `staffAccessOkSchema`               |
-| `staffAccess.revokeAll`          | mutation | Platform permission `ops:manage` | `staffAccessRevokeAllInputSchema`   | `staffAccessRevokedCountSchema`     |
+| Procedure                                | Kind     | Gate                             | Input                               | Output                                 |
+| ---------------------------------------- | -------- | -------------------------------- | ----------------------------------- | -------------------------------------- |
+| `staffAccess.overview`                   | query    | Platform permission `ops:manage` | inline                              | `staffAccessOverviewSchema`            |
+| `staffAccess.enrolOptions`               | mutation | Platform permission `ops:manage` | inline                              | `staffAccessAssertionOptionsSchema`    |
+| `staffAccess.enrol`                      | mutation | Platform permission `ops:manage` | `staffAccessEnrolInputSchema`       | `staffAccessEnrolledSchema`            |
+| `staffAccess.markApprovalPasskeyOptions` | mutation | Platform permission `ops:manage` | inline                              | `staffAccessAssertionOptionsSchema`    |
+| `staffAccess.markApprovalPasskey`        | mutation | Platform permission `ops:manage` | `staffAccessMarkPasskeyInputSchema` | `staffAccessApprovalPasskeyViewSchema` |
+| `staffAccess.revokeRequester`            | mutation | Platform permission `ops:manage` | `staffAccessRequesterIdInputSchema` | `staffAccessOkSchema`                  |
+| `staffAccess.getApprovalRequest`         | query    | Platform permission `ops:manage` | `staffAccessRequestIdInputSchema`   | `staffAccessApprovalViewSchema`        |
+| `staffAccess.approvalOptions`            | mutation | Platform permission `ops:manage` | `staffAccessApprovalChoiceSchema`   | `staffAccessAssertionOptionsSchema`    |
+| `staffAccess.approve`                    | mutation | Platform permission `ops:manage` | `staffAccessApproveInputSchema`     | `staffAccessApprovalViewSchema`        |
+| `staffAccess.deny`                       | mutation | Platform permission `ops:manage` | `staffAccessRequestIdInputSchema`   | `staffAccessApprovalViewSchema`        |
+| `staffAccess.revokeSession`              | mutation | Platform permission `ops:manage` | `staffAccessRequestIdInputSchema`   | `staffAccessOkSchema`                  |
+| `staffAccess.revokeAll`                  | mutation | Platform permission `ops:manage` | `staffAccessRevokeAllInputSchema`   | `staffAccessRevokedCountSchema`        |
 
 ```typescript
 // staffAccess.overview
-// Input: inline, ../contract/src/staff-access.trpc.ts:26
+// Input: inline, ../contract/src/staff-access.trpc.ts:28
 type Input = unknown;
-type Output = z.infer<typeof staffAccessOverviewSchema>; // ../contract/src/staff-access.ts:143
+type Output = z.infer<typeof staffAccessOverviewSchema>; // ../contract/src/staff-access.ts:170
 
 // staffAccess.enrolOptions
-// Input: inline, ../contract/src/staff-access.trpc.ts:30
+// Input: inline, ../contract/src/staff-access.trpc.ts:32
 type Input = unknown;
-// Output: staffAccessAssertionOptionsSchema, ../contract/src/staff-access.ts:146
+// Output: staffAccessAssertionOptionsSchema, ../contract/src/staff-access.ts:173
 interface Output {
   challenge: string;
   rpId: string;
@@ -458,8 +476,8 @@ interface Output {
 }
 
 // staffAccess.enrol
-type Input = z.infer<typeof staffAccessEnrolInputSchema>; // ../contract/src/staff-access.ts:156
-// Output: staffAccessEnrolledSchema, ../contract/src/staff-access.ts:168
+type Input = z.infer<typeof staffAccessEnrolInputSchema>; // ../contract/src/staff-access.ts:183
+// Output: staffAccessEnrolledSchema, ../contract/src/staff-access.ts:195
 interface Output {
   requesterKey: string;
   requester: {
@@ -472,51 +490,66 @@ interface Output {
   };
 }
 
+// staffAccess.markApprovalPasskeyOptions
+// Input: inline, ../contract/src/staff-access.trpc.ts:40
+type Input = unknown;
+type Output = z.infer<typeof staffAccessAssertionOptionsSchema>; // ../contract/src/staff-access.ts:173
+
+// staffAccess.markApprovalPasskey
+type Input = z.infer<typeof staffAccessMarkPasskeyInputSchema>; // ../contract/src/staff-access.ts:154
+// Output: staffAccessApprovalPasskeyViewSchema, ../contract/src/staff-access.ts:144
+interface Output {
+  name: string | null;
+  createdAt: string;
+  usableFrom: string;
+  markedAt: string;
+}
+
 // staffAccess.revokeRequester
-// Input: staffAccessRequesterIdInputSchema, ../contract/src/staff-access.ts:176
+// Input: staffAccessRequesterIdInputSchema, ../contract/src/staff-access.ts:203
 interface Input {
   requesterId: string;
 }
-// Output: staffAccessOkSchema, ../contract/src/staff-access.ts:228
+// Output: staffAccessOkSchema, ../contract/src/staff-access.ts:255
 interface Output {
   ok: true;
 }
 
 // staffAccess.getApprovalRequest
-// Input: staffAccessRequestIdInputSchema, ../contract/src/staff-access.ts:182
+// Input: staffAccessRequestIdInputSchema, ../contract/src/staff-access.ts:209
 interface Input {
   requestId: string;
 }
 type Output = z.infer<typeof staffAccessApprovalViewSchema>; // ../contract/src/staff-access.ts:128
 
 // staffAccess.approvalOptions
-// Input: staffAccessApprovalChoiceSchema, ../contract/src/staff-access.ts:196
+// Input: staffAccessApprovalChoiceSchema, ../contract/src/staff-access.ts:223
 interface Input {
   requestId: string;
   spendApproved: boolean;
   typedOrganizationName?: string;
   typedAccountEmail?: string;
 }
-type Output = z.infer<typeof staffAccessAssertionOptionsSchema>; // ../contract/src/staff-access.ts:146
+type Output = z.infer<typeof staffAccessAssertionOptionsSchema>; // ../contract/src/staff-access.ts:173
 
 // staffAccess.approve
-type Input = z.infer<typeof staffAccessApproveInputSchema>; // ../contract/src/staff-access.ts:207
+type Input = z.infer<typeof staffAccessApproveInputSchema>; // ../contract/src/staff-access.ts:234
 type Output = z.infer<typeof staffAccessApprovalViewSchema>; // ../contract/src/staff-access.ts:128
 
 // staffAccess.deny
-type Input = z.infer<typeof staffAccessRequestIdInputSchema>; // ../contract/src/staff-access.ts:182
+type Input = z.infer<typeof staffAccessRequestIdInputSchema>; // ../contract/src/staff-access.ts:209
 type Output = z.infer<typeof staffAccessApprovalViewSchema>; // ../contract/src/staff-access.ts:128
 
 // staffAccess.revokeSession
-type Input = z.infer<typeof staffAccessRequestIdInputSchema>; // ../contract/src/staff-access.ts:182
-type Output = z.infer<typeof staffAccessOkSchema>; // ../contract/src/staff-access.ts:228
+type Input = z.infer<typeof staffAccessRequestIdInputSchema>; // ../contract/src/staff-access.ts:209
+type Output = z.infer<typeof staffAccessOkSchema>; // ../contract/src/staff-access.ts:255
 
 // staffAccess.revokeAll
-// Input: staffAccessRevokeAllInputSchema, ../contract/src/staff-access.ts:215
+// Input: staffAccessRevokeAllInputSchema, ../contract/src/staff-access.ts:242
 interface Input {
   confirmation: string;
 }
-// Output: staffAccessRevokedCountSchema, ../contract/src/staff-access.ts:225
+// Output: staffAccessRevokedCountSchema, ../contract/src/staff-access.ts:252
 interface Output {
   revoked: number;
   failed: number;

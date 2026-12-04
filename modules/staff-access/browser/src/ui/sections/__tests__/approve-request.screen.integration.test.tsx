@@ -575,7 +575,7 @@ describe("given the operator marked no passkey for approvals", () => {
     await userEvent.click(screen.getByTestId("staff-access-approve-button"));
 
     const failure = await screen.findByTestId("staff-access-ceremony-failed");
-    expect(failure).toHaveTextContent("No passkey is marked for approvals");
+    expect(failure).toHaveTextContent("Approve with the passkey marked for approvals");
     expect(screen.getByTestId("staff-access-mark-passkey-link")).toHaveAttribute(
       "href",
       "/ops/agents",

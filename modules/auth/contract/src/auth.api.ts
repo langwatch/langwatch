@@ -177,7 +177,7 @@ export interface AuthApi {
   passkeyAssertionOptions(input: {
     userId: string;
     challenge: string;
-    /** Offers only these of the person's passkeys; refuses `unknown_credential` when none is held. */
+    /** Offers only these of the person's passkeys; refuses `unknown_credential` if none held. */
     credentialIds?: readonly string[];
   }): Promise<PasskeyAssertionOptions>;
   /**

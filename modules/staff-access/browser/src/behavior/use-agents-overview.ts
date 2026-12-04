@@ -39,6 +39,7 @@ export function useAgentsOverview() {
     try {
       const assertion = await signWithPasskey(await markOptions.mutateAsync());
       const approvalPasskey = await mark.mutateAsync({ assertion });
+      await utils.staffAccess.overview.cancel();
       utils.staffAccess.overview.setData(
         void 0,
         (overview) => overview && { ...overview, approvalPasskey },

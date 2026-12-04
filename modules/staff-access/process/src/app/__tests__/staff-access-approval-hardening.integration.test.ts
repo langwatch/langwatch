@@ -237,6 +237,34 @@ function scenarios(backend: Backend): void {
           w.app.getApprovalRequest({ ...w.operator(OLIVIA), requestId }),
         ).resolves.toMatchObject({ status: "pending" });
       });
+
+      /** @scenario "A passkey replaced during the ceremony no longer approves" */
+      it("refuses the claim when another passkey was marked while the signature was checked", async () => {
+        const w = world();
+        await w.ensureMarked(OLIVIA);
+        const { requestId } = await pending(w);
+        const options = await w.app.approvalOptions({
+          ...w.operator(OLIVIA),
+          ...choiceOf(requestId),
+        });
+        w.state.whileVerifying = async () => {
+          w.state.whileVerifying = null;
+          await w.markPasskey({ userId: OLIVIA, credentialId: "credential2" });
+        };
+
+        await expect(
+          codeOf(
+            w.app.approve({
+              ...w.operator(OLIVIA),
+              ...choiceOf(requestId),
+              assertion: assertionOver({ challenge: options.challenge }),
+            }),
+          ),
+        ).resolves.toBe("staff_approval_passkey_not_marked");
+        await expect(
+          w.app.getApprovalRequest({ ...w.operator(OLIVIA), requestId }),
+        ).resolves.toMatchObject({ status: "pending" });
+      });
     });
 
     describe("when the marked passkey is new", () => {
