@@ -568,7 +568,9 @@ func (p *Pool) acquire(ctx context.Context, conversationID, turnID string, creds
 				"message": "the assistant worker could not be started, please try again",
 			})
 		}
-		return w, nil
+		// The spawn we waited on may carry older credentials (a revoked virtual
+		// key). Re-enter so a match is reused and a mismatch is replaced.
+		return p.acquire(ctx, conversationID, turnID, creds, forTurn)
 	}
 
 	// A SPAWN is now committed: no live worker matched, and no other spawn is in

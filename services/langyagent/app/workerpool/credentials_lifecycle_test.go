@@ -417,3 +417,50 @@ func TestHasLiveWorker_FalseForAnOverAgeWorker(t *testing.T) {
 	assert.True(t, p.HasLiveWorker("conv-fresh", sig), "a young worker's key is still good")
 	assert.False(t, p.HasLiveWorker("conv-aged", sig), "an over-age worker must make the control plane mint")
 }
+
+// A turn carrying a replacement virtual key that waited on an in-flight spawn
+// for the old key must not be handed that worker: it is replaced, not reused.
+func TestPool_Acquire_WaiterWithNewVirtualKeyDoesNotGetInflightOldKeyWorker(t *testing.T) {
+	p := newTestPool(4)
+	oldCreds := domain.Credentials{
+		Model: "openai/gpt-5-mini", LangwatchAPIKey: "k", LLMVirtualKey: "vk-old",
+		GatewayBaseURL: "g", LangwatchEndpoint: "e",
+	}
+	newCreds := oldCreds
+	newCreds.LLMVirtualKey = "vk-new"
+	oldWorker := &Worker{conversationID: "c", credSig: sigOf(oldCreds)}
+
+	inflight := make(chan struct{})
+	p.spawnLocks["c"] = inflight
+
+	type result struct {
+		w   app.Worker
+		err error
+	}
+	done := make(chan result, 1)
+	go func() {
+		w, err := p.Acquire(context.Background(), "c", "t1", newCreds)
+		done <- result{w, err}
+	}()
+	// Let the waiter reach the spawn wait; the assertion holds either way.
+	time.Sleep(50 * time.Millisecond)
+
+	p.mu.Lock()
+	p.workers["c"] = oldWorker
+	delete(p.spawnLocks, "c")
+	p.mu.Unlock()
+	close(inflight)
+
+	select {
+	case r := <-done:
+		if w, ok := r.w.(*Worker); ok {
+			assert.NotSame(t, oldWorker, w, "the old-key worker must not be returned")
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("Acquire did not return")
+	}
+	p.mu.Lock()
+	still := p.workers["c"]
+	p.mu.Unlock()
+	assert.NotSame(t, oldWorker, still, "the old-key worker must be replaced")
+}
