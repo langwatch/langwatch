@@ -4,7 +4,7 @@
  * to, with no door and no database in the way.
  * @see specs/monitor-service.feature
  */
-import { EvaluatorNotFoundError } from "@langwatch/evaluator-contract";
+import { EvaluatorNotFoundError, evaluatorSchema } from "@langwatch/evaluator-contract";
 import {
   MonitorEvaluatorRequiredError,
   MonitorNotFoundError,
@@ -156,6 +156,44 @@ describe("MonitorService", () => {
     await expect(service.getAllForProject({ projectId: "project_2" })).resolves.toMatchObject([
       { id: "monitor_2" },
     ]);
+  });
+
+  describe("when a guardrail is pinned to a label of a workflow evaluator", () => {
+    /** @scenario "a guardrail pinned to a label runs the workflow saved at that label" */
+    it("carries the workflow the evaluator holds at that label", async () => {
+      const latest = evaluatorSchema.parse({
+        id: "evaluator_1",
+        projectId: "project_1",
+        name: "Quality",
+        slug: "quality",
+        type: "workflow",
+        config: {},
+        workflowId: "workflow_latest",
+        copiedFromEvaluatorId: null,
+        archivedAt: null,
+        createdAt: NOW,
+        updatedAt: NOW,
+      });
+      const { service, evaluators } = harness({
+        seed: [
+          {
+            ...stored,
+            checkType: "workflow",
+            executionMode: "AS_GUARDRAIL",
+            evaluatorLabel: "production",
+            evaluator: latest,
+          },
+        ],
+      });
+      evaluators.labelledWorkflows.evaluator_1 = { production: "workflow_at_label" };
+
+      const guardrails = await service.listEnabledGuardrailMonitors({
+        projectId: "project_1",
+        evaluatorIds: ["evaluator_1"],
+      });
+
+      expect(guardrails.map((guardrail) => guardrail.workflowId)).toEqual(["workflow_at_label"]);
+    });
   });
 
   /** @scenario "Replicating a monitor creates a disabled target monitor" */

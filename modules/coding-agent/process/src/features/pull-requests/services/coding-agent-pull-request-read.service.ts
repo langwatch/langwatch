@@ -96,6 +96,7 @@ export class CodingAgentPullRequestReadService {
 
   async listForProject(input: {
     projectId: string;
+    usageWindow?: { fromMs: number; toMs: number };
     authorization: Authorization;
   }): Promise<CodingAgentSessionListRow[]> {
     const toMs = this.dependencies.clock.nowMs();
@@ -104,6 +105,7 @@ export class CodingAgentPullRequestReadService {
       fromMs: toMs - SESSIONS_LIST_WINDOW_MS,
       toMs,
       limit: SESSIONS_LIST_LIMIT,
+      ...(input.usageWindow === undefined ? {} : { usageWindow: input.usageWindow }),
     });
     const [pullRequests, projectNames] = await Promise.all([
       this.dependencies.sessionListPullRequests.findForProject({

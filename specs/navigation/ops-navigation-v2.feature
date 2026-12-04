@@ -56,6 +56,11 @@ Feature: Internal ops navigation
   # operator with parked work waiting read a menu that looked idle. It belongs
   # on the entry that opens onto the same queues.
   @integration
+  Scenario: A count in the sidebar reads in white
+    When a sidebar entry carries a count
+    Then the count is white on a deep green, in light and in dark mode
+
+  @integration
   Scenario: The operations Dashboard entry carries the work waiting on it
     Given I have ops access
     And blocked groups and dead-lettered jobs are waiting

@@ -75,6 +75,46 @@ export const apiResponseModelProvidersSchema: ApiResponseModelProvidersSchema =
 
 export type ApiResponseModelProviders = z.infer<typeof apiResponseModelProvidersSchema>;
 
+/**
+ * Body of PUT /api/model-providers/organization/:provider. `id` picks the row when the
+ * organization holds more than one of that provider; without it the one row is updated
+ * or, when there is none, an organization-level row is created.
+ */
+const updateOrganizationModelProviderInputSchemaDefinition = z.object({
+  ...updateModelProviderInputSchema.shape,
+  id: z.string().min(1).optional(),
+});
+export interface UpdateOrganizationModelProviderInputSchema extends Named<
+  typeof updateOrganizationModelProviderInputSchemaDefinition
+> {}
+export const updateOrganizationModelProviderInputSchema: UpdateOrganizationModelProviderInputSchema =
+  updateOrganizationModelProviderInputSchemaDefinition;
+
+/** One organization-level provider row; several may share a provider, so each names itself. */
+const apiResponseOrganizationModelProviderSchemaDefinition = z.object({
+  ...apiResponseModelProviderSchema.shape,
+  id: z.string(),
+  name: z.string(),
+});
+export interface ApiResponseOrganizationModelProviderSchema extends Named<
+  typeof apiResponseOrganizationModelProviderSchemaDefinition
+> {}
+export const apiResponseOrganizationModelProviderSchema: ApiResponseOrganizationModelProviderSchema =
+  apiResponseOrganizationModelProviderSchemaDefinition;
+
+export type ApiResponseOrganizationModelProvider = z.infer<
+  typeof apiResponseOrganizationModelProviderSchema
+>;
+
+const apiResponseOrganizationModelProvidersSchemaDefinition = z.object({
+  providers: z.array(apiResponseOrganizationModelProviderSchema),
+});
+export interface ApiResponseOrganizationModelProvidersSchema extends Named<
+  typeof apiResponseOrganizationModelProvidersSchemaDefinition
+> {}
+export const apiResponseOrganizationModelProvidersSchema: ApiResponseOrganizationModelProvidersSchema =
+  apiResponseOrganizationModelProvidersSchemaDefinition;
+
 // ─────────────────────────────────────────────────────────────────────────────
 // `/api/model-defaults`
 // ─────────────────────────────────────────────────────────────────────────────

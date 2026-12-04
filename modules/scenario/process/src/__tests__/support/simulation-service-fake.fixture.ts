@@ -21,10 +21,10 @@ const servedReads = {
   findRunDataForAllSuites: "getRunDataForAllSuites",
   findLastUpdatedAt: "getLastUpdatedAt",
   findAllRunIdsForSet: "getRunIdsForSet",
-  findDistinctExternalSetIds: "getDistinctExternalSetIds",
   countRunsForExport: "countRunsForExport",
   countUsage: "countUsage",
   countOrganizationRuns: "countOrganizationRuns",
+  findRunCountsByProject: "findRunCountsByProject",
   listRunsForExport: "listRunsForExport",
 } as const satisfies Record<keyof SimulationRepository, keyof SimulationService>;
 

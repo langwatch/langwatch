@@ -73,6 +73,14 @@ export interface LwqlClickHouseRows {
     readonly RepositoryName: "LowCardinality(String)";
     readonly Branch: "String";
     readonly AiUnits: "Float64";
+    readonly AccountId: "String";
+    readonly AccountName: "String";
+    readonly AccountSource: "LowCardinality(String)";
+    readonly AccountUsagePercent: "Nullable(Float64)";
+    readonly AccountUsageWindow: "LowCardinality(String)";
+    readonly AccountUsageResetsAt: "Nullable(DateTime64(3))";
+    readonly AccountUsageReadAt: "Nullable(DateTime64(3))";
+    readonly AccountLimitedUntil: "Nullable(DateTime64(3))";
   };
   readonly coding_agent_session_events_id_index: {
     readonly TenantId: "String";
@@ -264,6 +272,30 @@ export interface LwqlClickHouseRows {
     readonly ToAt: "DateTime64(3)";
     readonly _retention_days: "UInt16";
   };
+  readonly eval_results: {
+    readonly TenantId: "String";
+    readonly TraceId: "String";
+    readonly SpanId: "String";
+    readonly QuestionHash: "String";
+    readonly Question: "String";
+    readonly Kind: "LowCardinality(String)";
+    readonly JudgeModel: "LowCardinality(String)";
+    readonly InputHash: "String";
+    readonly JudgedColumn: "LowCardinality(String)";
+    readonly KeyVersion: "UInt16";
+    readonly Source: "LowCardinality(String)";
+    readonly SourceId: "String";
+    readonly Status: "LowCardinality(String)";
+    readonly Score: "Nullable(Float64)";
+    readonly Label: "String";
+    readonly Probability: "Nullable(Float64)";
+    readonly Probabilities: "String";
+    readonly Error: "String";
+    readonly OccurredAt: "DateTime64(3)";
+    readonly JudgedAt: "DateTime64(3)";
+    readonly UpdatedAt: "DateTime64(3)";
+    readonly _retention_days: "UInt16";
+  };
   readonly evaluation_analytics: {
     readonly TenantId: "String";
     readonly EvaluationId: "String";
@@ -358,6 +390,7 @@ export interface LwqlClickHouseRows {
     readonly _retention_days: "UInt16";
     readonly _size_bytes: "UInt32";
     readonly IdLayout: "LowCardinality(Nullable(String))";
+    readonly EvaluatorVersion: "Nullable(UInt32)";
   };
   readonly evaluation_runs_by_trace_id_index: {
     readonly TenantId: "String";
@@ -1361,6 +1394,7 @@ export interface LwqlClickHouseRows {
     readonly EvaluationOutcomes: "String";
     readonly EvaluationRowsDigest: "String";
     readonly LastUsedPromptVersionId: "String";
+    readonly AppVersion: "String";
   };
   readonly trace_analytics_id_index: {
     readonly TenantId: "String";

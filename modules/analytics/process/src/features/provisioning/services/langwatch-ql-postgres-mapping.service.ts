@@ -6,6 +6,8 @@
 
 import { scryptSync } from "node:crypto";
 
+import { DEFAULT_LWQL_RESOURCE_LIMITS } from "@langwatch/analytics-contract/langwatch-ql-limits";
+
 import {
   clickHouseLiteral,
   postgresLiteral,
@@ -40,11 +42,12 @@ interface LangWatchQLColumn {
 }
 
 /**
- * Connections one mapped table may hold open against the primary. The demand on the primary is
- * *per mapped table*, not per deployment: ClickHouse builds a connection pool for each
- * PostgreSQL-engine storage, so a catalog of six datasets asks for six pools.
+ * Connections one mapped table may hold open: two per statement the identity may run at once. A
+ * statement naming a table twice holds two connections for its whole run, so at the cap none waits
+ * on another (analytics ADR-008).
  */
-export const DEFAULT_POSTGRES_ENGINE_POOL_SIZE = 2;
+export const DEFAULT_POSTGRES_ENGINE_POOL_SIZE =
+  DEFAULT_LWQL_RESOURCE_LIMITS.maxConcurrentQueriesForUser * 2;
 
 /** Starts the engine-table comment that names the collection values the table was built on. */
 const CREDENTIAL_COMMENT_PREFIX = "lwql-credentials=";
@@ -58,6 +61,12 @@ const CREDENTIAL_FINGERPRINT_SALT = "lwql-postgres-named-collection";
  * name it without threading a value through. A hop may not reuse it.
  */
 export const POSTGRES_BASE_ALIAS = "m";
+
+/** A view column: a source column read on an alias, or an expression written in the view. */
+export type PostgresApprovedViewColumn = { exposed: string } & (
+  | { source: string; alias?: string }
+  | { expression: string }
+);
 
 /** The `DO` block's dollar-quote tag. */
 const APPROVED_VIEW_DOLLAR_TAG = "$lwql$";
@@ -212,13 +221,24 @@ export class LangWatchQLPostgresMappingService {
   credentialFingerprint({
     connection,
     schema,
+    connectionPoolSize = DEFAULT_POSTGRES_ENGINE_POOL_SIZE,
   }: {
     connection: Omit<PostgresNamedCollection, "collection">;
-    /** Part of the digest: a table built before the schema was pinned reads as stale. */
+    /** The pool the tables are built with: a table on another size reads as stale. */
+    connectionPoolSize?: number;
+    /** Part of the digest, with the pool size: a table built before either was pinned is stale. */
     schema: string;
   }): string {
     const { host, port, database, user, password } = connection;
-    const material = JSON.stringify([host, port, database, user, password, schema]);
+    const material = JSON.stringify([
+      host,
+      port,
+      database,
+      user,
+      password,
+      schema,
+      connectionPoolSize,
+    ]);
 
     return scryptSync(material, CREDENTIAL_FINGERPRINT_SALT, 8).toString("hex");
   }
@@ -281,7 +301,8 @@ export class LangWatchQLPostgresMappingService {
     return (
       `CREATE OR REPLACE TABLE ${accessModel.qualified(names, table)} (${columnList}) ` +
       `ENGINE = PostgreSQL(${collection}, table=${clickHouseLiteral(postgresRelation)}, schema=${clickHouseLiteral(schema)}) ` +
-      `SETTINGS postgresql_connection_pool_size = ${connectionPoolSize}` +
+      `SETTINGS postgresql_connection_pool_size = ${connectionPoolSize}, ` +
+      `postgresql_connection_pool_auto_close_connection = 1` +
       comment
     );
   }
@@ -309,11 +330,11 @@ export class LangWatchQLPostgresMappingService {
     /** Table in the application's schema it reads, aliased {@link POSTGRES_BASE_ALIAS}. */
     baseRelation: string;
     /**
-     * Exposed name, the column behind it, and the alias it is read on, in
-     * catalog order. `alias` defaults to {@link POSTGRES_BASE_ALIAS}; the tenant
-     * column names the last {@link joins} hop's alias, where the project lives.
+     * Exposed name, the column behind it, and the alias it is read on, in catalog order.
+     * `alias` defaults to {@link POSTGRES_BASE_ALIAS}; the tenant column names the last
+     * {@link joins} hop's alias. An `expression` replaces the `source` read: catalogue text.
      */
-    columns: readonly { exposed: string; source: string; alias?: string }[];
+    columns: readonly PostgresApprovedViewColumn[];
     /**
      * The join chain from the base relation to the relation carrying the owning
      * project. Empty renders a single-table body.
@@ -353,8 +374,12 @@ export class LangWatchQLPostgresMappingService {
     const projection = columns
       .map(
         (column) =>
-          `  ${sqlText.postgresQuoted(column.alias ?? POSTGRES_BASE_ALIAS)}.` +
-          `${sqlText.postgresQuoted(column.source)} AS ${sqlText.postgresQuoted(column.exposed)}`,
+          `  ${
+            "expression" in column
+              ? column.expression
+              : `${sqlText.postgresQuoted(column.alias ?? POSTGRES_BASE_ALIAS)}.` +
+                sqlText.postgresQuoted(column.source)
+          } AS ${sqlText.postgresQuoted(column.exposed)}`,
       )
       .join(",\n");
     let previousAlias = POSTGRES_BASE_ALIAS;

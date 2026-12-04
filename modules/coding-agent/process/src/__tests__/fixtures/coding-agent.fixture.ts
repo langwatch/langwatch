@@ -1,4 +1,5 @@
 import {
+  NO_ACCOUNT_COLUMNS,
   codingAgentSessionEventRecordSchema,
   type CodingAgentSession,
   type CodingAgentSessionBranchRecord,
@@ -40,6 +41,7 @@ import type { Instant } from "@langwatch/time";
 import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import type { CodingAgentBillingPolicy } from "../../services/coding-agent-cost-attribution.service.ts";
 import type { CodingAgentClock } from "../../services/coding-agent-clock.service.ts";
+import type { CodingAgentCumulativeMetrics } from "../../services/coding-agent-session-period-usage.service.ts";
 import type { CodingAgentStoredTraces } from "../../services/coding-agent-session-read.service.ts";
 import { CODING_AGENT_ID_INDEXES } from "../../repositories/clickhouse/clickhouse.coding-agent-id-indexes.database.ts";
 import { CodingAgentSessionEventRepository } from "../../repositories/coding-agent-session-event.repository.ts";
@@ -305,6 +307,7 @@ export function sessionEventRecord(
     repositoryOwner: "",
     repositoryName: "",
     branch: "",
+    ...NO_ACCOUNT_COLUMNS,
     ...overrides,
   });
 }
@@ -482,6 +485,10 @@ export class TestSessions extends CodingAgentSessionRepository {
   async countUsage(): Promise<{ sessions: number }> {
     return { sessions: this.rows.length };
   }
+
+  async findDailySessionCounts(): Promise<[]> {
+    return [];
+  }
 }
 
 /** The stored-trace lookup, unconfigured: a test that reaches it configures it. */
@@ -489,6 +496,13 @@ export function storedTracesFixture(
   overrides: Partial<CodingAgentStoredTraces> = {},
 ): CodingAgentStoredTraces {
   return createApiFixture<CodingAgentStoredTraces>(overrides, "storedTraces");
+}
+
+/** The metrics peer of a project with no cumulative series, unless a test names some. */
+export function cumulativeMetricsFixture(
+  overrides: Partial<CodingAgentCumulativeMetrics> = {},
+): CodingAgentCumulativeMetrics {
+  return { findCumulativeIncreases: async () => [], ...overrides };
 }
 
 export class TestTraceSessions extends CodingAgentTraceSessionRepository {
@@ -583,6 +597,7 @@ export class TestEvents extends CodingAgentSessionEventRepository {
     tenantIds: string[];
     sessionIds: string[];
     fromMs: number;
+    toMs?: number;
   }[] = [];
   stampedSessions: { tenantId: string; sessionId: string }[] = [];
   stampedInputs: {
@@ -612,6 +627,7 @@ export class TestEvents extends CodingAgentSessionEventRepository {
     tenantIds: string[];
     sessionIds: string[];
     fromMs: number;
+    toMs?: number;
   }): Promise<
     {
       tenantId: string;

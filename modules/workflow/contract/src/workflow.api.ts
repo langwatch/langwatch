@@ -16,6 +16,7 @@ import type {
   PublishWorkflowCommand,
   RunWorkflowCommand,
   UpdateWorkflowCommand,
+  WorkflowProjectRunnersInput,
   WorkflowRunPrincipal,
 } from "./workflow.commands.ts";
 import type {
@@ -404,6 +405,24 @@ export interface WorkflowApi {
   platformUrl(input: { projectSlug: string; path: string }): string;
   /** The usage report's figures (ADR-156, section 10). */
   countUsage(input: { projectIds: readonly string[]; since?: number }): Promise<WorkflowUsageCount>;
+
+  // -- suspension (ADR-209) ---------------------------------------------------
+
+  /** Of these projects, those whose runner is running: it has a function not reserved at 0. */
+  listRunningRunners(
+    input: WorkflowProjectRunnersInput,
+  ): Promise<{ projectIds: string[]; configured: boolean }>;
+  /**
+   * Stops each project's runner at reserved concurrency 0; a project with no function is skipped.
+   * `configured: false` when the deployment has no runner fleet. A rerun answers 0.
+   */
+  stopProjectRunners(
+    input: WorkflowProjectRunnersInput,
+  ): Promise<{ stopped: number; configured: boolean }>;
+  /** Clears the 0 a stop set, and only that; a rerun answers 0. */
+  resumeProjectRunners(
+    input: WorkflowProjectRunnersInput,
+  ): Promise<{ resumed: number; configured: boolean }>;
 }
 
 export const WorkflowApi = moduleApi<WorkflowApi>()("workflow");
