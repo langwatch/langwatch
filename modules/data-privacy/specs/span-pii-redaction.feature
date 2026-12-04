@@ -104,34 +104,57 @@ Feature: Redacting personal data out of a span at ingestion
     Then the native floor does not run
     And the analysis-service path runs
 
+  # Trace processing never refuses a span for its size: the first 1,000,000
+  # characters of a span, log record or metric point go to the Strict pass, and
+  # whatever is past that is replaced by the truncation marker, never stored raw.
   @unit
-  Scenario: A span past the batch ceiling is recorded as partly scanned
-    Given a span with more text than one analysis batch may carry
+  Scenario: A span past 1,000,000 characters keeps its first 1,000,000 redacted and the rest truncated
+    Given a strict span whose string values hold more than 1,000,000 characters in all
     When a process redacts it
-    Then the oversized value is left out of the batch
-    And the span records whether some or none of it was scanned
+    Then the first 1,000,000 characters are sent for analysis and stored redacted
+    And the value that crosses the limit is stored as its redacted head followed by the truncation marker
+    And every value after it is stored as the truncation marker alone
+    And no character past the limit is stored as it was
 
-  # The batch ceiling is cumulative over every value in one span, and what caps
-  # it is latency: one analysis request must answer before the gateway gives up.
-  # A process that injected no usable number falls back to the same default the
-  # service holds, so the wiring and the fallback cannot drift apart.
   @unit
-  Scenario: A span at the budget is analysed and one character more is not
-    Given a process that injected no usable per-span analysis budget
-    When it redacts a span whose text exactly fills the default budget
-    Then the span is analysed
-    And a span one character larger has that value left out of the batch
+  Scenario: A process that injected no usable limit uses 1,000,000 characters
+    Given a process that injected no usable per-span limit
+    When it redacts a span whose text exactly fills 1,000,000 characters
+    Then the span is analysed whole
+    And a span one character larger is stored with the truncation marker in place of its last character
 
-  # Fitting the per-span batch is not the same as fitting one analysis pass: a
-  # pass reads a bounded prefix of a single text and puts the remainder back
-  # untouched. Saying nothing would store that unread tail as if it were clean,
-  # so a value longer than one pass marks the span even though it was sent.
   @unit
-  Scenario: A value longer than one analysis pass leaves the span partly scanned
-    Given a span carrying one value longer than a single analysis pass may read
+  Scenario: The span budget never splits a surrogate pair
+    Given a value whose 1,000,000th character is the first half of a surrogate pair
+    When a process redacts the span
+    Then the pair stays out of what is sent, and is replaced by the truncation marker
+
+  @unit
+  Scenario: Log records and metric points are truncated the same way
+    Given a strict log record or metric point whose values hold more than 1,000,000 characters
     When a process redacts it
-    Then the value is analysed and written back
-    And the span records that only part of it was scanned
+    Then the first 1,000,000 characters are redacted and the rest is replaced by the truncation marker
+
+  @unit
+  Scenario: A large batch reaches Presidio in requests of bounded size
+    Given a strict batch the PII model did not clear, holding more than 400,000 characters
+    When Presidio analyses it
+    Then no request with several texts carries more than 400,000 characters
+    And every text gets its own result, in order
+
+  # One pass reads 250,000 characters.
+  @unit
+  Scenario: A value longer than one analysis pass is scanned in several
+    Given a span carrying one value longer than a single analysis pass reads
+    When a process redacts it
+    Then every part of the value is analysed and written back in order
+
+  @unit
+  Scenario: A pass ends at the best separator before its limit
+    Given a text whose 250,000th character falls inside an email address or a name
+    And a quote, a comma or the end of a sentence comes before it
+    When the text is cut into passes
+    Then the cut falls before the address or the name
 
   @unit
   Scenario: A batch answered with the wrong number of results is refused
@@ -201,7 +224,7 @@ Feature: Redacting personal data out of a span at ingestion
     Given a process that composed the analysis transport from its configuration
     When it sends a batch
     Then the analysis service is asked to detect the level's entity list for the batch
-    And text past the scan ceiling is left unscanned and put back afterwards
+    And every text is sent whole, with none of it left unscanned
     And the analyzer's angle-bracket markers are normalized to the platform's brackets
 
   @unit
@@ -392,12 +415,43 @@ Feature: Redacting personal data out of a span at ingestion
     When the model has not answered after 50 seconds
     Then the model invoke is aborted, not just left running in the background
     And the batch is sent to Presidio, which gets its own full 60 second timeout
-    And a batch that neither answers reaches Google DLP after 110 seconds at most
+    And with its one retry, a batch that neither answers reaches Google DLP after 160 seconds at most
+
+  @unit
+  Scenario: Presidio gets one 60 second cap for all the requests of a batch
+    Given a batch whose text Presidio reads in several requests, one after another
+    When the first request takes 40 seconds
+    Then the next request is stopped 60 seconds after the first one started
+    And the batch goes on to the Google DLP fallback, so 160 seconds stays the most it waits
+
+  @unit
+  Scenario: A model call that fails is tried once more before the batch goes to Presidio
+    Given an organization allowlisted for the PII redaction model
+    When a model call times out, is throttled, is refused, or a split span cannot get its slots in time
+    Then the model is tried once more with a fresh 50 second budget
+    And a batch the retry answers is priced once and its usage line records retried
+    And the retry is the breaker's probe when the failure opened it, so its answer closes the breaker again
+    And when the retry fails too, the batch is counted and logged by the first failure's reason
+    And its usage line records the retry's own reason as retryOutcome
+
+  @unit
+  Scenario: Calls that fail together while the breaker is open are not retried
+    Given many model calls of one kind in flight in this process
+    When they all time out or are throttled
+    Then only the call whose failure opened the breaker is tried once more, as its probe
+    And every other call goes to Presidio with its own failure's reason, without a retry
+
+  @unit
+  Scenario: A batch that is too long, unplaceable or met by an open breaker is not retried
+    Given an organization allowlisted for the PII redaction model
+    When a batch goes to Presidio as too_long, unplaceable or breaker_open
+    Then the model is not tried again for it
+    And the try after a two minute cool-down is not retried either
 
   @unit
   Scenario: A model that times out is skipped for two minutes
     Given an organization allowlisted for the PII redaction model
-    When a model call in this process times out or is throttled
+    When a model call in this process times out or is throttled, and so does its retry
     Then for the next two minutes every routed batch goes straight to Presidio without calling the model
     And each such batch logs its usage line and is counted with the reason breaker_open
     And after two minutes one batch tries the model while the others still go to Presidio
@@ -531,14 +585,22 @@ Feature: Redacting personal data out of a span at ingestion
     And a call the model refuses (not configured, a result missing or failed) counts as failed
 
   @unit
-  Scenario: With no free split slot, a long batch goes to Presidio at once as busy
+  Scenario: A long batch waits for a split slot freed within its budget and reaches the model
     Given a process whose split slots are all taken by other spans
-    When a split batch arrives
-    Then Presidio answers it without waiting for a slot
-    And its usage line records the outcome busy
+    When a split batch arrives and a slot is freed while its calls still fit the 50 second budget
+    Then the batch takes that slot and the model answers it
+    And its usage line records the outcome ok
 
   @unit
-  Scenario: A split span runs up to six calls at once and its later pieces on the slots it holds
+  Scenario: A long batch that cannot get its split slots within its budget goes to Presidio as busy
+    Given a process whose split slots are all taken by other spans
+    When a split batch arrives and no slot is freed before its calls would no longer fit the 50 second budget
+    Then Presidio answers it and the model is sent nothing
+    And its usage line records the outcome busy
+    And it is retried once with a fresh 50 second budget before it goes to Presidio
+
+  @unit
+  Scenario: A split span runs up to eight calls at once and its later pieces on the slots it holds
     Given a split batch of five pieces and two free split slots
     Then at most two of its calls are in flight at once and all five pieces are sent
     And with one free slot its pieces are sent one after another

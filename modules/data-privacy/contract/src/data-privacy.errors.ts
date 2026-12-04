@@ -1,4 +1,4 @@
-import { HandledError } from "@langwatch/handled-error";
+import { HandledError, remediation } from "@langwatch/handled-error";
 
 /** The scope a rule was aimed at is not there to hang a rule on. */
 export class ScopeTargetNotFoundError extends HandledError {
@@ -87,5 +87,41 @@ export class DepartmentScopeOwnershipUnavailableError extends HandledError {
       { httpStatus: 400 },
     );
     this.name = "DepartmentScopeOwnershipUnavailableError";
+  }
+}
+
+/**
+ * The PII evaluator and guardrail run on the PII model (ADR-213), which needs a paid plan on
+ * Cloud and the Enterprise licence self-hosted. The organization can act: upgrade.
+ */
+export class PiiModelPlanRequiredError extends HandledError {
+  declare readonly code: "pii_model_plan_required";
+
+  constructor({ selfHosted }: { selfHosted: boolean }) {
+    super(
+      "pii_model_plan_required",
+      selfHosted
+        ? "PII detection runs on the LangWatch PII model, which needs an Enterprise licence."
+        : "PII detection runs on the LangWatch PII model, which needs a paid plan.",
+      { httpStatus: 402, fault: "customer", ...remediation("pii_model_plan_required") },
+    );
+    this.name = "PiiModelPlanRequiredError";
+  }
+}
+
+/**
+ * An evaluator, guardrail or API text over the PII model's limit (`PII_MODEL_MAX_TEXT_CHARACTERS`).
+ * The caller can act: send a shorter text.
+ */
+export class PiiTextTooLongError extends HandledError {
+  declare readonly code: "pii_text_too_long";
+
+  constructor({ maxCharacters }: { maxCharacters: number }) {
+    super(
+      "pii_text_too_long",
+      `PII detection takes at most ${maxCharacters.toLocaleString("en-US")} characters per text.`,
+      { httpStatus: 413, fault: "customer", ...remediation("pii_text_too_long") },
+    );
+    this.name = "PiiTextTooLongError";
   }
 }
