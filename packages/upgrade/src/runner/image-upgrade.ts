@@ -253,36 +253,50 @@ async function migrateClickHouse({
         }),
       );
     } catch (failure) {
-      error = String(failure instanceof Error ? failure.message : failure)
-        .split(target.url)
-        .join("<redacted>");
+      error = redactedFailure({ failure, url: target.url });
     }
-    const applied = await readGooseApplied({ url: target.url });
+    const { applied } = await readGooseApplied(target);
     reports.push({ engine: "clickhouse", target: target.name, ok: error === null, error, applied });
   }
   return reports;
 }
 
-/**
- * How long a goose history read waits: a dead target reads as unreadable, never stalls the run.
- * Unreadable sends the target to goose, which waits its own connect window (shared: the full one).
- */
-const GOOSE_READ_TIMEOUT_MS = PRIVATE_TARGET_WAIT_SECONDS * 1000;
+/** A failure's message with the target's URL, and so its credentials, redacted. */
+function redactedFailure({ failure, url }: { failure: unknown; url: string }): string {
+  return String(failure instanceof Error ? failure.message : failure)
+    .split(url)
+    .join("<redacted>");
+}
 
 /**
- * The step ids goose records on one target; a missing database reads empty. Any failure, a
- * malformed URL included, reads as null so the target is caught up and held, never the run failed.
+ * A private target's goose history read waits as briefly as its apply, so a dead route never
+ * stalls the run; shared waits the client's default, then goose its full connect window.
  */
-async function readGooseApplied({ url }: { url: string }): Promise<Set<string> | null> {
+const PRIVATE_READ_TIMEOUT_MS = PRIVATE_TARGET_WAIT_SECONDS * 1000;
+
+/**
+ * The step ids goose records on one target. A missing database reads empty: the URL names it, so
+ * ClickHouse answers UNKNOWN_DATABASE, which `sqlReader` reads as no rows. Any other failure, a
+ * malformed URL included, reads as null with its error: the target is caught up, the run goes on.
+ */
+async function readGooseApplied({
+  name,
+  url,
+}: {
+  name: string;
+  url: string;
+}): Promise<Pick<ClickHouseTargetState, "applied" | "error">> {
+  const timeout = isPrivateTarget({ target: name })
+    ? { request_timeout: PRIVATE_READ_TIMEOUT_MS }
+    : {};
   let client: ClickHouseClient | undefined;
   try {
-    client = createClient({
-      url: parseConnectionUrl({ connectionUrl: url }).databaseUrl,
-      request_timeout: GOOSE_READ_TIMEOUT_MS,
-    });
-    return await gooseAppliedStepIds({ clickhouse: sqlReader({ client }) });
-  } catch {
-    return null;
+    const { databaseUrl } = parseConnectionUrl({ connectionUrl: url });
+    client = createClient({ url: databaseUrl, ...timeout });
+    const applied = await gooseAppliedStepIds({ clickhouse: sqlReader({ client }) });
+    return { applied, error: null };
+  } catch (failure) {
+    return { applied: null, error: redactedFailure({ failure, url }) };
   } finally {
     await client?.close();
   }
@@ -301,7 +315,7 @@ export async function readClickHouseTargets({
   return Promise.all(
     reading.map(async ({ name, url }) => ({
       target: name,
-      applied: await readGooseApplied({ url }),
+      ...(await readGooseApplied({ name, url })),
     })),
   );
 }

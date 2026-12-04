@@ -134,6 +134,16 @@ done: a private route added since the last upgrade, or a shared `CLICKHOUSE_URL`
 pointed at an empty server, before the reconcilers provision it. The log says
 `caught up ClickHouse target <name>: <why>`, and the same hold and fail rules apply.
 
+A private route that is down on a current installation is therefore held and the
+run exits 0; before, its reconciler failed the run with `reconciler_failed`. Its
+done target rows reset to `failed` and `pending`, and it catches up again once it
+answers. A private read gives up after 5 seconds. A shared read waits the ClickHouse
+client's default request timeout; when it fails, the run still tries goose on
+`shared`, waiting up to `CLICKHOUSE_MIGRATE_WAIT_SECONDS` (default 180) for it to
+connect. If that apply fails too, the run exits 1 with `schema_failed`, naming
+`shared`, the apply's error and why it was behind (`its goose history could not be
+read (<error>)`).
+
 ## Reading the console
 
 Every line `pnpm task upgrade` writes names its `phase`, what it is waiting on

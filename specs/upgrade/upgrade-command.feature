@@ -180,7 +180,34 @@ Feature: The upgrade command
     And "shared" now points at a server that fails when goose runs
     When the upgrade runs again
     Then it exits 1 with schema_failed naming "shared"
+    And the failure says why "shared" was behind, with the read's error
     And no reconciler runs and the run is recorded failed
+
+  @integration
+  Scenario: A shared ClickHouse target that cannot be read is caught up by goose
+    Given an upgrade that brought "shared" to the image
+    And reading goose's history on "shared" fails, but goose applies on it
+    When the upgrade runs again
+    Then it exits 0 after one schema apply
+    And the rows of "shared" are done
+    And the log says "shared" was caught up because its history could not be read, with the error
+
+  @integration
+  Scenario: A ClickHouse target missing some of the ledger's steps catches up only those
+    Given an upgrade that brought "shared" to the image
+    And goose on "shared" holds the first ClickHouse step but not the second
+    When the upgrade runs again
+    Then the log says "shared" was caught up because goose lacks the second step
+    And only the second step's row on "shared" is written
+
+  @integration
+  Scenario: A held private ClickHouse target and a new route catch up in one apply
+    Given an earlier run held "private:org_1"
+    And a route "private:org_2" added since
+    When the upgrade runs again with both answering
+    Then the schema applier is called once, for both routes
+    And the rows of both routes are done
+    And the log says why each was behind
 
   @integration
   Scenario: A current installation applies nothing to its ClickHouse targets

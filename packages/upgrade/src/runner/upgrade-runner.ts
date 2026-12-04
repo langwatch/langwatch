@@ -137,11 +137,15 @@ function targetStatus({
 function behindReason({
   applied,
   missing,
+  error,
 }: {
   applied: ReadonlySet<string> | null;
   missing: readonly string[];
+  error: string | null;
 }): string {
-  if (applied === null) return "its goose history could not be read";
+  if (applied === null) {
+    return `its goose history could not be read (${redactSecrets(error ?? "no error given")})`;
+  }
   if (applied.size === 0) return "it holds no goose history";
   return `goose lacks ${missing.join(", ")}`;
 }
@@ -1170,7 +1174,6 @@ export class UpgradeRunnerService {
       skipTargets,
     });
     const failing: SchemaTargetReport[] = [];
-    const unfinished: string[] = [];
     for (const [name, { open, why }] of behind) {
       const report = reports.find((each) => each.engine === "clickhouse" && each.target === name);
       if (report?.engine !== "clickhouse") continue;
@@ -1184,11 +1187,11 @@ export class UpgradeRunnerService {
       } else if (isPrivateTarget({ target: name })) {
         this.holdTarget({ target: name, error: report.error });
       } else {
-        failing.push(report);
-        unfinished.push(...left);
+        const cause = report.error ?? `goose left ${left.join(", ")} unapplied`;
+        failing.push({ ...report, ok: false, error: `${cause}; behind because ${why}` });
       }
     }
-    const failure = schemaFailure({ reports: failing, unfinished });
+    const failure = schemaFailure({ reports: failing, unfinished: [] });
     if (failure) throw failure;
   }
 
@@ -1217,10 +1220,10 @@ export class UpgradeRunnerService {
       .filter((step) => isGoose(step.id) && step.status === "done" && this.shippedIds.has(step.id))
       .map((step) => step.id);
     const current: string[] = [];
-    for (const { target, applied } of states) {
+    for (const { target, applied, error } of states) {
       if (this.held.has(target)) continue;
       const missing = done.filter((id) => applied?.has(id) !== true);
-      const why = behindReason({ applied, missing });
+      const why = behindReason({ applied, missing, error });
       if (missing.length > 0) add({ target, ids: missing, why });
       else if (!behind.has(target)) current.push(target);
     }

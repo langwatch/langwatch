@@ -13,8 +13,15 @@ export type SchemaTargetReport =
       applied: ReadonlySet<string> | null;
     };
 
-/** What goose records on one configured ClickHouse target; `applied` is null when unreadable. */
-export type ClickHouseTargetState = { target: string; applied: ReadonlySet<string> | null };
+/**
+ * What goose records on one configured ClickHouse target; `applied` is null when unreadable, and
+ * `error` then says why, with the target's URL redacted.
+ */
+export type ClickHouseTargetState = {
+  target: string;
+  applied: ReadonlySet<string> | null;
+  error: string | null;
+};
 
 /** How the ledger names a private ClickHouse target: `private:<organizationId>`. */
 export const PRIVATE_TARGET_PREFIX = "private:";
