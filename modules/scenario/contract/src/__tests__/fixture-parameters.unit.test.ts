@@ -40,7 +40,10 @@ async function resolvedParameters({
   config: ScenarioRunConfig;
   values?: RunParameterValues;
 }) {
-  const resolved = await resolveRunParameters({ scenarios: [config], ...(values ? { values } : {}) });
+  const resolved = await resolveRunParameters({
+    scenarios: [config],
+    ...(values ? { values } : {}),
+  });
   return resolved.get(config.id)?.parameters;
 }
 
@@ -179,13 +182,13 @@ describe("fixture parameters", () => {
 
     /** @scenario "A $ref may point at an earlier item of the same list" */
     it("accepts a reference to an earlier item of the same list", async () => {
-      const values = {
+      const values: RunParameterValues = {
         customers: [{ name: "Anna" }, { referredBy: { $ref: "customers[0].id" } }],
       };
 
-      await expect(
-        resolvedParameters({ config: declaring("customers"), values }),
-      ).resolves.toEqual(values);
+      await expect(resolvedParameters({ config: declaring("customers"), values })).resolves.toEqual(
+        values,
+      );
     });
 
     /** @scenario "A $ref to a single-object fixture names no index" */

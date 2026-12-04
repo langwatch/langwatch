@@ -5093,7 +5093,7 @@ What gets reported, and the limits:
 - `beforeEach` and `afterEach` are reported as setup and teardown, with their status, duration and error. The setup also shows the state.
 - A `test.extend` fixture's setup counts as part of the test body, not as setup, but its teardown counts as teardown.
 - If `beforeEach` fails or times out, the body never runs and the run is shown as **Not scored**. If teardown fails, it shows as failed and the verdict stays.
-- Nothing is reported if you set your own `runner` in the vitest config. To use the Scenario runner without `withScenario`, set `runner: "@langwatch/scenario/integrations/vitest/runner"`.
+- If you set your own `runner` in the vitest config, setup and teardown are not reported. To use the Scenario runner without `withScenario`, set `runner: "@langwatch/scenario/integrations/vitest/runner"`.
 - A report that cannot be sent never fails the test.
 
 For the same scenario built both ways, see the [cookbook](/cookbooks/test-an-agent-against-its-own-data).

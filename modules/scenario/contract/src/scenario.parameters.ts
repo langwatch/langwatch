@@ -45,7 +45,8 @@ export type ScalarParameterValue = z.infer<typeof scalarParameterValueSchema>;
 
 const REFERENCE_KEY = "$ref";
 /** `entity.field` for a single-object fixture, `entity[index].field` for a list. */
-const REFERENCE_PATH = /^([A-Za-z_][A-Za-z0-9_]*)(?:\[(0|[1-9][0-9]*)\])?\.([A-Za-z_][A-Za-z0-9_]*)$/;
+const REFERENCE_PATH =
+  /^([A-Za-z_][A-Za-z0-9_]*)(?:\[(0|[1-9][0-9]*)\])?\.([A-Za-z_][A-Za-z0-9_]*)$/;
 const malformedReferenceMessage =
   'A $ref is an object with only the key "$ref", whose value is a path such as "customers[0].id" or "project.id"';
 
@@ -109,7 +110,10 @@ function walkReferences(value: unknown): { references: FixtureReference[]; fault
 
 const fixtureEntitySchema = z.record(z.string(), z.json()).superRefine((entity, context) => {
   if (readReference(entity).kind !== "none") {
-    context.addIssue({ code: "custom", message: "A fixture entity is an object of fields, not a $ref" });
+    context.addIssue({
+      code: "custom",
+      message: "A fixture entity is an object of fields, not a $ref",
+    });
     return;
   }
   for (const message of new Set(walkReferences(entity).faults)) {

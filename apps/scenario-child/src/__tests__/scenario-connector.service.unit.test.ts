@@ -142,7 +142,10 @@ describe("ScenarioConnectorService", () => {
         run: { scenarioRunId: "run_1", scenarioName: "Refund", batchRunId: "batch_1" },
         attemptId: "att_1",
       });
-      const hooks = ScenarioRunHooksService.create({ caller: connector, declared: connector.declared });
+      const hooks = ScenarioRunHooksService.create({
+        caller: connector,
+        declared: connector.declared,
+      });
 
       await hooks.around(() => connector.callTurn(turn));
 

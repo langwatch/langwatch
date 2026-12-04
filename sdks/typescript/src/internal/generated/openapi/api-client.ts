@@ -13296,7 +13296,11 @@ export interface operations {
                         parameters: {
                             name: string;
                             description?: string;
-                            defaultValue?: string | number | boolean;
+                            defaultValue?: (string | number | boolean) | ({
+                                [key: string]: components["schemas"]["JsonValue"];
+                            } | {
+                                [key: string]: components["schemas"]["JsonValue"];
+                            }[]);
                             secret?: boolean;
                             /** @enum {string} */
                             type?: "string" | "number" | "boolean";
@@ -13348,7 +13352,11 @@ export interface operations {
                     parameters?: {
                         name: string;
                         description?: string;
-                        defaultValue?: string | number | boolean;
+                        defaultValue?: (string | number | boolean) | ({
+                            [key: string]: components["schemas"]["JsonValue"];
+                        } | {
+                            [key: string]: components["schemas"]["JsonValue"];
+                        }[]);
                         secret?: boolean;
                         /** @enum {string} */
                         type?: "string" | "number" | "boolean";
@@ -13411,7 +13419,11 @@ export interface operations {
                         parameters: {
                             name: string;
                             description?: string;
-                            defaultValue?: string | number | boolean;
+                            defaultValue?: (string | number | boolean) | ({
+                                [key: string]: components["schemas"]["JsonValue"];
+                            } | {
+                                [key: string]: components["schemas"]["JsonValue"];
+                            }[]);
                             secret?: boolean;
                             /** @enum {string} */
                             type?: "string" | "number" | "boolean";
@@ -13469,7 +13481,11 @@ export interface operations {
                         parameters: {
                             name: string;
                             description?: string;
-                            defaultValue?: string | number | boolean;
+                            defaultValue?: (string | number | boolean) | ({
+                                [key: string]: components["schemas"]["JsonValue"];
+                            } | {
+                                [key: string]: components["schemas"]["JsonValue"];
+                            }[]);
                             secret?: boolean;
                             /** @enum {string} */
                             type?: "string" | "number" | "boolean";
@@ -13532,7 +13548,11 @@ export interface operations {
                     parameters?: {
                         name: string;
                         description?: string;
-                        defaultValue?: string | number | boolean;
+                        defaultValue?: (string | number | boolean) | ({
+                            [key: string]: components["schemas"]["JsonValue"];
+                        } | {
+                            [key: string]: components["schemas"]["JsonValue"];
+                        }[]);
                         secret?: boolean;
                         /** @enum {string} */
                         type?: "string" | "number" | "boolean";
@@ -13576,7 +13596,11 @@ export interface operations {
                         parameters: {
                             name: string;
                             description?: string;
-                            defaultValue?: string | number | boolean;
+                            defaultValue?: (string | number | boolean) | ({
+                                [key: string]: components["schemas"]["JsonValue"];
+                            } | {
+                                [key: string]: components["schemas"]["JsonValue"];
+                            }[]);
                             secret?: boolean;
                             /** @enum {string} */
                             type?: "string" | "number" | "boolean";
@@ -13675,7 +13699,11 @@ export interface operations {
                     parameters?: {
                         name: string;
                         description?: string;
-                        defaultValue?: string | number | boolean;
+                        defaultValue?: (string | number | boolean) | ({
+                            [key: string]: components["schemas"]["JsonValue"];
+                        } | {
+                            [key: string]: components["schemas"]["JsonValue"];
+                        }[]);
                         secret?: boolean;
                         /** @enum {string} */
                         type?: "string" | "number" | "boolean";
@@ -13719,7 +13747,11 @@ export interface operations {
                         parameters: {
                             name: string;
                             description?: string;
-                            defaultValue?: string | number | boolean;
+                            defaultValue?: (string | number | boolean) | ({
+                                [key: string]: components["schemas"]["JsonValue"];
+                            } | {
+                                [key: string]: components["schemas"]["JsonValue"];
+                            }[]);
                             secret?: boolean;
                             /** @enum {string} */
                             type?: "string" | "number" | "boolean";
@@ -13860,7 +13892,11 @@ export interface operations {
                             parameters: {
                                 name: string;
                                 description?: string;
-                                defaultValue?: string | number | boolean;
+                                defaultValue?: (string | number | boolean) | ({
+                                    [key: string]: components["schemas"]["JsonValue"];
+                                } | {
+                                    [key: string]: components["schemas"]["JsonValue"];
+                                }[]);
                                 secret?: boolean;
                                 /** @enum {string} */
                                 type?: "string" | "number" | "boolean";
@@ -14299,7 +14335,11 @@ export interface operations {
                                 };
                             };
                             runParameters?: {
-                                [key: string]: string | number | boolean;
+                                [key: string]: (string | number | boolean) | ({
+                                    [key: string]: components["schemas"]["JsonValue"];
+                                } | {
+                                    [key: string]: components["schemas"]["JsonValue"];
+                                }[]);
                             };
                             runSecretParameterNames?: string[];
                         }[];
@@ -14402,7 +14442,11 @@ export interface operations {
                                 };
                             };
                             runParameters?: {
-                                [key: string]: string | number | boolean;
+                                [key: string]: (string | number | boolean) | ({
+                                    [key: string]: components["schemas"]["JsonValue"];
+                                } | {
+                                    [key: string]: components["schemas"]["JsonValue"];
+                                }[]);
                             };
                             runSecretParameterNames?: string[];
                         }[];
@@ -14446,7 +14490,11 @@ export interface operations {
                     idempotencyKey?: string;
                     /** @description Constant values applied to every scenario in the run, e.g. a fixture id or a tenant. A value supplied here overrides the scenario's own default for that name, and a target that names the same parameter in its runParameters overrides it for that target. */
                     parameters?: {
-                        [key: string]: string | number | boolean;
+                        [key: string]: (string | number | boolean) | ({
+                            [key: string]: components["schemas"]["JsonValue"];
+                        } | {
+                            [key: string]: components["schemas"]["JsonValue"];
+                        }[]);
                     };
                     /** @description One short line describing why this batch was run, e.g. a commit hash or what you changed. It is stored on every run of the batch and shown beside the run in the platform. Up to 200 characters. */
                     note?: string;
@@ -14500,7 +14548,11 @@ export interface operations {
                                     };
                                 };
                                 runParameters?: {
-                                    [key: string]: string | number | boolean;
+                                    [key: string]: (string | number | boolean) | ({
+                                        [key: string]: components["schemas"]["JsonValue"];
+                                    } | {
+                                        [key: string]: components["schemas"]["JsonValue"];
+                                    }[]);
                                 };
                                 runSecretParameterNames?: string[];
                             };
@@ -14584,7 +14636,11 @@ export interface operations {
                                 };
                             };
                             runParameters?: {
-                                [key: string]: string | number | boolean;
+                                [key: string]: (string | number | boolean) | ({
+                                    [key: string]: components["schemas"]["JsonValue"];
+                                } | {
+                                    [key: string]: components["schemas"]["JsonValue"];
+                                }[]);
                             };
                             runSecretParameterNames?: string[];
                         }[];
@@ -14711,7 +14767,11 @@ export interface operations {
                     idempotencyKey?: string;
                     /** @description Constant values applied to every scenario in the run, e.g. a fixture id or a tenant. A value supplied here overrides the scenario's own default for that name, and a target that names the same parameter in its runParameters overrides it for that target. */
                     parameters?: {
-                        [key: string]: string | number | boolean;
+                        [key: string]: (string | number | boolean) | ({
+                            [key: string]: components["schemas"]["JsonValue"];
+                        } | {
+                            [key: string]: components["schemas"]["JsonValue"];
+                        }[]);
                     };
                     /** @description One short line describing why this batch was run, e.g. a commit hash or what you changed. It is stored on every run of the batch and shown beside the run in the platform. Up to 200 characters. */
                     note?: string;
@@ -14765,7 +14825,11 @@ export interface operations {
                                     };
                                 };
                                 runParameters?: {
-                                    [key: string]: string | number | boolean;
+                                    [key: string]: (string | number | boolean) | ({
+                                        [key: string]: components["schemas"]["JsonValue"];
+                                    } | {
+                                        [key: string]: components["schemas"]["JsonValue"];
+                                    }[]);
                                 };
                                 runSecretParameterNames?: string[];
                             };
@@ -15395,7 +15459,11 @@ export interface operations {
                             };
                         };
                         runParameters?: {
-                            [key: string]: string | number | boolean;
+                            [key: string]: (string | number | boolean) | ({
+                                [key: string]: components["schemas"]["JsonValue"];
+                            } | {
+                                [key: string]: components["schemas"]["JsonValue"];
+                            }[]);
                         };
                         runSecretParameterNames?: string[];
                     }[];
@@ -15415,7 +15483,11 @@ export interface operations {
                     idempotencyKey?: string;
                     /** @description Constant values applied to every scenario in the run, e.g. a fixture id or a tenant. A value supplied here overrides the scenario's own default for that name, and a target that names the same parameter in its runParameters overrides it for that target. */
                     parameters?: {
-                        [key: string]: string | number | boolean;
+                        [key: string]: (string | number | boolean) | ({
+                            [key: string]: components["schemas"]["JsonValue"];
+                        } | {
+                            [key: string]: components["schemas"]["JsonValue"];
+                        }[]);
                     };
                     /** @description One short line describing why this batch was run, e.g. a commit hash or what you changed. It is stored on every run of the batch and shown beside the run in the platform. Up to 200 characters. */
                     note?: string;
@@ -15469,7 +15541,11 @@ export interface operations {
                                     };
                                 };
                                 runParameters?: {
-                                    [key: string]: string | number | boolean;
+                                    [key: string]: (string | number | boolean) | ({
+                                        [key: string]: components["schemas"]["JsonValue"];
+                                    } | {
+                                        [key: string]: components["schemas"]["JsonValue"];
+                                    }[]);
                                 };
                                 runSecretParameterNames?: string[];
                             };
@@ -15566,7 +15642,11 @@ export interface operations {
                                 };
                             };
                             runParameters?: {
-                                [key: string]: string | number | boolean;
+                                [key: string]: (string | number | boolean) | ({
+                                    [key: string]: components["schemas"]["JsonValue"];
+                                } | {
+                                    [key: string]: components["schemas"]["JsonValue"];
+                                }[]);
                             };
                             runSecretParameterNames?: string[];
                         }[];
@@ -15634,7 +15714,11 @@ export interface operations {
                             };
                         };
                         runParameters?: {
-                            [key: string]: string | number | boolean;
+                            [key: string]: (string | number | boolean) | ({
+                                [key: string]: components["schemas"]["JsonValue"];
+                            } | {
+                                [key: string]: components["schemas"]["JsonValue"];
+                            }[]);
                         };
                         runSecretParameterNames?: string[];
                     }[];
@@ -15695,7 +15779,11 @@ export interface operations {
                                 };
                             };
                             runParameters?: {
-                                [key: string]: string | number | boolean;
+                                [key: string]: (string | number | boolean) | ({
+                                    [key: string]: components["schemas"]["JsonValue"];
+                                } | {
+                                    [key: string]: components["schemas"]["JsonValue"];
+                                }[]);
                             };
                             runSecretParameterNames?: string[];
                         }[];
@@ -15770,7 +15858,11 @@ export interface operations {
                                 };
                             };
                             runParameters?: {
-                                [key: string]: string | number | boolean;
+                                [key: string]: (string | number | boolean) | ({
+                                    [key: string]: components["schemas"]["JsonValue"];
+                                } | {
+                                    [key: string]: components["schemas"]["JsonValue"];
+                                }[]);
                             };
                             runSecretParameterNames?: string[];
                         }[];
@@ -15882,7 +15974,11 @@ export interface operations {
                             };
                         };
                         runParameters?: {
-                            [key: string]: string | number | boolean;
+                            [key: string]: (string | number | boolean) | ({
+                                [key: string]: components["schemas"]["JsonValue"];
+                            } | {
+                                [key: string]: components["schemas"]["JsonValue"];
+                            }[]);
                         };
                         runSecretParameterNames?: string[];
                     }[];
@@ -15941,7 +16037,11 @@ export interface operations {
                                 };
                             };
                             runParameters?: {
-                                [key: string]: string | number | boolean;
+                                [key: string]: (string | number | boolean) | ({
+                                    [key: string]: components["schemas"]["JsonValue"];
+                                } | {
+                                    [key: string]: components["schemas"]["JsonValue"];
+                                }[]);
                             };
                             runSecretParameterNames?: string[];
                         }[];
@@ -16028,7 +16128,11 @@ export interface operations {
                                 };
                             };
                             runParameters?: {
-                                [key: string]: string | number | boolean;
+                                [key: string]: (string | number | boolean) | ({
+                                    [key: string]: components["schemas"]["JsonValue"];
+                                } | {
+                                    [key: string]: components["schemas"]["JsonValue"];
+                                }[]);
                             };
                             runSecretParameterNames?: string[];
                         }[];
@@ -16088,7 +16192,11 @@ export interface operations {
                             };
                         };
                         runParameters?: {
-                            [key: string]: string | number | boolean;
+                            [key: string]: (string | number | boolean) | ({
+                                [key: string]: components["schemas"]["JsonValue"];
+                            } | {
+                                [key: string]: components["schemas"]["JsonValue"];
+                            }[]);
                         };
                         runSecretParameterNames?: string[];
                     }[];
@@ -16104,7 +16212,11 @@ export interface operations {
                     traceWaitTimeoutMs?: number | null;
                     /** @description Constant values applied to every scenario in the run, e.g. a fixture id or a tenant. A value supplied here overrides the scenario's own default for that name. */
                     parameters?: {
-                        [key: string]: string | number | boolean;
+                        [key: string]: (string | number | boolean) | ({
+                            [key: string]: components["schemas"]["JsonValue"];
+                        } | {
+                            [key: string]: components["schemas"]["JsonValue"];
+                        }[]);
                     };
                     /** @description One short line describing why this batch was run, e.g. a commit hash or what you changed. It is stored on every run of the batch and shown beside the run in the platform. Up to 200 characters. */
                     note?: string;
@@ -16147,7 +16259,11 @@ export interface operations {
                                     };
                                 };
                                 runParameters?: {
-                                    [key: string]: string | number | boolean;
+                                    [key: string]: (string | number | boolean) | ({
+                                        [key: string]: components["schemas"]["JsonValue"];
+                                    } | {
+                                        [key: string]: components["schemas"]["JsonValue"];
+                                    }[]);
                                 };
                                 runSecretParameterNames?: string[];
                             };
