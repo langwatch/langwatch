@@ -46,9 +46,12 @@ import { fromDate, toDate, type Instant } from "@langwatch/time";
 
 import {
   isLegacyKeyRevoked,
+  legacyKeyHash,
+  legacyKeyHashColumn,
   REVOKED_LEGACY_KEY_PREFIX,
 } from "../../rules/legacy-project-key.rules.ts";
 import type {
+  LegacyKeyRow,
   LiveLegacyKey,
   ProjectBackfillEntry,
   ProjectRepository,
@@ -328,6 +331,7 @@ export class PrismaProjectRepository
         await this.prisma.project.create({
           data: {
             ...input,
+            ...legacyKeyHashColumn(input.apiKey),
             language: "internal",
             traceSharingEnabled: false,
           },
@@ -577,7 +581,11 @@ export class PrismaProjectRepository
   }
 
   async create(input: CreateProjectInput): Promise<Project> {
-    return this.mapProjectRequired(await this.prisma.project.create({ data: input }));
+    return this.mapProjectRequired(
+      await this.prisma.project.create({
+        data: { ...input, ...legacyKeyHashColumn(input.apiKey) },
+      }),
+    );
   }
 
   async update(input: {
@@ -607,7 +615,10 @@ export class PrismaProjectRepository
     };
     const movedFrom = await this.teamBeingLeft({ where, teamId: input.data.teamId });
     if (movedFrom === null) {
-      const result = await this.prisma.project.updateMany({ where, data: input.data });
+      const result = await this.prisma.project.updateMany({
+        where,
+        data: withLegacyKeyHash(input.data),
+      });
       if (result.count === 0) throw new ProjectNotFoundError("Project not found");
       return this.mapProjectRequired(
         await this.prisma.project.findUniqueOrThrow({ where: { id: input.id } }),
@@ -622,7 +633,7 @@ export class PrismaProjectRepository
       await this.prisma.project.update({
         where: { ...where, teamId: movedFrom },
         data: {
-          ...input.data,
+          ...withLegacyKeyHash(input.data),
           gatewayChangeEvents: {
             create: {
               organizationId: input.organizationId,
@@ -881,12 +892,57 @@ export class PrismaProjectRepository
     });
   }
 
+  /**
+   * A digest hit is trusted only while the column still holds the key: an older release rotates
+   * the column alone, so its stale digest is cleared and the column read decides.
+   * Spec: modules/project/specs/legacy-key-hash-lookup.feature
+   */
   async findIdByLegacyApiKey(input: { token: string }): Promise<string | null> {
+    const apiKeyHash = legacyKeyHash(input.token);
+    const hashed = await this.prisma.project.findFirst({
+      where: { apiKeyHash, archivedAt: null },
+      select: { id: true, apiKey: true },
+    });
+    if (hashed?.apiKey === input.token) return hashed.id;
+    if (hashed) {
+      await this.prisma.project.updateMany({
+        where: { id: hashed.id, apiKeyHash },
+        data: { apiKeyHash: null },
+      });
+    }
+
     const row = await this.prisma.project.findUnique({
       where: { apiKey: input.token, archivedAt: null },
       select: { id: true },
     });
-    return row?.id ?? null;
+    if (!row) return null;
+    await this.storeLegacyKeyHash({ projectId: row.id, apiKey: input.token });
+    return row.id;
+  }
+
+  async findLegacyKeyPage(input: {
+    afterProjectId: string | null;
+    limit: number;
+  }): Promise<LegacyKeyRow[]> {
+    const rows = await this.prisma.project.findMany({
+      where: input.afterProjectId === null ? {} : { id: { gt: input.afterProjectId } },
+      select: { id: true, apiKey: true, apiKeyHash: true },
+      orderBy: { id: "asc" },
+      take: input.limit,
+    });
+    return rows.map((row) => ({
+      projectId: row.id,
+      apiKey: row.apiKey,
+      apiKeyHash: row.apiKeyHash,
+    }));
+  }
+
+  async storeLegacyKeyHash(input: { projectId: string; apiKey: string }): Promise<boolean> {
+    const result = await this.prisma.project.updateMany({
+      where: { id: input.projectId, apiKey: input.apiKey },
+      data: legacyKeyHashColumn(input.apiKey),
+    });
+    return result.count > 0;
   }
 
   async markLegacyApiKeyUsed(input: { projectId: string; at: Instant }): Promise<void> {
@@ -944,7 +1000,7 @@ export class PrismaProjectRepository
   async rotateLegacyApiKey(input: { projectId: string; token: string }): Promise<boolean> {
     const result = await this.prisma.project.updateMany({
       where: { id: input.projectId, archivedAt: null },
-      data: { apiKey: input.token },
+      data: { apiKey: input.token, ...legacyKeyHashColumn(input.token) },
     });
     return result.count > 0;
   }
@@ -967,6 +1023,7 @@ export class PrismaProjectRepository
         name: "Personal Workspace",
         slug: input.slug,
         apiKey: input.apiKey,
+        ...legacyKeyHashColumn(input.apiKey),
         teamId: input.teamId,
         language: "other",
         framework: "other",
@@ -1149,9 +1206,9 @@ export class PrismaProjectRepository
     return row ? this.mapProjectRequired(row) : null;
   }
 
-  /** The legacy key's usage stamp is an operator column, not part of the project value. */
+  /** The legacy key's usage stamp and digest are operator columns, not the project value. */
   private mapProjectRequired(row: PrismaProject): Project {
-    const { legacyApiKeyLastUsedAt: _usage, ...project } = row;
+    const { legacyApiKeyLastUsedAt: _usage, apiKeyHash: _hash, ...project } = row;
     return projectSchema.parse(project);
   }
 
@@ -1179,4 +1236,11 @@ const TEAM_MOVE_ATTEMPTS = 3;
 /** Prisma P2025: the conditional move found the project on another team than the one it read. */
 function isRecordNotFound(error: unknown): boolean {
   return typeof error === "object" && error !== null && "code" in error && error.code === "P2025";
+}
+
+/** An update that writes the key column writes its digest in the same statement. */
+function withLegacyKeyHash(data: UpdateProjectInput): UpdateProjectInput & {
+  apiKeyHash?: string | null;
+} {
+  return data.apiKey === undefined ? data : { ...data, ...legacyKeyHashColumn(data.apiKey) };
 }

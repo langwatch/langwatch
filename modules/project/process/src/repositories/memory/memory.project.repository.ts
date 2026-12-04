@@ -42,8 +42,13 @@ import {
 } from "@langwatch/project-contract";
 import { fromDate, nowInstant, toDate, type Instant } from "@langwatch/time";
 
-import { isLegacyKeyRevoked } from "../../rules/legacy-project-key.rules.ts";
+import {
+  isLegacyKeyRevoked,
+  legacyKeyHash,
+  legacyKeyHashColumn,
+} from "../../rules/legacy-project-key.rules.ts";
 import type {
+  LegacyKeyRow,
   LiveLegacyKey,
   ProjectBackfillEntry,
   ProjectRepository,
@@ -186,7 +191,7 @@ export class MemoryProjectRepository implements ProjectRepository {
     if (winner) return this.#internal(winner);
 
     return this.#internal(
-      this.#database.putProject(
+      this.#putWithKeyHash(
         this.#row({
           id: input.id,
           name: input.name,
@@ -341,7 +346,7 @@ export class MemoryProjectRepository implements ProjectRepository {
   }
 
   async create(input: CreateProjectInput): Promise<Project> {
-    return this.#database.putProject(this.#row(input));
+    return this.#putWithKeyHash(this.#row(input));
   }
 
   async update(input: {
@@ -351,9 +356,14 @@ export class MemoryProjectRepository implements ProjectRepository {
   }): Promise<Project> {
     const project = this.#live(input.id, input.organizationId);
 
-    return this.#database.putProject(
-      projectSchema.parse({ ...project, ...input.data, updatedAt: toDate(nowInstant()) }),
-    );
+    const updated = projectSchema.parse({
+      ...project,
+      ...input.data,
+      updatedAt: toDate(nowInstant()),
+    });
+    return input.data.apiKey === undefined
+      ? this.#database.putProject(updated)
+      : this.#putWithKeyHash(updated);
   }
 
   async archive(input: { id: string; organizationId: string }): Promise<ArchivedProject> {
@@ -708,12 +718,41 @@ export class MemoryProjectRepository implements ProjectRepository {
     });
   }
 
+  /** The Postgres lookup's steps over the twin: by digest, refusing a stale one, then by column. */
   async findIdByLegacyApiKey(input: { token: string }): Promise<string | null> {
-    const project = this.#database
-      .projects()
-      .find((row) => row.apiKey === input.token && row.archivedAt === null);
+    const apiKeyHash = legacyKeyHash(input.token);
+    const live = this.#database.projects().filter((row) => row.archivedAt === null);
+    const hashed = live.find((row) => this.#database.findLegacyKeyHash(row.id) === apiKeyHash);
+    if (hashed?.apiKey === input.token) return hashed.id;
+    if (hashed) this.#database.putLegacyKeyHash(hashed.id, null);
 
-    return project?.id ?? null;
+    const project = live.find((row) => row.apiKey === input.token);
+    if (!project) return null;
+    this.#database.putLegacyKeyHash(project.id, apiKeyHash);
+    return project.id;
+  }
+
+  async findLegacyKeyPage(input: {
+    afterProjectId: string | null;
+    limit: number;
+  }): Promise<LegacyKeyRow[]> {
+    return this.#database
+      .projects()
+      .filter((row) => input.afterProjectId === null || row.id > input.afterProjectId)
+      .toSorted((left, right) => (left.id < right.id ? -1 : 1))
+      .slice(0, input.limit)
+      .map((row) => ({
+        projectId: row.id,
+        apiKey: row.apiKey,
+        apiKeyHash: this.#database.findLegacyKeyHash(row.id) ?? null,
+      }));
+  }
+
+  async storeLegacyKeyHash(input: { projectId: string; apiKey: string }): Promise<boolean> {
+    const project = this.#database.findProject(input.projectId);
+    if (!project || project.apiKey !== input.apiKey) return false;
+    this.#database.putLegacyKeyHash(input.projectId, legacyKeyHashColumn(input.apiKey).apiKeyHash);
+    return true;
   }
 
   async markLegacyApiKeyUsed(input: { projectId: string; at: Instant }): Promise<void> {
@@ -748,7 +787,7 @@ export class MemoryProjectRepository implements ProjectRepository {
   async rotateLegacyApiKey(input: { projectId: string; token: string }): Promise<boolean> {
     const project = this.#database.findProject(input.projectId);
     if (!project || project.archivedAt !== null) return false;
-    this.#database.putProject({ ...project, apiKey: input.token });
+    this.#putWithKeyHash({ ...project, apiKey: input.token });
 
     return true;
   }
@@ -764,7 +803,7 @@ export class MemoryProjectRepository implements ProjectRepository {
       .projects()
       .find((row) => row.teamId === input.teamId && row.isPersonal);
     if (existing) return existing.id;
-    this.#database.putProject(
+    this.#putWithKeyHash(
       this.#row({
         id: input.id,
         name: "Personal Workspace",
@@ -990,6 +1029,12 @@ export class MemoryProjectRepository implements ProjectRepository {
   }
 
   /** A freshly inserted row, with the columns the database defaults. */
+  /** Every write of the key column writes its digest in step, as the Postgres writes do. */
+  #putWithKeyHash(project: Project): Project {
+    this.#database.putLegacyKeyHash(project.id, legacyKeyHashColumn(project.apiKey).apiKeyHash);
+    return this.#database.putProject(project);
+  }
+
   #row(input: CreateProjectInput & Partial<Project>): Project {
     const now = toDate(nowInstant());
 
