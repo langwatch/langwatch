@@ -10,6 +10,8 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+
+	"golang.org/x/net/publicsuffix"
 )
 
 // MinimumDomains guards a refresh: a list that shrinks this far is more likely
@@ -37,7 +39,9 @@ type Source struct {
 type Record struct {
 	Sources  []Source `json:"sources"`
 	Excluded []string `json:"excluded"`
-	Domains  int      `json:"domains"`
+	// PublicSuffixes are upstream entries left out for being on the Public Suffix List.
+	PublicSuffixes []string `json:"publicSuffixes"`
+	Domains        int      `json:"domains"`
 }
 
 // Merge returns the union of parsed lists, sorted and deduplicated, without PermanentDomains.
@@ -58,6 +62,20 @@ func Merge(lists ...[]string) []string {
 	}
 	slices.Sort(merged)
 	return merged
+}
+
+// DropPublicSuffixes splits off the entries that are themselves on the Public Suffix List,
+// such as pp.ua or ddns.net. The sign-up check also refuses every subdomain of a listed
+// domain, so one of these would refuse every address anybody registered under it.
+func DropPublicSuffixes(domains []string) (kept, dropped []string) {
+	for _, domain := range domains {
+		if suffix, _ := publicsuffix.PublicSuffix(domain); suffix == domain {
+			dropped = append(dropped, domain)
+			continue
+		}
+		kept = append(kept, domain)
+	}
+	return kept, dropped
 }
 
 // ParseList reads the upstream blocklist: one domain per line, `#` comments,

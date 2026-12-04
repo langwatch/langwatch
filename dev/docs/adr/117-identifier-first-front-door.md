@@ -613,6 +613,15 @@ What does not change:
   2026-08-25 revision. Its per-caller budget is now counted per IPv4 address and
   per IPv6 /64, so one machine's /64 cannot buy fresh budgets.
 
+Two small signals remain, accepted because the router already answers the same
+question. An address awaiting confirmation skips the policy, so a throwaway or
+invite-only address answers `sent: true` there where a new one is refused. A
+confirmed address writes no token, which is one database write less in timing.
+
+The hourly ceiling for every caller together is spent last, after the human
+check, the policy and the per-address budget pass, so requests those refuse
+cannot use it up and lock real sign-ups out.
+
 The sign-up page's conversion to log-in (`signin-signup-screens.feature`) still
 runs wherever the server names the account. Specs:
 `specs/identity/signin-router.feature`, `specs/auth/rate-limiting.feature`.

@@ -12,12 +12,7 @@ import {
   type TrpcHandlerActor,
   type TrpcRouterDeclaration,
 } from "@langwatch/api/trpc";
-import {
-  AuthApi,
-  authTrpc,
-  type BlockedSignUpReason,
-  FrontDoorRateLimitedError,
-} from "@langwatch/auth-contract";
+import { AuthApi, authTrpc, FrontDoorRateLimitedError } from "@langwatch/auth-contract";
 import type { UserCaller } from "@langwatch/user-contract";
 import { z } from "zod";
 
@@ -53,12 +48,6 @@ export const authRequestHeadersContext = defineMiddlewareContext(
 
 /** An hour: the window every counter on this surface spends its budget over. */
 const HOUR_SECONDS = 60 * 60;
-
-/**
- * Sign-up links every caller together may ask for in an hour. Far above real sign-ups, it caps
- * what a run from many addresses can make us mail. Spec: specs/auth/rate-limiting.feature
- */
-export const SIGN_UP_REQUESTS_PER_HOUR_FOR_ALL_CALLERS = 300;
 
 const ANONYMOUS_ROUTING = publicRoute({
   reason:
@@ -144,21 +133,17 @@ export const authTrpcTransport: TrpcRouterDeclaration<AuthApi, typeof authTrpc> 
       referer: headers.get("referer"),
     });
     const callerCountry = headers.get("cf-ipcountry");
-    const blocked = (reason: BlockedSignUpReason) =>
-      app.announceBlockedSignUp({ email: input.email, reason, country: callerCountry });
     await spend({
       app,
       key: perCaller({ procedure: "requestSignUpVerification", address }),
       max: 20,
       refusal: "Too many signup attempts. Please try again later.",
-      onRefused: () => blocked("caller_rate_limited"),
-    });
-    await spend({
-      app,
-      key: "auth.requestSignUpVerification:all-callers",
-      max: SIGN_UP_REQUESTS_PER_HOUR_FOR_ALL_CALLERS,
-      refusal: "Too many signup attempts. Please try again later.",
-      onRefused: () => blocked("all_callers_rate_limited"),
+      onRefused: () =>
+        app.announceBlockedSignUp({
+          email: input.email,
+          reason: "caller_rate_limited",
+          country: callerCountry,
+        }),
     });
 
     return app.requestNewAccountVerification({

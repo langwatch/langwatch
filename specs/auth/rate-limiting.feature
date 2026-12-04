@@ -64,6 +64,8 @@ Feature: Per-key rate limiting is observable
 
     # One run can spread over many addresses. A ceiling on every caller together bounds how
     # much mail that can make us send in an hour; it sits far above real sign-up traffic.
+    # Only requests that passed every other check count towards it, so junk requests from
+    # many addresses cannot spend it and lock real people out of signing up.
     @unit
     Scenario: Sign-up links for every caller together have an hourly ceiling
       Given callers from many addresses have together spent the hourly ceiling for confirmation links
@@ -76,6 +78,13 @@ Feature: Per-key rate limiting is observable
       Given a caller whose own budget for the hour is spent
       When it asks for a confirmation link again
       Then the request is refused by its own budget
+      And the ceiling shared by every caller is not counted
+
+    @unit
+    Scenario: A request refused by a sign-up check does not spend the shared ceiling
+      Given a request that fails the human check, names a throwaway domain or has spent its address's budget
+      When it asks for a confirmation link
+      Then the request is refused for that reason
       And the ceiling shared by every caller is not counted
 
   Rule: A caller is counted by its IPv4 address, or by its IPv6 /64

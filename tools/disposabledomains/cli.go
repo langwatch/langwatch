@@ -105,8 +105,13 @@ func refresh(upstream Upstream, root string, commits []string) (Record, error) {
 		sources = append(sources, source)
 		lists = append(lists, domains)
 	}
-	domains := Merge(lists...)
-	record := Record{Sources: sources, Excluded: slices.Clone(PermanentDomains), Domains: len(domains)}
+	domains, suffixes := DropPublicSuffixes(Merge(lists...))
+	record := Record{
+		Sources:        sources,
+		Excluded:       slices.Clone(PermanentDomains),
+		PublicSuffixes: suffixes,
+		Domains:        len(domains),
+	}
 	if err := writeJSON(filepath.Join(root, rulesDir, listOut), domains); err != nil {
 		return Record{}, err
 	}

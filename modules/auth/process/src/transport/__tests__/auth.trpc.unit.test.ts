@@ -20,12 +20,7 @@ import { EmailAlreadyRegisteredError } from "@langwatch/user-contract";
 import { initTRPC } from "@trpc/server";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-import {
-  authRequestHeadersContext,
-  authTrpcTransport,
-  callerEmailContext,
-  SIGN_UP_REQUESTS_PER_HOUR_FOR_ALL_CALLERS,
-} from "../auth.trpc.ts";
+import { authRequestHeadersContext, authTrpcTransport, callerEmailContext } from "../auth.trpc.ts";
 import { authTrpcTestMembers, type AuthTrpcTestContext } from "./auth.trpc.harness.ts";
 
 const CHALLENGE = "c".repeat(43);
@@ -529,29 +524,6 @@ describe("the signed-out front door", () => {
     });
   });
 
-  describe("when every caller together has spent the hour's sign-up links", () => {
-    /** @scenario "Sign-up links for every caller together have an hourly ceiling" */
-    it("refuses a caller with budget of its own, with the wait, and mails nothing", async () => {
-      isWithinBudget.mockImplementation(async ({ key }) =>
-        key === "auth.requestSignUpVerification:all-callers"
-          ? { allowed: false, retryAfterSeconds: 300 }
-          : { allowed: true },
-      );
-
-      await expect(
-        visitor.requestSignUpVerification({ email: "someone-new@acme.com" }),
-      ).rejects.toMatchObject({
-        cause: { code: "auth_rate_limited", meta: { retryAfterSeconds: 300 } },
-      });
-      expect(isWithinBudget).toHaveBeenCalledWith({
-        key: "auth.requestSignUpVerification:all-callers",
-        windowSeconds: 3600,
-        max: SIGN_UP_REQUESTS_PER_HOUR_FOR_ALL_CALLERS,
-      });
-      expect(requestNewAccountVerification).not.toHaveBeenCalled();
-    });
-  });
-
   describe("when a sign-up is refused as abuse", () => {
     const fromNetherlands = router.createCaller({
       address: "203.0.113.7",
@@ -559,26 +531,18 @@ describe("the signed-out front door", () => {
     });
 
     /** @scenario "A refused sign-up is announced on the signups channel" */
-    it.each([
-      ["auth.requestSignUpVerification:203.0.113.7", "caller_rate_limited"],
-      ["auth.requestSignUpVerification:all-callers", "all_callers_rate_limited"],
-    ] as const)(
-      "announces a refusal by %s as %s, and refuses as before",
-      async (refusedKey, reason) => {
-        isWithinBudget.mockImplementation(async ({ key }) =>
-          key === refusedKey ? { allowed: false, retryAfterSeconds: 60 } : { allowed: true },
-        );
+    it("announces a refusal by the caller's own budget, and refuses as before", async () => {
+      isWithinBudget.mockResolvedValue({ allowed: false, retryAfterSeconds: 60 });
 
-        await expect(
-          fromNetherlands.requestSignUpVerification({ email: "riley@temp-mail.cc" }),
-        ).rejects.toMatchObject({ cause: { code: "auth_rate_limited" } });
-        expect(announceBlockedSignUp).toHaveBeenCalledExactlyOnceWith({
-          email: "riley@temp-mail.cc",
-          reason,
-          country: "NL",
-        });
-      },
-    );
+      await expect(
+        fromNetherlands.requestSignUpVerification({ email: "riley@temp-mail.cc" }),
+      ).rejects.toMatchObject({ cause: { code: "auth_rate_limited" } });
+      expect(announceBlockedSignUp).toHaveBeenCalledExactlyOnceWith({
+        email: "riley@temp-mail.cc",
+        reason: "caller_rate_limited",
+        country: "NL",
+      });
+    });
 
     it("hands auth the caller's country, which announces its own refusals", async () => {
       requestNewAccountVerification.mockResolvedValue({ sent: true });
@@ -614,9 +578,7 @@ describe("the signed-out front door", () => {
         await router.createCaller({ address }).requestSignUpVerification({ email: "x@acme.com" });
       }
 
-      const perCaller = isWithinBudget.mock.calls
-        .map(([input]) => input.key)
-        .filter((key) => !key.endsWith(":all-callers"));
+      const perCaller = isWithinBudget.mock.calls.map(([input]) => input.key);
       expect(perCaller).toEqual([
         "auth.requestSignUpVerification:2001:0db8:0001:0002::/64",
         "auth.requestSignUpVerification:2001:0db8:0001:0002::/64",
@@ -841,9 +803,7 @@ describe("the signed-out front door", () => {
         await entrances[entrance](router.createCaller({ address: "198.51.100.9", headers: claim }));
         await entrances[entrance](router.createCaller({ headers: claim }));
 
-        const perCaller = isWithinBudget.mock.calls
-          .map(([call]) => call.key)
-          .filter((key) => !key.endsWith(":all-callers"));
+        const perCaller = isWithinBudget.mock.calls.map(([call]) => call.key);
         expect(perCaller).toEqual([
           `auth.${entrance}:203.0.113.7`,
           `auth.${entrance}:198.51.100.9`,
