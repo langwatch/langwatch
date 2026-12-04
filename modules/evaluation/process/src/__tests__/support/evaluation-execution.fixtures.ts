@@ -23,6 +23,7 @@ import type { EvaluationAzureSafetyCredentialsResolution } from "../../features/
 import type { EvaluationCostService } from "../../features/execution/services/evaluation-cost.service.ts";
 import type { ExecuteEvaluationCommandDeps } from "../../features/execution/services/evaluation-execution-intent.service.ts";
 import type { EvaluationExecutionReceiptService } from "../../features/execution/services/evaluation-execution-receipt.service.ts";
+import { EvaluationSettingsRecoverySwitchService } from "../../features/execution/services/evaluation-settings-recovery-switch.service.ts";
 
 export function buildExecuteCommand(
   overrides: Partial<ExecuteEvaluationCommandData> = {},
@@ -290,9 +291,9 @@ export function buildExecutionDeps(
     azureSafetyCredentials: {
       resolveForTenant: azureSafetyCredentials,
     },
-    settingsRecovery: {
-      isDisabled: options.settingsRecoveryDisabled ?? (async () => false),
-    },
+    settingsRecovery: EvaluationSettingsRecoverySwitchService.create({
+      isEnabled: async () => (options.settingsRecoveryDisabled ?? (async () => false))(),
+    }),
     inputsOffload: {
       offload: async ({ inputs }) => inputs,
     },

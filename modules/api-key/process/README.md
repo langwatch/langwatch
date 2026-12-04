@@ -12,7 +12,7 @@ Installed by api, worker, tasks, from each app's generated module list (`pnpm ge
 
 ## Module API (`ApiKeyApi`)
 
-Peers call these through the token, declared at `../contract/src/api-key.api.ts:126`; nothing else in this package is public.
+Peers call these through the token, declared at `../contract/src/api-key.api.ts:148`; nothing else in this package is public.
 
 #### `create`
 
@@ -90,6 +90,46 @@ Revokes the one docs key named, or every docs key the named browser sessions min
 revokeDocsSessionKeys(input: RevokeDocsSessionKeysInput): Promise<DocsSessionRevoked>;
 ```
 
+#### `mintStaffAccessKey`
+
+An approved staff agent's key (ADR-202): ownerless, system-managed, restricted to the staff bags at organization scope, expiring within the hour. Refuses any other permission.
+
+```typescript
+mintStaffAccessKey(input: MintStaffAccessKeyInput): Promise<StaffAccessKeyMinted>;
+```
+
+#### `revokeStaffAccessKey`
+
+Revokes a staff access key and forgets its cached answer. Idempotent; silent on other keys.
+
+```typescript
+revokeStaffAccessKey(input: RevokeStaffAccessKeyInput): Promise<void>;
+```
+
+#### `revokeSystemManagedKey`
+
+Revokes a key the platform minted for itself (a Langy session key) and releases its grants. Answers false for a key already revoked, unknown or not system-managed.
+
+```typescript
+revokeSystemManagedKey(input: RevokeSystemManagedKeyInput): Promise<boolean>;
+```
+
+#### `revokeForSuspension`
+
+Suspension (ADR-209): revokes the person's live keys in every organization and every live key of the organizations named, cause `suspended`, forgetting each cached answer. Idempotent.
+
+```typescript
+revokeForSuspension(input: RevokeForSuspensionInput): Promise<SuspensionKeysRevoked>;
+```
+
+#### `revokeLegacyProjectKeys`
+
+Retires the legacy key of each of these projects and forgets its held answer, so it is refused at once (ADR-209). Answers how many it retired; a rerun answers 0.
+
+```typescript
+revokeLegacyProjectKeys(input: RevokeLegacyProjectKeysInput): Promise<SuspensionKeysRevoked>;
+```
+
 #### `resolveOrganizationToken`
 
 Resolves organization-only credentials while keeping refusal classes apart.
@@ -120,6 +160,14 @@ list(input: ApiKeyListInput): Promise<ApiKey[]>;
 
 ```typescript
 listAll(input: ApiKeyListAllInput): Promise<ApiKey[]>;
+```
+
+#### `findKeyFactsForOrganization`
+
+Every key of the organization, system, revoked and staff keys included, as ids, kinds, reach and times only (ADR-202 ops functions). Live keys first, capped at `API_KEY_FACTS_LIMIT`.
+
+```typescript
+findKeyFactsForOrganization(input: ApiKeyFactsInput): Promise<ApiKeyFacts[]>;
 ```
 
 #### `listForCaller`
@@ -253,7 +301,7 @@ findDefaultCliSelection(input: { userId: string; organizationId: string; }): Pro
 #### `mintCliLoginKey`
 
 ```typescript
-mintCliLoginKey(input: { userId: string; organizationId: string; deviceLabel: string; selection: CliKeySelection; /** * When the device session began, and the organization's session policy, * so the minted key's expiry tracks the session (see * `loginKeyExpiresAt`). Omitted, the key mints with no expiry. */ sessionStartedAtMs?: number; maxSessionDurationDays?: number; refreshWindowMs?: number; }): Promise<{ token: string; apiKeyId: string; scope: CliKeyScopeSummary }>;
+mintCliLoginKey(input: { userId: string; organizationId: string; deviceLabel: string; selection: CliKeySelection; /** * When the device session began, and the organization's session policy, * so the minted key's expiry tracks the session (see * `loginKeyExpiresAt`). Omitted, the key mints with no expiry. */ sessionStartedAtMs?: number; maxSessionDurationDays?: number; refreshWindowMs?: number; /** * The person's live grants cap the key on every request instead of at mint, so a * whole-organization login key follows their access as it changes (ADR-212). */ followsOwner?: boolean; }): Promise<{ token: string; apiKeyId: string; scope: CliKeyScopeSummary }>;
 ```
 
 #### `revokeCliLoginKeysForDevice`
@@ -497,7 +545,7 @@ type Response = z.infer<typeof organizationsProvisioningRestCreatedSchema>; // .
 
 |             |                                             |
 | ----------- | ------------------------------------------- |
-| Declared at | `src/transport/api-key-projects.rest.ts:85` |
+| Declared at | `src/transport/api-key-projects.rest.ts:86` |
 | Base URL    | none: each route's path is its address      |
 | Addressing  | literal                                     |
 | Credential  | organization                                |
@@ -506,7 +554,7 @@ type Response = z.infer<typeof organizationsProvisioningRestCreatedSchema>; // .
 
 List projects
 
-Authenticated: the listing answers exactly the projects the presented credential already reaches, resolved per key, so authentication is the whole gate and a narrower key is filtered rather than refused. Declared at `src/transport/api-key-projects.rest.ts:91`.
+Authenticated: the listing answers exactly the projects the presented credential already reaches, resolved per key, so authentication is the whole gate and a narrower key is filtered rather than refused. Declared at `src/transport/api-key-projects.rest.ts:92`.
 
 Answers at `/api/projects`, `/api/v1/projects`.
 
@@ -523,7 +571,7 @@ type Response = z.infer<typeof projectRestPageSchema>; // ../contract/src/api-ke
 
 Create a project
 
-Permission `project:create`. Declared at `src/transport/api-key-projects.rest.ts:118`.
+Permission `project:create`. Declared at `src/transport/api-key-projects.rest.ts:119`.
 
 Answers at `/api/projects`, `/api/v1/projects`.
 
@@ -917,10 +965,10 @@ Declared at `src/eventing/docs-playground-revocation.pipeline.ts:37`.
 
 | Kind   | Leaf                 | Environment variable          | Declared at                            |
 | ------ | -------------------- | ----------------------------- | -------------------------------------- |
-| secret | `pepper`             | `API_KEY_PEPPER`              | `src/app/api-key.app.ts:199`           |
-| secret | `pepperFallback`     | `CREDENTIALS_SECRET`          | `src/app/api-key.app.ts:200`           |
-| secret | `pepperLastFallback` | `NEXTAUTH_SECRET`             | `src/app/api-key.app.ts:201`           |
-| secret | `pepperPrevious`     | `CREDENTIALS_SECRET_PREVIOUS` | `src/app/api-key.app.ts:203`           |
+| secret | `pepper`             | `API_KEY_PEPPER`              | `src/app/api-key.app.ts:214`           |
+| secret | `pepperFallback`     | `CREDENTIALS_SECRET`          | `src/app/api-key.app.ts:215`           |
+| secret | `pepperLastFallback` | `NEXTAUTH_SECRET`             | `src/app/api-key.app.ts:216`           |
+| secret | `pepperPrevious`     | `CREDENTIALS_SECRET_PREVIOUS` | `src/app/api-key.app.ts:218`           |
 | config | `docsOrigins`        | `LANGWATCH_DOCS_ORIGINS`      | `../contract/src/api-key.config.ts:23` |
 | config | `isSaas`             | `IS_SAAS`                     | `../contract/src/api-key.config.ts:25` |
 | config | `publicBaseUrl`      | `BASE_HOST`                   | `../contract/src/api-key.config.ts:27` |

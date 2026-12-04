@@ -146,7 +146,15 @@ describe("given a caller's own permissions bound what they may grant", () => {
         permissions: [...ALL_PERMISSIONS],
       });
 
-      expect(missing.toSorted()).toEqual(["ops:manage", "ops:view", "spans:braided"]);
+      expect(missing.toSorted()).toEqual([
+        "ops:manage",
+        "ops:view",
+        "opsBanDomain:create",
+        "opsCopy:create",
+        "opsRead:view",
+        "opsSuspend:create",
+        "spans:braided",
+      ]);
     });
   });
 

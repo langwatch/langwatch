@@ -26,7 +26,10 @@ import { ScenarioRunKeyService } from "../../../services/scenario-run-key.servic
 import { ScenarioRunSecretsService } from "../../../services/scenario-run-secrets.service.ts";
 import { ScenarioWorkflowHydratorService } from "../../../services/scenario-workflow-hydrator.service.ts";
 import type { ScenarioService } from "../../../services/scenario.service.ts";
+import type { JudgePreviewAvailabilityService } from "../../judge-preview/services/judge-preview-availability.service.ts";
+import { JudgePreviewModelParametersService } from "../../judge-preview/services/judge-preview-model-parameters.service.ts";
 import { AgentTestPrefetchService } from "./agent-test-prefetch.service.ts";
+import type { ConnectorTargetReader } from "./scenario-connector-target.service.ts";
 import {
   ScenarioPrefetchCompletionService,
   type ScenarioPrefetchLookups,
@@ -62,6 +65,9 @@ type ScenarioExecutionPrefetcherServiceOptions = {
   /** Mints the run's keys: the child's, and a code agent's sandbox key. */
   apiKeys: Pick<ApiKeyApi, "mintRunKey" | "mintAgentSandboxKey">;
   voiceTargets: VoiceTargetReader | null;
+  connectorTargets: ConnectorTargetReader | null;
+  /** Whether LangWatch Judge (preview) may judge a project's run. */
+  judgePreviewAvailability: JudgePreviewAvailabilityService;
 };
 
 type DecryptedRunSecrets =
@@ -88,12 +94,17 @@ export class ScenarioExecutionPrefetcherService {
       legacyDefaultModel: options.config.legacyDefaultModel,
       langwatchEndpoint: options.config.langwatchEndpoint,
       voiceTargets: options.voiceTargets,
+      connectorTargets: options.connectorTargets,
     });
     const runKeys = ScenarioRunKeyService.create({ apiKeys: options.apiKeys });
     const completion = ScenarioPrefetchCompletionService.create({
       config: options.config,
       lookups,
       modelParameters,
+      judgePreview: JudgePreviewModelParametersService.create({
+        availability: options.judgePreviewAvailability,
+        langwatchEndpoint: options.config.langwatchEndpoint,
+      }),
       traces: options.traces,
       runKeys,
       workflows: options.workflows,

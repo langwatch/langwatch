@@ -1,0 +1,16 @@
+from enum import Enum
+
+
+class CreateStaffAccessRequestBodyScopesItem(str, Enum):
+    ACCOUNTSUSPEND = "account:suspend"
+    COPYSOURCE = "copy:source"
+    COPYTARGET = "copy:target"
+    OPSLEASE = "ops:lease"
+    OPSREAD = "ops:read"
+    ORGCONTENT = "org:content"
+    ORGMETADATA = "org:metadata"
+    ORGSUPPORT = "org:support"
+    SIGNUPBAN_DOMAIN = "signup:ban-domain"
+
+    def __str__(self) -> str:
+        return str(self.value)

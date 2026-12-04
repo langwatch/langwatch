@@ -27,7 +27,7 @@ const SCENARIO_ID = "scenario_1";
 /** The run door reaches `launchRun`, served here by the real launcher over the stubbed steps. */
 function harness(app: Partial<ScenarioApi>, permissions?: readonly AuthzPermission[]) {
   const steps = stubScenarioApi(app);
-  const launcher = ScenarioRunLaunchService.create(steps);
+  const launcher = ScenarioRunLaunchService.create({ steps });
   return scenarioTrpcCaller({
     declaration: scenarioTrpcTransport,
     app: stubScenarioApi({ ...app, launchRun: (input) => launcher.launch(input) }),

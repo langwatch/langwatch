@@ -5,6 +5,7 @@ import {
   ExperimentTypeMismatchError,
   ExperimentVersionNotFoundError,
   type Experiment,
+  type ExperimentKind,
   type ExperimentType,
   type ExperimentUsageCount,
   type SaveExperimentInput,
@@ -106,6 +107,21 @@ export class PrismaExperimentRepository extends ExperimentRepository {
       }),
     ]);
     return { experiments, ...(first ? { firstExperimentAt: first.createdAt.getTime() } : {}) };
+  }
+
+  async findKinds({
+    projectId,
+    slug,
+  }: {
+    projectId: string;
+    slug?: string;
+  }): Promise<ExperimentKind[]> {
+    const rows = await this.database.experiment.findMany({
+      where: { projectId, archivedAt: null, ...(slug === undefined ? {} : { slug }) },
+      select: { id: true, type: true },
+      orderBy: { id: "asc" },
+    });
+    return rows.map(({ id, type }) => ({ id, type }));
   }
 
   async findLatest(input: { projectId: string }): Promise<Experiment | null> {

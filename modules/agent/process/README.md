@@ -381,12 +381,12 @@ Permission `project:update`. Credential `project`. Hidden from the OpenAPI docum
 Answers at `/api/agents`; also, undocumented, `/api/agents/2026-08-07`, `/api/agents/latest`.
 
 ```typescript
-type Body = z.infer<typeof createAgentRequestSchema>; // ../contract/src/agent.commands.ts:88
+type Body = z.infer<typeof createAgentRequestSchema>; // ../contract/src/agent.commands.ts:94
 // Response: legacyResponse, src/transport/agent-legacy.rest.ts:27
 interface Response {
   id: string;
   name: string;
-  type: "signature" | "code" | "workflow" | "http" | "connected" | "voice";
+  type: "signature" | "code" | "workflow" | "http" | "connected" | "voice" | "connector";
   config: Record<string, unknown> | null;
   createdAt: unknown;
   updatedAt: unknown;
@@ -420,10 +420,10 @@ Answers at `/api/agents/:id`; also, undocumented, `/api/agents/2026-08-07/:id`, 
 
 ```typescript
 type Params = z.infer<typeof agentRestParamsSchema>; // ../contract/src/agent-rest.schemas.ts:18
-// Body: updateAgentRequestSchema, ../contract/src/agent.commands.ts:139
+// Body: updateAgentRequestSchema, ../contract/src/agent.commands.ts:151
 interface Body {
   name?: string;
-  type?: "signature" | "code" | "workflow" | "http" | "connected" | "voice";
+  type?: "signature" | "code" | "workflow" | "http" | "connected" | "voice" | "connector";
   config?: Record<string, unknown>;
   workflowId?: string | null;
   commitMessage?: string;
@@ -441,7 +441,7 @@ Answers at `/api/agents/:id`; also, undocumented, `/api/agents/2026-08-07/:id`, 
 
 ```typescript
 type Params = z.infer<typeof agentRestParamsSchema>; // ../contract/src/agent-rest.schemas.ts:18
-type Body = z.infer<typeof updateAgentRequestSchema>; // ../contract/src/agent.commands.ts:139
+type Body = z.infer<typeof updateAgentRequestSchema>; // ../contract/src/agent.commands.ts:151
 type Response = z.infer<typeof legacyResponse>; // src/transport/agent-legacy.rest.ts:27
 ```
 
@@ -459,7 +459,7 @@ type Params = z.infer<typeof agentRestParamsSchema>; // ../contract/src/agent-re
 interface Response {
   id: string;
   name: string;
-  type: "signature" | "code" | "workflow" | "http" | "connected" | "voice";
+  type: "signature" | "code" | "workflow" | "http" | "connected" | "voice" | "connector";
   archivedAt: unknown | null;
 }
 ```
@@ -495,12 +495,12 @@ Permission `project:update`. Credential `project`. Declared at `src/transport/ag
 Answers at `/api/v1/agents`.
 
 ```typescript
-type Body = z.infer<typeof createAgentRequestSchema>; // ../contract/src/agent.commands.ts:88
+type Body = z.infer<typeof createAgentRequestSchema>; // ../contract/src/agent.commands.ts:94
 // Response: agentResponseSchema, ../contract/src/agent-rest.schemas.ts:124
 interface Response {
   id: string;
   name: string;
-  type: "signature" | "code" | "workflow" | "http" | "connected" | "voice";
+  type: "signature" | "code" | "workflow" | "http" | "connected" | "voice" | "connector";
   config: Record<string, unknown> | null;
   createdAt: unknown;
   updatedAt: unknown;
@@ -532,7 +532,7 @@ Answers at `/api/v1/agents/:id`.
 
 ```typescript
 type Params = z.infer<typeof agentRestParamsSchema>; // ../contract/src/agent-rest.schemas.ts:18
-type Body = z.infer<typeof updateAgentRequestSchema>; // ../contract/src/agent.commands.ts:139
+type Body = z.infer<typeof updateAgentRequestSchema>; // ../contract/src/agent.commands.ts:151
 type Response = z.infer<typeof agentResponseSchema>; // ../contract/src/agent-rest.schemas.ts:124
 ```
 
@@ -546,7 +546,7 @@ Answers at `/api/v1/agents/:id`.
 
 ```typescript
 type Params = z.infer<typeof agentRestParamsSchema>; // ../contract/src/agent-rest.schemas.ts:18
-type Body = z.infer<typeof updateAgentRequestSchema>; // ../contract/src/agent.commands.ts:139
+type Body = z.infer<typeof updateAgentRequestSchema>; // ../contract/src/agent.commands.ts:151
 type Response = z.infer<typeof agentResponseSchema>; // ../contract/src/agent-rest.schemas.ts:124
 ```
 
@@ -672,32 +672,32 @@ interface Input {
   id: string;
   projectId: string;
 }
-type Output = z.infer<typeof agentWithLegacyCopyCountSchema>; // ../contract/src/agent.queries.ts:190
+type Output = z.infer<typeof agentWithLegacyCopyCountSchema>; // ../contract/src/agent.queries.ts:194
 
 // agents.create
-type Input = z.infer<typeof createAgentCommandSchema>; // ../contract/src/agent.commands.ts:126
-type Output = z.infer<typeof agentWithFieldsSchema>; // ../contract/src/agent.ts:124
+type Input = z.infer<typeof createAgentCommandSchema>; // ../contract/src/agent.commands.ts:136
+type Output = z.infer<typeof agentWithFieldsSchema>; // ../contract/src/agent.ts:135
 
 // agents.update
-// Input: updateAgentCommandSchema, ../contract/src/agent.commands.ts:150
+// Input: updateAgentCommandSchema, ../contract/src/agent.commands.ts:162
 interface Input {
   name?: string;
-  type?: "signature" | "code" | "workflow" | "http" | "connected" | "voice";
+  type?: "signature" | "code" | "workflow" | "http" | "connected" | "voice" | "connector";
   config?: Record<string, unknown>;
   workflowId?: string | null;
   commitMessage?: string;
   id: string;
   projectId: string;
 }
-type Output = z.infer<typeof agentWithFieldsSchema>; // ../contract/src/agent.ts:124
+type Output = z.infer<typeof agentWithFieldsSchema>; // ../contract/src/agent.ts:135
 
 // agents.cascadeArchive
 type Input = z.infer<typeof agentApiAgentInputSchema>; // ../contract/src/agent.schemas.ts:23
-type Output = z.infer<typeof agentCascadeArchiveSchema>; // ../contract/src/agent.queries.ts:201
+type Output = z.infer<typeof agentCascadeArchiveSchema>; // ../contract/src/agent.queries.ts:205
 
 // agents.delete
 type Input = z.infer<typeof agentApiAgentInputSchema>; // ../contract/src/agent.schemas.ts:23
-type Output = z.infer<typeof agentSchema>; // ../contract/src/agent.ts:77
+type Output = z.infer<typeof agentSchema>; // ../contract/src/agent.ts:83
 
 // agents.getCopies
 // Input: agentApiAgentReferenceInputSchema, ../contract/src/agent.schemas.ts:38
@@ -720,7 +720,7 @@ interface Input {
   agentId: string;
   copyIds?: string[];
 }
-// Output: agentPushToCopiesSchema, ../contract/src/agent.queries.ts:219
+// Output: agentPushToCopiesSchema, ../contract/src/agent.queries.ts:223
 interface Output {
   pushedTo: number;
   selectedCopies: number;
@@ -728,7 +728,7 @@ interface Output {
 
 // agents.syncFromSource
 type Input = z.infer<typeof agentApiAgentReferenceInputSchema>; // ../contract/src/agent.schemas.ts:38
-// Output: agentSyncFromSourceSchema, ../contract/src/agent.queries.ts:227
+// Output: agentSyncFromSourceSchema, ../contract/src/agent.queries.ts:231
 interface Output {
   ok: true;
 }

@@ -266,7 +266,7 @@ type Response = z.infer<typeof runPlanRunResultSchema>; // src/rules/suite-wire-
 
 Read one run plan. An id the project does not hold, and a test suite id, both answer 404 suite_not_found.
 
-Permission `scenarios:view`. Declared at `src/transport/run-plans.rest.ts:202`.
+Permission `scenarios:view`. Declared at `src/transport/run-plans.rest.ts:203`.
 
 Answers at `/api/v1/run-plans/:id`.
 
@@ -282,7 +282,7 @@ type Response = z.infer<typeof runPlanWireSchema>; // ../contract/src/suite-rest
 
 Run a plan again
 
-Permission `scenarios:create`. Declared at `src/transport/run-plans.rest.ts:217`.
+Permission `scenarios:create`. Declared at `src/transport/run-plans.rest.ts:218`.
 
 Answers at `/api/v1/run-plans/:id/run`.
 
@@ -301,7 +301,7 @@ type Response = z.infer<typeof runPlanRunResultSchema>; // src/rules/suite-wire-
 
 Archive a run plan. The plan stops being listed and its run history is kept. The scenarios it referenced are left where they are.
 
-Permission `scenarios:manage`. Declared at `src/transport/run-plans.rest.ts:243`.
+Permission `scenarios:manage`. Declared at `src/transport/run-plans.rest.ts:245`.
 
 Answers at `/api/v1/run-plans/:id`.
 
@@ -417,7 +417,7 @@ type Response = z.infer<typeof suiteRunResultSchema>; // ../contract/src/suite-r
 
 Archive (soft-delete) a suite. Archiving a test suite also archives every scenario filed in it, in one transaction.
 
-Permission `scenarios:manage`. Declared at `src/transport/suites-alias.rest.ts:559`.
+Permission `scenarios:manage`. Declared at `src/transport/suites-alias.rest.ts:560`.
 
 Answers at `/api/suites/:id`, `/api/v1/suites/:id`; also, undocumented, `/api/suites/2026-08-07/:id`, `/api/v1/suites/2026-08-07/:id`, `/api/suites/latest/:id`, `/api/v1/suites/latest/:id`.
 
@@ -489,11 +489,11 @@ Permission `scenarios:manage`. Declared at `src/transport/test-suites.rest.ts:28
 Answers at `/api/v1/test-suites/templates/:templateId/apply`.
 
 ```typescript
-// Params: suiteTemplateIdParamsSchema, ../contract/src/suite.ts:460
+// Params: suiteTemplateIdParamsSchema, ../contract/src/suite.ts:463
 interface Params {
   templateId: string;
 }
-// Body: applySuiteTemplateBodySchema, ../contract/src/suite.ts:470
+// Body: applySuiteTemplateBodySchema, ../contract/src/suite.ts:473
 interface Body {
   fit: {
     agentName: string;
@@ -502,7 +502,7 @@ interface Body {
   };
   name?: string;
 }
-// Response: appliedSuiteTemplateSchema, ../contract/src/suite.ts:449
+// Response: appliedSuiteTemplateSchema, ../contract/src/suite.ts:452
 interface Response {
   suiteId: string;
   slug: string;
@@ -595,7 +595,7 @@ Contract `../contract/src/suite.trpc.ts:40`, router `src/transport/suite.trpc.ts
 ```typescript
 // suites.create
 type Input = z.infer<typeof createSuiteTrpcInputSchema>; // ../contract/src/suite-trpc.schemas.ts:84
-type Output = z.infer<typeof suiteSchema>; // ../contract/src/suite.ts:143
+type Output = z.infer<typeof suiteSchema>; // ../contract/src/suite.ts:146
 
 // suites.getAll
 // Input: listSuitesTrpcInputSchema, ../contract/src/suite-trpc.schemas.ts:170
@@ -619,11 +619,11 @@ type Output = z.infer<typeof suiteOrTestSuiteSchema>; // ../contract/src/suite-t
 
 // suites.duplicate
 type Input = z.infer<typeof suiteTrpcIdInputSchema>; // ../contract/src/suite-trpc.schemas.ts:34
-type Output = z.infer<typeof suiteSchema>; // ../contract/src/suite.ts:143
+type Output = z.infer<typeof suiteSchema>; // ../contract/src/suite.ts:146
 
 // suites.archive
 type Input = z.infer<typeof suiteTrpcIdInputSchema>; // ../contract/src/suite-trpc.schemas.ts:34
-type Output = z.infer<typeof suiteSchema>; // ../contract/src/suite.ts:143
+type Output = z.infer<typeof suiteSchema>; // ../contract/src/suite.ts:146
 
 // suites.resolveArchivedNames
 type Input = z.infer<typeof suiteArchivedNamesTrpcInputSchema>; // ../contract/src/suite-trpc.schemas.ts:181
@@ -724,7 +724,7 @@ type Input = z.infer<typeof suiteProjectInputSchema>; // ../contract/src/suite-t
 // Output: suiteTemplateSchema.array() (inline, ../contract/src/suite.trpc.ts:135)
 
 // suites.testSuites.applyTemplate
-// Input: applySuiteTemplateTrpcInputSchema, ../contract/src/suite.ts:433
+// Input: applySuiteTemplateTrpcInputSchema, ../contract/src/suite.ts:436
 interface Input {
   templateId: string;
   fit: {
@@ -735,7 +735,7 @@ interface Input {
   name?: string;
   projectId: string;
 }
-type Output = z.infer<typeof appliedSuiteTemplateSchema>; // ../contract/src/suite.ts:449
+type Output = z.infer<typeof appliedSuiteTemplateSchema>; // ../contract/src/suite.ts:452
 ```
 
 ## Sockets

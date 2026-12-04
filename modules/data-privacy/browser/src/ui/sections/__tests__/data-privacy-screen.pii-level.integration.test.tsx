@@ -75,6 +75,25 @@ describe("given the Data Privacy page", () => {
     });
   });
 
+  describe("when the flag is on and the organization is on a euro Growth subscription", () => {
+    /** @scenario "Strict shows the euro price to an organization on a euro Growth subscription" */
+    it("shows Strict's euro price and asks at it", async () => {
+      page({ flagOn: true, billingCurrency: "EUR" });
+
+      expect(screen.getByTestId("pii-redaction-model-price").textContent).toContain(
+        "€0.425per 1M characters excl. VAT, pay as you go",
+      );
+      expect(screen.queryByText(/\$0\.50/)).toBeNull();
+
+      await userEvent.setup().click(levelRadio("Strict"));
+
+      const dialog = await screen.findByRole("dialog", { name: "Turn on Strict?" });
+      expect(dialog.textContent).toContain(
+        "Strict uses the LangWatch PII Redaction Model at €0.425 per 1M characters excl. VAT, pay as you go. Turn it on?",
+      );
+    });
+  });
+
   describe("when an admin picks Strict over an organization rule that drops input", () => {
     /** @scenario Picking Strict writes the organization rule and shows Strict's example */
     it("saves the organization rule at strict, keeps the drop and shows Strict's example", async () => {
@@ -174,6 +193,21 @@ describe("given the Data Privacy page", () => {
       expect(
         screen.getByText(
           "If the model is unavailable or a span's text is over 8,000 characters in total, that span is redacted by our rule-based detector (Presidio) instead. If that detector fails, the text can be sent to Google Cloud DLP.",
+        ),
+      ).toBeInTheDocument();
+    });
+  });
+
+  describe("when long-span splitting is on and an admin opens the information beside the price", () => {
+    /** @scenario With long-span splitting on, the small print names the split limit and how a split span is billed */
+    it("names the split limit and says a split span is billed once, the overlap free", async () => {
+      page({ flagOn: true, splitFlag: true });
+
+      await userEvent.setup().hover(screen.getByRole("button", { name: "How Strict is billed" }));
+
+      expect(
+        await screen.findByText(
+          "If the model is unavailable or a span's text is over 32,000 characters in total, that span is redacted by our rule-based detector (Presidio) instead. If that detector fails, the text can be sent to Google Cloud DLP. A span over 8,000 characters is sent to the model in several parts and billed once on its own characters; the overlap between parts is free.",
         ),
       ).toBeInTheDocument();
     });

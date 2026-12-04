@@ -253,6 +253,8 @@ export class TestAuthzApi implements AuthzApi {
     AuthzApi["findActiveOrganizationAdministrators"]
   >("findActiveOrganizationAdministrators");
   getSessionVersion = unsupported<AuthzApi["getSessionVersion"]>("getSessionVersion");
+  getStanding = unsupported<AuthzApi["getStanding"]>("getStanding");
+  recordUserDeactivated = unsupported<AuthzApi["recordUserDeactivated"]>("recordUserDeactivated");
   revoke = unsupported<AuthzApi["revoke"]>("revoke");
   offboard = unsupported<AuthzApi["offboard"]>("offboard");
   invalidateOrganization =
