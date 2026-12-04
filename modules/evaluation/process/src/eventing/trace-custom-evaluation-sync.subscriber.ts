@@ -1,12 +1,14 @@
 /**
- * Customer-reported evaluations, read back out of trace's spans: derived ids so redelivery
- * replaces rather than duplicates, and a payload that must parse before anything is reported.
+ * Customer-reported evaluations, read back out of trace's spans, from our SDKs' event and from
+ * OpenTelemetry's: derived ids so redelivery replaces rather than duplicates, and a payload
+ * that must parse before anything is reported.
  */
 
 import crypto from "node:crypto";
 
 import type { ReportEvaluationCommandData } from "@langwatch/evaluation-contract";
 import { createLogger } from "@langwatch/observability";
+import { normalizeOtlpAttributeMap } from "@langwatch/otlp";
 import { type OtlpSpan, spanSchema } from "@langwatch/otlp/trace-request";
 import { nowInstant } from "@langwatch/time";
 import {
@@ -15,6 +17,12 @@ import {
   STALE_TRACE_THRESHOLD_MS,
 } from "@langwatch/trace-contract";
 import { z } from "zod";
+
+import {
+  namesOtelEvaluation,
+  OTEL_EVALUATION_RESULT_EVENT_NAME,
+  otelEvaluationReports,
+} from "../rules/otel-evaluation-result.rules.ts";
 
 const logger = createLogger("langwatch:evaluation:trace-custom-evaluation-sync");
 
@@ -78,13 +86,47 @@ function parseEvaluation(jsonPayload: string): SdkEvaluation | undefined {
 function spanHasEvaluationEvents(span: Pick<OtlpSpan, "events">): boolean {
   return (span.events ?? []).some(
     (event) =>
-      event.name === EVAL_EVENT_NAME &&
-      event.attributes.some(
-        (attr) =>
-          attr.key === "json_encoded_event" &&
-          attr.value !== undefined &&
-          "stringValue" in attr.value,
-      ),
+      isOtelEvaluationEvent(event) ||
+      (event.name === EVAL_EVENT_NAME &&
+        event.attributes.some(
+          (attr) =>
+            attr.key === "json_encoded_event" &&
+            attr.value !== undefined &&
+            "stringValue" in attr.value,
+        )),
+  );
+}
+
+function isOtelEvaluationEvent(event: OtlpSpanEvent): boolean {
+  return (
+    event.name === OTEL_EVALUATION_RESULT_EVENT_NAME &&
+    namesOtelEvaluation(normalizeOtlpAttributeMap(event.attributes))
+  );
+}
+
+/**
+ * The reports of a span's OpenTelemetry evaluation events. An event has no id of its own, so its
+ * place on the span and its time tell two results of one name apart, on every delivery alike.
+ */
+function otelReportsOfSpan({
+  span,
+  ...target
+}: {
+  tenantId: string;
+  traceId: string;
+  occurredAt: number;
+  span: EvaluationSpan;
+  deriveEvaluatorId: CustomEvaluationSyncSubscriberDeps["deriveEvaluatorId"];
+}): ReportEvaluationCommandData[] {
+  return (span.events ?? []).flatMap((event, index) =>
+    isOtelEvaluationEvent(event)
+      ? otelEvaluationReports({
+          ...target,
+          spanId: span.spanId,
+          identity: JSON.stringify([index, event.timeUnixNano]),
+          attributes: normalizeOtlpAttributeMap(event.attributes),
+        })
+      : [],
   );
 }
 
@@ -94,26 +136,14 @@ function spanHasEvaluationEvents(span: Pick<OtlpSpan, "events">): boolean {
  */
 async function reportEvaluations({
   deps,
-  tenantId,
-  traceId,
-  evaluations,
-  occurredAt,
+  payloads,
 }: {
   deps: CustomEvaluationSyncSubscriberDeps;
-  tenantId: string;
-  traceId: string;
-  evaluations: SdkEvaluation[];
-  occurredAt: number;
+  payloads: ReportEvaluationCommandData[];
 }): Promise<Error[]> {
   const errors: Error[] = [];
-  for (const evaluation of evaluations) {
-    const report = await reportOneEvaluation({
-      deps,
-      tenantId,
-      traceId,
-      evaluation,
-      occurredAt,
-    });
+  for (const payload of payloads) {
+    const report = await reportOneEvaluation({ deps, payload });
     if (report.outcome === "failed") errors.push(report.error);
   }
   return errors;
@@ -166,7 +196,7 @@ function buildReportPayload({
 }
 
 /**
- * Reports one SDK evaluation through the reportEvaluation command, returning
+ * Reports one evaluation through the reportEvaluation command, returning
  * the failure instead of throwing so the caller can attempt the rest of the
  * span's evaluations first.
  */
@@ -174,33 +204,19 @@ type EvaluationReport = { outcome: "reported" } | { outcome: "failed"; error: Er
 
 async function reportOneEvaluation({
   deps,
-  tenantId,
-  traceId,
-  evaluation,
-  occurredAt,
+  payload,
 }: {
   deps: CustomEvaluationSyncSubscriberDeps;
-  tenantId: string;
-  traceId: string;
-  evaluation: SdkEvaluation;
-  occurredAt: number;
+  payload: ReportEvaluationCommandData;
 }): Promise<EvaluationReport> {
-  const payload = buildReportPayload({
-    tenantId,
-    traceId,
-    evaluation,
-    occurredAt,
-    deriveEvaluatorId: deps.deriveEvaluatorId,
-  });
-
   try {
     await deps.reportEvaluation(payload);
     return { outcome: "reported" };
   } catch (error) {
     logger.error(
       {
-        tenantId,
-        traceId,
+        tenantId: payload.tenantId,
+        traceId: payload.traceId,
         evaluationId: payload.evaluationId,
         evaluatorId: payload.evaluatorId,
         error: error instanceof Error ? error.message : String(error),
@@ -211,10 +227,12 @@ async function reportOneEvaluation({
   }
 }
 
-/** All of span_received this subscriber reads: the span's events. */
+/** All of span_received this subscriber reads: the span's id and its events. */
 export const traceCustomEvaluationSpanSchema = z.object({
-  span: spanSchema.pick({ events: true }),
+  span: spanSchema.pick({ spanId: true, events: true }),
 });
+
+type EvaluationSpan = Pick<OtlpSpan, "spanId" | "events">;
 
 /** One job per span event: two spans of a trace each carry their own evaluations. */
 export function traceCustomEvaluationSyncDedupId(event: {
@@ -241,7 +259,7 @@ export function extractEvaluationsFromSpan(span: Pick<OtlpSpan, "events">): SdkE
   return evaluations;
 }
 
-/** Pre-enqueue relevance: only a span carrying `langwatch.evaluation.custom` mints a job. */
+/** Pre-enqueue relevance: only a span carrying an evaluation event mints a job. */
 export function hasSyncableEvaluations(
   data: z.output<typeof traceCustomEvaluationSpanSchema>,
 ): boolean {
@@ -249,8 +267,8 @@ export function hasSyncableEvaluations(
 }
 
 /**
- * Evaluation's peer reaction to trace's span_received (§9): reports the SDK evaluations a
- * recent span carries on evaluation's own reportEvaluation command, with deterministic ids
+ * Evaluation's peer reaction to trace's span_received (§9): reports the evaluations a recent
+ * span carries on evaluation's own reportEvaluation command, with deterministic ids
  * so a redelivery replaces rather than duplicates. A resync's stale span reports nothing.
  */
 export function createTraceCustomEvaluationSync(
@@ -259,21 +277,27 @@ export function createTraceCustomEvaluationSync(
   tenantId: string;
   traceId: string;
   occurredAt: number;
-  span: Pick<OtlpSpan, "events">;
+  span: EvaluationSpan;
 }) => Promise<void> {
   return async ({ tenantId, traceId, occurredAt, span }) => {
     if (occurredAt < nowInstant().epochMilliseconds - STALE_TRACE_THRESHOLD_MS) return;
-    const evaluations = extractEvaluationsFromSpan(span);
-    if (evaluations.length === 0) return;
+    const target = { tenantId, traceId, occurredAt, deriveEvaluatorId: deps.deriveEvaluatorId };
+    const payloads = [
+      ...extractEvaluationsFromSpan(span).map((evaluation) =>
+        buildReportPayload({ ...target, evaluation }),
+      ),
+      ...otelReportsOfSpan({ ...target, span }),
+    ];
+    if (payloads.length === 0) return;
 
     logger.debug(
-      { tenantId, traceId, evaluationCount: evaluations.length },
-      "Syncing custom SDK evaluations",
+      { tenantId, traceId, evaluationCount: payloads.length },
+      "Syncing span-reported evaluations",
     );
-    const errors = await reportEvaluations({ deps, tenantId, traceId, evaluations, occurredAt });
+    const errors = await reportEvaluations({ deps, payloads });
     logger.debug(
-      { tenantId, traceId, evaluationCount: evaluations.length, failedCount: errors.length },
-      "Custom SDK evaluations synced",
+      { tenantId, traceId, evaluationCount: payloads.length, failedCount: errors.length },
+      "Span-reported evaluations synced",
     );
 
     if (errors.length > 0) throw errors[0];

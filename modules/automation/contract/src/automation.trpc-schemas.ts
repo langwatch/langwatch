@@ -203,6 +203,19 @@ export const automationApiToggleTriggerInputSchema: AutomationApiToggleTriggerIn
   automationApiToggleTriggerInputSchemaDefinition;
 export type AutomationApiToggleTriggerInput = z.infer<typeof automationApiToggleTriggerInputSchema>;
 
+/** Suspension (ADR-209): the projects of the organizations only the suspended person belongs to. */
+const automationApiDeactivateProjectTriggersInputSchemaDefinition = z
+  .object({ projectIds: z.array(z.string().min(1)).readonly() })
+  .strict();
+export interface AutomationApiDeactivateProjectTriggersInputSchema extends Named<
+  typeof automationApiDeactivateProjectTriggersInputSchemaDefinition
+> {}
+export const automationApiDeactivateProjectTriggersInputSchema: AutomationApiDeactivateProjectTriggersInputSchema =
+  automationApiDeactivateProjectTriggersInputSchemaDefinition;
+export type AutomationApiDeactivateProjectTriggersInput = z.infer<
+  typeof automationApiDeactivateProjectTriggersInputSchema
+>;
+
 /** The channels a connection's bot can see; a webhook connection lists nothing (`no_token`). */
 const automationApiListSlackChannelsInputSchemaDefinition = z.object({
   projectId: z.string(),
