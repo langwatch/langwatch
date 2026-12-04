@@ -153,7 +153,8 @@ None. `User.emailVerified` already exists.
 ## Revisions
 
 - v9 (2026-12-04): decision 6: a session minted from a password a reset replaced after the
-  sign-in checked it is deleted at insert, through a second factor too. Captain: Sergio Esteban.
+  sign-in checked it is deleted at insert, through a second factor too (its challenge records the
+  credential row's last write, not a digest of the password hash). Captain: Sergio Esteban.
 - v8 (2026-12-04): decision 6: an SSO arrival ends sessions before it adopts (asking user what the
   adoption would drop), refuses an account no longer holding the address, and a session minted
   from a way in an adoption removed after the guard checked it is deleted at insert; the
