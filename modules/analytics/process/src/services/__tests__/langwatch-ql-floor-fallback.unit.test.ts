@@ -72,6 +72,21 @@ class UnreachablePushedServer extends LangWatchQLExecutorRepository {
   }
 }
 
+/** A pushed server whose key map does not cover the run yet, as the executor refuses it. */
+class KeyMapNotCoveringYet extends LangWatchQLExecutorRepository {
+  readonly sent: string[] = [];
+
+  execute(request: LangWatchQLExecutionRequest): Promise<LangWatchQLExecutionResult> {
+    this.sent.push(request.sql);
+    return Promise.reject(
+      new LangWatchQLUnavailableError({
+        message: "LangWatchQL cannot answer: this organisation's key map does not cover the query.",
+        retryable: true,
+      }),
+    );
+  }
+}
+
 async function run(executor: LangWatchQLExecutorRepository) {
   const service = LangWatchQLService.create({
     runTelemetry: TEST_RUN_TELEMETRY,
@@ -150,6 +165,20 @@ describe("given an admitted run, its access model answered from the cache", () =
       const refusal = await run(executor).catch((error: unknown) => error);
 
       expect((refusal as { code?: string }).code).toBe("lwql_unavailable");
+      expect(executor.sent).toHaveLength(1);
+    });
+  });
+});
+
+describe("given a pushed organisation whose key map does not cover the run yet", () => {
+  describe("when the floored statement is refused for it", () => {
+    /** @scenario "A read the key map does not cover yet is refused, never sent as written" */
+    it("is refused lwql_unavailable, without a second try as written", async () => {
+      const executor = new KeyMapNotCoveringYet();
+
+      const refusal = await run(executor).catch((error: unknown) => error);
+
+      expect(refusal).toMatchObject({ code: "lwql_unavailable", retryable: true });
       expect(executor.sent).toHaveLength(1);
     });
   });

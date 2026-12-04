@@ -2,6 +2,7 @@ import {
   LangWatchQLNotProvisionedError,
   LangWatchQLUnavailableError,
 } from "@langwatch/analytics-contract";
+import { HandledError } from "@langwatch/handled-error";
 import { createLogger } from "@langwatch/observability";
 
 import type {
@@ -14,6 +15,7 @@ import type {
   LangWatchQLPlacementRepository,
 } from "../repositories/langwatch-ql-placement.repository.ts";
 import type { LwqlAccessModelOwner } from "../rules/langwatch-ql-config-store.rules.ts";
+import { isPassingReadFailure } from "../rules/lwql-passing-failure.rules.ts";
 import type { LwqlKeyMapModeResult } from "../rules/lwql-private-key-map-mode.rules.ts";
 
 const logger = createLogger("langwatch:analytics:lwql:placement-gate");
@@ -27,6 +29,13 @@ const KEY_MAP_CONFLICT_MESSAGE =
 const KEY_MAP_MODE_UNREADABLE_MESSAGE =
   "LangWatchQL cannot answer: this organisation's key map mode is not readable. " +
   "Contact LangWatch support.";
+
+/** The gate cannot decide, and config lacks the answer: the refusal's own default words. */
+const UNDECIDED_MESSAGE = "The LangWatchQL analytics SQL API is not available on this deployment.";
+
+/** A read the gate needs failed in a way a retry can clear. */
+const UNDECIDED_RIGHT_NOW_MESSAGE =
+  "LangWatchQL could not check where this organisation's data is right now. Try again shortly.";
 
 /** Whether config names a server to hold the access model, and the probe asking that server. */
 type LangWatchQLAccessModelProbe = Readonly<{
@@ -228,9 +237,7 @@ export class LangWatchQLPlacementGateService {
     try {
       return await read();
     } catch (error) {
-      // A refusal from below, such as a misconfigured private route, already names its cause.
-      const retryable = LangWatchQLUnavailableError.is(error) ? error.retryable : true;
-      throw this.#undecided({ projectIds, error, retryable });
+      throw this.#undecided({ projectIds, error, retryable: isPassingReadFailure(error) });
     }
   }
 
@@ -245,6 +252,14 @@ export class LangWatchQLPlacementGateService {
     retryable: boolean;
   }): LangWatchQLUnavailableError {
     logger.error({ projectIds, error }, "LangWatchQL refused: the placement gate cannot decide");
-    return new LangWatchQLUnavailableError({ reasons: [toError(error)], retryable });
+    const message = messageForUndecided({ error, retryable });
+    return new LangWatchQLUnavailableError({ message, reasons: [toError(error)], retryable });
   }
+}
+
+/** An unavailable refusal from below keeps its own words; otherwise the cause picks the message. */
+function messageForUndecided({ error, retryable }: { error: unknown; retryable: boolean }): string {
+  const isUnavailable = HandledError.isHandled(error) && error.code === "lwql_unavailable";
+  if (isUnavailable) return error.message;
+  return retryable ? UNDECIDED_RIGHT_NOW_MESSAGE : UNDECIDED_MESSAGE;
 }
