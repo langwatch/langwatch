@@ -63,9 +63,9 @@ import {
   type PromptStudioSpanRow,
   derivePromptStudioSpan,
 } from "../../rules/trace-legacy-prompt-studio-span.rules.ts";
-import { redactPromptStudioRows } from "../../rules/trace-prompt-studio-protection.rules.ts";
 import { summaryFromStoredSpans } from "../../rules/trace-legacy-spans-only-summary.rules.ts";
 import { traceStartedAt } from "../../rules/trace-legacy-summary-mapping.rules.ts";
+import { redactPromptStudioRows } from "../../rules/trace-prompt-studio-protection.rules.ts";
 import {
   TraceLegacyReadRepository,
   type TraceLegacyPage,

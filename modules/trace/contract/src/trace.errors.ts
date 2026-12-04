@@ -185,10 +185,7 @@ export class SpanNotFoundError extends NotFoundError {
  */
 export class SpanContentWithheldError extends HandledError {
   declare readonly code: "span_content_withheld";
-  constructor(
-    spanId: string,
-    reason: "content_hidden" | "outside_visibility_window",
-  ) {
+  constructor(spanId: string, reason: "content_hidden" | "outside_visibility_window") {
     super(
       "span_content_withheld",
       reason === "content_hidden"

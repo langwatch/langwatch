@@ -13,11 +13,13 @@ import type { PromptStudioSpanRow } from "./trace-legacy-prompt-studio-span.rule
  */
 export type PromptStudioWithholding = "content_hidden" | "outside_visibility_window";
 
+/** Whether the viewer may open a derived span, or why it is withheld. */
+export type PromptStudioSpanAccess = "open" | PromptStudioWithholding;
+
 /**
  * Whether the viewer may not read some category of a prompt's content. The
- * playground opens the captured conversation as an editable prompt (input,
- * output, system prompt, tool calls), so a viewer the drawer would show
- * placeholders gets no prompt at all rather than a half-redacted one.
+ * playground opens the whole captured conversation as an editable prompt, so a
+ * viewer the drawer would show placeholders gets no prompt, not a half-redacted one.
  */
 export function promptStudioContentHidden(protections: Protections): boolean {
   const categories = categoryVisibility(protections);
@@ -47,21 +49,21 @@ export function redactPromptStudioRows(
 }
 
 /**
- * Why this derived span is withheld from the viewer, or null when they may
- * open it. Under a visibility window, a span whose start is unknown is
- * withheld: nothing shows it is inside the window.
+ * Whether the viewer may open this derived span, or why it is withheld. Under
+ * a visibility window, a span whose start is unknown is withheld: nothing
+ * shows it is inside the window.
  */
-export function promptStudioSpanWithholding({
+export function promptStudioSpanAccess({
   span,
   protections,
 }: {
   span: PromptStudioSpanResult;
   protections: Protections;
-}): PromptStudioWithholding | null {
+}): PromptStudioSpanAccess {
   if (promptStudioContentHidden(protections)) return "content_hidden";
   const cutoffMs = protections.visibilityCutoffMs;
-  if (cutoffMs === null || cutoffMs === undefined) return null;
+  if (cutoffMs === null || cutoffMs === undefined) return "open";
   const startedAt = Number(span.timestamps?.started_at);
   if (!Number.isFinite(startedAt) || startedAt < cutoffMs) return "outside_visibility_window";
-  return null;
+  return "open";
 }

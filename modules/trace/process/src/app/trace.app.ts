@@ -332,14 +332,14 @@ import {
   promptStudioRowFromStoredSpan,
 } from "../features/legacy/rules/trace-legacy-prompt-studio-span.rules.ts";
 import {
-  promptStudioContentHidden,
-  promptStudioSpanWithholding,
-  redactPromptStudioRows,
-} from "../features/legacy/rules/trace-prompt-studio-protection.rules.ts";
-import {
   describeTraceLegacyValidationError,
   traceLegacySearchBodySchema,
 } from "../features/legacy/rules/trace-legacy-search-body.rules.ts";
+import {
+  promptStudioContentHidden,
+  promptStudioSpanAccess,
+  redactPromptStudioRows,
+} from "../features/legacy/rules/trace-prompt-studio-protection.rules.ts";
 import { LegacyFilterMatchingService } from "../features/legacy/services/legacy-filter-matching.service.ts";
 import { LegacyTraceMappingService } from "../features/legacy/services/legacy-trace-mapping.service.ts";
 import { AmbiguousTraceIdPrefixError } from "../features/legacy/services/trace-alternate-id.service.ts";
@@ -2412,8 +2412,8 @@ export class TraceModule implements TraceApi, CollectorApp {
             protections,
           });
     if (!span) throw new SpanNotFoundError(input.spanId);
-    const withheld = promptStudioSpanWithholding({ span, protections });
-    if (withheld) throw new SpanContentWithheldError(input.spanId, withheld);
+    const access = promptStudioSpanAccess({ span, protections });
+    if (access !== "open") throw new SpanContentWithheldError(input.spanId, access);
     return span;
   }
 

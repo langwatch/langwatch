@@ -5,9 +5,9 @@
  * Spec: specs/traces-v2/prompt-studio-span-protections.feature
  */
 import { createTrpcRuntime } from "@langwatch/api/trpc";
+import type { Authorization } from "@langwatch/authorization";
 import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import { trpcTestMembers } from "@langwatch/test-harness/trpc-members";
-import type { Authorization } from "@langwatch/authorization";
 import type { Protections } from "@langwatch/trace-contract";
 import { initTRPC } from "@trpc/server";
 import { describe, expect, it } from "vitest";
