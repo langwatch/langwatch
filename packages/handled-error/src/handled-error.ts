@@ -392,16 +392,16 @@ export function activeTraceContext(): { traceId?: string; spanId?: string } {
 }
 
 /**
- * The 503 refusals that keep their body through the 5xx mask: the caller waits and retries,
- * and the code says why (rulings 2026-10-06, round 9, CH-1; NO-HOLDS, 2026-10-09). Any other
- * undeclared 5xx stays masked.
+ * The 503 refusals that keep their body through the 5xx mask, so the code says why (rulings
+ * 2026-10-06, round 9, CH-1; NO-HOLDS, 2026-10-09). Most clear on a retry, but not all:
+ * `retryable` answers that. Any other undeclared 5xx stays masked.
  */
 export const TRANSIENT_REFUSAL_CODES = [
   "clickhouse_overloaded",
   // A dropped connection shows its code; the raw error stays a logged reason (Alex 2026-10-11).
   "clickhouse_unavailable",
   "connect_credential_pending",
-  // A pushed key map or private target catching up: the caller reads why (isolation.feature).
+  // Passing (a pushed key map catching up) or lasting (not set up); `retryable` says which.
   "lwql_unavailable",
   // An MCP client must read "retry", never "sign in again" or "fatal" (Alex 2026-10-14).
   "mcp_store_unavailable",

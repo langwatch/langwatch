@@ -15,9 +15,6 @@ import {
   type DataPrivacyServerConfig,
   type DataPrivacySnapshot,
   isGoogleDlpDisabled,
-  type PiiEvaluationOnModel,
-  type PiiEvaluationAccess,
-  type PiiEvaluationOnModelInput,
   type PrivacyPolicyRequestMemo,
   type ResolvedDataPrivacy,
   type SpanContentDropResult,
@@ -162,7 +159,6 @@ export class DataPrivacyModule implements DataPrivacyApi {
   #contentDrop: ContentDropPolicyService;
   #spanContentDrop: OtlpSpanContentDropService;
   #acceptance: PiiRedactionModelAcceptanceService;
-  #piiModel: PiiRedactionModelService;
   #googleCredentials: GoogleCredentialsUse;
   readonly #spendCommands: { current: EventingCommands<PiiRedactionSpendPipeline> | undefined };
   readonly #outcomes: PiiRedactionOutcomeTallyService;
@@ -176,7 +172,6 @@ export class DataPrivacyModule implements DataPrivacyApi {
     contentDrop: ContentDropPolicyService;
     spanContentDrop: OtlpSpanContentDropService;
     acceptance: PiiRedactionModelAcceptanceService;
-    piiModel: PiiRedactionModelService;
     googleCredentials: GoogleCredentialsUse;
     spendCommands: { current: EventingCommands<PiiRedactionSpendPipeline> | undefined };
     outcomes: PiiRedactionOutcomeTallyService;
@@ -189,7 +184,6 @@ export class DataPrivacyModule implements DataPrivacyApi {
     this.#contentDrop = services.contentDrop;
     this.#spanContentDrop = services.spanContentDrop;
     this.#acceptance = services.acceptance;
-    this.#piiModel = services.piiModel;
     this.#googleCredentials = services.googleCredentials;
     this.#spendCommands = services.spendCommands;
     this.#outcomes = services.outcomes;
@@ -232,27 +226,25 @@ export class DataPrivacyModule implements DataPrivacyApi {
         await spendCommands.current.recordSpendPriced.send(fact);
       },
     });
-    const piiModel = PiiRedactionModelService.create({
-      model: PresidioRedactionService.create({
-        presidio: channels.piiRedactionModel,
-        // Its calls, durations and outcomes carry its own method and evaluator labels, so
-        // Presidio's series stay Presidio's.
-        metrics,
-        timeoutMs: MODEL_CALL_RULES.single.budgetMs,
-        method: "pii_redaction_model",
-      }),
-      featureFlags: dependencies.featureFlags,
-      organizations: dependencies.organizations,
-      scopes: projectScopes,
-      selfHosted: !config.isSaas,
-      entitlements: dependencies.entitlements,
-      spend,
-      metrics,
-    });
     const analysis = PiiAnalysisService.create({
       presidio,
-      model: piiModel,
-      metrics,
+      model: PiiRedactionModelService.create({
+        model: PresidioRedactionService.create({
+          presidio: channels.piiRedactionModel,
+          // Its calls, durations and outcomes carry its own method and evaluator labels, so
+          // Presidio's series stay Presidio's.
+          metrics,
+          timeoutMs: MODEL_CALL_RULES.single.budgetMs,
+          method: "pii_redaction_model",
+        }),
+        featureFlags: dependencies.featureFlags,
+        organizations: dependencies.organizations,
+        scopes: projectScopes,
+        selfHosted: !config.isSaas,
+        entitlements: dependencies.entitlements,
+        spend,
+        metrics,
+      }),
       dlp: GoogleDlpRedactionService.create({
         dlp: channels.dlp,
         disabled: isGoogleDlpDisabled({ config }),
@@ -300,7 +292,6 @@ export class DataPrivacyModule implements DataPrivacyApi {
         nativePolicyEnforced: config.enforcement !== "off",
       }),
       acceptance,
-      piiModel,
       googleCredentials,
       spendCommands,
       outcomes,
@@ -446,14 +437,6 @@ export class DataPrivacyModule implements DataPrivacyApi {
       piiRedactionLevel: input.piiRedactionLevel,
       tenantId: createTenantId(input.tenantId),
     });
-  }
-
-  evaluatePiiOnModel(input: PiiEvaluationOnModelInput): Promise<PiiEvaluationOnModel> {
-    return this.#piiModel.evaluate(input);
-  }
-
-  getPiiEvaluationAccess(input: { projectId: string }): Promise<PiiEvaluationAccess> {
-    return this.#piiModel.evaluationAccessOf(input);
   }
 
   dropSpanContent(input: { span: OtlpSpan; projectId: string }): Promise<SpanContentDropResult> {

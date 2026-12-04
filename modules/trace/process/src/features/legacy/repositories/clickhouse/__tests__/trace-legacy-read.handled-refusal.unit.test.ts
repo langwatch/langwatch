@@ -2,7 +2,7 @@
  * A handled refusal from the ClickHouse router (a private organization whose route is missing)
  * reaches the caller as itself, not wrapped in a bare Error that answers 500 internal_error.
  * Spec: modules/trace/specs/trace-read-service.feature */
-import { HandledError } from "@langwatch/handled-error";
+import { PrivateDataplaneUnavailableError } from "@langwatch/process-stores";
 import { describe, expect, it, vi } from "vitest";
 
 import { TraceCanonicalisationService } from "#features/derivation/services/trace-canonicalisation.service";
@@ -28,27 +28,13 @@ const { openProtections } =
 
 const PROJECT = "project_private_refused";
 
-/** Shaped as packages/process-stores' PrivateDataplaneUnavailableError, which it doesn't export. */
-class RouteRefusal extends HandledError {
-  constructor() {
-    super(
-      "private_dataplane_unavailable",
-      "This organization keeps its data on its own ClickHouse, which this deployment cannot reach",
-      {
-        httpStatus: 503,
-        fault: "platform",
-        retryable: false,
-        meta: {
-          organizationId: "org123",
-          kind: "clickhouse",
-          variable: "CLICKHOUSE_URL__acme__org123",
-        },
-      },
-    );
-  }
-}
-
-const routeRefusal = (): HandledError => new RouteRefusal();
+const routeRefusal = () =>
+  new PrivateDataplaneUnavailableError({
+    organizationId: "org123",
+    kind: "clickhouse",
+    variable: "CLICKHOUSE_URL__acme__org123",
+    problem: "missing",
+  });
 
 describe("a trace read for a private organization whose route is missing", () => {
   /** @scenario "A trace read for a private organization whose route is missing answers the handled refusal" */
