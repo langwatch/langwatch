@@ -816,6 +816,41 @@ Feature: Scenario run hooks: setup and teardown
       When the setup, call and teardown blocks are called
       Then each block's params hold the fixtures as the run resolved them, the $ref included
 
+    # A connected agent's params are JSON scalars on the wire, so its fixtures travel in run.fixtures.
+    @unit
+    Scenario: A connected agent's calls with a fixture parameter are accepted by the relay
+      Given a connected agent and a run with the parameters loyalty_tier "gold" and customers [{"name": "Anna"}]
+      When the child sends setup, a turn and teardown
+      Then the relay's call schema accepts each call
+
+    @unit
+    Scenario: A connected agent's hooks and turns receive the fixtures in run.fixtures
+      Given a connected agent and a run with the parameters loyalty_tier "gold" and customers [{"name": "Anna"}]
+      When the child sends setup, a turn and teardown
+      Then each call's run.fixtures holds customers [{"name": "Anna"}]
+      And each call's params hold loyalty_tier "gold" and no customers
+
+    @unit
+    Scenario: The Go runner sends a connected agent's fixtures in run.fixtures
+      Given a connected agent and a run with the parameters loyalty_tier "gold", customers [{"name": "Anna"}] and project {}
+      When the Go runner sends a turn
+      Then the call's params hold only loyalty_tier "gold"
+      And its run.fixtures holds customers and project
+
+    @unit
+    Scenario: The call run carries fixtures of entity objects and refuses any other value
+      Given a call envelope whose run.fixtures holds customers [{"name": "Anna"}] and project {}
+      When the envelope is read
+      Then the fixtures are kept as they were sent
+      And a run.fixtures value that is a scalar or a list of scalars is refused
+
+    @unit
+    Scenario: A connected agent's setup reads the fixtures from run.fixtures
+      Given an agent connected with the Python or TypeScript SDK
+      When a setup call arrives whose run carries customers with a $ref and project {}
+      Then setup reads them from run.fixtures unchanged, the $ref unresolved
+      And its scalar parameters arrive as before
+
     # The connector's own code resolves refs and fills defaults; LangWatch never calls its API.
     # Shown in docs/agent-testing/scenario-connector.mdx and exercised by the Python example's
     # tests in sdks/python/examples/scenario-test-data; no platform test binds it.

@@ -154,11 +154,23 @@ export interface RefusedFrameSchema extends Named<typeof refusedFrameSchemaDefin
 export const refusedFrameSchema: RefusedFrameSchema = refusedFrameSchemaDefinition;
 export type RefusedFrame = z.infer<typeof refusedFrameSchema>;
 
-/** The run a call belongs to, for the SDK's own logs and spans. */
+/** One test-data entity a fixture parameter names: a JSON object of fields. */
+const fixtureEntitySchema = z.record(z.string(), z.json());
+
+/** A run's fixture parameters by name: one entity, or a list of them. */
+const fixturesSchemaDefinition = z.record(
+  z.string().regex(SCENARIO_PARAMETER_NAME_PATTERN),
+  z.union([fixtureEntitySchema, z.array(fixtureEntitySchema)]),
+);
+export interface FixturesSchema extends Named<typeof fixturesSchemaDefinition> {}
+export const fixturesSchema: FixturesSchema = fixturesSchemaDefinition;
+
+/** The run a call belongs to, and the fixtures its scalar `params` cannot carry. */
 const callRunSchemaDefinition = z.object({
   scenarioRunId: z.string().optional(),
   scenarioName: z.string().optional(),
   batchRunId: z.string().optional(),
+  fixtures: fixturesSchema.optional(),
 });
 export interface CallRunSchema extends Named<typeof callRunSchemaDefinition> {}
 export const callRunSchema: CallRunSchema = callRunSchemaDefinition;

@@ -119,6 +119,20 @@ describe("the call envelope", () => {
       expect(callEnvelopeSchema.validate({ ...envelope, kind: "warmup" })).toBe(false);
     });
   });
+
+  describe("when the run carries fixtures", () => {
+    /** @scenario "The call run carries fixtures of entity objects and refuses any other value" */
+    it("accepts one entity or a list of them, and refuses a scalar or a list of scalars", () => {
+      const withFixtures = (fixtures: unknown) => ({ ...envelope, run: { fixtures } });
+      const customers = [{ name: "Anna", referredBy: { $ref: "customers[0].id" } }];
+
+      expect(callEnvelopeSchema.parse(withFixtures({ customers, project: {} })).run).toEqual({
+        fixtures: { customers, project: {} },
+      });
+      expect(callEnvelopeSchema.validate(withFixtures({ loyalty_tier: "gold" }))).toBe(false);
+      expect(callEnvelopeSchema.validate(withFixtures({ customers: ["Anna"] }))).toBe(false);
+    });
+  });
 });
 
 describe("the payload caps", () => {

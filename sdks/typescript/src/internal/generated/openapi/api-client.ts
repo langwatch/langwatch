@@ -1630,6 +1630,7 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        JsonValue: RecursiveJsonValue;
         Annotation: {
             id: string;
             projectId: string;
@@ -1652,7 +1653,6 @@ export interface components {
         } & {
             [key: string]: unknown;
         };
-        JsonValue: RecursiveJsonValue;
     };
     responses: never;
     parameters: never;
@@ -2963,6 +2963,13 @@ export interface operations {
                         scenarioRunId?: string;
                         scenarioName?: string;
                         batchRunId?: string;
+                        fixtures?: {
+                            [key: string]: {
+                                [key: string]: components["schemas"]["JsonValue"];
+                            } | {
+                                [key: string]: components["schemas"]["JsonValue"];
+                            }[];
+                        };
                     };
                     /**
                      * @description A turn, or a scenario run's setup or teardown hook. Defaults to a turn.

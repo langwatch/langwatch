@@ -50191,9 +50191,10 @@ type PollConnectedAgentInstance200JSONResponseBodyFrames0 struct {
 	Params      map[string]PollConnectedAgentInstance200JSONResponseBody_Frames_0_Params_AdditionalProperties `json:"params"`
 	Protocol    PollConnectedAgentInstance200JSONResponseBodyFrames0Protocol                                  `json:"protocol"`
 	Run         struct {
-		BatchRunId    *string `json:"batchRunId,omitempty"`
-		ScenarioName  *string `json:"scenarioName,omitempty"`
-		ScenarioRunId *string `json:"scenarioRunId,omitempty"`
+		BatchRunId    *string                                                                                              `json:"batchRunId,omitempty"`
+		Fixtures      *map[string]PollConnectedAgentInstance200JSONResponseBody_Frames_0_Run_Fixtures_AdditionalProperties `json:"fixtures,omitempty"`
+		ScenarioName  *string                                                                                              `json:"scenarioName,omitempty"`
+		ScenarioRunId *string                                                                                              `json:"scenarioRunId,omitempty"`
 	} `json:"run"`
 	Session     interface{}                                              `json:"session,omitempty"`
 	State       *map[string]interface{}                                  `json:"state,omitempty"`
@@ -50233,6 +50234,17 @@ type PollConnectedAgentInstance200JSONResponseBody_Frames_0_Params_AdditionalPro
 
 // PollConnectedAgentInstance200JSONResponseBodyFrames0Protocol defines parameters for PollConnectedAgentInstance.
 type PollConnectedAgentInstance200JSONResponseBodyFrames0Protocol float32
+
+// PollConnectedAgentInstance200JSONResponseBodyFrames0RunFixtures0 defines parameters for PollConnectedAgentInstance.
+type PollConnectedAgentInstance200JSONResponseBodyFrames0RunFixtures0 map[string]*JsonValue
+
+// PollConnectedAgentInstance200JSONResponseBodyFrames0RunFixtures1 defines parameters for PollConnectedAgentInstance.
+type PollConnectedAgentInstance200JSONResponseBodyFrames0RunFixtures1 = []map[string]*JsonValue
+
+// PollConnectedAgentInstance200JSONResponseBody_Frames_0_Run_Fixtures_AdditionalProperties defines parameters for PollConnectedAgentInstance.
+type PollConnectedAgentInstance200JSONResponseBody_Frames_0_Run_Fixtures_AdditionalProperties struct {
+	union json.RawMessage
+}
 
 // PollConnectedAgentInstance200JSONResponseBodyFrames0Type defines parameters for PollConnectedAgentInstance.
 type PollConnectedAgentInstance200JSONResponseBodyFrames0Type string
@@ -50720,9 +50732,10 @@ type CallConnectedAgentJSONBody struct {
 
 	// Run The simulation run this turn belongs to, if any.
 	Run *struct {
-		BatchRunId    *string `json:"batchRunId,omitempty"`
-		ScenarioName  *string `json:"scenarioName,omitempty"`
-		ScenarioRunId *string `json:"scenarioRunId,omitempty"`
+		BatchRunId    *string                                                                  `json:"batchRunId,omitempty"`
+		Fixtures      *map[string]CallConnectedAgentJSONBody_Run_Fixtures_AdditionalProperties `json:"fixtures,omitempty"`
+		ScenarioName  *string                                                                  `json:"scenarioName,omitempty"`
+		ScenarioRunId *string                                                                  `json:"scenarioRunId,omitempty"`
 	} `json:"run,omitempty"`
 
 	// Session The session the agent returned on its previous turn of this conversation, echoed back as is.
@@ -50767,6 +50780,17 @@ type CallConnectedAgentJSONBodyParams2 = bool
 
 // CallConnectedAgentJSONBody_Params_AdditionalProperties defines parameters for CallConnectedAgent.
 type CallConnectedAgentJSONBody_Params_AdditionalProperties struct {
+	union json.RawMessage
+}
+
+// CallConnectedAgentJSONBodyRunFixtures0 defines parameters for CallConnectedAgent.
+type CallConnectedAgentJSONBodyRunFixtures0 map[string]*JsonValue
+
+// CallConnectedAgentJSONBodyRunFixtures1 defines parameters for CallConnectedAgent.
+type CallConnectedAgentJSONBodyRunFixtures1 = []map[string]*JsonValue
+
+// CallConnectedAgentJSONBody_Run_Fixtures_AdditionalProperties defines parameters for CallConnectedAgent.
+type CallConnectedAgentJSONBody_Run_Fixtures_AdditionalProperties struct {
 	union json.RawMessage
 }
 
@@ -98638,6 +98662,68 @@ func (t *PollConnectedAgentInstance200JSONResponseBody_Frames_0_Params_Additiona
 	return err
 }
 
+// AsPollConnectedAgentInstance200JSONResponseBodyFrames0RunFixtures0 returns the union data inside the PollConnectedAgentInstance200JSONResponseBody_Frames_0_Run_Fixtures_AdditionalProperties as a PollConnectedAgentInstance200JSONResponseBodyFrames0RunFixtures0
+func (t PollConnectedAgentInstance200JSONResponseBody_Frames_0_Run_Fixtures_AdditionalProperties) AsPollConnectedAgentInstance200JSONResponseBodyFrames0RunFixtures0() (PollConnectedAgentInstance200JSONResponseBodyFrames0RunFixtures0, error) {
+	var body PollConnectedAgentInstance200JSONResponseBodyFrames0RunFixtures0
+	err := json.Unmarshal(t.union, &body)
+	return body, err
+}
+
+// FromPollConnectedAgentInstance200JSONResponseBodyFrames0RunFixtures0 overwrites any union data inside the PollConnectedAgentInstance200JSONResponseBody_Frames_0_Run_Fixtures_AdditionalProperties as the provided PollConnectedAgentInstance200JSONResponseBodyFrames0RunFixtures0
+func (t *PollConnectedAgentInstance200JSONResponseBody_Frames_0_Run_Fixtures_AdditionalProperties) FromPollConnectedAgentInstance200JSONResponseBodyFrames0RunFixtures0(v PollConnectedAgentInstance200JSONResponseBodyFrames0RunFixtures0) error {
+	b, err := json.Marshal(v)
+	t.union = b
+	return err
+}
+
+// MergePollConnectedAgentInstance200JSONResponseBodyFrames0RunFixtures0 performs a merge with any union data inside the PollConnectedAgentInstance200JSONResponseBody_Frames_0_Run_Fixtures_AdditionalProperties, using the provided PollConnectedAgentInstance200JSONResponseBodyFrames0RunFixtures0
+func (t *PollConnectedAgentInstance200JSONResponseBody_Frames_0_Run_Fixtures_AdditionalProperties) MergePollConnectedAgentInstance200JSONResponseBodyFrames0RunFixtures0(v PollConnectedAgentInstance200JSONResponseBodyFrames0RunFixtures0) error {
+	b, err := json.Marshal(v)
+	if err != nil {
+		return err
+	}
+
+	merged, err := runtime.JSONMerge(t.union, b)
+	t.union = merged
+	return err
+}
+
+// AsPollConnectedAgentInstance200JSONResponseBodyFrames0RunFixtures1 returns the union data inside the PollConnectedAgentInstance200JSONResponseBody_Frames_0_Run_Fixtures_AdditionalProperties as a PollConnectedAgentInstance200JSONResponseBodyFrames0RunFixtures1
+func (t PollConnectedAgentInstance200JSONResponseBody_Frames_0_Run_Fixtures_AdditionalProperties) AsPollConnectedAgentInstance200JSONResponseBodyFrames0RunFixtures1() (PollConnectedAgentInstance200JSONResponseBodyFrames0RunFixtures1, error) {
+	var body PollConnectedAgentInstance200JSONResponseBodyFrames0RunFixtures1
+	err := json.Unmarshal(t.union, &body)
+	return body, err
+}
+
+// FromPollConnectedAgentInstance200JSONResponseBodyFrames0RunFixtures1 overwrites any union data inside the PollConnectedAgentInstance200JSONResponseBody_Frames_0_Run_Fixtures_AdditionalProperties as the provided PollConnectedAgentInstance200JSONResponseBodyFrames0RunFixtures1
+func (t *PollConnectedAgentInstance200JSONResponseBody_Frames_0_Run_Fixtures_AdditionalProperties) FromPollConnectedAgentInstance200JSONResponseBodyFrames0RunFixtures1(v PollConnectedAgentInstance200JSONResponseBodyFrames0RunFixtures1) error {
+	b, err := json.Marshal(v)
+	t.union = b
+	return err
+}
+
+// MergePollConnectedAgentInstance200JSONResponseBodyFrames0RunFixtures1 performs a merge with any union data inside the PollConnectedAgentInstance200JSONResponseBody_Frames_0_Run_Fixtures_AdditionalProperties, using the provided PollConnectedAgentInstance200JSONResponseBodyFrames0RunFixtures1
+func (t *PollConnectedAgentInstance200JSONResponseBody_Frames_0_Run_Fixtures_AdditionalProperties) MergePollConnectedAgentInstance200JSONResponseBodyFrames0RunFixtures1(v PollConnectedAgentInstance200JSONResponseBodyFrames0RunFixtures1) error {
+	b, err := json.Marshal(v)
+	if err != nil {
+		return err
+	}
+
+	merged, err := runtime.JSONMerge(t.union, b)
+	t.union = merged
+	return err
+}
+
+func (t PollConnectedAgentInstance200JSONResponseBody_Frames_0_Run_Fixtures_AdditionalProperties) MarshalJSON() ([]byte, error) {
+	b, err := t.union.MarshalJSON()
+	return b, err
+}
+
+func (t *PollConnectedAgentInstance200JSONResponseBody_Frames_0_Run_Fixtures_AdditionalProperties) UnmarshalJSON(b []byte) error {
+	err := t.union.UnmarshalJSON(b)
+	return err
+}
+
 // AsPollConnectedAgentInstance200JSONResponseBodyFrames0 returns the union data inside the PollConnectedAgentInstance200JSONResponseBody_Frames_Item as a PollConnectedAgentInstance200JSONResponseBodyFrames0
 func (t PollConnectedAgentInstance200JSONResponseBody_Frames_Item) AsPollConnectedAgentInstance200JSONResponseBodyFrames0() (PollConnectedAgentInstance200JSONResponseBodyFrames0, error) {
 	var body PollConnectedAgentInstance200JSONResponseBodyFrames0
@@ -100110,6 +100196,68 @@ func (t CallConnectedAgentJSONBody_Params_AdditionalProperties) MarshalJSON() ([
 }
 
 func (t *CallConnectedAgentJSONBody_Params_AdditionalProperties) UnmarshalJSON(b []byte) error {
+	err := t.union.UnmarshalJSON(b)
+	return err
+}
+
+// AsCallConnectedAgentJSONBodyRunFixtures0 returns the union data inside the CallConnectedAgentJSONBody_Run_Fixtures_AdditionalProperties as a CallConnectedAgentJSONBodyRunFixtures0
+func (t CallConnectedAgentJSONBody_Run_Fixtures_AdditionalProperties) AsCallConnectedAgentJSONBodyRunFixtures0() (CallConnectedAgentJSONBodyRunFixtures0, error) {
+	var body CallConnectedAgentJSONBodyRunFixtures0
+	err := json.Unmarshal(t.union, &body)
+	return body, err
+}
+
+// FromCallConnectedAgentJSONBodyRunFixtures0 overwrites any union data inside the CallConnectedAgentJSONBody_Run_Fixtures_AdditionalProperties as the provided CallConnectedAgentJSONBodyRunFixtures0
+func (t *CallConnectedAgentJSONBody_Run_Fixtures_AdditionalProperties) FromCallConnectedAgentJSONBodyRunFixtures0(v CallConnectedAgentJSONBodyRunFixtures0) error {
+	b, err := json.Marshal(v)
+	t.union = b
+	return err
+}
+
+// MergeCallConnectedAgentJSONBodyRunFixtures0 performs a merge with any union data inside the CallConnectedAgentJSONBody_Run_Fixtures_AdditionalProperties, using the provided CallConnectedAgentJSONBodyRunFixtures0
+func (t *CallConnectedAgentJSONBody_Run_Fixtures_AdditionalProperties) MergeCallConnectedAgentJSONBodyRunFixtures0(v CallConnectedAgentJSONBodyRunFixtures0) error {
+	b, err := json.Marshal(v)
+	if err != nil {
+		return err
+	}
+
+	merged, err := runtime.JSONMerge(t.union, b)
+	t.union = merged
+	return err
+}
+
+// AsCallConnectedAgentJSONBodyRunFixtures1 returns the union data inside the CallConnectedAgentJSONBody_Run_Fixtures_AdditionalProperties as a CallConnectedAgentJSONBodyRunFixtures1
+func (t CallConnectedAgentJSONBody_Run_Fixtures_AdditionalProperties) AsCallConnectedAgentJSONBodyRunFixtures1() (CallConnectedAgentJSONBodyRunFixtures1, error) {
+	var body CallConnectedAgentJSONBodyRunFixtures1
+	err := json.Unmarshal(t.union, &body)
+	return body, err
+}
+
+// FromCallConnectedAgentJSONBodyRunFixtures1 overwrites any union data inside the CallConnectedAgentJSONBody_Run_Fixtures_AdditionalProperties as the provided CallConnectedAgentJSONBodyRunFixtures1
+func (t *CallConnectedAgentJSONBody_Run_Fixtures_AdditionalProperties) FromCallConnectedAgentJSONBodyRunFixtures1(v CallConnectedAgentJSONBodyRunFixtures1) error {
+	b, err := json.Marshal(v)
+	t.union = b
+	return err
+}
+
+// MergeCallConnectedAgentJSONBodyRunFixtures1 performs a merge with any union data inside the CallConnectedAgentJSONBody_Run_Fixtures_AdditionalProperties, using the provided CallConnectedAgentJSONBodyRunFixtures1
+func (t *CallConnectedAgentJSONBody_Run_Fixtures_AdditionalProperties) MergeCallConnectedAgentJSONBodyRunFixtures1(v CallConnectedAgentJSONBodyRunFixtures1) error {
+	b, err := json.Marshal(v)
+	if err != nil {
+		return err
+	}
+
+	merged, err := runtime.JSONMerge(t.union, b)
+	t.union = merged
+	return err
+}
+
+func (t CallConnectedAgentJSONBody_Run_Fixtures_AdditionalProperties) MarshalJSON() ([]byte, error) {
+	b, err := t.union.MarshalJSON()
+	return b, err
+}
+
+func (t *CallConnectedAgentJSONBody_Run_Fixtures_AdditionalProperties) UnmarshalJSON(b []byte) error {
 	err := t.union.UnmarshalJSON(b)
 	return err
 }

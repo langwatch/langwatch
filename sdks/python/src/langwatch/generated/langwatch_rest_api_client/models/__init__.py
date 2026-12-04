@@ -31,6 +31,13 @@ from .call_connected_agent_body_messages_item import CallConnectedAgentBodyMessa
 from .call_connected_agent_body_new_messages_item import CallConnectedAgentBodyNewMessagesItem
 from .call_connected_agent_body_params import CallConnectedAgentBodyParams
 from .call_connected_agent_body_run import CallConnectedAgentBodyRun
+from .call_connected_agent_body_run_fixtures import CallConnectedAgentBodyRunFixtures
+from .call_connected_agent_body_run_fixtures_additional_property_type_0 import (
+    CallConnectedAgentBodyRunFixturesAdditionalPropertyType0,
+)
+from .call_connected_agent_body_run_fixtures_additional_property_type_1_item import (
+    CallConnectedAgentBodyRunFixturesAdditionalPropertyType1Item,
+)
 from .call_connected_agent_body_state_type_0 import CallConnectedAgentBodyStateType0
 from .call_connected_agent_response_200 import CallConnectedAgentResponse200
 from .call_connected_agent_response_200_instance import CallConnectedAgentResponse200Instance
@@ -5411,6 +5418,15 @@ from .poll_connected_agent_instance_response_200_frames_item_type_0_params impor
 )
 from .poll_connected_agent_instance_response_200_frames_item_type_0_run import (
     PollConnectedAgentInstanceResponse200FramesItemType0Run,
+)
+from .poll_connected_agent_instance_response_200_frames_item_type_0_run_fixtures import (
+    PollConnectedAgentInstanceResponse200FramesItemType0RunFixtures,
+)
+from .poll_connected_agent_instance_response_200_frames_item_type_0_run_fixtures_additional_property_type_0 import (
+    PollConnectedAgentInstanceResponse200FramesItemType0RunFixturesAdditionalPropertyType0,
+)
+from .poll_connected_agent_instance_response_200_frames_item_type_0_run_fixtures_additional_property_type_1_item import (
+    PollConnectedAgentInstanceResponse200FramesItemType0RunFixturesAdditionalPropertyType1Item,
 )
 from .poll_connected_agent_instance_response_200_frames_item_type_0_state_type_0 import (
     PollConnectedAgentInstanceResponse200FramesItemType0StateType0,
@@ -11586,6 +11602,9 @@ __all__ = (
     "CallConnectedAgentBodyNewMessagesItem",
     "CallConnectedAgentBodyParams",
     "CallConnectedAgentBodyRun",
+    "CallConnectedAgentBodyRunFixtures",
+    "CallConnectedAgentBodyRunFixturesAdditionalPropertyType0",
+    "CallConnectedAgentBodyRunFixturesAdditionalPropertyType1Item",
     "CallConnectedAgentBodyStateType0",
     "CallConnectedAgentResponse200",
     "CallConnectedAgentResponse200Instance",
@@ -14513,6 +14532,9 @@ __all__ = (
     "PollConnectedAgentInstanceResponse200FramesItemType0NewMessagesItem",
     "PollConnectedAgentInstanceResponse200FramesItemType0Params",
     "PollConnectedAgentInstanceResponse200FramesItemType0Run",
+    "PollConnectedAgentInstanceResponse200FramesItemType0RunFixtures",
+    "PollConnectedAgentInstanceResponse200FramesItemType0RunFixturesAdditionalPropertyType0",
+    "PollConnectedAgentInstanceResponse200FramesItemType0RunFixturesAdditionalPropertyType1Item",
     "PollConnectedAgentInstanceResponse200FramesItemType0StateType0",
     "PollConnectedAgentInstanceResponse200FramesItemType1",
     "PollLangyControlSessionResponse200",
