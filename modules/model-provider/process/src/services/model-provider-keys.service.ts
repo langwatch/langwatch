@@ -23,6 +23,15 @@ export abstract class ModelProviderCredentialPolicy {
   }): Record<string, unknown>;
   abstract toMaskedKeys(value: Record<string, unknown> | null): Record<string, unknown> | null;
   abstract hasUsableReplacement(value: Record<string, unknown> | null): boolean;
+  /**
+   * Whether the provider's registry key schema is met by what `readValue` finds for each of
+   * its credential fields: the stored value, or whatever stands in for one. A `MANAGED` marker
+   * is no credential: only the managed-provider answer makes a provider managed.
+   */
+  abstract hasUsableCredentials(input: {
+    provider: string;
+    readValue: (key: string) => string | null;
+  }): boolean;
   abstract assertCredentialsCanBeSaved(input: {
     provider: string;
     incoming: Record<string, unknown> | null;
@@ -64,14 +73,25 @@ function endpointMoved({ incoming, stored }: CredentialWrite): boolean {
 
 const managedKeysSchema = z.object({ MANAGED: z.string() });
 const normalizedKeysSchema = z.record(z.string(), z.unknown());
+/** A Bedrock row missing its key pair, which signs as the deployment's own AWS identity. */
+const ambientBedrockKeysSchema = z.object({
+  AWS_ACCESS_KEY_ID: z.string().nullable().optional(),
+  AWS_SECRET_ACCESS_KEY: z.string().nullable().optional(),
+  AWS_REGION_NAME: z.string().nullable().optional(),
+});
+
+type ModelProviderKeysOptions = {
+  /** Accept a Bedrock row with no key pair: only an install serving one organization sets it. */
+  allowAmbientBedrockCredentials?: boolean;
+};
 
 export class ModelProviderKeysService extends ModelProviderCredentialPolicy {
-  private constructor() {
+  private constructor(private readonly options: ModelProviderKeysOptions) {
     super();
   }
 
-  static create(): ModelProviderKeysService {
-    return new ModelProviderKeysService();
+  static create(options: ModelProviderKeysOptions = {}): ModelProviderKeysService {
+    return new ModelProviderKeysService(options);
   }
 
   normalizeKeys(
@@ -82,6 +102,9 @@ export class ModelProviderKeysService extends ModelProviderCredentialPolicy {
       return null;
     }
 
+    if (provider === "bedrock" && this.options.allowAmbientBedrockCredentials) {
+      return ambientBedrockNormalizer.parse(value);
+    }
     return getKeysNormalizer(provider).parse(value);
   }
 
@@ -131,6 +154,22 @@ export class ModelProviderKeysService extends ModelProviderCredentialPolicy {
     return Object.values(value ?? {}).some(
       (field) => typeof field === "string" && field.length > 0 && field !== MASKED_KEY_PLACEHOLDER,
     );
+  }
+
+  hasUsableCredentials(input: {
+    provider: string;
+    readValue: (key: string) => string | null;
+  }): boolean {
+    if (input.provider === "bedrock" && this.options.allowAmbientBedrockCredentials) {
+      return true;
+    }
+    const definition = providerDefinition(input.provider);
+    const found = registryCredentialKeys(definition).flatMap((key) => {
+      const value = input.readValue(key);
+      return value === null ? [] : [[key, value] as const];
+    });
+
+    return definition.keysSchema.validate(Object.fromEntries(found));
   }
 
   assertCredentialsCanBeSaved(input: {
@@ -225,6 +264,10 @@ const keysNormalizers = new Map(
   ]),
 );
 
+const ambientBedrockNormalizer = z
+  .union([providerDefinition("bedrock").keysSchema, managedKeysSchema, ambientBedrockKeysSchema])
+  .pipe(normalizedKeysSchema);
+
 function getKeysNormalizer(provider: string) {
   const normalizer = keysNormalizers.get(provider);
   if (!normalizer) {
@@ -244,8 +287,10 @@ function providerDefinition(provider: string): ModelProviderDefinition {
   return definition;
 }
 
-function credentialKeys(definition: ModelProviderDefinition): Set<string> {
-  const schema = z.toJSONSchema(definition.keysSchema);
+function registryCredentialKeys(definition: ModelProviderDefinition): string[] {
+  return Object.keys(z.toJSONSchema(definition.keysSchema).properties ?? {});
+}
 
-  return new Set([...Object.keys(schema.properties ?? {}), "MANAGED"]);
+function credentialKeys(definition: ModelProviderDefinition): Set<string> {
+  return new Set([...registryCredentialKeys(definition), "MANAGED"]);
 }

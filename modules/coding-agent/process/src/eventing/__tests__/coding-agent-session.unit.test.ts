@@ -951,6 +951,108 @@ describe("CodingAgentSessionFoldProjection", () => {
       expect(state.titleSource).toBe("name");
     });
 
+    /** @scenario "A placeholder name an older hook posted is taken back" */
+    it("drops the placeholder and takes the record's first-prompt title", () => {
+      const projection = makeProjection();
+      let state = projection.init();
+
+      state = projection.handleCodingAgentSessionLogFactsContributed(
+        logFactsEvent({
+          facts: {
+            "event.name": "langwatch.session_context",
+            "coding_agent.name": "claude_code",
+            "langwatch.session.name": "langwatch-81",
+          },
+        }),
+        state,
+      );
+      expect(state.title).toBe("langwatch-81");
+
+      state = projection.handleCodingAgentSessionLogFactsContributed(
+        logFactsEvent({
+          facts: {
+            "event.name": "langwatch.session_context",
+            "coding_agent.name": "claude_code",
+            "langwatch.session.placeholder_name": "langwatch-81",
+            "langwatch.session.title": "Fix the flaky login test",
+          },
+          timeMs: 2_000,
+        }),
+        state,
+      );
+      expect(state.title).toBe("Fix the flaky login test");
+      expect(state.titleSource).toBe("prompt");
+
+      state = projection.handleCodingAgentSessionLogFactsContributed(
+        logFactsEvent({
+          facts: {
+            "event.name": "claude_code.api_response_body",
+            "langwatch.session.title": "Flaky login test fix",
+          },
+          timeMs: 3_000,
+        }),
+        state,
+      );
+      expect(state.title).toBe("Flaky login test fix");
+    });
+
+    /** @scenario "A placeholder name an older hook posted is taken back" */
+    it("keeps a real name the placeholder does not match", () => {
+      const projection = makeProjection();
+      let state = projection.init();
+
+      state = projection.handleCodingAgentSessionLogFactsContributed(
+        logFactsEvent({
+          facts: {
+            "event.name": "langwatch.session_context",
+            "coding_agent.name": "claude_code",
+            "langwatch.session.name": "pr-reviewer",
+          },
+        }),
+        state,
+      );
+      state = projection.handleCodingAgentSessionLogFactsContributed(
+        logFactsEvent({
+          facts: {
+            "event.name": "langwatch.session_context",
+            "coding_agent.name": "claude_code",
+            "langwatch.session.placeholder_name": "langwatch-81",
+            "langwatch.session.title": "Fix the flaky login test",
+          },
+          timeMs: 2_000,
+        }),
+        state,
+      );
+
+      expect(state.title).toBe("pr-reviewer");
+      expect(state.titleSource).toBe("name");
+    });
+
+    /** @scenario "A claude run a tool started for its own job stays off the list" */
+    it("marks the session auxiliary and links it to its parent from the context record", () => {
+      const projection = makeProjection();
+      let state = projection.init();
+
+      state = projection.handleCodingAgentSessionLogFactsContributed(
+        logFactsEvent({
+          facts: {
+            "event.name": "langwatch.session_context",
+            "coding_agent.name": "claude_code",
+            "langwatch.session.auxiliary": "true",
+            parent_session_id: "7e4be06f-063c-4e16-bf28-112cc2734b3e",
+          },
+        }),
+        state,
+      );
+      state = projection.handleCodingAgentSessionLogFactsContributed(
+        logFactsEvent({ facts: promptFacts("Summarise this session"), timeMs: 2_000 }),
+        state,
+      );
+
+      expect(state.auxiliary).toBe(true);
+      expect(state.parentSessionId).toBe("7e4be06f-063c-4e16-bf28-112cc2734b3e");
+    });
+
     /** @scenario "Any record that carries a name names the session" */
     it("takes the name from a prompt record with no context record", () => {
       const projection = makeProjection();

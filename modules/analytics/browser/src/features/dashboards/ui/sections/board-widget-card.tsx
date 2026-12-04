@@ -1,15 +1,16 @@
 /**
  * One stored widget on a board, in the card chrome: Ask Langy, the drag handle and menu, its
  * declared Langy actions and its queries' sources (AC200), over the board's period and grain.
- * Ask Langy also opens the widget large beside Langy (AC121b).
+ * Ask Langy also opens the widget in a dialog Langy stays usable above (AC121b).
  */
 
 import type { ChartAskSubject } from "@langwatch/analytics-contract/chart-frame-protocol";
-import { useState } from "react";
+import { useContext, useState } from "react";
 
 import { useReadableProjects } from "../../../../behavior/use-readable-projects.ts";
 import { useAnalyticsHost } from "../../../../model/analytics-host.ts";
 import type { WidgetFace } from "../../../../model/dashboard-widget/widget-completeness.ts";
+import { WidgetReadsEveryProjectContext } from "../../../dashboard-widget/behavior/use-dashboard-widget-executor.ts";
 import { DashboardWidgetFrameOverWindow } from "../../../dashboard-widget/ui/sections/dashboard-widget-frame.tsx";
 import { useWidgetClipboard } from "../../behavior/use-widget-clipboard.ts";
 import { useWidgetCsvExport } from "../../behavior/use-widget-csv-export.ts";
@@ -38,7 +39,7 @@ import { WidgetActionRow } from "../blocks/widget-action-row.tsx";
 import { WidgetCardShell, widgetBodyHeightPx } from "../blocks/widget-card-shell.tsx";
 import { WidgetMenu } from "../blocks/widget-menu.tsx";
 import { WidgetDragHandle } from "../elements/widget-drag-handle.tsx";
-import { WIDGET_VIEW_CHART_HEIGHT_PX, WidgetLangyView } from "./widget-langy-view.tsx";
+import { WidgetLangyView } from "./widget-langy-view.tsx";
 
 /** What a card asks of Langy; every one of them is absent when Langy is not available. */
 export interface WidgetCardLangy {
@@ -67,6 +68,12 @@ export function chartAsks({
     onAskLangyAbout: (subject) =>
       langy.askAbout(subject, widgetClickFor({ actions: declared, subject })),
   };
+}
+
+/** The Langy actions a widget's catalogue entry declares; none for a hand-written widget. */
+function declaredActions(widget: BoardWidget): readonly WidgetAction[] {
+  const source = widget.definition.source;
+  return catalogueWidgetActions(source?.kind === "catalogue" ? source.catalogueId : undefined);
 }
 
 /** Who may lift a widget's limit on an editable board, and the edits the face offers them. */
@@ -130,18 +137,17 @@ export function BoardWidgetCard({
 }) {
   const host = useAnalyticsHost();
   const readable = useReadableProjects({ projectId: host.project()?.id ?? "" });
+  const readsEveryProject = useContext(WidgetReadsEveryProjectContext);
   const clipboard = useWidgetClipboard({ dashboardId });
   const csvExport = useWidgetCsvExport({ board: boardName, widget: widget.name });
   const viewRef = useWidgetViewed({ widgetSource: widget.definition.source?.kind ?? "unknown" });
   const [face, setFace] = useState<WidgetFace["kind"]>("chart");
   const [limits, setLimits] = useState("");
+  const [spanFloor, setSpanFloor] = useState("");
   // A widget the reader may not see offers nothing that reads its data: no Langy, alert or report.
   const langyOnData = face === "no_access" ? undefined : langy;
   const canEditCode = face !== "no_access" || host.hasPermission(WIDGET_EDIT_PERMISSION);
-  const source = widget.definition.source;
-  const declared = langyOnData
-    ? catalogueWidgetActions(source?.kind === "catalogue" ? source.catalogueId : undefined)
-    : [];
+  const declared = langyOnData ? declaredActions(widget) : [];
   // The widget's code says whether its problem is on the card; a face over the chart hides it.
   const [problem, setProblem] = useState(false);
   const actions = shownWidgetButtons({ actions: declared, problem: problem && face === "chart" });
@@ -152,9 +158,10 @@ export function BoardWidgetCard({
     sourcesLine: widgetCardSourcesLine(widget.definition.queries),
     projectsLine: widgetProjectsLine({
       queries: widget.definition.queries,
-      boardProjectName: host.project()?.name ?? "",
+      boardProjectId: readsEveryProject ? null : (host.project()?.id ?? null),
       readable,
     }),
+    spanFloor,
     limits,
   });
   const actionRow = langyOnData && actions.length > 0 && (
@@ -183,6 +190,7 @@ export function BoardWidgetCard({
         ? {
             onFaceChange: setFace,
             onLimitsChange: setLimits,
+            onSpanFloorNoticeChange: setSpanFloor,
             onExportChange: csvExport.onExportChange,
             onEmptyChange,
             onLimitFailureChange,
@@ -255,11 +263,13 @@ export function BoardWidgetCard({
         footer={footer}
         actions={actionRow}
         onClose={() => setViewOpen(false)}
-        chart={
+        colSpan={widget.placement.colSpan}
+        rowSpan={widget.placement.rowSpan}
+        chart={({ heightPx }) =>
           picksNoSources(widget.definition.queries) ? (
             <NoSourcesPicked />
           ) : (
-            frame({ maxHeight: WIDGET_VIEW_CHART_HEIGHT_PX, onCard: false })
+            frame({ maxHeight: heightPx, onCard: false })
           )
         }
       />

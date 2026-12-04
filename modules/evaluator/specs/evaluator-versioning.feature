@@ -162,8 +162,22 @@ Feature: Evaluator versions and deploy labels
     Given a gateway guardrail monitor on an evaluator, pinned to the label "production"
     And the evaluator's production settings differ from the monitor's own settings
     When the gateway lists the enabled guardrail monitors
-    Then the monitor carries the production settings
-    And a guardrail monitor with no label carries its own settings
+    Then the monitor carries the production engine, settings and version number
+    And a guardrail monitor with no label carries the latest version's engine, settings and number
+    And a guardrail monitor whose evaluator is gone carries its own settings
+
+  @unit
+  Scenario: Listing guardrail monitors reads each evaluator once
+    Given several gateway guardrail monitors on the same evaluator
+    When the gateway lists the enabled guardrail monitors
+    Then the evaluator is read once for all of them
+
+  @unit
+  Scenario: An archived evaluator runs no version
+    Given an archived code evaluator whose "production" label points at version 1
+    When its code is run at version 1, or it is resolved for a run at a label
+    Then no code runs and the call is refused as not found
+    And a monitor that still reads it keeps the stored row with no version
 
   # --- Backfill ---
 

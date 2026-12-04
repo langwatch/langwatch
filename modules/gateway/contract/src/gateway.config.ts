@@ -1,5 +1,7 @@
 import {
+  allowedProxyHosts,
   allowLoopbackVoiceProviders,
+  blockLocalHttpCalls,
   Config,
   foldCacheTtlSeconds,
   gatewayAddressOf,
@@ -40,6 +42,9 @@ export const gatewayConfig = Config.define((c) => ({
   /** Dev only: an ElevenLabs row may name a loopback stand-in. */
   allowLoopbackVoiceProviders,
   foldCacheTtlSeconds,
+  /** The outbound address fence an A2A target URL is checked against at save time. */
+  blockLocalHttpCalls,
+  allowedProxyHosts,
 }));
 
 export type GatewayServerConfig = ConfigOf<typeof gatewayConfig>;

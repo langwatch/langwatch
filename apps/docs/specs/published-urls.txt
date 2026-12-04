@@ -11,6 +11,7 @@
 /agent-testing/linking-your-traces
 /agent-testing/other-ways-to-connect
 /agent-testing/overview
+/agent-testing/owasp-red-team
 /agent-testing/red-team-open-source
 /agent-testing/red-team-templates
 /agent-testing/red-teaming
@@ -420,8 +421,10 @@
 /api-reference/members/update-member
 /api-reference/model-providers
 /api-reference/model-providers/list-model-providers
+/api-reference/model-providers/list-organization
 /api-reference/model-providers/overview
 /api-reference/model-providers/update-model-providers
+/api-reference/model-providers/update-organization
 /api-reference/monitors
 /api-reference/monitors/action-toggle
 /api-reference/monitors/create-monitors
@@ -651,6 +654,7 @@
 /coding-agents/github-copilot-cli
 /coding-agents/grok-cli
 /coding-agents/headless-and-ci
+/coding-agents/measure-pull-requests
 /coding-agents/openai-codex
 /coding-agents/opencode
 /coding-agents/overview
@@ -723,6 +727,11 @@
 /features/instant-evals/questions
 /features/instant-evals/results
 /features/instant-evals/targets
+/features/langwatchql/common-questions
+/features/langwatchql/extraction-functions
+/features/langwatchql/first-query
+/features/langwatchql/limits-and-cost
+/features/langwatchql/overview
 /features/querying-your-data
 /features/topic-clustering
 /features/webhooks
@@ -732,6 +741,7 @@
 /guardrails/setting-up-guardrails
 /hybrid-setup
 /hybrid-setup/overview
+/hybrid-setup/dashboards
 /improve-your-agent
 /improve-your-agent/algorithms
 /improve-your-agent/fix-tool-calls

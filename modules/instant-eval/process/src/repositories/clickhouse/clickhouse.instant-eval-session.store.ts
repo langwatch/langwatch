@@ -8,6 +8,8 @@ type InstantEvalClickHouseClient = {
     query_params?: Record<string, unknown>;
     format: "JSONEachRow";
     clickhouse_settings?: Record<string, string | number | boolean | undefined>;
+    /** One organisation's projects a `TenantId IN (...)` read binds, exactly. */
+    tenantIds?: readonly string[];
   }): Promise<{ json(): Promise<T[]> }>;
   insert(input: {
     table: string;
@@ -32,6 +34,7 @@ export type InstantEvalClickHouseMember = {
     sql: string;
     params?: Record<string, unknown>;
     settings?: Record<string, string | number>;
+    tenantIds?: readonly string[];
   }): Promise<{ rows: T[] }>;
   insert(input: {
     tenantId: string;
@@ -53,12 +56,14 @@ export class ClickHouseInstantEvalSession implements InstantEvalClickHouseClient
     query_params?: Record<string, unknown>;
     format: "JSONEachRow";
     clickhouse_settings?: Record<string, string | number | boolean | undefined>;
+    tenantIds?: readonly string[];
   }): Promise<{ json(): Promise<T[]> }> {
     const { rows } = await this.clickhouse.query<T>({
       tenantId: this.tenantId,
       sql: input.query,
       ...(input.query_params ? { params: input.query_params } : {}),
       ...(input.clickhouse_settings ? { settings: settingsOf(input.clickhouse_settings) } : {}),
+      ...(input.tenantIds ? { tenantIds: input.tenantIds } : {}),
     });
     return { json: () => Promise.resolve(rows) };
   }

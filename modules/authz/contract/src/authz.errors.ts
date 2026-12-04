@@ -682,3 +682,21 @@ export class AuthzEpochBumpFailedError extends HandledError {
     this.name = "AuthzEpochBumpFailedError";
   }
 }
+
+/** A credential create in an organisation where nobody is in standing (ADR-210). */
+export class OrganizationSuspendedError extends HandledError {
+  declare readonly code: "organization_suspended";
+
+  constructor() {
+    super(
+      "organization_suspended",
+      "This organisation is suspended and cannot create credentials",
+      {
+        httpStatus: 403,
+        fault: "customer",
+        ...remediation("organization_suspended"),
+      },
+    );
+    this.name = "OrganizationSuspendedError";
+  }
+}

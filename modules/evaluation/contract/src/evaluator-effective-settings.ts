@@ -6,6 +6,21 @@ import type { EvaluatorSettingsSource } from "./evaluation.responses.ts";
 
 const CONFIG_METADATA_KEYS = new Set(["evaluatorType", "settings"]);
 
+/** The engine a run calls: the config's `evaluatorType` when it names one, else `checkType`. */
+export function resolveEvaluatorEngine({
+  config,
+  checkType,
+}: {
+  config: unknown;
+  checkType: string;
+}): string {
+  const named =
+    config !== null && typeof config === "object" && !Array.isArray(config)
+      ? (config as Record<string, unknown>).evaluatorType
+      : undefined;
+  return typeof named === "string" && named.length > 0 ? named : checkType;
+}
+
 /** Nested settings win; a saved evaluator's top-level keys are recovered unless switched off. */
 export function resolveEvaluatorEffectiveSettings({
   config,
