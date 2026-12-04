@@ -55,7 +55,7 @@ class Code:
     def __call__(self, input: dict):
         # input["message"]: the user's message this turn
         # input["history"]: the whole conversation, this message included, each {"role": ..., "content": ...}
-        # input["state"]: the run's state; input["params"]: the run's parameters
+        # input["state"]: the run's state; input["rows"]: the fixtures dataset's rows
         # input["threadId"]: the scenario's conversation id, the same for every block of the run
         # input["idempotencyKey"]: send it so a retried turn is not applied twice
         # A secret this agent names reads as secrets.NAME
@@ -68,8 +68,8 @@ class Code:
 class Code:
     def __call__(self, input: dict):
         # Make the test data this run needs, for example an account in your API.
-        # input["params"]: the run's parameters, for example the fixtures to create
-        # Return {"state": ...}: the state the call and teardown blocks get, and optional run-scoped secrets.
+        # input["rows"]: the fixtures dataset's rows; input["params"]: the run's parameters
+        # Return the state the call and teardown blocks get, and optional run-scoped secrets.
         return {"state": {"accountId": "acc_1"}}
 ```
 
@@ -174,7 +174,7 @@ Setup and teardown each have 60 seconds, and you cannot change that.
 | Situation | What happens |
 |---|---|
 | A fixture's `$ref` does not point at an earlier entity | The run is refused with `scenario_parameter_fixture_invalid` before anything is scheduled. |
-| Setup raises an error or runs longer than 60 seconds | No call block runs. The run shows as **Not scored**. Teardown still runs, with the state `{}`, so setup must undo its own partial work before it raises. |
+| Setup raises an error or runs longer than 60 seconds | No call block runs. The run shows as **Not scored**. Teardown still runs, with `{}` when setup raised or timed out, or with the state setup returned when that state failed a check. So setup must undo its own partial work before it raises. |
 | A call block raises an error | The turn fails with the error, with secrets replaced by `[redacted]`. |
 | Teardown fails | The run's verdict does not change, and teardown shows as failed. |
 | The connector names a missing secret or more than 50 secrets, or its Fixtures dataset is gone or over 64 KiB | Setup fails and no block runs. |

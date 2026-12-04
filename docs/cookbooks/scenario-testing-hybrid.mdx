@@ -11,6 +11,21 @@ Product owns the scenarios: the situation, the criteria, the fixtures and the te
 
 The running example is the same: Anna, a gold customer with a delivered order of 49.90, asks a refund-support agent for her money back.
 
+## Before you start
+
+<Note>
+  `run.fixtures` needs the `langwatch` SDK release after 2.5.0 (TypeScript) and after 2.0.1 (Python). On an older SDK, setup receives no fixtures.
+</Note>
+
+`SUPPORT_API_URL` is the base address of your own app's API, the one your agent already uses, and `SUPPORT_API_KEY` is a key for it. The fixtures module below calls four of its endpoints: `POST /customers`, which must accept an `externalRef` field, and `POST /orders`, each answering with the new record's `id`, and `DELETE /customers/{id}` and `DELETE /orders/{id}`. If yours differ, change the paths and field names in `FACTORIES`.
+
+Install the packages on a first run:
+
+```bash
+npm install "langwatch@>2.5.0"            # TypeScript, run the agent with npx tsx agent.ts
+pip install "langwatch>2.0.1" httpx       # Python, run the agent with python agent.py
+```
+
 ## 1. Write the fixtures module
 
 Setup receives the scenario's fixtures as `run.fixtures`: one entry per entity type, each one object or a list of objects. This module creates them through your support app's API in dependency order, resolves each `{"$ref"}` to the real id, and deletes in reverse. It reads `SUPPORT_API_URL` and `SUPPORT_API_KEY` from your process's environment, never from the state.
@@ -94,7 +109,7 @@ export async function deleteFixtures(state: Record<string, unknown>) {
   const deleted: Record<string, number> = {};
   for (const entity of Object.keys(FACTORIES).reverse()) {
     for (const item of [...asList(state[entity] as Fixtures[string] | undefined)].reverse()) {
-      if (typeof item.id !== "string") continue;
+      if (item.id == null) continue;
       await request("DELETE", `${FACTORIES[entity]!.path}/${item.id}`);
       deleted[entity] = (deleted[entity] ?? 0) + 1;
     }
@@ -193,15 +208,113 @@ async def delete_fixtures(state: dict) -> dict:
 
 ## 2. Connect the agent and declare the hooks
 
-Declare the agent and its hooks as in [how to declare the hooks](/agent-testing/setup-and-teardown-hooks#how-do-i-declare-the-hooks): setup calls `createFixtures` with `run.fixtures`, and teardown calls `deleteFixtures` with the state.
+This is the whole agent file. `runSupportAgent` (`run_support_agent`) stands in for your agent: it answers from the order in the state, so the file runs as it stands. Replace it with the call into your real agent, passing it the ids from the state.
 
-Start the process with `LANGWATCH_API_KEY`, `SUPPORT_API_URL` and `SUPPORT_API_KEY` set. The agent appears on the **Agents** page as `support-agent`, marked **Online**. See [Connect your agent](/agent-testing/connect-your-agent) for environments and instances.
+Setup creates `run.fixtures` and returns them with real ids as the state. The agent function does not receive `run.fixtures`, so it reads what it needs from the state. Teardown deletes in reverse; it gets `null` (`None`) when setup failed.
+
+<CodeGroup>
+
+```typescript agent.ts
+import { connectAgent } from "langwatch/agent";
+
+import { createFixtures, deleteFixtures } from "./fixtures";
+
+type Order = { id: string; status: string; total: number };
+type RefundState = { customers?: { id: string }[]; orders?: Order[] };
+
+// Stands in for your agent: replace it with the call into your real support agent.
+async function runSupportAgent({ order }: { order: Order | undefined }): Promise<string> {
+  if (!order) return "I can't find any orders on your account.";
+  if (order.status === "delivered") return `Order ${order.id} was delivered. I can refund ${order.total.toFixed(2)}.`;
+  return `Order ${order.id} is ${order.status}, so it can't be refunded yet.`;
+}
+
+const supportAgent = connectAgent({ name: "support-agent" }, async ({ state }) => {
+  // `state` is what setup returned: the fixtures with real ids
+  const order = (state as RefundState | null)?.orders?.at(-1);
+  return await runSupportAgent({ order });
+});
+
+supportAgent.scenario.setup(async (run) => {
+  return await createFixtures({ fixtures: run.fixtures ?? {}, runId: run.scenarioRunId ?? "unknown-run" });
+});
+
+supportAgent.scenario.teardown(async (run, state) => {
+  // null when setup failed; {} when it returned nothing
+  if (!state) return;
+  return await deleteFixtures(state);
+});
+
+// A script with no server of its own: keep the process alive while the agent is connected.
+setInterval(() => {}, 1 << 30);
+```
+
+```python agent.py
+import langwatch
+
+from fixtures import create_fixtures, delete_fixtures
+
+
+def run_support_agent(order: dict | None) -> str:
+    """Stands in for your agent: replace it with the call into your real support agent."""
+    if not order:
+        return "I can't find any orders on your account."
+    if order["status"] == "delivered":
+        return f"Order {order['id']} was delivered. I can refund {order['total']:.2f}."
+    return f"Order {order['id']} is {order['status']}, so it can't be refunded yet."
+
+
+@langwatch.connect_agent(name="support-agent")
+async def support_agent(messages: list[dict], state: dict | None = None) -> str:
+    # `state` is what setup returned: the fixtures with real ids
+    orders = (state or {}).get("orders") or [None]
+    return run_support_agent(orders[-1])
+
+
+@support_agent.scenario.setup
+async def setup(run: langwatch.agent.ScenarioRun) -> dict:
+    return await create_fixtures(run.fixtures, run_id=run.scenario_run_id or "unknown-run")
+
+
+@support_agent.scenario.teardown
+async def teardown(run: langwatch.agent.ScenarioRun, state: dict | None) -> dict | None:
+    # None when setup failed; {} when it returned nothing
+    if not state:
+        return None
+    return await delete_fixtures(state)
+
+
+langwatch.agent.serve()  # blocks until Ctrl-C
+```
+
+</CodeGroup>
+
+Start it with `LANGWATCH_API_KEY`, `SUPPORT_API_URL` and `SUPPORT_API_KEY` set. The agent appears on the **Agents** page as `support-agent`, marked **Online**. In a real service, put the connect call on the service's startup path instead of a script: see [Connect your agent](/agent-testing/connect-your-agent).
 
 ## 3. Write the scenario, its fixtures and the suite in the platform
 
 Create the `Refunds` suite and the `refund for a delivered order` scenario, with its situation and criteria, as in [step 3 of the in-the-app cookbook](/cookbooks/scenario-testing-in-the-app#3-create-the-test-suite-and-the-scenario).
 
-Then give the scenario its fixtures, as in [step 4 of the same cookbook](/cookbooks/scenario-testing-in-the-app#4-give-the-scenario-its-fixtures): two parameters, `customers` then `orders`, with Anna and her order as their default values. The scenario editor does not edit fixtures yet, so this one step is a call to the scenario REST API.
+Then give the scenario its fixtures: two parameters, `customers` then `orders`, with Anna and her order as their default values. There is no fixture editor yet, so this is one call to the scenario REST API. [Step 4 of the in-the-app cookbook](/cookbooks/scenario-testing-in-the-app#4-give-the-scenario-its-fixtures) shows where to find the scenario id and how to create the API key. Set both as `SCENARIO_ID` and `LANGWATCH_API_KEY`, then send:
+
+```bash
+curl -X PATCH "${LANGWATCH_ENDPOINT:-https://app.langwatch.ai}/api/v1/scenarios/${SCENARIO_ID}" \
+  -H "X-Auth-Token: ${LANGWATCH_API_KEY}" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "parameters": [
+      { "name": "customers", "defaultValue": [{ "name": "Anna", "loyaltyTier": "gold" }] },
+      {
+        "name": "orders",
+        "defaultValue": [{ "customerId": { "$ref": "customers[0].id" }, "status": "delivered", "total": 49.9 }]
+      }
+    ]
+  }'
+```
+
+The `parameters` list replaces the scenario's parameters, so add any other parameter the scenario should keep.
+
+The key needs the `scenarios:manage` permission. A key that reaches more than one project also needs the project named: add `-H "X-Project-Id: ${LANGWATCH_PROJECT_ID}"` to the request. On a self-hosted instance, set `LANGWATCH_ENDPOINT` to its address; the request uses app.langwatch.ai otherwise.
 
 Plain values that vary between runs of the same world, such as the model the agent uses, are run parameters set in the platform: see [Parameters and suites](/agent-testing/best-practices/parameters-and-suites).
 
@@ -209,7 +322,23 @@ Plain values that vary between runs of the same world, such as the model the age
 
 From the platform: open the `Refunds` suite, press **Run suite**, choose `support-agent` as the agent and start the run. Your process must be online while the run lasts, because it answers the turns and the hooks.
 
-From CI, start the same suite against the connected agent and wait for the result:
+In CI, the SDK does not connect unless you say so: it stays off when `CI` is set. Pass `enabled: true` (`enabled=True` in Python) to the connect call in the job:
+
+<CodeGroup>
+
+```typescript TypeScript
+const supportAgent = connectAgent({ name: "support-agent", enabled: true }, async ({ state }) => {
+```
+
+```python Python
+@langwatch.connect_agent(name="support-agent", enabled=True)
+```
+
+</CodeGroup>
+
+A value you pass replaces the `CI` rule, so gate it on your own setting if the same file runs in production. `LANGWATCH_AGENT_CONNECT=0` still turns the connection off.
+
+Then start the suite against the connected agent and wait for the result:
 
 ```bash
 langwatch test-suite run "Refunds" --target connected:support-agent --wait

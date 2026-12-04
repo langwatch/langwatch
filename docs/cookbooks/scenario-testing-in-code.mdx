@@ -166,6 +166,12 @@ uv run --with pytest --with pytest-asyncio --with "langwatch-scenario>1.7.1" pyt
 
 ## How do I create the data in vitest
 
+On a first run, install the packages the test uses:
+
+```bash
+npm install --save-dev "@langwatch/scenario@>1.8.2" "vitest@>=4.1" @ai-sdk/openai ai
+```
+
 Wrap your vitest config with `withScenario`. It installs the Scenario runner, which reports `beforeEach` as setup and `afterEach` as teardown for every test marked with `meta.scenario`.
 
 ```typescript vitest.config.ts
@@ -329,7 +335,7 @@ def refund_case():
 
 A runnable copy is in [`sdks/python/examples/scenario-test-data`](https://github.com/langwatch/langwatch/tree/main/sdks/python/examples/scenario-test-data), with three more tests: setup fills in defaults and ids, teardown deletes in reverse and counts, and a failed setup leaves no records behind.
 
-In TypeScript, the same idea replaces `beforeEach` and `afterEach`:
+In TypeScript, this replaces `let refundCase`, `beforeEach` and `afterEach` in `refund.test.ts`, below its imports. The `it` test stays the same.
 
 ```typescript refund.test.ts
 type Entity = Record<string, unknown>;
