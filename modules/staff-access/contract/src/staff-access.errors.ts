@@ -232,6 +232,55 @@ export class StaffFunctionBadInputError extends HandledError {
   }
 }
 
+/** Which of the platform's observability stores a function reads. */
+export type StaffObservabilityStore = "grafana" | "prometheus";
+
+/** The deployment names no address, or no read token, for the store. */
+export class StaffObservabilityNotConfiguredError extends HandledError {
+  declare readonly code: "staff_observability_not_configured";
+
+  constructor({ store }: { store: StaffObservabilityStore }) {
+    super("staff_observability_not_configured", "The store is not configured on this deployment.", {
+      httpStatus: 503,
+      fault: "platform",
+      meta: { store },
+      ...remediation("staff_observability_not_configured"),
+    });
+    this.name = "StaffObservabilityNotConfiguredError";
+  }
+}
+
+/** What kept the store from answering; its own words are never passed on. */
+export type StaffObservabilityStoreFailure =
+  | "timeout"
+  | "unreachable"
+  | "redirected"
+  | "cancelled"
+  | "unreadable"
+  | "too_large"
+  | "refused"
+  | "failed";
+
+export class StaffObservabilityStoreUnavailableError extends HandledError {
+  declare readonly code: "staff_observability_store_unavailable";
+
+  constructor({
+    store,
+    reason,
+  }: {
+    store: StaffObservabilityStore;
+    reason: StaffObservabilityStoreFailure;
+  }) {
+    super("staff_observability_store_unavailable", "The store did not answer the read.", {
+      httpStatus: 502,
+      fault: "platform",
+      meta: { store, reason },
+      ...remediation("staff_observability_store_unavailable"),
+    });
+    this.name = "StaffObservabilityStoreUnavailableError";
+  }
+}
+
 export class StaffFunctionBadCursorError extends HandledError {
   declare readonly code: "staff_function_bad_cursor";
 

@@ -31,6 +31,7 @@ import type { StaffAccessActivityFunctionReadsService } from "./staff-access-act
 import type { StaffAccessBillingFunctionReadsService } from "./staff-access-billing-function-reads.service.ts";
 import type { StaffAccessExperimentFunctionReadsService } from "./staff-access-experiment-function-reads.service.ts";
 import type { StaffAccessLangyFunctionReadsService } from "./staff-access-langy-function-reads.service.ts";
+import type { StaffAccessObservabilityFunctionReadsService } from "./staff-access-observability-function-reads.service.ts";
 import type { StaffAccessPeopleFunctionReadsService } from "./staff-access-people-function-reads.service.ts";
 import type { StaffAccessPlatformFunctionReadsService } from "./staff-access-platform-function-reads.service.ts";
 import type { StaffAccessTelemetryFunctionReadsService } from "./staff-access-telemetry-function-reads.service.ts";
@@ -53,6 +54,7 @@ type ReadsDeps = Readonly<{
   platform: Pick<StaffAccessPlatformFunctionReadsService, "reads">;
   billing: Pick<StaffAccessBillingFunctionReadsService, "reads">;
   experiments: Pick<StaffAccessExperimentFunctionReadsService, "reads">;
+  observability: Pick<StaffAccessObservabilityFunctionReadsService, "reads">;
 }>;
 
 type Run<Name extends StaffAccessFunctionName> = StaffAccessFunctionRun<Name>;
@@ -82,6 +84,7 @@ export class StaffAccessFunctionReadsService {
       ...deps.platform.reads,
       ...deps.billing.reads,
       ...deps.experiments.reads,
+      ...deps.observability.reads,
     };
   }
 

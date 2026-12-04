@@ -51,6 +51,8 @@ import { type Instant, Temporal, toDate } from "@langwatch/time";
 import type { TraceApi } from "@langwatch/trace-contract";
 import type { UserApi } from "@langwatch/user-contract";
 
+import { MemoryStaffAccessChannels } from "../../../channels/memory/memory.staff-access.channels.ts";
+import type { StaffAccessChannels } from "../../../channels/staff-access.channels.ts";
 import type { RecordStaffAccessRequestChangedCommandData } from "../../../eventing/staff-access-request.commands.ts";
 import type { StaffAccessRepositories } from "../../../repositories/staff-access.repositories.ts";
 import type { StaffAccessRequestSenders } from "../../../services/staff-access-request-facts.service.ts";
@@ -118,6 +120,7 @@ export function staffAccessWorld({
   publicBaseUrl = "https://app.langwatch.test",
   billing = createApiFixture<BillingApi>({}),
   bans = createApiFixture<BannedDomainsPeer>({}),
+  channels = MemoryStaffAccessChannels.create(),
 }: {
   repositories: StaffAccessRepositories;
   publicBaseUrl?: string;
@@ -125,6 +128,8 @@ export function staffAccessWorld({
   billing?: BillingApi;
   /** Organization's banned domains: the real module in the ban suite, unconfigured elsewhere. */
   bans?: BannedDomainsPeer;
+  /** Grafana and Prometheus as the deployment names them; neither by default. */
+  channels?: StaffAccessChannels;
 }) {
   const state = {
     at: Temporal.Instant.from("2026-11-02T10:00:00Z") as Instant,
@@ -406,9 +411,10 @@ export function staffAccessWorld({
 
   const app = StaffAccessModule.create({
     repositories,
+    channels,
     resources: new ResourceScope(),
     secrets: new ScopedSecrets(async (_handle, build) => build(undefined)),
-    config: { publicBaseUrl },
+    config: { publicBaseUrl, grafanaUrl: undefined, prometheusQueryEndpoint: undefined },
     dependencies: {
       ops,
       langy: langyStandIn(state.platform),

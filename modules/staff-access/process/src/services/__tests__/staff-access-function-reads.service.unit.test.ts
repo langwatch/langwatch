@@ -1,4 +1,3 @@
-/** @see modules/staff-access/specs/staff-access-functions.feature */
 import type { EvaluationApi } from "@langwatch/evaluation-contract";
 import type { MonitorApi } from "@langwatch/monitor-contract";
 import type { ProjectApi } from "@langwatch/project-contract";
@@ -6,11 +5,14 @@ import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import { Temporal } from "@langwatch/time";
 import { describe, expect, it } from "vitest";
 
+/** @see modules/staff-access/specs/staff-access-functions.feature */
+import { MemoryStaffAccessChannels } from "../../channels/memory/memory.staff-access.channels.ts";
 import { StaffAccessActivityFunctionReadsService } from "../staff-access-activity-function-reads.service.ts";
 import { StaffAccessBillingFunctionReadsService } from "../staff-access-billing-function-reads.service.ts";
 import { StaffAccessExperimentFunctionReadsService } from "../staff-access-experiment-function-reads.service.ts";
 import { StaffAccessFunctionReadsService } from "../staff-access-function-reads.service.ts";
 import { StaffAccessLangyFunctionReadsService } from "../staff-access-langy-function-reads.service.ts";
+import { StaffAccessObservabilityFunctionReadsService } from "../staff-access-observability-function-reads.service.ts";
 import { StaffAccessPeopleFunctionReadsService } from "../staff-access-people-function-reads.service.ts";
 import { StaffAccessPlatformFunctionReadsService } from "../staff-access-platform-function-reads.service.ts";
 import { StaffAccessTelemetryFunctionReadsService } from "../staff-access-telemetry-function-reads.service.ts";
@@ -95,6 +97,9 @@ function evaluatorErrorsOver({ count }: { count: number }) {
     experiments: StaffAccessExperimentFunctionReadsService.create({
       projects: createApiFixture({}),
       experiments: createApiFixture({}),
+    }),
+    observability: StaffAccessObservabilityFunctionReadsService.create({
+      channels: MemoryStaffAccessChannels.create(),
     }),
   });
   return { reads, monitorReadsFor, counter };

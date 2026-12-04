@@ -1497,6 +1497,12 @@ const registry = {
   staff_function_not_found: {
     tips: ["Check the id against the organization's projects"],
   },
+  staff_observability_not_configured: {
+    tips: ["Set GRAFANA_URL and GRAFANA_READ_TOKEN, or PROMETHEUS_QUERY_ENDPOINT, on the api"],
+  },
+  staff_observability_store_unavailable: {
+    tips: ["Ask for a shorter window or a longer step, or try again in a moment"],
+  },
   staff_write_not_allowed: {
     tips: ["Ask a member of the organization to make this change"],
   },

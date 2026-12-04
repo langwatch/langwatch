@@ -27,6 +27,7 @@
     "@langwatch/handled-error": "workspace:*",
     "@langwatch/module": "workspace:*",
     "@langwatch/organization-contract": "workspace:*",
+    "@langwatch/secrets": "workspace:*",
     "zod": "catalog:"
   },
   "devDependencies": {

@@ -36,6 +36,7 @@ import { ScenarioApi } from "@langwatch/scenario-contract";
 import {
   StaffAccessApi,
   staffAccessConfig,
+  staffAccessSecrets,
   StaffAccessNotFoundError,
   type StaffAccessAgent,
   type StaffAccessApi as StaffAccessApiContract,
@@ -65,6 +66,7 @@ import { type Instant, nowInstant, Temporal } from "@langwatch/time";
 import { TraceApi } from "@langwatch/trace-contract";
 import { UserApi } from "@langwatch/user-contract";
 
+import type { StaffAccessChannels } from "../channels/staff-access.channels.ts";
 import type { StaffAccessRepositories } from "../repositories/staff-access.repositories.ts";
 import { StaffAccessActivityFunctionReadsService } from "../services/staff-access-activity-function-reads.service.ts";
 import { StaffAccessAvailabilityService } from "../services/staff-access-availability.service.ts";
@@ -78,6 +80,7 @@ import { StaffAccessFunctionService } from "../services/staff-access-function.se
 import { StaffAccessGateService } from "../services/staff-access-gate.service.ts";
 import { StaffAccessLangyFunctionReadsService } from "../services/staff-access-langy-function-reads.service.ts";
 import { StaffAccessNoticeService } from "../services/staff-access-notice.service.ts";
+import { StaffAccessObservabilityFunctionReadsService } from "../services/staff-access-observability-function-reads.service.ts";
 import { StaffAccessOpsReadService } from "../services/staff-access-ops-read.service.ts";
 import { StaffAccessPeopleFunctionReadsService } from "../services/staff-access-people-function-reads.service.ts";
 import { StaffAccessPlatformFunctionReadsService } from "../services/staff-access-platform-function-reads.service.ts";
@@ -95,7 +98,8 @@ import { StaffAccessTelemetryFunctionReadsService } from "../services/staff-acce
 type StaffAccessSetup = FeatureSetup<
   typeof StaffAccessModule.dependencies,
   StaffAccessServerConfig,
-  StaffAccessRepositories
+  StaffAccessRepositories,
+  StaffAccessChannels
 >;
 
 type StaffAccessRequesterSession = Extract<StaffAccessDoorSession, { kind: "requester" }>;
@@ -104,6 +108,7 @@ type StaffAccessRequesterSession = Extract<StaffAccessDoorSession, { kind: "requ
 export class StaffAccessModule implements StaffAccessApiContract {
   static readonly contract = StaffAccessApi;
   static readonly config = staffAccessConfig;
+  static readonly secrets = staffAccessSecrets;
   static readonly dependencies = {
     /** Whether this deployment offers cloud ops, the operators, and the queue summary. */
     ops: OpsApi,
@@ -172,7 +177,7 @@ export class StaffAccessModule implements StaffAccessApiContract {
   readonly staffAccessGate: RestStaffAccessGate;
 
   private constructor(setup: StaffAccessSetup & { now: () => Instant }) {
-    const { repositories, dependencies, config, now } = setup;
+    const { repositories, channels, dependencies, config, now } = setup;
     const notices = StaffAccessNoticeService.create({
       ops: dependencies.ops,
       notifications: dependencies.notifications,
@@ -288,6 +293,7 @@ export class StaffAccessModule implements StaffAccessApiContract {
           projects: dependencies.projects,
           experiments: dependencies.experiments,
         }),
+        observability: StaffAccessObservabilityFunctionReadsService.create({ channels }),
       }),
       refusals,
       now,

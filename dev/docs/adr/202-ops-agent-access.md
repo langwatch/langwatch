@@ -210,3 +210,38 @@ page paid the walk again.
 Trade-off: an agent reads more pages, and `total` no longer says how many match in all. A count
 of every match would need a query each owning module answers over every organization, which
 neither has.
+
+## Amendment 2026-12-04: alert rules and allowlisted counter rates
+
+**Status:** Accepted
+
+### Context
+
+The agent that keeps the PII redaction alerts in step needs to find Grafana rules no file in code
+manages, and to see how often the PII model's counters moved. Both took a cloud key or a browser
+session.
+
+### Decision
+
+- **`platform.alert_rules`** reads Grafana's ruler API with a Viewer service account token and
+  answers each Grafana-managed rule's uid, title, folder, rule group, paused state and last change.
+  Queries, labels, annotations and contact points are never parsed. Text is cut at 200 characters.
+- **`platform.metric_rate`** takes one counter from a closed list, a window of 5 minutes to 7 days,
+  a step of at least 60 seconds and at most 1,000 points. The module writes the only query shape,
+  `sum by (<label>) (rate(<counter>[<range>]))`, where each counter has one label: fallbacks and
+  model failures by `reason`, pressure by `kind`. The `rate()` range is the step, at least 5
+  minutes. No caller text reaches Prometheus, and the input takes no organization, project or label.
+- **Answers are checked too.** A series carrying any label besides its one label is withheld and
+  counted; a label value that is not a plain lower-case word reads as `other`.
+- **The channels are staff access's own**, like the trace channel: `GRAFANA_URL` with the
+  `GRAFANA_READ_TOKEN` secret, and `PROMETHEUS_QUERY_ENDPOINT`. Each address is a scheme, a host
+  and a port only. Unset, the function answers `staff_observability_not_configured`. No redirect
+  is followed, so the token goes only to the configured origin. 8 MiB and 10 seconds per read;
+  failures answer `staff_observability_store_unavailable` with a reason, never the store's words.
+
+### Consequences
+
+- Rule titles and folders are text our operators wrote; they are answered as written, cut.
+- A counter or label added to the list is a code change and a deploy.
+- The Grafana token expires with the workspace's maximum token life; until it is renewed the
+  function answers `refused`.
