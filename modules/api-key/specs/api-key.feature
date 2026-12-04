@@ -376,6 +376,15 @@ Feature: API key lifecycle
     When the caller retries at the pace the refusal names, up to four attempts
     Then the caller gets the key and one key exists
 
+  @integration
+  Scenario: A held key whose role and grant land between its tries is one key with one of each
+    Given the API key and authorization modules are installed together
+    And the key's role folds only after the first try and its grant only after the second
+    When the caller asks for the held key three times
+    Then the first two asks are refused as retryable at the held key's pace
+    And the third ask activates the key the first ask wrote
+    And the grants log holds one definition of the key's role and one grant for it
+
   @unit
   Scenario: A held key's retries send its own role and grant under the same ids
     Given the grants fold 25 seconds after they are appended

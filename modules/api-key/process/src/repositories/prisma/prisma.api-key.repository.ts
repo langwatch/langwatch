@@ -1,5 +1,6 @@
 import {
   ApiKeyAlreadyRevokedError,
+  ApiKeyNotFoundError,
   CLI_LOGIN_KEY_NAME_PREFIX,
   HIDDEN_SYSTEM_KEY_NAMES,
   RESERVED_SYSTEM_KEY_NAMES,
@@ -63,8 +64,13 @@ export class PrismaApiKeyRepository implements ApiKeyRepository {
          AND ("revokedAt" IS NULL
               OR "revokedAt" > now() - make_interval(secs => ${windowSeconds}::float8))
     `;
+    const row = await this.database.apiKey.findFirst({ where: { id: input.id } });
+    // Another organization's key is no key to this caller: a refusal no retry changes.
+    if (!row || row.organizationId !== input.organizationId) {
+      throw new ApiKeyNotFoundError(input.id);
+    }
     if (count === 0) throw new ApiKeyAlreadyRevokedError(input.id);
-    return this.database.apiKey.findUniqueOrThrow({ where: { id: input.id } });
+    return row;
   }
   findByLookupId(input: { lookupId: string }): Promise<ApiKeyRow | null> {
     return this.database.apiKey.findFirst({

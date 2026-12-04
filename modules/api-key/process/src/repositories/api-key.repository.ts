@@ -63,8 +63,8 @@ export abstract class ApiKeyRepository {
   abstract create(input: ApiKeyCreateRecord): Promise<ApiKeyRow>;
   /**
    * Activates a key written revoked, unless something revoked it for a cause meanwhile.
-   * @throws {ApiKeyAlreadyRevokedError} when a suspension or a revoke reached it first, or the key
-   * belongs to another organization
+   * @throws {ApiKeyNotFoundError} when the key belongs to another organization
+   * @throws {ApiKeyAlreadyRevokedError} when a suspension or a revoke reached it first
    */
   abstract activate(input: { id: string; organizationId: string }): Promise<ApiKeyRow>;
   abstract findByLookupId(input: { lookupId: string }): Promise<ApiKeyRow | null>;

@@ -79,6 +79,32 @@ describe.skipIf(!DB_URL)("api key revocation on Postgres", () => {
     });
   });
 
+  describe("given a pending key", () => {
+    describe("when another organization activates it", () => {
+      it("answers not found, a refusal no retry changes, and leaves the key pending", async () => {
+        const key = await prisma.apiKey.create({
+          data: {
+            name: `key-${randomUUID().slice(0, 6)}`,
+            lookupId: `lookup-${randomUUID()}`,
+            hashedSecret: `hashed-${randomUUID()}`,
+            organizationId,
+            revokedAt: new Date(),
+          },
+        });
+
+        await expect(
+          PrismaApiKeyRepository.create({ prisma }).activate({
+            id: key.id,
+            organizationId: `${organizationId}-other`,
+          }),
+        ).rejects.toMatchObject({ code: "api_key_not_found" });
+
+        const stored = await prisma.apiKey.findUniqueOrThrow({ where: { id: key.id } });
+        expect(stored.revokedAt).not.toBeNull();
+      });
+    });
+  });
+
   describe("given a key revoked with a cause", () => {
     describe("when it is activated", () => {
       /** @scenario "A held key revoked before it is activated stays revoked" */

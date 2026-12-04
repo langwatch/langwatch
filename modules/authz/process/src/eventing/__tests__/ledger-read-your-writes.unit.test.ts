@@ -8,10 +8,11 @@ import { HandledError } from "@langwatch/handled-error";
 import { toDate } from "@langwatch/time";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
+import { AuthzMemoryStore } from "../../repositories/memory/authz-memory.store.ts";
+import { MemoryAuthzAuditTrailRepository } from "../../repositories/memory/memory.authz-audit-trail.repository.ts";
 import { grantFactToRow } from "../../repositories/prisma/prisma.authz-grant.mapper.ts";
 import { DefineRoleCommand } from "../authz-grant.commands.ts";
 import { EventingAuthzAuditAdapter } from "../authz-grant.subscriber.ts";
-import { KeyedAuditTrailStore } from "./support/authz-audit-trail.stub.ts";
 import { ACTOR, binding, harness, ORG_ID } from "./support/eventing.authz-ledger-fork.harness.ts";
 
 /** A Grant row as Postgres returns it: Dates where the mapped shape holds Instants. */
@@ -436,10 +437,10 @@ describe("given an api key's own role defined again", () => {
       );
       expect(new Set(events.map((event) => event.id)).size).toBe(2);
       expect(deduplicateEvents(events)).toHaveLength(1);
-      const audit = new KeyedAuditTrailStore();
+      const { store: audit, rows: auditRows } = auditTrail();
       const adapter = EventingAuthzAuditAdapter.create({ store: audit });
       for (const event of events) await adapter.handler(event);
-      expect(audit.rows.size).toBe(1);
+      expect(auditRows.length).toBe(1);
     });
   });
 
@@ -495,3 +496,9 @@ describe("given a custom role defined again with the definition it already carri
     expect(sent.filter((entry) => entry.verb === "defineRole")).toHaveLength(2);
   });
 });
+
+/** The module's own memory audit table: it keeps the first row per id, as Prisma's insert does. */
+function auditTrail() {
+  const memory = AuthzMemoryStore.create();
+  return { store: MemoryAuthzAuditTrailRepository.create({ memory }), rows: memory.auditLogs };
+}

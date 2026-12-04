@@ -8,6 +8,8 @@ import {
 import { createTenantId } from "@langwatch/eventing";
 import { describe, expect, it } from "vitest";
 
+import { AuthzMemoryStore } from "../../repositories/memory/authz-memory.store.ts";
+import { MemoryAuthzAuditTrailRepository } from "../../repositories/memory/memory.authz-audit-trail.repository.ts";
 import {
   AUTHZ_GRANT_AGGREGATE_TYPE,
   type GrantAttachedEvent,
@@ -15,7 +17,6 @@ import {
   type RoleDeletedEvent,
 } from "../authz-grant.events.ts";
 import { EventingAuthzAuditAdapter } from "../authz-grant.subscriber.ts";
-import { KeyedAuditTrailStore } from "./support/authz-audit-trail.stub.ts";
 
 const roleDeleted: RoleDeletedEvent = {
   id: "evt_role_deleted",
@@ -63,71 +64,71 @@ const keyGrantAttached: GrantAttachedEvent = {
 
 describe("EventingAuthzAuditAdapter redelivery", () => {
   it("leaves one audit row when the same fact is handled twice", async () => {
-    const store = new KeyedAuditTrailStore();
+    const { store, rows: storeRows } = auditTrail();
     const adapter = EventingAuthzAuditAdapter.create({ store });
 
     await adapter.handler(roleDeleted);
     await adapter.handler(roleDeleted);
 
-    expect([...store.rows.keys()]).toEqual(["authz-evt-evt_role_deleted"]);
+    expect(storeRows.map((row) => row.id)).toEqual(["authz-evt-evt_role_deleted"]);
   });
 
   /** @scenario "A role definition appended twice under one idempotency key writes one audit row" */
   it("leaves one audit row when one role definition is appended twice under new event ids", async () => {
-    const store = new KeyedAuditTrailStore();
+    const { store, rows: storeRows } = auditTrail();
     const adapter = EventingAuthzAuditAdapter.create({ store });
 
     await adapter.handler({ ...roleDefined, id: "evt_first_append" });
     await adapter.handler({ ...roleDefined, id: "evt_second_append" });
 
-    expect([...store.rows.keys()]).toEqual([
+    expect(storeRows.map((row) => row.id)).toEqual([
       "authz-evt-org_acme:role_1:apikeygrant:key_1:content:0",
     ]);
   });
 
   /** @scenario "A role definition appended twice under one idempotency key writes one audit row" */
   it("keys and dates an edit of the key's role by its event, not its minted key", async () => {
-    const store = new KeyedAuditTrailStore();
+    const { store, rows: storeRows } = auditTrail();
     const adapter = EventingAuthzAuditAdapter.create({ store });
 
     await adapter.handler({ ...roleDefined, idempotencyKey: "authzcmd_edit:0" });
 
-    const [row] = [...store.rows.values()];
+    const [row] = storeRows;
     expect(row?.id).toBe("authz-evt-evt_role_defined");
     expect(row?.createdAt.epochMilliseconds).toBe(roleDefined.occurredAt);
   });
 
   /** @scenario "A role definition appended twice under one idempotency key writes one audit row" */
   it("keeps a row for each role definition that shares a key across roles", async () => {
-    const store = new KeyedAuditTrailStore();
+    const { store, rows: storeRows } = auditTrail();
     const adapter = EventingAuthzAuditAdapter.create({ store });
 
     await adapter.handler(roleDefined);
     await adapter.handler({ ...roleDefined, id: "evt_other", aggregateId: "role_2" });
 
-    expect(store.rows.size).toBe(2);
+    expect(storeRows.length).toBe(2);
   });
 
   /** @scenario "A role definition appended twice under one idempotency key writes one audit row" */
   it("keeps the event id as the row id for any other event, even one carrying a key", async () => {
-    const store = new KeyedAuditTrailStore();
+    const { store, rows: storeRows } = auditTrail();
     const adapter = EventingAuthzAuditAdapter.create({ store });
 
     await adapter.handler({ ...roleDeleted, idempotencyKey: "cmd_1:0" });
 
-    expect([...store.rows.keys()]).toEqual(["authz-evt-evt_role_deleted"]);
+    expect(storeRows.map((row) => row.id)).toEqual(["authz-evt-evt_role_deleted"]);
   });
 
   /** @scenario "A role definition appended twice under one idempotency key writes one audit row" */
   it("keeps the event id as the row id for a custom role's definition", async () => {
-    const store = new KeyedAuditTrailStore();
+    const { store, rows: storeRows } = auditTrail();
     const adapter = EventingAuthzAuditAdapter.create({ store });
     const customRole = { ...roleDefined, data: { ...roleDefined.data, kind: "custom" as const } };
 
     await adapter.handler({ ...customRole, id: "evt_first_append" });
     await adapter.handler({ ...customRole, id: "evt_second_append" });
 
-    expect([...store.rows.keys()]).toEqual([
+    expect(storeRows.map((row) => row.id)).toEqual([
       "authz-evt-evt_first_append",
       "authz-evt-evt_second_append",
     ]);
@@ -135,20 +136,20 @@ describe("EventingAuthzAuditAdapter redelivery", () => {
 
   /** @scenario "An API key's own-role grant attached twice under one key writes one audit row" */
   it("leaves one audit row when an API key's own-role grant is appended twice", async () => {
-    const store = new KeyedAuditTrailStore();
+    const { store, rows: storeRows } = auditTrail();
     const adapter = EventingAuthzAuditAdapter.create({ store });
 
     await adapter.handler({ ...keyGrantAttached, id: "evt_first_append" });
     await adapter.handler({ ...keyGrantAttached, id: "evt_second_append" });
 
-    expect([...store.rows.keys()]).toEqual([
+    expect(storeRows.map((row) => row.id)).toEqual([
       "authz-evt-org_acme:grant_1:apikeygrant:key_1:content:grant_1:0",
     ]);
   });
 
   /** @scenario "A key's create audited under its fact is dated by its append" */
   it("dates a fact-keyed row by its append, and any other by its business time", async () => {
-    const store = new KeyedAuditTrailStore();
+    const { store, rows: storeRows } = auditTrail();
     const adapter = EventingAuthzAuditAdapter.create({ store });
     // Stamped with the key's creation, then appended by a retry ten minutes later.
     const createdAt = 1_700_000_600_000;
@@ -156,7 +157,7 @@ describe("EventingAuthzAuditAdapter redelivery", () => {
     await adapter.handler({ ...keyGrantAttached, createdAt });
     await adapter.handler(roleDeleted);
 
-    expect([...store.rows.values()].map((row) => row.createdAt.epochMilliseconds)).toEqual([
+    expect(storeRows.map((row) => row.createdAt.epochMilliseconds)).toEqual([
       createdAt,
       roleDeleted.occurredAt,
     ]);
@@ -164,7 +165,7 @@ describe("EventingAuthzAuditAdapter redelivery", () => {
 
   /** @scenario "An API key's own-role grant attached twice under one key writes one audit row" */
   it("keeps the event id as the row id for any other attach, even one carrying a key", async () => {
-    const store = new KeyedAuditTrailStore();
+    const { store, rows: storeRows } = auditTrail();
     const adapter = EventingAuthzAuditAdapter.create({ store });
     const userGrant = {
       ...keyGrantAttached,
@@ -175,6 +176,15 @@ describe("EventingAuthzAuditAdapter redelivery", () => {
     await adapter.handler({ ...keyGrantAttached, idempotencyKey: "authzcmd_1:grant_1:0" });
     await adapter.handler(userGrant);
 
-    expect([...store.rows.keys()]).toEqual(["authz-evt-evt_key_grant", "authz-evt-evt_user_grant"]);
+    expect(storeRows.map((row) => row.id)).toEqual([
+      "authz-evt-evt_key_grant",
+      "authz-evt-evt_user_grant",
+    ]);
   });
 });
+
+/** The module's own memory audit table: it keeps the first row per id, as Prisma's insert does. */
+function auditTrail() {
+  const memory = AuthzMemoryStore.create();
+  return { store: MemoryAuthzAuditTrailRepository.create({ memory }), rows: memory.auditLogs };
+}

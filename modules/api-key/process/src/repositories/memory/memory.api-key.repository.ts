@@ -1,5 +1,6 @@
 import {
   ApiKeyAlreadyRevokedError,
+  ApiKeyNotFoundError,
   CLI_LOGIN_KEY_NAME_PREFIX,
   isSystemApiKey,
   type ApiKeyRevocationCause,
@@ -62,8 +63,8 @@ export class MemoryApiKeyRepository implements ApiKeyRepository {
       const expired =
         key.revokedAt !== null &&
         key.revokedAt.getTime() <= nowEpochMs() - API_KEY_PENDING_WINDOW_MS;
-      if (key.organizationId !== input.organizationId || key.revocationCause != null || expired)
-        throw new ApiKeyAlreadyRevokedError(input.id);
+      if (key.organizationId !== input.organizationId) throw new ApiKeyNotFoundError(input.id);
+      if (key.revocationCause != null || expired) throw new ApiKeyAlreadyRevokedError(input.id);
       return { ...key, revokedAt: null };
     });
   }
