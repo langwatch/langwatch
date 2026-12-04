@@ -50,7 +50,7 @@ export const FRONTEND_FEATURE_FLAGS = [
   "release_dashboards_in_every_product",
   // With release_dashboards, the organization-wide area: the /dashboards library and its pages.
   "release_dashboards_organization_area",
-  // The Insights inbox, its sidebar entry, the topbar bell and "Save as insight" on Langy answers.
+  // The Insights inbox, its sidebar entry and the topbar bell.
   "release_insights",
   // The Braids pages and their settings entry; braids already made still apply.
   "release_braids",
