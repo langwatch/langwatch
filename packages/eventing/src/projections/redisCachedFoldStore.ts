@@ -97,9 +97,31 @@ export class RedisCachedFoldStore<State> implements FoldProjectionStore<State> {
     this.updatedAtOf = options.updatedAtOf ?? readUpdatedAt;
   }
 
-  /** The durable store behind the cache, which a replay writes directly (ARCHITECTURE §9). */
-  durableTier(): FoldProjectionStore<State> {
-    return this.inner;
+  /**
+   * The durable store behind the cache, which a replay writes directly (ARCHITECTURE §9).
+   * Each write then evicts its aggregate's entry, so a live event inside the TTL folds onto
+   * the rebuilt row instead of the stale cached one.
+   */
+  replayTier(): FoldProjectionStore<State> {
+    const inner = this.inner;
+    const storeBatch = inner.storeBatch;
+    return {
+      get: (aggregateId, context) => inner.get(aggregateId, context),
+      ...(inner.getWithApplied ? { getWithApplied: inner.getWithApplied.bind(inner) } : {}),
+      store: async (state, context) => {
+        const persisted = await inner.store(state, context);
+        await this.evict([context]);
+        return persisted;
+      },
+      ...(storeBatch
+        ? {
+            storeBatch: async (entries) => {
+              await storeBatch.call(inner, entries);
+              await this.evict(entries.map(({ context }) => context));
+            },
+          }
+        : {}),
+    };
   }
 
   async get(aggregateId: string, context: ProjectionStoreContext): Promise<FoldStateRead<State>> {
@@ -308,6 +330,24 @@ export class RedisCachedFoldStore<State> implements FoldProjectionStore<State> {
       logger.warn(
         { aggregateId, error: String(error) },
         "Fold cache write failed after the durable write — reads fall through to the durable store",
+      );
+    }
+  }
+
+  /** Best effort, like `cache()`: the durable write stands, and a failed delete is counted. */
+  private async evict(contexts: readonly ProjectionStoreContext[]): Promise<void> {
+    if (contexts.length === 0) return;
+    const keys = contexts.map((context) =>
+      this.redisKey(context.key ?? context.aggregateId, context),
+    );
+    try {
+      // One DEL per key: a cluster refuses a multi-key DEL whose keys span slots.
+      await Promise.all(keys.map((key) => this.redis.del(key)));
+    } catch (error) {
+      incrementEsFoldCacheRedisError(this.keyPrefix, "del");
+      logger.warn(
+        { keys: keys.length, error: String(error) },
+        "Fold cache eviction failed after a replay write: a live event may fold onto the cached state until it expires",
       );
     }
   }

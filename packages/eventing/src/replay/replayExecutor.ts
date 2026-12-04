@@ -137,6 +137,7 @@ export class FoldAccumulator<State, E extends Event = Event> {
         // Stamp resolved retention so replay-rebuilt rows honour the tenant's
         // policy, matching the live dispatch path (buildStoreContext).
         retentionPolicy: await this.resolveRetention(tenantId),
+        isReplay: true,
       };
       const entry = { state, context };
 
@@ -226,6 +227,7 @@ export class MapAccumulator<MapRecord, Own extends Event> {
     const context: ProjectionStoreContext = {
       aggregateId: event.aggregateId,
       tenantId: domainEvent.tenantId,
+      isReplay: true,
     };
 
     let list = this.byTenant.get(event.tenantId);
@@ -388,6 +390,7 @@ export class StateAccumulator<State, E extends Event = Event> {
         key: entry.projectionKey,
         occurredAtMs: entry.latest.occurredAt,
         retentionPolicy,
+        isReplay: true,
       };
       await store.store(entry.latest, context);
     }

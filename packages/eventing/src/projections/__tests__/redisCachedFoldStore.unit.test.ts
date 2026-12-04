@@ -114,6 +114,7 @@ function createRedis() {
       values.set(key, { value, ttlSeconds });
       return "OK";
     }),
+    del: vi.fn(async (key: string) => (values.delete(key) ? 1 : 0)),
   };
 }
 
@@ -487,6 +488,108 @@ describe("RedisCachedFoldStore", () => {
       warnSpy.mockClear();
       expect(await ttlWrittenBy(600)).toBe(600);
       expect(warnSpy).not.toHaveBeenCalled();
+    });
+  });
+
+  describe("given a replay writes through the replay tier", () => {
+    const REPLAY_CONTEXT: ProjectionStoreContext = { ...CONTEXT, isReplay: true };
+
+    describe("when the aggregate holds a cached entry", () => {
+      it("writes the durable store, then evicts the entry so the next read is durable", async () => {
+        const redis = createRedis();
+        const { store, inner } = createStore(redis);
+        await store.store({ count: 5, UpdatedAt: 200 }, CONTEXT);
+
+        await store.replayTier().store({ count: 9, UpdatedAt: 300 }, REPLAY_CONTEXT);
+
+        expect(inner.calls.store).toEqual([
+          { count: 5, UpdatedAt: 200 },
+          { count: 9, UpdatedAt: 300 },
+        ]);
+        expect(redis.values.has(CACHE_KEY)).toBe(false);
+        await store.get("agg-1", CONTEXT);
+        expect(inner.calls.get).toEqual(["agg-1"]);
+      });
+
+      it("never writes the cache itself", async () => {
+        const redis = createRedis();
+        const { store } = createStore(redis);
+
+        await store.replayTier().store({ count: 9, UpdatedAt: 300 }, REPLAY_CONTEXT);
+
+        expect(redis.set).not.toHaveBeenCalled();
+      });
+    });
+
+    describe("when the durable store writes in batches", () => {
+      it("evicts every written aggregate's entry, keyed as the live path keys it", async () => {
+        const redis = createRedis();
+        const batches: TestState[][] = [];
+        const batching: FoldProjectionStore<TestState> = {
+          get: async () => ({ kind: "empty" }),
+          store: async () => {},
+          storeBatch: async (entries) => void batches.push(entries.map(({ state }) => state)),
+        };
+        const { store } = createStoreOver(redis, { store: batching });
+        await store.store({ count: 1, UpdatedAt: 1 }, CONTEXT);
+        await store.store({ count: 1, UpdatedAt: 1 }, { ...CONTEXT, key: "custom-key" });
+
+        await store.replayTier().storeBatch?.([
+          { state: { count: 2, UpdatedAt: 2 }, context: REPLAY_CONTEXT },
+          { state: { count: 3, UpdatedAt: 3 }, context: { ...REPLAY_CONTEXT, key: "custom-key" } },
+        ]);
+
+        expect(batches).toEqual([
+          [
+            { count: 2, UpdatedAt: 2 },
+            { count: 3, UpdatedAt: 3 },
+          ],
+        ]);
+        expect([...redis.values.keys()]).toEqual([]);
+      });
+
+      it("offers a batch write only where the durable store has one", () => {
+        const { store } = createStore(createRedis());
+
+        expect(store.replayTier().storeBatch).toBeUndefined();
+      });
+    });
+
+    describe("when the eviction fails", () => {
+      it("keeps the durable write and counts the failed delete", async () => {
+        const redis = createRedis();
+        redis.del.mockRejectedValueOnce(new Error("READONLY"));
+        const { store, inner } = createStore(redis);
+        const errorsBefore = redisErrorCount("del");
+
+        await expect(
+          store.replayTier().store({ count: 9, UpdatedAt: 300 }, REPLAY_CONTEXT),
+        ).resolves.toBeUndefined();
+
+        expect(inner.calls.store).toEqual([{ count: 9, UpdatedAt: 300 }]);
+        expect(redisErrorCount("del")).toBe(errorsBefore + 1);
+      });
+    });
+
+    describe("when the durable write fails", () => {
+      it("throws and leaves the cached entry", async () => {
+        const redis = createRedis();
+        const failing: FoldProjectionStore<TestState> = {
+          get: async () => ({ kind: "empty" }),
+          store: async (state) => {
+            if (state.count === 9) throw new Error("clickhouse down");
+          },
+        };
+        const { store } = createStoreOver(redis, { store: failing });
+        await store.store({ count: 5, UpdatedAt: 200 }, CONTEXT);
+
+        await expect(
+          store.replayTier().store({ count: 9, UpdatedAt: 300 }, REPLAY_CONTEXT),
+        ).rejects.toThrow("clickhouse down");
+
+        expect(redis.del).not.toHaveBeenCalled();
+        expect(redis.values.has(CACHE_KEY)).toBe(true);
+      });
     });
   });
 });
