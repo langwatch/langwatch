@@ -38,6 +38,7 @@ export type CodeStepId =
   | "identity:sso-domain-ownership-backfill"
   | "identity:reopen-unproven-accounts-after-rollout"
   | "identity:carry-over-sign-in-switch"
+  | "identity:clear-stored-oauth-tokens"
   | "instant-eval:copy-judge-spend"
   | "licensing:copy-organization-licenses"
   | "model-provider:seal-plaintext-custom-keys"

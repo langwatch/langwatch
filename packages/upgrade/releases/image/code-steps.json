@@ -299,6 +299,14 @@
     "needsOldWritersGone": true
   },
   {
+    "id": "identity:clear-stored-oauth-tokens",
+    "kind": "data",
+    "mode": "background",
+    "owner": "identity",
+    "description": "Removes the access, refresh and ID tokens older releases stored after each OAuth or SSO sign-in.",
+    "needsOldWritersGone": true
+  },
+  {
     "id": "instant-eval:copy-judge-spend",
     "kind": "data",
     "mode": "background",
