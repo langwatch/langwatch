@@ -93,6 +93,8 @@ type BifrostRouter struct {
 	// openAIBaseURL overrides OpenAI's host for the direct audio lanes
 	// (tests only), the same override the Bifrost account carries.
 	openAIBaseURL string
+	// ambientAWS is BifrostOptions.AllowAmbientBedrockCredentials.
+	ambientAWS bool
 }
 
 // BifrostOptions configures the bifrost router.
@@ -113,6 +115,10 @@ type BifrostOptions struct {
 	// provider, so tests can drive the real Responses stream pipeline against
 	// a local server.
 	OpenAIBackendURL string
+	// AllowAmbientBedrockCredentials lets a Bedrock credential with no access key
+	// pair sign with this process's own AWS identity (instance role, IRSA, env).
+	// Only for an install that serves one organization.
+	AllowAmbientBedrockCredentials bool
 	// lookup replaces the system resolver for the endpoint check and the
 	// egress proxy alike (tests only).
 	lookup ssrf.Lookup
@@ -189,6 +195,7 @@ func NewBifrostRouter(ctx context.Context, opts BifrostOptions) (*BifrostRouter,
 
 		elevenLabsClient: newElevenLabsAudioClient(endpointPolicy),
 		openAIBaseURL:    opts.OpenAIBackendURL,
+		ambientAWS:       opts.AllowAmbientBedrockCredentials,
 	}, nil
 }
 
@@ -213,7 +220,7 @@ func (r *BifrostRouter) Close() {
 func (r *BifrostRouter) validateCredentialEndpoints(ctx context.Context, cred domain.Credential) error {
 	err := validateCredentialEndpoints(ctx, cred, r.endpointPolicy)
 	if err == nil && cred.ProviderID == domain.ProviderVertex {
-		err = validateVertexServiceAccountKey(cred.Extra["auth_credentials"])
+		err = validateVertexCredential(cred)
 	}
 	if err != nil {
 		code := domain.ErrBadRequest
@@ -309,7 +316,7 @@ func (r *BifrostRouter) Dispatch(ctx context.Context, req *domain.Request, cred 
 	}
 
 	provider := r.mapProviderForDispatch(cred)
-	if err := credentialGap(ctx, credentialTarget{cred: cred, provider: provider, model: model}); err != nil {
+	if err := credentialGap(ctx, credentialTarget{cred: cred, provider: provider, model: model, ambientAWS: r.ambientAWS}); err != nil {
 		return nil, err
 	}
 
@@ -724,7 +731,7 @@ func (r *BifrostRouter) DispatchStream(ctx context.Context, req *domain.Request,
 	}
 
 	provider := r.mapProviderForDispatch(cred)
-	if err := credentialGap(ctx, credentialTarget{cred: cred, provider: provider, model: model}); err != nil {
+	if err := credentialGap(ctx, credentialTarget{cred: cred, provider: provider, model: model, ambientAWS: r.ambientAWS}); err != nil {
 		return nil, err
 	}
 
@@ -1561,11 +1568,12 @@ func credentialToBifrostKey(cred domain.Credential, provider bfschemas.ModelProv
 		k.BedrockKeyConfig = cfg
 
 	case bfschemas.Vertex:
+		fields := vertexKeyFieldsOf(cred)
 		k.VertexKeyConfig = &bfschemas.VertexKeyConfig{
-			ProjectID:       envVar(cred.Extra["project_id"]),
-			ProjectNumber:   envVar(cred.Extra["project_number"]),
-			Region:          envVar(cred.Extra["region"]),
-			AuthCredentials: envVar(cred.Extra["auth_credentials"]),
+			ProjectID:       envVar(fields.ProjectID),
+			ProjectNumber:   envVar(fields.ProjectNumber),
+			Region:          envVar(fields.Region),
+			AuthCredentials: envVar(fields.AuthCredentials),
 		}
 
 	case bfschemas.VLLM:
@@ -1648,7 +1656,7 @@ func (r *BifrostRouter) responsesProvider(cred domain.Credential, provider bfsch
 // its key selection): a keyless endpoint and the providers that authenticate
 // without an API key are left alone.
 func credentialGap(ctx context.Context, target credentialTarget) error {
-	problem := credentialProblem(target.cred, target.provider)
+	problem := credentialProblem(target.cred, target.provider, target.ambientAWS)
 	if problem == "" {
 		return nil
 	}
@@ -1667,9 +1675,14 @@ type credentialTarget struct {
 	cred     domain.Credential
 	provider bfschemas.ModelProvider
 	model    string
+	// ambientAWS lets a Bedrock credential with no key pair sign as this process.
+	ambientAWS bool
 }
 
-func credentialProblem(cred domain.Credential, provider bfschemas.ModelProvider) domain.ConfigProblem {
+// credentialProblem names what a credential is missing. A Bedrock credential with
+// no key pair is refused unless ambientAWS is set: bifrost would sign it with the
+// AWS identity this process runs as.
+func credentialProblem(cred domain.Credential, provider bfschemas.ModelProvider, ambientAWS bool) domain.ConfigProblem {
 	base := provider
 	if isURLDerivedProvider(provider) {
 		endpoint, _ := compatEndpointForCred(cred)
@@ -1682,10 +1695,21 @@ func credentialProblem(cred domain.Credential, provider bfschemas.ModelProvider)
 	if endpointRequiredAndMissing(base, key) {
 		return domain.ConfigProblemEndpointMissing
 	}
+	if base == bfschemas.Bedrock && !ambientAWS && !bedrockKeyPairSet(key) {
+		return domain.ConfigProblemAPIKeyMissing
+	}
 	if strings.TrimSpace(key.Value.GetValue()) == "" && !bifrost.CanProviderKeyValueBeEmpty(base) {
 		return domain.ConfigProblemAPIKeyMissing
 	}
 	return ""
+}
+
+// bedrockKeyPairSet reports whether a Bedrock key carries its own access key pair.
+func bedrockKeyPairSet(key bfschemas.Key) bool {
+	cfg := key.BedrockKeyConfig
+	return cfg != nil &&
+		strings.TrimSpace(cfg.AccessKey.GetValue()) != "" &&
+		strings.TrimSpace(cfg.SecretKey.GetValue()) != ""
 }
 
 // endpointRequiredAndMissing covers the two providers reached at a URL the

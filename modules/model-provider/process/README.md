@@ -918,7 +918,7 @@ Run by the tasks process, before serve.
 
 | Task                                   | Class                                  | Declared at                                                 |
 | -------------------------------------- | -------------------------------------- | ----------------------------------------------------------- |
-| `model-registry-sync`                  | `ModelRegistrySyncTask`                | `src/tasks/model-registry-sync.task.ts:498`                 |
+| `model-registry-sync`                  | `ModelRegistrySyncTask`                | `src/tasks/model-registry-sync.task.ts:526`                 |
 | `model-provider-migrate-custom-models` | `ModelProviderCustomModelsMigrateTask` | `src/tasks/model-provider-custom-models-migrate.task.ts:62` |
 
 ## Configuration
@@ -947,6 +947,7 @@ Run by the tasks process, before serve.
 | config | `providerFallbacks.VERTEXAI_PROJECT`         | `VERTEXAI_PROJECT`                             | `../contract/src/model-provider.config.ts:59` |
 | config | `providerFallbacks.VERTEXAI_LOCATION`        | `VERTEXAI_LOCATION`                            | `../contract/src/model-provider.config.ts:60` |
 | config | `providerFallbacks.AWS_REGION_NAME`          | `AWS_REGION_NAME`                              | `../contract/src/model-provider.config.ts:61` |
-| config | `codexOAuthIssuer`                           | `CODEX_OAUTH_ISSUER`                           | `../contract/src/model-provider.config.ts:64` |
+| config | `allowAmbientBedrockCredentials`             | `BEDROCK_UNSAFE_ALLOW_AMBIENT_CREDENTIALS`     | `../contract/src/model-provider.config.ts:67` |
+| config | `codexOAuthIssuer`                           | `CODEX_OAUTH_ISSUER`                           | `../contract/src/model-provider.config.ts:72` |
 
 <!-- readme:generated:end -->
