@@ -164,18 +164,18 @@ Write `maxRequestBodyBytes` as an integer literal. The chart renders it with `%d
 
 The gateway verifies a JWT against `LW_GATEWAY_JWT_SECRET` first, then against `LW_GATEWAY_JWT_SECRET_PREVIOUS` when that variable is set. The control plane signs with the `LW_GATEWAY_JWT_SECRET` key of the same Secret, and a JWT lives 15 minutes.
 
-1. Edit the Secret: copy the current `LW_GATEWAY_JWT_SECRET` value into a new key `LW_GATEWAY_JWT_SECRET_PREVIOUS`, then replace `LW_GATEWAY_JWT_SECRET` with the new value.
+1. In one Secret update (`kubectl apply` or `kubectl patch`), add a key `LW_GATEWAY_JWT_SECRET_PREVIOUS` holding the current `LW_GATEWAY_JWT_SECRET` value and set `LW_GATEWAY_JWT_SECRET` to the new value.
 2. Set `gateway.secrets.jwtSecretPreviousKey: LW_GATEWAY_JWT_SECRET_PREVIOUS` and run `helm upgrade`. The gateway pods restart with both values. Wait for `kubectl -n langwatch rollout status deploy/langwatch-gateway`.
 3. Run `kubectl -n langwatch rollout restart deploy/langwatch-app`. New JWTs are signed with the new value; JWTs signed before the restart still verify against the previous value.
-4. After 15 minutes, delete the `LW_GATEWAY_JWT_SECRET_PREVIOUS` key from the Secret, clear `jwtSecretPreviousKey`, and run `helm upgrade` again.
+4. After 15 minutes, clear `jwtSecretPreviousKey`, run `helm upgrade` and wait for the gateway rollout. Then delete the `LW_GATEWAY_JWT_SECRET_PREVIOUS` key from the Secret. The pods reference that key without `optional: true`, so a pod that starts after the key is gone but before the upgrade fails to start.
 
 ## Rotate the internal secret without downtime
 
 The app and the gateway sign their calls to each other with `LW_GATEWAY_INTERNAL_SECRET`, and both also accept `LW_GATEWAY_INTERNAL_SECRET_PREVIOUS` when it is set. Pods restart one at a time, so each step leaves every pod accepting what every other pod signs with.
 
 1. Add a key `LW_GATEWAY_INTERNAL_SECRET_PREVIOUS` holding the new value to the Secret, set `gateway.secrets.internalSecretPreviousKey: LW_GATEWAY_INTERNAL_SECRET_PREVIOUS` and run `helm upgrade`. Wait for the app, workers and gateway rollouts.
-2. In the Secret, swap the two values: `LW_GATEWAY_INTERNAL_SECRET` gets the new value and `LW_GATEWAY_INTERNAL_SECRET_PREVIOUS` the old one. Restart the app, workers and gateway Deployments and wait for the rollouts.
-3. Delete the `LW_GATEWAY_INTERNAL_SECRET_PREVIOUS` key, clear `internalSecretPreviousKey` and run `helm upgrade` again.
+2. Swap the two values in one Secret update (`kubectl apply` or `kubectl patch` with both keys): `LW_GATEWAY_INTERNAL_SECRET` gets the new value and `LW_GATEWAY_INTERNAL_SECRET_PREVIOUS` the old one. Two separate writes leave both keys on the new value in between, and a pod that starts then refuses calls signed with the old value. Restart the app, workers and gateway Deployments and wait for the rollouts.
+3. Clear `internalSecretPreviousKey`, run `helm upgrade` and wait for the app, workers and gateway rollouts. Then delete the `LW_GATEWAY_INTERNAL_SECRET_PREVIOUS` key from the Secret. The pods reference that key without `optional: true`, so deleting it first breaks any pod that starts before the upgrade.
 
 ## Control plane dependency
 
