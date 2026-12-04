@@ -198,6 +198,17 @@ export const modelProviderTenantInputSchema: ModelProviderTenantInputSchema =
   modelProviderTenantInputSchemaDefinition;
 export type ModelProviderTenantInput = z.infer<typeof modelProviderTenantInputSchema>;
 
+/** The API key and person a write came in as: where a new row's lineage starts (ADR-210). */
+const modelProviderRequesterSchemaDefinition = z
+  .object({ apiKeyId: z.string().min(1).nullable(), userId: z.string().min(1).nullable() })
+  .strict();
+export interface ModelProviderRequesterSchema extends Named<
+  typeof modelProviderRequesterSchemaDefinition
+> {}
+export const modelProviderRequesterSchema: ModelProviderRequesterSchema =
+  modelProviderRequesterSchemaDefinition;
+export type ModelProviderRequester = z.infer<typeof modelProviderRequesterSchema>;
+
 const modelProviderWriteInputSchemaDefinition = modelProviderTenantInputSchema
   .safeExtend({
     id: z.string().min(1).optional(),
@@ -221,6 +232,7 @@ const modelProviderWriteInputSchemaDefinition = modelProviderTenantInputSchema
     rateLimitRpd: z.number().int().nonnegative().nullable().optional(),
     fallbackPriorityGlobal: z.number().int().nullable().optional(),
     providerConfig: z.record(z.string(), z.unknown()).nullable().optional(),
+    requestedBy: modelProviderRequesterSchema.optional(),
   })
   .strict();
 export interface ModelProviderWriteInputSchema extends Named<

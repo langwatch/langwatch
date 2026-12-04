@@ -31,8 +31,11 @@ import {
   type UpdateProjectMetadataInput,
   type ProjectIdPage,
   type ProjectIdPageInput,
+  type ProjectLwqlKey,
   type ProjectLwqlKeyPage,
+  type ProjectLwqlKeysByOrganizationInput,
   type ProjectOrganizationPage,
+  type ProjectOrganizationRef,
   type ProjectPrivateS3Page,
   type ProjectUsageCount,
   type ProjectKind,
@@ -216,6 +219,18 @@ export class MemoryProjectRepository implements ProjectRepository {
     return project ? this.#database.findTeam(project.teamId)?.organizationId : undefined;
   }
 
+  async findOrganizationIds({
+    projectIds,
+  }: {
+    projectIds: readonly string[];
+  }): Promise<ProjectOrganizationRef[]> {
+    return [...new Set(projectIds)].flatMap((id) => {
+      const project = this.#database.findProject(id);
+      const organizationId = project && this.#database.findTeam(project.teamId)?.organizationId;
+      return organizationId === undefined ? [] : [{ id, organizationId }];
+    });
+  }
+
   async findWithTeam(id: string): Promise<ProjectWithTeam | null> {
     const project = this.#database.findProject(id);
     if (!project || project.archivedAt !== null) return null;
@@ -355,6 +370,7 @@ export class MemoryProjectRepository implements ProjectRepository {
     projectIds?: string[];
     includeGovernance?: boolean;
     hiddenKinds?: ProjectKind[];
+    personalWorkspacesOf?: string;
   }): Promise<PaginatedProjects> {
     const matching = this.#database
       .projects()
@@ -364,7 +380,10 @@ export class MemoryProjectRepository implements ProjectRepository {
           (input.includeGovernance === true || project.kind !== PROJECT_KIND.INTERNAL_GOVERNANCE) &&
           !input.hiddenKinds?.some((kind) => kind === project.kind) &&
           this.#database.isInOrganization(project, input.organizationId) &&
-          (!input.projectIds || input.projectIds.includes(project.id)),
+          (!input.projectIds || input.projectIds.includes(project.id)) &&
+          (!input.personalWorkspacesOf ||
+            !project.isPersonal ||
+            project.ownerUserId === input.personalWorkspacesOf),
       )
       .toSorted(newestFirst);
     const from = (input.page - 1) * input.limit;
@@ -485,6 +504,24 @@ export class MemoryProjectRepository implements ProjectRepository {
     if (limit === undefined || projects.length <= limit) return { projects, next: null };
     const page = projects.slice(0, limit);
     return { projects: page, next: page[page.length - 1]?.id ?? null };
+  }
+
+  async findLwqlKeysByOrganization({
+    organizationId,
+    afterId,
+    limit,
+  }: ProjectLwqlKeysByOrganizationInput): Promise<ProjectLwqlKey[]> {
+    return this.#database
+      .projects()
+      .filter(
+        (project) =>
+          project.archivedAt === null &&
+          (afterId === undefined || project.id > afterId) &&
+          this.#database.isInOrganization(project, organizationId),
+      )
+      .toSorted((left, right) => (left.id < right.id ? -1 : 1))
+      .slice(0, limit)
+      .map((project) => ({ id: project.id, lwqlKey: project.lwqlKey }));
   }
 
   async countWithTraces({ organizationId }: { organizationId: string }): Promise<number> {

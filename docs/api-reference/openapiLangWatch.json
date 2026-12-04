@@ -17458,6 +17458,10 @@
                       }
                     ]
                   },
+                  "timeZone": {
+                    "type": "string",
+                    "description": "The IANA time zone {dashboard_context_timezone:String} is bound to, such as America/Los_Angeles; UTC when absent."
+                  },
                   "projectId": {
                     "description": "Reads this one project, which the key must hold analytics:view on. Send projectId or projects, not both.",
                     "type": "string",
@@ -17746,7 +17750,8 @@
                                           "gatewayA2aTargets:manage",
                                           "opsRead:view",
                                           "opsCopy:create",
-                                          "opsSuspend:create"
+                                          "opsSuspend:create",
+                                          "opsBanDomain:create"
                                         ]
                                       }
                                     ]
@@ -17981,7 +17986,8 @@
                                     "gatewayA2aTargets:manage",
                                     "opsRead:view",
                                     "opsCopy:create",
-                                    "opsSuspend:create"
+                                    "opsSuspend:create",
+                                    "opsBanDomain:create"
                                   ]
                                 }
                               ]
@@ -18616,7 +18622,8 @@
                                                   "gatewayA2aTargets:manage",
                                                   "opsRead:view",
                                                   "opsCopy:create",
-                                                  "opsSuspend:create"
+                                                  "opsSuspend:create",
+                                                  "opsBanDomain:create"
                                                 ]
                                               }
                                             ]
@@ -18851,7 +18858,8 @@
                                             "gatewayA2aTargets:manage",
                                             "opsRead:view",
                                             "opsCopy:create",
-                                            "opsSuspend:create"
+                                            "opsSuspend:create",
+                                            "opsBanDomain:create"
                                           ]
                                         }
                                       ]
@@ -19307,7 +19315,8 @@
                                         "gatewayA2aTargets:manage",
                                         "opsRead:view",
                                         "opsCopy:create",
-                                        "opsSuspend:create"
+                                        "opsSuspend:create",
+                                        "opsBanDomain:create"
                                       ]
                                     }
                                   ]
@@ -51511,6 +51520,12 @@
                     }
                   ]
                 }
+              },
+              "text/event-stream": {
+                "schema": {
+                  "type": "string",
+                  "description": "For `Accept: text/event-stream`: one `result` event whose data is `{\"status\": <HTTP status>, \"body\": <the JSON answer>}`"
+                }
               }
             }
           },
@@ -51639,7 +51654,7 @@
             }
           }
         },
-        "description": "Run one evaluator over a single input and get its score back. Built-in evaluators whose id has two segments, such as `ragas/faithfulness`, are addressed with the two-segment form of this path. Bodies up to 30MB are accepted.",
+        "description": "Run one evaluator over a single input and get its score back. Built-in evaluators whose id has two segments, such as `ragas/faithfulness`, are addressed with the two-segment form of this path. Bodies up to 30MB are accepted. A caller that sends `Accept: text/event-stream` gets an event stream instead: a comment line every 25 seconds while the evaluator runs, then one `result` event whose data is `{\"status\": <evaluation status>, \"body\": <the JSON answer>}`. Once the stream is open the response is HTTP 200, and every outcome arrives as the `status` inside the event, including the evaluator input checks (a 400 for invalid settings, data or a missing required field) and any failure. Framework refusals (authentication, body limit, a body that is not JSON) answer as a normal HTTP 4xx before the stream starts, so check the HTTP status before you parse events. Use it when a proxy between you and LangWatch closes requests that stay silent for long.",
         "summary": "Run an evaluator",
         "tags": [
           "Evaluations"
@@ -51856,6 +51871,12 @@
                       ]
                     }
                   ]
+                }
+              },
+              "text/event-stream": {
+                "schema": {
+                  "type": "string",
+                  "description": "For `Accept: text/event-stream`: one `result` event whose data is `{\"status\": <HTTP status>, \"body\": <the JSON answer>}`"
                 }
               }
             }
@@ -52211,6 +52232,12 @@
                       ]
                     }
                   ]
+                }
+              },
+              "text/event-stream": {
+                "schema": {
+                  "type": "string",
+                  "description": "For `Accept: text/event-stream`: one `result` event whose data is `{\"status\": <HTTP status>, \"body\": <the JSON answer>}`"
                 }
               }
             }
@@ -130693,7 +130720,8 @@
                         "org:metadata",
                         "org:content",
                         "org:support",
-                        "account:suspend"
+                        "account:suspend",
+                        "signup:ban-domain"
                       ]
                     }
                   },
@@ -130744,6 +130772,16 @@
                       "type": "string",
                       "minLength": 1,
                       "maxLength": 200
+                    }
+                  },
+                  "bannedDomains": {
+                    "minItems": 1,
+                    "maxItems": 25,
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 257
                     }
                   }
                 },
@@ -130882,7 +130920,8 @@
                           "org:metadata",
                           "org:content",
                           "org:support",
-                          "account:suspend"
+                          "account:suspend",
+                          "signup:ban-domain"
                         ]
                       }
                     },
@@ -132207,6 +132246,134 @@
                 },
                 "required": [
                   "userIds"
+                ],
+                "additionalProperties": false
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/staff-access/ops/banned-email-domains": {
+      "post": {
+        "operationId": "banStaffAccessEmailDomains",
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "banned": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "domain": {
+                            "type": "string"
+                          },
+                          "reason": {
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          },
+                          "bannedBy": {
+                            "type": "object",
+                            "properties": {
+                              "userId": {
+                                "type": "string"
+                              },
+                              "email": {
+                                "type": [
+                                  "string",
+                                  "null"
+                                ]
+                              }
+                            },
+                            "required": [
+                              "userId",
+                              "email"
+                            ],
+                            "additionalProperties": false
+                          },
+                          "via": {
+                            "type": "string",
+                            "enum": [
+                              "ops",
+                              "agent"
+                            ]
+                          },
+                          "staffAccessRequestId": {
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          },
+                          "createdAt": {
+                            "type": "integer",
+                            "minimum": 0,
+                            "maximum": 9007199254740991
+                          }
+                        },
+                        "required": [
+                          "domain",
+                          "reason",
+                          "bannedBy",
+                          "via",
+                          "staffAccessRequestId",
+                          "createdAt"
+                        ],
+                        "additionalProperties": false
+                      }
+                    },
+                    "alreadyBanned": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
+                    }
+                  },
+                  "required": [
+                    "banned",
+                    "alreadyBanned"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          }
+        },
+        "x-access-policy": {
+          "kind": "handlerManaged",
+          "credential": [
+            "internal"
+          ],
+          "permissions": [
+            "opsBanDomain:create"
+          ]
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "domains": {
+                    "minItems": 1,
+                    "maxItems": 25,
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 257
+                    }
+                  }
+                },
+                "required": [
+                  "domains"
                 ],
                 "additionalProperties": false
               }

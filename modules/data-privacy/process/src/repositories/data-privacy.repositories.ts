@@ -1,6 +1,7 @@
 import type { DataPrivacyDirectoryReader } from "../app/data-privacy.app.ts";
 import type { DataPrivacyProjectScopeRepository } from "./data-privacy-project-scope.repository.ts";
 import type { DataPrivacyPolicyRepository } from "./data-privacy.repository.ts";
+import type { PiiRedactionOutcomeRepository } from "./pii-redaction-outcome.repository.ts";
 
 export interface DataPrivacyRepositories {
   readonly policies: DataPrivacyPolicyRepository;
@@ -8,4 +9,6 @@ export interface DataPrivacyRepositories {
   readonly projectScopes: DataPrivacyProjectScopeRepository;
   /** Which organization owns a scope target, and what each scope is called. */
   readonly directory: DataPrivacyDirectoryReader;
+  /** How routed Strict batches ended, per UTC day, organization and outcome. */
+  readonly outcomes: PiiRedactionOutcomeRepository;
 }

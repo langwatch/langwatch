@@ -55,6 +55,8 @@ export interface ClickHouseEvaluationRunRecord {
   LastEventOccurredAt: number | string;
   /** KSUID byte layout of ProjectionId; NULL on rows written before goose 00131. */
   IdLayout: KsuidLayout | null;
+  /** The evaluator version that judged the run; NULL when it had none or before goose 00137. */
+  EvaluatorVersion: number | null;
   _retention_days: number;
 }
 
@@ -291,6 +293,7 @@ export class EvaluationRunClickHouseWriteRepository {
       LastProcessedEventId: projectionId,
       LastEventOccurredAt: clickHouseMomentOf(data.LastEventOccurredAt || 0),
       IdLayout: idLayout,
+      EvaluatorVersion: data.evaluatorVersion ?? null,
       _retention_days: retentionDays ?? DEFAULT_RETENTION_DAYS,
     };
   }

@@ -539,13 +539,28 @@ export const gatewayVirtualKeyCallerSchema: GatewayVirtualKeyCallerSchema =
 
 export type GatewayVirtualKeyCaller = z.infer<typeof gatewayVirtualKeyCallerSchema>;
 
+/** The API key and the person a create came in as: where a new key's lineage starts (ADR-210). */
+const gatewayCredentialRequesterSchemaDefinition = z
+  .object({ apiKeyId: z.string().min(1).nullable(), userId: z.string().min(1).nullable() })
+  .readonly();
+export interface GatewayCredentialRequesterSchema extends Named<
+  typeof gatewayCredentialRequesterSchemaDefinition
+> {}
+export const gatewayCredentialRequesterSchema: GatewayCredentialRequesterSchema =
+  gatewayCredentialRequesterSchemaDefinition;
+
+export type GatewayCredentialRequester = z.infer<typeof gatewayCredentialRequesterSchema>;
+
 /**
  * A virtual key caller the application resolved. `projectId` is the one project the credential
  * acts in, or null for a key that names none and so reaches whatever its grants reach.
  */
 const gatewayAuthorizedVirtualKeyCallerSchemaDefinition = gatewayAuthorizedKeyCallerSchema
   .unwrap()
-  .extend({ projectId: z.string().min(1).nullable() })
+  .extend({
+    projectId: z.string().min(1).nullable(),
+    requestedBy: gatewayCredentialRequesterSchema,
+  })
   .readonly();
 export interface GatewayAuthorizedVirtualKeyCallerSchema extends Named<
   typeof gatewayAuthorizedVirtualKeyCallerSchemaDefinition

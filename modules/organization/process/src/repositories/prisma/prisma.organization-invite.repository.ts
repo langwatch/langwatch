@@ -200,13 +200,16 @@ export class PrismaOrganizationInviteRepository extends OrganizationInviteReposi
     return teams.map((team) => team.id);
   }
 
-  findCustomRolePermissions({
+  async findCustomRolePermissions({
     organizationId,
+    customRoleIds,
   }: {
     organizationId: string;
+    customRoleIds: string[];
   }): Promise<{ id: string; permissions: unknown }[]> {
+    if (customRoleIds.length === 0) return [];
     return this.prisma.customRole.findMany({
-      where: { organizationId },
+      where: { organizationId, id: { in: customRoleIds } },
       select: { id: true, permissions: true },
     });
   }

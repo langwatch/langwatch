@@ -111,6 +111,9 @@
       "path": "../../data-retention/contract/tsconfig.build.json"
     },
     {
+      "path": "../../data-privacy/contract/tsconfig.build.json"
+    },
+    {
       "path": "../../coding-agent/contract/tsconfig.build.json"
     },
     {
@@ -139,6 +142,9 @@
     },
     {
       "path": "../../../packages/vitest-config/tsconfig.build.json"
+    },
+    {
+      "path": "../../user/process/tsconfig.build.json"
     },
     {
       "path": "../../../packages/test-harness/tsconfig.build.json"

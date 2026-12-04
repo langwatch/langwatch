@@ -22,6 +22,7 @@ import type {
   ModelProviderCredentialCodec,
   ModelProviderLegacyColumns,
   ModelProviderLegacyColumnsUpdate,
+  ModelProviderLineage,
   ModelProviderRepository,
 } from "../model-provider.repository.ts";
 
@@ -215,10 +216,14 @@ export class PrismaModelProviderRepository implements ModelProviderRepository {
     return rows.map((row) => PrismaModelProviderRepository.toModelProvider(row, this.credentials));
   }
 
-  async create(input: ModelProvider): Promise<ModelProvider> {
+  async create(input: ModelProvider, lineage: ModelProviderLineage): Promise<ModelProvider> {
     return this.database.$transaction(async (database) => {
       const row = await database.modelProvider.create({
-        data: PrismaModelProviderRepository.toCreateData(input, this.credentials),
+        data: {
+          ...PrismaModelProviderRepository.toCreateData(input, this.credentials),
+          lineageUserId: lineage.userId,
+          lineageApiKeyId: lineage.apiKeyId,
+        },
         include: { scopes: true },
       });
       await PrismaModelProviderRepository.appendProviderChanged(

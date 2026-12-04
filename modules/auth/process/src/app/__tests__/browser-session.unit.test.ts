@@ -331,7 +331,8 @@ describe("BrowserSessionService", () => {
       expect(sessions.deletedAll).toHaveBeenCalledWith({ userId: "user-1" });
     });
 
-    it("still revokes persisted sessions when the cache operation fails", async () => {
+    /** @scenario Ending all of a person's sessions reports a cached copy it could not clear */
+    it("still revokes persisted sessions when the cache operation fails, and reports it", async () => {
       class FailingCache implements AuthSessionCacheRepository {
         async findValues(): Promise<string[]> {
           throw new Error("redis unavailable");
@@ -347,9 +348,11 @@ describe("BrowserSessionService", () => {
       }
       const sessions = new Sessions();
 
-      await service({ sessions, cache: new FailingCache() }).service.revokeAllBrowserSessions({
-        userId: "user-1",
-      });
+      await expect(
+        service({ sessions, cache: new FailingCache() }).service.revokeAllBrowserSessions({
+          userId: "user-1",
+        }),
+      ).rejects.toThrow("redis unavailable");
 
       expect(sessions.deletedAll).toHaveBeenCalledWith({ userId: "user-1" });
     });

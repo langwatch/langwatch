@@ -5,7 +5,7 @@
  */
 import { HandledError, remediation } from "@langwatch/handled-error";
 
-import type { AuthzDenialReason } from "./decision.ts";
+import type { AuthzDenialReason, OrganizationRole } from "./decision.ts";
 import type { ScopeTier } from "./scope-tiers.ts";
 
 /** The copy a denial carries: a capped seat is named, anything else names the scope. */
@@ -36,6 +36,7 @@ export class PermissionDeniedError extends HandledError {
     permission,
     scope,
     denialReason,
+    role,
   }: {
     permission: string;
     /**
@@ -48,6 +49,8 @@ export class PermissionDeniedError extends HandledError {
       id: string;
     };
     denialReason: AuthzDenialReason;
+    /** The caller's own organization role, so a client can name it; never another person's. */
+    role?: OrganizationRole | null;
   }) {
     super("permission_denied", permissionDeniedMessage({ denialReason, scopeType: scope.type }), {
       httpStatus: 403,
@@ -55,6 +58,7 @@ export class PermissionDeniedError extends HandledError {
         permission,
         scopeType: scope.type,
         denialReason,
+        ...(role ? { role } : {}),
       },
     });
     this.name = "PermissionDeniedError";

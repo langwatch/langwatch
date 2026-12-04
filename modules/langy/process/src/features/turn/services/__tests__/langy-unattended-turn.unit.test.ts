@@ -64,7 +64,6 @@ class SessionKeyScope extends LangySessionKeyRepository {
   async getById(): Promise<never> {
     throw new Error("no key is read while one is minted");
   }
-  async revoke(): Promise<void> {}
 }
 
 /** The real key service over the permissions the person holds; `created` is what it asked for. */

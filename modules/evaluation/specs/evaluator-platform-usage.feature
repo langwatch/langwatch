@@ -22,3 +22,28 @@ Feature: Evaluation counts evaluator usage across the platform for a staff inves
     Given a run scheduled before the range starts
     When evaluation counts usage by evaluator type over the range
     Then the run is not counted
+
+  @integration
+  Scenario: One evaluator type is counted per project
+    Given runs of one evaluator type in two projects within the range, one of them as a guardrail
+    When evaluation counts that type's runs per project over the range
+    Then each project carries its runs, errors, last run time and the evaluator ids behind them, each marked guardrail or not
+    And no error message
+
+  @integration
+  Scenario: A run counts per project under the type of its latest revision
+    Given a run whose later revision changed its evaluator type
+    When evaluation counts each type's runs per project
+    Then the run counts under its latest type only
+
+  @unit
+  Scenario: More projects than the cap mark the per-project answer truncated
+    Given more projects ran one evaluator type than the per-project count answers
+    When evaluation counts that type's runs per project
+    Then it answers the cap's worth of projects, busiest first, marked truncated
+
+  @integration
+  Scenario: Runs of other evaluator types are not counted per project
+    Given a project that ran only another evaluator type within the range
+    When evaluation counts one evaluator type's runs per project
+    Then the project is not answered

@@ -15,6 +15,7 @@ import {
   logout,
   type ProjectLoginKeyKind,
 } from "./device-flow";
+import { clearLoginKeys } from "./login-organizations";
 import { refreshSession as sharedRefreshSession } from "./session-refresh";
 
 export interface SessionApiOptions {
@@ -78,6 +79,7 @@ async function refreshSession(cfg: GovernanceConfig, opts: SessionApiOptions): P
     delete cfg.refresh_token;
     delete cfg.expires_at;
     delete cfg.personal_project;
+    clearLoginKeys(cfg);
     saveConfig(cfg);
   }
   return false;

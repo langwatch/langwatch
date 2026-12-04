@@ -141,7 +141,8 @@ describe("the internal door's resolve-key", () => {
       );
     });
 
-    it("ignores a grace that already ended", async () => {
+    /** @scenario A previous secret whose grace ends during the lookup is refused */
+    it("refuses the previous secret and mints no token", async () => {
       const signJwt = vi.fn(() => ({ jwt: "signed.jwt", expiresAt: 1 }));
       const door = GatewayInternalDoorService.create({
         protocol: createApiFixture<GatewayInternalProtocol>({
@@ -156,14 +157,14 @@ describe("the internal door's resolve-key", () => {
         }),
       });
 
-      await door.answerResolveKey({
+      const answered = await door.answerResolveKey({
         raw: JSON.stringify({ key_presented: VirtualKeyCryptoService.mintSecret() }),
         node: undefined,
       });
 
-      expect(signJwt).toHaveBeenCalledWith(
-        expect.not.objectContaining({ secretNotAfter: expect.anything() }),
-      );
+      expect(answered.status).toBe(401);
+      expect(answered.body).toMatchObject({ error: { code: "virtual_key_not_found" } });
+      expect(signJwt).not.toHaveBeenCalled();
     });
   });
 });

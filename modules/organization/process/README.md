@@ -6,13 +6,13 @@ The server half of [organization](../README.md). Organisations and who is in the
 
 ## Installation
 
-`defineProcessModule("organization").withRepositories(organizationRepositories).withChannels(organizationChannels).withApi(OrganizationModule).withTransports(organizationTrpcTransport, inviteTrpcTransport, teamTrpcTransport, groupTrpcTransport, licenseEnforcementTrpcTransport, personalWorkspaceFeaturesTrpcTransport, seatRequestTrpcTransport, seatPeakTrpcTransport, organizationManagementRest, organizationsProvisioningRest, groupsRest, teamsRest).provideMiddlewareContext(…).withEventing(seatLimitEventing).withEventing(seatPeakEventing).withEventing(organizationLifecycleEventing).withEventing(organizationAuditEventing).withEventing(privateDataplaneRecorderEventing).withEventing(seatHoldCheckEventing).withMigrations(…)`, `src/organization.module.ts:34`.
+`defineProcessModule("organization").withRepositories(organizationRepositories).withChannels(organizationChannels).withApi(OrganizationModule).withTransports(organizationTrpcTransport, inviteTrpcTransport, teamTrpcTransport, groupTrpcTransport, licenseEnforcementTrpcTransport, personalWorkspaceFeaturesTrpcTransport, seatRequestTrpcTransport, seatPeakTrpcTransport, bannedEmailDomainsTrpcTransport, organizationManagementRest, organizationsProvisioningRest, groupsRest, teamsRest).provideMiddlewareContext(…).withEventing(seatLimitEventing).withEventing(seatPeakEventing).withEventing(organizationLifecycleEventing).withEventing(organizationAuditEventing).withEventing(privateDataplaneRecorderEventing).withEventing(seatHoldCheckEventing).withMigrations(…)`, `src/organization.module.ts:35`.
 
 Installed by api, worker, tasks, from each app's generated module list (`pnpm generate:modules`).
 
 ## Module API (`OrganizationApi`)
 
-Peers call these through the token, declared at `../contract/src/organization.api.ts:287`; nothing else in this package is public.
+Peers call these through the token, declared at `../contract/src/organization.api.ts:292`; nothing else in this package is public.
 
 #### `createAndAssign`
 
@@ -22,7 +22,7 @@ createAndAssign(input: Readonly<{ orgName?: string; phoneNumber?: string; signUp
 
 #### `checkSignUp`
 
-Whether this address may create a new account on the installation (`SIGN_UP_MODE`, `SIGN_UP_ALLOWED_DOMAINS`). The default settings answer without a read; `hasAnyAccount` (the caller's read) lets the first account bootstrap an invite-only one.
+Whether this address may create a new account on the installation (`SIGN_UP_MODE`, `SIGN_UP_ALLOWED_DOMAINS`, the banned domains). One indexed read at least; `hasAnyAccount` (the caller's read) lets the first account bootstrap an invite-only one.
 
 ```typescript
 checkSignUp(input: Readonly<{ email: string; hasAnyAccount: boolean }>): Promise<SignUpVerdict>;
@@ -1070,6 +1070,38 @@ The most full and Lite Member seats held at once in each month, beside the plan'
 getSeatPeak(input: Readonly<{ organizationId: string }>): Promise<OrganizationSeatPeak>;
 ```
 
+#### `findBannedEmailDomains`
+
+Every email domain a platform operator banned from signing up, newest first (ADR-218).
+
+```typescript
+findBannedEmailDomains(): Promise<BannedEmailDomain[]>;
+```
+
+#### `findListedBannedEmailDomains`
+
+Which of these stored domain names are banned now: one indexed read, no operator lookup.
+
+```typescript
+findListedBannedEmailDomains(input: Readonly<{ domains: readonly string[] }>): Promise<string[]>;
+```
+
+#### `banEmailDomains`
+
+Bans 1 to 25 domains from signing up; each bans its subdomains too. By default all or none; `onListed: "skip"` leaves a listed domain as it is and answers only the rows it wrote.
+
+```typescript
+banEmailDomains(input: Readonly<{ domains: readonly string[]; reason: string | null; by: BanEmailDomainsActor; onListed?: BannedEmailDomainOnListed; }>): Promise<BannedEmailDomain[]>;
+```
+
+#### `unbanEmailDomain`
+
+Lets a banned domain sign up again; never reached by an agent (ADR-218, decision 6).
+
+```typescript
+unbanEmailDomain(input: Readonly<{ domain: string }>): Promise<void>;
+```
+
 #### `checkLimit`
 
 Whether one more of a limited resource fits the organization's plan, for this caller.
@@ -1751,7 +1783,7 @@ type Response = z.infer<typeof organizationTeamRestPageSchema>; // ../contract/s
 
 Create a new team that can group projects and members
 
-Permission `team:manage`. Declared at `src/transport/team.rest.ts:122`.
+Permission `team:manage`. Declared at `src/transport/team.rest.ts:124`.
 
 Answers at `/api/teams`, `/api/v1/teams`; also, undocumented, `/api/teams/2026-08-07`, `/api/v1/teams/2026-08-07`, `/api/teams/latest`, `/api/v1/teams/latest`.
 
@@ -1775,7 +1807,7 @@ interface Response {
 
 Get a team by its id
 
-Permission `team:view`. Declared at `src/transport/team.rest.ts:143`.
+Permission `team:view`. Declared at `src/transport/team.rest.ts:145`.
 
 Answers at `/api/teams/:teamId`, `/api/v1/teams/:teamId`; also, undocumented, `/api/teams/2026-08-07/:teamId`, `/api/v1/teams/2026-08-07/:teamId`, `/api/teams/latest/:teamId`, `/api/v1/teams/latest/:teamId`.
 
@@ -1791,7 +1823,7 @@ type Response = z.infer<typeof organizationTeamRestSchema>; // ../contract/src/f
 
 Update a team by its id
 
-Permission `team:manage`. Declared at `src/transport/team.rest.ts:161`.
+Permission `team:manage`. Declared at `src/transport/team.rest.ts:163`.
 
 Answers at `/api/teams/:teamId`, `/api/v1/teams/:teamId`; also, undocumented, `/api/teams/2026-08-07/:teamId`, `/api/v1/teams/2026-08-07/:teamId`, `/api/teams/latest/:teamId`, `/api/v1/teams/latest/:teamId`.
 
@@ -1808,7 +1840,7 @@ type Response = z.infer<typeof organizationTeamRestSchema>; // ../contract/src/f
 
 Archive a team (soft-delete)
 
-Permission `team:manage`. Declared at `src/transport/team.rest.ts:183`.
+Permission `team:manage`. Declared at `src/transport/team.rest.ts:185`.
 
 Answers at `/api/teams/:teamId`, `/api/v1/teams/:teamId`; also, undocumented, `/api/teams/2026-08-07/:teamId`, `/api/v1/teams/2026-08-07/:teamId`, `/api/teams/latest/:teamId`, `/api/v1/teams/latest/:teamId`.
 
@@ -1826,7 +1858,7 @@ interface Response {
 
 List members of a team
 
-Permission `team:view`. Declared at `src/transport/team.rest.ts:207`.
+Permission `team:view`. Declared at `src/transport/team.rest.ts:209`.
 
 Answers at `/api/teams/:teamId/members`, `/api/v1/teams/:teamId/members`; also, undocumented, `/api/teams/2026-08-07/:teamId/members`, `/api/v1/teams/2026-08-07/:teamId/members`, `/api/teams/latest/:teamId/members`, `/api/v1/teams/latest/:teamId/members`.
 
@@ -1847,7 +1879,7 @@ interface Response {
 
 Add a member to a team
 
-Permission `team:manage`. Declared at `src/transport/team.rest.ts:234`.
+Permission `team:manage`. Declared at `src/transport/team.rest.ts:236`.
 
 Answers at `/api/teams/:teamId/members`, `/api/v1/teams/:teamId/members`; also, undocumented, `/api/teams/2026-08-07/:teamId/members`, `/api/v1/teams/2026-08-07/:teamId/members`, `/api/teams/latest/:teamId/members`, `/api/v1/teams/latest/:teamId/members`.
 
@@ -1868,7 +1900,7 @@ interface Response {
 
 Remove a member from a team
 
-Permission `team:manage`. Declared at `src/transport/team.rest.ts:267`.
+Permission `team:manage`. Declared at `src/transport/team.rest.ts:269`.
 
 Answers at `/api/teams/:teamId/members/:userId`, `/api/v1/teams/:teamId/members/:userId`; also, undocumented, `/api/teams/2026-08-07/:teamId/members/:userId`, `/api/v1/teams/2026-08-07/:teamId/members/:userId`, `/api/teams/latest/:teamId/members/:userId`, `/api/v1/teams/latest/:teamId/members/:userId`.
 
@@ -1885,7 +1917,7 @@ type Response = z.infer<typeof organizationTeamRestSuccessSchema>; // ../contrac
 
 List projects in a team
 
-Permission `team:view`. Declared at `src/transport/team.rest.ts:292`.
+Permission `team:view`. Declared at `src/transport/team.rest.ts:294`.
 
 Answers at `/api/teams/:teamId/projects`, `/api/v1/teams/:teamId/projects`; also, undocumented, `/api/teams/2026-08-07/:teamId/projects`, `/api/v1/teams/2026-08-07/:teamId/projects`, `/api/teams/latest/:teamId/projects`, `/api/v1/teams/latest/:teamId/projects`.
 
@@ -1904,6 +1936,63 @@ interface Response {
 ```
 
 ## tRPC transport
+
+### `bannedEmailDomains`
+
+Contract `../contract/src/banned-email-domains.ts:155`, router `src/transport/banned-email-domains.trpc.ts:17`.
+
+| Procedure                  | Kind     | Gate                             | Input                         | Output |
+| -------------------------- | -------- | -------------------------------- | ----------------------------- | ------ |
+| `bannedEmailDomains.find`  | query    | Platform permission `ops:view`   | inline                        | inline |
+| `bannedEmailDomains.ban`   | mutation | Platform permission `ops:manage` | `banEmailDomainInputSchema`   | inline |
+| `bannedEmailDomains.unban` | mutation | Platform permission `ops:manage` | `unbanEmailDomainInputSchema` | inline |
+
+```typescript
+// bannedEmailDomains.find
+// Input: inline, ../contract/src/banned-email-domains.ts:157
+type Input = unknown;
+// Output: inline, ../contract/src/banned-email-domains.ts:158
+type Output = {
+  domain: string;
+  reason: string | null;
+  bannedBy: {
+    userId: string;
+    email: string | null;
+  };
+  via: "ops" | "agent";
+  staffAccessRequestId: string | null;
+  createdAt: number;
+}[];
+
+// bannedEmailDomains.ban
+// Input: banEmailDomainInputSchema, ../contract/src/banned-email-domains.ts:137
+interface Input {
+  domain: string;
+  reason?: string;
+}
+// Output: inline, ../contract/src/banned-email-domains.ts:161
+type Output = {
+  domain: string;
+  reason: string | null;
+  bannedBy: {
+    userId: string;
+    email: string | null;
+  };
+  via: "ops" | "agent";
+  staffAccessRequestId: string | null;
+  createdAt: number;
+}[];
+
+// bannedEmailDomains.unban
+// Input: unbanEmailDomainInputSchema, ../contract/src/banned-email-domains.ts:144
+interface Input {
+  domain: string;
+}
+// Output: inline, ../contract/src/banned-email-domains.ts:164
+interface Output {
+  ok: true;
+}
+```
 
 ### `group`
 
@@ -2227,13 +2316,13 @@ interface Output {
 }
 
 // organization.deleteMember
-// Input: organizationApiRemoveMemberInputSchema, ../contract/src/organization.responses.ts:459
+// Input: organizationApiRemoveMemberInputSchema, ../contract/src/organization.responses.ts:461
 interface Input {
   organizationId: string;
   userId: string;
   giveSeatToUserId?: string | null;
 }
-// Output: organizationMemberRemovedSchema, ../contract/src/organization.responses.ts:476
+// Output: organizationMemberRemovedSchema, ../contract/src/organization.responses.ts:478
 interface Output {
   success: true;
   seatGivenToUserId: string | null;
@@ -2246,7 +2335,7 @@ interface Input {
   userId: string;
   organizationId: string;
 }
-// Output: organizationSeatRemovalPreviewSchema, ../contract/src/organization.responses.ts:499
+// Output: organizationSeatRemovalPreviewSchema, ../contract/src/organization.responses.ts:501
 interface Output {
   holdsFullSeat: boolean;
   seatFreesAt: unknown | null;
@@ -2259,7 +2348,7 @@ interface Output {
 
 // organization.listHeldSeats
 type Input = z.infer<typeof organizationApiScopeSchema>; // ../contract/src/organization.trpc-schemas.ts:15
-// Output: organizationHeldSeatsSchema, ../contract/src/organization.responses.ts:522
+// Output: organizationHeldSeatsSchema, ../contract/src/organization.responses.ts:524
 interface Output {
   heldSeats: {
     userId: string;
@@ -2322,13 +2411,14 @@ type Output = z.infer<typeof organizationMemberDirectorySchema>; // ../contract/
 
 // organization.getDirectoryCounts
 type Input = z.infer<typeof organizationApiScopeSchema>; // ../contract/src/organization.trpc-schemas.ts:15
-// Output: organizationDirectoryCountsSchema, ../contract/src/organization.responses.ts:330
+// Output: organizationDirectoryCountsSchema, ../contract/src/organization.responses.ts:332
 interface Output {
   members: number;
   openInvites: number;
   joinRequests: number;
   groups: number;
   teams: number;
+  personalWorkspaces: number;
 }
 
 // organization.getMemberById
@@ -2337,7 +2427,7 @@ type Output = z.infer<typeof organizationMemberRecordSchema>; // ../contract/src
 
 // organization.getInvitedMemberIds
 type Input = z.infer<typeof organizationApiScopeSchema>; // ../contract/src/organization.trpc-schemas.ts:15
-// Output: organizationInvitedMemberIdsSchema, ../contract/src/organization.responses.ts:434
+// Output: organizationInvitedMemberIdsSchema, ../contract/src/organization.responses.ts:436
 interface Output {
   memberUserIds: string[];
   invitedUserIds: string[];
@@ -2376,7 +2466,7 @@ interface Input {
     customRoleId?: string;
   }[];
 }
-// Output: organizationMemberRoleChangedSchema, ../contract/src/organization.responses.ts:344
+// Output: organizationMemberRoleChangedSchema, ../contract/src/organization.responses.ts:346
 interface Output {
   success: true;
   teamsLeftWithoutAdmin: {
@@ -2460,7 +2550,7 @@ interface Input {
   targetKind?: string;
   targetId?: string;
 }
-type Output = z.infer<typeof organizationAuditLogPageSchema>; // ../contract/src/organization.responses.ts:397
+type Output = z.infer<typeof organizationAuditLogPageSchema>; // ../contract/src/organization.responses.ts:399
 ```
 
 ### `personalWorkspaceFeatures`
@@ -2795,7 +2885,7 @@ Declared at `src/eventing/seat-peak.pipeline.ts:66`. Events: `seatChangedEventSc
 
 | Kind   | Leaf                          | Environment variable        | Declared at                                 |
 | ------ | ----------------------------- | --------------------------- | ------------------------------------------- |
-| secret | `internalSlackSignupsWebhook` | `SLACK_CHANNEL_SIGNUPS`     | `src/app/organization.app.ts:363`           |
+| secret | `internalSlackSignupsWebhook` | `SLACK_CHANNEL_SIGNUPS`     | `src/app/organization.app.ts:370`           |
 | config | `signUp.mode`                 | `SIGN_UP_MODE`              | `../contract/src/organization.config.ts:21` |
 | config | `signUp.allowedDomains`       | `SIGN_UP_ALLOWED_DOMAINS`   | `../contract/src/organization.config.ts:22` |
 | config | `signUp.adminEmails`          | `ADMIN_EMAILS`              | `../contract/src/organization.config.ts:23` |

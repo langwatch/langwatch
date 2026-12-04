@@ -20,6 +20,15 @@ function Fact({ label, children }: { label: string; children: ReactNode }) {
   );
 }
 
+/** What the Organization line says for a request that names none. */
+function noOrganizationLine(view: Pick<StaffAccessApprovalView, "subjects" | "bannedDomains">) {
+  if (view.subjects.length > 0) return "None directly. See what the suspension changes below.";
+  if (view.bannedDomains.length > 0) {
+    return "None. A ban refuses new sign-ups across the installation.";
+  }
+  return "None. This request reaches no organization.";
+}
+
 export function RequestDetails({
   view,
   expiry,
@@ -37,6 +46,7 @@ export function RequestDetails({
     | "requestIp"
     | "requesterName"
     | "subjects"
+    | "bannedDomains"
   >;
   /** The countdown while pending, or the request's outcome once decided. */
   expiry: ReactNode;
@@ -54,11 +64,7 @@ export function RequestDetails({
               <InlineCode variant="neutral">{view.organizationId}</InlineCode>
             </HStack>
           ) : (
-            <Text color="fg.muted">
-              {view.subjects.length > 0
-                ? "None directly. See what the suspension changes below."
-                : "None. This request reaches no organization."}
-            </Text>
+            <Text color="fg.muted">{noOrganizationLine(view)}</Text>
           )}
         </Fact>
         {view.subjects.length > 0 && (
@@ -74,6 +80,31 @@ export function RequestDetails({
                   <InlineCode variant="neutral">{subject.userId}</InlineCode>
                 </HStack>
               ))}
+            </VStack>
+          </Fact>
+        )}
+        {view.bannedDomains.length > 0 && (
+          <Fact label={`Domains to ban (${view.bannedDomains.length})`}>
+            <VStack align="stretch" gap={1}>
+              <HStack gap={2} wrap="wrap">
+                {view.bannedDomains.map((domain) => (
+                  <InlineCode
+                    key={domain}
+                    variant="neutral"
+                    data-testid="staff-access-banned-domain"
+                  >
+                    {domain}
+                  </InlineCode>
+                ))}
+              </HStack>
+              <Text
+                textStyle="bodySm"
+                color="fg.muted"
+                data-testid="staff-access-banned-domains-limit"
+              >
+                The agent can ban these once, then the approval ends. It cannot ban any other domain
+                with this approval, and cannot unban.
+              </Text>
             </VStack>
           </Fact>
         )}

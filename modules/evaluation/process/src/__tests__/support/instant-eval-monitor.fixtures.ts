@@ -4,18 +4,23 @@
  */
 import type { EvaluationProcessingEvent } from "@langwatch/evaluation-contract";
 import type { EvaluatorApi } from "@langwatch/evaluator-contract";
+import type { FeatureFlagApi } from "@langwatch/feature-flag-contract";
 import type {
   InstantEvalJudgeApi,
   InstantEvalJudgeCall,
 } from "@langwatch/instant-eval-judge-contract";
 import { LANGWATCH_EVALS_MODEL_ID } from "@langwatch/model-provider-contract";
+import type { ProjectApi } from "@langwatch/project-contract";
 import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import type { Trace } from "@langwatch/trace-contract";
 import { vi } from "vitest";
 
+import { MemoryEvaluationInstantEvalResultsChannel } from "../../channels/memory/memory.evaluation-instant-eval-results.channel.ts";
 import { EvaluationExecutionIntentService } from "../../features/execution/services/evaluation-execution-intent.service.ts";
 import { EvaluationExecutionReceiptService } from "../../features/execution/services/evaluation-execution-receipt.service.ts";
 import { EvaluationExecutionService } from "../../features/execution/services/evaluation-execution.service.ts";
+import type { EvaluationJudgeRouting } from "../../features/execution/services/evaluation-judging.service.ts";
+import { EvaluationMonitorJudgmentsService } from "../../features/execution/services/evaluation-monitor-judgments.service.ts";
 import {
   buildExecutionDeps,
   buildMonitor,
@@ -26,11 +31,30 @@ export const INSTANT_EVAL_MONITOR_PROJECT_ID = "project-evaluation-test";
 
 type Judge = InstantEvalJudgeApi["judge"];
 
-function traceOf(projectId: string): Trace {
+/**
+ * The real service over in-memory results with `release_instant_eval_results` off:
+ * nothing is recalled or kept.
+ */
+export function notKeptMonitorJudgments(): EvaluationMonitorJudgmentsService {
+  return EvaluationMonitorJudgmentsService.create({
+    results: MemoryEvaluationInstantEvalResultsChannel.create(),
+    flags: createApiFixture<FeatureFlagApi>({ isEnabled: async () => false }),
+  });
+}
+
+function traceOf({
+  projectId,
+  traceId,
+  threadId,
+}: {
+  projectId: string;
+  traceId: string;
+  threadId?: string;
+}): Trace {
   return {
-    trace_id: "trace-evaluation-test",
+    trace_id: traceId,
     project_id: projectId,
-    metadata: {},
+    metadata: threadId === undefined ? {} : { thread_id: threadId },
     input: { value: "where is my order?" },
     output: { value: "it ships tomorrow" },
     timestamps: { started_at: 0, inserted_at: 0, updated_at: 0 },
@@ -39,8 +63,29 @@ function traceOf(projectId: string): Trace {
 }
 
 /** The monitor's command handler, the judge calls it made, and the cost rows it wrote. */
-export function buildInstantEvalMonitor({ judge }: { judge: Judge }) {
+export function buildInstantEvalMonitor({
+  judge,
+  monitorJudgments = notKeptMonitorJudgments(),
+  judgeRouting = { isRouted: async () => false, isHostedOff: async () => false },
+  projects = createApiFixture<ProjectApi>({ findOrganizationId: async () => "organization-1" }),
+  traceId = "trace-evaluation-test",
+  level = "trace",
+}: {
+  judge: Judge;
+  monitorJudgments?: Pick<EvaluationMonitorJudgmentsService, "recall" | "keep">;
+  judgeRouting?: EvaluationJudgeRouting;
+  projects?: Pick<ProjectApi, "findOrganizationId">;
+  traceId?: string;
+  /** A thread-level monitor reads its trace's thread, rendered as one conversation. */
+  level?: "trace" | "thread";
+}) {
   const calls: InstantEvalJudgeCall[] = [];
+  const traceRead = () =>
+    traceOf({
+      projectId: INSTANT_EVAL_MONITOR_PROJECT_ID,
+      traceId,
+      ...(level === "thread" ? { threadId: "thread-evaluation-test" } : {}),
+    });
   const execution = EvaluationExecutionService.create({
     runs: { findTraceEvaluations: async () => [] },
     authz: {
@@ -49,10 +94,13 @@ export function buildInstantEvalMonitor({ judge }: { judge: Judge }) {
       },
     },
     traces: {
-      readTracesWithSpans: vi.fn(async () => [traceOf(INSTANT_EVAL_MONITOR_PROJECT_ID)]),
-      readThreadsTraces: vi.fn(async () => []),
+      readTracesWithSpans: vi.fn(async () => [traceRead()]),
+      readThreadsTraces: vi.fn(async () => [traceRead()]),
     },
-    spanDigest: { format: vi.fn(async () => ""), formatThread: vi.fn(async () => "") },
+    spanDigest: {
+      format: vi.fn(async () => ""),
+      formatThread: vi.fn(async () => "user: where is my order?\nassistant: it ships tomorrow"),
+    },
     modelEnvResolver: {
       resolveForEvaluator: () => {
         throw new Error("a judge on Instant Evals looks up no model provider");
@@ -76,7 +124,9 @@ export function buildInstantEvalMonitor({ judge }: { judge: Judge }) {
       },
     },
     decisionModels: { resolveDecisionModel: async () => ({ kind: "langwatch" }) },
-    judgeRouting: { isRouted: async () => false, isHostedOff: async () => false },
+    judgeRouting,
+    monitorJudgments,
+    projects,
     installEnvironment: {},
   });
   const costRecorder = new TestCostRecorder();
@@ -84,6 +134,7 @@ export function buildInstantEvalMonitor({ judge }: { judge: Judge }) {
     monitor: buildMonitor({
       checkType: "langevals/llm_boolean",
       parameters: { model: LANGWATCH_EVALS_MODEL_ID, prompt: "is the reply polite?" },
+      level,
     }),
   });
   const handler = EvaluationExecutionIntentService.create({

@@ -154,6 +154,12 @@ export interface InstantEvalJudgeCostCeiling {
   settle(input: { heldNanoUsd: number; costNanoUsd: number }): void;
 }
 
+/**
+ * The model an eval_results row records for LangWatch's judge (ADR-189). Recall keys on it, so it
+ * stays the earliest saved id whichever id a judge is saved with.
+ */
+export const INSTANT_EVAL_JUDGE_MODEL_ID = "langwatch/instant-evals";
+
 /** The evaluators Instant Evals answers; no other evaluator is offered a LangWatch model. */
 export const INSTANT_EVAL_JUDGE_EVALUATOR_TYPES = [
   "langevals/llm_boolean",

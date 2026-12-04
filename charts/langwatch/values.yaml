@@ -1227,8 +1227,8 @@ langwatch_nlp:
   service: { type: ClusterIP, port: 5561 }
 
   # Where workflows are allowed to send HTTP requests. This is the service that
-  # runs HTTP agents and workflow HTTP nodes, so this is the setting that
-  # decides whether an agent can reach a service on your own network.
+  # runs HTTP agents, workflow HTTP nodes and code blocks, so this is the
+  # setting that decides whether they can reach a service on your own network.
   #
   # Keep blockLocalHTTPCalls false for a self-hosted install whose agents are
   # internal — the common case, and the default. Set it true for a
@@ -1953,10 +1953,10 @@ prometheus:
     # Image configuration (prometheus-community default: prom/prometheus)
     ## @extra prometheus.server.image Image configuration.
     ## @param prometheus.server.image.repository [string, default: quay.io/prometheus/prometheus] Image repository.
-    ## @param prometheus.server.image.tag [string, default: v3.5.5] Image tag.
+    ## @param prometheus.server.image.tag [string, default: v3.16.0] Image tag.
     image:
       repository: quay.io/prometheus/prometheus
-      tag: v3.5.5
+      tag: v3.16.0
 
     # Number of Prometheus replicas
     # See: https://kubespec.dev/apps/v1/Deployment#spec.replicas

@@ -41,6 +41,8 @@ export type OrganizationTeamReading = {
   id: string;
   name: string;
   slug: string;
+  /** A member's personal workspace; an administrator's graph holds everybody's. */
+  isPersonal?: boolean;
   projects: OrganizationProjectReading[];
 };
 
