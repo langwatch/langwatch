@@ -1,4 +1,4 @@
-import { removedTraceKeys } from "@langwatch/clickhouse-client";
+import { lastTraceRemoval, removedTraceKeys } from "@langwatch/clickhouse-client";
 
 /**
  * The SQL half of `simulation-removed-traces.rules.ts`: which runs a page lists and which of their
@@ -63,5 +63,4 @@ export function shownTraceIdsSql(t: RunTableQualifier): string {
 }
 
 /** The tenant's last archive, restore or delete: a freshness probe moves with it. */
-export const LAST_TRACE_REMOVAL_SQL =
-  "(SELECT max(UpdatedAt) FROM trace_removals WHERE TenantId = {tenantId:String})";
+export const LAST_TRACE_REMOVAL_SQL = lastTraceRemoval("TenantId = {tenantId:String}");

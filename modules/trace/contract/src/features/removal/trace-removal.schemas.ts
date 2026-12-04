@@ -149,7 +149,7 @@ export const erasureRequestInputSchema: ErasureRequestInputSchema =
   erasureRequestInputSchemaDefinition;
 export type ErasureRequestInput = z.infer<typeof erasureRequestInputSchema>;
 
-/** A retry of a failed request, counting each failed chunk and each stopped marking; 0 when none. */
+/** A retry of a failed request, counting each failed chunk and each stopped marking, else 0. */
 const erasureRetryResultSchemaDefinition = z.object({
   requestId: z.string(),
   retriedChunkCount: z.number().int().nonnegative(),

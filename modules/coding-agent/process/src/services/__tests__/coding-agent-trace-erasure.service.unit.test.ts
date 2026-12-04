@@ -83,11 +83,11 @@ const LEFT_AFTER_ERASURE = {
 };
 
 /** The per-trace rows while they refuse deletes, as an unreachable ClickHouse does. */
-class RefusingTraceSessions extends MemoryCodingAgentTraceSessionRepository {
+class FailingTraceSessions extends MemoryCodingAgentTraceSessionRepository {
   refuses = true;
 
-  static override create(memory: MemoryCodingAgentDatabase): RefusingTraceSessions {
-    return new RefusingTraceSessions(memory);
+  static override create(memory: MemoryCodingAgentDatabase): FailingTraceSessions {
+    return new FailingTraceSessions(memory);
   }
 
   override async eraseTraces(input: { tenantId: string; traceIds: readonly string[] }) {
@@ -271,7 +271,7 @@ describe("CodingAgentTraceErasureService", () => {
   describe("when the delete fails with retries left", () => {
     it("throws and records nothing, and the retry still finds the sessions to finish", async () => {
       const memory = MemoryCodingAgentDatabase.create();
-      const traceSessions = RefusingTraceSessions.create(memory);
+      const traceSessions = FailingTraceSessions.create(memory);
       const { service, left, facts } = await received({ memory, traceSessions });
 
       await expect(service.eraseMarkedTraces(delivery)).rejects.toThrow(
@@ -293,7 +293,7 @@ describe("CodingAgentTraceErasureService", () => {
       const memory = MemoryCodingAgentDatabase.create();
       const { service, facts } = await received({
         memory,
-        traceSessions: RefusingTraceSessions.create(memory),
+        traceSessions: FailingTraceSessions.create(memory),
       });
 
       await service.eraseMarkedTraces({

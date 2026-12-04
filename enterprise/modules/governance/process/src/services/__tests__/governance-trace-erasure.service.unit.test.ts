@@ -46,11 +46,11 @@ const LEFT_AFTER_ERASURE = [
 const ALL = [{ tenantId: "project-1", traceId: "trace-erased" }, ...LEFT_AFTER_ERASURE];
 
 /** The rows while they refuse deletes, as an unreachable ClickHouse does. */
-class RefusingRows extends MemoryRollupErasureRepository {
+class FailingRows extends MemoryRollupErasureRepository {
   refuses = true;
 
-  static override create(): RefusingRows {
-    return new RefusingRows();
+  static override create(): FailingRows {
+    return new FailingRows();
   }
 
   override async eraseTraces(input: { tenantId: string; traceIds: readonly string[] }) {
@@ -226,7 +226,7 @@ describe("GovernanceTraceErasureService", () => {
 
   describe("when the delete fails with retries left", () => {
     it("throws and records nothing, and the retry finishes the chunk", async () => {
-      const rows = RefusingRows.create();
+      const rows = FailingRows.create();
       const { service, facts } = await seeded({ rows });
 
       await expect(service.eraseMarkedTraces(delivery)).rejects.toThrow(
@@ -245,7 +245,7 @@ describe("GovernanceTraceErasureService", () => {
 
   describe("when the delete fails on the last delivery", () => {
     it("records the chunk failed with the reason", async () => {
-      const { service, facts } = await seeded({ rows: RefusingRows.create() });
+      const { service, facts } = await seeded({ rows: FailingRows.create() });
 
       await service.eraseMarkedTraces({
         ...delivery,

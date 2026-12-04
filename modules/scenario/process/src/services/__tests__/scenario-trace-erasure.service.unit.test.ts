@@ -45,11 +45,11 @@ const OTHERS = ["project-1/run-kept", "project-2/run-of-trace"];
 type MemoryRuns = MemorySimulationRunProcessingRepository["runs"];
 
 /** The runs while they refuse deletes, as an unreachable ClickHouse does. */
-class RefusingSimulations extends MemorySimulationRepository {
+class FailingSimulations extends MemorySimulationRepository {
   refuses = true;
 
-  static override create({ runs }: { runs: MemoryRuns }): RefusingSimulations {
-    return new RefusingSimulations(runs);
+  static override create({ runs }: { runs: MemoryRuns }): FailingSimulations {
+    return new FailingSimulations(runs);
   }
 
   override async eraseRuns(input: { tenantId: string; runIds: readonly string[] }) {
@@ -185,10 +185,10 @@ describe("ScenarioTraceErasureService", () => {
 
   describe("when the delete fails with retries left", () => {
     it("throws and records nothing, and the retry still finds the runs to erase", async () => {
-      const refusing: RefusingSimulations[] = [];
+      const refusing: FailingSimulations[] = [];
       const { service, left, facts } = await seeded({
         rowsOver: (runs) => {
-          const rows = RefusingSimulations.create({ runs });
+          const rows = FailingSimulations.create({ runs });
           refusing.push(rows);
           return rows;
         },
@@ -211,7 +211,7 @@ describe("ScenarioTraceErasureService", () => {
   describe("when the delete fails on the last delivery", () => {
     it("records the chunk failed with the reason", async () => {
       const { service, facts } = await seeded({
-        rowsOver: (runs) => RefusingSimulations.create({ runs }),
+        rowsOver: (runs) => FailingSimulations.create({ runs }),
       });
 
       await service.eraseMarkedTraces({

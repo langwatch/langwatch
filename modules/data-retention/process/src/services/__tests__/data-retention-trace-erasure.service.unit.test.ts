@@ -38,11 +38,11 @@ const ALL = ["project-1/trace-erased", "project-1/trace-kept", "project-2/trace-
 const LEFT_AFTER_ERASURE = ["project-1/trace-kept", "project-2/trace-erased"];
 
 /** The pins while they refuse deletes, as an unreachable Postgres does. */
-class RefusingPins extends MemoryPinnedTraceRepository {
+class FailingPins extends MemoryPinnedTraceRepository {
   refuses = true;
 
-  static override create(): RefusingPins {
-    return new RefusingPins();
+  static override create(): FailingPins {
+    return new FailingPins();
   }
 
   override async eraseTraces(input: { projectId: string; traceIds: readonly string[] }) {
@@ -134,7 +134,7 @@ describe("DataRetentionTraceErasureService", () => {
 
   describe("when the delete fails with retries left", () => {
     it("throws and records nothing, and the retry finishes the chunk", async () => {
-      const pins = RefusingPins.create();
+      const pins = FailingPins.create();
       const { service, left, facts } = await seeded({ pins });
 
       await expect(service.eraseMarkedTraces(delivery)).rejects.toThrow(
@@ -153,7 +153,7 @@ describe("DataRetentionTraceErasureService", () => {
 
   describe("when the delete fails on the last delivery", () => {
     it("records the chunk failed with the reason instead of throwing", async () => {
-      const { service, facts } = await seeded({ pins: RefusingPins.create() });
+      const { service, facts } = await seeded({ pins: FailingPins.create() });
 
       await service.eraseMarkedTraces({
         ...delivery,

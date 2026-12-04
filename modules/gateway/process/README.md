@@ -1995,27 +1995,27 @@ Declared at `src/eventing/gateway-realtime-session.pipeline.ts:61`.
 
 ### Pipeline `gateway_spend_processing` (aggregate `gateway_request`)
 
-Declared at `src/eventing/gateway-spend.pipeline.ts:103`. Events: `gatewaySpendAdmittedEventSchema`, `gatewaySpendConfirmedEventSchema`, `gatewaySpendFailedEventSchema`, `gatewaySpendSettledEventSchema`.
+Declared at `src/eventing/gateway-spend.pipeline.ts:107`. Events: `gatewaySpendAdmittedEventSchema`, `gatewaySpendConfirmedEventSchema`, `gatewaySpendFailedEventSchema`, `gatewaySpendSettledEventSchema`.
 
 | Kind                       | Name                                                               | Handles                                                                                | Declared at                                  |
 | -------------------------- | ------------------------------------------------------------------ | -------------------------------------------------------------------------------------- | -------------------------------------------- |
-| command                    | `admitSpend`                                                       | –                                                                                      | `src/eventing/gateway-spend.pipeline.ts:116` |
-| command                    | `confirmSpend`                                                     | –                                                                                      | `src/eventing/gateway-spend.pipeline.ts:117` |
-| command                    | `failSpend`                                                        | –                                                                                      | `src/eventing/gateway-spend.pipeline.ts:118` |
-| command                    | `settleSpend`                                                      | –                                                                                      | `src/eventing/gateway-spend.pipeline.ts:119` |
-| process manager            | `≈ this.options.gatewayDebits.name`                                | ≈ applier `this.options.gatewayDebits.applier`                                         | `src/eventing/gateway-spend.pipeline.ts:121` |
-| process manager            | `spendSettlement`                                                  | every 5 min (`SETTLEMENT_SWEEP_INTERVAL_MS = 5 * 60 * 1000`); intents `sweep` (outbox) | `src/eventing/gateway-spend.pipeline.ts:127` |
-| ClickHouse fold projection | `≈ GatewaySpendFoldProjection.create({ store: this.foldStore() })` | –                                                                                      | `src/eventing/gateway-spend.pipeline.ts:115` |
+| command                    | –                                                                  | –                                                                                      | `src/eventing/gateway-spend.pipeline.ts:120` |
+| command                    | –                                                                  | –                                                                                      | `src/eventing/gateway-spend.pipeline.ts:125` |
+| command                    | –                                                                  | –                                                                                      | `src/eventing/gateway-spend.pipeline.ts:130` |
+| command                    | –                                                                  | –                                                                                      | `src/eventing/gateway-spend.pipeline.ts:135` |
+| process manager            | `≈ this.options.gatewayDebits.name`                                | ≈ applier `this.options.gatewayDebits.applier`                                         | `src/eventing/gateway-spend.pipeline.ts:141` |
+| process manager            | `spendSettlement`                                                  | every 5 min (`SETTLEMENT_SWEEP_INTERVAL_MS = 5 * 60 * 1000`); intents `sweep` (outbox) | `src/eventing/gateway-spend.pipeline.ts:147` |
+| ClickHouse fold projection | `≈ GatewaySpendFoldProjection.create({ store: this.foldStore() })` | –                                                                                      | `src/eventing/gateway-spend.pipeline.ts:119` |
 
 ### Pipeline `gateway_trace_erasure` (aggregate `gateway_trace_erasure`)
 
-Declared at `src/eventing/gateway-trace-erasure.pipeline.ts:160`. Events: `gatewayTraceRowsErasedEventSchema`, `gatewayTraceRowsEraseFailedEventSchema`.
+Declared at `src/eventing/gateway-trace-erasure.pipeline.ts:161`. Events: `gatewayTraceRowsErasedEventSchema`, `gatewayTraceRowsEraseFailedEventSchema`.
 
 | Kind            | Name                         | Handles                                                              | Declared at                                          |
 | --------------- | ---------------------------- | -------------------------------------------------------------------- | ---------------------------------------------------- |
-| command         | `recordTraceRowsErased`      | –                                                                    | `src/eventing/gateway-trace-erasure.pipeline.ts:165` |
-| command         | `recordTraceRowsEraseFailed` | –                                                                    | `src/eventing/gateway-trace-erasure.pipeline.ts:166` |
-| peer subscriber | `eraseTraceRows`             | `lw.trace_erasure.traces_marked` from [trace](../../trace/README.md) | `src/eventing/gateway-trace-erasure.pipeline.ts:167` |
+| command         | `recordTraceRowsErased`      | –                                                                    | `src/eventing/gateway-trace-erasure.pipeline.ts:166` |
+| command         | `recordTraceRowsEraseFailed` | –                                                                    | `src/eventing/gateway-trace-erasure.pipeline.ts:167` |
+| peer subscriber | `eraseTraceRows`             | `lw.trace_erasure.traces_marked` from [trace](../../trace/README.md) | `src/eventing/gateway-trace-erasure.pipeline.ts:168` |
 
 ### Tasks
 
@@ -2029,9 +2029,9 @@ Run by the tasks process, before serve.
 
 | Kind   | Leaf                          | Environment variable                    | Declared at                            |
 | ------ | ----------------------------- | --------------------------------------- | -------------------------------------- |
-| secret | `internalSecret`              | `LW_GATEWAY_INTERNAL_SECRET`            | `src/app/gateway.app.ts:1209`          |
-| secret | `jwtSecret`                   | `LW_GATEWAY_JWT_SECRET`                 | `src/app/gateway.app.ts:1210`          |
-| secret | `virtualKeyPepper`            | `LW_VIRTUAL_KEY_PEPPER`                 | `src/app/gateway.app.ts:1211`          |
+| secret | `internalSecret`              | `LW_GATEWAY_INTERNAL_SECRET`            | `src/app/gateway.app.ts:1213`          |
+| secret | `jwtSecret`                   | `LW_GATEWAY_JWT_SECRET`                 | `src/app/gateway.app.ts:1214`          |
+| secret | `virtualKeyPepper`            | `LW_VIRTUAL_KEY_PEPPER`                 | `src/app/gateway.app.ts:1215`          |
 | config | `spendSettlementGraceMs`      | `LW_SPEND_SETTLEMENT_GRACE_MS`          | `../contract/src/gateway.config.ts:29` |
 | config | `internalUrl`                 | `LW_GATEWAY_INTERNAL_URL`               | `../contract/src/gateway.config.ts:31` |
 | config | `controlPlaneUrl`             | `GATEWAY_CONTROL_PLANE_URL`             | `../contract/src/gateway.config.ts:33` |

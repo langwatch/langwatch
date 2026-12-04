@@ -206,8 +206,8 @@ function applyMarkingFailed(
 
 /**
  * The status and timeline the progress has reached, always in the order marked, erasing, done. The
- * first pages are erased while later ones are still being marked, so erasing is read and logged only
- * once every project is marked. The count is then the traces marked, which the filing estimated.
+ * first pages are erased while later ones are still being marked, so erasing is read and logged
+ * after every project is marked. The count is then the traces marked, which the filing estimated.
  */
 function withReached({
   state,

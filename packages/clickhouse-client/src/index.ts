@@ -309,6 +309,7 @@ export {
   tenantScopeKeepingArchivedTraces,
   tenantScopeWithConditions,
   tenantSet,
+  lastTraceRemoval,
   removedTraceKeys,
   TRACE_REMOVAL_READ_COLUMNS,
   TRACE_REMOVALS_TABLE,

@@ -1733,7 +1733,7 @@ interface Input {
   organizationId: string;
   requestId: string;
 }
-type Output = z.infer<typeof erasureRequestDetailSchema>; // ../contract/src/features/removal/trace-removal.schemas.ts:226
+type Output = z.infer<typeof erasureRequestDetailSchema>; // ../contract/src/features/removal/trace-removal.schemas.ts:227
 
 // traceRemoval.retryErasure
 type Input = z.infer<typeof erasureRequestInputSchema>; // ../contract/src/features/removal/trace-removal.schemas.ts:149
@@ -1744,12 +1744,12 @@ interface Output {
 }
 
 // traceRemoval.removalState
-// Input: traceRemovalStateInputSchema, ../contract/src/features/removal/trace-removal.schemas.ts:237
+// Input: traceRemovalStateInputSchema, ../contract/src/features/removal/trace-removal.schemas.ts:238
 interface Input {
   projectId: string;
   traceId: string;
 }
-// Output: traceRemovalStateSchema, ../contract/src/features/removal/trace-removal.schemas.ts:249
+// Output: traceRemovalStateSchema, ../contract/src/features/removal/trace-removal.schemas.ts:250
 interface Output {
   state: "visible" | "archived" | "deleted";
   removedAt: number | null;
@@ -2414,36 +2414,40 @@ Declared at `src/features/ingestion/eventing/trace-ingest-source-billing.pipelin
 
 ### Pipeline `trace_removal` (aggregate `trace_removal`)
 
-Declared at `src/features/removal/eventing/trace-removal.pipeline.ts:66`. Events: `traceArchivedEventSchema`, `traceRestoredEventSchema`.
+Declared at `src/features/removal/eventing/trace-removal.pipeline.ts:86`. Events: `traceArchivedEventSchema`, `traceRestoredEventSchema`.
 
 | Kind                      | Name                                             | Handles | Declared at                                                  |
 | ------------------------- | ------------------------------------------------ | ------- | ------------------------------------------------------------ |
-| command                   | `recordTracesArchived`                           | –       | `src/features/removal/eventing/trace-removal.pipeline.ts:71` |
-| command                   | `recordTracesRestored`                           | –       | `src/features/removal/eventing/trace-removal.pipeline.ts:72` |
-| ClickHouse map projection | `≈ TraceRemovalsMapProjection.create({ store })` | –       | `src/features/removal/eventing/trace-removal.pipeline.ts:73` |
-| retention                 | `≈ retention`                                    | –       | `src/features/removal/eventing/trace-removal.pipeline.ts:74` |
+| command                   | `recordTracesArchived`                           | –       | `src/features/removal/eventing/trace-removal.pipeline.ts:91` |
+| command                   | `recordTracesRestored`                           | –       | `src/features/removal/eventing/trace-removal.pipeline.ts:92` |
+| ClickHouse map projection | `≈ TraceRemovalsMapProjection.create({ store })` | –       | `src/features/removal/eventing/trace-removal.pipeline.ts:93` |
+| retention                 | `≈ retention`                                    | –       | `src/features/removal/eventing/trace-removal.pipeline.ts:94` |
 
 ### Pipeline `trace_erasure` (aggregate `trace_erasure`)
 
-Declared at `src/features/removal/eventing/trace-removal.pipeline.ts:106`. Events: `traceErasureRequestedEventSchema`, `traceErasureTracesMarkedEventSchema`, `traceErasureErasingStartedEventSchema`, `traceErasureTracesErasedEventSchema`, `traceErasureCompletedEventSchema`, `traceErasureFailedEventSchema`, `traceErasureRetriedEventSchema`.
+Declared at `src/features/removal/eventing/trace-removal.pipeline.ts:132`. Events: `traceErasureRequestedEventSchema`, `traceErasureTracesMarkedEventSchema`, `traceErasureErasingStartedEventSchema`, `traceErasureTracesErasedEventSchema`, `traceErasureCompletedEventSchema`, `traceErasureFailedEventSchema`, `traceErasureRetriedEventSchema`, `traceErasureMarkingFinishedEventSchema`, `traceErasureMarkingFailedEventSchema`.
 
-| Kind                      | Name                                                 | Handles                                                  | Declared at                                                   |
-| ------------------------- | ---------------------------------------------------- | -------------------------------------------------------- | ------------------------------------------------------------- |
-| command                   | `requestErasure`                                     | –                                                        | `src/features/removal/eventing/trace-removal.pipeline.ts:119` |
-| command                   | `markTraces`                                         | –                                                        | `src/features/removal/eventing/trace-removal.pipeline.ts:120` |
-| command                   | `recordErasingStarted`                               | –                                                        | `src/features/removal/eventing/trace-removal.pipeline.ts:121` |
-| command                   | `recordTracesErased`                                 | –                                                        | `src/features/removal/eventing/trace-removal.pipeline.ts:122` |
-| command                   | `completeErasure`                                    | –                                                        | `src/features/removal/eventing/trace-removal.pipeline.ts:123` |
-| command                   | `recordErasureFailed`                                | –                                                        | `src/features/removal/eventing/trace-removal.pipeline.ts:124` |
-| command                   | `retryErasure`                                       | –                                                        | `src/features/removal/eventing/trace-removal.pipeline.ts:125` |
-| subscriber                | `eraseMarkedTraces`                                  | –                                                        | `src/features/removal/eventing/trace-removal.pipeline.ts:128` |
-| subscriber                | `completeErasedRequest`                              | ≈ `traceErasureTracesErasedEventSchema.shape.type.value` | `src/features/removal/eventing/trace-removal.pipeline.ts:141` |
-| subscriber                | `notifyErasureCompleted`                             | ≈ `traceErasureCompletedEventSchema.shape.type.value`    | `src/features/removal/eventing/trace-removal.pipeline.ts:148` |
-| subscriber                | `eraseMarkedTraceMedia`                              | –                                                        | `src/features/removal/eventing/trace-removal.pipeline.ts:158` |
-| peer subscriber           | `≈ `record_${lane}_rows_erased``                     | ≈ `TRACE_ERASURE_OWNER_FACTS[owner].erased`              | `src/features/removal/eventing/trace-removal.pipeline.ts:174` |
-| peer subscriber           | `≈ `record_${lane}_rows_erase_failed``               | ≈ `TRACE_ERASURE_OWNER_FACTS[owner].failed`              | `src/features/removal/eventing/trace-removal.pipeline.ts:179` |
-| ClickHouse map projection | `≈ TraceErasureMarksMapProjection.create({ store })` | –                                                        | `src/features/removal/eventing/trace-removal.pipeline.ts:126` |
-| Postgres projection       | `≈ traceErasureRequestProjection({ requests })`      | –                                                        | `src/features/removal/eventing/trace-removal.pipeline.ts:127` |
+| Kind                      | Name                                                 | Handles                                                     | Declared at                                                   |
+| ------------------------- | ---------------------------------------------------- | ----------------------------------------------------------- | ------------------------------------------------------------- |
+| command                   | `requestErasure`                                     | –                                                           | `src/features/removal/eventing/trace-removal.pipeline.ts:147` |
+| command                   | `markTraces`                                         | –                                                           | `src/features/removal/eventing/trace-removal.pipeline.ts:148` |
+| command                   | `recordErasingStarted`                               | –                                                           | `src/features/removal/eventing/trace-removal.pipeline.ts:149` |
+| command                   | `recordTracesErased`                                 | –                                                           | `src/features/removal/eventing/trace-removal.pipeline.ts:150` |
+| command                   | `completeErasure`                                    | –                                                           | `src/features/removal/eventing/trace-removal.pipeline.ts:151` |
+| command                   | `recordErasureFailed`                                | –                                                           | `src/features/removal/eventing/trace-removal.pipeline.ts:152` |
+| command                   | `retryErasure`                                       | –                                                           | `src/features/removal/eventing/trace-removal.pipeline.ts:153` |
+| command                   | `finishMarking`                                      | –                                                           | `src/features/removal/eventing/trace-removal.pipeline.ts:154` |
+| command                   | `recordMarkingFailed`                                | –                                                           | `src/features/removal/eventing/trace-removal.pipeline.ts:155` |
+| subscriber                | `markPersonsTraces`                                  | –                                                           | `src/features/removal/eventing/trace-removal.pipeline.ts:158` |
+| subscriber                | `completeMarkedRequest`                              | ≈ `traceErasureMarkingFinishedEventSchema.shape.type.value` | `src/features/removal/eventing/trace-removal.pipeline.ts:182` |
+| subscriber                | `eraseMarkedTraces`                                  | –                                                           | `src/features/removal/eventing/trace-removal.pipeline.ts:189` |
+| subscriber                | `completeErasedRequest`                              | ≈ `traceErasureTracesErasedEventSchema.shape.type.value`    | `src/features/removal/eventing/trace-removal.pipeline.ts:202` |
+| subscriber                | `notifyErasureCompleted`                             | ≈ `traceErasureCompletedEventSchema.shape.type.value`       | `src/features/removal/eventing/trace-removal.pipeline.ts:209` |
+| subscriber                | `eraseMarkedTraceMedia`                              | –                                                           | `src/features/removal/eventing/trace-removal.pipeline.ts:219` |
+| peer subscriber           | `≈ `record_${lane}_rows_erased``                     | ≈ `TRACE_ERASURE_OWNER_FACTS[owner].erased`                 | `src/features/removal/eventing/trace-removal.pipeline.ts:235` |
+| peer subscriber           | `≈ `record_${lane}_rows_erase_failed``               | ≈ `TRACE_ERASURE_OWNER_FACTS[owner].failed`                 | `src/features/removal/eventing/trace-removal.pipeline.ts:240` |
+| ClickHouse map projection | `≈ TraceErasureMarksMapProjection.create({ store })` | –                                                           | `src/features/removal/eventing/trace-removal.pipeline.ts:156` |
+| Postgres projection       | `≈ traceErasureRequestProjection({ requests })`      | –                                                           | `src/features/removal/eventing/trace-removal.pipeline.ts:157` |
 
 ## Configuration
 

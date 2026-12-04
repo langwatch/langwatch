@@ -42,11 +42,11 @@ const LEFT_AFTER_ERASURE = { judgments: OTHERS, results: OTHERS };
 const JUDGED_AT = Date.UTC(2026, 9, 1);
 
 /** The results while they refuse deletes, as an unreachable ClickHouse does. */
-class RefusingResults extends MemoryEvalResultsRepository {
+class FailingResults extends MemoryEvalResultsRepository {
   refuses = true;
 
-  static override create(): RefusingResults {
-    return new RefusingResults();
+  static override create(): FailingResults {
+    return new FailingResults();
   }
 
   override async eraseTraces(input: { tenantId: string; traceIds: readonly string[] }) {
@@ -181,7 +181,7 @@ describe("InstantEvalTraceErasureService", () => {
 
   describe("when the delete fails with retries left", () => {
     it("throws and records nothing, and the retry finishes the chunk", async () => {
-      const results = RefusingResults.create();
+      const results = FailingResults.create();
       const { service, left, facts } = await seeded({ results });
 
       await expect(service.eraseMarkedTraces(delivery)).rejects.toThrow(
@@ -200,7 +200,7 @@ describe("InstantEvalTraceErasureService", () => {
 
   describe("when the delete fails on the last delivery", () => {
     it("records the chunk failed with the reason instead of throwing", async () => {
-      const { service, facts } = await seeded({ results: RefusingResults.create() });
+      const { service, facts } = await seeded({ results: FailingResults.create() });
 
       await service.eraseMarkedTraces({
         ...delivery,

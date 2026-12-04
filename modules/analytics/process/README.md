@@ -520,13 +520,13 @@ Declared at `src/eventing/analytics-lwql-reconvergence.pipeline.ts:57`.
 
 ### Pipeline `analytics_trace_erasure` (aggregate `analytics_trace_erasure`)
 
-Declared at `src/eventing/analytics-trace-erasure.pipeline.ts:167`. Events: `analyticsTraceRowsErasedEventSchema`, `analyticsTraceRowsEraseFailedEventSchema`.
+Declared at `src/eventing/analytics-trace-erasure.pipeline.ts:168`. Events: `analyticsTraceRowsErasedEventSchema`, `analyticsTraceRowsEraseFailedEventSchema`.
 
 | Kind            | Name                         | Handles                                                              | Declared at                                            |
 | --------------- | ---------------------------- | -------------------------------------------------------------------- | ------------------------------------------------------ |
-| command         | `recordTraceRowsErased`      | –                                                                    | `src/eventing/analytics-trace-erasure.pipeline.ts:172` |
-| command         | `recordTraceRowsEraseFailed` | –                                                                    | `src/eventing/analytics-trace-erasure.pipeline.ts:173` |
-| peer subscriber | `eraseTraceRows`             | `lw.trace_erasure.traces_marked` from [trace](../../trace/README.md) | `src/eventing/analytics-trace-erasure.pipeline.ts:174` |
+| command         | `recordTraceRowsErased`      | –                                                                    | `src/eventing/analytics-trace-erasure.pipeline.ts:173` |
+| command         | `recordTraceRowsEraseFailed` | –                                                                    | `src/eventing/analytics-trace-erasure.pipeline.ts:174` |
+| peer subscriber | `eraseTraceRows`             | `lw.trace_erasure.traces_marked` from [trace](../../trace/README.md) | `src/eventing/analytics-trace-erasure.pipeline.ts:175` |
 
 ### Pipeline `analytics_trace_removal_holds` (aggregate `global`)
 

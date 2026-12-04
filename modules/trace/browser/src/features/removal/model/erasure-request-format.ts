@@ -46,6 +46,23 @@ export function requesterName({ row }: { row: ErasureRow }): string {
   return row.requestedBy.name ?? row.requestedBy.email ?? "Unknown";
 }
 
+/** What stopped, where and why, and that the traces it left wait for a retry. */
+function describeFailure({
+  entry,
+  projectName,
+}: {
+  entry: ErasureDetail["timeline"][number];
+  projectName: string;
+}): string {
+  const because = entry.detail ? `: ${entry.detail}` : "";
+  if (entry.owner === ERASURE_MARKING_STEP) {
+    return `Marking stopped in ${projectName}${because}. The traces not marked yet stay visible until it is retried.`;
+  }
+  const what = entry.owner ? ` ${erasureOwnerLabel(entry.owner)}` : "";
+  const where = entry.projectId ? ` in ${projectName}` : "";
+  return `Erasing${what} failed${where}${because}. The traces stay hidden until it is retried.`;
+}
+
 /** One timeline line, as the record says it. */
 export function describeTimelineEntry({
   entry,
@@ -71,15 +88,8 @@ export function describeTimelineEntry({
       return `Erased in ${projectName(entry.projectId)}${entry.detail ? `. ${entry.detail}` : ""}`;
     case "done":
       return `Erased ${tracesCount({ count: detail.traceCount })}.`;
-    case "failed": {
-      if (entry.owner === ERASURE_MARKING_STEP) {
-        const because = entry.detail ? `: ${entry.detail}` : "";
-        return `Marking stopped in ${projectName(entry.projectId)}${because}. The traces not marked yet stay visible until it is retried.`;
-      }
-      const what = entry.owner ? ` ${erasureOwnerLabel(entry.owner)}` : "";
-      const where = entry.projectId ? ` in ${projectName(entry.projectId)}` : "";
-      return `Erasing${what} failed${where}${entry.detail ? `: ${entry.detail}` : ""}. The traces stay hidden until it is retried.`;
-    }
+    case "failed":
+      return describeFailure({ entry, projectName: projectName(entry.projectId) });
     case "retried":
       return "Retried. The traces left are being erased.";
   }

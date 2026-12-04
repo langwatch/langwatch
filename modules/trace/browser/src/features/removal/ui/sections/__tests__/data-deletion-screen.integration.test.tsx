@@ -173,11 +173,12 @@ describe("given a deletion leaves the user ID in a budget per end user", () => {
       revokeObjectURL: () => void 0,
     });
     vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => void 0);
-    vi.spyOn(window, "open").mockReturnValue({
-      document: { write: (html: string) => void printed.push(html), close: () => void 0 },
-      focus: () => void 0,
-      print: () => void 0,
-    } as unknown as Window);
+    const page = document.body.appendChild(document.createElement("iframe")).contentWindow;
+    if (!page) throw new Error("the test browser opened no page to print");
+    vi.spyOn(page.document, "write").mockImplementation((html) => void printed.push(String(html)));
+    vi.spyOn(page, "focus").mockImplementation(() => void 0);
+    vi.spyOn(page, "print").mockImplementation(() => void 0);
+    vi.spyOn(window, "open").mockReturnValue(page);
     renderPage({ canRemove: true, openRequestId: REQUESTS.requests[0]?.id ?? "" });
 
     expect(await screen.findByTestId("removal-kept-line")).toHaveTextContent(

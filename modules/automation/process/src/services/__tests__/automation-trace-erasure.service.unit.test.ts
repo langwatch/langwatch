@@ -38,11 +38,11 @@ const ALL = ["project-1/trace-erased", "project-1/trace-kept", "project-2/trace-
 const LEFT_AFTER_ERASURE = ["project-1/trace-kept", "project-2/trace-erased"];
 
 /** The sent-alert records while they refuse deletes, as an unreachable Postgres does. */
-class RefusingTriggers extends MemoryTriggerRepository {
+class FailingTriggers extends MemoryTriggerRepository {
   refuses = true;
 
-  static override create(memory: MemoryAutomationStore): RefusingTriggers {
-    return new RefusingTriggers(memory);
+  static override create(memory: MemoryAutomationStore): FailingTriggers {
+    return new FailingTriggers(memory);
   }
 
   override async eraseSendsOfTraces(input: { projectId: string; traceIds: readonly string[] }) {
@@ -135,7 +135,7 @@ describe("AutomationTraceErasureService", () => {
 
   describe("when the delete fails with retries left", () => {
     it("throws and records nothing, and the retry finishes the chunk", async () => {
-      const sends = RefusingTriggers.create(MemoryAutomationStore.create());
+      const sends = FailingTriggers.create(MemoryAutomationStore.create());
       const { service, left, facts } = await seeded({ sends });
 
       await expect(service.eraseMarkedTraces(delivery)).rejects.toThrow(
@@ -155,7 +155,7 @@ describe("AutomationTraceErasureService", () => {
   describe("when the delete fails on the last delivery", () => {
     it("records the chunk failed with the reason instead of throwing", async () => {
       const { service, facts } = await seeded({
-        sends: RefusingTriggers.create(MemoryAutomationStore.create()),
+        sends: FailingTriggers.create(MemoryAutomationStore.create()),
       });
 
       await service.eraseMarkedTraces({

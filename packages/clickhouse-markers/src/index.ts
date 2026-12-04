@@ -103,6 +103,11 @@ export function removedTraceKeys({
   );
 }
 
+/** A tenant's last archive, restore or deletion, as a scalar: a freshness probe moves with it. */
+export function lastTraceRemoval(tenantPredicate: string): string {
+  return `(SELECT max(UpdatedAt) FROM ${TRACE_REMOVALS_TABLE} WHERE ${tenantPredicate})`;
+}
+
 /**
  * The removed-trace anti-join (ADR-217 §4): a trace whose latest removal is not a restore is left
  * out. The fence ANDs it into every trace-bearing marker; a read the fence does not expand writes

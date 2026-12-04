@@ -51,10 +51,9 @@ type PermittedProject = { id: string; name: string; isPersonal: boolean };
 type ErasureFiling = Omit<RequestTraceErasureCommandData, "tenantId" | "requestId">;
 
 /**
- * GDPR erasure requests (ADR-217). Filing records the request, with the marks of selected traces;
- * the worker marks a person's page by page. A mark hides its traces and each owner then erases its
- * rows. Organization reads and filings keep only the projects where the caller holds
- * `traces:delete`, and refuse when no shared one is left: everyone administers their own workspace.
+ * GDPR erasure requests (ADR-217): filing records one, the worker marks and each owner erases.
+ * Organization reads and filings keep only the projects where the caller holds `traces:delete`, and
+ * refuse when no shared one is left: everyone administers their own workspace.
  */
 export class TraceErasureService {
   private constructor(private readonly deps: TraceErasureServiceDeps) {}
@@ -235,7 +234,7 @@ export class TraceErasureService {
     return record;
   }
 
-  /** The permitted projects, personal workspaces included, of a caller who administers a shared one. */
+  /** The permitted projects, personal ones included, of a caller who administers a shared one. */
   private async administeredProjects(input: {
     organizationId: string;
     callerUserId: string;

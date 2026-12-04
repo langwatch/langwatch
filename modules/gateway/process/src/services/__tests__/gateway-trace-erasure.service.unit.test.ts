@@ -75,11 +75,11 @@ const LEFT_AFTER_ERASURE = [
 ];
 
 /** The sessions while they refuse updates, as an unreachable Postgres does. */
-class RefusingSessions extends MemoryGatewayRealtimeSessionRepository {
+class FailingSessions extends MemoryGatewayRealtimeSessionRepository {
   refuses = true;
 
-  static override create(): RefusingSessions {
-    return new RefusingSessions({});
+  static override create(): FailingSessions {
+    return new FailingSessions({});
   }
 
   override async eraseTraces(input: { projectId: string; traceIds: readonly string[] }) {
@@ -344,7 +344,7 @@ describe("GatewayTraceErasureService", () => {
 
   describe("when the delete fails with retries left", () => {
     it("throws and records nothing, and the retry finishes the chunk", async () => {
-      const sessions = RefusingSessions.create();
+      const sessions = FailingSessions.create();
       const { service, left, facts } = await seeded({ sessions });
 
       await expect(service.eraseMarkedTraces(delivery)).rejects.toThrow(
@@ -363,7 +363,7 @@ describe("GatewayTraceErasureService", () => {
 
   describe("when the delete fails on the last delivery", () => {
     it("records the chunk failed with the reason instead of throwing", async () => {
-      const { service, facts } = await seeded({ sessions: RefusingSessions.create() });
+      const { service, facts } = await seeded({ sessions: FailingSessions.create() });
 
       await service.eraseMarkedTraces({
         ...delivery,

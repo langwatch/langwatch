@@ -18,8 +18,8 @@ const REPO_ROOT = join(dirname(fileURLToPath(import.meta.url)), "..", "..", ".."
  * evaluator versions; 1,570 dataset versions; 1,576 seat requests; 1,578 Langy, Grok; 1,583 trace
  * cache, coalescer, entitlements, telemetry; 1,585 seat peak; 1,589 braids; 1,592-1,595 registry,
  * playground, http-mux, payments; 1,600-1,607 SIEM, kill switch, agents, run wait, Lake, A2A, span,
- * floor, settings, models; 1,629-1,681 staff, digest, judge, ops, seat, suspend, ban, removal */
-const CEILING = 1_681;
+ * floor, settings, models; 1,629-1,683 staff, digest, judge, ops, seat, suspend, ban, removal */
+const CEILING = 1_683;
 
 /** Every browser file that declares a module's typed procedures through `createModuleApi`. */
 function moduleApiDeclarations(): string[] {

@@ -100,7 +100,9 @@ When you delete traces on a GDPR request, a cost chart grouped or filtered by us
 
 ## Self-hosted deployments
 
-Retention works the same way on your own ClickHouse. Files that traces reference in object storage, for example images, are not deleted by retention. Each file is stored under its content hash and shared by every trace in the project that references the same bytes, so retention never deletes a file. LangWatch removes them when the project is deleted, or when you [delete the trace on a GDPR request](/platform/data-deletion) and no other trace uses the file. To remove them earlier, delete them from your bucket yourself, and check that no other trace still references them.
+Retention works the same way on your own ClickHouse. Files that traces reference in object storage, for example images, are not deleted by retention. Each file is stored under its content hash and shared by every trace in the project that references the same bytes, so retention never deletes a file.
+
+LangWatch removes those files when the project is deleted, or when you [delete the trace on a GDPR request](/platform/data-deletion) and no other trace uses the file. To remove them earlier, delete them from your bucket yourself, and check that no other trace still references them.
 
 Without a license the deployment keeps the platform default of 49 days and cannot add a policy. A license opens the same presets and custom period as a paid plan, from 7 days up.
 

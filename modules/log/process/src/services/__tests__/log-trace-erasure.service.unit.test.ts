@@ -98,11 +98,11 @@ const logRecord = (seeded: Seeded): CanonicalLogRecord => ({
 });
 
 /** The records' store while it refuses deletes, as an unreachable ClickHouse does. */
-class RefusingLogRecords extends MemoryCanonicalLogRecordAppendRepository {
+class FailingLogRecords extends MemoryCanonicalLogRecordAppendRepository {
   refuses = true;
 
-  static override create(): RefusingLogRecords {
-    return new RefusingLogRecords();
+  static override create(): FailingLogRecords {
+    return new FailingLogRecords();
   }
 
   override async eraseTraces(input: { tenantId: string; traceIds: readonly string[] }) {
@@ -238,7 +238,7 @@ describe("LogTraceErasureService", () => {
 
   describe("when the delete fails with retries left", () => {
     it("throws and records nothing, and the retry finishes the chunk", async () => {
-      const records = RefusingLogRecords.create();
+      const records = FailingLogRecords.create();
       const { service, left, facts } = await received({ records });
 
       await expect(service.eraseMarkedTraces(delivery)).rejects.toThrow(
@@ -257,7 +257,7 @@ describe("LogTraceErasureService", () => {
 
   describe("when the delete fails on the last delivery", () => {
     it("records the chunk failed with the reason", async () => {
-      const { service, facts } = await received({ records: RefusingLogRecords.create() });
+      const { service, facts } = await received({ records: FailingLogRecords.create() });
 
       await service.eraseMarkedTraces({
         ...delivery,

@@ -40,13 +40,13 @@ const ALL = ["project-1/trace-erased", "project-1/trace-kept", "project-2/trace-
 const LEFT_AFTER_ERASURE = ["project-1/trace-kept", "project-2/trace-erased"];
 
 /** The evaluation rows while they refuse deletes, as an unreachable ClickHouse does. */
-class RefusingEvaluations extends MemoryAnalyticsEvaluationRepository {
+class FailingEvaluations extends MemoryAnalyticsEvaluationRepository {
   refuses = true;
 
   static override create({
     table,
-  }: Readonly<{ table: MemoryEvaluationAnalyticsTable }>): RefusingEvaluations {
-    return new RefusingEvaluations(table);
+  }: Readonly<{ table: MemoryEvaluationAnalyticsTable }>): FailingEvaluations {
+    return new FailingEvaluations(table);
   }
 
   override async eraseTraces(input: { tenantId: string; traceIds: readonly string[] }) {
@@ -167,7 +167,7 @@ describe("AnalyticsTraceErasureService", () => {
 
   describe("when the delete fails with retries left", () => {
     it("throws and records nothing, and the retry finishes the chunk", async () => {
-      const evaluations = RefusingEvaluations.create({ table: new Map() });
+      const evaluations = FailingEvaluations.create({ table: new Map() });
       const { service, left, facts } = await seeded({ evaluations });
 
       await expect(service.eraseMarkedTraces(delivery)).rejects.toThrow(
@@ -187,7 +187,7 @@ describe("AnalyticsTraceErasureService", () => {
   describe("when the delete fails on the last delivery", () => {
     it("records the chunk failed with the reason instead of throwing", async () => {
       const { service, facts } = await seeded({
-        evaluations: RefusingEvaluations.create({ table: new Map() }),
+        evaluations: FailingEvaluations.create({ table: new Map() }),
       });
 
       await service.eraseMarkedTraces({

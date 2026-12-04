@@ -58,11 +58,11 @@ const LEFT_AFTER_ERASURE = {
 };
 
 /** The annotations while they refuse deletes, as an unreachable Postgres does. */
-class RefusingAnnotations extends MemoryAnnotationRepository {
+class FailingAnnotations extends MemoryAnnotationRepository {
   refuses = true;
 
-  static override create(): RefusingAnnotations {
-    return new RefusingAnnotations();
+  static override create(): FailingAnnotations {
+    return new FailingAnnotations();
   }
 
   override async eraseTraces(input: EraseTracesInput) {
@@ -216,7 +216,7 @@ describe("AnnotationTraceErasureService", () => {
 
   describe("when the rows' delete fails with retries left", () => {
     it("throws and records nothing, and the retry finishes the chunk", async () => {
-      const annotations = RefusingAnnotations.create();
+      const annotations = FailingAnnotations.create();
       const { service, left, facts } = await annotated({ annotations });
 
       await expect(service.eraseMarkedTraces(delivery)).rejects.toThrow(
@@ -235,7 +235,7 @@ describe("AnnotationTraceErasureService", () => {
 
   describe("when the delete fails on the last delivery", () => {
     it("records the chunk failed with the reason instead of throwing", async () => {
-      const { service, facts } = await annotated({ annotations: RefusingAnnotations.create() });
+      const { service, facts } = await annotated({ annotations: FailingAnnotations.create() });
 
       await service.eraseMarkedTraces({
         ...delivery,

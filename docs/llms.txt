@@ -204,6 +204,7 @@ For agents: if anything in these docs is wrong, confusing, or fails when you try
 - [Audit Log](https://langwatch.ai/docs/platform/audit-log.md): Every change made through the LangWatch settings, API and AI Gateway, with who did it, from where, and what changed.
 - [Data Privacy](https://langwatch.ai/docs/platform/data-privacy.md): One policy that controls which trace content LangWatch stores, who can read it, and how personal data and secrets are redacted, set at the organization, department, team or project level.
 - [Data Retention](https://langwatch.ai/docs/platform/data-retention.md): Set how long LangWatch keeps traces, scenario runs and experiment runs per organization, team or project before it deletes them.
+- [Archive and Delete Traces](https://langwatch.ai/docs/platform/data-deletion.md): Archive traces you no longer want to see, or delete every trace of a person on a GDPR request and keep a record of it.
 - [Secrets](https://langwatch.ai/docs/platform/secrets.md): Encrypted, write-only credentials stored per project and referenced by name from workflow code blocks and HTTP agents.
 - [SCIM Provisioning](https://langwatch.ai/docs/platform/scim.md): Provision and deprovision LangWatch users from your identity provider (Okta, Entra ID and others) over SCIM 2.0.
 - [SCIM Groups & Role Mapping](https://langwatch.ai/docs/platform/scim-groups.md): Bind roles to the groups your identity provider pushes over SCIM, so every member of a group holds the same access.

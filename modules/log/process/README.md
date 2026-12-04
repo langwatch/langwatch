@@ -81,23 +81,23 @@ None: this module declares no websocket, rawsocket or rawhttp door.
 
 ### Pipeline `log_trace_erasure` (aggregate `log_trace_erasure`)
 
-Declared at `src/eventing/log-trace-erasure.pipeline.ts:161`. Events: `logTraceRowsErasedEventSchema`, `logTraceRowsEraseFailedEventSchema`.
+Declared at `src/eventing/log-trace-erasure.pipeline.ts:162`. Events: `logTraceRowsErasedEventSchema`, `logTraceRowsEraseFailedEventSchema`.
 
 | Kind            | Name                         | Handles                                                              | Declared at                                      |
 | --------------- | ---------------------------- | -------------------------------------------------------------------- | ------------------------------------------------ |
-| command         | `recordTraceRowsErased`      | –                                                                    | `src/eventing/log-trace-erasure.pipeline.ts:166` |
-| command         | `recordTraceRowsEraseFailed` | –                                                                    | `src/eventing/log-trace-erasure.pipeline.ts:167` |
-| peer subscriber | `eraseTraceRows`             | `lw.trace_erasure.traces_marked` from [trace](../../trace/README.md) | `src/eventing/log-trace-erasure.pipeline.ts:168` |
+| command         | `recordTraceRowsErased`      | –                                                                    | `src/eventing/log-trace-erasure.pipeline.ts:167` |
+| command         | `recordTraceRowsEraseFailed` | –                                                                    | `src/eventing/log-trace-erasure.pipeline.ts:168` |
+| peer subscriber | `eraseTraceRows`             | `lw.trace_erasure.traces_marked` from [trace](../../trace/README.md) | `src/eventing/log-trace-erasure.pipeline.ts:169` |
 
 ### Pipeline `log_processing` (aggregate `log`)
 
-Declared at `src/eventing/log.pipeline.ts:50`. Events: `canonicalLogRecordReceivedEventSchema`.
+Declared at `src/eventing/log.pipeline.ts:54`. Events: `canonicalLogRecordReceivedEventSchema`.
 
 | Kind                      | Name                                                                                           | Handles | Declared at                       |
 | ------------------------- | ---------------------------------------------------------------------------------------------- | ------- | --------------------------------- |
-| command                   | `recordLogRecord`                                                                              | –       | `src/eventing/log.pipeline.ts:65` |
-| ClickHouse map projection | `≈ CanonicalLogStorageMapProjection.create({ store: deps.canonicalLogAppendStore, shardCount…` | –       | `src/eventing/log.pipeline.ts:55` |
-| retention                 | `≈ deps.retention`                                                                             | –       | `src/eventing/log.pipeline.ts:62` |
+| command                   | `recordLogRecord`                                                                              | –       | `src/eventing/log.pipeline.ts:69` |
+| ClickHouse map projection | `≈ CanonicalLogStorageMapProjection.create({ store: deps.canonicalLogAppendStore, shardCount…` | –       | `src/eventing/log.pipeline.ts:59` |
+| retention                 | `≈ deps.retention`                                                                             | –       | `src/eventing/log.pipeline.ts:66` |
 
 ## Configuration
 

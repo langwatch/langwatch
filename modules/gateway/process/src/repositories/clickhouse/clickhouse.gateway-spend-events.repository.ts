@@ -253,6 +253,7 @@ export class ClickHouseGatewaySpendEventsRepository extends GatewaySpendEventsRe
         tenantId,
         table: TABLE,
         kind: "read",
+        // ID_BOUND_SKIP: an erasure must see every row, indexed or not.
         sql: `
           SELECT DISTINCT GatewayRequestId AS gatewayRequestId
           FROM ${TABLE}

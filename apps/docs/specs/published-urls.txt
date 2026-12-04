@@ -905,6 +905,7 @@
 /platform/api-keys
 /platform/audit-log
 /platform/command-bar
+/platform/data-deletion
 /platform/data-privacy
 /platform/data-retention
 /platform/members-and-teams

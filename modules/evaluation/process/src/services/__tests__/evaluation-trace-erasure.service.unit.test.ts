@@ -55,11 +55,11 @@ const LEFT_AFTER_ERASURE = {
 };
 
 /** The runs while they refuse deletes, as an unreachable ClickHouse does. */
-class RefusingRuns extends MemoryEvaluationRunRepository {
+class FailingRuns extends MemoryEvaluationRunRepository {
   refuses = true;
 
-  static override create(): RefusingRuns {
-    return new RefusingRuns();
+  static override create(): FailingRuns {
+    return new FailingRuns();
   }
 
   override async eraseTraces(input: { tenantId: string; traceIds: readonly string[] }) {
@@ -240,7 +240,7 @@ describe("EvaluationTraceErasureService", () => {
 
   describe("when the delete fails before the last delivery", () => {
     it("throws and records nothing, and the retry finishes the chunk", async () => {
-      const runs = RefusingRuns.create();
+      const runs = FailingRuns.create();
       const { service, left, facts } = await evaluated({ runs });
 
       await expect(service.eraseMarkedTraces({ ...delivery, deliveryAttempt: 3 })).rejects.toThrow(
@@ -260,7 +260,7 @@ describe("EvaluationTraceErasureService", () => {
   describe("when the delete fails on the last delivery", () => {
     /** @scenario An owner that keeps failing marks the request failed, naming the owner */
     it("records the chunk failed with the reason instead of throwing", async () => {
-      const { service, facts } = await evaluated({ runs: RefusingRuns.create() });
+      const { service, facts } = await evaluated({ runs: FailingRuns.create() });
 
       await service.eraseMarkedTraces({
         ...delivery,

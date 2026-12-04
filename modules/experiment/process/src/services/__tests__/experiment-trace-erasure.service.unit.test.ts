@@ -174,11 +174,11 @@ const LEFT_AFTER_ERASURE = {
 const workflowVersions = MemoryExperimentWorkflowVersionRepository.create();
 
 /** The rows while they refuse to delete a trace's, as an unreachable ClickHouse does. */
-class RefusingRuns extends MemoryExperimentRunRepository {
+class FailingRuns extends MemoryExperimentRunRepository {
   refuses = true;
 
-  static override create(): RefusingRuns {
-    return new RefusingRuns(workflowVersions);
+  static override create(): FailingRuns {
+    return new FailingRuns(workflowVersions);
   }
 
   override async eraseTraces(input: { tenantId: string; traceIds: readonly string[] }) {
@@ -188,11 +188,11 @@ class RefusingRuns extends MemoryExperimentRunRepository {
 }
 
 /** The run folds while they refuse writes, as an unreachable Redis does. */
-class RefusingFolds extends MemoryExperimentRunFoldRepository {
+class FailingFolds extends MemoryExperimentRunFoldRepository {
   refuses = false;
 
-  static override create(): RefusingFolds {
-    return new RefusingFolds();
+  static override create(): FailingFolds {
+    return new FailingFolds();
   }
 
   override async writeProgress(input: { state: ExperimentRunProgressState }) {
@@ -352,7 +352,7 @@ describe("ExperimentTraceErasureService", () => {
   describe("when an attempt erased a run's events but could not rebuild the run", () => {
     /** @scenario A retry still rebuilds a run whose events naming the traces are already erased */
     it("rebuilds it on the retry from the runs the attempt recorded, recording none again", async () => {
-      const folds = RefusingFolds.create();
+      const folds = FailingFolds.create();
       const { service, left, erasureEvents } = await ran({ folds });
       folds.refuses = true;
 
@@ -398,7 +398,7 @@ describe("ExperimentTraceErasureService", () => {
 
   describe("when the delete fails with retries left", () => {
     it("throws without recording erased, and the retry finishes the chunk", async () => {
-      const rows = RefusingRuns.create();
+      const rows = FailingRuns.create();
       const { service, left, erasureEvents } = await ran({ rows });
 
       await expect(service.eraseMarkedTraces(delivery)).rejects.toThrow(
@@ -416,7 +416,7 @@ describe("ExperimentTraceErasureService", () => {
 
   describe("when the delete fails on the last delivery", () => {
     it("records the chunk failed with the reason", async () => {
-      const { service, erasureEvents } = await ran({ rows: RefusingRuns.create() });
+      const { service, erasureEvents } = await ran({ rows: FailingRuns.create() });
 
       await service.eraseMarkedTraces({
         ...delivery,
