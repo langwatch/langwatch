@@ -86,6 +86,8 @@ On LangWatch Cloud, an organization that has the model turned on sees an **Essen
 
 On a self-hosted deployment the model is part of the Enterprise license and is not priced; see [PII redaction model](/self-hosting/configuration/sizing-and-scaling#pii-redaction-model).
 
+To redact personal data before your agent sends it to a model provider, and restore it in the answer, use the [PII redaction API](/platform/pii-redaction-api).
+
 **Exceptions** are regular expressions that must not be redacted, for example an internal id format like `00[0-9]{12}`. A rule holds up to 50. LangWatch refuses a pattern that would also match ordinary data such as a card number, an email or a phone number.
 
 ## Secrets redaction

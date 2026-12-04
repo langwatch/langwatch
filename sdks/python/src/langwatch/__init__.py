@@ -48,6 +48,7 @@ if TYPE_CHECKING:
     import langwatch.dataset as dataset
     import langwatch.dspy as dspy
     import langwatch.langchain as langchain
+    import langwatch.pii as pii
     from .prompts.prompt_facade import PromptsFacade
     from .evaluators.evaluator_api_service import EvaluatorApiService
     from .agents import AgentsFacade
@@ -121,6 +122,7 @@ _LAZY_MODULES = {
     "dataset": "langwatch.dataset",
     "dspy": "langwatch.dspy",  # Special handling
     "langchain": "langwatch.langchain",  # Special handling
+    "pii": "langwatch.pii",
 }
 
 
@@ -265,6 +267,7 @@ __all__ = [
     "evaluations",
     "braids",
     "langchain",
+    "pii",
     "dspy",
     "FetchPolicy",
     "connect_agent",

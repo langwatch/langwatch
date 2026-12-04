@@ -237,3 +237,10 @@ export {
   type LangWatchFetch,
   type CreateLangWatchFetchOptions,
 } from "./internal/http/langwatchFetch";
+
+/**
+ * PII redaction with numbered placeholders: `pii.redact`, `pii.restore`,
+ * `pii.wrapOpenAI` and `pii.piiMiddleware` for the Vercel AI SDK.
+ */
+export * as pii from "./client-sdk/services/pii";
+export { PiiSession, PiiApiError } from "./client-sdk/services/pii";

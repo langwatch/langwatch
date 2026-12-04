@@ -28,6 +28,7 @@ import {
   STRICT_RULE_BASED_BADGE,
   SWITCH_TO_MODEL_LABEL,
 } from "../../model/pii-redaction-level-offer.ts";
+import { PiiRedactionApiLink } from "../elements/pii-redaction-api-link.tsx";
 import { PiiRedactionExample } from "../elements/pii-redaction-example.tsx";
 import { PiiRedactionModelPrice } from "../elements/pii-redaction-model-price.tsx";
 
@@ -314,6 +315,7 @@ export function OrganizationPiiLevelPicker({
             {awaitingAcceptance ? STRICT_ACCEPTANCE_NOTE : STRICT_BILLED_NOTE}
           </Text>
         )}
+        <PiiRedactionApiLink />
       </VStack>
     </SettingsSection>
   );

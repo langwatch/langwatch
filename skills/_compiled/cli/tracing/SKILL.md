@@ -118,6 +118,26 @@ node -e "require('dotenv').config(); console.log(Boolean(process.env.LANGWATCH_A
 
 The command prints only whether `LANGWATCH_API_KEY` is set, never its value. `False` means the file is not where the loader looks or the order above is wrong: fix that, never retry the check with another path.
 
+## When the user asks to keep personal data away from the model
+
+"Redact PII", "anonymize before the LLM", "the model must not see customer names": this is redaction in the agent's own model calls, done with `langwatch.pii` in the SDK. It is not the Data Privacy setting on the platform, which only changes what LangWatch stores from traces. Read the guide first:
+
+```bash
+langwatch docs integration/tutorials/pii-redaction             # how it works, levels, limits
+langwatch docs integration/python/tutorials/pii-redaction      # Python frameworks
+langwatch docs integration/typescript/tutorials/pii-redaction  # TypeScript frameworks
+```
+
+The model gets numbered placeholders (`[NAME_1]`, `[EMAIL_1]`), and the SDK puts the real values back in tool call arguments and in the answer, so the agent's tools still run with real values. Pick the form for the stack:
+
+- OpenAI SDK, Python: `client = langwatch.pii.wrap_openai(OpenAI())`, sync or async, streaming too. OpenAI Agents SDK and Pydantic AI take that wrapped `AsyncOpenAI` client.
+- OpenAI SDK, TypeScript: `import { pii } from "langwatch"; const client = pii.wrapOpenAI(new OpenAI());`
+- Vercel AI SDK and Mastra: `wrapLanguageModel({ model, middleware: pii.piiMiddleware() })`.
+- LangChain v1 and LangGraph agents: `middleware=[PIIPseudonymizeMiddleware()]` from `langwatch.pii.langchain` in `create_agent`.
+- Anything else: a session, `session = langwatch.pii.session()`, then `session.redact_texts([...])` before the model and `session.restore(...)` on its tool arguments and answer.
+
+One wrapped client, middleware or session per conversation: it holds the mapping, so a value keeps its number across turns. Keep the client wrap where the client is created, and do not restore by hand what the wrapper already restores. `langwatch.pii` needs Python SDK 2.1.0 or later, or TypeScript SDK 2.6.0 or later.
+
 ## Step 4: Verify
 
 Do NOT consider the work complete without verifying. In order:

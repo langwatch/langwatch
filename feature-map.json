@@ -335,6 +335,39 @@
           "produces": ["judgments"],
           "consumes": ["traces"],
           "notes": "Behind the release_instant_evals flag. The input is one LangWatchQL statement; a target and questions have the statement written for them and it is handed back on the run."
+        },
+        {
+          "id": "evaluations.pii-redaction",
+          "name": "PII Redaction",
+          "description": "Replace personal data in text or chat messages with numbered placeholders such as [NAME_1] before it reaches a model, and put the real values back on your side afterwards",
+          "surfaces": {
+            "code": {
+              "sdk": {
+                "python": "langwatch.pii",
+                "typescript": "langwatch.pii",
+                "go": null
+              },
+              "cli": ["pii redact", "pii restore"],
+              "hints": {
+                "pii redact": "echo \"Email alice@acme.com\" | langwatch pii redact --mapping-out mapping.json",
+                "pii restore": "echo \"Hi [NAME_1]\" | langwatch pii restore --mapping mapping.json"
+              },
+              "skill": "tracing",
+              "docs": "https://langwatch.ai/docs/integration/tutorials/pii-redaction.md"
+            },
+            "platform": {
+              "ui": null,
+              "mcp": [],
+              "skill": null,
+              "docs": null
+            },
+            "api": "/api/v1/pii/redact",
+            "docs": "https://langwatch.ai/docs/platform/pii-redaction-api.md"
+          },
+          "sync": null,
+          "produces": [],
+          "consumes": [],
+          "notes": "Billed at the PII model rate on paid plans; the Free plan gets 402. The mapping is never stored on the server."
         }
       ]
     },

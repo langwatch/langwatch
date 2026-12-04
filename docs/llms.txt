@@ -203,6 +203,7 @@ For agents: if anything in these docs is wrong, confusing, or fails when you try
 - [API Keys](https://langwatch.ai/docs/platform/api-keys.md): Create and manage API keys in LangWatch. Use personal keys for development and AI assistants, or service keys for CI/CD and automation.
 - [Audit Log](https://langwatch.ai/docs/platform/audit-log.md): Every change made through the LangWatch settings, API and AI Gateway, with who did it, from where, and what changed.
 - [Data Privacy](https://langwatch.ai/docs/platform/data-privacy.md): One policy that controls which trace content LangWatch stores, who can read it, and how personal data and secrets are redacted, set at the organization, department, team or project level.
+- [Redact and restore PII in your agent](https://langwatch.ai/docs/platform/pii-redaction-api.md): Send texts or chat messages to the LangWatch PII Redaction Model, get them back with numbered placeholders such as [NAME_1], and put the real values back after the model provider answers.
 - [Data Retention](https://langwatch.ai/docs/platform/data-retention.md): Set how long LangWatch keeps traces, scenario runs and experiment runs per organization, team or project before it deletes them.
 - [Secrets](https://langwatch.ai/docs/platform/secrets.md): Encrypted, write-only credentials stored per project and referenced by name from workflow code blocks and HTTP agents.
 - [SCIM Provisioning](https://langwatch.ai/docs/platform/scim.md): Provision and deprovision LangWatch users from your identity provider (Okta, Entra ID and others) over SCIM 2.0.
@@ -326,6 +327,12 @@ For agents: if anything in these docs is wrong, confusing, or fails when you try
 #### Evaluations & Guardrails
 
 - [Capturing Evaluations & Guardrails](https://langwatch.ai/docs/integration/python/tutorials/capturing-evaluations-guardrails.md): LangWatch logs custom evaluations, triggers managed evaluations, and runs guardrails.
+
+#### Redacting PII Before the Model
+
+- [Redacting PII Before the Model](https://langwatch.ai/docs/integration/tutorials/pii-redaction.md): Replace personal data with numbered placeholders before your agent calls the model, then put the real values back in tool calls and in the final answer.
+- [Redacting PII Before the Model](https://langwatch.ai/docs/integration/python/tutorials/pii-redaction.md): Replace personal data with numbered placeholders before a Python agent calls the model, and restore the real values in tool calls and answers.
+- [Redacting PII Before the Model](https://langwatch.ai/docs/integration/typescript/tutorials/pii-redaction.md): Replace personal data with numbered placeholders before a TypeScript agent calls the model, and restore the real values in tool calls and answers.
 
 - [Combining the SDK with OpenTelemetry Spans](https://langwatch.ai/docs/integration/tutorials/open-telemetry.md): LangWatch receives traces from an existing OpenTelemetry setup in Python and TypeScript.
 
@@ -1010,6 +1017,11 @@ For agents: if anything in these docs is wrong, confusing, or fails when you try
 - [Sample a run](https://langwatch.ai/docs/api-reference/instant-evals/sample-a-run.md)
 - [Cancel a run](https://langwatch.ai/docs/api-reference/instant-evals/cancel-a-run.md)
 - [Running An Instant Eval](https://langwatch.ai/docs/api-reference/instant-evals/running-an-instant-eval.md): Take a LangWatchQL statement that judges rows and run it as a job across your history, with progress, judgements you can page through, and a price you can see before you start.
+
+## PII Redaction
+
+- [Overview](https://langwatch.ai/docs/api-reference/pii/overview.md): Replace the personal data in texts or chat messages with numbered placeholders such as [NAME_1], and get back the mapping that restores them. LangWatch does not store them.
+- [Redact PII](https://langwatch.ai/docs/api-reference/pii/redact-pii.md)
 
 ## Run Plans
 

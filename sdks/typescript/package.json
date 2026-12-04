@@ -126,6 +126,7 @@
     "langchain": "^1.0.0",
     "msw": "^2.10.4",
     "nock": "^14.0.8",
+    "openai": "catalog:",
     "openapi-msw": "^1.2.0",
     "openapi-typescript": "7.13.0",
     "ora": "catalog:",

@@ -75,6 +75,9 @@ const EXCLUDED_COMMANDS = new Set([
   // Sends a support report to the LangWatch team; the confirmation is a
   // message and an opaque id, not a platform resource a card could open.
   "report",
+  // PII redact/restore: the result is the caller's own text plus a mapping that
+  // holds the real personal data, which a card digest must never keep.
+  "pii",
   // The CLI's own background process management — pure local plumbing.
   "daemon",
   // The catalog itself — self-referential: a card for the command that lists

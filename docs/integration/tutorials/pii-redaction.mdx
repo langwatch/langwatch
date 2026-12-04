@@ -1,0 +1,78 @@
+---
+title: Redacting PII Before the Model
+sidebarTitle: Overview
+description: Replace personal data with numbered placeholders before your agent calls the model, then put the real values back in tool calls and in the final answer.
+keywords: pii, redaction, pseudonymization, placeholders, privacy, agents, tools, langwatch
+---
+
+Your agent can send `Email [NAME_1] at [EMAIL_1]` to the model instead of the real name and address. The model reasons and calls tools with the placeholders, the SDK puts the real values back before your tool runs, and the user reads an answer with real values.
+
+## How it works
+
+1. **Redact.** The LangWatch SDK sends the text to `POST /api/v1/pii/redact`. Each value it finds becomes a numbered placeholder such as `[NAME_1]`, `[ADDRESS_2]` or `[EMAIL_1]`, and the answer carries a mapping from placeholder to value.
+2. **Call the model.** The model only sees placeholders.
+3. **Restore.** The SDK swaps each placeholder in the model's tool call arguments and final text for its value. Restoring runs on your side, with no API call.
+
+In JSON tool arguments every string, key and number is redacted on its own, so the JSON stays valid. A redacted number becomes a JSON string (`"phone": "[PHONE_1]"`), and since the mapping holds text, it comes back as a string (`"phone": "5551234"`). Convert it in your tool if it needs a number.
+
+The same value gets the same placeholder for the whole conversation. A session object keeps the mapping and sends it with every redact call, so `Alice` is `[NAME_1]` on turn 1 and on turn 10. Tool results going back to the model on the next turn are redacted with the same numbers.
+
+LangWatch stores none of it: no texts and no mapping. The mapping only lives in your process. The [PII Redaction API](/platform/pii-redaction-api) page documents the endpoint for calling it without an SDK.
+
+## Pick your stack
+
+| Stack | How | Guide |
+|-------|-----|-------|
+| OpenAI SDK (Python, TypeScript) | Wrap the client | [Python](/integration/python/tutorials/pii-redaction#openai-sdk), [TypeScript](/integration/typescript/tutorials/pii-redaction#openai-sdk) |
+| Vercel AI SDK | Middleware for `wrapLanguageModel` | [TypeScript](/integration/typescript/tutorials/pii-redaction#vercel-ai-sdk) |
+| Mastra | The Vercel AI SDK middleware on the agent's model | [TypeScript](/integration/typescript/tutorials/pii-redaction#mastra) |
+| LangChain and LangGraph | Agent middleware | [Python](/integration/python/tutorials/pii-redaction#langchain-and-langgraph) |
+| OpenAI Agents SDK | Wrapped client in `OpenAIChatCompletionsModel` | [Python](/integration/python/tutorials/pii-redaction#openai-agents-sdk) |
+| Pydantic AI | Wrapped client in `OpenAIProvider` | [Python](/integration/python/tutorials/pii-redaction#pydantic-ai) |
+| Claude Agent SDK | Redact the prompt, restore in your tools | [Python](/integration/python/tutorials/pii-redaction#claude-agent-sdk), [TypeScript](/integration/typescript/tutorials/pii-redaction#claude-agent-sdk) |
+| Anything else | `redact` and `restore` around your model call | [Python](/integration/python/tutorials/pii-redaction#any-other-framework), [TypeScript](/integration/typescript/tutorials/pii-redaction#any-other-framework) |
+
+## Levels
+
+| Level | What becomes a placeholder |
+|-------|----------------------------|
+| `strict` (default) | Identifiers plus names and street addresses |
+| `essential` | Identifiers: emails, phone numbers, card numbers, IBANs, IP addresses, national ids |
+
+## From the command line
+
+The [LangWatch CLI](/integration/cli) redacts and restores files and pipes:
+
+```bash
+echo "Send the contract to Alice at alice@acme.com" \
+  | langwatch pii redact --mapping-out mapping.json
+# Send the contract to [NAME_1] at [EMAIL_1]
+
+echo "Done, [NAME_1] has it" | langwatch pii restore --mapping mapping.json
+# Done, Alice has it
+```
+
+`mapping.json` holds the mapping and its id:
+
+```json
+{
+  "mappingId": "pii_map_...",
+  "mapping": { "[NAME_1]": "Alice", "[EMAIL_1]": "alice@acme.com" }
+}
+```
+
+Pass `--mapping mapping.json` to `pii redact` to send both back, so the numbering and the id carry across calls. `pii restore` runs locally, keeps JSON input valid, and with `--mapping-id <id>` refuses a file saved under another id. Files with only the plain mapping still work.
+
+## Streaming
+
+A placeholder can arrive split across stream chunks, such as `[NA` and `ME_1]`. The wrappers hold back text from an unclosed `[` until the `]` arrives, so a placeholder is never shown half restored.
+
+## Limits and errors
+
+- One call takes up to 1,000 texts and 100,000 characters. The SDK splits larger input into several calls and only sends a text it has not redacted before in the session.
+- `403 pii_redaction_model_not_available`: the PII redaction model is not on for the organization (`not_enabled`), an organization admin has not accepted its price yet (`not_accepted`, **Settings > Data Privacy**, pick **Strict**), or a self-hosted deployment has no Enterprise license (`not_licensed`).
+- `402 pii_redaction_paid_plan_required`: the organization is on the Free plan. Upgrade under **Settings > Subscription**.
+- `502 pii_redaction_unplaceable_answer`: the model's answer could not be placed on a text. Not billed, and the same text fails again, so do not retry it.
+- `503 pii_redaction_model_unavailable`: the model could not be reached, timed out or was throttled. Safe to retry.
+
+Redaction calls are billed at the same rate as Strict trace redaction. See [Data Privacy](/platform/data-privacy#strict-with-the-langwatch-pii-redaction-model).

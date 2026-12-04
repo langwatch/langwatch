@@ -298,6 +298,7 @@ jobs:
           TEST_EVALUATION_SLUG: "test-evaluation"
           AZURE_OPENAI_API_KEY: ${{ secrets.PYTHON_SDK_AZURE_OPENAI_API_KEY }}
           AZURE_OPENAI_ENDPOINT: ${{ secrets.PYTHON_SDK_AZURE_OPENAI_ENDPOINT }}
+          AZURE_OPENAI_DEPLOYMENT: ${{ secrets.PYTHON_SDK_AZURE_OPENAI_DEPLOYMENT }}
           # OpenAI traffic rides the LangWatch AI Gateway: the key is a
           # LangWatch virtual key, and both base-URL spellings cover every
           # client family in the examples (openai SDK and haystack read

@@ -108,6 +108,43 @@ export class PresidioRedactionService {
   }
 
   /**
+   * The service's findings and own masked text per text, for a caller that places them itself.
+   * Texts must fit the analysis budget and hold more than whitespace. Anything but a processed
+   * answer carrying both its findings and its masked text throws, so no text passes unread.
+   */
+  async detections(input: {
+    texts: readonly string[];
+    piiRedactionLevel: PIIRedactionLevel;
+    projectId: string;
+  }): Promise<{ findings: unknown; masked: unknown }[]> {
+    if (input.texts.length === 0) return [];
+    this.deps.metrics.analysisCalled(this.deps.method);
+    const startedAt = performance.now();
+    const outcome = await this.#detect(input);
+    this.deps.metrics.analysisObserved(performance.now() - startedAt, this.deps.method);
+    if (outcome.kind === "not_configured") throw new Error("the PII analysis is not configured");
+    return input.texts.map((_, i) => {
+      const result = outcome.results[i];
+      if (!result) throw new Error(`the PII analysis returned no result for text ${i}`);
+      this.deps.metrics.analysisFinished(result.status, this.deps.method);
+      if (result.status === "error") throw new Error(result.details);
+      if (result.status !== "processed") {
+        throw new Error(`the PII analysis answered ${result.status} for text ${i}`);
+      }
+      const response = result.raw_response;
+      if (
+        typeof response !== "object" ||
+        response === null ||
+        !("results" in response) ||
+        !("anonymized" in response)
+      ) {
+        throw new Error(`the PII analysis answered no findings or masked text for text ${i}`);
+      }
+      return { findings: response.results, masked: response.anonymized };
+    });
+  }
+
+  /**
    * The service's raw answer per piece of a split span (ADR-207): its findings and its own masked
    * text, sent as a split call on the one channel. Aborted by `signal` or at the time cap; any
    * refusal, a missing result or a channel that cannot split throws.

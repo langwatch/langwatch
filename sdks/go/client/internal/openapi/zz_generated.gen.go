@@ -25449,6 +25449,24 @@ func (e GetOrganizationMemberAccess200JSONResponseBodyGroupsBindingsScopeType) V
 	}
 }
 
+// Defines values for RedactPiiJSONBodyLevel.
+const (
+	Essential RedactPiiJSONBodyLevel = "essential"
+	Strict    RedactPiiJSONBodyLevel = "strict"
+)
+
+// Valid indicates whether the value is a known member of the RedactPiiJSONBodyLevel enum.
+func (e RedactPiiJSONBodyLevel) Valid() bool {
+	switch e {
+	case Essential:
+		return true
+	case Strict:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for GetPlatformHealth200JSONResponseBodyChecksName.
 const (
 	GetPlatformHealth200JSONResponseBodyChecksNameCollector   GetPlatformHealth200JSONResponseBodyChecksName = "collector"
@@ -57752,6 +57770,34 @@ type ProvisionOrganizationJSONBody struct {
 	Slug            *string `json:"slug,omitempty"`
 }
 
+// RedactPiiJSONBody defines parameters for RedactPii.
+type RedactPiiJSONBody struct {
+	Level     *RedactPiiJSONBodyLevel            `json:"level,omitempty"`
+	Mapping   *map[string]string                 `json:"mapping,omitempty"`
+	MappingId *string                            `json:"mappingId,omitempty"`
+	Messages  *[]RedactPiiJSONBody_Messages_Item `json:"messages,omitempty"`
+	Texts     *[]string                          `json:"texts,omitempty"`
+}
+
+// RedactPiiJSONBodyLevel defines parameters for RedactPii.
+type RedactPiiJSONBodyLevel string
+
+// RedactPiiJSONBody_Messages_Item defines parameters for RedactPii.
+type RedactPiiJSONBody_Messages_Item struct {
+	Content              interface{}            `json:"content,omitempty"`
+	Role                 string                 `json:"role"`
+	ToolCalls            interface{}            `json:"tool_calls,omitempty"`
+	AdditionalProperties map[string]interface{} `json:"-"`
+}
+
+// RedactPii200JSONResponseBody_Messages_Item defines parameters for RedactPii.
+type RedactPii200JSONResponseBody_Messages_Item struct {
+	Content              interface{}            `json:"content,omitempty"`
+	Role                 string                 `json:"role"`
+	ToolCalls            interface{}            `json:"tool_calls,omitempty"`
+	AdditionalProperties map[string]interface{} `json:"-"`
+}
+
 // GetPlatformHealthParams defines parameters for GetPlatformHealth.
 type GetPlatformHealthParams struct {
 	TriggerId  *string `form:"triggerId,omitempty" json:"triggerId,omitempty"`
@@ -66804,6 +66850,9 @@ type UpdateOrganizationMemberJSONRequestBody UpdateOrganizationMemberJSONBody
 // ProvisionOrganizationJSONRequestBody defines body for ProvisionOrganization for application/json ContentType.
 type ProvisionOrganizationJSONRequestBody ProvisionOrganizationJSONBody
 
+// RedactPiiJSONRequestBody defines body for RedactPii for application/json ContentType.
+type RedactPiiJSONRequestBody RedactPiiJSONBody
+
 // CreateProjectJSONRequestBody defines body for CreateProject for application/json ContentType.
 type CreateProjectJSONRequestBody CreateProjectJSONBody
 
@@ -74025,6 +74074,190 @@ func (a PostApiGovernanceOcsfIngestJSONBody_Events_Item) MarshalJSON() ([]byte, 
 		if err != nil {
 			return nil, fmt.Errorf("error marshaling 'type_uid': %w", err)
 		}
+	}
+
+	for fieldName, field := range a.AdditionalProperties {
+		object[fieldName], err = json.Marshal(field)
+		if err != nil {
+			return nil, fmt.Errorf("error marshaling '%s': %w", fieldName, err)
+		}
+	}
+	return json.Marshal(object)
+}
+
+// Getter for additional properties for RedactPiiJSONBody_Messages_Item. Returns the specified
+// element and whether it was found
+func (a RedactPiiJSONBody_Messages_Item) Get(fieldName string) (value interface{}, found bool) {
+	if a.AdditionalProperties != nil {
+		value, found = a.AdditionalProperties[fieldName]
+	}
+	return
+}
+
+// Setter for additional properties for RedactPiiJSONBody_Messages_Item
+func (a *RedactPiiJSONBody_Messages_Item) Set(fieldName string, value interface{}) {
+	if a.AdditionalProperties == nil {
+		a.AdditionalProperties = make(map[string]interface{})
+	}
+	a.AdditionalProperties[fieldName] = value
+}
+
+// Override default JSON handling for RedactPiiJSONBody_Messages_Item to handle AdditionalProperties
+func (a *RedactPiiJSONBody_Messages_Item) UnmarshalJSON(b []byte) error {
+	object := make(map[string]json.RawMessage)
+	err := json.Unmarshal(b, &object)
+	if err != nil {
+		return err
+	}
+
+	if raw, found := object["content"]; found {
+		err = json.Unmarshal(raw, &a.Content)
+		if err != nil {
+			return fmt.Errorf("error reading 'content': %w", err)
+		}
+		delete(object, "content")
+	}
+
+	if raw, found := object["role"]; found {
+		err = json.Unmarshal(raw, &a.Role)
+		if err != nil {
+			return fmt.Errorf("error reading 'role': %w", err)
+		}
+		delete(object, "role")
+	}
+
+	if raw, found := object["tool_calls"]; found {
+		err = json.Unmarshal(raw, &a.ToolCalls)
+		if err != nil {
+			return fmt.Errorf("error reading 'tool_calls': %w", err)
+		}
+		delete(object, "tool_calls")
+	}
+
+	if len(object) != 0 {
+		a.AdditionalProperties = make(map[string]interface{})
+		for fieldName, fieldBuf := range object {
+			var fieldVal interface{}
+			err := json.Unmarshal(fieldBuf, &fieldVal)
+			if err != nil {
+				return fmt.Errorf("error unmarshaling field %s: %w", fieldName, err)
+			}
+			a.AdditionalProperties[fieldName] = fieldVal
+		}
+	}
+	return nil
+}
+
+// Override default JSON handling for RedactPiiJSONBody_Messages_Item to handle AdditionalProperties
+func (a RedactPiiJSONBody_Messages_Item) MarshalJSON() ([]byte, error) {
+	var err error
+	object := make(map[string]json.RawMessage)
+
+	object["content"], err = json.Marshal(a.Content)
+	if err != nil {
+		return nil, fmt.Errorf("error marshaling 'content': %w", err)
+	}
+
+	object["role"], err = json.Marshal(a.Role)
+	if err != nil {
+		return nil, fmt.Errorf("error marshaling 'role': %w", err)
+	}
+
+	object["tool_calls"], err = json.Marshal(a.ToolCalls)
+	if err != nil {
+		return nil, fmt.Errorf("error marshaling 'tool_calls': %w", err)
+	}
+
+	for fieldName, field := range a.AdditionalProperties {
+		object[fieldName], err = json.Marshal(field)
+		if err != nil {
+			return nil, fmt.Errorf("error marshaling '%s': %w", fieldName, err)
+		}
+	}
+	return json.Marshal(object)
+}
+
+// Getter for additional properties for RedactPii200JSONResponseBody_Messages_Item. Returns the specified
+// element and whether it was found
+func (a RedactPii200JSONResponseBody_Messages_Item) Get(fieldName string) (value interface{}, found bool) {
+	if a.AdditionalProperties != nil {
+		value, found = a.AdditionalProperties[fieldName]
+	}
+	return
+}
+
+// Setter for additional properties for RedactPii200JSONResponseBody_Messages_Item
+func (a *RedactPii200JSONResponseBody_Messages_Item) Set(fieldName string, value interface{}) {
+	if a.AdditionalProperties == nil {
+		a.AdditionalProperties = make(map[string]interface{})
+	}
+	a.AdditionalProperties[fieldName] = value
+}
+
+// Override default JSON handling for RedactPii200JSONResponseBody_Messages_Item to handle AdditionalProperties
+func (a *RedactPii200JSONResponseBody_Messages_Item) UnmarshalJSON(b []byte) error {
+	object := make(map[string]json.RawMessage)
+	err := json.Unmarshal(b, &object)
+	if err != nil {
+		return err
+	}
+
+	if raw, found := object["content"]; found {
+		err = json.Unmarshal(raw, &a.Content)
+		if err != nil {
+			return fmt.Errorf("error reading 'content': %w", err)
+		}
+		delete(object, "content")
+	}
+
+	if raw, found := object["role"]; found {
+		err = json.Unmarshal(raw, &a.Role)
+		if err != nil {
+			return fmt.Errorf("error reading 'role': %w", err)
+		}
+		delete(object, "role")
+	}
+
+	if raw, found := object["tool_calls"]; found {
+		err = json.Unmarshal(raw, &a.ToolCalls)
+		if err != nil {
+			return fmt.Errorf("error reading 'tool_calls': %w", err)
+		}
+		delete(object, "tool_calls")
+	}
+
+	if len(object) != 0 {
+		a.AdditionalProperties = make(map[string]interface{})
+		for fieldName, fieldBuf := range object {
+			var fieldVal interface{}
+			err := json.Unmarshal(fieldBuf, &fieldVal)
+			if err != nil {
+				return fmt.Errorf("error unmarshaling field %s: %w", fieldName, err)
+			}
+			a.AdditionalProperties[fieldName] = fieldVal
+		}
+	}
+	return nil
+}
+
+// Override default JSON handling for RedactPii200JSONResponseBody_Messages_Item to handle AdditionalProperties
+func (a RedactPii200JSONResponseBody_Messages_Item) MarshalJSON() ([]byte, error) {
+	var err error
+	object := make(map[string]json.RawMessage)
+
+	object["content"], err = json.Marshal(a.Content)
+	if err != nil {
+		return nil, fmt.Errorf("error marshaling 'content': %w", err)
+	}
+
+	object["role"], err = json.Marshal(a.Role)
+	if err != nil {
+		return nil, fmt.Errorf("error marshaling 'role': %w", err)
+	}
+
+	object["tool_calls"], err = json.Marshal(a.ToolCalls)
+	if err != nil {
+		return nil, fmt.Errorf("error marshaling 'tool_calls': %w", err)
 	}
 
 	for fieldName, field := range a.AdditionalProperties {
@@ -141488,6 +141721,11 @@ type ClientInterface interface {
 	// GetOrganizationById request
 	GetOrganizationById(ctx context.Context, organizationId string, reqEditors ...RequestEditorFn) (*http.Response, error)
 
+	// RedactPiiWithBody request with any body
+	RedactPiiWithBody(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	RedactPii(ctx context.Context, body RedactPiiJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
+
 	// GetPlatformHealth request
 	GetPlatformHealth(ctx context.Context, params *GetPlatformHealthParams, reqEditors ...RequestEditorFn) (*http.Response, error)
 
@@ -147172,6 +147410,30 @@ func (c *Client) ProvisionOrganization(ctx context.Context, body ProvisionOrgani
 
 func (c *Client) GetOrganizationById(ctx context.Context, organizationId string, reqEditors ...RequestEditorFn) (*http.Response, error) {
 	req, err := NewGetOrganizationByIdRequest(c.Server, organizationId)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+func (c *Client) RedactPiiWithBody(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewRedactPiiRequestWithBody(c.Server, contentType, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+func (c *Client) RedactPii(ctx context.Context, body RedactPiiJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewRedactPiiRequest(c.Server, body)
 	if err != nil {
 		return nil, err
 	}
@@ -163555,6 +163817,46 @@ func NewGetOrganizationByIdRequest(server string, organizationId string) (*http.
 	return req, nil
 }
 
+// NewRedactPiiRequest calls the generic RedactPii builder with application/json body
+func NewRedactPiiRequest(server string, body RedactPiiJSONRequestBody) (*http.Request, error) {
+	var bodyReader io.Reader
+	buf, err := json.Marshal(body)
+	if err != nil {
+		return nil, err
+	}
+	bodyReader = bytes.NewReader(buf)
+	return NewRedactPiiRequestWithBody(server, "application/json", bodyReader)
+}
+
+// NewRedactPiiRequestWithBody generates requests for RedactPii with any type of body
+func NewRedactPiiRequestWithBody(server string, contentType string, body io.Reader) (*http.Request, error) {
+	var err error
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/api/v1/pii/redact")
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest(http.MethodPost, queryURL.String(), body)
+	if err != nil {
+		return nil, err
+	}
+
+	req.Header.Add("Content-Type", contentType)
+
+	return req, nil
+}
+
 // NewGetPlatformHealthRequest generates requests for GetPlatformHealth
 func NewGetPlatformHealthRequest(server string, params *GetPlatformHealthParams) (*http.Request, error) {
 	var err error
@@ -171776,6 +172078,11 @@ type ClientWithResponsesInterface interface {
 
 	// GetOrganizationByIdWithResponse request
 	GetOrganizationByIdWithResponse(ctx context.Context, organizationId string, reqEditors ...RequestEditorFn) (*GetOrganizationByIdResponse, error)
+
+	// RedactPiiWithBodyWithResponse request with any body
+	RedactPiiWithBodyWithResponse(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*RedactPiiResponse, error)
+
+	RedactPiiWithResponse(ctx context.Context, body RedactPiiJSONRequestBody, reqEditors ...RequestEditorFn) (*RedactPiiResponse, error)
 
 	// GetPlatformHealthWithResponse request
 	GetPlatformHealthWithResponse(ctx context.Context, params *GetPlatformHealthParams, reqEditors ...RequestEditorFn) (*GetPlatformHealthResponse, error)
@@ -193901,6 +194208,49 @@ func (r GetOrganizationByIdResponse) ContentType() string {
 	return ""
 }
 
+type RedactPiiResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	JSON200      *struct {
+		Entities []struct {
+			End         int     `json:"end"`
+			Index       int     `json:"index"`
+			Path        *string `json:"path,omitempty"`
+			Placeholder string  `json:"placeholder"`
+			Start       int     `json:"start"`
+			Type        string  `json:"type"`
+		} `json:"entities"`
+		Mapping   map[string]string                             `json:"mapping"`
+		MappingId string                                        `json:"mappingId"`
+		Messages  *[]RedactPii200JSONResponseBody_Messages_Item `json:"messages,omitempty"`
+		Texts     *[]string                                     `json:"texts,omitempty"`
+	}
+}
+
+// Status returns HTTPResponse.Status
+func (r RedactPiiResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r RedactPiiResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r RedactPiiResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
 type GetPlatformHealthResponse struct {
 	Body         []byte
 	HTTPResponse *http.Response
@@ -207782,6 +208132,23 @@ func (c *ClientWithResponses) GetOrganizationByIdWithResponse(ctx context.Contex
 		return nil, err
 	}
 	return ParseGetOrganizationByIdResponse(rsp)
+}
+
+// RedactPiiWithBodyWithResponse request with arbitrary body returning *RedactPiiResponse
+func (c *ClientWithResponses) RedactPiiWithBodyWithResponse(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*RedactPiiResponse, error) {
+	rsp, err := c.RedactPiiWithBody(ctx, contentType, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseRedactPiiResponse(rsp)
+}
+
+func (c *ClientWithResponses) RedactPiiWithResponse(ctx context.Context, body RedactPiiJSONRequestBody, reqEditors ...RequestEditorFn) (*RedactPiiResponse, error) {
+	rsp, err := c.RedactPii(ctx, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseRedactPiiResponse(rsp)
 }
 
 // GetPlatformHealthWithResponse request returning *GetPlatformHealthResponse
@@ -233426,6 +233793,45 @@ func ParseGetOrganizationByIdResponse(rsp *http.Response) (*GetOrganizationByIdR
 				Name      string    `json:"name"`
 				Slug      string    `json:"slug"`
 			} `json:"organization"`
+		}
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseRedactPiiResponse parses an HTTP response from a RedactPiiWithResponse call
+func ParseRedactPiiResponse(rsp *http.Response) (*RedactPiiResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &RedactPiiResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest struct {
+			Entities []struct {
+				End         int     `json:"end"`
+				Index       int     `json:"index"`
+				Path        *string `json:"path,omitempty"`
+				Placeholder string  `json:"placeholder"`
+				Start       int     `json:"start"`
+				Type        string  `json:"type"`
+			} `json:"entities"`
+			Mapping   map[string]string                             `json:"mapping"`
+			MappingId string                                        `json:"mappingId"`
+			Messages  *[]RedactPii200JSONResponseBody_Messages_Item `json:"messages,omitempty"`
+			Texts     *[]string                                     `json:"texts,omitempty"`
 		}
 		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
 			return nil, err

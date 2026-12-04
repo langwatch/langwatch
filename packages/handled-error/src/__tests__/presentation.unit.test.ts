@@ -1608,3 +1608,31 @@ describe("connect_unreachable", () => {
     );
   });
 });
+
+describe("pii_redaction_request_too_large", () => {
+  it("asks for a new mapping when a placeholder type ran out of numbers", () => {
+    const { description } = explainHandledError(
+      shape({
+        code: "pii_redaction_request_too_large",
+        httpStatus: 400,
+        meta: { kind: "placeholders", limit: 999_999_999 },
+      }),
+    );
+
+    expect(description).toBe("A placeholder type ran out of numbers. Start a new mapping.");
+  });
+
+  it("names the limit the redact request went over", () => {
+    const { description } = explainHandledError(
+      shape({
+        code: "pii_redaction_request_too_large",
+        httpStatus: 400,
+        meta: { kind: "characters", limit: 100_000 },
+      }),
+    );
+
+    expect(description).toBe(
+      "One request takes at most 100000 characters. Split it into smaller requests.",
+    );
+  });
+});

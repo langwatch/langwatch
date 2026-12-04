@@ -85,7 +85,8 @@
       "id": "data-privacy",
       "root": "modules/data-privacy",
       "classification": "core",
-      "subjects": ["data-privacy"]
+      "subjects": ["data-privacy"],
+      "restNamespaces": ["pii"]
     },
     {
       "id": "data-retention",
