@@ -1,4 +1,5 @@
 import {
+  ModelProviderInvalidError,
   ProviderKeyInvalidError,
   type ModelProviderCredentialVerdict,
 } from "@langwatch/model-provider-contract";
@@ -28,6 +29,7 @@ function failed(overrides: Partial<Extract<ModelProviderPingReply, { outcome: "f
 function setup(
   reply?: ModelProviderPingReply,
   storedSecrets: Record<string, string> = { [LANGY_VK_SECRET_NAME]: "vk-langy" },
+  prepareError?: Error,
 ) {
   const channel = MemoryModelProviderConnectionPingChannel.create(reply);
   const codexChannel = MemoryModelProviderCodexGatewayPingChannel.create(reply);
@@ -36,6 +38,7 @@ function setup(
   const execution = {
     prepareRow: async (input: { id: string; model: string; projectId: string }) => {
       prepared.push(input);
+      if (prepareError) throw prepareError;
       return { api_key: "sk-stored" };
     },
   };
@@ -53,6 +56,33 @@ function setup(
 }
 
 describe("ModelProviderConnectionPingService", () => {
+  describe("given a row its call cannot be prepared for", () => {
+    /** @scenario "A Vertex AI provider without a saved service account is refused unless the deployment opts in" */
+    /** @scenario "Test Connection on a Vertex AI provider without a saved service account asks for a key" */
+    it("reports the configuration refusal by name, never as unreachable", async () => {
+      const message =
+        "This Vertex AI provider has no service account key: save a service account key on the provider in Settings > Model Providers.";
+      const refusal = new ModelProviderInvalidError(message, "service_account_key_missing");
+      const { pings, channel } = setup(undefined, undefined, refusal);
+
+      const verdict = await pings.verify({
+        row: ROW,
+        projectId: "project_1",
+        credential: VERIFIED,
+      });
+
+      expect(verdict).toEqual({
+        outcome: "refused",
+        valid: false,
+        domainError: refusal.serialize(),
+      });
+      expect(verdict).toMatchObject({
+        domainError: { meta: { reason: "service_account_key_missing" } },
+      });
+      expect(channel.sent).toHaveLength(0);
+    });
+  });
+
   describe("given a chat provider whose credential probe was happy", () => {
     describe("when the generation succeeds", () => {
       /** @scenario "A chat provider is proven by a generation, not by a listing" */

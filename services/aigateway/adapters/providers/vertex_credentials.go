@@ -41,14 +41,16 @@ var googleTokenURIs = map[string]bool{
 	"https://accounts.google.com/o/oauth2/token": true,
 }
 
-// validateVertexCredential checks the key a Vertex credential signs in to Google with.
-// Every credential comes from a tenant, so one with no key is refused: bifrost would
-// otherwise sign in with the gateway's own Google credentials. A base URL override
-// never reaches Google, so there only a key the credential does carry is checked.
-func validateVertexCredential(cred domain.Credential) error {
+// validateVertexCredential checks the key a Vertex credential signs in to Google with. One
+// with no key is refused and asked for one, unless the deployment opted in to its own Google
+// credentials. A base URL override never reaches Google, so there only a key it carries is checked.
+func (r *BifrostRouter) validateVertexCredential(cred domain.Credential) error {
 	key := vertexKeyFieldsOf(cred).AuthCredentials
-	if strings.TrimSpace(key) == "" && mapProvider(cred) != bfschemas.Vertex {
-		return nil
+	if strings.TrimSpace(key) == "" {
+		if mapProvider(cred) != bfschemas.Vertex || r.vertexDeploymentCredentials {
+			return nil
+		}
+		return errors.New("vertex provider has no service account key: save a service account key on the provider")
 	}
 	return validateVertexServiceAccountKey(key)
 }

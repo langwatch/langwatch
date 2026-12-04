@@ -124,3 +124,19 @@ func TestBlockTimeoutDefaultsMatchTodaysHardcodedValues(t *testing.T) {
 		}
 	}
 }
+
+// @scenario "A Vertex provider without a saved key is refused unless the deployment opts in to its own Google credentials"
+func TestVertexDeploymentCredentialsIsOptInUnderTheGatewayName(t *testing.T) {
+	t.Setenv("LW_GATEWAY_VERTEX_DEPLOYMENT_CREDENTIALS", "")
+	if cfg, err := LoadConfig(t.Context()); err != nil || cfg.VertexDeploymentCredentials {
+		t.Fatalf("default: VertexDeploymentCredentials = %v (err %v), want false", cfg.VertexDeploymentCredentials, err)
+	}
+	t.Setenv("LW_GATEWAY_VERTEX_DEPLOYMENT_CREDENTIALS", "true")
+	cfg, err := LoadConfig(t.Context())
+	if err != nil {
+		t.Fatalf("LoadConfig: %v", err)
+	}
+	if !cfg.VertexDeploymentCredentials {
+		t.Error("VertexDeploymentCredentials = false, want true")
+	}
+}

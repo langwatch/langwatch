@@ -4,6 +4,7 @@ import {
   CODING_ASSISTANT_SURFACES_ONLY_NEEDLE,
   CONNECTION_TEST_FEATURE_KEY,
   isModelAllowedForFeature,
+  ModelProviderInvalidError,
   ProviderKeyInvalidError,
   ProviderOutOfCreditError,
   ProviderRefusedError,
@@ -82,6 +83,10 @@ export class ModelProviderConnectionPingService {
       row.provider === CODEX_PROVIDER_KEY
         ? await this.sendThroughGateway({ model, projectId })
         : await this.send({ row, model, projectId });
+    // A row its call cannot be prepared for is a configuration refusal, named as such.
+    if (reply instanceof ModelProviderInvalidError) {
+      return { outcome: "refused", valid: false, domainError: reply.serialize() };
+    }
     if (reply.outcome === "generated") return { outcome: "verified", valid: true };
     return this.refusalOf({
       provider: row.provider,
@@ -98,7 +103,7 @@ export class ModelProviderConnectionPingService {
     row: Pick<ModelProvider, "id" | "provider">;
     model: string;
     projectId: string;
-  }): Promise<ModelProviderPingReply> {
+  }): Promise<ModelProviderPingReply | ModelProviderInvalidError> {
     try {
       const parameters = await this.options.execution.prepareRow({ id: row.id, model, projectId });
       return await this.options.channel.ping({
@@ -107,6 +112,7 @@ export class ModelProviderConnectionPingService {
         parameters,
       });
     } catch (error) {
+      if (error instanceof ModelProviderInvalidError) return error;
       return {
         outcome: "failed",
         status: undefined,

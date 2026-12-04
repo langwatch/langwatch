@@ -1814,7 +1814,14 @@ const presentations = {
     // `meta.refusal` names why the outbound policy refused the base URL, the same reason the
     // credential probe reports as `provider_endpoint_refused`, so both say the same thing.
     title: "That provider can't be saved",
+    titleFor: (error) =>
+      strEq(error, "reason", "service_account_key_missing")
+        ? "This Vertex AI provider has no service account key"
+        : undefined,
     describe: (error) => {
+      if (strEq(error, "reason", "service_account_key_missing")) {
+        return "Save a service account key on the provider in Settings > Model Providers, then try again.";
+      }
       const refusal = endpointRefusal(error);
       if (refusal) return `${refusal.title}, so nothing was saved. ${refusal.remedy}`;
       return strEq(error, "reason", "endpoint_not_allowed")

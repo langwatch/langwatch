@@ -15,6 +15,7 @@ import {
   expandLatestAlias,
   findModelProviderDefinition,
   ModelProviderCredentialsUnreadableError,
+  ModelProviderInvalidError,
   ModelProviderNotFoundError,
   ModelDefaultNotFoundError,
 } from "@langwatch/model-provider-contract";
@@ -718,9 +719,27 @@ class PricingCatalog extends Catalog {
     ];
   }
 }
+const VERTEX_DEPLOYMENT_SETTINGS = {
+  GOOGLE_APPLICATION_CREDENTIALS: "/var/secrets/google/service-account.json",
+  VERTEXAI_LOCATION: "europe-west4",
+  VERTEXAI_PROJECT: "vertex-project",
+};
+const vertexRowWithoutAKey = () =>
+  provider({
+    provider: "vertex_ai",
+    customKeys: null,
+    customModels: [{ id: "gemini-2.5-pro", label: "Gemini", type: "chat" }],
+  });
 class ExecutionCatalog extends Catalog {
-  constructor(private readonly environment: Record<string, string> = {}) {
+  constructor(
+    private readonly environment: Record<string, string> = {},
+    private readonly deployment: { vertexDeploymentCredentials?: boolean } = {},
+  ) {
     super();
+  }
+
+  usesDeploymentGoogleCredentials(): boolean {
+    return this.deployment.vertexDeploymentCredentials ?? false;
   }
 
   pickExecutionValue(input: {
@@ -1832,35 +1851,82 @@ describe("ModelProviderService", () => {
       region: "europe-west4",
     });
   });
-  /** @scenario "A Vertex AI provider that stores no service account is refused" */
-  it("sends the invalid sentinel for a Vertex row that stores no service account", async () => {
+  /** @scenario "A Vertex AI provider without a saved service account is refused unless the deployment opts in" */
+  it("refuses a Vertex row that stores no service account, naming the key to save", async () => {
     const providers = new Providers();
-    providers.rows = [
-      provider({
-        provider: "vertex_ai",
-        customKeys: null,
-        customModels: [{ id: "gemini-2.5-pro", label: "Gemini", type: "chat" }],
+    providers.rows = [vertexRowWithoutAKey()];
+
+    await expect(
+      service(providers, new ExecutionCatalog(VERTEX_DEPLOYMENT_SETTINGS)).prepareExecution({
+        projectId: "project_1",
+        model: "vertex_ai/gemini-2.5-pro",
       }),
-    ];
+    ).rejects.toSatisfy(
+      (error) =>
+        error instanceof ModelProviderInvalidError &&
+        /save a service account key on the provider/i.test(error.message),
+    );
+  });
+  /** @scenario "Test Connection on a Vertex AI provider without a saved service account asks for a key" */
+  it("names the missing service account key in the refusal it hands Test Connection", async () => {
+    const providers = new Providers();
+    providers.rows = [vertexRowWithoutAKey()];
+
+    await expect(
+      service(providers, new ExecutionCatalog(VERTEX_DEPLOYMENT_SETTINGS)).prepareExecution({
+        projectId: "project_1",
+        model: "vertex_ai/gemini-2.5-pro",
+      }),
+    ).rejects.toMatchObject({
+      code: "model_provider_invalid",
+      meta: { reason: "service_account_key_missing" },
+    });
+  });
+  /** @scenario "A Vertex AI provider without a saved service account is refused unless the deployment opts in" */
+  it("sends no vertex_credentials for such a row when the deployment opts in to its own Google credentials", async () => {
+    const providers = new Providers();
+    providers.rows = [vertexRowWithoutAKey()];
 
     await expect(
       service(
         providers,
-        new ExecutionCatalog({
-          GOOGLE_APPLICATION_CREDENTIALS: "vertex-credential",
-          VERTEXAI_LOCATION: "europe-west4",
-          VERTEXAI_PROJECT: "vertex-project",
-        }),
+        new ExecutionCatalog(VERTEX_DEPLOYMENT_SETTINGS, { vertexDeploymentCredentials: true }),
       ).prepareExecution({
         projectId: "project_1",
         model: "vertex_ai/gemini-2.5-pro",
       }),
     ).resolves.toEqual({
       model: "vertex_ai/gemini-2.5-pro",
-      vertex_credentials: "invalid",
       vertex_project: "vertex-project",
       vertex_location: "europe-west4",
     });
+  });
+  /** @scenario "A Vertex AI provider without a saved service account is refused unless the deployment opts in" */
+  it("lets a keyless Vertex row with a base URL through, as the gateway does for a stand-in host", async () => {
+    const providers = new Providers();
+    providers.rows = [
+      provider({
+        provider: "vertex_ai",
+        customKeys: {
+          base_url: "http://llmsim.localhost:5590",
+          VERTEXAI_PROJECT: "acme-ai",
+          VERTEXAI_LOCATION: "us-central1",
+        },
+        customModels: [{ id: "gemini-2.5-pro", label: "Gemini", type: "chat" }],
+      }),
+    ];
+
+    const prepared = await service(providers, new ExecutionCatalog()).prepareExecution({
+      projectId: "project_1",
+      model: "vertex_ai/gemini-2.5-pro",
+    });
+
+    expect(prepared).toMatchObject({
+      api_base: "http://llmsim.localhost:5590",
+      vertex_project: "acme-ai",
+      vertex_location: "us-central1",
+    });
+    expect(prepared).not.toHaveProperty("vertex_credentials");
   });
   /** @scenario "A Vertex AI call carries the service account stored on the provider" */
   it("sends a Vertex row's stored service account as vertex_credentials, never as api_key", async () => {

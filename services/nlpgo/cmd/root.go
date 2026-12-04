@@ -103,6 +103,7 @@ func Run(ctx context.Context, opts Options) error {
 		RequireHTTPSCustomerEndpoints:  cfg.RequireHTTPSCustomerEndpoints,
 		AllowedEndpointHosts:           allowedProxyHosts,
 		AllowAmbientBedrockCredentials: cfg.AllowAmbientBedrockCredentials,
+		VertexDeploymentCredentials:    cfg.VertexDeploymentCredentials,
 	})
 	if err != nil {
 		return err

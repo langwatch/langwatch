@@ -211,6 +211,10 @@ export abstract class ModelProviderCatalog {
     const value = input.customKeys?.[input.key];
     return typeof value === "string" && value.length > 0 ? value : null;
   }
+  /** Whether a Vertex AI row without a saved service account may use the deployment's own. */
+  usesDeploymentGoogleCredentials(): boolean {
+    return false;
+  }
   /**
    * What a switched-on row would really authenticate with: by default, its execution value. A
    * row switched on from deployment settings alone is served in-app; the AI gateway reads only
@@ -258,6 +262,8 @@ type RegistryModelProviderCatalogOptions = {
    * would otherwise find a provider it never configured switched on.
    */
   isSaas: boolean;
+  /** LW_GATEWAY_VERTEX_DEPLOYMENT_CREDENTIALS; absent is off. */
+  vertexDeploymentCredentials?: boolean;
 };
 
 /**
@@ -272,6 +278,10 @@ export class RegistryModelProviderCatalogService extends ModelProviderCatalog {
 
   private constructor(private readonly options: RegistryModelProviderCatalogOptions) {
     super();
+  }
+
+  usesDeploymentGoogleCredentials(): boolean {
+    return this.options.vertexDeploymentCredentials ?? false;
   }
 
   systemProviders(input: {

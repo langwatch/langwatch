@@ -714,3 +714,30 @@ func TestLoadConfig_CodexAPIBase(t *testing.T) {
 		}
 	})
 }
+
+// @scenario "A Vertex provider without a saved key is refused unless the deployment opts in to its own Google credentials"
+func TestLoadConfig_VertexDeploymentCredentialsIsOptIn(t *testing.T) {
+	for _, tc := range []struct {
+		value string
+		want  bool
+	}{
+		{"", false},
+		{"false", false},
+		{"true", true},
+	} {
+		t.Run("LW_GATEWAY_VERTEX_DEPLOYMENT_CREDENTIALS="+tc.value, func(t *testing.T) {
+			clearGatewayEnv(t)
+			t.Setenv("LW_GATEWAY_INTERNAL_SECRET", "internal-1")
+			t.Setenv("LW_GATEWAY_JWT_SECRET", "jwt-1")
+			t.Setenv("LW_GATEWAY_VERTEX_DEPLOYMENT_CREDENTIALS", tc.value)
+
+			cfg, err := LoadConfig(context.Background())
+			if err != nil {
+				t.Fatalf("LoadConfig: %v", err)
+			}
+			if cfg.VertexDeploymentCredentials != tc.want {
+				t.Errorf("VertexDeploymentCredentials = %v, want %v for %q", cfg.VertexDeploymentCredentials, tc.want, tc.value)
+			}
+		})
+	}
+}

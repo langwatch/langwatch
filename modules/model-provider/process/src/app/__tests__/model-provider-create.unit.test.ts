@@ -161,6 +161,7 @@ function createRealModelProviderApp(
       providerFallbacks: { ...NO_PROVIDER_FALLBACKS, ...deployment.providerFallbacks },
       allowAmbientBedrockCredentials: deployment.allowAmbientBedrockCredentials ?? false,
       codexOAuthIssuer: undefined,
+      vertexDeploymentCredentials: false,
     },
     resources: new ResourceScope(),
     secrets: SecretsResolver.over(

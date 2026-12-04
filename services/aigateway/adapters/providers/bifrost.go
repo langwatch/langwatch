@@ -52,6 +52,9 @@ type BifrostRouter struct {
 	// port exhaustion under embedding throughput.
 	voyageClient   *http.Client
 	endpointPolicy customerEndpointPolicy
+	// vertexDeploymentCredentials lets a Vertex credential with no key use the
+	// process's own Google credentials (LW_GATEWAY_VERTEX_DEPLOYMENT_CREDENTIALS).
+	vertexDeploymentCredentials bool
 	// anthropicCompat is the bounded registry of self-hosted Anthropic
 	// endpoints behind derived provider keys; dispatch registers into it,
 	// eviction tears down the bifrost provider behind the evicted key.
@@ -119,6 +122,9 @@ type BifrostOptions struct {
 	// pair sign with this process's own AWS identity (instance role, IRSA, env).
 	// Only for an install that serves one organization.
 	AllowAmbientBedrockCredentials bool
+	// VertexDeploymentCredentials lets a Vertex credential with no saved key
+	// sign in with this process's own Google credentials. Off, it is refused.
+	VertexDeploymentCredentials bool
 	// lookup replaces the system resolver for the endpoint check and the
 	// egress proxy alike (tests only).
 	lookup ssrf.Lookup
@@ -187,11 +193,13 @@ func NewBifrostRouter(ctx context.Context, opts BifrostOptions) (*BifrostRouter,
 		voyageClient:    newVoyageClient(),
 		endpointPolicy:  endpointPolicy,
 		anthropicCompat: compatEndpoints,
-		codexClient:     newCodexClient(),
-		codexRefresher:  opts.CodexRefresher,
-		codexBackendURL: codexURL,
-		langWatchClient: newLangWatchClient(endpointPolicy),
-		realtimeClient:  newRealtimeClient(endpointPolicy),
+
+		vertexDeploymentCredentials: opts.VertexDeploymentCredentials,
+		codexClient:                 newCodexClient(),
+		codexRefresher:              opts.CodexRefresher,
+		codexBackendURL:             codexURL,
+		langWatchClient:             newLangWatchClient(endpointPolicy),
+		realtimeClient:              newRealtimeClient(endpointPolicy),
 
 		elevenLabsClient: newElevenLabsAudioClient(endpointPolicy),
 		openAIBaseURL:    opts.OpenAIBackendURL,
@@ -220,7 +228,7 @@ func (r *BifrostRouter) Close() {
 func (r *BifrostRouter) validateCredentialEndpoints(ctx context.Context, cred domain.Credential) error {
 	err := validateCredentialEndpoints(ctx, cred, r.endpointPolicy)
 	if err == nil && cred.ProviderID == domain.ProviderVertex {
-		err = validateVertexCredential(cred)
+		err = r.validateVertexCredential(cred)
 	}
 	if err != nil {
 		code := domain.ErrBadRequest

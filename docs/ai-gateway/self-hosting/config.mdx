@@ -47,6 +47,14 @@ An `ALLOWED_PROXY_HOSTS` entry matches the host a URL names, as written: a hostn
 
 With `BLOCK_LOCAL_HTTP_CALLS` off, loopback is still reached only through a URL that names it: `127.0.0.1`, `::1`, `localhost` or a name under `.localhost`. A public hostname that resolves to `127.0.0.1` is refused unless `ALLOWED_PROXY_HOSTS` lists it, so a name cannot be pointed at the gateway's own listeners.
 
+## Vertex AI without a saved key
+
+| Var                                       | Default | Purpose |
+| ----------------------------------------- | ------- | ------- |
+| `LW_GATEWAY_VERTEX_DEPLOYMENT_CREDENTIALS` | `false` | Let a Vertex AI provider without a saved service account key sign in with the gateway's own Google credentials (the identity of the pod or machine it runs on). Off, such a provider is refused with `400` and asked to save a service account key on the provider |
+
+Turn it on only for a self-hosted gateway whose own Google identity should serve every Vertex AI provider that has no key. Set the same value on the app, the workers and the NLP service, which read the same variable; the `langwatch` Helm chart does this from `global.vertexDeploymentCredentials`, and the `gateway` chart from `vertexDeploymentCredentials`. A provider with a saved service account key always uses that key.
+
 ## A2A proxy
 
 | Var                   | Default | Purpose                                                                                                                                                                                                                                                                                       |

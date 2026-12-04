@@ -35,6 +35,29 @@ describe("model provider server configuration", () => {
     });
   });
 
+  describe("given the Vertex AI deployment credentials setting", () => {
+    /** @scenario "A Vertex AI provider without a saved service account is refused unless the deployment opts in" */
+    it("is off unless the deployment sets it", () => {
+      expect(read({}).vertexDeploymentCredentials).toBe(false);
+      expect(
+        read({ LW_GATEWAY_VERTEX_DEPLOYMENT_CREDENTIALS: "false" }).vertexDeploymentCredentials,
+      ).toBe(false);
+      expect(
+        read({ LW_GATEWAY_VERTEX_DEPLOYMENT_CREDENTIALS: "true" }).vertexDeploymentCredentials,
+      ).toBe(true);
+    });
+
+    /** @scenario "A Vertex AI provider without a saved service account is refused unless the deployment opts in" */
+    it("reads the values the gateway and the NLP service read, and refuses any other", () => {
+      const setting = (value: string) =>
+        read({ LW_GATEWAY_VERTEX_DEPLOYMENT_CREDENTIALS: value }).vertexDeploymentCredentials;
+      for (const value of ["1", "t", "TRUE", "True"]) expect(setting(value)).toBe(true);
+      for (const value of ["0", "f", "FALSE", "False"]) expect(setting(value)).toBe(false);
+      expect(() => setting("tRuE")).toThrow(/LW_GATEWAY_VERTEX_DEPLOYMENT_CREDENTIALS/);
+      expect(() => setting("yes")).toThrow(/LW_GATEWAY_VERTEX_DEPLOYMENT_CREDENTIALS/);
+    });
+  });
+
   describe("given the deployment sets no allowlist", () => {
     /** @scenario "An absent allowlist resolves to an empty one, never a wildcard" */
     it("resolves an empty allowlist rather than a wildcard", () => {

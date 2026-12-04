@@ -364,6 +364,7 @@ Two engine knobs additionally accept a bare **deployed alias**, resolved in `ser
 | `BLOCK_LOCAL_HTTP_CALLS`                                         | `false`                  | `cmd/root.go` → `httpblock.SSRFOptions.AllowLocal` **and** `dispatcher.Options` |
 | `REQUIRE_HTTPS_CUSTOM_ENDPOINTS`                                 | `false`                  | `cmd/root.go` → `dispatcher.Options`                                            |
 | `ALLOWED_PROXY_HOSTS`                                            | empty                    | `cmd/root.go` → SSRF allow-list (comma-separated)                               |
+| `LW_GATEWAY_VERTEX_DEPLOYMENT_CREDENTIALS`                       | `false`                  | `cmd/root.go` → `dispatcher.Options` (Vertex AI provider without a key)         |
 | `SERVER_ADDR`                                                    | `:5562`                  | `serve.go` → `http.Server.Addr`                                                 |
 | `SERVER_GRACEFUL_SECONDS`                                        | `10`                     | `serve.go` → `lifecycle.WithGraceful`                                           |
 | `SERVER_MAX_REQUEST_BODY_BYTES`                                  | 32 MiB                   | `serve.go` → `httpapi.RouterDeps.MaxRequestBodyBytes`                           |

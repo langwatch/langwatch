@@ -812,6 +812,11 @@ app.kubernetes.io/instance: {{ .Release.Name }}
 - name: BEDROCK_UNSAFE_ALLOW_AMBIENT_CREDENTIALS
   value: {{ ternary "true" "false" (eq (toString .Values.global.bedrockAmbientCredentials) "true") | quote }}
 
+{{/* Read by the app and workers to prepare model calls; the NLP service and the
+     gateway read the same variable, so all of them agree. */}}
+- name: LW_GATEWAY_VERTEX_DEPLOYMENT_CREDENTIALS
+  value: {{ ternary "true" "false" (eq (toString .Values.global.vertexDeploymentCredentials) "true") | quote }}
+
 - name: LANGWATCH_NLP_SERVICE
   value: {{ .Values.app.upstreams.nlp.scheme | default "http" }}://{{ .Values.app.upstreams.nlp.name | default (printf "%s-langwatch-nlp" .Release.Name) }}:{{ .Values.app.upstreams.nlp.port | default 5561 }}
 

@@ -1363,6 +1363,17 @@ describe("model_provider_invalid", () => {
 
     expect(title).toBe("That provider can't be saved");
   });
+
+  /** @scenario "Test Connection on a Vertex AI provider without a saved service account asks for a key" */
+  it("asks for a service account key when a Vertex AI provider has none", () => {
+    const { title, description } = explainHandledError(
+      shape({ code: "model_provider_invalid", meta: { reason: "service_account_key_missing" } }),
+    );
+
+    expect(title).toBe("This Vertex AI provider has no service account key");
+    expect(description).toContain("Save a service account key on the provider");
+    expect(description).not.toMatch(/nothing was saved|save again/i);
+  });
 });
 
 describe("model_provider_credentials_required", () => {

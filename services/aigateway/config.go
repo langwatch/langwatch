@@ -24,6 +24,10 @@ type Config struct {
 	// AllowAmbientBedrockCredentials lets a Bedrock provider with no access key
 	// pair sign with this process's own AWS identity. Single-organization installs only.
 	AllowAmbientBedrockCredentials bool `env:"BEDROCK_UNSAFE_ALLOW_AMBIENT_CREDENTIALS"`
+	// VertexDeploymentCredentials lets a Vertex provider without a saved service
+	// account key use this deployment's own Google credentials. Off (the default),
+	// such a provider is refused and asked for a key.
+	VertexDeploymentCredentials bool `env:"LW_GATEWAY_VERTEX_DEPLOYMENT_CREDENTIALS"`
 	// A2APublicBaseURL is the gateway's public origin, used in the URLs of
 	// proxied Agent Cards. Empty refuses Agent Card calls (a2a_public_url_unset).
 	A2APublicBaseURL    string                    `env:"A2A_PUBLIC_BASE_URL"`

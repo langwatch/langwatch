@@ -137,7 +137,7 @@ func TestVertexKeyCarriesTheSavedServiceAccountKeyFromEveryRoute(t *testing.T) {
 	}
 }
 
-// @scenario "A Vertex credential with no service account key is refused, never served by the gateway's own Google login"
+// @scenario "A Vertex provider without a saved key is refused unless the deployment opts in to its own Google credentials"
 func TestDispatchRefusesAVertexCredentialWithNoKeyOnEveryRoute(t *testing.T) {
 	t.Parallel()
 	router := &BifrostRouter{endpointPolicy: newCustomerEndpointPolicy(true, false, nil)}
@@ -264,4 +264,59 @@ func TestDispatchChecksTheVertexKeyFromEveryRoute(t *testing.T) {
 			})
 		}
 	}
+}
+
+// @scenario "A Vertex provider without a saved key is refused unless the deployment opts in to its own Google credentials"
+func TestVertexProviderWithoutASavedKeyIsRefusedUnlessTheDeploymentOptsIn(t *testing.T) {
+	t.Parallel()
+	routes := map[string]domain.Credential{
+		"control plane": {
+			ProviderID: domain.ProviderVertex,
+			Extra:      map[string]string{"auth_credentials": "", "project_id": "acme-ai", "region": "us-central1"},
+		},
+		"Studio and workflows": {
+			ProviderID: domain.ProviderVertex,
+			Extra:      map[string]string{"project_id": "acme-ai", "region": "us-central1"},
+		},
+		"go proxy": {
+			ProviderID: domain.ProviderVertex,
+			Extra:      map[string]string{"vertex_project": "acme-ai", "vertex_location": "us-central1"},
+		},
+	}
+
+	for route, cred := range routes {
+		t.Run(route+"/by default", func(t *testing.T) {
+			t.Parallel()
+			router := &BifrostRouter{endpointPolicy: newCustomerEndpointPolicy(true, false, nil)}
+
+			err := router.validateCredentialEndpoints(t.Context(), cred)
+
+			require.Error(t, err)
+			var e herr.E
+			require.ErrorAs(t, err, &e)
+			assert.Equal(t, domain.ErrBadRequest, e.Code)
+			assert.Contains(t, e.Meta["reason"], "save a service account key on the provider")
+		})
+		t.Run(route+"/deployment opts in", func(t *testing.T) {
+			t.Parallel()
+			router := &BifrostRouter{
+				endpointPolicy:              newCustomerEndpointPolicy(true, false, nil),
+				vertexDeploymentCredentials: true,
+			}
+
+			require.NoError(t, router.validateCredentialEndpoints(t.Context(), cred))
+		})
+	}
+}
+
+// @scenario "A Vertex provider without a saved key is refused unless the deployment opts in to its own Google credentials"
+func TestVertexProviderWithABaseURLNeedsNoKey(t *testing.T) {
+	t.Parallel()
+	router := &BifrostRouter{endpointPolicy: newCustomerEndpointPolicy(false, false, nil)}
+	cred := domain.Credential{
+		ProviderID: domain.ProviderVertex,
+		Extra:      map[string]string{"project_id": "acme-ai", "region": "us-central1", "base_url": "http://localhost:5590"},
+	}
+
+	require.NoError(t, router.validateCredentialEndpoints(t.Context(), cred))
 }

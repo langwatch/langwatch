@@ -222,6 +222,8 @@ type ModelProviderBuildConfig = Readonly<{
   codexOAuthIssuer: string | undefined;
   /** Hosted-deployment flag. OUT OF SCOPE (config-schema-nuke-batch-c handoff): hardcoded false. */
   isSaas: boolean;
+  /** Whether a Vertex AI row without a saved key may use the deployment's Google credentials. */
+  vertexDeploymentCredentials: boolean;
 }>;
 
 /**
@@ -330,6 +332,7 @@ export class ModelProviderModule implements ModelProviderApi {
       probeBaseUrls: config.probeBaseUrls,
       codexOAuthIssuer: config.codexOAuthIssuer,
       isSaas: false,
+      vertexDeploymentCredentials: config.vertexDeploymentCredentials,
     };
     const infrastructure = ModelProviderModule.#composeInfrastructure({
       repositories,
@@ -378,6 +381,7 @@ export class ModelProviderModule implements ModelProviderApi {
         probe,
         systemProviderEnvironment: config.environment,
         isSaas: config.isSaas,
+        vertexDeploymentCredentials: config.vertexDeploymentCredentials,
       }),
       translation: VercelAiModelTranslationService.create({
         projects: dependencies.projects,

@@ -277,9 +277,12 @@ Feature: Model → provider routing via VK config
       And any other value, a key file path included, is refused as a bad request
 
     @unit
-    Scenario: A Vertex credential with no service account key is refused, never served by the gateway's own Google login
-      Given a key with a Vertex credential that carries no service account key
-      And the key field is empty or missing under auth_credentials, vertex_credentials and the key slot
+    Scenario: A Vertex provider without a saved key is refused unless the deployment opts in to its own Google credentials
+      Given a Vertex credential that carries no service account key, from the control plane, from Studio and workflows, or from /go/proxy
+      And the key field is empty, blank or missing under auth_credentials, vertex_credentials and the key slot
       When a request reaches the Vertex provider
-      Then the request is refused as a bad request naming the service account key
-      And no call is made to Google with the gateway's own Google credentials
+      Then the request is refused as a bad request asking to save a service account key on the provider
+      And no call is made to Google
+      When the deployment sets LW_GATEWAY_VERTEX_DEPLOYMENT_CREDENTIALS=true, on the gateway and on the NLP service
+      Then the call signs in with the deployment's own Google credentials
+      And a Vertex credential with a base URL, a project and a location needs no key either way, because it never signs in to Google

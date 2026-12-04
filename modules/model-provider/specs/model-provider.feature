@@ -59,12 +59,24 @@ Feature: Model Provider service
     And the service account is never sent as api_key
 
   @unit
-  Scenario: A Vertex AI provider that stores no service account is refused
+  Scenario: A Vertex AI provider without a saved service account is refused unless the deployment opts in
     Given a project has a Vertex AI provider with a project and a location but no stored service account
     And the deployment has its own Google credentials configured
     When a Vertex AI model call is prepared for the project
-    Then vertex_credentials carry the "invalid" sentinel, which the gateway refuses
+    Then it is refused with a message asking to save a service account key on the provider
     And the deployment's own Google credentials are never sent for the project
+    When the deployment opts in to its own Google credentials (LW_GATEWAY_VERTEX_DEPLOYMENT_CREDENTIALS)
+    Then no vertex_credentials are sent, so the call uses the deployment's own Google credentials
+    And vertex_project and vertex_location are still sent
+
+  @unit
+  Scenario: Test Connection on a Vertex AI provider without a saved service account asks for a key
+    Given a project has a Vertex AI provider with no stored service account
+    And the deployment has not opted in to its own Google credentials
+    When the person runs Test Connection on that provider
+    Then the refusal says the provider has no service account key
+    And it asks them to save a service account key on the provider
+    And it does not talk about a save that failed
 
   @unit
   Scenario: A Vertex AI row stored with something other than a service account key is refused when it runs

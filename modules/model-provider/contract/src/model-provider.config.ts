@@ -17,6 +17,14 @@ const optionalVendorBase = z.preprocess(
   z.string().url().optional(),
 );
 
+/** Go's strconv.ParseBool values, so the app reads a switch the way the Go services do. */
+const GO_TRUE = ["1", "t", "T", "TRUE", "true", "True"];
+const GO_FALSE = ["0", "f", "F", "FALSE", "false", "False"];
+const goBooleanSwitch = z
+  .enum([...GO_TRUE, ...GO_FALSE] as [string, ...string[]])
+  .optional()
+  .transform((value) => value !== undefined && GO_TRUE.includes(value));
+
 const blankIsUnset = z.preprocess(
   (value) => (typeof value === "string" && value.trim() === "" ? undefined : value),
   z.string().optional(),
@@ -67,6 +75,17 @@ export const modelProviderConfig = Config.define((c) => ({
   allowAmbientBedrockCredentials: c.env(
     "BEDROCK_UNSAFE_ALLOW_AMBIENT_CREDENTIALS",
     z.stringbool().default(false),
+  ),
+  /**
+   * A Vertex AI provider without a saved service account key may use this deployment's own
+   * Google credentials only when this is set. The gateway reads the same variable.
+   */
+  vertexDeploymentCredentials: c.env(
+    "LW_GATEWAY_VERTEX_DEPLOYMENT_CREDENTIALS",
+    z.preprocess(
+      (value) => (typeof value === "string" && value === "" ? undefined : value),
+      goBooleanSwitch,
+    ),
   ),
   /** Where Codex device sign-in and refresh are reached; unset or blank is OpenAI. */
   codexOAuthIssuer: c.env("CODEX_OAUTH_ISSUER", optionalVendorBase),

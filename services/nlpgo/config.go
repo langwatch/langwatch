@@ -28,6 +28,9 @@ type Config struct {
 	// AllowAmbientBedrockCredentials lets a Bedrock provider with no access key
 	// pair sign with this process's own AWS identity. Single-organization installs only.
 	AllowAmbientBedrockCredentials bool `env:"BEDROCK_UNSAFE_ALLOW_AMBIENT_CREDENTIALS"`
+	// VertexDeploymentCredentials is the in-process gateway's setting of the same
+	// name and variable (services/aigateway/config.go).
+	VertexDeploymentCredentials bool `env:"LW_GATEWAY_VERTEX_DEPLOYMENT_CREDENTIALS"`
 	// InternalSecret is the secret shared with the LangWatch app. When set,
 	// every /go/* route requires it in the X-LangWatch-NLP-Secret header, so
 	// nothing but the app can reach the engine. When empty those routes stay

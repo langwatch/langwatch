@@ -47,6 +47,7 @@ data:
   REQUIRE_HTTPS_CUSTOM_ENDPOINTS: {{ .Values.security.requireHTTPSCustomEndpoints | quote }}
   ALLOWED_PROXY_HOSTS: {{ join "," .Values.security.allowedProxyHosts | quote }}
   BEDROCK_UNSAFE_ALLOW_AMBIENT_CREDENTIALS: {{ ternary "true" "false" (or (eq (toString .Values.bedrockAmbientCredentials) "true") (eq (toString (dig "bedrockAmbientCredentials" false (.Values.global | default dict))) "true")) | quote }}
+  LW_GATEWAY_VERTEX_DEPLOYMENT_CREDENTIALS: {{ ternary "true" "false" (or (eq (toString .Values.vertexDeploymentCredentials) "true") (eq (toString (dig "vertexDeploymentCredentials" false (.Values.global | default dict))) "true")) | quote }}
   {{- with .Values.publicUrl }}
   # The base of the /a2a URLs in proxied Agent Cards. Unset, the gateway
   # refuses Agent Card calls rather than trust the caller's Host header.

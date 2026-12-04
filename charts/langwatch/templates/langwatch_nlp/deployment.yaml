@@ -126,6 +126,11 @@ spec:
             - name: BEDROCK_UNSAFE_ALLOW_AMBIENT_CREDENTIALS
               value: {{ ternary "true" "false" (eq (toString .Values.global.bedrockAmbientCredentials) "true") | quote }}
 
+            # The in-process gateway's Vertex AI setting, the same value the app,
+            # the workers and the chart-managed gateway get.
+            - name: LW_GATEWAY_VERTEX_DEPLOYMENT_CREDENTIALS
+              value: {{ ternary "true" "false" (eq (toString .Values.global.vertexDeploymentCredentials) "true") | quote }}
+
             # Ceiling on how long a workflow code block may run before nlpgo
             # kills it. Range-checked inside the helper, which is also what the
             # app and workers read, so all three carry the same checked number.
