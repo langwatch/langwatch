@@ -141,7 +141,7 @@ export class StripeUsageReportingService implements UsageReportingService {
         if (error.message.includes(identifier)) {
           logger.error(
             { organizationId, identifier, valueSent: value, error: error.message },
-            "[billing] Stripe refused a meter event naming its own identifier in words billing does not recognise; check whether it is a repeat before the range is sent again",
+            "[billing] Unrecognised Stripe refusal naming this meter event; check for a repeat before the range is sent again",
           );
         }
         logger.warn(
