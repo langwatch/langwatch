@@ -14,7 +14,7 @@ Installed by api, worker, tasks, from each app's generated module list (`pnpm ge
 
 Everything the auth module does for a caller: the signed-in browser session, and the signed-out front door that stands before they have one — one interface because it is one module, meeting at the same person.
 
-Peers call these through the token, declared at `../contract/src/auth.api.ts:118`; nothing else in this package is public.
+Peers call these through the token, declared at `../contract/src/auth.api.ts:135`; nothing else in this package is public.
 
 #### `offersPasskeys`
 
@@ -332,10 +332,10 @@ requestSignUpVerification(input: Readonly<{ email: string }>): Promise<void>;
 
 #### `requestNewAccountVerification`
 
-Mails a sign-up confirmation link; a confirmed account gets the same answer and a sign-in mail. With no email at all it mails nothing: an unconfirmed proof, or the account named. Where a Turnstile challenge is configured, every request passes it first (ADR-211).
+Mails a sign-up confirmation link; a confirmed account gets the same answer and a sign-in mail. With no email at all it mails nothing: an unconfirmed proof, or the account named. Where a Turnstile challenge is configured, every request passes it first (ADR-211). A refusal as abuse is announced with `callerCountry`, Cloudflare's country header.
 
 ```typescript
-requestNewAccountVerification(input: Readonly<{ email: string; callbackUrl?: string; captchaToken?: string }>): Promise<SignUpVerificationRequest>;
+requestNewAccountVerification(input: Readonly<{ email: string; callbackUrl?: string; captchaToken?: string; callerCountry?: string | null; }>): Promise<SignUpVerificationRequest>;
 ```
 
 #### `announceBlockedSignUp`
@@ -715,7 +715,7 @@ type Response = unknown;
 
 ### `auth`
 
-Contract `../contract/src/auth.trpc.ts:42`, router `src/transport/auth.trpc.ts:104`.
+Contract `../contract/src/auth.trpc.ts:42`, router `src/transport/auth.trpc.ts:103`.
 
 | Procedure                        | Kind     | Gate                                                                                                                                                                                                                | Input                              | Output                            |
 | -------------------------------- | -------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------- | --------------------------------- |
