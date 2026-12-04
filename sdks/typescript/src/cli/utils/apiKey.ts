@@ -723,9 +723,9 @@ async function resolveSessionCredential(
 }
 
 /**
- * The liveness probe failed. Only a 401 (session gone) drops the cached keys. A 403 is missing
- * access, never a lapsed sign-in (tasks#1132): as offline, the last-known key answers so the
- * command's own refusal names what is missing, and the clock stays so the next command probes.
+ * The liveness probe failed. A 401 (session gone) or a 403 `membership_ended` (seat gone) drops
+ * the cached keys. Any other 403 is missing access, never a lapsed sign-in (tasks#1132): as
+ * offline, the last-known key answers so the command's own refusal names what is missing.
  */
 function sessionProbeFailed({
   cfg,
@@ -738,7 +738,7 @@ function sessionProbeFailed({
   cached: string | undefined;
   loginKey: string | undefined;
 }): SessionCredential | undefined {
-  if (err instanceof SessionApiError && err.status === 401) {
+  if (err instanceof SessionApiError && endsLogin(err)) {
     delete cfg.personal_project;
     delete cfg.cli_api_key;
     delete cfg.cli_api_key_scope;
@@ -748,6 +748,10 @@ function sessionProbeFailed({
   return cached
     ? { apiKey: cached, projectId: cfg.personal_project?.id, isLoginKey: cached === loginKey }
     : undefined;
+}
+
+function endsLogin(err: SessionApiError): boolean {
+  return err.status === 401 || (err.status === 403 && err.code === "membership_ended");
 }
 
 /**

@@ -2,6 +2,7 @@ import { z } from "zod";
 
 import type { RuntimeParameters } from "@/cli/types";
 import { PromptConverter } from "@/cli/utils/promptConverter";
+import { isFailedResponse } from "@/client-sdk/services/_shared/failed-response";
 import {
   extractStatusFromResponse,
   formatApiErrorForOperation,
@@ -439,9 +440,7 @@ export class PromptsApiService {
       throw new PromptsApiError(message, "sync", error);
     }
 
-    // A body-less refusal leaves `error` empty; the status alone still says it failed.
-    const failedStatus = (response?.response?.status ?? 0) >= 400;
-    if (response?.error || failedStatus) {
+    if (isFailedResponse({ error: response?.error, response: response?.response })) {
       const err: unknown = response?.error;
       const status = response?.response?.status ?? extractStatusFromResponse(err);
       const message = formatApiErrorMessage({ error: err, options: { status } });

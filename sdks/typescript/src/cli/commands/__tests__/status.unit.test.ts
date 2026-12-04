@@ -275,6 +275,39 @@ describe("statusCommand", () => {
     });
   });
 
+  describe("when resource fetches fail with a mix of 401 and 403", () => {
+    beforeEach(() => {
+      mockGET.mockResolvedValue({
+        data: undefined,
+        error: { error: "Unauthorized", message: "Invalid API key" },
+        response: { ok: false, status: 401 } as Response,
+      });
+      mockPOST.mockResolvedValue({
+        data: undefined,
+        error: undefined,
+        response: { ok: false, status: 403 } as Response,
+      });
+      global.fetch = vi.fn().mockResolvedValue({
+        ok: false,
+        status: 403,
+        statusText: "Forbidden",
+        json: async () => ({}),
+      }) as unknown as typeof fetch;
+    });
+
+    it("tells the person to log in again, not that the key merely lacks access", async () => {
+      await expect(statusCommand()).rejects.toThrow(ProcessExitError);
+
+      const combined = [
+        ...consoleLogSpy.mock.calls.flat(),
+        ...consoleErrorSpy.mock.calls.flat(),
+      ].join("\n");
+
+      expect(combined).toContain("langwatch login");
+      expect(combined).not.toContain("lacks access to this project's resources");
+    });
+  });
+
   describe("when every resource fetch fails with a non-auth status", () => {
     beforeEach(() => {
       mockGET.mockResolvedValue({

@@ -1,5 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 
+import { handledErrorFrom } from "@/internal/api/errors";
+
 import { GovernanceCliError } from "../cli-api";
 import type { GovernanceConfig } from "../config";
 import {
@@ -47,6 +49,18 @@ describe("classifyIngestionSetupError", () => {
       expect(classifyIngestionSetupError(err)).toBe("other");
     },
   );
+
+  /** @scenario "A mint refused because the membership ended offers a fresh login" */
+  it("reads the mint's 403 membership_ended refusal as an ended login", () => {
+    const err = handledErrorFrom({
+      body: {
+        error: "membership_ended",
+        error_description: "Your access to this organization has ended.",
+      },
+      status: 403,
+    });
+    expect(classifyIngestionSetupError(err)).toBe("expired_session");
+  });
 
   it("treats a plain network failure as neither", () => {
     expect(classifyIngestionSetupError(new Error("ECONNREFUSED"))).toBe("other");

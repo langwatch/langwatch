@@ -4,6 +4,7 @@ import type {
   ManagementScopeType,
 } from "@/client-sdk/services/_shared/management-types";
 import { mergeHeaders } from "@/client-sdk/services/_shared/merge-headers";
+import { readFailedBody } from "@/client-sdk/services/_shared/read-failed-body";
 import { throwIfHandledError } from "@/client-sdk/services/_shared/throw-handled-error";
 import { buildSdkIdentityHeaders } from "@/internal/api/request-headers";
 import { scopedApiKey } from "@/internal/credentialContext";
@@ -126,14 +127,7 @@ export class ApiKeysApiService {
       headers: mergeHeaders(this.headers(), init?.headers),
     });
     if (!response.ok) {
-      // One read: a body consumed by a failed `json()` cannot be read again.
-      const rawBody = await response.text();
-      let parsedBody: unknown;
-      try {
-        parsedBody = JSON.parse(rawBody);
-      } catch {
-        parsedBody = rawBody;
-      }
+      const parsedBody = await readFailedBody(response);
       const message = formatApiErrorForOperation({
         operation,
         error: parsedBody,

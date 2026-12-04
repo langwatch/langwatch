@@ -11,6 +11,7 @@ import {
   type MutationOptions,
   type ObservedRequestInit,
 } from "@/client-sdk/services/_shared/mutation-options";
+import { readFailedBody } from "@/client-sdk/services/_shared/read-failed-body";
 import { throwIfHandledError } from "@/client-sdk/services/_shared/throw-handled-error";
 import { buildSdkIdentityHeaders } from "@/internal/api/request-headers";
 import { requestedProject, scopedApiKey, scopedProjectId } from "@/internal/credentialContext";
@@ -255,14 +256,7 @@ export class VirtualKeysApiService {
       headers: this.mergedHeaders(init?.headers),
     });
     if (!response.ok) {
-      // One read: a body consumed by a failed `json()` cannot be read again.
-      const rawBody = await response.text();
-      let parsedBody: unknown;
-      try {
-        parsedBody = JSON.parse(rawBody);
-      } catch {
-        parsedBody = rawBody;
-      }
+      const parsedBody = await readFailedBody(response);
       const message = formatApiErrorForOperation({
         operation,
         error: parsedBody,
