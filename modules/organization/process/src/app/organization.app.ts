@@ -576,10 +576,6 @@ export class OrganizationModule implements OrganizationApi, TeamManagementApi {
 
     // ADR-219 slice 2: the #new-signups card and digest, and staff review.
     application.#signUpAnnouncements = SignUpScreeningAnnouncementService.create({
-      mode: screeningModeOf({
-        setting: setup.config.signUp.screening,
-        isSaas: setup.config.isSaas,
-      }),
       attempts: setup.repositories.signUpAttempts,
       announcements: signupAnnouncements,
     });

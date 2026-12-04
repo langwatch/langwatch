@@ -33,6 +33,7 @@ interface KeyApi {
   mintBySelf(input: { organizationId: string }): { ok: boolean };
   spend(input: { projectId: string }): { ok: boolean };
   deliver(input: { projectId: string; url?: string }): { ok: boolean };
+  deliverDefault(input: { url?: string } | undefined): { ok: boolean };
 }
 
 const KeyApi = moduleApi<KeyApi>()("api-key");
@@ -56,6 +57,9 @@ const contract = defineTrpcContract("keys")
   .withOutput(ok)
   .mutation("deliver")
   .withInput(z.object({ projectId: z.string(), url: z.string().optional() }))
+  .withOutput(ok)
+  .mutation("deliverDefault")
+  .withInput(z.object({ url: z.string().optional() }).optional())
   .withOutput(ok)
   .build();
 
@@ -87,6 +91,10 @@ function keyProcedures({ heard }: { heard: unknown[] }) {
     .sendsToUrl({ when: (input: Readonly<Record<string, unknown>>) => input.url !== undefined })
     .withPermission("annotations:view")
     .handle(({ app, input }) => app.deliver(input))
+    .procedure("deliverDefault")
+    .sendsToUrl({ when: (input: Readonly<Record<string, unknown>>) => input.url !== undefined })
+    .noPermission({ reason: "a test stand-in that sends to a default address when given none" })
+    .handle(({ app, input }) => app.deliverDefault(input))
     .build();
 }
 
@@ -120,6 +128,7 @@ function served({ userId, underReview }: { userId: string; underReview: boolean 
     mintBySelf: answer("mintBySelf"),
     spend: answer("spend"),
     deliver: answer("deliver"),
+    deliverDefault: answer("deliverDefault"),
   };
   const trpc = TrpcHost.create({
     sessions: SessionReader.create({ verify: async () => ({ userId, sessionId: "session-1" }) }),
@@ -183,6 +192,16 @@ describe("given a person in a browser session whose account waits on review", ()
       });
       expect(ran).toEqual([]);
       expect(heard).toEqual([{ type: "user", id: "sam" }]);
+    });
+  });
+
+  describe("when a sendsToUrl procedure gets no input object to read", () => {
+    /** @scenario "Every route and procedure that spends, mints a credential or sends to a URL asks the door about its caller's account" */
+    it("holds it, as the REST door does when the input was never read", async () => {
+      const { mutate, ran } = served({ userId: "sam", underReview: true });
+
+      expect(refusalOf(await mutate("keys.deliverDefault", undefined))).toEqual(REFUSED);
+      expect(ran).toEqual([]);
     });
   });
 

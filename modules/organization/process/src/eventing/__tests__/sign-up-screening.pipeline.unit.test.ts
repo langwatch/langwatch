@@ -72,7 +72,6 @@ function built() {
     newId: () => "screening_unused",
   });
   const announcements = SignUpScreeningAnnouncementService.create({
-    mode: "watch",
     attempts,
     announcements: SignupAnnouncementService.create({
       channel,

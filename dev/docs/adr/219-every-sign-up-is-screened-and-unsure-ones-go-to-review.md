@@ -274,3 +274,11 @@ userId, operatorId }` and `SignUpScreeningSwitchedOff { screeningId, userId }`, 
   posted to #new-signups only when held, titled "Existing account under review". (10) Where an
   account has a hold, the Ops list reads "under review" from it, and lists a hold whose attempt
   was swept, so a refused sign-up that got in and a 90-day-old hold can both be accepted.
+  (11) The paid-plan check of (7) runs once, at the account's first screening, before the attempt
+  and its fact are stored, so all three agree; an account held as unsure that later joins a paying
+  organization stays held until Ops accepts it. (12) An existing account's first gated request
+  waits on its screening (store writes, plan reads and, with the decision model on, up to its 2 s
+  timeout); concurrent first requests share one screening per process. Admitting while screening
+  in the background was rejected: the first request is the one a bulk abuser would race.
+  (13) Every REST route and tRPC procedure that calls a model or mints a key carries its mark,
+  the REST twins of marked tRPC procedures included.

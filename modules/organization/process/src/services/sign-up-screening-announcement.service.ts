@@ -3,8 +3,6 @@
  * 15 minutes wait for one digest (ADR-219). A failed post throws to be retried; a posted one is
  * marked, so a redelivery posts nothing. Spec: specs/auth/sign-up-screening.feature
  */
-import type { SignUpScreeningMode } from "@langwatch/organization-contract";
-
 import type {
   SignUpAttemptRepository,
   SignUpAttemptRow,
@@ -17,9 +15,10 @@ const SIGN_UP_REFUSAL_DIGEST_WINDOW_MS = 15 * 60 * 1000;
 const SIGN_UP_REFUSALS_BEFORE_DIGEST = 10;
 /** The most held refusals one digest folds; the rest wait for the next. */
 const DIGEST_BATCH = 5_000;
+/** No sign-up is refused yet in any mode (ADR-219 decision 7), so cards say "would be refused". */
+const NOTICE_MODE = "watch";
 
 type SignUpScreeningAnnouncementDependencies = Readonly<{
-  mode: SignUpScreeningMode;
   attempts: SignUpAttemptRepository;
   announcements: Pick<
     SignupAnnouncementService,
@@ -51,7 +50,7 @@ export class SignUpScreeningAnnouncementService {
     await announcements.announceSignUpScreened({
       screeningId,
       decision: row.decision,
-      mode: this.#noticeMode(),
+      mode: NOTICE_MODE,
       door: row.door,
       reason: reasonOf(row.signalIds),
       userEmail: row.email,
@@ -69,7 +68,7 @@ export class SignUpScreeningAnnouncementService {
     await announcements.announceRefusalDigest({
       refused: held.length,
       windowMinutes: SIGN_UP_REFUSAL_DIGEST_WINDOW_MS / 60_000,
-      mode: this.#noticeMode(),
+      mode: NOTICE_MODE,
       reasons: tallyReasons(held),
     });
     await attempts.recordAnnouncement({
@@ -86,10 +85,5 @@ export class SignUpScreeningAnnouncementService {
       to: row.createdAt,
     });
     return refused > SIGN_UP_REFUSALS_BEFORE_DIGEST;
-  }
-
-  /** Enforce holds accounts but refuses no sign-up yet (ADR-219 decision 7): "would be refused". */
-  #noticeMode(): "watch" | "enforce" {
-    return "watch";
   }
 }

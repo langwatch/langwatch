@@ -155,6 +155,19 @@ describe("SignUpReviewService", () => {
   });
 
   describe("accept()", () => {
+    /** @scenario "Accept lifts the review hold, even when the attempt was already swept" */
+    it("keeps Accept on offer when the attempt settled but the hold did not", async () => {
+      await screened({ screeningId: "s_1", userId: "user_sam", decision: "unsure" });
+      await held({ userId: "user_sam", screeningId: "s_1", decision: "unsure" });
+      await attempts.settleReview({ screeningId: "s_1", review: "accepted" });
+
+      expect(await service.reviews({ userIds: ["user_sam"] })).toEqual([
+        expect.objectContaining({ underReview: true, review: null }),
+      ]);
+      await service.accept({ userId: "user_sam", operatorId: "user_ops" });
+      expect((await holds.find({ userId: "user_sam" }))?.underReview).toBe(false);
+    });
+
     /** @scenario "Accept clears the review and records an accepted fact with ids only" */
     it("records one accepted fact per open review, with ids only, and clears the mark", async () => {
       await screened({ screeningId: "s_1", userId: "user_sam", decision: "unsure" });
@@ -230,6 +243,18 @@ describe("SignUpReviewService", () => {
       expect(switchedOff).toEqual([
         { tenantId: "platform", screeningId: "s_gone", userId: "user_sam", occurredAt: 42 },
       ]);
+    });
+
+    /** @scenario "Switching an account off while under review is recorded with ids only" */
+    it("records it once for an account with a hold, and closes the hold too", async () => {
+      await screened({ screeningId: "s_1", userId: "user_sam", decision: "unsure" });
+      await held({ userId: "user_sam", screeningId: "s_1", decision: "unsure" });
+
+      await service.switchedOff({ userId: "user_sam", occurredAt: 42 });
+      await service.switchedOff({ userId: "user_sam", occurredAt: 43 });
+
+      expect(switchedOff.map((fact) => fact.occurredAt)).toEqual([42]);
+      expect((await holds.find({ userId: "user_sam" }))?.underReview).toBe(false);
     });
 
     it("records nothing for an account with no open review", async () => {

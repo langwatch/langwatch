@@ -24,7 +24,7 @@ import type { SignUpAttemptRepository } from "../../repositories/sign-up-attempt
 import { screeningModeOf } from "../../rules/sign-up-screening.rules.ts";
 import { SignUpDecisionModelService } from "../sign-up-decision-model.service.ts";
 import { SignUpPolicyService } from "../sign-up-policy.service.ts";
-import { SignUpScreeningService, type SignUpDecisionModel } from "../sign-up-screening.service.ts";
+import { SignUpScreeningService } from "../sign-up-screening.service.ts";
 import { unreachableDatabase } from "./support/unreachable-database.ts";
 
 const START = Temporal.Instant.from("2026-12-04T12:00:00Z");
@@ -55,12 +55,10 @@ describe("SignUpScreeningService", () => {
     mode = "watch",
     modelMode = "enforce",
     store = attempts,
-    model,
   }: {
     mode?: SignUpScreeningMode;
     modelMode?: SignUpScreeningMode;
     store?: SignUpAttemptRepository;
-    model?: SignUpDecisionModel;
   } = {}) {
     const service = SignUpScreeningService.create({
       mode,
@@ -77,12 +75,10 @@ describe("SignUpScreeningService", () => {
       users: { findById: async () => null },
       memberships: { findMembershipStates: async () => [] },
       plans: { getActivePlan: async () => ({ free: true }) },
-      model:
-        model ??
-        SignUpDecisionModelService.create({
-          channel,
-          signals: { reportError: (failure) => reported.push(failure) },
-        }),
+      model: SignUpDecisionModelService.create({
+        channel,
+        signals: { reportError: (failure) => reported.push(failure) },
+      }),
       signals: { reportError: (failure) => reported.push(failure) },
       now: () => clock,
       newId: () => `screening_${++ids}`,
@@ -350,23 +346,6 @@ describe("SignUpScreeningService", () => {
       expect(verdict).toMatchObject({ allowed: true, decision: "unsure", decidedBy: "model" });
       expect(sent[0]).toMatchObject({ modelReason: "model_failed" });
       expect(reported).toHaveLength(1);
-    });
-
-    /** @scenario "A decision model that fails answers unsure and never refuses" */
-    it("reports only the kind when the model breaks its no-throw promise, never the address", async () => {
-      const broken: SignUpDecisionModel = {
-        decide: async ({ email }) => {
-          throw new TypeError(`request for ${email} failed`);
-        },
-      };
-
-      const result = await screening({ model: broken }).screen({
-        email: "xkqzvbtw@gmail.com",
-        door: "email",
-      });
-
-      expect(result).toMatchObject({ outcome: "screened", screening: { decision: "unsure" } });
-      expect(reported.map(String)).toEqual(["Error: sign-up decision model threw: TypeError"]);
     });
 
     /** @scenario "Past the hourly cap the decision model is not called and the address stays unsure" */

@@ -6,6 +6,7 @@
  */
 import type { AuthzApi } from "@langwatch/authz-contract";
 import {
+  OrganizationUserRole,
   signUpScreeningAcceptedEventDataSchema,
   type SignUpScreeningMode,
 } from "@langwatch/organization-contract";
@@ -18,6 +19,7 @@ import type {
   RecordSignUpScreenedCommandData,
 } from "../../eventing/sign-up-screening.events.ts";
 import { MemoryBannedEmailDomainRepository } from "../../repositories/memory/memory.banned-email-domain.repository.ts";
+import { MemoryOrganizationMembershipRepository } from "../../repositories/memory/memory.organization-membership.repository.ts";
 import { MemoryOrganizationDatabase } from "../../repositories/memory/memory.organization.database.ts";
 import { MemorySignUpAttemptRepository } from "../../repositories/memory/memory.sign-up-attempt.repository.ts";
 import { MemorySignUpPolicyRepository } from "../../repositories/memory/memory.sign-up-policy.repository.ts";
@@ -42,7 +44,7 @@ describe("SignUpScreeningService review hold", () => {
   let accounts: Map<string, Account>;
   let accountReads: number;
   let paidOrganizations: Set<string>;
-  let memberOf: Map<string, string[]>;
+  let organizations: MemoryOrganizationDatabase;
   let clock: Instant;
   let ids: number;
 
@@ -74,13 +76,7 @@ describe("SignUpScreeningService review hold", () => {
           return accounts.get(id) ?? null;
         },
       },
-      memberships: {
-        findMembershipStates: async ({ userId }) =>
-          (memberOf.get(userId) ?? []).map((organizationId) => ({
-            organizationId,
-            disabled: false,
-          })),
-      },
+      memberships: MemoryOrganizationMembershipRepository.create({ memory: organizations }),
       plans: {
         getActivePlan: async ({ organizationId }) => ({
           free: !paidOrganizations.has(organizationId),
@@ -140,7 +136,7 @@ describe("SignUpScreeningService review hold", () => {
     accounts = new Map();
     accountReads = 0;
     paidOrganizations = new Set();
-    memberOf = new Map();
+    organizations = MemoryOrganizationDatabase.create();
     clock = START;
     ids = 0;
   });
@@ -234,6 +230,20 @@ describe("SignUpScreeningService review hold", () => {
       expect(accountReads).toBe(1);
     });
 
+    /** @scenario "An account made before screening is screened at its first gated door" */
+    it("screens it once when several gated requests arrive together", async () => {
+      accounts.set("user_old", { id: "user_old", email: "xkqzvbtw@gmail.com", name: null });
+      const service = hold();
+
+      const answers = await Promise.all(
+        [1, 2, 3].map(() => service.isUnderReview({ userId: "user_old" })),
+      );
+
+      expect(answers).toEqual([true, true, true]);
+      expect(screened).toHaveLength(1);
+      expect(attempts.rows).toHaveLength(1);
+    });
+
     /** @scenario "An existing account the rules would refuse is held, not refused" */
     it("holds an existing account on a throwaway domain", async () => {
       accounts.set("user_old", { id: "user_old", email: "sam@mailinator.com", name: null });
@@ -250,11 +260,25 @@ describe("SignUpScreeningService review hold", () => {
     /** @scenario "An existing account in a paying organization is screened for the record but never held" */
     it("records the verdict but never holds a member of a paying organization", async () => {
       accounts.set("user_paying", { id: "user_paying", email: "xkqzvbtw@gmail.com", name: null });
-      memberOf.set("user_paying", ["org_free", "org_paid"]);
+      for (const organizationId of ["org_free", "org_paid"]) {
+        organizations.organizationUsers.push({
+          userId: "user_paying",
+          organizationId,
+          role: OrganizationUserRole.MEMBER,
+          disabledAt: null,
+          createdAt: START,
+          updatedAt: START,
+        });
+      }
       paidOrganizations.add("org_paid");
 
       await expect(hold().isUnderReview({ userId: "user_paying" })).resolves.toBe(false);
-      expect(screened[0]).toMatchObject({ door: "existing", decision: "unsure" });
+      expect(screened[0]).toMatchObject({
+        door: "existing",
+        decision: "unsure",
+        underReview: false,
+      });
+      expect(attempts.rows[0]?.underReview).toBe(false);
       expect(reviews.rows.get("user_paying")?.underReview).toBe(false);
     });
 

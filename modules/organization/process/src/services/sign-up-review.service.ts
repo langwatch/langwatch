@@ -54,14 +54,15 @@ export class SignUpReviewService {
     const screened = states.flatMap(({ row, review }): SignUpReview[] => {
       if (!row.userId) return [];
       const hold = holdOf.get(row.userId);
-      const waiting = hold ? hold.underReview : row.underReview;
+      // A hold still waiting keeps Accept on offer, even if an earlier Accept settled the attempt.
+      const waiting = hold ? hold.underReview : row.underReview && review === null;
       return [
         {
           userId: row.userId,
           screeningId: row.screeningId,
           decision: row.decision,
-          underReview: review === null && waiting,
-          review,
+          underReview: waiting,
+          review: hold?.underReview ? null : review,
         },
       ];
     });
@@ -115,14 +116,17 @@ export class SignUpReviewService {
       });
       await this.dependencies.attempts.settleReview({ screeningId, review: "switched_off" });
     }
+    await this.dependencies.holds.settle({ userId, at: this.dependencies.now() });
   }
 
   /** Each open review's screening, and a waiting hold's whose attempt the sweep removed. */
   async #openScreenings({ userId }: { userId: string }): Promise<string[]> {
     const open = await this.dependencies.attempts.findOpenReviewsForUser({ userId });
-    const hold = await this.dependencies.holds.find({ userId });
     const ids = open.map((row) => row.screeningId);
-    return hold?.underReview && !ids.includes(hold.screeningId) ? [...ids, hold.screeningId] : ids;
+    const hold = await this.dependencies.holds.find({ userId });
+    if (!hold?.underReview || ids.includes(hold.screeningId)) return ids;
+    const attempt = await this.dependencies.attempts.findById({ screeningId: hold.screeningId });
+    return attempt ? ids : [...ids, hold.screeningId];
   }
 
   #connected(): SignUpReviewSenders {

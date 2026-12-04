@@ -43,7 +43,7 @@ export const SIGN_UP_SCREENING_REUSE_MS = 30 * 60 * 1000;
 export const SIGN_UP_ATTEMPT_RETENTION_MS = 90 * 24 * 60 * 60 * 1000;
 /** How many accounts the process remembers as never held again: a settled review never reopens. */
 export const SIGN_UP_REVIEW_SETTLED_CACHE_SIZE = 10_000;
-/** Layer 4: asked only between the score's bands; it never refuses for want of an answer. */
+/** Layer 4: asked only between the score's bands; it never throws, and a failure is no answer. */
 export type SignUpDecisionModel = Pick<SignUpDecisionModelService, "decide">;
 
 /** What layers 1 to 4 answered, and the model's own answer when it was asked. */
@@ -97,6 +97,8 @@ export class SignUpScreeningService {
   #sender: ScreenedSender | undefined;
   /** Accounts settled or never waiting: never held again, so their review is not re-read. */
   readonly #settled = new Set<string>();
+  /** First-door screenings running in this process, so requests arriving together share one. */
+  readonly #screening = new Map<string, Promise<SignUpReviewRow | null>>();
 
   private constructor(private readonly dependencies: SignUpScreeningDependencies) {}
 
@@ -140,7 +142,7 @@ export class SignUpScreeningService {
     try {
       const review =
         (await this.dependencies.reviews.find({ userId })) ??
-        (await this.#screenExisting({ userId }));
+        (await this.#screenExistingOnce({ userId }));
       if (review?.underReview !== true) this.#remember({ userId });
       return this.dependencies.mode === "enforce" && review?.underReview === true;
     } catch (failure) {
@@ -169,17 +171,27 @@ export class SignUpScreeningService {
     await this.dependencies.reviews.deleteForUser({ userId });
   }
 
+  #screenExistingOnce({ userId }: { userId: string }): Promise<SignUpReviewRow | null> {
+    const running = this.#screening.get(userId);
+    if (running) return running;
+    const started = this.#screenExisting({ userId }).finally(() => this.#screening.delete(userId));
+    this.#screening.set(userId, started);
+    return started;
+  }
+
   /** An account made before screening, screened with the same layers at its first gated door. */
   async #screenExisting({ userId }: { userId: string }): Promise<SignUpReviewRow | null> {
     const account = await this.dependencies.users.findById({ id: userId });
     if (!account?.email) return null;
+    // Decided first, so the attempt, the fact, the card and the hold all agree.
+    const exempt = await this.#holdsPaidMembership({ userId });
     const screening = await this.#screen({
       email: account.email,
       name: account.name,
       door: "existing",
+      exempt,
     });
     await this.dependencies.attempts.linkUser({ screeningId: screening.screeningId, userId });
-    const exempt = await this.#holdsPaidMembership({ userId });
     return this.#recordReview({ userId, screening, exempt });
   }
 
@@ -219,7 +231,7 @@ export class SignUpScreeningService {
   }
 
   async #screen(
-    request: Omit<SignUpScreeningRequest, "door"> & { door: SignUpDoor },
+    request: Omit<SignUpScreeningRequest, "door"> & { door: SignUpDoor; exempt?: boolean },
   ): Promise<SignUpScreening> {
     const sender = this.#sender;
     if (!sender) throw new Error("signup_screening is not registered in this process");
@@ -256,7 +268,9 @@ export class SignUpScreeningService {
       decidedBy: answered.decidedBy,
       signalIds: ruled.signalIds,
       // An existing account cannot be refused, only held: a refusal waits on review instead.
-      underReview: decision === "unsure" || (request.door === "existing" && decision === "refuse"),
+      underReview:
+        !request.exempt &&
+        (decision === "unsure" || (request.door === "existing" && decision === "refuse")),
       userId: null,
       createdAt: now,
     };
@@ -274,7 +288,7 @@ export class SignUpScreeningService {
   }): Promise<Answered> {
     const { modelMode } = this.dependencies;
     if (modelMode === "off") return { decision: "unsure", decidedBy: "score", model: null };
-    const model = await this.#askModel(input);
+    const model = await this.dependencies.model.decide(input);
     return modelMode === "enforce"
       ? { decision: model.answer ?? "unsure", decidedBy: "model", model }
       : { decision: "unsure", decidedBy: "score", model };
@@ -308,20 +322,6 @@ export class SignUpScreeningService {
         this.dependencies.signals.reportError(dropped, { tags: { part: "sign-up-screening" } });
       });
       throw failure;
-    }
-  }
-
-  /** The model never throws by contract; a slip is reported and gives no answer. */
-  async #askModel(input: Parameters<SignUpDecisionModel["decide"]>[0]): Promise<SignUpModelAnswer> {
-    try {
-      return await this.dependencies.model.decide(input);
-    } catch (failure) {
-      // A provider error can carry the prompt, so only its kind is reported, as decide() does.
-      const kind = failure instanceof Error ? failure.name : typeof failure;
-      this.dependencies.signals.reportError(new Error(`sign-up decision model threw: ${kind}`), {
-        tags: { part: "sign-up-decision-model" },
-      });
-      return { answer: null, reason: "model_failed" };
     }
   }
 

@@ -29,7 +29,6 @@ describe("SignUpScreeningAnnouncementService", () => {
     channel = MemorySignupAnnouncementChannel.create();
     ids = 0;
     service = SignUpScreeningAnnouncementService.create({
-      mode: "watch",
       attempts,
       announcements: SignupAnnouncementService.create({
         channel,
@@ -84,7 +83,6 @@ describe("SignUpScreeningAnnouncementService", () => {
       await attempts.create({ row: held });
       await attempts.create({ row: free });
       service = SignUpScreeningAnnouncementService.create({
-        mode: "enforce",
         attempts,
         announcements: SignupAnnouncementService.create({
           channel,
@@ -101,12 +99,11 @@ describe("SignUpScreeningAnnouncementService", () => {
     });
   });
 
-  describe("given a refused sign-up in enforce mode, which this release still lets in", () => {
+  describe("given a refused sign-up, which no mode refuses yet", () => {
     /** @scenario "Each screened sign-up is posted once, coloured by its verdict" */
     it("says the sign-up would be refused, since no refusal is enforced yet", async () => {
       const row = await stored({ decision: "refuse", signalIds: ["random_address"] });
       service = SignUpScreeningAnnouncementService.create({
-        mode: "enforce",
         attempts,
         announcements: SignupAnnouncementService.create({
           channel,

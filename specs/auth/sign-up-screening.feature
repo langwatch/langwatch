@@ -371,9 +371,9 @@ Feature: Every sign-up is screened once, and watch mode records the verdict with
 
   @unit
   Scenario: Creating keys, saving a provider credential, webhooks and model calls carry their marks
-    Then creating an API key or a virtual key is marked mintsCredential
+    Then creating an API key, a virtual key, an ingestion key or an MCP token is marked mintsCredential
     And saving a model provider, a webhook endpoint or a webhook automation is marked sendsToUrl
-    And model calls on the platform's keys are marked spends
+    And model calls on the platform's keys, voice sessions and AI trace search included, are marked spends
 
   @unit
   Scenario: An account the screening allowed is never held
@@ -461,6 +461,14 @@ Feature: Every sign-up is screened once, and watch mode records the verdict with
     Given "xkqzvbtw@gmail.com" signed up and the screening put the account under review
     When the account is erased
     Then no review remains for the account
+
+  @integration
+  Scenario: The review and attempt stores keep the hold's promises on Postgres
+    Given the account review store and the sign-up attempt store on Postgres
+    Then an account's first stored review wins and a later one changes nothing
+    And settling clears only a waiting review and says whether one was waiting
+    And erasing an account deletes its review and no other
+    And an attempt is found by its screening id
 
   @unimplemented
   Scenario: In enforce mode a refused sign-up sees that sign-ups are closed

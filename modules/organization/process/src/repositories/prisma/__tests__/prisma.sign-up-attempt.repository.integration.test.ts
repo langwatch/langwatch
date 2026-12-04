@@ -104,6 +104,17 @@ describe.skipIf(!DB_URL)("PrismaSignUpAttemptRepository", () => {
     });
   });
 
+  /** @scenario "The review and attempt stores keep the hold's promises on Postgres" */
+  it("finds an attempt by its screening id, and nothing for an unknown one", async () => {
+    const stored = row({ email: `byid-${namespace}@acme.io`, minutes: 0 });
+    await repository.create({ row: stored });
+
+    await expect(repository.findById({ screeningId: stored.screeningId })).resolves.toEqual(stored);
+    await expect(
+      repository.findById({ screeningId: `screening_${namespace}_unknown` }),
+    ).resolves.toBeNull();
+  });
+
   /** @scenario "Erasing an account deletes its attempts and every attempt for its address" */
   it("deletes an account's attempts and every attempt for its address, and no other", async () => {
     const email = `erase-${namespace}@acme.io`;

@@ -1867,9 +1867,10 @@ function check<TContext extends object>({
   };
 }
 
-/** A parsed input as the fields a `sendsToUrl` mark reads; anything but an object has none. */
-function inputFields(input: unknown): Readonly<Record<string, unknown>> {
-  return typeof input === "object" && input !== null ? (input as Record<string, unknown>) : {};
+/** A `sendsToUrl` mark holds unless an input object says otherwise: no object holds, as REST. */
+function sendsToUrlHolds({ mark, input }: { mark: SendsToUrlMark; input: unknown }): boolean {
+  if (typeof input !== "object" || input === null) return true;
+  return mark.when(input as Record<string, unknown>);
 }
 
 /** ADR-219 decision 3: after access and its second-factor step, whatever the declaration kind. */
@@ -1884,7 +1885,10 @@ async function assertProcedureReviewSettled({
   input: unknown;
   authorize: Authorize;
 }): Promise<void> {
-  const gated = marks.spends || marks.mintsCredential || marks.sendsToUrl?.when(inputFields(input));
+  const gated =
+    marks.spends ||
+    marks.mintsCredential ||
+    (marks.sendsToUrl !== undefined && sendsToUrlHolds({ mark: marks.sendsToUrl, input }));
   if (!gated) return;
 
   await assertReviewSettled({ actor: decision.actor, authorize });
