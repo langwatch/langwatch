@@ -2339,7 +2339,7 @@ export async function mapPostgresIntoClickHouse({
     sourceDatabase: harness.names.database,
   });
   await harness.applyAsAdmin([
-    // Views over a trace id leave removed traces out, so they read this table beside the mapped ones.
+    // Views over a trace id leave removed traces out, so they read this table beside the others.
     `CREATE TABLE IF NOT EXISTS ${harness.factDatabase}.${TRACE_REMOVALS_TABLE} ` +
       "(TenantId String, TraceId String, State LowCardinality(String), UpdatedAt DateTime64(3)) " +
       "ENGINE = ReplacingMergeTree(UpdatedAt) ORDER BY (TenantId, TraceId, State)",
