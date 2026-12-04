@@ -5,7 +5,6 @@ export type CodeStepId =
   | "analytics:fill-lwql-project-keys"
   | "analytics:fill-id-indexes"
   | "annotation:record-trace-annotations"
-  | "api-key:release-grants-of-revoked-system-keys"
   | "authz:engine"
   | "authz:carry-over-engine-switch"
   | "automation:import-slack-connections"
