@@ -17,7 +17,7 @@ Do not use a parameter to switch worlds. A `has_orders=false` flag that makes se
 
 Fixtures are run parameters too: one parameter per entity type, such as `customers` and `orders`, holding the scenario's entities as its default value. A [Scenario Connector](/agent-testing/scenario-connector#how-do-i-give-a-scenario-connector-test-data) reads them in `input["params"]`, and [setup and teardown hooks](/agent-testing/setup-and-teardown-hooks) read them in `run.fixtures` (`langwatch` SDK release after 2.5.0 / 2.0.1). LangWatch checks every `$ref` when the run starts and refuses a broken one with `scenario_parameter_fixture_invalid`.
 
-Set fixtures on the scenario with the scenario REST API, as there is no fixture editor yet: see [how fixtures are set](/agent-testing/scenario-connector#how-do-i-give-a-scenario-connector-test-data).
+Set fixtures in the scenario editor with **+ Fixture**, which offers the types the project's connectors declare, or with the scenario REST API: see [how fixtures are set](/agent-testing/scenario-connector#how-do-i-give-a-scenario-connector-test-data).
 
 ## Group scenarios into suites by what they protect
 

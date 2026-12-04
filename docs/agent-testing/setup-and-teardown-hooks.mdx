@@ -91,13 +91,15 @@ async def teardown(run: langwatch.agent.ScenarioRun, state: dict | None) -> dict
 
 `createFixtures` and `deleteFixtures` (`create_fixtures` and `delete_fixtures`) are your own code: one factory per entity type, a `$ref` resolver, and deletes in reverse order. The [hybrid cookbook](/cookbooks/scenario-testing-hybrid#1-write-the-fixtures-module) has both in full, and [a complete agent file](/cookbooks/scenario-testing-hybrid#2-connect-the-agent-and-declare-the-hooks) you can run, in TypeScript and Python.
 
-The fixtures for this example sit on the scenario as two parameters, `customers` and `orders`, set with the scenario REST API: see [give the scenario its fixtures](/cookbooks/scenario-testing-in-the-app#4-give-the-scenario-its-fixtures). LangWatch checks every `$ref` before the run starts, and the order the scenario declares them in is the order setup creates them in.
+The fixtures for this example sit on the scenario as two parameters, `customers` and `orders`. Add them in the scenario editor with **+ Fixture** and **Other name**, or paste them in **View as JSON**: see the [hybrid cookbook](/cookbooks/scenario-testing-hybrid#3-write-the-scenario-its-fixtures-and-the-suite-in-the-platform), which also has the REST call for a script. LangWatch checks every `$ref` before the run starts, and the order the scenario declares them in is the order setup creates them in.
+
+A connected agent cannot declare fixture types yet, so LangWatch fills in no schema defaults for it: `run.fixtures` holds each fixture as the scenario set it, and your setup applies its own defaults. Saving the scenario still checks a fixture against a connector of the project that declares the same name, if there is one.
 
 The hook arguments:
 
 | Argument | What it is |
 |---|---|
-| `run` | The run the hook is called for: `scenarioRunId`, `scenarioName`, `batchRunId` and `fixtures` in TypeScript, `scenario_run_id`, `scenario_name`, `batch_run_id` and `fixtures` in Python. `fixtures` holds only the fixture parameters, keyed by parameter name: each one entity object or a list of them. Setup and teardown receive it; the agent function does not. When the scenario has no fixtures, it is absent in TypeScript and an empty dict in Python. The TypeScript type is `ScenarioFixtures`. |
+| `run` | The run the hook is called for: `scenarioRunId`, `scenarioName`, `batchRunId` and `fixtures` in TypeScript, `scenario_run_id`, `scenario_name`, `batch_run_id` and `fixtures` in Python. `fixtures` holds only the fixture parameters, keyed by parameter name: each one entity object or a list of them, as the scenario set it, with no schema defaults filled in. Setup and teardown receive it; the agent function does not. When the scenario has no fixtures, it is absent in TypeScript and an empty dict in Python. The TypeScript type is `ScenarioFixtures`. |
 | `state` | A JSON object. Setup returns it, every turn receives the latest version, and teardown receives it last. |
 | `params` | The plain [run parameters](/agent-testing/run-parameters) of the run (text, numbers and booleans), with the same values the agent and the scenario read. Fixture parameters are in `run.fixtures`, not here. In TypeScript, setup gets `params` as its second argument and teardown as its third. In Python, declare the parameters a hook uses as keyword arguments with defaults. |
 
