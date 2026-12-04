@@ -230,6 +230,8 @@ const (
 	maxRunParameterKeys     = 50
 	maxRunParameterBytes    = 65_536
 	maxParameterValueLength = 4096
+	// maxFixtureDepth mirrors MAX_FIXTURE_DEPTH: a value's objects and lists, itself counted as one.
+	maxFixtureDepth = 32
 )
 
 var parameterName = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*$`)
@@ -238,6 +240,10 @@ var parameterName = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*$`)
 func parseParameters(raw json.RawMessage) (*jsjson.Object, error) {
 	if len(raw) == 0 || string(raw) == "null" {
 		return jsjson.NewObject(), nil
+	}
+	if nestsTooDeep(raw) {
+		return nil, errors.New("Validation error: parameters" +
+			fmt.Sprintf(": A fixture nests at most %d levels of objects and lists", maxFixtureDepth))
 	}
 	parsed, err := jsjson.Parse(raw)
 	if err != nil {
@@ -251,6 +257,33 @@ func parseParameters(raw json.RawMessage) (*jsjson.Object, error) {
 		return nil, errors.New("Validation error: parameters" + err.Error())
 	}
 	return obj, nil
+}
+
+// nestsTooDeep reports whether a value in the record nests past maxFixtureDepth. It counts
+// brackets in one pass, so jsjson's recursive parse never meets an unbounded depth.
+func nestsTooDeep(raw []byte) bool {
+	depth, inString, escaped := 0, false, false
+	for _, c := range raw {
+		switch {
+		case escaped:
+			escaped = false
+		case inString && c == '\\':
+			escaped = true
+		case inString:
+			inString = c != '"'
+		case c == '"':
+			inString = true
+		case c == '{' || c == '[':
+			depth++
+			// The record's own brace is depth 1, so its values start at depth 2.
+			if depth-1 > maxFixtureDepth {
+				return true
+			}
+		case c == '}' || c == ']':
+			depth--
+		}
+	}
+	return false
 }
 
 func validateParameters(obj *jsjson.Object) error {

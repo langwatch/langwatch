@@ -135,6 +135,25 @@ func TestParseJobRefusesAFixtureOfNonEntities(t *testing.T) {
 	}
 }
 
+// @scenario "A fixture nested more than 32 levels deep is refused before it is read"
+func TestParseJobRefusesAFixtureNestedPast32Levels(t *testing.T) {
+	job := func(levels int) string {
+		nested := strings.Repeat(`{"a": `, levels-1) + `{}` + strings.Repeat(`}`, levels-1)
+		return strings.Replace(simulationJobJSON,
+			`"parameters": {"tier": "gold", "seats": 3, "trial": true}`,
+			`"parameters": {"note": "{[\"{[", "project": `+nested+`}`, 1)
+	}
+
+	_, err := ParseJob([]byte(job(32)))
+	require.NoError(t, err, "32 levels, with brackets inside a string that do not count")
+
+	// 5,000 stays under encoding/json's own depth limit for the whole job.
+	for _, levels := range []int{33, 5_000} {
+		_, err = ParseJob([]byte(job(levels)))
+		require.ErrorContains(t, err, "A fixture nests at most 32 levels of objects and lists")
+	}
+}
+
 // @scenario "All parameter values together are capped at 64 KiB"
 func TestParseJobCapsParametersAt64KiB(t *testing.T) {
 	entity := `{"notes": "` + strings.Repeat("x", 4000) + `"}`

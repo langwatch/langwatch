@@ -7,15 +7,12 @@
 import { canonicalErrorResponse, MANAGEMENT_API_VERSION } from "@langwatch/api/rest";
 import type { EntitlementApi } from "@langwatch/entitlement-contract";
 import { PlanLimitExceededError } from "@langwatch/entitlement-contract";
-import { createTenantId } from "@langwatch/eventing";
+import { type CommandHandlerClass, createTenantId, type Event } from "@langwatch/eventing";
+import { EventStoreMemory } from "@langwatch/eventing/testing";
 import {
   isRunNotScored,
-  SIMULATION_EVENT_VERSIONS,
-  SIMULATION_RUN_EVENT_TYPES,
   type ScenarioRunHooks,
   type SimulationRecordHooks,
-  type SimulationRunHooksRecordedEvent,
-  type SimulationRunStartedEvent,
   type SimulationService,
   type SimulationStartRun,
 } from "@langwatch/scenario-contract";
@@ -66,13 +63,65 @@ async function buildEventFamily(
   };
 }
 
-function hookRecorder() {
-  const recorded: SimulationRecordHooks[] = [];
+const foldProjection = SimulationRunStateFoldProjection.create({
+  store: { store: async () => {}, get: async () => ({ kind: "empty" as const }) },
+});
+
+/**
+ * simulation_processing's log over memory: each write the route sends runs the real command,
+ * as the queue lane would, and the store keeps what it appends; the run is the real fold of it.
+ */
+function simulationLog() {
+  const store = EventStoreMemory.createForTesting();
+  const tenantId = createTenantId(PROJECT_ID);
+  const commands = SimulationProcessingCommandsAdapter.create();
+  const sent: SimulationRecordHooks[] = [];
+  let writtenAt = Date.now();
+
+  async function append<Payload extends { tenantId: string }>({
+    Command,
+    input,
+  }: {
+    Command: CommandHandlerClass<Payload, string, Event>;
+    input: unknown;
+  }): Promise<void> {
+    const parsed = Command.schema.validate(input);
+    if (!parsed.success) throw parsed.error;
+    const events = await new Command().handle({
+      tenantId: createTenantId(parsed.data.tenantId),
+      aggregateId: Command.getAggregateId(parsed.data),
+      type: Command.schema.type,
+      data: parsed.data,
+    });
+    // Two writes in one millisecond would sort by their random ids; the queue keeps a run's
+    // commands in arrival order, so the log stamps each write after the one before.
+    const stamped = events.map((event) => {
+      writtenAt += 1;
+      return { ...event, createdAt: writtenAt };
+    });
+    await store.storeEvents(stamped, { tenantId }, "simulation_run");
+  }
+
+  const events = () =>
+    store.getEvents({
+      aggregateId: RUN_ID,
+      context: { tenantId },
+      aggregateType: "simulation_run",
+    });
+
   return {
-    recorded,
+    /** What the route sent the record-hooks command, before the command read it. */
+    sent,
     recordHooks: async (input: SimulationRecordHooks) => {
-      recorded.push(input);
+      sent.push(input);
+      await append({ Command: commands.recordHooks, input });
     },
+    startRun: (input: SimulationStartRun) => append({ Command: commands.startRun, input }),
+    /** The run's events as the store reads them back, retries collapsed by idempotency key. */
+    events,
+    /** The run the fold makes of the stored events, over `before`. */
+    run: async (before: SimulationRunStateData = foldProjection.init()) =>
+      (await events()).reduce((state, event) => foldProjection.apply(state, event), before),
   };
 }
 
@@ -107,55 +156,6 @@ function messageSnapshotEvent(): Record<string, unknown> {
   };
 }
 
-const foldProjection = SimulationRunStateFoldProjection.create({
-  store: { store: async () => {}, get: async () => ({ kind: "empty" as const }) },
-});
-
-/** The event the record-hooks command appends for one recorded call, as the log keys it. */
-function appendedEvent(record: SimulationRecordHooks): SimulationRunHooksRecordedEvent {
-  const RecordHooks = SimulationProcessingCommandsAdapter.create().recordHooks;
-  const [event] = new RecordHooks().handle({
-    tenantId: createTenantId(record.tenantId),
-    type: "lw.simulation_run.record_hooks",
-    aggregateId: record.scenarioRunId,
-    data: record,
-  });
-  return {
-    ...event!,
-    type: SIMULATION_RUN_EVENT_TYPES.HOOKS_RECORDED,
-    version: SIMULATION_EVENT_VERSIONS.HOOKS_RECORDED,
-    data: { scenarioRunId: record.scenarioRunId, hooks: record.hooks },
-  };
-}
-
-/** The event the start-run command appends for one started call. */
-function startedEventOf(record: SimulationStartRun): SimulationRunStartedEvent {
-  const StartRun = SimulationProcessingCommandsAdapter.create().startRun;
-  const [event] = new StartRun().handle({
-    tenantId: createTenantId(record.tenantId),
-    type: "lw.simulation_run.start",
-    aggregateId: record.scenarioRunId,
-    data: record,
-  });
-  const { tenantId: _tenantId, occurredAt: _occurredAt, ...data } = record;
-  return {
-    ...event!,
-    type: SIMULATION_RUN_EVENT_TYPES.STARTED,
-    version: SIMULATION_EVENT_VERSIONS.STARTED,
-    data,
-  };
-}
-
-function foldRecorded(
-  before: SimulationRunStateData,
-  records: readonly SimulationRecordHooks[],
-): SimulationRunStateData {
-  return records.reduce(
-    (state, record) => foldProjection.apply(state, appendedEvent(record)),
-    before,
-  );
-}
-
 function hooksOf(state: SimulationRunStateData): ScenarioRunHooks | undefined {
   return JSON.parse(state.Metadata ?? "{}").langwatch?.hooks;
 }
@@ -164,8 +164,8 @@ describe("the public scenario events route with a hooks event", () => {
   describe("when a test runner posts a well-formed hooks event", () => {
     /** @scenario "The public route accepts a hooks event with the base fields and the hooks" */
     it("accepts it and answers as it answers any other scenario event", async () => {
-      const hooks = hookRecorder();
-      const family = await buildEventFamily({ simulations: { recordHooks: hooks.recordHooks } });
+      const log = simulationLog();
+      const family = await buildEventFamily({ simulations: { recordHooks: log.recordHooks } });
       const other = await buildEventFamily({ simulations: { messageSnapshot: async () => {} } });
 
       const response = await family.post(hooksEvent());
@@ -178,26 +178,31 @@ describe("the public scenario events route with a hooks event", () => {
 
     /** @scenario "A hooks event is recorded through the same path as a platform run's hooks" */
     it("sends the platform's record-hooks command only, and the run keeps its outcome", async () => {
-      const hooks = hookRecorder();
+      const log = simulationLog();
       // Every other simulation write is unconfigured, so a call to one would throw by name.
-      const family = await buildEventFamily({ simulations: { recordHooks: hooks.recordHooks } });
+      const family = await buildEventFamily({ simulations: { recordHooks: log.recordHooks } });
+      const hooks = {
+        setup: { status: "ok", durationMs: 840, state: { user_id: "u_42" } },
+        teardown: { status: "ok", durationMs: 120 },
+      };
 
       const response = await family.post(hooksEvent({ timestamp: 5_000 }));
 
       expect(response.status).toBe(201);
-      expect(hooks.recorded).toEqual([
+      expect(log.sent).toEqual([
+        { tenantId: PROJECT_ID, scenarioRunId: RUN_ID, occurredAt: 5_000, hooks },
+      ]);
+      expect(await log.events()).toMatchObject([
         {
+          type: "lw.simulation_run.hooks_recorded",
+          aggregateId: RUN_ID,
           tenantId: PROJECT_ID,
-          scenarioRunId: RUN_ID,
           occurredAt: 5_000,
-          hooks: {
-            setup: { status: "ok", durationMs: 840, state: { user_id: "u_42" } },
-            teardown: { status: "ok", durationMs: 120 },
-          },
+          data: { scenarioRunId: RUN_ID, hooks },
         },
       ]);
       const before = simulationRunState({ ScenarioRunId: RUN_ID });
-      const after = foldRecorded(before, hooks.recorded);
+      const after = await log.run(before);
       expect(after.Status).toBe(before.Status);
       expect(after.Verdict).toBe(before.Verdict);
       expect(after.FinishedAt).toBe(before.FinishedAt);
@@ -205,8 +210,8 @@ describe("the public scenario events route with a hooks event", () => {
 
     /** @scenario "A hooks event carries each hook's status, duration, trace, state, returned object and error" */
     it("records the setup's status, duration, trace and state and the teardown's error", async () => {
-      const hooks = hookRecorder();
-      const family = await buildEventFamily({ simulations: { recordHooks: hooks.recordHooks } });
+      const log = simulationLog();
+      const family = await buildEventFamily({ simulations: { recordHooks: log.recordHooks } });
       const sent = {
         setup: {
           status: "ok",
@@ -224,21 +229,20 @@ describe("the public scenario events route with a hooks event", () => {
 
       await family.post(hooksEvent({ hooks: sent }));
 
-      const run = foldRecorded(simulationRunState({ ScenarioRunId: RUN_ID }), hooks.recorded);
-      expect(hooksOf(run)).toEqual(sent);
+      expect(hooksOf(await log.run(simulationRunState({ ScenarioRunId: RUN_ID })))).toEqual(sent);
     });
 
     /** @scenario "A hooks event with only a teardown is accepted" */
     it("accepts a teardown alone and records no setup", async () => {
-      const hooks = hookRecorder();
-      const family = await buildEventFamily({ simulations: { recordHooks: hooks.recordHooks } });
+      const log = simulationLog();
+      const family = await buildEventFamily({ simulations: { recordHooks: log.recordHooks } });
 
       const response = await family.post(
         hooksEvent({ hooks: { teardown: { status: "ok", durationMs: 120 } } }),
       );
 
       expect(response.status).toBe(201);
-      const run = foldRecorded(simulationRunState({ ScenarioRunId: RUN_ID }), hooks.recorded);
+      const run = await log.run(simulationRunState({ ScenarioRunId: RUN_ID }));
       expect(hooksOf(run)).toEqual({ teardown: { status: "ok", durationMs: 120 } });
       expect(hooksOf(run)).not.toHaveProperty("setup");
     });
@@ -247,8 +251,8 @@ describe("the public scenario events route with a hooks event", () => {
   describe("when the same run's hooks are sent again", () => {
     /** @scenario "Sending hooks again for the same run replaces the earlier record" */
     it("keeps both appends in the log and the run holds only the second record", async () => {
-      const hooks = hookRecorder();
-      const family = await buildEventFamily({ simulations: { recordHooks: hooks.recordHooks } });
+      const log = simulationLog();
+      const family = await buildEventFamily({ simulations: { recordHooks: log.recordHooks } });
       const second = { teardown: { status: "failed", durationMs: 90, error: "order locked" } };
 
       await family.post(
@@ -256,20 +260,16 @@ describe("the public scenario events route with a hooks event", () => {
       );
       await family.post(hooksEvent({ timestamp: 2_000, hooks: second }));
 
-      expect(hooks.recorded).toHaveLength(2);
-      const [firstKey, secondKey] = hooks.recorded.map(
-        (record) => appendedEvent(record).idempotencyKey,
-      );
-      expect(firstKey).not.toBe(secondKey);
-      const run = foldRecorded(simulationRunState({ ScenarioRunId: RUN_ID }), hooks.recorded);
+      expect(await log.events()).toHaveLength(2);
+      const run = await log.run(simulationRunState({ ScenarioRunId: RUN_ID }));
       expect(hooksOf(run)).toEqual(second);
       expect(hooksOf(run)?.teardown?.status).toBe("failed");
     });
 
     /** @scenario "Two hooks events with the same timestamp and different hooks: the later one replaces the earlier" */
     it("keys the two apart and the run holds the one that arrived later", async () => {
-      const hooks = hookRecorder();
-      const family = await buildEventFamily({ simulations: { recordHooks: hooks.recordHooks } });
+      const log = simulationLog();
+      const family = await buildEventFamily({ simulations: { recordHooks: log.recordHooks } });
       const second = { teardown: { status: "failed", durationMs: 90, error: "order locked" } };
 
       await family.post(
@@ -277,41 +277,30 @@ describe("the public scenario events route with a hooks event", () => {
       );
       await family.post(hooksEvent({ timestamp: 1_000, hooks: second }));
 
-      const [firstKey, secondKey] = hooks.recorded.map(
-        (record) => appendedEvent(record).idempotencyKey,
-      );
-      expect(firstKey).not.toBe(secondKey);
-      // Same occurredAt: the fold breaks the tie by arrival, which is the order applied here.
-      const run = foldRecorded(simulationRunState({ ScenarioRunId: RUN_ID }), hooks.recorded);
+      expect(await log.events()).toHaveLength(2);
+      const run = await log.run(simulationRunState({ ScenarioRunId: RUN_ID }));
       expect(hooksOf(run)).toEqual(second);
     });
 
     /** @scenario "An identical hooks event sent twice is recorded once" */
     it("gives an unchanged retry the same key, so the log keeps one event", async () => {
-      const hooks = hookRecorder();
-      const family = await buildEventFamily({ simulations: { recordHooks: hooks.recordHooks } });
+      const log = simulationLog();
+      const family = await buildEventFamily({ simulations: { recordHooks: log.recordHooks } });
 
       await family.post(hooksEvent({ timestamp: 1_000 }));
       await family.post(hooksEvent({ timestamp: 1_000 }));
 
-      const keys = hooks.recorded.map((record) => appendedEvent(record).idempotencyKey);
-      expect(keys).toHaveLength(2);
-      expect(new Set(keys).size).toBe(1);
+      expect(log.sent).toHaveLength(2);
+      expect(await log.events()).toHaveLength(1);
     });
   });
 
   describe("when the hooks event arrives before the run's started event", () => {
     /** @scenario "A hooks event that arrives before the run started is recorded, and the later run-started event fills the run" */
     it("accepts both and the run holds the hooks plus the started fields, as in the other order", async () => {
-      const hooks = hookRecorder();
-      const started: SimulationStartRun[] = [];
+      const log = simulationLog();
       const family = await buildEventFamily({
-        simulations: {
-          recordHooks: hooks.recordHooks,
-          startRun: async (input) => {
-            started.push(input);
-          },
-        },
+        simulations: { recordHooks: log.recordHooks, startRun: log.startRun },
         plans: { assertScenarioRunAllowed: async () => {} },
       });
       const hooksResponse = await family.post(hooksEvent({ timestamp: 1_000 }));
@@ -326,17 +315,15 @@ describe("the public scenario events route with a hooks event", () => {
       });
 
       expect([hooksResponse.status, startedResponse.status]).toEqual([201, 201]);
-      const hooksAppended = appendedEvent(hooks.recorded[0]!);
-      const startedAppended = startedEventOf(started[0]!);
-      const empty = foldProjection.init();
-      const hooksFirst = foldProjection.apply(
-        foldProjection.apply(empty, hooksAppended),
-        startedAppended,
-      );
-      const startedFirst = foldProjection.apply(
-        foldProjection.apply(empty, startedAppended),
-        hooksAppended,
-      );
+      const stored = await log.events();
+      expect(stored.map((event) => event.type)).toEqual([
+        "lw.simulation_run.hooks_recorded",
+        "lw.simulation_run.started",
+      ]);
+      const hooksFirst = await log.run();
+      const startedFirst = stored
+        .toReversed()
+        .reduce((state, event) => foldProjection.apply(state, event), foldProjection.init());
 
       expect(hooksFirst).toMatchObject({
         ScenarioId: "scenario-a",
@@ -361,8 +348,8 @@ describe("the public scenario events route with a hooks event", () => {
   describe("when the setup failed for a run with no verdict", () => {
     /** @scenario "A run whose setup failed and that has no verdict is not scored" */
     it("records the setup error and the run reads as not scored", async () => {
-      const hooks = hookRecorder();
-      const family = await buildEventFamily({ simulations: { recordHooks: hooks.recordHooks } });
+      const log = simulationLog();
+      const family = await buildEventFamily({ simulations: { recordHooks: log.recordHooks } });
 
       await family.post(
         hooksEvent({
@@ -377,7 +364,7 @@ describe("the public scenario events route with a hooks event", () => {
         Reasoning: null,
         MetCriteria: [],
       });
-      const run = foldRecorded(unscored, hooks.recorded);
+      const run = await log.run(unscored);
       expect(run.Verdict).toBeNull();
       expect(isRunNotScored(hooksOf(run))).toBe(true);
       expect(hooksOf(run)?.setup?.error).toBe("fixture raised");
@@ -387,8 +374,8 @@ describe("the public scenario events route with a hooks event", () => {
   describe("when the teardown failed after the run reached a verdict", () => {
     /** @scenario "A failed teardown keeps the verdict the run already reached" */
     it("keeps the success verdict and records the teardown error", async () => {
-      const hooks = hookRecorder();
-      const family = await buildEventFamily({ simulations: { recordHooks: hooks.recordHooks } });
+      const log = simulationLog();
+      const family = await buildEventFamily({ simulations: { recordHooks: log.recordHooks } });
 
       await family.post(
         hooksEvent({
@@ -396,7 +383,7 @@ describe("the public scenario events route with a hooks event", () => {
         }),
       );
 
-      const run = foldRecorded(simulationRunState({ ScenarioRunId: RUN_ID }), hooks.recorded);
+      const run = await log.run(simulationRunState({ ScenarioRunId: RUN_ID }));
       expect(run.Verdict).toBe("success");
       expect(run.Status).toBe("SUCCESS");
       expect(hooksOf(run)?.teardown).toMatchObject({ status: "failed", error: "delete refused" });
@@ -407,8 +394,8 @@ describe("the public scenario events route with a hooks event", () => {
   describe("when the hook results are over what the record keeps", () => {
     /** @scenario "A hook error longer than the record keeps is cut" */
     it("keeps the first 1000 characters of the error", async () => {
-      const hooks = hookRecorder();
-      const family = await buildEventFamily({ simulations: { recordHooks: hooks.recordHooks } });
+      const log = simulationLog();
+      const family = await buildEventFamily({ simulations: { recordHooks: log.recordHooks } });
       const error = "e".repeat(MAX_HOOK_ERROR_LENGTH) + "-cut-off-tail";
 
       await family.post(
@@ -416,18 +403,18 @@ describe("the public scenario events route with a hooks event", () => {
       );
 
       expect(MAX_HOOK_ERROR_LENGTH).toBe(1000);
-      expect(hooks.recorded[0]?.hooks.setup?.error).toBe(error.slice(0, 1000));
+      expect(hooksOf(await log.run())?.setup?.error).toBe(error.slice(0, 1000));
     });
 
     /** @scenario "Hook state over the cap is cut and marked" */
     it("marks the state as too large and keeps no copy of it", async () => {
-      const hooks = hookRecorder();
-      const family = await buildEventFamily({ simulations: { recordHooks: hooks.recordHooks } });
+      const log = simulationLog();
+      const family = await buildEventFamily({ simulations: { recordHooks: log.recordHooks } });
       const state = { blob: "s".repeat(STATE_CAP_BYTES + 1) };
 
       await family.post(hooksEvent({ hooks: { setup: { status: "ok", durationMs: 1, state } } }));
 
-      expect(hooks.recorded[0]?.hooks.setup).toEqual({
+      expect(hooksOf(await log.run())?.setup).toEqual({
         status: "ok",
         durationMs: 1,
         stateTooLarge: true,
@@ -457,23 +444,23 @@ describe("the public scenario events route with a hooks event", () => {
     /** @scenario "A hooks event with a negative duration is refused" */
     /** @scenario "A hooks event without the base fields is refused" */
     it.each(refusals)("refuses with 422 validation_error: $scenario", async ({ event }) => {
-      const hooks = hookRecorder();
-      const family = await buildEventFamily({ simulations: { recordHooks: hooks.recordHooks } });
+      const log = simulationLog();
+      const family = await buildEventFamily({ simulations: { recordHooks: log.recordHooks } });
 
       const response = await family.post(event);
 
       expect(response.status).toBe(422);
       await expect(response.json()).resolves.toMatchObject({ code: "validation_error" });
-      expect(hooks.recorded).toEqual([]);
+      expect(await log.events()).toEqual([]);
     });
   });
 
   describe("when the organization spent its monthly allowance", () => {
     /** @scenario "A hooks event for a project past its monthly usage limit is refused" */
     it("refuses with the plan limit and records no hooks", async () => {
-      const hooks = hookRecorder();
+      const log = simulationLog();
       const family = await buildEventFamily({
-        simulations: { recordHooks: hooks.recordHooks },
+        simulations: { recordHooks: log.recordHooks },
         plans: {
           assertWithinUsageLimit: async () => {
             throw new PlanLimitExceededError(
@@ -492,7 +479,7 @@ describe("the public scenario events route with a hooks event", () => {
 
       expect(response.status).toBe(402);
       await expect(response.json()).resolves.toMatchObject({ code: "ERR_PLAN_LIMIT" });
-      expect(hooks.recorded).toEqual([]);
+      expect(await log.events()).toEqual([]);
     });
   });
 
@@ -544,8 +531,8 @@ describe("the public scenario events route with a hooks event", () => {
   describe("when the hooks event is added to the route", () => {
     /** @scenario "The route keeps its API version when the hooks event is added" */
     it("serves it under the same dated version and still refuses an unknown type", async () => {
-      const hooks = hookRecorder();
-      const family = await buildEventFamily({ simulations: { recordHooks: hooks.recordHooks } });
+      const log = simulationLog();
+      const family = await buildEventFamily({ simulations: { recordHooks: log.recordHooks } });
 
       const dated = await family.post(
         hooksEvent(),
@@ -553,7 +540,7 @@ describe("the public scenario events route with a hooks event", () => {
       );
       expect(dated.status).toBe(201);
       expect(dated.headers.get("X-API-Version")).toBe(MANAGEMENT_API_VERSION);
-      expect(hooks.recorded).toHaveLength(1);
+      expect(await log.events()).toHaveLength(1);
 
       const unknown = await family.post({ ...hooksEvent(), type: "SCENARIO_SOMETHING_NEW" });
       expect(unknown.status).toBe(422);

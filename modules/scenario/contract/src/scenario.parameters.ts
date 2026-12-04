@@ -108,24 +108,66 @@ function walkReferences(value: unknown): { references: FixtureReference[]; fault
   return { references, faults };
 }
 
-const fixtureEntitySchema = z.record(z.string(), z.json()).superRefine((entity, context) => {
-  if (readReference(entity).kind !== "none") {
-    context.addIssue({
-      code: "custom",
-      message: "A fixture entity is an object of fields, not a $ref",
-    });
-    return;
-  }
-  for (const message of new Set(walkReferences(entity).faults)) {
-    context.addIssue({ code: "custom", message });
-  }
-});
+/** A JSON value inside a fixture entity. */
+export type FixtureField =
+  | string
+  | number
+  | boolean
+  | null
+  | FixtureList
+  | { [key: string]: FixtureField };
+/**
+ * A JSON list inside a fixture. An interface, not `FixtureField[]`: TypeScript maps an array
+ * type's element eagerly, so react-hook-form's deep types recursed on one without end (TS2589).
+ */
+export interface FixtureList extends Array<FixtureField> {}
+const fixtureFieldSchema: z.ZodType<FixtureField> = z.json();
+
+const fixtureEntitySchema = z
+  .record(z.string(), fixtureFieldSchema)
+  .superRefine((entity, context) => {
+    if (readReference(entity).kind !== "none") {
+      context.addIssue({
+        code: "custom",
+        message: "A fixture entity is an object of fields, not a $ref",
+      });
+      return;
+    }
+    for (const message of new Set(walkReferences(entity).faults)) {
+      context.addIssue({ code: "custom", message });
+    }
+  });
 
 /** One entity object, or a list of them: what a fixture parameter holds. */
 const fixtureValueSchema = z.union([fixtureEntitySchema, z.array(fixtureEntitySchema)]);
 export type FixtureValue = z.infer<typeof fixtureValueSchema>;
 
-const parameterValueSchema = z.union([scalarParameterValueSchema, fixtureValueSchema]);
+/** How deep objects and lists may nest in one parameter value, the value itself counted as one. */
+export const MAX_FIXTURE_DEPTH = 32;
+const fixtureDepthMessage = `A fixture nests at most ${MAX_FIXTURE_DEPTH} levels of objects and lists`;
+
+/** Whether a value nests past the limit, measured over a stack so no depth can overflow it. */
+function nestsTooDeep(value: unknown): boolean {
+  const pending: { node: unknown; depth: number }[] = [{ node: value, depth: 1 }];
+  for (let next = pending.pop(); next !== undefined; next = pending.pop()) {
+    const { node, depth } = next;
+    if (typeof node !== "object" || node === null) continue;
+    if (depth > MAX_FIXTURE_DEPTH) return true;
+    for (const child of Object.values(node)) pending.push({ node: child, depth: depth + 1 });
+  }
+  return false;
+}
+
+const parameterValueUnionSchema = z.union([scalarParameterValueSchema, fixtureValueSchema]);
+// The depth check refuses first, so z.json() and the $ref walk never recurse past the limit.
+const parameterValueSchema = z.preprocess<
+  unknown,
+  typeof parameterValueUnionSchema,
+  z.input<typeof parameterValueUnionSchema>
+>((value, context) => {
+  if (nestsTooDeep(value)) context.addIssue({ code: "custom", message: fixtureDepthMessage });
+  return value;
+}, parameterValueUnionSchema);
 /** A scalar, or a fixture: one entity object or a list of them. */
 export type ScenarioParameterValue = z.infer<typeof parameterValueSchema>;
 
@@ -294,6 +336,11 @@ export interface ScenarioParameterDefinitionsSchema extends Named<
 export const scenarioParameterDefinitionsSchema: ScenarioParameterDefinitionsSchema =
   scenarioParameterDefinitionsSchemaDefinition;
 
+/** The UTF-8 size of a run's values as they are sent on: what `MAX_RUN_PARAMETER_BYTES` caps. */
+export function runParameterBytes(values: Readonly<Record<string, unknown>>): number {
+  return new TextEncoder().encode(JSON.stringify(values)).length;
+}
+
 const runParameterKeySchema = z.string().refine((name) => !reservedParameterNames.has(name), {
   message: reservedNameMessage,
 });
@@ -317,7 +364,7 @@ const runParameterValuesObjectSchema = z
         message: `A run can supply at most ${MAX_RUN_PARAMETER_KEYS} parameter values`,
       });
     }
-    if (new TextEncoder().encode(JSON.stringify(values)).length > MAX_RUN_PARAMETER_BYTES) {
+    if (runParameterBytes(values) > MAX_RUN_PARAMETER_BYTES) {
       context.addIssue({
         code: "custom",
         message: `Parameter values are limited to ${MAX_RUN_PARAMETER_BYTES} bytes in total`,
@@ -364,8 +411,8 @@ export function parseRunParametersJson(raw: string): RunParameterValues {
       values[name] = value;
       continue;
     }
-    const fixture = fixtureValueSchema.safeParse(value);
-    if (fixture.success) values[name] = fixture.data;
+    const parsedValue = parameterValueSchema.safeParse(value);
+    if (parsedValue.success) values[name] = parsedValue.data;
   }
   return values;
 }

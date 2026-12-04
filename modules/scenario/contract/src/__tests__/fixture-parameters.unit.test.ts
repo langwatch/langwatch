@@ -11,6 +11,7 @@ import { describe, expect, it } from "vitest";
 import { resolveRunParameters } from "../features/run/run-parameters.ts";
 import { ScenarioParameterFixtureInvalidError } from "../features/run/scenario-run-parameter.error.ts";
 import {
+  MAX_FIXTURE_DEPTH,
   MAX_RUN_PARAMETER_BYTES,
   parseRunParametersJson,
   runParameterValuesSchema,
@@ -46,6 +47,15 @@ async function resolvedParameters({
   });
   return resolved.get(config.id)?.parameters;
 }
+
+/** An object `levels` deep: `{"a": {"a": ... {}}}`, the outer object counted as one. */
+function nested(levels: number): Record<string, unknown> {
+  let value: Record<string, unknown> = {};
+  for (let level = 1; level < levels; level++) value = { a: value };
+  return value;
+}
+
+const DEPTH_MESSAGE = "A fixture nests at most 32 levels of objects and lists";
 
 describe("fixture parameters", () => {
   describe("given fixture values supplied for a run", () => {
@@ -113,6 +123,74 @@ describe("fixture parameters", () => {
       const customers = Array.from({ length: 8 }, () => ({ notes: "x".repeat(4000) }));
 
       expect(runParameterValuesSchema.validate({ customers })).toBe(true);
+    });
+  });
+
+  describe("when the scenario's own fixture defaults pass the size cap", () => {
+    /** @scenario "Fixture defaults that pass 64 KiB together refuse the run before it is scheduled" */
+    it("refuses the run with the merged size before resolving anything further", async () => {
+      const customers = Array.from({ length: 17 }, () => ({ notes: "x".repeat(4000) }));
+      const config = scenario([{ name: "customers", defaultValue: customers }]);
+
+      const failure = await resolvedParameters({ config }).catch((error: unknown) => error);
+
+      expect(failure).toMatchObject({
+        code: "scenario_parameter_values_too_large",
+        meta: { limit: MAX_RUN_PARAMETER_BYTES },
+      });
+    });
+
+    it("refuses supplied values that only pass the cap once the defaults are merged in", async () => {
+      const notes = "x".repeat(4000);
+      const config = scenario([
+        { name: "customers", defaultValue: Array.from({ length: 9 }, () => ({ notes })) },
+        { name: "orders" },
+      ]);
+      const values = { orders: Array.from({ length: 9 }, () => ({ notes })) };
+
+      expect(runParameterValuesSchema.validate(values)).toBe(true);
+      await expect(resolvedParameters({ config, values })).rejects.toMatchObject({
+        code: "scenario_parameter_values_too_large",
+      });
+    });
+  });
+
+  describe("when a fixture nests too deep", () => {
+    /** @scenario "A fixture nested more than 32 levels deep is refused before it is read" */
+    it("accepts 32 levels and refuses 33 with the depth message", () => {
+      expect(MAX_FIXTURE_DEPTH).toBe(32);
+      expect(runParameterValuesSchema.validate({ project: nested(32) })).toBe(true);
+      expect(runParameterValuesSchema.validate({ customers: [nested(31)] })).toBe(true);
+
+      const parsed = runParameterValuesSchema.safeParse({ project: nested(33) });
+
+      expect(parsed.success).toBe(false);
+      expect(parsed.error?.issues.map((issue) => issue.message)).toEqual([DEPTH_MESSAGE]);
+    });
+
+    it("counts a list as a level", () => {
+      expect(runParameterValuesSchema.validate({ customers: [nested(32)] })).toBe(false);
+    });
+
+    it("refuses a fixture thousands of levels deep without overflowing the stack", () => {
+      const parsed = runParameterValuesSchema.safeParse({ project: nested(10_000) });
+
+      expect(parsed.success).toBe(false);
+      expect(parsed.error?.issues.map((issue) => issue.message)).toEqual([DEPTH_MESSAGE]);
+    });
+
+    it("refuses a fixture default that nests too deep when the scenario is saved", () => {
+      const parsed = scenarioParameterDefinitionsSchema.safeParse([
+        { name: "project", defaultValue: nested(10_000) },
+      ]);
+
+      expect(parsed.success).toBe(false);
+    });
+
+    it("drops a stored value that nests too deep when the run is read back", () => {
+      const stored = `{"tier":"gold","project":${'{"a":'.repeat(9_999)}{}${"}".repeat(9_999)}}`;
+
+      expect(parseRunParametersJson(stored)).toEqual({ tier: "gold" });
     });
   });
 

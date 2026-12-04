@@ -808,6 +808,7 @@ export const APP_ERROR_CODES = [
   "scenario_parameter_required",
   "scenario_parameter_template_invalid",
   "scenario_parameter_unknown",
+  "scenario_parameter_values_too_large",
   "scenario_red_team_config_mismatch",
   "scenario_reserved_set_id",
   "scenario_run_export_forbidden",

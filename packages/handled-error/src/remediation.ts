@@ -635,6 +635,13 @@ const registry = {
     ],
     docsPath: "/agent-testing/scenario-connector",
   },
+  scenario_parameter_values_too_large: {
+    tips: [
+      "Every value a run reads counts toward the cap, a scenario's fixture defaults as well as the values supplied for the run",
+      "Keep fixtures to the entities the scenario needs, and let setup create the rest",
+    ],
+    docsPath: "/agent-testing/run-parameters",
+  },
   scenario_parameter_option_invalid: {
     tips: [
       "A parameter with options accepts only the values it lists; pick one of them for this run",

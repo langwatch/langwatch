@@ -3506,6 +3506,13 @@ const presentations = {
       return `${ref === "" ? "A $ref" : `The $ref ${ref}`} in ${name} does not point at an entity before it. Link only to an earlier fixture, or an earlier item of the same list, so setup can create that entity first.`;
     },
   },
+  scenario_parameter_values_too_large: {
+    title: "This run's parameter values are too large",
+    describe: (error) => {
+      const limit = num(error, "limit", 65_536);
+      return `A run's parameter values, the scenario's defaults included, are limited to ${limit} bytes in total. Supply smaller fixtures for this run, or trim the scenario's fixture defaults.`;
+    },
+  },
   scenario_parameter_option_invalid: {
     // The name and the options are declared configuration, not free text:
     // the dialog shows what the parameter accepts next to the refused value.

@@ -10,8 +10,10 @@ import {
   declaredScenarioParameters,
   findUnknownParameterKeys,
   findUnresolvableFixtureReference,
+  MAX_RUN_PARAMETER_BYTES,
   mergeRunParameters,
   partitionParameterDefinitions,
+  runParameterBytes,
   type RunParameterValues,
   type ScenarioParameterDefinition,
   withoutParameterNames,
@@ -24,6 +26,7 @@ import {
   ScenarioParameterRequiredError,
   ScenarioParameterTemplateInvalidError,
   ScenarioParameterUnknownError,
+  ScenarioParameterValuesTooLargeError,
   ScenarioSecretParameterConflictError,
   ScenarioSecretParameterInTextError,
   ScenarioSecretParameterMissingError,
@@ -182,6 +185,16 @@ function assertFixtureReferencesResolve(parameters: RunParameterValues): void {
   if (unresolvable) throw new ScenarioParameterFixtureInvalidError(unresolvable);
 }
 
+/**
+ * Refuses the run when the merged values pass the byte cap. The schema caps only what a caller
+ * sends; a scenario's own defaults count too, and the runner would refuse every run of them.
+ */
+function assertValuesFitTheCap(parameters: RunParameterValues): void {
+  const bytes = runParameterBytes(parameters);
+  if (bytes <= MAX_RUN_PARAMETER_BYTES) return;
+  throw new ScenarioParameterValuesTooLargeError({ bytes, limit: MAX_RUN_PARAMETER_BYTES });
+}
+
 /** Refuses run when scenario text cannot render against resolved values;
  * catches secrets referenced in text as dedicated error.
  */
@@ -326,6 +339,7 @@ export async function resolveRunParameters({
 
     assertEveryRequiredHasAValue({ definitions: plain, parameters });
 
+    assertValuesFitTheCap(parameters);
     assertFixtureReferencesResolve(parameters);
 
     await assertScenarioTextRenders({

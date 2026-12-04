@@ -753,6 +753,19 @@ Feature: Scenario run hooks: setup and teardown
       Then they are refused with "Parameter values are limited to 65536 bytes in total"
 
     @unit
+    Scenario: Fixture defaults that pass 64 KiB together refuse the run before it is scheduled
+      Given a scenario whose fixture defaults serialize to more than 65,536 bytes
+      When it runs with no supplied values
+      Then the run is refused with scenario_parameter_values_too_large before any job is scheduled
+
+    @unit
+    Scenario: A fixture nested more than 32 levels deep is refused before it is read
+      Given a run whose parameter project nests 33 levels of objects and lists
+      When its values are read, by the platform or by the runner
+      Then they are refused with "A fixture nests at most 32 levels of objects and lists"
+      And a fixture nested thousands of levels deep is refused the same way
+
+    @unit
     Scenario Outline: A $ref must be exactly one path to a field of an entity
       Given a run whose order fixture has the customerId <ref>
       When its values are read
