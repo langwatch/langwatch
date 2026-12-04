@@ -86,11 +86,8 @@ const scopeRank = (scopeType?: string): number =>
   SCOPE_RANK[scopeType as keyof typeof SCOPE_RANK] ?? 0;
 
 /**
- * Whether this row sends its provider's traffic to an endpoint of the operator's own (a base-URL
- * override, such as an Azure OpenAI resource under "OpenAI") AND names the models that endpoint
- * serves for `mode`. Only then is the registry catalogue known to be the wrong list: the endpoint
- * can serve only what it deploys, and the operator has said what that is. An override with no
- * models of its own keeps the registry list, since nothing says which of it the endpoint serves.
+ * Whether this row overrides its provider's base URL (an Azure resource under "OpenAI") AND names
+ * the models that endpoint serves for `mode`. An override that names none keeps the registry list.
  */
 const servesOnlyItsOwnModels = (
   row: {
@@ -112,10 +109,9 @@ const servesOnlyItsOwnModels = (
   return (ownModels?.length ?? 0) > 0;
 };
 /**
- * Provider keys whose registry models in `mode` must not be offered, because the row
- * `resolveServingRow` actually picks (its scope-collapse winner, not the union of rows) cannot
- * serve them: its credential reaches a door without that capability (Gemini's Agent Platform has
- * no embeddings), or its base URL points at an endpoint that serves only the models the row names.
+ * Provider keys whose registry models in `mode` the row `resolveServingRow` picks cannot serve:
+ * its door lacks the capability (Gemini's Agent Platform has no embeddings), or its base URL
+ * serves only the models the row names.
  */
 export const providersWithoutRegistryModels = (
   rows: {
@@ -130,6 +126,7 @@ export const providersWithoutRegistryModels = (
   mode: "chat" | "embedding",
 ): Set<string> => {
   const unavailable = new Set<string>();
+
   const byProvider = new Map<string, typeof rows>();
   for (const row of rows) {
     if (!row.enabled) continue;
@@ -140,6 +137,7 @@ export const providersWithoutRegistryModels = (
       byProvider.set(row.provider, [row]);
     }
   }
+
   for (const [provider, group] of byProvider) {
     const topTier = Math.max(...group.map((r) => scopeRank(r.scopeType)));
     const contenders = group.filter((r) => scopeRank(r.scopeType) === topTier);
@@ -150,6 +148,7 @@ export const providersWithoutRegistryModels = (
   }
   return unavailable;
 };
+
 /**
  * A real union by model id: the first row that declares a model wins.
  * Concatenating instead put one model in the picker twice.

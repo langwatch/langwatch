@@ -1,7 +1,6 @@
 /**
- * #9440: a provider whose base URL points at an endpoint of the operator's own (an Azure OpenAI
- * resource under "OpenAI") serves only the models that row names, so the pickers must not offer
- * the registry catalogue for it.
+ * #9440: a provider whose base URL points at the operator's own endpoint (an Azure OpenAI resource
+ * under "OpenAI") serves only the models that row names, so pickers must not offer the catalogue.
  * Spec: specs/model-providers/custom-endpoint-model-picker.feature
  */
 import { describe, expect, it } from "vitest";
