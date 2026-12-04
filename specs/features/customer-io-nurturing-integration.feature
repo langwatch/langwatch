@@ -386,6 +386,28 @@ Feature: Customer.io nurturing integration
     When the attribution capture hook mounts
     Then sessionStorage key "lw_attrib.referrer" equals "https://www.langwatch.ai/"
 
+  @unit
+  Scenario: The website's first-touch referrer wins over the website as referrer
+    Given no existing attribution in sessionStorage
+    And the URL carries lw_referrer "https://www.linkedin.com/feed?x=1"
+    And document.referrer is "https://langwatch.ai/"
+    When the attribution capture hook mounts
+    Then sessionStorage key "lw_attrib.referrer" equals "https://www.linkedin.com/feed"
+
+  @unit
+  Scenario: The website visitor's PostHog id is kept for the sign-up
+    Given no existing attribution in sessionStorage
+    And the URL carries lw_did with a PostHog distinct id
+    When the attribution capture hook mounts
+    Then the stored attribution's websiteDistinctId is that id
+
+  @unit
+  Scenario: A forwarded id that is not a PostHog id is dropped
+    Given no existing attribution in sessionStorage
+    And the URL carries lw_did "$posthog_cookieless"
+    When the attribution capture hook mounts
+    Then no websiteDistinctId is stored
+
   @integration
   Scenario: Signup with ref in URL sends lead_source trait and event property to Customer.io
     Given a user lands on the app with "?ref=website" in the URL
