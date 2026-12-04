@@ -131,7 +131,7 @@ describe("the organization model-providers routes", () => {
   describe("when a key writes an organization-level provider", () => {
     /** @scenario An API key saves an organization-level provider's credentials */
     it("upserts it at the key's organization, named by the key it came in on", async () => {
-      const upsert = vi.fn(async () => ({
+      const upsert = vi.fn(async (_input: unknown) => ({
         ...row({ id: "mp_bedrock", provider: "bedrock" }),
         customKeys: { AWS_ACCESS_KEY_ID: MASKED_KEY_PLACEHOLDER },
       }));
