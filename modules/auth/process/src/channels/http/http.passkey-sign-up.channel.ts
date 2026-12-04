@@ -262,14 +262,13 @@ function createAfterVerification({
     await refuseIfRegistered({ users, email: resolvedEmail });
     // Before the proof is spent: a refused address keeps its link.
     await refuseIfPolicyRefuses({ policy, email: resolvedEmail });
-    // Once per sign-up, after the ceremony; watch mode records and refuses nobody (ADR-219).
-    const screening = await policy.screenSignUp({ email: resolvedEmail, door: "passkey" });
-
     // Spent before anything is written: the proof is the authority to enrol.
     if (!(await verification.claimAddressProof({ token: addressProof, email: resolvedEmail }))) {
       logger.info("a passkey sign-up finished without a live address proof; nothing was created");
       throw verificationRequired();
     }
+    // Once per sign-up, after the claim as on the email door, so a lost race stores no attempt.
+    const screening = await policy.screenSignUp({ email: resolvedEmail, door: "passkey" });
 
     const user = await users.createPasskeyUser({ email: resolvedEmail });
     if (screening.outcome === "screened") {

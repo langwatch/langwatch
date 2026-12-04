@@ -213,6 +213,11 @@ Feature: Every sign-up is screened once, and watch mode records the verdict with
     When the daily sweep runs
     Then only the attempt for "new@acme.io" remains
 
+  # Erasure finds the account's addresses through the attempts linked to it. A link that failed
+  # (reported, never thrown) leaves no row naming the account, so that address's attempts last
+  # until the 90-day sweep. Likewise, when a fact cannot be sent and the drop of its attempt also
+  # fails, that attempt can be reused for up to 30 minutes with no fact behind it; both failures
+  # are reported.
   @unit
   Scenario: Erasing an account deletes its attempts and every attempt for its address
     Given "sam.jones@acme.io" signed up and the account was linked to its screening

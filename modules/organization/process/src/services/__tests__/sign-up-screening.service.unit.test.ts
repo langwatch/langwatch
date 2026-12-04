@@ -12,6 +12,7 @@ import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import { Temporal, type Instant } from "@langwatch/time";
 import { beforeEach, describe, expect, it } from "vitest";
 
+import { MemorySignUpDecisionModelChannel } from "../../channels/memory/memory.sign-up-decision-model.channel.ts";
 import type { RecordSignUpScreenedCommandData } from "../../eventing/sign-up-screening.events.ts";
 import { MemoryBannedEmailDomainRepository } from "../../repositories/memory/memory.banned-email-domain.repository.ts";
 import { MemoryOrganizationDatabase } from "../../repositories/memory/memory.organization.database.ts";
@@ -21,7 +22,7 @@ import { MemorySignUpReviewRepository } from "../../repositories/memory/memory.s
 import { PrismaSignUpAttemptRepository } from "../../repositories/prisma/prisma.sign-up-attempt.repository.ts";
 import type { SignUpAttemptRepository } from "../../repositories/sign-up-attempt.repository.ts";
 import { screeningModeOf } from "../../rules/sign-up-screening.rules.ts";
-import type { SignUpModelAnswer } from "../sign-up-decision-model.service.ts";
+import { SignUpDecisionModelService } from "../sign-up-decision-model.service.ts";
 import { SignUpPolicyService } from "../sign-up-policy.service.ts";
 import { SignUpScreeningService, type SignUpDecisionModel } from "../sign-up-screening.service.ts";
 import { unreachableDatabase } from "./support/unreachable-database.ts";
@@ -39,27 +40,27 @@ describe("SignUpScreeningService", () => {
   let attempts: MemorySignUpAttemptRepository;
   let sent: RecordSignUpScreenedCommandData[];
   let reported: unknown[];
-  let modelAnswer: () => Promise<SignUpModelAnswer>;
-  let modelAsked: number;
+  let channel: MemorySignUpDecisionModelChannel;
   let clock: Instant;
   let ids: number;
   let adminEmails: string[];
 
-  const model: SignUpDecisionModel = {
-    decide: async () => {
-      modelAsked++;
-      return modelAnswer();
-    },
+  /** The provider answers this object through model-provider's platform call. */
+  const answers = (object: { decision: string; reason: string }) => {
+    channel.reply = async () => ({ outcome: "answered", object, model: "memory" });
   };
+  const modelAsked = () => channel.asked.length;
 
   function screening({
     mode = "watch",
     modelMode = "enforce",
     store = attempts,
+    model,
   }: {
     mode?: SignUpScreeningMode;
     modelMode?: SignUpScreeningMode;
     store?: SignUpAttemptRepository;
+    model?: SignUpDecisionModel;
   } = {}) {
     const service = SignUpScreeningService.create({
       mode,
@@ -76,7 +77,12 @@ describe("SignUpScreeningService", () => {
       users: { findById: async () => null },
       memberships: { findMembershipStates: async () => [] },
       plans: { getActivePlan: async () => ({ free: true }) },
-      model,
+      model:
+        model ??
+        SignUpDecisionModelService.create({
+          channel,
+          signals: { reportError: (failure) => reported.push(failure) },
+        }),
       signals: { reportError: (failure) => reported.push(failure) },
       now: () => clock,
       newId: () => `screening_${++ids}`,
@@ -104,8 +110,7 @@ describe("SignUpScreeningService", () => {
     attempts = MemorySignUpAttemptRepository.create();
     sent = [];
     reported = [];
-    modelAnswer = async () => ({ answer: "unsure", reason: "not_enough_evidence" });
-    modelAsked = 0;
+    channel = MemorySignUpDecisionModelChannel.create();
     clock = START;
     ids = 0;
     adminEmails = [];
@@ -150,7 +155,7 @@ describe("SignUpScreeningService", () => {
 
     /** @scenario "A banned domain stays refused whatever good signs the address carries" */
     it("keeps a banned domain refused and never asks the model, even when the model would allow", async () => {
-      modelAnswer = async () => ({ answer: "allow", reason: "ordinary_identity" });
+      answers({ decision: "allow", reason: "ordinary_identity" });
       await banned.createAll({
         rows: [
           {
@@ -173,7 +178,7 @@ describe("SignUpScreeningService", () => {
 
       expect(verdict).toMatchObject({ decision: "refuse", decidedBy: "hard_rule" });
       expect(verdict?.signalIds).toContain("banned_domain");
-      expect(modelAsked).toBe(0);
+      expect(modelAsked()).toBe(0);
     });
 
     /** @scenario "An address on the let-in list is allowed before any rule" */
@@ -209,7 +214,7 @@ describe("SignUpScreeningService", () => {
 
       expect(verdict).toMatchObject({ decision: "refuse", decidedBy: "score" });
       expect(verdict?.signalIds).toEqual(["random_address", "numbered_suffix"]);
-      expect(modelAsked).toBe(0);
+      expect(modelAsked()).toBe(0);
     });
 
     /** @scenario "An ordinary address scores under the allow band" */
@@ -217,7 +222,7 @@ describe("SignUpScreeningService", () => {
       const verdict = await screen({ email: "sam.jones@acme.io", name: "Sam Jones" });
 
       expect(verdict).toMatchObject({ decision: "allow", decidedBy: "score", signalIds: [] });
-      expect(modelAsked).toBe(0);
+      expect(modelAsked()).toBe(0);
       expect(sent[0]).not.toHaveProperty("modelReason");
     });
 
@@ -242,7 +247,7 @@ describe("SignUpScreeningService", () => {
     it("leaves an address between the bands unsure without asking when the model is off", async () => {
       const verdict = await screen({ email: "xkqzvbtw@gmail.com" }, { modelMode: "off" });
 
-      expect(modelAsked).toBe(0);
+      expect(modelAsked()).toBe(0);
       expect(verdict).toMatchObject({
         decision: "unsure",
         decidedBy: "score",
@@ -255,11 +260,11 @@ describe("SignUpScreeningService", () => {
 
     /** @scenario "In watch, the decision model's answer is recorded and the address stays unsure" */
     it("records the model's answer in watch and leaves the address unsure under review", async () => {
-      modelAnswer = async () => ({ answer: "allow", reason: "ordinary_identity" });
+      answers({ decision: "allow", reason: "ordinary_identity" });
 
       const verdict = await screen({ email: "xkqzvbtw@gmail.com" }, { modelMode: "watch" });
 
-      expect(modelAsked).toBe(1);
+      expect(modelAsked()).toBe(1);
       expect(verdict).toMatchObject({
         decision: "unsure",
         decidedBy: "score",
@@ -271,11 +276,11 @@ describe("SignUpScreeningService", () => {
 
     /** @scenario "In enforce, the decision model's allow lets an address between the bands in without review" */
     it("lets the model's allow decide in enforce, with no review", async () => {
-      modelAnswer = async () => ({ answer: "allow", reason: "ordinary_identity" });
+      answers({ decision: "allow", reason: "ordinary_identity" });
 
       const verdict = await screen({ email: "xkqzvbtw@gmail.com" });
 
-      expect(modelAsked).toBe(1);
+      expect(modelAsked()).toBe(1);
       expect(verdict).toMatchObject({
         decision: "allow",
         decidedBy: "model",
@@ -292,7 +297,7 @@ describe("SignUpScreeningService", () => {
 
     /** @scenario "In enforce, the decision model's refuse is recorded and watch mode still lets the person in" */
     it("records the model's refuse in enforce and still lets the person in under watch", async () => {
-      modelAnswer = async () => ({ answer: "refuse", reason: "random_identity" });
+      answers({ decision: "refuse", reason: "random_identity" });
 
       const verdict = await screen({ email: "xkqzvbtw@gmail.com" });
 
@@ -307,11 +312,11 @@ describe("SignUpScreeningService", () => {
         inviteCode: "code",
         status: "PENDING",
       });
-      modelAnswer = async () => ({ answer: "refuse", reason: "random_identity" });
+      answers({ decision: "refuse", reason: "random_identity" });
 
       const verdict = await screen({ email: "xkqzvbt4471@gmail.com" });
 
-      expect(modelAsked).toBe(1);
+      expect(modelAsked()).toBe(1);
       expect(verdict).toMatchObject({
         decision: "unsure",
         decidedBy: "model",
@@ -323,7 +328,9 @@ describe("SignUpScreeningService", () => {
 
     /** @scenario "A decision model that does not answer within 2 seconds leaves the address unsure" */
     it("leaves the address unsure when the model gave up on time", async () => {
-      modelAnswer = async () => ({ answer: null, reason: "model_timed_out" });
+      channel.reply = async () => {
+        throw Object.assign(new Error("The operation timed out"), { name: "TimeoutError" });
+      };
 
       const verdict = await screen({ email: "xkqzvbtw@gmail.com" });
 
@@ -334,7 +341,7 @@ describe("SignUpScreeningService", () => {
 
     /** @scenario "A decision model that fails answers unsure and never refuses" */
     it("answers unsure when the model throws, and reports it", async () => {
-      modelAnswer = async () => {
+      channel.reply = async () => {
         throw new Error("model provider is down");
       };
 
@@ -345,9 +352,26 @@ describe("SignUpScreeningService", () => {
       expect(reported).toHaveLength(1);
     });
 
+    /** @scenario "A decision model that fails answers unsure and never refuses" */
+    it("reports only the kind when the model breaks its no-throw promise, never the address", async () => {
+      const broken: SignUpDecisionModel = {
+        decide: async ({ email }) => {
+          throw new TypeError(`request for ${email} failed`);
+        },
+      };
+
+      const result = await screening({ model: broken }).screen({
+        email: "xkqzvbtw@gmail.com",
+        door: "email",
+      });
+
+      expect(result).toMatchObject({ outcome: "screened", screening: { decision: "unsure" } });
+      expect(reported.map(String)).toEqual(["Error: sign-up decision model threw: TypeError"]);
+    });
+
     /** @scenario "Past the hourly cap the decision model is not called and the address stays unsure" */
     it("leaves the address unsure past the hourly cap", async () => {
-      modelAnswer = async () => ({ answer: null, reason: "model_capped" });
+      channel.reply = async () => ({ outcome: "capped" });
 
       const verdict = await screen({ email: "xkqzvbtw@gmail.com" });
 
@@ -357,7 +381,7 @@ describe("SignUpScreeningService", () => {
 
     /** @scenario "Without a platform key the decision model is unavailable and nothing is called" */
     it("leaves the address unsure when the platform holds no key", async () => {
-      modelAnswer = async () => ({ answer: null, reason: "model_unavailable" });
+      channel.reply = async () => ({ outcome: "unavailable" });
 
       const verdict = await screen({ email: "xkqzvbtw@gmail.com" });
 

@@ -57,7 +57,6 @@ describe("SignUpDecisionModelService", () => {
   });
 
   describe("when the model answers", () => {
-    /** @scenario "In enforce, the decision model's allow lets an address between the bands in without review" */
     it("returns its answer and reason code", async () => {
       channel.reply = answered({ decision: "allow", reason: "ordinary_identity" });
 

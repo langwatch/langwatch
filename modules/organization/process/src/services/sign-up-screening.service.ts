@@ -315,7 +315,11 @@ export class SignUpScreeningService {
     try {
       return await this.dependencies.model.decide(input);
     } catch (failure) {
-      this.dependencies.signals.reportError(failure, { tags: { part: "sign-up-decision-model" } });
+      // A provider error can carry the prompt, so only its kind is reported, as decide() does.
+      const kind = failure instanceof Error ? failure.name : typeof failure;
+      this.dependencies.signals.reportError(new Error(`sign-up decision model threw: ${kind}`), {
+        tags: { part: "sign-up-decision-model" },
+      });
       return { answer: null, reason: "model_failed" };
     }
   }

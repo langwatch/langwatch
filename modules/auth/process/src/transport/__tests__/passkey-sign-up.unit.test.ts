@@ -370,7 +370,7 @@ describe("given passkey sign-up, which creates an account with no session", () =
     });
 
     /** @scenario "The passkey door screens once, after the ceremony is verified" */
-    it("screens the address once on the passkey door before writing, then links the account", async () => {
+    it("screens the address once on the passkey door after the claim, then links the account", async () => {
       const context = signUp("Someone@Example.com");
       await resolveUser({ ctx: fakeContext().ctx, context });
 
@@ -379,7 +379,7 @@ describe("given passkey sign-up, which creates an account with no session", () =
       expect(screened).toEqual([
         {
           request: { email: "someone@example.com", door: "passkey" },
-          journalAtScreen: [],
+          journalAtScreen: ["claim:proof_1"],
         },
       ]);
       expect(linked).toEqual([{ screeningId: "screening_1", userId: "user_1" }]);
@@ -417,6 +417,18 @@ describe("given passkey sign-up, which creates an account with no session", () =
         afterVerification({ ctx, context: signUp("someone@example.com") }),
       ).rejects.toMatchObject({ body: { code: PASSKEY_SIGNUP_VERIFICATION_REQUIRED } });
       expect(createPasskeyUser).not.toHaveBeenCalled();
+    });
+
+    /** @scenario "The passkey door screens once, after the ceremony is verified" */
+    it("screens nothing when the proof was already spent, so no attempt is left behind", async () => {
+      const { ctx } = fakeContext();
+      await afterVerification({ ctx, context: signUp("someone@example.com") });
+      screened.length = 0;
+
+      await expect(
+        afterVerification({ ctx, context: signUp("someone@example.com") }),
+      ).rejects.toMatchObject({ body: { code: PASSKEY_SIGNUP_VERIFICATION_REQUIRED } });
+      expect(screened).toEqual([]);
     });
 
     it("refuses a ceremony that carries no proof at all", async () => {
