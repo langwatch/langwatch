@@ -158,6 +158,7 @@ class StubRepository implements ProjectRepository {
   create = vi.fn(async () => applicationProject);
   findById = vi.fn(async () => applicationProject);
   findOrganizationId = vi.fn<(projectId: string) => Promise<string | undefined>>(async () => "org");
+  findOrganizationIds = vi.fn(async () => []);
   findWithTeam = vi.fn<(id: string) => Promise<ProjectWithTeam | null>>(async () => null);
   findLiveWithTeamByIds = vi.fn<(ids: readonly string[]) => Promise<ProjectWithTeam[]>>(
     async () => [],

@@ -141,4 +141,24 @@ describe.skipIf(!DB_URL)("PrismaProjectRepository.findLwqlKeysByOrganization ove
       expect(second.map((row) => row.id)).not.toContain(archivedId);
     });
   });
+
+  describe("when a key map's foreign tenants are resolved to their organisations", () => {
+    /** @scenario A foreign project is found however many of the organisation's own archived projects the key map holds */
+    it("names each existing project's organisation in one read, archived included", async () => {
+      const [archivedId = "", ownId = "", , foreignId = ""] = ids.projects;
+      await prisma.project.update({ where: { id: archivedId }, data: { archivedAt: new Date() } });
+
+      const owners = await repository.findOrganizationIds({
+        projectIds: [archivedId, ownId, foreignId, `missing-${ns}`],
+      });
+
+      expect(owners.toSorted((a, b) => a.id.localeCompare(b.id))).toEqual(
+        [
+          { id: archivedId, organizationId: ids.organization },
+          { id: ownId, organizationId: ids.organization },
+          { id: foreignId, organizationId: ids.other },
+        ].toSorted((a, b) => a.id.localeCompare(b.id)),
+      );
+    });
+  });
 });

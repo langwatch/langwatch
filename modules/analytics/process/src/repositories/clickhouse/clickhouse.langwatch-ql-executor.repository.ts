@@ -3,6 +3,7 @@
  */
 import { type ClickHouseClient, ClickHouseLogLevel, createClient } from "@clickhouse/client";
 import {
+  ClickHouseUnavailableError,
   LangWatchQLAppFunctionUnavailableError,
   LangWatchQLBusyError,
   LangWatchQLInvalidQueryError,
@@ -38,6 +39,7 @@ import {
   extractBadQueryParameter,
   isClickHouseAuthenticationError,
   isClickHouseBadQueryParameterError,
+  isClickHouseConnectionError,
   isClickHouseInvalidQueryError,
   isClickHouseKeyMapIncompleteError,
   isClickHouseObjectAccessDeniedError,
@@ -116,8 +118,45 @@ const KEY_MAP_INCOMPLETE =
   "every project in the query, or holds a row that conflicts with it. If this persists, contact " +
   "LangWatch support.";
 
+const PUSHED_SERVER_UNREACHABLE =
+  "LangWatchQL cannot reach this organization's ClickHouse right now. Try again shortly.";
+
 /** What a failed governed run is reported as. */
 function refusalFor({
+  error,
+  durationMs,
+  sql,
+  target,
+  checksKeyMap,
+}: {
+  error: unknown;
+  durationMs: number;
+  sql: string;
+  target: LangWatchQLTarget;
+  checksKeyMap: boolean;
+}): unknown {
+  // First: a pushed server's key map not covering the run is never answered, empty or otherwise.
+  if (isClickHouseKeyMapIncompleteError(error)) {
+    return new LangWatchQLUnavailableError({
+      message: KEY_MAP_INCOMPLETE,
+      reasons: [toError(error)],
+    });
+  }
+
+  // A pushed server that does not answer is the organisation's link, not our datastore. The
+  // reason stays a ClickHouseUnavailableError, so the probe reads it as undecided, not a gap.
+  if (checksKeyMap && isClickHouseConnectionError(error)) {
+    return new LangWatchQLUnavailableError({
+      message: PUSHED_SERVER_UNREACHABLE,
+      reasons: [new ClickHouseUnavailableError({ reasons: [toError(error)] })],
+    });
+  }
+
+  return statementRefusalFor({ error, durationMs, sql, target });
+}
+
+/** What a failed run is reported as once neither pushed-server refusal applies. */
+function statementRefusalFor({
   error,
   durationMs,
   sql,
@@ -128,14 +167,6 @@ function refusalFor({
   sql: string;
   target: LangWatchQLTarget;
 }): unknown {
-  // First: a pushed server's key map not covering the run is never answered, empty or otherwise.
-  if (isClickHouseKeyMapIncompleteError(error)) {
-    return new LangWatchQLUnavailableError({
-      message: KEY_MAP_INCOMPLETE,
-      reasons: [toError(error)],
-    });
-  }
-
   if (target === "private" && isPrivateTargetNotSetUp(error)) {
     return new LangWatchQLUnavailableError({
       message: "LangWatchQL is not set up on this organization's ClickHouse yet.",
@@ -304,6 +335,7 @@ export class ClickHouseLangWatchQLExecutorRepository extends LangWatchQLExecutor
         durationMs: nowInstant().epochMilliseconds - startedAt,
         sql,
         target: this.target,
+        checksKeyMap: keyMapGuard !== undefined,
       });
     }
   }

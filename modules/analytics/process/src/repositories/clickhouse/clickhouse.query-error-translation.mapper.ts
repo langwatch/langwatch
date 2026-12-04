@@ -350,14 +350,19 @@ export function translateClickHouseQueryError(error: unknown, durationMs: number
     return new QueryScanLimitExceededError({ reasons: [toError(error)] });
   }
 
-  const errno = errorCodeOf(error);
-  const status =
-    (error as { statusCode?: number }).statusCode ?? (error as { status?: number }).status;
-  if (TRANSIENT_NETWORK_CODES.has(errno) || status === 502 || status === 503) {
+  if (isClickHouseConnectionError(error)) {
     return new ClickHouseUnavailableError({ reasons: [toError(error)] });
   }
 
   return error;
+}
+
+/** True when the server never answered: a connection-level errno, or a proxy's 502 or 503. */
+export function isClickHouseConnectionError(error: unknown): boolean {
+  if (!(error instanceof Error)) return false;
+  const status =
+    (error as { statusCode?: number }).statusCode ?? (error as { status?: number }).status;
+  return TRANSIENT_NETWORK_CODES.has(errorCodeOf(error)) || status === 502 || status === 503;
 }
 
 /** Runs a ClickHouse read and rethrows its failure translated, timed from the call (ADR-045). */

@@ -37,6 +37,7 @@ import {
   type ProjectLwqlKeyPage,
   type ProjectLwqlKeysByOrganizationInput,
   type ProjectOrganizationPage,
+  type ProjectOrganizationRef,
   type ProjectPrivateS3Page,
   type ProjectUsageCount,
   type ProjectKind,
@@ -365,6 +366,23 @@ export class PrismaProjectRepository
       select: { team: { select: { organizationId: true } } },
     });
     return project?.team?.organizationId;
+  }
+
+  async findOrganizationIds({
+    projectIds,
+  }: {
+    projectIds: readonly string[];
+  }): Promise<ProjectOrganizationRef[]> {
+    if (projectIds.length === 0) return [];
+    const rows = await this.prisma.project.findMany({
+      where: { id: { in: [...projectIds] } },
+      select: { id: true, team: { select: { organizationId: true } } },
+    });
+    // relationMode "prisma" keeps no foreign keys, so a deleted team leaves its projects behind.
+    return rows.flatMap((row) => {
+      const organizationId = row.team?.organizationId;
+      return organizationId ? [{ id: row.id, organizationId }] : [];
+    });
   }
 
   async findWithTeam(id: string): Promise<ProjectWithTeam | null> {

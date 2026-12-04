@@ -10,6 +10,7 @@ import type {
   LangWatchQLRouter,
 } from "../repositories/langwatch-ql-executor.repository.ts";
 import type { LwqlKeyMapModeResult } from "../rules/lwql-private-key-map-mode.rules.ts";
+import { isUnreachableServerRefusal } from "../rules/lwql-unreachable-server.rules.ts";
 import { LangWatchQLCapabilityService } from "./langwatch-ql-capability.service.ts";
 
 const capability = LangWatchQLCapabilityService.create();
@@ -100,7 +101,7 @@ export class LangWatchQLPrivateAccessModelProbeService {
       const isGap =
         error instanceof LangWatchQLUnavailableError ||
         error instanceof LangWatchQLProvisioningIncompleteError;
-      if (isGap) return "not_provisioned";
+      if (isGap && !isUnreachableServerRefusal(error)) return "not_provisioned";
       throw error;
     }
   }

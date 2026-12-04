@@ -79,3 +79,22 @@ describe("MemoryProjectRepository.findLwqlKeysByOrganization", () => {
     });
   });
 });
+
+describe("MemoryProjectRepository.findOrganizationIds", () => {
+  describe("given live, archived, foreign and unknown project ids", () => {
+    /** @scenario A foreign project is found however many of the organisation's own archived projects the key map holds */
+    it("names each existing project's organisation, archived included, and leaves the unknown out", async () => {
+      const repository = await seeded();
+
+      const owners = await repository.findOrganizationIds({
+        projectIds: ["project_a", "project_b", "project_x", "project_missing"],
+      });
+
+      expect(owners).toEqual([
+        { id: "project_a", organizationId: "org_1" },
+        { id: "project_b", organizationId: "org_1" },
+        { id: "project_x", organizationId: "org_2" },
+      ]);
+    });
+  });
+});

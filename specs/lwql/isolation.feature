@@ -306,6 +306,12 @@ Feature: LangWatchQL never answers across a tenant or an instance
     Then the reconcile stops with LwqlPushedKeyMapReadBackLimitError naming the organisation id, inserts no row, and reads no more rows than the limit
 
   @unit
+  Scenario: A foreign read past its limit stops the reconcile by name and writes nothing
+    Given the table holds more tenants outside the organisation's live projects than the foreign read's limit
+    When the organisation is reconciled
+    Then the reconcile stops with LwqlForeignTenantLimitError naming the organisation id, inserts no row, and reads no more pages than the limit
+
+  @unit
   Scenario: A row naming another organisation's project refuses only the organisation being pushed
     Given organisation B is placed by the router on another server
     And organisation A's server holds a row whose tenant is one of B's projects
@@ -324,7 +330,8 @@ Feature: LangWatchQL never answers across a tenant or an instance
     Given organisation A's server holds rows for more of A's archived projects than one page of the foreign read
     And one row naming organisation B's project, whose id sorts after every one of them
     When A is reconciled
-    Then the reconcile reads every page, A is marked so its runs are refused lwql_unavailable, and no row is deleted
+    Then the reconcile reads every page, resolving each page's owners in one lookup
+    And A is marked so its runs are refused lwql_unavailable, and no row is deleted
 
   @unit
   Scenario: Clearing a conflict holds only once the foreign row is gone

@@ -5,6 +5,7 @@
  * @see specs/lwql/isolation.feature
  */
 import {
+  ClickHouseUnavailableError,
   LangWatchQLProvisioningIncompleteError,
   LangWatchQLUnavailableError,
 } from "@langwatch/analytics-contract";
@@ -127,6 +128,18 @@ describe("given a private server probed as the organisation's reader", () => {
     await expect(
       probe.probe({ projectIds: ["project-a"], organizationId: ORGANIZATION }),
     ).rejects.toThrow("socket hang up");
+  });
+
+  /** @scenario "A run while the link is down is refused unavailable" */
+  it("rethrows a pushed server that does not answer, never recording it as not provisioned", async () => {
+    const unreachable = new LangWatchQLUnavailableError({
+      reasons: [new ClickHouseUnavailableError()],
+    });
+    const { probe } = probeOver({ outcome: () => Promise.reject(unreachable) });
+
+    await expect(
+      probe.probe({ projectIds: ["project-a"], organizationId: ORGANIZATION }),
+    ).rejects.toBe(unreachable);
   });
 
   /** @scenario "A private server that cannot be probed refuses rather than falling back" */

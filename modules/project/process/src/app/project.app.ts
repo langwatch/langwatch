@@ -452,6 +452,12 @@ export class ProjectModule implements ProjectApiContract, ProjectManagementApi, 
     return this.#projectService.findOrganizationId(projectId);
   }
 
+  findOrganizationIds(input: {
+    projectIds: readonly string[];
+  }): Promise<projectContractModule.ProjectOrganizationRef[]> {
+    return this.#projectService.findOrganizationIds(input);
+  }
+
   findSummaryById(projectId: string): Promise<{ name: string; slug: string } | null> {
     return this.#projectService.findSummaryById(projectId);
   }

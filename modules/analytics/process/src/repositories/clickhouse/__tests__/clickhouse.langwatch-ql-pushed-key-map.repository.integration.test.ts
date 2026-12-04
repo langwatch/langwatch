@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 
 /** The pushed key map against a real ClickHouse: dedup, the capped read-back, binding. */
 import type { ClickHouseClient } from "@clickhouse/client";
-import { beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 
 import { startMigratedClickHouse } from "../../../__tests__/migrated-clickhouse.harness.ts";
 import type { ClickHouseAdminStatements } from "../../langwatch-ql-provisioning.repository.ts";
@@ -58,6 +58,11 @@ describe.skipIf(!enabled)("LwqlPushedKeyMapClickHouseRepository against ClickHou
     repository = LwqlPushedKeyMapClickHouseRepository.create({
       statements: statementsOver(client),
     });
+  });
+
+  // The suite's own database only: the harness's client is shared and stays open.
+  afterAll(async () => {
+    await client.command({ query: `DROP DATABASE IF EXISTS ${database} SYNC` });
   });
 
   // A fresh table per test, deduplication log included, so no test reads another's rows.

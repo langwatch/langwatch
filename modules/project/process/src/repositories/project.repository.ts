@@ -26,6 +26,7 @@ import type {
   ProjectLwqlKeyPage,
   ProjectLwqlKeysByOrganizationInput,
   ProjectOrganizationPage,
+  ProjectOrganizationRef,
   ProjectPrivateS3Page,
   ProjectUsageCount,
   ProjectKind,
@@ -126,6 +127,8 @@ export interface ProjectRepository {
 
   findById(id: string): Promise<Project | null>;
   findOrganizationId(projectId: string): Promise<string | undefined>;
+  /** Each project that exists, archived included, with its team's organisation. */
+  findOrganizationIds(input: { projectIds: readonly string[] }): Promise<ProjectOrganizationRef[]>;
   findWithTeam(id: string): Promise<ProjectWithTeam | null>;
   /** `findWithTeam` for many projects in one read; archived and unknown ones are left out. */
   findLiveWithTeamByIds(ids: readonly string[]): Promise<ProjectWithTeam[]>;

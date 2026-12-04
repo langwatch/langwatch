@@ -122,6 +122,8 @@ export interface ProjectApi {
     departmentId: string | null;
   }): Promise<boolean>;
   findOrganizationId(projectId: string): Promise<string | undefined>;
+  /** Each of `projectIds` that exists, archived included, with its organisation. */
+  findOrganizationIds(input: { projectIds: readonly string[] }): Promise<ProjectOrganizationRef[]>;
   isPresenceEnabled(input: { projectId: string }): Promise<boolean>;
   findSummaryById(projectId: string): Promise<{ name: string; slug: string } | null>;
   searchByQuery(input: {

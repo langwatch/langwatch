@@ -35,6 +35,7 @@ import {
   type ProjectLwqlKeyPage,
   type ProjectLwqlKeysByOrganizationInput,
   type ProjectOrganizationPage,
+  type ProjectOrganizationRef,
   type ProjectPrivateS3Page,
   type ProjectUsageCount,
   type ProjectKind,
@@ -216,6 +217,18 @@ export class MemoryProjectRepository implements ProjectRepository {
     const project = this.#database.findProject(projectId);
 
     return project ? this.#database.findTeam(project.teamId)?.organizationId : undefined;
+  }
+
+  async findOrganizationIds({
+    projectIds,
+  }: {
+    projectIds: readonly string[];
+  }): Promise<ProjectOrganizationRef[]> {
+    return [...new Set(projectIds)].flatMap((id) => {
+      const project = this.#database.findProject(id);
+      const organizationId = project && this.#database.findTeam(project.teamId)?.organizationId;
+      return organizationId === undefined ? [] : [{ id, organizationId }];
+    });
   }
 
   async findWithTeam(id: string): Promise<ProjectWithTeam | null> {

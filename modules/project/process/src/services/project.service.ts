@@ -34,6 +34,7 @@ import {
   type ProjectLwqlKeyPage,
   type ProjectLwqlKeysByOrganizationInput,
   type ProjectOrganizationPage,
+  type ProjectOrganizationRef,
   type ProjectPrivateS3Page,
   type ProjectUsageCount,
   type AggregateRule,
@@ -196,6 +197,10 @@ export class ProjectService {
 
   findOrganizationId(projectId: string): Promise<string | undefined> {
     return this.repository.findOrganizationId(projectId);
+  }
+
+  findOrganizationIds(input: { projectIds: readonly string[] }): Promise<ProjectOrganizationRef[]> {
+    return this.repository.findOrganizationIds(input);
   }
 
   /**

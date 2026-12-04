@@ -1,5 +1,9 @@
 import { createLogger, type Logger } from "@langwatch/observability";
-import type { ProjectApi, ProjectLwqlKey } from "@langwatch/project-contract";
+import type {
+  ProjectApi,
+  ProjectLwqlKey,
+  ProjectOrganizationRef,
+} from "@langwatch/project-contract";
 
 import type { LwqlKeyMapConflictRepository } from "../repositories/langwatch-ql-key-map-conflict.repository.ts";
 import { LWQL_FOREIGN_TENANT_PAGE_SIZE } from "../repositories/langwatch-ql-pushed-key-map.repository.ts";
@@ -15,15 +19,13 @@ import type {
 const MAX_KEY_PAGES = 10_000;
 /** Projects read per keyset page; the project read stops on the first short one. */
 const KEY_PAGE_SIZE = 500;
-/**
- * A guard against a paging bug: past it the push fails rather than treat a partial read as whole.
- */
-const MAX_FOREIGN_TENANT_PAGES = 10_000;
+/** Foreign-tenant pages read before the push fails by name: a healthy key map is far below. */
+const MAX_FOREIGN_TENANT_PAGES = 100;
 
 type PushLogger = Pick<Logger, "info" | "warn">;
 
 interface LwqlKeyMapPushDeps {
-  projects: Pick<ProjectApi, "findLwqlKeysByOrganization" | "findOrganizationId">;
+  projects: Pick<ProjectApi, "findLwqlKeysByOrganization" | "findOrganizationIds">;
   targets: LwqlPushTargets;
   conflicts: Pick<LwqlKeyMapConflictRepository, "mark">;
   keyMapModeOf: (input: { organizationId: string }) => LwqlKeyMapModeResult;
@@ -43,6 +45,14 @@ export class LwqlKeyMapSplitRouteError extends Error {
   constructor(readonly organizationId: string) {
     super(`Organisation ${organizationId} has projects routed to different servers`);
     this.name = "LwqlKeyMapSplitRouteError";
+  }
+}
+
+/** The server holds more tenants outside the organisation's live projects than a push reads. */
+export class LwqlForeignTenantLimitError extends Error {
+  constructor(readonly organizationId: string) {
+    super(`The key map on organisation ${organizationId}'s server passed its foreign-tenant limit`);
+    this.name = "LwqlForeignTenantLimitError";
   }
 }
 
@@ -213,7 +223,7 @@ export class LwqlKeyMapPushService {
       if (page.length < LWQL_FOREIGN_TENANT_PAGE_SIZE || last === undefined) return all;
       afterTenantId = last;
     }
-    throw new Error(`Organisation ${organizationId}'s server holds too many foreign tenants`);
+    throw new LwqlForeignTenantLimitError(organizationId);
   }
 
   /**
@@ -230,14 +240,16 @@ export class LwqlKeyMapPushService {
     server: string;
     foreignTenantIds: readonly string[];
   }): Promise<number> {
+    const others: ProjectOrganizationRef[] = [];
+    for (let start = 0; start < foreignTenantIds.length; start += LWQL_FOREIGN_TENANT_PAGE_SIZE) {
+      const projectIds = foreignTenantIds.slice(start, start + LWQL_FOREIGN_TENANT_PAGE_SIZE);
+      const owned = await this.deps.projects.findOrganizationIds({ projectIds });
+      // An archived project of this organisation stays on the server; an unknown id harms no one.
+      others.push(...owned.filter((project) => project.organizationId !== organizationId));
+    }
     const marked = new Set<string>();
     const seenOthers = new Set<string>();
-    let conflicts = 0;
-    for (const projectId of foreignTenantIds) {
-      const other = await this.deps.projects.findOrganizationId(projectId);
-      // An archived project of this organisation stays on the server; an unknown id harms no one.
-      if (other === undefined || other === organizationId) continue;
-      conflicts += 1;
+    for (const { id: projectId, organizationId: other } of others) {
       marked.add(organizationId);
       if (seenOthers.has(other)) continue;
       seenOthers.add(other);
@@ -250,6 +262,6 @@ export class LwqlKeyMapPushService {
       }
     }
     for (const id of marked) await this.deps.conflicts.mark({ organizationId: id });
-    return conflicts;
+    return others.length;
   }
 }

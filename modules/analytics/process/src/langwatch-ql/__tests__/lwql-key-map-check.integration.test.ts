@@ -12,8 +12,7 @@ import {
 } from "@langwatch/analytics-contract/langwatch-ql-limits";
 import type { TenantRoute } from "@langwatch/clickhouse-client";
 import { startTestClickHouseEndpoints } from "@langwatch/clickhouse-client/testing";
-import type { ProjectApi } from "@langwatch/project-contract";
-import { createApiFixture } from "@langwatch/test-harness/api-fixture";
+import { projectOverMemory } from "@langwatch/project-process/testing";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import {
@@ -276,8 +275,7 @@ async function closeAll(closers: readonly Closer[]): Promise<void> {
 }
 
 describe("given a pushed organisation's own ClickHouse with no path to PostgreSQL", () => {
-  const servers: Server[] = [];
-  const executors: LangWatchQLExecutorRepository[] = [];
+  const closers: Closer[] = [];
   let pushed: Server;
   let reader: LangWatchQLExecutorRepository;
   let singleThreadReader: LangWatchQLExecutorRepository;
@@ -293,7 +291,7 @@ describe("given a pushed organisation's own ClickHouse with no path to PostgreSQ
     });
     if (!endpoint) throw new Error("no ClickHouse endpoint was provisioned");
     pushed = serverOf(endpoint);
-    servers.push(pushed);
+    closers.push(() => pushed.admin.close());
     const user = (suffix: string) => `${pushed.database}_${suffix}`;
     wideUser = user("wide");
     await provision({
@@ -333,13 +331,14 @@ describe("given a pushed organisation's own ClickHouse with no path to PostgreSQ
     reader = executorFor({ server: pushed, user: user("r4") });
     singleThreadReader = executorFor({ server: pushed, user: user("r1") });
     wideReader = executorFor({ server: pushed, user: wideUser });
-    executors.push(reader, singleThreadReader, wideReader);
+    closers.push(
+      () => reader.close(),
+      () => singleThreadReader.close(),
+      () => wideReader.close(),
+    );
   }, 300_000);
 
-  afterAll(async () => {
-    await Promise.all(executors.map((executor) => executor.close()));
-    await Promise.all(servers.map((server) => server.admin.close()));
-  });
+  afterAll(() => closeAll(closers));
 
   describe("when covered runs with a total outer ORDER BY run with and without the check", () => {
     const page = langWatchQLPassSql({
@@ -563,8 +562,7 @@ describe("given a pushed organisation's own ClickHouse with no path to PostgreSQ
 });
 
 describe("given an organisation-bound hash on servers whose key map was not pushed for it", () => {
-  const servers: Server[] = [];
-  const executors: LangWatchQLExecutorRepository[] = [];
+  const closers: Closer[] = [];
   let sharedReader: LangWatchQLExecutorRepository;
   let otherReader: LangWatchQLExecutorRepository;
 
@@ -577,7 +575,10 @@ describe("given an organisation-bound hash on servers whose key map was not push
     });
     const [shared, other] = endpoints.map(serverOf);
     if (!shared || !other) throw new Error("no ClickHouse endpoints were provisioned");
-    servers.push(shared, other);
+    closers.push(
+      () => shared.admin.close(),
+      () => other.admin.close(),
+    );
     for (const server of [shared, other]) {
       await provision({
         server,
@@ -603,13 +604,13 @@ describe("given an organisation-bound hash on servers whose key map was not push
       target: "shared",
     });
     otherReader = executorFor({ server: other, user: `${other.database}_reader` });
-    executors.push(sharedReader, otherReader);
+    closers.push(
+      () => sharedReader.close(),
+      () => otherReader.close(),
+    );
   }, 300_000);
 
-  afterAll(async () => {
-    await Promise.all(executors.map((executor) => executor.close()));
-    await Promise.all(servers.map((server) => server.admin.close()));
-  });
+  afterAll(() => closeAll(closers));
 
   const SQL = "SELECT TraceId FROM traces";
 
@@ -657,6 +658,7 @@ describe.runIf(replicaUrls.length === 2)(
     const D = project("d");
     const database = `test_lwql_key_map_replicas_${process.pid}`;
     const keeperPath = `/lwql-test/${database}-${Date.now()}/${LWQL_PROJECT_KEYS_VIEW}`;
+    const closers: Closer[] = [];
     const servers: Server[] = [];
     const readers: LangWatchQLExecutorRepository[] = [];
     const user = `${database}_reader`;
@@ -664,11 +666,14 @@ describe.runIf(replicaUrls.length === 2)(
 
     beforeAll(async () => {
       for (const [index, url] of replicaUrls.entries()) {
-        const root = createClient({ url });
-        await root.command({ query: `CREATE DATABASE IF NOT EXISTS ${database}` });
-        await root.close();
         const server = serverOf({ url, database });
         servers.push(server);
+        // Newest first: the database is dropped before its admin closes.
+        closers.push(
+          () => server.admin.close(),
+          () => server.admin.command({ query: `DROP DATABASE IF EXISTS ${database} SYNC` }),
+        );
+        await server.admin.command({ query: `CREATE DATABASE IF NOT EXISTS ${database}` });
         await provision({
           server,
           readers: [{ user, limits: DEFAULT_LWQL_RESOURCE_LIMITS }],
@@ -678,7 +683,9 @@ describe.runIf(replicaUrls.length === 2)(
         });
         await seedTraces({ server, of: A, rows: 5 });
         await seedTraces({ server, of: D, rows: 2 });
-        readers.push(executorFor({ server, user }));
+        const reader = executorFor({ server, user });
+        readers.push(reader);
+        closers.push(() => reader.close());
       }
       const [r1, r2] = servers;
       await seedKeyRows({ server: r1!, rows: [{ KeyHash: boundHash(ORG, A), TenantId: A.id }] });
@@ -691,13 +698,7 @@ describe.runIf(replicaUrls.length === 2)(
       await seedKeyRows({ server: r1!, rows: [{ KeyHash: boundHash(ORG, D), TenantId: D.id }] });
     }, 300_000);
 
-    afterAll(async () => {
-      await Promise.all(readers.map((reader) => reader.close()));
-      for (const server of servers) {
-        await server.admin.command({ query: `DROP DATABASE IF EXISTS ${database} SYNC` });
-        await server.admin.close();
-      }
-    });
+    afterAll(() => closeAll(closers));
 
     /** @scenario "The key-map check reads the key map of the replica that answers" */
     it("refuses on the lagging replica and answers on the up-to-date one", async () => {
@@ -755,7 +756,7 @@ function routerTo({
   server: Server;
   organizationId: string;
   readerPassword: string;
-  mode?: () => LwqlKeyMapModeResult;
+  mode?: (input: { organizationId: string }) => LwqlKeyMapModeResult;
 }) {
   const url = new URL(server.origin);
   url.username = "route";
@@ -777,8 +778,11 @@ function routerTo({
   });
 }
 
-/** The real service behind the real gate and probe, over one private server. */
-function gatedServiceOver({
+/**
+ * The real service behind the real gate and probe, over one private server. The placement names
+ * the organisation; asked about any other, the mode refuses and the project module holds nothing.
+ */
+async function gatedServiceOver({
   server,
   organizationId,
   readerPassword,
@@ -789,24 +793,30 @@ function gatedServiceOver({
   readerPassword: string;
   mode: () => LwqlKeyMapModeResult;
 }) {
-  const router = routerTo({ server, organizationId, readerPassword, mode });
+  const modeOf = ({ organizationId: asked }: { organizationId: string }) => {
+    if (asked !== organizationId) throw new Error(`mode asked for ${asked}, not ${organizationId}`);
+    return mode();
+  };
+  const router = routerTo({ server, organizationId, readerPassword, mode: modeOf });
+  const { projects } = await projectOverMemory({ projects: [{ ...A, organizationId }] });
   const service = createLangWatchQLService({
     executor: router,
     database: server.database,
     placement: LangWatchQLPlacementGateService.create({
-      placement: MemoryLangWatchQLPlacementRepository.create({ routedTenants: [A.id] }),
+      placement: MemoryLangWatchQLPlacementRepository.create({
+        routedTenants: [A.id],
+        organizationId,
+      }),
       target: { configured: true, origin: MEMORY_SHARED_ORIGIN },
       accessModel: { configured: true, probeOwner: () => Promise.resolve("sql_store") },
       privateAccessModel: LangWatchQLPrivateAccessModelProbeService.create({
         router,
-        keyMapModeOf: mode,
-        projects: createApiFixture<Pick<ProjectApi, "findLwqlKeysByOrganization">>({
-          findLwqlKeysByOrganization: async () => [A],
-        }),
+        keyMapModeOf: modeOf,
+        projects,
       }),
       answers: MemoryLangWatchQLAccessModelAnswerRepository.create(),
       conflicts: MemoryLwqlKeyMapConflictRepository.create(),
-      keyMapModeOf: mode,
+      keyMapModeOf: modeOf,
     }),
   });
   const countA = () =>
@@ -882,7 +892,7 @@ describe("given a customer-run server holding a pushed key map, on a release tha
   const closers: Closer[] = [];
   let server: Server;
   let current: LwqlKeyMapModeResult = PUSHED_MODE;
-  let gated: ReturnType<typeof gatedServiceOver>;
+  let gated: Awaited<ReturnType<typeof gatedServiceOver>>;
 
   beforeAll(async () => {
     const [endpoint] = await startTestClickHouseEndpoints({
@@ -900,7 +910,7 @@ describe("given a customer-run server holding a pushed key map, on a release tha
     });
     await seedTraces({ server, of: A, rows: 5 });
     await seedKeyRows({ server, rows: [{ KeyHash: boundHash(ORG_SWITCH, A), TenantId: A.id }] });
-    gated = gatedServiceOver({
+    gated = await gatedServiceOver({
       server,
       organizationId: ORG_SWITCH,
       readerPassword: PASSWORD,
@@ -943,7 +953,7 @@ describe("given a pushed organisation whose mode is unset and whose reader passw
   const DERIVED_PASSWORD = "password-derived-from-the-key-pepper-0123456789";
   const closers: Closer[] = [];
   let server: Server;
-  let gated: ReturnType<typeof gatedServiceOver>;
+  let gated: Awaited<ReturnType<typeof gatedServiceOver>>;
 
   beforeAll(async () => {
     const [endpoint] = await startTestClickHouseEndpoints({
@@ -967,7 +977,7 @@ describe("given a pushed organisation whose mode is unset and whose reader passw
     });
     await seedTraces({ server, of: A, rows: 5 });
     await seedKeyRows({ server, rows: [{ KeyHash: boundHash(ORG_ROLLBACK, A), TenantId: A.id }] });
-    gated = gatedServiceOver({
+    gated = await gatedServiceOver({
       server,
       organizationId: ORG_ROLLBACK,
       readerPassword: DERIVED_PASSWORD,
@@ -1009,25 +1019,27 @@ describe.runIf(replicaUrls.length === 2)(
     const database = `test_lwql_route_r1_${process.pid}`;
     const closers: Closer[] = [];
     let r1: Server;
+    let r2: Server;
     let router: ReturnType<typeof routerTo>;
 
     beforeAll(async () => {
-      const root = createClient({ url: replicaUrls[0] });
-      // r2 never joins the database: nothing on it can answer, as with a stopped replica.
-      try {
-        await root.command({
+      const keeperPath = `/lwql-test/${database}-${Date.now()}`;
+      r1 = serverOf({ url: replicaUrls[0]!, database });
+      r2 = serverOf({ url: replicaUrls[1]!, database });
+      for (const [index, server] of [r1, r2].entries()) {
+        // Newest first: the database is dropped before its admin closes.
+        closers.push(
+          () => server.admin.close(),
+          () => server.admin.command({ query: `DROP DATABASE IF EXISTS ${database} SYNC` }),
+        );
+        await server.admin.command({
           query:
             `CREATE DATABASE IF NOT EXISTS ${database} ENGINE = Replicated(` +
-            `'/lwql-test/${database}-${Date.now()}', 's1', 'r1')`,
+            `'${keeperPath}', 's1', 'r${index + 1}')`,
         });
-      } finally {
-        await root.close();
       }
-      r1 = serverOf({ url: replicaUrls[0]!, database });
-      closers.push(
-        () => r1.admin.close(),
-        () => r1.admin.command({ query: `DROP DATABASE IF EXISTS ${database} SYNC` }),
-      );
+      // A detached database cannot be dropped, so r2's is attached again before its drop.
+      closers.push(() => r2.admin.command({ query: `ATTACH DATABASE IF NOT EXISTS ${database}` }));
       await provision({
         server: r1,
         readers: [privateReaderOn({ organizationId: ORG_REPLICAS, password: PASSWORD })],
@@ -1036,6 +1048,8 @@ describe.runIf(replicaUrls.length === 2)(
           "ENGINE = ReplicatedMergeTree ORDER BY KeyHash",
       });
       await seedTraces({ server: r1, of: A, rows: 5 });
+      // r2 stays registered in the group but answers nothing, as a stopped replica does.
+      await r2.admin.command({ query: `DETACH DATABASE ${database}` });
       router = routerTo({
         server: r1,
         organizationId: ORG_REPLICAS,
@@ -1052,13 +1066,11 @@ describe.runIf(replicaUrls.length === 2)(
       it("completes the reconcile on r1 and answers the run from r1", async () => {
         const routeUrl = new URL(replicaUrls[0]!);
         routeUrl.pathname = `/${database}`;
+        const { projects } = await projectOverMemory({
+          projects: [{ ...A, organizationId: ORG_REPLICAS }],
+        });
         const reconcile = LwqlKeyMapPushService.create({
-          projects: createApiFixture<
-            Pick<ProjectApi, "findLwqlKeysByOrganization" | "findOrganizationId">
-          >({
-            findLwqlKeysByOrganization: async () => [A],
-            findOrganizationId: async () => ORG_REPLICAS,
-          }),
+          projects,
           targets: LwqlRoutedPushTargetsService.create({
             route: () =>
               Promise.resolve<TenantRoute>({
