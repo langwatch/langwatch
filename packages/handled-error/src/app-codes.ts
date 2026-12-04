@@ -700,6 +700,7 @@ export const APP_ERROR_CODES = [
   "ops_search_query_required",
   "ops_subscription_already_active",
   "org_exclusive_permission_scope",
+  "organization_ambiguous",
   "organization_creation_restricted",
   "organization_name_mismatch",
   "organization_not_found",

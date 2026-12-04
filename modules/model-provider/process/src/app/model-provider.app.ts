@@ -73,6 +73,7 @@ import {
   modelProviderConfig,
   type ModelProviderServerConfig,
   type PlatformProviderEntry,
+  type ModelProviderOpsFacts,
   type ModelProviderUsageCount,
   type ModelProviderCustomKeys,
 } from "@langwatch/model-provider-contract";
@@ -80,7 +81,15 @@ import { OrganizationApi } from "@langwatch/organization-contract";
 import type { FeatureSetup } from "@langwatch/process";
 import { ProjectApi } from "@langwatch/project-contract";
 import { SecretApi } from "@langwatch/secret-contract";
-import { nlpInternalSecret, openAiApiKey, Secret } from "@langwatch/secrets";
+import {
+  apiKeyPepper,
+  credentialsSecret,
+  intoKeyPepper,
+  nlpInternalSecret,
+  openAiApiKey,
+  Secret,
+  sessionSecret,
+} from "@langwatch/secrets";
 
 import type { ModelProviderCodexGatewayPing } from "../channels/model-provider-codex-gateway-ping.channel.ts";
 import {
@@ -119,11 +128,13 @@ import {
 import { ModelProviderModelImportService } from "../features/served-models/services/model-provider-model-import.service.ts";
 import { ModelProviderServedModelsService } from "../features/served-models/services/model-provider-served-models.service.ts";
 import type { ModelProviderRepositories } from "../repositories/model-provider.repositories.ts";
+import { opsFingerprintKeyOf } from "../rules/model-provider-ops.rules.ts";
 import { AiCallFailureService } from "../services/ai-call-failure.service.ts";
 import { ManagedModelProviderGatewayService } from "../services/managed-model-provider-gateway.service.ts";
 import { ModelProviderAuthorizationService } from "../services/model-provider-authorization.service.ts";
 import { ModelProviderExecutionHandleService } from "../services/model-provider-execution-handle.service.ts";
 import { ModelProviderKeysService } from "../services/model-provider-keys.service.ts";
+import { ModelProviderOpsFactsService } from "../services/model-provider-ops-facts.service.ts";
 import { ModelProviderPlaygroundService } from "../services/model-provider-playground.service.ts";
 import { ModelProviderStructuredGenerationService } from "../services/model-provider-structured-generation.service.ts";
 import { ModelProviderTextGenerationService } from "../services/model-provider-text-generation.service.ts";
@@ -273,6 +284,10 @@ export class ModelProviderModule implements ModelProviderApi {
     doublewordCatalog: Secret.load("DOUBLEWORD_API_KEY", { optional: true }),
     /** The engine hop's shared credential: the same handle the process owner holds. */
     nlpInternal: nlpInternalSecret,
+    /** The key pepper and its fallbacks, which key the staff key fingerprint. */
+    opsFingerprintKey: apiKeyPepper,
+    opsFingerprintKeyFallback: credentialsSecret,
+    opsFingerprintKeyLastFallback: sessionSecret,
   } as const;
   static readonly secrets = {
     ...ModelProviderModule.platformCredentials,
@@ -281,11 +296,15 @@ export class ModelProviderModule implements ModelProviderApi {
 
   static async create(setup: ModelProviderSetup): Promise<ModelProviderModule> {
     const platformChain = await ModelProviderModule.resolvePlatformChain(setup.secrets);
+    const opsFingerprintKey = await intoKeyPepper(setup.secrets, (pepper) =>
+      pepper === void 0 ? void 0 : opsFingerprintKeyOf(pepper),
+    );
     return setup.secrets.into(ModelProviderModule.secrets.nlpInternal, (nlpInternalSecret) =>
       ModelProviderModule.withPlatformChain(setup, {
         platformChain,
         nlpInternalSecret,
         environment: { ...setup.config.providerFallbacks },
+        opsFingerprintKey,
       }),
     );
   }
@@ -311,10 +330,12 @@ export class ModelProviderModule implements ModelProviderApi {
       platformChain,
       nlpInternalSecret,
       environment,
+      opsFingerprintKey,
     }: {
       platformChain: PlatformProviderChainService;
       nlpInternalSecret: string | undefined;
       environment: Readonly<Record<string, string | undefined>>;
+      opsFingerprintKey: Buffer | undefined;
     },
   ): ModelProviderModule {
     const executionProxyBaseUrl = executionProxyBaseUrlOf(config);
@@ -346,6 +367,7 @@ export class ModelProviderModule implements ModelProviderApi {
       platformChain,
       environment,
       allowAmbientBedrockCredentials: config.allowAmbientBedrockCredentials,
+      opsFingerprintKey,
     });
   }
 
@@ -426,6 +448,7 @@ export class ModelProviderModule implements ModelProviderApi {
       platformChain: setup.platformChain ?? PlatformProviderChainService.create(),
       environment: {},
       allowAmbientBedrockCredentials: false,
+      opsFingerprintKey: void 0,
     });
   }
 
@@ -460,6 +483,8 @@ export class ModelProviderModule implements ModelProviderApi {
   readonly #evaluatorModelEnv: ModelProviderEvaluatorModelEnvService;
   readonly #structuredGeneration: ModelProviderStructuredGenerationService;
   readonly #textGeneration: ModelProviderTextGenerationService;
+  /** Staff investigation reads of the organization's provider rows (ADR-202). */
+  readonly #opsFacts: ModelProviderOpsFactsService;
 
   private readonly platformChain: PlatformProviderChainService;
 
@@ -472,6 +497,7 @@ export class ModelProviderModule implements ModelProviderApi {
     platformChain,
     environment,
     allowAmbientBedrockCredentials,
+    opsFingerprintKey,
   }: {
     repositories: ModelProviderRepositories;
     dependencies: ModelProviderSetup["dependencies"];
@@ -481,8 +507,13 @@ export class ModelProviderModule implements ModelProviderApi {
     platformChain: PlatformProviderChainService;
     environment: Readonly<Record<string, string | undefined>>;
     allowAmbientBedrockCredentials: boolean;
+    opsFingerprintKey: Buffer | undefined;
   }) {
     this.platformChain = platformChain;
+    this.#opsFacts = ModelProviderOpsFactsService.create({
+      repository: repositories.providers,
+      fingerprintKey: opsFingerprintKey,
+    });
     this.#dataPrivacy = dependencies.dataPrivacy;
     this.#modelProviders = ModelProviderGateway.create({
       repository: repositories.providers,
@@ -852,6 +883,10 @@ export class ModelProviderModule implements ModelProviderApi {
 
   countUsage(input: { organizationIds: readonly string[] }): Promise<ModelProviderUsageCount> {
     return this.#modelProviders.countUsage(input);
+  }
+
+  findOpsFactsForOrganization(input: { organizationId: string }): Promise<ModelProviderOpsFacts[]> {
+    return this.#opsFacts.findForOrganization(input);
   }
 
   getCustomKeys(input: { modelProviderId: string }): Promise<ModelProviderCustomKeys> {
