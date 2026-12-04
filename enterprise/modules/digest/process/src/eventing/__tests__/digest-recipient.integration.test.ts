@@ -12,6 +12,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   ADMIN,
   emailOf,
+  feedPropsOf,
   installDigest,
   type InstalledDigest,
   MEMBER,
@@ -29,11 +30,6 @@ let digest: InstalledDigest;
 
 beforeEach(async () => {
   digest = installDigest();
-  await digest.repositories.audience.setEnrolled({
-    organizationId: ORGANIZATION,
-    enrolled: true,
-    by: "operator-1",
-  });
   await digest.repositories.audience.setArmed({ armed: true });
 });
 
@@ -43,12 +39,7 @@ afterEach(async () => {
 
 /** One member's send of the sent week. */
 const sendFor = ({ userId }: { userId: string }) =>
-  digest.carryOut({
-    userId,
-    organizationId: ORGANIZATION,
-    isoWeek: SENT_WEEK,
-    homeOrganizationId: null,
-  });
+  digest.carryOut({ userId, organizationId: ORGANIZATION, isoWeek: SENT_WEEK });
 
 /** The organization at 90% of its plan, so an admin's pick is plan-pressure. */
 function nearTheLimit() {
@@ -106,7 +97,10 @@ describe("a member's send", () => {
 
       await sendFor({ userId: ADMIN });
 
-      expect(digest.mail.map((mail) => mail.templateId)).not.toContain("digest-plan-pressure");
+      const kinds = digest.mail.flatMap(
+        (mail) => feedPropsOf(mail)?.rows.map((row) => row.kind) ?? [],
+      );
+      expect(kinds).not.toContain("plan");
     });
   });
 
@@ -125,10 +119,13 @@ describe("a member's send", () => {
       await sendFor({ userId: OTHER_MEMBER });
 
       expect(digest.mail.map((mail) => mail.to)).toEqual([emailOf(OTHER_MEMBER)]);
-      expect(digest.mail[0]).toMatchObject({
-        templateId: "digest-scenarios-trend",
-        props: { projectName: "Support bot" },
-      });
+      expect(feedPropsOf(digest.mail[0])?.rows).toEqual([
+        expect.objectContaining({
+          kind: "scenarios",
+          direction: "worse",
+          projectName: "Support bot",
+        }),
+      ]);
     });
   });
 });

@@ -13,6 +13,10 @@ import {
   SEAT_CHECKOUTS_ABANDONED_EVENT_TYPE,
   seatCheckoutPaidEventDataSchema,
   seatCheckoutsAbandonedEventDataSchema,
+  SEAT_INVOICE_PAID_EVENT_TYPE,
+  type SeatCheckoutPaidEventData,
+  seatInvoicePaidEventDataSchema,
+  type SeatInvoicePaidEventData,
 } from "@langwatch/enterprise-billing-contract";
 import {
   CONNECT_SERVICE_SWITCHED_EVENT_TYPE,
@@ -95,6 +99,9 @@ export type BillingFactsApplier = Pick<
   | "updatePricingModel"
   | "approvePaymentPendingInvites"
   | "cancelPaymentPendingInvites"
+  | "applySeatPaymentPaid"
+  | "approvePaidSeatRequest"
+  | "failSeatPaymentsAbandoned"
 >;
 
 /** Where licensing's facts land: organization creates and writes the rows (C3c, R42). */
@@ -120,6 +127,25 @@ async function onLiveOrganization(apply: () => Promise<void>): Promise<void> {
   } catch (error) {
     if (!(error instanceof OrganizationNotFoundError)) throw error;
   }
+}
+
+/** A paid seat invoice as organization reads it: the invoice, its seats and the purpose it kept. */
+function paidInvoice({ organizationId, invoiceId, seats, purpose }: SeatInvoicePaidEventData) {
+  return {
+    organizationId,
+    payment: { kind: "invoice", invoiceId } as const,
+    ...(seats === undefined ? {} : { seats }),
+    ...(purpose ? { purpose } : {}),
+  };
+}
+
+/** A paid seat checkout as organization reads it: the checkout and the purpose it kept. */
+function paidCheckout({ organizationId, subscriptionId, purpose }: SeatCheckoutPaidEventData) {
+  return {
+    organizationId,
+    payment: { kind: "checkout", subscriptionId } as const,
+    ...(purpose ? { purpose } : {}),
+  };
 }
 
 function lifecycleCommands() {
@@ -270,11 +296,37 @@ export function buildOrganizationLifecyclePipeline({
       handle: ({ organizationId, subscriptionId }) =>
         billingFacts.approvePaymentPendingInvites({ organizationId, subscriptionId }),
     })
+    .withPeerSubscriber("organizationBillingSeatCheckoutPaidRoleChange", {
+      eventType: SEAT_CHECKOUT_PAID_EVENT_TYPE,
+      data: seatCheckoutPaidEventDataSchema,
+      handle: (fact) => billingFacts.applySeatPaymentPaid(paidCheckout(fact)),
+    })
+    .withPeerSubscriber("organizationBillingSeatInvoicePaid", {
+      eventType: SEAT_INVOICE_PAID_EVENT_TYPE,
+      data: seatInvoicePaidEventDataSchema,
+      handle: (fact) => billingFacts.applySeatPaymentPaid(paidInvoice(fact)),
+    })
+    .withPeerSubscriber("organizationBillingSeatInvoicePaidApproval", {
+      eventType: SEAT_INVOICE_PAID_EVENT_TYPE,
+      data: seatInvoicePaidEventDataSchema,
+      handle: (fact) => billingFacts.approvePaidSeatRequest(paidInvoice(fact)),
+    })
+    .withPeerSubscriber("organizationBillingSeatCheckoutPaidApproval", {
+      eventType: SEAT_CHECKOUT_PAID_EVENT_TYPE,
+      data: seatCheckoutPaidEventDataSchema,
+      handle: (fact) => billingFacts.approvePaidSeatRequest(paidCheckout(fact)),
+    })
     .withPeerSubscriber("organizationBillingSeatCheckoutsAbandoned", {
       eventType: SEAT_CHECKOUTS_ABANDONED_EVENT_TYPE,
       data: seatCheckoutsAbandonedEventDataSchema,
       handle: ({ organizationId, subscriptionIds }) =>
         billingFacts.cancelPaymentPendingInvites({ organizationId, subscriptionIds }),
+    })
+    .withPeerSubscriber("organizationBillingSeatCheckoutsAbandonedRoleChange", {
+      eventType: SEAT_CHECKOUTS_ABANDONED_EVENT_TYPE,
+      data: seatCheckoutsAbandonedEventDataSchema,
+      handle: ({ organizationId, subscriptionIds }) =>
+        billingFacts.failSeatPaymentsAbandoned({ organizationId, subscriptionIds }),
     })
     .withPeerSubscriber("organizationAuthzMemberOffboarded", {
       eventType: AUTHZ_MEMBER_OFFBOARDED_EVENT_TYPE,

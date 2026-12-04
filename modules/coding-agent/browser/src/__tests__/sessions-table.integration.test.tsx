@@ -504,6 +504,70 @@ describe("the personal Sessions table", () => {
     });
   });
 
+  describe("given a session listed with its lifetime totals", () => {
+    /** @scenario "Picking a period asks for that period's totals and says so" */
+    it("asks for the picked period's totals and says the Total covers that period", async () => {
+      const inputs: unknown[] = [];
+      queryImpls["codingAgents.sessionsList"] = (input) => {
+        inputs.push(input);
+        return {
+          data: [
+            sessionRow({
+              lastEventOccurredAtMs: Date.now() - 60 * 60 * 1000,
+              startedAtMs: Date.now() - 90 * DAY_MS,
+            }),
+          ],
+          isLoading: false,
+          isError: false,
+          isFetched: true,
+        };
+      };
+      const user = userEvent.setup();
+      renderTable();
+
+      expect(inputs.at(-1)).toEqual({ projectId: expect.any(String), usageWindow: undefined });
+
+      await user.click(screen.getByRole("button", { name: /all time/i }));
+      await user.click(await screen.findByText("Last 7 days"));
+
+      const asked = inputs.at(-1) as { usageWindow?: { fromMs: number; toMs: number } };
+      expect(asked.usageWindow?.toMs).toBeGreaterThan(asked.usageWindow?.fromMs ?? Infinity);
+      expect(asked.usageWindow!.toMs - asked.usageWindow!.fromMs).toBeGreaterThan(6 * DAY_MS);
+      expect(asked.usageWindow!.toMs - asked.usageWindow!.fromMs).toBeLessThan(8 * DAY_MS);
+
+      await user.hover(screen.getByText("Peak 156.8K"));
+      expect(
+        await screen.findByText(/model calls consumed in the selected period/i),
+      ).toBeInTheDocument();
+    });
+
+    /** @scenario "The previous period's totals are not shown while the picked one loads" */
+    it("hides the previous totals behind a placeholder until the picked period answers", async () => {
+      queryImpls["codingAgents.sessionsList"] = (input) => ({
+        data: [
+          sessionRow({
+            title: "Open since spring",
+            lastEventOccurredAtMs: Date.now() - 60 * 60 * 1000,
+            startedAtMs: Date.now() - 90 * DAY_MS,
+          }),
+        ],
+        isLoading: false,
+        isError: false,
+        isPlaceholderData: (input as { usageWindow?: unknown }).usageWindow !== undefined,
+      });
+      const user = userEvent.setup();
+      renderTable();
+      expect(screen.getByText("Peak 156.8K")).toBeInTheDocument();
+
+      await user.click(screen.getByRole("button", { name: /all time/i }));
+      await user.click(await screen.findByText("Last 7 days"));
+
+      expect(screen.getByText("Open since spring")).toBeInTheDocument();
+      expect(screen.getAllByTestId("session-usage-pending")).toHaveLength(2);
+      expect(screen.queryByText("Peak 156.8K")).not.toBeInTheDocument();
+    });
+  });
+
   describe("given a listed page of sessions", () => {
     beforeEach(() => {
       // The three orders are deliberately all different, so returning to the
