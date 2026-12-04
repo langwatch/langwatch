@@ -42,6 +42,14 @@ assignProjectDepartment(input: { organizationId: string; projectId: string; depa
 findOrganizationId(projectId: string): Promise<string | undefined>;
 ```
 
+#### `findOrganizationIds`
+
+Each of `projectIds` that exists, archived included, with its organisation.
+
+```typescript
+findOrganizationIds(input: { projectIds: readonly string[] }): Promise<ProjectOrganizationRef[]>;
+```
+
 #### `isPresenceEnabled`
 
 ```typescript
