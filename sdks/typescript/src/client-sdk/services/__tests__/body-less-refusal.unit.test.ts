@@ -50,6 +50,7 @@ import {
   OrganizationsAdminApiError,
   OrganizationsAdminApiService,
 } from "../organizations-admin/organizations-admin-api.service";
+import { ProjectsApiError, ProjectsApiService } from "../projects/projects-api.service";
 import { QueryApiError, QueryApiService } from "../query/query-api.service";
 import {
   RoleBindingsApiError,
@@ -204,6 +205,11 @@ const cases: ServiceCase[] = [
       const { endpoint } = rawFetchRefusing(body);
       return new OrganizationsAdminApiService({ endpoint, instanceKey: "instance-key" }).list();
     },
+  },
+  {
+    service: "projects",
+    errorClass: ProjectsApiError,
+    call: (body) => new ProjectsApiService(rawFetchRefusing(body)).list(),
   },
   {
     service: "query",

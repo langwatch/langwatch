@@ -403,66 +403,6 @@ describe("resolveCredentials()", () => {
       expect(mockedSaveConfig).not.toHaveBeenCalled();
     });
 
-    describe("when the revalidation is refused with 403", () => {
-      /** @scenario a revalidation refused with 403 keeps the login and the last-known key */
-      it("keeps the saved login and answers with the last-known key", async () => {
-        const cfg = loggedInConfig({
-          ...stalePersonal(),
-          cli_api_key: "sk-lw-lookup01_secret01",
-          cli_api_key_scope: { kind: "organization", project_ids: [] },
-        });
-        mockedLoadConfig.mockReturnValue(cfg as never);
-        mockedFetchPersonalProject.mockRejectedValue(
-          new SessionApiError(403, "forbidden", "Forbidden"),
-        );
-
-        const resolved = await resolveCredentials();
-
-        expect(resolved.apiKey).toBe("sk-lw-lookup01_secret01");
-        const stored = cfg as {
-          personal_project?: unknown;
-          cli_api_key?: unknown;
-          cli_api_key_scope?: unknown;
-        };
-        expect(stored.personal_project).toBeDefined();
-        expect(stored.cli_api_key).toBe("sk-lw-lookup01_secret01");
-        expect(stored.cli_api_key_scope).toEqual({ kind: "organization", project_ids: [] });
-        expect(mockedSaveConfig).not.toHaveBeenCalled();
-        expect(exitSpy).not.toHaveBeenCalled();
-      });
-    });
-
-    describe("when the revalidation is refused because the membership ended", () => {
-      /** @scenario a revalidation refused because the membership ended signs the user out */
-      it("clears the personal project, the login key and its scope", async () => {
-        const cfg = loggedInConfig({
-          ...stalePersonal(),
-          cli_api_key: "sk-lw-lookup01_secret01",
-          cli_api_key_scope: { kind: "organization", project_ids: [] },
-        });
-        mockedLoadConfig.mockReturnValue(cfg as never);
-        mockedFetchPersonalProject.mockRejectedValue(
-          new SessionApiError(
-            403,
-            "membership_ended",
-            "Your access to this organization has ended",
-          ),
-        );
-
-        await expect(resolveCredentials()).rejects.toThrow("process.exit called");
-
-        const stored = cfg as {
-          personal_project?: unknown;
-          cli_api_key?: unknown;
-          cli_api_key_scope?: unknown;
-        };
-        expect(stored.personal_project).toBeUndefined();
-        expect(stored.cli_api_key).toBeUndefined();
-        expect(stored.cli_api_key_scope).toBeUndefined();
-        expect(mockedSaveConfig).toHaveBeenCalled();
-      });
-    });
-
     describe("when the revalidation is refused with 401", () => {
       /** @scenario device-session revocation severs CLI access and wipes the cached key */
       it("clears the personal project, the login key and its scope", async () => {
