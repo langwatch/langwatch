@@ -129,6 +129,7 @@ import {
   type PendingInvitationForCaller,
   type PendingInvitationsByEmail,
   type PendingInvitationsForCaller,
+  type SignUpReview,
   type SignUpScreeningRequest,
   type SignUpScreeningResult,
   type SignUpVerdict,
@@ -181,7 +182,11 @@ import type {
   RecordSeatSnapshotCommandData,
 } from "../eventing/seat-peak.events.ts";
 import { buildSeatPeakPipeline, type SeatPeakDefinition } from "../eventing/seat-peak.pipeline.ts";
-import type { RecordSignUpScreenedCommandData } from "../eventing/sign-up-screening.events.ts";
+import type {
+  AcceptSignUpScreeningCommandData,
+  RecordSignUpScreenedCommandData,
+  RecordSignUpScreeningSwitchedOffCommandData,
+} from "../eventing/sign-up-screening.events.ts";
 import {
   buildSignUpScreeningPipeline,
   type SignUpScreeningDefinition,
@@ -254,6 +259,8 @@ import { SeatPeakCorrectionService } from "../services/seat-peak-correction.serv
 import { SeatPeakService } from "../services/seat-peak.service.ts";
 import { SeatRequestService } from "../services/seat-request.service.ts";
 import { SignUpPolicyService } from "../services/sign-up-policy.service.ts";
+import { SignUpReviewService } from "../services/sign-up-review.service.ts";
+import { SignUpScreeningAnnouncementService } from "../services/sign-up-screening-announcement.service.ts";
 import {
   SignUpScreeningService,
   UNSURE_UNTIL_MODEL_PROVIDER_OFFERS_A_PLATFORM_CALL,
@@ -557,6 +564,20 @@ export class OrganizationModule implements OrganizationApi, TeamManagementApi {
       newId: () => generate("signupscreening").toString(),
     });
 
+    // ADR-219 slice 2: the #new-signups card and digest, and staff review.
+    application.#signUpAnnouncements = SignUpScreeningAnnouncementService.create({
+      mode: screeningModeOf({
+        setting: setup.config.signUp.screening,
+        isSaas: setup.config.isSaas,
+      }),
+      attempts: setup.repositories.signUpAttempts,
+      announcements: signupAnnouncements,
+    });
+    application.#signUpReviews = SignUpReviewService.create({
+      attempts: setup.repositories.signUpAttempts,
+      now: nowInstant,
+    });
+
     application.#bannedEmailDomains = BannedEmailDomainService.create({
       repository: setup.repositories.bannedEmailDomains,
       users: setup.dependencies.users,
@@ -788,6 +809,10 @@ export class OrganizationModule implements OrganizationApi, TeamManagementApi {
   #signUpPolicy: SignUpPolicyService | null = null;
   /** One screening per sign-up (ADR-219); absent only in a test's app, which screens nobody. */
   #signUpScreening: SignUpScreeningService | null = null;
+  /** The #new-signups card per screening and the flood digest; absent only in a test's app. */
+  #signUpAnnouncements: SignUpScreeningAnnouncementService | null = null;
+  /** Staff accept and switch-off of screened sign-ups; absent only in a test's app. */
+  #signUpReviews: SignUpReviewService | null = null;
   #bannedEmailDomains!: BannedEmailDomainService;
   /** organization_audit's sender, once registration answers with it. */
   #auditSender: OrganizationAuditSender | undefined;
@@ -843,6 +868,20 @@ export class OrganizationModule implements OrganizationApi, TeamManagementApi {
     input: Readonly<{ screeningId: string; userId: string }>,
   ): Promise<void> {
     await this.#signUpScreening?.link(input);
+  }
+
+  /** Each named account's latest screening, for the Ops users list. */
+  async findSignUpReviews(
+    input: Readonly<{ userIds: readonly string[] }>,
+  ): Promise<SignUpReview[]> {
+    return (await this.#signUpReviews?.reviews(input)) ?? [];
+  }
+
+  /** Staff accepted the account's sign-up: every open review on it is cleared. */
+  async acceptSignUpReview(
+    input: Readonly<{ userId: string; operatorId: string }>,
+  ): Promise<{ accepted: number }> {
+    return (await this.#signUpReviews?.accept(input)) ?? { accepted: 0 };
   }
 
   /** Every invitation waiting on the caller's proven addresses, in any organization. */
@@ -2222,6 +2261,19 @@ export class OrganizationModule implements OrganizationApi, TeamManagementApi {
           await this.#signUpScreening?.eraseForUser(input);
         },
       },
+      announcements: {
+        announce: async (input) => {
+          await this.#signUpAnnouncements?.announce(input);
+        },
+        digest: async () => {
+          await this.#signUpAnnouncements?.digest();
+        },
+      },
+      reviews: {
+        switchedOff: async (input) => {
+          await this.#signUpReviews?.switchedOff(input);
+        },
+      },
       retention: processStore,
     });
   }
@@ -2229,9 +2281,12 @@ export class OrganizationModule implements OrganizationApi, TeamManagementApi {
   connectSignUpScreening(
     commands: Readonly<{
       recordSignUpScreened: EventingCommandSender<RecordSignUpScreenedCommandData>;
+      acceptSignUpScreening: EventingCommandSender<AcceptSignUpScreeningCommandData>;
+      recordSignUpScreeningSwitchedOff: EventingCommandSender<RecordSignUpScreeningSwitchedOffCommandData>;
     }>,
   ): void {
     this.#signUpScreening?.connect(commands.recordSignUpScreened);
+    this.#signUpReviews?.connect(commands);
   }
 
   connectSeatLimit(

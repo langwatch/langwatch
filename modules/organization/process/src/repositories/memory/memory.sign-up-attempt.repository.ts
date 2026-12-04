@@ -1,8 +1,19 @@
-import { SignUpAttemptRepository, type SignUpAttemptRow } from "../sign-up-attempt.repository.ts";
+import type { SignUpScreeningDecision } from "@langwatch/organization-contract";
+import type { Instant } from "@langwatch/time";
+
+import {
+  type SignUpAttemptAnnouncement,
+  SignUpAttemptRepository,
+  type SignUpAttemptReview,
+  type SignUpAttemptRow,
+  type SignUpAttemptState,
+} from "../sign-up-attempt.repository.ts";
 
 /** In-memory `SignUpAttemptRepository`, for tests and a memory-backed boot. */
 export class MemorySignUpAttemptRepository extends SignUpAttemptRepository {
   readonly rows: SignUpAttemptRow[] = [];
+  readonly announcements = new Map<string, SignUpAttemptAnnouncement>();
+  readonly reviews = new Map<string, SignUpAttemptReview>();
 
   private constructor() {
     super();
@@ -65,5 +76,90 @@ export class MemorySignUpAttemptRepository extends SignUpAttemptRepository {
       recent.toSorted((a, b) => b.createdAt.epochMilliseconds - a.createdAt.epochMilliseconds)[0] ??
       null
     );
+  }
+
+  async findState({ screeningId }: { screeningId: string }): Promise<SignUpAttemptState | null> {
+    const row = this.rows.find((stored) => stored.screeningId === screeningId);
+    return row ? this.#stateOf(row) : null;
+  }
+
+  async recordAnnouncement({
+    screeningIds,
+    announcement,
+  }: {
+    screeningIds: readonly string[];
+    announcement: SignUpAttemptAnnouncement;
+  }): Promise<void> {
+    for (const screeningId of screeningIds) {
+      if (this.rows.some((row) => row.screeningId === screeningId)) {
+        this.announcements.set(screeningId, announcement);
+      }
+    }
+  }
+
+  async countDecidedBetween({
+    decision,
+    from,
+    to,
+  }: {
+    decision: SignUpScreeningDecision;
+    from: Instant;
+    to: Instant;
+  }): Promise<number> {
+    return this.rows.filter(
+      (row) =>
+        row.decision === decision &&
+        row.createdAt.epochMilliseconds >= from.epochMilliseconds &&
+        row.createdAt.epochMilliseconds <= to.epochMilliseconds,
+    ).length;
+  }
+
+  async findHeld({ limit }: { limit: number }): Promise<SignUpAttemptRow[]> {
+    return this.rows
+      .filter((row) => this.announcements.get(row.screeningId) === "held")
+      .toSorted((a, b) => a.createdAt.epochMilliseconds - b.createdAt.epochMilliseconds)
+      .slice(0, limit);
+  }
+
+  async findLatestForUsers({
+    userIds,
+  }: {
+    userIds: readonly string[];
+  }): Promise<SignUpAttemptState[]> {
+    return userIds.flatMap((userId) => {
+      const latest = this.rows
+        .filter((row) => row.userId === userId)
+        .toSorted((a, b) => b.createdAt.epochMilliseconds - a.createdAt.epochMilliseconds)[0];
+      return latest ? [this.#stateOf(latest)] : [];
+    });
+  }
+
+  async findOpenReviewsForUser({ userId }: { userId: string }): Promise<SignUpAttemptRow[]> {
+    return this.rows.filter(
+      (row) =>
+        row.userId === userId && row.decision !== "allow" && !this.reviews.has(row.screeningId),
+    );
+  }
+
+  async settleReview({
+    screeningId,
+    review,
+  }: {
+    screeningId: string;
+    review: SignUpAttemptReview;
+  }): Promise<void> {
+    const index = this.rows.findIndex((row) => row.screeningId === screeningId);
+    const row = this.rows[index];
+    if (!row) return;
+    this.rows[index] = { ...row, underReview: false };
+    this.reviews.set(screeningId, review);
+  }
+
+  #stateOf(row: SignUpAttemptRow): SignUpAttemptState {
+    return {
+      row,
+      announcement: this.announcements.get(row.screeningId) ?? null,
+      review: this.reviews.get(row.screeningId) ?? null,
+    };
   }
 }

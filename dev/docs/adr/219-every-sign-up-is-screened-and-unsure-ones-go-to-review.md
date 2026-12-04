@@ -221,3 +221,15 @@ Projections (Postgres): `SignUpRefusal` (Ops list) and `SignUpLetIn` (exact-emai
   #10242's hold checks email confirmation, not review state, so the review hold is its own door check through
   an organization contract operation. Also removed a wrong citation (the record has no one-pipeline-per-module
   rule). Open follow-up, not attacked: chaining one invite per free organisation across many free organisations.
+- v4 (2026-12-04, slice 2, builder's defaults): the repo has no Slack interaction endpoint and the
+  sign-ups post goes through an incoming webhook, so the card's **Accept** and **Switch off** are links:
+  Accept to the Ops users page (`/ops/users?q=<userId>&review=accept`, confirmed in a dialog), Switch off
+  to ADR-209's suspensions page (`/ops/suspensions?suspend=<userId>`), passkey unchanged. Every screening
+  is posted (green allow, amber unsure, red refuse) as one coloured attachment through the existing
+  announcement service, by a worker subscriber on `SignUpScreened` that waits 15 seconds so the door's
+  account link exists. Two facts join the aggregate, ids only: `SignUpScreeningAccepted { screeningId,
+  userId, operatorId }` and `SignUpScreeningSwitchedOff { screeningId, userId }`, the second from a peer
+  subscriber on user's deactivated fact (a suspension deactivates). Two `OrganizationApi` operations serve
+  the Ops users list: `findSignUpReviews` (verdict tag, under review) and `acceptSignUpReview`, behind
+  `ops:manage`. `SignUpAttempt` gains `announcement` (`card`, `held`, `digest`) and `review` (`accepted`,
+  `switched_off`); a refusal past 10 in its own 15 minutes is held for the 15-minute digest.

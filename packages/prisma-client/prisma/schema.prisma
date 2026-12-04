@@ -8644,11 +8644,16 @@ model SignUpAttempt {
   underReview Boolean  @default(false)
   /// The account the door wrote after this screening; null until it is written.
   userId      String?
+  /// How #new-signups heard of it: `card`, `held` for the flood digest, or `digest`; null until then.
+  announcement String?
+  /// How staff settled it: `accepted` or `switched_off`; null while open.
+  review      String?
   createdAt   DateTime @default(now())
 
   @@index([email, createdAt])
   @@index([userId])
   @@index([createdAt])
+  @@index([announcement, createdAt])
 }
 
 /// Strict batches routed to the PII redaction model, per UTC day, organization and outcome, owned

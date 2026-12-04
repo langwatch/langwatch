@@ -23,6 +23,8 @@ export class MemoryOrganizationChannels {
 /** Records what would have been posted to the sign-ups channel, without a network call. */
 export class MemorySignupAnnouncementChannel extends SignupAnnouncementChannel {
   readonly posted: SlackNoticeMessage[] = [];
+  /** Set, every post fails with it, as Slack does in an outage; null posts again. */
+  outage: Error | null = null;
 
   private constructor() {
     super();
@@ -33,6 +35,7 @@ export class MemorySignupAnnouncementChannel extends SignupAnnouncementChannel {
   }
 
   async post(message: SlackNoticeMessage): Promise<void> {
+    if (this.outage) throw this.outage;
     this.posted.push(message);
   }
 }

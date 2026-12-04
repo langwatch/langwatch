@@ -11,6 +11,8 @@ CREATE TABLE IF NOT EXISTS "SignUpAttempt" (
     "signalIds" TEXT[],
     "underReview" BOOLEAN NOT NULL DEFAULT false,
     "userId" TEXT,
+    "announcement" TEXT,
+    "review" TEXT,
     "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
     CONSTRAINT "SignUpAttempt_pkey" PRIMARY KEY ("screeningId")
 );
@@ -18,3 +20,4 @@ CREATE TABLE IF NOT EXISTS "SignUpAttempt" (
 CREATE INDEX IF NOT EXISTS "SignUpAttempt_email_createdAt_idx" ON "SignUpAttempt"("email", "createdAt");
 CREATE INDEX IF NOT EXISTS "SignUpAttempt_userId_idx" ON "SignUpAttempt"("userId");
 CREATE INDEX IF NOT EXISTS "SignUpAttempt_createdAt_idx" ON "SignUpAttempt"("createdAt");
+CREATE INDEX IF NOT EXISTS "SignUpAttempt_announcement_createdAt_idx" ON "SignUpAttempt"("announcement", "createdAt");

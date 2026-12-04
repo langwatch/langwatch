@@ -1,14 +1,17 @@
 export {
+  NOTICE_COLOURS,
   NOTICE_TONES,
   bold,
   code,
   count,
   defineNotice,
   moment,
+  toWebhookBody,
   noticeOriginSchema,
   type Mrkdwn,
   type CardLayout,
   type NoticeAction,
+  type NoticeColour,
   type NoticeField,
   type NoticeFixture,
   type NoticeLayout,
@@ -18,11 +21,14 @@ export {
   type RegisteredNotice,
   type SlackNotice,
   type SlackNoticeMessage,
+  type SlackWebhookBody,
 } from "./notice.ts";
 export type {
   NewOrganizationNoticeProps,
   NewUserNoticeProps,
   ScimSyncSummaryNoticeProps,
+  SignUpRefusalDigestNoticeProps,
+  SignUpScreenedNoticeProps,
 } from "./templates/index.ts";
 export {
   accountPaymentFailedNotice,
@@ -35,6 +41,8 @@ export {
   resourceLimitReachedNotice,
   scimSyncSummaryNotice,
   selfHostedSignalNotice,
+  signUpRefusalDigestNotice,
+  signUpScreenedNotice,
   slackNotices,
   subscriptionActivatedNotice,
   subscriptionCancelledNotice,

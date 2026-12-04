@@ -139,7 +139,11 @@ import type {
   PendingSeatRoleChange,
   SeatRoleChangeOutcome,
 } from "./seat-role-change.ts";
-import type { SignUpScreeningRequest, SignUpScreeningResult } from "./sign-up-screening.ts";
+import type {
+  SignUpReview,
+  SignUpScreeningRequest,
+  SignUpScreeningResult,
+} from "./sign-up-screening.ts";
 
 export interface OrganizationCaller {
   readonly id: string;
@@ -323,6 +327,15 @@ export interface OrganizationApi {
    * as the write. Never throws: a link that fails is reported and the sign-up goes on.
    */
   linkSignUpScreening(input: Readonly<{ screeningId: string; userId: string }>): Promise<void>;
+  /** Each named account's latest screening, for the Ops users list; unscreened ones are absent. */
+  findSignUpReviews(input: Readonly<{ userIds: readonly string[] }>): Promise<SignUpReview[]>;
+  /**
+   * Staff accepted the account's sign-up: every open review on it is cleared and recorded as an
+   * accepted fact (ADR-219 decision 3). Answers how many reviews it cleared.
+   */
+  acceptSignUpReview(
+    input: Readonly<{ userId: string; operatorId: string }>,
+  ): Promise<{ accepted: number }>;
   /**
    * The invitation waiting for a caller who belongs to no organization yet, on an
    * installation where accounts are created by invitation. Only addresses the account

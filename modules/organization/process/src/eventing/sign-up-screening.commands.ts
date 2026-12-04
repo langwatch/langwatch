@@ -1,14 +1,27 @@
 import type { Command, CommandHandler } from "@langwatch/eventing";
 import { createTenantId, defineCommandSchema, EventUtils } from "@langwatch/eventing";
-import { SIGN_UP_SCREENED_EVENT_TYPE } from "@langwatch/organization-contract";
+import {
+  SIGN_UP_SCREENED_EVENT_TYPE,
+  SIGN_UP_SCREENING_ACCEPTED_EVENT_TYPE,
+  SIGN_UP_SCREENING_SWITCHED_OFF_EVENT_TYPE,
+} from "@langwatch/organization-contract";
 
 import {
+  ACCEPT_SIGN_UP_SCREENING_COMMAND_TYPE,
+  type AcceptSignUpScreeningCommandData,
+  acceptSignUpScreeningCommandDataSchema,
   RECORD_SIGN_UP_SCREENED_COMMAND_TYPE,
+  RECORD_SIGN_UP_SCREENING_SWITCHED_OFF_COMMAND_TYPE,
   type RecordSignUpScreenedCommandData,
   recordSignUpScreenedCommandDataSchema,
+  type RecordSignUpScreeningSwitchedOffCommandData,
+  recordSignUpScreeningSwitchedOffCommandDataSchema,
+  SIGN_UP_REVIEW_EVENT_VERSION,
   SIGN_UP_SCREENED_EVENT_VERSION,
   SIGN_UP_SCREENING_AGGREGATE_TYPE,
   type SignUpScreenedEvent,
+  type SignUpScreeningAcceptedEvent,
+  type SignUpScreeningSwitchedOffEvent,
 } from "./sign-up-screening.events.ts";
 
 /**
@@ -53,5 +66,85 @@ export class RecordSignUpScreenedCommand implements CommandHandler<
       "payload.sign_up_screening.id": payload.screeningId,
       "payload.sign_up_screening.decision": payload.decision,
     };
+  }
+}
+
+/** Staff accepted the screening; one fact per screening, however often Accept is pressed. */
+export class AcceptSignUpScreeningCommand implements CommandHandler<
+  Command<AcceptSignUpScreeningCommandData>,
+  SignUpScreeningAcceptedEvent
+> {
+  static readonly schema = defineCommandSchema(
+    ACCEPT_SIGN_UP_SCREENING_COMMAND_TYPE,
+    acceptSignUpScreeningCommandDataSchema,
+    "Accept a screened sign-up",
+  );
+
+  handle(command: Command<AcceptSignUpScreeningCommandData>): SignUpScreeningAcceptedEvent[] {
+    const { tenantId, ...data } = command.data;
+    return [
+      EventUtils.createEvent<SignUpScreeningAcceptedEvent>({
+        aggregateType: SIGN_UP_SCREENING_AGGREGATE_TYPE,
+        aggregateId: data.screeningId,
+        tenantId: createTenantId(tenantId),
+        type: SIGN_UP_SCREENING_ACCEPTED_EVENT_TYPE,
+        version: SIGN_UP_REVIEW_EVENT_VERSION,
+        data,
+        metadata: {},
+        occurredAt: data.occurredAt,
+        idempotencyKey: `${data.screeningId}:accepted`,
+      }),
+    ];
+  }
+
+  static getAggregateId(payload: AcceptSignUpScreeningCommandData): string {
+    return payload.screeningId;
+  }
+
+  static getSpanAttributes(
+    payload: AcceptSignUpScreeningCommandData,
+  ): Record<string, string | number | boolean> {
+    return { "payload.sign_up_screening.id": payload.screeningId };
+  }
+}
+
+/** The account was switched off while its screening was open; one fact per screening. */
+export class RecordSignUpScreeningSwitchedOffCommand implements CommandHandler<
+  Command<RecordSignUpScreeningSwitchedOffCommandData>,
+  SignUpScreeningSwitchedOffEvent
+> {
+  static readonly schema = defineCommandSchema(
+    RECORD_SIGN_UP_SCREENING_SWITCHED_OFF_COMMAND_TYPE,
+    recordSignUpScreeningSwitchedOffCommandDataSchema,
+    "Record that a screened account was switched off",
+  );
+
+  handle(
+    command: Command<RecordSignUpScreeningSwitchedOffCommandData>,
+  ): SignUpScreeningSwitchedOffEvent[] {
+    const { tenantId, ...data } = command.data;
+    return [
+      EventUtils.createEvent<SignUpScreeningSwitchedOffEvent>({
+        aggregateType: SIGN_UP_SCREENING_AGGREGATE_TYPE,
+        aggregateId: data.screeningId,
+        tenantId: createTenantId(tenantId),
+        type: SIGN_UP_SCREENING_SWITCHED_OFF_EVENT_TYPE,
+        version: SIGN_UP_REVIEW_EVENT_VERSION,
+        data,
+        metadata: {},
+        occurredAt: data.occurredAt,
+        idempotencyKey: `${data.screeningId}:switched_off`,
+      }),
+    ];
+  }
+
+  static getAggregateId(payload: RecordSignUpScreeningSwitchedOffCommandData): string {
+    return payload.screeningId;
+  }
+
+  static getSpanAttributes(
+    payload: RecordSignUpScreeningSwitchedOffCommandData,
+  ): Record<string, string | number | boolean> {
+    return { "payload.sign_up_screening.id": payload.screeningId };
   }
 }

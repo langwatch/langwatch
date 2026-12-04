@@ -26,6 +26,7 @@ import { organizationsProvisioningRest } from "./transport/organizations.rest.ts
 import { personalWorkspaceFeaturesTrpcTransport } from "./transport/personal-workspace-features.trpc.ts";
 import { seatPeakTrpcTransport } from "./transport/seat-peak.trpc.ts";
 import { seatRequestTrpcTransport } from "./transport/seat-request.trpc.ts";
+import { signUpScreeningTrpcTransport } from "./transport/sign-up-screening.trpc.ts";
 import { teamsRest } from "./transport/team.rest.ts";
 import { teamTrpcTransport } from "./transport/team.trpc.ts";
 
@@ -47,6 +48,7 @@ export const organizationProcessModule: PublishedProcessModule<
     seatRequestTrpcTransport,
     seatPeakTrpcTransport,
     bannedEmailDomainsTrpcTransport,
+    signUpScreeningTrpcTransport,
     organizationManagementRest,
     organizationsProvisioningRest,
     groupsRest,

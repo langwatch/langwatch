@@ -5,15 +5,36 @@ import {
   type EventingSetup,
   type ProcessStore,
 } from "@langwatch/eventing";
-import { USER_ERASED_EVENT_TYPE, userErasedEventDataSchema } from "@langwatch/user-contract";
+import { SIGN_UP_SCREENED_EVENT_TYPE } from "@langwatch/organization-contract";
+import {
+  USER_DEACTIVATED_EVENT_TYPE,
+  USER_ERASED_EVENT_TYPE,
+  userErasedEventDataSchema,
+  userLifecycleEventDataSchema,
+} from "@langwatch/user-contract";
 
 import type { OrganizationModule } from "../app/organization.app.ts";
 import type { OrganizationRepositories } from "../repositories/organization.repositories.ts";
-import { RecordSignUpScreenedCommand } from "./sign-up-screening.commands.ts";
+import {
+  SIGN_UP_REFUSAL_DIGEST_INITIAL_STATE,
+  SIGN_UP_REFUSAL_DIGEST_INTENT,
+  SIGN_UP_REFUSAL_DIGEST_INTERVAL_MS,
+  SIGN_UP_REFUSAL_DIGEST_PROCESS_NAME,
+  signUpRefusalDigestSchema,
+  signUpRefusalDigestStateSchema,
+  signUpRefusalDigestWake,
+} from "./sign-up-refusal-digest.process.ts";
+import {
+  AcceptSignUpScreeningCommand,
+  RecordSignUpScreenedCommand,
+  RecordSignUpScreeningSwitchedOffCommand,
+} from "./sign-up-screening.commands.ts";
 import {
   SIGN_UP_SCREENING_AGGREGATE_TYPE,
   SIGN_UP_SCREENING_PIPELINE_NAME,
   signUpScreenedEventSchema,
+  signUpScreeningAcceptedEventSchema,
+  signUpScreeningSwitchedOffEventSchema,
 } from "./sign-up-screening.events.ts";
 import { runSignUpAttemptSweep } from "./sign-up-screening.intent.ts";
 import {
@@ -32,42 +53,96 @@ export type SignUpAttemptKeeper = Readonly<{
   eraseForUser: (input: { userId: string }) => Promise<void>;
 }>;
 
+/** What the pipeline asks of #new-signups: one card per screened fact, and the flood digest. */
+type SignUpScreeningAnnouncer = Readonly<{
+  announce: (input: { screeningId: string }) => Promise<void>;
+  digest: () => Promise<void>;
+}>;
+
+/** What the pipeline asks of the review: a deactivated account closes its open reviews. */
+type SignUpReviewKeeper = Readonly<{
+  switchedOff: (input: { userId: string; occurredAt: number }) => Promise<void>;
+}>;
+
 type SignUpScreeningPipelineDependencies = Readonly<{
   attempts: SignUpAttemptKeeper;
+  announcements: SignUpScreeningAnnouncer;
+  reviews: SignUpReviewKeeper;
   retention: Pick<ProcessStore, "deleteDispatchedBefore">;
 }>;
 
-function signUpScreeningCommands({ attempts, retention }: SignUpScreeningPipelineDependencies) {
-  return definePipeline({
-    name: SIGN_UP_SCREENING_PIPELINE_NAME,
-    aggregate: defineAggregate({ type: SIGN_UP_SCREENING_AGGREGATE_TYPE }),
-  })
-    .withEvents([signUpScreenedEventSchema])
-    .withCommand("recordSignUpScreened", RecordSignUpScreenedCommand)
-    .withProcessManager(SIGN_UP_ATTEMPT_SWEEP_PROCESS_NAME, (pm) =>
-      pm
-        .state(signUpAttemptSweepStateSchema, SIGN_UP_ATTEMPT_SWEEP_INITIAL_STATE)
-        .schedule({ everyMs: SIGN_UP_ATTEMPT_SWEEP_INTERVAL_MS })
-        .onWake(signUpAttemptSweepWake)
-        .intent(
-          SIGN_UP_ATTEMPT_SWEEP_INTENT,
-          signUpAttemptSweepSchema,
-          runSignUpAttemptSweep({ sweep: attempts.sweep, retention }),
-        )
-        .outbox({ leaseDurationMs: 5 * 60 * 1000, maxAttempts: 3 }),
-    )
-    .withPeerSubscriber("signUpAttemptsUserErased", {
-      eventType: USER_ERASED_EVENT_TYPE,
-      data: userErasedEventDataSchema.pick({ userId: true }),
-      handle: ({ userId }) => attempts.eraseForUser({ userId }),
-    });
+/** The door links the account in the same request; the wait lets the card name it. */
+export const SIGN_UP_CARD_DELAY_MS = 15_000;
+
+function signUpScreeningCommands({
+  attempts,
+  announcements,
+  reviews,
+  retention,
+}: SignUpScreeningPipelineDependencies) {
+  return (
+    definePipeline({
+      name: SIGN_UP_SCREENING_PIPELINE_NAME,
+      aggregate: defineAggregate({ type: SIGN_UP_SCREENING_AGGREGATE_TYPE }),
+    })
+      .withEvents([
+        signUpScreenedEventSchema,
+        signUpScreeningAcceptedEventSchema,
+        signUpScreeningSwitchedOffEventSchema,
+      ])
+      .withCommand("recordSignUpScreened", RecordSignUpScreenedCommand)
+      .withCommand("acceptSignUpScreening", AcceptSignUpScreeningCommand)
+      .withCommand("recordSignUpScreeningSwitchedOff", RecordSignUpScreeningSwitchedOffCommand)
+      // Slack down never reaches the sign-up: the card is a worker reaction, retried until posted.
+      .withEventSubscriber("signUpScreenedCard", {
+        events: [SIGN_UP_SCREENED_EVENT_TYPE],
+        delay: SIGN_UP_CARD_DELAY_MS,
+        handler: async (event) => {
+          if (event.type !== SIGN_UP_SCREENED_EVENT_TYPE) return;
+          await announcements.announce({ screeningId: event.data.screeningId });
+        },
+      })
+      .withProcessManager(SIGN_UP_REFUSAL_DIGEST_PROCESS_NAME, (pm) =>
+        pm
+          .state(signUpRefusalDigestStateSchema, SIGN_UP_REFUSAL_DIGEST_INITIAL_STATE)
+          .schedule({ everyMs: SIGN_UP_REFUSAL_DIGEST_INTERVAL_MS })
+          .onWake(signUpRefusalDigestWake)
+          .intent(SIGN_UP_REFUSAL_DIGEST_INTENT, signUpRefusalDigestSchema, () =>
+            announcements.digest(),
+          )
+          .outbox({ leaseDurationMs: 5 * 60 * 1000, maxAttempts: 5 }),
+      )
+      .withProcessManager(SIGN_UP_ATTEMPT_SWEEP_PROCESS_NAME, (pm) =>
+        pm
+          .state(signUpAttemptSweepStateSchema, SIGN_UP_ATTEMPT_SWEEP_INITIAL_STATE)
+          .schedule({ everyMs: SIGN_UP_ATTEMPT_SWEEP_INTERVAL_MS })
+          .onWake(signUpAttemptSweepWake)
+          .intent(
+            SIGN_UP_ATTEMPT_SWEEP_INTENT,
+            signUpAttemptSweepSchema,
+            runSignUpAttemptSweep({ sweep: attempts.sweep, retention }),
+          )
+          .outbox({ leaseDurationMs: 5 * 60 * 1000, maxAttempts: 3 }),
+      )
+      .withPeerSubscriber("signUpAttemptsUserErased", {
+        eventType: USER_ERASED_EVENT_TYPE,
+        data: userErasedEventDataSchema.pick({ userId: true }),
+        handle: ({ userId }) => attempts.eraseForUser({ userId }),
+      })
+      // A suspension (ADR-209) deactivates the account; its open review closes as switched off.
+      .withPeerSubscriber("signUpReviewUserDeactivated", {
+        eventType: USER_DEACTIVATED_EVENT_TYPE,
+        data: userLifecycleEventDataSchema.pick({ userId: true, occurredAt: true }),
+        handle: ({ userId, occurredAt }) => reviews.switchedOff({ userId, occurredAt }),
+      })
+  );
 }
 
 export type SignUpScreeningDefinition = ReturnType<
   ReturnType<typeof signUpScreeningCommands>["build"]
 >;
 
-/** signup_screening: the screened fact, the daily sweep and erasure (ADR-219); the card later. */
+/** signup_screening: the screened fact, its card and digest, review, the sweep and erasure. */
 export function buildSignUpScreeningPipeline(
   dependencies: SignUpScreeningPipelineDependencies,
 ): SignUpScreeningDefinition {

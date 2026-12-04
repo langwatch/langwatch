@@ -179,6 +179,80 @@ Feature: Every sign-up is screened once, and watch mode records the verdict with
     And Google's profile for another sign-up names the hosted domain "acme.io"
     Then the request keeps those facts for the screening
 
+  # Slice 2: #new-signups and staff review. A worker subscriber on the SignUpScreened fact posts
+  # one card per screening through organization's existing sign-up announcement (same webhook,
+  # same channel), coloured green for allow, amber for unsure and red for refuse. The repo has no
+  # Slack interaction endpoint, so Accept and Switch off are links to the Ops pages where staff
+  # act: Accept on the users page, Switch off on ADR-209's suspension page with its passkey.
+
+  @unit
+  Scenario: Each screened sign-up is posted once, coloured by its verdict
+    Given SLACK_CHANNEL_SIGNUPS is configured
+    When sign-ups are screened "allow", "unsure" and "refuse"
+    Then #new-signups receives one card each, green, amber and red, from a worker subscriber on the screened fact
+    And a redelivered screened fact posts nothing more
+
+  @unit
+  Scenario: The card says why in signal words and shows no more than today's post
+    When "Sam Jones" signs up as "xkqzvbt4471@gmail.com" and is screened "refuse" with signals "random_address" and "numbered_suffix"
+    Then the card reads "Random-looking address · Numbered suffix" beside the name, the address, the door and the screening id
+    And it shows nothing else about the person
+
+  @unit
+  Scenario: Unsure and refused cards carry Accept and Switch off
+    Given a sign-up screened "unsure" whose account is "user_sam"
+    Then its card has an "Accept" button opening "/ops/users?q=user_sam&review=accept"
+    And a "Switch off" button opening "/ops/suspensions?suspend=user_sam"
+    And an allowed sign-up's card has neither
+
+  @unit
+  Scenario: Past 10 refusals in 15 minutes the rest wait for one digest
+    When 13 sign-ups are screened "refuse" within 15 minutes
+    Then the first 10 are posted on their own
+    And the other 3 are held back
+    And the next 15-minute digest posts one summary counting 3 refusals by signal, with no address
+    And a second digest posts nothing
+
+  @unit
+  Scenario: Slack down never touches the sign-up, and the card is posted once it is back
+    Given Slack refuses every post
+    When a sign-up is screened "unsure"
+    Then the sign-up goes on
+    And the card is retried and posted exactly once when Slack answers again
+
+  @unit @integration
+  Scenario: Accept clears the review and records an accepted fact with ids only
+    Given "user_sam" signed up and was screened "unsure"
+    When an operator accepts the sign-up in Ops
+    Then an accepted fact holding the screening id, "user_sam", the operator's id and when is recorded
+    And the account is no longer under review
+    And accepting it again records nothing
+
+  @unit
+  Scenario: Switching an account off while under review is recorded with ids only
+    Given "user_sam" signed up and was screened "unsure"
+    When an operator suspends "user_sam" on the suspensions page
+    Then a switched-off fact holding the screening id, "user_sam" and when is recorded
+    And the account is no longer under review
+
+  @integration
+  Scenario: The Ops users list tints each account by its verdict and tags the ones under review
+    Given "user_sam" was screened "unsure" and "user_kim" was screened "allow"
+    When an operator opens the Ops users list
+    Then "user_sam" shows an amber "Unsure" tag and an "Under review" tag
+    And "user_kim" shows a green "Allowed" tag
+
+  @integration
+  Scenario: The Ops users list accepts a sign-up from its row or from the Slack link
+    Given "user_sam" was screened "unsure"
+    When an operator opens "/ops/users?q=user_sam&review=accept" and confirms
+    Then the sign-up is accepted and the "Under review" tag goes
+
+  @integration
+  Scenario: The suspensions page opens the suspend dialog for the account a Switch off link names
+    When an operator opens "/ops/suspensions?suspend=user_sam"
+    Then the suspend dialog opens with "user_sam" filled in, still signed with the operator's passkey
+
   @unimplemented
   Scenario: In enforce mode a refused sign-up sees that sign-ups are closed
     Given SIGN_UP_SCREENING is "enforce"

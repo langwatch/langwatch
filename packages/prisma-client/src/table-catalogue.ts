@@ -3853,6 +3853,8 @@ export const prismaModelFieldCatalogue = {
     "signalIds",
     "underReview",
     "userId",
+    "announcement",
+    "review",
     "createdAt"
   ],
   "PiiRedactionDailyOutcome": [

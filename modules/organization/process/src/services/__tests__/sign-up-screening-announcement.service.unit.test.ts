@@ -1,0 +1,210 @@
+/**
+ * @vitest-environment node
+ *
+ * The #new-signups card for each screened sign-up, and the digest a flood of refusals waits for
+ * (ADR-219). @see specs/auth/sign-up-screening.feature
+ */
+import { toWebhookBody, type SlackNoticeMessage } from "@langwatch/internal-slack";
+import type { SignUpScreeningDecision, SignUpSignalId } from "@langwatch/organization-contract";
+import { createTestLogger } from "@langwatch/test-harness";
+import { Temporal, type Instant } from "@langwatch/time";
+import { beforeEach, describe, expect, it } from "vitest";
+
+import { MemorySignupAnnouncementChannel } from "../../channels/memory/memory.organization.channels.ts";
+import { MemorySignUpAttemptRepository } from "../../repositories/memory/memory.sign-up-attempt.repository.ts";
+import type { SignUpAttemptRow } from "../../repositories/sign-up-attempt.repository.ts";
+import { SignUpScreeningAnnouncementService } from "../sign-up-screening-announcement.service.ts";
+import { SignupAnnouncementService } from "../signup-announcement.service.ts";
+
+const START = Temporal.Instant.from("2026-12-04T12:00:00Z");
+
+describe("SignUpScreeningAnnouncementService", () => {
+  let attempts: MemorySignUpAttemptRepository;
+  let channel: MemorySignupAnnouncementChannel;
+  let service: SignUpScreeningAnnouncementService;
+  let ids: number;
+
+  beforeEach(() => {
+    attempts = MemorySignUpAttemptRepository.create();
+    channel = MemorySignupAnnouncementChannel.create();
+    ids = 0;
+    service = SignUpScreeningAnnouncementService.create({
+      mode: "watch",
+      attempts,
+      announcements: SignupAnnouncementService.create({
+        channel,
+        publicBaseUrl: "https://app.langwatch.example",
+        logger: createTestLogger().logger,
+      }),
+    });
+  });
+
+  async function stored({
+    decision,
+    signalIds = [],
+    at = START,
+    userId = `user_${ids + 1}`,
+    email,
+  }: {
+    decision: SignUpScreeningDecision;
+    signalIds?: SignUpSignalId[];
+    at?: Instant;
+    userId?: string | null;
+    email?: string;
+  }): Promise<SignUpAttemptRow> {
+    ids++;
+    const row: SignUpAttemptRow = {
+      screeningId: `screening_${ids}`,
+      email: email ?? `person${ids}@mail.example`,
+      name: ids === 1 ? "Sam Jones" : null,
+      door: "email",
+      decision,
+      decidedBy: "score",
+      signalIds,
+      underReview: decision === "unsure",
+      userId,
+      createdAt: at,
+    };
+    await attempts.create({ row });
+    return row;
+  }
+
+  const colourOf = (message: SlackNoticeMessage | undefined) =>
+    message ? toWebhookBody(message).attachments?.[0]?.color : undefined;
+
+  describe("given one screened sign-up", () => {
+    /** @scenario "Each screened sign-up is posted once, coloured by its verdict" */
+    it.each([
+      ["allow", "#2EB67D", "👋 New sign-up allowed"],
+      ["unsure", "#ECB22E", "⚠️ New sign-up under review"],
+      ["refuse", "#E01E5A", "🚨 New sign-up would be refused"],
+    ] as const)("posts a %s verdict once, in its colour", async (decision, colour, title) => {
+      const row = await stored({ decision, signalIds: ["random_address"] });
+
+      await service.announce({ screeningId: row.screeningId });
+      await service.announce({ screeningId: row.screeningId });
+
+      expect(channel.posted).toHaveLength(1);
+      expect(colourOf(channel.posted[0])).toBe(colour);
+      expect(channel.posted[0]?.text.startsWith(title)).toBe(true);
+      expect((await attempts.findState(row))?.announcement).toBe("card");
+    });
+
+    /** @scenario "The card says why in signal words and shows no more than today's post" */
+    it("says why in the signals' words, beside the address and name the post shows today", async () => {
+      const row = await stored({
+        decision: "refuse",
+        signalIds: ["random_address", "numbered_suffix"],
+      });
+
+      await service.announce({ screeningId: row.screeningId });
+
+      expect(channel.posted[0]?.text).toBe(
+        "🚨 New sign-up would be refused · Sam Jones · person1@mail.example · " +
+          "Why: Random-looking address · Numbered suffix · Door: Email · Screening: screening_1",
+      );
+    });
+
+    /** @scenario "Unsure and refused cards carry Accept and Switch off" */
+    it("links Accept and Switch off to the account the door wrote", async () => {
+      const row = await stored({ decision: "unsure", userId: "user_sam" });
+
+      await service.announce({ screeningId: row.screeningId });
+
+      const body = JSON.stringify(channel.posted[0]?.blocks);
+      expect(body).toContain("https://app.langwatch.example/ops/users?q=user_sam&review=accept");
+      expect(body).toContain("https://app.langwatch.example/ops/suspensions?suspend=user_sam");
+    });
+
+    it("posts nothing for an attempt that is gone", async () => {
+      await service.announce({ screeningId: "screening_swept" });
+
+      expect(channel.posted).toEqual([]);
+    });
+  });
+
+  describe("when Slack is down", () => {
+    /** @scenario "Slack down never touches the sign-up, and the card is posted once it is back" */
+    it("throws to be retried, marks nothing, and posts exactly once when Slack is back", async () => {
+      const row = await stored({ decision: "unsure" });
+      channel.outage = new Error("slack unavailable");
+
+      await expect(service.announce({ screeningId: row.screeningId })).rejects.toThrow(
+        "slack unavailable",
+      );
+      expect((await attempts.findState(row))?.announcement).toBeNull();
+
+      channel.outage = null;
+      await service.announce({ screeningId: row.screeningId });
+      await service.announce({ screeningId: row.screeningId });
+
+      expect(channel.posted).toHaveLength(1);
+    });
+  });
+
+  describe("given more than 10 refusals within 15 minutes", () => {
+    async function flood(count: number) {
+      const rows: SignUpAttemptRow[] = [];
+      for (let index = 0; index < count; index++) {
+        rows.push(
+          await stored({
+            decision: "refuse",
+            signalIds:
+              index % 2 === 0 ? ["random_address", "numbered_suffix"] : ["throwaway_domain"],
+            at: START.add({ seconds: index * 30 }),
+          }),
+        );
+      }
+      for (const row of rows) await service.announce({ screeningId: row.screeningId });
+      return rows;
+    }
+
+    /** @scenario "Past 10 refusals in 15 minutes the rest wait for one digest" */
+    it("posts the first 10 and holds the rest for one digest naming how many and why", async () => {
+      const rows = await flood(13);
+
+      expect(channel.posted).toHaveLength(10);
+      expect((await attempts.findState(rows[10]!))?.announcement).toBe("held");
+
+      await service.digest();
+      await service.digest();
+
+      expect(channel.posted).toHaveLength(11);
+      const digest = channel.posted[10];
+      expect(digest?.text).toContain("🚨 3 more sign-ups would be refused");
+      expect(digest?.text).toContain("Random-looking address: 2");
+      expect(digest?.text).toContain("Throwaway domain: 1");
+      expect(digest?.text).not.toContain("@mail.example");
+      expect((await attempts.findState(rows[12]!))?.announcement).toBe("digest");
+    });
+
+    it("keeps them held when the digest cannot be posted, and posts it on the next try", async () => {
+      await flood(12);
+      channel.outage = new Error("slack unavailable");
+
+      await expect(service.digest()).rejects.toThrow("slack unavailable");
+      channel.outage = null;
+      await service.digest();
+
+      expect(channel.posted.at(-1)?.text).toContain("2 more sign-ups would be refused");
+    });
+
+    it("posts each refusal when they are spread wider than 15 minutes", async () => {
+      for (let index = 0; index < 12; index++) {
+        const row = await stored({ decision: "refuse", at: START.add({ minutes: index * 2 }) });
+        await service.announce({ screeningId: row.screeningId });
+      }
+
+      expect(channel.posted).toHaveLength(12);
+    });
+
+    it("never holds back an allowed or unsure sign-up", async () => {
+      await flood(11);
+      const unsure = await stored({ decision: "unsure", at: START.add({ minutes: 6 }) });
+
+      await service.announce({ screeningId: unsure.screeningId });
+
+      expect(channel.posted.at(-1)?.text).toContain("under review");
+    });
+  });
+});
