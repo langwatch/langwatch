@@ -8,12 +8,9 @@ import type {
   PasskeyAssertionResponse,
 } from "@langwatch/auth-contract";
 import type { StaffAccessScope } from "@langwatch/authz-contract";
-import { namesOrganization, STAFF_ACCESS_SUSPEND_SCOPE } from "@langwatch/authz-contract";
+import { STAFF_ACCESS_SUSPEND_SCOPE } from "@langwatch/authz-contract";
 import { generate } from "@langwatch/ksuid";
-import type {
-  OrganizationApi,
-  OrganizationProvisioningSummary,
-} from "@langwatch/organization-contract";
+import type { OrganizationApi } from "@langwatch/organization-contract";
 import type { ProjectApi } from "@langwatch/project-contract";
 import {
   accountEmailsMatch,
@@ -26,7 +23,6 @@ import {
   StaffAccessRateLimitedError,
   StaffAccessRequestNotPendingError,
   staffAccessApprovalPath,
-  StaffCopySameOrganizationError,
   type StaffAccessApprovalView,
   type StaffAccessRedeemed,
   type StaffAccessRequestBody,
@@ -59,10 +55,12 @@ import {
   STAFF_ACCESS_REQUESTS_PER_HOUR,
   typedNameRequired,
 } from "../rules/staff-access.rules.ts";
+import type { StaffAccessApiKeyRotateService } from "./staff-access-api-key-rotate.service.ts";
 import { StaffAccessApprovalAuditService } from "./staff-access-approval-audit.service.ts";
 import type { StaffAccessNoticeService } from "./staff-access-notice.service.ts";
 import { StaffAccessRedemptionService } from "./staff-access-redemption.service.ts";
 import type { StaffAccessRequestFactsService } from "./staff-access-request-facts.service.ts";
+import { StaffAccessRequestTargetService } from "./staff-access-request-target.service.ts";
 import type { StaffAccessRequesterService } from "./staff-access-requester.service.ts";
 import type { StaffAccessSessionService } from "./staff-access-session.service.ts";
 import { StaffAccessSubjectService } from "./staff-access-subject.service.ts";
@@ -80,6 +78,8 @@ type RequestDeps = Readonly<{
   notices: StaffAccessNoticeService;
   facts: Pick<StaffAccessRequestFactsService, "changed">;
   sessions: StaffAccessSessionService;
+  /** Reads the key an `api-key:rotate` request names before anyone is asked (ADR-220). */
+  rotations: Pick<StaffAccessApiKeyRotateService, "getSignableRotation">;
   /** Null when the deployment has none: requests are then refused, since no link can be built. */
   publicBaseUrl: string | null;
   now: () => Instant;
@@ -102,11 +102,13 @@ export class StaffAccessRequestService {
   private readonly credentials: StaffAccessRedemptionService;
   private readonly approvals: StaffAccessApprovalAuditService;
   private readonly subjects: StaffAccessSubjectService;
+  private readonly targets: StaffAccessRequestTargetService;
 
   private constructor(private readonly deps: RequestDeps) {
     this.credentials = StaffAccessRedemptionService.create(deps);
     this.approvals = StaffAccessApprovalAuditService.create(deps);
     this.subjects = StaffAccessSubjectService.create(deps);
+    this.targets = StaffAccessRequestTargetService.create(deps);
   }
 
   static create(deps: RequestDeps): StaffAccessRequestService {
@@ -143,15 +145,7 @@ export class StaffAccessRequestService {
       throw new StaffAccessRateLimitedError({ retryAfterMs: STAFF_ACCESS_RATE_WINDOW_MS });
     }
     const functions = functionsFor({ names: body.functions ?? [], scopes: body.scopes });
-    const organization = namesOrganization(body.scopes)
-      ? await this.resolveOrganization({ organization: body.organization ?? "" })
-      : null;
-    const counterpart = body.counterpartOrganization
-      ? await this.resolveOrganization({ organization: body.counterpartOrganization })
-      : null;
-    if (counterpart && counterpart.id === organization?.id) {
-      throw new StaffCopySameOrganizationError();
-    }
+    const targets = await this.targets.getTargets({ body });
     const subjects = await this.subjects.emailsOf({
       ownerUserId,
       userIds: body.subjectUserIds ?? [],
@@ -162,8 +156,7 @@ export class StaffAccessRequestService {
       ownerUserId,
       body,
       functions,
-      organization,
-      counterpart,
+      ...targets,
       ipAddress,
       at,
     });
@@ -426,19 +419,6 @@ export class StaffAccessRequestService {
   private async throwUndecidable({ id }: { id: string }): Promise<never> {
     assertPending({ row: await this.rowOf({ id }), at: this.deps.now() });
     throw new StaffAccessRequestNotPendingError();
-  }
-
-  private async resolveOrganization({
-    organization,
-  }: {
-    organization: string;
-  }): Promise<OrganizationProvisioningSummary> {
-    const byId = await this.deps.organizations.findProvisioningSummary(organization);
-    if (byId) return byId;
-    const all = await this.deps.organizations.listProvisioningSummaries();
-    const bySlug = all.find((summary) => summary.slug === organization);
-    if (!bySlug) throw new StaffAccessNotFoundError();
-    return bySlug;
   }
 
   private async rowOf({ id }: { id: string }): Promise<StaffAccessRequestRow> {

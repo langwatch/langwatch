@@ -17751,7 +17751,8 @@
                                           "opsRead:view",
                                           "opsCopy:create",
                                           "opsSuspend:create",
-                                          "opsBanDomain:create"
+                                          "opsBanDomain:create",
+                                          "opsApiKeyRotate:create"
                                         ]
                                       }
                                     ]
@@ -17987,7 +17988,8 @@
                                     "opsRead:view",
                                     "opsCopy:create",
                                     "opsSuspend:create",
-                                    "opsBanDomain:create"
+                                    "opsBanDomain:create",
+                                    "opsApiKeyRotate:create"
                                   ]
                                 }
                               ]
@@ -18623,7 +18625,8 @@
                                                   "opsRead:view",
                                                   "opsCopy:create",
                                                   "opsSuspend:create",
-                                                  "opsBanDomain:create"
+                                                  "opsBanDomain:create",
+                                                  "opsApiKeyRotate:create"
                                                 ]
                                               }
                                             ]
@@ -18859,7 +18862,8 @@
                                             "opsRead:view",
                                             "opsCopy:create",
                                             "opsSuspend:create",
-                                            "opsBanDomain:create"
+                                            "opsBanDomain:create",
+                                            "opsApiKeyRotate:create"
                                           ]
                                         }
                                       ]
@@ -19316,7 +19320,8 @@
                                         "opsRead:view",
                                         "opsCopy:create",
                                         "opsSuspend:create",
-                                        "opsBanDomain:create"
+                                        "opsBanDomain:create",
+                                        "opsApiKeyRotate:create"
                                       ]
                                     }
                                   ]
@@ -131723,7 +131728,8 @@
                         "org:support",
                         "account:suspend",
                         "signup:ban-domain",
-                        "ops:lease"
+                        "ops:lease",
+                        "api-key:rotate"
                       ]
                     }
                   },
@@ -131785,6 +131791,28 @@
                       "minLength": 1,
                       "maxLength": 257
                     }
+                  },
+                  "apiKeyAction": {
+                    "type": "object",
+                    "properties": {
+                      "apiKeyId": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 200
+                      },
+                      "action": {
+                        "type": "string",
+                        "enum": [
+                          "rotate",
+                          "revoke"
+                        ]
+                      }
+                    },
+                    "required": [
+                      "apiKeyId",
+                      "action"
+                    ],
+                    "additionalProperties": false
                   },
                   "leaseMinutes": {
                     "type": "integer",
@@ -131929,7 +131957,8 @@
                           "org:support",
                           "account:suspend",
                           "signup:ban-domain",
-                          "ops:lease"
+                          "ops:lease",
+                          "api-key:rotate"
                         ]
                       }
                     },
@@ -133406,6 +133435,89 @@
                 },
                 "required": [
                   "domains"
+                ],
+                "additionalProperties": false
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/staff-access/ops/api-key-rotations": {
+      "post": {
+        "operationId": "rotateStaffAccessApiKey",
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "apiKeyId": {
+                      "type": "string"
+                    },
+                    "apiKeyName": {
+                      "type": "string"
+                    },
+                    "action": {
+                      "type": "string",
+                      "enum": [
+                        "rotate",
+                        "revoke"
+                      ]
+                    },
+                    "token": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "apiKeyId",
+                    "apiKeyName",
+                    "action",
+                    "token"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          }
+        },
+        "x-access-policy": {
+          "kind": "handlerManaged",
+          "credential": [
+            "internal"
+          ],
+          "permissions": [
+            "opsApiKeyRotate:create"
+          ]
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "apiKeyId": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 200
+                  },
+                  "action": {
+                    "type": "string",
+                    "enum": [
+                      "rotate",
+                      "revoke"
+                    ]
+                  }
+                },
+                "required": [
+                  "apiKeyId",
+                  "action"
                 ],
                 "additionalProperties": false
               }

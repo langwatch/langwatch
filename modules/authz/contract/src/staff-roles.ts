@@ -22,6 +22,7 @@ export const STAFF_ACCESS_SCOPES = [
   "account:suspend",
   "signup:ban-domain",
   "ops:lease",
+  "api-key:rotate",
 ] as const;
 
 export type StaffAccessScope = (typeof STAFF_ACCESS_SCOPES)[number];
@@ -39,6 +40,10 @@ export const STAFF_ACCESS_BAN_DOMAIN_SCOPE =
 /** A time-boxed lease to suspend new accounts and ban sign-up domains, guarded (ADR-219). */
 export const STAFF_ACCESS_LEASE_SCOPE = "ops:lease" as const satisfies StaffAccessScope;
 
+/** An agent's ask to rotate or revoke one API key of one organization (ADR-220). */
+export const STAFF_ACCESS_API_KEY_ROTATE_SCOPE =
+  "api-key:rotate" as const satisfies StaffAccessScope;
+
 /** The scopes answered by the staff access door; they never mint an organization key. */
 export const STAFF_ACCESS_PLATFORM_SCOPES: readonly StaffAccessScope[] = [
   "ops:read",
@@ -46,6 +51,7 @@ export const STAFF_ACCESS_PLATFORM_SCOPES: readonly StaffAccessScope[] = [
   STAFF_ACCESS_SUSPEND_SCOPE,
   STAFF_ACCESS_BAN_DOMAIN_SCOPE,
   STAFF_ACCESS_LEASE_SCOPE,
+  STAFF_ACCESS_API_KEY_ROTATE_SCOPE,
 ];
 
 /** Whether the scopes reach into one organization, which mints an organization key. */
@@ -53,10 +59,12 @@ export function reachesOrganization(scopes: readonly StaffAccessScope[]): boolea
   return scopes.some((scope) => !STAFF_ACCESS_PLATFORM_SCOPES.includes(scope));
 }
 
-/** Whether the request names an organization: an organization key or a side of a copy. */
+/** Whether the request names an organization: an organization key, a copy side or an API key. */
 export function namesOrganization(scopes: readonly StaffAccessScope[]): boolean {
   return (
-    reachesOrganization(scopes) || scopes.some((scope) => STAFF_ACCESS_COPY_SCOPES.includes(scope))
+    reachesOrganization(scopes) ||
+    scopes.some((scope) => STAFF_ACCESS_COPY_SCOPES.includes(scope)) ||
+    scopes.includes(STAFF_ACCESS_API_KEY_ROTATE_SCOPE)
   );
 }
 

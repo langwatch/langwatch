@@ -81,6 +81,7 @@ class GetApiV1QueryReferenceResponse200LwqlSchemaViewsItemColumnsItemGatesItemTy
     LANGYUPDATE = "langy:update"
     LANGYVIEW = "langy:view"
     MEMBERSVIEW = "members:view"
+    OPSAPIKEYROTATECREATE = "opsApiKeyRotate:create"
     OPSBANDOMAINCREATE = "opsBanDomain:create"
     OPSCOPYCREATE = "opsCopy:create"
     OPSMANAGE = "ops:manage"

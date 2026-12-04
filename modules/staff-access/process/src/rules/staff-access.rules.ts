@@ -6,6 +6,7 @@ import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
 
 import type { AccountSuspensionBasis } from "@langwatch/account-suspension-contract";
 import {
+  STAFF_ACCESS_API_KEY_ROTATE_SCOPE,
   STAFF_ACCESS_BAN_DOMAIN_SCOPE,
   STAFF_ACCESS_COPY_SCOPES,
   STAFF_ACCESS_LEASE_SCOPE,
@@ -72,7 +73,8 @@ export function mintsOpsToken({
     isCopySide(scopes) ||
     scopes.includes(STAFF_ACCESS_SUSPEND_SCOPE) ||
     scopes.includes(STAFF_ACCESS_BAN_DOMAIN_SCOPE) ||
-    scopes.includes(STAFF_ACCESS_LEASE_SCOPE)
+    scopes.includes(STAFF_ACCESS_LEASE_SCOPE) ||
+    scopes.includes(STAFF_ACCESS_API_KEY_ROTATE_SCOPE)
   );
 }
 
@@ -86,14 +88,39 @@ export function staffKeyKindOf(scopes: readonly StaffAccessScope[]): "support" |
   return scopes.includes("org:support") ? "support" : "read";
 }
 
-/** Content, support and a copy always need the name typed, with or without spend. */
+/** Content, support, a copy and an API key rotation always need the name typed. */
 export function typedNameRequired({
   scopes,
 }: {
   scopes: readonly StaffAccessScope[];
   spendApproved: boolean;
 }): boolean {
-  return scopes.includes("org:content") || scopes.includes("org:support") || isCopySide(scopes);
+  return (
+    scopes.includes("org:content") ||
+    scopes.includes("org:support") ||
+    isCopySide(scopes) ||
+    scopes.includes(STAFF_ACCESS_API_KEY_ROTATE_SCOPE)
+  );
+}
+
+/** The one key an `api-key:rotate` request names, as signed (ADR-220). */
+export type ApiKeyRotationTarget = Readonly<{
+  apiKeyId: string;
+  apiKeyName: string;
+  action: "rotate" | "revoke";
+}>;
+
+/** The key and action a row signed; undefined for every request that names no key. */
+export function parseApiKeyRotation(
+  row: Pick<StaffAccessRequestRow, "rotationApiKeyId" | "rotationApiKeyName" | "rotationAction">,
+): ApiKeyRotationTarget | undefined {
+  if (row.rotationApiKeyId === null || row.rotationApiKeyName === null) return undefined;
+  if (row.rotationAction !== "rotate" && row.rotationAction !== "revoke") return undefined;
+  return {
+    apiKeyId: row.rotationApiKeyId,
+    apiKeyName: row.rotationApiKeyName,
+    action: row.rotationAction,
+  };
 }
 
 export function organizationNameMatches({
@@ -129,6 +156,8 @@ export type StaffAccessApprovalFields = Readonly<{
   bannedDomains: readonly string[];
   /** A lease's length (ADR-219); left out of the hash for every other request. */
   leaseMinutes: number | null;
+  /** The key and action an api-key request names (ADR-220); left out of the hash when none. */
+  apiKeyRotation: ApiKeyRotationTarget | null;
   reason: string;
   machine: string;
   requestIp: string | null;
@@ -172,6 +201,15 @@ export function approvalChallengeOf(fields: StaffAccessApprovalFields): string {
       ? {}
       : { bannedDomains: fields.bannedDomains.toSorted() }),
     ...(fields.leaseMinutes === null ? {} : { leaseMinutes: fields.leaseMinutes }),
+    ...(fields.apiKeyRotation === null
+      ? {}
+      : {
+          apiKeyRotation: [
+            fields.apiKeyRotation.apiKeyId,
+            fields.apiKeyRotation.apiKeyName,
+            fields.apiKeyRotation.action,
+          ],
+        }),
   };
   return createHash("sha256").update(JSON.stringify(canonical)).digest("base64url");
 }
@@ -186,18 +224,37 @@ export function namedTargetLines({
 }
 
 /** The mail lines naming where a request reaches: its organization, the domains, or the lease. */
-export function organizationLines({
-  organizationName,
-  bannedDomains,
-  leaseMinutes,
-}: Readonly<{
-  organizationName: string | null;
-  bannedDomains: readonly string[];
-  leaseMinutes: number | null;
-}>): {
+export function organizationLines(
+  row: Readonly<{
+    organizationName: string | null;
+    bannedDomains: readonly string[];
+    leaseMinutes: number | null;
+    rotationApiKeyId: string | null;
+    rotationApiKeyName: string | null;
+    rotationAction: string | null;
+  }>,
+): {
   label: string;
   value: string;
 }[] {
+  const { organizationName, bannedDomains, leaseMinutes } = row;
+  const rotation = parseApiKeyRotation(row);
+  if (rotation) {
+    return [
+      { label: "Organization", value: organizationName ?? "" },
+      {
+        label: rotation.action === "rotate" ? "API key to rotate" : "API key to revoke",
+        value: `${rotation.apiKeyName} (${rotation.apiKeyId})`,
+      },
+      {
+        label: "What happens",
+        value:
+          rotation.action === "rotate"
+            ? "The key gets a new secret; the old secret stops working at once"
+            : "The key stops working at once",
+      },
+    ];
+  }
   if (leaseMinutes !== null) {
     return [
       { label: "Organization", value: "None directly. The lease reaches new accounts." },
@@ -339,6 +396,7 @@ export function pendingRequestRow({
   functions,
   organization,
   counterpart,
+  apiKeyRotation = null,
   ipAddress,
   at,
 }: {
@@ -357,6 +415,8 @@ export function pendingRequestRow({
   functions: readonly string[];
   organization: NamedOrganization;
   counterpart: NamedOrganization;
+  /** The key an `api-key:rotate` request names, as read when it was asked; null otherwise. */
+  apiKeyRotation?: ApiKeyRotationTarget | null;
   ipAddress: string | null;
   at: Instant;
 }): StaffAccessRequestRow {
@@ -376,6 +436,9 @@ export function pendingRequestRow({
     leaseMinutes: body.scopes.includes(STAFF_ACCESS_LEASE_SCOPE)
       ? (body.leaseMinutes ?? STAFF_ACCESS_LEASE_LIMITS.defaultMinutes)
       : null,
+    rotationApiKeyId: apiKeyRotation?.apiKeyId ?? null,
+    rotationApiKeyName: apiKeyRotation?.apiKeyName ?? null,
+    rotationAction: apiKeyRotation?.action ?? null,
     reason: body.reason,
     codeChallenge: body.codeChallenge,
     machine: body.machine,
@@ -424,6 +487,7 @@ export function approvalFieldsOf({
     subjectBases,
     bannedDomains: row.bannedDomains,
     leaseMinutes: row.leaseMinutes,
+    apiKeyRotation: parseApiKeyRotation(row) ?? null,
     reason: row.reason,
     machine: row.machine,
     requestIp: row.requestIp,

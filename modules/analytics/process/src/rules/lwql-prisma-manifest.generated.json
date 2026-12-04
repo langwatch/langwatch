@@ -31526,6 +31526,33 @@
           "documentation": "How long an `ops:lease` lasts from its redeem; the passkey signs it (ADR-219)."
         },
         {
+          "name": "rotationApiKeyId",
+          "columnName": "rotationApiKeyId",
+          "type": "String",
+          "kind": "scalar",
+          "isList": false,
+          "isOptional": true,
+          "documentation": "The one key an `api-key:rotate` request names, its name then, and `rotate` or `revoke` (ADR-220)."
+        },
+        {
+          "name": "rotationApiKeyName",
+          "columnName": "rotationApiKeyName",
+          "type": "String",
+          "kind": "scalar",
+          "isList": false,
+          "isOptional": true,
+          "documentation": ""
+        },
+        {
+          "name": "rotationAction",
+          "columnName": "rotationAction",
+          "type": "String",
+          "kind": "scalar",
+          "isList": false,
+          "isOptional": true,
+          "documentation": ""
+        },
+        {
           "name": "reason",
           "columnName": "reason",
           "type": "String",

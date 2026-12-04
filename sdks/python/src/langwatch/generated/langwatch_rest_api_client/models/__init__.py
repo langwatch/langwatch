@@ -317,6 +317,8 @@ from .create_role_response_201 import CreateRoleResponse201
 from .create_scim_token_body import CreateScimTokenBody
 from .create_scim_token_response_201 import CreateScimTokenResponse201
 from .create_staff_access_request_body import CreateStaffAccessRequestBody
+from .create_staff_access_request_body_api_key_action import CreateStaffAccessRequestBodyApiKeyAction
+from .create_staff_access_request_body_api_key_action_action import CreateStaffAccessRequestBodyApiKeyActionAction
 from .create_staff_access_request_body_scopes_item import CreateStaffAccessRequestBodyScopesItem
 from .create_staff_access_request_response_200 import CreateStaffAccessRequestResponse200
 from .create_stored_object_upload_body import CreateStoredObjectUploadBody
@@ -10811,6 +10813,10 @@ from .revoke_scim_token_response_200 import RevokeScimTokenResponse200
 from .revoke_worker_session_key_body import RevokeWorkerSessionKeyBody
 from .revoke_worker_session_key_response_200 import RevokeWorkerSessionKeyResponse200
 from .revoke_worker_session_key_response_200_outcome import RevokeWorkerSessionKeyResponse200Outcome
+from .rotate_staff_access_api_key_body import RotateStaffAccessApiKeyBody
+from .rotate_staff_access_api_key_body_action import RotateStaffAccessApiKeyBodyAction
+from .rotate_staff_access_api_key_response_200 import RotateStaffAccessApiKeyResponse200
+from .rotate_staff_access_api_key_response_200_action import RotateStaffAccessApiKeyResponse200Action
 from .run_admin_operation_body import RunAdminOperationBody
 from .run_admin_operation_body_method import RunAdminOperationBodyMethod
 from .run_admin_operation_body_params import RunAdminOperationBodyParams
@@ -11753,6 +11759,8 @@ __all__ = (
     "CreateScimTokenBody",
     "CreateScimTokenResponse201",
     "CreateStaffAccessRequestBody",
+    "CreateStaffAccessRequestBodyApiKeyAction",
+    "CreateStaffAccessRequestBodyApiKeyActionAction",
     "CreateStaffAccessRequestBodyScopesItem",
     "CreateStaffAccessRequestResponse200",
     "CreateStoredObjectUploadBody",
@@ -17045,6 +17053,10 @@ __all__ = (
     "RevokeWorkerSessionKeyBody",
     "RevokeWorkerSessionKeyResponse200",
     "RevokeWorkerSessionKeyResponse200Outcome",
+    "RotateStaffAccessApiKeyBody",
+    "RotateStaffAccessApiKeyBodyAction",
+    "RotateStaffAccessApiKeyResponse200",
+    "RotateStaffAccessApiKeyResponse200Action",
     "RunAdminOperationBody",
     "RunAdminOperationBodyMethod",
     "RunAdminOperationBodyParams",

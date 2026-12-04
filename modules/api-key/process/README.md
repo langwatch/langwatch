@@ -12,7 +12,7 @@ Installed by api, worker, tasks, from each app's generated module list (`pnpm ge
 
 ## Module API (`ApiKeyApi`)
 
-Peers call these through the token, declared at `../contract/src/api-key.api.ts:148`; nothing else in this package is public.
+Peers call these through the token, declared at `../contract/src/api-key.api.ts:149`; nothing else in this package is public.
 
 #### `create`
 
@@ -182,6 +182,14 @@ listForCaller(input: ApiKeyCredentialCheck): Promise<ApiKey[]>;
 
 ```typescript
 revoke(input: RevokeApiKeyInput): Promise<ApiKey>;
+```
+
+#### `rotate`
+
+A new secret for the same key, answered once; the old secret is refused at once. The caller rule of `revoke`, and a key LangWatch minted for itself is answered as not found.
+
+```typescript
+rotate(input: RotateApiKeyInput): Promise<{ token: string; apiKey: ApiKey }>;
 ```
 
 #### `ensureCallerIsOrgMember`
@@ -965,10 +973,10 @@ Declared at `src/eventing/docs-playground-revocation.pipeline.ts:37`.
 
 | Kind   | Leaf                 | Environment variable          | Declared at                            |
 | ------ | -------------------- | ----------------------------- | -------------------------------------- |
-| secret | `pepper`             | `API_KEY_PEPPER`              | `src/app/api-key.app.ts:214`           |
-| secret | `pepperFallback`     | `CREDENTIALS_SECRET`          | `src/app/api-key.app.ts:215`           |
-| secret | `pepperLastFallback` | `NEXTAUTH_SECRET`             | `src/app/api-key.app.ts:216`           |
-| secret | `pepperPrevious`     | `CREDENTIALS_SECRET_PREVIOUS` | `src/app/api-key.app.ts:218`           |
+| secret | `pepper`             | `API_KEY_PEPPER`              | `src/app/api-key.app.ts:215`           |
+| secret | `pepperFallback`     | `CREDENTIALS_SECRET`          | `src/app/api-key.app.ts:216`           |
+| secret | `pepperLastFallback` | `NEXTAUTH_SECRET`             | `src/app/api-key.app.ts:217`           |
+| secret | `pepperPrevious`     | `CREDENTIALS_SECRET_PREVIOUS` | `src/app/api-key.app.ts:219`           |
 | config | `docsOrigins`        | `LANGWATCH_DOCS_ORIGINS`      | `../contract/src/api-key.config.ts:23` |
 | config | `isSaas`             | `IS_SAAS`                     | `../contract/src/api-key.config.ts:25` |
 | config | `publicBaseUrl`      | `BASE_HOST`                   | `../contract/src/api-key.config.ts:27` |

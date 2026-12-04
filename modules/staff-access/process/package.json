@@ -63,6 +63,8 @@
   },
   "devDependencies": {
     "@langwatch/account-suspension-process": "workspace:*",
+    "@langwatch/api-key-process": "workspace:*",
+    "@langwatch/authz-process": "workspace:*",
     "@langwatch/automation-contract": "workspace:*",
     "@langwatch/organization-process": "workspace:*",
     "@langwatch/process-stores": "workspace:*",

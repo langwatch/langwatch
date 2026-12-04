@@ -65,6 +65,7 @@ describe("PERMISSION_CATEGORIES", () => {
       "opsCopy:create",
       "opsSuspend:create",
       "opsBanDomain:create",
+      "opsApiKeyRotate:create",
     ]);
 
     const neverOnAKeyInCategory = neverOnAKey.filter((permission) => owners.has(permission));

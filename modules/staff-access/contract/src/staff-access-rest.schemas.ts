@@ -8,6 +8,7 @@ import {
 } from "@langwatch/account-suspension-contract";
 import {
   namesOrganization,
+  STAFF_ACCESS_API_KEY_ROTATE_SCOPE,
   STAFF_ACCESS_BAN_DOMAIN_SCOPE,
   STAFF_ACCESS_COPY_SCOPES,
   STAFF_ACCESS_LEASE_SCOPE,
@@ -35,6 +36,21 @@ import {
 
 const base64UrlSchema = z.string().regex(/^[A-Za-z0-9_-]+$/, "base64url without padding");
 
+/** What an `api-key:rotate` approval does to its one key (ADR-220). */
+export const staffApiKeyActionKindSchema = z.enum(["rotate", "revoke"]);
+export type StaffApiKeyActionKind = z.infer<typeof staffApiKeyActionKindSchema>;
+
+/** The one key an `api-key:rotate` request names and what happens to it; the passkey signs it. */
+const staffApiKeyActionSchemaDefinition = z
+  .object({
+    apiKeyId: z.string().trim().min(1).max(200),
+    action: staffApiKeyActionKindSchema,
+  })
+  .strict();
+export interface StaffApiKeyActionSchema extends Named<typeof staffApiKeyActionSchemaDefinition> {}
+export const staffApiKeyActionSchema: StaffApiKeyActionSchema = staffApiKeyActionSchemaDefinition;
+export type StaffApiKeyAction = z.infer<typeof staffApiKeyActionSchema>;
+
 const staffAccessRequestBodySchemaDefinition = z
   .object({
     scopes: z.array(staffAccessScopeSchema).min(1).max(5),
@@ -56,6 +72,8 @@ const staffAccessRequestBodySchemaDefinition = z
     subjectUserIds: accountSuspensionUserIdsSchema.optional(),
     /** The 1 to 25 domains a `signup:ban-domain` request names, and only it (ADR-218). */
     bannedDomains: bannedEmailDomainListSchema.optional(),
+    /** The one key an `api-key:rotate` request rotates or revokes, and only it (ADR-220). */
+    apiKeyAction: staffApiKeyActionSchema.optional(),
     /** How long an `ops:lease` lasts from its redeem, 60 to 480; 60 when left out (ADR-219). */
     leaseMinutes: z
       .number()
@@ -103,7 +121,39 @@ const staffAccessRequestBodySchemaDefinition = z
     refineSuspend({ body, context });
     refineBanDomain({ body, context });
     refineLease({ body, context });
+    refineApiKeyRotate({ body, context });
   });
+/** An api-key request is approved alone, names its one key, and calls no function (ADR-220). */
+function refineApiKeyRotate({
+  body,
+  context,
+}: {
+  body: { scopes: string[]; apiKeyAction?: StaffApiKeyAction; functions?: string[] };
+  context: z.RefinementCtx;
+}): void {
+  const rotate = body.scopes.includes(STAFF_ACCESS_API_KEY_ROTATE_SCOPE);
+  if (rotate && body.scopes.length !== 1) {
+    context.addIssue({
+      code: "custom",
+      path: ["scopes"],
+      message: "An API key rotation is approved alone.",
+    });
+  }
+  if (rotate !== (body.apiKeyAction !== undefined)) {
+    context.addIssue({
+      code: "custom",
+      path: ["apiKeyAction"],
+      message: "api-key:rotate names the key and the action, and only it names any.",
+    });
+  }
+  if (rotate && (body.functions ?? []).length > 0) {
+    context.addIssue({
+      code: "custom",
+      path: ["functions"],
+      message: "api-key:rotate calls no function.",
+    });
+  }
+}
 /** A lease is approved alone, names no target, and only it carries a length (ADR-219). */
 function refineLease({
   body,
@@ -549,3 +599,24 @@ export interface StaffAccessBanDomainAnswerSchema extends Named<
 export const staffAccessBanDomainAnswerSchema: StaffAccessBanDomainAnswerSchema =
   staffAccessBanDomainAnswerSchemaDefinition;
 export type StaffAccessBanDomainAnswer = z.infer<typeof staffAccessBanDomainAnswerSchema>;
+
+/** `POST /api/staff-access/ops/api-key-rotations`: the key and action the passkey signed. */
+export const staffAccessApiKeyRotationBodySchema: StaffApiKeyActionSchema = staffApiKeyActionSchema;
+export type StaffAccessApiKeyRotationBody = StaffApiKeyAction;
+
+/** The write's answer: the key, what happened, and the new secret once after a rotation. */
+const staffAccessApiKeyRotationAnswerSchemaDefinition = z
+  .object({
+    apiKeyId: z.string(),
+    apiKeyName: z.string(),
+    action: staffApiKeyActionKindSchema,
+    /** The rotated key's new secret, shown here only; null after a revoke. */
+    token: z.string().nullable(),
+  })
+  .strict();
+export interface StaffAccessApiKeyRotationAnswerSchema extends Named<
+  typeof staffAccessApiKeyRotationAnswerSchemaDefinition
+> {}
+export const staffAccessApiKeyRotationAnswerSchema: StaffAccessApiKeyRotationAnswerSchema =
+  staffAccessApiKeyRotationAnswerSchemaDefinition;
+export type StaffAccessApiKeyRotationAnswer = z.infer<typeof staffAccessApiKeyRotationAnswerSchema>;

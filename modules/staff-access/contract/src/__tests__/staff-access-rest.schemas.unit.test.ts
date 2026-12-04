@@ -230,3 +230,53 @@ describe("an ops:lease request", () => {
     expect(staffAccessRequestBodySchema.parse(request).leaseMinutes).toBeUndefined();
   });
 });
+
+describe("an api-key:rotate request", () => {
+  const { functions: _functions, ...base } = request;
+  const rotate = {
+    ...base,
+    scopes: ["api-key:rotate"],
+    apiKeyAction: { apiKeyId: "key_mirror", action: "rotate" },
+  };
+
+  /** @scenario "An api-key request names one key and one action and nothing else" */
+  it("names one organization, one key and one action, and nothing else", () => {
+    expect(staffAccessRequestBodySchema.validate(rotate)).toBe(true);
+    expect(
+      staffAccessRequestBodySchema.validate({
+        ...rotate,
+        apiKeyAction: { apiKeyId: "key_mirror", action: "revoke" },
+      }),
+    ).toBe(true);
+    const { apiKeyAction: _action, ...withoutKey } = rotate;
+    const { organization: _organization, ...withoutOrganization } = rotate;
+    for (const invalid of [
+      withoutKey,
+      withoutOrganization,
+      { ...rotate, apiKeyAction: { apiKeyId: "", action: "rotate" } },
+      { ...rotate, apiKeyAction: { apiKeyId: "key_mirror", action: "delete" } },
+      { ...rotate, functions: ["org.snapshot"] },
+      { ...rotate, scopes: ["api-key:rotate", "ops:read"] },
+      { ...rotate, bannedDomains: ["a.example"] },
+    ]) {
+      expect(staffAccessRequestBodySchema.validate(invalid), JSON.stringify(invalid)).toBe(false);
+    }
+  });
+
+  /** @scenario "An api-key request names one key and one action and nothing else" */
+  it("refuses any other scope naming a key", () => {
+    expect(
+      staffAccessRequestBodySchema.validate({
+        ...request,
+        apiKeyAction: { apiKeyId: "key_mirror", action: "rotate" },
+      }),
+    ).toBe(false);
+    expect(
+      staffAccessRequestBodySchema.validate({
+        ...base,
+        scopes: ["org:support"],
+        apiKeyAction: { apiKeyId: "key_mirror", action: "rotate" },
+      }),
+    ).toBe(false);
+  });
+});

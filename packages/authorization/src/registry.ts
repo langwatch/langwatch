@@ -253,6 +253,12 @@ export const AUTHZ_RESOURCES = {
     actions: ["create"],
     scopes: ["platform"],
   },
+  // ADR-220. An approved staff agent rotating or revoking the one API key its operator's passkey
+  // signed.
+  opsApiKeyRotate: {
+    actions: ["create"],
+    scopes: ["platform"],
+  },
 } as const satisfies Record<
   string,
   {

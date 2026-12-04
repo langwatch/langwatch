@@ -1587,6 +1587,20 @@ const registry = {
   staff_ban_domain_mismatch: {
     tips: ["Request a new approval naming these domains"],
   },
+  staff_api_key_action_mismatch: {
+    tips: ["Request a new approval naming this key and this action"],
+  },
+  staff_api_key_not_found: {
+    tips: [
+      "Read the organization's keys with the org.api_keys ops function and use one of its ids",
+    ],
+  },
+  staff_api_key_already_revoked: {
+    tips: ["A revoked key needs no rotation; ask the customer which live key replaced it"],
+  },
+  staff_api_key_expired: {
+    tips: ["Revoke the expired key instead, with langwatch ops revoke-api-key"],
+  },
   staff_lease_account_domain_in_use: {
     tips: ["Suspend this account from Ops: suspensions, after a person checks it"],
   },

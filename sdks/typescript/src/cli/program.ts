@@ -6599,6 +6599,31 @@ function registerOpsCommands(program: Command): void {
     }),
   );
 
+  for (const action of ["rotate", "revoke"] as const) {
+    emitsResult(
+      opsCmd
+        .command(`${action}-api-key [apiKeyId]`)
+        .description(
+          action === "rotate"
+            ? "Give one API key of an organization a new secret after your passkey approval; the old secret stops at once and the new one is printed once"
+            : "Revoke one API key of an organization after your passkey approval; it stops at once",
+        )
+        .option("--org <org>", "The organization's id or slug")
+        .option("--reason <text>", "Why; shown to the approver and recorded in the audit log")
+        .option("-f, --format <format>", "Output format: table (default) or json", "table"),
+      run(async () => {
+        const { opsRotateApiKeyCommand } = await import("./commands/ops/rotate-api-key.js");
+        return (apiKeyId: string | undefined, options: { org?: string; reason?: string }) =>
+          opsRotateApiKeyCommand({
+            apiKeyId,
+            organization: options.org,
+            reason: options.reason,
+            action,
+          });
+      }),
+    );
+  }
+
   emitsResult(
     opsCmd
       .command("unban-domain <domain>")

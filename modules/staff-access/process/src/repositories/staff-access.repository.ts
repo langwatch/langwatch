@@ -46,6 +46,11 @@ export type StaffAccessRequestRow = Readonly<{
   bannedDomains: string[];
   /** How long an `ops:lease` lasts from its redeem (ADR-219); null for every other request. */
   leaseMinutes: number | null;
+  /** The one key an `api-key:rotate` request names, its name then, and the action (ADR-220). */
+  rotationApiKeyId: string | null;
+  rotationApiKeyName: string | null;
+  /** `rotate` or `revoke`; null for every other request. */
+  rotationAction: string | null;
   reason: string;
   codeChallenge: string;
   machine: string;
