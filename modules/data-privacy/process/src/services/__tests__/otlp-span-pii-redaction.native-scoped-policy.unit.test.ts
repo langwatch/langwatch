@@ -583,7 +583,7 @@ describe("OtlpSpanPiiRedactionService scoped-policy native redaction", () => {
       // even though langevals is configured. That is a deliberate opt-out, not an
       // outage, so the incomplete marker must NOT show.
       const switches = flagSwitches();
-      switches.setFlag("ops_pii_strict_redaction_disabled", true);
+      switches.setFlag("ops_pii_strict_presidio_redaction_disabled", true);
       const batchSpy = vi.fn<BatchClearPIIFunction>(async (texts) => texts.map(() => "[REDACTED]"));
       const service = OtlpSpanPiiRedactionService.create({
         isLangevalsConfigured: async () => true,
