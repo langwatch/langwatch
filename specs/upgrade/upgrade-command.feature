@@ -282,11 +282,26 @@ Feature: The upgrade command
     And the next read of the route records its rows done
 
   @integration
-  Scenario: A release whose goose read-back fails on shared fails the run
+  Scenario: A release whose goose read-back fails once on shared reads it again
     Given an installation on 3.20.1
-    And goose succeeds on "shared" for 3.21.0, but its history cannot be read back
+    And goose succeeds on "shared" for 3.21.0, but its read-back fails once
+    When the upgrade applies 3.21.0
+    Then it reads "shared" again, records its rows done and exits 0
+
+  @integration
+  Scenario: A release whose goose read-back fails twice on shared fails the run
+    Given an installation on 3.20.1
+    And goose succeeds on "shared" for 3.21.0, but its history cannot be read back twice
     When the upgrade applies 3.21.0
     Then it ends schema_failed and the release's ClickHouse step is not done
+    And the message, the rows' last error and a warning name the read's error
+
+  @integration
+  Scenario: A held route's step goose holds is recorded done whatever the step's status
+    Given a route "private:org_1" an earlier run held
+    And a step whose own status is failed, which goose already holds on the route
+    When the upgrade runs again
+    Then no goose runs on the route and its row for the step is recorded done
 
   @integration
   Scenario: A route an earlier run held is caught up by an applier that can only apply

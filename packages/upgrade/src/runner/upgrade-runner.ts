@@ -179,10 +179,52 @@ function unreadAfterApply({ report }: { report: ClickHouseReport }): boolean {
   return report.ok && report.applied === null;
 }
 
+/** Goose succeeded on a target other than a private route, but its history was not read back. */
+function sharedUnread(report: SchemaTargetReport): report is ClickHouseReport {
+  if (report.engine !== "clickhouse") return false;
+  return !isPrivateTarget({ target: report.target }) && unreadAfterApply({ report });
+}
+
+/** The report with what a second read of its goose history found, when it was read again. */
+function readAgain({
+  report,
+  states,
+}: {
+  report: SchemaTargetReport;
+  states: readonly ClickHouseTargetState[];
+}): SchemaTargetReport {
+  if (!sharedUnread(report)) return report;
+  const state = states.find((each) => each.target === report.target);
+  if (!state) return report;
+  if (state.applied !== null) return { ...report, applied: state.applied };
+  return { ...report, readError: state.error ?? report.readError ?? "no error given" };
+}
+
+/** Why goose's history on a target could not be read back, redacted, for rows and messages. */
+function readBackError({ report }: { report: ClickHouseReport }): string {
+  const error = redactSecrets(report.readError ?? "no error given");
+  return `goose's history on ${report.target} could not be read back (${error})`;
+}
+
+/** Each target's ids from both maps, each id once. */
+function mergeIds({
+  left,
+  right,
+}: {
+  left: ReadonlyMap<string, readonly string[]>;
+  right: ReadonlyMap<string, readonly string[]>;
+}): Map<string, string[]> {
+  const merged = new Map<string, string[]>();
+  for (const [target, ids] of [...left, ...right]) {
+    merged.set(target, [...new Set([...(merged.get(target) ?? []), ...ids])]);
+  }
+  return merged;
+}
+
 /** The catch-up's findings: the configured targets behind with why, steps held but unrecorded. */
 type TargetsBehind = {
   behind: Map<string, { open: Set<string>; why: string }>;
-  /** Per target, the done steps goose holds there but the ledger has no row for. */
+  /** Per target, steps goose holds with no done row: done steps, and any an earlier run held. */
   unrecorded: Map<string, string[]>;
   /** The behind targets an earlier run held. */
   earlier: ReadonlySet<string>;
@@ -215,8 +257,8 @@ function behindReason({
 
 /**
  * A schema apply that reported success but left open steps unapplied (a skipped engine, no
- * ClickHouse target, shared's goose history unreadable after it): the run fails, not behind.
- * Spec: packages/upgrade/specs/unfinished-steps.feature.
+ * ClickHouse target, shared's goose history unreadable after it and a second read, the read's
+ * error named): the run fails, not behind. Spec: packages/upgrade/specs/unfinished-steps.feature.
  */
 function unfinishedSchemaFailure({
   unfinished,
@@ -228,9 +270,11 @@ function unfinishedSchemaFailure({
   const noClickHouse =
     unfinished.some(isGoose) && !reports.some((report) => report.engine === "clickhouse");
   const why = noClickHouse ? "; no ClickHouse target was configured" : "";
+  const unread = reports.filter(sharedUnread).map((report) => `; ${readBackError({ report })}`);
+  const steps = unfinished.join(", ");
   return new UpgradeRunFailure(
     "schema_failed",
-    `schema steps did not end done after the apply: ${unfinished.join(", ")}${why}`,
+    `schema steps did not end done after the apply: ${steps}${why}${unread.join("")}`,
     { steps: [...unfinished] },
   );
 }
@@ -873,7 +917,8 @@ export class UpgradeRunnerService {
     for (const { name, open } of engines) {
       if (open.length > 0) await phases.start({ name, release: release.release });
     }
-    const { reports, attempts } = await this.applyWithRetry({ release, signal });
+    const applied = await this.applyWithRetry({ release, signal });
+    const reports = await this.readSharedAgain({ reports: applied.reports, signal });
     signal.throwIfAborted();
     const prismaDone = await this.recordPrisma({ open: engines[0].open, runId });
     const gooseDone = await this.recordClickHouse({ open: engines[1].open, reports, runId });
@@ -898,11 +943,35 @@ export class UpgradeRunnerService {
       const again = failedPrisma.every(
         (name) => isRerunnablePrismaMigration({ name }) || this.permit.firstInstall,
       );
+      const attempts = applied.attempts;
       throw rerunnableFailure({ names: failedPrisma, attempts, error: error ?? null, again });
     }
     const blocking = reports.filter((report) => report.ok || blocksRelease({ report, held }));
     const failure = schemaFailure({ reports: blocking, unfinished });
     if (failure) throw failure;
+  }
+
+  /**
+   * Shared's goose history read once more, after the read retry wait, when goose succeeded there
+   * but its read-back failed: one blip must not fail the release. Needs the applier's reader.
+   */
+  private async readSharedAgain({
+    reports,
+    signal,
+  }: {
+    reports: readonly SchemaTargetReport[];
+    signal: AbortSignal;
+  }): Promise<readonly SchemaTargetReport[]> {
+    const { applier } = this.options;
+    const unread = new Set(reports.filter(sharedUnread).map((report) => report.target));
+    if (unread.size === 0 || !applier.readClickHouseTargets) return reports;
+    await sleep(this.options.readRetryMs ?? READ_RETRY_WAIT_MS, undefined, { signal });
+    const others = reports.flatMap((report) =>
+      report.engine === "clickhouse" && !unread.has(report.target) ? [report.target] : [],
+    );
+    const skipTargets = new Set([...this.held.keys(), ...others]);
+    const states = await applier.readClickHouseTargets({ skipTargets, signal });
+    return reports.map((report) => readAgain({ report, states }));
   }
 
   /** A schema step's row carries the start and finish of the phase that applied it (T0-F4). */
@@ -1104,17 +1173,53 @@ export class UpgradeRunnerService {
   }): Promise<Map<string, TargetStatus[]>> {
     const statuses = new Map<string, TargetStatus[]>();
     for (const target of targets) {
-      // Goose succeeded on a private route its 5 s read missed: done, the rows wait for a read.
-      // Shared unread stays pending, so the run fails rather than succeed behind.
-      const privateRoute = isPrivateTarget({ target: target.target });
-      const unread = privateRoute && unreadAfterApply({ report: target });
-      const rows = unread
-        ? this.unreadAfterGoose({ report: target, open })
-        : await this.writeTargetRows({ target, open });
+      const rows = await this.releaseRows({ target, open });
       if (this.held.has(target.target)) continue;
       for (const [id, status] of rows) statuses.set(id, [...(statuses.get(id) ?? []), status]);
     }
     return statuses;
+  }
+
+  /**
+   * One target's rows after a release's apply. A private route its 5 s read missed counts done and
+   * its rows wait for a read; shared read twice in vain stays pending, so the run fails.
+   */
+  private async releaseRows({
+    target,
+    open,
+  }: {
+    target: ClickHouseReport;
+    open: readonly string[];
+  }): Promise<Map<string, TargetStatus>> {
+    if (!unreadAfterApply({ report: target })) return this.writeTargetRows({ target, open });
+    if (isPrivateTarget({ target: target.target })) {
+      return this.unreadAfterGoose({ report: target, open });
+    }
+    return this.unreadOnShared({ report: target, open });
+  }
+
+  /** Goose succeeded on shared, but its history could not be read back: pending, with why. */
+  private async unreadOnShared({
+    report,
+    open,
+  }: {
+    report: ClickHouseReport;
+    open: readonly string[];
+  }): Promise<Map<string, TargetStatus>> {
+    const lastError = readBackError({ report });
+    this.narrate.warn(`goose applied on ClickHouse target ${report.target}, but ${lastError}`, {
+      phase: "schema",
+      target: report.target,
+      error: lastError,
+      waitingOn: "the target",
+      next: "nothing to do once the target answers: the next run reads it again",
+    });
+    for (const id of open) {
+      const version = id.slice("clickhouse:".length);
+      const target = report.target;
+      await this.ledger.upsertTarget({ stepId: id, target, status: "pending", version, lastError });
+    }
+    return new Map(open.map((id) => [id, "pending" as const]));
   }
 
   private async runBlockingStep({
@@ -1385,22 +1490,9 @@ export class UpgradeRunnerService {
       behind.set(target, entry);
     };
     const states = await this.readTargets({ signal });
-    // A route removed from the config keeps its rows as they are: nothing is left to catch up.
-    const reads = this.options.applier.readClickHouseTargets !== undefined;
     const configured = new Set(states.map((state) => state.target));
-    const appliedOn = new Map<string, ReadonlySet<string> | null>(
-      states.map((state) => [state.target, state.applied]),
-    );
-    const earlier = new Set<string>();
-    for (const { stepId, target } of await this.ledger.findTargetsBehind()) {
-      const known = !reads || configured.has(target);
-      // A step goose already holds is recorded from the read below, not run again.
-      const holds = appliedOn.get(target)?.has(stepId) === true;
-      if (known && !holds && this.heldEarlier({ stepId, target })) {
-        add({ target, ids: [stepId], why: "an earlier run held it" });
-        earlier.add(target);
-      }
-    }
+    const held = await this.heldEarlierOn({ states, configured });
+    for (const each of held.missing) add(each);
     const done = (await this.ledger.findSteps())
       .filter((step) => isGoose(step.id) && step.status === "done" && this.shippedIds.has(step.id))
       .map((step) => step.id);
@@ -1412,7 +1504,40 @@ export class UpgradeRunnerService {
     for (const [target, { open }] of behind) for (const id of open) recorded.add(`${target} ${id}`);
     const gaps = gooseGaps({ states, done, recorded, held: this.held });
     for (const each of gaps.missing) add(each);
-    return { behind, unrecorded: gaps.unrecorded, earlier, configured };
+    const unrecorded = mergeIds({ left: gaps.unrecorded, right: held.holding });
+    const earlier = new Set(held.missing.map(({ target }) => target));
+    return { behind, unrecorded, earlier, configured };
+  }
+
+  /**
+   * The steps an earlier run held on each configured target: those goose lacks, to catch up, and
+   * those it holds, recorded done from the read whatever the step's own status.
+   */
+  private async heldEarlierOn({
+    states,
+    configured,
+  }: {
+    states: readonly ClickHouseTargetState[];
+    configured: ReadonlySet<string>;
+  }): Promise<{
+    missing: { target: string; ids: string[]; why: string }[];
+    holding: Map<string, string[]>;
+  }> {
+    // A route removed from the config keeps its rows as they are: nothing is left to catch up.
+    const reads = this.options.applier.readClickHouseTargets !== undefined;
+    const appliedOn = new Map<string, ReadonlySet<string> | null>(
+      states.map((state) => [state.target, state.applied]),
+    );
+    const missing: { target: string; ids: string[]; why: string }[] = [];
+    const holding = new Map<string, string[]>();
+    for (const { stepId, target } of await this.ledger.findTargetsBehind()) {
+      const known = !reads || configured.has(target);
+      if (!known || !this.heldEarlier({ stepId, target })) continue;
+      if (appliedOn.get(target)?.has(stepId) === true) {
+        holding.set(target, [...(holding.get(target) ?? []), stepId]);
+      } else missing.push({ target, ids: [stepId], why: "an earlier run held it" });
+    }
+    return { missing, holding };
   }
 
   /** A shipped step an earlier run left open on a private target this run does not hold. */

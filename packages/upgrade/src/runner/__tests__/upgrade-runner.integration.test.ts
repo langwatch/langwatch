@@ -122,8 +122,8 @@ function fakeApplier({
   unreported?: string[];
   failOnce?: boolean;
   during?: () => Promise<void>;
-  /** Runs as each read of goose's history starts. */
-  onRead?: () => void;
+  /** Runs, and is awaited, as each read of goose's history starts. */
+  onRead?: () => void | Promise<void>;
 }): UpgradeSchemaApplier & {
   calls: (string | null)[];
   catchUps: string[][];
@@ -178,7 +178,7 @@ function fakeApplier({
     },
     async readClickHouseTargets({ skipTargets }) {
       reads++;
-      onRead?.();
+      await onRead?.();
       return [...goose]
         .filter(([target]) => !skipTargets?.has(target))
         .map(([target, applied]) => readOne({ target, applied }));
@@ -1852,21 +1852,6 @@ describe.skipIf(!DB_URL)("the upgrade runner catching up after a failed or lost 
     });
   });
 
-  describe("when a release's goose succeeds on shared but its history cannot be read back", () => {
-    /** @scenario "A release whose goose read-back fails on shared fails the run" */
-    it("ends schema_failed and leaves the release's step undone", async () => {
-      await run(runnerFor({ release: "3.20.1", applier: fakeApplier({ release: "3.20.1" }) }));
-      const applier = fakeApplier({
-        release: "3.21.0",
-        holding: { shared: ["clickhouse:00001"] },
-        unreadableAfterApply: ["shared"],
-      });
-      const outcome = await run(runnerFor({ release: "3.21.0", applier, codeSteps: [copyKeys] }));
-      expect(outcome).toMatchObject({ code: "schema_failed", exitCode: 1 });
-      expect(await statusOf("clickhouse:00002")).not.toBe("done");
-    });
-  });
-
   describe("when the applier can only apply", () => {
     /** @scenario "A route an earlier run held is caught up by an applier that can only apply" */
     it("catches up the held route with one apply of every step", async () => {
@@ -1924,6 +1909,82 @@ describe.skipIf(!DB_URL)("the upgrade runner catching up after a failed or lost 
       expect(applier.reads).toBe(2);
       expect(applier.calls).toEqual(["3.21.0"]);
       expect(applier.catchUps).toEqual([]);
+    });
+  });
+});
+
+describe.skipIf(!DB_URL)("the upgrade runner reading goose's history back", () => {
+  const { copyKeys, captured } = behindLedgerHelpers();
+  /** Installs 3.20.1, then applies 3.21.0 with goose's read-back on shared failing. */
+  const applyUnreadOnShared = async ({ failedReads }: { failedReads: number }) => {
+    await run(runnerFor({ release: "3.20.1", applier: fakeApplier({ release: "3.20.1" }) }));
+    const applier = fakeApplier({
+      release: "3.21.0",
+      holding: { shared: ["clickhouse:00001"] },
+      unreadableAfterApply: ["shared"],
+      unreadableReads: { shared: failedReads },
+    });
+    const { lines, log } = captured();
+    const runner = runnerFor({ release: "3.21.0", applier, log, codeSteps: [copyKeys] });
+    return { outcome: await run(runner), lines };
+  };
+
+  describe("when a release's goose read-back on shared fails once", () => {
+    /** @scenario "A release whose goose read-back fails once on shared reads it again" */
+    it("reads shared again, records its rows done and exits 0", async () => {
+      const { outcome } = await applyUnreadOnShared({ failedReads: 0 });
+      expect(outcome).toMatchObject({ exitCode: 0, code: "done" });
+      expect(await statusOf("clickhouse:00002")).toBe("done");
+      expect(await rowsOf("clickhouse:00002")).toEqual([
+        { target: "shared", status: "done", lastError: null },
+      ]);
+    });
+  });
+
+  describe("when a release's goose read-back on shared fails twice", () => {
+    /** @scenario "A release whose goose read-back fails twice on shared fails the run" */
+    it("ends schema_failed, naming the read's error in the message, rows and log", async () => {
+      const { outcome, lines } = await applyUnreadOnShared({ failedReads: 1 });
+      expect(outcome).toMatchObject({ code: "schema_failed", exitCode: 1 });
+      expect(outcome.message).toContain("goose's history on shared could not be read back");
+      expect(outcome.message).toContain("Code: 159. Timeout exceeded");
+      expect(await statusOf("clickhouse:00002")).not.toBe("done");
+      const lastError =
+        "goose's history on shared could not be read back (Code: 159. Timeout exceeded)";
+      expect(await rowsOf("clickhouse:00002")).toEqual([
+        { target: "shared", status: "pending", lastError },
+      ]);
+      expect(lines).toContain(`goose applied on ClickHouse target shared, but ${lastError}`);
+    });
+  });
+
+  describe("when goose holds a step an earlier run held whose own status is not done", () => {
+    /** @scenario "A held route's step goose holds is recorded done whatever the step's status" */
+    it("records the route's row done and runs no goose", async () => {
+      const targets = ["shared", "private:org_1"];
+      const first = fakeApplier({ release: "3.21.0", targets, failOn: ["private:org_1"] });
+      await run(runnerFor({ release: "3.21.0", applier: first }));
+      const failStep = async () => {
+        const runId = (await ledger().findRuns()).at(-1)?.id ?? "";
+        const repository = UpgradeRunnerRepository.create({ postgres: scratch.postgres });
+        await repository.setStatus({ ids: ["clickhouse:00002"], status: "failed", runId });
+      };
+      const applier = fakeApplier({
+        release: "3.21.0",
+        targets,
+        current: targets,
+        onRead: failStep,
+      });
+      await run(runnerFor({ release: "3.21.0", applier }));
+      expect(await statusOf("clickhouse:00002")).toBe("failed");
+      expect(applier.calls).toEqual([]);
+      expect(applier.catchUps).toEqual([]);
+      expect(applier.asked).toEqual([]);
+      expect(await rowsOf("clickhouse:00002")).toContainEqual({
+        target: "private:org_1",
+        status: "done",
+        lastError: null,
+      });
     });
   });
 });
