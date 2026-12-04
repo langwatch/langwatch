@@ -53,6 +53,13 @@ const refusalOf = (sql: string) =>
     }),
   );
 
+/** Whether a retry may clear a refusal, as `retryable` tells every client. */
+const retryableOf = (sql: string) =>
+  executor.execute({ sql, projectIds: PROJECT_IDS, tenantCapability: TENANT_A_CAPABILITY }).then(
+    () => undefined,
+    (error: { retryable?: boolean }) => error.retryable,
+  );
+
 const unknownFunction = () =>
   Object.assign(
     new Error("Code: 46. DB::Exception: Unknown function conversation. (UNKNOWN_FUNCTION)"),
@@ -122,6 +129,14 @@ describe("given a floored statement on a deployment whose twin is not provisione
       queryMock.mockRejectedValueOnce(unknownTableFunction("analytics.trace_metrics__floor"));
 
       expect((await refusalOf(QUOTED_FLOORED_READ)).code).toBe("lwql_unavailable");
+    });
+  });
+
+  describe("when the refusal reaches a client", () => {
+    it("is not retryable, since only provisioning adds the twin", async () => {
+      queryMock.mockRejectedValueOnce(unknownTableFunction("analytics.trace_metrics__floor"));
+
+      expect(await retryableOf(FLOORED_READ)).toBe(false);
     });
   });
 });
@@ -273,6 +288,14 @@ describe("given a refusal that describes the deployment", () => {
       );
 
       expect((await refusalOf("SELECT 1 FROM analytics.traces")).code).toBe("lwql_unavailable");
+    });
+
+    it("is not retryable, since only provisioning brings the object back", async () => {
+      queryMock.mockRejectedValueOnce(
+        Object.assign(new Error("boom"), { code: "60", type: "UNKNOWN_TABLE" }),
+      );
+
+      expect(await retryableOf("SELECT 1 FROM analytics.traces")).toBe(false);
     });
   });
 });
@@ -713,6 +736,26 @@ describe("given a run on a pushed placement", () => {
       });
     });
 
+    it("is retryable, since a missing row lands with the next push", async () => {
+      queryMock.mockRejectedValueOnce(
+        new Error("Code: 395. DB::Exception: lwql_key_map_incomplete: while executing 'x'."),
+      );
+
+      const thrown = await executor
+        .execute({
+          sql: "SELECT 1",
+          projectIds: PROJECT_IDS,
+          tenantCapability: TENANT_A_CAPABILITY,
+          keyMapGuard: { projectIds: PROJECT_IDS },
+        })
+        .then(
+          () => null,
+          (error: unknown) => error,
+        );
+
+      expect(thrown).toMatchObject({ code: "lwql_unavailable", retryable: true });
+    });
+
     it("reaches a REST client as lwql_unavailable with message A, never a masked internal_error", async () => {
       queryMock.mockRejectedValueOnce(
         new Error("Code: 395. DB::Exception: lwql_key_map_incomplete: while executing 'x'."),
@@ -784,6 +827,14 @@ describe("given a run on a pushed placement", () => {
 
       expect(status).toBe(503);
       expect(body.code).toBe("lwql_unavailable");
+    });
+
+    it("tells the client a retry may clear it, since the link may come back", async () => {
+      queryMock.mockRejectedValueOnce(refused);
+
+      const { body } = canonicalErrorFor(await guardedRun());
+
+      expect(body.retryable).toBe(true);
     });
 
     /** @scenario "A run while the link is down is refused unavailable" */
