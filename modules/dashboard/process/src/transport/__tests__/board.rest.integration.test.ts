@@ -616,7 +616,7 @@ describe("given a Langy session key deleting at /api/v1/dashboards", () => {
 
   describe("when Dashboards is switched on", () => {
     /** @scenario "A From LangWatch widget cannot be changed under its own board's path" */
-    it("raises no card for a From LangWatch widget, and still names a stored one", async () => {
+    it("asks with no widget name for a From LangWatch widget, and still names a stored one", async () => {
       const [curated] = CURATED_BOARD_DEFINITIONS;
       const [template] = curated?.widgets ?? [];
       if (!curated || !template)
@@ -660,7 +660,7 @@ describe("given a Langy session key deleting at /api/v1/dashboards", () => {
     });
 
     /** @scenario "A From LangWatch widget cannot be changed under another board's path" */
-    it("answers a From LangWatch widget under a stored board's path as not found, with no card", async () => {
+    it("answers a From LangWatch widget under a stored board's path as not found, naming no widget", async () => {
       const [curated] = CURATED_BOARD_DEFINITIONS;
       const [template] = curated?.widgets ?? [];
       if (!curated || !template)

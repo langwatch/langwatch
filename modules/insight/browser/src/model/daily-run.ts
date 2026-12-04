@@ -122,7 +122,7 @@ export const SKIP_REASON_WORDS: Record<InsightRunSkipReason | InsightRunRetiredR
   no_access: "you do not have access to analytics in this project",
   langy_off: "Langy is not available to you in this project",
   board_deleted: "this board could not be found",
-  board_unreadable: "this board cannot be read in this project",
+  board_unreadable: "this board cannot be read in this project, or is no longer offered",
   board_empty: "this board had no widgets Langy can read",
   template_board: "Langy could not read From LangWatch boards then",
 };
