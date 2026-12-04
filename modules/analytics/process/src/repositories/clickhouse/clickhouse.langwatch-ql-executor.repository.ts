@@ -137,9 +137,13 @@ function refusalFor({
   checksKeyMap: boolean;
 }): unknown {
   // First: a pushed server's key map not covering the run is never answered, empty or otherwise.
+  // Retryable: the check raises this one error for a missing row and a conflicting one alike. A
+  // missing row lands with the next push; an unmarked conflict reads as passing until that push
+  // marks it, after which the gate refuses it as lasting before any SQL.
   if (isClickHouseKeyMapIncompleteError(error)) {
     return new LangWatchQLUnavailableError({
       message: KEY_MAP_INCOMPLETE,
+      retryable: true,
       reasons: [toError(error)],
     });
   }
@@ -150,6 +154,7 @@ function refusalFor({
   if (checksKeyMap && (isClickHouseConnectionError(error) || isClickHouseRequestTimeout(error))) {
     return new LangWatchQLUnavailableError({
       message: PUSHED_SERVER_UNREACHABLE,
+      retryable: true,
       reasons: [new ClickHouseUnavailableError({ reasons: [toError(error)] })],
     });
   }
