@@ -43,6 +43,9 @@ export type CreateGatewayVirtualKeyInput = {
   hashedSecret: string;
   displayPrefix: string;
   principalUserId?: string | null;
+  /** Written once, at creation (ADR-210). */
+  lineageUserId?: string | null;
+  lineageApiKeyId?: string | null;
   config: unknown;
   externalId?: string | null;
   metadata?: unknown;
@@ -109,6 +112,16 @@ export abstract class GatewayVirtualKeyRepository {
     cursor: { createdAt: Instant; id: string } | null;
     externalId?: string;
   }): Promise<GatewayVirtualKeyRecord[]>;
+  /** The organization's keys among these ids, product-managed ones included, oldest first. */
+  abstract findByIdsInOrganization(input: {
+    organizationId: string;
+    ids: readonly string[];
+  }): Promise<GatewayVirtualKeyRecord[]>;
+  /** Every key of the organization scoped to, or tracing into, the project, oldest first. */
+  abstract findRefsForProject(input: {
+    organizationId: string;
+    projectId: string;
+  }): Promise<{ id: string; createdAt: Instant }[]>;
   abstract findAllInOrganization(
     organizationId: string,
     transaction?: GatewayPersistenceTransaction,

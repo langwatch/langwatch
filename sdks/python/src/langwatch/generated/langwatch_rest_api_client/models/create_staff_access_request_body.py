@@ -24,6 +24,8 @@ class CreateStaffAccessRequestBody:
         counterpart_organization (str | Unset):
         functions (list[str] | Unset):
         subject_user_ids (list[str] | Unset):
+        banned_domains (list[str] | Unset):
+        lease_minutes (int | Unset):
     """
 
     scopes: list[CreateStaffAccessRequestBodyScopesItem]
@@ -35,6 +37,8 @@ class CreateStaffAccessRequestBody:
     counterpart_organization: str | Unset = UNSET
     functions: list[str] | Unset = UNSET
     subject_user_ids: list[str] | Unset = UNSET
+    banned_domains: list[str] | Unset = UNSET
+    lease_minutes: int | Unset = UNSET
 
     def to_dict(self) -> dict[str, Any]:
         scopes = []
@@ -62,6 +66,12 @@ class CreateStaffAccessRequestBody:
         if not isinstance(self.subject_user_ids, Unset):
             subject_user_ids = self.subject_user_ids
 
+        banned_domains: list[str] | Unset = UNSET
+        if not isinstance(self.banned_domains, Unset):
+            banned_domains = self.banned_domains
+
+        lease_minutes = self.lease_minutes
+
         field_dict: dict[str, Any] = {}
 
         field_dict.update(
@@ -81,6 +91,10 @@ class CreateStaffAccessRequestBody:
             field_dict["functions"] = functions
         if subject_user_ids is not UNSET:
             field_dict["subjectUserIds"] = subject_user_ids
+        if banned_domains is not UNSET:
+            field_dict["bannedDomains"] = banned_domains
+        if lease_minutes is not UNSET:
+            field_dict["leaseMinutes"] = lease_minutes
 
         return field_dict
 
@@ -112,6 +126,10 @@ class CreateStaffAccessRequestBody:
 
         subject_user_ids = cast(list[str], d.pop("subjectUserIds", UNSET))
 
+        banned_domains = cast(list[str], d.pop("bannedDomains", UNSET))
+
+        lease_minutes = d.pop("leaseMinutes", UNSET)
+
         create_staff_access_request_body = cls(
             scopes=scopes,
             reason=reason,
@@ -122,6 +140,8 @@ class CreateStaffAccessRequestBody:
             counterpart_organization=counterpart_organization,
             functions=functions,
             subject_user_ids=subject_user_ids,
+            banned_domains=banned_domains,
+            lease_minutes=lease_minutes,
         )
 
         return create_staff_access_request_body

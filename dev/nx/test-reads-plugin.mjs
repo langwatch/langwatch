@@ -36,6 +36,7 @@ export const reads = {
   "@langwatch/analytics-process": [
     "dev/docs/**/*",
     "docs/api-reference/query/**/*",
+    "docs/features/langwatchql/**/*",
     "mcp/typescript/src/__tests__/fixtures/**/*",
     "modules/trace/process/src/features/legacy/repositories/clickhouse/trace-legacy-read.repository.ts",
     "modules/dashboard/process/src/**/*",
@@ -259,6 +260,8 @@ export const reads = {
   "@langwatch/analytics-contract": [
     "dev/scripts/build-charts-lib.mjs",
     "docs/features/querying-your-data.mdx",
+    "services/langyagent/internal/assets/skills/dashboard-widgets/SKILL.md",
+    "skills/recipes/dashboard-widgets/SKILL.mdx",
   ],
   "@langwatch/clickhouse-migrations": ["packages/upgrade/releases/image/code-steps.json"],
   "@langwatch/seedgen-runner": ["tools/seedgen/**/*"],

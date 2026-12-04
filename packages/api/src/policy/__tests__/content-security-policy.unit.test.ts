@@ -27,6 +27,14 @@ describe("given a production response from the app's browser bundle", () => {
       ?.split(" ")
       .slice(1) ?? [];
 
+  describe("when the sign-up page renders its Turnstile challenge", () => {
+    /** @scenario "The page's content security policy admits Cloudflare's challenge" */
+    it("lets the page load Cloudflare's challenge script and frame", () => {
+      expect(directive("script-src")).toContain("https://challenges.cloudflare.com");
+      expect(directive("frame-src")).toContain("https://challenges.cloudflare.com");
+    });
+  });
+
   describe("when the voice panel's permissions and connections are read", () => {
     /** @scenario "The app's own headers allow the microphone and the ElevenLabs socket" */
     it("allows the microphone for the app's own origin and connects to the ElevenLabs API and socket", () => {

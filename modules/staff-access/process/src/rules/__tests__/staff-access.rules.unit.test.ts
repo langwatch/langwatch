@@ -20,7 +20,14 @@ const fields = {
   counterpartOrganizationName: null,
   copyGrant: [] as string[],
   subjectUserIds: [] as string[],
-  subjectBases: [] as { userId: string; basis: string; liftUnfinished: boolean }[],
+  subjectBases: [] as {
+    userId: string;
+    basis: string;
+    liftUnfinished: boolean;
+    suspension: "none" | "open" | "lifted";
+  }[],
+  bannedDomains: [] as string[],
+  leaseMinutes: null as number | null,
   reason: "fix the evaluator",
   machine: "laptop",
   requestIp: "203.0.113.7",
@@ -30,6 +37,34 @@ const fields = {
 };
 
 describe("approvalChallengeOf", () => {
+  /** @scenario "The passkey signs the lease length" */
+  it("signs a lease's length and leaves every other request's hash as it was", () => {
+    const lease = { ...fields, scopes: ["ops:lease"], functions: [], leaseMinutes: 240 };
+    expect(approvalChallengeOf(lease)).not.toBe(
+      approvalChallengeOf({ ...lease, leaseMinutes: 60 }),
+    );
+    expect(approvalChallengeOf(fields)).toBe("wl2btGn5GmJe5bEOW8fAB_I28W4i2aTrvacfskXIknQ");
+  });
+
+  /** @scenario "The passkey signs every domain to ban" */
+  it("signs every domain a ban-domain request names, in any order, and leaves other hashes unchanged", () => {
+    const ban = {
+      ...fields,
+      scopes: ["signup:ban-domain"],
+      bannedDomains: ["a.example", "b.example"],
+    };
+    const signed = approvalChallengeOf(ban);
+    expect(approvalChallengeOf({ ...ban, bannedDomains: ["b.example", "a.example"] })).toBe(signed);
+    for (const bannedDomains of [
+      ["a.example", "c.example"],
+      ["a.example"],
+      ["a.example", "b.example", "c.example"],
+    ]) {
+      expect(approvalChallengeOf({ ...ban, bannedDomains })).not.toBe(signed);
+    }
+    expect(approvalChallengeOf({ ...fields, bannedDomains: [] })).toBe(approvalChallengeOf(fields));
+  });
+
   /** @scenario "The passkey signs every person to suspend" */
   it("signs every person a suspend request names, in any order, and leaves other hashes unchanged", () => {
     const suspend = {
@@ -55,8 +90,18 @@ describe("approvalChallengeOf", () => {
 
   /** @scenario "The passkey signs each person's suspension as it is when they sign" */
   it("signs each person's basis and an unfinished lift, in any order", () => {
-    const sam = { userId: "user_sam", basis: "suspension_a:open", liftUnfinished: false };
-    const tom = { userId: "user_tom", basis: "none", liftUnfinished: false };
+    const sam = {
+      userId: "user_sam",
+      basis: "suspension_a:open",
+      liftUnfinished: false,
+      suspension: "open" as const,
+    };
+    const tom = {
+      userId: "user_tom",
+      basis: "none",
+      liftUnfinished: false,
+      suspension: "none" as const,
+    };
     const suspend = {
       ...fields,
       scopes: ["account:suspend"],

@@ -21,6 +21,9 @@ type Config struct {
 	BlockLocalHTTPCalls           bool   `env:"BLOCK_LOCAL_HTTP_CALLS"`
 	RequireHTTPSCustomerEndpoints bool   `env:"REQUIRE_HTTPS_CUSTOM_ENDPOINTS"`
 	AllowedProxyHosts             string `env:"ALLOWED_PROXY_HOSTS"`
+	// AllowAmbientBedrockCredentials lets a Bedrock provider with no access key
+	// pair sign with this process's own AWS identity. Single-organization installs only.
+	AllowAmbientBedrockCredentials bool `env:"BEDROCK_UNSAFE_ALLOW_AMBIENT_CREDENTIALS"`
 	// A2APublicBaseURL is the gateway's public origin, used in the URLs of
 	// proxied Agent Cards. Empty refuses Agent Card calls (a2a_public_url_unset).
 	A2APublicBaseURL    string                    `env:"A2A_PUBLIC_BASE_URL"`
@@ -111,10 +114,11 @@ func (c CORSConfig) AllowedOriginList() []string {
 
 // ControlPlaneConfig holds control plane connection settings.
 type ControlPlaneConfig struct {
-	BaseURL        string `env:"BASE_URL"            validate:"required"`
-	InternalSecret string `env:"INTERNAL_SECRET"     validate:"required"`
-	JWTSecret      string `env:"JWT_SECRET"          validate:"required"`
-	JWTSecretPrev  string `env:"JWT_SECRET_PREVIOUS"`
+	BaseURL            string `env:"BASE_URL"                 validate:"required"`
+	InternalSecret     string `env:"INTERNAL_SECRET"          validate:"required"`
+	InternalSecretPrev string `env:"INTERNAL_SECRET_PREVIOUS"`
+	JWTSecret          string `env:"JWT_SECRET"               validate:"required"`
+	JWTSecretPrev      string `env:"JWT_SECRET_PREVIOUS"`
 	// BaseURLExplicit distinguishes an operator-provided BaseURL from the
 	// compatibility default (see defaultConfig). Not populated by Hydrate
 	// (no env tag): LoadConfig sets it directly from the same env vars

@@ -249,6 +249,7 @@
   "/ops/agents",
   "/ops/agents/approve/:requestId",
   "/ops/suspensions",
+  "/ops/banned-email-domains",
   "/ops/migrations",
   "/ops/upgrades",
   "/ops/projections",

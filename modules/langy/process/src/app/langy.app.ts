@@ -316,14 +316,17 @@ export class LangyModule implements LangyApiContract {
       storedObjects: setup.dependencies.storedObjects,
     });
     const channel = attachments.withImages(setup.channels.worker);
-    const { door, configured } = await setup.secrets.into(
-      langySecrets.internal,
-      (internalSecret) => {
+    const { door, configured } = await setup.secrets.into(langySecrets.internal, (internalSecret) =>
+      setup.secrets.into(langySecrets.internalPrevious, (previousToken) => {
         assertLangyServerConfig(setup.config, internalSecret);
         const configured = Boolean(setup.config.agentUrl && internalSecret);
-        const door = BearerIdentity.create({ name: "langy-internal", token: internalSecret });
+        const door = BearerIdentity.create({
+          name: "langy-internal",
+          token: internalSecret,
+          previousToken,
+        });
         return { door, configured };
-      },
+      }),
     );
     const adapter = LangyPostgresService.create({
       repositories: setup.repositories,

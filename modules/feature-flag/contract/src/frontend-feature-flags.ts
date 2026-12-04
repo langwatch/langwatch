@@ -51,7 +51,7 @@ export const FRONTEND_FEATURE_FLAGS = [
   "release_dashboards_in_every_product",
   // With release_dashboards, the organization-wide area: the /dashboards library and its pages.
   "release_dashboards_organization_area",
-  // The Insights inbox, its sidebar entry, the topbar bell and "Save as insight" on Langy answers.
+  // The Insights inbox, its sidebar entry and the topbar bell.
   "release_insights",
   // The Braids pages and their settings entry; braids already made still apply.
   "release_braids",
@@ -61,6 +61,8 @@ export const FRONTEND_FEATURE_FLAGS = [
   // bar says Instant Evals are not enabled instead of starting a run
   // (specs/traces-v2/instant-eval-search.feature).
   "release_instant_evals",
+  // Instant Evals results kept on their trace and recalled before judging (ADR-189).
+  "release_instant_eval_results",
   // The own decision models in the Instant Evals column of Default models (ADR-182).
   "release_instant_evals_own_decision_model",
   // The judge picker names the hosted model LangWatch Evals (preview), the LangWatch Judge router

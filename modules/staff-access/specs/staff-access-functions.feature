@@ -15,6 +15,12 @@ Feature: Ops functions
     And every input is strict, so an unknown field is refused
 
   @unit
+  Scenario: Only a lease's sign-up read answers emails and organization names
+    Given every function in the registry
+    Then only "signups.recent", a platform read a lease may call, answers an email or a name
+    And no other output field it answers reads as content or a secret
+
+  @unit
   Scenario: No org function input names an organization
     Given every function with the "org" scope
     Then its input has no organization, project list or user field that could reach another organization

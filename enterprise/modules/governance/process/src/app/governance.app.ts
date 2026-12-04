@@ -791,6 +791,7 @@ export class GovernanceModule implements GovernanceRestApi {
     this.cliSessions = DefaultGovernanceCliSessionInventoryService.create({
       auth: dependencies.auth,
       loginKeys: dependencies.apiKeys,
+      auditLog: dependencies.auditLog,
     });
     this.departments = DepartmentService.create({
       repository: repositories.departments,
@@ -2419,7 +2420,12 @@ export class GovernanceModule implements GovernanceRestApi {
   async cliSessionListForUser(input: CliUserInput): Promise<CliSessionCard[]> {
     const sessions = await this.cliSessions.listForUser(input);
     return sessions.map(
-      ({ tokenKeys: _tokenKeys, organizationId: _organizationId, ...card }) => card,
+      ({
+        tokenKeys: _tokenKeys,
+        organizationId: _organizationId,
+        loginKeys: _loginKeys,
+        ...card
+      }) => card,
     );
   }
 

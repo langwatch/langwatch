@@ -264,6 +264,16 @@ export interface UserAccountInfoSchema extends Named<typeof userAccountInfoSchem
 export const userAccountInfoSchema: UserAccountInfoSchema = userAccountInfoSchemaDefinition;
 export type UserAccountInfo = z.infer<typeof userAccountInfoSchema>;
 
+const userAccountOnDomainSchemaDefinition = z
+  .object({ id: z.string().min(1), createdAt: z.date() })
+  .strict();
+export interface UserAccountOnDomainSchema extends Named<
+  typeof userAccountOnDomainSchemaDefinition
+> {}
+export const userAccountOnDomainSchema: UserAccountOnDomainSchema =
+  userAccountOnDomainSchemaDefinition;
+export type UserAccountOnDomain = z.infer<typeof userAccountOnDomainSchema>;
+
 const userSsoStatusSchemaDefinition = z.object({ pendingSsoSetup: z.boolean() }).strict();
 export interface UserSsoStatusSchema extends Named<typeof userSsoStatusSchemaDefinition> {}
 export const userSsoStatusSchema: UserSsoStatusSchema = userSsoStatusSchemaDefinition;

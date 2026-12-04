@@ -599,7 +599,14 @@ export interface CodingAgentSessionListRowSchema extends Named<
 export const codingAgentSessionListRowSchema: CodingAgentSessionListRowSchema =
   codingAgentSessionListRowSchemaDefinition;
 
-const codingAgentSessionsListInputSchemaDefinition = z.object({ projectId: z.string() }).strict();
+/** A picked period scopes each row's tokens and cost to the model calls inside it. */
+const codingAgentSessionsUsageWindowSchema = z
+  .object({ fromMs: z.number().int(), toMs: z.number().int() })
+  .strict();
+
+const codingAgentSessionsListInputSchemaDefinition = z
+  .object({ projectId: z.string(), usageWindow: codingAgentSessionsUsageWindowSchema.optional() })
+  .strict();
 export interface CodingAgentSessionsListInputSchema extends Named<
   typeof codingAgentSessionsListInputSchemaDefinition
 > {}

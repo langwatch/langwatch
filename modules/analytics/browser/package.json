@@ -85,6 +85,7 @@
     "jsdom": "catalog:",
     "playwright": "catalog:",
     "react-dom": "catalog:",
+    "react-router": "catalog:",
     "typescript": "catalog:",
     "vitest": "catalog:",
     "vitest-browser-react": "catalog:"

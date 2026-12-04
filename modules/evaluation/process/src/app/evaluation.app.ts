@@ -56,9 +56,10 @@ import type { EvaluationLifecyclePipeline } from "../eventing/evaluation-lifecyc
 import {
   EvaluationProcessingPipelineAdapter,
   type EvaluationProcessingPipeline,
-  type EvaluationTraceReactions,
+  type EvaluationPeerReactions,
 } from "../eventing/evaluation-processing-definition.pipeline.ts";
 import { EvaluationProcessingStoresAdapter } from "../eventing/evaluation-processing-stores.pipeline.ts";
+import { createLogEvaluationResultReport } from "../eventing/log-evaluation-result.subscriber.ts";
 import { createTraceCollectorEvaluationReport } from "../eventing/trace-collector-evaluation.subscriber.ts";
 import { createTraceCustomEvaluationSync } from "../eventing/trace-custom-evaluation-sync.subscriber.ts";
 import { createTraceEvaluationTrigger } from "../eventing/trace-evaluation-trigger.subscriber.ts";
@@ -86,6 +87,7 @@ import {
 import { EvaluationJudgeRoutingService } from "../features/execution/services/evaluation-judge-routing.service.ts";
 import { EvaluationLoopMetricsService } from "../features/execution/services/evaluation-loop-metrics.service.ts";
 import { EvaluationModelCascadeService } from "../features/execution/services/evaluation-model-cascade.service.ts";
+import { EvaluationMonitorJudgmentsService } from "../features/execution/services/evaluation-monitor-judgments.service.ts";
 import { EvaluationSettingsRecoverySwitchService } from "../features/execution/services/evaluation-settings-recovery-switch.service.ts";
 import { EvaluationSpanDigestService } from "../features/execution/services/evaluation-span-digest.service.ts";
 import { EvaluationMonitorLookupService } from "../features/monitors/services/evaluation-monitor-lookup.service.ts";
@@ -274,7 +276,7 @@ export class EvaluationModule implements EvaluationApiContract {
     judges: InstantEvalJudgeApi,
     /** Mints the own-only proof each evaluation_runs read is fenced by; a leaf (AGG-EVAL-PROOF). */
     authz: AuthzApi,
-    /** A project's organization, so the judge router flag is read with its organization rule. */
+    /** A project's organization, so the judge router and kept-results flags read its rules. */
     projects: ProjectApi,
   };
   static readonly secrets = {
@@ -304,7 +306,7 @@ export class EvaluationModule implements EvaluationApiContract {
   readonly #executionIntent: Pick<EvaluationExecutionIntentService, "execute">;
   readonly #eventing: EvaluationProcessingStoresAdapter;
   readonly #lifecycle: EvaluationLifecycleService | undefined;
-  readonly #traceReactions: EvaluationTraceReactions;
+  readonly #peerReactions: EvaluationPeerReactions;
 
   private constructor({
     service,
@@ -355,7 +357,7 @@ export class EvaluationModule implements EvaluationApiContract {
     });
     this.#commands = commands;
     this.#filterMatching = EvaluationFilterMatchingService.create();
-    this.#traceReactions = {
+    this.#peerReactions = {
       evaluationTrigger: createTraceEvaluationTrigger({
         findSummary: (input) => dependencies.traces.findSummary(input),
         featureFlags: dependencies.featureFlags,
@@ -369,6 +371,10 @@ export class EvaluationModule implements EvaluationApiContract {
       }),
       collectorEvaluation: createTraceCollectorEvaluationReport({
         reportEvaluation: (data) => this.reportEvaluation(data),
+      }),
+      logEvaluationResult: createLogEvaluationResultReport({
+        reportEvaluation: (data) => this.reportEvaluation(data),
+        deriveEvaluatorId: (name) => deriveEvaluatorId({ name }),
       }),
     };
   }
@@ -446,10 +452,12 @@ export class EvaluationModule implements EvaluationApiContract {
       workflowExecutor: WorkflowEvaluationService.create(dependencies.workflows),
       judges: dependencies.judges,
       decisionModels: dependencies.modelProviders,
-      judgeRouting: EvaluationJudgeRoutingService.create({
+      judgeRouting: EvaluationJudgeRoutingService.create({ flags: dependencies.featureFlags }),
+      monitorJudgments: EvaluationMonitorJudgmentsService.create({
+        results: channels.instantEvalResults,
         flags: dependencies.featureFlags,
-        projects: dependencies.projects,
       }),
+      projects: dependencies.projects,
       installEnvironment: environment.read(),
       telemetry,
     });
@@ -606,7 +614,7 @@ export class EvaluationModule implements EvaluationApiContract {
       ...this.#eventing.buildStores(),
       executeEvaluationCommand: ExecuteEvaluationCommand.create(this.#executionIntent),
       ...(this.#lifecycle ? { lifecycle: this.#lifecycle } : {}),
-      traceReactions: this.#traceReactions,
+      peerReactions: this.#peerReactions,
     });
   }
 
@@ -654,6 +662,8 @@ export class EvaluationModule implements EvaluationApiContract {
     this.#service.countEvaluatorOutcomes(input);
   countEvaluatorUsageByType: EvaluationApiContract["countEvaluatorUsageByType"] = (input) =>
     this.#service.countEvaluatorUsageByType(input);
+  countEvaluatorRunsByProject: EvaluationApiContract["countEvaluatorRunsByProject"] = (input) =>
+    this.#service.countEvaluatorRunsByProject(input);
 
   runEvaluator: EvaluationApiContract["runEvaluator"] = (input) =>
     this.#runner.runEvaluation(input);

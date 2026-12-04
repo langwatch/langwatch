@@ -6,12 +6,16 @@ import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
 
 import type { AccountSuspensionBasis } from "@langwatch/account-suspension-contract";
 import {
+  STAFF_ACCESS_BAN_DOMAIN_SCOPE,
   STAFF_ACCESS_COPY_SCOPES,
+  STAFF_ACCESS_LEASE_SCOPE,
   STAFF_ACCESS_SUSPEND_SCOPE,
   staffCopyGrant,
   type StaffAccessScope,
 } from "@langwatch/authz-contract";
 import {
+  leaseLengthText,
+  STAFF_ACCESS_LEASE_LIMITS,
   type StaffAccessSessionView,
   StaffAccessAlreadyRedeemedError,
   StaffAccessRequestExpiredError,
@@ -66,8 +70,15 @@ export function mintsOpsToken({
     scopes.includes("ops:read") ||
     functions.length > 0 ||
     isCopySide(scopes) ||
-    scopes.includes(STAFF_ACCESS_SUSPEND_SCOPE)
+    scopes.includes(STAFF_ACCESS_SUSPEND_SCOPE) ||
+    scopes.includes(STAFF_ACCESS_BAN_DOMAIN_SCOPE) ||
+    scopes.includes(STAFF_ACCESS_LEASE_SCOPE)
   );
+}
+
+/** How long a redeemed session lives: a lease its signed length, every other session an hour. */
+export function sessionTtlMsOf(row: Readonly<{ leaseMinutes: number | null }>): number {
+  return row.leaseMinutes === null ? STAFF_ACCESS_SESSION_TTL_MS : row.leaseMinutes * 60 * 1000;
 }
 
 /** Support writes as "LangWatch Support"; anything else reads as "LangWatch Staff Read". */
@@ -114,6 +125,10 @@ export type StaffAccessApprovalFields = Readonly<{
   subjectUserIds: readonly string[];
   /** Each named person's suspension basis when signed (ADR-209 decision 12); none: left out. */
   subjectBases: readonly SubjectBasis[];
+  /** The domains a ban-domain request names (ADR-218); left out of the hash when there are none. */
+  bannedDomains: readonly string[];
+  /** A lease's length (ADR-219); left out of the hash for every other request. */
+  leaseMinutes: number | null;
   reason: string;
   machine: string;
   requestIp: string | null;
@@ -153,8 +168,49 @@ export function approvalChallengeOf(fields: StaffAccessApprovalFields): string {
             .map(({ userId, basis, liftUnfinished }) => [userId, basis, liftUnfinished] as const)
             .toSorted(([a], [b]) => (a < b ? -1 : 1)),
         }),
+    ...(fields.bannedDomains.length === 0
+      ? {}
+      : { bannedDomains: fields.bannedDomains.toSorted() }),
+    ...(fields.leaseMinutes === null ? {} : { leaseMinutes: fields.leaseMinutes }),
   };
   return createHash("sha256").update(JSON.stringify(canonical)).digest("base64url");
+}
+
+/** The mail lines naming the accounts a suspend request suspends. */
+export function namedTargetLines({
+  subjects,
+}: {
+  subjects: readonly string[];
+}): { label: string; value: string }[] {
+  return subjects.length > 0 ? [{ label: "Accounts to suspend", value: subjects.join(", ") }] : [];
+}
+
+/** The mail lines naming where a request reaches: its organization, the domains, or the lease. */
+export function organizationLines({
+  organizationName,
+  bannedDomains,
+  leaseMinutes,
+}: Readonly<{
+  organizationName: string | null;
+  bannedDomains: readonly string[];
+  leaseMinutes: number | null;
+}>): {
+  label: string;
+  value: string;
+}[] {
+  if (leaseMinutes !== null) {
+    return [
+      { label: "Organization", value: "None directly. The lease reaches new accounts." },
+      { label: "Lease", value: `${leaseLengthText(leaseMinutes)}, from when the agent starts it` },
+    ];
+  }
+  if (bannedDomains.length === 0) {
+    return [{ label: "Organization", value: organizationName ?? "None (ops read only)" }];
+  }
+  return [
+    { label: "Organization", value: "None. A ban refuses new sign-ups across the installation." },
+    { label: "Sign-up domains to ban", value: bannedDomains.join(", ") },
+  ];
 }
 
 /** The PKCE S256 transform of a verifier. */
@@ -295,6 +351,8 @@ export function pendingRequestRow({
     codeChallenge: string;
     machine: string;
     subjectUserIds?: readonly string[] | undefined;
+    bannedDomains?: readonly string[] | undefined;
+    leaseMinutes?: number | undefined;
   }>;
   functions: readonly string[];
   organization: NamedOrganization;
@@ -314,6 +372,10 @@ export function pendingRequestRow({
     counterpartOrganizationName: counterpart?.name ?? null,
     copyGrant: staffCopyGrant(body.scopes),
     subjectUserIds: [...(body.subjectUserIds ?? [])],
+    bannedDomains: [...(body.bannedDomains ?? [])],
+    leaseMinutes: body.scopes.includes(STAFF_ACCESS_LEASE_SCOPE)
+      ? (body.leaseMinutes ?? STAFF_ACCESS_LEASE_LIMITS.defaultMinutes)
+      : null,
     reason: body.reason,
     codeChallenge: body.codeChallenge,
     machine: body.machine,
@@ -360,6 +422,8 @@ export function approvalFieldsOf({
     copyGrant: row.copyGrant,
     subjectUserIds: row.subjectUserIds,
     subjectBases,
+    bannedDomains: row.bannedDomains,
+    leaseMinutes: row.leaseMinutes,
     reason: row.reason,
     machine: row.machine,
     requestIp: row.requestIp,

@@ -20,6 +20,7 @@ type CustomEvaluationParams = {
   /** The version a code evaluator runs; absent, its latest. */
   evaluatorVersion?: number | null;
   parentCausalityDepth?: number;
+  signal?: AbortSignal | undefined;
 };
 
 /** A custom evaluator: a code evaluator answers in-process; anything else is a workflow run. */
@@ -31,8 +32,15 @@ export class EvaluationCustomEvaluationService {
   private constructor(private readonly deps: EvaluationCustomEvaluationDeps) {}
 
   async run(params: CustomEvaluationParams): Promise<SingleEvaluationResult> {
-    const { projectId, evaluatorType, data, trace, parentCausalityDepth, evaluatorVersion } =
-      params;
+    const {
+      projectId,
+      evaluatorType,
+      data,
+      trace,
+      parentCausalityDepth,
+      evaluatorVersion,
+      signal,
+    } = params;
     if (isCodeEvaluatorCheckType(evaluatorType)) {
       return this.deps.evaluators.executeCode({
         projectId,
@@ -42,6 +50,7 @@ export class EvaluationCustomEvaluationService {
         traceId: trace?.trace_id,
         parentCausalityDepth,
         parentTrace: extractParentTraceForNlpgo(trace),
+        ...(signal === undefined ? {} : { signal }),
       });
     }
 
@@ -55,6 +64,7 @@ export class EvaluationCustomEvaluationService {
     trace,
     workflowId,
     parentCausalityDepth,
+    signal,
   }: CustomEvaluationParams): Promise<SingleEvaluationResult> {
     const resolvedWorkflowId = workflowId ?? evaluatorType.split("/")[1];
 
@@ -80,6 +90,7 @@ export class EvaluationCustomEvaluationService {
       inputs: requestBody as Record<string, string>,
       causalityDepth: parentCausalityDepth,
       ...(parentTrace === undefined ? {} : { parentTrace }),
+      ...(signal === undefined ? {} : { signal }),
     });
 
     if (response.status !== "success") {

@@ -157,6 +157,7 @@ describe("given the memory API-key repository", () => {
 
       expect(swept).toBe(1);
       expect((await keys.findById({ id: elapsed.id }))?.revokedAt).not.toBeNull();
+      expect((await keys.findById({ id: elapsed.id }))?.revocationCause).toBe("expired");
       expect((await keys.findById({ id: live.id }))?.revokedAt).toBeNull();
       expect((await keys.findById({ id: endless.id }))?.revokedAt).toBeNull();
     });

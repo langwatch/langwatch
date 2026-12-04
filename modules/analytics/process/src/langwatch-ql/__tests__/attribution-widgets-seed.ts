@@ -45,6 +45,7 @@ export const PARAMETERS = {
   dashboard_context_period_start: new Date(PERIOD_START).toISOString(),
   dashboard_context_period_end: new Date(PERIOD_END).toISOString(),
   dashboard_context_granularity_seconds: 86_400,
+  dashboard_context_timezone: "UTC",
   dashboard_context_sources: ["application"],
 };
 

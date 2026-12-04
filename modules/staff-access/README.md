@@ -11,7 +11,7 @@ Staff access lets a platform operator's coding agent reach production for one ho
 | Classification | core (`modules/catalogue.json`)                                                                                          |
 | Subjects       | staff-access                                                                                                             |
 | Halves         | [contract](contract) · [process](process/README.md) · [browser](browser)                                                 |
-| Api token      | `StaffAccessApi` = `moduleApi<StaffAccessApi>()("staff-access")`, `contract/src/staff-access.api.ts:138` (23 operations) |
+| Api token      | `StaffAccessApi` = `moduleApi<StaffAccessApi>()("staff-access")`, `contract/src/staff-access.api.ts:148` (24 operations) |
 | Installed by   | api, worker, tasks (process); ui (browser)                                                                               |
 
 ## What staff-access owns
@@ -38,6 +38,7 @@ Anything else staff-access needs belongs to another module and is reached throug
 | `auth`               | `AuthApi`              | [auth](../auth/README.md)                             |
 | `billing`            | `BillingApi`           | [billing](../../enterprise/modules/billing/README.md) |
 | `codingAgents`       | `CodingAgentApi`       | [coding-agent](../coding-agent/README.md)             |
+| `dataPrivacy`        | `DataPrivacyApi`       | [data-privacy](../data-privacy/README.md)             |
 | `dataRetention`      | `DataRetentionApi`     | [data-retention](../data-retention/README.md)         |
 | `datasets`           | `DatasetApi`           | [dataset](../dataset/README.md)                       |
 | `entitlements`       | `EntitlementApi`       | [entitlement](../entitlement/README.md)               |
@@ -48,6 +49,7 @@ Anything else staff-access needs belongs to another module and is reached throug
 | `gateway`            | `GatewayApi`           | [gateway](../gateway/README.md)                       |
 | `instantEvals`       | `InstantEvalApi`       | [instant-eval](../instant-eval/README.md)             |
 | `langy`              | `LangyApi`             | [langy](../langy/README.md)                           |
+| `modelProviders`     | `ModelProviderApi`     | [model-provider](../model-provider/README.md)         |
 | `monitors`           | `MonitorApi`           | [monitor](../monitor/README.md)                       |
 | `notifications`      | `NotificationService`  | [notification](../notification/README.md)             |
 | `ops`                | `OpsApi`               | [ops](../ops/README.md)                               |

@@ -41,6 +41,23 @@ export class StaffAccessPasskeyRequiredError extends HandledError {
   }
 }
 
+/**
+ * A slug or name several organizations answer to: the request names none of them. It lists no
+ * candidates, since a request runs before any approval; the agent asks again by id.
+ */
+export class StaffAccessOrganizationAmbiguousError extends HandledError {
+  declare readonly code: "organization_ambiguous";
+
+  constructor() {
+    super("organization_ambiguous", "Several organizations answer to that name. Name one by id.", {
+      httpStatus: 409,
+      fault: "customer",
+      ...remediation("organization_ambiguous"),
+    });
+    this.name = "StaffAccessOrganizationAmbiguousError";
+  }
+}
+
 export class StaffAccessOrganizationNameMismatchError extends HandledError {
   declare readonly code: "organization_name_mismatch";
 
@@ -344,6 +361,20 @@ export class StaffCopyDirectionMismatchError extends HandledError {
   }
 }
 
+/** A ban-domain approval's ops token names other domains than its passkey signed (ADR-218). */
+export class StaffBanDomainMismatchError extends HandledError {
+  declare readonly code: "staff_ban_domain_mismatch";
+
+  constructor() {
+    super(
+      "staff_ban_domain_mismatch",
+      "This approval bans other domains. Request a new approval naming these.",
+      { httpStatus: 403, fault: "customer", ...remediation("staff_ban_domain_mismatch") },
+    );
+    this.name = "StaffBanDomainMismatchError";
+  }
+}
+
 /** A suspend approval's ops token names another person than the one its passkey signed. */
 export class StaffSuspendSubjectMismatchError extends HandledError {
   declare readonly code: "staff_suspend_subject_mismatch";
@@ -383,5 +414,155 @@ export class StaffAccessAccountEmailMismatchError extends HandledError {
       ...remediation("account_email_mismatch"),
     });
     this.name = "StaffAccessAccountEmailMismatchError";
+  }
+}
+
+/** Why a lease (ADR-219) leaves one account or domain alone; answered per target, never thrown. */
+export class StaffLeaseAccountDomainInUseError extends HandledError {
+  declare readonly code: "staff_lease_account_domain_in_use";
+
+  constructor() {
+    super(
+      "staff_lease_account_domain_in_use",
+      "A lease cannot suspend an account on a domain an established team uses.",
+      {
+        httpStatus: 403,
+        fault: "customer",
+        ...remediation("staff_lease_account_domain_in_use"),
+      },
+    );
+    this.name = "StaffLeaseAccountDomainInUseError";
+  }
+}
+
+export class StaffLeaseAccountNotRecentError extends HandledError {
+  declare readonly code: "staff_lease_account_not_recent";
+
+  constructor() {
+    super(
+      "staff_lease_account_not_recent",
+      "A lease suspends only accounts created in the last 48 hours.",
+      {
+        httpStatus: 403,
+        fault: "customer",
+        ...remediation("staff_lease_account_not_recent"),
+      },
+    );
+    this.name = "StaffLeaseAccountNotRecentError";
+  }
+}
+
+export class StaffLeaseAccountPayingError extends HandledError {
+  declare readonly code: "staff_lease_account_paying";
+
+  constructor() {
+    super(
+      "staff_lease_account_paying",
+      "A lease cannot suspend an account whose organization has a plan or subscription.",
+      {
+        httpStatus: 403,
+        fault: "customer",
+        ...remediation("staff_lease_account_paying"),
+      },
+    );
+    this.name = "StaffLeaseAccountPayingError";
+  }
+}
+
+export class StaffLeaseAccountSharedError extends HandledError {
+  declare readonly code: "staff_lease_account_shared";
+
+  constructor() {
+    super(
+      "staff_lease_account_shared",
+      "A lease cannot suspend an account that shares an organization.",
+      {
+        httpStatus: 403,
+        fault: "customer",
+        ...remediation("staff_lease_account_shared"),
+      },
+    );
+    this.name = "StaffLeaseAccountSharedError";
+  }
+}
+
+export class StaffLeaseAccountSuspendedBeforeError extends HandledError {
+  declare readonly code: "staff_lease_account_suspended_before";
+
+  constructor() {
+    super(
+      "staff_lease_account_suspended_before",
+      "A lease cannot suspend again an account that was suspended before.",
+      {
+        httpStatus: 403,
+        fault: "customer",
+        ...remediation("staff_lease_account_suspended_before"),
+      },
+    );
+    this.name = "StaffLeaseAccountSuspendedBeforeError";
+  }
+}
+
+export class StaffLeaseDomainEstablishedError extends HandledError {
+  declare readonly code: "staff_lease_domain_established";
+
+  constructor() {
+    super(
+      "staff_lease_domain_established",
+      "A lease cannot ban a domain an established account uses.",
+      {
+        httpStatus: 403,
+        fault: "customer",
+        ...remediation("staff_lease_domain_established"),
+      },
+    );
+    this.name = "StaffLeaseDomainEstablishedError";
+  }
+}
+
+export class StaffLeaseDomainInUseError extends HandledError {
+  declare readonly code: "staff_lease_domain_in_use";
+
+  constructor() {
+    super(
+      "staff_lease_domain_in_use",
+      "A lease cannot ban a domain a shared or paying account uses.",
+      {
+        httpStatus: 403,
+        fault: "customer",
+        ...remediation("staff_lease_domain_in_use"),
+      },
+    );
+    this.name = "StaffLeaseDomainInUseError";
+  }
+}
+
+/** A lease call names more than 10 targets (ADR-219, decision 4). */
+export class StaffLeaseBatchTooLargeError extends HandledError {
+  declare readonly code: "staff_lease_batch_too_large";
+
+  constructor() {
+    super("staff_lease_batch_too_large", "A lease call names at most 10 accounts or domains.", {
+      httpStatus: 422,
+      fault: "customer",
+      ...remediation("staff_lease_batch_too_large"),
+    });
+    this.name = "StaffLeaseBatchTooLargeError";
+  }
+}
+
+/** A lease named more targets in the last hour than its cap allows (ADR-219, decision 5). */
+export class StaffLeaseCapReachedError extends HandledError {
+  declare readonly code: "staff_lease_cap_reached";
+
+  constructor({ retryAfterMs }: { retryAfterMs: number }) {
+    super("staff_lease_cap_reached", "This lease reached its hourly limit.", {
+      httpStatus: 429,
+      fault: "customer",
+      retryable: true,
+      meta: { retryAfterMs },
+      ...remediation("staff_lease_cap_reached"),
+    });
+    this.name = "StaffLeaseCapReachedError";
   }
 }

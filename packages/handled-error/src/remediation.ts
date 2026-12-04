@@ -15,6 +15,8 @@ function docsUrl(path: string): string {
 
 interface RemediationEntry {
   readonly tips?: readonly string[];
+  /** Tips for a retryable cause where the code has a lasting one too; `tips` holds the lasting. */
+  readonly tipsWhenRetryable?: readonly string[];
   /** Leading-slashed Mintlify path, e.g. "/platform/data-retention". */
   readonly docsPath?: string;
 }
@@ -92,6 +94,18 @@ const registry = {
       "Signing in through single sign-on, a social provider or a passkey is not affected",
     ],
   },
+  auth_sign_up_challenge_failed: {
+    tips: [
+      "Each check works once: wait for the new check to finish, then press the button again",
+      "If the check never finishes, let your browser load challenges.cloudflare.com or try another browser",
+    ],
+  },
+  auth_sign_up_challenge_unavailable: {
+    tips: [
+      "Wait a minute, then complete the check and press the button again",
+      "Signing in to an account you already have is not affected",
+    ],
+  },
 
   // ---- dataset storage ----
   stored_object_write_conflict: {
@@ -145,6 +159,13 @@ const registry = {
     ],
     docsPath: "/platform/data-retention",
   },
+  data_retention_length_above_plan_maximum: {
+    tips: [
+      "Pick 1 year or less, the longest length a paid cloud plan below Enterprise keeps",
+      "Contact us about Enterprise to keep data longer",
+    ],
+    docsPath: "/platform/data-retention",
+  },
 
   // ---- automations ----
   automation_dataset_unavailable: {
@@ -192,6 +213,7 @@ const registry = {
   },
   query_scan_limit_exceeded: {
     tips: [
+      "If the query reads captured input or output, leave those columns out until the rows are narrowed",
       "Narrow the time range so fewer partitions are read",
       "Add filters to reduce the amount of data scanned",
       "Aggregate in the query rather than reading raw rows",
@@ -254,6 +276,7 @@ const registry = {
       "`dashboard_context_period_start` and `dashboard_context_period_end` are supplied by the surface showing the chart; send `timeWindow: { start, end }` instead and drop them from `parameters`",
       "`dashboard_context_granularity_seconds` is likewise supplied by the surface; drop it from `parameters` and send it as the request's own `granularitySeconds` field instead",
       "`dashboard_context_sources` and `dashboard_context_projects` are likewise supplied; drop them from `parameters` and send the request's own `sources` and `projects` fields instead",
+      "`dashboard_context_timezone` is likewise supplied; drop it from `parameters` and send the request's own `timeZone` field, an IANA name such as `America/Los_Angeles`",
     ],
   },
   lwql_reserved_parameter_type: {
@@ -261,6 +284,7 @@ const registry = {
       "Read `meta.parameters`; it lists the reserved names declared with the wrong type",
       "Declare each time-window name as `DateTime` or `DateTime64`, for example `{dashboard_context_period_start:DateTime}`; the interval they describe is half-open, `>= {dashboard_context_period_start:DateTime} AND < {dashboard_context_period_end:DateTime}`",
       "Declare `dashboard_context_sources` and `dashboard_context_projects` as `Array(String)`, for example `{dashboard_context_sources:Array(String)}`",
+      "Declare `dashboard_context_timezone` as `String`, for example `toStartOfDay(OccurredAt, {dashboard_context_timezone:String})`",
     ],
   },
   lwql_result_too_large: {
@@ -356,9 +380,18 @@ const registry = {
     ],
   },
   lwql_unavailable: {
+    // Split by `retryable`: lasting (not set up, a key map conflict or unreadable
+    // mode) gets the setup step and no retry wording; passing (a key map filling
+    // in, a server not answering) gets the retry. Each tip is one sentence of the
+    // presentation description, so the app does not show it twice.
     tips: [
-      "The LangWatchQL analytics SQL API is not provisioned on this deployment; retrying will not help",
-      "Contact support to have it enabled for this workspace",
+      "Analytics SQL isn't set up on the server that holds this workspace's data, or its set-up needs a fix only an administrator can make",
+      "Ask your workspace administrator to check how analytics SQL is set up, or contact LangWatch support",
+    ],
+    tipsWhenRetryable: [
+      "This usually clears within a few minutes, so try again shortly",
+      "If your organisation uses its own ClickHouse, its key map may still be filling in or the server may not be answering",
+      "If it keeps happening, ask your workspace administrator or contact support",
     ],
   },
   lwql_provisioning_incomplete: {
@@ -544,6 +577,12 @@ const registry = {
   organization_slug_taken: {
     tips: [
       "Organization slugs are unique across the instance; pick a different slug, or omit it to derive one from the name",
+    ],
+  },
+  organization_suspended: {
+    tips: [
+      "Re-enable a member, or reactivate a member's account, then create the credential again",
+      "Keys and virtual keys made before stay as they are; revoke the ones you no longer need",
     ],
   },
   workflow_result_too_large: {
@@ -1517,6 +1556,9 @@ const registry = {
   invalid_code_verifier: {
     tips: ["Redeem from the same agent run that made the request"],
   },
+  organization_ambiguous: {
+    tips: ["Request access again naming the organization by its id"],
+  },
   organization_name_mismatch: {
     tips: ["Type the organization name exactly as the page shows it"],
   },
@@ -1559,6 +1601,61 @@ const registry = {
   account_suspension_user_not_found: {
     tips: ["Copy the user id from Ops: users"],
   },
+  banned_email_domain_invalid: {
+    tips: ["Enter only the domain, such as spam-domain.example"],
+  },
+  banned_email_domain_mail_provider: {
+    tips: [
+      "Consumer mail providers such as gmail.com cannot be banned; ban the throwaway domain instead",
+    ],
+  },
+  banned_email_domain_bare_suffix: {
+    tips: [
+      "Enter a registrable domain below the suffix, such as spam-domain.example or spam.co.uk",
+    ],
+  },
+  banned_email_domain_duplicate: {
+    tips: ["The domain and its subdomains are already refused at sign-up"],
+  },
+  banned_email_domain_not_found: {
+    tips: ["Reload Ops: banned email domains to see the current list"],
+  },
+  staff_ban_domain_mismatch: {
+    tips: ["Request a new approval naming these domains"],
+  },
+  staff_lease_account_domain_in_use: {
+    tips: ["Suspend this account from Ops: suspensions, after a person checks it"],
+  },
+  staff_lease_account_not_recent: {
+    tips: ["Suspend this account from Ops: suspensions, after a person checks it"],
+  },
+  staff_lease_account_paying: {
+    tips: ["Suspend this account from Ops: suspensions, after a person checks it"],
+  },
+  staff_lease_account_shared: {
+    tips: ["Suspend this account from Ops: suspensions, after a person checks it"],
+  },
+  staff_lease_account_suspended_before: {
+    tips: ["Suspend this account from Ops: suspensions, after a person checks it"],
+  },
+  staff_lease_batch_too_large: {
+    tips: ["Split the call into calls of at most 10"],
+  },
+  staff_lease_cap_reached: {
+    tips: ["Wait for the hour to pass, or ask a person to act in Ops"],
+  },
+  staff_lease_domain_established: {
+    tips: ["Ban this domain from Ops: banned email domains, after a person checks it"],
+  },
+  staff_lease_domain_in_use: {
+    tips: ["Ban this domain from Ops: banned email domains, after a person checks it"],
+  },
+  staff_lease_target_failed: {
+    tips: [
+      "Check whether the account is suspended or the domain banned before naming it again",
+      "The other targets in the call were answered",
+    ],
+  },
   staff_suspend_subject_mismatch: {
     tips: ["Request a new approval naming this account"],
   },
@@ -1586,17 +1683,21 @@ export const REMEDIATION_DOC_PATHS: readonly string[] = Object.values(
   .filter((p): p is string => p !== undefined);
 
 /**
- * The remediation fields for a handled-error code, ready to spread into a
- * HandledError constructor's options: `{ tips, docsUrl }`, omitting either
- * when the registry has none.
+ * The remediation fields for a handled-error code, ready to spread into a HandledError
+ * constructor's options: `{ tips, docsUrl }`, omitting either when the registry has none.
+ * `retryable` picks `tipsWhenRetryable` where the code registers them.
  */
-export function remediation(code: RemediationCode): {
+export function remediation(
+  code: RemediationCode,
+  { retryable = false }: { retryable?: boolean } = {},
+): {
   tips?: readonly string[];
   docsUrl?: string;
 } {
   const entry = registry[code] as RemediationEntry;
+  const tips = (retryable ? entry.tipsWhenRetryable : undefined) ?? entry.tips;
   return {
-    ...(entry.tips ? { tips: entry.tips } : {}),
+    ...(tips ? { tips } : {}),
     ...(entry.docsPath ? { docsUrl: docsUrl(entry.docsPath) } : {}),
   };
 }
