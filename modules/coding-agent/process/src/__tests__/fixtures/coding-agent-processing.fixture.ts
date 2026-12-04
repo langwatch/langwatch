@@ -86,6 +86,10 @@ export class TestModelProviderService implements ModelProviderApi {
     return Promise.resolve({ providers: [] });
   }
 
+  findOpsFactsForOrganization(): Promise<never[]> {
+    return Promise.resolve([]);
+  }
+
   countEnabledInScopes(): Promise<number> {
     return Promise.resolve(0);
   }
@@ -102,6 +106,14 @@ export class TestModelProviderService implements ModelProviderApi {
     return Promise.reject(new Error("Not used by Coding Agent tests."));
   }
 
+  getGatewayCustomKeys(): Promise<never> {
+    return Promise.reject(new Error("Not used by Coding Agent tests."));
+  }
+
+  getGatewayKeysEpoch(): string {
+    throw new Error("Not used by Coding Agent tests.");
+  }
+
   constructor(
     private readonly estimate: (input: ModelCostEstimateInput) => number = () => 0,
     private readonly priced: (model: string) => boolean = () => true,
@@ -113,6 +125,10 @@ export class TestModelProviderService implements ModelProviderApi {
 
   isModelPriced(model: string): boolean {
     return this.priced(model);
+  }
+
+  listForProjectWithServedModels(): Promise<[]> {
+    return Promise.resolve([]);
   }
 
   listForProject(): Promise<[]> {

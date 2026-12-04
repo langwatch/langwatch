@@ -24,6 +24,7 @@ import type {
   ModelDefaultScope,
   ModelDefaultSnapshot,
   ModelProvider,
+  ModelProviderSave,
   ModelProviderAlternateResolution,
   ModelProviderCodexGatewayRefresh,
   ModelProviderCodexGatewayRefreshInput,
@@ -38,7 +39,9 @@ import type {
   ModelProviderListOrganizationInput,
   CodexTokenKeys,
   ModelProviderListProjectInput,
+  ModelProviderRequester,
   ModelProviderResolution,
+  ModelProviderScope,
   ModelProviderSummary,
   TranslateInput,
   TranslateOutput,
@@ -191,9 +194,32 @@ export interface ModelProviderUsageCount {
   readonly firstModelProviderAt?: number;
 }
 
+/**
+ * One provider row as a staff investigation reads it (ADR-202): its settings, whether a key is
+ * stored and a short fingerprint of it, never key material or the row's own name. Times are
+ * epoch milliseconds.
+ */
+export interface ModelProviderOpsFacts {
+  readonly id: string;
+  readonly provider: string;
+  readonly scopes: readonly ModelProviderScope[];
+  readonly enabled: boolean;
+  readonly fallbackPriority: number | null;
+  readonly createdAt: number;
+  readonly updatedAt: number;
+  readonly hasStoredKey: boolean;
+  /** A keyed hash of the secret key fields, per organization; null when none can be read. */
+  readonly keyFingerprint: string | null;
+}
+
 /** One provider row's custom keys, decrypted, with the row facts a keyless caller scopes by. */
 export type ModelProviderCustomKeys = Pick<ModelProvider, "id" | "provider" | "organizationId"> &
   Readonly<{ customKeys: Record<string, unknown> }>;
+
+/** A listed provider and the model ids its own model list answers with, null when unknown. */
+export type ModelProviderWithServedModels = ModelProviderSummary & {
+  servedModels: string[] | null;
+};
 
 /** Callable model-provider operations shared by process peers after composition. */
 export interface ModelProviderApi {
@@ -222,6 +248,13 @@ export interface ModelProviderApi {
   getExecutionProviders(
     input: ModelProviderListProjectInput,
   ): Promise<Record<string, ModelProviderExecution>>;
+  /**
+   * `listForProject`, each row carrying the bare ids its provider's own model list answers with
+   * (cached per credential), or null when the provider was not asked or did not answer.
+   */
+  listForProjectWithServedModels(
+    input: ModelProviderListProjectInput,
+  ): Promise<ModelProviderWithServedModels[]>;
   prepareExecution(
     input: ModelProviderExecutionPrepareInput,
   ): Promise<ModelProviderExecutionParameters>;
@@ -244,13 +277,15 @@ export interface ModelProviderApi {
     input: ModelProviderPlaygroundRequest,
   ): Promise<ModelProviderPlaygroundCompletion>;
   /** Stores or replaces a provider row and answers it with its credentials masked. */
-  upsert(input: ModelProviderWriteRequest, by: ModelProviderCaller): Promise<ModelProvider>;
+  upsert(input: ModelProviderWriteRequest, by: ModelProviderCaller): Promise<ModelProviderSave>;
   /**
-   * The write a project credential makes, which names no person to attribute
-   * it to and no person to authorize it against: the key's own project
-   * permission is the whole gate. Answers the row with its credentials masked.
+   * The write a key makes, which names no person to authorize it against: the
+   * permission the door asked at the project (or, with no project, the
+   * organization) is the whole gate. Answers the row with its credentials masked.
    */
-  upsertUnattributed(input: ModelProviderWriteRequest): Promise<ModelProvider>;
+  upsertUnattributed(
+    input: ModelProviderWriteRequest & { requestedBy: ModelProviderRequester },
+  ): Promise<ModelProviderSave>;
   delete(input: ModelProviderDeleteRequest, by: ModelProviderCaller): Promise<void>;
   /**
    * Probes a credential the caller supplied, after checking they may write
@@ -372,12 +407,24 @@ export interface ModelProviderApi {
     modelProviderIds: readonly string[];
   }): Promise<number>;
   countUsage(input: { organizationIds: readonly string[] }): Promise<ModelProviderUsageCount>;
+  /** Every row of the organization, at any of its scopes, as staff investigation reads it. */
+  findOpsFactsForOrganization(input: { organizationId: string }): Promise<ModelProviderOpsFacts[]>;
   /**
    * One row's decrypted custom keys, for a peer with no session to authorize with (the gateway's
    * signed webhook and voice reconciler). Throws `ModelProviderNotFoundError` for an unknown id
    * and `ModelProviderCustomKeysMissingError` for a row that stores none.
    */
   getCustomKeys(input: { modelProviderId: string }): Promise<ModelProviderCustomKeys>;
+  /**
+   * The keys the AI gateway runs a row with: its stored keys, plus for a managed Bedrock
+   * organization the customer role's session and private endpoint (as the runtime endpoint key).
+   */
+  getGatewayCustomKeys(input: { modelProviderId: string }): Promise<ModelProviderCustomKeys>;
+  /**
+   * Names the window the organization's minted managed sessions belong to, so the gateway's
+   * config version moves before a session expires. Empty for an organization with none.
+   */
+  getGatewayKeysEpoch(input: { organizationId: string }): string;
 }
 
 export const ModelProviderApi = moduleApi<ModelProviderApi>()("model-provider");

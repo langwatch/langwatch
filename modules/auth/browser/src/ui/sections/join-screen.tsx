@@ -69,7 +69,7 @@ export default function Join() {
       <JoinBeforeCreateInterstitial
         verifiedEmail={email}
         lookup={lookup.data}
-        pendingOrganizationId={mine.data?.[0]?.organizationId ?? null}
+        pending={mine.data ?? []}
         onCreateWorkspace={join.continueToWorkspaceCreation}
         onDeclineJoin={join.declineAndContinue}
         declining={join.declining}

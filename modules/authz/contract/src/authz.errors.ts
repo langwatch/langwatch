@@ -219,6 +219,39 @@ export class AuthzLiteMemberViewerOnlyError extends HandledError {
 }
 
 /** A role on anything shared was asked for somebody on a Developer seat (ADR-171). */
+/** Billing only holds the Billing grant and nothing else (ADR-205); a seat role comes first. */
+export class AuthzBillingOnlyNoAccessError extends HandledError {
+  declare readonly code: "billing_only_no_team_access";
+
+  constructor(scopeName?: string | null) {
+    super(
+      "billing_only_no_team_access",
+      "A Billing-only member holds no team, project or organization role; give them a seat role first.",
+      {
+        meta: scopeName ? { scopeName } : {},
+        httpStatus: 409,
+        fault: "customer",
+        ...remediation("billing_only_no_team_access"),
+      },
+    );
+    this.name = "AuthzBillingOnlyNoAccessError";
+  }
+}
+
+/** Billing is the whole of a Billing-only membership (ADR-205): removing it takes nothing away. */
+export class AuthzBillingOnlyKeepsBillingError extends HandledError {
+  declare readonly code: "billing_only_keeps_billing";
+
+  constructor() {
+    super(
+      "billing_only_keeps_billing",
+      "A Billing-only member always holds Billing; remove them, or move them to a seat role first.",
+      { httpStatus: 409, fault: "customer", ...remediation("billing_only_keeps_billing") },
+    );
+    this.name = "AuthzBillingOnlyKeepsBillingError";
+  }
+}
+
 export class AuthzDeveloperSeatNoSharedAccessError extends HandledError {
   declare readonly code: "developer_seat_no_shared_access";
 
@@ -647,5 +680,23 @@ export class AuthzEpochBumpFailedError extends HandledError {
       { httpStatus: 503, meta },
     );
     this.name = "AuthzEpochBumpFailedError";
+  }
+}
+
+/** A credential create in an organisation where nobody is in standing (ADR-210). */
+export class OrganizationSuspendedError extends HandledError {
+  declare readonly code: "organization_suspended";
+
+  constructor() {
+    super(
+      "organization_suspended",
+      "This organisation is suspended and cannot create credentials",
+      {
+        httpStatus: 403,
+        fault: "customer",
+        ...remediation("organization_suspended"),
+      },
+    );
+    this.name = "OrganizationSuspendedError";
   }
 }

@@ -1,9 +1,10 @@
-import { isConversationalQuerySource } from "@langwatch/span-normalisation";
+import { isConversationalQuerySource, readDeclaredSessionKey } from "@langwatch/span-normalisation";
 // One vocabulary for all coding agents; folds registry definitions into
 // shared detection, prefix-stripping and alias tables; downstream code never
 // compares vendor literals.
 
 import { splitLeadingContextBlocks } from "../leading-context.ts";
+import { CODING_AGENT_ACCOUNT_KEYS } from "./coding-agent-account.ts";
 import type {
   CodingAgent,
   CodingAgentEvent,
@@ -62,14 +63,21 @@ export function deriveSpanConversationKey({
   agent,
   name,
   attrs,
+  resourceAttrs = {},
 }: {
   agent: CodingAgent;
   name: string;
   attrs: Record<string, unknown>;
+  resourceAttrs?: Record<string, unknown>;
 }): string | null {
+  const declared = readDeclaredSessionKey({ attributes: attrs, resourceAttributes: resourceAttrs });
+  if (declared !== null) return declared;
   const definition = CODING_AGENT_REGISTRY.find((candidate) => candidate.id === agent);
   return definition?.deriveSessionKeyFromSpan?.({ name, attrs }) ?? deriveConversationKey(attrs);
 }
+
+/** A launcher's own session groups every harness session it runs into one row (any agent). */
+export { readDeclaredSessionKey };
 
 /**
  * The canonical event, from whatever the agent called it. Some agents namespace their event
@@ -233,10 +241,20 @@ export const CODING_AGENT_CONTRIBUTION_KEYS: readonly string[] = [
   // and /rename, codex's thread name), mirrored by the capture seams. The
   // newest name replaces the row's title and outranks the derived titles.
   "langwatch.session.name",
+  // The placeholder claude makes up for an unnamed session (`langwatch-81`),
+  // which older hooks posted as the session's name. The fold drops it from a
+  // row it titles; it never names anything.
+  "langwatch.session.placeholder_name",
+  // A session a tool ran for its own job (a summary, a side question, a run
+  // that keeps no transcript): its row and cost stay, the Sessions list
+  // leaves it out. Codex's helper threads derive it; the capture hooks send it.
+  "langwatch.session.auxiliary",
   "user.id",
   "user.email",
   "user.account_uuid",
   "user.account_id",
+  // The subscription account the agent ran on (coding-agent-account.ts).
+  ...CODING_AGENT_ACCOUNT_KEYS,
   "organization.id",
   "app.version",
   "app.entrypoint",
@@ -357,6 +375,12 @@ export const SESSION_TITLE_FALLBACK_FACT_KEY = "langwatch.session.title_fallback
 export const SESSION_NAME_FACT_KEY = "langwatch.session.name";
 
 /**
+ * Claude Code's made-up placeholder for an unnamed session, as a capture hook
+ * reports it. A row still titled with exactly this value loses that title.
+ */
+export const SESSION_PLACEHOLDER_NAME_FACT_KEY = "langwatch.session.placeholder_name";
+
+/**
  * The literal codex substitutes for prompt text it withholds
  * (`log_user_prompt` off, the default). Wherever prompt text is read, this
  * value means "withheld", not "the user typed this".
@@ -395,11 +419,22 @@ export function unwrapUserQuery(text: string): string {
 export function deriveSessionTitleFromPrompt(text: string): string | null {
   const trimmed = splitLeadingContextBlocks(unwrapUserQuery(text)).body.trim();
   if (trimmed === "" || trimmed === WITHHELD_PROMPT_TEXT) return null;
-  if (trimmed.startsWith("<")) return null;
   const firstLine = trimmed.split(/\r?\n/, 1)[0] ?? "";
   const collapsed = firstLine.replace(/\s+/g, " ").trim();
-  if (collapsed === "") return null;
+  if (!isUsableSessionTitle(collapsed)) return null;
   return collapsed.slice(0, MAX_PROMPT_TITLE_CHARS);
+}
+
+const NON_HUMAN_TITLE_LEAD = /^(?:<|#{1,6}(?:\s|$)|---|```)/;
+
+/**
+ * Whether a line reads as a person's words. A tag (`<task-notification>`), a markdown
+ * heading (`## Your skills`), front matter or a code fence opens a document the harness
+ * injected, so it never names a session, also when a stored name predates this rule.
+ */
+export function isUsableSessionTitle(title: string | null | undefined): title is string {
+  const trimmed = title?.trim() ?? "";
+  return trimmed !== "" && !NON_HUMAN_TITLE_LEAD.test(trimmed);
 }
 
 /** Declared agent name from companion event (only source), null if unknown. */

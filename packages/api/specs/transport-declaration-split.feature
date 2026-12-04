@@ -168,6 +168,13 @@ Feature: Transport declaration split
     And neither answer is a server fault
 
   @integration
+  Scenario: A body cap can be the module's deployment setting
+    Given a route whose body cap is read from its module's app
+    When the app answers a cap of 1 KiB and a caller sends 2 KiB
+    Then the body is refused as too large
+    And after the app answers 4 KiB the same body is served
+
+  @integration
   Scenario: A route's declared tags reach the published document
     Given a route whose docs name the groups it belongs to
     When the process publishes the OpenAPI document
@@ -274,6 +281,14 @@ Feature: Transport declaration split
     Then the door admits the caller
     And a secret presented with no scheme, or under another scheme, is refused as unverified
     And a configured secret with whitespace around it is compared trimmed
+
+  @unit
+  Scenario: The deployment-secret door admits the previous secret while it rotates
+    Given a family behind a deployment secret with a previous secret configured beside it
+    When a caller presents the current or the previous secret
+    Then the door admits the caller
+    And any other secret is refused as unverified
+    And with no previous secret, or a blank one, the retired secret is refused
 
   @unit
   Scenario: A family behind a deployment secret publishes the secret's own scheme

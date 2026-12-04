@@ -35,6 +35,13 @@ import { AuthzApi } from "@langwatch/authz-contract";
 import { DataRetentionApi } from "@langwatch/data-retention-contract";
 import { EnterpriseGatewayApi } from "@langwatch/enterprise-gateway-contract";
 import {
+  type SecurityLakeConnectionTest,
+  type SecurityLakeConnectionTestInput,
+  type SecurityLakeSource,
+  type SecurityLakeSourceCreateInput,
+  type SecurityLakeCallers,
+  type SecurityLakeSourceHealth,
+  type SecurityLakeSourceUpdateInput,
   type CliBootstrapResult,
   type Department,
   type DepartmentAssignments,
@@ -150,6 +157,8 @@ import {
   type AgentRegistryEntry,
   type AgentRegistryEventPage,
   type AgentRegistryPage,
+  type AgentRegistryPosture,
+  type AgentRegistrySettings,
   type AgentRegistryStatus,
   type ArdManifest,
   type ArdSearchRequest,
@@ -165,6 +174,8 @@ import {
   type PeopleScreenSuggestion,
   type SessionCeilingApplied,
   type GovernanceMcpSessionTools,
+  type TestAgentListingInput,
+  type TestAgentListingResult,
   type OcsfEventsPage,
   type OcsfExportWindow,
   type OcsfIngestRequest,
@@ -189,6 +200,7 @@ import { isZodLikeError, ValidationError } from "@langwatch/handled-error";
 import { LogApi } from "@langwatch/log-contract";
 import { MetricApi } from "@langwatch/metric-contract";
 import { ModelProviderApi } from "@langwatch/model-provider-contract";
+import { NotificationService } from "@langwatch/notification-contract";
 import { createLogger } from "@langwatch/observability";
 import {
   MemberNotFoundError,
@@ -209,6 +221,7 @@ import { ClaudeComplianceReferencePullerAdapter } from "../channels/http/http.cl
 import { HttpCopilotStudioDataverseChannel } from "../channels/http/http.copilot-studio-dataverse.channel.ts";
 import { HttpCopilotStudioChannel } from "../channels/http/http.copilot-studio.channel.ts";
 import {
+  createGovernanceUrlValidator,
   createSsrfSafeFetch,
   type GovernanceEgressPolicy,
 } from "../channels/http/http.governance-http.channel.ts";
@@ -301,6 +314,10 @@ import {
   ActivityMonitorService,
   type ActivityMonitorTraces,
 } from "../features/ingestion-source/services/ingestion-source-activity.service.ts";
+import {
+  IngestionSourceFactsService,
+  type IngestionSourceFactSenders,
+} from "../features/ingestion-source/services/ingestion-source-facts.service.ts";
 import { IngestionSourceReadService } from "../features/ingestion-source/services/ingestion-source-read.service.ts";
 import {
   IngestionSecretConfiguration,
@@ -335,6 +352,10 @@ import type { OcsfPushIntent } from "../features/ocsf/eventing/ocsf-push-deliver
 import { OcsfSiemExportService } from "../features/ocsf/services/ocsf-siem-export.service.ts";
 import { OcsfSiemIngestService } from "../features/ocsf/services/ocsf-siem-ingest.service.ts";
 import { OcsfSiemPushService } from "../features/ocsf/services/ocsf-siem-push.service.ts";
+import { SecurityLakeCallersService } from "../features/ocsf/services/security-lake-callers.service.ts";
+import { SecurityLakePullerService } from "../features/ocsf/services/security-lake-puller.service.ts";
+import { SecurityLakeReaderService } from "../features/ocsf/services/security-lake-reader.service.ts";
+import { SecurityLakeSourceService } from "../features/ocsf/services/security-lake-source.service.ts";
 import { PersonaHomeService } from "../features/personal/services/persona-home.service.ts";
 import { PersonalIngestionKeyService } from "../features/personal/services/personal-ingestion-key.service.ts";
 import { PersonalUsageDashboardService } from "../features/personal/services/personal-usage-dashboard.service.ts";
@@ -342,10 +363,15 @@ import { PersonalUsageKeyService } from "../features/personal/services/personal-
 import { DefaultGovernancePersonalUsageService } from "../features/personal/services/personal-usage.service.ts";
 import {
   OutboxAgentRegistryDelivery,
+  requestAgentRegistryAlert,
   requestAgentRegistryDelivery,
 } from "../features/registry/eventing/agent-registry-delivery.intent.ts";
-import type { AgentRegistryDeliveryIntent } from "../features/registry/eventing/agent-registry-delivery.process.ts";
+import type {
+  AgentRegistryAlertIntent,
+  AgentRegistryDeliveryIntent,
+} from "../features/registry/eventing/agent-registry-delivery.process.ts";
 import { AgentRegistryReadsService } from "../features/registry/services/agent-registry-reads.service.ts";
+import { AgentRegistrySettingsService } from "../features/registry/services/agent-registry-settings.service.ts";
 import {
   AgentRegistryService,
   type AgentRegistryTrafficPass,
@@ -353,6 +379,7 @@ import {
 import type { GovernanceRepositories } from "../repositories/governance.repositories.ts";
 import { governanceOperatorReads } from "../repositories/prisma/prisma.suppression-snapshot.repository.ts";
 import { anomalyRuleConfigComplaint } from "../rules/anomaly-rule-config-error.rules.ts";
+import { readsAwsAsDeployment } from "../rules/deployment-aws-identity.rules.ts";
 import { exemptOriginsOf, vendorBasesOf, type VendorBases } from "../rules/vendor-bases.rules.ts";
 import { DefaultGovernanceAdminWorkspaceViewAuditService } from "../services/admin-workspace-view-audit.service.ts";
 import { AggregateReconcilerService } from "../services/aggregate-reconciler.service.ts";
@@ -385,6 +412,8 @@ type EventingSenders = Readonly<Record<string, EventingCommandSender<unknown>>>;
 interface GovernanceAppDependencies {
   /** Anomaly alerts to a rule's registered endpoints, and the endpoints W-11's step creates. */
   webhooks: Pick<WebhookApi, "requestDelivery" | "create" | "archive" | "getAll">;
+  /** The push alert each organisation admin gets for a new shadow agent. */
+  notifications: Pick<NotificationService, "requestWebPushDelivery">;
   /**
    * The organization a project belongs to, for the project-scoped REST family,
    * and the organization's hidden governance project, which is the tenant an
@@ -422,6 +451,7 @@ interface GovernanceAppDependencies {
   traces: Pick<
     TraceApi,
     | "otlpTraces"
+    | "otlpUsageLimit"
     | "getSpendSummary"
     | "findTopModelsByRequests"
     | "findDailySpend"
@@ -506,6 +536,7 @@ interface GovernanceAppDependencies {
       | "findMemberTeamIds"
       | "assignTeamDepartment"
       | "findPrimaryIntent"
+      | "findMemberById"
       | "getTeam"
       | "getTeamWithMembers"
       | "getMember"
@@ -514,6 +545,7 @@ interface GovernanceAppDependencies {
       | "getSettings"
       | "getOrganizationIdByTeamId"
       | "listAllIds"
+      | "findAdministrators"
     >;
   /** The SSO directory's external ids, which the identity match reads as proof. */
   scim: Pick<ScimApi, "findDirectoryExternalIds">;
@@ -570,6 +602,8 @@ export class GovernanceModule implements GovernanceRestApi {
     logs: LogApi,
     metrics: MetricApi,
     webhooks: WebhookApi,
+    /** Push alerts to organisation admins about new shadow agents. */
+    notifications: NotificationService,
     /** Each tenant's retention, which the pull and usage event rows are stamped with. */
     retention: DataRetentionApi,
   };
@@ -624,6 +658,7 @@ export class GovernanceModule implements GovernanceRestApi {
         logs: dependencies.logs,
         metrics: dependencies.metrics,
         webhooks: dependencies.webhooks,
+        notifications: dependencies.notifications,
         retention: dependencies.retention,
       },
       repositories,
@@ -637,7 +672,10 @@ export class GovernanceModule implements GovernanceRestApi {
         allowedHosts: config?.allowedProxyHosts ?? [],
       },
       vendorBases: vendorBasesOf({ config }),
+      // A self-hosted operator's own AWS identity (an instance or pod role) reads a keyless S3 source.
+      deploymentAwsIdentity: readsAwsAsDeployment({ config }),
       bedrockAgentEndpoint: config?.bedrockAgentEndpoint,
+      isSaas: config?.isSaas ?? false,
     });
   }
 
@@ -652,7 +690,9 @@ export class GovernanceModule implements GovernanceRestApi {
     ingestRateLimitDisabled,
     pullEgress,
     vendorBases,
+    deploymentAwsIdentity,
     bedrockAgentEndpoint,
+    isSaas,
   }: {
     ottl: GovernanceOttlGateway;
     ingestionSecrets: IngestionSecretService;
@@ -664,10 +704,14 @@ export class GovernanceModule implements GovernanceRestApi {
     ingestRateLimitDisabled: boolean;
     pullEgress: GovernanceEgressPolicy;
     vendorBases: VendorBases;
+    deploymentAwsIdentity: boolean;
     bedrockAgentEndpoint: string | undefined;
+    isSaas: boolean;
   }) {
+    this.deploymentAwsIdentity = deploymentAwsIdentity;
     this.dependencies = dependencies;
     this.vendorBases = vendorBases;
+    this.pullEgress = pullEgress;
     this.repositories = repositories;
     const tenantHistory = GovernanceTenantHistoryService.create({
       projects: dependencies.projects,
@@ -747,6 +791,7 @@ export class GovernanceModule implements GovernanceRestApi {
     this.cliSessions = DefaultGovernanceCliSessionInventoryService.create({
       auth: dependencies.auth,
       loginKeys: dependencies.apiKeys,
+      auditLog: dependencies.auditLog,
     });
     this.departments = DepartmentService.create({
       repository: repositories.departments,
@@ -776,6 +821,7 @@ export class GovernanceModule implements GovernanceRestApi {
       projects: dependencies.projects,
       organizations: dependencies.organizations,
       discoveredAgents: repositories.discoveredAgents,
+      registry: repositories.agentRegistry,
     });
     this.agentRegistry = AgentRegistryService.create({
       registry: repositories.agentRegistry,
@@ -792,7 +838,11 @@ export class GovernanceModule implements GovernanceRestApi {
           ),
       },
       outbox: () => this.#agentRegistryOutbox,
+      settings: repositories.agentRegistrySettings,
       publicBaseUrl: publicBaseUrl ?? "",
+    });
+    this.agentRegistrySettings = AgentRegistrySettingsService.create({
+      settings: repositories.agentRegistrySettings,
     });
     this.agentRegistryReads = AgentRegistryReadsService.create({
       registry: repositories.agentRegistry,
@@ -875,6 +925,7 @@ export class GovernanceModule implements GovernanceRestApi {
       users: dependencies.users,
       featureFlags: dependencies.featureFlags,
       organizations: dependencies.organizations,
+      isSaas,
     });
     this.workspaceViews = DefaultGovernanceAdminWorkspaceViewAuditService.create({
       auditLog: dependencies.auditLog,
@@ -948,15 +999,33 @@ export class GovernanceModule implements GovernanceRestApi {
       destinations: PullDestinationService.create({
         configuredBase: vendorBases.databricksWorkspace,
         dataverseEnvironmentBase: vendorBases.dataverseEnvironment,
+        validateUrl: createGovernanceUrlValidator({
+          policy: pullEgress,
+          exemptOrigins: exemptOriginsOf({ bases: vendorBases }),
+        }),
       }),
       providerAccounts: HttpProviderAccountChannel.create({ vendorBases }),
       diagnostics: { warn: (message, context) => logger.warn(context, message) },
       ottl,
+      facts: this.ingestionSourceFacts,
+      deploymentAwsIdentity,
     });
     this.ottl = ottl;
     this.sourceReads = IngestionSourceReadService.create({
       sources: this.ingestionSources,
       pullRuns: repositories.ingestionPullRuns,
+      projects: dependencies.projects,
+    });
+    this.securityLakeCallers = SecurityLakeCallersService.create({
+      events: repositories.ocsfEvents,
+      traces: dependencies.traces,
+      projects: dependencies.projects,
+    });
+    this.securityLakeSources = SecurityLakeSourceService.create({
+      sources: this.ingestionSources,
+      pullRuns: this.sourceReads,
+      queue: governanceListingChannels.live.securityLakeQueue.create({ egress: pullEgress }),
+      events: repositories.ocsfEvents,
       projects: dependencies.projects,
     });
     // The source store opens stored credentials under CREDENTIALS_SECRET, the key main sealed them with.
@@ -977,6 +1046,10 @@ export class GovernanceModule implements GovernanceRestApi {
       signIn,
       genieSpaces: channels.genieSpaces.create({ http }),
       copilotBots: channels.copilotBots.create({ http, vendorBases }),
+      awsAgentInventory: channels.awsAgentInventory.create({ vendorBases }),
+      vertexAgentEngine: channels.vertexAgentEngine.create({ http, vendorBases }),
+      ardRegistry: channels.ardRegistry.create({ http }),
+      awsConnections: repositories.awsConnections,
       registry: this.agentRegistry,
     });
     this.personListing = PersonListingService.create({
@@ -1127,6 +1200,7 @@ export class GovernanceModule implements GovernanceRestApi {
           organizations: dependencies.organizations,
         }),
         traceCollection: (input) => dependencies.traces.otlpTraces(input),
+        allowance: dependencies.traces,
         // Main's DEFAULT_PII_REDACTION_LEVEL for every push receiver.
         logCollection: (input) =>
           dependencies.logs.collectOtlpLogs({ ...input, piiRedactionLevel: "ESSENTIAL" }),
@@ -1162,6 +1236,7 @@ export class GovernanceModule implements GovernanceRestApi {
   private readonly awsConnections: GovernanceAwsConnectionService;
   private agentStopCommands: EventingSenders | undefined;
   private readonly agentRegistryReads: AgentRegistryReadsService;
+  private readonly agentRegistrySettings: AgentRegistrySettingsService;
   private readonly costBreakdown: GovernanceCostBreakdownService;
   private readonly costSummary: GovernanceCostSummaryService;
   private readonly aiTools: DefaultGovernanceAiToolCatalogService;
@@ -1176,7 +1251,13 @@ export class GovernanceModule implements GovernanceRestApi {
   private readonly workspaceViews: DefaultGovernanceAdminWorkspaceViewAuditService;
   private readonly pullLifecycle: IngestionPullLifecycleService;
   private readonly ingestionSources: IngestionSourceService;
+  /** The created and went-live facts nurturing reacts to; senders arrive at registration. */
+  private readonly ingestionSourceFacts = IngestionSourceFactsService.create({
+    reportError: (error) => logger.warn({ error }, "ingestion source fact not recorded"),
+  });
   private readonly sourceReads: IngestionSourceReadService;
+  private readonly securityLakeCallers: SecurityLakeCallersService;
+  private readonly securityLakeSources: SecurityLakeSourceService;
   private readonly personaHome: PersonaHomeService;
   private readonly ottl: GovernanceOttlGateway;
   private readonly ocsfExport: DefaultGovernanceOcsfExportService;
@@ -1190,6 +1271,8 @@ export class GovernanceModule implements GovernanceRestApi {
   private readonly repositories: GovernanceRepositories;
   private readonly http: GovernanceHttpClient;
   private readonly vendorBases: VendorBases;
+  private readonly pullEgress: GovernanceEgressPolicy;
+  private readonly deploymentAwsIdentity: boolean;
   private ingestionPullCommands: EventingSenders | undefined;
   private pulledUsageCommands: EventingSenders | undefined;
   private codingAssistantBillingCommands: EventingSenders | undefined;
@@ -1355,6 +1438,23 @@ export class GovernanceModule implements GovernanceRestApi {
     return requestAgentRegistryDelivery(this.dependencies.webhooks)(intent, context);
   }
 
+  /** The shadow alert intent's handler: one web push to one admin, on the governance project. */
+  requestAgentRegistryAlert(
+    intent: AgentRegistryAlertIntent,
+    context: IntentContext,
+  ): Promise<void> {
+    return requestAgentRegistryAlert({
+      notifications: this.dependencies.notifications,
+      governanceProjectId: async (organizationId) =>
+        (
+          await this.tenantHistory.ensureInternal({
+            organizationId,
+            kind: PROJECT_KIND.INTERNAL_GOVERNANCE,
+          })
+        ).id,
+    })(intent, context);
+  }
+
   /** A built pipeline means an outbox: endpoint deliveries are recorded in it from here on. */
   connectAnomalyAlertOutbox({
     processStore,
@@ -1447,6 +1547,10 @@ export class GovernanceModule implements GovernanceRestApi {
     this.pulledUsageCommands = commands;
   }
 
+  connectIngestionSourceFacts(senders: IngestionSourceFactSenders): void {
+    this.ingestionSourceFacts.connect(senders);
+  }
+
   connectCodingAssistantBilling(commands: EventingSenders): void {
     this.codingAssistantBillingCommands = commands;
   }
@@ -1480,13 +1584,22 @@ export class GovernanceModule implements GovernanceRestApi {
   private ingestionPullProcess(): IngestionPullProcess {
     const { repositories, http, dependencies } = this;
     const diagnostics = IngestionPullLogService.create();
-    const objects = governanceListingChannels.live.objectStore.create();
+    const objects = governanceListingChannels.live.objectStore.create({ egress: this.pullEgress });
     const pullers = PullerRegistryService.create();
     pullers.register(HttpPollingPullerAdapter.create({ http, diagnostics }));
-    pullers.register(S3PollingPullerService.create({ objects, diagnostics }));
+    const { deploymentAwsIdentity } = this;
+    pullers.register(
+      S3PollingPullerService.create({ objects, diagnostics, deploymentAwsIdentity }),
+    );
     pullers.register(HttpCopilotStudioChannel.create({ http, vendorBases: this.vendorBases }));
     pullers.register(HttpCopilotStudioDataverseChannel.create(http, this.vendorBases));
-    pullers.register(OpenAiComplianceReferencePullerService.create({ objects, diagnostics }));
+    pullers.register(
+      OpenAiComplianceReferencePullerService.create({
+        objects,
+        diagnostics,
+        deploymentAwsIdentity,
+      }),
+    );
     pullers.register(OpenAiAdminPullerService.create(http, this.vendorBases));
     pullers.register(
       ClaudeComplianceReferencePullerAdapter.create({
@@ -1497,6 +1610,18 @@ export class GovernanceModule implements GovernanceRestApi {
     );
     pullers.register(AnthropicAdminPullerService.create(http, this.vendorBases));
     pullers.register(DatabricksGeniePullerService.create(http));
+    pullers.register(
+      SecurityLakePullerService.create({
+        reader: SecurityLakeReaderService.create({
+          queue: governanceListingChannels.live.securityLakeQueue.create({
+            egress: this.pullEgress,
+          }),
+          objects,
+          events: repositories.ocsfEvents,
+        }),
+        projects: { ensureInternal: (input) => this.tenantHistory.ensureInternal(input) },
+      }),
+    );
     const worker = IngestionPullWorkerService.create({
       sources: repositories.ingestionSources,
       registry: pullers,
@@ -1552,6 +1677,19 @@ export class GovernanceModule implements GovernanceRestApi {
     const pulledUsage: PulledUsageDispatcher = {
       recordPulledUsage: (input) => this.pulledUsageSender("recordPulledUsage").send(input),
     };
+    const listing = IngestionPullListingService.create({
+      sources: repositories.ingestionSources,
+      agents: this.agentDiscovery,
+      people: this.personListing,
+      outcomes: {
+        agentsListed: (input) => this.ingestionPullSender("recordAgentsListed").send(input),
+        agentsListingRefused: (input) =>
+          this.ingestionPullSender("recordAgentsListingRefused").send(input),
+        peopleListed: (input) => this.ingestionPullSender("recordPeopleListed").send(input),
+        peopleListingRefused: (input) =>
+          this.ingestionPullSender("recordPeopleListingRefused").send(input),
+      },
+    });
     return IngestionPullProcess.create({
       schedule: { nextRunAt: nextIngestionPullRunAt },
       execution: IngestionPullService.create({
@@ -1561,20 +1699,9 @@ export class GovernanceModule implements GovernanceRestApi {
           failed: (input) => this.ingestionPullSender("recordRunFailed").send(input),
         },
         metrics: IngestionPullMetricsService.create(),
+        scheduledListing: listing,
       }),
-      listing: IngestionPullListingService.create({
-        sources: repositories.ingestionSources,
-        agents: this.agentDiscovery,
-        people: this.personListing,
-        outcomes: {
-          agentsListed: (input) => this.ingestionPullSender("recordAgentsListed").send(input),
-          agentsListingRefused: (input) =>
-            this.ingestionPullSender("recordAgentsListingRefused").send(input),
-          peopleListed: (input) => this.ingestionPullSender("recordPeopleListed").send(input),
-          peopleListingRefused: (input) =>
-            this.ingestionPullSender("recordPeopleListingRefused").send(input),
-        },
-      }),
+      listing,
     });
   }
 
@@ -1792,6 +1919,7 @@ export class GovernanceModule implements GovernanceRestApi {
   async ingestionSourceCreate(
     input: IngestionSourceCreateInput & { actorUserId: string },
   ): Promise<{ source: IngestionSourceDto; ingestSecret: string | null }> {
+    await this.ingestionSources.assertGenericallyManaged(input);
     const created = await this.ingestionSources.createSource(input);
     return {
       source: await this.sourceReads.present(created.source),
@@ -1800,7 +1928,46 @@ export class GovernanceModule implements GovernanceRestApi {
   }
 
   async ingestionSourceUpdate(input: IngestionSourceUpdateInput): Promise<IngestionSourceDto> {
+    await this.ingestionSources.assertGenericallyManaged(input);
     return this.sourceReads.present(await this.ingestionSources.updateSource(input));
+  }
+
+  securityLakeSourceCreate(
+    input: SecurityLakeSourceCreateInput & { organizationId: string; actorUserId: string | null },
+  ): Promise<SecurityLakeSource> {
+    return this.securityLakeSources.create(input);
+  }
+
+  securityLakeSourceUpdate(
+    input: SecurityLakeSourceUpdateInput & { id: string; organizationId: string },
+  ): Promise<SecurityLakeSource> {
+    return this.securityLakeSources.update(input);
+  }
+
+  securityLakeSourceGet(input: {
+    id: string;
+    organizationId: string;
+  }): Promise<SecurityLakeSource> {
+    return this.securityLakeSources.get(input);
+  }
+
+  securityLakeSourceTest(
+    input: SecurityLakeConnectionTestInput & { id: string; organizationId: string },
+  ): Promise<SecurityLakeConnectionTest> {
+    return this.securityLakeSources.testConnection(input);
+  }
+
+  securityLakeSourceHealth(input: {
+    id: string;
+    organizationId: string;
+  }): Promise<SecurityLakeSourceHealth> {
+    return this.securityLakeSources.health(input);
+  }
+
+  securityLakeCallersWithoutTraces(input: {
+    organizationId: string;
+  }): Promise<SecurityLakeCallers> {
+    return this.securityLakeCallers.withoutTraces(input);
   }
 
   async ingestionSourceRotateSecret(input: {
@@ -1829,6 +1996,33 @@ export class GovernanceModule implements GovernanceRestApi {
 
   ingestionSourceValidateOttl(input: { statements: string[] }): Promise<OttlValidationResult> {
     return this.ottl.validate(input.statements);
+  }
+
+  ingestionSourceTestAgentListing({
+    organizationId,
+    sourceType,
+    config,
+    credentials,
+  }: TestAgentListingInput): Promise<TestAgentListingResult> {
+    return this.agentDiscovery.testListingForConfig({
+      organizationId,
+      sourceType,
+      config,
+      credentials: credentials ?? {},
+    });
+  }
+
+  ingestionSourceTestAgentListingForSource({
+    organizationId,
+    sourceId,
+  }: {
+    organizationId: string;
+    sourceId: string;
+  }): Promise<TestAgentListingResult> {
+    return this.agentDiscovery.testListingForSource({
+      organizationId,
+      ingestionSourceId: sourceId,
+    });
   }
 
   ingestionSourceOttlStarter({ sourceType }: { sourceType: string }): OttlStarterTemplate {
@@ -1967,8 +2161,20 @@ export class GovernanceModule implements GovernanceRestApi {
     cursor?: string;
     updatedSince?: string;
     status?: AgentRegistryStatus;
+    posture?: AgentRegistryPosture;
   }): Promise<AgentRegistryPage> {
     return this.agentRegistryReads.listEntries(input);
+  }
+
+  getRegistrySettings(input: { organizationId: string }): Promise<AgentRegistrySettings> {
+    return this.agentRegistrySettings.get(input);
+  }
+
+  saveRegistrySettings(input: {
+    organizationId: string;
+    dormantAfterDays: number;
+  }): Promise<AgentRegistrySettings> {
+    return this.agentRegistrySettings.save(input);
   }
 
   getRegistryAgent(input: { organizationId: string; id: string }): Promise<AgentRegistryEntry> {
@@ -2214,7 +2420,12 @@ export class GovernanceModule implements GovernanceRestApi {
   async cliSessionListForUser(input: CliUserInput): Promise<CliSessionCard[]> {
     const sessions = await this.cliSessions.listForUser(input);
     return sessions.map(
-      ({ tokenKeys: _tokenKeys, organizationId: _organizationId, ...card }) => card,
+      ({
+        tokenKeys: _tokenKeys,
+        organizationId: _organizationId,
+        loginKeys: _loginKeys,
+        ...card
+      }) => card,
     );
   }
 

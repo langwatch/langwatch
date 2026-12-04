@@ -807,6 +807,11 @@ app.kubernetes.io/instance: {{ .Release.Name }}
   value: "1"
 {{- end }}
 
+{{/* Read by the app and workers to save and prepare Bedrock rows; the NLP
+     service and the gateway read the same variable, so all of them agree. */}}
+- name: BEDROCK_UNSAFE_ALLOW_AMBIENT_CREDENTIALS
+  value: {{ ternary "true" "false" (eq (toString .Values.global.bedrockAmbientCredentials) "true") | quote }}
+
 - name: LANGWATCH_NLP_SERVICE
   value: {{ .Values.app.upstreams.nlp.scheme | default "http" }}://{{ .Values.app.upstreams.nlp.name | default (printf "%s-langwatch-nlp" .Release.Name) }}:{{ .Values.app.upstreams.nlp.port | default 5561 }}
 
@@ -956,14 +961,14 @@ app.kubernetes.io/instance: {{ .Release.Name }}
   value: {{ $serverMaxConcurrentQueries | quote }}
 {{- if .Values.clickhouse.client.maxOpenConnections }}
 - name: CLICKHOUSE_MAX_OPEN_CONNECTIONS
-  value: {{ .Values.clickhouse.client.maxOpenConnections | quote }}
+  value: {{ .Values.clickhouse.client.maxOpenConnections | int64 | quote }}
 {{- end }}
 {{- $chCold := (.Values.clickhouse).cold }}
 {{- if $chCold.enabled }}
 - name: CLICKHOUSE_COLD_STORAGE_ENABLED
   value: "true"
 - name: CLICKHOUSE_COLD_STORAGE_DEFAULT_TTL_DAYS
-  value: {{ $chCold.defaultTtlDays | default "49" | quote }}
+  value: {{ $chCold.defaultTtlDays | default "49" | int64 | quote }}
 {{- end }}
 {{/* Backup-status gauges (system.backup_log) are opt-OUT in the app/worker: an
      unset CLICKHOUSE_BACKUP_METRICS_ENABLED collects, so no deployment can lose
@@ -1181,6 +1186,12 @@ app.kubernetes.io/instance: {{ .Release.Name }}
 # enable dataplane with a real object-storage backend.
 - name: LANGWATCH_LOCAL_STORAGE_PATH
   value: {{ .Values.app.storedObjects.localFilesystem.path | quote }}
+{{- else }}
+# Neither a bucket nor the local-filesystem volume: stored objects would land
+# on the pods' ephemeral disk. Trace media then stays inline in ClickHouse
+# instead of being moved there and lost on the next restart.
+- name: RELEASE_TRACE_MEDIA_EXTRACTION
+  value: "0"
 {{- end }}
 
 # NextAuth secret. Lives in sharedEnv (not just the app Deployment) because
@@ -1298,7 +1309,7 @@ app.kubernetes.io/instance: {{ .Release.Name }}
   value: {{ .Values.app.email.providers.smtp.host | quote }}
 {{- if .Values.app.email.providers.smtp.port }}
 - name: SMTP_PORT
-  value: {{ .Values.app.email.providers.smtp.port | quote }}
+  value: {{ .Values.app.email.providers.smtp.port | int64 | quote }}
 {{- end }}
 {{- /* Emptiness, not truthiness: `secure: false` is a real setting
        (force STARTTLS on 465) and must not be dropped. */}}
@@ -1541,6 +1552,22 @@ LWQL_POSTGRES_READER_PASSWORD
 {{- else -}}
 {{- max 1 (ceil (float64 $cpu)) -}}
 {{- end -}}
+{{- end -}}
+
+{{/* PII_REDACTION_MODEL_ENDPOINT: the chart's Service when piiRedactionModel.enabled,
+     else piiRedactionModel.externalEndpoint, else nothing. */}}
+{{- define "langwatch.piiRedactionModel.endpoint" -}}
+{{- if .Values.piiRedactionModel.enabled -}}
+http://{{ .Release.Name }}-pii-redaction-model:{{ .Values.piiRedactionModel.service.port }}
+{{- else -}}
+{{- .Values.piiRedactionModel.externalEndpoint | default "" | trim -}}
+{{- end -}}
+{{- end -}}
+
+{{/* The common labels without app.kubernetes.io/name and instance, for a
+     component that sets its own: langwatch.labels repeats both keys. */}}
+{{- define "langwatch.componentLabels" -}}
+{{- toYaml (omit (include "langwatch.labels" . | fromYaml) "app.kubernetes.io/name" "app.kubernetes.io/instance") -}}
 {{- end -}}
 
 {{- define "langwatch.storedObjects.localFilesystemIsActive" -}}
@@ -2106,6 +2133,14 @@ here, once, by name, so both consuming templates agree.
     secretKeyRef:
       name: {{ include "langwatch.appSecretName" . }}
       key: {{ include "langwatch.gatewayJwtSecretKey" . }}
+{{- with ((.Values.gateway).secrets).internalSecretPreviousKey }}
+# Also accepted on the internal door while the internal secret rotates.
+- name: LW_GATEWAY_INTERNAL_SECRET_PREVIOUS
+  valueFrom:
+    secretKeyRef:
+      name: {{ include "langwatch.appSecretName" $ }}
+      key: {{ . }}
+{{- end }}
 {{- end }}
 
 {{- if (index .Values "langyagent").chartManaged }}
@@ -2119,7 +2154,21 @@ here, once, by name, so both consuming templates agree.
     secretKeyRef:
       name: {{ (index .Values "langyagent").secrets.existingSecretName | default (include "langwatch.appSecretName" .) }}
       key: {{ (index .Values "langyagent").secrets.internalSecretKey | default "LANGY_INTERNAL_SECRET" }}
+{{- with (index .Values "langyagent").secrets.internalSecretPreviousKey }}
+# Also accepted on Langy's internal routes while the secret rotates.
+- name: LANGY_INTERNAL_SECRET_PREVIOUS
+  valueFrom:
+    secretKeyRef:
+      name: {{ (index $.Values "langyagent").secrets.existingSecretName | default (include "langwatch.appSecretName" $) }}
+      key: {{ . }}
+{{- end }}
 {{- include "langwatch.langyCallbackUrlEnv" . | nindent 0 }}
+{{- end }}
+{{- /* Strict PII analysis goes to this model; unset, it stays on Presidio.
+       Only the app and workers call it, so it is not in sharedEnv. */}}
+{{- with (include "langwatch.piiRedactionModel.endpoint" .) }}
+- name: PII_REDACTION_MODEL_ENDPOINT
+  value: {{ . | quote }}
 {{- end }}
 {{- /* Langy's rollout flag is SYSTEM-scoped and defaults off, because
        the hosted product opens it one cohort at a time. A self-hosted
@@ -2137,6 +2186,11 @@ here, once, by name, so both consuming templates agree.
 {{- end }}
 {{- if and (index .Values "langyagent").chartManaged (index .Values "langyagent").enableForAllUsers }}
 {{- $forcedFlags = append $forcedFlags "release_langy_enabled" }}
+{{- end }}
+{{- /* Configuring a PII redaction model is the decision to use it, as for
+       Langy. Its price is the server's rule: never priced on self-hosted. */}}
+{{- if include "langwatch.piiRedactionModel.endpoint" . }}
+{{- $forcedFlags = append $forcedFlags "release_pii_redaction_model_enabled" }}
 {{- end }}
 {{- if $forcedFlags }}
 - name: FEATURE_FLAG_FORCE_ENABLE

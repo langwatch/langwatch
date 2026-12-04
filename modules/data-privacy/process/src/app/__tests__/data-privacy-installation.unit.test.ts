@@ -1,10 +1,13 @@
+import type { ApiKeyApi } from "@langwatch/api-key-contract";
 import type { AuthzApi } from "@langwatch/authz-contract";
 import { DataPrivacyApi } from "@langwatch/data-privacy-contract";
 import {
   PII_REDACTION_SPEND_AGGREGATE_TYPE,
   PII_REDACTION_SPEND_PIPELINE_NAME,
 } from "@langwatch/data-privacy-contract/pii-redaction-spend";
+import type { EntitlementApi } from "@langwatch/entitlement-contract";
 import type { FeatureFlagApi } from "@langwatch/feature-flag-contract";
+import type { OrganizationApi } from "@langwatch/organization-contract";
 import { createApp } from "@langwatch/process";
 import { memoryStores } from "@langwatch/process-stores";
 import { createApiFixture } from "@langwatch/test-harness/api-fixture";
@@ -26,6 +29,7 @@ function process(role: "api" | "worker", googleCredentials?: string) {
         googleDlpDisabled: undefined,
         enforcement: undefined,
         nodeEnvironment: undefined,
+        isSaas: true,
         langevalsEndpoint: undefined,
         piiRedactionModelEndpoint: undefined,
       },
@@ -33,6 +37,9 @@ function process(role: "api" | "worker", googleCredentials?: string) {
     .provide({
       authz: createApiFixture<AuthzApi>(),
       "feature-flag": createApiFixture<FeatureFlagApi>(),
+      entitlement: createApiFixture<EntitlementApi>(),
+      "api-key": createApiFixture<ApiKeyApi>(),
+      organization: createApiFixture<OrganizationApi>(),
     });
 }
 

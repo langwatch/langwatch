@@ -35,8 +35,10 @@ import {
   TRACE_SUMMARY_PROJECTION_VERSION_LATEST,
   anchorStorageTime,
   MAX_PROCESSED_SPANS,
+  foldSpanUsageIntoTrace,
   spanStorabilityOf,
   UNSTORABLE_SPAN_SKIPPED,
+  traceFoldReadAnchorMs,
 } from "@langwatch/trace-contract";
 
 import { LOG_FILL_ONLY_KEYS } from "../features/derivation/services/trace-attribute-accumulation.service.ts";
@@ -144,7 +146,7 @@ export class TraceSummaryFoldProjection
   readonly options = {
     refoldOnOutOfOrder: false,
     trustAbsentMiss: true,
-    readWindow: { widthMs: TRACE_SUMMARY_READ_WINDOW_MS },
+    readWindow: { widthMs: TRACE_SUMMARY_READ_WINDOW_MS, anchorOf: traceFoldReadAnchorMs },
     // Folds in arrival order already, so a redriven span folds late, not wrong (§9).
     onExhausted: "dead-letter",
   } as const;
@@ -242,19 +244,14 @@ export class TraceSummaryFoldProjection
   }
 
   handleTraceSpanReceived(event: SpanReceivedEvent, state: TraceSummaryData): TraceSummaryData {
-    // Past the processing cap, keep counting but skip the expensive
-    // normalization + derivation — a runaway trace cannot keep growing the
-    // fold cost. Derived fields stay frozen at the first MAX_PROCESSED_SPANS.
-    if (state.spanCount >= MAX_PROCESSED_SPANS) {
-      return { ...state, spanCount: state.spanCount + 1 };
-    }
+    const pastCap = state.spanCount >= MAX_PROCESSED_SPANS;
 
     // A span whose own times cannot be stored throws inside normalization,
     // permanently; leave the state untouched so the trace's other spans fold.
     const storability = spanStorabilityOf({ event, consumer: "traceSummaryFold" });
     if (!storability.storable) {
       logger.warn(storability.skip, UNSTORABLE_SPAN_SKIPPED);
-      return state;
+      return pastCap ? { ...state, spanCount: state.spanCount + 1 } : state;
     }
 
     const normalizedSpan = this.runtime.spanNormalization.normalizeSpanReceived({
@@ -263,6 +260,17 @@ export class TraceSummaryFoldProjection
       resource: event.data.resource,
       instrumentationScope: event.data.instrumentationScope,
     });
+
+    // Past the processing cap only usage keeps adding up; IO, name, status
+    // and attributes stay frozen at the first MAX_PROCESSED_SPANS.
+    if (pastCap) {
+      return TraceSummaryFoldProjection.applySpanUsageToSummary({
+        state,
+        span: normalizedSpan,
+        runtime: this.runtime,
+      });
+    }
+
     this.runtime.spanNormalization.enrichRagContextIds(normalizedSpan);
 
     return {
@@ -300,6 +308,7 @@ export class TraceSummaryFoldProjection
       scopeName: event.data.scopeName,
       body: event.data.body,
       attributes: event.data.attributes,
+      resourceAttributes: event.data.resourceAttributes,
     }).attributes;
 
     return TraceSummaryFoldProjection.applyLogContribution({
@@ -648,6 +657,26 @@ export class TraceSummaryFoldProjection
     if (fresh.length === 0) return existing;
     const rest = existing.filter((m) => !fresh.includes(m));
     return [...fresh, ...rest];
+  }
+
+  /** Folds only a span's usage into the summary; the past-cap path (see foldSpanUsageIntoTrace). */
+  static applySpanUsageToSummary({
+    state,
+    span,
+    runtime,
+  }: {
+    state: TraceSummaryData;
+    span: NormalizedSpan;
+    runtime: TraceProjectionRuntimeService;
+  }): TraceSummaryData {
+    const spanCost = runtime.spanCost.estimateAccumulatedSpanCost(span);
+
+    return foldSpanUsageIntoTrace({
+      state,
+      span,
+      spanCost,
+      spanUnpriced: spanCost <= 0 && runtime.spanCost.isAccumulatedSpanUnpriced(span),
+    });
   }
 
   /** @internal Exported for unit testing */

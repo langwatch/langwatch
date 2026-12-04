@@ -153,6 +153,7 @@
               },
               "agent-testing/voice-agents",
               "agent-testing/red-teaming",
+              "agent-testing/owasp-red-team",
               "agent-testing/red-team-templates",
               "agent-testing/red-team-open-source"
             ]
@@ -174,6 +175,16 @@
                 ]
               },
               "features/querying-your-data",
+              {
+                "group": "LangWatchQL",
+                "pages": [
+                  "features/langwatchql/overview",
+                  "features/langwatchql/first-query",
+                  "features/langwatchql/extraction-functions",
+                  "features/langwatchql/limits-and-cost",
+                  "features/langwatchql/common-questions"
+                ]
+              },
               "features/dashboards",
               "features/automations",
               "features/braids",
@@ -650,7 +661,8 @@
               "ai-gateway/overview",
               "ai-gateway/quickstart",
               "ai-gateway/cap-spend-per-team",
-              "ai-gateway/concepts"
+              "ai-gateway/concepts",
+              "ai-gateway/a2a-proxy"
             ]
           },
           {
@@ -873,7 +885,8 @@
               "ai-governance/ingestion-sources/s3-custom",
               "ai-governance/ingestion-sources/copilot-studio",
               "ai-governance/ingestion-sources/openai-compliance",
-              "ai-governance/ingestion-sources/claude-compliance"
+              "ai-governance/ingestion-sources/claude-compliance",
+              "ai-governance/cloud-agent-discovery"
             ]
           },
           {
@@ -977,6 +990,7 @@
             "group": "See Your Usage",
             "pages": [
               "coding-agents/sessions",
+              "coding-agents/measure-pull-requests",
               "coding-agents/pull-requests",
               "coding-agents/usage-analytics",
               "coding-agents/repository-and-pr-attribution"
@@ -1072,6 +1086,7 @@
               "self-hosting/data-and-telemetry",
               "self-hosting/usage-report-dictionary",
               "hybrid-setup/overview",
+              "hybrid-setup/dashboards",
               "self-hosting/checkup",
               "self-hosting/troubleshooting"
             ]
@@ -1158,6 +1173,7 @@
             "pages": [
               "api-reference/traces/overview",
               "api-reference/traces/discover-what-the-trace-filter-fields-hold",
+              "api-reference/traces/recommended-trace-wait-for-a-scenario-judge",
               "api-reference/traces/search",
               "api-reference/traces/get-trace",
               "api-reference/traces/get-transcript",
@@ -1458,9 +1474,11 @@
               "api-reference/governance-agent-registry/get-the-registry-as-an-ard-manifest",
               "api-reference/governance-agent-registry/read-the-registry-change-feed",
               "api-reference/governance-agent-registry/get-the-registry-s-json-schemas",
+              "api-reference/governance-agent-registry/get-the-registry-settings",
               "api-reference/governance-agent-registry/search-the-registry-ard-search",
               "api-reference/governance-agent-registry/get-one-registry-agent",
-              "api-reference/governance-agent-registry/list-one-registry-agent-s-versions"
+              "api-reference/governance-agent-registry/list-one-registry-agent-s-versions",
+              "api-reference/governance-agent-registry/save-the-registry-settings"
             ]
           },
           {
@@ -1608,7 +1626,9 @@
             "pages": [
               "api-reference/model-providers/overview",
               "api-reference/model-providers/list-model-providers",
-              "api-reference/model-providers/update-model-providers"
+              "api-reference/model-providers/list-organization",
+              "api-reference/model-providers/update-model-providers",
+              "api-reference/model-providers/update-organization"
             ]
           },
           {
@@ -1744,6 +1764,17 @@
               "api-reference/governance-ocsf/export-project-traces-as-ocsf-1-9-0",
               "api-reference/governance-ocsf/export-the-audit-log-as-ocsf-1-9-0",
               "api-reference/governance-ocsf/push-ocsf-events-in-from-another-source"
+            ]
+          },
+          {
+            "group": "Security Lake Sources",
+            "pages": [
+              "api-reference/governance-security-lake/overview",
+              "api-reference/governance-security-lake/add-an-aws-security-lake-source",
+              "api-reference/governance-security-lake/edit-an-aws-security-lake-source",
+              "api-reference/governance-security-lake/test-a-security-lake-source-s-connection",
+              "api-reference/governance-security-lake/read-a-security-lake-source-s-health",
+              "api-reference/governance-security-lake/read-a-security-lake-source"
             ]
           },
           {

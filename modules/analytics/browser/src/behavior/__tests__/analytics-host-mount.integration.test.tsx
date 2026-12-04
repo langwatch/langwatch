@@ -12,11 +12,13 @@ import {
   type UiHostServices,
 } from "@langwatch/browser-host/capabilities";
 import { UiFlagsService } from "@langwatch/browser-host/feature-flag";
+import { useRouterUiNavigation, useRouterUiRoute } from "@langwatch/browser-host/navigation";
 import type { UiSessionSnapshot } from "@langwatch/browser-host/session";
 import { createUiHostServicesFromHost } from "@langwatch/browser-host/testing";
 import { FrontendFlags } from "@langwatch/feature-flag-contract";
-import { render, screen } from "@testing-library/react";
+import { act, render, screen } from "@testing-library/react";
 import type { ReactNode } from "react";
+import { MemoryRouter, Route, Routes, useNavigate, type NavigateFunction } from "react-router";
 import { describe, expect, it, vi } from "vitest";
 
 const PROJECT = { id: "proj-1", slug: "local-dev-project", name: "Local Dev Project" };
@@ -27,10 +29,12 @@ vi.mock("../analytics-api.ts", () => ({
   analyticsApi: {
     project: { getHasFirstMessage: { useQuery: () => firstMessage() } },
     organization: { getScopeGraph: { useQuery: () => scopeGraph() } },
+    // No section here asks about another project's grants, so none are read.
+    useQueries: () => [],
   },
 }));
 
-import { useAnalyticsHost } from "../../model/analytics-host.ts";
+import { useAnalyticsHost, type AnalyticsHostApi } from "../../model/analytics-host.ts";
 import type { AnalyticsScopeGraph } from "../../model/analytics-personal-project.ts";
 import AnalyticsHostMount from "../analytics-host-mount.tsx";
 
@@ -181,6 +185,123 @@ describe("given the analytics host mounted over the project in scope", () => {
       render(<PersonalProjectReader />, { wrapper: Harness });
 
       expect(screen.getByTestId("personal")).toHaveTextContent(String(isPersonal));
+    });
+  });
+});
+
+/** The mount over the app's own router capabilities, at a board's address. */
+function RoutedHarness({ children }: { children: ReactNode }) {
+  const route = useRouterUiRoute();
+  const navigation = useRouterUiNavigation();
+  const capabilities: UiHostServices = {
+    ...createUiHostServicesFromHost(
+      { route: () => ({ params: {}, query: {} }), navigate: () => void 0 },
+      new ProjectSession(),
+    ),
+    scope: new TestScope(),
+    route,
+    navigation,
+  };
+  return (
+    <UiHostServicesContextProvider value={capabilities}>
+      <AnalyticsHostMount>{children}</AnalyticsHostMount>
+    </UiHostServicesContextProvider>
+  );
+}
+
+/** Hands out the first host it is drawn with, as a store keeps the host it started with. */
+function renderAtBoard(address: string) {
+  const seen: { first?: AnalyticsHostApi; navigate?: NavigateFunction } = {};
+  function Capture() {
+    const host = useAnalyticsHost();
+    seen.first ??= host;
+    seen.navigate = useNavigate();
+    return null;
+  }
+  render(
+    <MemoryRouter initialEntries={[address]}>
+      <Routes>
+        <Route
+          path="/dashboards/:dashboardId"
+          element={
+            <RoutedHarness>
+              <Capture />
+            </RoutedHarness>
+          }
+        />
+      </Routes>
+    </MemoryRouter>,
+  );
+  if (!seen.first) throw new Error("the mount drew no host");
+  return { first: seen.first, back: () => seen.navigate?.(-1) };
+}
+
+describe("given a host kept from an earlier render under the router", () => {
+  describe("when another render's write has been drawn", () => {
+    it("answers the address drawn now, with the query just written", async () => {
+      const { first } = renderAtBoard("/dashboards/new?addBlock=open");
+
+      await act(async () => first.setQuery({ editWidget: "new" }));
+
+      expect(first.route().query).toEqual({ addBlock: "open" });
+      expect(first.addressNow()).toEqual({
+        params: { dashboardId: "new" },
+        query: { editWidget: "new" },
+      });
+    });
+  });
+
+  describe("when it writes a query the router has not drawn yet", () => {
+    it("answers the drawn address with the query just written", async () => {
+      const { first } = renderAtBoard("/dashboards/new?addBlock=open");
+      let before: unknown;
+
+      await act(async () => {
+        first.setQuery({ editWidget: "new" });
+        before = first.addressNow();
+      });
+
+      expect(before).toEqual({ params: { dashboardId: "new" }, query: { editWidget: "new" } });
+    });
+  });
+
+  describe("when it navigates on before the router draws its write", () => {
+    it("answers the drawn address without the written query", async () => {
+      const { first } = renderAtBoard("/dashboards/new?addBlock=open");
+      let before: unknown;
+
+      await act(async () => {
+        first.setQuery({ editWidget: "new" });
+        first.navigate("/dashboards/board-1");
+        before = first.addressNow();
+      });
+
+      expect(before).toEqual({ params: { dashboardId: "new" }, query: { addBlock: "open" } });
+    });
+  });
+
+  describe("when the host navigates on", () => {
+    it("answers the address it navigated to, not the query it wrote", async () => {
+      const { first } = renderAtBoard("/dashboards/new?addBlock=open");
+      await act(async () => first.setQuery({ editWidget: "new" }));
+
+      await act(async () => first.navigate("/dashboards/board-1"));
+
+      expect(first.addressNow()).toEqual({ params: { dashboardId: "board-1" }, query: {} });
+    });
+  });
+
+  describe("when Back returns to the address the write came from", () => {
+    it("answers that address as it is", async () => {
+      const { first, back } = renderAtBoard("/dashboards/new?addBlock=open");
+      await act(async () => first.setQuery({ editWidget: "new" }));
+
+      await act(async () => back());
+
+      expect(first.addressNow()).toEqual({
+        params: { dashboardId: "new" },
+        query: { addBlock: "open" },
+      });
     });
   });
 });

@@ -225,6 +225,34 @@ export const AUTHZ_RESOURCES = {
     actions: ["braided"],
     scopes: [],
   },
+  // The outbound A2A agents the gateway calls, with sealed upstream headers. Apart from
+  // `virtualKeys:*` so managing keys never opens egress; appended after `spans:braided`.
+  gatewayA2aTargets: {
+    actions: ["view", "manage"],
+    scopes: ["project", "team", "organization"],
+  },
+  // ADR-202. Allowlisted cross-organization reads an approved staff agent may make. Platform-tier
+  // only, like `ops`, and never `ops:view`: an agent token answers it from its approved session.
+  opsRead: {
+    actions: ["view"],
+    scopes: ["platform"],
+  },
+  // An approved staff agent copying projects between two organizations, each approved apart.
+  opsCopy: {
+    actions: ["create"],
+    scopes: ["platform"],
+  },
+  // ADR-209. An approved staff agent suspending the accounts its operator's passkey signed.
+  opsSuspend: {
+    actions: ["create"],
+    scopes: ["platform"],
+  },
+  // ADR-218. An approved staff agent banning the sign-up email domains its operator's passkey
+  // signed.
+  opsBanDomain: {
+    actions: ["create"],
+    scopes: ["platform"],
+  },
 } as const satisfies Record<
   string,
   {

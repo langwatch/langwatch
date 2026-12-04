@@ -78,6 +78,9 @@ import {
   type SaveWorkbenchStateBySlugRequest,
   type WorkbenchVersionsPage,
   type ExperimentUsageCount,
+  type ExperimentKind,
+  type ExperimentRunSizes,
+  type ExperimentRunTotalsRead,
   type ExperimentCopied,
   type ExperimentCopyInput,
   experimentConfig,
@@ -113,6 +116,7 @@ import {
 import type { ExperimentRunProcessingPipeline } from "../eventing/experiment-run-processing.pipeline.ts";
 import { ExperimentRunCommandDispatcherService } from "../features/run/services/experiment-run-command-dispatcher.service.ts";
 import type { ExperimentRunModelCostService } from "../features/run/services/experiment-run-model-cost.service.ts";
+import { ExperimentRunSizeService } from "../features/run/services/experiment-run-size.service.ts";
 import {
   ExperimentRunService,
   type ExperimentRunProcessing,
@@ -190,6 +194,8 @@ export interface ExperimentAppDependencies {
   runProcessing?: ExperimentRunProcessing;
   /** The SDK's batch result log; absent where a suite builds none. */
   batchLog?: Pick<ExperimentBatchLogService, "assertWithinLimit" | "log">;
+  /** How big experiments' runs are; absent where a suite builds none. */
+  runSizes?: Pick<ExperimentRunSizeService, "findKinds" | "readRunTotals" | "findRunSizes">;
   /** The SDK's dataset evaluation; absent where a suite builds none. */
   datasetEvaluation?: Pick<ExperimentDatasetEvaluationService, "evaluate">;
 }
@@ -291,6 +297,10 @@ export class ExperimentModule implements ExperimentApi {
         report: dependencies.evaluation,
         limits: dataset,
       }),
+      runSizes: ExperimentRunSizeService.create({
+        experiments: repositories.experiments,
+        sizes: repositories.runSizes,
+      }),
       datasetEvaluation: ExperimentDatasetEvaluationService.create({
         experiments,
         evaluation: dependencies.evaluation,
@@ -363,6 +373,34 @@ export class ExperimentModule implements ExperimentApi {
     since?: number;
   }): Promise<ExperimentUsageCount> {
     return this.#dependencies.experiments.countUsage(input);
+  }
+
+  findKinds(input: { projectId: string; slug?: string }): Promise<ExperimentKind[]> {
+    return this.#runSizes().findKinds(input);
+  }
+
+  readRunTotals(input: {
+    projectId: string;
+    experimentIds: readonly string[];
+    asOfMs: number;
+    deadlineAtMs: number;
+  }): Promise<ExperimentRunTotalsRead> {
+    return this.#runSizes().readRunTotals(input);
+  }
+
+  findRunSizes(input: {
+    projectId: string;
+    experimentIds: readonly string[];
+    deadlineAtMs: number;
+  }): Promise<ExperimentRunSizes[]> {
+    return this.#runSizes().findRunSizes(input);
+  }
+
+  #runSizes(): NonNullable<ExperimentAppDependencies["runSizes"]> {
+    const runSizes = this.#dependencies.runSizes;
+    if (!runSizes) throw new Error("this experiment process composes no run sizes");
+
+    return runSizes;
   }
 
   list(input: Readonly<{ projectId: string }>): Promise<Experiment[]> {

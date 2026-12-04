@@ -149,7 +149,9 @@ model Session {
   impersonationReason    String?   @db.Text
   /// When the borrowed access lapses. A session outlives its impersonation
   /// window: past this the claims are ignored and the operator is themselves
-  /// again, with nothing ended.
+  /// again, with nothing ended. The expiry sweep reads it through a partial
+  /// index (20261126190001_session_impersonation_expiry_index), raw SQL since
+  /// Prisma cannot express one.
   impersonationExpiresAt DateTime?
   /// When this session was last used, for the idle timeout an organization
   /// may set (GAC-10, specs/identity/org-session-lifetime.feature).
@@ -219,6 +221,9 @@ model User {
   updatedAt                     DateTime                 @default(now()) @updatedAt
   lastLoginAt                   DateTime?
   deactivatedAt                 DateTime?
+  /// Set while an account suspension holds the account: no path but lifting it reactivates (ADR-209).
+  suspensionHeldAt              DateTime?
+  suspensionHeldBy              String?
   // User-level pin for the persona-resolver redirect target. NULL = use
   // auto-detection. When set, wins over auto-detected persona destination.
   // Spec: specs/ai-gateway/governance/persona-home-content.feature
@@ -1091,6 +1096,10 @@ model OrganizationUser {
   /// id belongs to this org. See departments.feature.
   departmentId String?
 
+  /// A Billing-only member (ADR-205): role EXTERNAL, the Billing grant, no team and
+  /// no seat. Any role change clears it. See billing-only-invite.feature.
+  billingOnly Boolean @default(false)
+
   /// Set when an admin disables this membership to stay within the licensed
   /// seat count. The person loses access to this organization only, keeps
   /// their role, department and everything they did, and frees their seat.
@@ -1098,6 +1107,16 @@ model OrganizationUser {
   /// Seat counting excludes disabled memberships. See
   /// seat-reconciliation.feature.
   disabledAt DateTime?
+
+  /// Moved by one on every role write. A role change waiting on a seat payment keeps the
+  /// version it was asked at and applies only while it still holds, so a later role
+  /// write always wins. See role-change-seat.feature.
+  roleVersion Int @default(0)
+
+  /// The paid role change the newest role write applied, written with the version bump; null
+  /// after a direct role write. A retry that finds the version moved by its own change
+  /// settles it applied. See role-change-seat.feature.
+  lastRoleChangeId String?
 
   /// Stable grant intent for an unfinished automatic SSO admission.
   /// Cleared after the authoritative grant is observed; never inferred from missing access.
@@ -1156,8 +1175,11 @@ model SeatRequest {
   name             String?
   /// OPEN | APPROVED | DECLINED
   status           String
-  /// pending | lite | idp_refused: how the person was left when the request opened.
+  /// pending | lite | idp_refused | requested: how the person was left when the request opened,
+  /// or `requested` when a Lite Member pressed Request access.
   source           String
+  /// What a member who pressed Request access was trying to do; null for arrivals.
+  reason           String?
   /// The identity provider also refused this person's sign-in.
   idpRefused       Boolean   @default(false)
   /// okta | entra | google | onelogin | jumpcloud | ping | auth0 | oidc | saml
@@ -1411,6 +1433,13 @@ model Organization {
   /// The member who switched them on, so the audit trail names a person and
   /// not just a moment.
   instantEvalsEnabledByUserId String?
+  /// When an organization admin accepted the PII Redaction Model's price, the
+  /// organization's consent to be billed for it on LangWatch Cloud (ADR-201
+  /// decision 15). Null until then: Strict stays on the rule-based detector,
+  /// unbilled, and billing counts no PII redaction spend from before it.
+  piiRedactionModelAcceptedAt DateTime?
+  /// The admin who accepted it, so the record names a person.
+  piiRedactionModelAcceptedByUserId String?
   /// When the last license sync succeeded.
   connectLastSyncAt       DateTime?
   /// The code of the failure the last sync ended on, cleared on the next
@@ -2024,6 +2053,10 @@ model Project {
   /// When the legacy apiKey last authenticated a request, written at most once a
   /// minute per project and process. Spec: modules/api-key/specs/request-credential-type.feature
   legacyApiKeyLastUsedAt DateTime?
+  /// SHA-256 hex digest of a live legacy `apiKey`, the column the door looks the key up by; NULL
+  /// for a revoked key and for a row an older release wrote. Spec:
+  /// modules/project/specs/legacy-key-hash-lookup.feature
+  apiKeyHash          String?
   /// Random per-project secret whose SHA-256 digest is this project's LangWatchQL
   /// SQL tenant capability in ClickHouse. Deliberately NOT the API key: the
   /// credential a caller authenticates with and the capability the database
@@ -2157,6 +2190,7 @@ model Project {
   @@index([ownerUserId])
   @@index([teamId, kind])
   @@index([departmentId])
+  @@index([apiKeyHash])
 }
 
 /// A department is a single-valued accounting dimension, separate from
@@ -2256,6 +2290,8 @@ model OrganizationInvite {
   // matched (null for pre-identifier users, who match on User.email).
   acceptedByUserId        String?
   acceptedViaIdentifierId String?
+  /// Invites the person who pays with the Billing grant and no seat (ADR-205).
+  billingOnly             Boolean              @default(false)
   createdAt               DateTime             @default(now())
   updatedAt               DateTime             @default(now()) @updatedAt
 
@@ -2537,6 +2573,21 @@ model DashboardFavourite {
   @@map("DashboardFavourite")
 }
 
+/// One member's own order of a product sidebar's Dashboards section in one organization.
+model DashboardSidebarOrder {
+  id             String   @id @default(nanoid())
+  userId         String
+  organizationId String
+  /// The product whose sidebar section this orders: llm-ops, me, gateway or governance.
+  homeProduct    String
+  /// Board ids in the member's order; a board not named lists after them, by name.
+  dashboardIds   String[]
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @default(now()) @updatedAt
+
+  @@unique([userId, organizationId, homeProduct])
+}
+
 /// A Dashboards v2 board, apart from the Analytics Reports boards in Dashboard. Boards
 /// made before the split were copied here with their ids, so stars and insight
 /// pointers still name them. No relation, per the database rule.
@@ -2554,6 +2605,12 @@ model DashboardsV2 {
   /// The owning project's organization, stamped when the board is first set to
   /// ORGANIZATION; null before.
   organizationId  String?
+  /// The product whose sidebar lists it: llm-ops, me, gateway or governance (ADR-002,
+  /// decision 8). Every board made before homes existed is llm-ops.
+  homeProduct     String         @default("llm-ops")
+  /// The member whose own My dashboard this is, whatever it is named; null on every other
+  /// board. Rows made before the column are filled by dashboard:mark-my-dashboards.
+  myDashboardOfUserId String?
   /// Deprecated: unused since each widget query names its own sources (dashboards-v2 AC200,
   /// 2026-10-28); dropped in a later migration, once no serving release reads it.
   excludedOrigins Json?
@@ -2700,6 +2757,49 @@ model InsightDailyScheduleProjection {
 
   /// Named by hand: the generated name is longer than Postgres keeps.
   @@unique([projectId, userId, boardKind, boardId], map: "InsightDailySchedule_projectId_userId_board_key")
+}
+
+/// A daily insights schedule's last run that started, folded from its run events (modules/insight,
+/// ADR-004): in flight until it settles, then the last run: its start and how it ended.
+model InsightRunInFlightProjection {
+  /// The schedule id, which is also its aggregate id.
+  id                      String  @id
+  projectId               String
+  /// The last run that started, its Langy conversation and when. NULL until one started.
+  runId                   String?
+  conversationId          String?
+  startedAt               Float?
+  /// The last run that settled, started or not, and how it ended. NULL until one did.
+  lastSettledRunId        String?
+  lastRunAt               Float?
+  /// filed | nothing | failed | skipped
+  lastRunOutcome          String?
+  lastRunReason           String?
+  lastRunFiled            Int?
+  /// How many insights the run found still true and renewed.
+  lastRunRenewed          Int?
+  lastRunConversationId   String?
+  /// The newest run the row took, started or settled: its id, its slot and when it started
+  /// (NULL on a run that did not carry it). An older run's event leaves the row. NULL until one.
+  newestRunId             String?
+  newestRunSlot           Float?
+  newestRunSince          Float?
+  /// The last settled run's slot and when it started (NULL on a run that did not carry it). An
+  /// outcome of a run older than it leaves the row. NULL until one settled.
+  lastSettledRunSlot      Float?
+  lastSettledRunSince     Float?
+  /// When the last settled run's turn started. NULL on a run that never started.
+  lastSettledRunStartedAt Float?
+  /// The run a newer run's start took the place of before it settled, and when its turn
+  /// started, so its own outcome still reads its start. NULL until a start took one's place.
+  overtakenRunId          String?
+  overtakenRunStartedAt   Float?
+  createdAt               Float
+  updatedAt               Float
+  occurredAt              Float
+  acceptedAt              Float
+  lastEventId             String
+  projectionVersion       String
 }
 
 model SavedView {
@@ -3261,6 +3361,10 @@ model ModelProvider {
   extraHeaders           Json?
   customModels           Json?
   customEmbeddingsModels Json?
+  // Model ids the provider's /v1/models listing carried on the last save
+  // that imported from it. An id in here that is missing from the custom
+  // model lists was removed by the user, so the next import skips it.
+  lastListedModelIds     Json?
   deploymentMapping      Json?
 
   // Gateway rate-limits (advanced). Optional caps applied per MP.
@@ -3296,6 +3400,11 @@ model ModelProvider {
   createdAt  DateTime             @default(now())
   updatedAt  DateTime             @default(now()) @updatedAt
   scopes     ModelProviderScope[]
+
+  // The person and the API key the provider was created through, written once at creation
+  // (ADR-210). Null on rows written before it.
+  lineageUserId   String?
+  lineageApiKeyId String?
 
   // Single-organization tenancy anchor (ADR-021). Every scope of a given
   // provider resolves to the same organization, so this column is that org.
@@ -3566,6 +3675,8 @@ model LangyConversationProjection {
   /// Per-conversation HMAC key for worker stream frames; server-side only.
   RunToken             String?                    @map("runToken")
   ArchivedAt           Float?                     @map("archivedAt")
+  /// Messages CI started on a pull request since the person last wrote.
+  CiFollowUpsInARow    Int                        @default(0) @map("ciFollowUpsInARow")
   CreatedAt            Float                      @map("createdAt")
   UpdatedAt            Float                      @map("updatedAt")
   /// Business time of the latest applied event.
@@ -3653,6 +3764,27 @@ model LangyConversationTurnProjection {
 
   @@unique([projectId, ConversationId, TurnId])
   @@index([projectId, ConversationId, UpdatedAt])
+}
+
+/// One pull request Langy opened, from the answer whose `gh pr create` printed it. Finished
+/// checks look it up by repository and number to wake the conversation; the daily pull request
+/// cap counts a person's rows by day. Rebuilt by a projection replay.
+model LangyPullRequest {
+  id                 String @id @default(nanoid())
+  projectId          String
+  /// `owner/repo`, lowercased: GitHub matches repository names without case.
+  RepositoryFullName String @map("repositoryFullName")
+  PrNumber           Int    @map("prNumber")
+  ConversationId     String @map("conversationId")
+  /// The conversation's owner, who opened it through Langy.
+  UserId             String @map("userId")
+  /// When the answer that opened it was recorded (epoch ms).
+  OpenedAt           Float  @map("openedAt")
+  /// The agent_responded event it came from.
+  SourceEventId      String @map("sourceEventId")
+
+  @@unique([RepositoryFullName, PrNumber])
+  @@index([UserId, OpenedAt])
 }
 
 /// Rebuildable operational message fact. One source event produces one row.
@@ -3980,6 +4112,16 @@ model TraceIngestSourceBilling {
   @@id([organizationId, sourceType])
 }
 
+/// Ingestion batches refused for the plan limit, one row per project and UTC day, owned by trace.
+model TracePlanLimitRefusal {
+  projectId String
+  day       DateTime @db.Date
+  refusals  Int      @default(0)
+  updatedAt DateTime @updatedAt
+
+  @@id([projectId, day])
+}
+
 enum RetentionPolicyScopeType {
   ORGANIZATION
   TEAM
@@ -4008,6 +4150,29 @@ model RetentionPolicy {
   @@unique([scopeType, scopeId, category])
   @@index([organizationId])
   @@index([scopeType, scopeId])
+}
+
+// Per retention scope, the latest change saved there and the latest apply to stored data it
+// asked for: data-retention's projection over retention_policy_changed and retention_applied.
+model RetentionApplyStatus {
+  id                String                   @id
+  organizationId    String
+  scopeType         RetentionPolicyScopeType
+  scopeId           String
+  changedAt         Float?
+  appliedAt         Float?
+  raisedAt          Float?
+  shortenedAt       Float?
+  /// Per category, the latest change that kept fewer days; null on rows folded before it existed.
+  shortenedAtByCategory Json?
+  createdAt         Float
+  updatedAt         Float
+  occurredAt        Float
+  acceptedAt        Float
+  lastEventId       String
+  projectionVersion String
+
+  @@unique([organizationId, scopeType, scopeId])
 }
 
 enum DataPrivacyScopeType {
@@ -4586,6 +4751,11 @@ model Scenario {
   // DEFAULT-role models. See specs/scenarios/scenario-model-selection.feature.
   simulatorModel  String?
   judgeModel      String?
+  // The judge's verdict-time trace wait: how long the span set must hold still
+  // and the first wait budget, in ms. Null resolves the project's measured
+  // value. See specs/scenarios/judge-trace-wait-settings.feature.
+  traceQuietPeriodMs Int?
+  traceWaitTimeoutMs Int?
   maxTurns        Int?
   minTurns        Int?
   // The value this scenario carries for each field its test suite declares,
@@ -4686,6 +4856,10 @@ model SimulationSuite {
   // specs/suites/suite-model-selection.feature.
   simulatorModel     String?
   judgeModel         String?
+  // The plan-wide judge trace wait in ms, winning over each scenario's own
+  // the way the models do. See specs/scenarios/judge-trace-wait-settings.feature.
+  traceQuietPeriodMs Int?
+  traceWaitTimeoutMs Int?
   // "test_suite" | "run_plan" (see SUITE_KINDS in server/suites/types.ts). A
   // test suite groups scenarios through Scenario.testSuiteId; a run plan is
   // hand-assembled. String rather than a Prisma enum so a new kind needs no
@@ -4795,6 +4969,9 @@ model Subscription {
   organization Organization @relation(fields: [organizationId], references: [id])
   invoices     Invoice[]
 
+  // One live Stripe-backed plan per organization, raw SQL in
+  // 20261127180500_subscription_one_live_stripe_plan because Prisma cannot
+  // express a partial unique index: "Subscription_one_live_stripe_plan_key".
   @@index([organizationId])
 }
 
@@ -5175,6 +5352,13 @@ model ApiKey {
   /// sign-out filters by the indexed `userId` first.
   createdByBrowserSessionId String?
 
+  /// The person this key descends from, written once at creation: its owner, else the person of
+  /// the key or session that created it. Resolution refuses the key while that person is out of
+  /// standing (ADR-210). NULL on keys written before it and on keys nobody asked for.
+  lineageUserId   String?
+  /// The API key whose request created this one, else the CLI parent; never cascades (ADR-210).
+  lineageApiKeyId String?
+
   createdAt DateTime @default(now())
   updatedAt DateTime @default(now()) @updatedAt
   // DELIBERATELY UNINDEXED: the Langy session-key reaper sweeps on
@@ -5247,9 +5431,8 @@ model NurturingProject {
   @@index([organizationId])
 }
 
-/// A project nurturing saw traces of with no placement copy, and when it first did: every worker
-/// retries its trace batches only within one window from then, across restarts. Deleted when the
-/// copy lands.
+/// retired: unread since v3.28.0. The trace-day folds count a trace with no placement copy, so no
+/// retry clock reads or writes this table; an operator step may drop it once old writers are gone.
 model NurturingUncopiedProject {
   projectId   String   @id
   firstSeenAt DateTime @default(now())
@@ -5279,6 +5462,49 @@ model NurturingOrganizationCreated {
   @@index([createdAt])
 }
 
+/// Each organization's plan, folded from billing's subscription_changed facts: nurturing's own
+/// copy. The newest fact wins, and a real fact wins a tie over a catch-up; Customer.io hears a
+/// fact only when it changes this row.
+model NurturingOrganizationPlan {
+  organizationId  String   @id
+  plan            String?
+  occurredAt      DateTime
+  fromCatchUp     Boolean
+  /// The event ids folded in, so a redelivery folds once.
+  appliedEventIds String[] @default([])
+  /// The fact that last changed the row; only it may tell Customer.io.
+  winnerEventId   String?
+}
+
+/// Each gateway virtual key, folded from gateway's vk_lifecycle facts: nurturing's own copy. The
+/// creator comes from the created fact alone; the holder and purpose are each the latest non-null
+/// value by the fact's time (stamped beside them); the state times keep their latest.
+model NurturingVirtualKey {
+  virtualKeyId      String    @id
+  organizationId    String
+  name              String
+  occurredAt        DateTime
+  keyCreatedAt      DateTime?
+  creatorUserId     String?
+  principalUserId   String?
+  principalUserIdAt DateTime?
+  purpose           String?
+  purposeAt         DateTime?
+  disabledAt        DateTime?
+  enabledAt         DateTime?
+  revokedAt         DateTime?
+
+  @@index([creatorUserId])
+  @@index([principalUserId])
+}
+
+/// Each account nurturing erased, as a SHA-256 of its id and never the id: a gateway key fact
+/// naming it, however late it lands, stores no creator or holder. Platform-wide, like the erasure.
+model NurturingErasedUser {
+  userIdHash String   @id
+  erasedAt   DateTime @default(now())
+}
+
 /// Nurturing's read model per organization: its admin and its milestone counts.
 /// `seeded` marks an organization learned from the project backfill: its first_* already happened.
 model NurturingOrganization {
@@ -5299,16 +5525,18 @@ model NurturingOrganization {
   // UTC day offsets 0 to 2 from the organization's creation that held a coding session.
   codingFirstDays      Int[]     @default([])
   lastTraceAt          DateTime? // moves forward only; told to a person joining later
+  adminAt              DateTime? // stamp of the fact that named adminUserId; the latest wins
   updatedAt            DateTime  @updatedAt
 }
 
 /// Nurturing's own per-project usage: a peer fold over the owners' prompt, evaluator, scenario
 /// and simulation-run events (ARCHITECTURE §9), one peer fold per owner pipeline, summed per
-/// organization for the per-email traits. Traces are counted in NurturingProjectTraceDay.
+/// organization for the per-email traits. Traces are counted in NurturingProjectTraceDayCount.
 model NurturingProjectUsageView {
   projectId         String
-  /// The owner pipeline whose peer fold wrote the row (prompt, evaluator, scenario, simulation),
-  /// or `evaluation`: the project's evaluation days, written by a subscriber, at most once a day.
+  /// The owner pipeline whose peer fold wrote the row (prompt, evaluator, scenario, simulation).
+  /// Evaluation days are not kept here: the evaluation-days map and its replay write them to
+  /// NurturingProjectEvaluationDay.
   owner             String
   /// The project's usage as the fold folded it (NurturingProjectUsageState).
   folded            Json
@@ -5322,9 +5550,8 @@ model NurturingProjectUsageView {
   @@id([projectId, owner])
 }
 
-/// Nurturing's own trace counts from trace's span_received and trace_failed (ARCHITECTURE §9), a
-/// root span being one trace, one row per project and UTC day of append time, incremented in place
-/// by each batch. A redelivered batch can count a trace twice; accepted (issue 9378). Kept 30 days.
+/// retired: unread since v3.28.0. Replaced by NurturingProjectTraceDayCount, which the trace-day
+/// peer folds write and a replay rebuilds; an operator step may drop it once old writers are gone.
 model NurturingProjectTraceDay {
   projectId         String
   /// UTC `YYYY-MM-DD` of the root spans' append time.
@@ -5336,6 +5563,41 @@ model NurturingProjectTraceDay {
   lastTraceAt       DateTime?
   /// Append time of the newest trace_failed.
   lastFailedTraceAt DateTime?
+
+  @@id([projectId, day])
+}
+
+/// Nurturing's own trace counts (ARCHITECTURE §9), one row per project, UTC day of append time and
+/// source: `spans` from trace's span_received peer fold (a customer root span is one trace),
+/// `failures` from trace_failed's. Each fold owns its rows, so the two never overwrite each other;
+/// readers sum a day's sources. Rebuilt by a projection replay. Kept 30 days.
+model NurturingProjectTraceDayCount {
+  projectId         String
+  /// UTC `YYYY-MM-DD` of the facts' append time.
+  day               String
+  /// The peer fold that wrote the row: `spans` or `failures`.
+  source            String
+  traceCount        Int       @default(0)
+  errorCount        Int       @default(0)
+  /// Append time of the newest root span.
+  lastTraceAt       DateTime?
+  /// Append time of the newest trace_failed.
+  lastFailedTraceAt DateTime?
+  /// The event ids of the last delivery folded in, so a redelivery folds once.
+  appliedEventIds   String[]  @default([])
+  /// A row of another version reads as undecodable and is left out of the read.
+  projectionVersion String
+
+  @@id([projectId, day, source])
+  @@index([day])
+}
+
+/// Each project and UTC day with a completed evaluation, from evaluation's lifecycle_completed,
+/// written insert-ignore. Replaces the `evaluation` rows of NurturingProjectUsageView.
+model NurturingProjectEvaluationDay {
+  projectId String
+  /// UTC `YYYY-MM-DD`.
+  day       String
 
   @@id([projectId, day])
 }
@@ -5366,6 +5628,8 @@ model BillingMeterCheckpoint {
   meter                String   @default("langwatch_billable_events")
   lastReportedTotal    Int      @default(0)
   pendingReportedTotal Int? // non-null = in-flight Stripe call
+  // When the in-flight total was written; an older replay is checked against Stripe first.
+  pendingSince         DateTime?
   consecutiveFailures  Int      @default(0)
   // The newest usage month_counted event id applied (k-sortable); an older one is stale.
   lastCountedEventId   String?
@@ -5501,6 +5765,9 @@ enum GatewayChangeEventKind {
   CACHE_RULE_DELETED
   ROUTING_POLICY_UPDATED
   ROUTING_POLICY_DELETED
+  A2A_TARGET_CREATED
+  A2A_TARGET_UPDATED
+  A2A_TARGET_DELETED
 }
 
 // Gateway audit action codes - kept as a TypeScript const union in
@@ -5658,6 +5925,12 @@ model VirtualKey {
   licenseExpiresAt  DateTime?
   // The licence a CONNECT key serves; gateway finds the key by it before minting one (C3b).
   licenseId         String?
+
+  // The person this key descends from (its principal, else the creating credential's person) and
+  // the API key whose request created it, written once at creation. Resolve-key refuses the key
+  // while that person is out of standing (ADR-210). Null on keys written before it.
+  lineageUserId   String?
+  lineageApiKeyId String?
 
   @@unique([hashedSecret])
   @@unique([organizationId, externalId])
@@ -6366,6 +6639,30 @@ model IngestionTemplate {
 // fallbackPriorityGlobal, rotationPolicy, health-status / circuit
 // state) live on `ModelProvider` directly; the order-of-providers
 // ("which to try first") lives on `RoutingPolicy.modelProviderIds`.
+
+// An agent the gateway proxies A2A calls to under /a2a/{name}. projectId null makes it org-wide;
+// the upstream headers rest sealed. specs/ai-gateway/a2a-proxy.feature
+model GatewayA2ATarget {
+  id                       String    @id
+  organizationId           String
+  projectId                String?
+  name                     String
+  agentName                String
+  cardUrl                  String
+  upstreamUrl              String
+  encryptedUpstreamHeaders String?
+  restrictToAllowList      Boolean   @default(false)
+  allowedVirtualKeyIds     String[]  @default([])
+  blocked                  Boolean   @default(false)
+  blockReason              String?
+  createdById              String
+  createdAt                DateTime  @default(now())
+  updatedAt                DateTime  @updatedAt
+  archivedAt               DateTime?
+
+  // Live names are unique per scope: partial index GatewayA2ATarget_live_name_key in its migration.
+  @@index([organizationId, projectId])
+}
 
 // The LangWatch-hosted provider a connected install's gateway adds for one
 // organization (ADR-156 §8): where to call and the token to present. Written
@@ -7301,6 +7598,24 @@ model StoredObject {
   @@index([tenantId, status, id])
   @@index([ownerKind, ownerId, status])
   @@index([status, expiresAt])
+  @@index([tenantId, purpose, sha256])
+}
+
+// Who holds a stored object and until when (stored-object ADR-002). A null
+// retainUntil holds it with no end. Keyed by tenant like StoredObject; no
+// relation to it (no new foreign keys).
+model StoredObjectOwner {
+  tenantId    String
+  objectId    String
+  ownerKind   String
+  ownerId     String
+  retainUntil DateTime?
+  createdAt   DateTime
+  updatedAt   DateTime  @default(now()) @updatedAt
+
+  @@id([tenantId, objectId, ownerKind, ownerId])
+  @@index([retainUntil])
+  @@index([tenantId, objectId])
 }
 
 // ---------------------------------------------------------------------------
@@ -7390,22 +7705,39 @@ model DiscoveredPerson {
 /// Copilot bots, OpenAI projects - plus whatever provider-native metadata the
 /// source published. Discovering an agent grants it nothing either.
 model DiscoveredAgent {
-  id             String   @id @default(nanoid())
-  organizationId String
-  provider       String
+  id                String    @id @default(nanoid())
+  organizationId    String
+  provider          String
   /// Genie space / Copilot bot / OpenAI project id, verbatim.
-  rawAgentId     String
-  displayText    String
+  rawAgentId        String
+  displayText       String
   /// Workspace, plan, and kin - provider-native descriptive fields only. Never
   /// credentials: this row is read by admin screens, not by any pull path.
-  metadata       Json
-  firstSeenAt    DateTime
-  lastSeenAt     DateTime
-  createdAt      DateTime @default(now())
-  updatedAt      DateTime @default(now()) @updatedAt
+  metadata          Json
+  firstSeenAt       DateTime
+  lastSeenAt        DateTime
+  createdAt         DateTime  @default(now())
+  updatedAt         DateTime  @default(now()) @updatedAt
 
   @@unique([organizationId, provider, rawAgentId])
   @@index([organizationId, lastSeenAt])
+}
+
+/// One source's presence fact for one discovered agent. An agent is gone only when every
+/// source that listed it marked it gone; an agent no source listed (older sightings) never is.
+model DiscoveredAgentListing {
+  id                String    @id @default(nanoid())
+  organizationId    String
+  ingestionSourceId String
+  discoveredAgentId String
+  lastListedAt      DateTime
+  /// Set when this source's listing stopped naming the agent; cleared when it names it again.
+  goneAt            DateTime?
+  createdAt         DateTime  @default(now())
+  updatedAt         DateTime  @default(now()) @updatedAt
+
+  @@unique([ingestionSourceId, discoveredAgentId])
+  @@index([organizationId, discoveredAgentId])
 }
 
 /// One agent in the organisation's governance registry, from any source governance reads
@@ -7456,6 +7788,14 @@ model AgentRegistryEvent {
 model AgentRegistryBaseline {
   organizationId String   @id
   baselinedAt    DateTime
+}
+
+/// An organisation's agent registry settings. No row reads as the defaults.
+model AgentRegistrySettings {
+  organizationId   String   @id
+  /// Days without traffic after which a listed agent reads as dormant.
+  dormantAfterDays Int      @default(30)
+  updatedAt        DateTime @default(now()) @updatedAt
 }
 
 /// One target of a registry agent's kill switch stop plan (enterprise/modules/governance/specs/
@@ -7786,6 +8126,23 @@ model LicenseRenewalClaim {
   licenseId            String?
 }
 
+/// A seat change billing refused because the organization held two live subscriptions,
+/// kept until the admin who tried is told once that billing works again.
+model BlockedSeatChange {
+  id             String    @id @default(nanoid())
+  organizationId String
+  userId         String
+  /// What was tried: { kind: "role_change", memberName, role } or { kind: "seat_purchase", seats }.
+  attempt        Json
+  /// The seats the change needs beyond the plan's current ones.
+  seats          Int
+  createdAt      DateTime  @default(now())
+  /// When the admin was emailed; null while the change still waits.
+  notifiedAt     DateTime?
+
+  @@index([organizationId])
+}
+
 /// The identity this install presents to LangWatch (ADR-139, section 2).
 ///
 /// Exactly one row, minted on first use and never rewritten. It survives
@@ -8011,4 +8368,279 @@ model SignInProviderMount {
   /// The last sso event applied: the row's idempotency guard and its version.
   lastAppliedEventId String
   updatedAt          DateTime @default(now()) @updatedAt
+}
+
+/// An operator's enrolled coding agent (ADR-202, staff-access module). Its key `lwsr_<lookupId>_<secret>`
+/// can only create, poll, redeem and end its own staff access requests; the secret is stored as its SHA-256 hash.
+model StaffAccessRequester {
+  id           String    @id
+  ownerUserId  String
+  name         String
+  lookupId     String    @unique
+  hashedSecret String
+  expiresAt    DateTime
+  revokedAt    DateTime?
+  lastUsedAt   DateTime?
+  createdAt    DateTime  @default(now())
+
+  @@index([ownerUserId])
+}
+
+/// A single-use WebAuthn challenge staff access issued to one person, for one purpose.
+model StaffAccessChallenge {
+  id        String    @id
+  userId    String
+  purpose   String
+  challenge String
+  expiresAt DateTime
+  usedAt    DateTime?
+  createdAt DateTime  @default(now())
+
+  @@index([userId, purpose])
+}
+
+/// One staff access request and, once redeemed, the one-hour session it became.
+model StaffAccessRequest {
+  id                   String    @id
+  requesterId          String
+  ownerUserId          String
+  scopes               String[]
+  /// The ops functions the approval named; the passkey signed this list.
+  functions            String[]  @default([])
+  organizationId       String?
+  organizationName     String?
+  /// A copy side's other organization, signed with the approval (staff-access module ADR-002).
+  counterpartOrganizationId   String?
+  counterpartOrganizationName String?
+  /// What a copy target may create, fixed when asked; shown, signed and enforced as stored.
+  copyGrant            String[]  @default([])
+  /// The people an `account:suspend` request names; the passkey signs them (ADR-209).
+  subjectUserIds       String[]  @default([])
+  /// The domains a `signup:ban-domain` request names; the passkey signs them (ADR-218).
+  bannedDomains        String[]  @default([])
+  /// How long an `ops:lease` lasts from its redeem; the passkey signs it (ADR-219).
+  leaseMinutes         Int?
+  reason               String
+  codeChallenge        String
+  machine              String
+  requestIp            String?
+  status               String
+  expiresAt            DateTime
+  approvedAt           DateTime?
+  spendApproved        Boolean   @default(false)
+  approvalCredentialId String?
+  approvalSignature    String?
+  signedHash           String?
+  redeemedAt           DateTime?
+  pinnedIp             String?
+  apiKeyId             String?   @unique
+  hashedOpsToken       String?
+  opsTokenLookupId     String?   @unique
+  accessExpiresAt      DateTime?
+  revokedAt            DateTime?
+  revokedByUserId      String?
+  revokeCause          String?
+  endAuditedAt         DateTime?
+  createdAt            DateTime  @default(now())
+
+  @@index([requesterId, createdAt])
+  @@index([status, accessExpiresAt])
+  @@index([createdAt])
+}
+
+/// The trail: one row per call a staff session made, written before its handler ran.
+model StaffAccessEvent {
+  id             String   @id
+  requestId      String
+  at             DateTime @default(now())
+  method         String
+  path           String
+  operation      String
+  /// The ops function called, its input as JSON, and how many rows it answered.
+  functionName   String?
+  functionInput  String?
+  rowCount       Int?
+  permissions    String[]
+  organizationId String?
+  projectId      String?
+  status         Int?
+  errorCode      String?
+  durationMs     Int?
+  ipAddress      String?
+  userAgent      String?
+
+  @@index([requestId, at])
+}
+
+// ── Weekly digest (enterprise/modules/digest) ────────────────────────────────
+// Ids and numbers only: names and addresses stay with the user module and are
+// read when an email is rendered, never stored here.
+
+/// An organization enrolled in the weekly digest. No row: not enrolled, so nothing sends.
+model DigestCohortOrganization {
+  organizationId String   @id
+  enrolledBy     String
+  enrolledAt     DateTime @default(now())
+}
+
+/// A person's opt-out of the digest. No row, or no `unsubscribedAt`: subscribed.
+model DigestSubscription {
+  userId                 String    @id
+  unsubscribedAt         DateTime?
+  /// The send whose unsubscribe link or one-click header the person used; the Profile switch writes
+  /// `settings` here.
+  unsubscribedFromSendId String?
+  updatedAt              DateTime  @updatedAt
+}
+
+/// A project's ISO week, folded from its owners' events. The id is the fold's aggregate key.
+model DigestProjectWeek {
+  id                String   @id
+  projectId         String
+  organizationId    String
+  isoWeek           String
+  /// The fold state: evaluator and scenario outcome counts only; trace numbers are read from analytics.
+  state             Json
+  occurredAt        DateTime
+  lastEventId       String
+  acceptedAt        DateTime
+  projectionVersion String
+  createdAt         DateTime
+  updatedAt         DateTime
+
+  @@index([organizationId, isoWeek])
+  @@index([isoWeek])
+}
+
+/// A person's ISO week of coding-agent activity in one organization, folded from the agents' facts.
+model DigestUserWeek {
+  id                String   @id
+  userId            String
+  organizationId    String
+  isoWeek           String
+  /// Sessions (a capped set of ids) and the agents' metric series, converged last-write-wins.
+  state             Json
+  occurredAt        DateTime
+  lastEventId       String
+  acceptedAt        DateTime
+  projectionVersion String
+  createdAt         DateTime
+  updatedAt         DateTime
+
+  @@index([organizationId, isoWeek])
+  @@index([isoWeek])
+  @@index([userId])
+}
+
+/// One person's digest for one organisation for one ISO week, accepted by our own mailer. The id is
+/// `{userId}:{organizationId}:{isoWeek}`.
+model DigestSend {
+  id             String   @id
+  userId         String
+  organizationId String
+  isoWeek        String
+  templateId     String
+  sentAt         DateTime
+  createdAt      DateTime @default(now())
+
+  @@index([userId])
+}
+
+/// The digest's one settings row. `armed` is the weekly send's master switch; it starts off.
+model DigestSettings {
+  id              String   @id @default("singleton")
+  armed           Boolean  @default(false)
+  lastPlannedWeek String?
+  updatedAt       DateTime @updatedAt
+}
+
+/// The organization copy ledger (staff-access module ADR-002): which source object a copy made
+/// which target object from, so a rerun into the same organization adds only what is new.
+model StaffAccessCopyLedger {
+  id                   String   @id
+  requestId            String
+  sourceOrganizationId String
+  targetOrganizationId String
+  kind                 String
+  sourceId             String
+  /// Null while the source is reserved and its target is not made yet.
+  targetId             String?
+  sourceProjectId      String
+  targetProjectId      String?
+  /// Why the made target is short of its source, e.g. a prompt missing later versions.
+  incomplete           String?
+  createdAt            DateTime @default(now())
+
+  @@unique([targetOrganizationId, kind, sourceId])
+  @@index([sourceOrganizationId, targetOrganizationId], map: "StaffAccessCopyLedger_pair_idx")
+}
+
+/// One suspension of one person (account-suspension module, ADR-209): what it changed, so a rerun
+/// finishes it and an unsuspend gives back exactly what it took. At most one open row per person
+/// (a partial unique index in the migration).
+model AccountSuspension {
+  id                      String    @id
+  userId                  String
+  /// suspending, active, failed (out of sweep retries), lifting or lifted.
+  status                  String
+  reason                  String
+  /// Who ran it: { kind: "operator" | "agent", operatorUserId, requesterId?, requestId? }.
+  actor                   Json
+  /// The steps the last run could not finish; empty once every step is done.
+  failedSteps             String[]  @default([])
+  /// Sweep reruns since the last operator run; at 5 the suspension is failed.
+  retries                 Int       @default(0)
+  /// When the last run ended, or a sweep claimed a rerun.
+  lastRunAt               DateTime?
+  /// What the runs changed, summed.
+  counts                  Json
+  /// Organizations shared with another enabled member, left for a person.
+  needsHuman              Json      @default("[]")
+  /// Whether the account was already retired before the suspension, so a lift leaves it so.
+  wasDeactivated          Boolean   @default(false)
+  /// Memberships this suspension disabled, written before each change; a lift re-enables these.
+  disabledOrganizationIds String[]  @default([])
+  /// Projects whose workflow runners this suspension stopped.
+  stoppedProjectIds       String[]  @default([])
+  suspendedAt             DateTime  @default(now())
+  updatedAt               DateTime  @updatedAt
+  liftedAt                DateTime?
+  liftedByUserId          String?
+  liftReason              String?
+  /// The lift attempt that may finish the row; a newer attempt overtakes it (ADR-209).
+  liftAttemptId           String?
+
+  @@index([userId])
+  @@index([suspendedAt])
+  @@index([status])
+}
+
+/// A sign-up email domain a platform operator banned (ADR-218): it and every subdomain are refused
+/// at sign-up as a throwaway address. Platform-wide; owned by the organization module.
+model BannedEmailDomain {
+  id                   String   @id
+  /// Lowercase, no leading `@` or dot, at least two labels.
+  domain               String   @unique
+  reason               String?
+  /// The operator who banned it, or who approved the agent that did.
+  bannedById           String
+  /// `ops` (the Ops screen) or `agent` (an approved staff access session).
+  via                  String   @default("ops")
+  /// The staff access request an agent's ban ran under.
+  staffAccessRequestId String?
+  createdAt            DateTime @default(now())
+
+  @@index([createdAt])
+}
+
+/// Strict batches routed to the PII redaction model, per UTC day, organization and outcome, owned
+/// by data-privacy: "ok" or "held" when the model answered, else the reason it fell back to Presidio.
+model PiiRedactionDailyOutcome {
+  day            DateTime @db.Date
+  organizationId String
+  outcome        String
+  batches        Int      @default(0)
+  updatedAt      DateTime @updatedAt
+
+  @@id([day, organizationId, outcome])
 }

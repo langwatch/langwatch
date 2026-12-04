@@ -17,10 +17,12 @@ import {
 import {
   answer,
   detectVirtualKeyStatusRejection,
+  personOutOfStandingRejection,
   readJson,
   refuse,
   type KeyAuthRejection,
 } from "../rules/gateway-internal-door.rules.ts";
+import { virtualKeyPersonOf } from "../rules/virtual-key-lineage.rules.ts";
 import type { GatewayAuthDecisionService } from "./gateway-auth-decision.service.ts";
 
 /** How each license-token refusal reads on the wire, exactly as main answered it. */
@@ -147,14 +149,7 @@ export class GatewayInternalKeyResolutionService {
     }
 
     const vk = await this.protocol.findVirtualKeyBySecret(presented);
-    if (!vk) {
-      this.authDecisions.record({ request: node, code: "virtual_key_not_found", status: 401 });
-      return refuse(401, {
-        type: "invalid_api_key",
-        code: "virtual_key_not_found",
-        message: "unknown virtual key",
-      });
-    }
+    if (!vk) return this.unknownKey({ node });
 
     const statusRejection = detectVirtualKeyStatusRejection({
       status: vk.status,
@@ -172,18 +167,49 @@ export class GatewayInternalKeyResolutionService {
     }
 
     // A token minted for the old secret inside a rotation grace carries the grace
-    // end as its own claim; `vk_expires_at` stays the key's date, so an ended old
-    // secret reads as an invalid key, never as an expired one.
-    const now = nowInstant().epochMilliseconds;
-    const graceEnd =
+    // end as its own claim; `vk_expires_at` stays the key's date, so an old secret
+    // whose grace ended, even during the lookup, reads as an invalid key.
+    const graceEnd = vk.presentedPreviousSecret ? vk.previousSecretValidUntil : null;
+    if (
       vk.presentedPreviousSecret &&
-      vk.previousSecretValidUntil &&
-      vk.previousSecretValidUntil.epochMilliseconds > now
-        ? vk.previousSecretValidUntil
-        : null;
+      (!graceEnd || graceEnd.epochMilliseconds <= nowInstant().epochMilliseconds)
+    ) {
+      return this.unknownKey({ node });
+    }
+
+    if (!(await this.personStands(vk))) {
+      const rejection = personOutOfStandingRejection();
+      this.authDecisions.record({
+        request: node,
+        code: rejection.code,
+        status: rejection.status,
+        detail: { vkId: vk.id },
+      });
+      return refuse(rejection.status, { ...rejection });
+    }
+
     return answer(
       await this.keyResolution({ vk, notAfter: vk.expiresAt, secretNotAfter: graceEnd }),
     );
+  }
+
+  private unknownKey({ node }: { node: string | undefined }): ResolveKeyAnswer {
+    this.authDecisions.record({ request: node, code: "virtual_key_not_found", status: 401 });
+    return refuse(401, {
+      type: "invalid_api_key",
+      code: "virtual_key_not_found",
+      message: "unknown virtual key",
+    });
+  }
+
+  /** A key with no person answers to nobody; otherwise its person must be in standing. */
+  private async personStands(vk: GatewayVirtualKeyRecord): Promise<boolean> {
+    const person = virtualKeyPersonOf({ key: vk });
+    if (person.kind === "nobody") return true;
+    return this.protocol.getPersonStanding({
+      organizationId: vk.organizationId,
+      userId: person.userId,
+    });
   }
 
   /**

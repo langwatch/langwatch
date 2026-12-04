@@ -82,6 +82,8 @@ You'll see two questions:
 
 The browser shows an "Approve" or "Send API key" button (depending on the chosen mode); after you click, the credential is delivered back to the CLI over the same RFC 8628 device-code poll. **You never copy-paste a key.**
 
+The code in the link is valid for 15 minutes. If the command stops before you approve, for example when an agent's command times out, run the same `langwatch login` again (from the same folder for a project key login): it waits on the code it already printed instead of starting a new one, and picks up an approval you gave while no command was running.
+
 ### What the login key can access
 
 The AI-tools login mints a login key that inherits your own access. The authorize screen shows the scopes and permissions before you approve:
@@ -535,6 +537,14 @@ Each command uses the values differently:
 langwatch experiment run <experiment-slug> --dataset-version 1
 ```
 
+To see how often each row passes when outputs vary, add `--repeat <n>`, from 1 to 5. The server runs every dataset row that many times against every target in one run. With `--wait`, the output lists each dataset row's pass rate per target, such as `Row 1 · support-prompt: 2/3 passed (67%)`, and the JSON output carries the same numbers under `rowPassRates`.
+
+A repetition fails when its target errors or any evaluator fails it, and one with no pass or fail verdict is left out of the count. A repeated run does not write its outputs back into the experiment's workbench; its results page numbers each row by dataset row and repetition and adds a Pass rate column.
+
+```bash
+langwatch experiment run <experiment-slug> --repeat 3 --wait
+```
+
 ### Inspect simulation runs
 
 Every scenario execution produces a **simulation run** you can inspect after the fact, full conversation, judge verdict, reasoning, met/unmet criteria, cost, and duration.
@@ -603,10 +613,30 @@ Available resources include:
 - **`trigger`**, automations (alerts, webhooks, dataset-append on failure)
 - **`secret`**, encrypted environment variables for scheduled agent runs
 - **`workflow`**, reusable workflows built in the UI
-- **`model-provider`**, configure OpenAI, Anthropic, Azure, or Bedrock for your project
+- **`model-provider`**, configure OpenAI, Anthropic, Azure, or Bedrock for your project or organization
 - **`annotation`**, attach labels to traces for supervised fine-tuning data
 
 Run `langwatch <resource> --help` on any of these for subcommand-level options, and `--format json` to get structured output for scripting.
+
+### Model provider credentials
+
+`langwatch model-provider set <provider>` saves a [model provider](/platform/model-providers) credential. By default it writes the provider of the key's project. Add `--scope organization` to write the organization-level row instead, which needs `organization:manage` on the key.
+
+Credential fields come from three flags, which you can combine:
+
+- `--custom-key NAME=VALUE`, repeatable
+- `--custom-keys-from-env NAME1,NAME2`, which reads each value from the environment
+- `--custom-keys-stdin`, which reads `KEY=value` lines from standard input
+
+The last two keep secret values out of the command line, where other processes on the machine can read them. This lets an agent save a credential that a secret manager put in its environment, without a person seeing it:
+
+```bash
+langwatch model-provider set bedrock \
+  --scope organization \
+  --custom-keys-from-env AWS_ACCESS_KEY_ID,AWS_SECRET_ACCESS_KEY,AWS_REGION_NAME
+```
+
+Fields you leave out keep their stored values, so `--custom-key AWS_REGION_NAME=eu-central-1` changes the region and keeps the key pair. The command never prints a credential value. When the organization has more than one organization-level row of the same provider, pass `--id <id>` to pick one; `langwatch model-provider set` refuses the write until you do.
 
 ## Organization management
 

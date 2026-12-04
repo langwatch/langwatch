@@ -34,6 +34,7 @@ import type * as groupRepositoryModule from "../../repositories/group.repository
 import {
   OrganizationRepository,
   type EnsuredPersonalTeam,
+  type OrganizationActiveMemberPage,
   type PersonalWorkspaceFeatureProject,
   type PersonalWorkspaceResourceIds,
   type StoredOrganizationSettings,
@@ -55,6 +56,10 @@ class StubRepository extends OrganizationRepository {
 
   async findPresenceSettingPage(): Promise<[]> {
     return [];
+  }
+
+  async findActiveMemberPage(): Promise<OrganizationActiveMemberPage> {
+    return { lastOrganizationId: null, organizations: 0, members: [] };
   }
 
   async findOperatorRows(): Promise<[]> {
@@ -117,6 +122,12 @@ class StubRepository extends OrganizationRepository {
   }
 
   async recordInstantEvalsOptIn(): Promise<void> {}
+
+  async isPiiRedactionModelAccepted(): Promise<boolean> {
+    return false;
+  }
+
+  async recordPiiRedactionModelAcceptance(): Promise<void> {}
 
   async getGuidedOnboarding(): Promise<GuidedOnboardingRecord> {
     return this.guidedOnboarding;
@@ -304,6 +315,9 @@ class UnusedTeams extends TeamRepository {
     throw new Error("not used by this test");
   }
   findActive(): Promise<OrganizationTeam[]> {
+    throw new Error("not used by this test");
+  }
+  countActive(): Promise<{ shared: number; personal: number }> {
     throw new Error("not used by this test");
   }
   fenceMembershipChange(): Promise<OrganizationTeam> {
@@ -530,6 +544,9 @@ class MemoryTeams extends TeamRepository {
   }
   findActive(): Promise<OrganizationTeam[]> {
     return Promise.resolve([this.team]);
+  }
+  countActive(): Promise<{ shared: number; personal: number }> {
+    throw new Error("not used by this test");
   }
   async fenceMembershipChange(input: {
     name?: string;
