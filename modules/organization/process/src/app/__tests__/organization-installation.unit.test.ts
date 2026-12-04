@@ -35,6 +35,7 @@ function process(role: "api" | "worker") {
           adminEmails: [],
           disposableEmails: undefined,
           screening: undefined,
+          screeningModel: undefined,
         },
         publicBaseUrl: undefined,
         isSaas: false,

@@ -1,6 +1,7 @@
 import type { AccessNoticeMailChannel } from "./access-notice-mail.channel.ts";
 import type { AccessNoticePushChannel } from "./access-notice-push.channel.ts";
 import type { OrganizationInviteMailChannel } from "./organization-invite-mail.channel.ts";
+import type { SignUpDecisionModelChannel } from "./sign-up-decision-model.channel.ts";
 import type { SignupAnnouncementChannel } from "./signup-announcement.channel.ts";
 
 /** Every channel organization holds; sign-up announcements are absent without the Slack webhook. */
@@ -9,4 +10,6 @@ export interface OrganizationChannels {
   readonly inviteMail: OrganizationInviteMailChannel;
   readonly accessNoticeMail: AccessNoticeMailChannel;
   readonly accessNoticePush: AccessNoticePushChannel;
+  /** The sign-up screening's decision model (ADR-219). */
+  readonly signUpDecisionModel: SignUpDecisionModelChannel;
 }

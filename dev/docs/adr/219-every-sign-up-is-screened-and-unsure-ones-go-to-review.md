@@ -111,6 +111,9 @@ providerFacts? })` runs the score and the model, and is called **once, at the la
 | digest                  | 1 Slack summary per 15 min above 10 refusals               | a flood does not bury real people    |
 | attempt store retention | 90 days                                                    | personal data is not kept longer     |
 | config                  | `SIGN_UP_SCREENING` off · watch · enforce                  | cloud `watch`, self-hosted `off`     |
+| decision model switch   | `SIGN_UP_SCREENING_MODEL` off · watch · enforce            | cloud `watch`, self-hosted `off`     |
+| decision model          | `anthropic/claude-haiku-5-5`, platform key, no retry       | the FAST role at platform scope      |
+| decision model limit    | 2 seconds, then `unsure` (`model_timed_out`)               | nobody waits longer than this        |
 
 ## Invariants
 
@@ -233,3 +236,11 @@ Projections (Postgres): `SignUpRefusal` (Ops list) and `SignUpLetIn` (exact-emai
   the Ops users list: `findSignUpReviews` (verdict tag, under review) and `acceptSignUpReview`, behind
   `ops:manage`. `SignUpAttempt` gains `announcement` (`card`, `held`, `digest`) and `review` (`accepted`,
   `switched_off`); a refusal past 10 in its own 15 minutes is held for the 15-minute digest.
+- v5 (2026-12-04, builder, slice 4): the decision model ships. model-provider gains
+  `generatePlatformStructured` over a platform feature list (`signup.screening`, role `FAST`, 600 calls an
+  hour, counted in Redis across replicas) that runs on the platform's own key through the execution proxy
+  and is never shown in a customer's Default models. organization reaches it through a channel bound to
+  `ModelProviderApi`, not a peer, since model-provider depends on organization. `SIGN_UP_SCREENING_MODEL`
+  switches it: `watch` asks and records the answer while the address stays `unsure`; `enforce` lets the
+  answer decide; an invited refuse still becomes `unsure`. The fact gains `modelAnswer` and `modelReason`
+  (enums: five answer reasons and `model_timed_out`, `model_failed`, `model_capped`, `model_unavailable`).

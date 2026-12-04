@@ -38,6 +38,14 @@ export const organizationServerConfig = Config.define((c) => ({
         signUpScreeningModeSchema.optional(),
       ),
     ),
+    /** The decision model's switch (ADR-219): `watch` asks it and records its answer only. */
+    screeningModel: c.env(
+      "SIGN_UP_SCREENING_MODEL",
+      z.preprocess(
+        (value) => (value === "" ? undefined : value),
+        signUpScreeningModeSchema.optional(),
+      ),
+    ),
   },
   publicBaseUrl,
   /** Whether this is LangWatch Cloud: decides how a seat request is approved (ruling R6). */

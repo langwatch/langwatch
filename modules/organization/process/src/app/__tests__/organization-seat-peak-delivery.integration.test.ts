@@ -50,6 +50,7 @@ function worker() {
           adminEmails: [],
           disposableEmails: undefined,
           screening: undefined,
+          screeningModel: undefined,
         },
         publicBaseUrl: undefined,
         isSaas: false,

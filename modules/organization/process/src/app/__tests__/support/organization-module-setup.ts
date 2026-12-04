@@ -48,6 +48,7 @@ export function organizationModuleSetup(
         adminEmails: [],
         disposableEmails: undefined,
         screening: undefined,
+        screeningModel: undefined,
       },
       publicBaseUrl: "https://app.langwatch.test",
       isSaas: false,

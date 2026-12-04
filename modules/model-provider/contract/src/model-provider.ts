@@ -165,6 +165,22 @@ export type ModelProviderStructuredGenerationInput = Readonly<{
   maxRetries: number;
 }>;
 
+/** A platform feature's structured prompt, run on LangWatch's own key with no project (ADR-219). */
+export type ModelProviderPlatformGenerationInput = Readonly<{
+  /** A key `PLATFORM_FEATURES` declares; any other key is refused. */
+  featureKey: string;
+  system: string;
+  prompt: string;
+  schema: z.ZodType;
+  timeoutMs: number;
+}>;
+
+/** `capped` past the feature's hourly cap and `unavailable` with no platform key: no call made. */
+export type ModelProviderPlatformGeneration =
+  | Readonly<{ outcome: "answered"; object: unknown; model: string }>
+  | Readonly<{ outcome: "capped" }>
+  | Readonly<{ outcome: "unavailable" }>;
+
 /** One message of a feature-owned text completion. */
 export type ModelProviderTextMessage = Readonly<{ role: "user" | "assistant"; content: string }>;
 

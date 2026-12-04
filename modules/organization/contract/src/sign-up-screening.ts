@@ -34,6 +34,25 @@ export const signUpSignalIdSchema = z.enum([
 ]);
 export type SignUpSignalId = z.infer<typeof signUpSignalIdSchema>;
 
+/** What the decision model may answer as its reason (ADR-219): one code, never free text. */
+export const SIGN_UP_MODEL_ANSWER_REASONS = [
+  "ordinary_identity",
+  "random_identity",
+  "numbered_identity",
+  "mismatched_identity",
+  "not_enough_evidence",
+] as const;
+
+/** The model's reason, or why it gave none: each failure leaves the address `unsure`. */
+export const signUpModelReasonSchema = z.enum([
+  ...SIGN_UP_MODEL_ANSWER_REASONS,
+  "model_timed_out",
+  "model_failed",
+  "model_capped",
+  "model_unavailable",
+]);
+export type SignUpModelReason = z.infer<typeof signUpModelReasonSchema>;
+
 /** What the provider's profile said about the person; absent on the passkey and email doors. */
 const signUpProviderFactsSchemaDefinition = z.object({
   /** Epoch milliseconds the GitHub account was created. */
@@ -85,6 +104,10 @@ const signUpScreenedEventDataSchemaDefinition = z
     signalIds: z.array(signUpSignalIdSchema),
     underReview: z.boolean(),
     occurredAt: z.number().int().nonnegative(),
+    /** What the decision model answered; absent when it was not asked or gave no answer. */
+    modelAnswer: signUpScreeningDecisionSchema.optional(),
+    /** The model's reason code, or why it gave none; absent when it was not asked. */
+    modelReason: signUpModelReasonSchema.optional(),
   })
   .strict();
 export interface SignUpScreenedEventDataSchema extends Named<

@@ -259,13 +259,11 @@ import { SeatLimitNoticeService } from "../services/seat-limit-notice.service.ts
 import { SeatPeakCorrectionService } from "../services/seat-peak-correction.service.ts";
 import { SeatPeakService } from "../services/seat-peak.service.ts";
 import { SeatRequestService } from "../services/seat-request.service.ts";
+import { SignUpDecisionModelService } from "../services/sign-up-decision-model.service.ts";
 import { SignUpPolicyService } from "../services/sign-up-policy.service.ts";
 import { SignUpReviewService } from "../services/sign-up-review.service.ts";
 import { SignUpScreeningAnnouncementService } from "../services/sign-up-screening-announcement.service.ts";
-import {
-  SignUpScreeningService,
-  UNSURE_UNTIL_MODEL_PROVIDER_OFFERS_A_PLATFORM_CALL,
-} from "../services/sign-up-screening.service.ts";
+import { SignUpScreeningService } from "../services/sign-up-screening.service.ts";
 import { SignupAnnouncementService } from "../services/signup-announcement.service.ts";
 import { TeamIdentityService } from "../services/team-identity.service.ts";
 import type { TeamIdentity } from "../services/team-identity.service.ts";
@@ -557,9 +555,16 @@ export class OrganizationModule implements OrganizationApi, TeamManagementApi {
         setting: setup.config.signUp.screening,
         isSaas: setup.config.isSaas,
       }),
+      modelMode: screeningModeOf({
+        setting: setup.config.signUp.screeningModel,
+        isSaas: setup.config.isSaas,
+      }),
       facts: signUpPolicy,
       attempts: setup.repositories.signUpAttempts,
-      model: UNSURE_UNTIL_MODEL_PROVIDER_OFFERS_A_PLATFORM_CALL,
+      model: SignUpDecisionModelService.create({
+        channel: setup.channels.signUpDecisionModel,
+        signals: infrastructure.signals,
+      }),
       signals: infrastructure.signals,
       now: nowInstant,
       newId: () => generate("signupscreening").toString(),

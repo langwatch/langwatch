@@ -10,9 +10,12 @@ Feature: Every sign-up is screened once, and watch mode records the verdict with
   # score from one signal table; between the bands, the decision model. This slice ships watch
   # mode only: SIGN_UP_SCREENING=watch records each verdict as a SignUpScreened fact and the
   # address and name in the attempt store, and refuses nobody. Unset, LangWatch Cloud watches and
-  # a self-hosted installation is off. The decision model is a seam that answers unsure until
-  # model-provider offers a platform operation (ADR-219 decision 6). Unless a scenario says
-  # otherwise, SIGN_UP_SCREENING is "watch".
+  # a self-hosted installation is off. Between the bands, the decision model is asked through
+  # model-provider's platform operation (ADR-219 decision 6): the FAST platform model on the
+  # platform's own key, a 2-second limit and 600 calls an hour. SIGN_UP_SCREENING_MODEL switches
+  # it: off never asks, watch records its answer and leaves the address unsure, enforce lets its
+  # answer decide. Unless a scenario says otherwise, SIGN_UP_SCREENING is "watch" and
+  # SIGN_UP_SCREENING_MODEL is "enforce".
 
   @unit
   Scenario: A self-hosted installation does not screen unless SIGN_UP_SCREENING turns it on
@@ -61,6 +64,7 @@ Feature: Every sign-up is screened once, and watch mode records the verdict with
   Scenario: An ordinary address scores under the allow band
     When "sam.jones@acme.io" signs up
     Then the screening records "allow" decided by "score" with no signals
+    And the decision model is not asked
 
   @unit
   Scenario: A first and last name joined by a separator is not read as one random run
@@ -73,18 +77,103 @@ Feature: Every sign-up is screened once, and watch mode records the verdict with
     And "xkqzvbtw" and "xkqzvbt4471" still look random
 
   @unit
-  Scenario: An address between the bands goes to the decision model, which answers unsure for now
+  Scenario: SIGN_UP_SCREENING_MODEL has the screening switch's defaults
+    Given SIGN_UP_SCREENING_MODEL is unset
+    Then LangWatch Cloud asks the decision model in "watch" and a self-hosted installation does not ask it
+
+  @unit
+  Scenario: With the decision model off, an address between the bands is unsure and no model is asked
+    Given SIGN_UP_SCREENING_MODEL is "off"
     When "xkqzvbtw@gmail.com" signs up
-    Then the decision model is asked once
-    And the screening records "unsure" decided by "model" with signal "random_address"
+    Then the decision model is not asked
+    And the screening records "unsure" decided by "score" with signal "random_address"
     And the screening is under review
 
   @unit
-  Scenario: A decision model that fails answers unsure and never refuses
-    Given the decision model fails
+  Scenario: In watch, the decision model's answer is recorded and the address stays unsure
+    Given SIGN_UP_SCREENING_MODEL is "watch"
+    And the decision model answers "allow" because "ordinary_identity"
+    When "xkqzvbtw@gmail.com" signs up
+    Then the decision model is asked once
+    And the screening records "unsure" decided by "score" with signal "random_address"
+    And the screened fact records the model's answer "allow" and reason "ordinary_identity"
+    And the screening is under review
+
+  @unit
+  Scenario: In enforce, the decision model's allow lets an address between the bands in without review
+    Given the decision model answers "allow" because "ordinary_identity"
+    When "xkqzvbtw@gmail.com" signs up
+    Then the screening records "allow" decided by "model" with signal "random_address"
+    And the screened fact records the model's answer "allow" and reason "ordinary_identity"
+    And the screening is not under review
+
+  @unit
+  Scenario: In enforce, the decision model's refuse is recorded and watch mode still lets the person in
+    Given the decision model answers "refuse" because "random_identity"
     When "xkqzvbtw@gmail.com" signs up
     Then the sign-up is allowed
-    And the screening records "unsure" decided by "model"
+    And the screening records "refuse" decided by "model" with reason "random_identity"
+
+  @unit
+  Scenario: An invited address the decision model would refuse is unsure and under review
+    Given "xkqzvbt4471@gmail.com" holds a pending invitation
+    And the decision model answers "refuse" because "random_identity"
+    When "xkqzvbt4471@gmail.com" signs up
+    Then the screening records "unsure" decided by "model" with signals "random_address", "numbered_suffix" and "invited"
+    And the screening is under review
+
+  @unit
+  Scenario: A decision model that does not answer within 2 seconds leaves the address unsure
+    Given the decision model never answers
+    When "xkqzvbtw@gmail.com" signs up
+    Then the decision model's answer is given up after 2 seconds
+    And the sign-up is allowed
+    And the screening records "unsure" decided by "model" with reason "model_timed_out"
+
+  @unit
+  Scenario: A decision model that fails answers unsure and never refuses
+    Given the decision model fails, as on a 429 from the provider
+    When "xkqzvbtw@gmail.com" signs up
+    Then the sign-up is allowed
+    And the screening records "unsure" decided by "model" with reason "model_failed"
+    And the failure is reported
+
+  @unit
+  Scenario: Past the hourly cap the decision model is not called and the address stays unsure
+    Given the decision model's 600 calls for this hour are spent
+    When "xkqzvbtw@gmail.com" signs up
+    Then the screening records "unsure" decided by "model" with reason "model_capped"
+
+  @unit
+  Scenario: Without a platform key the decision model is unavailable and nothing is called
+    Given the platform holds no key for the FAST platform model's provider
+    When "xkqzvbtw@gmail.com" signs up
+    Then no model call is made
+    And the screening records "unsure" decided by "model" with reason "model_unavailable"
+
+  @unit
+  Scenario: The decision model is shown the door, the signals, and the address and name capped at 200 characters
+    When "xkqzvbtw@gmail.com" signs up through the email door with a 300-character name
+    Then the decision model is shown the door, the signal ids, the address and the first 200 characters of the name, as data
+    And it may answer only "allow", "refuse" or "unsure" with one listed reason
+
+  @unit
+  Scenario: The decision model's call is traced with ids and enums only
+    When the decision model answers "refuse" because "random_identity"
+    Then a span records the door, the signal ids, the outcome, the answer and the reason
+    And the span holds neither the address nor the name
+
+  @unit
+  Scenario: The decision model runs on the platform's own key, the FAST platform model and no project
+    Given the platform holds its own Anthropic key, resolved through its secret handle
+    When the sign-up screening asks the decision model
+    Then the call goes through the execution proxy to "anthropic/claude-haiku-5-5" with that key, the deployment's base URL and no project
+
+  @unit
+  Scenario: The decision model's calls are capped per hour
+    Given 600 decision model calls were made this hour
+    When the sign-up screening asks once more
+    Then no call reaches the provider and the answer is "capped"
 
   @unit
   Scenario: An established GitHub account weighs against a random-looking address
@@ -141,6 +230,7 @@ Feature: Every sign-up is screened once, and watch mode records the verdict with
   @unit
   Scenario: The screened fact carries ids and enums only
     Then a SignUpScreened fact holds screeningId, door, decision, decidedBy, signalIds, underReview and occurredAt and nothing else
+    And when the decision model was asked, it also holds the model's answer and reason code
 
   @unit
   Scenario: A screening that cannot be stored lets the person in

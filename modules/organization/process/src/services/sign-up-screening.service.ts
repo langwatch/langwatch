@@ -6,10 +6,12 @@ import { PLATFORM_TENANT_ID } from "@langwatch/authz-contract";
 import type { EventingCommandSender } from "@langwatch/eventing";
 import type {
   SignUpScreening,
+  SignUpScreeningDecider,
   SignUpScreeningDecision,
   SignUpScreeningMode,
   SignUpScreeningRequest,
   SignUpScreeningResult,
+  SignUpSignalId,
 } from "@langwatch/organization-contract";
 import type { Instant } from "@langwatch/time";
 
@@ -24,31 +26,31 @@ import {
   type SignUpScreeningFacts,
 } from "../rules/sign-up-screening.rules.ts";
 import type { OrganizationSignals } from "./organization-signals.service.ts";
+import type {
+  SignUpDecisionModelService,
+  SignUpModelAnswer,
+} from "./sign-up-decision-model.service.ts";
 
 /** A repeat screening of one address inside this window returns the first verdict. */
 export const SIGN_UP_SCREENING_REUSE_MS = 30 * 60 * 1000;
 /** How long an attempt's address and name are kept (ADR-219 constants). */
 export const SIGN_UP_ATTEMPT_RETENTION_MS = 90 * 24 * 60 * 60 * 1000;
-/** The most of the address or the name the decision model is shown. */
-export const SIGN_UP_MODEL_INPUT_CAP = 200;
+/** Layer 4: asked only between the score's bands; it never refuses for want of an answer. */
+export type SignUpDecisionModel = Pick<SignUpDecisionModelService, "decide">;
 
-/** Layer 4: asked only between the score's bands; a failure answers `unsure`. */
-export type SignUpDecisionModel = Readonly<{
-  decide(input: Readonly<{ email: string; name: string | null }>): Promise<SignUpScreeningDecision>;
+/** What layers 1 to 4 answered, and the model's own answer when it was asked. */
+type Answered = Readonly<{
+  decision: SignUpScreeningDecision;
+  decidedBy: SignUpScreeningDecider;
+  model: SignUpModelAnswer | null;
 }>;
-
-/**
- * The decision model's seam: model-provider has no platform operation yet (ADR-219 decision 6),
- * so between the bands the answer is `unsure`, which lets the person in under review.
- */
-export const UNSURE_UNTIL_MODEL_PROVIDER_OFFERS_A_PLATFORM_CALL: SignUpDecisionModel = {
-  decide: async () => "unsure",
-};
 
 type ScreenedSender = Pick<EventingCommandSender<RecordSignUpScreenedCommandData>, "send">;
 
 type SignUpScreeningDependencies = Readonly<{
   mode: SignUpScreeningMode;
+  /** `SIGN_UP_SCREENING_MODEL`: `watch` asks and records, `enforce` lets the answer decide. */
+  modelMode: SignUpScreeningMode;
   facts: Readonly<{
     readScreeningFacts(input: { email: string }): Promise<SignUpScreeningFacts>;
   }>;
@@ -121,10 +123,15 @@ export class SignUpScreeningService {
       providerFacts: request.providerFacts,
       now: now.epochMilliseconds,
     });
-    const answered =
+    const answered: Answered =
       ruled.kind === "decided"
-        ? ruled
-        : { decision: await this.#askModel({ email, name }), decidedBy: "model" as const };
+        ? { ...ruled, model: null }
+        : await this.#betweenBands({
+            email,
+            name,
+            door: request.door,
+            signalIds: ruled.signalIds,
+          });
     const decision = answerForInvitation({ decision: answered.decision, invited: facts.invited });
     const row: SignUpAttemptRow = {
       screeningId: this.dependencies.newId(),
@@ -139,12 +146,35 @@ export class SignUpScreeningService {
       createdAt: now,
     };
     await this.dependencies.attempts.create({ row });
-    await this.#sendOrDrop({ sender, row });
+    await this.#sendOrDrop({ sender, row, model: answered.model });
     return this.#verdictOf(row);
   }
 
+  /** Layer 4: off, the score's unsure stands; watch asks and records; enforce lets it decide. */
+  async #betweenBands(input: {
+    email: string;
+    name: string | null;
+    door: SignUpScreeningRequest["door"];
+    signalIds: readonly SignUpSignalId[];
+  }): Promise<Answered> {
+    const { modelMode } = this.dependencies;
+    if (modelMode === "off") return { decision: "unsure", decidedBy: "score", model: null };
+    const model = await this.#askModel(input);
+    return modelMode === "enforce"
+      ? { decision: model.answer ?? "unsure", decidedBy: "model", model }
+      : { decision: "unsure", decidedBy: "score", model };
+  }
+
   /** A fact that cannot be sent drops its attempt, so the next sign-up screens anew. */
-  async #sendOrDrop({ sender, row }: { sender: ScreenedSender; row: SignUpAttemptRow }) {
+  async #sendOrDrop({
+    sender,
+    row,
+    model,
+  }: {
+    sender: ScreenedSender;
+    row: SignUpAttemptRow;
+    model: SignUpModelAnswer | null;
+  }) {
     try {
       await sender.send({
         tenantId: PLATFORM_TENANT_ID,
@@ -155,6 +185,8 @@ export class SignUpScreeningService {
         signalIds: [...row.signalIds],
         underReview: row.underReview,
         occurredAt: row.createdAt.epochMilliseconds,
+        ...(model?.answer ? { modelAnswer: model.answer } : {}),
+        ...(model ? { modelReason: model.reason } : {}),
       });
     } catch (failure) {
       await this.dependencies.attempts.delete({ screeningId: row.screeningId }).catch((dropped) => {
@@ -164,21 +196,13 @@ export class SignUpScreeningService {
     }
   }
 
-  async #askModel({
-    email,
-    name,
-  }: {
-    email: string;
-    name: string | null;
-  }): Promise<SignUpScreeningDecision> {
+  /** The model never throws by contract; a slip is reported and gives no answer. */
+  async #askModel(input: Parameters<SignUpDecisionModel["decide"]>[0]): Promise<SignUpModelAnswer> {
     try {
-      return await this.dependencies.model.decide({
-        email: email.slice(0, SIGN_UP_MODEL_INPUT_CAP),
-        name: name === null ? null : name.slice(0, SIGN_UP_MODEL_INPUT_CAP),
-      });
+      return await this.dependencies.model.decide(input);
     } catch (failure) {
       this.dependencies.signals.reportError(failure, { tags: { part: "sign-up-decision-model" } });
-      return "unsure";
+      return { answer: null, reason: "model_failed" };
     }
   }
 

@@ -1,3 +1,4 @@
+import { ModelProviderApi } from "@langwatch/model-provider-contract";
 import { NotificationService } from "@langwatch/notification-contract";
 import type { BoundApis } from "@langwatch/process";
 import { internalSlackSignupsWebhook, type ScopedSecrets } from "@langwatch/secrets";
@@ -7,11 +8,15 @@ import { SesAccessNoticeMailChannel } from "../ses/ses.access-notice-mail.channe
 import { SesOrganizationInviteMailChannel } from "../ses/ses.organization-invite-mail.channel.ts";
 import { SlackSignupAnnouncementChannel } from "../slack/slack.signup-announcement.channel.ts";
 import { HttpAccessNoticePushChannel } from "./http.access-notice-push.channel.ts";
+import { HttpSignUpDecisionModelChannel } from "./http.sign-up-decision-model.channel.ts";
 
-/** Sign-ups go to our Slack when the webhook is set; invites go out through notification (§5). */
+/**
+ * Sign-ups go to our Slack when the webhook is set; invites go out through notification, and the
+ * screening's decision model is model-provider's platform call (§5).
+ */
 export class HttpOrganizationChannels {
   static readonly requires = [] as const;
-  static readonly binds = { notifications: NotificationService } as const;
+  static readonly binds = { notifications: NotificationService, models: ModelProviderApi } as const;
 
   static async create({
     secrets,
@@ -28,6 +33,7 @@ export class HttpOrganizationChannels {
       inviteMail: SesOrganizationInviteMailChannel.create({ notifications: bound.notifications }),
       accessNoticeMail: SesAccessNoticeMailChannel.create({ notifications: bound.notifications }),
       accessNoticePush: HttpAccessNoticePushChannel.create({ notifications: bound.notifications }),
+      signUpDecisionModel: HttpSignUpDecisionModelChannel.create({ models: bound.models }),
     };
   }
 }

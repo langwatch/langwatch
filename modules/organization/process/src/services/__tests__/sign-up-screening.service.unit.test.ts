@@ -5,7 +5,6 @@
 import type { AuthzApi } from "@langwatch/authz-contract";
 import type {
   SignUpProviderFacts,
-  SignUpScreeningDecision,
   SignUpScreeningMode,
   SignUpScreeningRequest,
 } from "@langwatch/organization-contract";
@@ -21,6 +20,7 @@ import { MemorySignUpPolicyRepository } from "../../repositories/memory/memory.s
 import { PrismaSignUpAttemptRepository } from "../../repositories/prisma/prisma.sign-up-attempt.repository.ts";
 import type { SignUpAttemptRepository } from "../../repositories/sign-up-attempt.repository.ts";
 import { screeningModeOf } from "../../rules/sign-up-screening.rules.ts";
+import type { SignUpModelAnswer } from "../sign-up-decision-model.service.ts";
 import { SignUpPolicyService } from "../sign-up-policy.service.ts";
 import { SignUpScreeningService, type SignUpDecisionModel } from "../sign-up-screening.service.ts";
 import { unreachableDatabase } from "./support/unreachable-database.ts";
@@ -38,7 +38,7 @@ describe("SignUpScreeningService", () => {
   let attempts: MemorySignUpAttemptRepository;
   let sent: RecordSignUpScreenedCommandData[];
   let reported: unknown[];
-  let modelAnswer: () => Promise<SignUpScreeningDecision>;
+  let modelAnswer: () => Promise<SignUpModelAnswer>;
   let modelAsked: number;
   let clock: Instant;
   let ids: number;
@@ -53,10 +53,16 @@ describe("SignUpScreeningService", () => {
 
   function screening({
     mode = "watch",
+    modelMode = "enforce",
     store = attempts,
-  }: { mode?: SignUpScreeningMode; store?: SignUpAttemptRepository } = {}) {
+  }: {
+    mode?: SignUpScreeningMode;
+    modelMode?: SignUpScreeningMode;
+    store?: SignUpAttemptRepository;
+  } = {}) {
     const service = SignUpScreeningService.create({
       mode,
+      modelMode,
       facts: SignUpPolicyService.create({
         settings: { mode: "open", allowedDomains: [], adminEmails, refuseDisposableEmails: true },
         repository: invites,
@@ -81,8 +87,9 @@ describe("SignUpScreeningService", () => {
   /** The screening a watch-mode request recorded, or undefined when none was. */
   const screen = async (
     request: Omit<SignUpScreeningRequest, "door"> & { door?: "email" | "social" },
+    options: { modelMode?: SignUpScreeningMode } = {},
   ) => {
-    const result = await screening().screen({ door: "email", ...request });
+    const result = await screening(options).screen({ door: "email", ...request });
     return result.outcome === "screened" ? result.screening : undefined;
   };
 
@@ -92,7 +99,7 @@ describe("SignUpScreeningService", () => {
     attempts = MemorySignUpAttemptRepository.create();
     sent = [];
     reported = [];
-    modelAnswer = async () => "unsure";
+    modelAnswer = async () => ({ answer: "unsure", reason: "not_enough_evidence" });
     modelAsked = 0;
     clock = START;
     ids = 0;
@@ -138,7 +145,7 @@ describe("SignUpScreeningService", () => {
 
     /** @scenario "A banned domain stays refused whatever good signs the address carries" */
     it("keeps a banned domain refused and never asks the model, even when the model would allow", async () => {
-      modelAnswer = async () => "allow";
+      modelAnswer = async () => ({ answer: "allow", reason: "ordinary_identity" });
       await banned.createAll({
         rows: [
           {
@@ -206,6 +213,7 @@ describe("SignUpScreeningService", () => {
 
       expect(verdict).toMatchObject({ decision: "allow", decidedBy: "score", signalIds: [] });
       expect(modelAsked).toBe(0);
+      expect(sent[0]).not.toHaveProperty("modelReason");
     });
 
     /** @scenario "A first and last name joined by a separator is not read as one random run" */
@@ -219,17 +227,104 @@ describe("SignUpScreeningService", () => {
       });
     });
 
-    /** @scenario "An address between the bands goes to the decision model, which answers unsure for now" */
-    it("asks the model once between the bands and records its unsure", async () => {
+    /** @scenario "SIGN_UP_SCREENING_MODEL has the screening switch's defaults" */
+    it("asks the model in watch on LangWatch Cloud and not at all self-hosted when unset", () => {
+      expect(screeningModeOf({ setting: undefined, isSaas: true })).toBe("watch");
+      expect(screeningModeOf({ setting: undefined, isSaas: false })).toBe("off");
+    });
+
+    /** @scenario "With the decision model off, an address between the bands is unsure and no model is asked" */
+    it("leaves an address between the bands unsure without asking when the model is off", async () => {
+      const verdict = await screen({ email: "xkqzvbtw@gmail.com" }, { modelMode: "off" });
+
+      expect(modelAsked).toBe(0);
+      expect(verdict).toMatchObject({
+        decision: "unsure",
+        decidedBy: "score",
+        signalIds: ["random_address"],
+        underReview: true,
+      });
+      expect(sent[0]).not.toHaveProperty("modelAnswer");
+      expect(sent[0]).not.toHaveProperty("modelReason");
+    });
+
+    /** @scenario "In watch, the decision model's answer is recorded and the address stays unsure" */
+    it("records the model's answer in watch and leaves the address unsure under review", async () => {
+      modelAnswer = async () => ({ answer: "allow", reason: "ordinary_identity" });
+
+      const verdict = await screen({ email: "xkqzvbtw@gmail.com" }, { modelMode: "watch" });
+
+      expect(modelAsked).toBe(1);
+      expect(verdict).toMatchObject({
+        decision: "unsure",
+        decidedBy: "score",
+        signalIds: ["random_address"],
+        underReview: true,
+      });
+      expect(sent[0]).toMatchObject({ modelAnswer: "allow", modelReason: "ordinary_identity" });
+    });
+
+    /** @scenario "In enforce, the decision model's allow lets an address between the bands in without review" */
+    it("lets the model's allow decide in enforce, with no review", async () => {
+      modelAnswer = async () => ({ answer: "allow", reason: "ordinary_identity" });
+
       const verdict = await screen({ email: "xkqzvbtw@gmail.com" });
+
+      expect(modelAsked).toBe(1);
+      expect(verdict).toMatchObject({
+        decision: "allow",
+        decidedBy: "model",
+        signalIds: ["random_address"],
+        underReview: false,
+      });
+      expect(sent[0]).toMatchObject({
+        decision: "allow",
+        decidedBy: "model",
+        modelAnswer: "allow",
+        modelReason: "ordinary_identity",
+      });
+    });
+
+    /** @scenario "In enforce, the decision model's refuse is recorded and watch mode still lets the person in" */
+    it("records the model's refuse in enforce and still lets the person in under watch", async () => {
+      modelAnswer = async () => ({ answer: "refuse", reason: "random_identity" });
+
+      const verdict = await screen({ email: "xkqzvbtw@gmail.com" });
+
+      expect(verdict).toMatchObject({ allowed: true, decision: "refuse", decidedBy: "model" });
+      expect(sent[0]).toMatchObject({ decision: "refuse", modelReason: "random_identity" });
+    });
+
+    /** @scenario "An invited address the decision model would refuse is unsure and under review" */
+    it("turns the model's refuse of an invited address into unsure under review", async () => {
+      invites.invites.push({
+        email: "xkqzvbt4471@gmail.com",
+        inviteCode: "code",
+        status: "PENDING",
+      });
+      modelAnswer = async () => ({ answer: "refuse", reason: "random_identity" });
+
+      const verdict = await screen({ email: "xkqzvbt4471@gmail.com" });
 
       expect(modelAsked).toBe(1);
       expect(verdict).toMatchObject({
         decision: "unsure",
         decidedBy: "model",
-        signalIds: ["random_address"],
+        signalIds: ["random_address", "numbered_suffix", "invited"],
         underReview: true,
       });
+      expect(sent[0]).toMatchObject({ modelAnswer: "refuse", modelReason: "random_identity" });
+    });
+
+    /** @scenario "A decision model that does not answer within 2 seconds leaves the address unsure" */
+    it("leaves the address unsure when the model gave up on time", async () => {
+      modelAnswer = async () => ({ answer: null, reason: "model_timed_out" });
+
+      const verdict = await screen({ email: "xkqzvbtw@gmail.com" });
+
+      expect(verdict).toMatchObject({ allowed: true, decision: "unsure", decidedBy: "model" });
+      expect(sent[0]).toMatchObject({ decision: "unsure", modelReason: "model_timed_out" });
+      expect(sent[0]).not.toHaveProperty("modelAnswer");
     });
 
     /** @scenario "A decision model that fails answers unsure and never refuses" */
@@ -241,7 +336,28 @@ describe("SignUpScreeningService", () => {
       const verdict = await screen({ email: "xkqzvbtw@gmail.com" });
 
       expect(verdict).toMatchObject({ allowed: true, decision: "unsure", decidedBy: "model" });
+      expect(sent[0]).toMatchObject({ modelReason: "model_failed" });
       expect(reported).toHaveLength(1);
+    });
+
+    /** @scenario "Past the hourly cap the decision model is not called and the address stays unsure" */
+    it("leaves the address unsure past the hourly cap", async () => {
+      modelAnswer = async () => ({ answer: null, reason: "model_capped" });
+
+      const verdict = await screen({ email: "xkqzvbtw@gmail.com" });
+
+      expect(verdict).toMatchObject({ decision: "unsure", decidedBy: "model", underReview: true });
+      expect(sent[0]).toMatchObject({ modelReason: "model_capped" });
+    });
+
+    /** @scenario "Without a platform key the decision model is unavailable and nothing is called" */
+    it("leaves the address unsure when the platform holds no key", async () => {
+      modelAnswer = async () => ({ answer: null, reason: "model_unavailable" });
+
+      const verdict = await screen({ email: "xkqzvbtw@gmail.com" });
+
+      expect(verdict).toMatchObject({ decision: "unsure", decidedBy: "model" });
+      expect(sent[0]).toMatchObject({ modelReason: "model_unavailable" });
     });
 
     /** @scenario "An established GitHub account weighs against a random-looking address" */

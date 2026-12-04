@@ -102,6 +102,25 @@ describe("organization's signup_screening pipeline", () => {
     );
   });
 
+  /** @scenario "The screened fact carries ids and enums only" */
+  it("adds the model's answer and reason code, and refuses free text for either", () => {
+    const [event] = new RecordSignUpScreenedCommand().handle({
+      tenantId: createTenantId("platform"),
+      aggregateId: "screening_1",
+      type: RecordSignUpScreenedCommand.schema.type,
+      data: { ...SCREENED, modelAnswer: "refuse", modelReason: "random_identity" },
+    });
+
+    expect(event?.data).toMatchObject({ modelAnswer: "refuse", modelReason: "random_identity" });
+    expect(Object.keys(event?.data ?? {})).toHaveLength(9);
+    expect(
+      signUpScreenedEventDataSchema.validate({ ...event?.data, modelReason: "looks random" }),
+    ).toBe(false);
+    expect(signUpScreenedEventDataSchema.validate({ ...event?.data, modelAnswer: "block" })).toBe(
+      false,
+    );
+  });
+
   /** @scenario "The sweep wakes daily and an erased account reaches the attempt store" */
   it("wakes its sweep daily, and the sweep deletes expired attempts and prunes its outbox", async () => {
     const { attempts, retention, definition } = built();
