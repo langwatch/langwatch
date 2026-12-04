@@ -5,7 +5,9 @@ import {
   type AgentWithFields,
   type ConnectedAgentConfig,
   type ConnectedParameterDefinition,
+  type ConnectorFixtureType,
   type WorkflowAgentConfig,
+  readConnectorFixtureTypes,
   workflowAgentFieldsSchema,
 } from "@langwatch/agent-contract";
 import {
@@ -40,6 +42,17 @@ export function declaredAgentParameters(agent: {
     return [defaultValue === undefined ? definition : { ...definition, defaultValue }];
   });
   return readable.slice(0, MAX_SCENARIO_PARAMETER_DEFINITIONS);
+}
+
+/**
+ * The fixture types a Scenario Connector declares, read per entry: an unreadable entry, a repeated
+ * name or one its run parameters also declare is dropped. Every other kind declares none.
+ */
+export function declaredAgentFixtureTypes(agent: {
+  type?: AgentType | null;
+  config: unknown;
+}): ConnectorFixtureType[] {
+  return agent.type === "connector" ? readConnectorFixtureTypes(agent.config) : [];
 }
 
 /**

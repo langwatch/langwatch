@@ -1,12 +1,14 @@
 /**
  * @see specs/experiments-v3/workflow-agent-target-fields.feature
  * @see specs/scenarios/scenario-run-parameters.feature
+ * @see modules/agent/specs/scenario-connector-agent.feature
  */
 import { describe, expect, it } from "vitest";
 
 import { agentFixture } from "../../app/__tests__/agent.fixture.ts";
 import {
   agentWithResolvedFields,
+  declaredAgentFixtureTypes,
   declaredAgentParameters,
   runParametersKeepingStored,
 } from "../agent-view.rules.ts";
@@ -181,6 +183,41 @@ describe("runParametersKeepingStored", () => {
       const incoming = { call: CALL_BLOCK, secretNames: [], runParameters: [] };
 
       expect(runParametersKeepingStored({ stored, incoming })).toEqual(incoming);
+    });
+  });
+});
+
+describe("declaredAgentFixtureTypes", () => {
+  const users = {
+    name: "users",
+    list: true,
+    schema: { type: "object", properties: { role: { type: "string", default: "MEMBER" } } },
+  };
+
+  describe("given a stored connector config with readable, unreadable, repeated and clashing types", () => {
+    /** @scenario "A connector's declared fixture types are read per entry" */
+    it("returns only the readable one", () => {
+      const config = {
+        call: { language: "python", code: "def execute(input):\n    return {}\n" },
+        runParameters: [{ name: "world" }],
+        fixtureTypes: [
+          users,
+          { name: "broken", list: "yes", schema: { type: "object" } },
+          { ...users, description: "a second users" },
+          { name: "world", list: false, schema: { type: "object" } },
+        ],
+      };
+
+      expect(declaredAgentFixtureTypes({ type: "connector", config })).toEqual([users]);
+    });
+  });
+
+  describe("given an agent that is not a connector", () => {
+    /** @scenario "A connector's declared fixture types are read per entry" */
+    it("declares none, whatever its config holds", () => {
+      expect(
+        declaredAgentFixtureTypes({ type: "code", config: { fixtureTypes: [users] } }),
+      ).toEqual([]);
     });
   });
 });

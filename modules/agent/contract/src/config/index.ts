@@ -11,6 +11,22 @@ import { voiceAgentConfigSchema } from "./voice.ts";
 export * from "./code.ts";
 export * from "./connected.ts";
 export * from "./connector.ts";
+export {
+  CONNECTOR_FIXTURE_TYPES_MAX_BYTES,
+  connectorFixtureTypeSchema,
+  connectorFixtureTypesSchema,
+  FIXTURE_SCHEMA_TYPES,
+  fillFixture,
+  fixtureJsonSchema,
+  MAX_CONNECTOR_FIXTURE_TYPES,
+  MAX_FIXTURE_SCHEMA_DEPTH,
+  readConnectorFixtureTypes,
+  type ConnectorFixtureType,
+  type FillFixtureResult,
+  type FixtureJsonSchema,
+  type FixtureJsonValue,
+  type FixtureSchemaType,
+} from "./fixture-types.ts";
 export * from "./http.ts";
 export * from "./run-parameters.ts";
 export * from "./signature.ts";
