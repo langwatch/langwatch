@@ -41,6 +41,23 @@ export class StaffAccessPasskeyRequiredError extends HandledError {
   }
 }
 
+/**
+ * A slug or name several organizations answer to: the request names none of them. It lists no
+ * candidates, since a request runs before any approval; the agent asks again by id.
+ */
+export class StaffAccessOrganizationAmbiguousError extends HandledError {
+  declare readonly code: "organization_ambiguous";
+
+  constructor() {
+    super("organization_ambiguous", "Several organizations answer to that name. Name one by id.", {
+      httpStatus: 409,
+      fault: "customer",
+      ...remediation("organization_ambiguous"),
+    });
+    this.name = "StaffAccessOrganizationAmbiguousError";
+  }
+}
+
 export class StaffAccessOrganizationNameMismatchError extends HandledError {
   declare readonly code: "organization_name_mismatch";
 
