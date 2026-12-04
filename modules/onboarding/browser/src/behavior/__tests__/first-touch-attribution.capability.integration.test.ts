@@ -74,7 +74,7 @@ describe("onboardingFirstTouchAttribution", () => {
       );
     });
 
-    /** @scenario Site links with only lw_* params keep the stored campaign on signed_in */
+    /** @scenario "Site links with only lw_* params keep the stored campaign on signed_in" */
     it("keeps the stored campaign and adds the sanitised referrer and visitor id", () => {
       expect(onboardingFirstTouchAttribution.eventProperties()).toEqual({
         utm_source: "linkedin",
