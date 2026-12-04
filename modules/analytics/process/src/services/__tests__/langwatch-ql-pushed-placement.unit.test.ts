@@ -215,7 +215,7 @@ describe("given a private organisation whose key map mode is unreadable", () => 
 
       await expect(
         service.executeForProjects({ projects: PROJECTS, protections: PROTECTIONS, sql: SQL }),
-      ).rejects.toMatchObject({ code: "lwql_unavailable" });
+      ).rejects.toMatchObject({ code: "lwql_unavailable", retryable: false });
       expect(requests()).toEqual([]);
     });
   });
