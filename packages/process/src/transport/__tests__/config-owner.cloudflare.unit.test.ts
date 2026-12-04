@@ -1,7 +1,7 @@
 import { parseProcessConfig } from "@langwatch/config";
 import { describe, expect, it } from "vitest";
 
-import { apiOwner, cloudflareTrustOf } from "../config-owner.ts";
+import { apiOwner, cloudflareTrustOf, originCheckOf } from "../config-owner.ts";
 
 describe("cloudflareTrustOf", () => {
   describe("when TRUST_CLOUDFLARE_CLIENT_IP is on and no trusted proxy is declared", () => {
@@ -75,6 +75,84 @@ describe("TRUSTED_PROXY_ADDRESSES", () => {
       "::ffff:10.0.0.0/64",
     ])("refuses the configuration (%s)", (entry) => {
       expect(() => parsed(`10.0.0.0/8,${entry}`)).toThrow(entry);
+    });
+  });
+});
+
+describe("ORIGIN_AUTH_*", () => {
+  const parsed = (environment: Record<string, string>) =>
+    parseProcessConfig({ owners: [apiOwner], environment }).http;
+
+  describe("when nothing is set", () => {
+    /** @scenario "No mode set means no check" */
+    it("leaves the check off with the default header", () => {
+      expect(parsed({})).toMatchObject({
+        originMode: "off",
+        originHeader: "x-langwatch-origin-auth",
+        originExempt: [],
+      });
+    });
+  });
+
+  describe("when the exempt list is read", () => {
+    it("reads addresses and ranges", () => {
+      expect(
+        parsed({ ORIGIN_AUTH_MODE: "log", ORIGIN_AUTH_EXEMPT_ADDRESSES: "10.0.0.0/16, 192.0.2.1" }),
+      ).toMatchObject({ originMode: "log", originExempt: ["10.0.0.0/16", "192.0.2.1"] });
+    });
+
+    /** @scenario "An unreadable exempt entry refuses to boot" */
+    it("refuses a hostname", () => {
+      expect(() => parsed({ ORIGIN_AUTH_EXEMPT_ADDRESSES: "ingress.internal" })).toThrow(
+        "ingress.internal",
+      );
+    });
+  });
+
+  describe("when the secret is read", () => {
+    const schema = apiOwner.secrets.originSecret.schema;
+
+    /** @scenario "A short or blank secret refuses to boot" */
+    it.each(["short", " ".repeat(40), "a".repeat(31), `${"a".repeat(40)}\n`, ` ${"a".repeat(40)}`])(
+      "refuses %j",
+      (value) => {
+        expect(() => schema?.parse(value)).toThrow("ORIGIN_AUTH_SECRET");
+      },
+    );
+
+    it("keeps a secret of 32 characters or more", () => {
+      expect(schema?.parse("a".repeat(32))).toBe("a".repeat(32));
+    });
+  });
+
+  describe("when the header name is read", () => {
+    /** @scenario "An unusable header name refuses to boot" */
+    it.each(["bad header", "x:y", "a\u00e9"])("refuses %j", (name) => {
+      expect(() => parsed({ ORIGIN_AUTH_HEADER: name })).toThrow("ORIGIN_AUTH_HEADER");
+    });
+
+    it("keeps a valid mixed-case name", () => {
+      expect(parsed({ ORIGIN_AUTH_HEADER: "X-Edge-Proof" }).originHeader).toBe("X-Edge-Proof");
+    });
+  });
+
+  describe("when the mode is not off and no secret is set", () => {
+    /** @scenario "log or enforce with no secret is a configuration error" */
+    it.each([
+      ["log", undefined],
+      ["enforce", undefined],
+      ["enforce", ""],
+    ] as const)("refuses %s with secret %j, naming both settings", (mode, secret) => {
+      const refuse = () =>
+        originCheckOf({ originMode: mode, originHeader: "x", originExempt: [] }, secret);
+      expect(refuse).toThrow(expect.objectContaining({ code: "config_refused" }));
+      expect(refuse).toThrow(/ORIGIN_AUTH_MODE[\s\S]*ORIGIN_AUTH_SECRET/);
+    });
+
+    it("accepts off without a secret", () => {
+      expect(
+        originCheckOf({ originMode: "off", originHeader: "x", originExempt: [] }, undefined),
+      ).toBe(undefined);
     });
   });
 });

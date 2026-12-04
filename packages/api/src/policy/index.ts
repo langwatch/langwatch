@@ -14,6 +14,12 @@ export {
   type StorageEndpoints,
 } from "./content-security-policy.ts";
 export {
+  OriginCheck,
+  type OriginCheckMode,
+  type OriginJudgement,
+  type OriginVerdict,
+} from "./origin-check.ts";
+export {
   SecurityHeaders,
   servesPlainHttp,
   type TransportSecurityOptions,

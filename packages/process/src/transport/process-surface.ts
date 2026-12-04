@@ -7,7 +7,7 @@ import type { ScopedSecrets } from "@langwatch/secrets";
 import type { ExposedSurface } from "../process-supply.ts";
 import { apiSurface, instanceAdminDoor } from "./api-surface.ts";
 import { resolveUiBundle } from "./bundle-config.ts";
-import { apiOwner, cloudflareTrustOf, type ApiHostConfig } from "./config-owner.ts";
+import { apiOwner, cloudflareTrustOf, originCheckOf, type ApiHostConfig } from "./config-owner.ts";
 
 export async function processSurface({
   config,
@@ -42,6 +42,9 @@ export async function processSurface({
   const instanceAdmin = await secrets.into(apiOwner.secrets.instanceAdmin, (token) =>
     instanceAdminDoor({ token, isSaas }),
   );
+  const originCheck = await secrets.into(apiOwner.secrets.originSecret, (secret) =>
+    originCheckOf(config, secret),
+  );
   return apiSurface({
     members,
     logger: members.read("logger"),
@@ -50,6 +53,7 @@ export async function processSurface({
     instanceAdmin,
     trustedProxies: config.trustedProxies,
     trustCloudflare: cloudflareTrustOf(config),
+    originCheck,
     executionProxyBaseUrl,
     publicBaseUrl,
     docsOrigins: registeredDocsOrigins({ configured: config.docsOrigins, isSaas, publicBaseUrl }),

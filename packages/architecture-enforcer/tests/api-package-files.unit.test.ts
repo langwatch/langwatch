@@ -49,12 +49,14 @@ const TARGET_FILES = new Set([
   "hosting/openapi-document.ts",
   "hosting/transport-hosts.ts",
   "hosting/transport-selection.ts",
-  // Headers, CSP and client address.
+  // Headers, CSP, client address and the origin check.
   "policy/browser-origin.ts",
   "policy/index.ts",
   "policy/client-address.ts",
   "policy/content-security-policy.ts",
   "policy/defaults.ts",
+  // The optional origin check header (specs/security/origin-check-header.feature).
+  "policy/origin-check.ts",
   "policy/security-headers.ts",
   // The transport files. Anything else under rest/ or trpc/ is a regression.
   "rest/index.ts",

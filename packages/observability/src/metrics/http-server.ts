@@ -2,7 +2,7 @@
  * Inbound HTTP request duration; every label is bounded, so no raw path becomes a series.
  * `service` is not a label: the `service.name` resource attribute carries it.
  */
-import { histogram } from "./instruments.ts";
+import { counter, histogram } from "./instruments.ts";
 
 const requestDuration = histogram({
   name: "http_server_request_duration_seconds",
@@ -57,4 +57,18 @@ export function recordHttpServerRequest({
     http_route: route,
     http_response_status_code: String(status),
   });
+}
+
+const originJudged = counter({
+  name: "http_origin_check_total",
+  description:
+    "Requests the optional origin check found without a valid origin header, by verdict and mode.",
+});
+
+/** Both labels come from closed sets, so no caller-chosen value becomes a series. */
+export function recordOriginCheck(labels: {
+  verdict: "missing" | "wrong";
+  mode: "log" | "enforce";
+}): void {
+  originJudged.inc({ verdict: labels.verdict, mode: labels.mode });
 }

@@ -133,7 +133,7 @@ function stamp(request: object, address: string | undefined): void {
  * The declared hops as one membership test; an entry that is neither an
  * address nor a range matches nothing. Empty means no hop is trusted.
  */
-function trustedSet(entries: readonly string[]): BlockList | undefined {
+export function trustedSet(entries: readonly string[]): BlockList | undefined {
   const ranges = entries.flatMap((entry) => trustedHopRange(entry) ?? []);
   if (ranges.length === 0) return void 0;
 
@@ -215,7 +215,7 @@ function cloudflareAddress(request: AddressedRequest): string | undefined {
 }
 
 /** One address, or nothing when the text is not one. An IPv4-mapped IPv6 address is its IPv4. */
-function parseAddress(value: string): string | null {
+export function parseAddress(value: string): string | null {
   const trimmed = value.trim();
   const unmapped = trimmed.replace(/^::ffff:/i, "");
   const address = isIP(unmapped) === 4 ? unmapped : trimmed;
