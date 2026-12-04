@@ -34,6 +34,7 @@ from .ban_staff_access_email_domains_response_200_banned_item_banned_by import (
 from .ban_staff_access_email_domains_response_200_banned_item_via import (
     BanStaffAccessEmailDomainsResponse200BannedItemVia,
 )
+from .ban_staff_access_email_domains_response_200_refused_item import BanStaffAccessEmailDomainsResponse200RefusedItem
 from .call_connected_agent_body import CallConnectedAgentBody
 from .call_connected_agent_body_kind import CallConnectedAgentBodyKind
 from .call_connected_agent_body_messages_item import CallConnectedAgentBodyMessagesItem
@@ -11400,6 +11401,7 @@ __all__ = (
     "BanStaffAccessEmailDomainsResponse200BannedItem",
     "BanStaffAccessEmailDomainsResponse200BannedItemBannedBy",
     "BanStaffAccessEmailDomainsResponse200BannedItemVia",
+    "BanStaffAccessEmailDomainsResponse200RefusedItem",
     "CallConnectedAgentBody",
     "CallConnectedAgentBodyKind",
     "CallConnectedAgentBodyMessagesItem",

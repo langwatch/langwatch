@@ -11,6 +11,7 @@ import {
   UserSuspendedError,
   userAccountInfoSchema,
   userFullProfileSchema,
+  userAccountOnDomainSchema,
   userProfileSchema,
   userTourPreferenceSchema,
   userTourPreferenceRowSchema,
@@ -32,6 +33,7 @@ import {
   type UserNotificationTopic,
   type CreatedUser,
   type SetFirstUserPasswordResult,
+  type UserAccountOnDomain,
   type UserUsageCount,
 } from "@langwatch/user-contract";
 
@@ -204,6 +206,46 @@ export class PrismaUserRepository
       select: { id: true },
     });
     return row !== null;
+  }
+
+  /** Install-wide on purpose: an operator's read, newest first. */
+  async findCreatedSince({
+    since,
+    limit,
+  }: {
+    since: number;
+    limit: number;
+  }): Promise<UserProfile[]> {
+    const rows = await this.prisma.user.findMany({
+      where: { createdAt: { gte: new Date(since) } },
+      select: userProfileSelect,
+      orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+      take: limit,
+    });
+    return rows.map((row) => userProfileSchema.parse(row));
+  }
+
+  /** Install-wide on purpose: `@d` is the domain itself, `.d` any subdomain of it. */
+  async findAccountsOnDomain({
+    domains,
+    limit,
+  }: {
+    domains: readonly string[];
+    limit: number;
+  }): Promise<UserAccountOnDomain[]> {
+    const rows = await this.prisma.user.findMany({
+      where: {
+        OR: domains.flatMap((domain) =>
+          [`@${domain}`, `.${domain}`].map((suffix) => ({
+            email: { endsWith: literalSubstring(suffix), mode: "insensitive" as const },
+          })),
+        ),
+      },
+      select: { id: true, createdAt: true },
+      orderBy: [{ createdAt: "asc" }, { id: "asc" }],
+      take: limit,
+    });
+    return rows.map((row) => userAccountOnDomainSchema.parse(row));
   }
 
   async hasAnyAccount(): Promise<boolean> {

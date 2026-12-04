@@ -17,6 +17,7 @@ import type {
   UserNotificationTopic,
   UserTourPreference,
   UserCodeAccessPreference,
+  UserAccountOnDomain,
   UserUsageCount,
 } from "@langwatch/user-contract";
 
@@ -164,6 +165,16 @@ export interface UserRepository {
   findSignedInSince(input: { userIds: readonly string[]; since: number }): Promise<string[]>;
   /** Whether any account's address is on this domain, install-wide, case aside. */
   hasAccountOnDomain(domain: string): Promise<boolean>;
+  /** Accounts created at or after `since` (epoch ms), newest first; `limit` already clamped. */
+  findCreatedSince(input: { since: number; limit: number }): Promise<UserProfile[]>;
+  /**
+   * Accounts whose address is on any of `domains` or a subdomain of one, oldest first,
+   * case aside; the service passes both spellings of the domain.
+   */
+  findAccountsOnDomain(input: {
+    domains: readonly string[];
+    limit: number;
+  }): Promise<UserAccountOnDomain[]>;
   /** Whether any account exists, install-wide. */
   hasAnyAccount(): Promise<boolean>;
   /**

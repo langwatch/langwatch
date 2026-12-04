@@ -10,6 +10,7 @@ import {
   namesOrganization,
   STAFF_ACCESS_BAN_DOMAIN_SCOPE,
   STAFF_ACCESS_COPY_SCOPES,
+  STAFF_ACCESS_LEASE_SCOPE,
   STAFF_ACCESS_SUSPEND_SCOPE,
 } from "@langwatch/authz-contract";
 import type { Named } from "@langwatch/module";
@@ -25,6 +26,7 @@ import {
   staffAccessPageSchema,
 } from "./staff-access-functions.ts";
 import {
+  STAFF_ACCESS_LEASE_LIMITS,
   STAFF_ACCESS_MACHINE_MAX_LENGTH,
   STAFF_ACCESS_REASON_MAX_LENGTH,
   staffAccessRequestStatusSchema,
@@ -54,6 +56,13 @@ const staffAccessRequestBodySchemaDefinition = z
     subjectUserIds: accountSuspensionUserIdsSchema.optional(),
     /** The 1 to 25 domains a `signup:ban-domain` request names, and only it (ADR-218). */
     bannedDomains: bannedEmailDomainListSchema.optional(),
+    /** How long an `ops:lease` lasts from its redeem, 60 to 480; 60 when left out (ADR-219). */
+    leaseMinutes: z
+      .number()
+      .int()
+      .min(STAFF_ACCESS_LEASE_LIMITS.minMinutes)
+      .max(STAFF_ACCESS_LEASE_LIMITS.maxMinutes)
+      .optional(),
   })
   .strict()
   .superRefine((body, context) => {
@@ -93,7 +102,33 @@ const staffAccessRequestBodySchemaDefinition = z
     refineCopySide({ body, context });
     refineSuspend({ body, context });
     refineBanDomain({ body, context });
+    refineLease({ body, context });
   });
+/** A lease is approved alone, names no target, and only it carries a length (ADR-219). */
+function refineLease({
+  body,
+  context,
+}: {
+  body: {
+    scopes: string[];
+    leaseMinutes?: number;
+    subjectUserIds?: string[];
+    bannedDomains?: string[];
+  };
+  context: z.RefinementCtx;
+}): void {
+  const lease = body.scopes.includes(STAFF_ACCESS_LEASE_SCOPE);
+  if (lease && body.scopes.length !== 1) {
+    context.addIssue({ code: "custom", path: ["scopes"], message: "A lease is approved alone." });
+  }
+  if (!lease && body.leaseMinutes !== undefined) {
+    context.addIssue({
+      code: "custom",
+      path: ["leaseMinutes"],
+      message: "Only ops:lease carries a lease length.",
+    });
+  }
+}
 /** A ban-domain request is approved alone and names its domains, nothing else (ADR-218). */
 function refineBanDomain({
   body,
@@ -505,6 +540,8 @@ const staffAccessBanDomainAnswerSchemaDefinition = z.object({
   banned: z.array(bannedEmailDomainSchema),
   /** Signed domains someone banned before this ban wrote; left as they were. */
   alreadyBanned: z.array(z.string()),
+  /** Domains a lease left alone, each with why (ADR-219); always empty for a one-write ban. */
+  refused: z.array(z.object({ domain: z.string(), code: z.string(), message: z.string() })),
 });
 export interface StaffAccessBanDomainAnswerSchema extends Named<
   typeof staffAccessBanDomainAnswerSchemaDefinition
