@@ -47,4 +47,5 @@ export { clickhouseRoutesOf } from "./clickhouse-routes.ts";
 /** The private families' one name split, for a module family named as the routes are. */
 export { privateRouteNameOf } from "@langwatch/clickhouse-client";
 export { OverloadedRefusal, StatementBoundTelemetry } from "./clickhouse-member.ts";
+export { PrivateDataplaneUnavailableError } from "./private-dataplane-refusal.ts";
 export { memoryObjectStorage } from "./object-storage-memory.ts";

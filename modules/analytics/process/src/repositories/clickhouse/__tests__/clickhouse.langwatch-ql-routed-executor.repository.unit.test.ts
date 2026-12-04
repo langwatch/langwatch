@@ -227,7 +227,7 @@ describe("given a statement over an organization with a private ClickHouse", () 
       (error: unknown) => error,
     )) as HandledError;
 
-    expect(refusal).toMatchObject({ code: "lwql_unavailable" });
+    expect(refusal).toMatchObject({ code: "lwql_unavailable", retryable: false });
     expect(refusal.reasons.map((r) => r.message)).toEqual(["no database"]);
     expect(shared.query).not.toHaveBeenCalled();
     expect(privateDrivers()).toEqual([]);
@@ -335,6 +335,7 @@ describe("given an organization recorded as private whose route is missing", () 
     await expect(run(["project-labelled"])).rejects.toMatchObject({
       code: "lwql_unavailable",
       message: "LangWatchQL is not available for this organization's ClickHouse.",
+      retryable: false,
     });
     expect(shared.query).not.toHaveBeenCalled();
     expect(privateDrivers()).toEqual([]);
@@ -349,6 +350,7 @@ describe("given a statement over projects of two organizations", () => {
     await expect(run(["project-private", "project-shared"])).rejects.toMatchObject({
       code: "lwql_unavailable",
       message: "LangWatchQL is not available for this organization's ClickHouse.",
+      retryable: false,
     });
     expect(shared.query).not.toHaveBeenCalled();
     expect(privateDrivers()).toEqual([]);
@@ -375,6 +377,7 @@ describe("given a private ClickHouse where LangWatchQL is not set up", () => {
     expect(refusal).toMatchObject({
       code: "lwql_unavailable",
       message: "LangWatchQL is not set up on this organization's ClickHouse yet.",
+      retryable: false,
     });
     expect((refusal as Error).message).not.toMatch(/private\.invalid|route-user|route-password/);
     await executor.close();
@@ -782,7 +785,7 @@ describe("given an organisation whose own server holds a pushed key map", () => 
       });
 
       await expect(executor.resolveRoute({ tenantIds: ["project-private"] })).rejects.toMatchObject(
-        { code: "lwql_unavailable" },
+        { code: "lwql_unavailable", retryable: false },
       );
       expect(privateDrivers()).toEqual([]);
     });
