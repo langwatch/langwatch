@@ -113,15 +113,15 @@ export class CredentialRegistrationService {
 
     if (!verdict.allowed) throw signUpRefusalFor({ reason: verdict.reason });
 
-    // Once per sign-up; watch mode records and refuses nobody (ADR-219).
+    // The mailbox proof is the authority to enrol a credential, bound to this exact address.
+    const addressConfirmed = await this.#claimProof({ token: input.addressProof, email });
+
+    // Once per sign-up, after the proof: a refused proof leaves no screening to reuse (ADR-219).
     const screening = await this.peers.organizations.screenSignUp({
       email,
       door: "email",
       name: input.name,
     });
-
-    // The mailbox proof is the authority to enrol a credential, bound to this exact address.
-    const addressConfirmed = await this.#claimProof({ token: input.addressProof, email });
 
     const user = await this.peers.users.registerCredentialAccount({
       name: input.name,

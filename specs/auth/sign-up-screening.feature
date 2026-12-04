@@ -164,7 +164,8 @@ Feature: Every sign-up is screened once, and watch mode records the verdict with
   @unit
   Scenario: The email door screens once, at credential registration
     When "Sam Jones" registers a password as "sam@acme.io"
-    Then credential registration screens "sam@acme.io" once on the "email" door with the name
+    Then credential registration screens "sam@acme.io" once on the "email" door with the name, after the address proof is claimed
+    And a refused address proof screens nothing
 
   @unit
   Scenario: A provider's profile facts reach the screening
