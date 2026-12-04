@@ -12,12 +12,14 @@ function resolve(
     isOnOwnPersonalProject = false,
     organizationRole = "MEMBER",
     sidebarHint = null,
+    hasOrganizationLibrary = false,
   }: {
     isPersonalScope?: boolean;
     isOrgScope?: boolean;
     isOnOwnPersonalProject?: boolean;
     organizationRole?: string;
     sidebarHint?: "llm-ops" | "dashboards" | null;
+    hasOrganizationLibrary?: boolean;
   } = {},
 ) {
   return resolveShellRoute({
@@ -27,6 +29,7 @@ function resolve(
     isOnOwnPersonalProject,
     organizationRole,
     sidebarHint,
+    hasOrganizationLibrary,
   });
 }
 
@@ -77,6 +80,16 @@ describe("resolveShellRoute", () => {
         resolve("/personal-mia-abc123/dashboards", { isOnOwnPersonalProject: true })
           .activeProductId,
       ).toBe("dashboards");
+    });
+
+    /** @scenario "A board in my personal project opens at my personal project's address" */
+    it("draws Coding agents for a new board in the reader's own personal project, library on", () => {
+      expect(
+        resolve("/personal-mia-abc123/dashboards/new", {
+          isOnOwnPersonalProject: true,
+          hasOrganizationLibrary: true,
+        }).activeProductId,
+      ).toBe("me");
     });
   });
 
