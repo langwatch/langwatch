@@ -14,7 +14,13 @@ import { afterEach, describe, expect, it } from "vitest";
 import { StubAnalyticsHost } from "../../../testing.tsx";
 import { useDraftFrame } from "../behavior/use-draft-board.ts";
 import { NewDashboardDialog } from "../ui/sections/new-dashboard-dialog.tsx";
-import { ALPHA, IN_VIEW, inputsTo, renderLibrary } from "./dashboards-library.test-helpers.tsx";
+import {
+  ALPHA,
+  IN_VIEW,
+  inputsTo,
+  PERSONAL,
+  renderLibrary,
+} from "./dashboards-library.test-helpers.tsx";
 import { renderDashboards } from "./render-dashboards.test-helpers.tsx";
 
 afterEach(() => {
@@ -160,6 +166,22 @@ describe("the Dashboards library's creation", () => {
       await user.click(dialog.getByRole("button", { name: "Create" }));
 
       expect(await heldIn()).toBe(ALPHA.id);
+    });
+
+    /** @scenario "A board in my personal project opens at my personal project's address" */
+    it("opens a board in my personal project at that project's address, not /dashboards/new", async () => {
+      const { host, user } = renderLibrary({
+        storeProjects: [ALPHA, IN_VIEW, PERSONAL],
+        projectPermissions: { [PERSONAL.id]: ["analytics:create", "analytics:update"] },
+      });
+      await user.click(await screen.findByRole("button", { name: "New dashboard" }));
+      const dialog = within(await screen.findByRole("dialog"));
+
+      await user.click(within(dialog.getByTestId("new-dashboard-project")).getByRole("combobox"));
+      await user.click(await screen.findByRole("option", { name: new RegExp(PERSONAL.name) }));
+      await user.click(dialog.getByRole("button", { name: "Create" }));
+
+      await waitFor(() => expect(host.navigations).toEqual([`/${PERSONAL.slug}/dashboards/new`]));
     });
 
     /** @scenario "In the library, a Project board's project is picked under Project" */
