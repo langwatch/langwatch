@@ -15,7 +15,7 @@ import { HttpSerializedConnectorAgentChannel } from "../channels/http/http.seria
 import { SerializedAgentChannelRegistry } from "../channels/serialized-agent-channels.registry.ts";
 import { CONNECTOR_BLOCK_NODE_ID } from "../rules/connector-block.rules.ts";
 import { RunStateRolesService } from "../services/run-state-roles.service.ts";
-import { runStateReaderOf } from "../services/scenario-child-execution.service.ts";
+import { runNoteReaderOf } from "../services/scenario-child-execution.service.ts";
 import { ScenarioConnectorService } from "../services/scenario-connector.service.ts";
 import {
   ScenarioRunHooksError,
@@ -331,10 +331,10 @@ describe("ScenarioRunHooksService over a connector agent", () => {
       });
       const callOnly = { ...baseConfig, setup: undefined, teardown: undefined };
       const { connector, channel } = runWith({ config: callOnly, runner });
-      const readState = runStateReaderOf({ adapter: channel, hookTarget: null });
+      const readNote = runNoteReaderOf({ adapter: channel, hookTarget: null, params: {} });
       const roles = { userSimulator: new RecordingUser(), judge: new RecordingJudge() };
       const { userSimulator, judge } = RunStateRolesService.create({
-        readState: readState ?? (() => null),
+        readNote: readNote ?? (() => ({ params: {}, state: null })),
       }).wrap(roles);
 
       await channel.call(turnInput("first"));

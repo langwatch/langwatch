@@ -56,7 +56,9 @@ export class ConnectedAgentAnswerService {
       return { kind: "disconnected" };
     }
     if (result.error) {
-      throw remoteError(result.error);
+      // Only setup's state is handed on: a turn's or teardown's has no teardown left to use it.
+      const state = envelope.kind === "setup" ? result.state : undefined;
+      throw remoteError({ error: result.error, state });
     }
     await this.pinThread({
       isSticky,
@@ -71,6 +73,7 @@ export class ConnectedAgentAnswerService {
         output: result.output ?? "",
         session: result.session,
         state: result.state,
+        ...(result.changes ? { changes: result.changes } : {}),
         instance: {
           instanceId: instance.instanceId,
           hostname: instance.hostname,
@@ -123,7 +126,13 @@ export class ConnectedAgentAnswerService {
 /**
  * The error a result carries, as the handled error the caller reads.
  */
-function remoteError(error: StoredResultError): Error {
+function remoteError({
+  error,
+  state,
+}: {
+  error: StoredResultError;
+  state: StoredResult["state"];
+}): Error {
   if (error.payload) {
     return new AgentPayloadTooLargeError(error.payload);
   }
@@ -133,5 +142,6 @@ function remoteError(error: StoredResultError): Error {
   return new AgentCallFailedError({
     remoteCode: error.code,
     remoteMessage: error.message,
+    state,
   });
 }

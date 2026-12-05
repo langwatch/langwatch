@@ -174,6 +174,8 @@ function ConversationBody({ detail, hooks }: { detail: RunDetail; hooks: RunHook
           projectId={project?.id ?? ""}
           typingRole={typingRole}
           isHumanCaller={isHumanCaller}
+          callChanges={hooks.calls}
+          callsTooLarge={hooks.callsTooLarge}
         />
       </ConversationExpandContext.Provider>
     </ConversationBox>

@@ -40,6 +40,45 @@ describe("capRunHooks()", () => {
   });
 });
 
+describe("capRunHooks() with reported changes", () => {
+  describe("when the call blocks' changes are over 64 KiB in all", () => {
+    /** @scenario "Call block changes over the cap are dropped and marked" */
+    it("keeps the turns that fit, drops the rest whole and marks them", () => {
+      const turn = (index: number) => ({ turn: index, changes: ["x".repeat(20 * 1024)] });
+      const capped = capRunHooks({ calls: [0, 1, 2, 3].map(turn) });
+
+      expect(capped.calls).toEqual([0, 1, 2].map(turn));
+      expect(capped.callsTooLarge).toBe(true);
+    });
+  });
+
+  describe("when setup and a call block reported changes", () => {
+    /** @scenario "Changes are kept on the run with the hook results" */
+    it("keeps the setup's changes and each turn's changes", () => {
+      const capped = capRunHooks({
+        setup: { status: "ok", durationMs: 5, changes: ["Created account acc_1"] },
+        calls: [{ turn: 1, changes: ["Refunded order ord_7"] }],
+      });
+
+      expect(capped).toEqual({
+        setup: { status: "ok", durationMs: 5, changes: ["Created account acc_1"] },
+        calls: [{ turn: 1, changes: ["Refunded order ord_7"] }],
+      });
+    });
+  });
+
+  describe("when only call blocks reported changes", () => {
+    /** @scenario "Changes are kept on the run with the hook results" */
+    it("still counts as a result worth recording, and an empty list does not", () => {
+      expect(hasHookResults({ calls: [{ turn: 0, changes: ["Refunded order ord_7"] }] })).toBe(
+        true,
+      );
+      expect(hasHookResults({ calls: [] })).toBe(false);
+      expect(capRunHooks({ calls: [] })).toEqual({});
+    });
+  });
+});
+
 describe("capRunHooks() on a long error", () => {
   describe("when a hook's error is longer than the record keeps", () => {
     /** @scenario "A hook's error is cut to the length the record keeps" */

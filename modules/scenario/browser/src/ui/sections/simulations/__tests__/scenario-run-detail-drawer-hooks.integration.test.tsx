@@ -265,6 +265,74 @@ describe("<ScenarioRunDetailDrawer/> setup and teardown", () => {
     });
   });
 
+  describe("given a setup that returned changes and a state", () => {
+    /** @scenario "The run shows what setup changed, with the handoff state collapsed" */
+    it("lists the changes and keeps the state collapsed until it is opened", async () => {
+      const user = userEvent.setup();
+      mocks.runState = buildRunState({
+        hooks: {
+          setup: {
+            status: "ok",
+            durationMs: 400,
+            state: { accountId: "acct_42" },
+            changes: ["Created account acct_42", "Added order ord_7"],
+          },
+        },
+      });
+
+      renderDrawer();
+
+      const band = screen.getByTestId("hook-band-setup");
+      const changes = within(band).getAllByRole("listitem");
+      expect(changes.map((item) => item.textContent)).toEqual([
+        "Created account acct_42",
+        "Added order ord_7",
+      ]);
+      expect(within(band).queryByTestId("hook-setup-state")).toBeNull();
+      expect(band).not.toHaveTextContent("setup returned no changes");
+
+      await user.click(within(band).getByRole("button", { name: /Handoff state/ }));
+
+      expect(await within(band).findByTestId("hook-setup-state")).toHaveTextContent("acct_42");
+    });
+  });
+
+  describe("given a setup that returned a state and no changes", () => {
+    /** @scenario "A setup that returns no changes shows its state and a hint to return changes" */
+    it("shows the state and warns that the judge reads it until setup returns changes", () => {
+      mocks.runState = buildRunState({
+        hooks: { setup: { status: "ok", durationMs: 400, state: { accountId: "acct_42" } } },
+      });
+
+      renderDrawer();
+
+      const band = screen.getByTestId("hook-band-setup");
+      expect(within(band).getByTestId("hook-setup-state")).toHaveTextContent("acct_42");
+      expect(within(band).getByTestId("hook-setup-asks-for-changes")).toHaveTextContent(
+        "setup returned no changes",
+      );
+    });
+  });
+
+  describe("given a teardown that returned changes", () => {
+    /** @scenario "A teardown's changes are shown on the run" */
+    it("lists them in the teardown band", () => {
+      mocks.runState = buildRunState({
+        hooks: {
+          setup: SETUP_OK,
+          teardown: { status: "ok", durationMs: 200, changes: ["Deleted account acct_42"] },
+        },
+      });
+
+      renderDrawer();
+
+      const band = screen.getByTestId("hook-band-teardown");
+      expect(within(band).getByTestId("hook-teardown-changes")).toHaveTextContent(
+        "Deleted account acct_42",
+      );
+    });
+  });
+
   describe("given a teardown that did not run because the agent went offline", () => {
     /** @scenario 'A teardown that did not happen by accident reads "Teardown not run"' */
     it("reads Teardown not run, never Teardown skipped", () => {

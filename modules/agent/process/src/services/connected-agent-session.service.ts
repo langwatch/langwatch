@@ -269,6 +269,7 @@ export class AgentSessionService {
           output: frame.output,
           session: frame.session,
           state: frame.state,
+          ...(frame.changes ? { changes: frame.changes } : {}),
           error: frame.error,
         };
     await this.#writeResult({ stored, result });

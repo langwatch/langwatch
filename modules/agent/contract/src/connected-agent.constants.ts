@@ -19,6 +19,15 @@ export const SESSION_MAX_BYTES = 64 * 1024;
 /** A scenario hook's `state`, or teardown's returned object, in bytes: the session cap. */
 export const STATE_MAX_BYTES = SESSION_MAX_BYTES;
 
+/** The most lines one hook or call block may report as changed (ADR-210). */
+export const HOOK_CHANGES_MAX_LINES = 50;
+
+/** The most characters one reported change may hold. */
+export const HOOK_CHANGE_MAX_LENGTH = 500;
+
+/** What one hook or call block's changes may weigh in all, as JSON, in bytes. */
+export const HOOK_CHANGES_MAX_BYTES = 16 * 1024;
+
 /** Every cap that derives from the envelope cap, resolved together. */
 export interface RelayPayloadCaps {
   /** The relay request body and the call envelope, in bytes. */

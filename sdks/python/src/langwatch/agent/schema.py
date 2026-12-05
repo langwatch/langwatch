@@ -153,6 +153,58 @@ class ParameterConflict(ValueError):
         self.parameter = parameter
 
 
+class HookChangesInvalid(TypeError):
+    """A hook's changes hold an item that is not a string.
+
+    Answered as `agent_call_failed` with the hook's state beside the error, so
+    teardown can still remove what setup made.
+    """
+
+    code = "agent_call_failed"
+
+    def __init__(self, *, reason: str, state: dict[str, Any] | None) -> None:
+        super().__init__(f"returned changes where {reason}; return a list of strings")
+        self.reason = reason
+        self.state = state
+
+
+def split_hook_answer(value: Any) -> tuple[Any, list[Any] | None]:
+    """A hook's answer as its state and its changes (ADR-210).
+
+    The new shape is a mapping with at least one key, every key `changes` or
+    `state`, `changes` absent, None or a list, and `state` absent, None or a
+    mapping. Anything else is old-style state, the whole answer.
+    """
+    if (
+        isinstance(value, Mapping)
+        and len(value) > 0
+        and set(value.keys()) <= {"changes", "state"}
+        and (value.get("changes") is None or isinstance(value["changes"], list))
+        and (value.get("state") is None or isinstance(value["state"], Mapping))
+    ):
+        changes = value.get("changes")
+        return value.get("state"), None if changes is None else list(changes)
+    return value, None
+
+
+def check_changes(
+    changes: list[Any] | None, *, state: dict[str, Any] | None
+) -> list[str] | None:
+    """The changes to send, each a string; the platform checks their limits.
+
+    Raises `HookChangesInvalid`, carrying the state, on the first item that
+    is not a string.
+    """
+    if changes is None:
+        return None
+    for index, line in enumerate(changes):
+        if not isinstance(line, str):
+            raise HookChangesInvalid(
+                reason=f"changes[{index}] is a {type(line).__name__}", state=state
+            )
+    return changes
+
+
 def coerce_state(value: Any) -> dict[str, Any] | None:
     """The state a call answers with: None, or a JSON object under the cap."""
     if value is None:
