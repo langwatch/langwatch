@@ -7,23 +7,12 @@ import {
 import { nowInstant } from "@langwatch/time";
 
 import { LWQL_KEY_MAP_INCOMPLETE } from "../../rules/langwatch-ql-tenant-capability.rules.ts";
+import { DROPPED_CONNECTION_CODES } from "../../rules/lwql-passing-failure.rules.ts";
 
 /** Anything thrown, as an `Error`, so a thrown string never reaches a log as `undefined`. */
 export function toError(value: unknown): Error {
   return value instanceof Error ? value : new Error(String(value));
 }
-
-/** Errno codes for connection-level failures (shared with the retry loop). */
-const TRANSIENT_NETWORK_CODES = new Set([
-  "ECONNRESET",
-  "ECONNREFUSED",
-  "EPIPE",
-  "ENOTFOUND",
-  "ETIMEDOUT",
-  "EHOSTUNREACH",
-  "ENETUNREACH",
-  "EAI_AGAIN",
-]);
 
 /**
  * One ClickHouse server error, by both forms it can arrive in: `@clickhouse/client`'s
@@ -365,7 +354,7 @@ export function isClickHouseConnectionError(error: unknown): boolean {
   if (!(error instanceof Error)) return false;
   const status =
     (error as { statusCode?: number }).statusCode ?? (error as { status?: number }).status;
-  return TRANSIENT_NETWORK_CODES.has(errorCodeOf(error)) || status === 502 || status === 503;
+  return DROPPED_CONNECTION_CODES.has(errorCodeOf(error)) || status === 502 || status === 503;
 }
 
 /**
