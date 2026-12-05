@@ -25,6 +25,20 @@ const modelPricingSchemaDefinition = z
     webSearchCostPerQuery: z.number().optional(),
     inputCostPerCharacter: z.number().optional(),
     inputCostPerSecond: z.number().optional(),
+    promptLengthTiers: z
+      .array(
+        z
+          .object({
+            abovePromptTokens: z.number(),
+            inputCostPerToken: z.number(),
+            outputCostPerToken: z.number(),
+            inputCacheReadPerToken: z.number().optional(),
+            inputCacheWritePerToken: z.number().optional(),
+            inputCacheWrite1hPerToken: z.number().optional(),
+          })
+          .strict(),
+      )
+      .optional(),
   })
   .strict();
 export interface ModelPricingSchema extends Named<typeof modelPricingSchemaDefinition> {}

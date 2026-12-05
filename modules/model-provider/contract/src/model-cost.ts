@@ -65,7 +65,17 @@ export const computeCost = (input: {
   /** Web search tool calls, each billed a flat rate on top of the tokens. */
   webSearchRequests?: number;
 }): number | undefined => {
-  const rate = input.rate;
+  const cacheWrite1h = Math.max(0, input.cacheCreation1hTokens);
+  const cacheWriteTotal = Math.max(Math.max(0, input.cacheCreationTokens), cacheWrite1h);
+  const rate = rateForPromptLength({
+    rate: input.rate,
+    promptTokens:
+      input.inputTokens +
+      input.cacheReadTokens +
+      cacheWriteTotal +
+      input.inputAudioTokens +
+      (input.inputImageTokens ?? 0),
+  });
   const hasAnyRate =
     !!rate.inputCostPerToken ||
     !!rate.outputCostPerToken ||
@@ -88,8 +98,6 @@ export const computeCost = (input: {
   const cacheReadRate = rate.cacheReadCostPerToken ?? inputRate;
   const cacheCreationRate = rate.cacheCreationCostPerToken ?? inputRate;
   const cacheCreation1hRate = rate.cacheCreation1hCostPerToken ?? cacheCreationRate;
-  const cacheWrite1h = Math.max(0, input.cacheCreation1hTokens);
-  const cacheWriteTotal = Math.max(Math.max(0, input.cacheCreationTokens), cacheWrite1h);
 
   // One billing unit per rate: a span can report tokens, characters and a duration at once,
   // and pricing more than one of them charges the same request twice. Tokens win, then
@@ -122,6 +130,33 @@ export const computeCost = (input: {
     (input.webSearchRequests ?? 0) * (rate.webSearchCostPerQuery ?? 0)
   );
 };
+
+/**
+ * The rate a request is billed at: the highest prompt-length tier its prompt is over, else the
+ * base rate. A tier replaces the text and cache rates; any rate it leaves out (audio, image,
+ * web search, an unstated cache rate) keeps its base value.
+ */
+function rateForPromptLength({
+  rate,
+  promptTokens,
+}: {
+  rate: ModelCostRate;
+  promptTokens: number;
+}): ModelCostRate {
+  const tier = (rate.promptLengthTiers ?? [])
+    .toSorted((left, right) => right.abovePromptTokens - left.abovePromptTokens)
+    .find((candidate) => promptTokens > candidate.abovePromptTokens);
+  if (!tier) return rate;
+  return {
+    ...rate,
+    inputCostPerToken: tier.inputCostPerToken,
+    outputCostPerToken: tier.outputCostPerToken,
+    cacheReadCostPerToken: tier.cacheReadCostPerToken ?? rate.cacheReadCostPerToken,
+    cacheCreationCostPerToken: tier.cacheCreationCostPerToken ?? rate.cacheCreationCostPerToken,
+    cacheCreation1hCostPerToken:
+      tier.cacheCreation1hCostPerToken ?? rate.cacheCreation1hCostPerToken,
+  };
+}
 
 export const normalizeModelName = (model: string): string => {
   let normalized = model.toLowerCase();
