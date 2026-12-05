@@ -52,6 +52,7 @@ import { type Instant, Temporal, toDate } from "@langwatch/time";
 import type { TraceApi } from "@langwatch/trace-contract";
 import type { UserApi } from "@langwatch/user-contract";
 
+import type { TempoTarget } from "../../../channels/staff-access.channels.ts";
 import type { RecordStaffAccessRequestChangedCommandData } from "../../../eventing/staff-access-request.commands.ts";
 import type { StaffAccessRepositories } from "../../../repositories/staff-access.repositories.ts";
 import type { StaffAccessRequestSenders } from "../../../services/staff-access-request-facts.service.ts";
@@ -119,6 +120,8 @@ export function staffAccessWorld({
   repositories,
   publicBaseUrl = "https://app.langwatch.test",
   billing = createApiFixture<BillingApi>({}),
+  tempo = { configured: false },
+  pageProjects,
   bans = createApiFixture<BannedDomainsPeer>({}),
   extraOrganizations = [],
 }: {
@@ -126,6 +129,10 @@ export function staffAccessWorld({
   publicBaseUrl?: string;
   /** Billing as the billing functions read it; every operation is unconfigured by default. */
   billing?: BillingApi;
+  /** The trace store the deployment names; none by default. */
+  tempo?: TempoTarget;
+  /** Each organization's projects and their page slugs; one per organization by default. */
+  pageProjects?: ReadonlyMap<string, readonly { id: string; slug: string }[]>;
   /** Organization's banned domains: the real module in the ban suite, unconfigured elsewhere. */
   bans?: BannedDomainsPeer;
   /** More organizations beside ACME, Globex and Initech, for slug and name resolution. */
@@ -342,6 +349,7 @@ export function staffAccessWorld({
     createInOrganization: copy.projects.createInOrganization as never,
     listIdsByOrganization: async ({ organizationId }) => [`${organizationId}_project`],
     ...platformPeers.projectNames(state.platform),
+    ...(pageProjects ? pageProjectPeers(pageProjects) : {}),
   });
 
   let keyCounter = 0;
@@ -430,9 +438,10 @@ export function staffAccessWorld({
 
   const app = StaffAccessModule.create({
     repositories,
+    channels: { tempo },
     resources: new ResourceScope(),
     secrets: new ScopedSecrets(async (_handle, build) => build(undefined)),
-    config: { publicBaseUrl },
+    config: { publicBaseUrl, tempoQueryEndpoint: undefined },
     dependencies: {
       ops,
       langy: langyStandIn(state.platform),
@@ -857,6 +866,25 @@ function peopleSignInAccounts({ email }: { email: string }) {
       deactivated: false,
     },
   ];
+}
+
+/** The project owner's answers about a set of live projects. */
+function pageProjectPeers(
+  pageProjects: ReadonlyMap<string, readonly { id: string; slug: string }[]>,
+): Pick<ProjectApi, "listByOrganization" | "listIdsByOrganization" | "listNamesByIds"> {
+  const all = [...pageProjects.values()].flat();
+  return {
+    listByOrganization: async ({ organizationId, projectIds, page, limit }) => {
+      const data = (pageProjects.get(organizationId) ?? []).filter(
+        (project) => projectIds?.includes(project.id) ?? true,
+      );
+      return { data, pagination: { page, limit, total: data.length } } as never;
+    },
+    listIdsByOrganization: async ({ organizationId }) =>
+      (pageProjects.get(organizationId) ?? []).map((project) => project.id),
+    listNamesByIds: async ({ projectIds }) =>
+      all.filter((project) => projectIds.includes(project.id)) as never,
+  };
 }
 
 function peopleProfiles({ userIds }: { userIds: readonly string[] }) {

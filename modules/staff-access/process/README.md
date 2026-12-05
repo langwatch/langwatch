@@ -6,7 +6,7 @@ The server half of [staff-access](../README.md). It enrols an operator's coding 
 
 ## Installation
 
-`defineProcessModule("staff-access").withRepositories(staffAccessRepositories).withApi(StaffAccessModule).withTransports(staffAccessRest, staffAccessTrpcTransport).provideMiddlewareBindings(…).withEventing(staffAccessExpiryEventing).withEventing(staffAccessRequestEventing)`, `src/staff-access.module.ts:16`.
+`defineProcessModule("staff-access").withRepositories(staffAccessRepositories).withChannels(staffAccessChannels).withApi(StaffAccessModule).withTransports(staffAccessRest, staffAccessTrpcTransport).provideMiddlewareBindings(…).withEventing(staffAccessExpiryEventing).withEventing(staffAccessRequestEventing)`, `src/staff-access.module.ts:17`.
 
 Installed by api, worker, tasks, from each app's generated module list (`pnpm generate:modules`).
 
@@ -131,7 +131,7 @@ listFunctions(input: StaffAccessAgent): Promise<StaffAccessFunctionList>;
 Runs one function the session's approval named, against the approved organization.
 
 ```typescript
-callFunction(input: StaffAccessAgent & { name: string; input: unknown }): Promise<StaffAccessFunctionAnswer>;
+callFunction(input: StaffAccessAgent & { name: string; input: unknown; signal?: AbortSignal | undefined }): Promise<StaffAccessFunctionAnswer>;
 ```
 
 #### `listOrganizations`
@@ -578,8 +578,9 @@ Declared at `src/eventing/staff-access-request.pipeline.ts:29`. Events: `staffAc
 
 ## Configuration
 
-| Kind   | Leaf            | Environment variable | Declared at                                |
-| ------ | --------------- | -------------------- | ------------------------------------------ |
-| config | `publicBaseUrl` | `BASE_HOST`          | `../contract/src/staff-access.config.ts:5` |
+| Kind   | Leaf                 | Environment variable   | Declared at                                 |
+| ------ | -------------------- | ---------------------- | ------------------------------------------- |
+| config | `publicBaseUrl`      | `BASE_HOST`            | `../contract/src/staff-access.config.ts:10` |
+| config | `tempoQueryEndpoint` | `TEMPO_QUERY_ENDPOINT` | `../contract/src/staff-access.config.ts:12` |
 
 <!-- readme:generated:end -->
