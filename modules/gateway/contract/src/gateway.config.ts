@@ -56,7 +56,15 @@ export const GATEWAY_SECRET_ENVS = [
   "LW_VIRTUAL_KEY_PEPPER",
 ] as const;
 
-export type GatewaySecretEnv = (typeof GATEWAY_SECRET_ENVS)[number];
+/** The rotation values each side also accepts while its secret rotates; optional. */
+export const GATEWAY_PREVIOUS_SECRET_ENVS = [
+  "LW_GATEWAY_INTERNAL_SECRET_PREVIOUS",
+  "LW_GATEWAY_JWT_SECRET_PREVIOUS",
+] as const;
+
+export type GatewaySecretEnv =
+  | (typeof GATEWAY_SECRET_ENVS)[number]
+  | (typeof GATEWAY_PREVIOUS_SECRET_ENVS)[number];
 
 /**
  * The shortest value accepted, in characters — 32 bytes of hex is 64, and the
@@ -91,6 +99,7 @@ export function assertGatewaySecretsAllOrNone(source: Readonly<Record<string, un
     const raw = source[env];
     return typeof raw === "string" ? raw.trim() : "";
   };
+  assertPreviousGatewaySecretsUsable(source);
   const present = GATEWAY_SECRET_ENVS.filter((env) => stated(env) !== "");
   if (present.length === 0) return;
 
@@ -114,6 +123,32 @@ export function assertGatewaySecretsAllOrNone(source: Readonly<Record<string, un
       `gateway needs none. Generate each value with: ${GATEWAY_SECRET_GENERATE_COMMAND}`,
     missing,
   );
+}
+
+/**
+ * A set previous secret shorter than the floor is a placeholder such as
+ * "unset", which would admit anyone who signs with it: refused at boot.
+ */
+export function assertPreviousGatewaySecretsUsable(
+  source: Readonly<Record<string, unknown>>,
+): void {
+  const short = GATEWAY_PREVIOUS_SECRET_ENVS.filter((name) => {
+    const raw = source[name];
+    const value = typeof raw === "string" ? raw.trim() : "";
+    return value !== "" && value.length < GATEWAY_SECRET_MIN_LENGTH;
+  });
+  if (short.length === 0) return;
+
+  throw new GatewaySecretsConfigurationError(
+    `${short.join(", ")} ${short.length === 1 ? "is" : "are"} shorter than the minimum of ` +
+      `${GATEWAY_SECRET_MIN_LENGTH} characters. Unset it, or set it to the old secret it replaces.`,
+    short,
+  );
+}
+
+/** Whether a previous secret may be accepted beside the current one: set and over the floor. */
+export function isUsablePreviousGatewaySecret(value: string | undefined): value is string {
+  return (value?.trim().length ?? 0) >= GATEWAY_SECRET_MIN_LENGTH;
 }
 
 /** Where this deployment reaches the gateway, and where the gateway should reach back. */

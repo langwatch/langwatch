@@ -158,6 +158,7 @@ import {
   type GatewayPrincipalSpendSummary,
   type GatewayPrincipalSpendWindow,
   VirtualKeyNotFoundError,
+  assertPreviousGatewaySecretsUsable,
 } from "@langwatch/gateway-contract";
 import { ValidationError } from "@langwatch/handled-error";
 import { ModelProviderApi } from "@langwatch/model-provider-contract";
@@ -1221,8 +1222,11 @@ export class GatewayModule implements GatewayApi, GatewayInternalDoorApi, Gatewa
   } as const;
   static async create(setup: GatewaySetup): Promise<GatewayModule> {
     return setup.secrets.into(GatewayModule.secrets.internalSecret, (internalSecret) =>
-      setup.secrets.into(GatewayModule.secrets.internalSecretPrevious, (internalSecretPrevious) =>
-        setup.secrets.into(GatewayModule.secrets.jwtSecret, (jwtSecret) =>
+      setup.secrets.into(GatewayModule.secrets.internalSecretPrevious, (internalSecretPrevious) => {
+        assertPreviousGatewaySecretsUsable({
+          LW_GATEWAY_INTERNAL_SECRET_PREVIOUS: internalSecretPrevious,
+        });
+        return setup.secrets.into(GatewayModule.secrets.jwtSecret, (jwtSecret) =>
           setup.secrets.into(GatewayModule.secrets.virtualKeyPepper, (virtualKeyPepper) =>
             GatewayModule.#createWithSecrets(setup, {
               internalSecret,
@@ -1231,8 +1235,8 @@ export class GatewayModule implements GatewayApi, GatewayInternalDoorApi, Gatewa
               virtualKeyPepper,
             }),
           ),
-        ),
-      ),
+        );
+      }),
     );
   }
 
