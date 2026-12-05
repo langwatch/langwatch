@@ -20,6 +20,7 @@ import {
   type CreateGatewayVirtualKeyInput,
   type GatewayLicensedKey,
   type GatewayRecentlyUsedKey,
+  type GatewayVirtualKeyOpsRow,
   type SetGatewayVirtualKeyDisabledInput,
   type UpdateGatewayVirtualKeyInput,
 } from "../../repositories/gateway-virtual-key.repository.ts";
@@ -209,6 +210,36 @@ export class PrismaGatewayVirtualKeyRepository extends GatewayVirtualKeyReposito
       orderBy: [{ createdAt: "asc" }, { id: "asc" }],
     });
     return rows.map((row) => ({ id: row.id, createdAt: fromDate(row.createdAt) }));
+  }
+
+  async findOpsRowsByIds(input: { ids: readonly string[] }): Promise<GatewayVirtualKeyOpsRow[]> {
+    if (input.ids.length === 0) return [];
+    const rows = await this.client().virtualKey.findMany({
+      where: { id: { in: [...input.ids] } },
+      select: {
+        id: true,
+        organizationId: true,
+        name: true,
+        status: true,
+        purpose: true,
+        createdAt: true,
+        revokedAt: true,
+        disabledAt: true,
+        principalUserId: true,
+        traceProjectId: true,
+        scopes: { select: { scopeType: true, scopeId: true } },
+      },
+      orderBy: [{ createdAt: "asc" }, { id: "asc" }],
+    });
+    return rows.map((row) => ({
+      ...row,
+      createdAt: fromDate(row.createdAt),
+      revokedAt: row.revokedAt ? fromDate(row.revokedAt) : null,
+      disabledAt: row.disabledAt ? fromDate(row.disabledAt) : null,
+      scopes: row.scopes.toSorted(
+        (a, b) => a.scopeType.localeCompare(b.scopeType) || a.scopeId.localeCompare(b.scopeId),
+      ),
+    }));
   }
 
   async findAllInOrganization(

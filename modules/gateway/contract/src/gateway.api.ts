@@ -627,16 +627,34 @@ export interface GatewayDispatchChainEntry {
   readonly provider: string;
 }
 
-/**
- * Which providers one virtual key dispatches to, in order, and why the others it reaches were
- * dropped, for staff investigation reads (ADR-202): ids, types and settings only, no secrets.
- */
 /** A key a project reaches, by id and creation time (epoch milliseconds), for staff paging. */
 export interface GatewayProjectKeyRef {
   id: string;
   createdAt: number;
 }
 
+/**
+ * One key's owner and lifecycle, for staff investigation reads (ADR-202): ids, states, times
+ * (epoch milliseconds) and scopes. Never its secret, hash, display prefix or config.
+ */
+export interface GatewayVirtualKeyOpsFacts {
+  readonly id: string;
+  readonly organizationId: string;
+  readonly name: string;
+  readonly status: VirtualKeyStatus;
+  readonly purpose: VirtualKeyPurpose;
+  readonly createdAt: number;
+  readonly revokedAt: number | null;
+  readonly disabledAt: number | null;
+  readonly principalUserId: string | null;
+  readonly traceProjectId: string | null;
+  readonly scopes: readonly GatewayVirtualKeyScope[];
+}
+
+/**
+ * Which providers one virtual key dispatches to, in order, and why the others it reaches were
+ * dropped, for staff investigation reads (ADR-202): ids, types and settings only, no secrets.
+ */
 export interface GatewayKeyDispatchChain {
   readonly virtualKeyId: string;
   readonly traceProjectId: string | null;
@@ -1114,6 +1132,11 @@ export interface GatewayApi extends GatewayInternalProtocol {
     organizationId: string;
     projectId: string;
   }): Promise<GatewayProjectKeyRef[]>;
+  /**
+   * Staff investigation reads (ADR-202): the keys among these ids in any organization, oldest
+   * first. An id no key has is left out.
+   */
+  findVirtualKeyOpsFacts(input: { ids: readonly string[] }): Promise<GatewayVirtualKeyOpsFacts[]>;
   /** One user's principal-scope ledger totals and most-used model (main's personal usage). */
   getPrincipalSpendSummary(input: {
     projectId: string;
