@@ -570,7 +570,8 @@ function composerKeyHandler({
     }
     if (event.key !== "Enter" || event.shiftKey) return;
     event.preventDefault();
-    // Mid-turn the panel queues the message as the next turn.
+    // Mid-turn the panel queues the message to go next (held for Send now while a stop
+    // settles); /feedback is ignored. See sendRouteOf.
     if (canSend) onSend(input);
   };
 }
