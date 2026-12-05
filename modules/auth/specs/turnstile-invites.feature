@@ -166,3 +166,9 @@ Feature: A human check before an invitation is accepted or sent
     Given a token held before a confirm dialog covered the widget
     When the token's age passes its freshness by the page's clock, whether or not a timer ran
     Then spending it refuses with "auth_human_check_failed" at once
+
+  @unit
+  Scenario: Two presses waiting on the same check each send a token of their own
+    Given two presses on one page waiting for the human check's token
+    When the widget issues a token, and then the next
+    Then the first press sends the first token and the second press the next one

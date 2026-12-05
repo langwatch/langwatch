@@ -40,6 +40,20 @@ describe("HumanCheckTokens", () => {
       await expect(taken).resolves.toBe("token-late");
     });
 
+    /** @scenario "Two presses waiting on the same check each send a token of their own" */
+    it("gives each waiting press its own token, never one token to both", async () => {
+      const tokens = new HumanCheckTokens();
+      tokens.mount();
+
+      const first = tokens.take();
+      const second = tokens.take();
+      tokens.issued("token-one");
+      await expect(first).resolves.toBe("token-one");
+      tokens.issued("token-two");
+
+      await expect(second).resolves.toBe("token-two");
+    });
+
     it("goes on without a token when the check fails, or never answers", async () => {
       vi.useFakeTimers();
       try {
@@ -119,6 +133,42 @@ describe("HumanCheckTokens", () => {
         await expect(tokens.require()).rejects.toMatchObject({ code: "auth_human_check_failed" });
       } finally {
         clock.mockRestore();
+      }
+    });
+
+    /** @scenario "A held token gone stale refuses at once rather than waiting behind a dialog" */
+    it("refuses a held token once the wall clock passes its freshness while the device slept", async () => {
+      vi.useFakeTimers({ toFake: ["Date"] });
+      const steady = vi.spyOn(performance, "now").mockReturnValue(1_000);
+      try {
+        const tokens = new HumanCheckTokens();
+        tokens.mount();
+        tokens.issued("token-before-sleep");
+        await tokens.reserve();
+
+        // The steady clock stood still through the sleep; only the wall clock moved on.
+        vi.setSystemTime(Date.now() + HUMAN_CHECK_FRESH_FOR_MS + 1);
+
+        await expect(tokens.require()).rejects.toMatchObject({ code: "auth_human_check_failed" });
+      } finally {
+        steady.mockRestore();
+        vi.useRealTimers();
+      }
+    });
+
+    it("refuses a held token when the wall clock went back, as its age is then unknown", async () => {
+      vi.useFakeTimers({ toFake: ["Date"] });
+      try {
+        const tokens = new HumanCheckTokens();
+        tokens.mount();
+        tokens.issued("token-early");
+        await tokens.reserve();
+
+        vi.setSystemTime(Date.now() - 60_000);
+
+        await expect(tokens.require()).rejects.toMatchObject({ code: "auth_human_check_failed" });
+      } finally {
+        vi.useRealTimers();
       }
     });
 

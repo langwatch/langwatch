@@ -1,4 +1,5 @@
 import { HumanCheckFailedError } from "@langwatch/auth-contract";
+import { nowEpochMs } from "@langwatch/time";
 import { useEffect, useState, useSyncExternalStore } from "react";
 
 /** How long a press waits for a check still running before it goes on without a token. */
@@ -17,12 +18,17 @@ export type HumanCheckWidgetProps = Readonly<{
   onExpire: () => void;
 }>;
 
-/** One token and when it arrived, on the page's monotonic clock (`performance.now()`). */
-type IssuedToken = Readonly<{ value: string; issuedAt: number }>;
+/** One token and when it arrived, on the page's steady clock and on the wall clock. */
+type IssuedToken = Readonly<{ value: string; steadyAt: number; wallAt: number }>;
 
-/** Young enough to spend later: Cloudflare refuses a token 300 s after it issued it. */
+/**
+ * Young enough to spend later: Cloudflare refuses a token 300 s after it issued it. The steady
+ * clock may stop while the device sleeps and the wall clock may jump, so both must agree.
+ */
 function isFresh(token: IssuedToken): boolean {
-  return performance.now() - token.issuedAt < HUMAN_CHECK_FRESH_FOR_MS;
+  const wall = nowEpochMs() - token.wallAt;
+  const steady = performance.now() - token.steadyAt;
+  return wall >= 0 && wall < HUMAN_CHECK_FRESH_FOR_MS && steady < HUMAN_CHECK_FRESH_FOR_MS;
 }
 
 /**
@@ -58,9 +64,15 @@ export class HumanCheckTokens {
   }
 
   issued(value: string): void {
-    const token: IssuedToken = { value, issuedAt: performance.now() };
-    if (this.#waiters.size > 0) this.#settle(token);
-    else this.#token = token;
+    const token: IssuedToken = { value, steadyAt: performance.now(), wallAt: nowEpochMs() };
+    // One token serves one press: the next waiter gets the round this press starts.
+    const [first] = this.#waiters;
+    if (!first) {
+      this.#token = token;
+      return;
+    }
+    this.#waiters.delete(first);
+    first(token);
   }
 
   lapsed(): void {

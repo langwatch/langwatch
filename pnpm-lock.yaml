@@ -6563,6 +6563,9 @@ importers:
       '@langwatch/auth-contract':
         specifier: workspace:*
         version: link:../contract
+      '@langwatch/time':
+        specifier: workspace:*
+        version: link:../../../packages/time
     devDependencies:
       '@langwatch/vitest-config':
         specifier: workspace:*
