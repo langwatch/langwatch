@@ -34,6 +34,8 @@ import {
   staffAccessBanDomainBodySchema,
   staffAccessFeatureFlagRuleAnswerSchema,
   staffAccessFeatureFlagRuleBodySchema,
+  staffAccessPlusDomainAnswerSchema,
+  staffAccessPlusDomainBodySchema,
 } from "@langwatch/staff-access-contract";
 
 const AGENT = anyAuthenticated({
@@ -180,4 +182,28 @@ export const staffAccessRest = defineRestRouter(StaffAccessApi)
   .withPermission("opsFeatureFlag:update", OPS_PLATFORM)
   .withOutput(staffAccessFeatureFlagRuleAnswerSchema)
   .handle(({ app, session, input }) => app.setFeatureFlagRule({ session, body: input }))
+
+  .post("/api/staff-access/ops/plus-address-domains", "allowStaffAccessPlusAddressDomains")
+  .keepsRecords()
+  .withoutAudit(
+    "the trail row is written before it runs; the allowlist row names the approving operator and request",
+  )
+  .withInput(staffAccessPlusDomainBodySchema)
+  .withPermission("opsPlusDomain:manage", OPS_PLATFORM)
+  .withOutput(staffAccessPlusDomainAnswerSchema)
+  .handle(({ app, session, input }) =>
+    app.changePlusAddressDomains({ session, change: "allow", body: input }),
+  )
+
+  .delete("/api/staff-access/ops/plus-address-domains", "removeStaffAccessPlusAddressDomains")
+  .withoutConfirmation(
+    "the operator's passkey already approved removing exactly these domains, once",
+  )
+  .withoutAudit("the trail row is written before it runs; the session ends with this one change")
+  .withInput(staffAccessPlusDomainBodySchema)
+  .withPermission("opsPlusDomain:manage", OPS_PLATFORM)
+  .withOutput(staffAccessPlusDomainAnswerSchema)
+  .handle(({ app, session, input }) =>
+    app.changePlusAddressDomains({ session, change: "remove", body: input }),
+  )
   .build();

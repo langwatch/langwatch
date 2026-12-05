@@ -1,6 +1,10 @@
 import type { AccountSuspensionBatchResult } from "@langwatch/account-suspension-contract";
 import type { PasskeyAssertionOptions, PasskeyAssertionResponse } from "@langwatch/auth-contract";
 import { moduleApi, type Named } from "@langwatch/module";
+import type {
+  PlusAddressChange,
+  PlusAddressDomainsChanged,
+} from "@langwatch/organization-contract";
 import { z } from "zod";
 
 import type {
@@ -19,6 +23,7 @@ import type {
   StaffAccessBanDomainBody,
   StaffAccessFeatureFlagRuleAnswer,
   StaffAccessFeatureFlagRuleBody,
+  StaffAccessPlusDomainBody,
   StaffAccessUsage,
 } from "./staff-access-rest.schemas.ts";
 import {
@@ -150,6 +155,14 @@ export interface StaffAccessApi {
   setFeatureFlagRule(
     input: StaffAccessAgent & { body: StaffAccessFeatureFlagRuleBody },
   ): Promise<StaffAccessFeatureFlagRuleAnswer>;
+
+  /**
+   * Allows (`POST`) or removes (`DELETE`) exactly the domains the bearer session's passkey signed
+   * with that change (ADR-221), ending the session first: one approval runs one change.
+   */
+  changePlusAddressDomains(
+    input: StaffAccessAgent & { change: PlusAddressChange; body: StaffAccessPlusDomainBody },
+  ): Promise<PlusAddressDomainsChanged>;
 
   /** Audits every session whose hour passed with no revoke, once each. */
   sweepExpiredSessions(input: { at: number }): Promise<{ audited: number }>;

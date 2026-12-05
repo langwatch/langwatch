@@ -12,12 +12,16 @@ import {
   STAFF_ACCESS_COPY_SCOPES,
   STAFF_ACCESS_FEATURE_FLAG_RULE_SCOPE,
   STAFF_ACCESS_LEASE_SCOPE,
+  STAFF_ACCESS_PLUS_DOMAIN_SCOPE,
   STAFF_ACCESS_SUSPEND_SCOPE,
 } from "@langwatch/authz-contract";
 import type { Named } from "@langwatch/module";
 import {
   bannedEmailDomainListSchema,
   bannedEmailDomainSchema,
+  plusAddressChangeSchema,
+  plusAddressDomainListSchema,
+  plusAddressDomainsChangedSchema,
 } from "@langwatch/organization-contract";
 import { z } from "zod";
 
@@ -80,6 +84,10 @@ const staffAccessRequestBodySchemaDefinition = z
     subjectUserIds: accountSuspensionUserIdsSchema.optional(),
     /** The 1 to 25 domains a `signup:ban-domain` request names, and only it (ADR-218). */
     bannedDomains: bannedEmailDomainListSchema.optional(),
+    /** The 1 to 25 domains a `signup:allow-plus-domain` request names, and only it (ADR-221). */
+    plusAddressDomains: plusAddressDomainListSchema.optional(),
+    /** Which way that request changes them, `allow` or `remove`; signed with them (ADR-221). */
+    plusAddressChange: plusAddressChangeSchema.optional(),
     /** How long an `ops:lease` lasts from its redeem, 60 to 480; 60 when left out (ADR-219). */
     leaseMinutes: z
       .number()
@@ -128,6 +136,7 @@ const staffAccessRequestBodySchemaDefinition = z
     refineCopySide({ body, context });
     refineSuspend({ body, context });
     refineBanDomain({ body, context });
+    refinePlusDomain({ body, context });
     refineLease({ body, context });
     refineFeatureFlagRule({ body, context });
   });
@@ -211,6 +220,44 @@ function refineBanDomain({
       code: "custom",
       path: ["functions"],
       message: "signup:ban-domain calls no function.",
+    });
+  }
+}
+/** A plus-address request is approved alone and names its change and domains, nothing else. */
+function refinePlusDomain({
+  body,
+  context,
+}: {
+  body: {
+    scopes: string[];
+    plusAddressDomains?: string[];
+    plusAddressChange?: string;
+    functions?: string[];
+  };
+  context: z.RefinementCtx;
+}): void {
+  const plus = body.scopes.includes(STAFF_ACCESS_PLUS_DOMAIN_SCOPE);
+  if (plus && body.scopes.length !== 1) {
+    context.addIssue({
+      code: "custom",
+      path: ["scopes"],
+      message: "A plus-address change is approved alone.",
+    });
+  }
+  for (const field of ["plusAddressDomains", "plusAddressChange"] as const) {
+    if (plus !== (body[field] !== undefined)) {
+      context.addIssue({
+        code: "custom",
+        path: [field],
+        message: "signup:allow-plus-domain names its change and domains, and only it names any.",
+      });
+    }
+  }
+  if (plus && (body.functions ?? []).length > 0) {
+    context.addIssue({
+      code: "custom",
+      path: ["functions"],
+      message: "signup:allow-plus-domain calls no function.",
     });
   }
 }
@@ -629,3 +676,16 @@ export const staffAccessFeatureFlagRuleAnswerSchema: StaffAccessFeatureFlagRuleA
 export type StaffAccessFeatureFlagRuleAnswer = z.infer<
   typeof staffAccessFeatureFlagRuleAnswerSchema
 >;
+
+/** `POST` or `DELETE /api/staff-access/ops/plus-address-domains`: exactly the signed domains. */
+const staffAccessPlusDomainBodySchemaDefinition = z
+  .object({ domains: plusAddressDomainListSchema })
+  .strict();
+export interface StaffAccessPlusDomainBodySchema extends Named<
+  typeof staffAccessPlusDomainBodySchemaDefinition
+> {}
+export const staffAccessPlusDomainBodySchema: StaffAccessPlusDomainBodySchema =
+  staffAccessPlusDomainBodySchemaDefinition;
+export type StaffAccessPlusDomainBody = z.infer<typeof staffAccessPlusDomainBodySchema>;
+/** The change's answer on this module's wire: the domains it changed and those already so. */
+export const staffAccessPlusDomainAnswerSchema = plusAddressDomainsChangedSchema;

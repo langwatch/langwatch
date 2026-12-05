@@ -24,7 +24,7 @@ function Fact({ label, children }: { label: string; children: ReactNode }) {
 function noOrganizationLine(
   view: Pick<
     StaffAccessApprovalView,
-    "subjects" | "bannedDomains" | "leaseMinutes" | "featureFlagRule"
+    "subjects" | "bannedDomains" | "plusAddressDomains" | "leaseMinutes" | "featureFlagRule"
   >,
 ) {
   if (view.featureFlagRule !== null) {
@@ -36,6 +36,9 @@ function noOrganizationLine(
   }
   if (view.bannedDomains.length > 0) {
     return "None. A ban refuses new sign-ups across the installation.";
+  }
+  if (view.plusAddressDomains.length > 0) {
+    return "None. Plus-address domains apply to new sign-ups across the installation.";
   }
   return "None. This request reaches no organization.";
 }
@@ -58,6 +61,8 @@ export function RequestDetails({
     | "requesterName"
     | "subjects"
     | "bannedDomains"
+    | "plusAddressDomains"
+    | "plusAddressChange"
     | "leaseMinutes"
     | "featureFlagRule"
   >;
@@ -153,6 +158,33 @@ export function RequestDetails({
               </VStack>
             </Fact>
           </>
+        )}
+        {view.plusAddressDomains.length > 0 && (
+          <Fact
+            label={`${view.plusAddressChange === "remove" ? "Domains to stop allowing" : "Domains to allow"} (${view.plusAddressDomains.length})`}
+          >
+            <VStack align="stretch" gap={1}>
+              <HStack gap={2} wrap="wrap">
+                {view.plusAddressDomains.map((domain) => (
+                  <InlineCode
+                    key={domain}
+                    variant="neutral"
+                    data-testid="staff-access-plus-address-domain"
+                  >
+                    {domain}
+                  </InlineCode>
+                ))}
+              </HStack>
+              <Text
+                textStyle="bodySm"
+                color="fg.muted"
+                data-testid="staff-access-plus-address-domains-limit"
+              >
+                The agent can make this change once, then the approval ends. It cannot change any
+                other domain with this approval.
+              </Text>
+            </VStack>
+          </Fact>
         )}
         {view.leaseMinutes !== null && (
           <Fact label="Lease">

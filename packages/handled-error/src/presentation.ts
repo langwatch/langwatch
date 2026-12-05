@@ -2765,6 +2765,41 @@ const presentations = {
     describe: () =>
       "An approved agent sets only registered product flags. System flags are set in Ops.",
   },
+  plus_address_domain_invalid: {
+    title: "That is not a valid domain name",
+    describe: () => "Enter a domain such as your-domain.example, without an address or a path.",
+  },
+  plus_address_domain_mail_provider: {
+    title: "That is a consumer mail provider",
+    describe: () =>
+      "Listing it would let everyone with an address there make several accounts from one inbox. List only domains your team controls.",
+  },
+  plus_address_domain_bare_suffix: {
+    title: "That is a bare or public suffix",
+    describe: () =>
+      "Listing a top-level domain such as com, or a public suffix such as co.uk, would let everyone under it make several accounts from one inbox. Enter a domain such as your-domain.example.",
+  },
+  plus_address_domain_duplicate: {
+    title: "That domain is already on the list",
+    describe: () => "It is in the list already, with every subdomain.",
+  },
+  plus_address_domain_not_found: {
+    title: "That domain is not on the list",
+    describe: () => "Someone may have removed it already. Reload the list.",
+  },
+  plus_address_domain_decision_used: {
+    title: "This signed change was already used",
+    describe: () => "Each passkey signature makes one change. Make the change again to sign it.",
+  },
+  plus_address_domain_decision_expired: {
+    title: "The signature took too long",
+    describe: () => "A signed change is good for five minutes. Make the change again.",
+  },
+  staff_plus_domain_mismatch: {
+    title: "This approval changes other domains",
+    describe: () =>
+      "An approval to change plus-address domains names exactly the change and the domains it covers, and this call asks for something else.",
+  },
   staff_ban_domain_mismatch: {
     title: "This approval bans other domains",
     describe: () =>
@@ -3030,6 +3065,11 @@ const presentations = {
   auth_sign_up_challenge_unavailable: {
     title: "Sign-up checking is briefly unavailable",
     describe: () => "No link was sent. Try again shortly.",
+  },
+  auth_sign_up_inbox_taken: {
+    title: "This inbox already has an account",
+    describe: () =>
+      "This address reaches the same inbox as an existing account. Sign in with the address you first used.",
   },
   auth_sign_up_disposable_email: {
     title: "Please use a permanent email address",

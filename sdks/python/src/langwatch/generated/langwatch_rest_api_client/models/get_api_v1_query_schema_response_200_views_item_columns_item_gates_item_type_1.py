@@ -85,6 +85,7 @@ class GetApiV1QuerySchemaResponse200ViewsItemColumnsItemGatesItemType1(str, Enum
     OPSCOPYCREATE = "opsCopy:create"
     OPSFEATUREFLAGUPDATE = "opsFeatureFlag:update"
     OPSMANAGE = "ops:manage"
+    OPSPLUSDOMAINMANAGE = "opsPlusDomain:manage"
     OPSREADVIEW = "opsRead:view"
     OPSSUSPENDCREATE = "opsSuspend:create"
     OPSVIEW = "ops:view"
