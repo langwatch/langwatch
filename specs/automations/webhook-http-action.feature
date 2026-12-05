@@ -150,6 +150,13 @@ Feature: Webhook (generic HTTP) automation action
       And it carries no socket detail, address or stack
 
     @unit
+    Scenario: A test at a URL that cannot be read says the URL is not valid
+      Given the endpoint URL cannot be parsed or is not http or https
+      When the test fire is refused
+      Then the error says the URL is not valid
+      And it does not blame the outbound address policy
+
+    @unit
     Scenario: A test answered with an error status names the status
       Given the endpoint answers 500
       When the test fire completes

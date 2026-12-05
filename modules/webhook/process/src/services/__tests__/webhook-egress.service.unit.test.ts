@@ -1,4 +1,7 @@
-import { EgressDestinationRefusedError } from "@langwatch/egress";
+import {
+  EGRESS_DESTINATION_REFUSED_MESSAGE,
+  EgressDestinationRefusedError,
+} from "@langwatch/egress";
 import { DispatchError } from "@langwatch/eventing";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
@@ -453,11 +456,12 @@ describe("describeTransportFailure", () => {
       );
 
       expect(new Set(copies).size).toBe(1);
-      expect(copies[0]).toMatch(/not allowed/);
+      expect(copies[0]).toBe(`${EGRESS_DESTINATION_REFUSED_MESSAGE}.`);
     });
   });
 
   describe("given the URL itself could not be read", () => {
+    /** @scenario "A test at a URL that cannot be read says the URL is not valid" */
     it("says the URL is not valid instead of blaming the address policy", () => {
       const error = new EgressDestinationRefusedError("invalid_url", "Invalid URL format");
 

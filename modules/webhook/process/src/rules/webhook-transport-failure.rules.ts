@@ -1,4 +1,7 @@
-import { EgressDestinationRefusedError } from "@langwatch/egress";
+import {
+  EGRESS_DESTINATION_REFUSED_MESSAGE,
+  EgressDestinationRefusedError,
+} from "@langwatch/egress";
 
 /**
  * Fixed, customer-safe copy naming why a request never got an answer. The raw
@@ -9,7 +12,7 @@ const TRANSPORT_FAILURES: readonly { pattern: RegExp; copy: string }[] = [
   {
     pattern:
       /EgressDestinationRefused|outbound address policy|ssrf|not allowed for security|private or localhost|metadata endpoint|internal domain/i,
-    copy: "That address is not allowed: webhooks cannot reach private, local or cloud metadata addresses.",
+    copy: `${EGRESS_DESTINATION_REFUSED_MESSAGE}.`,
   },
   {
     pattern: /redirects are not followed|too many redirects/i,
