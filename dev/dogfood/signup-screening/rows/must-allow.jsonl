@@ -1,0 +1,26 @@
+{"rowId": "allow-person-01", "expect": "allow", "source": "synthetic: ordinary person", "door": "social", "email": "tamsin.hollow@example.com", "name": "Tamsin Hollow"}
+{"rowId": "allow-person-02", "expect": "allow", "source": "synthetic: ordinary person", "door": "email", "email": "j.smith1987@example.com", "name": "John Smith"}
+{"rowId": "allow-person-03", "expect": "allow", "source": "synthetic: non-English name", "door": "passkey", "email": "zoe@example.net", "name": "Zoë Ångström"}
+{"rowId": "allow-person-04", "expect": "allow", "source": "synthetic: non-English name", "door": "email", "email": "li.wei@example.org", "name": "李伟"}
+{"rowId": "allow-person-05", "expect": "allow", "source": "synthetic: ordinary person", "door": "social", "email": "ola.n@example.com", "name": "Ola"}
+{"rowId": "allow-person-06", "expect": "allow", "source": "synthetic: non-English name", "door": "email", "email": "sofia.ivanova@example.com", "name": "София Иванова"}
+{"rowId": "allow-person-07", "expect": "allow", "source": "synthetic: ordinary person", "door": "existing", "email": "ewa.nowak@example.net", "name": "Ewa Nowak"}
+{"rowId": "allow-person-08", "expect": "allow", "source": "synthetic: non-English name", "door": "passkey", "email": "nguyen.thi.mai@example.com", "name": "Nguyễn Thị Mai"}
+{"rowId": "allow-person-09", "expect": "allow", "source": "synthetic: ordinary person", "door": "social", "email": "dev+langwatch@example.com", "name": "Alex"}
+{"rowId": "allow-company-01", "expect": "allow", "source": "synthetic: short or numbered company", "door": "company", "email": "priya@studio54labs.example.com", "name": "Priya Raman", "companyName": "Studio 54 Labs"}
+{"rowId": "allow-company-02", "expect": "allow", "source": "synthetic: short or numbered company", "door": "company", "email": "ops@area51robotics.example.net", "name": "Daniel Reyes", "companyName": "Area51 Robotics"}
+{"rowId": "allow-company-03", "expect": "allow", "source": "synthetic: non-English name", "door": "company", "email": "kenji.watanabe@example.org", "name": "渡辺 健司", "companyName": "みどり技研株式会社"}
+{"rowId": "allow-company-04", "expect": "allow", "source": "synthetic: non-English name", "door": "company", "email": "m.alhassan@example.com", "name": "محمد الحسن", "companyName": "نور للتقنية"}
+{"rowId": "allow-company-05", "expect": "allow", "source": "synthetic: short or numbered company", "door": "company", "email": "hello@bakery42.example.com", "name": "Sam Kowalski", "companyName": "Bakery 42"}
+{"rowId": "allow-company-06", "expect": "allow", "source": "synthetic: short or numbered company", "door": "company", "email": "jo@unit8.example.org", "name": "Jo Pereira", "companyName": "Unit 8 Studio"}
+{"rowId": "allow-company-07", "expect": "allow", "source": "synthetic: short or numbered company", "door": "company", "email": "ana@ab.example.com", "name": "Ana Bo", "companyName": "AB Labs"}
+{"rowId": "allow-company-08", "expect": "allow", "source": "synthetic: ordinary company", "door": "company", "email": "devteam@example.org", "name": "Rafael Duarte", "companyName": "Duarte & Filhos"}
+{"rowId": "allow-company-09", "expect": "allow", "source": "synthetic: non-English name", "door": "company", "email": "kim.minjun@example.net", "name": "김민준", "companyName": "푸른데이터"}
+{"rowId": "allow-company-10", "expect": "allow", "source": "synthetic: short or numbered company", "door": "company", "email": "info@k2climbing.example.org", "name": "Mira Patel", "companyName": "K2 Climbing Co"}
+{"rowId": "allow-company-11", "expect": "allow", "source": "synthetic: ordinary company", "door": "company", "email": "arjun@example.com", "name": "Arjun Mehta", "companyName": "Mehta & Sons Logistics"}
+{"rowId": "allow-company-12", "expect": "allow", "source": "synthetic: short or numbered company", "door": "company", "email": "contact@x1labs.example.com", "name": "Tom Becker", "companyName": "X1 Labs"}
+{"rowId": "allow-company-13", "expect": "allow", "source": "synthetic: non-English name", "door": "company", "email": "lars@example.org", "name": "Lars Øvergaard", "companyName": "Fjordlys AS"}
+{"rowId": "allow-company-14", "expect": "allow", "source": "synthetic: short or numbered company", "door": "company", "email": "hi@2048games.example.net", "name": "Chloe Martin", "companyName": "2048 Games"}
+{"rowId": "allow-company-15", "expect": "allow", "source": "synthetic: ordinary company", "door": "company", "email": "grace@acmeanalytics.example.com", "name": "Grace Lin", "companyName": "Acme Analytics"}
+{"rowId": "allow-company-16", "expect": "allow", "source": "synthetic: short or numbered company", "door": "company", "email": "y.tanaka@example.org", "name": "Yuki Tanaka", "companyName": "Studio 9 Architects"}
+{"rowId": "allow-company-17", "expect": "allow", "source": "synthetic: ordinary company", "door": "existing", "email": "finance@example.net", "name": "Hannah Weber", "companyName": "Weber Steuerberatung GmbH"}

@@ -1,0 +1,17 @@
+{
+  "experiment": "sign-up-screening-decision-model",
+  "syntheticDataset": "signup-screening-synthetic",
+  "privateDatasetEnv": "SIGNUP_SCREENING_PRIVATE_DATASET",
+  "refuseAt": 0.5,
+  "passMarks": { "mustRefuseRefused": 0.95, "mustAllowAllowed": 0.99 },
+  "concurrency": 4,
+  "candidates": [
+    {
+      "name": "LangWatch Instant (production)",
+      "model": "langwatch/instant-preview",
+      "production": true
+    },
+    { "name": "Jev 1.14 (own key)", "model": "typesafe/decisions:jev-1.14.0" },
+    { "name": "OpenAI gpt-6-luna decisions (own key)", "model": "openai/decisions:gpt-6-luna" }
+  ]
+}

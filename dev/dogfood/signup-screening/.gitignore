@@ -1,0 +1,5 @@
+node_modules/
+.env
+# Real sign-ups never live here: see README.md, "Privacy".
+*.private.*
+private/

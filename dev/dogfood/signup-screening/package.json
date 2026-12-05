@@ -1,0 +1,22 @@
+{
+  "name": "signup-screening-evals",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Measures the sign-up screening's decision model against must-refuse and must-allow sign-ups, through LangWatch experiments",
+  "type": "module",
+  "scripts": {
+    "sync": "node --env-file-if-exists=.env sync.ts",
+    "eval": "node --env-file-if-exists=.env eval.ts",
+    "test": "vitest run",
+    "typecheck": "GOMAXPROCS=2 GOMEMLIMIT=2GiB tsc --noEmit"
+  },
+  "dependencies": {
+    "@langwatch/organization-contract": "file:../../../modules/organization/contract",
+    "langwatch": "file:../../../sdks/typescript"
+  },
+  "devDependencies": {
+    "@types/node": "^24.0.0",
+    "typescript": "^5.9.0",
+    "vitest": "^5.0.0"
+  }
+}
