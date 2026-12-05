@@ -20,7 +20,6 @@ export function inboxOf({ email }: { email: string }): Inbox {
   const untagged = plus === -1 ? local : local.slice(0, plus);
   const gmail = GMAIL_DOMAINS.has(typed);
   const name = gmail ? untagged.replaceAll(".", "") : untagged;
-  if (name === "") return { kind: "no_inbox" };
   const domain = gmail ? "gmail.com" : typed;
   return { kind: "inbox", inbox: `${name}@${domain}`, name, domain, gmail };
 }

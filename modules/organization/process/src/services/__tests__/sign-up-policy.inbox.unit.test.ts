@@ -154,6 +154,14 @@ describe("SignUpPolicyService one account per inbox", () => {
     });
   });
 
+  describe("given an account exists for an address whose name is only a tag", () => {
+    it("refuses another tag-only address on the same domain", async () => {
+      stored = ["+a@mailbox.example"];
+
+      expect(refusalCode(await signUp("+b@mailbox.example"))).toBe("auth_sign_up_inbox_taken");
+    });
+  });
+
   describe("given an account exists for john@gmail.com", () => {
     beforeEach(() => {
       stored = ["john@gmail.com"];
