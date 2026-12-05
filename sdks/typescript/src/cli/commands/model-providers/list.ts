@@ -60,12 +60,19 @@ function providerLabel(provider: ListedProvider): string {
   return `${provider.provider} (${provider.name})`;
 }
 
-function printProviderTable(rows: ListedProvider[]): void {
+function printProviderTable({
+  rows,
+  scope,
+}: {
+  rows: ListedProvider[];
+  scope: ModelProviderScope;
+}): void {
+  const scopeFlag = scope === "organization" ? " --scope organization" : "";
   if (rows.length === 0) {
     console.log();
     console.log(chalk.gray("No model providers configured."));
     console.log(chalk.gray("Set one up with:"));
-    console.log(chalk.cyan("  langwatch model-provider set openai --enabled true"));
+    console.log(chalk.cyan(`  langwatch model-provider set openai${scopeFlag} --enabled true`));
     return;
   }
 
@@ -85,7 +92,7 @@ function printProviderTable(rows: ListedProvider[]): void {
   console.log();
   console.log(
     chalk.gray(
-      `Use ${chalk.cyan("langwatch model-provider set <provider> --enabled true")} to configure a provider`,
+      `Use ${chalk.cyan(`langwatch model-provider set <provider>${scopeFlag} --enabled true`)} to configure a provider`,
     ),
   );
 }
@@ -119,7 +126,7 @@ export const listModelProvidersCommand = async (
 
     return {
       data,
-      table: () => printProviderTable(rows),
+      table: () => printProviderTable({ rows, scope }),
     };
   } catch (error) {
     failSpinner({ spinner, error, action: "fetch model providers" });

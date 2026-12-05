@@ -180,6 +180,7 @@ describe("listModelProvidersCommand()", () => {
     expect(mockList).not.toHaveBeenCalled();
     expect(logged.join("\n")).toContain("bedrock (Bedrock EU)");
     expect(logged.join("\n")).toContain("2026-12-04 17:18 UTC");
+    expect(logged.join("\n")).toContain("set <provider> --scope organization");
   });
 
   /** @scenario An unknown list scope is refused before anything is sent */
