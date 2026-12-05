@@ -18,28 +18,33 @@ Nothing asks whether a person or a script is signing up. Better-auth's own `/sig
 4. **Refusal is a HandledError** with its own code, and so is an outage (503, fault `provider`, retryable); the browser shows both through the shared error presentation and resets the widget.
 5. **The widget is a design-system component**, rendered once on the address step, absent when the public env carries no site key.
 
+6. **v5: the same check guards provider sign-in and invitations.** The auth door asks it before Better Auth's `/sign-in/social` and `/sign-in/oauth2` hand a browser to its provider, so Google, GitHub, GitLab, Microsoft, Auth0 and generic OAuth starts need a fresh token in `x-turnstile-token`, for new and existing accounts alike. Organization asks `AuthApi.assertHumanCheckPassed`, through a channel bound to it (auth already depends on organization, so it is not a peer), before an invitation is accepted and before the browser's invite form sends invitations; the token rides as `captchaToken`. Refusal is `auth_human_check_failed` (403), an outage `auth_human_check_unavailable` (503, kept through the 5xx mask). The channel now answers `unavailable` as a verdict and each caller picks its code. The verifier forwards the caller's resolved address as `remoteip`. Buttons render the design-system widget with `appearance: interaction-only` and take one token per press. A flow that buys seats holds its token before a dialog covers the widget, and buys nothing without one. Untouched: `/sign-in/sso` (organization SSO, SAML), the CLI device flow, the management API's invite route (an organization key, no browser) and the seat-request approval that invites on an administrator's behalf.
+
 ## Constants
 
-| name            | value                                                                                                                                                    | purpose                                                                    |
-| --------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------- |
-| captcha header  | `x-captcha-response`                                                                                                                                     | the plugin's own header name                                               |
-| guarded path    | `/sign-up/address-link`                                                                                                                                  | the one entry in the plugin's `endpoints` and the synthetic request's path |
-| settings        | `TURNSTILE_SITE_KEY`, `TURNSTILE_SECRET_KEY`                                                                                                             | both set turns the check on                                                |
-| refusal code    | `auth_sign_up_challenge_failed` (403)                                                                                                                    | missing or failed token                                                    |
-| outage code     | `auth_sign_up_challenge_unavailable` (503)                                                                                                               | siteverify did not answer                                                  |
-| outage log line | `sign-up challenge unavailable: Turnstile siteverify did not answer` (error level)                                                                       | what an operator's alert keys on                                           |
-| test keys       | `1x00000000000000000000AA` pass, `2x00000000000000000000AB` fail (secrets `1x0000000000000000000000000000000AA` / `2x0000000000000000000000000000000AA`) | Cloudflare public test keys for tests and proof                            |
+| name                  | value                                                                                                                                                    | purpose                                                                    |
+| --------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------- |
+| captcha header        | `x-captcha-response`                                                                                                                                     | the plugin's own header name                                               |
+| guarded path          | `/sign-up/address-link`                                                                                                                                  | the one entry in the plugin's `endpoints` and the synthetic request's path |
+| settings              | `TURNSTILE_SITE_KEY`, `TURNSTILE_SECRET_KEY`                                                                                                             | both set turns the check on                                                |
+| refusal code          | `auth_sign_up_challenge_failed` (403)                                                                                                                    | missing or failed token                                                    |
+| outage code           | `auth_sign_up_challenge_unavailable` (503)                                                                                                               | siteverify did not answer                                                  |
+| provider start header | `x-turnstile-token`                                                                                                                                      | carries the token on `/sign-in/social` and `/sign-in/oauth2` (v5)          |
+| human check codes     | `auth_human_check_failed` (403), `auth_human_check_unavailable` (503)                                                                                    | provider starts and invitations (v5)                                       |
+| outage log line       | `sign-up challenge unavailable: Turnstile siteverify did not answer` (error level)                                                                       | what an operator's alert keys on                                           |
+| test keys             | `1x00000000000000000000AA` pass, `2x00000000000000000000AB` fail (secrets `1x0000000000000000000000000000000AA` / `2x0000000000000000000000000000000AA`) | Cloudflare public test keys for tests and proof                            |
 
 ## Invariants
 
-| invariant                                                                   | how satisfied                              |
-| --------------------------------------------------------------------------- | ------------------------------------------ |
-| no keys, no challenge                                                       | config null; spec scenario with no keys    |
-| a configured deployment refuses a missing, failed or replayed token         | specs plus the always-fail key             |
-| without a solve the answer says nothing about the address                   | challenge before the lookup; spec scenario |
-| an outage refuses, by its own code, and logs the alert's line               | channel test against a down siteverify     |
-| Google, SSO, invitation, CLI device and signed-in passkey add are untouched | no plugin mount; scenarios assert it       |
-| the secret never reaches the browser or `process.env` in module code        | secrets resolution only                    |
+| invariant                                                                                                          | how satisfied                                                        |
+| ------------------------------------------------------------------------------------------------------------------ | -------------------------------------------------------------------- |
+| no keys, no challenge                                                                                              | config null; spec scenario with no keys                              |
+| a configured deployment refuses a missing, failed or replayed token                                                | specs plus the always-fail key                                       |
+| without a solve the answer says nothing about the address                                                          | challenge before the lookup; spec scenario                           |
+| an outage refuses, by its own code, and logs the alert's line                                                      | channel test against a down siteverify                               |
+| SSO, SAML, CLI device and signed-in passkey add are untouched                                                      | no plugin mount; the door checks two paths only; scenarios assert it |
+| with both keys, a provider start, an acceptance or a browser invite send never happens without a passed check (v5) | door and organization ask before acting; specs                       |
+| the secret never reaches the browser or `process.env` in module code                                               | secrets resolution only                                              |
 
 ## Assumptions
 
@@ -50,10 +55,12 @@ Nothing asks whether a person or a script is signing up. Better-auth's own `/sig
 
 ## Gates
 
-| path                 | reversible?         | blast radius    | gate                                                                                                |
-| -------------------- | ------------------- | --------------- | --------------------------------------------------------------------------------------------------- |
-| the check on sign-up | yes, unset the keys | large (sign-up) | failing specs first, integration test with the always-fail key, haven proof with pass and fail keys |
-| new config keys      | yes                 | small           | documented, optional                                                                                |
+| path                            | reversible?         | blast radius                           | gate                                                                                                                                             |
+| ------------------------------- | ------------------- | -------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------ |
+| the check on sign-up            | yes, unset the keys | large (sign-up)                        | failing specs first, integration test with the always-fail key, haven proof with pass and fail keys                                              |
+| new config keys                 | yes                 | small                                  | documented, optional                                                                                                                             |
+| provider sign-in starts (v5)    | yes, unset the keys | large (every social and OAuth sign-in) | door unit specs for missing, failed, passed, unavailable and unset; installed-module test with the always-pass and always-fail keys; haven proof |
+| invitation accept and send (v5) | yes, unset the keys | medium (invites, Manage seats)         | composition specs for accept and send; screen specs per button; the token is taken before any seat is bought                                     |
 
 ## Rejected alternatives
 
@@ -61,7 +68,7 @@ Hand-rolled siteverify; checks on register and the passkey ceremony; plugin moun
 
 ## Consequences
 
-Positive: one door, one widget, self-hosted unchanged. Negative: the synthetic `Request` leans on a plugin internal, guarded by a test; an address with an unconfirmed account solves the check to get its link again. The outage alert itself is operations work outside this repository; the product supplies the code and the log line. Neutral: GitHub, GitLab, Microsoft and generic OAuth sign-up are untouched like Google.
+Positive: one door, one widget, self-hosted unchanged. Negative: the synthetic `Request` leans on a plugin internal, guarded by a test; an address with an unconfirmed account solves the check to get its link again. The outage alert itself is operations work outside this repository; the product supplies the code and the log line. Neutral (v1 to v4): GitHub, GitLab, Microsoft and generic OAuth sign-up were untouched like Google; v5 checks them at the door.
 
 ## Open questions
 
@@ -73,3 +80,4 @@ None blocking.
 - v2 (2026-12-02, captain: Sergio Esteban): the verifier sits in a channel rather than the service (vendor calls are channels); the page carries the site key on its own, and a site key without its secret warns at boot.
 - v3 (2026-12-02, captain: Sergio Esteban): the page carries the site key only when `offersSignUpChallenge()` says the check runs, so the widget and the server check always agree; the boot warning stays.
 - v4 (2026-12-02, captain: Sergio Esteban): from review, the challenge runs before the address lookup for every address, because asking it of a new address alone let an unsolved request tell "no account" from "unconfirmed account"; an outage answers its own 503 code and logs a stable line; a secret key alone warns at boot too.
+- v5 (2026-12-04, captain: Sergio Esteban): social and OAuth sign-in starts, accepting an invitation and sending invitations pass the same check; generic `auth_human_check_*` codes; the verdict carries an outage; `remoteip` is sent where known.

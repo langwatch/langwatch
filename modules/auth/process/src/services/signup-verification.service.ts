@@ -6,6 +6,7 @@ import {
   DirectRegistrationUnavailableError,
   FrontDoorRateLimitedError,
   SignUpChallengeFailedError,
+  SignUpChallengeUnavailableError,
   type SignUpVerificationRequest,
 } from "@langwatch/auth-contract";
 import {
@@ -238,6 +239,7 @@ export class SignUpVerificationService {
   private async assertChallengePassed({ token }: { token: string | undefined }): Promise<void> {
     if (!this.deps.challenge) return;
     const verdict = await this.deps.challenge.verify({ token });
+    if (verdict === "unavailable") throw new SignUpChallengeUnavailableError();
     if (verdict !== "passed") throw new SignUpChallengeFailedError({ reason: verdict });
   }
 

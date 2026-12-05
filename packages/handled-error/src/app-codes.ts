@@ -113,6 +113,8 @@ export const APP_ERROR_CODES = [
   "api_key_scope_violation",
   "auth_direct_registration_unavailable",
   "auth_email_sending_unavailable",
+  "auth_human_check_failed",
+  "auth_human_check_unavailable",
   "auth_invalid_origin",
   "auth_no_address_to_confirm",
   "auth_rate_limited",

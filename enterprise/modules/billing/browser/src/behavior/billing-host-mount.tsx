@@ -32,6 +32,7 @@ class CapabilityBillingHost extends BillingHostApi {
   private readonly mayManageOrganization: boolean;
   private readonly deploymentIsSaaS: boolean;
   private readonly deploymentIsDevelopment: boolean;
+  private readonly siteKey: string | null;
   private readonly navigation: UiNavigation;
   private readonly feedback: UiFeedback;
 
@@ -42,6 +43,7 @@ class CapabilityBillingHost extends BillingHostApi {
     mayManageOrganization,
     deploymentIsSaaS,
     deploymentIsDevelopment,
+    siteKey,
     navigation,
     feedback,
   }: {
@@ -51,6 +53,7 @@ class CapabilityBillingHost extends BillingHostApi {
     mayManageOrganization: boolean;
     deploymentIsSaaS: boolean;
     deploymentIsDevelopment: boolean;
+    siteKey: string | null;
     navigation: UiNavigation;
     feedback: UiFeedback;
   }) {
@@ -61,6 +64,7 @@ class CapabilityBillingHost extends BillingHostApi {
     this.mayManageOrganization = mayManageOrganization;
     this.deploymentIsSaaS = deploymentIsSaaS;
     this.deploymentIsDevelopment = deploymentIsDevelopment;
+    this.siteKey = siteKey;
     this.navigation = navigation;
     this.feedback = feedback;
   }
@@ -91,6 +95,10 @@ class CapabilityBillingHost extends BillingHostApi {
 
   isSaaS(): boolean {
     return this.deploymentIsSaaS;
+  }
+
+  override turnstileSiteKey(): string | null {
+    return this.siteKey;
   }
 
   stripeEnvironment(): StripeEnvironment {
@@ -168,6 +176,7 @@ export default function BillingHostMount({ children }: { children?: ReactNode })
         mayManageOrganization,
         deploymentIsSaaS: deployment.isSaaS,
         deploymentIsDevelopment: deployment.isDevelopment,
+        siteKey: deployment.turnstileSiteKey ?? null,
         navigation,
         feedback,
       }),
@@ -178,6 +187,7 @@ export default function BillingHostMount({ children }: { children?: ReactNode })
       mayManageOrganization,
       deployment.isSaaS,
       deployment.isDevelopment,
+      deployment.turnstileSiteKey,
       navigation,
       feedback,
     ],

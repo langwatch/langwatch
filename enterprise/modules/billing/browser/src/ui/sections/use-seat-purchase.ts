@@ -2,9 +2,17 @@
  * What the Manage seats drawer does once the administrator confirms: invite into seats already
  * held, or change the Growth subscription in place and then invite.
  * @see specs/licensing/seat-buying.feature
+ * @see modules/auth/specs/turnstile-invites.feature
  */
+import { useHumanCheck, withCaptchaToken } from "@langwatch/auth-client";
+import { useState } from "react";
+
 import { billingApi } from "../../behavior/billing-api.ts";
-import { type BillingHostApi, useBillingHost } from "../../model/billing-host.ts";
+import {
+  type BillingFailureNotice,
+  type BillingHostApi,
+  useBillingHost,
+} from "../../model/billing-host.ts";
 import { OrganizationUserRole, TeamUserRole } from "../../model/prisma-types.ts";
 import { joinEmails } from "../../model/seat-purchase.ts";
 
@@ -28,6 +36,7 @@ type CreateInvites = (input: {
     role: OrganizationUserRole;
     teams?: { teamId: string; role: TeamUserRole }[];
   }[];
+  captchaToken?: string;
 }) => Promise<unknown>;
 
 type CheckInvites = (input: {
@@ -48,12 +57,17 @@ async function sendInvites({
   organizationId,
   activeTeamId,
   emails,
+  captchaToken,
+  afterSeatChange,
 }: {
   host: BillingHostApi;
   createInvites: CreateInvites;
   organizationId: string;
   activeTeamId: string | undefined;
   emails: string[];
+  captchaToken: string | undefined;
+  /** Seats were already bought, so any refusal says so rather than reading as nothing done. */
+  afterSeatChange: boolean;
 }): Promise<boolean> {
   if (emails.length === 0) return true;
   const teams = activeTeamId
@@ -67,18 +81,38 @@ async function sendInvites({
         role: OrganizationUserRole.MEMBER,
         ...teams,
       })),
+      ...withCaptchaToken(captchaToken),
     });
     if (Array.isArray(created) && created.length > 0) return true;
-    host.failed({
-      error: void 0,
-      fallbackTitle: "No invitations were sent",
-      description: "None of these addresses could be invited. Check them and try again.",
-    });
+    host.failed(
+      afterSeatChange
+        ? seatsBoughtNotice(
+            "None of these addresses could be invited. Check them and invite again.",
+          )
+        : {
+            error: void 0,
+            fallbackTitle: "No invitations were sent",
+            description: "None of these addresses could be invited. Check them and try again.",
+          },
+    );
     return false;
   } catch (error) {
-    host.failed({ error, fallbackTitle: "Couldn't send invites" });
+    host.failed(
+      afterSeatChange
+        ? seatsBoughtNotice("Invite these people again in a moment.")
+        : { error, fallbackTitle: "Couldn't send invites" },
+    );
     return false;
   }
+}
+
+/** Seats were already bought, so a failed invitation must not read as nothing done. */
+function seatsBoughtNotice(nextStep: string): BillingFailureNotice {
+  return {
+    error: void 0,
+    fallbackTitle: "Seats updated, invitations not sent",
+    description: `Your seats were bought. ${nextStep}`,
+  };
 }
 
 /**
@@ -184,6 +218,44 @@ async function commitChange({
   return "committed";
 }
 
+/** How a batch asks the check: go on without a token, refuse without one, or hold one early. */
+type CheckMode = "take" | "require" | "reserve";
+
+/**
+ * A batch's token, or null once a refused check was reported; `require` and `reserve` refuse a
+ * check that gave none. A batch inviting nobody asks nothing.
+ */
+async function batchToken({
+  host,
+  humanCheck,
+  emails,
+  mode,
+  setWaiting,
+}: {
+  host: BillingHostApi;
+  humanCheck: ReturnType<typeof useHumanCheck>;
+  emails: string[];
+  mode: CheckMode;
+  setWaiting: (waiting: boolean) => void;
+}): Promise<{ token: string | undefined } | null> {
+  if (emails.length === 0) return { token: undefined };
+  setWaiting(true);
+  try {
+    if (mode === "reserve") {
+      await humanCheck.reserveToken();
+      return { token: undefined };
+    }
+    return {
+      token: await (mode === "require" ? humanCheck.requireToken() : humanCheck.takeToken()),
+    };
+  } catch (error) {
+    host.failed({ error, fallbackTitle: "Couldn't send invites" });
+    return null;
+  } finally {
+    setWaiting(false);
+  }
+}
+
 export function useSeatPurchase({
   organizationId,
   activeTeamId,
@@ -200,19 +272,44 @@ export function useSeatPurchase({
   const createInvites = billingApi.invite.createInvites.useMutation();
   const checkInvites = billingApi.invite.checkInvites.useMutation();
   const setDeveloperSeats = billingApi.subscription.setDeveloperSeats.useMutation();
+  // Sending invitations passes auth's human check (ADR-211 v5), asked before a seat is bought.
+  const humanCheck = useHumanCheck({ siteKey: host.turnstileSiteKey() });
+  const [waitingForCheck, setWaitingForCheck] = useState(false);
 
-  const send = (orgId: string, emails: string[]) =>
+  const takeToken = ({ emails, mode }: { emails: string[]; mode: CheckMode }) =>
+    batchToken({ host, humanCheck, emails, mode, setWaiting: setWaitingForCheck });
+
+  const send = ({
+    orgId,
+    emails,
+    captchaToken,
+    afterSeatChange = false,
+  }: {
+    orgId: string;
+    emails: string[];
+    captchaToken: string | undefined;
+    afterSeatChange?: boolean;
+  }) =>
     sendInvites({
       host,
       createInvites: createInvites.mutateAsync,
       organizationId: orgId,
       activeTeamId,
       emails,
+      captchaToken,
+      afterSeatChange,
     });
+
+  /** Holds the token before the confirm dialog covers the widget; false once refused. */
+  const reserveCheck = async (emails: string[]): Promise<boolean> =>
+    (await takeToken({ emails, mode: "reserve" })) !== null;
 
   /** Invites into seats the plan already covers. */
   const invite = async (emails: string[]): Promise<boolean> => {
-    if (!organizationId || !(await send(organizationId, emails))) return false;
+    if (!organizationId) return false;
+    const taken = await takeToken({ emails, mode: "take" });
+    if (!taken) return false;
+    if (!(await send({ orgId: organizationId, emails, captchaToken: taken.token }))) return false;
     host.succeeded({
       title: `${emails.length === 1 ? "Invite" : "Invites"} sent to ${joinEmails(emails)}.`,
     });
@@ -220,29 +317,39 @@ export function useSeatPurchase({
     return true;
   };
 
-  const commit = (change: SeatCommit): Promise<SeatCommitOutcome> =>
-    organizationId
-      ? commitChange({
+  const commit = async (change: SeatCommit): Promise<SeatCommitOutcome> => {
+    if (!organizationId) return "refused";
+    const taken = await takeToken({ emails: change.emails, mode: "require" });
+    if (!taken) return "refused";
+    return commitChange({
+      host,
+      change,
+      check: (emails) =>
+        invitesAccepted({
           host,
-          change,
-          check: (emails) =>
-            invitesAccepted({
-              host,
-              checkInvites: checkInvites.mutateAsync,
-              organizationId,
-              emails,
-            }),
-          commitSeats,
-          setDeveloperSeats: setDeveloperSeats.mutateAsync,
-          send: (emails) => send(organizationId, emails),
+          checkInvites: checkInvites.mutateAsync,
           organizationId,
-          onChanged,
-        })
-      : Promise.resolve("refused");
+          emails,
+        }),
+      commitSeats,
+      setDeveloperSeats: setDeveloperSeats.mutateAsync,
+      send: (emails) =>
+        send({ orgId: organizationId, emails, captchaToken: taken.token, afterSeatChange: true }),
+      organizationId,
+      onChanged,
+    });
+  };
 
   return {
     invite,
     commit,
-    isWorking: createInvites.isPending || checkInvites.isPending || setDeveloperSeats.isPending,
+    reserveCheck,
+    isWorking:
+      waitingForCheck ||
+      createInvites.isPending ||
+      checkInvites.isPending ||
+      setDeveloperSeats.isPending,
+    /** The invisible check the invitations take their token from; null without a site key. */
+    humanCheck: humanCheck.widget,
   };
 }
