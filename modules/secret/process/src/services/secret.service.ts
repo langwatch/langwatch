@@ -35,6 +35,10 @@ interface SecretServiceOptions {
   permissions: Pick<AuthzApi, "getScope" | "listTeamMemberBindings">;
 }
 
+type StoredValue = { stored: true; value: string } | { stored: false };
+
+const MISSING_VALUE: StoredValue = { stored: false };
+
 export class SecretService {
   private readonly reservedNames: ReadonlySet<string>;
   private readonly maximumPerProject: number;
@@ -151,9 +155,9 @@ export class SecretService {
     // Version before value: a write after this read moves the stamp, so the guard sees it.
     const rows = await this.options.repository.findAll({ projectId: input.projectId });
     const row = rows.find((candidate) => candidate.name === input.name);
-    const current = row && (await this.findStoredValue(input));
-    if (!row || current === undefined) return this.createReserved(input);
-    if (current !== input.replacing) return { value: current };
+    const current = row ? await this.inspectStoredValue(input) : MISSING_VALUE;
+    if (!row || !current.stored) return this.createReserved(input);
+    if (current.value !== input.replacing) return { value: current.value };
 
     const won = await this.options.repository.updateIfUnchanged({
       projectId: input.projectId,
@@ -164,9 +168,9 @@ export class SecretService {
     });
     if (won) return { value: input.value };
 
-    return {
-      value: (await this.findStoredValue(input)) ?? (await this.createReserved(input)).value,
-    };
+    const winner = await this.inspectStoredValue(input);
+
+    return { value: winner.stored ? winner.value : (await this.createReserved(input)).value };
   }
 
   async delete(input: DeleteSecretInput): Promise<void> {
@@ -181,23 +185,24 @@ export class SecretService {
   }
 
   private async getStoredValue(input: { projectId: string; name: string }): Promise<string> {
-    const stored = await this.findStoredValue(input);
-    if (stored === undefined) {
+    const stored = await this.inspectStoredValue(input);
+    if (!stored.stored) {
       throw new Error(`Project secret "${input.name}" vanished after a duplicate write`);
     }
 
-    return stored;
+    return stored.value;
   }
 
-  private async findStoredValue(input: {
+  private async inspectStoredValue(input: {
     projectId: string;
     name: string;
-  }): Promise<string | undefined> {
+  }): Promise<StoredValue> {
     const rows = await this.options.repository.findAllValues({ projectId: input.projectId });
     const stored = rows.find((row) => row.name === input.name);
-    if (stored && !stored.readable) throw new Error(stored.reason);
+    if (!stored) return MISSING_VALUE;
+    if (!stored.readable) throw new Error(stored.reason);
 
-    return stored?.value;
+    return { stored: true, value: stored.value };
   }
 
   /** A key bound to nobody writes as the first member of the project's team, as main did. */

@@ -66,6 +66,27 @@ Feature: Langy's gateway virtual key
     And the failed check is logged
 
   @unit
+  Scenario: A Langy key minted but not stored is revoked when the store fails
+    Given a project whose Langy key store refuses the write
+    When Langy mints a key for that project
+    Then the minted key is revoked
+    And the store's error reaches the caller
+    And a failed revoke is logged with the project and the minted key's id, never its secret
+
+  @unit
+  Scenario: A replaced Langy key that was disabled is revoked
+    Given the project's stored Langy key is disabled or expired, not revoked
+    When Langy replaces it
+    Then the old key is revoked once the replacement is stored
+    And a failed revoke of the old key is logged and does not fail the turn
+
+  @unit
+  Scenario: A revoked or unknown stored Langy key is not revoked again
+    Given the project's stored Langy key is already revoked, or the gateway does not know it
+    When Langy replaces it
+    Then no revoke is requested for the old key
+
+  @unit
   Scenario: A conversation's credentials resolve once the project's Langy key is provisioned
     Given the process composes Langy with the gateway and project secrets
     When a conversation asks for the project's Langy key

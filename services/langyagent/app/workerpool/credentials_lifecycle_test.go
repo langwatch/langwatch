@@ -485,3 +485,51 @@ func TestPool_Acquire_WaiterWithNewVirtualKeyDoesNotGetInflightOldKeyWorker(t *t
 	p.mu.Unlock()
 	assert.NotSame(t, oldWorker, still, "the old-key worker must be replaced")
 }
+
+// A keyless turn cannot boot the replacement, so a signature mismatch must leave
+// the live worker running and ask the control plane to retry with a key.
+//
+// @scenario "A keyless turn on a replaced Langy key does not kill the live worker"
+func TestAcquire_KeylessTurnWithMismatchedSignatureKeepsTheLiveWorker(t *testing.T) {
+	rev := &recordingRevoker{}
+	p := newLifecyclePool(t, rev)
+	t.Cleanup(p.Shutdown)
+
+	bootedOn := spawnableCreds()
+	bootedOn.LLMVirtualKey = "vk-old"
+	live := &Worker{conversationID: "conv-keep", credSig: sigOf(bootedOn), apiKeyID: "key-old"}
+	p.mu.Lock()
+	p.workers["conv-keep"] = live
+	p.mu.Unlock()
+	keyless := bootedOn
+	keyless.LLMVirtualKey = "vk-new"
+	keyless.LangwatchAPIKey = ""
+
+	_, err := p.Acquire(context.Background(), "conv-keep", "turn-1", keyless)
+
+	require.ErrorIs(t, err, domain.ErrCredentialsRequired)
+	p.mu.Lock()
+	still := p.workers["conv-keep"]
+	p.mu.Unlock()
+	assert.Same(t, live, still, "the live worker must stay registered")
+	time.Sleep(50 * time.Millisecond)
+	assert.Empty(t, rev.revoked(), "the live worker's key must not be revoked")
+}
+
+// A keyed turn on a replaced key still replaces the worker: it can spawn the successor.
+func TestAcquire_KeyedTurnWithMismatchedSignatureReplacesTheWorker(t *testing.T) {
+	p := newSpawningPool(t, stubPiBinary(t), nil)
+	bootedOn := spawnableCreds()
+	bootedOn.LLMVirtualKey = "vk-old"
+	old := &Worker{conversationID: "conv-swap", credSig: sigOf(bootedOn)}
+	p.mu.Lock()
+	p.workers["conv-swap"] = old
+	p.mu.Unlock()
+	keyed := bootedOn
+	keyed.LLMVirtualKey = "vk-new"
+
+	got, err := p.Acquire(context.Background(), "conv-swap", "turn-1", keyed)
+
+	require.NoError(t, err)
+	assert.NotSame(t, old, got, "the old-key worker must be replaced")
+}

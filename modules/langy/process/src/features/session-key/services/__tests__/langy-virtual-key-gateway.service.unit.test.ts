@@ -31,6 +31,7 @@ function setup(input: {
   storedKey?: GatewayPresentedVirtualKey | null;
   revokeFails?: boolean;
   lookupFails?: boolean;
+  storeFails?: boolean;
 }) {
   const values: Record<string, string> = { ...input.stored };
   const statuses = new Map<string, "ACTIVE" | "REVOKED">();
@@ -38,16 +39,19 @@ function setup(input: {
   const writes: CreateReservedSecretInput[] = [];
   const replaces: CreateReservedSecretInput[] = [];
   const lookups: string[] = [];
+  const revokes: string[] = [];
   const secrets = createApiFixture<SecretApi>({
     getValues: async () => ({ ...values }),
     createReserved: async (write) => {
       writes.push(write);
+      if (input.storeFails) throw new Error("secret store unavailable");
       values[write.name] ??= input.winner ?? write.value;
       return { value: values[write.name] ?? write.value };
     },
     // The real service's compare-and-swap: a write lands only over the value it replaces.
     replaceReserved: async (write) => {
       replaces.push(write);
+      if (input.storeFails) throw new Error("secret store unavailable");
       if (input.racer) values[write.name] = input.racer;
       if (values[write.name] === write.replacing) values[write.name] = write.value;
       return { value: values[write.name] ?? write.value };
@@ -70,6 +74,7 @@ function setup(input: {
       return minted;
     },
     revokeManagedVirtualKey: async ({ id }) => {
+      revokes.push(id);
       if (input.revokeFails) throw new Error("gateway unavailable");
       if (statuses.has(id)) statuses.set(id, "REVOKED");
     },
@@ -81,6 +86,7 @@ function setup(input: {
     writes,
     replaces,
     lookups,
+    revokes,
     statuses,
     service: LangyVirtualKeyGatewayService.create({ secrets, gateway }),
   };
@@ -255,6 +261,70 @@ describe("LangyVirtualKeyGatewayService", () => {
       await expect(service.provision(PROVISION)).resolves.toBe("vk-stored");
       expect(mints).toEqual([]);
       expect(replaces).toEqual([]);
+    });
+  });
+
+  describe("when storing the key it minted fails", () => {
+    /** @scenario "A Langy key minted but not stored is revoked when the store fails" */
+    it.each([
+      ["first mint", {}],
+      ["replacement", { stored: { [LANGY_VK_SECRET_NAME]: "vk-stored" }, storedKey: null }],
+    ])("revokes the minted key and rethrows on a %s", async (_case, extra) => {
+      const { service, revokes } = setup({ ...extra, storeFails: true });
+
+      await expect(service.provision(PROVISION)).rejects.toThrow("secret store unavailable");
+      expect(revokes).toEqual(["vk_1"]);
+    });
+
+    /** @scenario "A Langy key minted but not stored is revoked when the store fails" */
+    it("rethrows the store's error even when the revoke fails too", async () => {
+      const { service } = setup({ storeFails: true, revokeFails: true });
+
+      await expect(service.provision(PROVISION)).rejects.toThrow("secret store unavailable");
+    });
+  });
+
+  describe("when the replaced key was disabled or expired rather than revoked", () => {
+    const stored = { [LANGY_VK_SECRET_NAME]: "vk-stored" };
+
+    /** @scenario "A replaced Langy key that was disabled is revoked" */
+    it.each([
+      ["disabled", storedLangyKey({ status: "DISABLED", disabledAt: LANGY_KEY_CREATED_AT })],
+      ["expired", storedLangyKey({ expiresAt: LANGY_KEY_CREATED_AT })],
+    ])("revokes the old %s key after the replacement is stored", async (_case, storedKey) => {
+      const { service, revokes } = setup({ stored, storedKey });
+
+      await expect(service.provision(PROVISION)).resolves.toBe("vk-secret-minted");
+      expect(revokes).toEqual(["vk_stored"]);
+    });
+
+    /** @scenario "A replaced Langy key that was disabled is revoked" */
+    it("still answers the replacement when revoking the old key fails", async () => {
+      const { service, revokes } = setup({
+        stored,
+        storedKey: storedLangyKey({ status: "DISABLED", disabledAt: LANGY_KEY_CREATED_AT }),
+        revokeFails: true,
+      });
+
+      await expect(service.provision(PROVISION)).resolves.toBe("vk-secret-minted");
+      expect(revokes).toEqual(["vk_stored"]);
+    });
+  });
+
+  describe("when the replaced key is already revoked or unknown to the gateway", () => {
+    /** @scenario "A revoked or unknown stored Langy key is not revoked again" */
+    it.each([
+      ["revoked", storedLangyKey({ status: "REVOKED", revokedAt: LANGY_KEY_CREATED_AT })],
+      ["unknown", null],
+    ])("requests no revoke for the old %s key", async (_case, storedKey) => {
+      const { service, revokes } = setup({
+        stored: { [LANGY_VK_SECRET_NAME]: "vk-stored" },
+        storedKey,
+      });
+
+      await service.provision(PROVISION);
+
+      expect(revokes).toEqual([]);
     });
   });
 });

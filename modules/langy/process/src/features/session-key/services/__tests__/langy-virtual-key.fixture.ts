@@ -50,7 +50,7 @@ export function storedLangyKey(
   overrides: Partial<GatewayPresentedVirtualKey> = {},
 ): GatewayPresentedVirtualKey {
   return {
-    ...mintedLangyKey("vk-stored").virtualKey,
+    ...mintedLangyKey("vk-stored", "vk_stored").virtualKey,
     presentedPreviousSecret: false,
     ...overrides,
   };
