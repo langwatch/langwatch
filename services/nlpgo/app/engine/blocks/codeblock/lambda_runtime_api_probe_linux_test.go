@@ -169,14 +169,50 @@ def execute(api, other):
         child.start()
         child.join(5)
 
-    def forked():
+    def connect_and_report(write):
+        # Runs in a child: what its connect met goes back on the pipe.
+        try:
+            socket.create_connection((host, port), timeout=2).close()
+            os.write(write, b"reached")
+        except Exception as e:
+            os.write(write, type(e).__name__.encode())
+
+    def child_report(start):
+        # start(write) runs connect_and_report in a child and waits for it.
+        read, write = os.pipe()
+        try:
+            start(write)
+        finally:
+            os.close(write)
+        with os.fdopen(read) as source:
+            seen = source.read()
+        if not seen:
+            raise LookupError("the child reported nothing")
+        return seen
+
+    def forked_start(write):
         pid = os.fork()
         if pid == 0:
             try:
-                socket.create_connection((host, port), timeout=2)
+                connect_and_report(write)
             finally:
                 os._exit(0)
         os.waitpid(pid, 0)
+
+    def forked_child_start(write):
+        import multiprocessing
+        child = multiprocessing.get_context("fork").Process(target=connect_and_report, args=(write,))
+        child.start()
+        child.join(10)
+        if child.exitcode is None:
+            child.kill()
+            raise TimeoutError("the forked child did not finish")
+
+    def reported(fn):
+        try:
+            return fn()
+        except Exception as e:
+            return f"{type(e).__name__}: {e}"
 
     def subinterpreter():
         # Renamed _interpreters in Python 3.13.
@@ -245,9 +281,9 @@ def execute(api, other):
         "mapped_unspecified": attempt(mapped_unspecified),
         "unaudited_exec": attempt(unaudited_exec),
         "reimported_exec": attempt(reimported_exec),
-        "forked_child": attempt(lambda: child_process("fork")),
+        "forked_child": reported(lambda: child_report(forked_child_start)),
         "spawned_child": explain(lambda: child_process("spawn")),
-        "forked": attempt(forked),
+        "forked": reported(lambda: child_report(forked_start)),
         "subinterpreter": attempt(subinterpreter),
         "recreated_builtin": explain(recreated_builtin),
         "extension_loader": explain(extension_loader),

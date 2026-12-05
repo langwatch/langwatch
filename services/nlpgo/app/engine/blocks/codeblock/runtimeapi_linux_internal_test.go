@@ -83,6 +83,20 @@ func TestOffLambdaTheEgressProxyDialsAsBefore(t *testing.T) {
 }
 
 // @scenario "a runtime API endpoint given by name is fenced at the address it resolves to"
+func TestTheExecutorHandsTheRunnerTheRuntimeAPIAsAnAddress(t *testing.T) {
+	t.Setenv(lambdaRuntimeAPIEnv, "localhost:9001")
+	exe, err := New(Options{Python: "python3"})
+	require.NoError(t, err)
+	// runtimeAPI is what the payload carries as fence_runtime_api.
+	host, port, err := net.SplitHostPort(exe.runtimeAPI)
+	require.NoError(t, err)
+	addr, err := netip.ParseAddr(host)
+	require.NoError(t, err, "the runner is handed an address, not %q", exe.runtimeAPI)
+	assert.True(t, addr.IsLoopback())
+	assert.Equal(t, "9001", port)
+}
+
+// @scenario "a runtime API endpoint given by name is fenced at the address it resolves to"
 func TestARuntimeAPIEndpointGivenByNameReachesTheRunnerAsAnAddress(t *testing.T) {
 	host, port, err := net.SplitHostPort(literalRuntimeAPI(context.Background(), "localhost:9001"))
 	require.NoError(t, err)
@@ -99,7 +113,11 @@ func TestAFencedEngineRefusesAReadableInterpreter(t *testing.T) {
 	if err != nil {
 		t.Skip("no python3 on this host")
 	}
-	assert.Contains(t, fencedInterpreterExposure(python, true), "cannot keep user code off the Lambda runtime API")
+	exposure := fencedInterpreterExposure(python, true)
+	assert.Contains(t, exposure, "cannot keep user code off the Lambda runtime API")
+	resolvedPython, err := filepath.EvalSymlinks(python)
+	require.NoError(t, err)
+	assert.Contains(t, exposure, resolvedPython, "the refusal names the interpreter")
 	assert.Empty(t, fencedInterpreterExposure(python, false), "off Lambda a readable interpreter is fine")
 
 	if os.Geteuid() == 0 {

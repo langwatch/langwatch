@@ -154,6 +154,35 @@ func TestExecOnlyInterpreter(t *testing.T) {
 			want:       `stage "lambda" sets the interpreter's mode in a way this guard cannot resolve`,
 		},
 		{
+			name:       "a copy of the lambda stage's bin directory",
+			dockerfile: sharedStages + "FROM service AS lambda\nCOPY --from=python-runtime --chmod=0711 /usr/bin/python3.11 /usr/bin/python3.11\nFROM service AS gateway\nCOPY --from=lambda /usr/bin/ /usr/bin/\n",
+			want:       `stage "gateway" ships the interpreter execute-only`,
+		},
+		{
+			name:       "a readable copy into the interpreter's directory without a trailing slash",
+			dockerfile: sharedStages + "FROM service AS lambda\nCOPY --from=python-runtime --chmod=0711 /usr/bin/python3.11 /usr/bin/python3.11\nCOPY --from=python-runtime --chmod=0755 /usr/bin/python3.11 /usr/bin\n",
+			want:       "the lambda stage does not ship the interpreter execute-only",
+		},
+		{
+			name:       "chmod as an argument of another command",
+			dockerfile: sharedStages + "FROM service AS lambda\nCOPY --from=python-runtime --chmod=0711 /usr/bin/python3.11 /usr/bin/python3.11\nRUN echo chmod 0755 /usr/bin/python3.11\n",
+		},
+		{
+			name:       "a chmod of a quoted path",
+			dockerfile: sharedStages + "FROM service AS lambda\nCOPY --from=python-runtime --chmod=0711 /usr/bin/python3.11 /usr/bin/python3.11\nRUN chmod 0755 \"/usr/bin/python3.11\"\n",
+			want:       "the lambda stage does not ship the interpreter execute-only",
+		},
+		{
+			name:       "a chmod in the background",
+			dockerfile: sharedStages + "FROM service AS lambda\nCOPY --from=python-runtime --chmod=0711 /usr/bin/python3.11 /usr/bin/python3.11\nRUN sleep 0.1 && chmod 0755 /usr/bin/python3.11 & chmod 0711 /usr/bin/python3.11; wait\n",
+			want:       `stage "lambda" sets the interpreter's mode in a way this guard cannot resolve`,
+		},
+		{
+			name:       "a symbolic chmod with X",
+			dockerfile: sharedStages + "FROM service AS lambda\nCOPY --from=python-runtime --chmod=0711 /usr/bin/python3.11 /usr/bin/python3.11\nRUN chmod o-rX /usr/bin/python3.11\n",
+			want:       `stage "lambda" sets the interpreter's mode in a way this guard cannot resolve`,
+		},
+		{
 			name:       "the lambda stage leaves it readable",
 			dockerfile: sharedStages + "FROM service AS lambda\nCOPY --from=python-runtime --chmod=0755 /usr/bin/python3.11 /usr/bin/python3.11\n",
 			want:       "the lambda stage does not ship the interpreter execute-only",

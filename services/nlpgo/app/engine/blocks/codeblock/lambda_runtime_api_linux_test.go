@@ -128,8 +128,14 @@ func runRuntimeAPIFence(t *testing.T) {
 	}
 	assertGuardStateRefused(t, outcomes["guard_state"])
 	assert.Equal(t, "reached", outcomes["connected_sendmsg"], "sendmsg on a connected socket is judged at its connect: %v", outcomes)
-	// A forked child keeps the hook, so forked and forked_child return; the
-	// listener's count below is what proves their connection was refused.
-	time.Sleep(200 * time.Millisecond)
-	assert.Zero(t, reachedAPI.Load(), "nothing user code ran may connect to the runtime API: %v", outcomes)
+	for _, route := range []string{"forked", "forked_child"} {
+		assert.Equal(t, "PermissionError", outcomes[route], "a forked child keeps the hook: route %s: %v", route, outcomes)
+	}
+	// The listener accepts one connection at a time, so once this sentinel is
+	// counted every earlier connection is too.
+	sentinel, err := net.Dial("tcp", api)
+	require.NoError(t, err)
+	_ = sentinel.Close()
+	require.Eventually(t, func() bool { return reachedAPI.Load() >= 1 }, 5*time.Second, 10*time.Millisecond, "the listener never counted the sentinel")
+	assert.Equal(t, int32(1), reachedAPI.Load(), "nothing user code ran may connect to the runtime API: %v", outcomes)
 }

@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"os"
+	"path"
 	"path/filepath"
 	"regexp"
 	"slices"
@@ -164,7 +165,8 @@ func copyOperands(operands []string) ([]string, bool) {
 
 // copiesOverInterpreter reports whether a copy writes the interpreter: its
 // destination names it, or the destination is a directory (a trailing slash,
-// or several sources) and a source names it.
+// several sources, or a directory the interpreter lives in) and a source names
+// the interpreter or is such a directory.
 func copiesOverInterpreter(operands []string) bool {
 	if len(operands) < 2 {
 		return false
@@ -173,19 +175,28 @@ func copiesOverInterpreter(operands []string) bool {
 	if namesInterpreter(destination) {
 		return true
 	}
-	directory := strings.HasSuffix(destination, "/") || len(sources) > 1
+	directory := strings.HasSuffix(destination, "/") || len(sources) > 1 || holdsInterpreter(destination)
 
-	return directory && slices.ContainsFunc(sources, namesInterpreter)
+	return directory && slices.ContainsFunc(sources, func(source string) bool {
+		return namesInterpreter(source) || holdsInterpreter(source)
+	})
+}
+
+// holdsInterpreter reports whether path is a directory an interpreter lives
+// in, or one above it, so copying it copies the interpreter.
+func holdsInterpreter(dir string) bool {
+	return slices.Contains([]string{"/", "/bin", "/usr", "/usr/bin", "/usr/local", "/usr/local/bin"}, path.Clean(dir))
 }
 
 // chmodedInterpreterMode reads a RUN for `chmod [flags] <mode> ...python3...`
 // commands: the last one that names the interpreter decides. In a RUN that
-// joins commands with ||, a chmod may not run, so the mode is unknown.
+// joins commands with || or backgrounds one with &, a chmod may not run or may
+// finish last, so the mode is unknown.
 func chmodedInterpreterMode(args []string) (interpreterMode, bool) {
 	mode, names := modeReadable, false
 	for _, command := range shellCommands(args) {
-		at := slices.IndexFunc(command, func(arg string) bool { return filepath.Base(arg) == "chmod" })
-		if at < 0 {
+		at := slices.IndexFunc(command, func(arg string) bool { return !envAssignment(arg) })
+		if at < 0 || filepath.Base(command[at]) != "chmod" {
 			continue
 		}
 		operands := slices.DeleteFunc(slices.Clone(command[at+1:]), chmodFlag)
@@ -193,19 +204,29 @@ func chmodedInterpreterMode(args []string) (interpreterMode, bool) {
 			mode, names = octalOrSymbolicMode(operands[0]), true
 		}
 	}
-	if names && slices.ContainsFunc(args, func(arg string) bool { return strings.Contains(arg, "||") }) {
+	if names && conditionalOrBackground.MatchString(strings.Join(args, " ")) {
 		return modeUnknown, true
 	}
 
 	return mode, names
 }
 
+// conditionalOrBackground finds || or a lone & in a RUN.
+var conditionalOrBackground = regexp.MustCompile(`\|\||(^|[^&])&([^&]|$)`)
+
+// envAssignment is a NAME=value word before a command.
+var envAssignment = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*=`).MatchString
+
 // shellCommands splits a RUN's words into its commands at &&, ||, |, & and ;,
 // with or without spaces around them.
 func shellCommands(args []string) [][]string {
 	var commands [][]string
 	for _, command := range shellOperator.Split(strings.Join(args, " "), -1) {
-		commands = append(commands, strings.Fields(command))
+		var words []string
+		for _, word := range strings.Fields(command) {
+			words = append(words, strings.Trim(word, `"'`))
+		}
+		commands = append(commands, words)
 	}
 
 	return commands
@@ -248,6 +269,9 @@ func symbolicMode(mode string) interpreterMode {
 		if parts[1] != "" && !strings.ContainsAny(parts[1], "oa") {
 			continue
 		}
+		if strings.Contains(parts[3], "X") {
+			return modeUnknown // X depends on the owner's and group's bits, which this does not model
+		}
 		others = others.apply(parts[2], parts[3])
 	}
 	if others.execute && !others.read {
@@ -273,5 +297,5 @@ func (b othersBits) apply(op, perms string) othersBits {
 		return othersBits{read: b.read && !r, execute: b.execute && !x}
 	}
 
-	return othersBits{read: r, execute: x || (b.execute && strings.Contains(perms, "X"))}
+	return othersBits{read: r, execute: x}
 }
