@@ -77,6 +77,7 @@ export type ApiSurfaceComposition = Readonly<{
   trustCloudflare: boolean;
   /** Whether `/api/internal/*` refuses proxied or public peers (ADR-224). */
   internalRoutesPrivateNetworkOnly: boolean;
+  internalRoutesExtraNetworks: readonly string[];
   executionProxyBaseUrl: string | undefined;
   /** The deployment's public address, which a proxy in front of the API may hide from it. */
   publicBaseUrl: string | undefined;
@@ -248,6 +249,7 @@ class ApiSurface {
       .use(
         InternalNetworkGate.create({
           enabled: composition.internalRoutesPrivateNetworkOnly,
+          extraNetworks: composition.internalRoutesExtraNetworks,
           logger: createLogger("langwatch:internal-network"),
         }),
       )

@@ -21,3 +21,31 @@ describe("INTERNAL_ROUTES_PRIVATE_NETWORK_ONLY", () => {
     });
   });
 });
+
+const extraNetworks = (environment: Record<string, string>) =>
+  parseProcessConfig({ owners: [apiOwner], environment }).http.internalRoutesExtraNetworks;
+
+describe("INTERNAL_ROUTES_EXTRA_NETWORKS", () => {
+  describe("when it is not set", () => {
+    it("adds no range", () => {
+      expect(extraNetworks({})).toEqual([]);
+    });
+  });
+
+  describe("when it lists CIDR ranges", () => {
+    /** @scenario "INTERNAL_ROUTES_EXTRA_NETWORKS admits a pod network outside the private set" */
+    it("reads each range", () => {
+      expect(
+        extraNetworks({ INTERNAL_ROUTES_EXTRA_NETWORKS: "2600:1f18::/32, 35.192.0.0/14" }),
+      ).toEqual(["2600:1f18::/32", "35.192.0.0/14"]);
+    });
+  });
+
+  describe("when an entry is not an address or range", () => {
+    it("refuses to start", () => {
+      expect(() => extraNetworks({ INTERNAL_ROUTES_EXTRA_NETWORKS: "pods" })).toThrow(
+        /not an IPv4\/IPv6 address or CIDR range: pods/,
+      );
+    });
+  });
+});

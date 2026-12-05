@@ -33,6 +33,9 @@
    headers, on the raw socket address, for `/api/internal` and every path beneath it. It covers
    the gateway, Connect and Langy families at once, and a new internal family inherits it.
    A mux policy may now answer a request itself; the other policies still run on it.
+   The path is checked raw, decoded whole, decoded one valid escape run at a time (the router's
+   reading when another escape is malformed) and with each ASCII escape decoded, case-folded
+   and with repeated slashes collapsed. Any spelling under the prefix counts.
 2. **What is refused.** 403 `forbidden`, `meta.reason`:
    - `internal_route_via_proxy`: any of `cf-ray`, `cf-connecting-ip`, `true-client-ip`,
      `x-forwarded-for`, `forwarded`, `x-real-ip` is present, whatever the peer.
@@ -46,6 +49,9 @@
    `http`, default `true`; chart `app.internalRoutesPrivateNetworkOnly`). `false` turns the gate
    off for an install whose gateway or agent must pass a proxy, a mesh sidecar that writes
    `x-forwarded-for`, or a control plane outside the install. The secrets still apply.
+   A pod network outside the private set (EKS IPv6 or GKE dual-stack global IPv6, a privately
+   used public IPv4 range) keeps the gate on and lists its ranges in
+   `INTERNAL_ROUTES_EXTRA_NETWORKS` (chart `app.internalRoutesExtraNetworks`).
 4. **Every refusal is a log line an alert can page on.** The gate logs at warn on
    `langwatch:internal-network`; the gateway door logs its own refusals at warn on
    `langwatch:gateway-internal`. Both carry the code, path, client address, user agent, `cf-ray`

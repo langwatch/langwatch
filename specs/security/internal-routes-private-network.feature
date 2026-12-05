@@ -69,6 +69,7 @@ Feature: Internal routes answer only callers inside the deployment's network
     @unit
     Scenario: an internal path spelled with percent-encoding, repeated slashes or capitals is still checked
       Given a request from a public peer to /api/%69nternal/gateway/changes, /api/internal%2Fgateway/changes, /api//internal/gateway/changes or /API/Internal/gateway/changes
+      And the same holds for /api/%69nternal/gateway/config/vk1%FF, where a malformed escape elsewhere stops a whole-path decode but the router still decodes the valid ones
       When the internal network gate checks it
       Then it is answered 403 with code forbidden and reason internal_route_public_peer
 
@@ -93,6 +94,13 @@ Feature: Internal routes answer only callers inside the deployment's network
       Given INTERNAL_ROUTES_PRIVATE_NETWORK_ONLY is not set
       When the API process reads its config
       Then internal routes answer only private, unproxied peers
+
+    @unit
+    Scenario: INTERNAL_ROUTES_EXTRA_NETWORKS admits a pod network outside the private set
+      Given INTERNAL_ROUTES_EXTRA_NETWORKS lists 2600:1f18::/32 and 35.192.0.0/14
+      When a request to /api/internal/gateway/changes arrives from 2600:1f18:4:5::9 with no proxy headers
+      Then the gate lets it through to the route's own secret check
+      And a peer outside every range is still refused with reason internal_route_public_peer
 
     @unit
     Scenario: INTERNAL_ROUTES_PRIVATE_NETWORK_ONLY=false admits proxied and public callers

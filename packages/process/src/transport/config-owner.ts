@@ -54,6 +54,27 @@ export const apiOwner = {
       "INTERNAL_ROUTES_PRIVATE_NETWORK_ONLY",
       environmentBooleanSchema.default(true),
     ),
+    // Pod ranges outside the built-in private set (IPv6 or non-RFC 1918 pod networks, ADR-224).
+    internalRoutesExtraNetworks: c.env(
+      "INTERNAL_ROUTES_EXTRA_NETWORKS",
+      z
+        .string()
+        .optional()
+        .transform((value) =>
+          (value ?? "")
+            .split(",")
+            .map((entry) => entry.trim())
+            .filter(Boolean),
+        )
+        .superRefine((entries, context) => {
+          const unreadable = entries.filter((entry) => trustedHopRange(entry) === void 0);
+          if (unreadable.length === 0) return;
+          context.addIssue({
+            code: "custom",
+            message: `not an IPv4/IPv6 address or CIDR range: ${unreadable.join(", ")}`,
+          });
+        }),
+    ),
     bundleDirectory: c.env(
       "LANGWATCH_UI_DIST_DIR",
       z

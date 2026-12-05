@@ -2,9 +2,10 @@
  * The internal network gate: `/api/internal/*` answers only private, unproxied socket peers.
  * Spec: specs/security/internal-routes-private-network.feature
  */
+import { getPath } from "hono/utils/url";
 import { describe, expect, it } from "vitest";
 
-import { InternalNetworkGate, PROXY_HEADERS } from "../internal-network.ts";
+import { InternalNetworkGate, isInternalPath, PROXY_HEADERS } from "../internal-network.ts";
 
 type Line = { context: Record<string, unknown>; message: string };
 
@@ -130,6 +131,10 @@ describe("InternalNetworkGate", () => {
       "/api/internal%2Fgateway/changes",
       "/api//internal/gateway/changes",
       "/API/Internal/gateway/changes",
+      "/api/%69nternal/gateway/config/vk1%FF",
+      "/api/%69nternal/gateway/config/vk1%ZZ",
+      "/api/%69nternal/langy/turn/t1%C0/result",
+      "/api/%69%6Eternal/gateway/changes%E0",
     ])("refuses %s from a public peer", async (path) => {
       const answer = gate.handle(exchange({ path, socketAddress: "203.0.113.9" }));
 
@@ -138,6 +143,61 @@ describe("InternalNetworkGate", () => {
         code: "forbidden",
         reason: "internal_route_public_peer",
       });
+    });
+  });
+
+  describe("when the router would route a path under /api/internal", () => {
+    const crafted = [
+      "/api/%69nternal/gateway/config/vk1%FF",
+      "/api/%69nternal/gateway/config/vk1%ZZ",
+      "/api/%69%6E%74ernal/langy/turn/t1%C0/result",
+      "/api/inter%6Eal/gateway/changes%E0%80",
+      "/api%2Finternal/gateway/changes",
+      "/api/%2569nternal/gateway/changes",
+      "/api/internal%",
+      "/api/internal-status%FF",
+    ];
+
+    /** @scenario "an internal path spelled with percent-encoding, repeated slashes or capitals is still checked" */
+    it.each(crafted)("checks %s whenever Hono routes it under the prefix", (path) => {
+      const routed = getPath(new Request(`http://app.test${path}`));
+      const routedInternal = routed === "/api/internal" || routed.startsWith("/api/internal/");
+      expect(isInternalPath(path) || !routedInternal).toBe(true);
+    });
+
+    it("is checked against paths Hono really routes there", () => {
+      expect(getPath(new Request(`http://app.test${crafted[0]}`))).toBe(
+        "/api/internal/gateway/config/vk1%FF",
+      );
+    });
+  });
+
+  describe("when the operator added extra networks", () => {
+    const widened = InternalNetworkGate.create({
+      enabled: true,
+      logger: recordingLogger(),
+      extraNetworks: ["2600:1f18::/32", "35.192.0.0/14"],
+    });
+
+    /** @scenario "INTERNAL_ROUTES_EXTRA_NETWORKS admits a pod network outside the private set" */
+    it.each(["2600:1f18:4:5::9", "35.193.1.2"])("lets pod address %s through", (socketAddress) => {
+      expect(
+        widened.handle(exchange({ path: "/api/internal/gateway/changes", socketAddress })),
+      ).toBeUndefined();
+    });
+
+    it("still refuses an address outside every range", async () => {
+      const answer = widened.handle(
+        exchange({ path: "/api/internal/gateway/changes", socketAddress: "8.8.8.8" }),
+      );
+
+      expect((await refusalOf(answer)).reason).toBe("internal_route_public_peer");
+    });
+
+    it("refuses to build with an unreadable range", () => {
+      expect(() =>
+        InternalNetworkGate.create({ enabled: true, logger, extraNetworks: ["pods"] }),
+      ).toThrow("not an IPv4/IPv6 address or CIDR range: pods");
     });
   });
 

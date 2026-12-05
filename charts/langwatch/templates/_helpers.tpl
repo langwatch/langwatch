@@ -2088,6 +2088,10 @@ here, once, by name, so both consuming templates agree.
 - name: INTERNAL_ROUTES_PRIVATE_NETWORK_ONLY
   value: "false"
 {{- end }}
+{{- with .Values.app.internalRoutesExtraNetworks }}
+- name: INTERNAL_ROUTES_EXTRA_NETWORKS
+  value: {{ . | quote }}
+{{- end }}
 
 # Content-hashed asset base (ADR-086). Empty by default → assets are
 # served same-origin from the pod. Set to a commit-prefixed CDN base

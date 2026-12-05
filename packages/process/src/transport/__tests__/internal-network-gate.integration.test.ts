@@ -53,6 +53,7 @@ function serverFor({ privateNetworkOnly }: { privateNetworkOnly: boolean }) {
     trustedProxies: void 0,
     trustCloudflare: false,
     internalRoutesPrivateNetworkOnly: privateNetworkOnly,
+    internalRoutesExtraNetworks: [],
     executionProxyBaseUrl: void 0,
     publicBaseUrl: void 0,
     docsOrigins: [],
