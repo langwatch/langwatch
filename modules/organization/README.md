@@ -11,7 +11,7 @@ Organisations and who is in them: membership, invites, teams, groups and persona
 | Classification | core (`modules/catalogue.json`)                                                                                              |
 | Subjects       | group, invite, membership, organization, personal-workspace, personal-workspace-features, team                               |
 | Halves         | [contract](contract) · [process](process/README.md) · [browser](browser) · [client](client)                                  |
-| Api token      | `OrganizationApi` = `moduleApi<OrganizationApi>()("organization")`, `contract/src/organization.api.ts:1099` (180 operations) |
+| Api token      | `OrganizationApi` = `moduleApi<OrganizationApi>()("organization")`, `contract/src/organization.api.ts:1127` (184 operations) |
 | Other token    | `TeamManagementApi`, `process/src/transport/team.rest.ts:60`                                                                 |
 | Installed by   | api, worker, tasks (process); ui (browser)                                                                                   |
 
@@ -22,6 +22,7 @@ Organisations and who is in them: membership, invites, teams, groups and persona
 | Postgres table                 | `BannedEmailDomain`                                                                                                                                                                                                          | `process/src/repositories/prisma/prisma.banned-email-domain.repository.ts:24`        |
 | Postgres table                 | `OrganizationAccessNotice`                                                                                                                                                                                                   | `process/src/repositories/prisma/prisma.organization-access-notice.repository.ts:16` |
 | Postgres table                 | `OrganizationSeatLease`                                                                                                                                                                                                      | `process/src/repositories/prisma/prisma.organization-seat.repository.ts:126`         |
+| Postgres table                 | `PlusAddressDomain`                                                                                                                                                                                                          | `process/src/repositories/prisma/prisma.plus-address-domain.repository.ts:32`        |
 | Postgres table                 | `Organization`                                                                                                                                                                                                               | `process/src/repositories/prisma/prisma.scope-graph.repository.ts:14`                |
 | Postgres table                 | `OrganizationUser`                                                                                                                                                                                                           | `process/src/repositories/prisma/prisma.scope-graph.repository.ts:14`                |
 | Postgres table                 | `SeatHold`                                                                                                                                                                                                                   | `process/src/repositories/prisma/prisma.seat-hold.repository.ts:25`                  |
@@ -31,23 +32,24 @@ Organisations and who is in them: membership, invites, teams, groups and persona
 | Postgres table                 | `Team`                                                                                                                                                                                                                       | `process/src/repositories/prisma/prisma.team.repository.ts:32`                       |
 | Postgres, accessed not claimed | `User`                                                                                                                                                                                                                       | `process/src/repositories/prisma/prisma.organization-user-directory.repository.ts:6` |
 | Stores required                |                                                                                                                                                                                                                              | `process/src/channels/http/http.organization.channels.ts:13`                         |
-| Stores required                | prisma, encryption, redis, clickhouse, objectStorage, eventReadSeat                                                                                                                                                          | `process/src/repositories/live/live.organization.repositories.ts:19`                 |
-| Secrets                        | `internalSlackSignupsWebhook` (SLACK_CHANNEL_SIGNUPS)                                                                                                                                                                        | `process/src/app/organization.app.ts:371`                                            |
+| Stores required                | prisma, encryption, redis, clickhouse, objectStorage, eventReadSeat                                                                                                                                                          | `process/src/repositories/live/live.organization.repositories.ts:20`                 |
+| Secrets                        | `internalSlackSignupsWebhook` (SLACK_CHANNEL_SIGNUPS)                                                                                                                                                                        | `process/src/app/organization.app.ts:383`                                            |
 | Config                         | `signUp.mode` (SIGN_UP_MODE), `signUp.allowedDomains` (SIGN_UP_ALLOWED_DOMAINS), `signUp.adminEmails` (ADMIN_EMAILS), `signUp.disposableEmails` (SIGN_UP_DISPOSABLE_EMAILS), `publicBaseUrl` (BASE_HOST), `isSaas` (IS_SAAS) | `contract/src/organization.config.ts:21`                                             |
 
 Anything else organization needs belongs to another module and is reached through its `*Api`.
 
 ## Peers (static dependencies)
 
-| Name            | Token                 | Module                                                |
-| --------------- | --------------------- | ----------------------------------------------------- |
-| `billing`       | `BillingApi`          | [billing](../../enterprise/modules/billing/README.md) |
-| `entitlement`   | `EntitlementApi`      | [entitlement](../entitlement/README.md)               |
-| `identity`      | `IdentityApi`         | [identity](../identity/README.md)                     |
-| `notifications` | `NotificationService` | [notification](../notification/README.md)             |
-| `permissions`   | `AuthzApi`            | [authz](../authz/README.md)                           |
-| `roles`         | `RoleApi`             | [role](../role/README.md)                             |
-| `users`         | `UserApi`             | [user](../user/README.md)                             |
+| Name            | Token                 | Module                                                    |
+| --------------- | --------------------- | --------------------------------------------------------- |
+| `billing`       | `BillingApi`          | [billing](../../enterprise/modules/billing/README.md)     |
+| `entitlement`   | `EntitlementApi`      | [entitlement](../entitlement/README.md)                   |
+| `identity`      | `IdentityApi`         | [identity](../identity/README.md)                         |
+| `licensing`     | `LicensingApi`        | [licensing](../../enterprise/modules/licensing/README.md) |
+| `notifications` | `NotificationService` | [notification](../notification/README.md)                 |
+| `permissions`   | `AuthzApi`            | [authz](../authz/README.md)                               |
+| `roles`         | `RoleApi`             | [role](../role/README.md)                                 |
+| `users`         | `UserApi`             | [user](../user/README.md)                                 |
 
 ## Who depends on organization
 

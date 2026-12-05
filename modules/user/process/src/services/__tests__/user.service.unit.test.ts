@@ -5,6 +5,7 @@ import { fromDate, toDate, type Instant } from "@langwatch/time";
 import {
   USER_AVATAR_MAX_BYTES,
   UserSuspendedError,
+  type GmailMailboxHolder,
   type UserFullProfile,
   type UserProfile,
 } from "@langwatch/user-contract";
@@ -72,6 +73,7 @@ class StubRepository implements UserRepository {
   searchProfiles = vi.fn(async (): Promise<UserFullProfile[]> => []);
   findByEmail = vi.fn(async (): Promise<UserFullProfile[]> => [user]);
   findByEmailAnyCase = vi.fn(async (): Promise<UserFullProfile[]> => []);
+  findGmailMailboxHolders = vi.fn(async (): Promise<GmailMailboxHolder[]> => []);
   create = vi.fn(async () => user);
   appendCreatedFact = vi.fn(async () => undefined);
   updateProfile = vi.fn(async () => user);

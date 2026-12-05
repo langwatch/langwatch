@@ -146,6 +146,11 @@ const RESOURCE_COPY = {
     blurb: "Setting one feature flag for named organizations, by an approved staff agent.",
     area: "Platform operations",
   },
+  opsPlusDomain: {
+    label: "Plus-address sign-up domains",
+    blurb: "Changing which domains allow plus-address sign-ups, by an approved staff agent.",
+    area: "Platform operations",
+  },
   auditLog: {
     label: "Audit log",
     blurb: "The record of what was done, and by whom.",

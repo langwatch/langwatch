@@ -5,16 +5,20 @@
  * @see specs/auth/sign-up-banned-domains.feature
  */
 import type { AuthzApi } from "@langwatch/authz-contract";
+import type { LicensingApi } from "@langwatch/enterprise-licensing-contract";
 import { HandledError } from "@langwatch/handled-error";
 import { normaliseBannedDomain } from "@langwatch/organization-contract";
 import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import { nowInstant } from "@langwatch/time";
+import type { UserApi } from "@langwatch/user-contract";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { BannedEmailDomainRepository } from "../../repositories/banned-email-domain.repository.ts";
 import { MemoryBannedEmailDomainRepository } from "../../repositories/memory/memory.banned-email-domain.repository.ts";
+import { MemoryPlusAddressDomainRepository } from "../../repositories/memory/memory.plus-address-domain.repository.ts";
 import { PrismaBannedEmailDomainRepository } from "../../repositories/prisma/prisma.banned-email-domain.repository.ts";
 import { SignUpPolicyRepository } from "../../repositories/sign-up-policy.repository.ts";
+import { PlusAddressPolicyService } from "../plus-address-policy.service.ts";
 import { SignUpPolicyService, type SignUpPolicySettings } from "../sign-up-policy.service.ts";
 import { unreachableDatabase } from "./support/unreachable-database.ts";
 
@@ -72,6 +76,16 @@ describe("SignUpPolicyService", () => {
       settings,
       repository,
       bannedDomains: bannedSource,
+      plusAddresses: PlusAddressPolicyService.create({
+        allowlist: MemoryPlusAddressDomainRepository.create(),
+        accounts: createApiFixture<UserApi>({}, "UserApi"),
+        licensing: createApiFixture<LicensingApi>(
+          { getPlatformSsoLicence: async () => "licensed" },
+          "LicensingApi",
+        ),
+        allowedDomains: settings.allowedDomains,
+        adminEmails: settings.adminEmails,
+      }),
       authorization: createApiFixture<AuthzApi>({
         can: async ({ principal, permission, scope }) => {
           reads++;

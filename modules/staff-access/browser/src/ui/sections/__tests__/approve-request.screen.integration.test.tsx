@@ -558,6 +558,54 @@ describe("given a pending ban-domain request naming two domains", () => {
   });
 });
 
+describe("given a pending plus-address request naming two domains", () => {
+  const plusView = (change: "allow" | "remove") =>
+    approvalView({
+      scopes: ["signup:allow-plus-domain"],
+      organizationId: null,
+      organizationName: null,
+      functions: [],
+      plusAddressDomains: ["a.example", "b.example"],
+      plusAddressChange: change,
+      reason: "Team testing with plus addresses",
+    });
+
+  /** @scenario "The approval page shows the change and the domains" */
+  it("lists both domains to allow beside the reason and says the approval changes nothing else", () => {
+    backend.approval = plusView("allow");
+    renderPage();
+
+    expect(screen.getByText("Domains to allow (2)")).toBeInTheDocument();
+    expect(
+      screen.getAllByTestId("staff-access-plus-address-domain").map((node) => node.textContent),
+    ).toEqual(["a.example", "b.example"]);
+    expect(screen.getByTestId("staff-access-reason")).toHaveTextContent(
+      "Team testing with plus addresses",
+    );
+    expect(screen.getByTestId("staff-access-plus-address-domains-limit")).toHaveTextContent(
+      "The agent can make this change once, then the approval ends. It cannot change any other domain with this approval.",
+    );
+    expect(
+      screen.getByText("None. Plus-address domains apply to new sign-ups across the installation."),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByText("Change which domains allow plus-address sign-ups"),
+    ).toBeInTheDocument();
+  });
+
+  /** @scenario "The approval page shows the change and the domains" */
+  it("lists the domains to stop allowing on a request to remove them", () => {
+    backend.approval = plusView("remove");
+    renderPage();
+
+    expect(screen.getByText("Domains to stop allowing (2)")).toBeInTheDocument();
+    expect(screen.queryByText("Domains to allow (2)")).not.toBeInTheDocument();
+    expect(
+      screen.getAllByTestId("staff-access-plus-address-domain").map((node) => node.textContent),
+    ).toEqual(["a.example", "b.example"]);
+  });
+});
+
 describe("given a pending lease request of 240 minutes", () => {
   beforeEach(() => {
     backend.approval = approvalView({

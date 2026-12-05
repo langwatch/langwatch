@@ -202,6 +202,59 @@ describe("a signup:ban-domain request", () => {
   });
 });
 
+describe("a signup:allow-plus-domain request", () => {
+  const { organization: _organization, functions: _functions, ...base } = request;
+  const plus = {
+    ...base,
+    scopes: ["signup:allow-plus-domain"],
+    plusAddressChange: "allow",
+    plusAddressDomains: ["acme-labs.example"],
+  };
+  const domains = (count: number) => Array.from({ length: count }, (_, i) => `d${i}.example`);
+
+  /** @scenario "A plus-address request names the change and one to 25 domains and nothing else" */
+  it("names the change and one to 25 different domains and nothing else", () => {
+    expect(staffAccessRequestBodySchema.validate(plus)).toBe(true);
+    expect(
+      staffAccessRequestBodySchema.validate({
+        ...plus,
+        plusAddressChange: "remove",
+        plusAddressDomains: domains(3),
+      }),
+    ).toBe(true);
+    expect(
+      staffAccessRequestBodySchema.validate({ ...plus, plusAddressDomains: domains(25) }),
+    ).toBe(true);
+    const { plusAddressChange: _change, ...withoutChange } = plus;
+    const { plusAddressDomains: _domains, ...withoutDomain } = plus;
+    for (const invalid of [
+      withoutChange,
+      withoutDomain,
+      { ...plus, plusAddressChange: "ban" },
+      { ...plus, plusAddressDomains: [] },
+      { ...plus, plusAddressDomains: domains(26) },
+      { ...plus, plusAddressDomains: ["a.example", "A.example"] },
+      { ...plus, organization: "acme" },
+      { ...plus, functions: ["signup.plus_address_domains"] },
+      { ...plus, bannedDomains: ["a.example"] },
+      { ...plus, scopes: ["signup:allow-plus-domain", "ops:read"] },
+    ]) {
+      expect(staffAccessRequestBodySchema.validate(invalid), JSON.stringify(invalid)).toBe(false);
+    }
+    const ban = { ...base, scopes: ["signup:ban-domain"], bannedDomains: ["a.example"] };
+    for (const otherScope of [
+      { ...request, plusAddressDomains: ["a.example"] },
+      { ...request, plusAddressChange: "allow" },
+      { ...ban, plusAddressDomains: ["a.example"], plusAddressChange: "allow" },
+      { ...base, scopes: ["ops:lease"], plusAddressChange: "remove" },
+    ]) {
+      expect(staffAccessRequestBodySchema.validate(otherScope), JSON.stringify(otherScope)).toBe(
+        false,
+      );
+    }
+  });
+});
+
 describe("an ops:lease request", () => {
   const { organization: _organization, functions: _functions, ...base } = request;
   const lease = { ...base, scopes: ["ops:lease"], leaseMinutes: 240 };

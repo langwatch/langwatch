@@ -94,6 +94,16 @@ With `ADMIN_EMAILS` empty, the first account on an install with no users is stil
 
 The restriction applies to email and password sign-up, passkey sign-up, and first sign-in through a deployment-wide identity provider (`AUTH_PROVIDER`). It does not apply to an organization's own single sign-on connection or to SCIM provisioning: those are the organization's decision. Existing accounts are not affected.
 
+#### Plus addresses
+
+On an install with an enterprise licence, a new account with a plus address (`name+tag@domain`) is refused unless its domain, or a parent domain, is allowed. An install without a licence admits plus addresses. Existing accounts keep signing in; a request for a new sign-up link is answered by the same rule.
+
+Platform operators manage the allowed domains in **Ops > Banned email domains**, under **Allowed plus-address domains**; each change is signed with a passkey. A domain listed in `SIGN_UP_ALLOWED_DOMAINS` counts as allowed, and an exact address in `ADMIN_EMAILS` can always sign up.
+
+The rule applies to every way an account is created, including an organization's own single sign-on connection and SCIM provisioning. An invitation to a plus address on a domain that is not allowed is refused when it is sent, whether or not the address has an account.
+
+On the same installs, a new `gmail.com` or `googlemail.com` account is refused when an existing account already has the same Gmail inbox, because Gmail ignores dots, capital letters and a `+tag` in the name. Invitations and SCIM provisioning do not ask this rule; an invited Gmail spelling is refused when the person signs up.
+
 ### A human check on sign-up
 
 Set `TURNSTILE_SITE_KEY` and `TURNSTILE_SECRET_KEY` from a [Cloudflare Turnstile](https://developers.cloudflare.com/turnstile/get-started/) widget to put a challenge on the sign-up page. A confirmation link is sent only after the person passes it, which covers both email and password sign-up and passkey sign-up, since both start from that link. Add the install's own hostname to the widget in the Cloudflare dashboard.

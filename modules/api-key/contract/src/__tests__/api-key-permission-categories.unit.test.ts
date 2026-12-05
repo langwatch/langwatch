@@ -67,6 +67,7 @@ describe("PERMISSION_CATEGORIES", () => {
       "opsBanDomain:create",
       "opsFeatureFlag:update",
       "traces:delete",
+      "opsPlusDomain:manage",
     ]);
 
     const neverOnAKeyInCategory = neverOnAKey.filter((permission) => owners.has(permission));

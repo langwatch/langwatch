@@ -77,7 +77,7 @@ function makeService({
   budgetAllowed?: boolean;
   emailUnconfigured?: boolean;
   /** `true` refuses as invite-only; a reason refuses with that reason. */
-  signUpRefused?: boolean | "disposable_email";
+  signUpRefused?: boolean | "disposable_email" | "plus_address" | "gmail_alias";
   mailer?: SignUpVerificationMailChannel;
   /** The Turnstile check; null is a deployment with no keys set. */
   challenge?: SignUpChallengeChannel | null;
@@ -113,7 +113,12 @@ function makeService({
     },
     checkSignUp: async ({ email }) => {
       policyAsked.push(email);
-      if (signUpRefused === "disposable_email") return { allowed: false, reason: signUpRefused };
+      if (signUpRefused === "gmail_alias") {
+        return { allowed: false, reason: signUpRefused, holderEmail: "john@gmail.com" };
+      }
+      if (signUpRefused === "disposable_email" || signUpRefused === "plus_address") {
+        return { allowed: false, reason: signUpRefused };
+      }
       return signUpRefused
         ? { allowed: false, reason: "invite_only" }
         : { allowed: true, via: "open" };
@@ -576,6 +581,69 @@ describe("given a signed-out sign-up asking for a new account's link", () => {
     });
   });
 
+  describe("when the address is a Gmail spelling of a mailbox an account holds", () => {
+    /** @scenario "Asking for a sign-up link on a Gmail spelling of an existing mailbox says nothing new" */
+    it("answers as a new address is answered, writes no token, and mails the account's own address", async () => {
+      const held = makeService({ signUpRefused: "gmail_alias" });
+      const fresh = makeService();
+
+      const heldAnswer = await held.service.requestNewAccountVerification({
+        email: "j.ohn@gmail.com",
+      });
+      const freshAnswer = await fresh.service.requestNewAccountVerification({
+        email: "j.ohn@gmail.com",
+      });
+
+      expect(heldAnswer).toEqual(freshAnswer);
+      expect(heldAnswer).toEqual({ sent: true });
+      expect(held.memory.db.VerificationToken).toEqual([]);
+      expect(held.mail.sent).toEqual([]);
+      expect(held.mail.accountExistsNotices).toEqual([
+        { email: "john@gmail.com", ...ACCOUNT_EXISTS_LINKS },
+      ]);
+    });
+
+    /** @scenario "Asking for a sign-up link on a Gmail spelling of an existing mailbox says nothing new" */
+    it("spends the holding account's hourly budget, as that account's own notice does", async () => {
+      const harness = makeService({ signUpRefused: "gmail_alias", budgetAllowed: false });
+
+      await expect(
+        harness.service.requestNewAccountVerification({ email: "J.Ohn@gmail.com" }),
+      ).rejects.toMatchObject({ code: "auth_rate_limited", meta: { retryAfterSeconds: 60 } });
+      expect(harness.budgets).toEqual(["auth.requestSignUpVerification:address:john@gmail.com"]);
+      expect(harness.mail.accountExistsNotices).toEqual([]);
+    });
+
+    it("spends one budget for every spelling of a Gmail mailbox, held or free", async () => {
+      for (const harness of [makeService({ signUpRefused: "gmail_alias" }), makeService()]) {
+        await harness.service.requestNewAccountVerification({ email: "j.ohn@gmail.com" });
+        await harness.service.requestNewAccountVerification({ email: "John@googlemail.com" });
+
+        expect(harness.budgets.filter((key) => key.includes(":address:"))).toEqual([
+          "auth.requestSignUpVerification:address:john@gmail.com",
+          "auth.requestSignUpVerification:address:john@gmail.com",
+        ]);
+      }
+    });
+
+    describe("when the installation cannot send email", () => {
+      it("answers that the address is registered, as for an existing account, naming none", async () => {
+        const harness = makeService({ signUpRefused: "gmail_alias", emailUnconfigured: true });
+
+        const failure = await harness.service
+          .requestNewAccountVerification({ email: "j.ohn@gmail.com" })
+          .then(
+            () => null,
+            (error: unknown) => error,
+          );
+
+        expect(failure).toMatchObject({ code: "email_already_registered" });
+        expect(failure).not.toHaveProperty("message", expect.stringContaining("john@gmail.com"));
+        expect(harness.memory.db.VerificationToken).toEqual([]);
+      });
+    });
+  });
+
   describe("when the address holds an account still awaiting confirmation", () => {
     it("mails the link again", async () => {
       const harness = makeService({ holder: account({ emailVerified: false }) });
@@ -618,6 +686,19 @@ describe("given a signed-out sign-up asking for a new account's link", () => {
       await expect(
         harness.service.requestNewAccountVerification({ email: "sam@mailinator.com" }),
       ).rejects.toMatchObject({ code: "auth_sign_up_disposable_email" });
+      expect(harness.mail.sent).toEqual([]);
+      expect(harness.budgets).toEqual([]);
+    });
+  });
+
+  describe("when the sign-up policy refuses the address as a plus address", () => {
+    /** @scenario "The sign-up verification link is not sent to a plus address" */
+    it("refuses by the plus-address code and mails nothing", async () => {
+      const harness = makeService({ signUpRefused: "plus_address" });
+
+      await expect(
+        harness.service.requestNewAccountVerification({ email: "sam+trial@mailbox.example" }),
+      ).rejects.toMatchObject({ code: "auth_sign_up_plus_address" });
       expect(harness.mail.sent).toEqual([]);
       expect(harness.budgets).toEqual([]);
     });

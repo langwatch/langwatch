@@ -6,13 +6,13 @@ The server half of [organization](../README.md). Organisations and who is in the
 
 ## Installation
 
-`defineProcessModule("organization").withRepositories(organizationRepositories).withChannels(organizationChannels).withApi(OrganizationModule).withTransports(organizationTrpcTransport, inviteTrpcTransport, teamTrpcTransport, groupTrpcTransport, licenseEnforcementTrpcTransport, personalWorkspaceFeaturesTrpcTransport, seatRequestTrpcTransport, seatPeakTrpcTransport, bannedEmailDomainsTrpcTransport, organizationManagementRest, organizationsProvisioningRest, groupsRest, teamsRest).provideMiddlewareContext(…).withEventing(seatLimitEventing).withEventing(seatPeakEventing).withEventing(organizationLifecycleEventing).withEventing(organizationAuditEventing).withEventing(privateDataplaneRecorderEventing).withEventing(seatHoldCheckEventing).withMigrations(…)`, `src/organization.module.ts:35`.
+`defineProcessModule("organization").withRepositories(organizationRepositories).withChannels(organizationChannels).withApi(OrganizationModule).withTransports(organizationTrpcTransport, inviteTrpcTransport, teamTrpcTransport, groupTrpcTransport, licenseEnforcementTrpcTransport, personalWorkspaceFeaturesTrpcTransport, seatRequestTrpcTransport, seatPeakTrpcTransport, bannedEmailDomainsTrpcTransport, plusAddressDomainsTrpcTransport, organizationManagementRest, organizationsProvisioningRest, groupsRest, teamsRest).provideMiddlewareContext(…).withEventing(seatLimitEventing).withEventing(seatPeakEventing).withEventing(organizationLifecycleEventing).withEventing(organizationAuditEventing).withEventing(privateDataplaneRecorderEventing).withEventing(seatHoldCheckEventing).withMigrations(…)`, `src/organization.module.ts:36`.
 
 Installed by api, worker, tasks, from each app's generated module list (`pnpm generate:modules`).
 
 ## Module API (`OrganizationApi`)
 
-Peers call these through the token, declared at `../contract/src/organization.api.ts:293`; nothing else in this package is public.
+Peers call these through the token, declared at `../contract/src/organization.api.ts:300`; nothing else in this package is public.
 
 #### `createAndAssign`
 
@@ -1110,6 +1110,38 @@ Lets a banned domain sign up again; never reached by an agent (ADR-218, decision
 unbanEmailDomain(input: Readonly<{ domain: string }>): Promise<void>;
 ```
 
+#### `findPlusAddressDomains`
+
+The domains that allow plus-addressed sign-ups, newest first, and whether the rule applies.
+
+```typescript
+findPlusAddressDomains(): Promise<PlusAddressDomainsOverview>;
+```
+
+#### `findListedPlusAddressDomains`
+
+Which of these stored domain names are on the allowlist now: one indexed read.
+
+```typescript
+findListedPlusAddressDomains(input: Readonly<{ domains: readonly string[] }>): Promise<string[]>;
+```
+
+#### `changePlusAddressDomains`
+
+Allows or removes 1 to 25 domains (ADR-221). An operator's signed change claims its nonce once, then is all or none; an agent's skips a domain already in that state and names it.
+
+```typescript
+changePlusAddressDomains(input: Readonly<{ change: PlusAddressChange; domains: readonly string[]; reason: string | null; by: PlusAddressDomainsActor; }>): Promise<PlusAddressDomainsChanged>;
+```
+
+#### `checkPlusAddressSignUp`
+
+The plus-address rule alone, for a path that creates an account without `checkSignUp`.
+
+```typescript
+checkPlusAddressSignUp(input: Readonly<{ email: string }>): Promise<PlusAddressVerdict>;
+```
+
 #### `checkLimit`
 
 Whether one more of a limited resource fits the organization's plan, for this caller.
@@ -1947,7 +1979,7 @@ interface Response {
 
 ### `bannedEmailDomains`
 
-Contract `../contract/src/banned-email-domains.ts:155`, router `src/transport/banned-email-domains.trpc.ts:17`.
+Contract `../contract/src/banned-email-domains.ts:165`, router `src/transport/banned-email-domains.trpc.ts:17`.
 
 | Procedure                  | Kind     | Gate                             | Input                         | Output |
 | -------------------------- | -------- | -------------------------------- | ----------------------------- | ------ |
@@ -1957,9 +1989,9 @@ Contract `../contract/src/banned-email-domains.ts:155`, router `src/transport/ba
 
 ```typescript
 // bannedEmailDomains.find
-// Input: inline, ../contract/src/banned-email-domains.ts:157
+// Input: inline, ../contract/src/banned-email-domains.ts:167
 type Input = unknown;
-// Output: inline, ../contract/src/banned-email-domains.ts:158
+// Output: inline, ../contract/src/banned-email-domains.ts:168
 type Output = {
   domain: string;
   reason: string | null;
@@ -1973,12 +2005,12 @@ type Output = {
 }[];
 
 // bannedEmailDomains.ban
-// Input: banEmailDomainInputSchema, ../contract/src/banned-email-domains.ts:137
+// Input: banEmailDomainInputSchema, ../contract/src/banned-email-domains.ts:147
 interface Input {
   domain: string;
   reason?: string;
 }
-// Output: inline, ../contract/src/banned-email-domains.ts:161
+// Output: inline, ../contract/src/banned-email-domains.ts:171
 type Output = {
   domain: string;
   reason: string | null;
@@ -1992,11 +2024,11 @@ type Output = {
 }[];
 
 // bannedEmailDomains.unban
-// Input: unbanEmailDomainInputSchema, ../contract/src/banned-email-domains.ts:144
+// Input: unbanEmailDomainInputSchema, ../contract/src/banned-email-domains.ts:154
 interface Input {
   domain: string;
 }
-// Output: inline, ../contract/src/banned-email-domains.ts:164
+// Output: inline, ../contract/src/banned-email-domains.ts:174
 interface Output {
   ok: true;
 }
@@ -2594,6 +2626,21 @@ type Input = z.infer<typeof personalWorkspaceFeaturesScopeSchema>; // ../contrac
 type Output = z.infer<typeof personalFeaturesSchema>; // ../contract/src/personal-workspace.ts:101
 ```
 
+### `plusAddressDomains`
+
+Contract `../contract/src/plus-address-domains.ts:143`, router `src/transport/plus-address-domains.trpc.ts:17`.
+
+| Procedure                 | Kind  | Gate                           | Input  | Output                             |
+| ------------------------- | ----- | ------------------------------ | ------ | ---------------------------------- |
+| `plusAddressDomains.find` | query | Platform permission `ops:view` | inline | `plusAddressDomainsOverviewSchema` |
+
+```typescript
+// plusAddressDomains.find
+// Input: inline, ../contract/src/plus-address-domains.ts:145
+type Input = unknown;
+type Output = z.infer<typeof plusAddressDomainsOverviewSchema>; // ../contract/src/plus-address-domains.ts:52
+```
+
 ### `organizationSeatPeak`
 
 Contract `../contract/src/seat-peak.ts:58`, router `src/transport/seat-peak.trpc.ts:14`.
@@ -2893,7 +2940,7 @@ Declared at `src/eventing/seat-peak.pipeline.ts:66`. Events: `seatChangedEventSc
 
 | Kind   | Leaf                          | Environment variable        | Declared at                                 |
 | ------ | ----------------------------- | --------------------------- | ------------------------------------------- |
-| secret | `internalSlackSignupsWebhook` | `SLACK_CHANNEL_SIGNUPS`     | `src/app/organization.app.ts:371`           |
+| secret | `internalSlackSignupsWebhook` | `SLACK_CHANNEL_SIGNUPS`     | `src/app/organization.app.ts:383`           |
 | config | `signUp.mode`                 | `SIGN_UP_MODE`              | `../contract/src/organization.config.ts:21` |
 | config | `signUp.allowedDomains`       | `SIGN_UP_ALLOWED_DOMAINS`   | `../contract/src/organization.config.ts:22` |
 | config | `signUp.adminEmails`          | `ADMIN_EMAILS`              | `../contract/src/organization.config.ts:23` |

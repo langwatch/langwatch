@@ -10,6 +10,7 @@ import {
 } from "@langwatch/auth-contract";
 import { STAFF_ACCESS_SCOPES } from "@langwatch/authz-contract";
 import type { Named } from "@langwatch/module";
+import { plusAddressChangeSchema } from "@langwatch/organization-contract";
 import { z } from "zod";
 
 /** The system flag that, with cloud ops, opens every staff access surface. */
@@ -111,6 +112,10 @@ const staffAccessSessionViewSchemaDefinition = z.object({
   subjects: z.array(z.object({ userId: z.string(), email: z.string().nullable() })),
   /** The sign-up email domains a `signup:ban-domain` request names (ADR-218). */
   bannedDomains: z.array(z.string()),
+  /** The domains a `signup:allow-plus-domain` request names (ADR-221). */
+  plusAddressDomains: z.array(z.string()),
+  /** Which way that request changes them; null for every other request. */
+  plusAddressChange: plusAddressChangeSchema.nullable(),
   /** How long an `ops:lease` lasts from its redeem (ADR-219); null for every other request. */
   leaseMinutes: z.number().int().nullable(),
   /**
