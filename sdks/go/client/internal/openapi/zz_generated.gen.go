@@ -32171,6 +32171,7 @@ const (
 	GetApiV1QueryReference200JSONResponseBodyExamplesRequiresGates1TeamManage                    GetApiV1QueryReference200JSONResponseBodyExamplesRequiresGates1 = "team:manage"
 	GetApiV1QueryReference200JSONResponseBodyExamplesRequiresGates1TeamView                      GetApiV1QueryReference200JSONResponseBodyExamplesRequiresGates1 = "team:view"
 	GetApiV1QueryReference200JSONResponseBodyExamplesRequiresGates1TracesCreate                  GetApiV1QueryReference200JSONResponseBodyExamplesRequiresGates1 = "traces:create"
+	GetApiV1QueryReference200JSONResponseBodyExamplesRequiresGates1TracesDelete                  GetApiV1QueryReference200JSONResponseBodyExamplesRequiresGates1 = "traces:delete"
 	GetApiV1QueryReference200JSONResponseBodyExamplesRequiresGates1TracesShare                   GetApiV1QueryReference200JSONResponseBodyExamplesRequiresGates1 = "traces:share"
 	GetApiV1QueryReference200JSONResponseBodyExamplesRequiresGates1TracesUpdate                  GetApiV1QueryReference200JSONResponseBodyExamplesRequiresGates1 = "traces:update"
 	GetApiV1QueryReference200JSONResponseBodyExamplesRequiresGates1TracesView                    GetApiV1QueryReference200JSONResponseBodyExamplesRequiresGates1 = "traces:view"
@@ -32450,6 +32451,8 @@ func (e GetApiV1QueryReference200JSONResponseBodyExamplesRequiresGates1) Valid()
 		return true
 	case GetApiV1QueryReference200JSONResponseBodyExamplesRequiresGates1TracesCreate:
 		return true
+	case GetApiV1QueryReference200JSONResponseBodyExamplesRequiresGates1TracesDelete:
+		return true
 	case GetApiV1QueryReference200JSONResponseBodyExamplesRequiresGates1TracesShare:
 		return true
 	case GetApiV1QueryReference200JSONResponseBodyExamplesRequiresGates1TracesUpdate:
@@ -32666,6 +32669,7 @@ const (
 	GetApiV1QueryReference200JSONResponseBodyLwqlSchemaAppFunctionsGates1TeamManage                    GetApiV1QueryReference200JSONResponseBodyLwqlSchemaAppFunctionsGates1 = "team:manage"
 	GetApiV1QueryReference200JSONResponseBodyLwqlSchemaAppFunctionsGates1TeamView                      GetApiV1QueryReference200JSONResponseBodyLwqlSchemaAppFunctionsGates1 = "team:view"
 	GetApiV1QueryReference200JSONResponseBodyLwqlSchemaAppFunctionsGates1TracesCreate                  GetApiV1QueryReference200JSONResponseBodyLwqlSchemaAppFunctionsGates1 = "traces:create"
+	GetApiV1QueryReference200JSONResponseBodyLwqlSchemaAppFunctionsGates1TracesDelete                  GetApiV1QueryReference200JSONResponseBodyLwqlSchemaAppFunctionsGates1 = "traces:delete"
 	GetApiV1QueryReference200JSONResponseBodyLwqlSchemaAppFunctionsGates1TracesShare                   GetApiV1QueryReference200JSONResponseBodyLwqlSchemaAppFunctionsGates1 = "traces:share"
 	GetApiV1QueryReference200JSONResponseBodyLwqlSchemaAppFunctionsGates1TracesUpdate                  GetApiV1QueryReference200JSONResponseBodyLwqlSchemaAppFunctionsGates1 = "traces:update"
 	GetApiV1QueryReference200JSONResponseBodyLwqlSchemaAppFunctionsGates1TracesView                    GetApiV1QueryReference200JSONResponseBodyLwqlSchemaAppFunctionsGates1 = "traces:view"
@@ -32945,6 +32949,8 @@ func (e GetApiV1QueryReference200JSONResponseBodyLwqlSchemaAppFunctionsGates1) V
 		return true
 	case GetApiV1QueryReference200JSONResponseBodyLwqlSchemaAppFunctionsGates1TracesCreate:
 		return true
+	case GetApiV1QueryReference200JSONResponseBodyLwqlSchemaAppFunctionsGates1TracesDelete:
+		return true
 	case GetApiV1QueryReference200JSONResponseBodyLwqlSchemaAppFunctionsGates1TracesShare:
 		return true
 	case GetApiV1QueryReference200JSONResponseBodyLwqlSchemaAppFunctionsGates1TracesUpdate:
@@ -33161,6 +33167,7 @@ const (
 	GetApiV1QueryReference200JSONResponseBodyLwqlSchemaViewsColumnsGates1TeamManage                    GetApiV1QueryReference200JSONResponseBodyLwqlSchemaViewsColumnsGates1 = "team:manage"
 	GetApiV1QueryReference200JSONResponseBodyLwqlSchemaViewsColumnsGates1TeamView                      GetApiV1QueryReference200JSONResponseBodyLwqlSchemaViewsColumnsGates1 = "team:view"
 	GetApiV1QueryReference200JSONResponseBodyLwqlSchemaViewsColumnsGates1TracesCreate                  GetApiV1QueryReference200JSONResponseBodyLwqlSchemaViewsColumnsGates1 = "traces:create"
+	GetApiV1QueryReference200JSONResponseBodyLwqlSchemaViewsColumnsGates1TracesDelete                  GetApiV1QueryReference200JSONResponseBodyLwqlSchemaViewsColumnsGates1 = "traces:delete"
 	GetApiV1QueryReference200JSONResponseBodyLwqlSchemaViewsColumnsGates1TracesShare                   GetApiV1QueryReference200JSONResponseBodyLwqlSchemaViewsColumnsGates1 = "traces:share"
 	GetApiV1QueryReference200JSONResponseBodyLwqlSchemaViewsColumnsGates1TracesUpdate                  GetApiV1QueryReference200JSONResponseBodyLwqlSchemaViewsColumnsGates1 = "traces:update"
 	GetApiV1QueryReference200JSONResponseBodyLwqlSchemaViewsColumnsGates1TracesView                    GetApiV1QueryReference200JSONResponseBodyLwqlSchemaViewsColumnsGates1 = "traces:view"
@@ -33439,6 +33446,8 @@ func (e GetApiV1QueryReference200JSONResponseBodyLwqlSchemaViewsColumnsGates1) V
 	case GetApiV1QueryReference200JSONResponseBodyLwqlSchemaViewsColumnsGates1TeamView:
 		return true
 	case GetApiV1QueryReference200JSONResponseBodyLwqlSchemaViewsColumnsGates1TracesCreate:
+		return true
+	case GetApiV1QueryReference200JSONResponseBodyLwqlSchemaViewsColumnsGates1TracesDelete:
 		return true
 	case GetApiV1QueryReference200JSONResponseBodyLwqlSchemaViewsColumnsGates1TracesShare:
 		return true
@@ -33776,6 +33785,7 @@ const (
 	GetApiV1QuerySchema200JSONResponseBodyAppFunctionsGates1TeamManage                    GetApiV1QuerySchema200JSONResponseBodyAppFunctionsGates1 = "team:manage"
 	GetApiV1QuerySchema200JSONResponseBodyAppFunctionsGates1TeamView                      GetApiV1QuerySchema200JSONResponseBodyAppFunctionsGates1 = "team:view"
 	GetApiV1QuerySchema200JSONResponseBodyAppFunctionsGates1TracesCreate                  GetApiV1QuerySchema200JSONResponseBodyAppFunctionsGates1 = "traces:create"
+	GetApiV1QuerySchema200JSONResponseBodyAppFunctionsGates1TracesDelete                  GetApiV1QuerySchema200JSONResponseBodyAppFunctionsGates1 = "traces:delete"
 	GetApiV1QuerySchema200JSONResponseBodyAppFunctionsGates1TracesShare                   GetApiV1QuerySchema200JSONResponseBodyAppFunctionsGates1 = "traces:share"
 	GetApiV1QuerySchema200JSONResponseBodyAppFunctionsGates1TracesUpdate                  GetApiV1QuerySchema200JSONResponseBodyAppFunctionsGates1 = "traces:update"
 	GetApiV1QuerySchema200JSONResponseBodyAppFunctionsGates1TracesView                    GetApiV1QuerySchema200JSONResponseBodyAppFunctionsGates1 = "traces:view"
@@ -34055,6 +34065,8 @@ func (e GetApiV1QuerySchema200JSONResponseBodyAppFunctionsGates1) Valid() bool {
 		return true
 	case GetApiV1QuerySchema200JSONResponseBodyAppFunctionsGates1TracesCreate:
 		return true
+	case GetApiV1QuerySchema200JSONResponseBodyAppFunctionsGates1TracesDelete:
+		return true
 	case GetApiV1QuerySchema200JSONResponseBodyAppFunctionsGates1TracesShare:
 		return true
 	case GetApiV1QuerySchema200JSONResponseBodyAppFunctionsGates1TracesUpdate:
@@ -34271,6 +34283,7 @@ const (
 	GetApiV1QuerySchema200JSONResponseBodyViewsColumnsGates1TeamManage                    GetApiV1QuerySchema200JSONResponseBodyViewsColumnsGates1 = "team:manage"
 	GetApiV1QuerySchema200JSONResponseBodyViewsColumnsGates1TeamView                      GetApiV1QuerySchema200JSONResponseBodyViewsColumnsGates1 = "team:view"
 	GetApiV1QuerySchema200JSONResponseBodyViewsColumnsGates1TracesCreate                  GetApiV1QuerySchema200JSONResponseBodyViewsColumnsGates1 = "traces:create"
+	GetApiV1QuerySchema200JSONResponseBodyViewsColumnsGates1TracesDelete                  GetApiV1QuerySchema200JSONResponseBodyViewsColumnsGates1 = "traces:delete"
 	GetApiV1QuerySchema200JSONResponseBodyViewsColumnsGates1TracesShare                   GetApiV1QuerySchema200JSONResponseBodyViewsColumnsGates1 = "traces:share"
 	GetApiV1QuerySchema200JSONResponseBodyViewsColumnsGates1TracesUpdate                  GetApiV1QuerySchema200JSONResponseBodyViewsColumnsGates1 = "traces:update"
 	GetApiV1QuerySchema200JSONResponseBodyViewsColumnsGates1TracesView                    GetApiV1QuerySchema200JSONResponseBodyViewsColumnsGates1 = "traces:view"
@@ -34549,6 +34562,8 @@ func (e GetApiV1QuerySchema200JSONResponseBodyViewsColumnsGates1) Valid() bool {
 	case GetApiV1QuerySchema200JSONResponseBodyViewsColumnsGates1TeamView:
 		return true
 	case GetApiV1QuerySchema200JSONResponseBodyViewsColumnsGates1TracesCreate:
+		return true
+	case GetApiV1QuerySchema200JSONResponseBodyViewsColumnsGates1TracesDelete:
 		return true
 	case GetApiV1QuerySchema200JSONResponseBodyViewsColumnsGates1TracesShare:
 		return true
@@ -193790,9 +193805,10 @@ type GetApiModelProvidersResponse struct {
 			Key   string `json:"key"`
 			Value string `json:"value"`
 		} `json:"extraHeaders,omitempty"`
-		Id       *string   `json:"id,omitempty"`
-		Models   *[]string `json:"models,omitempty"`
-		Provider string    `json:"provider"`
+		Id        *string    `json:"id,omitempty"`
+		Models    *[]string  `json:"models,omitempty"`
+		Provider  string     `json:"provider"`
+		UpdatedAt *time.Time `json:"updatedAt,omitempty"`
 	}
 	JSON400 *struct {
 		Error   string  `json:"error"`
@@ -193866,10 +193882,11 @@ type GetApiModelProvidersOrganizationResponse struct {
 				Key   string `json:"key"`
 				Value string `json:"value"`
 			} `json:"extraHeaders,omitempty"`
-			Id       string    `json:"id"`
-			Models   *[]string `json:"models,omitempty"`
-			Name     string    `json:"name"`
-			Provider string    `json:"provider"`
+			Id        string    `json:"id"`
+			Models    *[]string `json:"models,omitempty"`
+			Name      string    `json:"name"`
+			Provider  string    `json:"provider"`
+			UpdatedAt time.Time `json:"updatedAt"`
 		} `json:"providers"`
 	}
 	JSON400 *struct {
@@ -193943,10 +193960,11 @@ type PutApiModelProvidersOrganizationByProviderResponse struct {
 			Key   string `json:"key"`
 			Value string `json:"value"`
 		} `json:"extraHeaders,omitempty"`
-		Id       string    `json:"id"`
-		Models   *[]string `json:"models,omitempty"`
-		Name     string    `json:"name"`
-		Provider string    `json:"provider"`
+		Id        string    `json:"id"`
+		Models    *[]string `json:"models,omitempty"`
+		Name      string    `json:"name"`
+		Provider  string    `json:"provider"`
+		UpdatedAt time.Time `json:"updatedAt"`
 	}
 	JSON400 *struct {
 		Error   string  `json:"error"`
@@ -194023,9 +194041,10 @@ type PutApiModelProvidersByProviderResponse struct {
 			Key   string `json:"key"`
 			Value string `json:"value"`
 		} `json:"extraHeaders,omitempty"`
-		Id       *string   `json:"id,omitempty"`
-		Models   *[]string `json:"models,omitempty"`
-		Provider string    `json:"provider"`
+		Id        *string    `json:"id,omitempty"`
+		Models    *[]string  `json:"models,omitempty"`
+		Provider  string     `json:"provider"`
+		UpdatedAt *time.Time `json:"updatedAt,omitempty"`
 	}
 	JSON400 *struct {
 		Error   string  `json:"error"`
@@ -233603,9 +233622,10 @@ func ParseGetApiModelProvidersResponse(rsp *http.Response) (*GetApiModelProvider
 				Key   string `json:"key"`
 				Value string `json:"value"`
 			} `json:"extraHeaders,omitempty"`
-			Id       *string   `json:"id,omitempty"`
-			Models   *[]string `json:"models,omitempty"`
-			Provider string    `json:"provider"`
+			Id        *string    `json:"id,omitempty"`
+			Models    *[]string  `json:"models,omitempty"`
+			Provider  string     `json:"provider"`
+			UpdatedAt *time.Time `json:"updatedAt,omitempty"`
 		}
 		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
 			return nil, err
@@ -233699,10 +233719,11 @@ func ParseGetApiModelProvidersOrganizationResponse(rsp *http.Response) (*GetApiM
 					Key   string `json:"key"`
 					Value string `json:"value"`
 				} `json:"extraHeaders,omitempty"`
-				Id       string    `json:"id"`
-				Models   *[]string `json:"models,omitempty"`
-				Name     string    `json:"name"`
-				Provider string    `json:"provider"`
+				Id        string    `json:"id"`
+				Models    *[]string `json:"models,omitempty"`
+				Name      string    `json:"name"`
+				Provider  string    `json:"provider"`
+				UpdatedAt time.Time `json:"updatedAt"`
 			} `json:"providers"`
 		}
 		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
@@ -233796,10 +233817,11 @@ func ParsePutApiModelProvidersOrganizationByProviderResponse(rsp *http.Response)
 				Key   string `json:"key"`
 				Value string `json:"value"`
 			} `json:"extraHeaders,omitempty"`
-			Id       string    `json:"id"`
-			Models   *[]string `json:"models,omitempty"`
-			Name     string    `json:"name"`
-			Provider string    `json:"provider"`
+			Id        string    `json:"id"`
+			Models    *[]string `json:"models,omitempty"`
+			Name      string    `json:"name"`
+			Provider  string    `json:"provider"`
+			UpdatedAt time.Time `json:"updatedAt"`
 		}
 		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
 			return nil, err
@@ -233902,9 +233924,10 @@ func ParsePutApiModelProvidersByProviderResponse(rsp *http.Response) (*PutApiMod
 				Key   string `json:"key"`
 				Value string `json:"value"`
 			} `json:"extraHeaders,omitempty"`
-			Id       *string   `json:"id,omitempty"`
-			Models   *[]string `json:"models,omitempty"`
-			Provider string    `json:"provider"`
+			Id        *string    `json:"id,omitempty"`
+			Models    *[]string  `json:"models,omitempty"`
+			Provider  string     `json:"provider"`
+			UpdatedAt *time.Time `json:"updatedAt,omitempty"`
 		}
 		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
 			return nil, err

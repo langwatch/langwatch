@@ -76,6 +76,12 @@ class FakePersistence implements CodingAgentProjectionPersistence {
     this.upsertCalls.push(input);
   }
 
+  deletedSessions: { tenantId: string; sessionId: string }[] = [];
+
+  async deleteSession(input: { tenantId: string; sessionId: string }): Promise<void> {
+    this.deletedSessions.push(input);
+  }
+
   async storeSessionBatch(
     entries: {
       row: CodingAgentSession;

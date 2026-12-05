@@ -3640,6 +3640,14 @@ export class GroupQueueProcessor<Payload extends Record<string, unknown>, Destin
     timeoutMs: number;
     work: (list?: ListedRun) => Promise<Result>;
   }): Promise<Result> {
+    // The list's key travels in the context: without one no job joins it and the wait sees nothing.
+    if (!this.contextPort) {
+      throw new GroupQueueError({
+        queueName: this.queueName,
+        operation: "runListedWork",
+        message: `Queue ${this.queueName} carries no context, so it cannot tell which jobs ${name} sent and wait for them`,
+      });
+    }
     const listKey = `${this.queueName}:gq:listed:${name}`;
     await this.scripts.openGroupList({ listKey, nowMs: nowEpochMs() });
     try {

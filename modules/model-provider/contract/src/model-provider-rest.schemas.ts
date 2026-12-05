@@ -54,6 +54,8 @@ const apiResponseModelProviderSchemaDefinition = z.object({
   customEmbeddingsModels: z.array(customModelEntrySchema).nullable().optional(),
   disabledByDefault: z.boolean().optional(),
   extraHeaders: z.array(extraHeaderSchema).nullable().optional(),
+  /** When the stored row, keys included, was last saved (ISO 8601); a registry default has none. */
+  updatedAt: z.string().datetime().optional(),
 });
 export interface ApiResponseModelProviderSchema extends Named<
   typeof apiResponseModelProviderSchemaDefinition
@@ -95,6 +97,7 @@ const apiResponseOrganizationModelProviderSchemaDefinition = z.object({
   ...apiResponseModelProviderSchema.shape,
   id: z.string(),
   name: z.string(),
+  updatedAt: z.string().datetime(),
 });
 export interface ApiResponseOrganizationModelProviderSchema extends Named<
   typeof apiResponseOrganizationModelProviderSchemaDefinition

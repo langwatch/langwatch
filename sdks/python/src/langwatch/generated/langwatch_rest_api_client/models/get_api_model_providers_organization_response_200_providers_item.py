@@ -1,9 +1,11 @@
 from __future__ import annotations
 
+import datetime
 from collections.abc import Mapping
 from typing import TYPE_CHECKING, Any, TypeVar, cast
 
 from attrs import define as _attrs_define
+from dateutil.parser import isoparse
 
 from ..types import UNSET, Unset
 
@@ -34,6 +36,7 @@ class GetApiModelProvidersOrganizationResponse200ProvidersItem:
         enabled (bool):
         custom_keys (GetApiModelProvidersOrganizationResponse200ProvidersItemCustomKeysType0 | None):
         deployment_mapping (Any | None):
+        updated_at (datetime.datetime):
         name (str):
         models (list[str] | None | Unset):
         embeddings_models (list[str] | None | Unset):
@@ -51,6 +54,7 @@ class GetApiModelProvidersOrganizationResponse200ProvidersItem:
     enabled: bool
     custom_keys: GetApiModelProvidersOrganizationResponse200ProvidersItemCustomKeysType0 | None
     deployment_mapping: Any | None
+    updated_at: datetime.datetime
     name: str
     models: list[str] | None | Unset = UNSET
     embeddings_models: list[str] | None | Unset = UNSET
@@ -84,6 +88,8 @@ class GetApiModelProvidersOrganizationResponse200ProvidersItem:
 
         deployment_mapping: Any | None
         deployment_mapping = self.deployment_mapping
+
+        updated_at = self.updated_at.isoformat()
 
         name = self.name
 
@@ -152,6 +158,7 @@ class GetApiModelProvidersOrganizationResponse200ProvidersItem:
                 "enabled": enabled,
                 "customKeys": custom_keys,
                 "deploymentMapping": deployment_mapping,
+                "updatedAt": updated_at,
                 "name": name,
             }
         )
@@ -217,6 +224,8 @@ class GetApiModelProvidersOrganizationResponse200ProvidersItem:
             return cast(Any | None, data)
 
         deployment_mapping = _parse_deployment_mapping(d.pop("deploymentMapping"))
+
+        updated_at = isoparse(d.pop("updatedAt"))
 
         name = d.pop("name")
 
@@ -355,6 +364,7 @@ class GetApiModelProvidersOrganizationResponse200ProvidersItem:
             enabled=enabled,
             custom_keys=custom_keys,
             deployment_mapping=deployment_mapping,
+            updated_at=updated_at,
             name=name,
             models=models,
             embeddings_models=embeddings_models,
