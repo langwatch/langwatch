@@ -5,7 +5,11 @@
  * @vitest-environment node
  * @see modules/langy/specs/langy-unattended-turn.feature
  */
-import type { ApiKeyApi } from "@langwatch/api-key-contract";
+import {
+  ApiKeyNotFoundError,
+  type ApiKeyApi,
+  type CreateHeldApiKeyInput,
+} from "@langwatch/api-key-contract";
 import {
   AuthzGrantNotConfirmedError,
   type AuthzApi,
@@ -66,29 +70,37 @@ class SessionKeyScope extends LangySessionKeyRepository {
     return { teamId: "team-1", organizationId: "organization-1" };
   }
   async getById(): Promise<never> {
-    throw new Error("no key is read while one is minted");
+    throw new ApiKeyNotFoundError("key-1");
   }
 }
 
 /**
  * The real key service over the permissions the person holds; `created` is what it asked for.
  * `heldRefusal` is what the held key's mint throws, as the api-key module does while a grant lands.
+ * `holds` and `releases` are what reached the api-key peer's `createHeld` and `releaseHeld`.
  */
 function sessionKeysHolding(
   held: AuthzEffectivePermissionsOutput,
   { heldRefusal }: { heldRefusal?: Error } = {},
 ) {
   const created: string[][] = [];
+  const holds: CreateHeldApiKeyInput[] = [];
+  const releases: Parameters<ApiKeyApi["releaseHeld"]>[0][] = [];
   const apiKeys: ApiKeyApi = Object.create(null);
   apiKeys.create = async (input) => {
     created.push([...(input.permissions ?? [])]);
     return { token: "session-key", apiKey: Object.assign(Object.create(null), { id: "key-1" }) };
   };
   // An unattended turn's key is held across its retries, so it is asked for by name.
-  apiKeys.createHeld = async ({ key }) => {
+  apiKeys.createHeld = async (input) => {
+    const { key } = input;
     if (heldRefusal) throw heldRefusal;
+    holds.push(input);
     created.push([...(key.permissions ?? [])]);
     return { token: "session-key", apiKeyId: "key-1", created: true };
+  };
+  apiKeys.releaseHeld = async (input) => {
+    releases.push(input);
   };
   const authz = createApiFixture<AuthzApi>({ effectivePermissions: async () => held });
   const service = LangySessionKeyService.create({
@@ -97,7 +109,7 @@ function sessionKeysHolding(
     authz,
     metrics: { record: () => undefined },
   });
-  return { service, created };
+  return { service, created, holds, releases };
 }
 
 /** The real credential service over a project with GitHub connected. */
@@ -153,7 +165,7 @@ function makeFixture({
   const stash = vi.fn<LangyTurnServiceDependencies["handoffStore"]["stash"]>(async () => undefined);
   const abort = vi.fn(async () => undefined);
   const revoke = vi.fn<LangyTurnServiceDependencies["sessionKeys"]["revoke"]>(
-    async () => undefined,
+    sessionKeys ? (input) => sessionKeys.revoke(input) : async () => undefined,
   );
   const render = vi.fn<LangyTurnServiceDependencies["context"]["render"]>(() => null);
   const warm = vi.fn<LangyWorker["warm"]>(async () => undefined);
@@ -268,26 +280,26 @@ describe("an unattended Langy turn", () => {
 
     /** @scenario "An unattended turn holds its key under the run and releases it on revoke" */
     it("holds the key under the run's name and revokes it by that name when the turn is abandoned", async () => {
-      const fixture = makeFixture();
+      const keys = sessionKeysHolding(held);
+      const fixture = makeFixture({ sessionKeys: keys.service });
       fixture.acceptTurn.mockRejectedValueOnce(new Error("the turn could not be recorded"));
 
       await expect(fixture.start(unattendedTurn)).rejects.toMatchObject({
         code: "langy_agent_unavailable",
       });
 
-      expect(fixture.mint).toHaveBeenCalledWith(
+      expect(keys.holds).toEqual([
         expect.objectContaining({ holdKey: expect.stringMatching(/^langyhold_/) }),
-      );
-      expect(fixture.revoke).toHaveBeenCalledWith({
-        apiKeyId: "key-1",
-        projectId: "project-1",
-        holdKey: expect.stringMatching(/^langyhold_/),
-      });
+      ]);
+      expect(keys.releases).toEqual([
+        { organizationId: "organization-1", holdKey: keys.holds[0]?.holdKey },
+      ]);
     });
 
     /** @scenario "An unattended turn holds its key under the run and releases it on revoke" */
     it("holds the same key for a retry whose brief changed", async () => {
-      const fixture = makeFixture();
+      const keys = sessionKeysHolding(held);
+      const fixture = makeFixture({ sessionKeys: keys.service });
       const reworded = {
         ...unattendedTurn,
         messages: [
@@ -298,8 +310,9 @@ describe("an unattended Langy turn", () => {
       await fixture.start(unattendedTurn);
       await fixture.start(reworded);
 
-      const [first, second] = fixture.mint.mock.calls.map(([input]) => input.holdKey);
-      expect(first).toBeDefined();
+      const [first, second] = keys.holds.map((hold) => hold.holdKey);
+      expect(keys.holds).toHaveLength(2);
+      expect(first).toMatch(/^langyhold_/);
       expect(second).toBe(first);
       expect(fixture.acceptTurn.mock.calls.map(([input]) => input.turnId)).toEqual([
         "turn-1",
