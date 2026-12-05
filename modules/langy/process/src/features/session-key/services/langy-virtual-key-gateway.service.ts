@@ -1,4 +1,8 @@
-import type { GatewayApi, GatewayPresentedVirtualKey } from "@langwatch/gateway-contract";
+import type {
+  GatewayApi,
+  GatewayPresentedVirtualKey,
+  GatewayVirtualKeyOpsFacts,
+} from "@langwatch/gateway-contract";
 import { createLogger } from "@langwatch/observability";
 import { LANGY_VK_SECRET_NAME, type SecretApi } from "@langwatch/secret-contract";
 import { nowInstant } from "@langwatch/time";
@@ -29,6 +33,9 @@ type ProvisionInput = {
 };
 
 type MintedKey = { id: string; secret: string };
+
+/** `won` is whether the stored value is this call's own minted secret. */
+type StoredLangyKey = { secret: string; won: boolean };
 
 /** The gateway verdict on the stored key; a dead one carries the key when the gateway knows it. */
 type StoredKeyCheck =
@@ -65,7 +72,7 @@ export class LangyVirtualKeyGatewayService implements LangyVirtualKeyService {
       { projectId: input.projectId, virtualKeyId: check.key?.id, status: check.key?.status },
       "Langy's stored virtual key no longer serves; minting a replacement",
     );
-    const replacement = await this.replace({ input, replacing: existing });
+    const { secret: replacement } = await this.replace({ input, replacing: existing });
     // A disabled or expired key is not revoked yet: close it so it cannot be re-enabled.
     if (check.key && check.key.status !== "REVOKED") {
       await this.revokeQuietly({
@@ -85,9 +92,10 @@ export class LangyVirtualKeyGatewayService implements LangyVirtualKeyService {
       "Our encryption key cannot open the stored Langy key; minting a replacement",
     );
     const replacement = await this.replace({ input, replacing: null });
-    await this.revokeOrphans({ input, keptSecret: replacement });
+    // A losing turn's key is already revoked; the winner's own sweep covers the strays.
+    if (replacement.won) await this.revokeOrphans({ input, keptSecret: replacement.secret });
 
-    return replacement;
+    return replacement.secret;
   }
 
   /** Revokes every live Langy key of the project except the stored one. Never fails the turn. */
@@ -110,8 +118,12 @@ export class LangyVirtualKeyGatewayService implements LangyVirtualKeyService {
         projectId: input.projectId,
       });
       const facts = await gateway.findVirtualKeyOpsFacts({ ids: refs.map((ref) => ref.id) });
+      const { organizationId, projectId } = input;
       const orphans = facts.filter(
-        (key) => key.purpose === "LANGY" && key.status !== "REVOKED" && key.id !== kept.id,
+        (key) =>
+          isThisProjectsLangyKey({ key, organizationId, projectId }) &&
+          key.status !== "REVOKED" &&
+          key.id !== kept.id,
       );
       for (const orphan of orphans) {
         await this.revokeQuietly({
@@ -144,8 +156,8 @@ export class LangyVirtualKeyGatewayService implements LangyVirtualKeyService {
     }
   }
 
-  private mintFirst(input: ProvisionInput): Promise<string> {
-    return this.mintAndStore({
+  private async mintFirst(input: ProvisionInput): Promise<string> {
+    const { secret } = await this.mintAndStore({
       input,
       write: (value) =>
         this.options.secrets.createReserved({
@@ -155,6 +167,8 @@ export class LangyVirtualKeyGatewayService implements LangyVirtualKeyService {
           actorId: input.actorUserId,
         }),
     });
+
+    return secret;
   }
 
   private replace({
@@ -163,7 +177,7 @@ export class LangyVirtualKeyGatewayService implements LangyVirtualKeyService {
   }: {
     input: ProvisionInput;
     replacing: string | null;
-  }): Promise<string> {
+  }): Promise<StoredLangyKey> {
     return this.mintAndStore({
       input,
       write: (value) =>
@@ -184,7 +198,7 @@ export class LangyVirtualKeyGatewayService implements LangyVirtualKeyService {
   }: {
     input: ProvisionInput;
     write: (value: string) => Promise<{ value: string }>;
-  }): Promise<string> {
+  }): Promise<StoredLangyKey> {
     const minted = await this.mint(input);
     let stored: string;
     try {
@@ -197,7 +211,7 @@ export class LangyVirtualKeyGatewayService implements LangyVirtualKeyService {
       });
       throw error;
     }
-    if (stored === minted.secret) return minted.secret;
+    if (stored === minted.secret) return { secret: stored, won: true };
 
     // A racing caller's write won: revoke this call's key so no live key is left unstored.
     await this.revokeQuietly({
@@ -205,7 +219,7 @@ export class LangyVirtualKeyGatewayService implements LangyVirtualKeyService {
       id: minted.id,
       because: "Could not revoke the Langy key this turn minted and did not store",
     });
-    return stored;
+    return { secret: stored, won: false };
   }
 
   private async revokeQuietly({
@@ -241,6 +255,31 @@ export class LangyVirtualKeyGatewayService implements LangyVirtualKeyService {
 
     return { id: minted.virtualKey.id, secret: minted.secret };
   }
+}
+
+/**
+ * The slot `mint` fills: no user, one PROJECT scope. The gateway lists other organisations'
+ * keys and keys that only trace into the project, so every field is load-bearing.
+ */
+function isThisProjectsLangyKey({
+  key,
+  organizationId,
+  projectId,
+}: {
+  key: GatewayVirtualKeyOpsFacts;
+  organizationId: string;
+  projectId: string;
+}): boolean {
+  const [scope, ...extra] = key.scopes;
+
+  return (
+    key.organizationId === organizationId &&
+    key.purpose === "LANGY" &&
+    key.principalUserId === null &&
+    extra.length === 0 &&
+    scope?.scopeType === "PROJECT" &&
+    scope.scopeId === projectId
+  );
 }
 
 /** The gateway door's own refusals: revoked, disabled, expired, or a secret it no longer knows. */

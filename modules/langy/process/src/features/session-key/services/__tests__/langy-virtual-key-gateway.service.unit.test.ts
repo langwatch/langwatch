@@ -29,11 +29,15 @@ vi.mock("@langwatch/observability", () => ({
   createLogger: () => ({ debug: vi.fn(), info: vi.fn(), warn, error: vi.fn() }),
 }));
 
-type ProjectKey = {
-  id: string;
-  purpose: "LANGY" | "USER";
-  status: "ACTIVE" | "DISABLED" | "REVOKED";
-};
+/** A key the gateway lists for the project; unless told otherwise it fills Langy's own slot. */
+type ProjectKey = Partial<GatewayVirtualKeyOpsFacts> & { id: string };
+
+const OWN_SLOT = {
+  organizationId: "org_1",
+  purpose: "LANGY",
+  principalUserId: null,
+  scopes: [{ scopeType: "PROJECT", scopeId: "project_1" }],
+} as const;
 
 function setup(input: {
   stored?: Record<string, string>;
@@ -59,6 +63,7 @@ function setup(input: {
   const replaces: CreateReservedSecretInput[] = [];
   const lookups: string[] = [];
   const revokes: string[] = [];
+  const listings: number[] = [];
   const mintedIds = new Map<string, string>();
   let unreadable = input.unreadable ?? false;
   const secrets = createApiFixture<SecretApi>({
@@ -78,7 +83,10 @@ function setup(input: {
     replaceReserved: async (write) => {
       replaces.push(write);
       if (input.storeFails) throw new Error("secret store unavailable");
-      if (input.racer) values[write.name] = input.racer;
+      if (input.racer) {
+        values[write.name] = input.racer;
+        unreadable = false;
+      }
       const seen = unreadable ? write.replacing === null : values[write.name] === write.replacing;
       if (seen) {
         values[write.name] = write.value;
@@ -107,6 +115,7 @@ function setup(input: {
       return minted;
     },
     findVirtualKeysForProject: async () => {
+      listings.push(1);
       if (input.sweepFails) throw new Error("gateway unavailable");
       const minted = [...statuses.keys()].map((id) => ({ id, createdAt: 0 }));
 
@@ -117,9 +126,10 @@ function setup(input: {
 
       return ids.map((id) =>
         createApiFixture<GatewayVirtualKeyOpsFacts>({
+          ...OWN_SLOT,
+          status: statuses.get(id) ?? "ACTIVE",
+          ...listed.get(id),
           id,
-          purpose: listed.get(id)?.purpose ?? "LANGY",
-          status: listed.get(id)?.status ?? statuses.get(id) ?? "ACTIVE",
         }),
       );
     },
@@ -137,6 +147,7 @@ function setup(input: {
     replaces,
     lookups,
     revokes,
+    listings,
     statuses,
     service: LangyVirtualKeyGatewayService.create({ secrets, gateway }),
   };
@@ -408,10 +419,10 @@ describe("LangyVirtualKeyGatewayService", () => {
       const { service, revokes } = setup({
         unreadable: true,
         projectKeys: [
-          { id: "vk_orphan", purpose: "LANGY", status: "ACTIVE" },
-          { id: "vk_old_disabled", purpose: "LANGY", status: "DISABLED" },
-          { id: "vk_old_revoked", purpose: "LANGY", status: "REVOKED" },
-          { id: "vk_user", purpose: "USER", status: "ACTIVE" },
+          { id: "vk_orphan", status: "ACTIVE" },
+          { id: "vk_old_disabled", status: "DISABLED" },
+          { id: "vk_old_revoked", status: "REVOKED" },
+          { id: "vk_user", purpose: "USER", principalUserId: "user_2" },
         ],
       });
 
@@ -422,12 +433,64 @@ describe("LangyVirtualKeyGatewayService", () => {
 
     /** @scenario "A Langy key sealed under another encryption key is replaced and its strays revoked" */
     it.each([
+      ["scoped to another project", { scopes: [{ scopeType: "PROJECT", scopeId: "project_2" }] }],
+      ["owned by a user", { principalUserId: "user_2" }],
+      ["of another organisation", { organizationId: "org_2" }],
+      [
+        "with an extra scope",
+        {
+          scopes: [
+            { scopeType: "PROJECT", scopeId: "project_1" },
+            { scopeType: "PROJECT", scopeId: "project_2" },
+          ],
+        },
+      ],
+      ["of the user purpose", { purpose: "USER" }],
+    ] satisfies [string, Partial<GatewayVirtualKeyOpsFacts>][])(
+      "leaves a Langy-looking key alone when it is %s",
+      async (_case, other) => {
+        const { service, revokes } = setup({
+          unreadable: true,
+          projectKeys: [{ id: "vk_other", ...other }],
+        });
+
+        await service.provision(PROVISION);
+
+        expect(revokes).toEqual([]);
+      },
+    );
+
+    /** @scenario "A Langy key sealed under another encryption key is replaced and its strays revoked" */
+    it("lets two turns that start at once leave one live key, swept by the winner only", async () => {
+      const { service, mints, statuses, listings } = setup({ unreadable: true });
+
+      const answers = await Promise.all([
+        service.provision(PROVISION),
+        service.provision(PROVISION),
+      ]);
+
+      expect(mints).toHaveLength(2);
+      expect(answers[0]).toBe(answers[1]);
+      expect([...statuses.values()].filter((status) => status === "ACTIVE")).toHaveLength(1);
+      expect(listings).toHaveLength(1);
+    });
+
+    /** @scenario "A Langy key sealed under another encryption key is replaced and its strays revoked" */
+    it("sweeps nothing when another turn already replaced the row", async () => {
+      const { service, listings } = setup({ unreadable: true, racer: "vk-racer" });
+
+      await expect(service.provision(PROVISION)).resolves.toBe("vk-racer");
+      expect(listings).toEqual([]);
+    });
+
+    /** @scenario "A Langy key sealed under another encryption key is replaced and its strays revoked" */
+    it.each([
       ["the sweep cannot list the project's keys", { sweepFails: true }],
       ["revoking a stray fails", { revokeFails: true }],
     ])("still answers the new key when %s", async (_case, failure) => {
       const { service } = setup({
         unreadable: true,
-        projectKeys: [{ id: "vk_orphan", purpose: "LANGY", status: "ACTIVE" }],
+        projectKeys: [{ id: "vk_orphan", status: "ACTIVE" }],
         ...failure,
       });
 
@@ -439,7 +502,7 @@ describe("LangyVirtualKeyGatewayService", () => {
       const { service, revokes } = setup({
         unreadable: true,
         mintedUnknown: true,
-        projectKeys: [{ id: "vk_orphan", purpose: "LANGY", status: "ACTIVE" }],
+        projectKeys: [{ id: "vk_orphan", status: "ACTIVE" }],
       });
 
       await expect(service.provision(PROVISION)).resolves.toBe("vk-secret-minted");

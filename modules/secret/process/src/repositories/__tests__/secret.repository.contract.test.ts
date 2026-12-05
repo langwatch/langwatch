@@ -30,6 +30,8 @@ type SecretBackend = {
   repository: SecretRepository;
   /** Makes a project and two named people the secret can be written by. */
   world: () => Promise<{ projectId: string; first: Actor; second: Actor }>;
+  /** Seals the row under a key this deployment's cipher refuses. */
+  makeUnreadable: (row: { projectId: string; id: string; name: string }) => Promise<void>;
 };
 
 function contractCases(backend: () => SecretBackend): void {
@@ -142,13 +144,77 @@ function contractCases(backend: () => SecretBackend): void {
       ).resolves.toBe(false);
     });
   });
+
+  describe("when a secret the cipher refuses is replaced only if unchanged since it was read", () => {
+    async function unreadableSecret() {
+      const { repository, world, makeUnreadable } = backend();
+      const { projectId, first, second } = await world();
+      const created = await repository.create({
+        projectId,
+        name: "LANGY_KEY",
+        value: "vk-sealed",
+        actorId: first.id,
+      });
+      await makeUnreadable({ projectId, id: created.id, name: created.name });
+      const seen = await repository.findAll({ projectId });
+
+      return { repository, projectId, second, row: seen[0] ?? created };
+    }
+
+    it("reads the row as unreadable before it is replaced", async () => {
+      const { repository, projectId } = await unreadableSecret();
+
+      await expect(repository.findAllValues({ projectId })).resolves.toEqual([
+        expect.objectContaining({ name: "LANGY_KEY", readable: false }),
+      ]);
+    });
+
+    it("stores the new value over the unreadable row it was read at", async () => {
+      const { repository, projectId, second, row } = await unreadableSecret();
+
+      const won = await repository.updateIfUnchanged({
+        projectId,
+        id: row.id,
+        value: "vk-fresh",
+        actorId: second.id,
+        expectedUpdatedAt: fromDate(row.updatedAt),
+      });
+
+      expect(won).toBe(true);
+      await expect(repository.findAllValues({ projectId })).resolves.toEqual([
+        { name: "LANGY_KEY", readable: true, value: "vk-fresh" },
+      ]);
+    });
+
+    it("lets exactly one of two concurrent replaces win, and the stored value is the winner's", async () => {
+      const { repository, projectId, second, row } = await unreadableSecret();
+      const guarded = (value: string) =>
+        repository.updateIfUnchanged({
+          projectId,
+          id: row.id,
+          value,
+          actorId: second.id,
+          expectedUpdatedAt: fromDate(row.updatedAt),
+        });
+
+      const outcomes = await Promise.all([guarded("vk-a"), guarded("vk-b")]);
+
+      expect(outcomes.filter(Boolean)).toHaveLength(1);
+      const winner = outcomes[0] ? "vk-a" : "vk-b";
+      await expect(repository.findAllValues({ projectId })).resolves.toEqual([
+        { name: "LANGY_KEY", readable: true, value: winner },
+      ]);
+    });
+  });
 }
 
 describe("given the memory secret repository", () => {
+  const repository = MemorySecretRepository.create({
+    userNames: { "user-a": "user-a", "user-b": "user-b" },
+  });
   contractCases(() => ({
-    repository: MemorySecretRepository.create({
-      userNames: { "user-a": "user-a", "user-b": "user-b" },
-    }),
+    repository,
+    makeUnreadable: async ({ projectId, name }) => repository.makeUnreadable({ projectId, name }),
     world: async () => ({
       projectId: `project-${randomUUID().slice(0, 8)}`,
       first: { id: "user-a", name: "user-a" },
@@ -156,6 +222,17 @@ describe("given the memory secret repository", () => {
     }),
   }));
 });
+
+/** Refuses the one sealed value the Postgres hook writes, as a cipher does a foreign key's. */
+class RefusingTestSecretEncryption extends ReversibleTestSecretEncryption {
+  decrypt(value: string): string {
+    if (value === SEALED_UNDER_ANOTHER_KEY) throw new Error("unable to authenticate data");
+
+    return super.decrypt(value);
+  }
+}
+
+const SEALED_UNDER_ANOTHER_KEY = "sealed-under-another-key";
 
 class AllowTestQueries extends PrismaQueryGuard {
   execute(context: PrismaQueryContext, next: PrismaQueryExecutor): Promise<unknown> {
@@ -176,7 +253,7 @@ describe.skipIf(connection === null)("given the Postgres secret repository", () 
   const prisma = connection?.client as PrismaClient;
   const repository = PrismaSecretRepository.create({
     prisma,
-    cipher: new ReversibleTestSecretEncryption(),
+    cipher: new RefusingTestSecretEncryption(),
   });
   const organizationIds: string[] = [];
   const userIds: string[] = [];
@@ -203,6 +280,12 @@ describe.skipIf(connection === null)("given the Postgres secret repository", () 
 
   contractCases(() => ({
     repository,
+    makeUnreadable: async ({ id }) => {
+      await prisma.projectSecret.update({
+        where: { id },
+        data: { encryptedValue: SEALED_UNDER_ANOTHER_KEY },
+      });
+    },
     world: async () => {
       const suffix = randomUUID().slice(0, 8).toLowerCase();
       const organizationId = `org-secret-contract-${suffix}`;

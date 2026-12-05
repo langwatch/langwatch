@@ -92,7 +92,10 @@ Feature: Langy's gateway virtual key
     When Langy needs its credentials for that project
     Then the gateway mints a replacement stored over that row by the version it was seen at
     And the warning names only the project and says our encryption key cannot open the stored key
-    And the project's other live Langy keys are revoked, leaving the stored one and any user key
+    And only the turn whose key was stored then revokes the project's other live Langy keys
+    And a key is swept only when it is this organisation's, owned by no user and scoped to exactly this project
+    And the stored key, user keys and other projects' keys are left alone
+    And two turns starting at once leave exactly one live Langy key
     And the next turn uses the stored replacement without minting again
     And a failed sweep or revoke is logged and does not fail the turn
 
