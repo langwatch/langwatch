@@ -33068,6 +33068,15 @@
           "documentation": "The company name folded with each run of digits read as `#`: what a series check matches on."
         },
         {
+          "name": "companyFoldedName",
+          "columnName": "companyFoldedName",
+          "type": "String",
+          "kind": "scalar",
+          "isList": false,
+          "isOptional": true,
+          "documentation": "The company name folded the same way, digits kept: the same name is no look-alike of itself."
+        },
+        {
           "name": "createdAt",
           "columnName": "createdAt",
           "type": "DateTime",

@@ -187,12 +187,14 @@ export class MemorySignUpAttemptRepository extends SignUpAttemptRepository {
     since,
     before,
     excludingUserId,
+    excludingName,
     limit,
   }: {
     seriesKey: string;
     since: SignUpAttemptRow["createdAt"];
     before: SignUpAttemptRow["createdAt"];
     excludingUserId: string | null;
+    excludingName: string | null;
     limit: number;
   }): Promise<string[]> {
     return this.rows
@@ -200,6 +202,7 @@ export class MemorySignUpAttemptRepository extends SignUpAttemptRepository {
         (row) =>
           row.companySeriesKey === seriesKey &&
           (excludingUserId === null || row.userId !== excludingUserId) &&
+          (excludingName === null || row.companyFoldedName !== excludingName) &&
           row.createdAt.epochMilliseconds >= since.epochMilliseconds &&
           row.createdAt.epochMilliseconds < before.epochMilliseconds,
       )

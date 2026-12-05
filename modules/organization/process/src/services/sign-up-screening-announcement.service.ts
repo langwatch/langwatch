@@ -66,7 +66,7 @@ export class SignUpScreeningAnnouncementService {
     await attempts.recordAnnouncement({ screeningIds: [screeningId], announcement: "card" });
   }
 
-  /** Other founders' earlier company names in the window that differ only by their number. */
+  /** Other founders' earlier company names in the window that differ from it only by number. */
   async #lookAlikesOf(row: SignUpAttemptRow): Promise<string[]> {
     if (!row.companySeriesKey) return [];
     return this.dependencies.attempts.findCompanySeriesNames({
@@ -74,6 +74,7 @@ export class SignUpScreeningAnnouncementService {
       since: row.createdAt.subtract({ hours: this.dependencies.companySeries.windowHours }),
       before: row.createdAt,
       excludingUserId: row.userId,
+      excludingName: row.companyFoldedName ?? null,
       limit: COMPANY_LOOK_ALIKES_SHOWN,
     });
   }

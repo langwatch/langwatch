@@ -54,7 +54,7 @@ export class SignUpScreeningLayersService {
     email,
     name,
     companyName,
-    companySeriesKey,
+    series,
     providerFacts,
     userId,
     facts,
@@ -64,7 +64,8 @@ export class SignUpScreeningLayersService {
     email: string;
     name: string | null;
     companyName: string | null;
-    companySeriesKey: string | null;
+    /** The company name's series key and whole folded name; null when it can be in no series. */
+    series: Readonly<{ key: string; folded: string }> | null;
     providerFacts: SignUpProviderFacts | undefined;
     /** The founder, whose own earlier company names are never a series. */
     userId: string | null;
@@ -73,7 +74,7 @@ export class SignUpScreeningLayersService {
   }): Promise<SignUpScreeningAnswer> {
     const ruled = screenByRules({ email, facts, providerFacts, now: now.epochMilliseconds });
     if (ruled.kind === "decided") return { ...ruled, model: null };
-    if (companySeriesKey && (await this.#seriesOf({ seriesKey: companySeriesKey, userId, now }))) {
+    if (series && (await this.#seriesOf({ series, userId, now }))) {
       const signalIds: SignUpSignalId[] = [...ruled.signalIds, "company_name_series"];
       return { decision: "unsure", decidedBy: "series", signalIds, model: null };
     }
@@ -86,20 +87,21 @@ export class SignUpScreeningLayersService {
 
   /** Whether enough other founders' company names in the window differ only by their number. */
   async #seriesOf({
-    seriesKey,
+    series,
     userId,
     now,
   }: {
-    seriesKey: string;
+    series: Readonly<{ key: string; folded: string }>;
     userId: string | null;
     now: Instant;
   }): Promise<boolean> {
     const { windowHours, minMatches } = this.dependencies.companySeries;
     const lookAlikes = await this.dependencies.attempts.findCompanySeriesNames({
-      seriesKey,
+      seriesKey: series.key,
       since: now.subtract({ hours: windowHours }),
       before: now,
       excludingUserId: userId,
+      excludingName: series.folded,
       limit: minMatches,
     });
     return lookAlikes.length >= minMatches;

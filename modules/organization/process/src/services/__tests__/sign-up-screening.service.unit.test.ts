@@ -853,6 +853,32 @@ describe("SignUpScreeningService", () => {
       });
     });
 
+    describe("when other founders created the same name", () => {
+      /** @scenario "The same company name from other founders is not a series" */
+      it("does not count them, however they cased or spaced it", async () => {
+        await screenedCompany({ companyName: "Northwind 7 Systems", hoursAgo: 3 });
+        await screenedCompany({ companyName: "northwind-7-systems", hoursAgo: 2 });
+
+        await screening().screenCompany({ userId: "user_sam", companyName: "NORTHWIND 7 SYSTEMS" });
+
+        expect(companyAttempt()).toMatchObject({ companyFoldedName: "northwind7systems" });
+        expect(companyAttempt()?.decidedBy).not.toBe("series");
+      });
+
+      /** @scenario "The same company name from other founders is not a series" */
+      it("still finds look-alikes behind newer copies of the same name", async () => {
+        await screenedCompany({ companyName: "acme1001", hoursAgo: 5 });
+        await screenedCompany({ companyName: "acme1002", hoursAgo: 4 });
+        for (const hoursAgo of [3, 2, 1]) {
+          await screenedCompany({ companyName: "acme1003", hoursAgo });
+        }
+
+        await screening().screenCompany({ userId: "user_sam", companyName: "ACME 1003" });
+
+        expect(companyAttempt()?.decidedBy).toBe("series");
+      });
+    });
+
     describe("when the number sits inside the name, or the tag has two letters", () => {
       /** @scenario "A company name that differs from recent company names only by its number is a series" */
       /** @scenario "A two-letter tag with a number is still read as a series" */

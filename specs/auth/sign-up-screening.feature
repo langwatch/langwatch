@@ -561,6 +561,13 @@ Feature: Every sign-up is screened once, and watch mode records the verdict with
     When the founder renames it "Studio 56"
     Then the screening is not decided by "series"
 
+  @unit @integration
+  Scenario: The same company name from other founders is not a series
+    Given other founders' companies "Northwind 7 Systems" and "northwind-7-systems" were screened in the last 48 hours
+    When a person creates the company "NORTHWIND 7 SYSTEMS"
+    Then the screening is not decided by "series"
+    And copies of the new name never hide the look-alikes that differ by their number
+
   @unit
   Scenario: A two-letter tag with a number is still read as a series
     Given other founders' companies "ab1001" and "ab-1002" were screened in the last 48 hours

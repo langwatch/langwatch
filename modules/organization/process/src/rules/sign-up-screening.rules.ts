@@ -232,9 +232,9 @@ const LOOK_ALIKE_LETTERS: Readonly<Record<string, string>> = {
 /** The fewest letters a company name keeps beside its number to be counted in a series. */
 export const COMPANY_SERIES_MIN_LETTERS = 2;
 
-/** A company name's series key, or why it can be in no series. */
+/** A company name's series key and its whole folded name, or why it can be in no series. */
 export type CompanySeriesKey =
-  | Readonly<{ kind: "key"; key: string }>
+  | Readonly<{ kind: "key"; key: string; folded: string }>
   | Readonly<{ kind: "none"; reason: "no_number" | "too_few_letters" }>;
 
 /**
@@ -251,5 +251,5 @@ export function companySeriesKeyOf({ companyName }: { companyName: string }): Co
   if (!/\p{Nd}/u.test(folded)) return { kind: "none", reason: "no_number" };
   const letters = folded.match(/\p{L}/gu)?.length ?? 0;
   if (letters < COMPANY_SERIES_MIN_LETTERS) return { kind: "none", reason: "too_few_letters" };
-  return { kind: "key", key: folded.replace(/\p{Nd}+/gu, "#") };
+  return { kind: "key", key: folded.replace(/\p{Nd}+/gu, "#"), folded };
 }

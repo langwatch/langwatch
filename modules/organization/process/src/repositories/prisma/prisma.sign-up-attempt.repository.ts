@@ -32,6 +32,7 @@ type StoredRow = Readonly<{
   userId: string | null;
   companyName?: string | null;
   companySeriesKey?: string | null;
+  companyFoldedName?: string | null;
   announcement?: string | null;
   review?: string | null;
   createdAt: Date;
@@ -73,6 +74,7 @@ export class PrismaSignUpAttemptRepository
         userId: row.userId,
         companyName: row.companyName ?? null,
         companySeriesKey: row.companySeriesKey ?? null,
+        companyFoldedName: row.companyFoldedName ?? null,
         createdAt: toDate(row.createdAt),
       },
     });
@@ -230,21 +232,30 @@ export class PrismaSignUpAttemptRepository
     since,
     before,
     excludingUserId,
+    excludingName,
     limit,
   }: {
     seriesKey: string;
     since: SignUpAttemptRow["createdAt"];
     before: SignUpAttemptRow["createdAt"];
     excludingUserId: string | null;
+    excludingName: string | null;
     limit: number;
   }): Promise<string[]> {
+    // A null column is kept as the memory twin keeps it: SQL's <> alone would drop it.
+    const excluding = [
+      ...(excludingUserId === null
+        ? []
+        : [{ OR: [{ userId: null }, { userId: { not: excludingUserId } }] }]),
+      ...(excludingName === null
+        ? []
+        : [{ OR: [{ companyFoldedName: null }, { companyFoldedName: { not: excludingName } }] }]),
+    ];
     const rows = await this.prisma.signUpAttempt.findMany({
       where: {
         companySeriesKey: seriesKey,
         createdAt: { gte: toDate(since), lt: toDate(before) },
-        ...(excludingUserId === null
-          ? {}
-          : { OR: [{ userId: null }, { userId: { not: excludingUserId } }] }),
+        ...(excluding.length > 0 ? { AND: excluding } : {}),
       },
       orderBy: { createdAt: "desc" },
       take: limit,
@@ -271,6 +282,7 @@ function rowOf(row: StoredRow): SignUpAttemptRow {
     userId: row.userId,
     ...(row.companyName ? { companyName: row.companyName } : {}),
     ...(row.companySeriesKey ? { companySeriesKey: row.companySeriesKey } : {}),
+    ...(row.companyFoldedName ? { companyFoldedName: row.companyFoldedName } : {}),
     createdAt: fromDate(row.createdAt),
   };
 }

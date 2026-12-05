@@ -131,6 +131,7 @@ describe.each(stores)("SignUpAttemptRepository (%s)", (store, repository) => {
       userId: `user_${scope}_${userId}`,
       companyName: `${companyName} ${scope}`,
       companySeriesKey: `acme#${scope}`,
+      companyFoldedName: `${companyName}-${scope}`,
     });
     const window = {
       since: START.add({ minutes: 10_005 }),
@@ -157,6 +158,7 @@ describe.each(stores)("SignUpAttemptRepository (%s)", (store, repository) => {
           seriesKey: `acme#${scope}`,
           ...window,
           excludingUserId: null,
+          excludingName: null,
           limit: 10,
         }),
       ).resolves.toEqual([`second ${scope}`, `first ${scope}`]);
@@ -173,6 +175,7 @@ describe.each(stores)("SignUpAttemptRepository (%s)", (store, repository) => {
         seriesKey: `acme#${scope}`,
         ...window,
         excludingUserId: `user_${scope}_f`,
+        excludingName: null,
         limit: 10,
       });
 
@@ -203,6 +206,7 @@ describe.each(stores)("SignUpAttemptRepository (%s)", (store, repository) => {
           seriesKey: key,
           ...window,
           excludingUserId: null,
+          excludingName: null,
           limit: 2,
         }),
       ).resolves.toEqual([`x2 ${scope}`, `x1 ${scope}`]);
@@ -211,9 +215,43 @@ describe.each(stores)("SignUpAttemptRepository (%s)", (store, repository) => {
           seriesKey: key,
           ...window,
           excludingUserId: null,
+          excludingName: null,
           limit: 1,
         }),
       ).resolves.toEqual([`x2 ${scope}`]);
+    });
+
+    /** @scenario "The same company name from other founders is not a series" */
+    it("leaves out the name it is asked about before the limit, so its copies hide no look-alike", async () => {
+      const key = `same#${scope}`;
+      const named = ({
+        companyName,
+        minutes,
+        userId,
+      }: {
+        companyName: string;
+        minutes: number;
+        userId: string;
+      }) => ({
+        ...company({ companyName, minutes, userId }),
+        companySeriesKey: key,
+      });
+      await repository.create({ row: named({ companyName: "y1", minutes: 6, userId: "l" }) });
+      for (const [index, minutes] of [8, 9, 10].entries()) {
+        await repository.create({
+          row: named({ companyName: "y2", minutes, userId: `m${index}` }),
+        });
+      }
+
+      await expect(
+        repository.findCompanySeriesNames({
+          seriesKey: key,
+          ...window,
+          excludingUserId: null,
+          excludingName: `y2-${scope}`,
+          limit: 1,
+        }),
+      ).resolves.toEqual([`y1 ${scope}`]);
     });
 
     it("never reuses a company screening for a sign-up of the same address", async () => {

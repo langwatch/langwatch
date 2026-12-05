@@ -103,9 +103,11 @@ describe("SignUpScreeningAnnouncementService", () => {
   });
 
   describe("given a company the company-name check screened", () => {
-    const seriesKeyOf = (companyName: string) => {
+    const seriesOf = (companyName: string) => {
       const series = companySeriesKeyOf({ companyName });
-      return series.kind === "key" ? series.key : null;
+      return series.kind === "key"
+        ? { companySeriesKey: series.key, companyFoldedName: series.folded }
+        : {};
     };
     /** A company attempt as the company-name check stores it, series key included. */
     const company = (
@@ -120,7 +122,7 @@ describe("SignUpScreeningAnnouncementService", () => {
       signalIds: [],
       underReview: false,
       userId: "user_sam",
-      companySeriesKey: seriesKeyOf(overrides.companyName),
+      ...seriesOf(overrides.companyName),
       createdAt: START,
       ...overrides,
     });
@@ -132,6 +134,7 @@ describe("SignUpScreeningAnnouncementService", () => {
         ["Acme-1002", 30, "user_lee"],
         ["acme1000", 60, "user_sam"],
         ["acme1004", -5, "user_max"],
+        ["acme 1003", 20, "user_ana"],
       ] as const) {
         await attempts.create({
           row: company({ companyName, userId, createdAt: START.subtract({ minutes: minutesAgo }) }),
@@ -159,6 +162,7 @@ describe("SignUpScreeningAnnouncementService", () => {
       expect(body).toContain("Acme-1002 · acme1001");
       expect(body).not.toContain("acme1004");
       expect(body).not.toContain("acme1000");
+      expect(body).not.toContain("acme 1003");
       expect(body).toContain("Company name in a series");
     });
   });

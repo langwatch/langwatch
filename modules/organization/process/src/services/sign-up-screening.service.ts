@@ -330,14 +330,14 @@ export class SignUpScreeningService {
     const facts = await this.dependencies.facts.readScreeningFacts({ email });
     const name = request.name?.trim() || null;
     const companyName = request.companyName?.trim().slice(0, SIGN_UP_DECISION_INPUT_CAP) || null;
-    const series = companyName ? companySeriesKeyOf({ companyName }) : undefined;
-    const companySeriesKey = series?.kind === "key" ? series.key : null;
+    const keyed = companyName ? companySeriesKeyOf({ companyName }) : undefined;
+    const series = keyed?.kind === "key" ? keyed : null;
     const answered = await this.layers.answer({
       door: request.door,
       email,
       name,
       companyName,
-      companySeriesKey,
+      series,
       providerFacts: request.providerFacts,
       userId: request.userId ?? null,
       facts,
@@ -358,7 +358,7 @@ export class SignUpScreeningService {
         !request.exempt && (decision === "unsure" || (accountExists && decision === "refuse")),
       userId: request.userId ?? null,
       ...(companyName ? { companyName } : {}),
-      ...(companySeriesKey ? { companySeriesKey } : {}),
+      ...(series ? { companySeriesKey: series.key, companyFoldedName: series.folded } : {}),
       createdAt: now,
     };
     await this.dependencies.attempts.create({ row });

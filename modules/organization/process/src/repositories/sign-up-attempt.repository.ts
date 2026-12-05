@@ -27,6 +27,8 @@ export type SignUpAttemptRow = Readonly<{
   companyName?: string | null;
   /** The company name as a series reads it (`companySeriesKeyOf`); null when it has none. */
   companySeriesKey?: string | null;
+  /** The whole name folded the same way, number kept: the same name is no look-alike of itself. */
+  companyFoldedName?: string | null;
   createdAt: Instant;
 }>;
 
@@ -81,13 +83,15 @@ export abstract class SignUpAttemptRepository {
   abstract settleReview(input: { screeningId: string; review: SignUpAttemptReview }): Promise<void>;
   /**
    * The company names screened from `since` until just before `before` that carry this series
-   * key, newest first, leaving out the attempts linked to `excludingUserId`; at most `limit`.
+   * key, newest first, leaving out the attempts linked to `excludingUserId` and those whose
+   * folded name is `excludingName`, before at most `limit` are taken.
    */
   abstract findCompanySeriesNames(input: {
     seriesKey: string;
     since: Instant;
     before: Instant;
     excludingUserId: string | null;
+    excludingName: string | null;
     limit: number;
   }): Promise<string[]>;
 }

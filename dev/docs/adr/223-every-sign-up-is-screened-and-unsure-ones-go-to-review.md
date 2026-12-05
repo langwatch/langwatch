@@ -124,9 +124,11 @@ providerFacts? })` runs the score and the model, and is called **once, at the la
    least `SIGN_UP_COMPANY_SERIES_MIN_MATCHES` company names other founders had screened in the last
    `SIGN_UP_COMPANY_SERIES_WINDOW_HOURS` hours is a series: `unsure`, decided by `series`, signal
    `company_name_series`. The founder's own earlier names never count, so renaming a company is no
-   series. Changing case, a separator, a look-alike letter or the number does not escape it; changing any
-   other letter makes another name, which only the decision model then sees. The attempt keeps the folded
-   name as its series key, so the check reads look-alikes only and a crowded window hides no series. With
+   series, and neither does the same name from other founders, so colleagues who each create their
+   company under one name are no series. Changing case, a separator, a look-alike letter or the number
+   does not escape it; changing any other letter makes another name, which only the decision model then
+   sees. The attempt keeps the folded name, and it again with its number as its series key, so the check
+   reads look-alikes only, copies of the same name left out, and a crowded window hides no series. With
    no series the decision model is asked with the company name. The company name is stored on the
    attempt, capped at 200 characters and never parsed into a failure, swept at 90 days and erased with
    the account; the fact carries none of it. A flagged company puts its founder's account under review
@@ -180,6 +182,7 @@ providerFacts? })` runs the score and the model, and is called **once, at the la
 | model down never refuses   | a failed or capped model call never refuses or hangs; `enforce` reads it `unsure` | unit with failing stub and a timeout                                         |
 | accepted stays accepted    | no later screening reopens a review staff accepted                                | unit: company series after Accept, account not under review                  |
 | renames are no series      | a founder's own earlier company names never count toward a series                 | unit: three names by one founder, not decided by series                      |
+| the same name is no series | other founders' copies of the same company name never count toward a series       | unit: one name cased and spaced three ways, not decided by series            |
 | no personal data in events | `SignUpScreened` has ids and enums only                                           | schema test on the event                                                     |
 | watch refuses nobody       | `watch` posts and records, returns allow                                          | config unit test                                                             |
 | switch-off is ADR-209's    | refuse after review calls `AccountSuspensionApi.suspend`                          | integration with the suspension stub                                         |
@@ -223,6 +226,7 @@ model SignUpAttempt {           // one screening, its personal details and verdi
   userId      String?           // the account the door wrote; the screening-to-user link (v3)
   companyName String?           // the company created or renamed, door company only (v7)
   companySeriesKey String?      // the company name folded, digits read as one number (v8)
+  companyFoldedName String?     // the company name folded, digits kept: no look-alike of itself (v8)
   createdAt   DateTime @default(now())
   @@index([email, createdAt])   // the 30-minute reuse
   @@index([userId])
@@ -373,4 +377,6 @@ userId, operatorId }` and `SignUpScreeningSwitchedOff { screeningId, userId }`, 
   (6) The eval gate adds prompt injection through the name and company name; the dataset lives only in our
   own project and the repository holds no rows (decision 9). (7) Without an answer, `watch` keeps the
   score's verdict; only `enforce` turns it into `unsure` (decision 6). (8) The let-in list's durable source
-  is stated, and own-key comparisons never switch the hosted default.
+  is stated, and own-key comparisons never switch the hosted default. (9) The same company name from other
+  founders is no look-alike: the attempt keeps the whole folded name, and the read leaves its copies out
+  before its limit (decision 8).

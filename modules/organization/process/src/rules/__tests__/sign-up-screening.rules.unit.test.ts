@@ -26,16 +26,29 @@ describe("companySeriesKeyOf", () => {
   it.each(["ACME-1001", "acme 1002", "ａｃｍｅ１００３", "\u0430cme.1005", "Acme_1006"])(
     "reads %s as acme and a number",
     (companyName) => {
-      expect(companySeriesKeyOf({ companyName })).toEqual({ kind: "key", key: "acme#" });
+      expect(companySeriesKeyOf({ companyName })).toMatchObject({ kind: "key", key: "acme#" });
     },
   );
+
+  /** @scenario "The same company name from other founders is not a series" */
+  it("folds the whole name too, number kept, so the same name reads the same", () => {
+    const folded = [
+      "Northwind 7 Systems",
+      "northwind-7-systems",
+      "ＮＯＲＴＨＷＩＮＤ ７ systems",
+    ].map((companyName) => companySeriesKeyOf({ companyName }));
+
+    expect(folded).toEqual(
+      Array(3).fill({ kind: "key", key: "northwind#systems", folded: "northwind7systems" }),
+    );
+  });
 
   /** @scenario "Company names are folded and stripped before they are compared" */
   it("keeps the letters after the number, so only the number may differ", () => {
     const northwind = { kind: "key", key: "northwind#systems" };
-    expect(companySeriesKeyOf({ companyName: "Northwind 7 Systems" })).toEqual(northwind);
-    expect(companySeriesKeyOf({ companyName: "northwind-12-systems" })).toEqual(northwind);
-    expect(companySeriesKeyOf({ companyName: "Acme_1004 Systems" })).toEqual({
+    expect(companySeriesKeyOf({ companyName: "Northwind 7 Systems" })).toMatchObject(northwind);
+    expect(companySeriesKeyOf({ companyName: "northwind-12-systems" })).toMatchObject(northwind);
+    expect(companySeriesKeyOf({ companyName: "Acme_1004 Systems" })).toMatchObject({
       kind: "key",
       key: "acme#systems",
     });
@@ -62,8 +75,14 @@ describe("companySeriesKeyOf", () => {
 
   /** @scenario "A two-letter tag with a number is still read as a series" */
   it("reads a two-letter tag and a number", () => {
-    expect(companySeriesKeyOf({ companyName: "ab-1001" })).toEqual({ kind: "key", key: "ab#" });
-    expect(companySeriesKeyOf({ companyName: "AB 1002" })).toEqual({ kind: "key", key: "ab#" });
+    expect(companySeriesKeyOf({ companyName: "ab-1001" })).toMatchObject({
+      kind: "key",
+      key: "ab#",
+    });
+    expect(companySeriesKeyOf({ companyName: "AB 1002" })).toMatchObject({
+      kind: "key",
+      key: "ab#",
+    });
   });
 });
 
