@@ -7,8 +7,8 @@
 /** The most of the address, the name or the company name the model is shown. */
 export const SIGN_UP_DECISION_INPUT_CAP = 200;
 
-/** At or above this probability of `refuse` the model's answer is refuse; the eval tunes it. */
-export const SIGN_UP_MODEL_REFUSE_AT = 0.5;
+/** At or above this probability of `refuse` the model's answer is refuse; set from the eval. */
+export const SIGN_UP_MODEL_REFUSE_AT = 0.6;
 
 /** One category question with two options: the hosted Jev classifier answers both probabilities. */
 export const SIGN_UP_DECISION_QUESTION = {

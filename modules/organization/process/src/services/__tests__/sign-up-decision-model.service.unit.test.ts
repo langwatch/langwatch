@@ -78,20 +78,21 @@ describe("SignUpDecisionModelService", () => {
   describe("when the classifier answers", () => {
     /** @scenario "The decision model answers refuse at or above the refuse threshold and allow below it" */
     it("answers refuse at the threshold and allow below it, with the probability", async () => {
-      channel.reply = judged(0.5);
+      channel.reply = judged(0.6);
       await expect(model().decide(QUESTION)).resolves.toEqual({
         outcome: "answered",
         answer: "refuse",
-        refuseProbability: 0.5,
+        refuseProbability: 0.6,
       });
 
-      channel.reply = judged(0.49);
+      channel.reply = judged(0.59);
       await expect(model().decide(QUESTION)).resolves.toEqual({
         outcome: "answered",
         answer: "allow",
-        refuseProbability: 0.49,
+        refuseProbability: 0.59,
       });
-      expect(signUpDecisionAnswerOf({ refuseProbability: 0.5 })).toBe("refuse");
+      expect(signUpDecisionAnswerOf({ refuseProbability: 0.6 })).toBe("refuse");
+      expect(signUpDecisionAnswerOf({ refuseProbability: 0.5 })).toBe("allow");
       expect(reported).toHaveLength(0);
     });
 

@@ -131,8 +131,8 @@ Feature: Every sign-up is screened once, and watch mode records the verdict with
 
   @unit
   Scenario: The decision model answers refuse at or above the refuse threshold and allow below it
-    Given the refuse threshold is 0.5
-    Then a refuse probability of 0.5 answers "refuse" and one of 0.49 answers "allow"
+    Given the refuse threshold is 0.6
+    Then a refuse probability of 0.6 answers "refuse" and one of 0.59 answers "allow"
     And a verdict with a label and no probabilities reads as certain
 
   @unit

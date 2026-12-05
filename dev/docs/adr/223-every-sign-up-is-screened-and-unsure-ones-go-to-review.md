@@ -159,7 +159,7 @@ providerFacts? })` runs the score and the model, and is called **once, at the la
 | refusal code            | `auth_sign_up_closed` (403)                                          | one code, no reason given            |
 | decision model          | LangWatch's hosted Jev, `InstantEvalJudgeApi.classify`               | one category question, two options   |
 | model answers           | `refuse` · `allow`, with the probability of refuse                   | nothing else is accepted             |
-| refuse threshold        | 0.5 (tuned by the eval's sweep)                                      | refuse at or above it                |
+| refuse threshold        | 0.6, set from the private eval (v9)                                  | refuse at or above it                |
 | rate key                | `platform:signup.screening`, outside the breaker                     | a flood spends only its own share    |
 | input cap to model      | 200 characters per field, one line each                              | limits what a crafted name can carry |
 | digest                  | 1 Slack summary per 15 min above 10 refusals                         | a flood does not bury real people    |
@@ -274,7 +274,8 @@ fact carries ids only, so that table is the let-in list's source and is never re
 
 ## Open questions
 
-- The refuse threshold and the series counts: set from the eval's sweep and watch data (builder).
+- The series counts: set from watch data (builder). The refuse threshold is set from the eval (v9);
+  a later eval run on a grown dataset may move it.
 - Other decision models (own keys) in the eval: each own-key candidate passes its model id as an explicit
   override, and the eval project's Instant Evals default stays on LangWatch Instant (preview) for every run,
   so the production row always measures the hosted model and no comparison switches it (v8).
@@ -380,3 +381,8 @@ userId, operatorId }` and `SignUpScreeningSwitchedOff { screeningId, userId }`, 
   is stated, and own-key comparisons never switch the hosted default. (9) The same company name from other
   founders is no look-alike: the attempt keeps the whole folded name, and the read leaves its copies out
   before its limit (decision 8).
+- v9 (2026-12-05, builder, from the eval): the refuse threshold is 0.60, chosen from the eval run on our
+  private dataset. Jev 1.14 at 0.60 refused 98.1% of the must-refuse rows and allowed 99.0% of the
+  must-allow rows, meeting both marks (95% and 99%); at 0.50 it allowed 98.0%, below the mark. The OpenAI
+  decisions candidate met both marks at no threshold. The eval's production candidate is unchanged, and
+  `enforce` still waits on the production model refusing every prompt-injection row (decision 9).
