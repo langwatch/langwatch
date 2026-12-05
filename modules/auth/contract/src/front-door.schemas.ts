@@ -104,3 +104,6 @@ export function isSafeReturnToPath(value: unknown): value is string {
   if (value.startsWith("//") || value.startsWith("/\\")) return false;
   return !/[\r\n\t\0]/.test(value);
 }
+
+/** The header a social or OAuth sign-in start carries its Turnstile token in (ADR-211 v5). */
+export const PROVIDER_SIGN_IN_CHALLENGE_HEADER = "x-turnstile-token";

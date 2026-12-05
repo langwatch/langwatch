@@ -32159,6 +32159,7 @@ const (
 	GetApiV1QueryReference200JSONResponseBodyExamplesRequiresGates1MembersView                   GetApiV1QueryReference200JSONResponseBodyExamplesRequiresGates1 = "members:view"
 	GetApiV1QueryReference200JSONResponseBodyExamplesRequiresGates1OpsBanDomainCreate            GetApiV1QueryReference200JSONResponseBodyExamplesRequiresGates1 = "opsBanDomain:create"
 	GetApiV1QueryReference200JSONResponseBodyExamplesRequiresGates1OpsCopyCreate                 GetApiV1QueryReference200JSONResponseBodyExamplesRequiresGates1 = "opsCopy:create"
+	GetApiV1QueryReference200JSONResponseBodyExamplesRequiresGates1OpsFeatureFlagUpdate          GetApiV1QueryReference200JSONResponseBodyExamplesRequiresGates1 = "opsFeatureFlag:update"
 	GetApiV1QueryReference200JSONResponseBodyExamplesRequiresGates1OpsManage                     GetApiV1QueryReference200JSONResponseBodyExamplesRequiresGates1 = "ops:manage"
 	GetApiV1QueryReference200JSONResponseBodyExamplesRequiresGates1OpsReadView                   GetApiV1QueryReference200JSONResponseBodyExamplesRequiresGates1 = "opsRead:view"
 	GetApiV1QueryReference200JSONResponseBodyExamplesRequiresGates1OpsSuspendCreate              GetApiV1QueryReference200JSONResponseBodyExamplesRequiresGates1 = "opsSuspend:create"
@@ -32203,6 +32204,7 @@ const (
 	GetApiV1QueryReference200JSONResponseBodyExamplesRequiresGates1TeamManage                    GetApiV1QueryReference200JSONResponseBodyExamplesRequiresGates1 = "team:manage"
 	GetApiV1QueryReference200JSONResponseBodyExamplesRequiresGates1TeamView                      GetApiV1QueryReference200JSONResponseBodyExamplesRequiresGates1 = "team:view"
 	GetApiV1QueryReference200JSONResponseBodyExamplesRequiresGates1TracesCreate                  GetApiV1QueryReference200JSONResponseBodyExamplesRequiresGates1 = "traces:create"
+	GetApiV1QueryReference200JSONResponseBodyExamplesRequiresGates1TracesDelete                  GetApiV1QueryReference200JSONResponseBodyExamplesRequiresGates1 = "traces:delete"
 	GetApiV1QueryReference200JSONResponseBodyExamplesRequiresGates1TracesShare                   GetApiV1QueryReference200JSONResponseBodyExamplesRequiresGates1 = "traces:share"
 	GetApiV1QueryReference200JSONResponseBodyExamplesRequiresGates1TracesUpdate                  GetApiV1QueryReference200JSONResponseBodyExamplesRequiresGates1 = "traces:update"
 	GetApiV1QueryReference200JSONResponseBodyExamplesRequiresGates1TracesView                    GetApiV1QueryReference200JSONResponseBodyExamplesRequiresGates1 = "traces:view"
@@ -32392,6 +32394,8 @@ func (e GetApiV1QueryReference200JSONResponseBodyExamplesRequiresGates1) Valid()
 		return true
 	case GetApiV1QueryReference200JSONResponseBodyExamplesRequiresGates1OpsCopyCreate:
 		return true
+	case GetApiV1QueryReference200JSONResponseBodyExamplesRequiresGates1OpsFeatureFlagUpdate:
+		return true
 	case GetApiV1QueryReference200JSONResponseBodyExamplesRequiresGates1OpsManage:
 		return true
 	case GetApiV1QueryReference200JSONResponseBodyExamplesRequiresGates1OpsReadView:
@@ -32479,6 +32483,8 @@ func (e GetApiV1QueryReference200JSONResponseBodyExamplesRequiresGates1) Valid()
 	case GetApiV1QueryReference200JSONResponseBodyExamplesRequiresGates1TeamView:
 		return true
 	case GetApiV1QueryReference200JSONResponseBodyExamplesRequiresGates1TracesCreate:
+		return true
+	case GetApiV1QueryReference200JSONResponseBodyExamplesRequiresGates1TracesDelete:
 		return true
 	case GetApiV1QueryReference200JSONResponseBodyExamplesRequiresGates1TracesShare:
 		return true
@@ -32651,6 +32657,7 @@ const (
 	GetApiV1QueryReference200JSONResponseBodyLwqlSchemaAppFunctionsGates1MembersView                   GetApiV1QueryReference200JSONResponseBodyLwqlSchemaAppFunctionsGates1 = "members:view"
 	GetApiV1QueryReference200JSONResponseBodyLwqlSchemaAppFunctionsGates1OpsBanDomainCreate            GetApiV1QueryReference200JSONResponseBodyLwqlSchemaAppFunctionsGates1 = "opsBanDomain:create"
 	GetApiV1QueryReference200JSONResponseBodyLwqlSchemaAppFunctionsGates1OpsCopyCreate                 GetApiV1QueryReference200JSONResponseBodyLwqlSchemaAppFunctionsGates1 = "opsCopy:create"
+	GetApiV1QueryReference200JSONResponseBodyLwqlSchemaAppFunctionsGates1OpsFeatureFlagUpdate          GetApiV1QueryReference200JSONResponseBodyLwqlSchemaAppFunctionsGates1 = "opsFeatureFlag:update"
 	GetApiV1QueryReference200JSONResponseBodyLwqlSchemaAppFunctionsGates1OpsManage                     GetApiV1QueryReference200JSONResponseBodyLwqlSchemaAppFunctionsGates1 = "ops:manage"
 	GetApiV1QueryReference200JSONResponseBodyLwqlSchemaAppFunctionsGates1OpsReadView                   GetApiV1QueryReference200JSONResponseBodyLwqlSchemaAppFunctionsGates1 = "opsRead:view"
 	GetApiV1QueryReference200JSONResponseBodyLwqlSchemaAppFunctionsGates1OpsSuspendCreate              GetApiV1QueryReference200JSONResponseBodyLwqlSchemaAppFunctionsGates1 = "opsSuspend:create"
@@ -32695,6 +32702,7 @@ const (
 	GetApiV1QueryReference200JSONResponseBodyLwqlSchemaAppFunctionsGates1TeamManage                    GetApiV1QueryReference200JSONResponseBodyLwqlSchemaAppFunctionsGates1 = "team:manage"
 	GetApiV1QueryReference200JSONResponseBodyLwqlSchemaAppFunctionsGates1TeamView                      GetApiV1QueryReference200JSONResponseBodyLwqlSchemaAppFunctionsGates1 = "team:view"
 	GetApiV1QueryReference200JSONResponseBodyLwqlSchemaAppFunctionsGates1TracesCreate                  GetApiV1QueryReference200JSONResponseBodyLwqlSchemaAppFunctionsGates1 = "traces:create"
+	GetApiV1QueryReference200JSONResponseBodyLwqlSchemaAppFunctionsGates1TracesDelete                  GetApiV1QueryReference200JSONResponseBodyLwqlSchemaAppFunctionsGates1 = "traces:delete"
 	GetApiV1QueryReference200JSONResponseBodyLwqlSchemaAppFunctionsGates1TracesShare                   GetApiV1QueryReference200JSONResponseBodyLwqlSchemaAppFunctionsGates1 = "traces:share"
 	GetApiV1QueryReference200JSONResponseBodyLwqlSchemaAppFunctionsGates1TracesUpdate                  GetApiV1QueryReference200JSONResponseBodyLwqlSchemaAppFunctionsGates1 = "traces:update"
 	GetApiV1QueryReference200JSONResponseBodyLwqlSchemaAppFunctionsGates1TracesView                    GetApiV1QueryReference200JSONResponseBodyLwqlSchemaAppFunctionsGates1 = "traces:view"
@@ -32884,6 +32892,8 @@ func (e GetApiV1QueryReference200JSONResponseBodyLwqlSchemaAppFunctionsGates1) V
 		return true
 	case GetApiV1QueryReference200JSONResponseBodyLwqlSchemaAppFunctionsGates1OpsCopyCreate:
 		return true
+	case GetApiV1QueryReference200JSONResponseBodyLwqlSchemaAppFunctionsGates1OpsFeatureFlagUpdate:
+		return true
 	case GetApiV1QueryReference200JSONResponseBodyLwqlSchemaAppFunctionsGates1OpsManage:
 		return true
 	case GetApiV1QueryReference200JSONResponseBodyLwqlSchemaAppFunctionsGates1OpsReadView:
@@ -32971,6 +32981,8 @@ func (e GetApiV1QueryReference200JSONResponseBodyLwqlSchemaAppFunctionsGates1) V
 	case GetApiV1QueryReference200JSONResponseBodyLwqlSchemaAppFunctionsGates1TeamView:
 		return true
 	case GetApiV1QueryReference200JSONResponseBodyLwqlSchemaAppFunctionsGates1TracesCreate:
+		return true
+	case GetApiV1QueryReference200JSONResponseBodyLwqlSchemaAppFunctionsGates1TracesDelete:
 		return true
 	case GetApiV1QueryReference200JSONResponseBodyLwqlSchemaAppFunctionsGates1TracesShare:
 		return true
@@ -33143,6 +33155,7 @@ const (
 	GetApiV1QueryReference200JSONResponseBodyLwqlSchemaViewsColumnsGates1MembersView                   GetApiV1QueryReference200JSONResponseBodyLwqlSchemaViewsColumnsGates1 = "members:view"
 	GetApiV1QueryReference200JSONResponseBodyLwqlSchemaViewsColumnsGates1OpsBanDomainCreate            GetApiV1QueryReference200JSONResponseBodyLwqlSchemaViewsColumnsGates1 = "opsBanDomain:create"
 	GetApiV1QueryReference200JSONResponseBodyLwqlSchemaViewsColumnsGates1OpsCopyCreate                 GetApiV1QueryReference200JSONResponseBodyLwqlSchemaViewsColumnsGates1 = "opsCopy:create"
+	GetApiV1QueryReference200JSONResponseBodyLwqlSchemaViewsColumnsGates1OpsFeatureFlagUpdate          GetApiV1QueryReference200JSONResponseBodyLwqlSchemaViewsColumnsGates1 = "opsFeatureFlag:update"
 	GetApiV1QueryReference200JSONResponseBodyLwqlSchemaViewsColumnsGates1OpsManage                     GetApiV1QueryReference200JSONResponseBodyLwqlSchemaViewsColumnsGates1 = "ops:manage"
 	GetApiV1QueryReference200JSONResponseBodyLwqlSchemaViewsColumnsGates1OpsReadView                   GetApiV1QueryReference200JSONResponseBodyLwqlSchemaViewsColumnsGates1 = "opsRead:view"
 	GetApiV1QueryReference200JSONResponseBodyLwqlSchemaViewsColumnsGates1OpsSuspendCreate              GetApiV1QueryReference200JSONResponseBodyLwqlSchemaViewsColumnsGates1 = "opsSuspend:create"
@@ -33187,6 +33200,7 @@ const (
 	GetApiV1QueryReference200JSONResponseBodyLwqlSchemaViewsColumnsGates1TeamManage                    GetApiV1QueryReference200JSONResponseBodyLwqlSchemaViewsColumnsGates1 = "team:manage"
 	GetApiV1QueryReference200JSONResponseBodyLwqlSchemaViewsColumnsGates1TeamView                      GetApiV1QueryReference200JSONResponseBodyLwqlSchemaViewsColumnsGates1 = "team:view"
 	GetApiV1QueryReference200JSONResponseBodyLwqlSchemaViewsColumnsGates1TracesCreate                  GetApiV1QueryReference200JSONResponseBodyLwqlSchemaViewsColumnsGates1 = "traces:create"
+	GetApiV1QueryReference200JSONResponseBodyLwqlSchemaViewsColumnsGates1TracesDelete                  GetApiV1QueryReference200JSONResponseBodyLwqlSchemaViewsColumnsGates1 = "traces:delete"
 	GetApiV1QueryReference200JSONResponseBodyLwqlSchemaViewsColumnsGates1TracesShare                   GetApiV1QueryReference200JSONResponseBodyLwqlSchemaViewsColumnsGates1 = "traces:share"
 	GetApiV1QueryReference200JSONResponseBodyLwqlSchemaViewsColumnsGates1TracesUpdate                  GetApiV1QueryReference200JSONResponseBodyLwqlSchemaViewsColumnsGates1 = "traces:update"
 	GetApiV1QueryReference200JSONResponseBodyLwqlSchemaViewsColumnsGates1TracesView                    GetApiV1QueryReference200JSONResponseBodyLwqlSchemaViewsColumnsGates1 = "traces:view"
@@ -33376,6 +33390,8 @@ func (e GetApiV1QueryReference200JSONResponseBodyLwqlSchemaViewsColumnsGates1) V
 		return true
 	case GetApiV1QueryReference200JSONResponseBodyLwqlSchemaViewsColumnsGates1OpsCopyCreate:
 		return true
+	case GetApiV1QueryReference200JSONResponseBodyLwqlSchemaViewsColumnsGates1OpsFeatureFlagUpdate:
+		return true
 	case GetApiV1QueryReference200JSONResponseBodyLwqlSchemaViewsColumnsGates1OpsManage:
 		return true
 	case GetApiV1QueryReference200JSONResponseBodyLwqlSchemaViewsColumnsGates1OpsReadView:
@@ -33463,6 +33479,8 @@ func (e GetApiV1QueryReference200JSONResponseBodyLwqlSchemaViewsColumnsGates1) V
 	case GetApiV1QueryReference200JSONResponseBodyLwqlSchemaViewsColumnsGates1TeamView:
 		return true
 	case GetApiV1QueryReference200JSONResponseBodyLwqlSchemaViewsColumnsGates1TracesCreate:
+		return true
+	case GetApiV1QueryReference200JSONResponseBodyLwqlSchemaViewsColumnsGates1TracesDelete:
 		return true
 	case GetApiV1QueryReference200JSONResponseBodyLwqlSchemaViewsColumnsGates1TracesShare:
 		return true
@@ -33755,6 +33773,7 @@ const (
 	GetApiV1QuerySchema200JSONResponseBodyAppFunctionsGates1MembersView                   GetApiV1QuerySchema200JSONResponseBodyAppFunctionsGates1 = "members:view"
 	GetApiV1QuerySchema200JSONResponseBodyAppFunctionsGates1OpsBanDomainCreate            GetApiV1QuerySchema200JSONResponseBodyAppFunctionsGates1 = "opsBanDomain:create"
 	GetApiV1QuerySchema200JSONResponseBodyAppFunctionsGates1OpsCopyCreate                 GetApiV1QuerySchema200JSONResponseBodyAppFunctionsGates1 = "opsCopy:create"
+	GetApiV1QuerySchema200JSONResponseBodyAppFunctionsGates1OpsFeatureFlagUpdate          GetApiV1QuerySchema200JSONResponseBodyAppFunctionsGates1 = "opsFeatureFlag:update"
 	GetApiV1QuerySchema200JSONResponseBodyAppFunctionsGates1OpsManage                     GetApiV1QuerySchema200JSONResponseBodyAppFunctionsGates1 = "ops:manage"
 	GetApiV1QuerySchema200JSONResponseBodyAppFunctionsGates1OpsReadView                   GetApiV1QuerySchema200JSONResponseBodyAppFunctionsGates1 = "opsRead:view"
 	GetApiV1QuerySchema200JSONResponseBodyAppFunctionsGates1OpsSuspendCreate              GetApiV1QuerySchema200JSONResponseBodyAppFunctionsGates1 = "opsSuspend:create"
@@ -33799,6 +33818,7 @@ const (
 	GetApiV1QuerySchema200JSONResponseBodyAppFunctionsGates1TeamManage                    GetApiV1QuerySchema200JSONResponseBodyAppFunctionsGates1 = "team:manage"
 	GetApiV1QuerySchema200JSONResponseBodyAppFunctionsGates1TeamView                      GetApiV1QuerySchema200JSONResponseBodyAppFunctionsGates1 = "team:view"
 	GetApiV1QuerySchema200JSONResponseBodyAppFunctionsGates1TracesCreate                  GetApiV1QuerySchema200JSONResponseBodyAppFunctionsGates1 = "traces:create"
+	GetApiV1QuerySchema200JSONResponseBodyAppFunctionsGates1TracesDelete                  GetApiV1QuerySchema200JSONResponseBodyAppFunctionsGates1 = "traces:delete"
 	GetApiV1QuerySchema200JSONResponseBodyAppFunctionsGates1TracesShare                   GetApiV1QuerySchema200JSONResponseBodyAppFunctionsGates1 = "traces:share"
 	GetApiV1QuerySchema200JSONResponseBodyAppFunctionsGates1TracesUpdate                  GetApiV1QuerySchema200JSONResponseBodyAppFunctionsGates1 = "traces:update"
 	GetApiV1QuerySchema200JSONResponseBodyAppFunctionsGates1TracesView                    GetApiV1QuerySchema200JSONResponseBodyAppFunctionsGates1 = "traces:view"
@@ -33988,6 +34008,8 @@ func (e GetApiV1QuerySchema200JSONResponseBodyAppFunctionsGates1) Valid() bool {
 		return true
 	case GetApiV1QuerySchema200JSONResponseBodyAppFunctionsGates1OpsCopyCreate:
 		return true
+	case GetApiV1QuerySchema200JSONResponseBodyAppFunctionsGates1OpsFeatureFlagUpdate:
+		return true
 	case GetApiV1QuerySchema200JSONResponseBodyAppFunctionsGates1OpsManage:
 		return true
 	case GetApiV1QuerySchema200JSONResponseBodyAppFunctionsGates1OpsReadView:
@@ -34075,6 +34097,8 @@ func (e GetApiV1QuerySchema200JSONResponseBodyAppFunctionsGates1) Valid() bool {
 	case GetApiV1QuerySchema200JSONResponseBodyAppFunctionsGates1TeamView:
 		return true
 	case GetApiV1QuerySchema200JSONResponseBodyAppFunctionsGates1TracesCreate:
+		return true
+	case GetApiV1QuerySchema200JSONResponseBodyAppFunctionsGates1TracesDelete:
 		return true
 	case GetApiV1QuerySchema200JSONResponseBodyAppFunctionsGates1TracesShare:
 		return true
@@ -34247,6 +34271,7 @@ const (
 	GetApiV1QuerySchema200JSONResponseBodyViewsColumnsGates1MembersView                   GetApiV1QuerySchema200JSONResponseBodyViewsColumnsGates1 = "members:view"
 	GetApiV1QuerySchema200JSONResponseBodyViewsColumnsGates1OpsBanDomainCreate            GetApiV1QuerySchema200JSONResponseBodyViewsColumnsGates1 = "opsBanDomain:create"
 	GetApiV1QuerySchema200JSONResponseBodyViewsColumnsGates1OpsCopyCreate                 GetApiV1QuerySchema200JSONResponseBodyViewsColumnsGates1 = "opsCopy:create"
+	GetApiV1QuerySchema200JSONResponseBodyViewsColumnsGates1OpsFeatureFlagUpdate          GetApiV1QuerySchema200JSONResponseBodyViewsColumnsGates1 = "opsFeatureFlag:update"
 	GetApiV1QuerySchema200JSONResponseBodyViewsColumnsGates1OpsManage                     GetApiV1QuerySchema200JSONResponseBodyViewsColumnsGates1 = "ops:manage"
 	GetApiV1QuerySchema200JSONResponseBodyViewsColumnsGates1OpsReadView                   GetApiV1QuerySchema200JSONResponseBodyViewsColumnsGates1 = "opsRead:view"
 	GetApiV1QuerySchema200JSONResponseBodyViewsColumnsGates1OpsSuspendCreate              GetApiV1QuerySchema200JSONResponseBodyViewsColumnsGates1 = "opsSuspend:create"
@@ -34291,6 +34316,7 @@ const (
 	GetApiV1QuerySchema200JSONResponseBodyViewsColumnsGates1TeamManage                    GetApiV1QuerySchema200JSONResponseBodyViewsColumnsGates1 = "team:manage"
 	GetApiV1QuerySchema200JSONResponseBodyViewsColumnsGates1TeamView                      GetApiV1QuerySchema200JSONResponseBodyViewsColumnsGates1 = "team:view"
 	GetApiV1QuerySchema200JSONResponseBodyViewsColumnsGates1TracesCreate                  GetApiV1QuerySchema200JSONResponseBodyViewsColumnsGates1 = "traces:create"
+	GetApiV1QuerySchema200JSONResponseBodyViewsColumnsGates1TracesDelete                  GetApiV1QuerySchema200JSONResponseBodyViewsColumnsGates1 = "traces:delete"
 	GetApiV1QuerySchema200JSONResponseBodyViewsColumnsGates1TracesShare                   GetApiV1QuerySchema200JSONResponseBodyViewsColumnsGates1 = "traces:share"
 	GetApiV1QuerySchema200JSONResponseBodyViewsColumnsGates1TracesUpdate                  GetApiV1QuerySchema200JSONResponseBodyViewsColumnsGates1 = "traces:update"
 	GetApiV1QuerySchema200JSONResponseBodyViewsColumnsGates1TracesView                    GetApiV1QuerySchema200JSONResponseBodyViewsColumnsGates1 = "traces:view"
@@ -34480,6 +34506,8 @@ func (e GetApiV1QuerySchema200JSONResponseBodyViewsColumnsGates1) Valid() bool {
 		return true
 	case GetApiV1QuerySchema200JSONResponseBodyViewsColumnsGates1OpsCopyCreate:
 		return true
+	case GetApiV1QuerySchema200JSONResponseBodyViewsColumnsGates1OpsFeatureFlagUpdate:
+		return true
 	case GetApiV1QuerySchema200JSONResponseBodyViewsColumnsGates1OpsManage:
 		return true
 	case GetApiV1QuerySchema200JSONResponseBodyViewsColumnsGates1OpsReadView:
@@ -34567,6 +34595,8 @@ func (e GetApiV1QuerySchema200JSONResponseBodyViewsColumnsGates1) Valid() bool {
 	case GetApiV1QuerySchema200JSONResponseBodyViewsColumnsGates1TeamView:
 		return true
 	case GetApiV1QuerySchema200JSONResponseBodyViewsColumnsGates1TracesCreate:
+		return true
+	case GetApiV1QuerySchema200JSONResponseBodyViewsColumnsGates1TracesDelete:
 		return true
 	case GetApiV1QuerySchema200JSONResponseBodyViewsColumnsGates1TracesShare:
 		return true
@@ -37565,15 +37595,16 @@ func (e CreateStaffAccessRequestJSONBodyCodeChallengeMethod) Valid() bool {
 
 // Defines values for CreateStaffAccessRequestJSONBodyScopes.
 const (
-	CreateStaffAccessRequestJSONBodyScopesAccountSuspend  CreateStaffAccessRequestJSONBodyScopes = "account:suspend"
-	CreateStaffAccessRequestJSONBodyScopesCopySource      CreateStaffAccessRequestJSONBodyScopes = "copy:source"
-	CreateStaffAccessRequestJSONBodyScopesCopyTarget      CreateStaffAccessRequestJSONBodyScopes = "copy:target"
-	CreateStaffAccessRequestJSONBodyScopesOpsLease        CreateStaffAccessRequestJSONBodyScopes = "ops:lease"
-	CreateStaffAccessRequestJSONBodyScopesOpsRead         CreateStaffAccessRequestJSONBodyScopes = "ops:read"
-	CreateStaffAccessRequestJSONBodyScopesOrgContent      CreateStaffAccessRequestJSONBodyScopes = "org:content"
-	CreateStaffAccessRequestJSONBodyScopesOrgMetadata     CreateStaffAccessRequestJSONBodyScopes = "org:metadata"
-	CreateStaffAccessRequestJSONBodyScopesOrgSupport      CreateStaffAccessRequestJSONBodyScopes = "org:support"
-	CreateStaffAccessRequestJSONBodyScopesSignupBanDomain CreateStaffAccessRequestJSONBodyScopes = "signup:ban-domain"
+	CreateStaffAccessRequestJSONBodyScopesAccountSuspend          CreateStaffAccessRequestJSONBodyScopes = "account:suspend"
+	CreateStaffAccessRequestJSONBodyScopesCopySource              CreateStaffAccessRequestJSONBodyScopes = "copy:source"
+	CreateStaffAccessRequestJSONBodyScopesCopyTarget              CreateStaffAccessRequestJSONBodyScopes = "copy:target"
+	CreateStaffAccessRequestJSONBodyScopesOpsLease                CreateStaffAccessRequestJSONBodyScopes = "ops:lease"
+	CreateStaffAccessRequestJSONBodyScopesOpsRead                 CreateStaffAccessRequestJSONBodyScopes = "ops:read"
+	CreateStaffAccessRequestJSONBodyScopesOrgContent              CreateStaffAccessRequestJSONBodyScopes = "org:content"
+	CreateStaffAccessRequestJSONBodyScopesOrgMetadata             CreateStaffAccessRequestJSONBodyScopes = "org:metadata"
+	CreateStaffAccessRequestJSONBodyScopesOrgSupport              CreateStaffAccessRequestJSONBodyScopes = "org:support"
+	CreateStaffAccessRequestJSONBodyScopesPlatformFeatureFlagRule CreateStaffAccessRequestJSONBodyScopes = "platform:feature-flag-rule"
+	CreateStaffAccessRequestJSONBodyScopesSignupBanDomain         CreateStaffAccessRequestJSONBodyScopes = "signup:ban-domain"
 )
 
 // Valid indicates whether the value is a known member of the CreateStaffAccessRequestJSONBodyScopes enum.
@@ -37594,6 +37625,8 @@ func (e CreateStaffAccessRequestJSONBodyScopes) Valid() bool {
 	case CreateStaffAccessRequestJSONBodyScopesOrgMetadata:
 		return true
 	case CreateStaffAccessRequestJSONBodyScopesOrgSupport:
+		return true
+	case CreateStaffAccessRequestJSONBodyScopesPlatformFeatureFlagRule:
 		return true
 	case CreateStaffAccessRequestJSONBodyScopesSignupBanDomain:
 		return true
@@ -37649,15 +37682,16 @@ func (e EndStaffAccessSession200JSONResponseBodyEnded) Valid() bool {
 
 // Defines values for RedeemStaffAccessRequest200JSONResponseBodyScopes.
 const (
-	RedeemStaffAccessRequest200JSONResponseBodyScopesAccountSuspend  RedeemStaffAccessRequest200JSONResponseBodyScopes = "account:suspend"
-	RedeemStaffAccessRequest200JSONResponseBodyScopesCopySource      RedeemStaffAccessRequest200JSONResponseBodyScopes = "copy:source"
-	RedeemStaffAccessRequest200JSONResponseBodyScopesCopyTarget      RedeemStaffAccessRequest200JSONResponseBodyScopes = "copy:target"
-	RedeemStaffAccessRequest200JSONResponseBodyScopesOpsLease        RedeemStaffAccessRequest200JSONResponseBodyScopes = "ops:lease"
-	RedeemStaffAccessRequest200JSONResponseBodyScopesOpsRead         RedeemStaffAccessRequest200JSONResponseBodyScopes = "ops:read"
-	RedeemStaffAccessRequest200JSONResponseBodyScopesOrgContent      RedeemStaffAccessRequest200JSONResponseBodyScopes = "org:content"
-	RedeemStaffAccessRequest200JSONResponseBodyScopesOrgMetadata     RedeemStaffAccessRequest200JSONResponseBodyScopes = "org:metadata"
-	RedeemStaffAccessRequest200JSONResponseBodyScopesOrgSupport      RedeemStaffAccessRequest200JSONResponseBodyScopes = "org:support"
-	RedeemStaffAccessRequest200JSONResponseBodyScopesSignupBanDomain RedeemStaffAccessRequest200JSONResponseBodyScopes = "signup:ban-domain"
+	RedeemStaffAccessRequest200JSONResponseBodyScopesAccountSuspend          RedeemStaffAccessRequest200JSONResponseBodyScopes = "account:suspend"
+	RedeemStaffAccessRequest200JSONResponseBodyScopesCopySource              RedeemStaffAccessRequest200JSONResponseBodyScopes = "copy:source"
+	RedeemStaffAccessRequest200JSONResponseBodyScopesCopyTarget              RedeemStaffAccessRequest200JSONResponseBodyScopes = "copy:target"
+	RedeemStaffAccessRequest200JSONResponseBodyScopesOpsLease                RedeemStaffAccessRequest200JSONResponseBodyScopes = "ops:lease"
+	RedeemStaffAccessRequest200JSONResponseBodyScopesOpsRead                 RedeemStaffAccessRequest200JSONResponseBodyScopes = "ops:read"
+	RedeemStaffAccessRequest200JSONResponseBodyScopesOrgContent              RedeemStaffAccessRequest200JSONResponseBodyScopes = "org:content"
+	RedeemStaffAccessRequest200JSONResponseBodyScopesOrgMetadata             RedeemStaffAccessRequest200JSONResponseBodyScopes = "org:metadata"
+	RedeemStaffAccessRequest200JSONResponseBodyScopesOrgSupport              RedeemStaffAccessRequest200JSONResponseBodyScopes = "org:support"
+	RedeemStaffAccessRequest200JSONResponseBodyScopesPlatformFeatureFlagRule RedeemStaffAccessRequest200JSONResponseBodyScopes = "platform:feature-flag-rule"
+	RedeemStaffAccessRequest200JSONResponseBodyScopesSignupBanDomain         RedeemStaffAccessRequest200JSONResponseBodyScopes = "signup:ban-domain"
 )
 
 // Valid indicates whether the value is a known member of the RedeemStaffAccessRequest200JSONResponseBodyScopes enum.
@@ -37678,6 +37712,8 @@ func (e RedeemStaffAccessRequest200JSONResponseBodyScopes) Valid() bool {
 	case RedeemStaffAccessRequest200JSONResponseBodyScopesOrgMetadata:
 		return true
 	case RedeemStaffAccessRequest200JSONResponseBodyScopesOrgSupport:
+		return true
+	case RedeemStaffAccessRequest200JSONResponseBodyScopesPlatformFeatureFlagRule:
 		return true
 	case RedeemStaffAccessRequest200JSONResponseBodyScopesSignupBanDomain:
 		return true
@@ -62831,6 +62867,13 @@ type CopyStaffAccessOrganization200JSONResponseBody_Totals struct {
 	AdditionalProperties map[string]int `json:"-"`
 }
 
+// SetStaffAccessFeatureFlagRuleJSONBody defines parameters for SetStaffAccessFeatureFlagRule.
+type SetStaffAccessFeatureFlagRuleJSONBody struct {
+	Enabled         bool     `json:"enabled"`
+	FlagKey         string   `json:"flagKey"`
+	OrganizationIds []string `json:"organizationIds"`
+}
+
 // ListStaffAccessOrganizationsParams defines parameters for ListStaffAccessOrganizations.
 type ListStaffAccessOrganizationsParams struct {
 	Query  *string `form:"query,omitempty" json:"query,omitempty"`
@@ -62955,13 +62998,18 @@ type CreateStaffAccessRequestJSONBody struct {
 	CodeChallenge           string                                              `json:"codeChallenge"`
 	CodeChallengeMethod     CreateStaffAccessRequestJSONBodyCodeChallengeMethod `json:"codeChallengeMethod"`
 	CounterpartOrganization *string                                             `json:"counterpartOrganization,omitempty"`
-	Functions               *[]string                                           `json:"functions,omitempty"`
-	LeaseMinutes            *int                                                `json:"leaseMinutes,omitempty"`
-	Machine                 string                                              `json:"machine"`
-	Organization            *string                                             `json:"organization,omitempty"`
-	Reason                  string                                              `json:"reason"`
-	Scopes                  []CreateStaffAccessRequestJSONBodyScopes            `json:"scopes"`
-	SubjectUserIds          *[]string                                           `json:"subjectUserIds,omitempty"`
+	FeatureFlagRule         *struct {
+		Enabled         bool     `json:"enabled"`
+		FlagKey         string   `json:"flagKey"`
+		OrganizationIds []string `json:"organizationIds"`
+	} `json:"featureFlagRule,omitempty"`
+	Functions      *[]string                                `json:"functions,omitempty"`
+	LeaseMinutes   *int                                     `json:"leaseMinutes,omitempty"`
+	Machine        string                                   `json:"machine"`
+	Organization   *string                                  `json:"organization,omitempty"`
+	Reason         string                                   `json:"reason"`
+	Scopes         []CreateStaffAccessRequestJSONBodyScopes `json:"scopes"`
+	SubjectUserIds *[]string                                `json:"subjectUserIds,omitempty"`
 }
 
 // CreateStaffAccessRequestJSONBodyCodeChallengeMethod defines parameters for CreateStaffAccessRequest.
@@ -68208,6 +68256,9 @@ type BanStaffAccessEmailDomainsJSONRequestBody BanStaffAccessEmailDomainsJSONBod
 
 // CopyStaffAccessOrganizationJSONRequestBody defines body for CopyStaffAccessOrganization for application/json ContentType.
 type CopyStaffAccessOrganizationJSONRequestBody CopyStaffAccessOrganizationJSONBody
+
+// SetStaffAccessFeatureFlagRuleJSONRequestBody defines body for SetStaffAccessFeatureFlagRule for application/json ContentType.
+type SetStaffAccessFeatureFlagRuleJSONRequestBody SetStaffAccessFeatureFlagRuleJSONBody
 
 // SuspendStaffAccessAccountJSONRequestBody defines body for SuspendStaffAccessAccount for application/json ContentType.
 type SuspendStaffAccessAccountJSONRequestBody SuspendStaffAccessAccountJSONBody
@@ -147205,6 +147256,11 @@ type ClientInterface interface {
 
 	CopyStaffAccessOrganization(ctx context.Context, body CopyStaffAccessOrganizationJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
 
+	// SetStaffAccessFeatureFlagRuleWithBody request with any body
+	SetStaffAccessFeatureFlagRuleWithBody(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	SetStaffAccessFeatureFlagRule(ctx context.Context, body SetStaffAccessFeatureFlagRuleJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
+
 	// ListStaffAccessOrganizations request
 	ListStaffAccessOrganizations(ctx context.Context, params *ListStaffAccessOrganizationsParams, reqEditors ...RequestEditorFn) (*http.Response, error)
 
@@ -154020,6 +154076,30 @@ func (c *Client) CopyStaffAccessOrganizationWithBody(ctx context.Context, conten
 
 func (c *Client) CopyStaffAccessOrganization(ctx context.Context, body CopyStaffAccessOrganizationJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
 	req, err := NewCopyStaffAccessOrganizationRequest(c.Server, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+func (c *Client) SetStaffAccessFeatureFlagRuleWithBody(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewSetStaffAccessFeatureFlagRuleRequestWithBody(c.Server, contentType, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+func (c *Client) SetStaffAccessFeatureFlagRule(ctx context.Context, body SetStaffAccessFeatureFlagRuleJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewSetStaffAccessFeatureFlagRuleRequest(c.Server, body)
 	if err != nil {
 		return nil, err
 	}
@@ -172817,6 +172897,46 @@ func NewCopyStaffAccessOrganizationRequestWithBody(server string, contentType st
 	return req, nil
 }
 
+// NewSetStaffAccessFeatureFlagRuleRequest calls the generic SetStaffAccessFeatureFlagRule builder with application/json body
+func NewSetStaffAccessFeatureFlagRuleRequest(server string, body SetStaffAccessFeatureFlagRuleJSONRequestBody) (*http.Request, error) {
+	var bodyReader io.Reader
+	buf, err := json.Marshal(body)
+	if err != nil {
+		return nil, err
+	}
+	bodyReader = bytes.NewReader(buf)
+	return NewSetStaffAccessFeatureFlagRuleRequestWithBody(server, "application/json", bodyReader)
+}
+
+// NewSetStaffAccessFeatureFlagRuleRequestWithBody generates requests for SetStaffAccessFeatureFlagRule with any type of body
+func NewSetStaffAccessFeatureFlagRuleRequestWithBody(server string, contentType string, body io.Reader) (*http.Request, error) {
+	var err error
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/api/v1/staff-access/ops/feature-flag-rules")
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest(http.MethodPost, queryURL.String(), body)
+	if err != nil {
+		return nil, err
+	}
+
+	req.Header.Add("Content-Type", contentType)
+
+	return req, nil
+}
+
 // NewListStaffAccessOrganizationsRequest generates requests for ListStaffAccessOrganizations
 func NewListStaffAccessOrganizationsRequest(server string, params *ListStaffAccessOrganizationsParams) (*http.Request, error) {
 	var err error
@@ -177611,6 +177731,11 @@ type ClientWithResponsesInterface interface {
 	CopyStaffAccessOrganizationWithBodyWithResponse(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*CopyStaffAccessOrganizationResponse, error)
 
 	CopyStaffAccessOrganizationWithResponse(ctx context.Context, body CopyStaffAccessOrganizationJSONRequestBody, reqEditors ...RequestEditorFn) (*CopyStaffAccessOrganizationResponse, error)
+
+	// SetStaffAccessFeatureFlagRuleWithBodyWithResponse request with any body
+	SetStaffAccessFeatureFlagRuleWithBodyWithResponse(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*SetStaffAccessFeatureFlagRuleResponse, error)
+
+	SetStaffAccessFeatureFlagRuleWithResponse(ctx context.Context, body SetStaffAccessFeatureFlagRuleJSONRequestBody, reqEditors ...RequestEditorFn) (*SetStaffAccessFeatureFlagRuleResponse, error)
 
 	// ListStaffAccessOrganizationsWithResponse request
 	ListStaffAccessOrganizationsWithResponse(ctx context.Context, params *ListStaffAccessOrganizationsParams, reqEditors ...RequestEditorFn) (*ListStaffAccessOrganizationsResponse, error)
@@ -198366,9 +198491,10 @@ type GetApiModelProvidersResponse struct {
 			Key   string `json:"key"`
 			Value string `json:"value"`
 		} `json:"extraHeaders,omitempty"`
-		Id       *string   `json:"id,omitempty"`
-		Models   *[]string `json:"models,omitempty"`
-		Provider string    `json:"provider"`
+		Id        *string    `json:"id,omitempty"`
+		Models    *[]string  `json:"models,omitempty"`
+		Provider  string     `json:"provider"`
+		UpdatedAt *time.Time `json:"updatedAt,omitempty"`
 	}
 	JSON400 *struct {
 		Error   string  `json:"error"`
@@ -198442,10 +198568,11 @@ type GetApiModelProvidersOrganizationResponse struct {
 				Key   string `json:"key"`
 				Value string `json:"value"`
 			} `json:"extraHeaders,omitempty"`
-			Id       string    `json:"id"`
-			Models   *[]string `json:"models,omitempty"`
-			Name     string    `json:"name"`
-			Provider string    `json:"provider"`
+			Id        string    `json:"id"`
+			Models    *[]string `json:"models,omitempty"`
+			Name      string    `json:"name"`
+			Provider  string    `json:"provider"`
+			UpdatedAt time.Time `json:"updatedAt"`
 		} `json:"providers"`
 	}
 	JSON400 *struct {
@@ -198519,10 +198646,11 @@ type PutApiModelProvidersOrganizationByProviderResponse struct {
 			Key   string `json:"key"`
 			Value string `json:"value"`
 		} `json:"extraHeaders,omitempty"`
-		Id       string    `json:"id"`
-		Models   *[]string `json:"models,omitempty"`
-		Name     string    `json:"name"`
-		Provider string    `json:"provider"`
+		Id        string    `json:"id"`
+		Models    *[]string `json:"models,omitempty"`
+		Name      string    `json:"name"`
+		Provider  string    `json:"provider"`
+		UpdatedAt time.Time `json:"updatedAt"`
 	}
 	JSON400 *struct {
 		Error   string  `json:"error"`
@@ -198599,9 +198727,10 @@ type PutApiModelProvidersByProviderResponse struct {
 			Key   string `json:"key"`
 			Value string `json:"value"`
 		} `json:"extraHeaders,omitempty"`
-		Id       *string   `json:"id,omitempty"`
-		Models   *[]string `json:"models,omitempty"`
-		Provider string    `json:"provider"`
+		Id        *string    `json:"id,omitempty"`
+		Models    *[]string  `json:"models,omitempty"`
+		Provider  string     `json:"provider"`
+		UpdatedAt *time.Time `json:"updatedAt,omitempty"`
 	}
 	JSON400 *struct {
 		Error   string  `json:"error"`
@@ -206326,6 +206455,42 @@ func (r CopyStaffAccessOrganizationResponse) StatusCode() int {
 
 // ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
 func (r CopyStaffAccessOrganizationResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
+type SetStaffAccessFeatureFlagRuleResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	JSON200      *struct {
+		Enabled         bool     `json:"enabled"`
+		FlagKey         string   `json:"flagKey"`
+		OrganizationIds []string `json:"organizationIds"`
+		RulesAfter      int      `json:"rulesAfter"`
+		RulesBefore     int      `json:"rulesBefore"`
+	}
+}
+
+// Status returns HTTPResponse.Status
+func (r SetStaffAccessFeatureFlagRuleResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r SetStaffAccessFeatureFlagRuleResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r SetStaffAccessFeatureFlagRuleResponse) ContentType() string {
 	if r.HTTPResponse != nil {
 		return r.HTTPResponse.Header.Get("Content-Type")
 	}
@@ -214554,6 +214719,23 @@ func (c *ClientWithResponses) CopyStaffAccessOrganizationWithResponse(ctx contex
 		return nil, err
 	}
 	return ParseCopyStaffAccessOrganizationResponse(rsp)
+}
+
+// SetStaffAccessFeatureFlagRuleWithBodyWithResponse request with arbitrary body returning *SetStaffAccessFeatureFlagRuleResponse
+func (c *ClientWithResponses) SetStaffAccessFeatureFlagRuleWithBodyWithResponse(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*SetStaffAccessFeatureFlagRuleResponse, error) {
+	rsp, err := c.SetStaffAccessFeatureFlagRuleWithBody(ctx, contentType, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseSetStaffAccessFeatureFlagRuleResponse(rsp)
+}
+
+func (c *ClientWithResponses) SetStaffAccessFeatureFlagRuleWithResponse(ctx context.Context, body SetStaffAccessFeatureFlagRuleJSONRequestBody, reqEditors ...RequestEditorFn) (*SetStaffAccessFeatureFlagRuleResponse, error) {
+	rsp, err := c.SetStaffAccessFeatureFlagRule(ctx, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseSetStaffAccessFeatureFlagRuleResponse(rsp)
 }
 
 // ListStaffAccessOrganizationsWithResponse request returning *ListStaffAccessOrganizationsResponse
@@ -238166,9 +238348,10 @@ func ParseGetApiModelProvidersResponse(rsp *http.Response) (*GetApiModelProvider
 				Key   string `json:"key"`
 				Value string `json:"value"`
 			} `json:"extraHeaders,omitempty"`
-			Id       *string   `json:"id,omitempty"`
-			Models   *[]string `json:"models,omitempty"`
-			Provider string    `json:"provider"`
+			Id        *string    `json:"id,omitempty"`
+			Models    *[]string  `json:"models,omitempty"`
+			Provider  string     `json:"provider"`
+			UpdatedAt *time.Time `json:"updatedAt,omitempty"`
 		}
 		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
 			return nil, err
@@ -238262,10 +238445,11 @@ func ParseGetApiModelProvidersOrganizationResponse(rsp *http.Response) (*GetApiM
 					Key   string `json:"key"`
 					Value string `json:"value"`
 				} `json:"extraHeaders,omitempty"`
-				Id       string    `json:"id"`
-				Models   *[]string `json:"models,omitempty"`
-				Name     string    `json:"name"`
-				Provider string    `json:"provider"`
+				Id        string    `json:"id"`
+				Models    *[]string `json:"models,omitempty"`
+				Name      string    `json:"name"`
+				Provider  string    `json:"provider"`
+				UpdatedAt time.Time `json:"updatedAt"`
 			} `json:"providers"`
 		}
 		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
@@ -238359,10 +238543,11 @@ func ParsePutApiModelProvidersOrganizationByProviderResponse(rsp *http.Response)
 				Key   string `json:"key"`
 				Value string `json:"value"`
 			} `json:"extraHeaders,omitempty"`
-			Id       string    `json:"id"`
-			Models   *[]string `json:"models,omitempty"`
-			Name     string    `json:"name"`
-			Provider string    `json:"provider"`
+			Id        string    `json:"id"`
+			Models    *[]string `json:"models,omitempty"`
+			Name      string    `json:"name"`
+			Provider  string    `json:"provider"`
+			UpdatedAt time.Time `json:"updatedAt"`
 		}
 		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
 			return nil, err
@@ -238465,9 +238650,10 @@ func ParsePutApiModelProvidersByProviderResponse(rsp *http.Response) (*PutApiMod
 				Key   string `json:"key"`
 				Value string `json:"value"`
 			} `json:"extraHeaders,omitempty"`
-			Id       *string   `json:"id,omitempty"`
-			Models   *[]string `json:"models,omitempty"`
-			Provider string    `json:"provider"`
+			Id        *string    `json:"id,omitempty"`
+			Models    *[]string  `json:"models,omitempty"`
+			Provider  string     `json:"provider"`
+			UpdatedAt *time.Time `json:"updatedAt,omitempty"`
 		}
 		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
 			return nil, err
@@ -246866,6 +247052,38 @@ func ParseCopyStaffAccessOrganizationResponse(rsp *http.Response) (*CopyStaffAcc
 				Slug string `json:"slug"`
 			} `json:"target"`
 			Totals CopyStaffAccessOrganization200JSONResponseBody_Totals `json:"totals"`
+		}
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseSetStaffAccessFeatureFlagRuleResponse parses an HTTP response from a SetStaffAccessFeatureFlagRuleWithResponse call
+func ParseSetStaffAccessFeatureFlagRuleResponse(rsp *http.Response) (*SetStaffAccessFeatureFlagRuleResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &SetStaffAccessFeatureFlagRuleResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest struct {
+			Enabled         bool     `json:"enabled"`
+			FlagKey         string   `json:"flagKey"`
+			OrganizationIds []string `json:"organizationIds"`
+			RulesAfter      int      `json:"rulesAfter"`
+			RulesBefore     int      `json:"rulesBefore"`
 		}
 		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
 			return nil, err

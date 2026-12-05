@@ -67,6 +67,17 @@ export const reads = {
     "go.work",
     "go.work.sum",
   ],
+  "@langwatch/platform-api": [
+    "modules/*/{contract,process}/src/**/*.ts",
+    "enterprise/modules/*/{contract,process}/src/**/*.ts",
+    "packages/*/src/**/*.ts",
+    "enterprise/packages/*/src/**/*.ts",
+    "apps/{worker,scenario-child}/src/**/*.ts",
+    "apps/ui/src/shell/route-patterns.generated.json",
+    "modules/staff-access/process/src/features/traces/rules/trace-vocabulary.generated.json",
+    "services/{aigateway,nlpgo,langyagent}/**/*.go",
+    "pkg/{httpmiddleware,lifecycle,otelsetup}/**/*.go",
+  ],
   "@langwatch/internal-slack": ["modules/automation/**/*", ".oxlintrc.native.jsonc"],
   "@langwatch/identity-process": ["modules/auth/**/*"],
   "@langwatch/clickhouse-client": ["packages/clickhouse-migrations/**/*"],
@@ -161,6 +172,8 @@ export const reads = {
   "@langwatch/analytics-browser": [
     "apps/ui/public/images/dashboards/templates/**/*",
     "pnpm-workspace.yaml",
+  ],
+  "@langwatch/analytics-catalogue": [
     "modules/analytics/process/src/langwatch-ql/__tests__/fixtures/stock-widget-queries.json",
   ],
   "@langwatch/dashboard-process": ["docs/features/dashboards.mdx"],

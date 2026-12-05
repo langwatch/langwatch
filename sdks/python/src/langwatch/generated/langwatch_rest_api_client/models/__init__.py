@@ -326,6 +326,7 @@ from .create_role_response_201 import CreateRoleResponse201
 from .create_scim_token_body import CreateScimTokenBody
 from .create_scim_token_response_201 import CreateScimTokenResponse201
 from .create_staff_access_request_body import CreateStaffAccessRequestBody
+from .create_staff_access_request_body_feature_flag_rule import CreateStaffAccessRequestBodyFeatureFlagRule
 from .create_staff_access_request_body_scopes_item import CreateStaffAccessRequestBodyScopesItem
 from .create_staff_access_request_response_200 import CreateStaffAccessRequestResponse200
 from .create_stored_object_upload_body import CreateStoredObjectUploadBody
@@ -11412,6 +11413,8 @@ from .search_request_filters_traces_origin_type_2_additional_property import (
 from .search_request_format import SearchRequestFormat
 from .search_response import SearchResponse
 from .search_response_pagination import SearchResponsePagination
+from .set_staff_access_feature_flag_rule_body import SetStaffAccessFeatureFlagRuleBody
+from .set_staff_access_feature_flag_rule_response_200 import SetStaffAccessFeatureFlagRuleResponse200
 from .span_input_output_type_0 import SpanInputOutputType0
 from .span_input_output_type_1_value_item_content_type_0_type_1_item_type_0 import (
     SpanInputOutputType1ValueItemContentType0Type1ItemType0,
@@ -11977,6 +11980,7 @@ __all__ = (
     "CreateScimTokenBody",
     "CreateScimTokenResponse201",
     "CreateStaffAccessRequestBody",
+    "CreateStaffAccessRequestBodyFeatureFlagRule",
     "CreateStaffAccessRequestBodyScopesItem",
     "CreateStaffAccessRequestResponse200",
     "CreateStoredObjectUploadBody",
@@ -17611,6 +17615,8 @@ __all__ = (
     "SearchRequestFormat",
     "SearchResponse",
     "SearchResponsePagination",
+    "SetStaffAccessFeatureFlagRuleBody",
+    "SetStaffAccessFeatureFlagRuleResponse200",
     "SpanInputOutputType0",
     "SpanInputOutputType1ValueItemContentType0Type1ItemType0",
     "SpanInputOutputType1ValueItemContentType0Type1ItemType1",

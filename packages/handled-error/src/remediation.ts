@@ -94,6 +94,15 @@ const registry = {
       "Signing in through single sign-on, a social provider or a passkey is not affected",
     ],
   },
+  auth_human_check_failed: {
+    tips: [
+      "If this page was open a long while, reload it so the check starts again",
+      "If the check never finishes, let your browser load challenges.cloudflare.com or try another browser",
+    ],
+  },
+  auth_human_check_unavailable: {
+    tips: ["Wait a minute, then press the button again"],
+  },
   auth_sign_up_challenge_failed: {
     tips: [
       "Each check works once: wait for the new check to finish, then press the button again",
@@ -1530,6 +1539,29 @@ const registry = {
   staff_function_not_found: {
     tips: ["Check the id against the organization's projects"],
   },
+  staff_observability_not_configured: {
+    tips: ["Set PROMETHEUS_QUERY_ENDPOINT on the api"],
+  },
+  staff_observability_store_unavailable: {
+    tips: ["Ask for a shorter window or a longer step, or try again in a moment"],
+  },
+  staff_trace_busy: {
+    tips: ["Wait for the running query to answer, then call the function again"],
+  },
+  staff_trace_too_large: {
+    tips: [
+      'Search inside the trace with a narrower query, such as { trace:id = "..." && status = error }',
+    ],
+  },
+  staff_trace_query_refused: {
+    tips: ["Change the part of the query the error names and call the function again"],
+  },
+  staff_traces_not_configured: {
+    tips: ["Set TEMPO_QUERY_ENDPOINT on the api to the trace store's query address"],
+  },
+  staff_trace_store_unavailable: {
+    tips: ["Ask for a shorter window or fewer spans, or try again in a moment"],
+  },
   staff_write_not_allowed: {
     tips: ["Ask a member of the organization to make this change"],
   },
@@ -1622,6 +1654,24 @@ const registry = {
   },
   staff_ban_domain_mismatch: {
     tips: ["Request a new approval naming these domains"],
+  },
+  staff_feature_flag_mismatch: {
+    tips: ["Request a new approval naming this flag, value and these organizations"],
+  },
+  staff_feature_flag_organization_unknown: {
+    tips: [
+      "Check the organization ids with the orgs.find ops function",
+      "Request a new approval without the unknown organizations; a signed rule cannot change",
+    ],
+  },
+  staff_feature_flag_rules_full: {
+    tips: [
+      "Clean up the flag's rules on Ops: feature flags, then request a new approval",
+      "Or request a new approval naming fewer organizations; a signed rule cannot change",
+    ],
+  },
+  staff_feature_flag_unknown: {
+    tips: ["Check the flag key against Ops: feature flags"],
   },
   staff_lease_account_domain_in_use: {
     tips: ["Suspend this account from Ops: suspensions, after a person checks it"],

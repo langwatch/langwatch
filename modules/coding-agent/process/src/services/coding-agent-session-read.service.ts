@@ -198,13 +198,17 @@ export class CodingAgentSessionReadService {
     return { traceId: newestStored.traceId, occurredAtMs: newestStored.occurredAtMs };
   }
 
-  async listRecent(input: CodingAgentRecentSessionsInput): Promise<CodingAgentSession[]> {
+  /** `shouldIncludeRemoved` is for sums and counts, which an archived trace does not change. */
+  async listRecent(
+    input: CodingAgentRecentSessionsInput & { shouldIncludeRemoved?: boolean },
+  ): Promise<CodingAgentSession[]> {
     const rows = await this.dependencies.sessions.findManyRecent({
       tenantId: input.projectId,
       userId: input.userId,
       fromMs: input.fromMs,
       toMs: input.toMs,
       limit: input.limit ?? 50,
+      shouldIncludeRemoved: input.shouldIncludeRemoved ?? false,
     });
 
     return this.withMetricTotals({ projectId: input.projectId, rows, range: input });
@@ -250,7 +254,11 @@ export class CodingAgentSessionReadService {
   }
 
   async getUsageTotals(input: CodingAgentUsageTotalsInput): Promise<CodingAgentUsageTotals> {
-    const rows = await this.listRecent({ ...input, limit: 1000 });
+    const rows = await this.listRecent({
+      ...input,
+      limit: 1000,
+      shouldIncludeRemoved: true,
+    });
 
     return codingAgentUsageTotalsSchema.parse(
       rows.reduce<CodingAgentUsageTotals>(

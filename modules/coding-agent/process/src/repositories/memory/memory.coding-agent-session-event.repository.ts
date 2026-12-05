@@ -41,8 +41,13 @@ export class MemoryCodingAgentSessionEventRepository extends CodingAgentSessionE
     cursor?: CodingAgentSessionCursor;
     limit: number;
   }): Promise<{ events: CodingAgentSessionEvent[]; nextCursor: CodingAgentSessionCursor | null }> {
+    const holdsRemovedTrace = this.memory
+      .mappedTraceIdsOf(input)
+      .some((traceId) => this.memory.isRemovedTrace({ tenantId: input.tenantId, traceId }));
     const matching = this.memory.sessionEvents
       .filter((held) => held.tenantId === input.tenantId && held.sessionId === input.sessionId)
+      .filter((held) => !this.memory.isRemovedTrace(held))
+      .filter((held) => held.traceId !== "" || !holdsRemovedTrace)
       .filter((held) => !input.kinds || input.kinds.includes(held.eventKind))
       .filter(
         (held) =>

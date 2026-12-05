@@ -834,6 +834,31 @@ describe("given a deployment with both Turnstile keys set", () => {
     });
   });
 
+  describe("when Cloudflare cannot check a new address's token", () => {
+    /** @scenario "A challenge Cloudflare cannot answer fails the sign-up closed" */
+    it("refuses as briefly unavailable, by its own code, and mails nothing", async () => {
+      const challenge = MemorySignUpChallengeChannel.create({
+        secretKey: TURNSTILE_TEST_SECRETS.alwaysPasses,
+        siteVerify: "down",
+      });
+      const harness = makeService({ challenge });
+
+      await expect(
+        harness.service.requestNewAccountVerification({
+          email: "new@acme.com",
+          captchaToken: DUMMY_TOKEN,
+        }),
+      ).rejects.toMatchObject({
+        code: "auth_sign_up_challenge_unavailable",
+        httpStatus: 503,
+        fault: "provider",
+      });
+
+      expect(harness.policyAsked).toEqual([]);
+      expect(harness.mail.sent).toEqual([]);
+    });
+  });
+
   describe("when an address asks without a passed challenge", () => {
     const holders = [
       ["a confirmed account", account({ emailVerified: true })],

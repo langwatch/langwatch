@@ -448,6 +448,8 @@ const HELD_SELECT =
   /FROM stored_spans WHERE TenantId IN \(\{tenantScope_(?:heldOwners|own):Array\(String\)\}\)/g;
 const STATEMENT_BOUND = /TraceId = \{(?!tenantScope)|fromUnixTimestamp64Milli\(\{(?!tenantScope)/g;
 const ELECTION_GROUP = "(SELECT TenantId, TraceId, SpanId, max(UpdatedAt) FROM stored_spans WHERE ";
+/** The removed-trace anti-join reads removal ids, never spans, so it may bind every owner. */
+const REMOVALS_READ = "(SELECT TenantId, TraceId FROM trace_removals WHERE TenantId IN (";
 
 const narrowingOf = (held: HeldTraceBound | undefined): string | undefined => {
   if (held === undefined) return undefined;
@@ -497,6 +499,12 @@ function ownerSlotViolation({
     if (param === "tenantScope_ids") {
       if (!groups.some((open) => text.startsWith(ELECTION_GROUP, open)))
         return "a window outside an election";
+      continue;
+    }
+    if (param === "tenantScope_removals") {
+      const read = groups.find((open) => text.startsWith(REMOVALS_READ, open));
+      if (read === undefined || !text.slice(0, read).endsWith(" NOT IN "))
+        return "an owner bound outside the removed-trace anti-join";
       continue;
     }
     if (param === "tenantScope_heldOwners") {

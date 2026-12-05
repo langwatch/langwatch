@@ -4,6 +4,7 @@ import { SpanKind } from "@opentelemetry/api";
 import { getLangWatchTracer } from "langwatch";
 
 import type { AggregateType } from "../domain/aggregateType.ts";
+import { createTenantId } from "../domain/tenantId.ts";
 import type { Event, Projection } from "../domain/types.ts";
 import {
   incrementEsFoldPostStoreFailure,
@@ -42,6 +43,7 @@ import type {
 } from "../subscribers/subscriber.types.ts";
 import { toError } from "../utils/errors.ts";
 import { EventUtils } from "../utils/event.utils.ts";
+import type { AggregateRefoldJob } from "./aggregateRefold.ts";
 import { appliedTokenOf } from "./appliedToken.ts";
 import { MAX_APPLIED_EVENT_IDS } from "./foldCache/foldCacheEntry.ts";
 import type { FoldProjectionDefinition, FoldStateRead } from "./foldProjection.types.ts";
@@ -739,6 +741,70 @@ export class ProjectionRouter<
       },
       onRebuild: (projectionName, missed, context) =>
         this.rebuildFold({ projectionName, missed, context }),
+      onRefold: (projectionName, job) => this.refoldFold({ projectionName, job }),
+    });
+  }
+
+  /**
+   * Refolds these aggregates on every fold lane keyed by aggregate after an erasure (ADR-217 §12):
+   * queued, each runs in its aggregate's group behind the fold jobs already there; with no queues,
+   * inline. Keyed folds (many aggregates per row) are left; a lane with no loader refuses by name.
+   */
+  async refoldAggregates({
+    tenantId,
+    aggregateIds,
+  }: {
+    tenantId: string;
+    aggregateIds: readonly string[];
+  }): Promise<void> {
+    if (aggregateIds.length === 0) return;
+    const jobs = aggregateIds.map((aggregateId) => ({
+      tenantId,
+      aggregateType: this.aggregateType,
+      aggregateId,
+    }));
+    for (const [projectionName, { definition: fold }] of this.foldProjections) {
+      if (fold.key || fold.options?.disabled) continue;
+      if (!fold.eventLoader) {
+        throw new ConfigurationError(
+          "ProjectionRouter.refoldAggregates",
+          `Fold "${projectionName}" has no event loader, so it cannot refold an aggregate.`,
+        );
+      }
+      const queue = this.queueManager.getRefoldQueue(projectionName);
+      if (queue) {
+        await queue.sendBatch(jobs);
+        continue;
+      }
+      for (const job of jobs) await this.refoldFold({ projectionName, job });
+    }
+  }
+
+  /** The refold job: the aggregate's remaining history, folded from init, or its row deleted. */
+  private async refoldFold({
+    projectionName,
+    job,
+  }: {
+    projectionName: string;
+    job: AggregateRefoldJob;
+  }): Promise<void> {
+    const retentionPolicy = await this.resolveRetention({
+      projectionName,
+      tenantId: job.tenantId,
+    });
+    const context: ProjectionStoreContext = {
+      aggregateId: job.aggregateId,
+      tenantId: createTenantId(job.tenantId),
+      retentionPolicy,
+    };
+    await this.getFoldProjection(projectionName).open(async (fold) => {
+      const { refolded } = await this.foldExecutor.refoldRemaining(fold, context);
+      this.logger.info(
+        { projectionName, tenantId: job.tenantId, aggregateId: job.aggregateId, refolded },
+        refolded === 0
+          ? "Deleted a folded state with no events left after an erasure"
+          : "Refolded an aggregate after an erasure",
+      );
     });
   }
 

@@ -332,6 +332,7 @@
                   "platform/audit-log",
                   "platform/data-privacy",
                   "platform/data-retention",
+                  "platform/data-deletion",
                   "platform/secrets",
                   "platform/scim",
                   "platform/scim-groups",

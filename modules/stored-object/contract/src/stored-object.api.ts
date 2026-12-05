@@ -167,6 +167,15 @@ export interface StoredObjectApi {
   deleteOwnedBy(input: {
     projectId: StoredObjectProjectId;
   }): Promise<DeleteProjectStoredObjectsResult>;
+  /**
+   * Erases what these owners hold (ADR-217): ends their links, deletes each object no other owner
+   * holds. Safe to repeat; throws when an object could not be deleted, so the caller retries.
+   */
+  deleteOwnerObjects(input: {
+    projectId: StoredObjectProjectId;
+    ownerKind: string;
+    ownerIds: readonly string[];
+  }): Promise<{ deletedObjects: number }>;
   /** The owner's upgrade step: links objects stored before owner links (ADR-002 Consequences). */
   linkUnownedObjects(input: LinkUnownedStoredObjectsInput): Promise<LinkUnownedStoredObjectsResult>;
   /**

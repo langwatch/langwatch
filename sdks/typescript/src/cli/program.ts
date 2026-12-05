@@ -18,6 +18,7 @@ import {
 import { withQuotedNameHint } from "./commands/agents/quoted-name-hint.js";
 import { TRACE_SOURCES } from "./commands/dashboards/definitionInput";
 import type { QuestionDraft } from "./commands/instant-evals/questionFlags";
+import type { ListModelProvidersOptions } from "./commands/model-providers/list";
 import type { SetModelProviderOptions } from "./commands/model-providers/set";
 import { parsePromptSpec } from "./types";
 import { parseDatasetVersionFlag } from "./utils/datasetVersionFlag";
@@ -2510,12 +2511,16 @@ function registerModelProviderCommands(program: Command): void {
   emitsResult(
     modelProviderCmd
       .command("list")
-      .description("List all configured model providers")
+      .description("List all configured model providers and when each was last updated")
+      .option(
+        "--scope <scope>",
+        "project (default): what the key's project runs on; organization: the organization-level rows",
+      )
       .option("-f, --format <format>", "Output format: table (default) or json", "table"),
-    async () => {
+    async (options: ListModelProvidersOptions) => {
       const { listModelProvidersCommand: impl } =
         await import("./commands/model-providers/list.js");
-      return impl();
+      return impl(options);
     },
   );
 
@@ -6583,6 +6588,33 @@ function registerOpsCommands(program: Command): void {
       const { opsBanDomainCommand } = await import("./commands/ops/ban-domain.js");
       return (domains: string[], options: { reason?: string }) =>
         opsBanDomainCommand({ domains, reason: options.reason });
+    }),
+  );
+
+  emitsResult(
+    opsCmd
+      .command("feature-flag-rule <flag>")
+      .description(
+        "Turn one product feature flag on or off for up to 50 organizations after your passkey approval; asks one approval naming the flag, the value and the organizations, keeps the flag's other rules",
+      )
+      .option("--on", "Turn the flag on for the organizations")
+      .option("--off", "Turn the flag off for the organizations")
+      .option("--org <ids...>", "The organization ids the rule applies to")
+      .option("--reason <text>", "Why; shown to the approver and recorded on the trail")
+      .option("-f, --format <format>", "Output format: table (default) or json", "table"),
+    run(async () => {
+      const { opsFeatureFlagRuleCommand } = await import("./commands/ops/feature-flag-rule.js");
+      return (
+        flagKey: string,
+        options: { on?: boolean; off?: boolean; org?: string[]; reason?: string },
+      ) =>
+        opsFeatureFlagRuleCommand({
+          flagKey,
+          on: options.on,
+          off: options.off,
+          organizationIds: options.org,
+          reason: options.reason,
+        });
     }),
   );
 

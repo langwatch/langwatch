@@ -149,6 +149,16 @@ export interface AuthApi {
    */
   offersSignUpChallenge(): boolean;
   /**
+   * Refuses with `auth_human_check_failed` unless the Turnstile token passes, and with
+   * `auth_human_check_unavailable` when Cloudflare cannot answer; a deployment without both keys
+   * asks nothing. Organization asks it before an invitation is accepted or sent (ADR-211 v5).
+   */
+  assertHumanCheckPassed(input: {
+    token: string | undefined;
+    callerAddress: string | null;
+    purpose: "invite_acceptance" | "invite_sending";
+  }): Promise<void>;
+  /**
    * How this person signed in on this session, read off the factors it recorded.
    * `unknown` where the session recorded none or is not theirs: never a guess.
    */
