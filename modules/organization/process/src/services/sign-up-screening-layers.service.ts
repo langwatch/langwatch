@@ -1,0 +1,129 @@
+/**
+ * The layers a new screening runs (ADR-223): the let-in list and the hard rules, the company-name
+ * series, then the score's bands or the decision model. Spec: specs/auth/sign-up-screening.feature
+ */
+import type {
+  SignUpDoor,
+  SignUpProviderFacts,
+  SignUpScreeningDecider,
+  SignUpScreeningDecision,
+  SignUpScreeningMode,
+  SignUpSignalId,
+} from "@langwatch/organization-contract";
+import type { Instant } from "@langwatch/time";
+
+import type { SignUpAttemptRepository } from "../repositories/sign-up-attempt.repository.ts";
+import { screenByRules, type SignUpScreeningFacts } from "../rules/sign-up-screening.rules.ts";
+import type {
+  SignUpDecisionModelService,
+  SignUpModelAnswer,
+} from "./sign-up-decision-model.service.ts";
+
+/** Asked past the hard rules when its switch is on; it never throws, and a failure is no answer. */
+export type SignUpDecisionModel = Pick<SignUpDecisionModelService, "decide">;
+
+/** What the score or the model answered, and the model's own answer when it was asked. */
+type Decided = Readonly<{
+  decision: SignUpScreeningDecision;
+  decidedBy: SignUpScreeningDecider;
+  model: SignUpModelAnswer | null;
+}>;
+
+/** What the layers answered, with the signals that led there. */
+export type SignUpScreeningAnswer = Decided & Readonly<{ signalIds: SignUpSignalId[] }>;
+
+type SignUpScreeningLayersDependencies = Readonly<{
+  /** `SIGN_UP_SCREENING_MODEL`: `watch` asks and records, `enforce` lets the answer decide. */
+  modelMode: SignUpScreeningMode;
+  attempts: Pick<SignUpAttemptRepository, "findCompanySeriesNames">;
+  model: SignUpDecisionModel;
+  /** `SIGN_UP_COMPANY_SERIES_*`: the window company names are counted over, and how many. */
+  companySeries: Readonly<{ windowHours: number; minMatches: number }>;
+}>;
+
+export class SignUpScreeningLayersService {
+  static create(dependencies: SignUpScreeningLayersDependencies): SignUpScreeningLayersService {
+    return new SignUpScreeningLayersService(dependencies);
+  }
+
+  private constructor(private readonly dependencies: SignUpScreeningLayersDependencies) {}
+
+  /** One sign-up or company, past the reuse window, answered by the first layer that decides. */
+  async answer({
+    door,
+    email,
+    name,
+    companyName,
+    companySeriesKey,
+    providerFacts,
+    userId,
+    facts,
+    now,
+  }: {
+    door: SignUpDoor;
+    email: string;
+    name: string | null;
+    companyName: string | null;
+    companySeriesKey: string | null;
+    providerFacts: SignUpProviderFacts | undefined;
+    /** The founder, whose own earlier company names are never a series. */
+    userId: string | null;
+    facts: SignUpScreeningFacts;
+    now: Instant;
+  }): Promise<SignUpScreeningAnswer> {
+    const ruled = screenByRules({ email, facts, providerFacts, now: now.epochMilliseconds });
+    if (ruled.kind === "decided") return { ...ruled, model: null };
+    if (companySeriesKey && (await this.#seriesOf({ seriesKey: companySeriesKey, userId, now }))) {
+      const signalIds: SignUpSignalId[] = [...ruled.signalIds, "company_name_series"];
+      return { decision: "unsure", decidedBy: "series", signalIds, model: null };
+    }
+    const decided = await this.#decide({
+      scored: ruled.decision,
+      question: { door, email, name, companyName },
+    });
+    return { ...decided, signalIds: ruled.signalIds };
+  }
+
+  /** Whether enough other founders' company names in the window differ only by their number. */
+  async #seriesOf({
+    seriesKey,
+    userId,
+    now,
+  }: {
+    seriesKey: string;
+    userId: string | null;
+    now: Instant;
+  }): Promise<boolean> {
+    const { windowHours, minMatches } = this.dependencies.companySeries;
+    const lookAlikes = await this.dependencies.attempts.findCompanySeriesNames({
+      seriesKey,
+      since: now.subtract({ hours: windowHours }),
+      before: now,
+      excludingUserId: userId,
+      limit: minMatches,
+    });
+    return lookAlikes.length >= minMatches;
+  }
+
+  /**
+   * Past the hard rules: off, the score's bands decide; watch asks the model and records its
+   * answer while the bands decide; enforce lets the answer decide, and no answer is unsure.
+   */
+  async #decide({
+    scored,
+    question,
+  }: {
+    scored: SignUpScreeningDecision;
+    question: Parameters<SignUpDecisionModel["decide"]>[0];
+  }): Promise<Decided> {
+    const { modelMode } = this.dependencies;
+    if (modelMode === "off") return { decision: scored, decidedBy: "score", model: null };
+    const model = await this.dependencies.model.decide(question);
+    if (modelMode === "watch") return { decision: scored, decidedBy: "score", model };
+    return {
+      decision: model.outcome === "answered" ? model.answer : "unsure",
+      decidedBy: "model",
+      model,
+    };
+  }
+}

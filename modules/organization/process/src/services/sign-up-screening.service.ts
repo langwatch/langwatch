@@ -10,12 +10,9 @@ import {
   type SignUpDoor,
   type SignUpProviderFacts,
   type SignUpScreening,
-  type SignUpScreeningDecider,
-  type SignUpScreeningDecision,
   type SignUpScreeningMode,
   type SignUpScreeningRequest,
   type SignUpScreeningResult,
-  type SignUpSignalId,
 } from "@langwatch/organization-contract";
 import type { Instant } from "@langwatch/time";
 
@@ -31,14 +28,14 @@ import type {
 import {
   answerForInvitation,
   companySeriesKeyOf,
-  screenByRules,
   type SignUpScreeningFacts,
 } from "../rules/sign-up-screening.rules.ts";
 import type { OrganizationSignals } from "./organization-signals.service.ts";
-import type {
-  SignUpDecisionModelService,
-  SignUpModelAnswer,
-} from "./sign-up-decision-model.service.ts";
+import type { SignUpModelAnswer } from "./sign-up-decision-model.service.ts";
+import {
+  type SignUpDecisionModel,
+  SignUpScreeningLayersService,
+} from "./sign-up-screening-layers.service.ts";
 
 /** A repeat screening of one address inside this window returns the first verdict. */
 export const SIGN_UP_SCREENING_REUSE_MS = 30 * 60 * 1000;
@@ -46,16 +43,6 @@ export const SIGN_UP_SCREENING_REUSE_MS = 30 * 60 * 1000;
 export const SIGN_UP_ATTEMPT_RETENTION_MS = 90 * 24 * 60 * 60 * 1000;
 /** How many accepted accounts the process remembers: staff's Accept never reopens. */
 export const SIGN_UP_REVIEW_SETTLED_CACHE_SIZE = 10_000;
-/** Asked past the hard rules when its switch is on; it never throws, and a failure is no answer. */
-export type SignUpDecisionModel = Pick<SignUpDecisionModelService, "decide">;
-
-/** What the layers answered, and the model's own answer when it was asked. */
-type Answered = Readonly<{
-  decision: SignUpScreeningDecision;
-  decidedBy: SignUpScreeningDecider;
-  model: SignUpModelAnswer | null;
-}>;
-
 type ScreenedSender = Pick<EventingCommandSender<RecordSignUpScreenedCommandData>, "send">;
 
 /** What one screening is asked, whichever door it came through. */
@@ -110,7 +97,10 @@ type SignUpScreeningDependencies = Readonly<{
 
 export class SignUpScreeningService {
   static create(dependencies: SignUpScreeningDependencies): SignUpScreeningService {
-    return new SignUpScreeningService(dependencies);
+    return new SignUpScreeningService(
+      dependencies,
+      SignUpScreeningLayersService.create(dependencies),
+    );
   }
 
   #sender: ScreenedSender | undefined;
@@ -119,7 +109,10 @@ export class SignUpScreeningService {
   /** First-door screenings running in this process, so requests arriving together share one. */
   readonly #screening = new Map<string, Promise<SignUpReviewRow | null>>();
 
-  private constructor(private readonly dependencies: SignUpScreeningDependencies) {}
+  private constructor(
+    private readonly dependencies: SignUpScreeningDependencies,
+    private readonly layers: SignUpScreeningLayersService,
+  ) {}
 
   /** The sender arrives once the pipeline registers, after construction. */
   connect(sender: ScreenedSender): void {
@@ -339,12 +332,14 @@ export class SignUpScreeningService {
     const companyName = request.companyName?.trim().slice(0, SIGN_UP_DECISION_INPUT_CAP) || null;
     const series = companyName ? companySeriesKeyOf({ companyName }) : undefined;
     const companySeriesKey = series?.kind === "key" ? series.key : null;
-    const answered = await this.#layers({
-      request,
+    const answered = await this.layers.answer({
+      door: request.door,
       email,
       name,
       companyName,
       companySeriesKey,
+      providerFacts: request.providerFacts,
+      userId: request.userId ?? null,
       facts,
       now,
     });
@@ -384,88 +379,6 @@ export class SignUpScreeningService {
     if (door === "company") return null;
     const since = now.subtract({ milliseconds: SIGN_UP_SCREENING_REUSE_MS });
     return this.dependencies.attempts.findLatestSince({ email, since });
-  }
-
-  /** The let-in list and the hard rules, the company-name series, then the score or the model. */
-  async #layers({
-    request,
-    email,
-    name,
-    companyName,
-    companySeriesKey,
-    facts,
-    now,
-  }: {
-    request: ScreeningRequest;
-    email: string;
-    name: string | null;
-    companyName: string | null;
-    companySeriesKey: string | null;
-    facts: SignUpScreeningFacts;
-    now: Instant;
-  }): Promise<Answered & Readonly<{ signalIds: SignUpSignalId[] }>> {
-    const ruled = screenByRules({
-      email,
-      facts,
-      providerFacts: request.providerFacts,
-      now: now.epochMilliseconds,
-    });
-    if (ruled.kind === "decided") return { ...ruled, model: null };
-    if (
-      companySeriesKey &&
-      (await this.#seriesOf({ seriesKey: companySeriesKey, userId: request.userId ?? null, now }))
-    ) {
-      const signalIds: SignUpSignalId[] = [...ruled.signalIds, "company_name_series"];
-      return { decision: "unsure", decidedBy: "series", signalIds, model: null };
-    }
-    const answered = await this.#decide({
-      scored: ruled.decision,
-      question: { door: request.door, email, name, companyName },
-    });
-    return { ...answered, signalIds: ruled.signalIds };
-  }
-
-  /** Whether enough other founders' company names in the window differ only by their number. */
-  async #seriesOf({
-    seriesKey,
-    userId,
-    now,
-  }: {
-    seriesKey: string;
-    userId: string | null;
-    now: Instant;
-  }): Promise<boolean> {
-    const { windowHours, minMatches } = this.dependencies.companySeries;
-    const lookAlikes = await this.dependencies.attempts.findCompanySeriesNames({
-      seriesKey,
-      since: now.subtract({ hours: windowHours }),
-      before: now,
-      excludingUserId: userId,
-      limit: minMatches,
-    });
-    return lookAlikes.length >= minMatches;
-  }
-
-  /**
-   * Past the hard rules: off, the score's bands decide; watch asks the model and records its
-   * answer while the bands decide; enforce lets the answer decide, and no answer is unsure.
-   */
-  async #decide({
-    scored,
-    question,
-  }: {
-    scored: SignUpScreeningDecision;
-    question: Parameters<SignUpDecisionModel["decide"]>[0];
-  }): Promise<Answered> {
-    const { modelMode } = this.dependencies;
-    if (modelMode === "off") return { decision: scored, decidedBy: "score", model: null };
-    const model = await this.dependencies.model.decide(question);
-    if (modelMode === "watch") return { decision: scored, decidedBy: "score", model };
-    return {
-      decision: model.outcome === "answered" ? model.answer : "unsure",
-      decidedBy: "model",
-      model,
-    };
   }
 
   /** A fact that cannot be sent drops its attempt, so the next sign-up screens anew. */
