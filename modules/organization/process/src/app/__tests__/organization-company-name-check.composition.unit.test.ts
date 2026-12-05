@@ -1,20 +1,20 @@
 /**
- * The company-name check through `OrganizationModule.create` over the memory registry
- * (ADR-223 decision 8): renaming a company screens the new name on the `company` door.
+ * Sign-up screening through `OrganizationModule.create` over the memory registry and the real
+ * signup_screening pipeline on an in-memory event log (ADR-223): a rename is screened on the
+ * `company` door, and SIGN_UP_SCREENING_MODEL's defaults decide whether the model is asked.
  * @see specs/auth/sign-up-screening.feature
  */
+import { PLATFORM_TENANT_ID } from "@langwatch/authz-contract";
 import type { EntitlementApi, Plan } from "@langwatch/entitlement-contract";
-import type { EventingCommandSender } from "@langwatch/eventing";
+import { createTenantId, EventSourcing } from "@langwatch/eventing";
+import { EventStoreMemory, InMemoryProcessStore, SteppedQueue } from "@langwatch/eventing/testing";
+import { SIGN_UP_SCREENED_EVENT_TYPE } from "@langwatch/organization-contract";
 import { createApiFixture } from "@langwatch/test-harness/api-fixture";
-import { nowInstant } from "@langwatch/time";
 import type { UserApi, UserProfile } from "@langwatch/user-contract";
 import { describe, expect, it } from "vitest";
 
-import type {
-  AcceptSignUpScreeningCommandData,
-  RecordSignUpScreenedCommandData,
-  RecordSignUpScreeningSwitchedOffCommandData,
-} from "../../eventing/sign-up-screening.events.ts";
+import { MemorySignUpDecisionModelChannel } from "../../channels/memory/memory.sign-up-decision-model.channel.ts";
+import { SIGN_UP_SCREENING_AGGREGATE_TYPE } from "../../eventing/sign-up-screening.events.ts";
 import { MemoryOrganizationDatabase } from "../../repositories/memory/memory.organization.database.ts";
 import { TestAuthzApi } from "../../transport/__tests__/support/test-authz-api.ts";
 import { OrganizationModule } from "../organization.app.ts";
@@ -23,8 +23,15 @@ import { organizationModuleSetup } from "./support/organization-module-setup.ts"
 const ORGANIZATION_ID = "org-1";
 const ADMIN = { id: "user-admin" };
 
-/** An organization named "Northwind Traders", its admin, and sign-ups watched. */
-async function application() {
+/** An organization named "Northwind Traders" and its admin, on the deployment described. */
+async function application({
+  isSaas = false,
+  signUp = {},
+}: {
+  isSaas?: boolean;
+  /** Overrides of the sign-up settings; an explicit undefined leaves a setting unset. */
+  signUp?: Partial<Record<"screening" | "screeningModel", "watch" | "off" | undefined>>;
+} = {}) {
   const permissions = TestAuthzApi.create({
     people: [{ id: ADMIN.id, name: "Ana", email: "ana@acme.test" }],
   });
@@ -44,9 +51,20 @@ async function application() {
       "EntitlementApi",
     ),
   });
+  const channel = MemorySignUpDecisionModelChannel.create();
   const setup = {
     ...base,
-    config: { ...base.config, signUp: { ...base.config.signUp, screening: "watch" as const } },
+    channels: { ...base.channels, signUpDecisionModel: channel },
+    config: {
+      ...base.config,
+      isSaas,
+      signUp: {
+        ...base.config.signUp,
+        screening: "watch" as const,
+        screeningModel: "off" as const,
+        ...signUp,
+      },
+    },
   };
   await setup.repositories.membership(permissions).createAndAssign({
     userId: ADMIN.id,
@@ -58,58 +76,123 @@ async function application() {
     pricingModel: "SEAT_EVENT",
   });
   const app = await OrganizationModule.create(setup);
-  const screened: RecordSignUpScreenedCommandData[] = [];
-  app.connectSignUpScreening({
-    recordSignUpScreened: createApiFixture<EventingCommandSender<RecordSignUpScreenedCommandData>>(
-      {
-        send: async (data) => {
-          screened.push(data);
-        },
-      },
-      "recordSignUpScreened",
-    ),
-    acceptSignUpScreening: createApiFixture<
-      EventingCommandSender<AcceptSignUpScreeningCommandData>
-    >({}, "acceptSignUpScreening"),
-    recordSignUpScreeningSwitchedOff: createApiFixture<
-      EventingCommandSender<RecordSignUpScreeningSwitchedOffCommandData>
-    >({}, "recordSignUpScreeningSwitchedOff"),
+  const eventStore = EventStoreMemory.createForTesting();
+  const processStore = InMemoryProcessStore.createForTesting();
+  // Commands stage as on the worker's shared queue; `queue.drain` delivers them.
+  const queue = new SteppedQueue();
+  const runtime = new EventSourcing({
+    eventStore,
+    processStore,
+    queueFactory: (definition) => queue.serve(definition),
   });
-  const companyNames = () =>
-    setup.repositories.signUpAttempts.findRecentCompanyNames({
-      since: nowInstant().subtract({ hours: 1 }),
-      before: nowInstant().add({ hours: 1 }),
-      limit: 10,
+  const pipeline = runtime.register(app.signUpScreeningPipeline({ processStore }));
+  app.connectSignUpScreening(pipeline.commands);
+  const attempts = setup.repositories.signUpAttempts;
+  /** The admin's newest screening, and the facts the pipeline recorded for it. */
+  const adminScreening = async () => {
+    await queue.drain({ rounds: 3 });
+    const [state] = await attempts.findLatestForUsers({ userIds: [ADMIN.id] });
+    if (!state) return { attempt: null, facts: [] };
+    const facts = await eventStore.getEvents({
+      aggregateType: SIGN_UP_SCREENING_AGGREGATE_TYPE,
+      aggregateId: state.row.screeningId,
+      context: { tenantId: createTenantId(PLATFORM_TENANT_ID) },
     });
-  return { app, screened, companyNames };
+    return { attempt: state.row, facts };
+  };
+  return { app, memory, adminScreening, channel };
 }
 
 describe("given an organization whose admin renames it", () => {
   describe("when the name changes", () => {
     /** @scenario "Renaming a company runs the same check" */
-    it("screens the new name on the company door, as the admin", async () => {
-      const { app, screened, companyNames } = await application();
+    it("screens the new name on the company door, as the admin, and records the fact without it", async () => {
+      const { app, adminScreening } = await application();
 
       await app.updateSettings({ organizationId: ORGANIZATION_ID, name: "acme1003" }, ADMIN);
 
-      await expect(companyNames()).resolves.toEqual(["acme1003"]);
-      expect(screened).toEqual([expect.objectContaining({ door: "company" })]);
-      expect(JSON.stringify(screened)).not.toContain("acme1003");
+      const { attempt, facts } = await adminScreening();
+      expect(attempt).toMatchObject({ door: "company", companyName: "acme1003", userId: ADMIN.id });
+      expect(facts).toEqual([
+        expect.objectContaining({
+          type: SIGN_UP_SCREENED_EVENT_TYPE,
+          data: expect.objectContaining({ door: "company", screeningId: attempt?.screeningId }),
+        }),
+      ]);
+      expect(JSON.stringify(facts)).not.toContain("acme1003");
     });
   });
 
   describe("when the name stays", () => {
     /** @scenario "Renaming a company runs the same check" */
     it("asks nothing", async () => {
-      const { app, screened, companyNames } = await application();
+      const { app, adminScreening } = await application();
 
       await app.updateSettings(
         { organizationId: ORGANIZATION_ID, name: "Northwind Traders", presenceEnabled: true },
         ADMIN,
       );
 
-      await expect(companyNames()).resolves.toEqual([]);
-      expect(screened).toHaveLength(0);
+      await expect(adminScreening()).resolves.toEqual({ attempt: null, facts: [] });
     });
+  });
+
+  describe("when the organization does not exist", () => {
+    /** @scenario "A rename is still screened when a later step of the settings update fails" */
+    it("fails with its own error, after the unread stored name is reported, and screens nothing", async () => {
+      const { app, adminScreening } = await application();
+
+      await expect(
+        app.updateSettings({ organizationId: "org-missing", name: "acme1003" }, ADMIN),
+      ).rejects.toMatchObject({ code: "organization_not_found" });
+
+      await expect(adminScreening()).resolves.toEqual({ attempt: null, facts: [] });
+    });
+  });
+
+  describe("when switching trace sharing off fails after the rename is stored", () => {
+    /** @scenario "A rename is still screened when a later step of the settings update fails" */
+    it("still screens the new name and lets the failure reach the caller", async () => {
+      const { app, memory, adminScreening } = await application();
+      const organization = memory.organizations.get(ORGANIZATION_ID);
+      if (!organization) throw new Error("the organization was expected to exist");
+      memory.organizations.set(ORGANIZATION_ID, { ...organization, traceSharingEnabled: true });
+
+      // organization_lifecycle is not registered here, so revoking the shared links fails.
+      await expect(
+        app.updateSettings(
+          { organizationId: ORGANIZATION_ID, name: "acme1003", traceSharingEnabled: false },
+          ADMIN,
+        ),
+      ).rejects.toThrow(/organization_lifecycle/);
+
+      const { attempt, facts } = await adminScreening();
+      expect(attempt).toMatchObject({ door: "company", companyName: "acme1003" });
+      expect(facts).toHaveLength(1);
+    });
+  });
+});
+
+describe("given SIGN_UP_SCREENING_MODEL is unset", () => {
+  /** @scenario "SIGN_UP_SCREENING_MODEL has the screening switch's defaults" */
+  it("asks the decision model once for a sign-up on LangWatch Cloud", async () => {
+    const { app, channel } = await application({
+      isSaas: true,
+      signUp: { screening: undefined, screeningModel: undefined },
+    });
+
+    await app.screenSignUp({ email: "kim.lee@acme.io", door: "email" });
+
+    expect(channel.asked).toHaveLength(1);
+  });
+
+  /** @scenario "SIGN_UP_SCREENING_MODEL has the screening switch's defaults" */
+  it("never asks it on a self-hosted installation that screens", async () => {
+    const { app, channel } = await application({ signUp: { screeningModel: undefined } });
+
+    const result = await app.screenSignUp({ email: "kim.lee@acme.io", door: "email" });
+
+    expect(result.outcome).toBe("screened");
+    expect(channel.asked).toHaveLength(0);
   });
 });

@@ -229,7 +229,7 @@ import { grantCallerOf } from "../rules/grant-caller.rules.ts";
 import type { TeamRoleValue } from "../rules/member-role-constraints.rules.ts";
 import { isTeamRoleAllowedForOrganizationRole } from "../rules/member-role-constraints.rules.ts";
 import type { SeatPaymentRef } from "../rules/seat-role-change.rules.ts";
-import { screeningModeOf } from "../rules/sign-up-screening.rules.ts";
+import { renamedCompanyOf, screeningModeOf } from "../rules/sign-up-screening.rules.ts";
 import { BannedEmailDomainService } from "../services/banned-email-domain.service.ts";
 import { InboxClaimService } from "../services/inbox-claim.service.ts";
 import { LicenseLimitService } from "../services/license-limit.service.ts";
@@ -614,10 +614,7 @@ export class OrganizationModule implements OrganizationApi, TeamManagementApi {
     application.#signUpAnnouncements = SignUpScreeningAnnouncementService.create({
       attempts: setup.repositories.signUpAttempts,
       announcements: signupAnnouncements,
-      companySeries: {
-        windowHours: setup.config.signUp.companySeriesWindowHours,
-        minMatches: setup.config.signUp.companySeriesMinMatches,
-      },
+      companySeries: { windowHours: setup.config.signUp.companySeriesWindowHours },
     });
     application.#signUpReviews = SignUpReviewService.create({
       attempts: setup.repositories.signUpAttempts,
@@ -1235,19 +1232,26 @@ export class OrganizationModule implements OrganizationApi, TeamManagementApi {
   ): Promise<UpdateOrganizationSettingsResult> {
     const renamedTo = await this.#renamedTo({ input, by });
     const result = await this.#dependencies.organizations.updateSettings(input, by);
-    await this.#recordTraceSharingDisabledIfRequired({
-      organizationId: input.organizationId,
-      result,
-      by,
-    });
-    if (renamedTo !== null && by) {
-      await this.#signUpScreening?.screenCompany({ userId: by.id, companyName: renamedTo });
+    try {
+      await this.#recordTraceSharingDisabledIfRequired({
+        organizationId: input.organizationId,
+        result,
+        by,
+      });
+    } finally {
+      // The rename is stored: a later step that fails must not leave it unscreened.
+      if (renamedTo !== null && by) {
+        await this.#signUpScreening?.screenCompany({ userId: by.id, companyName: renamedTo });
+      }
     }
 
     return result;
   }
 
-  /** A person's new company name, or null when it stays: a rename is checked like a founding. */
+  /**
+   * A person's new company name, or null when it stays: a rename is checked like a founding. A
+   * stored name that cannot be read is reported, and the submitted one is checked.
+   */
   async #renamedTo({
     input,
     by,
@@ -1256,11 +1260,19 @@ export class OrganizationModule implements OrganizationApi, TeamManagementApi {
     by: Readonly<{ id: string }> | null;
   }): Promise<string | null> {
     if (!by || !input.name || !this.#signUpScreening) return null;
-    // A missing organization fails in the update itself, with its own error.
     const stored = await this.#dependencies.organizations
       .getSettings({ organizationId: input.organizationId })
-      .catch(() => null);
-    return stored && stored.name !== input.name ? input.name : null;
+      .then(
+        ({ name }) => name,
+        (failure: unknown) => {
+          this.#infrastructure.signals.reportError(failure, {
+            tags: { part: "sign-up-company-check" },
+          });
+          return null;
+        },
+      );
+    const rename = renamedCompanyOf({ submitted: input.name, stored });
+    return rename.kind === "renamed" ? rename.companyName : null;
   }
 
   /** Trace sharing switched off: share revokes each project's links from its own side (§9, R7). */

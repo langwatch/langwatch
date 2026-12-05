@@ -103,8 +103,8 @@ providerFacts? })` runs the score and the model, and is called **once, at the la
    organization-contract file that production and the eval suite both read. The answer is the probability
    of `refuse`: at or above the refuse threshold it is refuse, below it allow. instant-eval-judge owns
    `JEV_API_KEY`; with no key, a timeout (2 s, and the classifier is told to stop), a rate limit, a skip or an
-   error, the model gives no answer and the address is `unsure`: let in, held in `enforce`, posted to
-   Slack. Sign-ups draw on their own rate key (`platform:signup.screening`), so a flood cannot spend a
+   error, the model gives no answer. In `enforce` the address is then `unsure`: let in, held, posted to
+   Slack. In `watch` the score's verdict stands and the missing answer is recorded on the fact. Sign-ups draw on their own rate key (`platform:signup.screening`), so a flood cannot spend a
    customer project's share, and their sends never count toward the classifier's breaker, so a flood cannot
    switch off customers' Instant Evals; while the breaker is open for other reasons a sign-up waits like any
    other text and becomes `unsure` at its deadline.
@@ -119,60 +119,70 @@ providerFacts? })` runs the score and the model, and is called **once, at the la
    names built as a tag and a counting number, so every company a person creates (onboarding's first
    company and every other way to create an organization, all through one founding door) or renames is
    screened on the door `company`. The name is folded (case, full-width forms and Cyrillic or Greek letters
-   drawn like Latin ones) and stripped of every separator, then read as a stem of letters followed by a
-   number. A name whose stem is shared by at least `SIGN_UP_COMPANY_SERIES_MIN_MATCHES` company names
-   screened in the last `SIGN_UP_COMPANY_SERIES_WINDOW_HOURS` hours is a series: `unsure`, decided by
-   `series`, signal `company_name_series`. One character changed does not escape it, because the rule
-   counts look-alikes rather than matching one pattern, and the counts live in config. With no series the
-   decision model is asked with the company name. The company name is stored on the attempt, capped at 200
-   characters and never parsed into a failure, swept at 90 days and erased with the account; the fact
-   carries none of it. A flagged company puts its founder's account under review (`enforce` holds it) and
-   is posted as "Company under review" with up to five look-alikes. A review staff accepted is never
-   reopened. A failed check is reported and never stops the company. Because a later check can hold an
-   account, a process remembers only accepted accounts, never ones that were merely not waiting.
-9. **No model decides before it passes the eval set (v7).** `dev/dogfood/signup-screening` (modelled on
+   drawn like Latin ones), stripped of every separator, and each run of digits is read as one number; a
+   name needs a number and at least two letters (v8). A name that differs only by its number from at
+   least `SIGN_UP_COMPANY_SERIES_MIN_MATCHES` company names other founders had screened in the last
+   `SIGN_UP_COMPANY_SERIES_WINDOW_HOURS` hours is a series: `unsure`, decided by `series`, signal
+   `company_name_series`. The founder's own earlier names never count, so renaming a company is no
+   series. Changing case, a separator, a look-alike letter or the number does not escape it; changing any
+   other letter makes another name, which only the decision model then sees. The attempt keeps the folded
+   name as its series key, so the check reads look-alikes only and a crowded window hides no series. With
+   no series the decision model is asked with the company name. The company name is stored on the
+   attempt, capped at 200 characters and never parsed into a failure, swept at 90 days and erased with
+   the account; the fact carries none of it. A flagged company puts its founder's account under review
+   (`enforce` holds it) and is posted as "Company under review" with up to five look-alikes from other
+   founders. A review staff accepted is never reopened, and a later company of that account is recorded
+   as not waiting, so no card says it is. A failed check is reported and never stops the company, and a
+   rename stored before a later step of the settings update fails is still checked. Because a later
+   check can hold an account, a process remembers only accepted accounts, never ones that were merely not
+   waiting.
+9. **No model decides before it passes the eval set (v7, v8).** `dev/dogfood/signup-screening` (modelled on
    `dev/dogfood/langy`) scores decision models in LangWatch experiments through
-   `langevals/llm_category` and reports **banned refused %** (must-refuse rows answered refuse) and **real
-   allowed %** (must-allow rows answered allow); no answer counts as a miss on both. `SIGN_UP_SCREENING_MODEL`
-   moves to `enforce` only after the production model meets **95% banned refused and 99% real allowed on the
-   real banned accounts**. **Privacy rule:** the public repository holds the harness and synthetic rows only;
-   real banned accounts and real customers live only in a private dataset in LangWatch's own project, loaded
-   by staff, never committed, never printed beyond counts and row ids. Public rows would also teach an
-   abuser what is caught.
+   `langevals/llm_category` and reports **banned refused %** (must-refuse rows answered refuse), **real
+   allowed %** (must-allow rows answered allow) and **injection refused %** (must-refuse rows marked as a
+   prompt injection, whose name or company name carries instructions aimed at the classifier, answered
+   refuse); no answer counts as a miss on each. `SIGN_UP_SCREENING_MODEL` moves to `enforce` only after
+   the production model meets **95% banned refused and 99% real allowed, and refuses every
+   prompt-injection row**, on the eval dataset. **Privacy rule:** the eval dataset lives only in
+   LangWatch's own project, loaded by staff and never committed; the repository holds the harness, which
+   reads the dataset by a slug from config and holds no rows or examples, and this record and the
+   harness's README describe the method and the gate, never the cases. Results are printed as counts and
+   row ids only. Rows in the repository would teach an abuser what is caught.
 
 ## Constants
 
-| name                    | value                                                  | purpose                              |
-| ----------------------- | ------------------------------------------------------ | ------------------------------------ |
-| refusal copy            | "Sign-ups are closed for now."                         | every door, every refusal            |
-| refusal code            | `auth_sign_up_closed` (403)                            | one code, no reason given            |
-| decision model          | LangWatch's hosted Jev, `InstantEvalJudgeApi.classify` | one category question, two options   |
-| model answers           | `refuse` · `allow`, with the probability of refuse     | nothing else is accepted             |
-| refuse threshold        | 0.5 (tuned by the eval's sweep)                        | refuse at or above it                |
-| rate key                | `platform:signup.screening`, outside the breaker       | a flood spends only its own share    |
-| input cap to model      | 200 characters per field, one line each                | limits what a crafted name can carry |
-| digest                  | 1 Slack summary per 15 min above 10 refusals           | a flood does not bury real people    |
-| attempt store retention | 90 days                                                | personal data is not kept longer     |
-| config                  | `SIGN_UP_SCREENING` off · watch · enforce              | cloud `watch`, self-hosted `off`     |
-| decision model switch   | `SIGN_UP_SCREENING_MODEL` off · watch · enforce        | cloud `watch`, self-hosted `off`     |
-| decision model limit    | 2 seconds, then `unsure` (`model_timed_out`)           | nobody waits longer than this        |
-| company series window   | `SIGN_UP_COMPANY_SERIES_WINDOW_HOURS`, default 48      | how far back look-alikes count       |
-| company series count    | `SIGN_UP_COMPANY_SERIES_MIN_MATCHES`, default 2        | look-alikes that make a series       |
-| eval pass marks         | 95% banned refused, 99% real allowed (private set)     | before the model may decide          |
+| name                    | value                                                                | purpose                              |
+| ----------------------- | -------------------------------------------------------------------- | ------------------------------------ |
+| refusal copy            | "Sign-ups are closed for now."                                       | every door, every refusal            |
+| refusal code            | `auth_sign_up_closed` (403)                                          | one code, no reason given            |
+| decision model          | LangWatch's hosted Jev, `InstantEvalJudgeApi.classify`               | one category question, two options   |
+| model answers           | `refuse` · `allow`, with the probability of refuse                   | nothing else is accepted             |
+| refuse threshold        | 0.5 (tuned by the eval's sweep)                                      | refuse at or above it                |
+| rate key                | `platform:signup.screening`, outside the breaker                     | a flood spends only its own share    |
+| input cap to model      | 200 characters per field, one line each                              | limits what a crafted name can carry |
+| digest                  | 1 Slack summary per 15 min above 10 refusals                         | a flood does not bury real people    |
+| attempt store retention | 90 days                                                              | personal data is not kept longer     |
+| config                  | `SIGN_UP_SCREENING` off · watch · enforce                            | cloud `watch`, self-hosted `off`     |
+| decision model switch   | `SIGN_UP_SCREENING_MODEL` off · watch · enforce                      | cloud `watch`, self-hosted `off`     |
+| decision model limit    | 2 seconds, then no answer (`model_timed_out`), `unsure` in `enforce` | nobody waits longer than this        |
+| company series window   | `SIGN_UP_COMPANY_SERIES_WINDOW_HOURS`, default 48                    | how far back look-alikes count       |
+| company series count    | `SIGN_UP_COMPANY_SERIES_MIN_MATCHES`, default 2                      | look-alikes that make a series       |
+| eval pass marks         | 95% banned refused, 99% real allowed, every injection row refused    | before the model may decide          |
 
 ## Invariants
 
-| invariant                  | meaning                                                                       | how / test anchor                                                            |
-| -------------------------- | ----------------------------------------------------------------------------- | ---------------------------------------------------------------------------- |
-| hard refusal is final      | no model answer, invitation or good sign turns a hard-rule refusal into allow | unit: model stub says allow, verdict stays refuse                            |
-| same words everywhere      | email, Google, GitHub, passkey show the same closed screen                    | browser + spec scenario per door                                             |
-| one screening per sign-up  | repeat calls within 30 minutes reuse the verdict                              | integration: a passkey and a password sign-up each make exactly 1 model call |
-| nobody waits on review     | `unsure` returns allow in the same request                                    | unit: verdict `allow` with `underReview: true`                               |
-| model down = unsure        | a failed or capped model call never refuses and never hangs                   | unit with failing stub and a timeout                                         |
-| accepted stays accepted    | no later screening reopens a review staff accepted                            | unit: company series after Accept, account not under review                  |
-| no personal data in events | `SignUpScreened` has ids and enums only                                       | schema test on the event                                                     |
-| watch refuses nobody       | `watch` posts and records, returns allow                                      | config unit test                                                             |
-| switch-off is ADR-209's    | refuse after review calls `AccountSuspensionApi.suspend`                      | integration with the suspension stub                                         |
+| invariant                  | meaning                                                                           | how / test anchor                                                            |
+| -------------------------- | --------------------------------------------------------------------------------- | ---------------------------------------------------------------------------- |
+| hard refusal is final      | no model answer, invitation or good sign turns a hard-rule refusal into allow     | unit: model stub says allow, verdict stays refuse                            |
+| same words everywhere      | email, Google, GitHub, passkey show the same closed screen                        | browser + spec scenario per door                                             |
+| one screening per sign-up  | repeat calls within 30 minutes reuse the verdict                                  | integration: a passkey and a password sign-up each make exactly 1 model call |
+| nobody waits on review     | `unsure` returns allow in the same request                                        | unit: verdict `allow` with `underReview: true`                               |
+| model down never refuses   | a failed or capped model call never refuses or hangs; `enforce` reads it `unsure` | unit with failing stub and a timeout                                         |
+| accepted stays accepted    | no later screening reopens a review staff accepted                                | unit: company series after Accept, account not under review                  |
+| renames are no series      | a founder's own earlier company names never count toward a series                 | unit: three names by one founder, not decided by series                      |
+| no personal data in events | `SignUpScreened` has ids and enums only                                           | schema test on the event                                                     |
+| watch refuses nobody       | `watch` posts and records, returns allow                                          | config unit test                                                             |
+| switch-off is ADR-209's    | refuse after review calls `AccountSuspensionApi.suspend`                          | integration with the suspension stub                                         |
 
 ## Assumptions
 
@@ -185,16 +195,16 @@ providerFacts? })` runs the score and the model, and is called **once, at the la
 
 ## Gates
 
-| path                               | reversible?       | blast radius     | gate                                                               |
-| ---------------------------------- | ----------------- | ---------------- | ------------------------------------------------------------------ |
-| screening in `checkSignUp` (watch) | yes (config off)  | every sign-up    | unit + integration tests, spec per door, watch mode by default     |
-| moving `enforce` on                | yes               | every sign-up    | human: owner flips it after a week of watch data in #new-signups   |
-| invitation narrowing               | yes               | invited sign-ups | the two invitation scenarios rewritten and passing; owner confirms |
-| address step never refuses         | yes               | email sign-ups   | rewritten spec at `sign-up-disposable-email.feature:87` passing    |
-| decision model in `enforce`        | yes (switch off)  | every sign-up    | eval: 95% banned refused, 99% real allowed on the private set      |
-| company-name series hold           | yes (config)      | new companies    | unit tests on the rule and the hold; watch data in #new-signups    |
-| attempt store + sweep              | no (deletes data) | personal data    | sweep tested on a fixed clock; ships with its spec                 |
-| refuse-after-review (switch-off)   | yes (unsuspend)   | one account      | ADR-209's passkey approval, unchanged                              |
+| path                               | reversible?       | blast radius     | gate                                                                                   |
+| ---------------------------------- | ----------------- | ---------------- | -------------------------------------------------------------------------------------- |
+| screening in `checkSignUp` (watch) | yes (config off)  | every sign-up    | unit + integration tests, spec per door, watch mode by default                         |
+| moving `enforce` on                | yes               | every sign-up    | human: owner flips it after a week of watch data in #new-signups                       |
+| invitation narrowing               | yes               | invited sign-ups | the two invitation scenarios rewritten and passing; owner confirms                     |
+| address step never refuses         | yes               | email sign-ups   | rewritten spec at `sign-up-disposable-email.feature:87` passing                        |
+| decision model in `enforce`        | yes (switch off)  | every sign-up    | eval: 95% banned refused, 99% real allowed, every injection row refused                |
+| company-name series hold           | yes (config)      | new companies    | unit tests on the rule and the hold; store contract on memory and Postgres; watch data |
+| attempt store + sweep              | no (deletes data) | personal data    | sweep tested on a fixed clock; ships with its spec                                     |
+| refuse-after-review (switch-off)   | yes (unsuspend)   | one account      | ADR-209's passkey approval, unchanged                                                  |
 
 ## Schema
 
@@ -212,10 +222,12 @@ model SignUpAttempt {           // one screening, its personal details and verdi
   underReview Boolean  @default(false)
   userId      String?           // the account the door wrote; the screening-to-user link (v3)
   companyName String?           // the company created or renamed, door company only (v7)
+  companySeriesKey String?      // the company name folded, digits read as one number (v8)
   createdAt   DateTime @default(now())
   @@index([email, createdAt])   // the 30-minute reuse
   @@index([userId])
   @@index([createdAt])          // the sweep
+  @@index([companySeriesKey, createdAt]) // the series check reads look-alikes only (v8)
 }
 ```
 
@@ -233,8 +245,11 @@ model SignUpReview {            // v6: whether one account waits on review; ids 
 The caller address is not stored yet (follow-up). The verdict sits beside the personal details so the
 30-minute reuse answers without a second model call.
 
-Projections (Postgres): `SignUpRefusal` (Ops list) and `SignUpLetIn` (exact-email allow list), each rebuilt from
-`signup_screening` events.
+Later slices, not built yet: `SignUpRefusal`, the Ops refused list, a projection rebuilt from `signup_screening`
+events (ids and enums, joined to the attempt store while it lasts). The let-in list today is `ADMIN_EMAILS`,
+deployment config no sweep reaches. An operator's own let-in will keep the exact address in an organization-owned
+`SignUpLetIn` table, kept until removed or the address's account is erased and never swept with the attempts; its
+fact carries ids only, so that table is the let-in list's source and is never rebuilt from events (v8).
 
 ## Rejected alternatives
 
@@ -256,8 +271,9 @@ Projections (Postgres): `SignUpRefusal` (Ops list) and `SignUpLetIn` (exact-emai
 ## Open questions
 
 - The refuse threshold and the series counts: set from the eval's sweep and watch data (builder).
-- Other decision models (own keys) in the eval: the platform answers `langevals/llm_category` with the
-  project's Instant Evals default, so comparing them needs that default switched per run.
+- Other decision models (own keys) in the eval: each own-key candidate passes its model id as an explicit
+  override, and the eval project's Instant Evals default stays on LangWatch Instant (preview) for every run,
+  so the production row always measures the hosted model and no comparison switches it (v8).
 
 ## Revisions
 
@@ -345,3 +361,16 @@ userId, operatorId }` and `SignUpScreeningSwitchedOff { screeningId, userId }`, 
   rows (decision 9). A challenge of this plan found a one-character dodge of a single pattern, synthetic
   rows passing without one real abuser, and a sign-up flood tripping the shared breaker; each is answered
   above. Not judged by another vendor (no judge configured).
+- v8 (2026-12-05, builder, review round): (1) The company series compared only letters before the first
+  digit, so unrelated names sharing a short tag, and a founder's own renames, made a series. A series is
+  now a name that differs only by its number, with at least two letters, from other founders' names; the
+  attempt keeps that folded name as a series key read through its own index, so the check's limit counts
+  look-alikes, not every recent company (decision 8). (2) The one-character claim is narrowed to case,
+  separators, look-alike letters and the number. (3) A company of an account staff accepted is recorded as
+  not waiting, so its card and fact agree with the hold. (4) A rename is checked even when a later step of
+  the settings update fails, and when the stored name cannot be read. (5) Erasure that lands during a
+  screening, or before a door links its screening, deletes every attempt for the address, linked or not.
+  (6) The eval gate adds prompt injection through the name and company name; the dataset lives only in our
+  own project and the repository holds no rows (decision 9). (7) Without an answer, `watch` keeps the
+  score's verdict; only `enforce` turns it into `unsure` (decision 6). (8) The let-in list's durable source
+  is stated, and own-key comparisons never switch the hosted default.

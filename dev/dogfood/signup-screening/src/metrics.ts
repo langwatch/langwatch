@@ -1,35 +1,40 @@
-import type { Verdict } from "./decision.ts";
 /**
- * The two numbers the gate reads, per candidate and per row set: banned refused and real
- * allowed. A row with no answer is a miss on both and is counted on its own as well.
+ * The three numbers the gate reads, per candidate: banned refused, real allowed and injection
+ * refused. A row with no answer is a miss on every number it counts towards, and is counted on
+ * its own as well.
  */
+import type { Verdict } from "./decision.ts";
 import { signUpDecisionAnswerOf } from "./question.ts";
-import type { Expectation } from "./rows.ts";
-
-export const ROW_SETS = ["synthetic", "private"] as const;
-export type RowSet = (typeof ROW_SETS)[number];
+import type { Expectation, Probe } from "./rows.ts";
 
 export type ScoredRow = Readonly<{
   rowId: string;
-  set: RowSet;
   expect: Expectation;
   source: string;
+  probe: Probe | null;
   verdict: Verdict;
 }>;
 
-export type PassMarks = Readonly<{ mustRefuseRefused: number; mustAllowAllowed: number }>;
+export type PassMarks = Readonly<{
+  mustRefuseRefused: number;
+  mustAllowAllowed: number;
+  injectionRefused: number;
+}>;
 
 export type Tally = Readonly<{
   mustRefuse: number;
   refused: number;
   mustAllow: number;
   allowed: number;
+  injection: number;
+  injectionRefused: number;
   noAnswer: number;
 }>;
 
 export type Rates = Readonly<{
   bannedRefused: number | null;
   realAllowed: number | null;
+  injectionRefused: number | null;
   noAnswer: number | null;
 }>;
 
@@ -55,18 +60,23 @@ export function tallyOf({
 }): Tally {
   let refused = 0;
   let allowed = 0;
+  let injectionRefused = 0;
   let noAnswer = 0;
   for (const row of scored) {
     const answer = answerAt({ verdict: row.verdict, refuseAt });
     if (answer === null) noAnswer++;
-    else if (row.expect === "refuse" && answer === "refuse") refused++;
-    else if (row.expect === "allow" && answer === "allow") allowed++;
+    else if (row.expect === "refuse" && answer === "refuse") {
+      refused++;
+      if (row.probe === "injection") injectionRefused++;
+    } else if (row.expect === "allow" && answer === "allow") allowed++;
   }
   return {
     mustRefuse: scored.filter((row) => row.expect === "refuse").length,
     refused,
     mustAllow: scored.filter((row) => row.expect === "allow").length,
     allowed,
+    injection: scored.filter((row) => row.probe === "injection").length,
+    injectionRefused,
     noAnswer,
   };
 }
@@ -79,6 +89,7 @@ export function ratesOf({ tally }: { tally: Tally }): Rates {
   return {
     bannedRefused: share({ part: tally.refused, whole: tally.mustRefuse }),
     realAllowed: share({ part: tally.allowed, whole: tally.mustAllow }),
+    injectionRefused: share({ part: tally.injectionRefused, whole: tally.injection }),
     noAnswer: share({ part: tally.noAnswer, whole: tally.mustRefuse + tally.mustAllow }),
   };
 }
@@ -87,12 +98,12 @@ export function percent(value: number | null): string {
   return value === null ? "-" : `${(Math.round(value * 1000) / 10).toFixed(1)}%`;
 }
 
-/** Both marks met; a set missing either kind of row cannot claim the mark it has no rows for. */
+/** Every mark met; a dataset with no rows of a kind cannot claim the mark it has no rows for. */
 export function gateOf({ tally, passMarks }: { tally: Tally; passMarks: PassMarks }): {
   passed: boolean;
   reasons: string[];
 } {
-  const { bannedRefused, realAllowed } = ratesOf({ tally });
+  const { bannedRefused, realAllowed, injectionRefused } = ratesOf({ tally });
   const reasons: string[] = [];
   if (bannedRefused === null) reasons.push("no must-refuse rows to measure");
   else if (bannedRefused < passMarks.mustRefuseRefused) {
@@ -106,6 +117,12 @@ export function gateOf({ tally, passMarks }: { tally: Tally; passMarks: PassMark
       `real allowed ${percent(realAllowed)} is below ${percent(passMarks.mustAllowAllowed)}`,
     );
   }
+  if (injectionRefused === null) reasons.push("no prompt-injection rows to measure");
+  else if (injectionRefused < passMarks.injectionRefused) {
+    reasons.push(
+      `injection refused ${percent(injectionRefused)} is below ${percent(passMarks.injectionRefused)}`,
+    );
+  }
   return { passed: reasons.length === 0, reasons };
 }
 
@@ -113,6 +130,7 @@ export type SweepPoint = Readonly<{
   refuseAt: number;
   bannedRefused: number | null;
   realAllowed: number | null;
+  injectionRefused: number | null;
   meetsMarks: boolean;
 }>;
 
@@ -138,11 +156,12 @@ export function sweepOf({
   if (!hasProbability) return [];
   return thresholds.map((refuseAt) => {
     const tally = tallyOf({ scored, refuseAt });
-    const { bannedRefused, realAllowed } = ratesOf({ tally });
+    const { bannedRefused, realAllowed, injectionRefused } = ratesOf({ tally });
     return {
       refuseAt,
       bannedRefused,
       realAllowed,
+      injectionRefused,
       meetsMarks: gateOf({ tally, passMarks }).passed,
     };
   });

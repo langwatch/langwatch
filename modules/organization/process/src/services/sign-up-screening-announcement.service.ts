@@ -8,8 +8,7 @@ import type {
   SignUpAttemptRow,
 } from "../repositories/sign-up-attempt.repository.ts";
 import { reasonOf, tallyReasons } from "../rules/sign-up-screening-reason.rules.ts";
-import { companyNameSeriesOf } from "../rules/sign-up-screening.rules.ts";
-import { SIGN_UP_COMPANY_SERIES_READ_LIMIT } from "./sign-up-screening.service.ts";
+import { COMPANY_LOOK_ALIKES_SHOWN } from "../rules/sign-up-screening.rules.ts";
 import type { SignupAnnouncementService } from "./signup-announcement.service.ts";
 
 /** The window refusals are counted over, and how many in it get their own post. */
@@ -26,8 +25,8 @@ type SignUpScreeningAnnouncementDependencies = Readonly<{
     SignupAnnouncementService,
     "announceSignUpScreened" | "announceRefusalDigest"
   >;
-  /** The company-name series settings, to name a held company's look-alikes on its card. */
-  companySeries: Readonly<{ windowHours: number; minMatches: number }>;
+  /** The company-name series window, to name a held company's look-alikes on its card. */
+  companySeries: Readonly<{ windowHours: number }>;
 }>;
 
 export class SignUpScreeningAnnouncementService {
@@ -67,17 +66,16 @@ export class SignUpScreeningAnnouncementService {
     await attempts.recordAnnouncement({ screeningIds: [screeningId], announcement: "card" });
   }
 
-  /** The company names screened before this one, inside the window, that share its stem. */
+  /** Other founders' earlier company names in the window that differ only by their number. */
   async #lookAlikesOf(row: SignUpAttemptRow): Promise<string[]> {
-    if (!row.companyName) return [];
-    const { windowHours, minMatches } = this.dependencies.companySeries;
-    const recentCompanyNames = await this.dependencies.attempts.findRecentCompanyNames({
-      since: row.createdAt.subtract({ hours: windowHours }),
+    if (!row.companySeriesKey) return [];
+    return this.dependencies.attempts.findCompanySeriesNames({
+      seriesKey: row.companySeriesKey,
+      since: row.createdAt.subtract({ hours: this.dependencies.companySeries.windowHours }),
       before: row.createdAt,
-      limit: SIGN_UP_COMPANY_SERIES_READ_LIMIT,
+      excludingUserId: row.userId,
+      limit: COMPANY_LOOK_ALIKES_SHOWN,
     });
-    return companyNameSeriesOf({ companyName: row.companyName, recentCompanyNames, minMatches })
-      .lookAlikes;
   }
 
   /** The held refusals, in one post; nothing held, nothing posted. */

@@ -125,6 +125,7 @@ describe("SignUpScreeningService review hold", () => {
     const service = hold();
     const result = await service.screen({ email, door: "email", name: "Sam Jones" });
     if (result.outcome !== "screened") throw new Error(`no screening: ${result.outcome}`);
+    accounts.set(userId, { id: userId, email, name: "Sam Jones" });
     await service.link({ screeningId: result.screening.screeningId, userId });
     return result.screening;
   }
@@ -160,13 +161,14 @@ describe("SignUpScreeningService review hold", () => {
     it("never holds an allowed account, and reads its review again rather than screening it", async () => {
       await signUp({ email: "sam.jones@acme.io", userId: "user_allowed" });
       const service = hold();
+      const readsAtSignUp = accountReads;
 
       await expect(service.isUnderReview({ userId: "user_allowed" })).resolves.toBe(false);
       await expect(service.isUnderReview({ userId: "user_allowed" })).resolves.toBe(false);
 
       expect(reviews.rows.get("user_allowed")).toMatchObject({ underReview: false });
       expect(screened).toHaveLength(1);
-      expect(accountReads).toBe(0);
+      expect(accountReads).toBe(readsAtSignUp);
     });
 
     /** @scenario "A sign-up the screening would refuse that still got in waits on review" */
@@ -344,18 +346,14 @@ describe("SignUpScreeningService review hold", () => {
     it("keeps the accepted account free after its attempt is swept, with no new screening", async () => {
       await signUp({ email: "xkqzvbtw@gmail.com", userId: "user_unsure" });
       await accept({ userId: "user_unsure" });
-      accounts.set("user_unsure", {
-        id: "user_unsure",
-        email: "xkqzvbtw@gmail.com",
-        name: "Sam Jones",
-      });
       clock = START.add({ hours: 91 * 24 });
+      const readsAtSignUp = accountReads;
 
       await expect(hold().sweep()).resolves.toBe(1);
 
       await expect(hold().isUnderReview({ userId: "user_unsure" })).resolves.toBe(false);
       expect(screened).toHaveLength(1);
-      expect(accountReads).toBe(0);
+      expect(accountReads).toBe(readsAtSignUp);
     });
   });
 

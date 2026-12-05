@@ -1,7 +1,7 @@
 # Measures the sign-up screening's decision model with dev/dogfood/signup-screening. A PR that
 # touches the harness, this file or the question production asks runs the offline tests only.
-# The eval runs weekly and by hand (a dry run by default). Without the three secrets it skips
-# with a notice, so forks stay green.
+# The eval runs weekly and by hand (a dry run by default) on the dataset in our LangWatch project.
+# Without any of its four secrets it skips with a notice, so forks stay green.
 name: Sign-up screening evals
 
 on:
@@ -14,7 +14,7 @@ on:
   workflow_dispatch:
     inputs:
       dry_run:
-        description: "Print the sync's changes and the eval's questions without writing or asking"
+        description: "Print the eval's plan without reading the dataset or asking"
         type: boolean
         default: true
   schedule:
@@ -60,7 +60,7 @@ jobs:
   eval:
     needs: test
     if: github.event_name != 'pull_request'
-    # Only one eval at a time writes the dataset and the experiment; PR test runs never cancel it.
+    # Only one eval at a time writes the experiment; PR test runs never cancel it.
     concurrency:
       group: signup-screening-evals
       cancel-in-progress: false
@@ -71,18 +71,15 @@ jobs:
       LANGWATCH_PROJECT_ID: ${{ secrets.SIGNUP_SCREENING_LANGWATCH_PROJECT_ID }}
       LANGWATCH_ENDPOINT: ${{ secrets.SIGNUP_SCREENING_LANGWATCH_ENDPOINT }}
       # A secret, not a variable, so the slug is masked in any log line that names it.
-      SIGNUP_SCREENING_PRIVATE_DATASET: ${{ secrets.SIGNUP_SCREENING_PRIVATE_DATASET }}
+      SIGNUP_SCREENING_DATASET: ${{ secrets.SIGNUP_SCREENING_DATASET }}
     steps:
       - name: Check the secrets
         id: secrets
         run: |
-          if [ -z "$LANGWATCH_API_KEY" ] || [ -z "$LANGWATCH_PROJECT_ID" ] || [ -z "$LANGWATCH_ENDPOINT" ]; then
-            echo "::notice::SIGNUP_SCREENING_LANGWATCH_API_KEY, SIGNUP_SCREENING_LANGWATCH_PROJECT_ID or SIGNUP_SCREENING_LANGWATCH_ENDPOINT is not set; skipping the sign-up screening eval"
+          if [ -z "$LANGWATCH_API_KEY" ] || [ -z "$LANGWATCH_PROJECT_ID" ] || [ -z "$LANGWATCH_ENDPOINT" ] || [ -z "$SIGNUP_SCREENING_DATASET" ]; then
+            echo "::notice::SIGNUP_SCREENING_LANGWATCH_API_KEY, SIGNUP_SCREENING_LANGWATCH_PROJECT_ID, SIGNUP_SCREENING_LANGWATCH_ENDPOINT or SIGNUP_SCREENING_DATASET is not set; skipping the sign-up screening eval"
             echo "ready=false" >> "$GITHUB_OUTPUT"
           else
-            if [ -z "$SIGNUP_SCREENING_PRIVATE_DATASET" ]; then
-              echo "::notice::SIGNUP_SCREENING_PRIVATE_DATASET is not set; scoring the synthetic rows only"
-            fi
             echo "ready=true" >> "$GITHUB_OUTPUT"
           fi
 
@@ -108,14 +105,7 @@ jobs:
         working-directory: dev/dogfood/signup-screening
         run: npm ci
 
-      - name: Sync the synthetic dataset
-        if: steps.secrets.outputs.ready == 'true'
-        working-directory: dev/dogfood/signup-screening
-        env:
-          DRY_RUN: ${{ inputs.dry_run && '--dry-run' || '' }}
-        run: node sync.ts ${DRY_RUN:+"$DRY_RUN"}
-
-      # Exits 1 when the production candidate misses a pass mark on any row set.
+      # Exits 1 when the production candidate misses any of the three pass marks.
       - name: Run the eval
         if: steps.secrets.outputs.ready == 'true'
         working-directory: dev/dogfood/signup-screening

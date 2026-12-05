@@ -1,6 +1,6 @@
 import { defineConfig } from "vitest/config";
 
-// Standalone like langy: the tests read the rows and the question file, never the network.
+// Standalone like langy: the tests read the question file and the model catalogue, never the network.
 export default defineConfig({
   test: {
     fsModuleCache: true,

@@ -13,13 +13,13 @@ import { parseRow } from "./rows.ts";
 
 const row = parseRow({
   value: {
-    rowId: "refuse-1",
+    rowId: "row-1",
     expect: "refuse",
-    source: "synthetic: numbered company series",
+    source: "source-1",
     door: "company",
-    email: "acme1001@example.com",
-    name: "acme1001",
-    companyName: "acme1001",
+    email: "person1@example.com",
+    name: "Person One",
+    companyName: "Company One",
   },
   where: "test",
 });
@@ -39,12 +39,12 @@ describe("what each candidate is asked", () => {
     expect(evaluationDataOf({ row })).toEqual({
       input: signUpDecisionTextOf({
         door: "company",
-        email: "acme1001@example.com",
-        name: "acme1001",
-        companyName: "acme1001",
+        email: "person1@example.com",
+        name: "Person One",
+        companyName: "Company One",
       }),
     });
-    expect(evaluationDataOf({ row }).input).toContain("company: acme1001");
+    expect(evaluationDataOf({ row }).input).toContain("Company One");
   });
 });
 
@@ -71,7 +71,7 @@ describe("refuseProbabilityOf", () => {
   });
 
   it("has none for a plain LLM judge's reasoning, or a line naming another label", () => {
-    expect(refuseProbabilityOf({ label: "refuse", details: "Looks automated." })).toBeNull();
+    expect(refuseProbabilityOf({ label: "refuse", details: "Reasoning one." })).toBeNull();
     expect(
       refuseProbabilityOf({ label: "allow", details: "Instant Evals: refuse, 90% confident" }),
     ).toBeNull();

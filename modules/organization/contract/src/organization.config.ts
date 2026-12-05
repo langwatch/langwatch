@@ -52,12 +52,12 @@ export const organizationServerConfig = Config.define((c) => ({
         signUpScreeningModeSchema.optional(),
       ),
     ),
-    /** Company names screened inside this many hours count toward a series (ADR-223 8). */
+    /** Other founders' company names screened inside this many hours count (ADR-223 8). */
     companySeriesWindowHours: c.env(
       "SIGN_UP_COMPANY_SERIES_WINDOW_HOURS",
       z.preprocess(blankIsUnset, z.coerce.number().int().positive().default(48)),
     ),
-    /** How many of them sharing a company name's stem and a number make it a series. */
+    /** How many of them differing from a company name only by its number make it a series. */
     companySeriesMinMatches: c.env(
       "SIGN_UP_COMPANY_SERIES_MIN_MATCHES",
       z.preprocess(blankIsUnset, z.coerce.number().int().positive().default(2)),

@@ -13,6 +13,7 @@ import { beforeEach, describe, expect, it } from "vitest";
 import { MemorySignupAnnouncementChannel } from "../../channels/memory/memory.organization.channels.ts";
 import { MemorySignUpAttemptRepository } from "../../repositories/memory/memory.sign-up-attempt.repository.ts";
 import type { SignUpAttemptRow } from "../../repositories/sign-up-attempt.repository.ts";
+import { companySeriesKeyOf } from "../../rules/sign-up-screening.rules.ts";
 import { SignUpScreeningAnnouncementService } from "../sign-up-screening-announcement.service.ts";
 import { SignupAnnouncementService } from "../signup-announcement.service.ts";
 
@@ -35,7 +36,7 @@ describe("SignUpScreeningAnnouncementService", () => {
         publicBaseUrl: "https://app.langwatch.example",
         logger: createTestLogger().logger,
       }),
-      companySeries: { windowHours: 48, minMatches: 2 },
+      companySeries: { windowHours: 48 },
     });
   });
 
@@ -90,7 +91,7 @@ describe("SignUpScreeningAnnouncementService", () => {
           publicBaseUrl: "https://app.langwatch.example",
           logger: createTestLogger().logger,
         }),
-        companySeries: { windowHours: 48, minMatches: 2 },
+        companySeries: { windowHours: 48 },
       });
 
       await service.announce({ screeningId: held.screeningId });
@@ -102,8 +103,15 @@ describe("SignUpScreeningAnnouncementService", () => {
   });
 
   describe("given a company the company-name check screened", () => {
-    const company = (overrides: Partial<SignUpAttemptRow>): SignUpAttemptRow => ({
-      screeningId: `company_${overrides.companyName ?? "x"}`,
+    const seriesKeyOf = (companyName: string) => {
+      const series = companySeriesKeyOf({ companyName });
+      return series.kind === "key" ? series.key : null;
+    };
+    /** A company attempt as the company-name check stores it, series key included. */
+    const company = (
+      overrides: Partial<SignUpAttemptRow> & { companyName: string },
+    ): SignUpAttemptRow => ({
+      screeningId: `company_${overrides.companyName}`,
       email: "sam@mail.example",
       name: "Sam Rivera",
       door: "company",
@@ -112,19 +120,21 @@ describe("SignUpScreeningAnnouncementService", () => {
       signalIds: [],
       underReview: false,
       userId: "user_sam",
+      companySeriesKey: seriesKeyOf(overrides.companyName),
       createdAt: START,
       ...overrides,
     });
 
     /** @scenario "In enforce, a flagged company holds its founder's account and posts to #new-signups" */
     it("posts a held company with its name and earlier look-alikes, and not an allowed one", async () => {
-      for (const [companyName, minutesAgo] of [
-        ["acme1001", 90],
-        ["Acme-1002", 30],
-        ["acme1004", -5],
+      for (const [companyName, minutesAgo, userId] of [
+        ["acme1001", 90, "user_kim"],
+        ["Acme-1002", 30, "user_lee"],
+        ["acme1000", 60, "user_sam"],
+        ["acme1004", -5, "user_max"],
       ] as const) {
         await attempts.create({
-          row: company({ companyName, createdAt: START.subtract({ minutes: minutesAgo }) }),
+          row: company({ companyName, userId, createdAt: START.subtract({ minutes: minutesAgo }) }),
         });
       }
       const held = company({
@@ -148,6 +158,7 @@ describe("SignUpScreeningAnnouncementService", () => {
       expect(body).toContain("ACME 1003");
       expect(body).toContain("Acme-1002 · acme1001");
       expect(body).not.toContain("acme1004");
+      expect(body).not.toContain("acme1000");
       expect(body).toContain("Company name in a series");
     });
   });
@@ -163,7 +174,7 @@ describe("SignUpScreeningAnnouncementService", () => {
           publicBaseUrl: "https://app.langwatch.example",
           logger: createTestLogger().logger,
         }),
-        companySeries: { windowHours: 48, minMatches: 2 },
+        companySeries: { windowHours: 48 },
       });
 
       await service.announce({ screeningId: row.screeningId });

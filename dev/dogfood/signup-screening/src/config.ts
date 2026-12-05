@@ -24,19 +24,29 @@ export function readConfig({ env }: { env: NodeJS.ProcessEnv }): LangWatchConfig
   return { endpoint, apiKey, projectId };
 }
 
-/** The private dataset's slug from the env var the plan names, or null when it is unset. */
-export function privateDatasetSlugOf({
+/** The dataset's slug from the env var the plan names, or null when it is unset or blank. */
+export function datasetSlugOf({
   env,
   plan,
 }: {
   env: NodeJS.ProcessEnv;
-  plan: Pick<RunPlan, "privateDatasetEnv" | "syntheticDataset">;
+  plan: Pick<RunPlan, "datasetEnv">;
 }): string | null {
-  const slug = env[plan.privateDatasetEnv]?.trim();
-  if (!slug) return null;
-  if (slug === plan.syntheticDataset) {
+  return env[plan.datasetEnv]?.trim() || null;
+}
+
+/** The slug the eval reads; refuses to run without it, naming the env var and never a value. */
+export function requireDatasetSlug({
+  env,
+  plan,
+}: {
+  env: NodeJS.ProcessEnv;
+  plan: Pick<RunPlan, "datasetEnv">;
+}): string {
+  const slug = datasetSlugOf({ env, plan });
+  if (!slug) {
     throw new Error(
-      `${plan.privateDatasetEnv} names the synthetic dataset; the sync owns that one and would overwrite it`,
+      `${plan.datasetEnv} must be set to the slug of the eval dataset in our LangWatch project`,
     );
   }
   return slug;
@@ -46,7 +56,7 @@ export function runPlanFileOf({ env, here }: { env: NodeJS.ProcessEnv; here: str
   return env.SIGNUP_SCREENING_RUN_PLAN?.trim() || join(here, "run-plan.json");
 }
 
-/** The one flag both commands take; anything else is refused so a typo never runs for real. */
+/** The one flag the eval takes; anything else is refused so a typo never runs for real. */
 export function parseFlags({ argv }: { argv: readonly string[] }): { dryRun: boolean } {
   const unknown = argv.filter((arg) => arg !== "--dry-run");
   if (unknown.length > 0) throw new Error(`Unknown arguments: ${unknown.join(" ")}`);

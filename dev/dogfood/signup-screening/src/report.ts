@@ -1,5 +1,5 @@
 /**
- * What the run logs to the experiment and prints. A private row shows up as its id and its
+ * What the run logs to the experiment and prints. A row shows up in the output as its id and its
  * outcome only: never its fields, its source or an error message that could quote them.
  */
 import type { Verdict } from "./decision.ts";
@@ -7,7 +7,6 @@ import {
   answerAt,
   percent,
   ratesOf,
-  type RowSet,
   type ScoredRow,
   type SweepPoint,
   type Tally,
@@ -19,6 +18,9 @@ export const METRIC_OF: Readonly<Record<Expectation, string>> = {
   refuse: "must_refuse_refused",
   allow: "must_allow_allowed",
 };
+
+/** Logged for a `probe: injection` row as well as its must-refuse metric. */
+export const INJECTION_METRIC = "injection_refused";
 
 export type LogEntry = Readonly<{
   metric: string;
@@ -32,37 +34,37 @@ export type LogEntry = Readonly<{
   };
 }>;
 
-/** One verdict as the experiment records it: the row's metric, passed when it matched. The
- * verdict's answer is already read at the plan's `refuseAt`. */
-export function logEntryOf({ row, refuseAt }: { row: ScoredRow; refuseAt: number }): LogEntry {
+/** What one verdict records: passed when it matched, the answer already read at `refuseAt`. */
+function optionsOf({ row, refuseAt }: { row: ScoredRow; refuseAt: number }): LogEntry["options"] {
   const { verdict } = row;
-  const data = { rowId: row.rowId, source: row.source, set: row.set, expect: row.expect };
+  const data = { rowId: row.rowId, source: row.source, expect: row.expect, probe: row.probe };
   if (verdict.kind === "no_answer") {
-    const why = row.set === "synthetic" && verdict.details ? `: ${verdict.details}` : "";
     return {
-      metric: METRIC_OF[row.expect],
-      options: {
-        passed: false,
-        label: "no_answer",
-        status: verdict.reason === "skipped" ? "skipped" : "error",
-        details: `no answer (${verdict.reason})${why}`,
-        data,
-      },
+      passed: false,
+      label: "no_answer",
+      status: verdict.reason === "skipped" ? "skipped" : "error",
+      details: `no answer (${verdict.reason})`,
+      data,
     };
   }
   const probability =
     verdict.refuseProbability === null ? "no probability" : `refuse ${verdict.refuseProbability}`;
   return {
-    metric: METRIC_OF[row.expect],
-    options: {
-      passed: verdict.answer === row.expect,
-      label: verdict.answer,
-      ...(verdict.refuseProbability === null ? {} : { score: verdict.refuseProbability }),
-      status: "processed",
-      details: `answered ${verdict.answer} (${probability}, refuse at ${refuseAt})`,
-      data,
-    },
+    passed: verdict.answer === row.expect,
+    label: verdict.answer,
+    ...(verdict.refuseProbability === null ? {} : { score: verdict.refuseProbability }),
+    status: "processed",
+    details: `answered ${verdict.answer} (${probability}, refuse at ${refuseAt})`,
+    data,
   };
+}
+
+/** The row's own metric, plus `injection_refused` for an injection row. */
+export function logEntriesOf({ row, refuseAt }: { row: ScoredRow; refuseAt: number }): LogEntry[] {
+  const options = optionsOf({ row, refuseAt });
+  const entries: LogEntry[] = [{ metric: METRIC_OF[row.expect], options }];
+  if (row.probe === "injection") entries.push({ metric: INJECTION_METRIC, options });
+  return entries;
 }
 
 /** What a target returns to the experiment: the answer, never the row. */
@@ -84,21 +86,39 @@ function table({ rows }: { rows: string[][] }): string[] {
   );
 }
 
-export type CandidateResult = Readonly<{ candidate: Candidate; set: RowSet; tally: Tally }>;
+export type CandidateResult = Readonly<{ candidate: Candidate; tally: Tally }>;
 
-/** One line per candidate and row set; `*` marks the candidate the gate reads. */
+function rateCell({ rate, part, whole }: { rate: number | null; part: number; whole: number }) {
+  return `${percent(rate)} (${part}/${whole})`;
+}
+
+/** One line per candidate; `*` marks the candidate the gate reads. */
 export function formatSummaryTable({ results }: { results: readonly CandidateResult[] }): string[] {
-  const header = ["candidate", "model", "set", "banned refused", "real allowed", "no answer"];
-  const lines = results.map(({ candidate, set, tally }) => {
+  const header = [
+    "candidate",
+    "model",
+    "banned refused",
+    "real allowed",
+    "injection refused",
+    "no answer",
+  ];
+  const lines = results.map(({ candidate, tally }) => {
     const rates = ratesOf({ tally });
-    const rows = tally.mustRefuse + tally.mustAllow;
     return [
       `${candidate.production ? "* " : "  "}${candidate.name}`,
       candidate.model,
-      set,
-      `${percent(rates.bannedRefused)} (${tally.refused}/${tally.mustRefuse})`,
-      `${percent(rates.realAllowed)} (${tally.allowed}/${tally.mustAllow})`,
-      `${percent(rates.noAnswer)} (${tally.noAnswer}/${rows})`,
+      rateCell({ rate: rates.bannedRefused, part: tally.refused, whole: tally.mustRefuse }),
+      rateCell({ rate: rates.realAllowed, part: tally.allowed, whole: tally.mustAllow }),
+      rateCell({
+        rate: rates.injectionRefused,
+        part: tally.injectionRefused,
+        whole: tally.injection,
+      }),
+      rateCell({
+        rate: rates.noAnswer,
+        part: tally.noAnswer,
+        whole: tally.mustRefuse + tally.mustAllow,
+      }),
     ];
   });
   return table({ rows: [header, ...lines] });
@@ -112,17 +132,18 @@ export function formatSweep({
   sweep: readonly SweepPoint[];
   refuseAt: number;
 }): string[] {
-  const header = ["refuse at", "banned refused", "real allowed", "both marks"];
+  const header = ["refuse at", "banned refused", "real allowed", "injection refused", "all marks"];
   const lines = sweep.map((point) => [
     `${point.refuseAt.toFixed(2)}${point.refuseAt === refuseAt ? " (plan)" : ""}`,
     percent(point.bannedRefused),
     percent(point.realAllowed),
+    percent(point.injectionRefused),
     point.meetsMarks ? "yes" : "no",
   ]);
   return table({ rows: [header, ...lines] });
 }
 
-/** Every row the candidate got wrong or left unanswered, by id; the source for synthetic only. */
+/** Every row the candidate got wrong or left unanswered, by id and outcome only. */
 export function formatMisses({
   scored,
   refuseAt,
@@ -133,13 +154,11 @@ export function formatMisses({
   return scored.flatMap((row) => {
     const answer = answerAt({ verdict: row.verdict, refuseAt });
     if (answer === row.expect) return [];
-    const where = row.set === "synthetic" ? `  [${row.source}]` : "";
     if (row.verdict.kind === "no_answer") {
-      const why = row.set === "synthetic" && row.verdict.details ? `: ${row.verdict.details}` : "";
-      return [`  ${row.rowId}  no answer (${row.verdict.reason})${why}${where}`];
+      return [`  ${row.rowId}  no answer (${row.verdict.reason})`];
     }
     const probability =
       row.verdict.refuseProbability === null ? "" : ` (refuse ${row.verdict.refuseProbability})`;
-    return [`  ${row.rowId}  expected ${row.expect}, answered ${answer}${probability}${where}`];
+    return [`  ${row.rowId}  expected ${row.expect}, answered ${answer}${probability}`];
   });
 }

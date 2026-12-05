@@ -33059,6 +33059,15 @@
           "documentation": "The company created or renamed, on the `company` door only (ADR-223 decision 8)."
         },
         {
+          "name": "companySeriesKey",
+          "columnName": "companySeriesKey",
+          "type": "String",
+          "kind": "scalar",
+          "isList": false,
+          "isOptional": true,
+          "documentation": "The company name folded with each run of digits read as `#`: what a series check matches on."
+        },
+        {
           "name": "createdAt",
           "columnName": "createdAt",
           "type": "DateTime",

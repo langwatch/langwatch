@@ -31,10 +31,12 @@ Feature: Every sign-up is screened once, and watch mode records the verdict with
     Given SIGN_UP_SCREENING is unset on LangWatch Cloud
     Then the screening mode is "watch"
 
+  # checkSignUp refuses a throwaway domain at the door before any screening; this is the
+  # screening's own verdict, which an invited or let-in address still reaches.
   @unit
-  Scenario: Watch mode lets a throwaway address in and records that it would be refused
-    When "sam@mailinator.com" signs up
-    Then the sign-up is allowed
+  Scenario: The screening lets a throwaway address through in watch mode and records that it would be refused
+    When the screening is asked about "sam@mailinator.com"
+    Then the screening lets the address through
     And the screening records "refuse" decided by "hard_rule" with signal "throwaway_domain"
 
   @unit
@@ -82,7 +84,8 @@ Feature: Every sign-up is screened once, and watch mode records the verdict with
   @unit
   Scenario: SIGN_UP_SCREENING_MODEL has the screening switch's defaults
     Given SIGN_UP_SCREENING_MODEL is unset
-    Then LangWatch Cloud asks the decision model in "watch" and a self-hosted installation does not ask it
+    Then LangWatch Cloud asks the decision model once for a sign-up, in "watch"
+    And a self-hosted installation that screens never asks it
 
   @unit
   Scenario: With the decision model off, an address between the bands is unsure and no model is asked
@@ -183,6 +186,7 @@ Feature: Every sign-up is screened once, and watch mode records the verdict with
 
   @unit
   Scenario: The decision model is shown the door, the address, the name and the company name, each capped at 200 characters
+    Given SIGN_UP_SCREENING_MODEL is "watch"
     When "xkqzvbtw@gmail.com" signs up through the email door with a 300-character name
     Then the classifier is asked the one sign-up question about a text holding the door, the address and the first 200 characters of the name, one field per line
     And a line break typed into the name cannot start a field of its own
@@ -508,7 +512,8 @@ Feature: Every sign-up is screened once, and watch mode records the verdict with
     And erasing an account deletes its review and no other
     And an attempt is found by its screening id
     And a review that never waited can be put under review, while an accepted one cannot
-    And recent company names are read back from company screenings inside the window only
+    And look-alike company names are read back by their series key inside the window only, newest first
+    And the same contract holds on the memory store the unit tests use
 
   @unit @regression
   Scenario: A hold placed after an account was let through is seen at its next gated call
@@ -521,24 +526,53 @@ Feature: Every sign-up is screened once, and watch mode records the verdict with
   # The company-name check (ADR-223 decision 8). Every company a person creates (onboarding's
   # first company and every other way to create an organization) or renames is screened on the
   # door "company", after the let-in list and the hard rules on the founder's address. The name
-  # is folded (case, full-width and look-alike letters) and stripped of separators, then read
-  # as a stem of letters followed by a number. A name sharing its stem with enough company names
-  # screened inside the window is part of a series: "unsure", decided by "series". The window and
-  # the count are config. With no series, the decision model is asked with the company name. The
-  # company name is kept in the attempt store, swept with it, and never in the fact.
+  # is folded (case, full-width and look-alike letters), stripped of separators, and each run of
+  # digits is read as one number. It needs a number and at least two letters. A name that differs
+  # only by its number from enough company names other founders had screened inside the window
+  # is part of a series: "unsure", decided by "series". The window and the count are config. With
+  # no series, the decision model is asked with the company name. The company name is kept in
+  # the attempt store, swept with it, and never in the fact.
 
   @unit
   Scenario: Company names are folded and stripped before they are compared
-    Then "ACME-1001", "acme 1002", "ａｃｍｅ１００３" and "Acme_1004 Systems" all read as stem "acme" and a number
-    And "Studio Labs" has no number, "42 Labs" has no stem, and a Cyrillic look-alike letter reads as its Latin twin
+    Then "ACME-1001", "acme 1002", "ａｃｍｅ１００３" and "Acme_1006" all read as "acme" and a number
+    And "Northwind 7 Systems" keeps the word after its number, so "Acme_1004 Systems" is another name
+    And "Studio Labs" has no number, "X1" has one letter only, and a Cyrillic look-alike letter reads as its Latin twin
 
   @unit
-  Scenario: A company name sharing its stem and a number with recent company names is a series
+  Scenario: A company name that differs from recent company names only by its number is a series
     Given SIGN_UP_COMPANY_SERIES_MIN_MATCHES is 2 and SIGN_UP_COMPANY_SERIES_WINDOW_HOURS is 48
-    And the companies "acme1001" and "Acme-1002" were screened in the last 48 hours
+    And other founders' companies "acme1001" and "Acme-1002" were screened in the last 48 hours
     When a person creates the company "ACME 1003"
     Then the screening records "unsure" decided by "series" with signal "company_name_series" on the "company" door
     And the decision model is not asked
+    And "Northwind 12 Systems" after "Northwind 7 Systems" and "northwind-9-systems" is a series too
+
+  @unit
+  Scenario: Company names that differ by more than their number are not a series
+    Given other founders' companies "B2B Leads" and "B2B Growth" were screened in the last 48 hours
+    When a person creates the company "B2C Shop"
+    Then the screening is not decided by "series"
+    And "Web3 Studio" after "Web3 Labs" and "Web3 Capital" is not a series either
+
+  @unit
+  Scenario: A founder's own earlier company names are not a series
+    Given the founder created "Studio 54" and renamed it "Studio 55" in the last 48 hours
+    When the founder renames it "Studio 56"
+    Then the screening is not decided by "series"
+
+  @unit
+  Scenario: A two-letter tag with a number is still read as a series
+    Given other founders' companies "ab1001" and "ab-1002" were screened in the last 48 hours
+    When a person creates the company "AB 1003"
+    Then the screening records "unsure" decided by "series"
+
+  @unit @integration
+  Scenario: The series check reads only look-alikes, so a crowded window hides no series
+    Given other founders' companies "acme1001" and "Acme-1002" were screened in the last 48 hours
+    And a thousand unrelated companies were screened after them
+    When a person creates the company "acme1003"
+    Then the screening records "unsure" decided by "series"
 
   @unit
   Scenario: One look-alike, or look-alikes outside the window, are not a series
@@ -582,12 +616,20 @@ Feature: Every sign-up is screened once, and watch mode records the verdict with
     And an operator accepted the account's review
     When the founder creates a company the screening flags
     Then the account is not under review
+    And the company's screening and its fact say it is not waiting on review, so no card says it is
 
   @unit
   Scenario: Renaming a company runs the same check
     When an organization admin renames a company to a name the screening flags
     Then the company-name check is asked with the admin and the new name
     And keeping the same name asks nothing
+
+  @unit
+  Scenario: A rename is still screened when a later step of the settings update fails
+    Given an organization admin renames a company and switches trace sharing off
+    When switching trace sharing off fails after the new name is stored
+    Then the new name is still screened and the failure reaches the admin
+    And a stored name that cannot be read is reported, and the submitted name is screened
 
   @unit
   Scenario: Every way to create a company asks the company-name check, and a failed check never stops the company
@@ -614,6 +656,14 @@ Feature: Every sign-up is screened once, and watch mode records the verdict with
     Given a company check, or an existing account's first gated call, is waiting on the decision model
     When the account is erased before the screening writes
     Then the screening deletes what it wrote, so no attempt or review names the account
+    And every older attempt for the account's address goes too, linked or not
+    And a failing review store does not stop the attempts going
+
+  @unit
+  Scenario: An account erased before its sign-up is linked keeps no attempt and no review
+    Given a sign-up was screened and the door wrote its account
+    When the account is erased before the door links the screening to it
+    Then the link deletes what it wrote, so no attempt or review names the account
 
   @unimplemented
   Scenario: In enforce mode a refused sign-up sees that sign-ups are closed

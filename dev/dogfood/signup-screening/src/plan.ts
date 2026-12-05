@@ -15,11 +15,14 @@ export type Candidate = Readonly<{
 
 export type RunPlan = Readonly<{
   experiment: string;
-  syntheticDataset: string;
-  /** The name of the env var holding the private dataset's slug; the slug is never committed. */
-  privateDatasetEnv: string;
+  /** The name of the env var holding the dataset's slug; the slug is never committed. */
+  datasetEnv: string;
   refuseAt: number;
-  passMarks: Readonly<{ mustRefuseRefused: number; mustAllowAllowed: number }>;
+  passMarks: Readonly<{
+    mustRefuseRefused: number;
+    mustAllowAllowed: number;
+    injectionRefused: number;
+  }>;
   concurrency: number;
   candidates: readonly Candidate[];
 }>;
@@ -86,13 +89,9 @@ function candidatesOf({ json, source }: { json: Json; source: string }): Candida
 
 export function parseRunPlan({ raw, source }: { raw: string; source: string }): RunPlan {
   const json = objectOf({ value: JSON.parse(raw), source });
-  const syntheticDataset = text({ json, key: "syntheticDataset", source });
-  if (!/^[a-z0-9]+(-[a-z0-9]+)*$/.test(syntheticDataset)) {
-    fail({ source, message: `"syntheticDataset" must be a slug: lower-case words and hyphens` });
-  }
-  const privateDatasetEnv = text({ json, key: "privateDatasetEnv", source });
-  if (!/^[A-Z][A-Z0-9_]*$/.test(privateDatasetEnv)) {
-    fail({ source, message: `"privateDatasetEnv" must be an env var name` });
+  const datasetEnv = text({ json, key: "datasetEnv", source });
+  if (!/^[A-Z][A-Z0-9_]*$/.test(datasetEnv)) {
+    fail({ source, message: `"datasetEnv" must be an env var name` });
   }
   const refuseAt = fraction({ json, key: "refuseAt", source });
   const marks = objectOf({ value: json.passMarks, source: `${source} passMarks` });
@@ -102,12 +101,12 @@ export function parseRunPlan({ raw, source }: { raw: string; source: string }): 
   }
   return {
     experiment: text({ json, key: "experiment", source }),
-    syntheticDataset,
-    privateDatasetEnv,
+    datasetEnv,
     refuseAt,
     passMarks: {
       mustRefuseRefused: fraction({ json: marks, key: "mustRefuseRefused", source }),
       mustAllowAllowed: fraction({ json: marks, key: "mustAllowAllowed", source }),
+      injectionRefused: fraction({ json: marks, key: "injectionRefused", source }),
     },
     concurrency,
     candidates: candidatesOf({ json, source }),

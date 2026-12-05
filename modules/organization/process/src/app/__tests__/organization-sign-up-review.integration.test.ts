@@ -19,7 +19,7 @@ import type { RoleApi } from "@langwatch/role-contract";
 import { SecretsChain, SecretsResolver } from "@langwatch/secrets";
 import { createTestLogger } from "@langwatch/test-harness";
 import { createApiFixture } from "@langwatch/test-harness/api-fixture";
-import type { UserApi } from "@langwatch/user-contract";
+import type { UserApi, UserProfile } from "@langwatch/user-contract";
 import { describe, expect, it } from "vitest";
 
 import { organizationProcessModule } from "../../organization.module.ts";
@@ -68,7 +68,17 @@ function worker() {
       licensing: createApiFixture<LicensingApi>(),
       notification: createApiFixture<NotificationService>(),
       role: createApiFixture<RoleApi>(),
-      user: createApiFixture<UserApi>({ getProfiles: async () => [] }),
+      user: createApiFixture<UserApi>({
+        getProfiles: async () => [],
+        // The account the door wrote before it linked the screening.
+        findById: async ({ id }) =>
+          id === "user_sam"
+            ? createApiFixture<UserProfile>(
+                { email: "xkqzvbtw@gmail.com", name: null },
+                "UserProfile",
+              )
+            : null,
+      }),
     });
   return { app, stores, eventing };
 }

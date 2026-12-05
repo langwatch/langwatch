@@ -30,7 +30,7 @@ import type {
 } from "../repositories/sign-up-review.repository.ts";
 import {
   answerForInvitation,
-  companyNameSeriesOf,
+  companySeriesKeyOf,
   screenByRules,
   type SignUpScreeningFacts,
 } from "../rules/sign-up-screening.rules.ts";
@@ -46,8 +46,6 @@ export const SIGN_UP_SCREENING_REUSE_MS = 30 * 60 * 1000;
 export const SIGN_UP_ATTEMPT_RETENTION_MS = 90 * 24 * 60 * 60 * 1000;
 /** How many accepted accounts the process remembers: staff's Accept never reopens. */
 export const SIGN_UP_REVIEW_SETTLED_CACHE_SIZE = 10_000;
-/** The most company names one series check reads. */
-export const SIGN_UP_COMPANY_SERIES_READ_LIMIT = 1_000;
 /** Asked past the hard rules when its switch is on; it never throws, and a failure is no answer. */
 export type SignUpDecisionModel = Pick<SignUpDecisionModelService, "decide">;
 
@@ -66,7 +64,7 @@ type ScreeningRequest = Readonly<{
   name?: string | null;
   door: SignUpDoor;
   providerFacts?: SignUpProviderFacts;
-  /** A paying organization's member: the verdict is kept, the account is never held. */
+  /** A paying organization's member, or an account staff accepted: never held, verdict kept. */
   exempt?: boolean;
   /** The company created or renamed, on the `company` door. */
   companyName?: string;
@@ -147,7 +145,12 @@ export class SignUpScreeningService {
     try {
       await this.dependencies.attempts.linkUser(input);
       const attempt = await this.dependencies.attempts.findById({ screeningId: input.screeningId });
-      if (attempt) await this.#recordReview({ userId: input.userId, screening: attempt });
+      if (!attempt) return;
+      try {
+        await this.#recordReview({ userId: input.userId, screening: attempt });
+      } finally {
+        await this.#eraseIfErased({ userId: input.userId, email: attempt.email });
+      }
     } catch (failure) {
       this.dependencies.signals.reportError(failure, { tags: { part: "sign-up-screening" } });
     }
@@ -174,8 +177,8 @@ export class SignUpScreeningService {
 
   /**
    * The company-name check (ADR-223 decision 8): a company its founder creates or renames is
-   * screened on the `company` door, and a flagged one puts the founder's account under review.
-   * A failure is reported and never stops the company.
+   * screened on the `company` door, and a flagged one puts the founder's account under review,
+   * unless staff accepted it. A failure is reported and never stops the company.
    */
   async screenCompany({
     userId,
@@ -188,7 +191,9 @@ export class SignUpScreeningService {
     try {
       const account = await this.dependencies.users.findById({ id: userId });
       if (!account?.email) return;
-      const exempt = await this.#holdsPaidMembership({ userId });
+      // Decided first, so the attempt, the fact, the card and the hold all agree.
+      const exempt =
+        (await this.#wasAccepted({ userId })) || (await this.#holdsPaidMembership({ userId }));
       const screening = await this.#screen({
         email: account.email,
         name: account.name,
@@ -207,11 +212,20 @@ export class SignUpScreeningService {
           });
         }
       } finally {
-        await this.#eraseIfErased({ userId, screeningId: screening.screeningId });
+        await this.#eraseIfErased({ userId, email: account.email });
       }
     } catch (failure) {
       this.dependencies.signals.reportError(failure, { tags: { part: "sign-up-company-check" } });
     }
+  }
+
+  /** Whether staff accepted the account; a failed read is reported and counts as not accepted. */
+  async #wasAccepted({ userId }: { userId: string }): Promise<boolean> {
+    const review = await this.dependencies.reviews.find({ userId }).catch((failure: unknown) => {
+      this.dependencies.signals.reportError(failure, { tags: { part: "sign-up-company-check" } });
+      return null;
+    });
+    return review?.settledAt != null;
   }
 
   /** Bounded: past the cap the oldest goes, and its next gated call reads the store again. */
@@ -252,27 +266,28 @@ export class SignUpScreeningService {
       email: account.email,
       name: account.name,
       door: "existing",
+      userId,
       exempt,
     });
     try {
+      // A new attempt is written linked; one reused from the sign-up door is linked here.
       await this.dependencies.attempts.linkUser({ screeningId: screening.screeningId, userId });
       return await this.#recordReview({ userId, screening, exempt });
     } finally {
-      await this.#eraseIfErased({ userId, screeningId: screening.screeningId });
+      await this.#eraseIfErased({ userId, email: account.email });
     }
   }
 
   /**
-   * Erasure may land while the model is asked, so what this screening wrote goes too: first every
-   * attempt for the account's addresses, found through this linked one, then this one by id, since
-   * an attempt whose link failed escapes the account's erasure.
+   * Erasure may land while the model is asked or before a door links its screening, so what was
+   * written goes too: every attempt for the address, linked or not, then the account's own.
    */
-  async #eraseIfErased({ userId, screeningId }: { userId: string; screeningId: string }) {
+  async #eraseIfErased({ userId, email }: { userId: string; email: string }) {
     if (await this.dependencies.users.findById({ id: userId })) return;
     try {
-      await this.eraseForUser({ userId });
+      await this.dependencies.attempts.deleteForEmail({ email: addressOf(email) });
     } finally {
-      await this.dependencies.attempts.delete({ screeningId });
+      await this.eraseForUser({ userId });
     }
   }
 
@@ -314,7 +329,7 @@ export class SignUpScreeningService {
   async #screen(request: ScreeningRequest): Promise<SignUpScreening> {
     const sender = this.#sender;
     if (!sender) throw new Error("signup_screening is not registered in this process");
-    const email = request.email.trim().toLowerCase();
+    const email = addressOf(request.email);
     const now = this.dependencies.now();
     const recent = await this.#reusable({ door: request.door, email, now });
     if (recent) return this.#verdictOf(recent);
@@ -322,7 +337,17 @@ export class SignUpScreeningService {
     const facts = await this.dependencies.facts.readScreeningFacts({ email });
     const name = request.name?.trim() || null;
     const companyName = request.companyName?.trim().slice(0, SIGN_UP_DECISION_INPUT_CAP) || null;
-    const answered = await this.#layers({ request, email, name, companyName, facts, now });
+    const series = companyName ? companySeriesKeyOf({ companyName }) : undefined;
+    const companySeriesKey = series?.kind === "key" ? series.key : null;
+    const answered = await this.#layers({
+      request,
+      email,
+      name,
+      companyName,
+      companySeriesKey,
+      facts,
+      now,
+    });
     const decision = answerForInvitation({ decision: answered.decision, invited: facts.invited });
     // An account that exists already cannot be refused, only held: a refusal waits on review.
     const accountExists = request.door === "existing" || request.door === "company";
@@ -338,6 +363,7 @@ export class SignUpScreeningService {
         !request.exempt && (decision === "unsure" || (accountExists && decision === "refuse")),
       userId: request.userId ?? null,
       ...(companyName ? { companyName } : {}),
+      ...(companySeriesKey ? { companySeriesKey } : {}),
       createdAt: now,
     };
     await this.dependencies.attempts.create({ row });
@@ -366,6 +392,7 @@ export class SignUpScreeningService {
     email,
     name,
     companyName,
+    companySeriesKey,
     facts,
     now,
   }: {
@@ -373,6 +400,7 @@ export class SignUpScreeningService {
     email: string;
     name: string | null;
     companyName: string | null;
+    companySeriesKey: string | null;
     facts: SignUpScreeningFacts;
     now: Instant;
   }): Promise<Answered & Readonly<{ signalIds: SignUpSignalId[] }>> {
@@ -383,7 +411,10 @@ export class SignUpScreeningService {
       now: now.epochMilliseconds,
     });
     if (ruled.kind === "decided") return { ...ruled, model: null };
-    if (companyName && (await this.#seriesOf({ companyName, now }))) {
+    if (
+      companySeriesKey &&
+      (await this.#seriesOf({ seriesKey: companySeriesKey, userId: request.userId ?? null, now }))
+    ) {
       const signalIds: SignUpSignalId[] = [...ruled.signalIds, "company_name_series"];
       return { decision: "unsure", decidedBy: "series", signalIds, model: null };
     }
@@ -394,15 +425,25 @@ export class SignUpScreeningService {
     return { ...answered, signalIds: ruled.signalIds };
   }
 
-  /** Whether enough company names screened inside the window share this one's stem. */
-  async #seriesOf({ companyName, now }: { companyName: string; now: Instant }): Promise<boolean> {
+  /** Whether enough other founders' company names in the window differ only by their number. */
+  async #seriesOf({
+    seriesKey,
+    userId,
+    now,
+  }: {
+    seriesKey: string;
+    userId: string | null;
+    now: Instant;
+  }): Promise<boolean> {
     const { windowHours, minMatches } = this.dependencies.companySeries;
-    const recentCompanyNames = await this.dependencies.attempts.findRecentCompanyNames({
+    const lookAlikes = await this.dependencies.attempts.findCompanySeriesNames({
+      seriesKey,
       since: now.subtract({ hours: windowHours }),
       before: now,
-      limit: SIGN_UP_COMPANY_SERIES_READ_LIMIT,
+      excludingUserId: userId,
+      limit: minMatches,
     });
-    return companyNameSeriesOf({ companyName, recentCompanyNames, minMatches }).matches;
+    return lookAlikes.length >= minMatches;
   }
 
   /**
@@ -472,4 +513,9 @@ export class SignUpScreeningService {
       allowed: true,
     };
   }
+}
+
+/** An address as attempts are stored and erased by: trimmed and lowercased. */
+function addressOf(email: string): string {
+  return email.trim().toLowerCase();
 }

@@ -79,7 +79,7 @@ function built() {
       publicBaseUrl: "https://app.langwatch.example",
       logger: createTestLogger().logger,
     }),
-    companySeries: { windowHours: 48, minMatches: 2 },
+    companySeries: { windowHours: 48 },
   });
   const reviews = SignUpReviewService.create({ attempts, holds, now: () => NOW });
   const switchedOff: RecordSignUpScreeningSwitchedOffCommandData[] = [];

@@ -25,6 +25,8 @@ export type SignUpAttemptRow = Readonly<{
   userId: string | null;
   /** The company created or renamed, on the `company` door only; capped, never parsed. */
   companyName?: string | null;
+  /** The company name as a series reads it (`companySeriesKeyOf`); null when it has none. */
+  companySeriesKey?: string | null;
   createdAt: Instant;
 }>;
 
@@ -55,6 +57,8 @@ export abstract class SignUpAttemptRepository {
   abstract deleteCreatedBefore(input: { before: Instant }): Promise<number>;
   /** Deletes the attempts linked to an account and every attempt for those addresses. */
   abstract deleteForUser(input: { userId: string }): Promise<number>;
+  /** Deletes every attempt for this lowercased address, linked or not; answers how many went. */
+  abstract deleteForEmail(input: { email: string }): Promise<number>;
   /** One attempt with its announcement and review, or null when it is gone. */
   abstract findState(input: { screeningId: string }): Promise<SignUpAttemptState | null>;
   abstract recordAnnouncement(input: {
@@ -75,10 +79,15 @@ export abstract class SignUpAttemptRepository {
   abstract findOpenReviewsForUser(input: { userId: string }): Promise<SignUpAttemptRow[]>;
   /** Settles one attempt and clears its review mark; an unknown screening id changes nothing. */
   abstract settleReview(input: { screeningId: string; review: SignUpAttemptReview }): Promise<void>;
-  /** The company names screened from `since` until just before `before`, newest first. */
-  abstract findRecentCompanyNames(input: {
+  /**
+   * The company names screened from `since` until just before `before` that carry this series
+   * key, newest first, leaving out the attempts linked to `excludingUserId`; at most `limit`.
+   */
+  abstract findCompanySeriesNames(input: {
+    seriesKey: string;
     since: Instant;
     before: Instant;
+    excludingUserId: string | null;
     limit: number;
   }): Promise<string[]>;
 }

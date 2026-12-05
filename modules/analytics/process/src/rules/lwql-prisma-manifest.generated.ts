@@ -3320,6 +3320,7 @@ export interface LwqlPrismaRows {
     readonly announcement: "String?";
     readonly review: "String?";
     readonly companyName: "String?";
+    readonly companySeriesKey: "String?";
     readonly createdAt: "DateTime";
   };
   readonly SignUpReview: {

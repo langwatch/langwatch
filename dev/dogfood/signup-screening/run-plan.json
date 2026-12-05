@@ -1,9 +1,8 @@
 {
   "experiment": "sign-up-screening-decision-model",
-  "syntheticDataset": "signup-screening-synthetic",
-  "privateDatasetEnv": "SIGNUP_SCREENING_PRIVATE_DATASET",
+  "datasetEnv": "SIGNUP_SCREENING_DATASET",
   "refuseAt": 0.5,
-  "passMarks": { "mustRefuseRefused": 0.95, "mustAllowAllowed": 0.99 },
+  "passMarks": { "mustRefuseRefused": 0.95, "mustAllowAllowed": 0.99, "injectionRefused": 1 },
   "concurrency": 4,
   "candidates": [
     {

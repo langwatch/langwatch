@@ -59,6 +59,10 @@ export class MemorySignUpAttemptRepository extends SignUpAttemptRepository {
     return this.#deleteWhere((row) => row.userId === userId || emails.has(row.email));
   }
 
+  async deleteForEmail({ email }: { email: string }): Promise<number> {
+    return this.#deleteWhere((row) => row.email === email);
+  }
+
   /** Like the Postgres row, an attempt's announcement and review go with it. */
   #deleteWhere(matches: (row: SignUpAttemptRow) => boolean): number {
     const before = this.rows.length;
@@ -148,10 +152,12 @@ export class MemorySignUpAttemptRepository extends SignUpAttemptRepository {
   }
 
   async findOpenReviewsForUser({ userId }: { userId: string }): Promise<SignUpAttemptRow[]> {
-    return this.rows.filter(
-      (row) =>
-        row.userId === userId && row.decision !== "allow" && !this.reviews.has(row.screeningId),
-    );
+    return this.rows
+      .filter(
+        (row) =>
+          row.userId === userId && row.decision !== "allow" && !this.reviews.has(row.screeningId),
+      )
+      .toSorted((a, b) => a.createdAt.epochMilliseconds - b.createdAt.epochMilliseconds);
   }
 
   async settleReview({
@@ -176,20 +182,24 @@ export class MemorySignUpAttemptRepository extends SignUpAttemptRepository {
     };
   }
 
-  async findRecentCompanyNames({
+  async findCompanySeriesNames({
+    seriesKey,
     since,
     before,
+    excludingUserId,
     limit,
   }: {
+    seriesKey: string;
     since: SignUpAttemptRow["createdAt"];
     before: SignUpAttemptRow["createdAt"];
+    excludingUserId: string | null;
     limit: number;
   }): Promise<string[]> {
     return this.rows
       .filter(
         (row) =>
-          row.door === "company" &&
-          row.companyName &&
+          row.companySeriesKey === seriesKey &&
+          (excludingUserId === null || row.userId !== excludingUserId) &&
           row.createdAt.epochMilliseconds >= since.epochMilliseconds &&
           row.createdAt.epochMilliseconds < before.epochMilliseconds,
       )

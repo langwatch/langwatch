@@ -12,5 +12,5 @@
     "esModuleInterop": true,
     "forceConsistentCasingInFileNames": true
   },
-  "include": ["src", "sync.ts", "eval.ts"]
+  "include": ["src", "eval.ts"]
 }

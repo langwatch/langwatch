@@ -130,9 +130,15 @@ describe("registering through auth's door", () => {
         door: "email",
         name: "Sam Jones",
       });
-      const [screenedAt] = organizations.screenSignUp.mock.invocationCallOrder;
-      const [claimedAt] = auth.claimSignUpAddressProof.mock.invocationCallOrder;
-      expect(claimedAt).toBeLessThan(screenedAt ?? 0);
+      // The proof is spent, then the screening runs, then the account is written and linked.
+      const order = [
+        auth.claimSignUpAddressProof,
+        organizations.screenSignUp,
+        users.registerCredentialAccount,
+        organizations.linkSignUpScreening,
+      ].map((step) => step.mock.invocationCallOrder[0] ?? Number.NaN);
+      expect(order).toEqual(order.toSorted((a, b) => a - b));
+      expect(order.every(Number.isFinite)).toBe(true);
       expect(organizations.linkSignUpScreening).toHaveBeenCalledWith({
         screeningId: "screening-1",
         userId: "user-1",

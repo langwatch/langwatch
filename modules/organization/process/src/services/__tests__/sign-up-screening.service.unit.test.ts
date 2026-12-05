@@ -23,6 +23,7 @@ import { MemorySignUpAttemptRepository } from "../../repositories/memory/memory.
 import { MemorySignUpPolicyRepository } from "../../repositories/memory/memory.sign-up-policy.repository.ts";
 import { MemorySignUpReviewRepository } from "../../repositories/memory/memory.sign-up-review.repository.ts";
 import { PrismaSignUpAttemptRepository } from "../../repositories/prisma/prisma.sign-up-attempt.repository.ts";
+import { PrismaSignUpReviewRepository } from "../../repositories/prisma/prisma.sign-up-review.repository.ts";
 import type { SignUpAttemptRepository } from "../../repositories/sign-up-attempt.repository.ts";
 import type { SignUpReviewRepository } from "../../repositories/sign-up-review.repository.ts";
 import { screeningModeOf } from "../../rules/sign-up-screening.rules.ts";
@@ -156,7 +157,7 @@ describe("SignUpScreeningService", () => {
   });
 
   describe("when a hard rule matches the address", () => {
-    /** @scenario "Watch mode lets a throwaway address in and records that it would be refused" */
+    /** @scenario "The screening lets a throwaway address through in watch mode and records that it would be refused" */
     it("allows a throwaway address and records the would-be refusal", async () => {
       const verdict = await screen({ email: "sam@mailinator.com" });
 
@@ -484,6 +485,17 @@ describe("SignUpScreeningService", () => {
       expect(attempts.rows[0]?.userId).toBe("user_sam");
     });
 
+    /** @scenario "An account erased before its sign-up is linked keeps no attempt and no review" */
+    it("deletes what the link wrote when the account was erased before the door linked it", async () => {
+      const service = screening();
+      const verdict = await screen({ email: "kim.lee@acme.io" });
+
+      await service.link({ screeningId: verdict?.screeningId ?? "", userId: "user_kim" });
+
+      expect(attempts.rows.some((row) => row.email === "kim.lee@acme.io")).toBe(false);
+      expect(reviews.rows.has("user_kim")).toBe(false);
+    });
+
     /** @scenario "The daily sweep deletes attempts older than 90 days" */
     it("deletes attempts older than 90 days and keeps the rest", async () => {
       clock = START.subtract({ hours: 91 * 24 });
@@ -589,87 +601,71 @@ describe("SignUpScreeningService", () => {
       expect(reviews.rows.has("user_sam")).toBe(false);
     });
 
-    /** The memory twin with one failing write, so the failure is the only thing under test. */
-    const failing = <T extends object>(target: T, method: keyof T): T =>
-      new Proxy(target, {
-        get: (held, key) => {
-          if (key === method) return async () => Promise.reject(new Error("store down"));
-          const value: unknown = Reflect.get(held, key);
-          return typeof value === "function" ? value.bind(held) : value;
-        },
-      });
-
     /** @scenario "An account erased while it is screened keeps no attempt and no review" */
-    it("still deletes the company check's attempt when writing the review fails", async () => {
-      const reviewStore = failing(reviews, "recordIfAbsent");
+    it("still deletes the company check's attempt when its review store is down", async () => {
+      const reviewStore = PrismaSignUpReviewRepository.create(unreachableDatabase());
       const service = screening({ mode: "enforce", modelMode: "watch", reviewStore });
       erasedMidAnswer({ service, runErasure: false });
 
       await service.screenCompany({ userId: "user_sam", companyName: "Northwind Traders" });
 
+      expect(modelAsked()).toBe(1);
       expect(namesSam()).toBe(false);
       expect(reported).not.toHaveLength(0);
-    });
+    }, 15_000);
+
+    const erasedPaths = {
+      "company check": (service: SignUpScreeningService) =>
+        service.screenCompany({ userId: "user_sam", companyName: "Northwind Traders" }),
+      "existing account's first gated call": (service: SignUpScreeningService) =>
+        service.isUnderReview({ userId: "user_sam" }),
+    };
 
     /** @scenario "An account erased while it is screened keeps no attempt and no review" */
-    it("still deletes an existing account's attempt when linking it fails", async () => {
-      const store = failing(attempts, "linkUser");
-      const service = screening({ mode: "enforce", modelMode: "watch", store });
-      erasedMidAnswer({ service, runErasure: false });
+    it.each(Object.keys(erasedPaths) as (keyof typeof erasedPaths)[])(
+      "also deletes an older sign-up attempt for the address that was never linked, from the %s",
+      async (path) => {
+        clock = START.subtract({ hours: 1 });
+        await screen({ email: "sam.jones@acme.io" });
+        clock = START;
+        const service = screening({ mode: "enforce", modelMode: "watch" });
+        erasedMidAnswer({ service, runErasure: false });
 
-      await service.isUnderReview({ userId: "user_sam" });
+        await erasedPaths[path](service);
 
-      expect(namesSam()).toBe(false);
-    });
-
-    /** @scenario "An account erased while it is screened keeps no attempt and no review" */
-    it("also deletes an older unlinked attempt for the account's address", async () => {
-      attempts.rows.push({
-        screeningId: "earlier_unlinked",
-        email: "sam.jones@acme.io",
-        name: "Sam Jones",
-        door: "email",
-        decision: "allow",
-        decidedBy: "score",
-        signalIds: [],
-        underReview: false,
-        userId: null,
-        createdAt: START.subtract({ hours: 1 }),
-      });
-      const service = screening({ mode: "enforce", modelMode: "watch" });
-      erasedMidAnswer({ service, runErasure: false });
-
-      await service.screenCompany({ userId: "user_sam", companyName: "Northwind Traders" });
-
-      expect(namesSam()).toBe(false);
-    });
+        expect(attempts.rows).toHaveLength(0);
+        expect(reviews.rows.has("user_sam")).toBe(false);
+      },
+    );
   });
 
   describe("when a company is created or renamed", () => {
-    /** A company screened `hoursAgo` hours before now, by someone else. */
-    const screenedCompany = ({
+    let founders: number;
+    beforeEach(() => {
+      founders = 0;
+    });
+
+    /** A company another founder created `hoursAgo` hours before now, through the same check. */
+    const screenedCompany = async ({
       companyName,
       hoursAgo,
+      userId = `user_founder_${++founders}`,
     }: {
       companyName: string;
       hoursAgo: number;
+      userId?: string;
     }) => {
-      attempts.rows.push({
-        screeningId: `earlier_${companyName}`,
-        email: `founder.${attempts.rows.length}@example.org`,
-        name: null,
-        door: "company",
-        decision: "allow",
-        decidedBy: "score",
-        signalIds: [],
-        underReview: false,
-        userId: null,
-        companyName,
-        createdAt: START.subtract({ hours: hoursAgo }),
-      });
+      if (!accounts.has(userId))
+        accounts.set(userId, { email: `${userId}@founders.io`, name: null });
+      clock = START.subtract({ hours: hoursAgo });
+      await screening().screenCompany({ userId, companyName });
+      clock = START;
     };
+    /** Sam's newest company attempt, and the fact it sent. */
     const companyAttempt = () =>
-      attempts.rows.find((row) => row.screeningId.startsWith("screening_"));
+      attempts.rows.findLast((row) => row.userId === "user_sam" && row.door === "company");
+    const companyFact = () =>
+      sent.findLast((fact) => fact.screeningId === companyAttempt()?.screeningId);
     const allowedAt = (decision: SignUpScreeningDecision = "allow") =>
       reviews.recordIfAbsent({
         row: {
@@ -681,23 +677,33 @@ describe("SignUpScreeningService", () => {
           createdAt: START.subtract({ hours: 1 }),
         },
       });
+    const acceptedAt = async () => {
+      await allowedAt("unsure");
+      await reviews.holdForReview({
+        userId: "user_sam",
+        screeningId: "earlier_sign_up",
+        decision: "unsure",
+      });
+      await reviews.settle({ userId: "user_sam", at: START });
+    };
 
-    describe("when recent company names share the new one's stem and a number", () => {
-      beforeEach(() => {
-        screenedCompany({ companyName: "acme1001", hoursAgo: 30 });
-        screenedCompany({ companyName: "Acme-1002", hoursAgo: 2 });
+    describe("when recent company names differ from the new one only by their number", () => {
+      beforeEach(async () => {
+        await screenedCompany({ companyName: "acme1001", hoursAgo: 30 });
+        await screenedCompany({ companyName: "Acme-1002", hoursAgo: 2 });
       });
 
-      /** @scenario "A company name sharing its stem and a number with recent company names is a series" */
+      /** @scenario "A company name that differs from recent company names only by its number is a series" */
       it("records unsure decided by series on the company door, without asking the model", async () => {
         answers(0.01);
+        const asked = modelAsked();
 
         await screening({ modelMode: "enforce" }).screenCompany({
           userId: "user_sam",
           companyName: "ACME 1003",
         });
 
-        expect(modelAsked()).toBe(0);
+        expect(modelAsked()).toBe(asked);
         expect(companyAttempt()).toMatchObject({
           door: "company",
           decision: "unsure",
@@ -706,8 +712,35 @@ describe("SignUpScreeningService", () => {
           underReview: true,
           userId: "user_sam",
           companyName: "ACME 1003",
+          companySeriesKey: "acme#",
         });
-        expect(sent[0]).toMatchObject({ door: "company", decidedBy: "series" });
+        expect(companyFact()).toMatchObject({ door: "company", decidedBy: "series" });
+      });
+
+      /** @scenario "The series check reads only look-alikes, so a crowded window hides no series" */
+      it("still finds them behind a thousand newer unrelated companies", async () => {
+        for (let index = 0; index < 1_000; index++) {
+          await attempts.create({
+            row: {
+              screeningId: `crowd_${index}`,
+              email: `crowd.${index}@founders.io`,
+              name: null,
+              door: "company",
+              decision: "allow",
+              decidedBy: "score",
+              signalIds: [],
+              underReview: false,
+              userId: `user_crowd_${index}`,
+              companyName: `Northwind ${index} Traders`,
+              companySeriesKey: "northwind#traders",
+              createdAt: START.subtract({ minutes: 30 }),
+            },
+          });
+        }
+
+        await screening().screenCompany({ userId: "user_sam", companyName: "acme1003" });
+
+        expect(companyAttempt()?.decidedBy).toBe("series");
       });
 
       /** @scenario "In enforce, a flagged company holds its founder's account and posts to #new-signups" */
@@ -740,13 +773,7 @@ describe("SignUpScreeningService", () => {
 
       /** @scenario "A hold placed after an account was let through is seen at its next gated call" */
       it("remembers only an account staff accepted, which no later screening holds again", async () => {
-        await allowedAt("unsure");
-        await reviews.holdForReview({
-          userId: "user_sam",
-          screeningId: "earlier_sign_up",
-          decision: "unsure",
-        });
-        await reviews.settle({ userId: "user_sam", at: START });
+        await acceptedAt();
         const service = screening({ mode: "enforce" });
         await expect(service.isUnderReview({ userId: "user_sam" })).resolves.toBe(false);
         reviews.rows.set("user_sam", {
@@ -769,14 +796,8 @@ describe("SignUpScreeningService", () => {
       });
 
       /** @scenario "An account staff accepted is not put back under review by a later company" */
-      it("leaves an accepted account's review closed", async () => {
-        await allowedAt("unsure");
-        await reviews.holdForReview({
-          userId: "user_sam",
-          screeningId: "earlier_sign_up",
-          decision: "unsure",
-        });
-        await reviews.settle({ userId: "user_sam", at: START });
+      it("leaves an accepted account's review closed, and records the company as not waiting", async () => {
+        await acceptedAt();
 
         await screening({ mode: "enforce" }).screenCompany({
           userId: "user_sam",
@@ -784,17 +805,74 @@ describe("SignUpScreeningService", () => {
         });
 
         expect(reviews.rows.get("user_sam")).toMatchObject({ underReview: false });
+        expect(companyAttempt()).toMatchObject({ decidedBy: "series", underReview: false });
+        expect(companyFact()).toMatchObject({ decidedBy: "series", underReview: false });
         await expect(
           screening({ mode: "enforce" }).isUnderReview({ userId: "user_sam" }),
         ).resolves.toBe(false);
       });
     });
 
+    describe("when the earlier names differ by more than their number", () => {
+      /** @scenario "Company names that differ by more than their number are not a series" */
+      it.each([
+        [["B2B Leads", "B2B Growth"], "B2C Shop"],
+        [["Web3 Labs", "Web3 Capital"], "Web3 Studio"],
+      ])("does not read %j then %s as a series", async (earlier, companyName) => {
+        for (const name of earlier) await screenedCompany({ companyName: name, hoursAgo: 1 });
+
+        await screening().screenCompany({ userId: "user_sam", companyName });
+
+        expect(companyAttempt()?.decidedBy).not.toBe("series");
+      });
+    });
+
+    describe("when a short numbered name has no series behind it", () => {
+      /** @scenario "A short numbered company name with no series behind it is not flagged" */
+      it("is not decided by series", async () => {
+        await screenedCompany({ companyName: "Northwind Traders", hoursAgo: 1 });
+        await screenedCompany({ companyName: "AI21 Research", hoursAgo: 1 });
+
+        await screening().screenCompany({ userId: "user_sam", companyName: "AI21 Labs" });
+
+        expect(companyAttempt()).toMatchObject({ companyName: "AI21 Labs" });
+        expect(companyAttempt()?.decidedBy).not.toBe("series");
+      });
+    });
+
+    describe("when the look-alikes are the founder's own earlier names", () => {
+      /** @scenario "A founder's own earlier company names are not a series" */
+      it("does not count them", async () => {
+        await screenedCompany({ companyName: "Studio 54", hoursAgo: 3, userId: "user_sam" });
+        await screenedCompany({ companyName: "Studio 55", hoursAgo: 2, userId: "user_sam" });
+
+        await screening().screenCompany({ userId: "user_sam", companyName: "Studio 56" });
+
+        expect(companyAttempt()).toMatchObject({ companyName: "Studio 56" });
+        expect(companyAttempt()?.decidedBy).not.toBe("series");
+      });
+    });
+
+    describe("when the number sits inside the name, or the tag has two letters", () => {
+      /** @scenario "A company name that differs from recent company names only by its number is a series" */
+      /** @scenario "A two-letter tag with a number is still read as a series" */
+      it.each([
+        [["Northwind 7 Systems", "northwind-9-systems"], "Northwind 12 Systems"],
+        [["ab1001", "ab-1002"], "AB 1003"],
+      ])("reads %j then %s as a series", async (earlier, companyName) => {
+        for (const name of earlier) await screenedCompany({ companyName: name, hoursAgo: 1 });
+
+        await screening().screenCompany({ userId: "user_sam", companyName });
+
+        expect(companyAttempt()?.decidedBy).toBe("series");
+      });
+    });
+
     describe("when only one look-alike is recent and another is outside the window", () => {
       /** @scenario "One look-alike, or look-alikes outside the window, are not a series" */
       it("is not decided by series", async () => {
-        screenedCompany({ companyName: "acme1001", hoursAgo: 2 });
-        screenedCompany({ companyName: "acme1000", hoursAgo: 72 });
+        await screenedCompany({ companyName: "acme1001", hoursAgo: 2 });
+        await screenedCompany({ companyName: "acme1000", hoursAgo: 72 });
 
         await screening().screenCompany({ userId: "user_sam", companyName: "acme1002" });
 

@@ -1,7 +1,8 @@
 /**
  * @vitest-environment node
- * The sign-up attempt store through the real Prisma client and tenancy guard: the table is
- * platform-wide, so the guard has to admit every statement without a tenant.
+ * One contract for the sign-up attempt store, run against the memory and Prisma versions: the
+ * reuse read, links, erasure by account and by address, the sweep, the digest's reads, review and
+ * the company series read. The Prisma table is platform-wide, so the tenancy guard admits it all.
  * @see specs/auth/sign-up-screening.feature
  */
 import { createLogger } from "@langwatch/observability";
@@ -15,24 +16,48 @@ import { Temporal } from "@langwatch/time";
 import { nanoid } from "nanoid";
 import { afterAll, describe, expect, it } from "vitest";
 
-import type { SignUpAttemptRow } from "../../sign-up-attempt.repository.ts";
+import { MemorySignUpAttemptRepository } from "../../memory/memory.sign-up-attempt.repository.ts";
+import type {
+  SignUpAttemptRepository,
+  SignUpAttemptRow,
+} from "../../sign-up-attempt.repository.ts";
 import { PrismaSignUpAttemptRepository } from "../prisma.sign-up-attempt.repository.ts";
 
 const DB_URL = process.env.LANGWATCH_TEST_DATABASE_URL;
 const START = Temporal.Instant.from("2026-12-04T12:00:00Z");
+const namespace = nanoid(8)
+  .toLowerCase()
+  .replace(/[^a-z0-9]/g, "x");
 
-describe.skipIf(!DB_URL)("PrismaSignUpAttemptRepository", () => {
-  const namespace = nanoid(8)
-    .toLowerCase()
-    .replace(/[^a-z0-9]/g, "x");
-  const connection = PrismaConnectionService.create({
-    guard: PrismaTenancyGuardService.create(),
-    logger: createLogger("langwatch:organization:test:sign-up-attempt-repository"),
-  }).connect(PrismaConfigService.create().resolve({ databaseUrl: DB_URL ?? "", log: ["error"] }));
-  const repository = PrismaSignUpAttemptRepository.create(connection.client);
+const connection = DB_URL
+  ? PrismaConnectionService.create({
+      guard: PrismaTenancyGuardService.create(),
+      logger: createLogger("langwatch:organization:test:sign-up-attempt-repository"),
+    }).connect(PrismaConfigService.create().resolve({ databaseUrl: DB_URL, log: ["error"] }))
+  : null;
 
+afterAll(async () => {
+  if (!connection) return;
+  try {
+    await connection.client.signUpAttempt.deleteMany({
+      where: { screeningId: { startsWith: `screening_${namespace}_` } },
+    });
+  } finally {
+    await PrismaShutdownService.create().shutdown(connection);
+  }
+});
+
+const stores: readonly (readonly [string, SignUpAttemptRepository])[] = [
+  ["memory", MemorySignUpAttemptRepository.create()],
+  ...(connection
+    ? [["prisma", PrismaSignUpAttemptRepository.create(connection.client)] as const]
+    : []),
+];
+
+describe.each(stores)("SignUpAttemptRepository (%s)", (store, repository) => {
+  const scope = `${namespace}_${store}`;
   const row = ({ email, minutes }: { email: string; minutes: number }): SignUpAttemptRow => ({
-    screeningId: `screening_${namespace}_${nanoid(8)}`,
+    screeningId: `screening_${namespace}_${store}_${nanoid(8)}`,
     email,
     name: "Sam Jones",
     door: "social",
@@ -44,19 +69,9 @@ describe.skipIf(!DB_URL)("PrismaSignUpAttemptRepository", () => {
     createdAt: START.add({ minutes }),
   });
 
-  afterAll(async () => {
-    try {
-      await connection.client.signUpAttempt.deleteMany({
-        where: { screeningId: { startsWith: `screening_${namespace}_` } },
-      });
-    } finally {
-      await PrismaShutdownService.create().shutdown(connection);
-    }
-  });
-
   /** @scenario "A repeat screening within 30 minutes reuses the verdict and records nothing new" */
   it("finds the newest attempt for an address at or after the given instant, with its signals", async () => {
-    const email = `sam-${namespace}@acme.io`;
+    const email = `sam-${scope}@acme.io`;
     const older = row({ email, minutes: 0 });
     const newer = row({ email, minutes: 5 });
     await repository.create({ row: older });
@@ -65,6 +80,9 @@ describe.skipIf(!DB_URL)("PrismaSignUpAttemptRepository", () => {
     await expect(
       repository.findLatestSince({ email, since: START.subtract({ minutes: 1 }) }),
     ).resolves.toEqual(newer);
+    await expect(repository.findLatestSince({ email, since: newer.createdAt })).resolves.toEqual(
+      newer,
+    );
     await expect(
       repository.findLatestSince({ email, since: START.add({ minutes: 6 }) }),
     ).resolves.toBeNull();
@@ -73,91 +91,155 @@ describe.skipIf(!DB_URL)("PrismaSignUpAttemptRepository", () => {
     ).resolves.toBeNull();
   });
 
-  it("reads a row a newer release wrote, leaving out a signal this release does not know", async () => {
-    const email = `newer-${namespace}@acme.io`;
-    const stored = row({ email, minutes: 0 });
-    await connection.client.signUpAttempt.create({
-      data: {
-        ...stored,
-        signalIds: ["look_alike_burst", "random_address"],
-        createdAt: new Date(stored.createdAt.epochMilliseconds),
-      },
-    });
-
-    const found = await repository.findLatestSince({ email, since: START });
-
-    expect(found?.screeningId).toBe(stored.screeningId);
-    expect(found?.signalIds).toEqual(["random_address"]);
-  });
-
   it("links the account a door wrote, and changes nothing for an unknown screening id", async () => {
-    const email = `link-${namespace}@acme.io`;
+    const email = `link-${scope}@acme.io`;
     const stored = row({ email, minutes: 0 });
     await repository.create({ row: stored });
 
-    await repository.linkUser({ screeningId: stored.screeningId, userId: "user_sam" });
-    await repository.linkUser({ screeningId: `screening_${namespace}_unknown`, userId: "user_x" });
+    await repository.linkUser({ screeningId: stored.screeningId, userId: `user_${scope}_sam` });
+    await repository.linkUser({ screeningId: `screening_${scope}_unknown`, userId: "user_x" });
 
     await expect(repository.findLatestSince({ email, since: START })).resolves.toEqual({
       ...stored,
-      userId: "user_sam",
+      userId: `user_${scope}_sam`,
     });
-  });
-
-  /** @scenario "The review and attempt stores keep the hold's promises on Postgres" */
-  it("reads company names back from company screenings inside the window only, newest first", async () => {
-    const company = ({ companyName, minutes }: { companyName: string; minutes: number }) => ({
-      ...row({ email: `founder-${namespace}-${companyName}@acme.io`, minutes: minutes + 10_000 }),
-      door: "company" as const,
-      companyName: `${namespace}-${companyName}`,
-    });
-    await repository.create({ row: company({ companyName: "old", minutes: 0 }) });
-    await repository.create({ row: company({ companyName: "first", minutes: 10 }) });
-    await repository.create({ row: company({ companyName: "second", minutes: 20 }) });
-    await repository.create({ row: company({ companyName: "now", minutes: 30 }) });
-    const sameAddress = company({ companyName: "reuse", minutes: 40 });
-    await repository.create({ row: sameAddress });
-
-    const names = await repository.findRecentCompanyNames({
-      since: START.add({ minutes: 10_005 }),
-      before: START.add({ minutes: 10_030 }),
-      limit: 1_000,
-    });
-
-    expect(names.filter((name) => name.startsWith(namespace))).toEqual([
-      `${namespace}-second`,
-      `${namespace}-first`,
-    ]);
-    await expect(
-      repository.findLatestSince({ email: sameAddress.email, since: START }),
-    ).resolves.toBeNull();
-    await expect(repository.findById({ screeningId: sameAddress.screeningId })).resolves.toEqual(
-      sameAddress,
-    );
   });
 
   /** @scenario "The review and attempt stores keep the hold's promises on Postgres" */
   it("finds an attempt by its screening id, and nothing for an unknown one", async () => {
-    const stored = row({ email: `byid-${namespace}@acme.io`, minutes: 0 });
+    const stored = row({ email: `byid-${scope}@acme.io`, minutes: 0 });
     await repository.create({ row: stored });
 
     await expect(repository.findById({ screeningId: stored.screeningId })).resolves.toEqual(stored);
     await expect(
-      repository.findById({ screeningId: `screening_${namespace}_unknown` }),
+      repository.findById({ screeningId: `screening_${scope}_unknown` }),
     ).resolves.toBeNull();
+  });
+
+  describe("when company screenings carry a series key", () => {
+    const company = ({
+      companyName,
+      minutes,
+      userId,
+    }: {
+      companyName: string;
+      minutes: number;
+      userId: string;
+    }): SignUpAttemptRow => ({
+      ...row({ email: `founder-${scope}-${companyName}@acme.io`, minutes: minutes + 10_000 }),
+      door: "company",
+      userId: `user_${scope}_${userId}`,
+      companyName: `${companyName} ${scope}`,
+      companySeriesKey: `acme#${scope}`,
+    });
+    const window = {
+      since: START.add({ minutes: 10_005 }),
+      before: START.add({ minutes: 10_030 }),
+    };
+
+    /** @scenario "The review and attempt stores keep the hold's promises on Postgres" */
+    it("reads back only the look-alikes inside the window, newest first", async () => {
+      await repository.create({ row: company({ companyName: "old", minutes: 0, userId: "a" }) });
+      await repository.create({ row: company({ companyName: "first", minutes: 5, userId: "b" }) });
+      await repository.create({
+        row: company({ companyName: "second", minutes: 20, userId: "c" }),
+      });
+      await repository.create({ row: company({ companyName: "now", minutes: 30, userId: "d" }) });
+      await repository.create({
+        row: {
+          ...company({ companyName: "other", minutes: 25, userId: "e" }),
+          companySeriesKey: `northwind#${scope}`,
+        },
+      });
+
+      await expect(
+        repository.findCompanySeriesNames({
+          seriesKey: `acme#${scope}`,
+          ...window,
+          excludingUserId: null,
+          limit: 10,
+        }),
+      ).resolves.toEqual([`second ${scope}`, `first ${scope}`]);
+    });
+
+    /** @scenario "The review and attempt stores keep the hold's promises on Postgres" */
+    it("leaves out the attempts of the account it is asked for", async () => {
+      await repository.create({ row: company({ companyName: "mine", minutes: 10, userId: "f" }) });
+      await repository.create({
+        row: company({ companyName: "theirs", minutes: 12, userId: "g" }),
+      });
+
+      const names = await repository.findCompanySeriesNames({
+        seriesKey: `acme#${scope}`,
+        ...window,
+        excludingUserId: `user_${scope}_f`,
+        limit: 10,
+      });
+
+      expect(names).toContain(`theirs ${scope}`);
+      expect(names).not.toContain(`mine ${scope}`);
+    });
+
+    /** @scenario "The series check reads only look-alikes, so a crowded window hides no series" */
+    it("applies the limit to look-alikes only, past any number of other companies", async () => {
+      const key = `crowd#${scope}`;
+      await repository.create({
+        row: { ...company({ companyName: "x1", minutes: 6, userId: "h" }), companySeriesKey: key },
+      });
+      await repository.create({
+        row: { ...company({ companyName: "x2", minutes: 7, userId: "i" }), companySeriesKey: key },
+      });
+      for (const [index, minutes] of [8, 9, 10, 11].entries()) {
+        await repository.create({
+          row: {
+            ...company({ companyName: `crowd${index}`, minutes, userId: `j${index}` }),
+            companySeriesKey: `unrelated${index}#${scope}`,
+          },
+        });
+      }
+
+      await expect(
+        repository.findCompanySeriesNames({
+          seriesKey: key,
+          ...window,
+          excludingUserId: null,
+          limit: 2,
+        }),
+      ).resolves.toEqual([`x2 ${scope}`, `x1 ${scope}`]);
+      await expect(
+        repository.findCompanySeriesNames({
+          seriesKey: key,
+          ...window,
+          excludingUserId: null,
+          limit: 1,
+        }),
+      ).resolves.toEqual([`x2 ${scope}`]);
+    });
+
+    it("never reuses a company screening for a sign-up of the same address", async () => {
+      const stored = company({ companyName: "reuse", minutes: 40, userId: "k" });
+      await repository.create({ row: stored });
+
+      await expect(
+        repository.findLatestSince({ email: stored.email, since: START }),
+      ).resolves.toBeNull();
+      await expect(repository.findById({ screeningId: stored.screeningId })).resolves.toEqual(
+        stored,
+      );
+    });
   });
 
   /** @scenario "Erasing an account deletes its attempts and every attempt for its address" */
   it("deletes an account's attempts and every attempt for its address, and no other", async () => {
-    const email = `erase-${namespace}@acme.io`;
-    const other = `keep-${namespace}@acme.io`;
+    const email = `erase-${scope}@acme.io`;
+    const other = `keep-${scope}@acme.io`;
     const linked = row({ email, minutes: 0 });
     await repository.create({ row: linked });
     await repository.create({ row: row({ email, minutes: -120 }) });
     await repository.create({ row: row({ email: other, minutes: 0 }) });
-    await repository.linkUser({ screeningId: linked.screeningId, userId: `user_${namespace}` });
+    await repository.linkUser({ screeningId: linked.screeningId, userId: `user_${scope}_erased` });
 
-    await expect(repository.deleteForUser({ userId: `user_${namespace}` })).resolves.toBe(2);
+    await expect(repository.deleteForUser({ userId: `user_${scope}_erased` })).resolves.toBe(2);
 
     await expect(
       repository.findLatestSince({ email, since: START.subtract({ hours: 3 }) }),
@@ -167,9 +249,28 @@ describe.skipIf(!DB_URL)("PrismaSignUpAttemptRepository", () => {
     ).resolves.not.toBeNull();
   });
 
+  /** @scenario "The review and attempt stores keep the hold's promises on Postgres" */
+  it("deletes every attempt for an address, linked or not, and no other", async () => {
+    const email = `address-${scope}@acme.io`;
+    const other = `kept-${scope}@acme.io`;
+    const linked = { ...row({ email, minutes: 0 }), userId: `user_${scope}_linked` };
+    await repository.create({ row: linked });
+    await repository.create({ row: row({ email, minutes: -30 }) });
+    await repository.create({ row: row({ email: other, minutes: 0 }) });
+
+    await expect(repository.deleteForEmail({ email })).resolves.toBe(2);
+
+    await expect(
+      repository.findLatestSince({ email, since: START.subtract({ hours: 1 }) }),
+    ).resolves.toBeNull();
+    await expect(
+      repository.findLatestSince({ email: other, since: START }),
+    ).resolves.not.toBeNull();
+  });
+
   /** @scenario "The daily sweep deletes attempts older than 90 days" */
   it("deletes only the attempts created before the cut", async () => {
-    const email = `sweep-${namespace}@acme.io`;
+    const email = `sweep-${scope}@acme.io`;
     await repository.create({ row: row({ email, minutes: -60 * 24 * 365 * 30 }) });
     await repository.create({ row: row({ email, minutes: 0 }) });
 
@@ -188,7 +289,7 @@ describe.skipIf(!DB_URL)("PrismaSignUpAttemptRepository", () => {
       seconds: Math.floor(Math.random() * 1e6),
     });
     const refusal = (seconds: number): SignUpAttemptRow => ({
-      ...row({ email: `flood-${namespace}-${seconds}@acme.io`, minutes: 0 }),
+      ...row({ email: `flood-${scope}-${seconds}@acme.io`, minutes: 0 }),
       decision: "refuse",
       underReview: false,
       createdAt: at.add({ seconds }),
@@ -205,7 +306,7 @@ describe.skipIf(!DB_URL)("PrismaSignUpAttemptRepository", () => {
       announcement: "held",
     });
     const held = (await repository.findHeld({ limit: 1_000 })).filter((stored) =>
-      stored.screeningId.startsWith(`screening_${namespace}_`),
+      stored.screeningId.startsWith(`screening_${namespace}_${store}_`),
     );
     expect(held.map((stored) => stored.screeningId)).toEqual([
       second!.screeningId,
@@ -227,15 +328,15 @@ describe.skipIf(!DB_URL)("PrismaSignUpAttemptRepository", () => {
   });
 
   /** @scenario "Accept clears the review and records an accepted fact with ids only" */
-  it("answers each account's newest attempt, lists its open reviews, and settles one", async () => {
-    const userId = `user_review_${namespace}`;
-    const older = { ...row({ email: `old-${namespace}@acme.io`, minutes: 0 }), userId };
-    const newer = { ...row({ email: `new-${namespace}@acme.io`, minutes: 5 }), userId };
-    await repository.create({ row: older });
+  it("answers each account's newest attempt, lists its open reviews oldest first, and settles one", async () => {
+    const userId = `user_review_${scope}`;
+    const newer = { ...row({ email: `new-${scope}@acme.io`, minutes: 5 }), userId };
+    const older = { ...row({ email: `old-${scope}@acme.io`, minutes: 0 }), userId };
     await repository.create({ row: newer });
+    await repository.create({ row: older });
 
     await expect(
-      repository.findLatestForUsers({ userIds: [userId, `user_none_${namespace}`] }),
+      repository.findLatestForUsers({ userIds: [userId, `user_none_${scope}`] }),
     ).resolves.toEqual([{ row: newer, announcement: null, review: null }]);
     expect(
       (await repository.findOpenReviewsForUser({ userId })).map((stored) => stored.screeningId),
@@ -249,5 +350,33 @@ describe.skipIf(!DB_URL)("PrismaSignUpAttemptRepository", () => {
     expect(
       (await repository.findOpenReviewsForUser({ userId })).map((stored) => stored.screeningId),
     ).toEqual([older.screeningId]);
+  });
+});
+
+describe.skipIf(!connection)("PrismaSignUpAttemptRepository", () => {
+  it("reads a row a newer release wrote, leaving out a signal this release does not know", async () => {
+    const repository = PrismaSignUpAttemptRepository.create(connection!.client);
+    const email = `newer-${namespace}@acme.io`;
+    const createdAt = new Date(START.epochMilliseconds);
+    const screeningId = `screening_${namespace}_newer`;
+    await connection!.client.signUpAttempt.create({
+      data: {
+        screeningId,
+        email,
+        name: "Sam Jones",
+        door: "social",
+        decision: "unsure",
+        decidedBy: "model",
+        signalIds: ["look_alike_burst", "random_address"],
+        underReview: true,
+        userId: null,
+        createdAt,
+      },
+    });
+
+    const found = await repository.findLatestSince({ email, since: START });
+
+    expect(found?.screeningId).toBe(screeningId);
+    expect(found?.signalIds).toEqual(["random_address"]);
   });
 });

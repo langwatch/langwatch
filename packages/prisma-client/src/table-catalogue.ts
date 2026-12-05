@@ -3892,6 +3892,7 @@ export const prismaModelFieldCatalogue = {
     "announcement",
     "review",
     "companyName",
+    "companySeriesKey",
     "createdAt"
   ],
   "SignUpReview": [

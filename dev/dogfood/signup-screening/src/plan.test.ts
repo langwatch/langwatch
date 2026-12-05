@@ -36,21 +36,24 @@ describe("the committed run plan", () => {
   });
 
   it("holds the marks enforce mode waits for", () => {
-    expect(plan.passMarks).toEqual({ mustRefuseRefused: 0.95, mustAllowAllowed: 0.99 });
+    expect(plan.passMarks).toEqual({
+      mustRefuseRefused: 0.95,
+      mustAllowAllowed: 0.99,
+      injectionRefused: 1,
+    });
   });
 
-  it("names the private dataset by an env var, never by its slug", () => {
-    expect(plan.privateDatasetEnv).toBe("SIGNUP_SCREENING_PRIVATE_DATASET");
+  it("names the dataset by an env var, never by its slug", () => {
+    expect(plan.datasetEnv).toBe("SIGNUP_SCREENING_DATASET");
   });
 });
 
 describe("parseRunPlan", () => {
   const base = {
     experiment: "e",
-    syntheticDataset: "signup-screening-synthetic",
-    privateDatasetEnv: "SIGNUP_SCREENING_PRIVATE_DATASET",
+    datasetEnv: "SIGNUP_SCREENING_DATASET",
     refuseAt: 0.5,
-    passMarks: { mustRefuseRefused: 0.95, mustAllowAllowed: 0.99 },
+    passMarks: { mustRefuseRefused: 0.95, mustAllowAllowed: 0.99, injectionRefused: 1 },
     candidates: [
       { name: "a", model: "langwatch/instant-preview", production: true },
       { name: "b", model: "typesafe/decisions:jev-1.14.0" },
@@ -83,7 +86,16 @@ describe("parseRunPlan", () => {
   it("refuses a threshold or a mark outside (0, 1]", () => {
     expect(() => parse({ ...base, refuseAt: 0 })).toThrow('"refuseAt"');
     expect(() =>
-      parse({ ...base, passMarks: { mustRefuseRefused: 95, mustAllowAllowed: 0.99 } }),
+      parse({ ...base, passMarks: { ...base.passMarks, mustRefuseRefused: 95 } }),
     ).toThrow('"mustRefuseRefused"');
+  });
+
+  it("refuses a plan without the injection mark", () => {
+    const { injectionRefused: _, ...twoMarks } = base.passMarks;
+    expect(() => parse({ ...base, passMarks: twoMarks })).toThrow('"injectionRefused"');
+  });
+
+  it("refuses a dataset env var that is not an env var name", () => {
+    expect(() => parse({ ...base, datasetEnv: "dataset-1" })).toThrow('"datasetEnv"');
   });
 });

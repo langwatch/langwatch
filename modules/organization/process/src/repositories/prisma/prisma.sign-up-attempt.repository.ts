@@ -31,6 +31,7 @@ type StoredRow = Readonly<{
   underReview: boolean;
   userId: string | null;
   companyName?: string | null;
+  companySeriesKey?: string | null;
   announcement?: string | null;
   review?: string | null;
   createdAt: Date;
@@ -71,6 +72,7 @@ export class PrismaSignUpAttemptRepository
         underReview: row.underReview,
         userId: row.userId,
         companyName: row.companyName ?? null,
+        companySeriesKey: row.companySeriesKey ?? null,
         createdAt: toDate(row.createdAt),
       },
     });
@@ -112,6 +114,12 @@ export class PrismaSignUpAttemptRepository
     const { count } = await this.prisma.signUpAttempt.deleteMany({
       where: { OR: [{ userId }, ...(emails.length > 0 ? [{ email: { in: emails } }] : [])] },
     });
+    return count;
+  }
+
+  /** One delete on the (email, createdAt) index. */
+  async deleteForEmail({ email }: { email: string }): Promise<number> {
+    const { count } = await this.prisma.signUpAttempt.deleteMany({ where: { email } });
     return count;
   }
 
@@ -216,21 +224,27 @@ export class PrismaSignUpAttemptRepository
     });
   }
 
-  /** One read on the createdAt index, company screenings only. */
-  async findRecentCompanyNames({
+  /** One read on the (companySeriesKey, createdAt) index; a row with no account is counted. */
+  async findCompanySeriesNames({
+    seriesKey,
     since,
     before,
+    excludingUserId,
     limit,
   }: {
+    seriesKey: string;
     since: SignUpAttemptRow["createdAt"];
     before: SignUpAttemptRow["createdAt"];
+    excludingUserId: string | null;
     limit: number;
   }): Promise<string[]> {
     const rows = await this.prisma.signUpAttempt.findMany({
       where: {
-        door: "company",
-        companyName: { not: null },
+        companySeriesKey: seriesKey,
         createdAt: { gte: toDate(since), lt: toDate(before) },
+        ...(excludingUserId === null
+          ? {}
+          : { OR: [{ userId: null }, { userId: { not: excludingUserId } }] }),
       },
       orderBy: { createdAt: "desc" },
       take: limit,
@@ -256,6 +270,7 @@ function rowOf(row: StoredRow): SignUpAttemptRow {
     underReview: row.underReview,
     userId: row.userId,
     ...(row.companyName ? { companyName: row.companyName } : {}),
+    ...(row.companySeriesKey ? { companySeriesKey: row.companySeriesKey } : {}),
     createdAt: fromDate(row.createdAt),
   };
 }

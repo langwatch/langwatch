@@ -369,10 +369,6 @@ function readAnswer({
   };
 }
 
-/**
- * What a send says about the classifier for the breaker: a rate limit (429, 529) or a permanent
- * refusal is neutral; any other retry is a 5xx, a transport error or our own timeout.
- */
 /** What a send tells the breaker: a caller outside it never reports the classifier down. */
 function breakerHealthOf({
   outcome,
@@ -385,6 +381,10 @@ function breakerHealthOf({
   return request.countsTowardBreaker === false && health === "down" ? "neutral" : health;
 }
 
+/**
+ * What a send says about the classifier for the breaker: a rate limit (429, 529) or a permanent
+ * refusal is neutral; any other retry is a 5xx, a transport error or our own timeout.
+ */
 function sendHealthOf(outcome: Attempt): ClassifierSendHealth {
   if (outcome.kind === "answered" || outcome.kind === "too_large") return "up";
   if (outcome.kind === "permanent" || outcome.isRateLimited) return "neutral";

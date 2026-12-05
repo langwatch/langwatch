@@ -173,6 +173,27 @@ function isEstablishedGithubAccount({
   );
 }
 
+/**
+ * The company name a settings update asks the company-name check about: none when no name was
+ * submitted or it is the stored one; the submitted one when the stored name could not be read.
+ */
+export function renamedCompanyOf({
+  submitted,
+  stored,
+}: {
+  submitted: string | undefined;
+  stored: string | null;
+}): CompanyRename {
+  return submitted && submitted !== stored
+    ? { kind: "renamed", companyName: submitted }
+    : { kind: "unchanged" };
+}
+
+/** Whether a settings update renames the company, and to what. */
+export type CompanyRename =
+  | Readonly<{ kind: "renamed"; companyName: string }>
+  | Readonly<{ kind: "unchanged" }>;
+
 /** The most look-alike company names a card shows. */
 export const COMPANY_LOOK_ALIKES_SHOWN = 5;
 
@@ -208,44 +229,27 @@ const LOOK_ALIKE_LETTERS: Readonly<Record<string, string>> = {
   χ: "x",
 };
 
-/** A company name read for a series: folded, without separators, as a stem and a number. */
-export type CompanyNameShape = Readonly<{ folded: string; stem: string | null }>;
+/** The fewest letters a company name keeps beside its number to be counted in a series. */
+export const COMPANY_SERIES_MIN_LETTERS = 2;
+
+/** A company name's series key, or why it can be in no series. */
+export type CompanySeriesKey =
+  | Readonly<{ kind: "key"; key: string }>
+  | Readonly<{ kind: "none"; reason: "no_number" | "too_few_letters" }>;
 
 /**
- * Folds case, full-width and look-alike letters, drops every separator, and reads the letters
- * before the first digit as the stem: "ACME-1001" and "ａｃｍｅ１００２" share stem "acme".
- * A name with no letter before a digit, or no digit, has no stem.
+ * A company name as a series reads it: case, full-width and look-alike letters folded, every
+ * separator dropped, each run of digits read as "#". "ACME-1001" and "ａｃｍｅ１００２" both read
+ * "acme#"; "Acme 7 Systems" reads "acme#systems".
  */
-export function companyNameShapeOf({ companyName }: { companyName: string }): CompanyNameShape {
+export function companySeriesKeyOf({ companyName }: { companyName: string }): CompanySeriesKey {
   const folded = companyName
     .normalize("NFKC")
     .toLowerCase()
     .replace(/./gu, (character) => LOOK_ALIKE_LETTERS[character] ?? character)
     .replace(/[^\p{L}\p{N}]+/gu, "");
-  const stem = /^(\p{L}+)\p{Nd}/u.exec(folded)?.[1] ?? null;
-  return { folded, stem };
-}
-
-/**
- * Whether a company name is part of a series: at least `minMatches` of the recent company names
- * share its stem and carry a number. The look-alikes are for the card, never for the fact.
- */
-export function companyNameSeriesOf({
-  companyName,
-  recentCompanyNames,
-  minMatches,
-}: {
-  companyName: string;
-  recentCompanyNames: readonly string[];
-  minMatches: number;
-}): Readonly<{ matches: boolean; lookAlikes: string[] }> {
-  const { stem } = companyNameShapeOf({ companyName });
-  if (stem === null) return { matches: false, lookAlikes: [] };
-  const lookAlikes = recentCompanyNames.filter(
-    (recent) => companyNameShapeOf({ companyName: recent }).stem === stem,
-  );
-  return {
-    matches: lookAlikes.length >= minMatches,
-    lookAlikes: lookAlikes.slice(0, COMPANY_LOOK_ALIKES_SHOWN),
-  };
+  if (!/\p{Nd}/u.test(folded)) return { kind: "none", reason: "no_number" };
+  const letters = folded.match(/\p{L}/gu)?.length ?? 0;
+  if (letters < COMPANY_SERIES_MIN_LETTERS) return { kind: "none", reason: "too_few_letters" };
+  return { kind: "key", key: folded.replace(/\p{Nd}+/gu, "#") };
 }
