@@ -1,7 +1,7 @@
 import { PrismaRepository, type PrismaRepositoryClient } from "@langwatch/prisma-client";
 import { isRecordNotFoundError, isUniqueConstraintError } from "@langwatch/prisma-client/errors";
 import { SecretDuplicateError, SecretNotFoundError, type Secret } from "@langwatch/secret-contract";
-import { toDate } from "@langwatch/time";
+import { nowInstant, Temporal, toDate, type Instant } from "@langwatch/time";
 
 import type { SecretCipher } from "../secret.repositories.ts";
 import type {
@@ -37,6 +37,11 @@ function opened(cipher: SecretCipher, row: { name: string; encryptedValue: strin
 }
 
 export type SecretDatabase = PrismaRepositoryClient<readonly ["ProjectSecret"]>;
+
+/** A write in the same millisecond as the stamp it guards must still move the stamp. */
+function laterThan({ now, previous }: { now: Instant; previous: Instant }) {
+  return Temporal.Instant.compare(now, previous) > 0 ? now : previous.add({ milliseconds: 1 });
+}
 
 export class PrismaSecretRepository
   extends PrismaRepository.for("ProjectSecret")
@@ -144,6 +149,7 @@ export class PrismaSecretRepository
       data: {
         encryptedValue: this.#cipher.encrypt(input.value),
         updatedById: input.actorId,
+        updatedAt: toDate(laterThan({ now: nowInstant(), previous: input.expectedUpdatedAt })),
       },
     });
 

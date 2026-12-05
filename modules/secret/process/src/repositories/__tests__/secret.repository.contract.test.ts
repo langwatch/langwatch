@@ -109,6 +109,24 @@ function contractCases(backend: () => SecretBackend): void {
       expect(values).toEqual([{ name: "LANGY_KEY", readable: true, value: "vk-other-writer" }]);
     });
 
+    it("loses a second write guarded by the stamp the first write already moved", async () => {
+      const { repository, projectId, second, created } = await createdSecret();
+      const guarded = (value: string) =>
+        repository.updateIfUnchanged({
+          projectId,
+          id: created.id,
+          value,
+          actorId: second.id,
+          expectedUpdatedAt: fromDate(created.updatedAt),
+        });
+
+      await expect(guarded("vk-first")).resolves.toBe(true);
+      await expect(guarded("vk-late")).resolves.toBe(false);
+
+      const values = await repository.findAllValues({ projectId });
+      expect(values).toEqual([{ name: "LANGY_KEY", readable: true, value: "vk-first" }]);
+    });
+
     it("answers false when the row is gone", async () => {
       const { repository, projectId, second, created } = await createdSecret();
       await repository.delete({ projectId, id: created.id });
