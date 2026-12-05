@@ -70,6 +70,14 @@ Stores a reserved-name secret. When another writer stored it first, answers that
 createReserved(input: CreateReservedSecretInput): Promise<{ value: string }>;
 ```
 
+#### `replaceReserved`
+
+Overwrites a reserved-name secret, or stores it when absent: replacing a dead one.
+
+```typescript
+replaceReserved(input: CreateReservedSecretInput): Promise<void>;
+```
+
 #### `stashReveal`
 
 Parks a secret for a single later read, and answers the id that reads it.

@@ -14,11 +14,11 @@ import (
 	"github.com/langwatch/langwatch/services/langyagent/domain"
 )
 
-// sigOf computes a worker credential signature exactly as the production Acquire
-// path does — capabilitiesFor → app.SignatureKeys → domain.SignatureOf — so tests
-// exercise the real composition rather than a hand-spelled copy that could drift.
+// sigOf computes a worker credential signature through the production Acquire
+// path's own signatureFor, so tests exercise the real composition rather than a
+// hand-spelled copy that could drift.
 func sigOf(creds domain.Credentials) domain.CredentialSignature {
-	return domain.SignatureOf(creds.ProjectID, creds.ActorUserID, creds.Model, creds.EgressAllowlist, app.SignatureKeys((&Pool{}).capabilitiesFor(creds)), creds.DisabledSkillIds, creds.MirrorTier)
+	return (&Pool{}).signatureFor(creds)
 }
 
 type recordingRevoker struct {
@@ -216,6 +216,49 @@ func TestHasLiveWorker_MatchesOnCapabilitySignature(t *testing.T) {
 		"no worker means the control plane must mint")
 }
 
+// A project's revoked gateway key is replaced by the control plane; a worker
+// booted on the dead key must not be reused, or every turn keeps failing with
+// virtual_key_revoked.
+//
+// @scenario "A worker booted on a replaced Langy key is not reused"
+func TestHasLiveWorker_MissesAWorkerBootedOnAReplacedVirtualKey(t *testing.T) {
+	p := newLifecyclePool(t, nil)
+	t.Cleanup(p.Shutdown)
+
+	booted := domain.Credentials{LangwatchAPIKey: "k", Model: "m", LLMVirtualKey: "vk-revoked"}
+	p.mu.Lock()
+	p.workers["conv-vk"] = &Worker{conversationID: "conv-vk", credSig: sigOf(booted)}
+	p.mu.Unlock()
+
+	replaced := booted
+	replaced.LLMVirtualKey = "vk-fresh"
+	assert.False(t, p.HasLiveWorker("conv-vk", sigOf(replaced)),
+		"a turn on the project's new virtual key must recycle the worker")
+	assert.True(t, p.HasLiveWorker("conv-vk", sigOf(booted)),
+		"a turn on the same virtual key reuses the worker")
+}
+
+// A control plane deployed before the probe carried the key hash sends none; the
+// probe must still find the worker rather than miss on every turn during the rollout.
+func TestHasLiveWorker_LeavesTheVirtualKeyOutWhenTheProbeSendsNoHash(t *testing.T) {
+	p := newLifecyclePool(t, nil)
+	t.Cleanup(p.Shutdown)
+
+	booted := domain.Credentials{LangwatchAPIKey: "k", Model: "m", LLMVirtualKey: "vk-stored"}
+	p.mu.Lock()
+	p.workers["conv-old-cp"] = &Worker{conversationID: "conv-old-cp", credSig: sigOf(booted)}
+	p.mu.Unlock()
+
+	probe := sigOf(booted).WithLLMVirtualKeyHash("")
+	assert.True(t, p.HasLiveWorker("conv-old-cp", probe),
+		"a probe with no key hash matches on everything else")
+
+	otherModel := probe
+	otherModel.Model = "other"
+	assert.False(t, p.HasLiveWorker("conv-old-cp", otherModel),
+		"a probe with no key hash still misses on a changed capability")
+}
+
 func TestSignatureOf_IgnoresTheSessionKey(t *testing.T) {
 	base := domain.Credentials{Model: "openai/gpt-5-mini", LangwatchAPIKey: "key-one"}
 	rotated := base
@@ -394,4 +437,51 @@ func TestHasLiveWorker_FalseForAnOverAgeWorker(t *testing.T) {
 
 	assert.True(t, p.HasLiveWorker("conv-fresh", sig), "a young worker's key is still good")
 	assert.False(t, p.HasLiveWorker("conv-aged", sig), "an over-age worker must make the control plane mint")
+}
+
+// A turn carrying a replacement virtual key that waited on an in-flight spawn
+// for the old key must not be handed that worker: it is replaced, not reused.
+func TestPool_Acquire_WaiterWithNewVirtualKeyDoesNotGetInflightOldKeyWorker(t *testing.T) {
+	p := newSpawningPool(t, stubPiBinary(t), nil)
+	oldCreds := spawnableCreds()
+	oldCreds.LLMVirtualKey = "vk-old"
+	newCreds := oldCreds
+	newCreds.LLMVirtualKey = "vk-new"
+	oldWorker := &Worker{conversationID: "c", credSig: sigOf(oldCreds)}
+
+	inflight := make(chan struct{})
+	p.spawnLocks["c"] = inflight
+
+	type result struct {
+		w   app.Worker
+		err error
+	}
+	done := make(chan result, 1)
+	go func() {
+		w, err := p.Acquire(context.Background(), "c", "t1", newCreds)
+		done <- result{w, err}
+	}()
+	// Let the waiter reach the spawn wait; the assertion holds either way.
+	time.Sleep(50 * time.Millisecond)
+
+	p.mu.Lock()
+	p.workers["c"] = oldWorker
+	delete(p.spawnLocks, "c")
+	p.mu.Unlock()
+	close(inflight)
+
+	select {
+	case r := <-done:
+		require.NoError(t, r.err)
+		require.NotNil(t, r.w)
+		if w, ok := r.w.(*Worker); ok {
+			assert.NotSame(t, oldWorker, w, "the old-key worker must not be returned")
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("Acquire did not return")
+	}
+	p.mu.Lock()
+	still := p.workers["c"]
+	p.mu.Unlock()
+	assert.NotSame(t, oldWorker, still, "the old-key worker must be replaced")
 }

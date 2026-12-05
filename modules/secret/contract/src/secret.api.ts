@@ -33,6 +33,8 @@ export interface SecretApi {
   update(input: Omit<UpdateSecretInput, "actorId">, by?: SecretCaller): Promise<Secret>;
   /** Stores a reserved-name secret. When another writer stored it first, answers that value. */
   createReserved(input: CreateReservedSecretInput): Promise<{ value: string }>;
+  /** Overwrites a reserved-name secret, or stores it when absent: replacing a dead one. */
+  replaceReserved(input: CreateReservedSecretInput): Promise<void>;
   /** Parks a secret for a single later read, and answers the id that reads it. */
   stashReveal(input: StashRevealInput): Promise<StashedReveal>;
   /** Serves a stashed secret to its recipient and forgets it. Every later read is refused. */

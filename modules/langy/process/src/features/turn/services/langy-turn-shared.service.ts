@@ -254,6 +254,7 @@ export class LangyTurnSharedService {
       ...(credentials.egressAllowlist ? { egressAllowlist: credentials.egressAllowlist } : {}),
       ...(credentials.mirrorTier ? { mirrorTier: credentials.mirrorTier } : {}),
       ...(credentials.harness ? { harness: credentials.harness } : {}),
+      llmVirtualKeyHash: createHash("sha256").update(credentials.llmVirtualKey).digest("hex"),
     };
   }
 

@@ -100,4 +100,8 @@ export class SecretModule implements SecretApiContract {
   createReserved(input: CreateReservedSecretInput): Promise<{ value: string }> {
     return this.#secrets.createReserved(input);
   }
+
+  replaceReserved(input: CreateReservedSecretInput): Promise<void> {
+    return this.#secrets.replaceReserved(input);
+  }
 }

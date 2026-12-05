@@ -31,3 +31,30 @@ describe("composeLangyTurnPrompt", () => {
     });
   });
 });
+
+describe("buildWorkerProbeArgs", () => {
+  describe("when a turn probes for its worker", () => {
+    /** @scenario "A worker booted on a replaced Langy key is not reused" */
+    it("carries the SHA-256 hex of the gateway key, never the key", () => {
+      const probe = LANGY_TURN_SHARED.buildWorkerProbeArgs({
+        projectId: "project-1",
+        actorUserId: "user-1",
+        conversationId: "conversation-1",
+        model: "m",
+        credentials: {
+          llmVirtualKey: "vk-stored",
+          gatewayBaseUrl: "https://gateway.example.test",
+          langwatchEndpoint: "https://app.example.test",
+          organizationId: "org-1",
+        },
+        disabledSkillIds: [],
+      });
+
+      // The same vector the manager's Go test pins (domain/credentials_test.go).
+      expect(probe.llmVirtualKeyHash).toBe(
+        "8c8a08e2f3ac24b0cc61fd46af7f938184f0f3de3b83a60cbcdfefcd052951b3",
+      );
+      expect(JSON.stringify(probe)).not.toContain("vk-stored");
+    });
+  });
+});
