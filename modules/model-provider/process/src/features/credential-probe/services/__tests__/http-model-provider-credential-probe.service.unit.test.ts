@@ -1256,23 +1256,23 @@ describe("given a check that never reached the provider", () => {
       });
 
       expect(codeOf(result)).toBe("provider_endpoint_refused");
-      expect(result.valid ? undefined : result.domainError.meta).toMatchObject({
-        refusal: "cloud_internal_domain",
-      });
+      expect(result.valid ? undefined : result.domainError.meta).toEqual({ provider: "openai" });
     });
 
-    /** @scenario "A private base URL refused by the outbound policy names the setting that allows it" */
-    it("reports a private address under blockLocal as a refusal ALLOWED_PROXY_HOSTS can lift", async () => {
+    /** @scenario "A refused base URL reads the same whatever the policy's reason" */
+    /** @scenario "A provider base URL refusal does not say why" */
+    it.each([
+      ["a private literal", "http://10.0.5.3/v1"],
+      ["a cloud provider domain", "http://gw-123.eu-central-1.elb.amazonaws.com/v1"],
+    ])("reports %s under blockLocal as a refusal with no reason", async (_, baseUrl) => {
       const result = await HttpModelProviderCredentialProbeService.validateProviderApiKey({
         provider: "custom",
-        customKeys: { CUSTOM_API_KEY: "sk-test", CUSTOM_BASE_URL: "http://10.0.5.3/v1" },
+        customKeys: { CUSTOM_API_KEY: "sk-test", CUSTOM_BASE_URL: baseUrl },
         egress: fenced(true),
       });
 
       expect(codeOf(result)).toBe("provider_endpoint_refused");
-      expect(result.valid ? undefined : result.domainError.meta).toMatchObject({
-        refusal: "private_address",
-      });
+      expect(result.valid ? undefined : result.domainError.meta).toEqual({ provider: "custom" });
     });
   });
 

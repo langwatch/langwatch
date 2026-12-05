@@ -51,12 +51,21 @@ export type StudioLambdaConfig = Readonly<{
   codeBlockTimeoutSeconds: number;
   stagingThresholdBytes: number;
   stagingTtlSeconds: number;
+  /** Refuse private and loopback destinations from the function's workflow HTTP calls. */
+  blockLocalHttpCalls: boolean;
+  /** The hosts still reachable with `blockLocalHttpCalls`, as ALLOWED_PROXY_HOSTS names them. */
+  allowedProxyHosts: readonly string[];
 }>;
 
 /** The account, image and network fields, as `LANGWATCH_NLP_LAMBDA_CONFIG` decodes to JSON. */
 export type StudioLambdaFleetFields = Omit<
   StudioLambdaConfig,
-  "langwatchEndpoint" | "codeBlockTimeoutSeconds" | "stagingThresholdBytes" | "stagingTtlSeconds"
+  | "langwatchEndpoint"
+  | "codeBlockTimeoutSeconds"
+  | "stagingThresholdBytes"
+  | "stagingTtlSeconds"
+  | "blockLocalHttpCalls"
+  | "allowedProxyHosts"
 >;
 
 /**
@@ -124,7 +133,22 @@ export function buildStudioLambdaEnvironment(config: StudioLambdaConfig): Record
     AWS_LWA_INVOKE_MODE: "RESPONSE_STREAM",
     CACHE_BUCKET: config.cacheBucket,
     NLPGO_ENGINE_CODE_BLOCK_TIMEOUT_SECONDS: String(config.codeBlockTimeoutSeconds),
+    ...(config.blockLocalHttpCalls ? { BLOCK_LOCAL_HTTP_CALLS: "true" } : {}),
+    ...(config.allowedProxyHosts.length > 0
+      ? { ALLOWED_PROXY_HOSTS: config.allowedProxyHosts.join(",") }
+      : {}),
   };
+}
+
+/**
+ * Whether a per-project function refuses local destinations: whenever the process does, and
+ * always on the hosted product, so the functions never run more open than the shared engine.
+ */
+export function studioLambdaBlocksLocal(input: {
+  isSaas: boolean;
+  blockLocalHttpCalls: boolean;
+}): boolean {
+  return input.isSaas || input.blockLocalHttpCalls;
 }
 
 /** Removed from a function wherever it carries them: user code there reads this environment. */
@@ -177,6 +201,8 @@ export function buildStudioLambdaConfig(input: {
   codeBlockTimeoutRawValue: string | undefined;
   stagingThresholdBytesRawValue: unknown;
   stagingTtlSecondsRawValue: unknown;
+  /** The outbound fence the function's workflow HTTP calls answer to. */
+  egress: Readonly<{ blockLocal: boolean; allowedHosts: readonly string[] }>;
 }): StudioLambdaConfig {
   const { fields } = input;
 
@@ -199,5 +225,7 @@ export function buildStudioLambdaConfig(input: {
       input.stagingTtlSecondsRawValue,
       STUDIO_STAGING_TTL_SECONDS_DEFAULT,
     ),
+    blockLocalHttpCalls: input.egress.blockLocal,
+    allowedProxyHosts: input.egress.allowedHosts,
   };
 }

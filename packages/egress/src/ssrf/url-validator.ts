@@ -201,10 +201,7 @@ function validateNotMetadataEndpoint(ctx: ValidationContext): void {
       { url: ctx.logUrl, hostname: ctx.hostname, reason: "metadata_endpoint" },
       "SSRF attempt blocked: cloud metadata endpoint",
     );
-    throw new EgressDestinationRefusedError(
-      "metadata_endpoint",
-      "Access to cloud metadata endpoints is not allowed for security reasons",
-    );
+    throw new EgressDestinationRefusedError("metadata_endpoint");
   }
 }
 
@@ -224,23 +221,18 @@ function validateAddressesNotMetadata(ctx: ValidationContext, addresses: string[
       },
       "SSRF attempt blocked: hostname resolves to a cloud metadata endpoint",
     );
-    throw new EgressDestinationRefusedError(
-      "metadata_endpoint",
-      "This hostname resolves to a cloud metadata endpoint, which is not allowed for security reasons",
-    );
+    throw new EgressDestinationRefusedError("metadata_endpoint");
   }
 }
 
 function validateNotBlockedCloudDomain(ctx: ValidationContext): void {
   if (isBlockedCloudDomain(ctx.hostname)) {
+    const reason = isOnPremiseDomain(ctx.hostname) ? "on_premise_domain" : "cloud_internal_domain";
     logger.error(
-      { url: ctx.logUrl, hostname: ctx.hostname, reason: "cloud_internal_domain" },
+      { url: ctx.logUrl, hostname: ctx.hostname, reason },
       "SSRF attempt blocked: cloud provider internal domain",
     );
-    throw new EgressDestinationRefusedError(
-      isOnPremiseDomain(ctx.hostname) ? "on_premise_domain" : "cloud_internal_domain",
-      "Access to cloud provider internal domains is not allowed for security reasons",
-    );
+    throw new EgressDestinationRefusedError(reason);
   }
 }
 
@@ -251,10 +243,7 @@ function validateNotPrivateIpLiteral(ctx: ValidationContext, blockLocal: boolean
       { url: ctx.logUrl, hostname: ctx.hostname, ipVersion, reason: "private_ip_literal" },
       "SSRF attempt blocked: private or localhost IP address",
     );
-    throw new EgressDestinationRefusedError(
-      "private_address",
-      "Access to private or localhost IP addresses is not allowed for security reasons",
-    );
+    throw new EgressDestinationRefusedError("private_address");
   }
 }
 
@@ -278,10 +267,7 @@ function validateResolvedAddresses(
       },
       "SSRF attempt blocked: hostname resolves to private IP",
     );
-    throw new EgressDestinationRefusedError(
-      "private_address",
-      "This hostname resolves to a private or localhost IP address, which is not allowed for security reasons",
-    );
+    throw new EgressDestinationRefusedError("private_address");
   }
 }
 
@@ -353,13 +339,11 @@ function handleDnsFailure(
       url,
       hostname,
       error: dnsError instanceof Error ? dnsError.message : String(dnsError),
+      reason: "unresolvable_host",
     },
     "DNS resolution failed during SSRF check - blocking request",
   );
-  throw new EgressDestinationRefusedError(
-    "unresolvable_host",
-    `Unable to resolve hostname "${hostname}". Please verify the URL is correct and the server is reachable.`,
-  );
+  throw new EgressDestinationRefusedError("unresolvable_host");
 }
 
 function isAllowlisted(ctx: ValidationContext, policy: SsrfPolicy): boolean {
@@ -442,11 +426,11 @@ export function createSsrfUrlValidator(policy: SsrfPolicy): SsrfUrlValidator {
         );
         return buildUnresolvedResult(ctx, "no-records");
       }
-      logger.error({ url: logUrl, hostname }, "No DNS records found - blocking request");
-      throw new EgressDestinationRefusedError(
-        "unresolvable_host",
-        `Unable to resolve hostname "${hostname}". Please verify the URL is correct.`,
+      logger.error(
+        { url: logUrl, hostname, reason: "unresolvable_host" },
+        "No DNS records found - blocking request",
       );
+      throw new EgressDestinationRefusedError("unresolvable_host");
     }
 
     validateResolvedAddresses(ctx, allAddresses, policy.blockLocal);

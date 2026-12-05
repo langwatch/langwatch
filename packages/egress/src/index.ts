@@ -6,6 +6,7 @@ export {
   isPrivateOrLocalhostIP,
 } from "./ssrf/url-validator.ts";
 export {
+  EGRESS_DESTINATION_REFUSED_MESSAGE,
   EgressDestinationRefusedError,
   egressRefusalReason,
   type EgressRefusalReason,

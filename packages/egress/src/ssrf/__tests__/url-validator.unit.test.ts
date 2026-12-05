@@ -24,9 +24,9 @@ describe("the SSRF address policy", () => {
     it("refuses a hostname that resolves into a private range", async () => {
       resolvesTo({ a: ["10.0.5.3"] });
 
-      await expect(strict("https://internal.example.com/hook")).rejects.toThrow(
-        /resolves to a private or localhost IP/i,
-      );
+      await expect(strict("https://internal.example.com/hook")).rejects.toMatchObject({
+        reason: "private_address",
+      });
     });
 
     /** @scenario "A hostname that resolves into a private range is refused" */
@@ -47,9 +47,9 @@ describe("the SSRF address policy", () => {
     it("refuses a name it cannot resolve at all rather than connecting blind", async () => {
       resolvesTo({});
 
-      await expect(strict("https://nowhere.example.com/hook")).rejects.toThrow(
-        /Unable to resolve hostname/i,
-      );
+      await expect(strict("https://nowhere.example.com/hook")).rejects.toMatchObject({
+        reason: "unresolvable_host",
+      });
     });
 
     /** @scenario "A private or loopback address is refused terminally" */
@@ -65,9 +65,9 @@ describe("the SSRF address policy", () => {
       "224.0.0.1",
       "240.0.0.1",
     ])("refuses the IP literal %s", async (host) => {
-      await expect(strict(`https://${host}/hook`)).rejects.toThrow(
-        /private or localhost IP addresses is not allowed/i,
-      );
+      await expect(strict(`https://${host}/hook`)).rejects.toMatchObject({
+        reason: "private_address",
+      });
     });
 
     /** @scenario "A bracketed IPv6 private literal is judged as the address it is" */
@@ -76,9 +76,9 @@ describe("the SSRF address policy", () => {
       async (host) => {
         const resolve = vi.spyOn(dns, "resolve");
 
-        await expect(strict(`https://[${host}]/hook`)).rejects.toThrow(
-          /private or localhost IP addresses is not allowed/i,
-        );
+        await expect(strict(`https://[${host}]/hook`)).rejects.toMatchObject({
+          reason: "private_address",
+        });
         expect(resolve).not.toHaveBeenCalled();
       },
     );
@@ -102,9 +102,9 @@ describe("the SSRF address policy", () => {
       "metadata",
       "metadata.google.internal",
     ])("still refuses the metadata endpoint %s", async (host) => {
-      await expect(permissive(`http://${host}/latest/meta-data/`)).rejects.toThrow(
-        /cloud metadata endpoints is not allowed/i,
-      );
+      await expect(permissive(`http://${host}/latest/meta-data/`)).rejects.toMatchObject({
+        reason: "metadata_endpoint",
+      });
     });
 
     /**
@@ -118,12 +118,12 @@ describe("the SSRF address policy", () => {
       async (host) => {
         resolvesTo({});
 
-        await expect(permissive(`http://[${host}]/latest/`)).rejects.toThrow(
-          /cloud metadata endpoints is not allowed/i,
-        );
-        await expect(strict(`http://[${host}]/latest/`)).rejects.toThrow(
-          /cloud metadata endpoints is not allowed/i,
-        );
+        await expect(permissive(`http://[${host}]/latest/`)).rejects.toMatchObject({
+          reason: "metadata_endpoint",
+        });
+        await expect(strict(`http://[${host}]/latest/`)).rejects.toMatchObject({
+          reason: "metadata_endpoint",
+        });
       },
     );
 
@@ -133,9 +133,9 @@ describe("the SSRF address policy", () => {
       async (address) => {
         resolvesTo({ a: [address] });
 
-        await expect(permissive("http://imds.attacker.example/latest/meta-data/")).rejects.toThrow(
-          /resolves to a cloud metadata endpoint/i,
-        );
+        await expect(
+          permissive("http://imds.attacker.example/latest/meta-data/"),
+        ).rejects.toMatchObject({ reason: "metadata_endpoint" });
       },
     );
 
@@ -143,21 +143,19 @@ describe("the SSRF address policy", () => {
     it("refuses a name whose AAAA record is the IPv6 metadata endpoint", async () => {
       resolvesTo({ a: ["93.184.216.34"], aaaa: ["fd00:ec2::254"] });
 
-      await expect(permissive("http://imds.attacker.example/latest/")).rejects.toThrow(
-        /resolves to a cloud metadata endpoint/i,
-      );
+      await expect(permissive("http://imds.attacker.example/latest/")).rejects.toMatchObject({
+        reason: "metadata_endpoint",
+      });
     });
 
     /** @scenario "A cloud metadata host is refused whatever the local-address policy says" */
     it.each([
-      "s3.amazonaws.com",
-      "ip-10-0-0-1.eu-central-1.compute.internal",
-      "receiver.local",
-      "service.internal",
-    ])("still refuses the cloud-internal domain %s", async (host) => {
-      await expect(permissive(`https://${host}/hook`)).rejects.toThrow(
-        /cloud provider internal domains is not allowed/i,
-      );
+      ["s3.amazonaws.com", "cloud_internal_domain"],
+      ["ip-10-0-0-1.eu-central-1.compute.internal", "cloud_internal_domain"],
+      ["receiver.local", "on_premise_domain"],
+      ["service.internal", "cloud_internal_domain"],
+    ])("still refuses the cloud-internal domain %s", async (host, reason) => {
+      await expect(permissive(`https://${host}/hook`)).rejects.toMatchObject({ reason });
     });
 
     /** @scenario "A hostname that resolves into a private range is refused" */
@@ -188,9 +186,9 @@ describe("the SSRF address policy", () => {
         allowedHosts: ["169.254.169.254"],
       });
 
-      await expect(validator("http://169.254.169.254/latest/meta-data/")).rejects.toThrow(
-        /cloud metadata endpoints is not allowed/i,
-      );
+      await expect(validator("http://169.254.169.254/latest/meta-data/")).rejects.toMatchObject({
+        reason: "metadata_endpoint",
+      });
     });
 
     /** @scenario "An allowlisted host never bypasses the metadata refusal" */
@@ -227,25 +225,25 @@ describe("the SSRF address policy", () => {
     it("still refuses the same host by default", async () => {
       resolvesTo({ a: ["52.95.110.10"] });
 
-      await expect(strict(vpce)).rejects.toThrow(/cloud provider internal domains/i);
+      await expect(strict(vpce)).rejects.toMatchObject({ reason: "cloud_internal_domain" });
     });
 
     it.each([
-      ["a private address", "10.0.5.3", /private or localhost/i],
-      ["loopback", "127.0.0.1", /private or localhost/i],
-      ["the metadata endpoint", "169.254.169.254", /metadata/i],
-    ])("refuses an AWS host that resolves to %s", async (_, address, error) => {
+      ["a private address", "10.0.5.3", "private_address"],
+      ["loopback", "127.0.0.1", "private_address"],
+      ["the metadata endpoint", "169.254.169.254", "metadata_endpoint"],
+    ])("refuses an AWS host that resolves to %s", async (_, address, reason) => {
       resolvesTo({ a: [address] });
 
-      await expect(aws(vpce)).rejects.toThrow(error);
+      await expect(aws(vpce)).rejects.toMatchObject({ reason });
     });
 
     it("keeps refusing EC2 internal names", async () => {
       resolvesTo({ a: ["52.95.110.10"] });
 
-      await expect(aws("https://ip-10-0-0-1.eu-west-1.compute.internal/")).rejects.toThrow(
-        /cloud provider internal domains/i,
-      );
+      await expect(aws("https://ip-10-0-0-1.eu-west-1.compute.internal/")).rejects.toMatchObject({
+        reason: "cloud_internal_domain",
+      });
     });
   });
 

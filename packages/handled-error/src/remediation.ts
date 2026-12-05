@@ -1042,10 +1042,10 @@ const registry = {
 
   provider_endpoint_refused: {
     tips: [
-      "meta.refusal names the part of the outbound policy that refused the base URL; nothing was sent to it",
-      "private_address and on_premise_domain are lifted on a self-hosted instance by naming the exact host in ALLOWED_PROXY_HOSTS",
-      "cloud_internal_domain (amazonaws.com, .internal) is never lifted; point a DNS name of your own at the endpoint instead",
-      "metadata_endpoint is never lifted, whatever name points at it; use the address the provider serves",
+      "The outbound policy refused the base URL, so nothing was sent to it; the answer is the same whatever the reason, and the reason is in the server log",
+      "On a self-hosted instance, a private or .local host is lifted by naming the exact host in ALLOWED_PROXY_HOSTS",
+      "A cloud provider internal domain (amazonaws.com, .internal) is never lifted; point a DNS name of your own at the endpoint instead",
+      "A cloud metadata endpoint is never lifted, whatever name points at it; use the address the provider serves",
     ],
     docsPath: "/self-hosting/configuration/environment-variables",
   },

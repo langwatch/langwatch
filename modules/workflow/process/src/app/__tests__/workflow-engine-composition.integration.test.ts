@@ -37,6 +37,9 @@ async function appAt({
     relayTurnCeilingMs: void 0,
     publicBaseUrl: void 0,
     nlpCodeBlockTimeoutSeconds: void 0,
+    isSaas: false,
+    blockLocalHttpCalls: false,
+    allowedProxyHosts: [],
   };
   const secrets = new ScopedSecrets(async (handle, build) =>
     build(handle === nlpInternalSecret ? internalSecret : undefined),

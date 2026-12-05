@@ -6,7 +6,7 @@
 const TRANSPORT_FAILURES: readonly { pattern: RegExp; copy: string }[] = [
   {
     pattern:
-      /ssrf|not allowed for security|private or localhost|metadata endpoint|internal domain/i,
+      /EgressDestinationRefused|outbound address policy|ssrf|not allowed for security|private or localhost|metadata endpoint|internal domain/i,
     copy: "That address is not allowed: webhooks cannot reach private, local or cloud metadata addresses.",
   },
   {

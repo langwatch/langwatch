@@ -33,6 +33,8 @@ const CONFIG: StudioLambdaConfig = {
   codeBlockTimeoutSeconds: 600,
   stagingThresholdBytes: 5_000_000,
   stagingTtlSeconds: 600,
+  blockLocalHttpCalls: false,
+  allowedProxyHosts: [],
 };
 
 const READY = {
@@ -122,6 +124,24 @@ describe("given a project whose studio engine needs a function", () => {
         AWS_LWA_INVOKE_MODE: "RESPONSE_STREAM",
         CACHE_BUCKET: "langwatch-nlp-cache",
       });
+    });
+  });
+
+  describe("when the deployment refuses local destinations", () => {
+    /** @scenario "A per-project studio function refuses local destinations as the shared engine does" */
+    it("creates it with the outbound address fence on", async () => {
+      const { sent, subject } = resolver({
+        reads: [new NotFound(), { Configuration: READY }],
+        config: { ...CONFIG, blockLocalHttpCalls: true, allowedProxyHosts: ["llm.corp.test"] },
+      });
+
+      await subject.resolve({ projectId: "project-1" });
+
+      const created = sent.find((call) => call.name === "CreateFunctionCommand");
+      if (!created) throw new Error("expected CreateFunctionCommand");
+      expect(
+        (created.input.Environment as { Variables: Record<string, string> }).Variables,
+      ).toMatchObject({ BLOCK_LOCAL_HTTP_CALLS: "true", ALLOWED_PROXY_HOSTS: "llm.corp.test" });
     });
   });
 

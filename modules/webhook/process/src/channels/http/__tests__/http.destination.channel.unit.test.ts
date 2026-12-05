@@ -8,6 +8,7 @@ vi.mock("@langwatch/egress", async (importOriginal) => ({
 }));
 
 import {
+  EGRESS_DESTINATION_REFUSED_MESSAGE,
   createSsrfUrlValidator,
   fetchValidatedDestination,
   type SsrfValidationResult,
@@ -206,6 +207,7 @@ describe("sendHttpDestination", () => {
       "Redirects are not followed for this destination — the endpoint must answer directly.",
       "Too many redirects (max 10)",
       "This hostname resolves to a private or localhost IP address, which is not allowed for security reasons",
+      EGRESS_DESTINATION_REFUSED_MESSAGE,
     ])(
       "classifies the fence refusal %#, which never becomes valid on retry, as terminal",
       async (message) => {

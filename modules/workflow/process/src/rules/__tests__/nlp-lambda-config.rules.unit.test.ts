@@ -17,6 +17,7 @@ import {
   buildStudioLambdaConfig,
   buildStudioLambdaEnvironment,
   clampCodeBlockTimeoutSeconds,
+  studioLambdaBlocksLocal,
   studioLambdaConfigFingerprint,
   studioLambdaRolloutStanding,
   type StudioLambdaFleetFields,
@@ -42,6 +43,7 @@ describe("given a deployment that fronts the studio engine with a Lambda fleet",
         codeBlockTimeoutRawValue: undefined,
         stagingThresholdBytesRawValue: undefined,
         stagingTtlSecondsRawValue: undefined,
+        egress: { blockLocal: false, allowedHosts: [] },
       });
 
       expect(config).toMatchObject({
@@ -63,6 +65,7 @@ describe("given a deployment that fronts the studio engine with a Lambda fleet",
         codeBlockTimeoutRawValue: undefined,
         stagingThresholdBytesRawValue: undefined,
         stagingTtlSecondsRawValue: undefined,
+        egress: { blockLocal: false, allowedHosts: [] },
       });
 
       expect(buildStudioLambdaEnvironment(config)).toEqual({
@@ -83,6 +86,7 @@ describe("given a deployment that fronts the studio engine with a Lambda fleet",
         codeBlockTimeoutRawValue: undefined,
         stagingThresholdBytesRawValue: undefined,
         stagingTtlSecondsRawValue: undefined,
+        egress: { blockLocal: false, allowedHosts: [] },
       });
 
       expect(buildStudioLambdaEnvironment(config)).not.toHaveProperty(NLP_INTERNAL_SECRET_ENV);
@@ -96,6 +100,7 @@ describe("given a deployment that fronts the studio engine with a Lambda fleet",
         codeBlockTimeoutRawValue: undefined,
         stagingThresholdBytesRawValue: undefined,
         stagingTtlSecondsRawValue: undefined,
+        egress: { blockLocal: false, allowedHosts: [] },
       });
       const environment = Object.entries(buildStudioLambdaEnvironment(config)).toSorted(
         ([a], [b]) => a.localeCompare(b),
@@ -154,5 +159,59 @@ describe("where a pod's image stands against a function's recorded order", () =>
     expect(studioLambdaRolloutStanding({ ours: 200, tags: undefined, tagsUnreadable: true })).toBe(
       "unknown",
     );
+  });
+});
+
+describe("the outbound fence a per-project studio function carries", () => {
+  const configWith = (egress: { blockLocal: boolean; allowedHosts: readonly string[] }) =>
+    buildStudioLambdaConfig({
+      fields: FIELDS,
+      langwatchEndpoint: "https://app.test",
+      codeBlockTimeoutRawValue: undefined,
+      stagingThresholdBytesRawValue: undefined,
+      stagingTtlSecondsRawValue: undefined,
+      egress,
+    });
+
+  describe("given the hosted product", () => {
+    /** @scenario "A per-project studio function refuses local destinations as the shared engine does" */
+    it("refuses local destinations even with BLOCK_LOCAL_HTTP_CALLS unset", () => {
+      expect(studioLambdaBlocksLocal({ isSaas: true, blockLocalHttpCalls: false })).toBe(true);
+    });
+  });
+
+  describe("given the process refuses local destinations", () => {
+    /** @scenario "A per-project studio function refuses local destinations as the shared engine does" */
+    it("sets BLOCK_LOCAL_HTTP_CALLS and the allowlist on the function", () => {
+      const environment = buildStudioLambdaEnvironment(
+        configWith({ blockLocal: true, allowedHosts: ["llm.corp.test", "10.0.0.5"] }),
+      );
+
+      expect(environment).toMatchObject({
+        BLOCK_LOCAL_HTTP_CALLS: "true",
+        ALLOWED_PROXY_HOSTS: "llm.corp.test,10.0.0.5",
+      });
+    });
+
+    /** @scenario "A per-project studio function refuses local destinations as the shared engine does" */
+    it("changes the fingerprint, so existing functions are reconciled", () => {
+      expect(
+        studioLambdaConfigFingerprint(configWith({ blockLocal: true, allowedHosts: [] })),
+      ).not.toBe(
+        studioLambdaConfigFingerprint(configWith({ blockLocal: false, allowedHosts: [] })),
+      );
+    });
+  });
+
+  describe("given a self-hosted process that allows local destinations", () => {
+    it("leaves the function's environment as before", () => {
+      expect(studioLambdaBlocksLocal({ isSaas: false, blockLocalHttpCalls: false })).toBe(false);
+      const environment = buildStudioLambdaEnvironment(
+        configWith({ blockLocal: false, allowedHosts: [] }),
+      );
+
+      expect(environment).not.toHaveProperty("BLOCK_LOCAL_HTTP_CALLS");
+      expect(environment).not.toHaveProperty("ALLOWED_PROXY_HOSTS");
+    });
   });
 });

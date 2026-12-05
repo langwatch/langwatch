@@ -3,6 +3,7 @@ import http from "node:http";
 
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 
+import { EGRESS_DESTINATION_REFUSED_MESSAGE } from "../destination-refusal.ts";
 import { fetchValidatedDestination } from "../fenced-fetch.ts";
 import { createSsrfUrlValidator, type SsrfValidationResult } from "../url-validator.ts";
 
@@ -124,7 +125,7 @@ describe("the pinned fetch", () => {
       originHits = 0;
       await expect(
         fetchValidatedDestination(unresolved(portOf(origin)), undefined, tls),
-      ).rejects.toThrow(/metadata/i);
+      ).rejects.toThrow(EGRESS_DESTINATION_REFUSED_MESSAGE);
       expect(originHits).toBe(0);
     });
 

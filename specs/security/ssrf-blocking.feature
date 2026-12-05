@@ -417,13 +417,102 @@ Feature: SSRF blocking via BLOCK_LOCAL_HTTP_CALLS toggle (TS + Go parity)
       When the TS validator processes "http://10.0.5.3/"
       Then the validation fails with an SSRF block error
 
-  Rule: A refusal names its reason
-    A caller explains a refused destination to the person who configured it.
-    It reads the reason the policy refused it, never the message text.
+  Rule: A hosted deployment refuses to start without the fence
+    IS_SAAS still does not turn blocking on by itself: a hosted process that
+    finds BLOCK_LOCAL_HTTP_CALLS unset or false refuses to start, so a missing
+    or misspelled variable cannot quietly open the private network. Hosted
+    means IS_SAAS on a production process for the app, and a deployed
+    ENVIRONMENT for the Go services, as the AI gateway has always read it. A
+    self-hosted install keeps today's permissive default.
 
     @unit
-    Scenario: The address policy refusal carries the reason it was refused
-      Given a destination on a cloud internal domain, a private address, a .local name or a metadata endpoint
-      When the address policy refuses it
-      Then the refusal names that reason, so a caller can tell which setting, if any, lifts it
+    Scenario: The control plane refuses to start on a hosted deployment without BLOCK_LOCAL_HTTP_CALLS
+      Given IS_SAAS is "true" and NODE_ENV is "production"
+      And BLOCK_LOCAL_HTTP_CALLS is unset or "false"
+      When the gateway control plane boots
+      Then boot refuses, naming BLOCK_LOCAL_HTTP_CALLS
+      But a development process in the hosted mode still starts, so a local stack reaches its stand-ins
 
+    @unit
+    Scenario: The control plane starts on a self-hosted deployment with BLOCK_LOCAL_HTTP_CALLS unset
+      Given IS_SAAS is unset
+      And BLOCK_LOCAL_HTTP_CALLS is unset
+      When the gateway control plane boots
+      Then it starts
+
+    @unit
+    Scenario: The NLP service refuses to start on a deployed environment without BLOCK_LOCAL_HTTP_CALLS
+      Given ENVIRONMENT names a deployed environment such as "production"
+      And BLOCK_LOCAL_HTTP_CALLS is unset or "false"
+      When the NLP service loads its configuration
+      Then it refuses, naming BLOCK_LOCAL_HTTP_CALLS
+      But with ENVIRONMENT unset, "local", "development" or "test" it starts with local calls allowed
+
+    @unit
+    Scenario: A per-project studio function refuses local destinations as the shared engine does
+      Given the app creates and reconciles a studio function per project
+      When the process refuses local destinations, or runs as the hosted product
+      Then each function carries BLOCK_LOCAL_HTTP_CALLS "true" and the process's ALLOWED_PROXY_HOSTS
+      And a function created before is brought up to it on its next reconciliation
+      But a self-hosted process that allows local destinations leaves the function's environment as before
+
+  Rule: Every refusal reads the same to the caller
+    Whether a name does not resolve, resolves to a private address or is an
+    internal domain is not something the person who typed the URL learns from
+    the answer: they get one refusal, with one message and one status. The
+    reason stays in the structured log, where monitoring reads it. A name
+    refused from the published deny lists is decided before any lookup; a
+    name that does not resolve and one that resolves privately both cost one
+    lookup, so neither answers faster than the other.
+
+    @unit
+    Scenario: The address policy refuses an unresolvable name, a private address and an internal domain alike
+      Given BLOCK_LOCAL_HTTP_CALLS is "true"
+      When the TS address policy refuses a name that does not resolve, a name resolving to a private address, a private literal, a cloud internal domain, a .local name or a metadata endpoint
+      Then every refusal carries the same message
+      And the reason is on the refusal and in the log, never in its message
+
+    @unit
+    Scenario: A provider base URL refusal does not say why
+      Given the outbound policy refuses a model provider's base URL
+      When the save or the key check is answered
+      Then the error carries no refusal reason
+      And the customer copy is the same whatever the reason
+
+    @unit
+    Scenario: An A2A target URL refusal does not say why
+      Given the outbound policy refuses an A2A target's URL
+      When the save is answered
+      Then the error names the field but carries no refusal reason
+      And the customer copy is the same whatever the reason
+
+    @unit
+    Scenario: A webhook delivery refusal does not say why
+      Given BLOCK_LOCAL_HTTP_CALLS is "true"
+      When a webhook delivery is refused because its name does not resolve, resolves privately or is an internal domain
+      Then the delivery fails terminally with the same customer copy for each
+
+    @unit
+    Scenario: A workflow HTTP call to a name that does not resolve is refused like a private address
+      Given BLOCK_LOCAL_HTTP_CALLS is "true"
+      When the NLP service's HTTP block calls a name that does not resolve
+      Then it fails with the SSRF block error, as a private address does, not with the resolver's message
+      But with local calls allowed the resolver's own error still reaches the author
+
+    @unit
+    Scenario: A remote attachment refusal reads the same whatever the reason
+      Given BLOCK_LOCAL_HTTP_CALLS is "true"
+      When the NLP service fetches an attachment from a private address or from a name that does not resolve
+      Then both are refused with the same message
+
+    @unit
+    Scenario: A gateway provider or A2A endpoint refusal reads the same whatever the reason
+      Given BLOCK_LOCAL_HTTP_CALLS is "true"
+      When the AI gateway judges a customer endpoint that resolves to metadata, to a private address, or does not resolve
+      Then every refusal is the same blocked error with the same message
+
+    @unit
+    Scenario: A scenario HTTP target refusal reads the same whatever the reason
+      Given BLOCK_LOCAL_HTTP_CALLS is "true"
+      When the scenario runner refuses a metadata endpoint, an internal domain, a private address or a name that does not resolve
+      Then every refusal carries the same message the TS address policy gives

@@ -346,15 +346,12 @@ export class ModelProviderCustomKeysMissingError extends HandledError {
 export class ModelProviderInvalidError extends HandledError {
   declare readonly code: "model_provider_invalid";
 
-  constructor(
-    message = "Invalid model provider",
-    reason?: "endpoint_not_allowed",
-    refusal?: ProviderEndpointRefusal,
-  ) {
+  /** An `endpoint_not_allowed` refusal never says why: the reason is logged, not sent. */
+  constructor(message = "Invalid model provider", reason?: "endpoint_not_allowed") {
     super("model_provider_invalid", message, {
       httpStatus: 400,
       fault: "customer",
-      ...(reason ? { meta: { reason, ...(refusal ? { refusal } : {}) } } : {}),
+      ...(reason ? { meta: { reason } } : {}),
     });
     this.name = "ModelProviderInvalidError";
   }
@@ -748,8 +745,8 @@ export class ProviderEndpointRedirectedError extends HandledError {
 }
 
 /**
- * Why the instance's outbound policy refused a base URL. `private_address` and
- * `on_premise_domain` are the two ALLOWED_PROXY_HOSTS can lift; the rest no setting lifts.
+ * Why the instance's outbound policy refused a base URL: read by the server to tell a refusal from
+ * a network failure, and logged. Never put on an error, so a caller cannot learn which it was.
  */
 export type ProviderEndpointRefusal =
   | "metadata_endpoint"
@@ -761,17 +758,18 @@ export type ProviderEndpointRefusal =
 
 /**
  * The base URL was refused by the instance's outbound policy, so nothing was sent and
- * nothing was learned about the key. Not unreachable: the network was never tried.
+ * nothing was learned about the key. Not unreachable: the network was never tried. Carries
+ * no reason: a name that does not resolve and one that resolves privately read the same.
  */
 export class ProviderEndpointRefusedError extends HandledError {
-  constructor({ provider, refusal }: { provider: string; refusal: ProviderEndpointRefusal }) {
+  constructor({ provider }: { provider: string }) {
     super(
       "provider_endpoint_refused",
       `The base URL configured for ${provider} is refused by this instance's outbound policy`,
       {
         fault: "customer",
         httpStatus: 400,
-        meta: { provider, refusal },
+        meta: { provider },
         ...remediation("provider_endpoint_refused"),
       },
     );

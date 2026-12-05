@@ -264,7 +264,7 @@ func connectAddress(ctx context.Context, dest Destination) (netip.Addr, error) {
 	}
 	for _, a := range addrs {
 		if ssrf.Classify(a) == ssrf.CategoryMetadata {
-			return netip.Addr{}, refusal(msgResolvesMetadata)
+			return netip.Addr{}, addressRefusal{reasonMetadata}
 		}
 	}
 	return addrs[0].Unmap(), nil

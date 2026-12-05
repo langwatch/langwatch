@@ -261,10 +261,9 @@ function redirectedFailure(context: ProbeContext): RankedFailure {
  * shape goes to the same base URL and is refused the same way.
  */
 function endpointRefusedFailure(err: unknown, context: ProbeContext, egress: ModelProviderEgress) {
-  const reason = egress.endpointRefusal(err);
-  if (reason === "not_refused") return undefined;
+  if (egress.endpointRefusal(err) === "not_refused") return undefined;
   return refusal(
-    new ProviderEndpointRefusedError({ provider: context.provider, refusal: reason }),
+    new ProviderEndpointRefusedError({ provider: context.provider }),
     FAILURE_RANK.definitive,
   );
 }

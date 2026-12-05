@@ -13,6 +13,7 @@ import {
 
 import { type OutboundProxyConfig, resolveProxyForDestination } from "../proxy/outbound-proxy.ts";
 import { classify } from "./address.ts";
+import { EGRESS_DESTINATION_REFUSED_MESSAGE } from "./destination-refusal.ts";
 import {
   redactUrlForLog,
   type SsrfUrlValidator,
@@ -168,8 +169,8 @@ function resolveAgentTimeouts(init: FencedFetchOptions | undefined): AgentTimeou
 /** Headers that belong to the origin they were written for, never carried to another. */
 const ORIGIN_BOUND_HEADERS = ["authorization", "cookie", "proxy-authorization", "host"];
 
-const METADATA_REFUSAL =
-  "This hostname resolves to a cloud metadata endpoint, which is not allowed for security reasons";
+/** A metadata address found at connect time is refused in the same words as any refusal. */
+const METADATA_REFUSAL = EGRESS_DESTINATION_REFUSED_MESSAGE;
 
 /** The pinned address, or every address the system resolver gives, each one checked. */
 function resolveForConnect({
