@@ -25,7 +25,12 @@ import {
   SessionReader,
   type TransportSelection,
 } from "@langwatch/api/hosting";
-import { ClientAddress, SecurityHeaders, servesPlainHttp } from "@langwatch/api/policy";
+import {
+  ClientAddress,
+  InternalNetworkGate,
+  SecurityHeaders,
+  servesPlainHttp,
+} from "@langwatch/api/policy";
 import {
   BrowserSessionIdentity,
   canonicalErrorAnswer,
@@ -47,7 +52,7 @@ import {
   TrpcHost,
   type TrpcRequestContext,
 } from "@langwatch/api/trpc";
-import type { Logger } from "@langwatch/observability";
+import { createLogger, type Logger } from "@langwatch/observability";
 import { noteRouteTemplate } from "@langwatch/observability/metrics";
 import type { ProcessMemberSource } from "@langwatch/process-stores";
 import { TRPCError } from "@trpc/server";
@@ -70,6 +75,8 @@ export type ApiSurfaceComposition = Readonly<{
   trustedProxies: readonly string[] | undefined;
   /** TRUST_CLOUDFLARE_CLIENT_IP: honour CF-Connecting-IP from a peer inside `trustedProxies`. */
   trustCloudflare: boolean;
+  /** Whether `/api/internal/*` refuses proxied or public peers (ADR-224). */
+  internalRoutesPrivateNetworkOnly: boolean;
   executionProxyBaseUrl: string | undefined;
   /** The deployment's public address, which a proxy in front of the API may hide from it. */
   publicBaseUrl: string | undefined;
@@ -238,6 +245,12 @@ class ApiSurface {
     });
     const mux = HttpMux.create({ reporter: composition.logger })
       .use(clientAddress)
+      .use(
+        InternalNetworkGate.create({
+          enabled: composition.internalRoutesPrivateNetworkOnly,
+          logger: createLogger("langwatch:internal-network"),
+        }),
+      )
       .use(
         SecurityHeaders.strict({
           production: composition.production,

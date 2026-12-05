@@ -275,6 +275,12 @@ app:
   ## @param app.trustCloudflareClientIp [boolean] Honour CF-Connecting-IP from a trusted proxy peer (TRUST_CLOUDFLARE_CLIENT_IP).
   trustCloudflareClientIp: false
 
+  # /api/internal/* answers only a private or loopback socket peer with no proxy
+  # headers. Set false only when the gateway or Langy agent reaches the app
+  # through a proxy of your own (gateway.controlPlane.baseUrl outside this install).
+  ## @param app.internalRoutesPrivateNetworkOnly [boolean] Refuse /api/internal/* calls from a proxy or a public address (INTERNAL_ROUTES_PRIVATE_NETWORK_ONLY).
+  internalRoutesPrivateNetworkOnly: true
+
   # Encryption key for securing sensitive credentials
   # This key is used to encrypt/decrypt stored API keys and secrets
   ## @extra app.credentialsEncryptionKey Configuration for credentials encryption.

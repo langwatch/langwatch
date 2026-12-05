@@ -48,6 +48,12 @@ export const apiOwner = {
     // CF-Connecting-IP is forgeable by anyone reaching the origin directly: read only from a
     // trusted peer.
     trustCloudflare: c.env("TRUST_CLOUDFLARE_CLIENT_IP", environmentBooleanSchema.default(false)),
+    // `false` lets `/api/internal/*` answer a proxied or public caller: only for a gateway or
+    // Langy agent that reaches the app through a proxy of the operator's own (ADR-224).
+    internalRoutesPrivateNetworkOnly: c.env(
+      "INTERNAL_ROUTES_PRIVATE_NETWORK_ONLY",
+      environmentBooleanSchema.default(true),
+    ),
     bundleDirectory: c.env(
       "LANGWATCH_UI_DIST_DIR",
       z

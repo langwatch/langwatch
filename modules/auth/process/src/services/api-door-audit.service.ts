@@ -109,19 +109,22 @@ export class ApiDoorAuditService {
 
 /**
  * Whom a REST row names (E11): its person, a key acting as nobody as `apikey:<id>` (main's
- * spelling, `managementActor`), else no one.
+ * spelling, `managementActor`), a deployment secret as `internal:<name>`, else no one.
  */
 function auditUserIdOf(row: RestAuditRow): string {
   if (row.actorId) return row.actorId;
+  if (row.apiKeyId) return `apikey:${row.apiKeyId}`;
 
-  return row.apiKeyId ? `apikey:${row.apiKeyId}` : "anonymous";
+  return row.internal ? `internal:${row.internal.secretName}` : "anonymous";
 }
 
-/** The REST row's metadata: its channel, who acted through it and any approved staff access. */
+/** The REST row's metadata: its channel, who acted through it, staff access or internal caller. */
 function restAuditMetadataOf(row: RestAuditRow): Record<string, string> {
   const metadata: Record<string, string> = { channel: "api" };
   if (row.impersonatorId) metadata.impersonatorId = row.impersonatorId;
   if (row.actorId && row.apiKeyId) metadata.apiKeyId = row.apiKeyId;
+  if (row.internal) metadata.internalSecret = row.internal.secretName;
+  if (row.internal?.callerNode) metadata.callerNode = row.internal.callerNode;
   if (row.staffAccess) {
     metadata.staffPrincipal = row.staffAccess.principal;
     if (row.staffAccess.reason) metadata.staffReason = row.staffAccess.reason;
