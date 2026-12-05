@@ -26,20 +26,26 @@ import {
 function setup(input: {
   stored?: Record<string, string>;
   winner?: string;
+  /** A racing turn's secret, written over this call's own replace as it lands. */
+  racer?: string;
   storedKey?: GatewayPresentedVirtualKey | null;
 }) {
+  const values: Record<string, string> = { ...input.stored };
+  const statuses = new Map<string, "ACTIVE" | "REVOKED">();
   const mints: GatewayVirtualKeyCreateCommand[] = [];
   const writes: CreateReservedSecretInput[] = [];
   const replaces: CreateReservedSecretInput[] = [];
   const lookups: string[] = [];
   const secrets = createApiFixture<SecretApi>({
-    getValues: async () => input.stored ?? {},
+    getValues: async () => ({ ...values }),
     createReserved: async (write) => {
       writes.push(write);
-      return { value: input.winner ?? write.value };
+      values[write.name] ??= input.winner ?? write.value;
+      return { value: values[write.name] ?? write.value };
     },
     replaceReserved: async (write) => {
       replaces.push(write);
+      values[write.name] = input.racer ?? write.value;
     },
   });
   const gateway = createApiFixture<GatewayApi>({
@@ -49,7 +55,12 @@ function setup(input: {
     },
     createVirtualKey: async (command) => {
       mints.push(command);
-      return mintedLangyKey("vk-secret-minted");
+      const minted = mintedLangyKey("vk-secret-minted");
+      statuses.set(minted.virtualKey.id, "ACTIVE");
+      return minted;
+    },
+    revokeManagedVirtualKey: async ({ id }) => {
+      if (statuses.has(id)) statuses.set(id, "REVOKED");
     },
   });
 
@@ -58,6 +69,7 @@ function setup(input: {
     writes,
     replaces,
     lookups,
+    statuses,
     service: LangyVirtualKeyGatewayService.create({ secrets, gateway }),
   };
 }
@@ -155,10 +167,38 @@ describe("LangyVirtualKeyGatewayService", () => {
 
   describe("when another caller stored a key first", () => {
     /** @scenario "Two first chats racing on one project agree on one key" */
-    it("answers the key that was stored first", async () => {
-      const { service } = setup({ winner: "vk-secret-winner" });
+    it("answers the key that was stored first and revokes its own", async () => {
+      const { service, statuses } = setup({ winner: "vk-secret-winner" });
 
       await expect(service.provision(PROVISION)).resolves.toBe("vk-secret-winner");
+      expect(statuses.get("vk_1")).toBe("REVOKED");
+    });
+  });
+
+  describe("when another turn's replacement lands over this turn's", () => {
+    /** @scenario "Two turns replacing a revoked Langy key agree on one key" */
+    it("answers the stored key and revokes the one it minted", async () => {
+      const { service, statuses } = setup({
+        stored: { [LANGY_VK_SECRET_NAME]: "vk-stored" },
+        storedKey: storedLangyKey({ status: "REVOKED", revokedAt: LANGY_KEY_CREATED_AT }),
+        racer: "vk-secret-racer",
+      });
+
+      await expect(service.provision(PROVISION)).resolves.toBe("vk-secret-racer");
+      expect(statuses.get("vk_1")).toBe("REVOKED");
+    });
+  });
+
+  describe("when this turn's replacement is the one stored", () => {
+    /** @scenario "A revoked Langy key is replaced on the next turn" */
+    it("keeps the key it minted live", async () => {
+      const { service, statuses } = setup({
+        stored: { [LANGY_VK_SECRET_NAME]: "vk-stored" },
+        storedKey: null,
+      });
+
+      await expect(service.provision(PROVISION)).resolves.toBe("vk-secret-minted");
+      expect(statuses.get("vk_1")).toBe("ACTIVE");
     });
   });
 });

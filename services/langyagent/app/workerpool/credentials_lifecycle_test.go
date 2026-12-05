@@ -238,6 +238,27 @@ func TestHasLiveWorker_MissesAWorkerBootedOnAReplacedVirtualKey(t *testing.T) {
 		"a turn on the same virtual key reuses the worker")
 }
 
+// A control plane deployed before the probe carried the key hash sends none; the
+// probe must still find the worker rather than miss on every turn during the rollout.
+func TestHasLiveWorker_LeavesTheVirtualKeyOutWhenTheProbeSendsNoHash(t *testing.T) {
+	p := newLifecyclePool(t, nil)
+	t.Cleanup(p.Shutdown)
+
+	booted := domain.Credentials{LangwatchAPIKey: "k", Model: "m", LLMVirtualKey: "vk-stored"}
+	p.mu.Lock()
+	p.workers["conv-old-cp"] = &Worker{conversationID: "conv-old-cp", credSig: sigOf(booted)}
+	p.mu.Unlock()
+
+	probe := sigOf(booted).WithLLMVirtualKeyHash("")
+	assert.True(t, p.HasLiveWorker("conv-old-cp", probe),
+		"a probe with no key hash matches on everything else")
+
+	otherModel := probe
+	otherModel.Model = "other"
+	assert.False(t, p.HasLiveWorker("conv-old-cp", otherModel),
+		"a probe with no key hash still misses on a changed capability")
+}
+
 func TestSignatureOf_IgnoresTheSessionKey(t *testing.T) {
 	base := domain.Credentials{Model: "openai/gpt-5-mini", LangwatchAPIKey: "key-one"}
 	rotated := base
@@ -421,11 +442,9 @@ func TestHasLiveWorker_FalseForAnOverAgeWorker(t *testing.T) {
 // A turn carrying a replacement virtual key that waited on an in-flight spawn
 // for the old key must not be handed that worker: it is replaced, not reused.
 func TestPool_Acquire_WaiterWithNewVirtualKeyDoesNotGetInflightOldKeyWorker(t *testing.T) {
-	p := newTestPool(4)
-	oldCreds := domain.Credentials{
-		Model: "openai/gpt-5-mini", LangwatchAPIKey: "k", LLMVirtualKey: "vk-old",
-		GatewayBaseURL: "g", LangwatchEndpoint: "e",
-	}
+	p := newSpawningPool(t, stubPiBinary(t), nil)
+	oldCreds := spawnableCreds()
+	oldCreds.LLMVirtualKey = "vk-old"
 	newCreds := oldCreds
 	newCreds.LLMVirtualKey = "vk-new"
 	oldWorker := &Worker{conversationID: "c", credSig: sigOf(oldCreds)}
@@ -453,6 +472,8 @@ func TestPool_Acquire_WaiterWithNewVirtualKeyDoesNotGetInflightOldKeyWorker(t *t
 
 	select {
 	case r := <-done:
+		require.NoError(t, r.err)
+		require.NotNil(t, r.w)
 		if w, ok := r.w.(*Worker); ok {
 			assert.NotSame(t, oldWorker, w, "the old-key worker must not be returned")
 		}

@@ -38,6 +38,15 @@ Feature: Langy's gateway virtual key
     Given two first chats start on one project at once
     When both mint a key and store it
     Then both use the key that was stored first
+    And the key the other chat minted is revoked
+
+  @unit
+  Scenario: Two turns replacing a revoked Langy key agree on one key
+    Given the project's stored Langy key was revoked
+    And two turns each mint a replacement
+    When the other turn's replacement is stored over this turn's
+    Then this turn uses the stored replacement
+    And the key this turn minted is revoked, so no live Langy key is left unstored
 
   @unit
   Scenario: A conversation's credentials resolve once the project's Langy key is provisioned

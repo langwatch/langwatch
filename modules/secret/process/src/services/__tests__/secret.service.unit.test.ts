@@ -466,22 +466,27 @@ describe("SecretService", () => {
 
     /** @scenario "The feature that owns a reserved name replaces a credential that stopped working" */
     it("attributes the write to the actor it names", async () => {
-      const { repository, service } = createService();
-      repository.rows.push(row({ id: "reserved", name: "LANGY_KEY" }));
-
-      await service.replaceReserved({
-        projectId: "project-1",
-        name: "LANGY_KEY",
-        value: "vk-fresh",
-        actorId: "user-7",
+      const repository = MemorySecretRepository.create({
+        userNames: { "user-1": "Alex", "user-7": "Sam" },
       });
-
-      expect(repository.updateCall).toHaveBeenCalledWith({
-        projectId: "project-1",
-        id: "reserved",
-        value: "vk-fresh",
-        actorId: "user-7",
+      const service = SecretService.create({
+        repository,
+        reservedNames: ["LANGY_KEY"],
+        maximumPerProject: 0,
+        ...teamWithMembers([]),
       });
+      const reserved = { projectId: "project-1", name: "LANGY_KEY" };
+      await service.createReserved({ ...reserved, value: "vk-revoked", actorId: "user-1" });
+
+      await service.replaceReserved({ ...reserved, value: "vk-fresh", actorId: "user-7" });
+
+      await expect(repository.findAll({ projectId: "project-1" })).resolves.toEqual([
+        expect.objectContaining({
+          name: "LANGY_KEY",
+          createdBy: { name: "Alex" },
+          updatedBy: { name: "Sam" },
+        }),
+      ]);
     });
 
     /** @scenario "The feature that owns a reserved name replaces a credential that stopped working" */

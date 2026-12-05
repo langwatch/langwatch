@@ -408,7 +408,7 @@ func (p *Pool) HasLiveWorker(conversationID string, sig domain.CredentialSignatu
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	w, ok := p.workers[conversationID]
-	return ok && w.credSig == sig && !w.overAge(p.workerMaxAge)
+	return ok && w.credSig.MatchesProbe(sig) && !w.overAge(p.workerMaxAge)
 }
 
 // revokeKeyOf asks the control plane to revoke a dead worker's session key.

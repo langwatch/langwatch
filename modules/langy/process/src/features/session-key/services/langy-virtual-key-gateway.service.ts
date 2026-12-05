@@ -12,7 +12,10 @@ const logger = createLogger("langwatch:langy:virtual-key");
 
 interface LangyVirtualKeyGatewayServiceOptions {
   secrets: Pick<SecretApi, "getValues" | "createReserved" | "replaceReserved">;
-  gateway: Pick<GatewayApi, "createVirtualKey" | "findVirtualKeyBySecret">;
+  gateway: Pick<
+    GatewayApi,
+    "createVirtualKey" | "findVirtualKeyBySecret" | "revokeManagedVirtualKey"
+  >;
 }
 
 type ProvisionInput = {
@@ -21,10 +24,12 @@ type ProvisionInput = {
   actorUserId: string;
 };
 
+type MintedKey = { id: string; secret: string };
+
 /**
  * One gateway key per project, stored under the reserved secret name and minted on first need.
  * A stored key the gateway no longer serves is replaced, so a revoked key cannot fail every turn.
- * A key minted by the loser of a race stays an orphan, as on main.
+ * A caller whose minted key did not end up stored revokes it and answers the stored one.
  */
 export class LangyVirtualKeyGatewayService implements LangyVirtualKeyService {
   private constructor(private readonly options: LangyVirtualKeyGatewayServiceOptions) {}
@@ -50,30 +55,51 @@ export class LangyVirtualKeyGatewayService implements LangyVirtualKeyService {
   }
 
   private async mintFirst(input: ProvisionInput): Promise<string> {
-    const secret = await this.mint(input);
+    const minted = await this.mint(input);
     const { value } = await this.options.secrets.createReserved({
       projectId: input.projectId,
       name: LANGY_VK_SECRET_NAME,
-      value: secret,
+      value: minted.secret,
       actorId: input.actorUserId,
     });
 
-    return value;
+    return this.settle({ input, minted, stored: value });
   }
 
   private async replace(input: ProvisionInput): Promise<string> {
-    const secret = await this.mint(input);
+    const minted = await this.mint(input);
     await this.options.secrets.replaceReserved({
       projectId: input.projectId,
       name: LANGY_VK_SECRET_NAME,
-      value: secret,
+      value: minted.secret,
       actorId: input.actorUserId,
     });
+    const stored = await this.options.secrets.getValues({ projectId: input.projectId });
 
-    return secret;
+    return this.settle({ input, minted, stored: stored[LANGY_VK_SECRET_NAME] });
   }
 
-  private async mint(input: ProvisionInput): Promise<string> {
+  /** A racing caller's write won: revoke this call's key so no live key is left unstored. */
+  private async settle({
+    input,
+    minted,
+    stored,
+  }: {
+    input: ProvisionInput;
+    minted: MintedKey;
+    stored: string | undefined;
+  }): Promise<string> {
+    if (!stored || stored === minted.secret) return minted.secret;
+
+    await this.options.gateway.revokeManagedVirtualKey({
+      id: minted.id,
+      organizationId: input.organizationId,
+      actorUserId: input.actorUserId,
+    });
+    return stored;
+  }
+
+  private async mint(input: ProvisionInput): Promise<MintedKey> {
     const minted = await this.options.gateway.createVirtualKey({
       organizationId: input.organizationId,
       name: LANGY_VK_DISPLAY_NAME,
@@ -84,7 +110,7 @@ export class LangyVirtualKeyGatewayService implements LangyVirtualKeyService {
       purpose: "LANGY",
     });
 
-    return minted.secret;
+    return { id: minted.virtualKey.id, secret: minted.secret };
   }
 }
 

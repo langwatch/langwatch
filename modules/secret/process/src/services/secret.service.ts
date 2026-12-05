@@ -139,7 +139,7 @@ export class SecretService {
     }
   }
 
-  /** Last writer wins: every value a racing owner stores is a working credential. */
+  /** Last writer wins; a racing owner reads the value back to learn whether its write lost. */
   async replaceReserved(input: CreateReservedSecretInput): Promise<void> {
     this.assertReserved(input.name);
 

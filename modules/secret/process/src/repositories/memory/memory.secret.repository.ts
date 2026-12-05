@@ -28,10 +28,13 @@ type StoredRow = Readonly<{ secret: Secret; value: string }>;
 export class MemorySecretRepository implements SecretRepository {
   #rows = new Map<string, StoredRow>();
 
-  private constructor() {}
+  private constructor(private readonly userNames: Readonly<Record<string, string>>) {}
 
-  static create(): MemorySecretRepository {
-    return new MemorySecretRepository();
+  /** `userNames` stands in for the user table the Prisma rows join an actor's name from. */
+  static create(
+    input: { userNames?: Readonly<Record<string, string>> } = {},
+  ): MemorySecretRepository {
+    return new MemorySecretRepository(input.userNames ?? {});
   }
 
   async findAll(input: SecretProjectScope): Promise<Secret[]> {
@@ -76,8 +79,8 @@ export class MemorySecretRepository implements SecretRepository {
       name: input.name,
       createdAt: now,
       updatedAt: now,
-      createdBy: { name: null },
-      updatedBy: { name: null },
+      createdBy: this.#actor(input.actorId),
+      updatedBy: this.#actor(input.actorId),
     });
 
     this.#rows.set(secret.id, { secret, value: input.value });
@@ -92,6 +95,7 @@ export class MemorySecretRepository implements SecretRepository {
     const secret = secretSchema.parse({
       ...row.secret,
       updatedAt: toDate(nowInstant()),
+      updatedBy: this.#actor(input.actorId),
     });
     this.#rows.set(secret.id, { secret, value: input.value });
 
@@ -103,6 +107,10 @@ export class MemorySecretRepository implements SecretRepository {
     if (!row || row.secret.projectId !== input.projectId) throw new SecretNotFoundError();
 
     this.#rows.delete(input.id);
+  }
+
+  #actor(actorId: string): { name: string | null } {
+    return { name: this.userNames[actorId] ?? null };
   }
 
   #ofProject(projectId: string): StoredRow[] {

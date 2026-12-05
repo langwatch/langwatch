@@ -181,6 +181,16 @@ func (s CredentialSignature) WithLLMVirtualKeyHash(hash string) CredentialSignat
 	return s
 }
 
+// MatchesProbe reports whether a worker booted with s answers the probe p. A probe
+// with no virtual key hash comes from a control plane that predates the hash, so
+// the hash is left out of the comparison rather than read as a miss on every turn.
+func (s CredentialSignature) MatchesProbe(p CredentialSignature) bool {
+	if p.LLMVirtualKeyHash == "" {
+		p.LLMVirtualKeyHash = s.LLMVirtualKeyHash
+	}
+	return s == p
+}
+
 // LLMVirtualKeyHash is the SHA-256 hex digest the control plane also computes
 // for the probe. Empty in, empty out.
 func LLMVirtualKeyHash(key string) string {
