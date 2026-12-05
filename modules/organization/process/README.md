@@ -2859,13 +2859,13 @@ None: this module declares no websocket, rawsocket or rawhttp door.
 
 ### Pipeline `organization_inbox_claim` (aggregate `organization_inbox_claim`)
 
-Declared at `src/eventing/inbox-claim.pipeline.ts:36`. Events: `inboxClaimRefusedEventSchema`.
+Declared at `src/eventing/inbox-claim.pipeline.ts:43`. Events: `inboxClaimRefusedEventSchema`.
 
 | Kind            | Name                     | Handles                                             | Declared at                               |
 | --------------- | ------------------------ | --------------------------------------------------- | ----------------------------------------- |
-| command         | `refuseInboxClaim`       | –                                                   | `src/eventing/inbox-claim.pipeline.ts:41` |
-| process manager | `inboxClaimDeactivation` | intents `deactivate` (outbox)                       | `src/eventing/inbox-claim.pipeline.ts:52` |
-| peer subscriber | `inboxClaimUserCreated`  | `lw.user.created` from [user](../../user/README.md) | `src/eventing/inbox-claim.pipeline.ts:42` |
+| command         | `refuseInboxClaim`       | –                                                   | `src/eventing/inbox-claim.pipeline.ts:48` |
+| process manager | `inboxClaimDeactivation` | intents `deactivate` (outbox)                       | `src/eventing/inbox-claim.pipeline.ts:58` |
+| peer subscriber | `inboxClaimUserCreated`  | `lw.user.created` from [user](../../user/README.md) | `src/eventing/inbox-claim.pipeline.ts:49` |
 
 ### Pipeline `organization_audit` (aggregate `organization_audit`)
 
