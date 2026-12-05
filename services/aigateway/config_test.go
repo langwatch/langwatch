@@ -714,3 +714,30 @@ func TestLoadConfig_CodexAPIBase(t *testing.T) {
 		}
 	})
 }
+
+// @scenario "the gateway refuses to boot with a previous secret shorter than the minimum length"
+func TestLoadConfig_RefusesShortPreviousSecret(t *testing.T) {
+	for _, env := range []string{"LW_GATEWAY_INTERNAL_SECRET_PREVIOUS", "LW_GATEWAY_JWT_SECRET_PREVIOUS"} {
+		t.Run(env, func(t *testing.T) {
+			clearGatewayEnv(t)
+			t.Setenv("LW_GATEWAY_INTERNAL_SECRET", "internal-1")
+			t.Setenv("LW_GATEWAY_JWT_SECRET", "jwt-1")
+			t.Setenv(env, "unset")
+			_, err := LoadConfig(context.Background())
+			if err == nil || !strings.Contains(err.Error(), env) {
+				t.Fatalf("LoadConfig error = %v, want a refusal naming %s", err, env)
+			}
+		})
+	}
+}
+
+func TestLoadConfig_AcceptsLongPreviousSecret(t *testing.T) {
+	clearGatewayEnv(t)
+	t.Setenv("LW_GATEWAY_INTERNAL_SECRET", "internal-1")
+	t.Setenv("LW_GATEWAY_JWT_SECRET", "jwt-1")
+	t.Setenv("LW_GATEWAY_INTERNAL_SECRET_PREVIOUS", strings.Repeat("a", 32))
+	t.Setenv("LW_GATEWAY_JWT_SECRET_PREVIOUS", strings.Repeat("b", 32))
+	if _, err := LoadConfig(context.Background()); err != nil {
+		t.Fatalf("LoadConfig: %v", err)
+	}
+}

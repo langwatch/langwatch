@@ -283,6 +283,9 @@ func LoadConfig(ctx context.Context) (Config, error) {
 	if err := validateSecondsFields(cfg); err != nil {
 		return Config{}, err
 	}
+	if err := validatePreviousSecrets(cfg.ControlPlane); err != nil {
+		return Config{}, err
+	}
 	if err := validateCodexAPIBase(cfg.CodexAPIBase); err != nil {
 		return Config{}, err
 	}
@@ -299,6 +302,21 @@ func LoadConfig(ctx context.Context) (Config, error) {
 		return Config{}, err
 	}
 	return cfg, nil
+}
+
+// validatePreviousSecrets refuses a set but too-short rotation secret: a
+// placeholder such as "unset" would otherwise be a key anyone can sign with.
+func validatePreviousSecrets(cp ControlPlaneConfig) error {
+	for _, prev := range []struct{ env, value string }{
+		{"LW_GATEWAY_INTERNAL_SECRET_PREVIOUS", cp.InternalSecretPrev},
+		{"LW_GATEWAY_JWT_SECRET_PREVIOUS", cp.JWTSecretPrev},
+	} {
+		trimmed := strings.TrimSpace(prev.value)
+		if trimmed != "" && len(trimmed) < httpapi.MinPreviousSecretLength {
+			return fmt.Errorf("%s is shorter than the minimum of %d characters; unset it, or set the old secret it replaces", prev.env, httpapi.MinPreviousSecretLength)
+		}
+	}
+	return nil
 }
 
 // validateCodexAPIBase refuses a CODEX_API_BASE that is set but is not an
