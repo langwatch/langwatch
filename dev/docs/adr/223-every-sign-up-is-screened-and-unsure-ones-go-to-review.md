@@ -142,23 +142,23 @@ providerFacts? })` runs the score and the model, and is called **once, at the la
 
 ## Constants
 
-| name                    | value                                                      | purpose                              |
-| ----------------------- | ---------------------------------------------------------- | ------------------------------------ |
-| refusal copy            | "Sign-ups are closed for now."                             | every door, every refusal            |
-| refusal code            | `auth_sign_up_closed` (403)                                | one code, no reason given            |
-| decision model          | LangWatch's hosted Jev, `InstantEvalJudgeApi.classify`     | one category question, two options   |
-| model answers           | `refuse` · `allow`, with the probability of refuse         | nothing else is accepted             |
-| refuse threshold        | 0.5 (tuned by the eval's sweep)                            | refuse at or above it                |
-| rate key                | `platform:signup.screening`, outside the breaker           | a flood spends only its own share    |
-| input cap to model      | 200 characters per field, one line each                    | limits what a crafted name can carry |
-| digest                  | 1 Slack summary per 15 min above 10 refusals               | a flood does not bury real people    |
-| attempt store retention | 90 days                                                    | personal data is not kept longer     |
-| config                  | `SIGN_UP_SCREENING` off · watch · enforce                  | cloud `watch`, self-hosted `off`     |
-| decision model switch   | `SIGN_UP_SCREENING_MODEL` off · watch · enforce            | cloud `watch`, self-hosted `off`     |
-| decision model limit    | 2 seconds, then `unsure` (`model_timed_out`)               | nobody waits longer than this        |
-| company series window   | `SIGN_UP_COMPANY_SERIES_WINDOW_HOURS`, default 48          | how far back look-alikes count       |
-| company series count    | `SIGN_UP_COMPANY_SERIES_MIN_MATCHES`, default 2            | look-alikes that make a series       |
-| eval pass marks         | 95% banned refused, 99% real allowed (private set)         | before the model may decide          |
+| name                    | value                                                  | purpose                              |
+| ----------------------- | ------------------------------------------------------ | ------------------------------------ |
+| refusal copy            | "Sign-ups are closed for now."                         | every door, every refusal            |
+| refusal code            | `auth_sign_up_closed` (403)                            | one code, no reason given            |
+| decision model          | LangWatch's hosted Jev, `InstantEvalJudgeApi.classify` | one category question, two options   |
+| model answers           | `refuse` · `allow`, with the probability of refuse     | nothing else is accepted             |
+| refuse threshold        | 0.5 (tuned by the eval's sweep)                        | refuse at or above it                |
+| rate key                | `platform:signup.screening`, outside the breaker       | a flood spends only its own share    |
+| input cap to model      | 200 characters per field, one line each                | limits what a crafted name can carry |
+| digest                  | 1 Slack summary per 15 min above 10 refusals           | a flood does not bury real people    |
+| attempt store retention | 90 days                                                | personal data is not kept longer     |
+| config                  | `SIGN_UP_SCREENING` off · watch · enforce              | cloud `watch`, self-hosted `off`     |
+| decision model switch   | `SIGN_UP_SCREENING_MODEL` off · watch · enforce        | cloud `watch`, self-hosted `off`     |
+| decision model limit    | 2 seconds, then `unsure` (`model_timed_out`)           | nobody waits longer than this        |
+| company series window   | `SIGN_UP_COMPANY_SERIES_WINDOW_HOURS`, default 48      | how far back look-alikes count       |
+| company series count    | `SIGN_UP_COMPANY_SERIES_MIN_MATCHES`, default 2        | look-alikes that make a series       |
+| eval pass marks         | 95% banned refused, 99% real allowed (private set)     | before the model may decide          |
 
 ## Invariants
 
