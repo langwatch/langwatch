@@ -461,7 +461,7 @@ describe("describeTransportFailure", () => {
   });
 
   describe("given the URL itself could not be read", () => {
-    /** @scenario "A test at a URL that cannot be read says the URL is not valid" */
+    /** @scenario "A send-time refusal of the URL's form says the URL is not valid" */
     it("says the URL is not valid instead of blaming the address policy", () => {
       const error = new EgressDestinationRefusedError("invalid_url", "Invalid URL format");
 
