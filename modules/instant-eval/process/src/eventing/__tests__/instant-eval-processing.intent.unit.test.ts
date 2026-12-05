@@ -13,6 +13,7 @@ import {
   InstantEvalRunNotFoundError,
   InstantEvalRunNotVisibleError,
 } from "@langwatch/instant-eval-contract";
+import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import {
@@ -511,34 +512,34 @@ describe("given a routed page that reported after its run finished", () => {
 });
 
 /**
- * A run row the replica has not caught up on: the steps miss it a set number
- * of times, then see it.
+ * A run row the replica has not caught up on: plan and judgePage miss it a
+ * set number of times, then answer as ScriptedExecutor does. Any other step
+ * fails by name.
  */
-class LaggingExecutor extends ScriptedExecutor {
-  private misses: number;
-
-  constructor(misses: number) {
-    super();
-    this.misses = misses;
-  }
-
-  private missWhileLagging(): void {
-    if (this.misses <= 0) return;
-    this.misses -= 1;
+function laggingExecutor({ misses }: { misses: number }): InstantEvalRunExecutor {
+  const scripted = new ScriptedExecutor();
+  let remaining = misses;
+  const missWhileLagging = (): void => {
+    if (remaining <= 0) return;
+    remaining -= 1;
     throw new InstantEvalRunNotVisibleError({ runId: RUN_ID });
-  }
+  };
 
-  override async plan(): Promise<InstantEvalPlan> {
-    this.missWhileLagging();
+  return createApiFixture<InstantEvalRunExecutor>(
+    {
+      plan: async () => {
+        missWhileLagging();
 
-    return super.plan();
-  }
+        return scripted.plan();
+      },
+      judgePage: async (input) => {
+        missWhileLagging();
 
-  override async judgePage(input: { deadlineAt?: number | null }): Promise<InstantEvalPageOutcome> {
-    this.missWhileLagging();
-
-    return super.judgePage(input);
-  }
+        return scripted.judgePage(input);
+      },
+    },
+    "executor",
+  );
 }
 
 /** More misses than any attempt count, so the step never finds the row. */
@@ -551,7 +552,7 @@ function laggingDeps(misses: number): {
   const commands = new RecordingCommands();
 
   return {
-    deps: { executor: new LaggingExecutor(misses), commands: () => commands, clock: () => NOW },
+    deps: { executor: laggingExecutor({ misses }), commands: () => commands, clock: () => NOW },
     commands,
   };
 }
