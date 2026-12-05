@@ -4,6 +4,7 @@
  * that fails costs nothing (ADR-211 v5).
  * @see modules/auth/specs/turnstile-invites.feature
  */
+import { HUMAN_CHECK_FRESH_FOR_MS } from "@langwatch/auth-client";
 import { installFakeTurnstile, type FakeTurnstile } from "@langwatch/design-system/testing";
 import { TurnstileChallenge } from "@langwatch/design-system/turnstile-challenge";
 import { act, cleanup, waitFor } from "@testing-library/react";
@@ -137,6 +138,28 @@ describe("given an invitation that needs one more paid seat, on a page that runs
       await act(() => vi.advanceTimersByTimeAsync(30_000));
 
       expect(modal.onConfirm).toBeUndefined();
+      expect(paths()).toEqual([]);
+      expect(host.failures).toEqual([
+        expect.objectContaining({
+          error: expect.objectContaining({ code: "auth_human_check_failed" }),
+        }),
+      ]);
+    });
+  });
+
+  describe("when the seat dialog stayed open past the held token's freshness", () => {
+    it("refuses at once without buying, so nothing waits behind the dialog", async () => {
+      vi.useFakeTimers({ shouldAdvanceTime: true });
+      turnstile = installFakeTurnstile();
+      const host = new FakeOrganizationHost({ turnstileSiteKey: SITE_KEY });
+      renderWithOrganizationHost(<InviteForm />, host);
+      await waitFor(() => expect(turnstile.widgets).toHaveLength(1));
+
+      act(() => void actions!.onSubmit(ONE_MEMBER));
+      await waitFor(() => expect(modal.onConfirm).toBeDefined());
+      await act(() => vi.advanceTimersByTimeAsync(HUMAN_CHECK_FRESH_FOR_MS + 1));
+      await act(() => modal.onConfirm!());
+
       expect(paths()).toEqual([]);
       expect(host.failures).toEqual([
         expect.objectContaining({

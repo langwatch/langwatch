@@ -1239,7 +1239,7 @@ describe("<SubscriptionPage/> buying seats", () => {
       );
       await waitFor(() =>
         expect(host.failures).toContainEqual(
-          expect.objectContaining({ fallbackTitle: "Couldn't send invites" }),
+          expect.objectContaining({ fallbackTitle: "Seats updated, invitations not sent" }),
         ),
       );
       expect(host.successes).toEqual([]);

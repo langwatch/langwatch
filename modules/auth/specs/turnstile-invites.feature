@@ -141,3 +141,9 @@ Feature: A human check before an invitation is accepted or sent
     Given Manage seats on the subscription page, on a page that runs the check
     When the seat is bought and the invitations are then refused by the human check
     Then the screen says the seats were bought and the invitations were not sent
+
+  @integration
+  Scenario: Manage seats opens no confirm dialog for a drawer closed while it waited
+    Given Manage seats waiting for the human check's token before its confirm dialog
+    When the drawer is closed, or closed and opened again, before the token arrives
+    Then the confirm dialog does not open for the session that ended

@@ -5,7 +5,6 @@
  * @see modules/auth/specs/turnstile-invites.feature
  */
 import { useHumanCheck, withCaptchaToken } from "@langwatch/auth-client";
-import { readHandledError } from "@langwatch/handled-error/read-handled-error";
 import { useState } from "react";
 
 import { billingApi } from "../../behavior/billing-api.ts";
@@ -63,7 +62,7 @@ async function sendInvites({
   activeTeamId: string | undefined;
   emails: string[];
   captchaToken: string | undefined;
-  /** Seats were already bought, so a refusal must not read as "nothing was changed". */
+  /** Seats were already bought, so any refusal says so rather than reading as nothing done. */
   afterSeatChange: boolean;
 }): Promise<boolean> {
   if (emails.length === 0) return true;
@@ -88,9 +87,8 @@ async function sendInvites({
     });
     return false;
   } catch (error) {
-    const humanCheckRefused = readHandledError(error)?.code.startsWith("auth_human_check_");
     host.failed(
-      afterSeatChange && humanCheckRefused
+      afterSeatChange
         ? {
             error: void 0,
             fallbackTitle: "Seats updated, invitations not sent",

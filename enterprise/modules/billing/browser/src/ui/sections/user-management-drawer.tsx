@@ -30,6 +30,7 @@ import { ChevronDown, ChevronRight, Clock, Info, Plus, Trash2 } from "lucide-rea
 import { useEffect, useState } from "react";
 
 import { billingApi } from "../../behavior/billing-api.ts";
+import { useOpenSessionGuard } from "../../behavior/use-open-session-guard.ts";
 import { seatQuoteOf } from "../../model/seat-change-summary.ts";
 import {
   billingDayOrUndefined,
@@ -219,7 +220,7 @@ export function UserManagementDrawer({
   isUpgradeLoading,
   organizationName,
   humanCheck,
-  onBeforeConfirm,
+  onBeforeConfirm = holdNothing,
 }: {
   organizationName: string;
   open: boolean;
@@ -247,6 +248,8 @@ export function UserManagementDrawer({
   onBeforeConfirm?: (emails: string[]) => Promise<boolean>;
 }) {
   const isGrowth = mode.kind === "growth";
+  // A token that arrives after the drawer closed must not bring its confirm dialog back.
+  const inThisSession = useOpenSessionGuard(open);
   const { rows, setRows, emailErrors, setEmailErrors, memberErrors, emails, validateRows } =
     useInviteRows({ open, isGrowth, users });
   const [isInviting, setIsInviting] = useState(false);
@@ -288,7 +291,7 @@ export function UserManagementDrawer({
       inviteNow,
       onUpgrade,
       openConfirm: growth?.openConfirm,
-      beforeConfirm: onBeforeConfirm,
+      beforeConfirm: inThisSession(onBeforeConfirm),
     });
 
   const commit = async () => {
@@ -392,6 +395,9 @@ export function UserManagementDrawer({
     </>
   );
 }
+
+/** Without a human check there is nothing to hold before the confirm dialog opens. */
+const holdNothing = async (): Promise<boolean> => true;
 
 /** Auth's invisible check, inside the drawer so an interaction Cloudflare asks for is in reach. */
 function SeatHumanCheck({ widget }: { widget: HumanCheckWidgetProps | null | undefined }) {

@@ -1,4 +1,5 @@
 export {
+  HUMAN_CHECK_FRESH_FOR_MS,
   HUMAN_CHECK_WAIT_MS,
   HumanCheckTokens,
   type HumanCheckWidgetProps,

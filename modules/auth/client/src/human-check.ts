@@ -4,8 +4,8 @@ import { useEffect, useState, useSyncExternalStore } from "react";
 /** How long a press waits for a check still running before it goes on without a token. */
 export const HUMAN_CHECK_WAIT_MS = 30_000;
 
-/** How long a reserved token is handed out: Cloudflare accepts one for five minutes. */
-export const HUMAN_CHECK_RESERVED_FOR_MS = 240_000;
+/** How long after Cloudflare issued it a token may still be spent later: it accepts one 300 s. */
+export const HUMAN_CHECK_FRESH_FOR_MS = 240_000;
 
 /** What a page renders its Turnstile widget with: invisible unless Cloudflare asks to interact. */
 export type HumanCheckWidgetProps = Readonly<{
@@ -17,18 +17,20 @@ export type HumanCheckWidgetProps = Readonly<{
   onExpire: () => void;
 }>;
 
+/** One token as Cloudflare issued it; it stops being fresh `HUMAN_CHECK_FRESH_FOR_MS` later. */
+type IssuedToken = { readonly value: string; fresh: boolean };
+
 /**
  * The tokens a page's Turnstile widgets issue, one taken per press (ADR-211 v5). A press takes
  * the token held, or waits for the next one; either way the widgets start a fresh round. With no
  * widget mounted there is no check on this page, and a press goes on without a token.
  */
 export class HumanCheckTokens {
-  #token: string | null = null;
-  #reserved: string | null = null;
-  #reservedUntil: ReturnType<typeof setTimeout> | undefined;
+  #token: IssuedToken | null = null;
+  #reserved: IssuedToken | null = null;
   #round = 0;
   #mounted = 0;
-  readonly #waiters = new Set<(token: string | undefined) => void>();
+  readonly #waiters = new Set<(token: IssuedToken | undefined) => void>();
   readonly #listeners = new Set<() => void>();
 
   readonly subscribe = (listener: () => void): (() => void) => {
@@ -50,7 +52,11 @@ export class HumanCheckTokens {
     };
   }
 
-  issued(token: string): void {
+  issued(value: string): void {
+    const token: IssuedToken = { value, fresh: true };
+    setTimeout(() => {
+      token.fresh = false;
+    }, HUMAN_CHECK_FRESH_FOR_MS);
     if (this.#waiters.size > 0) this.#settle(token);
     else this.#token = token;
   }
@@ -64,47 +70,50 @@ export class HumanCheckTokens {
   async take({ waitMs = HUMAN_CHECK_WAIT_MS }: { waitMs?: number } = {}): Promise<
     string | undefined
   > {
+    return (await this.#takeIssued({ waitMs }))?.value;
+  }
+
+  /**
+   * A fresh token, refusing like the server where this page runs the check and none came. A
+   * reservation is spent first; a stale one refuses at once, so nothing waits under a dialog.
+   */
+  async require({ waitMs = HUMAN_CHECK_WAIT_MS }: { waitMs?: number } = {}): Promise<
+    string | undefined
+  > {
+    const reserved = this.#reserved;
+    this.#reserved = null;
+    if (reserved?.fresh) return reserved.value;
+    if (reserved) throw new HumanCheckFailedError({ reason: "missing" });
+    return (await this.#takeFresh({ waitMs }))?.value;
+  }
+
+  /** Takes a fresh token before an overlay covers the widget; the next `require` spends it. */
+  async reserve({ waitMs = HUMAN_CHECK_WAIT_MS }: { waitMs?: number } = {}): Promise<void> {
+    this.#reserved = null;
+    this.#reserved = (await this.#takeFresh({ waitMs })) ?? null;
+  }
+
+  /** A token young enough to spend later, refusing where the page's check gave none. */
+  async #takeFresh({ waitMs }: { waitMs: number }): Promise<IssuedToken | undefined> {
+    const checked = this.#mounted > 0;
+    let token = await this.#takeIssued({ waitMs });
+    if (token && !token.fresh) token = await this.#takeIssued({ waitMs });
+    if (checked && !token?.fresh) throw new HumanCheckFailedError({ reason: "missing" });
+    return token;
+  }
+
+  async #takeIssued({ waitMs }: { waitMs: number }): Promise<IssuedToken | undefined> {
     if (this.#mounted === 0) return undefined;
-    const held = this.#token;
-    const token = held ?? (await this.#next({ waitMs }));
+    const token = this.#token ?? (await this.#next({ waitMs }));
     this.#token = null;
     this.#round += 1;
     for (const listener of this.#listeners) listener();
     return token;
   }
 
-  /** As `take`, but where this page runs the check and no token came, refuses like the server. */
-  async require({ waitMs = HUMAN_CHECK_WAIT_MS }: { waitMs?: number } = {}): Promise<
-    string | undefined
-  > {
-    const reserved = this.#takeReserved();
-    if (reserved) return reserved;
-    const checked = this.#mounted > 0;
-    const token = await this.take({ waitMs });
-    if (checked && !token) throw new HumanCheckFailedError({ reason: "missing" });
-    return token;
-  }
-
-  /** Takes a token before an overlay covers the widget; the next `require` hands it out. */
-  async reserve({ waitMs = HUMAN_CHECK_WAIT_MS }: { waitMs?: number } = {}): Promise<void> {
-    this.#takeReserved();
-    const token = await this.require({ waitMs });
-    if (!token) return;
-    this.#reserved = token;
-    // Past this a token may lapse at Cloudflare before it is spent, so a fresh one is asked.
-    this.#reservedUntil = setTimeout(() => this.#takeReserved(), HUMAN_CHECK_RESERVED_FOR_MS);
-  }
-
-  #takeReserved(): string | null {
-    clearTimeout(this.#reservedUntil);
-    const reserved = this.#reserved;
-    this.#reserved = null;
-    return reserved;
-  }
-
-  #next({ waitMs }: { waitMs: number }): Promise<string | undefined> {
+  #next({ waitMs }: { waitMs: number }): Promise<IssuedToken | undefined> {
     return new Promise((resolve) => {
-      const waiter = (token: string | undefined) => {
+      const waiter = (token: IssuedToken | undefined) => {
         clearTimeout(timer);
         resolve(token);
       };
@@ -116,7 +125,7 @@ export class HumanCheckTokens {
     });
   }
 
-  #settle(token: string | undefined): void {
+  #settle(token: IssuedToken | undefined): void {
     const waiters = [...this.#waiters];
     this.#waiters.clear();
     for (const waiter of waiters) waiter(token);

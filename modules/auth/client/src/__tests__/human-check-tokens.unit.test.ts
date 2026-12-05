@@ -4,7 +4,7 @@
  */
 import { describe, expect, it, vi } from "vitest";
 
-import { HUMAN_CHECK_RESERVED_FOR_MS, HumanCheckTokens } from "../human-check.ts";
+import { HUMAN_CHECK_FRESH_FOR_MS, HumanCheckTokens } from "../human-check.ts";
 
 describe("HumanCheckTokens", () => {
   describe("when no widget is on the page", () => {
@@ -102,16 +102,50 @@ describe("HumanCheckTokens", () => {
       await expect(tokens.require()).resolves.toBe("token-early");
     });
 
-    it("takes a fresh token once the reserved one is too old to pass", async () => {
+    it("counts freshness from when Cloudflare issued the token, not from the reservation", async () => {
+      vi.useFakeTimers();
+      try {
+        const tokens = new HumanCheckTokens();
+        tokens.mount();
+        tokens.issued("token-early");
+        vi.advanceTimersByTime(HUMAN_CHECK_FRESH_FOR_MS - 1_000);
+        await tokens.reserve();
+
+        vi.advanceTimersByTime(1_001);
+
+        await expect(tokens.require()).rejects.toMatchObject({ code: "auth_human_check_failed" });
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    it("refuses at once once the reservation went stale, so nothing waits under a dialog", async () => {
       vi.useFakeTimers();
       try {
         const tokens = new HumanCheckTokens();
         tokens.mount();
         tokens.issued("token-early");
         await tokens.reserve();
+        vi.advanceTimersByTime(HUMAN_CHECK_FRESH_FOR_MS + 1);
 
-        vi.advanceTimersByTime(HUMAN_CHECK_RESERVED_FOR_MS + 1);
+        // No token is issued meanwhile: a refusal that waited would hang here.
+        await expect(tokens.require()).rejects.toMatchObject({ code: "auth_human_check_failed" });
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    it("does not reserve a held token already too old, and waits for a fresh one", async () => {
+      vi.useFakeTimers();
+      try {
+        const tokens = new HumanCheckTokens();
+        tokens.mount();
+        tokens.issued("token-old");
+        vi.advanceTimersByTime(HUMAN_CHECK_FRESH_FOR_MS + 1);
+
+        const reserving = tokens.reserve();
         tokens.issued("token-fresh");
+        await reserving;
 
         await expect(tokens.require()).resolves.toBe("token-fresh");
       } finally {
