@@ -5,6 +5,7 @@ from typing import TYPE_CHECKING, Any, Literal, TypeVar, cast
 
 from attrs import define as _attrs_define
 
+from ..models.create_staff_access_request_body_plus_address_change import CreateStaffAccessRequestBodyPlusAddressChange
 from ..models.create_staff_access_request_body_scopes_item import CreateStaffAccessRequestBodyScopesItem
 from ..types import UNSET, Unset
 
@@ -29,6 +30,8 @@ class CreateStaffAccessRequestBody:
         functions (list[str] | Unset):
         subject_user_ids (list[str] | Unset):
         banned_domains (list[str] | Unset):
+        plus_address_domains (list[str] | Unset):
+        plus_address_change (CreateStaffAccessRequestBodyPlusAddressChange | Unset):
         lease_minutes (int | Unset):
         feature_flag_rule (CreateStaffAccessRequestBodyFeatureFlagRule | Unset):
     """
@@ -43,6 +46,8 @@ class CreateStaffAccessRequestBody:
     functions: list[str] | Unset = UNSET
     subject_user_ids: list[str] | Unset = UNSET
     banned_domains: list[str] | Unset = UNSET
+    plus_address_domains: list[str] | Unset = UNSET
+    plus_address_change: CreateStaffAccessRequestBodyPlusAddressChange | Unset = UNSET
     lease_minutes: int | Unset = UNSET
     feature_flag_rule: CreateStaffAccessRequestBodyFeatureFlagRule | Unset = UNSET
 
@@ -76,6 +81,14 @@ class CreateStaffAccessRequestBody:
         if not isinstance(self.banned_domains, Unset):
             banned_domains = self.banned_domains
 
+        plus_address_domains: list[str] | Unset = UNSET
+        if not isinstance(self.plus_address_domains, Unset):
+            plus_address_domains = self.plus_address_domains
+
+        plus_address_change: str | Unset = UNSET
+        if not isinstance(self.plus_address_change, Unset):
+            plus_address_change = self.plus_address_change.value
+
         lease_minutes = self.lease_minutes
 
         feature_flag_rule: dict[str, Any] | Unset = UNSET
@@ -103,6 +116,10 @@ class CreateStaffAccessRequestBody:
             field_dict["subjectUserIds"] = subject_user_ids
         if banned_domains is not UNSET:
             field_dict["bannedDomains"] = banned_domains
+        if plus_address_domains is not UNSET:
+            field_dict["plusAddressDomains"] = plus_address_domains
+        if plus_address_change is not UNSET:
+            field_dict["plusAddressChange"] = plus_address_change
         if lease_minutes is not UNSET:
             field_dict["leaseMinutes"] = lease_minutes
         if feature_flag_rule is not UNSET:
@@ -144,6 +161,15 @@ class CreateStaffAccessRequestBody:
 
         banned_domains = cast(list[str], d.pop("bannedDomains", UNSET))
 
+        plus_address_domains = cast(list[str], d.pop("plusAddressDomains", UNSET))
+
+        _plus_address_change = d.pop("plusAddressChange", UNSET)
+        plus_address_change: CreateStaffAccessRequestBodyPlusAddressChange | Unset
+        if isinstance(_plus_address_change, Unset):
+            plus_address_change = UNSET
+        else:
+            plus_address_change = CreateStaffAccessRequestBodyPlusAddressChange(_plus_address_change)
+
         lease_minutes = d.pop("leaseMinutes", UNSET)
 
         _feature_flag_rule = d.pop("featureFlagRule", UNSET)
@@ -164,6 +190,8 @@ class CreateStaffAccessRequestBody:
             functions=functions,
             subject_user_ids=subject_user_ids,
             banned_domains=banned_domains,
+            plus_address_domains=plus_address_domains,
+            plus_address_change=plus_address_change,
             lease_minutes=lease_minutes,
             feature_flag_rule=feature_flag_rule,
         )

@@ -12985,6 +12985,9 @@ importers:
 
   modules/ops/contract:
     dependencies:
+      '@langwatch/auth-contract':
+        specifier: workspace:*
+        version: link:../../auth/contract
       '@langwatch/config':
         specifier: workspace:*
         version: link:../../../packages/config
@@ -12997,6 +13000,9 @@ importers:
       '@langwatch/module':
         specifier: workspace:*
         version: link:../../../packages/module
+      '@langwatch/organization-contract':
+        specifier: workspace:*
+        version: link:../../organization/contract
       '@langwatch/plans':
         specifier: workspace:*
         version: link:../../../packages/plans

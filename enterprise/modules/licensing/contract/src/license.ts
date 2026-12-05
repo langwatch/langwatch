@@ -280,6 +280,10 @@ export const licenseStatusSchema: z.ZodType<LicenseStatus> = z.union([
     .strict(),
 ]);
 
+/** Whether platform single sign-on is licensed here: Cloud always, self-hosted with a valid key. */
+export const platformSsoLicenceSchema = z.enum(["licensed", "unlicensed"]);
+export type PlatformSsoLicence = z.infer<typeof platformSsoLicenceSchema>;
+
 /** Why a deployment configured for single sign-on is not using it. */
 const ssoGateStatusSchemaDefinition = z
   .object({

@@ -117,6 +117,11 @@ type BannedDomainsPeer = Pick<
   "findBannedEmailDomains" | "findListedBannedEmailDomains" | "banEmailDomains"
 >;
 
+type PlusAddressDomainsPeer = Pick<
+  OrganizationApi,
+  "findPlusAddressDomains" | "findListedPlusAddressDomains" | "changePlusAddressDomains"
+>;
+
 export function staffAccessWorld({
   repositories,
   publicBaseUrl = "https://app.langwatch.test",
@@ -126,6 +131,7 @@ export function staffAccessWorld({
   bans = createApiFixture<BannedDomainsPeer>({}),
   channels = MemoryStaffAccessChannels.create(),
   extraOrganizations = [],
+  plusDomains = createApiFixture<PlusAddressDomainsPeer>({}),
 }: {
   repositories: StaffAccessRepositories;
   publicBaseUrl?: string;
@@ -141,6 +147,8 @@ export function staffAccessWorld({
   channels?: StaffAccessChannels;
   /** More organizations beside ACME, Globex and Initech, for slug and name resolution. */
   extraOrganizations?: readonly { id: string; slug: string; name: string }[];
+  /** Organization's plus-address allowlist: the real module in the plus suite (ADR-221). */
+  plusDomains?: PlusAddressDomainsPeer;
 }) {
   const state = {
     at: Temporal.Instant.from("2026-11-02T10:00:00Z") as Instant,
@@ -345,6 +353,9 @@ export function staffAccessWorld({
     findBannedEmailDomains: () => bans.findBannedEmailDomains(),
     findListedBannedEmailDomains: (input) => bans.findListedBannedEmailDomains(input),
     banEmailDomains: (input) => bans.banEmailDomains(input),
+    findPlusAddressDomains: () => plusDomains.findPlusAddressDomains(),
+    findListedPlusAddressDomains: (input) => plusDomains.findListedPlusAddressDomains(input),
+    changePlusAddressDomains: (input) => plusDomains.changePlusAddressDomains(input),
   });
 
   const projects = createApiFixture<ProjectApi>({
@@ -648,6 +659,8 @@ export function requestBody({
   functions,
   subjectUserIds,
   bannedDomains,
+  plusAddressDomains,
+  plusAddressChange,
   leaseMinutes,
   featureFlagRule,
 }: {
@@ -658,6 +671,8 @@ export function requestBody({
   functions?: string[];
   subjectUserIds?: string[];
   bannedDomains?: string[];
+  plusAddressDomains?: string[];
+  plusAddressChange?: "allow" | "remove";
   leaseMinutes?: number;
   featureFlagRule?: { flagKey: string; enabled: boolean; organizationIds: string[] };
 }) {
@@ -673,6 +688,8 @@ export function requestBody({
     ...(counterpartOrganization ? { counterpartOrganization } : {}),
     ...(subjectUserIds ? { subjectUserIds } : {}),
     ...(bannedDomains ? { bannedDomains } : {}),
+    ...(plusAddressDomains ? { plusAddressDomains } : {}),
+    ...(plusAddressChange ? { plusAddressChange } : {}),
     ...(leaseMinutes === undefined ? {} : { leaseMinutes }),
     ...(featureFlagRule ? { featureFlagRule } : {}),
     reason,

@@ -64,7 +64,13 @@ async function organizationsOn({ stores }: { stores: StoresMemberSource }) {
     .withObservability((observability) => observability.withLogging(createTestLogger().logger))
     .withConfig({
       organization: {
-        signUp: { mode: "open", allowedDomains: [], adminEmails: [], disposableEmails: undefined },
+        signUp: {
+          mode: "open",
+          allowedDomains: [],
+          adminEmails: [],
+          disposableEmails: undefined,
+          restrictEmailAliases: false,
+        },
         publicBaseUrl: undefined,
         isSaas: false,
       },
@@ -84,6 +90,10 @@ async function organizationsOn({ stores }: { stores: StoresMemberSource }) {
       role: createApiFixture(),
       auth: createApiFixture(),
       "stored-object": createApiFixture(),
+      licensing: createApiFixture({
+        isPlatformSsoLicensed: async () => true,
+        getPlatformSsoLicence: async () => "licensed",
+      }),
     })
     .boot();
   return { organizations: runtime.service(OrganizationApi), stop: () => runtime.stop() };

@@ -588,6 +588,9 @@ export class AuthModule implements AuthApiContract {
       auth: this,
       issuesOwnPasswords: () => this.#issuesOwnPasswords,
       resolveDefaultMethods,
+      addressProofHolds: async (proof) =>
+        (await this.requireSignUp().validateAddressProof(proof)) ||
+        this.requireSignUp().validateUnconfirmedAddressProof(proof),
     });
     this.#providerAccountLinks = ProviderAccountLinkService.create({
       issuers: connectionIssuers,
