@@ -8,7 +8,7 @@
 import type { AuthzApi } from "@langwatch/authz-contract";
 import type { BillingApi } from "@langwatch/enterprise-billing-contract";
 import type { LicensingApi } from "@langwatch/enterprise-licensing-contract";
-import type { EntitlementApi } from "@langwatch/entitlement-contract";
+import type { EntitlementApi, Plan } from "@langwatch/entitlement-contract";
 import { EventSourcing, InMemoryProcessStore } from "@langwatch/eventing";
 import type { NotificationService } from "@langwatch/notification-contract";
 import { OrganizationApi, type PlusAddressDomainsActor } from "@langwatch/organization-contract";
@@ -24,6 +24,20 @@ import { afterEach, describe, expect, it } from "vitest";
 import { organizationProcessModule } from "../../organization.module.ts";
 
 type Installed = Awaited<ReturnType<typeof installed>>;
+
+/** A plan with seats to spare, so an invitation meets no seat limit. */
+const roomyPlan: Plan = {
+  planSource: "free",
+  type: "free",
+  name: "Free",
+  free: true,
+  maxMembers: 1_000_000,
+  maxMembersLite: 1_000_000,
+  maxMembersDeveloper: 0,
+  maxMessagesPerMonth: 1_000_000,
+  canPublish: true,
+  prices: { USD: 0, EUR: 0 },
+};
 
 /** Cloud unless told otherwise, with the installation's own sign-up settings; other peers throw. */
 async function installed({
@@ -74,7 +88,10 @@ async function installed({
     .provide({
       authz: createApiFixture<AuthzApi>({ findPermissionsBeyondCaller: async () => [] }),
       billing: createApiFixture<BillingApi>(),
-      entitlement: createApiFixture<EntitlementApi>({ requestBound: async () => 100 }),
+      entitlement: createApiFixture<EntitlementApi>({
+        getActivePlan: async () => roomyPlan,
+        requestBound: async () => 100,
+      }),
       identity: createApiFixture(),
       notification: createApiFixture<NotificationService>(),
       role: createApiFixture(),
@@ -191,25 +208,29 @@ describe("given the organization and user modules installed on Cloud", () => {
   });
 
   describe("when an admin invites a plus address on an inbox an account holds", () => {
-    it("writes the invitation", async () => {
+    /** @scenario "An invitation to a plus address is sent without looking the inbox up" */
+    it("stores the invitation, and the sign-up rule refuses the account later", async () => {
       app = await installed();
       const {
         organization: { id: organizationId },
       } = await app.organizations.createForProvisioning({ name: "Acme" });
       await app.users.create({ name: "Kim", email: "kim@mailbox.example" });
 
-      await expect(
-        codeOf(
-          app.organizations.createInvitations(
-            {
-              organizationId,
-              validation: "strict",
-              invites: [{ email: "kim+2@mailbox.example", role: "MEMBER" }],
-            },
-            { id: "user_admin", email: "admin@acme.example" },
-          ),
-        ),
-      ).resolves.toBeUndefined();
+      await app.organizations.createInvitations(
+        {
+          organizationId,
+          validation: "strict",
+          invites: [{ email: "kim+2@mailbox.example", role: "MEMBER" }],
+        },
+        { id: "user_admin", email: "admin@acme.example" },
+      );
+
+      const stored = await app.organizations.listPendingInvitations({ organizationId });
+      expect(stored.map(({ email }) => email)).toEqual(["kim+2@mailbox.example"]);
+      await expect(signUp("kim+2@mailbox.example")).resolves.toMatchObject({
+        allowed: false,
+        reason: "inbox_taken",
+      });
     });
   });
 });
