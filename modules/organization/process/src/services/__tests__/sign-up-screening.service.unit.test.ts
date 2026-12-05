@@ -23,7 +23,9 @@ import { MemorySignUpAttemptRepository } from "../../repositories/memory/memory.
 import { MemorySignUpPolicyRepository } from "../../repositories/memory/memory.sign-up-policy.repository.ts";
 import { MemorySignUpReviewRepository } from "../../repositories/memory/memory.sign-up-review.repository.ts";
 import { PrismaSignUpAttemptRepository } from "../../repositories/prisma/prisma.sign-up-attempt.repository.ts";
+import { PrismaSignUpReviewRepository } from "../../repositories/prisma/prisma.sign-up-review.repository.ts";
 import type { SignUpAttemptRepository } from "../../repositories/sign-up-attempt.repository.ts";
+import type { SignUpReviewRepository } from "../../repositories/sign-up-review.repository.ts";
 import { screeningModeOf } from "../../rules/sign-up-screening.rules.ts";
 import { SignUpDecisionModelService } from "../sign-up-decision-model.service.ts";
 import { SignUpPolicyService } from "../sign-up-policy.service.ts";
@@ -70,10 +72,12 @@ describe("SignUpScreeningService", () => {
     mode = "watch",
     modelMode = "off",
     store = attempts,
+    reviewStore = reviews,
   }: {
     mode?: SignUpScreeningMode;
     modelMode?: SignUpScreeningMode;
     store?: SignUpAttemptRepository;
+    reviewStore?: SignUpReviewRepository;
   } = {}) {
     const service = SignUpScreeningService.create({
       mode,
@@ -86,7 +90,7 @@ describe("SignUpScreeningService", () => {
         findProvenAddresses: async () => [],
       }),
       attempts: store,
-      reviews,
+      reviews: reviewStore,
       users: { findById: async ({ id }) => accounts.get(id) ?? null },
       memberships: { findMembershipStates: async () => [] },
       plans: { getActivePlan: async () => ({ free: true }) },
@@ -543,12 +547,18 @@ describe("SignUpScreeningService", () => {
   });
   describe("when the account is erased while the decision model is asked", () => {
     /** The erasure subscriber runs while the model is still answering: it finds nothing yet. */
-    const erasedMidAnswer = ({ service }: { service: SignUpScreeningService }) => {
+    const erasedMidAnswer = ({
+      service,
+      runErasure = true,
+    }: {
+      service: SignUpScreeningService;
+      runErasure?: boolean;
+    }) => {
       answers(0.1);
       const answer = channel.reply;
       channel.reply = async (request) => {
         accounts.delete("user_sam");
-        await service.eraseForUser({ userId: "user_sam" });
+        if (runErasure) await service.eraseForUser({ userId: "user_sam" });
         return answer(request);
       };
     };
@@ -577,6 +587,35 @@ describe("SignUpScreeningService", () => {
       expect(modelAsked()).toBe(1);
       expect(namesSam()).toBe(false);
       expect(reviews.rows.has("user_sam")).toBe(false);
+    });
+
+    /** @scenario "An account erased while it is screened keeps no attempt and no review" */
+    it("still deletes the company check's attempt when writing the review fails", async () => {
+      const reviewStore = PrismaSignUpReviewRepository.create(unreachableDatabase());
+      const service = screening({ mode: "enforce", modelMode: "watch", reviewStore });
+      erasedMidAnswer({ service, runErasure: false });
+
+      await service.screenCompany({ userId: "user_sam", companyName: "Northwind Traders" });
+
+      expect(namesSam()).toBe(false);
+      expect(reported).not.toHaveLength(0);
+    });
+
+    /** @scenario "An account erased while it is screened keeps no attempt and no review" */
+    it("still deletes an existing account's attempt when linking it fails", async () => {
+      const linkFails = new Proxy(attempts, {
+        get: (target, key) => {
+          if (key === "linkUser") return async () => Promise.reject(new Error("store down"));
+          const value: unknown = Reflect.get(target, key);
+          return typeof value === "function" ? value.bind(target) : value;
+        },
+      });
+      const service = screening({ mode: "enforce", modelMode: "watch", store: linkFails });
+      erasedMidAnswer({ service, runErasure: false });
+
+      await service.isUnderReview({ userId: "user_sam" });
+
+      expect(namesSam()).toBe(false);
     });
   });
 

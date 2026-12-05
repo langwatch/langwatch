@@ -197,15 +197,18 @@ export class SignUpScreeningService {
         userId,
         exempt,
       });
-      const review = await this.#recordReview({ userId, screening, exempt });
-      if (screening.underReview && !review.underReview) {
-        await this.dependencies.reviews.holdForReview({
-          userId,
-          screeningId: screening.screeningId,
-          decision: screening.decision,
-        });
+      try {
+        const review = await this.#recordReview({ userId, screening, exempt });
+        if (screening.underReview && !review.underReview) {
+          await this.dependencies.reviews.holdForReview({
+            userId,
+            screeningId: screening.screeningId,
+            decision: screening.decision,
+          });
+        }
+      } finally {
+        await this.#eraseIfErased({ userId, screeningId: screening.screeningId });
       }
-      await this.#eraseIfErased({ userId });
     } catch (failure) {
       this.dependencies.signals.reportError(failure, { tags: { part: "sign-up-company-check" } });
     }
@@ -251,15 +254,21 @@ export class SignUpScreeningService {
       door: "existing",
       exempt,
     });
-    await this.dependencies.attempts.linkUser({ screeningId: screening.screeningId, userId });
-    const review = await this.#recordReview({ userId, screening, exempt });
-    await this.#eraseIfErased({ userId });
-    return review;
+    try {
+      await this.dependencies.attempts.linkUser({ screeningId: screening.screeningId, userId });
+      return await this.#recordReview({ userId, screening, exempt });
+    } finally {
+      await this.#eraseIfErased({ userId, screeningId: screening.screeningId });
+    }
   }
 
-  /** Erasure may land while the model is asked: what this screening wrote for it goes too. */
-  async #eraseIfErased({ userId }: { userId: string }): Promise<void> {
+  /**
+   * Erasure may land while the model is asked, so what this screening wrote goes too, even when a
+   * later write failed: its attempt by id, since an unlinked one escapes the account's erasure.
+   */
+  async #eraseIfErased({ userId, screeningId }: { userId: string; screeningId: string }) {
     if (await this.dependencies.users.findById({ id: userId })) return;
+    await this.dependencies.attempts.delete({ screeningId });
     await this.eraseForUser({ userId });
   }
 
