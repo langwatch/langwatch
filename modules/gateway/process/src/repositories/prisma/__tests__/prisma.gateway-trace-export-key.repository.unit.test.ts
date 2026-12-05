@@ -66,4 +66,31 @@ describe("PrismaGatewayTraceExportKeyRepository", () => {
       expect(kept).toEqual({ projectId: "proj-1", apiKeyId: "key-1", token: "sk-lw-first" });
     });
   });
+
+  describe("when the stored token was sealed under another key", () => {
+    const refusing = {
+      encrypt: cipher.encrypt,
+      decrypt: (ciphertext: string) => {
+        if (ciphertext === "foreign") throw new Error("unable to authenticate data");
+        return cipher.decrypt(ciphertext);
+      },
+    };
+
+    it("reads the row as unreadable instead of throwing, keeping its key id", async () => {
+      const { rows } = keyTable();
+      rows.set("proj-1", { projectId: "proj-1", apiKeyId: "key-1", encryptedToken: "foreign" });
+      const database = prismaDouble({
+        gatewayTraceExportKey: { findMany: () => Promise.resolve([...rows.values()]) },
+      });
+      const repository = PrismaGatewayTraceExportKeyRepository.create({
+        prisma: database,
+        cipher: refusing,
+      });
+
+      expect(await repository.findForProject("proj-1")).toEqual([
+        { projectId: "proj-1", apiKeyId: "key-1", unreadable: true },
+      ]);
+      expect(await repository.findApiKeyIds("proj-1")).toEqual(["key-1"]);
+    });
+  });
 });
