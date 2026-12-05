@@ -187,6 +187,13 @@ Feature: One account per inbox
     And when "kim+2@mailbox.example" signs up, the sign-up rule refuses it as a taken inbox
 
   @unit
+  Scenario: The account that holds an inbox accepts an invitation sent to another spelling of it
+    Given "kim@mailbox.example" is signed in with that verified address
+    When they open an invitation sent to "kim+2@mailbox.example" or "K.im@googlemail.com" for "kim@gmail.com"
+    Then the invitation matches their account, through the identifier of that inbox
+    But an invitation to "kimberly@mailbox.example" does not match
+
+  @unit
   Scenario: SCIM provisioning does not ask the inbox rule
     When a directory pushes the new user "bot+7@acme.example"
     Then the user is created without looking the inbox up
