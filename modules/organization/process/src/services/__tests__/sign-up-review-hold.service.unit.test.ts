@@ -67,6 +67,7 @@ describe("SignUpScreeningService review hold", () => {
         bannedDomains: MemoryBannedEmailDomainRepository.create(),
         authorization: createApiFixture<AuthzApi>({}, "AuthzApi"),
         findProvenAddresses: async () => [],
+        plusAddresses: { check: async () => ({ allowed: true, via: "free" }) },
       }),
       attempts,
       reviews: store,

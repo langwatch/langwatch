@@ -5,6 +5,7 @@ import { defineMigrationStep } from "@langwatch/upgrade/step";
 
 import { OrganizationModule } from "./app/organization.app.ts";
 import { organizationChannels } from "./channels/organization-channels.registry.ts";
+import { inboxClaimEventing } from "./eventing/inbox-claim.pipeline.ts";
 import { organizationAuditEventing } from "./eventing/organization-audit.pipeline.ts";
 import { organizationLifecycleEventing } from "./eventing/organization-lifecycle.pipeline.ts";
 import { privateDataplaneRecorderEventing } from "./eventing/organization-private-dataplane.pipeline.ts";
@@ -24,6 +25,7 @@ import { organizationManagementRest } from "./transport/organization-management.
 import { organizationTrpcTransport } from "./transport/organization.trpc.ts";
 import { organizationsProvisioningRest } from "./transport/organizations.rest.ts";
 import { personalWorkspaceFeaturesTrpcTransport } from "./transport/personal-workspace-features.trpc.ts";
+import { plusAddressDomainsTrpcTransport } from "./transport/plus-address-domains.trpc.ts";
 import { seatPeakTrpcTransport } from "./transport/seat-peak.trpc.ts";
 import { seatRequestTrpcTransport } from "./transport/seat-request.trpc.ts";
 import { signUpScreeningTrpcTransport } from "./transport/sign-up-screening.trpc.ts";
@@ -49,6 +51,7 @@ export const organizationProcessModule: PublishedProcessModule<
     seatPeakTrpcTransport,
     bannedEmailDomainsTrpcTransport,
     signUpScreeningTrpcTransport,
+    plusAddressDomainsTrpcTransport,
     organizationManagementRest,
     organizationsProvisioningRest,
     groupsRest,
@@ -67,6 +70,7 @@ export const organizationProcessModule: PublishedProcessModule<
   .withEventing(privateDataplaneRecorderEventing)
   .withEventing(seatHoldCheckEventing)
   .withEventing(signUpScreeningEventing)
+  .withEventing(inboxClaimEventing)
   // Old images record no presence fact: run once none serves (ADR-173 §3).
   .withMigrations(({ app }) => [
     defineMigrationStep({

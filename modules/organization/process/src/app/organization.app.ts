@@ -7,6 +7,7 @@ import {
   type AuthzGrantCaller,
 } from "@langwatch/authz-contract";
 import { BillingApi, type SeatPurchasePurpose } from "@langwatch/enterprise-billing-contract";
+import { LicensingApi } from "@langwatch/enterprise-licensing-contract";
 import { EntitlementApi } from "@langwatch/entitlement-contract";
 import type { EventingCommandSender, ProcessStore } from "@langwatch/eventing";
 import { IdentityApi } from "@langwatch/identity-contract";
@@ -138,6 +139,10 @@ import {
   type BanEmailDomainsActor,
   type BannedEmailDomainOnListed,
   type BannedEmailDomain,
+  type PlusAddressChange,
+  type PlusAddressDomainsActor,
+  type PlusAddressDomainsChanged,
+  type PlusAddressDomainsOverview,
   type SignInSecurityPolicy,
   type DocsPlaygroundPolicy,
   type OrganizationApiSeatCheckoutInput,
@@ -164,6 +169,11 @@ import { type Instant, nowInstant, toDate } from "@langwatch/time";
 import { UserApi } from "@langwatch/user-contract";
 
 import type { OrganizationChannels } from "../channels/organization.channels.ts";
+import type { RefuseInboxClaimCommandData } from "../eventing/inbox-claim.events.ts";
+import {
+  buildInboxClaimPipeline,
+  type InboxClaimDefinition,
+} from "../eventing/inbox-claim.pipeline.ts";
 import type { RecordAuditCommandData } from "../eventing/organization-audit.commands.ts";
 import type { OrganizationAuditSender } from "../eventing/organization-audit.intent.ts";
 import {
@@ -221,6 +231,7 @@ import { isTeamRoleAllowedForOrganizationRole } from "../rules/member-role-const
 import type { SeatPaymentRef } from "../rules/seat-role-change.rules.ts";
 import { screeningModeOf } from "../rules/sign-up-screening.rules.ts";
 import { BannedEmailDomainService } from "../services/banned-email-domain.service.ts";
+import { InboxClaimService } from "../services/inbox-claim.service.ts";
 import { LicenseLimitService } from "../services/license-limit.service.ts";
 import { MemberProvenanceService } from "../services/member-provenance.service.ts";
 import { MemberRoleSeatPurchaseService } from "../services/member-role-seat-purchase.service.ts";
@@ -255,6 +266,8 @@ import type { OrganizationSignals } from "../services/organization-signals.servi
 import { OrganizationVisibilityService } from "../services/organization-visibility.service.ts";
 import type { OrganizationDemoProject } from "../services/organization-visibility.service.ts";
 import { OrganizationService as OrganizationEntityService } from "../services/organization.service.ts";
+import { PlusAddressDomainService } from "../services/plus-address-domain.service.ts";
+import { PlusAddressPolicyService } from "../services/plus-address-policy.service.ts";
 import { PrivateDataplaneRecordService } from "../services/private-dataplane-record.service.ts";
 import { type SeatHoldCheckOutcome, SeatHoldService } from "../services/seat-hold.service.ts";
 import { SeatLimitNoticeService } from "../services/seat-limit-notice.service.ts";
@@ -340,6 +353,10 @@ type OrganizationInfrastructure = Readonly<{
   signals: OrganizationSignals;
   /** Where a reached seat limit is recorded as this module's event (§9). */
   seatLimits: SeatLimitNoticeService;
+  /** The plus-address rule sign-up, invitations and SCIM ask (ADR-221). */
+  plusAddresses: PlusAddressPolicyService;
+  /** The same rule after the fact: the newer of two accounts on one inbox goes (ADR-221 v11). */
+  inboxClaims: InboxClaimService;
   /** Where a sign-up, an invitation batch and an acceptance are recorded (§9). */
   lifecycle: OrganizationLifecycleNoticeService;
   directory: OrganizationDirectory;
@@ -383,6 +400,8 @@ export class OrganizationModule implements OrganizationApi, TeamManagementApi {
     billing: BillingApi,
     /** The operator emails beside each banned email domain; user owns the `User` table. */
     users: UserApi,
+    /** The platform licence gate the plus-address rule applies behind (ADR-221). */
+    licensing: LicensingApi,
   };
   /** Sign-up policy settings (specs/auth/sign-up-restriction.feature) and the public origin. */
   static readonly config = organizationServerConfig;
@@ -552,6 +571,7 @@ export class OrganizationModule implements OrganizationApi, TeamManagementApi {
       },
       repository: setup.repositories.signUpPolicy,
       bannedDomains: setup.repositories.bannedEmailDomains,
+      plusAddresses: infrastructure.plusAddresses,
       authorization: setup.dependencies.permissions,
       // The addresses accepting an invitation takes; an account identity has not resolved yet
       // answers with none, and the caller's session address stands in.
@@ -610,6 +630,13 @@ export class OrganizationModule implements OrganizationApi, TeamManagementApi {
       users: setup.dependencies.users,
       now: nowInstant,
     });
+    application.#plusAddressDomains = PlusAddressDomainService.create({
+      repository: setup.repositories.plusAddressDomains,
+      claims: setup.repositories.plusAddressDecisionClaims,
+      users: setup.dependencies.users,
+      rule: infrastructure.plusAddresses,
+      now: nowInstant,
+    });
 
     application.#seatRequests = OrganizationModule.#composeSeatRequests({
       setup,
@@ -653,8 +680,19 @@ export class OrganizationModule implements OrganizationApi, TeamManagementApi {
       baseHost,
       mail: setup.channels.inviteMail,
     });
+    const plusAddresses = PlusAddressPolicyService.create({
+      allowlist: setup.repositories.plusAddressDomains,
+      accounts: dependencies.users,
+      isSaas: setup.config.isSaas,
+      restrictEmailAliases: setup.config.signUp.restrictEmailAliases,
+      licensing: dependencies.licensing,
+      allowedDomains: setup.config.signUp.allowedDomains,
+      adminEmails: setup.config.signUp.adminEmails,
+    });
 
     return {
+      plusAddresses,
+      inboxClaims: InboxClaimService.create({ policy: plusAddresses, users: dependencies.users }),
       identities: PersonalWorkspaceIdentityService.create(),
       teamIdentities: TeamIdentityService.create(),
       groupIdentities: GroupIdentityService.create(),
@@ -842,6 +880,7 @@ export class OrganizationModule implements OrganizationApi, TeamManagementApi {
   /** Staff accept and switch-off of screened sign-ups; absent only in a test's app. */
   #signUpReviews: SignUpReviewService | null = null;
   #bannedEmailDomains!: BannedEmailDomainService;
+  #plusAddressDomains!: PlusAddressDomainService;
   /** organization_audit's sender, once registration answers with it. */
   #auditSender: OrganizationAuditSender | undefined;
 
@@ -2349,6 +2388,17 @@ export class OrganizationModule implements OrganizationApi, TeamManagementApi {
     this.#signUpReviews?.connect(commands);
   }
 
+  /** organization_inbox_claim: user's created fact settles a new account's inbox (ADR-221 v11). */
+  inboxClaimPipeline(): InboxClaimDefinition {
+    return buildInboxClaimPipeline({ claims: this.#infrastructure.inboxClaims });
+  }
+
+  connectInboxClaim(
+    commands: Readonly<{ refuseInboxClaim: EventingCommandSender<RefuseInboxClaimCommandData> }>,
+  ): void {
+    this.#infrastructure.inboxClaims.connect(commands.refuseInboxClaim);
+  }
+
   connectSeatLimit(
     commands: Readonly<{
       recordSeatLimitReached: EventingCommandSender<RecordSeatLimitReachedCommandData>;
@@ -2408,6 +2458,25 @@ export class OrganizationModule implements OrganizationApi, TeamManagementApi {
 
   async unbanEmailDomain(input: Readonly<{ domain: string }>): Promise<void> {
     await this.#bannedEmailDomains.unban({ domain: input.domain });
+  }
+
+  findPlusAddressDomains(): Promise<PlusAddressDomainsOverview> {
+    return this.#plusAddressDomains.find();
+  }
+
+  findListedPlusAddressDomains(input: Readonly<{ domains: readonly string[] }>): Promise<string[]> {
+    return this.#plusAddressDomains.findListed({ domains: input.domains });
+  }
+
+  changePlusAddressDomains(
+    input: Readonly<{
+      change: PlusAddressChange;
+      domains: readonly string[];
+      reason: string | null;
+      by: PlusAddressDomainsActor;
+    }>,
+  ): Promise<PlusAddressDomainsChanged> {
+    return this.#plusAddressDomains.change(input);
   }
 
   async getSeatPeak(input: Readonly<{ organizationId: string }>): Promise<OrganizationSeatPeak> {

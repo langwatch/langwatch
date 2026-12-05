@@ -88,6 +88,7 @@ describe("SignUpScreeningService", () => {
         bannedDomains: banned,
         authorization: createApiFixture<AuthzApi>({}, "AuthzApi"),
         findProvenAddresses: async () => [],
+        plusAddresses: { check: async () => ({ allowed: true, via: "free" }) },
       }),
       attempts: store,
       reviews: reviewStore,

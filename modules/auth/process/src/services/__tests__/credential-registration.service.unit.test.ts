@@ -81,6 +81,7 @@ function doors({
     auth,
     issuesOwnPasswords: () => localPasswords,
     resolveDefaultMethods: vi.fn(async () => defaultMethods),
+    addressProofHolds: vi.fn(async () => proof !== "refused"),
   });
 
   return { users, organizations, auth, service };
@@ -177,6 +178,27 @@ describe("registering through auth's door", () => {
     });
   });
 
+  describe("when the sign-up policy refuses the address as a taken inbox", () => {
+    /** @scenario "The sign-up form refuses a taken inbox after the address is proven" */
+    /** @scenario "A sign-up refused for a taken inbox is never screened" */
+    it("refuses with the taken-inbox code before the proof is spent or the account written", async () => {
+      const { users, organizations, auth, service } = doors();
+      organizations.checkSignUp.mockResolvedValueOnce({
+        allowed: false,
+        reason: "inbox_taken",
+        holderEmail: "sam@mailbox.example",
+      });
+
+      await expect(
+        service.register(signUp({ email: "sam+trial@mailbox.example" })),
+      ).rejects.toMatchObject({ code: "auth_sign_up_inbox_taken" });
+      expect(auth.claimSignUpAddressProof).not.toHaveBeenCalled();
+      expect(auth.claimUnconfirmedSignUpAddressProof).not.toHaveBeenCalled();
+      expect(users.registerCredentialAccount).not.toHaveBeenCalled();
+      expect(organizations.screenSignUp).not.toHaveBeenCalled();
+    });
+  });
+
   describe("when the installation's sign-up policy refuses the address", () => {
     /** @scenario "A refused registration spends no address proof and writes no account" */
     it("refuses with the restricted code before the proof is spent or the account written", async () => {
@@ -255,6 +277,23 @@ describe("registering through auth's door", () => {
         code: "identity_verification_expired",
       });
       expect(organizations.screenSignUp).not.toHaveBeenCalled();
+    });
+  });
+
+  describe("when a spelling of a held inbox brings a proof that does not hold", () => {
+    it("refuses as an expired verification, as a free address is, before asking the policy", async () => {
+      const { users, organizations, service } = doors({ proof: "refused" });
+      organizations.checkSignUp.mockResolvedValue({
+        allowed: false,
+        reason: "inbox_taken",
+        holderEmail: "john@gmail.com",
+      });
+
+      await expect(service.register(signUp({ email: "j.ohn@gmail.com" }))).rejects.toMatchObject({
+        code: "identity_verification_expired",
+      });
+      expect(organizations.checkSignUp).not.toHaveBeenCalled();
+      expect(users.registerCredentialAccount).not.toHaveBeenCalled();
     });
   });
 

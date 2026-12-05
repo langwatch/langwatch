@@ -65,8 +65,8 @@ providerFacts? })` runs the score and the model, and is called **once, at the la
    4. Past the hard rules, every sign-up: the **decision model** answers `refuse` or `allow` with a
       probability (v7). With its switch off the score's bands decide as before; in `watch` it is asked and
       recorded while the bands decide; in `enforce` its answer decides and no answer is `unsure`. It never
-      reverses a hard-rule refusal. The address-tag rule (one account per inbox, langwatch/langwatch#10317)
-      lives in `checkSignUp`, so it runs before any screening without a change here.
+      reverses a hard-rule refusal. The address-tag rule (one account per inbox, ADR-221) is the first
+      branch of `checkSignUp`, so a taken inbox is refused at the door before any screening.
       Rejected: rules only (brittle), let-in-then-check-later for everyone (an abuser gets an account first).
 3. **Unsure never waits.** `unsure` lets the person in and marks the account **under review**; an alert goes to
    #new-signups, and the account is tinted in the sign-up list. Until settled, it is held from every door

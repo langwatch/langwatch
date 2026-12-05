@@ -6,8 +6,8 @@ Feature: Every sign-up is screened once, and watch mode records the verdict with
   # ADR-223. organization's screenSignUp runs beside checkSignUp, once per sign-up, at the last
   # check before each door writes the user: Better Auth's user-create hook (social and SSO),
   # the passkey door after verification, and credential registration on the email door.
-  # checkSignUp has already refused throwaway, banned and reserved domains and, with
-  # langwatch/langwatch#10317, a second account on one inbox. Layers, in order: the let-in list;
+  # checkSignUp has already refused throwaway, banned and reserved domains and a second account
+  # on one inbox (ADR-221, the address-tag rule). Layers, in order: the let-in list;
   # hard rules (throwaway, reserved and banned domains, recorded for invited addresses); the
   # score from one signal table; then the decision model. SIGN_UP_SCREENING=watch records each
   # verdict as a SignUpScreened fact and the address and name in the attempt store, and refuses
@@ -281,6 +281,13 @@ Feature: Every sign-up is screened once, and watch mode records the verdict with
     Given the GitHub account behind the sign-up is three years old with ten public repositories
     When "Sam Jones" signs up through GitHub as "sam@acme.io"
     Then the user-create hook screens "sam@acme.io" once on the "social" door with the name and the GitHub facts
+
+  @unit
+  Scenario: A sign-up refused for a taken inbox is never screened
+    Given an account already holds the inbox "dev@acme.example"
+    When "dev+ops@acme.example" signs up through any door
+    Then checkSignUp refuses it with code "auth_sign_up_inbox_taken"
+    And the screening is not asked, so the decision model never sees it
 
   @unit
   Scenario: The social and SSO doors do not screen an address the sign-up policy refused

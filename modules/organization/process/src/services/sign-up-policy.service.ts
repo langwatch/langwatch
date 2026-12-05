@@ -1,7 +1,7 @@
 /**
  * Who may create an account here, and who may found an organization, from the sign-up settings,
- * `ADMIN_EMAILS` and the banned domains (ADR-218). Specs: specs/auth/sign-up-restriction.feature,
- * sign-up-disposable-email.feature and sign-up-banned-domains.feature
+ * `ADMIN_EMAILS`, the banned domains (ADR-218) and one account per inbox (ADR-221). Specs:
+ * specs/auth/sign-up-{restriction,disposable-email,banned-domains,one-account-per-inbox}.feature
  */
 import type { AuthzApi } from "@langwatch/authz-contract";
 import {
@@ -17,6 +17,7 @@ import type { SignUpPolicyRepository } from "../repositories/sign-up-policy.repo
 import { bannedDomainCandidates } from "../rules/banned-email-domain.rules.ts";
 import { isDisposableEmailDomain } from "../rules/disposable-email.rules.ts";
 import type { SignUpScreeningFacts } from "../rules/sign-up-screening.rules.ts";
+import type { PlusAddressPolicyService } from "./plus-address-policy.service.ts";
 
 export interface SignUpPolicySettings {
   mode: SignUpMode;
@@ -33,6 +34,8 @@ interface SignUpPolicyDependencies {
   repository: SignUpPolicyRepository;
   /** The domains platform operators banned (ADR-218), read once per sign-up. */
   bannedDomains: Pick<BannedEmailDomainRepository, "findAnyOf">;
+  /** One account per inbox (ADR-221), asked before every other branch. */
+  plusAddresses: Pick<PlusAddressPolicyService, "check">;
   /** Whether an account holds the platform-operator grant: `ops:manage` on the platform. */
   authorization: Pick<AuthzApi, "can">;
   /** The addresses the caller has proven, read only on an invite-only installation. */
@@ -57,6 +60,24 @@ export class SignUpPolicyService {
 
   /** Whether `email` may create a new account here; `hasAnyAccount` comes from the caller. */
   async checkSignUp({
+    email,
+    hasAnyAccount,
+  }: {
+    email: string;
+    hasAnyAccount: boolean;
+  }): Promise<SignUpVerdict> {
+    // First, before the open-mode answer; an exact `ADMIN_EMAILS` address passes it (ADR-221).
+    const ruled = await this.dependencies.plusAddresses.check({
+      email: email.trim().toLowerCase(),
+    });
+    if (ruled.allowed) return this.checkSettings({ email, hasAnyAccount });
+    // The settings answer first, so a taken and a free inbox get one refusal (ADR-117).
+    const settled = await this.checkSettings({ email, hasAnyAccount });
+    if (!settled.allowed) return settled;
+    return { allowed: false, reason: "inbox_taken", holderEmail: ruled.holderEmail };
+  }
+
+  private async checkSettings({
     email,
     hasAnyAccount,
   }: {

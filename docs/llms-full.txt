@@ -77465,6 +77465,7 @@ The AI Gateway uses three more secrets, `LW_GATEWAY_INTERNAL_SECRET`, `LW_GATEWA
 | `SIGN_UP_DISPOSABLE_EMAILS` | `refuse` stops a new account on a disposable (throwaway) email domain, from a maintained list. `allow` admits it. Invited addresses, `ADMIN_EMAILS` and domains listed in `SIGN_UP_ALLOWED_DOMAINS` skip this check; `SIGN_UP_MODE` still applies to them. Existing accounts are not affected. | `allow` |
 | `SIGN_UP_SCREENING` | Screens each new account for signs of bulk abuse, and each company created or renamed for a name built like several recent ones (a series of names with a counting number). `watch` records what the screening would decide and refuses nobody. `enforce` also holds an account the screening leaves unsure, or one it would refuse that still got in, from creating keys, saving provider keys, calling models on the platform's keys and sending to URLs, until staff accept it in Ops; it refuses no sign-up yet. `off` skips the screening. | `off` on a self-hosted install. Unset, it is `watch` for LangWatch Cloud |
 | `SIGN_UP_SCREENING_MODEL` | Asks LangWatch's hosted decision model whether each sign-up past the hard rules is a real person or bulk automation, with a 2-second limit. It answers refuse or allow. Each sign-up's address, name and, for a company, the company name, capped at 200 characters each, are sent to the classifier behind LangWatch Instant Evals. It runs on LangWatch Cloud only, where the classifier key is read; a self-hosted install has no classifier, so every sign-up it asks about is left unsure. `watch` records the answer while the screening's own rules decide; `enforce` lets the answer decide. A timeout, a rate limit, an error or a missing key leaves the sign-up unsure, and it is never refused for it. `off` never asks. | `off` |
+| `SIGN_UP_RESTRICT_EMAIL_ALIASES` | `true` turns on one account per inbox (see below). It needs an enterprise licence; without one the rule stays off. Existing accounts are not affected. | `false` |
 | `TURNSTILE_SITE_KEY` | The site key of a [Cloudflare Turnstile](https://developers.cloudflare.com/turnstile/) widget. With `TURNSTILE_SECRET_KEY` also set, the sign-up page shows a challenge and a confirmation link is sent only after the person passes it. See [A human check on sign-up](#a-human-check-on-sign-up). | - |
 | `TURNSTILE_SECRET_KEY` | The Turnstile widget's secret key, which the server checks each challenge with. It never reaches the browser. With either Turnstile key unset there is no challenge, and with only one set the server logs a warning when it starts. | - |
 
@@ -77488,6 +77489,18 @@ The first administrator on an invite-only install:
 With `ADMIN_EMAILS` empty, the first account on an install with no users is still allowed, so the install can be set up. When `SIGN_UP_ALLOWED_DOMAINS` is set, that first account also has to be on a listed domain, and with `SIGN_UP_DISPOSABLE_EMAILS=refuse` it cannot be on a disposable email domain unless `SIGN_UP_ALLOWED_DOMAINS` lists that domain. Anybody who reaches the install before you can take that account, so set `ADMIN_EMAILS` on an install that is reachable from outside your network.
 
 The restriction applies to email and password sign-up, passkey sign-up, and first sign-in through a deployment-wide identity provider (`AUTH_PROVIDER`). It does not apply to an organization's own single sign-on connection or to SCIM provisioning: those are the organization's decision. Existing accounts are not affected.
+
+#### One account per inbox
+
+With this rule on, a new account is refused when an existing account already uses the same inbox. The inbox is the address without its `+tag`, so `sam+test@acme.com` and `sam@acme.com` are one inbox. On `gmail.com` and `googlemail.com`, dots and capital letters in the name are ignored too, as Gmail ignores them. A plus address on an inbox no account uses is admitted.
+
+The rule is off on a self-hosted install. To turn it on, set `SIGN_UP_RESTRICT_EMAIL_ALIASES=true` on an install with an enterprise licence.
+
+A request for a sign-up link on an inbox that already has an account gets the usual answer, and the existing account is emailed instead. Existing accounts keep signing in.
+
+Platform operators can list domains in **Ops > Banned email domains**, under **Allowed plus-address domains**. Plus addresses on a listed domain, or a subdomain, may share an inbox. Each change is signed with a passkey. Domains in `SIGN_UP_ALLOWED_DOMAINS` and exact addresses in `ADMIN_EMAILS` are exempt too.
+
+The rule applies to every way an account is created, including an organization's own single sign-on connection. Invitations and SCIM provisioning do not ask it: an invited address on a taken inbox is refused when the person signs up.
 
 ### A human check on sign-up
 

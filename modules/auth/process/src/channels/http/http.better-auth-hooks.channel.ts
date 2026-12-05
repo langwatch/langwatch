@@ -23,6 +23,7 @@ import {
   type SignUpProviderFacts,
   signUpRefusalFor,
   type SignUpScreeningResult,
+  type SignUpRefusalReason,
   type SignUpVerdict,
 } from "@langwatch/organization-contract";
 import { fromDate, nowInstant } from "@langwatch/time";
@@ -130,6 +131,9 @@ export function createBeforeUserCreateHook({
   };
 }
 
+/** The one-account-per-inbox refusal, which no organization's connection vouches past. */
+const RULE_REFUSALS: ReadonlySet<SignUpRefusalReason> = new Set(["inbox_taken"]);
+
 /**
  * After the account is written: the before hook's screening, kept in the request's slot, linked
  * to the new account (ADR-223 decision 5). Outside a request, it is found again by its address.
@@ -170,9 +174,9 @@ function socialScreeningOf({
 }
 
 /**
- * The one place every way of creating an account passes through, federated
- * sign-in included. An address an organization's own connection governs is
- * admitted: the organization that configured the connection vouches for it.
+ * The one place every way of creating an account passes through, federated sign-in included.
+ * An organization's own connection vouches for the address it governs, but never past an inbox
+ * an account already holds (ADR-221).
  */
 async function refuseRestrictedSignUp({
   email,
@@ -185,18 +189,23 @@ async function refuseRestrictedSignUp({
 }): Promise<void> {
   const verdict = await policy.checkSignUp({ email });
   if (verdict.allowed) return;
-  if ((await findGoverningConnections({ email })).length > 0) return;
+  const vouched =
+    !RULE_REFUSALS.has(verdict.reason) && (await findGoverningConnections({ email })).length > 0;
+  if (vouched) return;
 
-  logger.warn(
-    { reason: verdict.reason },
-    verdict.reason === "disposable_email"
-      ? "Refused sign-up: the address is on a disposable email domain"
-      : "Refused sign-up: the installation restricts it",
-  );
+  logger.warn({ reason: verdict.reason }, refusalLogLine({ reason: verdict.reason }));
   // Thrown rather than returned false, so Better Auth carries the code to the
   // sign-in screen as `?error=`.
   const { code } = signUpRefusalFor({ reason: verdict.reason });
   throw APIError.from("FORBIDDEN", { code, message: code });
+}
+
+function refusalLogLine({ reason }: { reason: SignUpRefusalReason }): string {
+  if (reason === "disposable_email") {
+    return "Refused sign-up: the address is on a disposable email domain";
+  }
+  if (reason === "inbox_taken") return "Refused sign-up: an account already holds the inbox";
+  return "Refused sign-up: the installation restricts it";
 }
 
 /**

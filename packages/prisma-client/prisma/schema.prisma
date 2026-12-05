@@ -221,6 +221,9 @@ model User {
   updatedAt                     DateTime                 @default(now()) @updatedAt
   lastLoginAt                   DateTime?
   deactivatedAt                 DateTime?
+  /// Who minted the account, as a ledger actor's string (`system:scim` for a directory push);
+  /// NULL when the mint named nobody. The inbox rule exempts directory accounts (ADR-221 v11).
+  createdBy                     String?
   /// Set while an account suspension holds the account: no path but lifting it reactivates (ADR-209).
   suspensionHeldAt              DateTime?
   suspensionHeldBy              String?
@@ -8454,6 +8457,10 @@ model StaffAccessRequest {
   subjectUserIds       String[]  @default([])
   /// The domains a `signup:ban-domain` request names; the passkey signs them (ADR-218).
   bannedDomains        String[]  @default([])
+  /// The domains a `signup:allow-plus-domain` request names; the passkey signs them (ADR-221).
+  plusAddressDomains   String[]  @default([])
+  /// `allow` or `remove`, only on a `signup:allow-plus-domain` request; signed (ADR-221).
+  plusAddressChange    String?
   /// How long an `ops:lease` lasts from its redeem; the passkey signs it (ADR-219).
   leaseMinutes         Int?
   /// The flag a `platform:feature-flag-rule` request sets, the value, and the organizations it
@@ -8719,6 +8726,23 @@ model SignUpReview {
   /// When an operator or an agent accepted it; null while it waits or when it never waited.
   settledAt   DateTime?
   createdAt   DateTime  @default(now())
+}
+
+/// The email domains that allow plus-addressed sign-ups (ADR-221); organization owns it.
+model PlusAddressDomain {
+  id                   String   @id
+  /// Lowercase ASCII, no leading `@` or dot, at least two labels.
+  domain               String   @unique
+  reason               String?
+  /// The operator who allowed it, or who approved the agent that did; null for the seed.
+  allowedById          String?
+  /// `ops` (the Ops screen), `agent` (an approved staff access session) or `seed` (migration).
+  via                  String   @default("ops")
+  /// The staff access request an agent's change ran under.
+  staffAccessRequestId String?
+  createdAt            DateTime @default(now())
+
+  @@index([createdAt])
 }
 
 /// Strict batches routed to the PII redaction model, per UTC day, organization and outcome, owned

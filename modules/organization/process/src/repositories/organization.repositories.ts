@@ -14,6 +14,8 @@ import type { OrganizationSeatRepository } from "./organization-seat.repository.
 import type { OrganizationUserDirectoryRepository } from "./organization-user-directory.repository.ts";
 import type { OrganizationRepository } from "./organization.repository.ts";
 import type { PendingSeatRoleChangeRepository } from "./pending-seat-role-change.repository.ts";
+import type { PlusAddressDecisionClaimRepository } from "./plus-address-decision-claim.repository.ts";
+import type { PlusAddressDomainRepository } from "./plus-address-domain.repository.ts";
 import type { PrivateClickHouseRoutesRepository } from "./private-clickhouse-routes.repository.ts";
 import type { PrivateS3AccountsRepository } from "./private-s3-accounts.repository.ts";
 import type { SeatApprovalPaymentRepository } from "./seat-approval-payment.repository.ts";
@@ -45,6 +47,10 @@ export interface OrganizationRepositories {
   readonly signUpAttempts: SignUpAttemptRepository;
   /** Whether each account waits on sign-up review, by user id, ids only (ADR-223). */
   readonly signUpReviews: SignUpReviewRepository;
+  /** The domains that allow plus-addressed sign-ups (ADR-221). */
+  readonly plusAddressDomains: PlusAddressDomainRepository;
+  /** The one-use nonces of operators' signed allowlist changes. */
+  readonly plusAddressDecisionClaims: PlusAddressDecisionClaimRepository;
   /** The fixed-window counter both invitation throttles spend. */
   readonly inviteRateLimit: OrganizationInviteRateLimitRepository;
   /** Role changes waiting on a seat payment (role-change-seat.feature). */

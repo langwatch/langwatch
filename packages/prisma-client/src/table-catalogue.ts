@@ -249,6 +249,7 @@ export const prismaTableCatalogue = {
   "BannedEmailDomain": "BannedEmailDomain",
   "SignUpAttempt": "SignUpAttempt",
   "SignUpReview": "SignUpReview",
+  "PlusAddressDomain": "PlusAddressDomain",
   "PiiRedactionDailyOutcome": "PiiRedactionDailyOutcome"
 } as const;
 
@@ -336,6 +337,7 @@ export const prismaModelFieldCatalogue = {
     "updatedAt",
     "lastLoginAt",
     "deactivatedAt",
+    "createdBy",
     "suspensionHeldAt",
     "suspensionHeldBy",
     "lastHomePath",
@@ -3734,6 +3736,8 @@ export const prismaModelFieldCatalogue = {
     "copyGrant",
     "subjectUserIds",
     "bannedDomains",
+    "plusAddressDomains",
+    "plusAddressChange",
     "leaseMinutes",
     "featureFlagKey",
     "featureFlagEnabled",
@@ -3896,6 +3900,15 @@ export const prismaModelFieldCatalogue = {
     "decision",
     "underReview",
     "settledAt",
+    "createdAt"
+  ],
+  "PlusAddressDomain": [
+    "id",
+    "domain",
+    "reason",
+    "allowedById",
+    "via",
+    "staffAccessRequestId",
     "createdAt"
   ],
   "PiiRedactionDailyOutcome": [
@@ -4571,6 +4584,7 @@ export const prismaRelationCatalogue = {
   "BannedEmailDomain": {},
   "SignUpAttempt": {},
   "SignUpReview": {},
+  "PlusAddressDomain": {},
   "PiiRedactionDailyOutcome": {}
 } as const;
 

@@ -73,6 +73,7 @@ async function organizationsOn({ stores }: { stores: StoresMemberSource }) {
           screeningModel: undefined,
           companySeriesWindowHours: 48,
           companySeriesMinMatches: 2,
+          restrictEmailAliases: false,
         },
         publicBaseUrl: undefined,
         isSaas: false,
@@ -95,6 +96,10 @@ async function organizationsOn({ stores }: { stores: StoresMemberSource }) {
       "stored-object": createApiFixture(),
       // The sign-up decision model's channel binds here; no scan asks it.
       "instant-eval-judge": createApiFixture({}, "InstantEvalJudgeApi"),
+      licensing: createApiFixture({
+        isPlatformSsoLicensed: async () => true,
+        getPlatformSsoLicence: async () => "licensed",
+      }),
     })
     .boot();
   return { organizations: runtime.service(OrganizationApi), stop: () => runtime.stop() };

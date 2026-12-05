@@ -120,6 +120,7 @@ export const RETENTION_CLASS_BY_AGGREGATE_TYPE: Record<string, EventLogRetention
   nurturing_signal: "indefinite",
   organization: "indefinite",
   organization_audit: "indefinite",
+  organization_inbox_claim: "indefinite",
   organization_seat_limit: "indefinite",
   organization_seat_peak: "indefinite",
   organization_two_step_requirement: "indefinite",

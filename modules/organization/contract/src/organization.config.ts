@@ -1,6 +1,7 @@
 import {
   adminEmails,
   Config,
+  environmentOneOrTrueSchema,
   isSaas,
   publicBaseUrl,
   signUpAllowedDomains,
@@ -13,9 +14,9 @@ import { signUpDisposableEmailsSchema } from "./organization.ts";
 import { signUpScreeningModeSchema } from "./sign-up-screening.ts";
 
 /**
- * The sign-up policy's settings: `SIGN_UP_MODE`, `SIGN_UP_ALLOWED_DOMAINS`, and the addresses
- * `ADMIN_EMAILS` names, which may always sign up. `publicBaseUrl` is the shared deployment origin
- * the invitation links and the sign-up announcement point at.
+ * The sign-up policy's settings: `SIGN_UP_MODE`, `SIGN_UP_ALLOWED_DOMAINS`, the addresses
+ * `ADMIN_EMAILS` names, which may always sign up, and the email-alias opt-in (ADR-221).
+ * `publicBaseUrl` is the shared deployment origin the invitation links and announcement use.
  */
 const blankIsUnset = (value: unknown): unknown => (value === "" ? undefined : value);
 
@@ -61,6 +62,8 @@ export const organizationServerConfig = Config.define((c) => ({
       "SIGN_UP_COMPANY_SERIES_MIN_MATCHES",
       z.preprocess(blankIsUnset, z.coerce.number().int().positive().default(2)),
     ),
+    /** Self-hosted only: with a valid licence, turns on one account per inbox (ADR-221). */
+    restrictEmailAliases: c.env("SIGN_UP_RESTRICT_EMAIL_ALIASES", environmentOneOrTrueSchema),
   },
   publicBaseUrl,
   /** Whether this is LangWatch Cloud: decides how a seat request is approved (ruling R6). */

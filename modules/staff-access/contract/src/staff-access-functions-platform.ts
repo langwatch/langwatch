@@ -235,6 +235,24 @@ export const STAFF_ACCESS_PLATFORM_FUNCTIONS = {
         .strict(),
     ),
   }),
+  "signup.plus_address_domains": entry({
+    title: "The domains whose plus addresses may share an inbox, with who, when and how",
+    scope: "platform",
+    answers: "Whether a domain is already listed before asking to change it (ADR-221).",
+    input: z.object({ ...pageInput }).strict(),
+    output: staffAccessPageSchema(
+      z
+        .object({
+          domain: z.string(),
+          reason: z.string().nullable(),
+          /** The operator, or who approved the agent; null for the migration's seed. */
+          allowedByUserId: z.string().nullable(),
+          via: z.enum(["ops", "agent", "seed"]),
+          allowedAt: isoTime,
+        })
+        .strict(),
+    ),
+  }),
   "signups.recent": entry({
     title: "Accounts created in the last hours, with their organizations and what a lease may do",
     scope: "platform",
