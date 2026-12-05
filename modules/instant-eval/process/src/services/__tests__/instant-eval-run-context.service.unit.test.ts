@@ -103,7 +103,7 @@ describe("loading the run a step is a step of", () => {
       expect(isOutboxRetryRefused(await loadMiss())).toBe(false);
     });
 
-    it("waits at least two seconds before the retry", async () => {
+    it("asks the outbox to wait two seconds before the retry", async () => {
       expect(await loadMiss()).toMatchObject({ retryAfterMs: 2000 });
     });
 

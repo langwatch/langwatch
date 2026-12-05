@@ -183,8 +183,8 @@ export class InstantEvalRunNotVisibleError extends HandledError {
   declare readonly code: "instant_eval_not_found";
 
   /**
-   * Matches the floor of the fold-state replica wait (2 to 5s). The first
-   * contract error to carry `retryAfterMs`; the outbox reads it by name.
+   * Matches the floor of the fold-state replica wait (2 to 5s). It carries
+   * `retryAfterMs` as a property, which the outbox reads by name.
    */
   readonly retryAfterMs = 2_000;
 
