@@ -412,6 +412,7 @@
     "GatewayBudgetNotFoundError",
     "GatewayBudgetScopeUnreachableError",
     "GatewayCacheRuleNotFoundError",
+    "GatewayEgressConfigurationError",
     "GatewayExternalIdConflictError",
     "GatewayGroupBudgetUnsupportedError",
     "GatewayGuardrailEvaluatorInvalidError",
