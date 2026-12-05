@@ -81,7 +81,7 @@ export const governanceCliRest = defineRestRouter(GovernanceRestApi)
   }))
   .post("/api/auth/cli/virtual-key", "issueCliVirtualKey")
   .keepsRecords()
-  // Issues a personal virtual key, as the tRPC issuePersonal: held under review (ADR-219).
+  // Issues a personal virtual key, as the tRPC issuePersonal: held under review (ADR-223).
   .mintsCredential()
   .withAudit("governance.issueCliVirtualKey")
   .withRawBody("text", { mediaType: JSON_MEDIA_TYPE })

@@ -117,7 +117,7 @@ export class CredentialRegistrationService {
     // The mailbox proof is the authority to enrol a credential, bound to this exact address.
     const addressConfirmed = await this.#claimProof({ token: input.addressProof, email });
 
-    // Once per sign-up, after the proof: a refused proof leaves no screening to reuse (ADR-219).
+    // Once per sign-up, after the proof: a refused proof leaves no screening to reuse (ADR-223).
     const screening = await this.peers.organizations.screenSignUp({
       email,
       door: "email",

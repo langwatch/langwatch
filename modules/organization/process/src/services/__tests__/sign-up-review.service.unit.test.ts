@@ -2,7 +2,7 @@
  * @vitest-environment node
  *
  * Staff settle an unsure or refused sign-up: Accept clears it, and an account switched off while
- * open records that (ADR-219 decision 3). @see specs/auth/sign-up-screening.feature
+ * open records that (ADR-223 decision 3). @see specs/auth/sign-up-screening.feature
  */
 import type { SignUpScreeningDecision } from "@langwatch/organization-contract";
 import { Temporal } from "@langwatch/time";
@@ -104,7 +104,7 @@ describe("SignUpReviewService", () => {
     });
   });
 
-  /** The review hold the screening recorded for an account (ADR-219 v6). */
+  /** The review hold the screening recorded for an account (ADR-223 v6). */
   async function held({
     userId,
     screeningId,

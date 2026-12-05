@@ -1,7 +1,7 @@
 /**
  * @vitest-environment node
  *
- * The provider profile's facts kept for the sign-up screening (ADR-219).
+ * The provider profile's facts kept for the sign-up screening (ADR-223).
  * @see specs/auth/sign-up-screening.feature
  */
 import { describe, expect, it } from "vitest";

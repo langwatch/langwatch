@@ -1,5 +1,5 @@
 /**
- * How the Ops users list shows an account's sign-up screening (ADR-219): the verdict's colour,
+ * How the Ops users list shows an account's sign-up screening (ADR-223): the verdict's colour,
  * and whether staff may still settle it. Spec: specs/auth/sign-up-screening.feature
  */
 import type { SignUpReview } from "@langwatch/organization-contract";

@@ -37,7 +37,7 @@ export class AuthUnavailableError extends HandledError {
 
 /**
  * The door refuses a declaration that spends, mints a credential or sends to a URL while the
- * caller's account waits on sign-up review (ADR-219 decision 3); everything else stays open.
+ * caller's account waits on sign-up review (ADR-223 decision 3); everything else stays open.
  */
 export class AccountUnderReviewError extends HandledError {
   declare readonly code: "account_under_review";

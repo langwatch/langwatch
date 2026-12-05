@@ -1,5 +1,5 @@
 /**
- * One summary for a flood of refused sign-ups (ADR-219 constants: past 10 in 15 minutes), so the
+ * One summary for a flood of refused sign-ups (ADR-223 constants: past 10 in 15 minutes), so the
  * channel is not buried. Counts and signal words only. Spec: specs/auth/sign-up-screening.feature
  */
 import { z } from "zod";

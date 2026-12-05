@@ -2,7 +2,7 @@
  * @vitest-environment node
  * @see specs/auth/sign-up-screening.feature
  * Every door that creates an API key carries `mintsCredential`, so an account under sign-up review
- * is held from it (ADR-219 decision 3).
+ * is held from it (ADR-223 decision 3).
  */
 import type { TrpcProcedureFactory, TrpcProcedureRequest } from "@langwatch/api/trpc";
 import { describe, expect, it } from "vitest";

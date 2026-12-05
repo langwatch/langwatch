@@ -10,7 +10,7 @@ import {
 } from "@langwatch/organization-contract";
 import { z } from "zod";
 
-/** One aggregate per screening (ADR-219); letIn, accept and refuse join it in later slices. */
+/** One aggregate per screening (ADR-223); letIn, accept and refuse join it in later slices. */
 export const SIGN_UP_SCREENING_PIPELINE_NAME = "signup_screening" as const;
 export const SIGN_UP_SCREENING_AGGREGATE_TYPE = "signup_screening" as const;
 export const SIGN_UP_SCREENED_EVENT_VERSION = "2026-12-04" as const;

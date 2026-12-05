@@ -64,7 +64,7 @@ export type ApiDoorPeers = Readonly<{
   > &
     ApiRestCredentialPeers["authz"] &
     Pick<AuthzApi, "getScope" | "can" | "authorize" | "authorizeInternal">;
-  /** `isUnderReview`: whether a person's account waits on sign-up review (ADR-219). */
+  /** `isUnderReview`: whether a person's account waits on sign-up review (ADR-223). */
   organizations: Pick<
     OrganizationApi,
     "getSettings" | "getOrganizationIdByTeamId" | "findPersonalTeamOwners" | "isUnderReview"

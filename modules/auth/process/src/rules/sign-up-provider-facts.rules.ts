@@ -1,6 +1,6 @@
 /**
  * What a provider's raw profile says about the person, for the sign-up screening's good signs
- * (ADR-219): GitHub's account age, repositories and followers, Google's Workspace domain.
+ * (ADR-223): GitHub's account age, repositories and followers, Google's Workspace domain.
  */
 import type { SignUpProviderFacts } from "@langwatch/organization-contract";
 import { Temporal } from "@langwatch/time";

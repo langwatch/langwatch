@@ -2,7 +2,7 @@
  * @vitest-environment node
  * @see specs/auth/sign-up-screening.feature
  * Creating or rotating a virtual key carries `mintsCredential` on tRPC and REST, so an account
- * under sign-up review is held from the gateway's paid path until accepted (ADR-219 decision 3).
+ * under sign-up review is held from the gateway's paid path until accepted (ADR-223 decision 3).
  */
 import type { TrpcProcedureFactory, TrpcProcedureRequest } from "@langwatch/api/trpc";
 import { describe, expect, it } from "vitest";

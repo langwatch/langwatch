@@ -107,7 +107,7 @@ export class SignUpPolicyService {
   }
 
   /**
-   * The facts a sign-up screening decides over (ADR-219): the let-in list, the throwaway and
+   * The facts a sign-up screening decides over (ADR-223): the let-in list, the throwaway and
    * banned-domain rules {@link checkSignUp} applies, and a pending invitation. A failed read
    * throws.
    */

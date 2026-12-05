@@ -1,5 +1,5 @@
 /**
- * The 15-minute digest of refused sign-ups held back from their own posts (ADR-219 constants:
+ * The 15-minute digest of refused sign-ups held back from their own posts (ADR-223 constants:
  * one summary per 15 minutes above 10 refusals). Spec: specs/auth/sign-up-screening.feature
  */
 import type { IntentSpec, WakeHandler } from "@langwatch/eventing";

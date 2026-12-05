@@ -1,7 +1,7 @@
 /** @vitest-environment node */
 /**
  * A REST route marked spends, mintsCredential or sendsToUrl asks whether its caller's account
- * waits on sign-up review, as the tRPC door does (ADR-219 decision 3); a key with no owner and an
+ * waits on sign-up review, as the tRPC door does (ADR-223 decision 3); a key with no owner and an
  * unmarked route ask nothing. @see specs/auth/sign-up-screening.feature
  */
 import type { Actor } from "@langwatch/authorization";

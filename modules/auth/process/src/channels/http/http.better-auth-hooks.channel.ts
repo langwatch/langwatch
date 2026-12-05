@@ -78,7 +78,7 @@ export type SignUpPolicy = Readonly<{
 }> &
   SignUpScreeningPeer;
 
-/** organization's one screening per sign-up (ADR-219), and the link to the account written. */
+/** organization's one screening per sign-up (ADR-223), and the link to the account written. */
 export type SignUpScreeningPeer = Pick<OrganizationApi, "screenSignUp" | "linkSignUpScreening">;
 
 /**
@@ -122,7 +122,7 @@ export function createBeforeUserCreateHook({
       return false;
     }
     await refuseRestrictedSignUp({ email: user.email, policy, findGoverningConnections });
-    // Watch mode only: the screening records its verdict and refuses nobody (ADR-219).
+    // Watch mode only: the screening records its verdict and refuses nobody (ADR-223).
     request.noteScreening(await policy.screenSignUp(socialScreeningOf({ user, request })));
     // Org auto-assignment happens in the after-create hook so that we have a
     // real user id to link with.
@@ -132,7 +132,7 @@ export function createBeforeUserCreateHook({
 
 /**
  * After the account is written: the before hook's screening, kept in the request's slot, linked
- * to the new account (ADR-219 decision 5). Outside a request, it is found again by its address.
+ * to the new account (ADR-223 decision 5). Outside a request, it is found again by its address.
  */
 export async function linkCreatedUserScreening({
   policy,

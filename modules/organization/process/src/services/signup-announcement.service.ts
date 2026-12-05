@@ -73,7 +73,7 @@ export class SignupAnnouncementService {
     );
   }
 
-  /** A screened sign-up (ADR-219): the card coloured by its verdict. Throws when Slack fails. */
+  /** A screened sign-up (ADR-223): the card coloured by its verdict. Throws when Slack fails. */
   async announceSignUpScreened(input: Omit<SignUpScreenedNoticeProps, "appUrl">): Promise<void> {
     await this.#post(({ appUrl }) =>
       signUpScreenedNotice.render({

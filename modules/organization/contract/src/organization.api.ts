@@ -328,13 +328,13 @@ export interface OrganizationApi {
    */
   checkSignUp(input: Readonly<{ email: string; hasAnyAccount: boolean }>): Promise<SignUpVerdict>;
   /**
-   * Screens one sign-up at the last check before its door writes the account (ADR-219); a repeat
+   * Screens one sign-up at the last check before its door writes the account (ADR-223); a repeat
    * within 30 minutes returns the same verdict. `off` with `SIGN_UP_SCREENING=off`; `failed`
    * when it could not run, which never refuses.
    */
   screenSignUp(input: SignUpScreeningRequest): Promise<SignUpScreeningResult>;
   /**
-   * Records the account a door wrote after its screening (ADR-219 decision 5), in the same step
+   * Records the account a door wrote after its screening (ADR-223 decision 5), in the same step
    * as the write. Never throws: a link that fails is reported and the sign-up goes on.
    */
   linkSignUpScreening(input: Readonly<{ screeningId: string; userId: string }>): Promise<void>;
@@ -342,14 +342,14 @@ export interface OrganizationApi {
   findSignUpReviews(input: Readonly<{ userIds: readonly string[] }>): Promise<SignUpReview[]>;
   /**
    * Staff accepted the account's sign-up: every open review on it is cleared and recorded as an
-   * accepted fact (ADR-219 decision 3). Answers how many reviews it cleared.
+   * accepted fact (ADR-223 decision 3). Answers how many reviews it cleared.
    */
   acceptSignUpReview(
     input: Readonly<{ userId: string; operatorId: string }>,
   ): Promise<{ accepted: number }>;
   /**
    * Whether the account waits on sign-up review, so the doors that spend, mint a credential or
-   * send to a URL hold it (ADR-219 decision 3). True only with `SIGN_UP_SCREENING=enforce`; an
+   * send to a URL hold it (ADR-223 decision 3). True only with `SIGN_UP_SCREENING=enforce`; an
    * account never screened is screened now. Never throws: a failed read is reported, answers false.
    */
   isUnderReview(input: Readonly<{ userId: string }>): Promise<boolean>;

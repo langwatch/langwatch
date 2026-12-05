@@ -20,7 +20,7 @@ import { LiftSuspensionDialog } from "./lift-suspension-dialog.tsx";
 import { SuspendAccountDialog } from "./suspend-account-dialog.tsx";
 
 export default function SuspensionsScreen() {
-  // A screened sign-up's Switch off links here as ?suspend=<userId> (ADR-219).
+  // A screened sign-up's Switch off links here as ?suspend=<userId> (ADR-223).
   const suspendUserId = useRouter().query.suspend;
   return (
     <>

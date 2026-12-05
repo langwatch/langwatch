@@ -41,9 +41,9 @@ export interface OrganizationRepositories {
   readonly signUpPolicy: SignUpPolicyRepository;
   /** The sign-up email domains a platform operator banned (ADR-218). */
   readonly bannedEmailDomains: BannedEmailDomainRepository;
-  /** Each sign-up screening's address, name and verdict, by screening id (ADR-219). */
+  /** Each sign-up screening's address, name and verdict, by screening id (ADR-223). */
   readonly signUpAttempts: SignUpAttemptRepository;
-  /** Whether each account waits on sign-up review, by user id, ids only (ADR-219). */
+  /** Whether each account waits on sign-up review, by user id, ids only (ADR-223). */
   readonly signUpReviews: SignUpReviewRepository;
   /** The fixed-window counter both invitation throttles spend. */
   readonly inviteRateLimit: OrganizationInviteRateLimitRepository;

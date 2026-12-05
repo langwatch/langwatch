@@ -1,6 +1,6 @@
 /**
  * The users page's sign-up verdicts and its Accept, through organization's `signUpScreening.*`
- * (ADR-219). One read per page of accounts.
+ * (ADR-223). One read per page of accounts.
  */
 import type { SignUpReview } from "@langwatch/organization-contract";
 import { useMemo } from "react";

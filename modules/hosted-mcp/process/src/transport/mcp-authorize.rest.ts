@@ -37,7 +37,7 @@ export const mcpAuthorizeRest = defineRestRouter(McpAuthorizeApi)
 
   .post("/api/mcp/authorize", "approveMcpAuthorization")
   .keepsRecords()
-  // Approving mints the client's MCP token: held under sign-up review (ADR-219).
+  // Approving mints the client's MCP token: held under sign-up review (ADR-223).
   .mintsCredential()
   .withAudit("mcp.authorize")
   // The body is read rather than parsed: a blank or absent field is a refusal

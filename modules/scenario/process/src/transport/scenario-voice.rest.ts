@@ -24,7 +24,7 @@ export const scenarioVoiceRest = defineRestRouter(ScenarioApi)
   .withCredential("browser")
   .post("/api/voice/session", "mintVoiceSession")
   .keepsRecords()
-  // A voice call runs on the platform's realtime model, as the tRPC twin (ADR-219).
+  // A voice call runs on the platform's realtime model, as the tRPC twin (ADR-223).
   .spends()
   .withInput(voiceSessionMintInputSchema)
   .withAccess(anyAuthenticated({ reason: VOICE_SESSION_AUTHORIZED_BY_THE_APP }))

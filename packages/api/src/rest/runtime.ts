@@ -1508,7 +1508,7 @@ async function assertRouteSecondFactor({
 }
 
 /**
- * ADR-219 decision 3: a route that spends, mints a credential or sends to the caller's URL for
+ * ADR-223 decision 3: a route that spends, mints a credential or sends to the caller's URL for
  * this input asks whether its caller's account waits on sign-up review. A `sendsToUrl` mark whose
  * input was never read gates the call: it fails closed.
  */

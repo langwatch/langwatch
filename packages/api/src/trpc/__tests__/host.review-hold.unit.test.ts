@@ -1,6 +1,6 @@
 /**
  * The door asks whether the person behind a call waits on sign-up review for every procedure
- * marked spends, sendsToUrl or mintsCredential, whatever its declaration kind (ADR-219 decision 3).
+ * marked spends, sendsToUrl or mintsCredential, whatever its declaration kind (ADR-223 decision 3).
  * @see specs/auth/sign-up-screening.feature
  */
 

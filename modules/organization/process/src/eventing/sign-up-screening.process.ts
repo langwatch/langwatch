@@ -1,5 +1,5 @@
 /**
- * The daily sweep of the sign-up attempt store (ADR-219 decision 5): attempts older than 90 days
+ * The daily sweep of the sign-up attempt store (ADR-223 decision 5): attempts older than 90 days
  * lose their address and name. Spec: specs/auth/sign-up-screening.feature
  */
 import type { IntentSpec, WakeHandler } from "@langwatch/eventing";

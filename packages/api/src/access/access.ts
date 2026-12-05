@@ -205,7 +205,7 @@ export interface Authorize {
     organizationId: string;
     scope: AuthzDeclaredScopeId;
   }): Promise<void>;
-  /** Refuses a person whose account waits on sign-up review, for a gated declaration (ADR-219). */
+  /** Refuses a person whose account waits on sign-up review, for a gated declaration (ADR-223). */
   assertReviewSettled(input: { userId: string }): Promise<void>;
 }
 
@@ -708,7 +708,7 @@ export async function assertSecondFactor({
 }
 
 /**
- * ADR-219 decision 3: asked by both runtimes for a declaration that spends, mints a credential or
+ * ADR-223 decision 3: asked by both runtimes for a declaration that spends, mints a credential or
  * sends to a caller's URL. Only a person is held: a key's owner is its actor, and a key with no
  * owner, a system or an internal actor has no account to review.
  */

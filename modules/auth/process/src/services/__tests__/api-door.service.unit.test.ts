@@ -1054,7 +1054,7 @@ describe("the organization's second-factor gate (Q184)", () => {
   });
 });
 
-describe("the door's review hold (ADR-219 decision 3)", () => {
+describe("the door's review hold (ADR-223 decision 3)", () => {
   function held(underReview: readonly string[]) {
     const asked: string[] = [];
     const { authz } = ApiDoorService.create({

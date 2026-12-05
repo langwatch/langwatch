@@ -440,7 +440,7 @@ export type TrpcProcedureRequest<TContext extends object> = Readonly<{
   entitlement?: EntitlementGate;
   /** Present exactly when the procedure mints a credential. */
   mintsCredential?: true;
-  /** Present exactly when the procedure spends the organization's money (ADR-219). */
+  /** Present exactly when the procedure spends the organization's money (ADR-223). */
   spends?: true;
   /** Present exactly when the procedure sends to a caller-named URL, for inputs `when` holds. */
   sendsToUrl?: SendsToUrlMark;
@@ -571,12 +571,12 @@ export interface TrpcRouterAccess<
   mintsCredential(): TrpcRouterAccess<Api, Contract, Implemented, Name, Contexts>;
   /**
    * The procedure spends the organization's money (models, evaluators, a new tenant), as REST's
-   * `spends()`: the door refuses it to a caller whose account waits on review (ADR-219).
+   * `spends()`: the door refuses it to a caller whose account waits on review (ADR-223).
    */
   spends(): TrpcRouterAccess<Api, Contract, Implemented, Name, Contexts>;
   /**
    * When `when` holds for the parsed input, the procedure sends to a URL the caller names, as
-   * REST's `sendsToUrl()`: the door refuses it to a caller whose account waits on review (ADR-219).
+   * REST's `sendsToUrl()`: the door refuses it to a caller whose account waits on review (ADR-223).
    */
   sendsToUrl(mark: SendsToUrlMark): TrpcRouterAccess<Api, Contract, Implemented, Name, Contexts>;
   /**
@@ -1809,7 +1809,7 @@ function check<TContext extends object>({
       return next({ ctx: { handlerArguments: anonymous } });
     }
 
-    // Every refusal the door makes is heard once, the review hold's included (ADR-219).
+    // Every refusal the door makes is heard once, the review hold's included (ADR-223).
     const heard = async (failure: unknown): Promise<never> => {
       if (onRefused && isRefusal(failure)) {
         await onRefused({ app: app(ctx), input, actor: members.identity.caller(ctx).actor });
@@ -1873,7 +1873,7 @@ function sendsToUrlHolds({ mark, input }: { mark: SendsToUrlMark; input: unknown
   return mark.when(input as Record<string, unknown>);
 }
 
-/** ADR-219 decision 3: after access and its second-factor step, whatever the declaration kind. */
+/** ADR-223 decision 3: after access and its second-factor step, whatever the declaration kind. */
 async function assertProcedureReviewSettled({
   marks,
   decision,
@@ -1939,7 +1939,7 @@ function assertGatedHasCaller({
   if (marks.spends || marks.sendsToUrl) {
     throw new Error(
       `tRPC ${contract.namespace}.${name} spends or sends to a URL, so it cannot run with no ` +
-        "caller whose account the door asks about (ADR-219)",
+        "caller whose account the door asks about (ADR-223)",
     );
   }
 }

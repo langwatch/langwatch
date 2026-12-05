@@ -1,5 +1,5 @@
 /**
- * The server half of `signUpScreening.*` (ADR-219): the Ops users list's verdict tags and its
+ * The server half of `signUpScreening.*` (ADR-223): the Ops users list's verdict tags and its
  * Accept. The door asks the platform permission and hides the surface from everyone else.
  * Spec: specs/auth/sign-up-screening.feature
  */

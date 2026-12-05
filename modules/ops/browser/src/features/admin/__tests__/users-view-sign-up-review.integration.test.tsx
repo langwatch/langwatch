@@ -1,6 +1,6 @@
 /**
  * @vitest-environment jsdom
- * The Ops users list's sign-up verdicts (ADR-219) over the real tRPC client, query cache and admin
+ * The Ops users list's sign-up verdicts (ADR-223) over the real tRPC client, query cache and admin
  * client; only the wire answers: `signUpScreening.*` and the admin users page.
  * @see specs/auth/sign-up-screening.feature
  */

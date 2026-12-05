@@ -470,7 +470,7 @@ export const tracesTrpcTransport: TrpcRouterDeclaration<TraceApi, typeof tracesT
       ),
     )
 
-    // Each asks the project's model, as translate does: held under sign-up review (ADR-219).
+    // Each asks the project's model, as translate does: held under sign-up review (ADR-223).
     .procedure("aiQuery")
     .spends()
     .withPermission("traces:view")

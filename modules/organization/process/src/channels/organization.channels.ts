@@ -11,7 +11,7 @@ export interface OrganizationChannels {
   readonly inviteMail: OrganizationInviteMailChannel;
   readonly accessNoticeMail: AccessNoticeMailChannel;
   readonly accessNoticePush: AccessNoticePushChannel;
-  /** The sign-up screening's decision model (ADR-219). */
+  /** The sign-up screening's decision model (ADR-223). */
   readonly signUpDecisionModel: SignUpDecisionModelChannel;
   /** Auth's Turnstile check before an invitation is accepted or sent from the browser. */
   readonly humanCheck: HumanCheckChannel;

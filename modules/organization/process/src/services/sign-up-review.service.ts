@@ -1,5 +1,5 @@
 /**
- * Staff settle an unsure or refused sign-up (ADR-219 decision 3): Accept clears it; an account
+ * Staff settle an unsure or refused sign-up (ADR-223 decision 3): Accept clears it; an account
  * switched off by ADR-209's suspension while open is recorded so. Each fact has ids only and goes
  * first, so a failure leaves the review open. Spec: specs/auth/sign-up-screening.feature
  */
