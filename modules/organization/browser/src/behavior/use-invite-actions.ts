@@ -109,6 +109,32 @@ function noInvitesCreatedToast() {
   };
 }
 
+/** Seats were already bought for this batch, so a failed send must not read as nothing done. */
+function seatsBoughtToast(nextStep: string) {
+  return {
+    title: "Seats updated, invitations not sent",
+    description: `Your seats were bought. ${nextStep}`,
+    type: "error",
+    duration: 8000,
+  };
+}
+
+/** A refused batch; after a seat purchase it says the seats were bought. */
+function reportInviteFailure({
+  error,
+  afterSeatChange,
+  toaster,
+  fail,
+}: {
+  error: unknown;
+  afterSeatChange: boolean;
+  toaster: OrganizationToaster;
+  fail: (error: unknown, fallbackTitle: string) => void;
+}) {
+  if (afterSeatChange) toaster.create(seatsBoughtToast("Invite these people again in a moment."));
+  else fail(error, "Couldn't send the invites");
+}
+
 /** The email of a batch that is one Billing only invite, which the toast names. */
 function soleBillingOnlyEmail(invites: MembersForm["invites"]): string | undefined {
   const [only] = invites;
@@ -124,17 +150,23 @@ function afterInvitesCreated({
   toaster,
   hasEmailProvider,
   billingOnlyEmail,
+  afterSeatChange,
   onCreated,
 }: {
   created: CreatedInvites;
   toaster: OrganizationToaster;
   hasEmailProvider: boolean;
   billingOnlyEmail: string | undefined;
+  afterSeatChange: boolean;
   onCreated: (unsent: { inviteCode: string; email: string }[]) => void;
 }) {
   const count = created.filter(Boolean).length;
   if (count === 0) {
-    toaster.create(noInvitesCreatedToast());
+    toaster.create(
+      afterSeatChange
+        ? seatsBoughtToast("None of these addresses could be invited. Check them and invite again.")
+        : noInvitesCreatedToast(),
+    );
     return;
   }
   onCreated(unsentInvites(created));
@@ -307,7 +339,15 @@ export function useInviteActions({
     pressToken({ humanCheck, mode, setWaiting: setWaitingForCheck });
   const fail = (error: unknown, fallbackTitle: string) => showErrorToast({ error, fallbackTitle });
 
-  const performAdminInvite = (data: MembersForm, captchaToken: string | undefined) => {
+  const performAdminInvite = ({
+    data,
+    captchaToken,
+    afterSeatChange = false,
+  }: {
+    data: MembersForm;
+    captchaToken: string | undefined;
+    afterSeatChange?: boolean;
+  }) => {
     const billingOnlyEmail = soleBillingOnlyEmail(data.invites);
     createInvitesMutation.mutate(
       {
@@ -322,6 +362,7 @@ export function useInviteActions({
             toaster,
             hasEmailProvider,
             billingOnlyEmail,
+            afterSeatChange,
             onCreated: (unsent) => {
               onInviteCreated(unsent);
               onClose();
@@ -329,7 +370,7 @@ export function useInviteActions({
               invalidateLimits();
             },
           }),
-        onError: (error) => showErrorToast({ error, fallbackTitle: "Couldn't send the invites" }),
+        onError: (error) => reportInviteFailure({ error, afterSeatChange, toaster, fail }),
         onSettled: () => {
           pressing.current = false;
         },
@@ -341,7 +382,9 @@ export function useInviteActions({
     if (pressing.current) return;
     const performMutation = (form: MembersForm) => {
       pressing.current = true;
-      void take({ mode: "take" }).then((token) => performAdminInvite(form, token));
+      void take({ mode: "take" }).then((token) =>
+        performAdminInvite({ data: form, captchaToken: token }),
+      );
     };
     const proceedAfterLiteCheck = () => {
       // Billing only takes no seat (ADR-205), so only a real Lite invite asks the Lite pool.
@@ -397,7 +440,8 @@ export function useInviteActions({
                 totalMembers: newSeats,
                 totalTraces: 0,
               }),
-            invite: (captchaToken) => performAdminInvite(data, captchaToken),
+            invite: (captchaToken) =>
+              performAdminInvite({ data, captchaToken, afterSeatChange: true }),
           }),
       });
     };

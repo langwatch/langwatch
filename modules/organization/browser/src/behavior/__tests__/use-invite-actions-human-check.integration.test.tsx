@@ -14,9 +14,10 @@ import { OrganizationUserRole } from "../../model/prisma-types.ts";
 import { FakeOrganizationHost, renderWithOrganizationHost } from "../../testing.tsx";
 import { useInviteActions } from "../use-invite-actions.ts";
 
-const { calls, modal } = vi.hoisted(() => ({
+const { calls, modal, refusal } = vi.hoisted(() => ({
   calls: [] as { path: string; input: unknown }[],
   modal: { onConfirm: undefined as (() => Promise<void>) | undefined },
+  refusal: { createInvites: undefined as unknown, noneCreated: false },
 }));
 
 vi.mock("@langwatch/browser-host/lent", async (importOriginal) => ({
@@ -35,9 +36,17 @@ vi.mock("../organization-api.ts", () => {
   const endpoint = (path: string) => ({
     useQuery: () => ({ data: answers[path], isLoading: false, refetch: vi.fn() }),
     useMutation: () => ({
-      mutate: (input: unknown, handlers?: { onSuccess?: (data: unknown) => void }) => {
+      mutate: (
+        input: unknown,
+        handlers?: { onSuccess?: (data: unknown) => void; onError?: (error: unknown) => void },
+      ) => {
         calls.push({ path, input });
-        handlers?.onSuccess?.([]);
+        if (path === "invite.createInvites" && refusal.createInvites) {
+          handlers?.onError?.(refusal.createInvites);
+          return;
+        }
+        const created = refusal.noneCreated ? [] : [{ id: "invite-1" }];
+        handlers?.onSuccess?.(path === "invite.createInvites" ? created : []);
       },
       mutateAsync: async (input: unknown) => {
         calls.push({ path, input });
@@ -92,6 +101,8 @@ let turnstile: FakeTurnstile;
 beforeEach(() => {
   calls.length = 0;
   modal.onConfirm = undefined;
+  refusal.createInvites = undefined;
+  refusal.noneCreated = false;
 });
 
 afterEach(() => {
@@ -122,6 +133,49 @@ describe("given an invitation that needs one more paid seat, on a page that runs
         expect(paths()).toEqual(["subscription.addTeamMemberOrEvents", "invite.createInvites"]),
       );
       expect(calls[1]?.input).toMatchObject({ captchaToken: "dummy-token-1" });
+    });
+  });
+
+  describe("when the seat was bought and the server then refuses the invitations", () => {
+    /** @scenario "The invite form says the seats were bought when only the invitations failed" */
+    it("says the seats were bought and the invitations were not sent", async () => {
+      turnstile = installFakeTurnstile();
+      refusal.createInvites = { code: "auth_human_check_failed", httpStatus: 403 };
+      const host = new FakeOrganizationHost({ turnstileSiteKey: SITE_KEY });
+      renderWithOrganizationHost(<InviteForm />, host);
+      await waitFor(() => expect(turnstile.widgets).toHaveLength(1));
+
+      act(() => void actions!.onSubmit(ONE_MEMBER));
+      await waitFor(() => expect(modal.onConfirm).toBeDefined());
+      await act(() => modal.onConfirm!());
+
+      await waitFor(() =>
+        expect(paths()).toEqual(["subscription.addTeamMemberOrEvents", "invite.createInvites"]),
+      );
+      expect(host.failures).toEqual([
+        expect.objectContaining({ fallbackTitle: "Seats updated, invitations not sent" }),
+      ]);
+    });
+  });
+
+  describe("when the seat was bought and none of the addresses could then be invited", () => {
+    /** @scenario "The invite form says the seats were bought when only the invitations failed" */
+    it("says the seats were bought rather than that nothing happened", async () => {
+      turnstile = installFakeTurnstile();
+      refusal.noneCreated = true;
+      const host = new FakeOrganizationHost({ turnstileSiteKey: SITE_KEY });
+      renderWithOrganizationHost(<InviteForm />, host);
+      await waitFor(() => expect(turnstile.widgets).toHaveLength(1));
+
+      act(() => void actions!.onSubmit(ONE_MEMBER));
+      await waitFor(() => expect(modal.onConfirm).toBeDefined());
+      await act(() => modal.onConfirm!());
+
+      await waitFor(() =>
+        expect(host.failures).toEqual([
+          expect.objectContaining({ fallbackTitle: "Seats updated, invitations not sent" }),
+        ]),
+      );
     });
   });
 

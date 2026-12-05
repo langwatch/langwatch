@@ -172,3 +172,9 @@ Feature: A human check before an invitation is accepted or sent
     Given two presses on one page waiting for the human check's token
     When the widget issues a token, and then the next
     Then the first press sends the first token and the second press the next one
+
+  @integration
+  Scenario: The invite form says the seats were bought when only the invitations failed
+    Given an invitation that needs one more paid seat, on a page that runs the check
+    When the seat is bought and the invitations are then refused
+    Then the screen says the seats were bought and the invitations were not sent
