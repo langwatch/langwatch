@@ -171,6 +171,9 @@ describe("buildExplainQuery", () => {
         `SELECT 'secret' IN stored_spans`,
         `SELECT count() FROM stored_spans WHERE SpanId GLOBAL IN \`stored_spans\``,
         `DESCRIBE TABLE stored_spans`,
+        `(SELECT count() FROM numbers_mt_alias(10))`,
+        `SELECT count() FROM stored_spans AS a JOIN (trace_summaries) AS b USING TraceId`,
+        `SELECT count() FROM mergeTreeIndex (default, stored_spans)`,
       ];
       for (const q of cases) {
         const r = buildExplainQuery(q, "SYNTAX");
@@ -185,6 +188,10 @@ describe("buildExplainQuery", () => {
         `SELECT count() FROM stored_spans WHERE SpanType IN ('llm', 'tool')`,
         `WITH 1 AS one SELECT one + count() FROM stored_spans`,
         `SELECT count() FROM stored_spans WHERE Name = '(SELECT 1)'`,
+        `SELECT EXTRACT(YEAR FROM toDateTime(OccurredAt)) FROM stored_spans`,
+        `SELECT trim(BOTH ' ' FROM Name) FROM stored_spans`,
+        "SELECT count() AS `select` FROM stored_spans",
+        `SELECT count() FROM stored_spans AS a JOIN trace_summaries AS b ON (a.TraceId = b.TraceId)`,
       ];
       for (const q of cases) expect(buildExplainQuery(q).wrapped, q).toBeDefined();
     });
