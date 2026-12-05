@@ -139,6 +139,28 @@ async function fetchRawPricing(apiKey: string): Promise<Map<string, OpenRouterRa
   return byId;
 }
 
+/**
+ * The raw pricing, or a refusal: without it the catalogue would lose every prompt-length tier and
+ * hour-long cache rate, so the sync stops and the committed catalogue stays as it is.
+ */
+async function fetchRequiredRawPricing(apiKey: string): Promise<Map<string, OpenRouterRawPricing>> {
+  const rawPricing = await fetchRawPricing(apiKey);
+  if (rawPricing.size === 0) {
+    throw new Error("OpenRouter raw model pricing is unavailable; the catalogue was not written");
+  }
+  logger.info(
+    {
+      count: rawPricing.size,
+      withHourLongCacheWrite: [...rawPricing.values()].filter(
+        (pricing) => pricing.input_cache_write_1h,
+      ).length,
+      withPriceOverrides: [...rawPricing.values()].filter((pricing) => pricing.overrides).length,
+    },
+    "Raw pricing available",
+  );
+  return rawPricing;
+}
+
 async function fetchEmbeddingModels(apiKey: string): Promise<Model[]> {
   try {
     const response = await fetch(EMBEDDINGS_ENDPOINT, {
@@ -381,6 +403,8 @@ export async function syncModelRegistry({
   litellm: LitellmPriceChannel;
   doubleword: DoublewordModelChannel;
 }): Promise<ModelRegistrySyncResult> {
+  const rawPricing = await fetchRequiredRawPricing(apiKey);
+
   logger.info("Fetching models from OpenRouter API");
   const openRouter = new OpenRouter({ apiKey });
   const response = await openRouter.models.list();
@@ -398,17 +422,6 @@ export async function syncModelRegistry({
   logger.info(
     { kept: models.length, excludedVariants: allModels.length - models.length },
     "Filtered variant suffixes",
-  );
-
-  const rawPricing = await fetchRawPricing(apiKey);
-  logger.info(
-    {
-      count: rawPricing.size,
-      withHourLongCacheWrite: [...rawPricing.values()].filter(
-        (pricing) => pricing.input_cache_write_1h,
-      ).length,
-    },
-    "Raw pricing available",
   );
 
   const transformedModels: Record<string, LLMModelEntry> = {};

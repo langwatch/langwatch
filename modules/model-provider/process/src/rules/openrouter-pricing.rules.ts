@@ -55,31 +55,60 @@ export function mapOpenRouterPricing({
   return result;
 }
 
+/** Every price key OpenRouter's pricing carries; any other key on an override is a condition. */
+const OPENROUTER_PRICE_KEYS = new Set([
+  "prompt",
+  "completion",
+  "request",
+  "image",
+  "image_token",
+  "image_output",
+  "audio",
+  "audio_output",
+  "input_audio_cache",
+  "web_search",
+  "internal_reasoning",
+  "input_cache_read",
+  "input_cache_write",
+  "input_cache_write_1h",
+  "discount",
+]);
+
+const TIER_PRICE_FIELDS = [
+  ["prompt", "inputCostPerToken"],
+  ["completion", "outputCostPerToken"],
+  ["input_cache_read", "inputCacheReadPerToken"],
+  ["input_cache_write", "inputCacheWritePerToken"],
+  ["input_cache_write_1h", "inputCacheWrite1hPerToken"],
+] as const;
+
+/** Whether a value states a price: "0" is free; absent, unparseable or negative states none. */
+function isStatedPrice(value: unknown): value is string | number {
+  if (typeof value === "number") return Number.isFinite(value) && value >= 0;
+  if (typeof value !== "string" || value.trim() === "") return false;
+  const price = Number(value);
+  return Number.isFinite(price) && price >= 0;
+}
+
 /**
- * The overrides priced by prompt length. An override with no `min_prompt_tokens` (OpenRouter
- * also publishes time-of-day overrides) or no input and output rate is not a prompt-length tier.
+ * The overrides whose only condition is `min_prompt_tokens`, in feed order, each with just the
+ * prices it states. An override with another condition (a time window, weekdays, anything
+ * unknown) is skipped rather than kept as a tier that would apply unconditionally.
  */
 function mapPromptLengthTiers(overrides: unknown): LLMModelPromptLengthTier[] {
   if (!Array.isArray(overrides)) return [];
   return overrides.flatMap((override: unknown): LLMModelPromptLengthTier[] => {
     if (typeof override !== "object" || override === null) return [];
     const fields = override as Record<string, unknown>;
-    const abovePromptTokens = parsePrice(fields.min_prompt_tokens);
-    const inputCostPerToken = parsePrice(fields.prompt);
-    const outputCostPerToken = parsePrice(fields.completion);
-    if (abovePromptTokens <= 0 || inputCostPerToken <= 0 || outputCostPerToken <= 0) return [];
+    const conditions = Object.keys(fields).filter((key) => !OPENROUTER_PRICE_KEYS.has(key));
+    const threshold = fields.min_prompt_tokens;
+    if (conditions.length !== 1 || typeof threshold !== "number" || threshold <= 0) return [];
 
-    const tier: LLMModelPromptLengthTier = {
-      abovePromptTokens,
-      inputCostPerToken,
-      outputCostPerToken,
-    };
-    const inputCacheRead = parsePrice(fields.input_cache_read);
-    if (inputCacheRead > 0) tier.inputCacheReadPerToken = inputCacheRead;
-    const inputCacheWrite = parsePrice(fields.input_cache_write);
-    if (inputCacheWrite > 0) tier.inputCacheWritePerToken = inputCacheWrite;
-    const inputCacheWrite1h = parsePrice(fields.input_cache_write_1h);
-    if (inputCacheWrite1h > 0) tier.inputCacheWrite1hPerToken = inputCacheWrite1h;
-    return [tier];
+    const tier: LLMModelPromptLengthTier = { abovePromptTokens: threshold };
+    for (const [source, target] of TIER_PRICE_FIELDS) {
+      const price = fields[source];
+      if (isStatedPrice(price)) tier[target] = Number(price);
+    }
+    return Object.keys(tier).length > 1 ? [tier] : [];
   });
 }

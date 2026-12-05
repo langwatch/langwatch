@@ -30,8 +30,8 @@ const modelPricingSchemaDefinition = z
         z
           .object({
             abovePromptTokens: z.number(),
-            inputCostPerToken: z.number(),
-            outputCostPerToken: z.number(),
+            inputCostPerToken: z.number().optional(),
+            outputCostPerToken: z.number().optional(),
             inputCacheReadPerToken: z.number().optional(),
             inputCacheWritePerToken: z.number().optional(),
             inputCacheWrite1hPerToken: z.number().optional(),

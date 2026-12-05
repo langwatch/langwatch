@@ -48,14 +48,14 @@ export type LLMModelPricing = {
 };
 
 /**
- * One prompt-length tier: the rates every token of a request is billed at once its prompt
- * (input, cache reads and cache writes together) is over `abovePromptTokens`. OpenRouter
- * publishes these as `pricing.overrides` with a `min_prompt_tokens` threshold.
+ * One prompt-length tier, applied when a request's prompt (input, cache reads and cache writes
+ * together) is over `abovePromptTokens`. It sets only the prices it states; the rest stay at the
+ * base price. OpenRouter publishes these as `pricing.overrides` with `min_prompt_tokens`.
  */
 export type LLMModelPromptLengthTier = {
   abovePromptTokens: number;
-  inputCostPerToken: number;
-  outputCostPerToken: number;
+  inputCostPerToken?: number;
+  outputCostPerToken?: number;
   inputCacheReadPerToken?: number;
   inputCacheWritePerToken?: number;
   inputCacheWrite1hPerToken?: number;

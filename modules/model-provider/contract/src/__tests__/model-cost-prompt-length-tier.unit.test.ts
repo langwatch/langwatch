@@ -1,7 +1,8 @@
 import { describe, expect, it } from "vitest";
 
 import { getStaticModelCostRates } from "../catalog/static-model-costs.ts";
-import { estimateModelCost } from "../model-cost.ts";
+import { computeCost, estimateModelCost } from "../model-cost.ts";
+import type { ModelCostRate } from "../model-provider.ts";
 
 const priceHaiku55 = ({
   promptTokens,
@@ -52,6 +53,95 @@ describe("estimateModelCost with Claude Haiku 5.5's prompt-length tier", () => {
 
       // 100,000 x $0.10/MTok + 1,000 x $0.50/MTok
       expect(cost).toBeCloseTo(0.0105, 12);
+    });
+  });
+});
+
+const baseRate = {
+  model: "vendor/tiered-model",
+  regex: "^(vendor\\/)?tiered-model",
+  inputCostPerToken: 1e-6,
+  outputCostPerToken: 2e-6,
+} satisfies ModelCostRate;
+
+const priceUnder = ({
+  rate,
+  inputTokens = 0,
+  outputTokens = 0,
+  inputAudioTokens = 0,
+  outputAudioTokens = 0,
+}: {
+  rate: ModelCostRate;
+  inputTokens?: number;
+  outputTokens?: number;
+  inputAudioTokens?: number;
+  outputAudioTokens?: number;
+}): number | undefined =>
+  computeCost({
+    rate,
+    inputTokens,
+    outputTokens,
+    cacheReadTokens: 0,
+    cacheCreationTokens: 0,
+    cacheCreation1hTokens: 0,
+    inputAudioTokens,
+    outputAudioTokens,
+  });
+
+describe("computeCost with a prompt-length tier", () => {
+  describe("when the tier states an input price only", () => {
+    /** @scenario "A price the tier leaves out is charged at the base price" */
+    it("charges input at the tier price and output at the base price", () => {
+      const cost = priceUnder({
+        rate: {
+          ...baseRate,
+          promptLengthTiers: [{ abovePromptTokens: 100, inputCostPerToken: 5e-6 }],
+        },
+        inputTokens: 200,
+        outputTokens: 10,
+      });
+
+      // 200 x 5e-6 + 10 x 2e-6
+      expect(cost).toBeCloseTo(0.00102, 15);
+    });
+  });
+
+  describe("when two applicable tiers are listed high threshold first", () => {
+    /** @scenario "Overlapping tiers apply in their listed order, the later one winning each price it states" */
+    it("charges the later tier's input price", () => {
+      const cost = priceUnder({
+        rate: {
+          ...baseRate,
+          promptLengthTiers: [
+            { abovePromptTokens: 200, inputCostPerToken: 3e-6 },
+            { abovePromptTokens: 100, inputCostPerToken: 2e-6 },
+          ],
+        },
+        inputTokens: 300,
+      });
+
+      // 300 x 2e-6
+      expect(cost).toBeCloseTo(0.0006, 15);
+    });
+  });
+
+  describe("when a call over the threshold reports audio tokens and the rate has no audio rates", () => {
+    /** @scenario "Audio tokens with no audio rate stay on the base text rate under a tier" */
+    it("charges the audio tokens at the base text rates", () => {
+      const cost = priceUnder({
+        rate: {
+          ...baseRate,
+          promptLengthTiers: [
+            { abovePromptTokens: 100, inputCostPerToken: 5e-6, outputCostPerToken: 1e-5 },
+          ],
+        },
+        inputTokens: 200,
+        inputAudioTokens: 100,
+        outputAudioTokens: 10,
+      });
+
+      // 200 x 5e-6 (tier text) + 100 x 1e-6 and 10 x 2e-6 (base text, for audio)
+      expect(cost).toBeCloseTo(0.00112, 15);
     });
   });
 });

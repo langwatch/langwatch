@@ -131,10 +131,18 @@ export const computeCost = (input: {
   );
 };
 
+const TIER_PRICE_KEYS = [
+  "inputCostPerToken",
+  "outputCostPerToken",
+  "cacheReadCostPerToken",
+  "cacheCreationCostPerToken",
+  "cacheCreation1hCostPerToken",
+] as const;
+
 /**
- * The rate a request is billed at: the highest prompt-length tier its prompt is over, else the
- * base rate. A tier replaces the text and cache rates; any rate it leaves out (audio, image,
- * web search, an unstated cache rate) keeps its base value.
+ * The rate a request is billed at, by OpenRouter's override rules: start from the base rate and
+ * apply every tier the prompt is over in listed order, each setting the prices it states. Audio
+ * with no rate of its own stays on the base text rates, so a tier only reprices text and cache.
  */
 function rateForPromptLength({
   rate,
@@ -143,19 +151,22 @@ function rateForPromptLength({
   rate: ModelCostRate;
   promptTokens: number;
 }): ModelCostRate {
-  const tier = (rate.promptLengthTiers ?? [])
-    .toSorted((left, right) => right.abovePromptTokens - left.abovePromptTokens)
-    .find((candidate) => promptTokens > candidate.abovePromptTokens);
-  if (!tier) return rate;
-  return {
+  const applicable = (rate.promptLengthTiers ?? []).filter(
+    (tier) => promptTokens > tier.abovePromptTokens,
+  );
+  if (applicable.length === 0) return rate;
+  const tiered: ModelCostRate = {
     ...rate,
-    inputCostPerToken: tier.inputCostPerToken,
-    outputCostPerToken: tier.outputCostPerToken,
-    cacheReadCostPerToken: tier.cacheReadCostPerToken ?? rate.cacheReadCostPerToken,
-    cacheCreationCostPerToken: tier.cacheCreationCostPerToken ?? rate.cacheCreationCostPerToken,
-    cacheCreation1hCostPerToken:
-      tier.cacheCreation1hCostPerToken ?? rate.cacheCreation1hCostPerToken,
+    inputAudioCostPerToken: rate.inputAudioCostPerToken ?? rate.inputCostPerToken,
+    outputAudioCostPerToken: rate.outputAudioCostPerToken ?? rate.outputCostPerToken,
   };
+  for (const tier of applicable) {
+    for (const key of TIER_PRICE_KEYS) {
+      const price = tier[key];
+      if (price !== undefined) tiered[key] = price;
+    }
+  }
+  return tiered;
 }
 
 export const normalizeModelName = (model: string): string => {

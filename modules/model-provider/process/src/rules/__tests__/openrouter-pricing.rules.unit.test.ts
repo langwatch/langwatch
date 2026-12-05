@@ -72,4 +72,76 @@ describe("mapOpenRouterPricing", () => {
       expect(pricing).toEqual({ inputCostPerToken: 1.5e-7, outputCostPerToken: 6e-7 });
     });
   });
+
+  describe("when an override names a weekday as well as a prompt length", () => {
+    /** @scenario "An override with a condition besides prompt length is not kept as a tier" */
+    it("carries no prompt-length tier", () => {
+      const pricing = mapOpenRouterPricing({
+        pricing: { prompt: "0.000001", completion: "0.000004" },
+        raw: {
+          overrides: [
+            {
+              min_prompt_tokens: 200000,
+              utc_days: ["saturday"],
+              prompt: "0.000002",
+              completion: "0.000008",
+            },
+            {
+              min_prompt_tokens: 200000,
+              peak_only: true,
+              prompt: "0.000003",
+              completion: "0.00001",
+            },
+          ],
+        },
+      });
+
+      expect(pricing.promptLengthTiers).toBeUndefined();
+    });
+  });
+
+  describe("when an override states only an input price", () => {
+    /** @scenario "An override that states only some prices is kept with only those prices" */
+    it("keeps the tier with that input price and no other price", () => {
+      const pricing = mapOpenRouterPricing({
+        pricing: { prompt: "0.0000025", completion: "0.00001" },
+        raw: { overrides: [{ min_prompt_tokens: 200000, prompt: "0.000005" }] },
+      });
+
+      expect(pricing.promptLengthTiers).toEqual([
+        { abovePromptTokens: 200000, inputCostPerToken: 5e-6 },
+      ]);
+    });
+  });
+
+  describe('when an override prices cache writes at "0"', () => {
+    /** @scenario "A tier's explicit zero cache price is kept as free" */
+    it("keeps the zero and leaves out the cache prices it does not state", () => {
+      const pricing = mapOpenRouterPricing({
+        pricing: { prompt: "0.000002", completion: "0.000006" },
+        raw: {
+          overrides: [
+            {
+              min_prompt_tokens: 200000,
+              prompt: "0.000004",
+              completion: "0.000012",
+              input_cache_read: "0.000001",
+              input_cache_write: "0",
+              input_cache_write_1h: "not-a-price",
+            },
+          ],
+        },
+      });
+
+      expect(pricing.promptLengthTiers).toEqual([
+        {
+          abovePromptTokens: 200000,
+          inputCostPerToken: 4e-6,
+          outputCostPerToken: 1.2e-5,
+          inputCacheReadPerToken: 1e-6,
+          inputCacheWritePerToken: 0,
+        },
+      ]);
+    });
+  });
 });

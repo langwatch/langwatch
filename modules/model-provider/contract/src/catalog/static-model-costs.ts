@@ -100,7 +100,7 @@ export function getStaticModelCostRates(): readonly ModelCostRate[] {
             outputCostPerToken: tier.outputCostPerToken,
             cacheReadCostPerToken: tier.inputCacheReadPerToken,
             cacheCreationCostPerToken: tier.inputCacheWritePerToken,
-            cacheCreation1hCostPerToken: deriveCacheWrite1hRate(modelId, tier),
+            cacheCreation1hCostPerToken: tier.inputCacheWrite1hPerToken,
           })),
         },
       ];
