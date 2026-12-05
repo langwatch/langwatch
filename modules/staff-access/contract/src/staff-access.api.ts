@@ -17,6 +17,8 @@ import type {
   StaffAccessSuspendBody,
   StaffAccessBanDomainAnswer,
   StaffAccessBanDomainBody,
+  StaffAccessFeatureFlagRuleAnswer,
+  StaffAccessFeatureFlagRuleBody,
   StaffAccessUsage,
 } from "./staff-access-rest.schemas.ts";
 import {
@@ -140,6 +142,14 @@ export interface StaffAccessApi {
   banEmailDomains(
     input: StaffAccessAgent & { body: StaffAccessBanDomainBody },
   ): Promise<StaffAccessBanDomainAnswer>;
+
+  /**
+   * Sets the one feature flag rule the bearer session's passkey signed (ADR-222), ending the
+   * session first: one approval runs one write. Existing rules of the flag are kept.
+   */
+  setFeatureFlagRule(
+    input: StaffAccessAgent & { body: StaffAccessFeatureFlagRuleBody },
+  ): Promise<StaffAccessFeatureFlagRuleAnswer>;
 
   /** Audits every session whose hour passed with no revoke, once each. */
   sweepExpiredSessions(input: { at: number }): Promise<{ audited: number }>;

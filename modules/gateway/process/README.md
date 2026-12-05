@@ -12,7 +12,7 @@ Installed by api, worker, tasks, from each app's generated module list (`pnpm ge
 
 ## Module API (`GatewayApi`)
 
-Peers call these through the token, declared at `../contract/src/gateway.api.ts:667`; nothing else in this package is public.
+Peers call these through the token, declared at `../contract/src/gateway.api.ts:685`; nothing else in this package is public.
 It extends `GatewayInternalProtocol`.
 
 #### `internalDoor`
@@ -777,6 +777,14 @@ Every key of the organization scoped to, or tracing into, one project, oldest fi
 
 ```typescript
 findVirtualKeysForProject(input: { organizationId: string; projectId: string; }): Promise<GatewayProjectKeyRef[]>;
+```
+
+#### `findVirtualKeyOpsFacts`
+
+Staff investigation reads (ADR-202): the keys among these ids in any organization, oldest first. An id no key has is left out.
+
+```typescript
+findVirtualKeyOpsFacts(input: { ids: readonly string[] }): Promise<GatewayVirtualKeyOpsFacts[]>;
 ```
 
 #### `getPrincipalSpendSummary`

@@ -38,13 +38,11 @@ import {
 } from "../rules/feature-flag-registry.rules.ts";
 import type { FeatureFlagRowStore } from "./cached-feature-flag-row.service.ts";
 import type { OrganizationCreatedAtCacheService } from "./organization-created-at-cache.service.ts";
-import { RenamedFeatureFlagRowService } from "./renamed-feature-flag-row.service.ts";
 
 /** Resolution, experiments and the operator store, over this feature's own repositories. */
 export class FeatureFlagService {
   private readonly rows: FeatureFlagRowStore;
   private readonly repository: FeatureFlagRepository;
-  private readonly renamed: RenamedFeatureFlagRowService;
   private readonly experiments: FeatureFlagExperimentRepository;
   private readonly config: FeatureFlagConfig;
   private readonly registry: FeatureFlagRegistry;
@@ -67,7 +65,6 @@ export class FeatureFlagService {
   }) {
     this.rows = rows;
     this.repository = repository;
-    this.renamed = RenamedFeatureFlagRowService.create({ rows, repository, registry });
     this.experiments = experiments;
     this.config = config;
     this.registry = registry;
@@ -370,7 +367,7 @@ export class FeatureFlagService {
     flagKey: string,
     context: RuleEvaluationContext = {},
   ): Promise<boolean | null> {
-    const row = await this.renamed.findRow(flagKey);
+    const row = await this.rows.findRow(flagKey);
     if (row === null) {
       return null;
     }
@@ -452,7 +449,6 @@ export class FeatureFlagService {
   }: FeatureFlagWrite & { enabled: boolean }): Promise<void> {
     this.registry.getDefinition(key);
 
-    await this.renamed.adopt({ key, lastEditedBy });
     await this.repository.upsertEnabled({ key, enabled, lastEditedBy });
     await this.rows.invalidate(key);
   }
@@ -464,7 +460,6 @@ export class FeatureFlagService {
   }: FeatureFlagWrite & { rules: FeatureFlagRules }): Promise<void> {
     const definition = this.registry.getDefinition(key);
 
-    await this.renamed.adopt({ key, lastEditedBy });
     await this.repository.upsertRules({
       key,
       rules,
@@ -475,6 +470,7 @@ export class FeatureFlagService {
   }
 
   async clearStoredFlag({ key }: FeatureFlagWrite): Promise<void> {
-    await this.renamed.clear(key);
+    await this.repository.deleteByKey(key);
+    await this.rows.invalidate(key);
   }
 }

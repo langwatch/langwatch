@@ -3139,6 +3139,9 @@ export interface LwqlPrismaRows {
     readonly subjectUserIds: "String[]";
     readonly bannedDomains: "String[]";
     readonly leaseMinutes: "Int?";
+    readonly featureFlagKey: "String?";
+    readonly featureFlagEnabled: "Boolean?";
+    readonly featureFlagOrganizationIds: "String[]";
     readonly reason: "String";
     readonly codeChallenge: "String";
     readonly machine: "String";

@@ -15,18 +15,17 @@ vi.mock("../../dashboard-widget/ui/sections/sandboxed-chart-frame.tsx", () => ({
   SandboxedChartFrame: () => <div data-testid="sandboxed-frame" />,
 }));
 
-import { StubAnalyticsHost } from "../../../testing.tsx";
-import {
-  LAST_CHANGE_SQL,
-  VERSION_PASS_RATES_SQL,
-} from "../catalogue/widgets/agent-kind-queries.ts";
 import {
   CHANGES_SQL,
   DOCUMENT_COST_HALVES_SQL,
   DOCUMENT_COST_TREND_SQL,
+  LAST_CHANGE_SQL,
   OUTCOMES_SEEN_SQL,
   RESOLVED_TREND_SQL,
-} from "../catalogue/widgets/flight-deck-costs-queries.ts";
+  VERSION_PASS_RATES_SQL,
+} from "@langwatch/analytics-catalogue";
+
+import { StubAnalyticsHost } from "../../../testing.tsx";
 import type { BoardPeriod } from "../model/board-period.ts";
 import type { BoardWidget } from "../model/board-widgets.ts";
 import { BoardWidgetCard } from "../ui/sections/board-widget-card.tsx";

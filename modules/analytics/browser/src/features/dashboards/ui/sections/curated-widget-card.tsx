@@ -4,6 +4,7 @@
  * A widget the reader may not see offers nothing that reads its data.
  */
 
+import { type BoardTemplateWidget, catalogueWidgetActions } from "@langwatch/analytics-catalogue";
 import { useState } from "react";
 
 import type { WidgetFace } from "../../../../model/dashboard-widget/widget-completeness.ts";
@@ -11,11 +12,9 @@ import { curatedBoardTelemetryId } from "../../../dashboard-widget/model/widget-
 import { DashboardWidgetFrameOverWindow } from "../../../dashboard-widget/ui/sections/dashboard-widget-frame.tsx";
 import { useWidgetCsvExport } from "../../behavior/use-widget-csv-export.ts";
 import { useWidgetViewed } from "../../behavior/use-widget-viewed.ts";
-import { catalogueWidgetActions } from "../../catalogue/index.ts";
 import { shownWidgetButtons } from "../../langy/model/board-langy.ts";
 import type { BoardPeriod } from "../../model/board-period.ts";
 import { widgetCardFooter, widgetCardSourcesLine } from "../../model/widget-sources.ts";
-import type { BoardTemplateWidget } from "../../templates/index.ts";
 import { AskLangyButton } from "../blocks/ask-langy-button.tsx";
 import { WidgetActionRow } from "../blocks/widget-action-row.tsx";
 import { WidgetCardShell, widgetBodyHeightPx } from "../blocks/widget-card-shell.tsx";

@@ -534,19 +534,6 @@ const registry = {
   },
 
   // ---- management API (organization, members, roles, role bindings) ----
-  pii_model_plan_required: {
-    tips: [
-      "The PII evaluator and guardrail run on the LangWatch PII model, billed per character on a paid plan",
-      "Upgrade the organization's plan, or on a self-hosted deployment add an Enterprise licence",
-    ],
-    docsPath: "/pricing",
-  },
-  pii_text_too_long: {
-    tips: [
-      "PII detection takes at most 1,000,000 characters per text",
-      "Split the text into shorter parts and check each one",
-    ],
-  },
   enterprise_plan_required: {
     tips: [
       "This part of the API is available on the Enterprise plan; meta.feature names which capability was refused",
@@ -1613,6 +1600,24 @@ const registry = {
   },
   staff_ban_domain_mismatch: {
     tips: ["Request a new approval naming these domains"],
+  },
+  staff_feature_flag_mismatch: {
+    tips: ["Request a new approval naming this flag, value and these organizations"],
+  },
+  staff_feature_flag_organization_unknown: {
+    tips: [
+      "Check the organization ids with the orgs.find ops function",
+      "Request a new approval without the unknown organizations; a signed rule cannot change",
+    ],
+  },
+  staff_feature_flag_rules_full: {
+    tips: [
+      "Clean up the flag's rules on Ops: feature flags, then request a new approval",
+      "Or request a new approval naming fewer organizations; a signed rule cannot change",
+    ],
+  },
+  staff_feature_flag_unknown: {
+    tips: ["Check the flag key against Ops: feature flags"],
   },
   staff_lease_account_domain_in_use: {
     tips: ["Suspend this account from Ops: suspensions, after a person checks it"],
