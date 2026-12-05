@@ -201,7 +201,7 @@ export class HttpInstantEvalClassifierChannel implements InstantEvalClassifierCh
         this.recordSend("neutral", gate.probe);
         throw error;
       }
-      this.recordSend(sendHealthOf(outcome), gate.probe);
+      this.recordSend(breakerHealthOf({ outcome, request }), gate.probe);
 
       const settled = settle({ outcome, state, isLastAttempt: attempt === MAX_ATTEMPTS });
       if (settled.kind === "settled") return { ...settled.judgement, limiterWaitMs };
@@ -373,6 +373,18 @@ function readAnswer({
  * What a send says about the classifier for the breaker: a rate limit (429, 529) or a permanent
  * refusal is neutral; any other retry is a 5xx, a transport error or our own timeout.
  */
+/** What a send tells the breaker: a caller outside it never reports the classifier down. */
+function breakerHealthOf({
+  outcome,
+  request,
+}: {
+  outcome: Attempt;
+  request: InstantEvalClassifyRequest;
+}): ClassifierSendHealth {
+  const health = sendHealthOf(outcome);
+  return request.countsTowardBreaker === false && health === "down" ? "neutral" : health;
+}
+
 function sendHealthOf(outcome: Attempt): ClassifierSendHealth {
   if (outcome.kind === "answered" || outcome.kind === "too_large") return "up";
   if (outcome.kind === "permanent" || outcome.isRateLimited) return "neutral";
