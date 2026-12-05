@@ -336,7 +336,7 @@ describe("the CLI governance plane", () => {
 
       expect(response.status).toBe(403);
       await expect(response.json()).resolves.toEqual({
-        error: "forbidden",
+        error: "membership_ended",
         error_description:
           "Your access to this organization has ended. Run `langwatch login` to sign in again.",
       });
@@ -806,6 +806,8 @@ describe("the CLI credential routes' tenancy boundary", () => {
       const response = await api.get("/api/auth/cli/personal-project");
 
       expect(response.status).toBe(403);
+      // The CLI signs out on this code alone; a plain `forbidden` keeps the login (tasks#1132).
+      await expect(response.json()).resolves.toMatchObject({ error: "membership_ended" });
       expect(ensure).not.toHaveBeenCalled();
       expect(api.revoke).toHaveBeenCalledWith({ userId: USER_ID, tokenKeys: [TOKEN_KEY] });
     });

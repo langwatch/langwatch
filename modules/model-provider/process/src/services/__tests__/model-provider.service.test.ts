@@ -34,7 +34,10 @@ import type {
   ModelDefaultConfigSaveInput,
   ModelDefaultRepository,
 } from "../../repositories/model-default.repository.ts";
-import type { ModelProviderRepository } from "../../repositories/model-provider.repository.ts";
+import type {
+  ModelProviderRepository,
+  ModelProviderWithKeyState,
+} from "../../repositories/model-provider.repository.ts";
 import { ModelProviderCredentialPolicy } from "../model-provider-keys.service.ts";
 import { ModelProviderService } from "../model-provider.service.ts";
 import { ModelProviderIdService } from "../prefixed-model-provider-id.service.ts";
@@ -117,6 +120,14 @@ class Providers implements ModelProviderRepository {
   }
   findForOrganization(): Promise<ModelProvider[]> {
     return Promise.resolve(this.rows);
+  }
+  findWithKeyStateForOrganization(): Promise<ModelProviderWithKeyState[]> {
+    return Promise.resolve(
+      this.rows.map((provider) => ({
+        provider,
+        keyState: provider.customKeys === null ? "absent" : "read",
+      })),
+    );
   }
   create(input: ModelProvider): Promise<ModelProvider> {
     this.rows.push(input);

@@ -27,6 +27,21 @@ export type GatewayRecentlyUsedKey = Readonly<{
   traceProjectId: string | null;
 }>;
 
+/** A key's owner, lifecycle and scopes for a staff read: no secret, hash, prefix or config. */
+export type GatewayVirtualKeyOpsRow = Readonly<{
+  id: string;
+  organizationId: string;
+  name: string;
+  status: GatewayVirtualKeyRecord["status"];
+  purpose: VirtualKeyPurpose;
+  createdAt: Instant;
+  revokedAt: Instant | null;
+  disabledAt: Instant | null;
+  principalUserId: string | null;
+  traceProjectId: string | null;
+  scopes: GatewayVirtualKeyScope[];
+}>;
+
 /** A CONNECT key with the license facts licensing wrote onto it. */
 export type GatewayLicensedKey = Readonly<{
   key: GatewayVirtualKeyRecord;
@@ -112,6 +127,18 @@ export abstract class GatewayVirtualKeyRepository {
     cursor: { createdAt: Instant; id: string } | null;
     externalId?: string;
   }): Promise<GatewayVirtualKeyRecord[]>;
+  /** The organization's keys among these ids, product-managed ones included, oldest first. */
+  abstract findByIdsInOrganization(input: {
+    organizationId: string;
+    ids: readonly string[];
+  }): Promise<GatewayVirtualKeyRecord[]>;
+  /** Every key of the organization scoped to, or tracing into, the project, oldest first. */
+  abstract findRefsForProject(input: {
+    organizationId: string;
+    projectId: string;
+  }): Promise<{ id: string; createdAt: Instant }[]>;
+  /** The keys among these ids in any organization, product-managed ones included, oldest first. */
+  abstract findOpsRowsByIds(input: { ids: readonly string[] }): Promise<GatewayVirtualKeyOpsRow[]>;
   abstract findAllInOrganization(
     organizationId: string,
     transaction?: GatewayPersistenceTransaction,

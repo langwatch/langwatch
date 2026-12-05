@@ -12,7 +12,7 @@ Installed by api, worker, tasks, from each app's generated module list (`pnpm ge
 
 ## Module API (`GatewayApi`)
 
-Peers call these through the token, declared at `../contract/src/gateway.api.ts:630`; nothing else in this package is public.
+Peers call these through the token, declared at `../contract/src/gateway.api.ts:685`; nothing else in this package is public.
 It extends `GatewayInternalProtocol`.
 
 #### `internalDoor`
@@ -769,6 +769,30 @@ Requests in `[since, until)` per project, UTC day, virtual key and provider row.
 
 ```typescript
 findDailyKeySpend(input: { projectIds: readonly string[]; since: number; until: number; }): Promise<GatewayDailyKeySpend[]>;
+```
+
+#### `findKeyDispatchChains`
+
+Staff investigation reads (ADR-202): each key's dispatch chain as its config bundle resolves it. Ids of another organization's keys, or of no key, are left out.
+
+```typescript
+findKeyDispatchChains(input: { organizationId: string; virtualKeyIds: readonly string[]; }): Promise<GatewayKeyDispatchChain[]>;
+```
+
+#### `findVirtualKeysForProject`
+
+Every key of the organization scoped to, or tracing into, one project, oldest first.
+
+```typescript
+findVirtualKeysForProject(input: { organizationId: string; projectId: string; }): Promise<GatewayProjectKeyRef[]>;
+```
+
+#### `findVirtualKeyOpsFacts`
+
+Staff investigation reads (ADR-202): the keys among these ids in any organization, oldest first. An id no key has is left out.
+
+```typescript
+findVirtualKeyOpsFacts(input: { ids: readonly string[] }): Promise<GatewayVirtualKeyOpsFacts[]>;
 ```
 
 #### `getPrincipalSpendSummary`
@@ -2026,10 +2050,10 @@ Run by the tasks process, before serve.
 
 | Kind   | Leaf                          | Environment variable                    | Declared at                            |
 | ------ | ----------------------------- | --------------------------------------- | -------------------------------------- |
-| secret | `internalSecret`              | `LW_GATEWAY_INTERNAL_SECRET`            | `src/app/gateway.app.ts:1204`          |
-| secret | `internalSecretPrevious`      | `LW_GATEWAY_INTERNAL_SECRET_PREVIOUS`   | `src/app/gateway.app.ts:1206`          |
-| secret | `jwtSecret`                   | `LW_GATEWAY_JWT_SECRET`                 | `src/app/gateway.app.ts:1207`          |
-| secret | `virtualKeyPepper`            | `LW_VIRTUAL_KEY_PEPPER`                 | `src/app/gateway.app.ts:1208`          |
+| secret | `internalSecret`              | `LW_GATEWAY_INTERNAL_SECRET`            | `src/app/gateway.app.ts:1207`          |
+| secret | `internalSecretPrevious`      | `LW_GATEWAY_INTERNAL_SECRET_PREVIOUS`   | `src/app/gateway.app.ts:1209`          |
+| secret | `jwtSecret`                   | `LW_GATEWAY_JWT_SECRET`                 | `src/app/gateway.app.ts:1210`          |
+| secret | `virtualKeyPepper`            | `LW_VIRTUAL_KEY_PEPPER`                 | `src/app/gateway.app.ts:1211`          |
 | config | `spendSettlementGraceMs`      | `LW_SPEND_SETTLEMENT_GRACE_MS`          | `../contract/src/gateway.config.ts:29` |
 | config | `internalUrl`                 | `LW_GATEWAY_INTERNAL_URL`               | `../contract/src/gateway.config.ts:31` |
 | config | `controlPlaneUrl`             | `GATEWAY_CONTROL_PLANE_URL`             | `../contract/src/gateway.config.ts:33` |

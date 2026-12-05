@@ -30,6 +30,9 @@ const PERMISSION_REFUSAL_CODES = new Set([
   "api_key_permission_denied",
 ]);
 
+/** The codes that get the login's permission list; a body-less 403 reads as `forbidden`. */
+const LOGIN_SCOPE_HINT_CODES = new Set(["unauthorized", "forbidden"]);
+
 /** The login recorded on this machine, when the refused request authenticated with it. */
 const loginUsedByThisRequest = (): { permissions: string[] | undefined } | undefined => {
   let permissions: string[] | undefined;
@@ -63,7 +66,7 @@ export const loginPermissionsHint = (
     refusedPermission !== undefined &&
     LOGIN_MANAGEMENT_PERMISSIONS.includes(refusedPermission) &&
     PERMISSION_REFUSAL_CODES.has(code);
-  if (code !== "unauthorized" && !refusedManagement) return undefined;
+  if (!LOGIN_SCOPE_HINT_CODES.has(code) && !refusedManagement) return undefined;
 
   const login = loginUsedByThisRequest();
   if (!login) return undefined;

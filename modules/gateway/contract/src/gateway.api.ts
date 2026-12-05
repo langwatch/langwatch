@@ -87,6 +87,9 @@ import type {
 import type {
   GatewayVirtualKeyRecord,
   GatewayVirtualKeyScope,
+  VirtualKeyPurpose,
+  VirtualKeyRoutingMode,
+  VirtualKeyStatus,
   VirtualKeyWithScopes,
 } from "./gateway.rows.ts";
 import type { VirtualKeyConfig } from "./virtual-key-config.ts";
@@ -618,6 +621,58 @@ export interface GatewayDailyKeySpend {
   readonly spendUsd: number;
 }
 
+/** One provider in a key's dispatch chain: the row's id and provider type, never its keys. */
+export interface GatewayDispatchChainEntry {
+  readonly modelProviderId: string;
+  readonly provider: string;
+}
+
+/** A key a project reaches, by id and creation time (epoch milliseconds), for staff paging. */
+export interface GatewayProjectKeyRef {
+  id: string;
+  createdAt: number;
+}
+
+/**
+ * One key's owner and lifecycle, for staff investigation reads (ADR-202): ids, states, times
+ * (epoch milliseconds) and scopes. Never its secret, hash, display prefix or config.
+ */
+export interface GatewayVirtualKeyOpsFacts {
+  readonly id: string;
+  readonly organizationId: string;
+  readonly name: string;
+  readonly status: VirtualKeyStatus;
+  readonly purpose: VirtualKeyPurpose;
+  readonly createdAt: number;
+  readonly revokedAt: number | null;
+  readonly disabledAt: number | null;
+  readonly principalUserId: string | null;
+  readonly traceProjectId: string | null;
+  readonly scopes: readonly GatewayVirtualKeyScope[];
+}
+
+/**
+ * Which providers one virtual key dispatches to, in order, and why the others it reaches were
+ * dropped, for staff investigation reads (ADR-202): ids, types and settings only, no secrets.
+ */
+export interface GatewayKeyDispatchChain {
+  readonly virtualKeyId: string;
+  readonly traceProjectId: string | null;
+  readonly status: VirtualKeyStatus;
+  readonly purpose: VirtualKeyPurpose;
+  readonly routingMode: VirtualKeyRoutingMode;
+  readonly routingPolicyId: string | null;
+  readonly routingPolicyName: string | null;
+  /** The key's provider allowlist; null allows every provider it reaches. */
+  readonly providersAllowed: readonly string[] | null;
+  /** The order the gateway tries providers in, as its config bundle ships it. */
+  readonly chain: readonly GatewayDispatchChainEntry[];
+  /** Reached and allowed, but the routing policy leaves them out. */
+  readonly routingExcluded: readonly GatewayDispatchChainEntry[];
+  /** Reached, but the allowlist leaves them out. */
+  readonly accessExcluded: readonly GatewayDispatchChainEntry[];
+}
+
 /** One UTC day of the metered lane: charged requests at their latest status, nano-USD. */
 export interface GatewaySpendDay {
   readonly day: string;
@@ -1069,6 +1124,24 @@ export interface GatewayApi extends GatewayInternalProtocol {
     since: number;
     until: number;
   }): Promise<GatewayDailyKeySpend[]>;
+  /**
+   * Staff investigation reads (ADR-202): each key's dispatch chain as its config bundle resolves
+   * it. Ids of another organization's keys, or of no key, are left out.
+   */
+  findKeyDispatchChains(input: {
+    organizationId: string;
+    virtualKeyIds: readonly string[];
+  }): Promise<GatewayKeyDispatchChain[]>;
+  /** Every key of the organization scoped to, or tracing into, one project, oldest first. */
+  findVirtualKeysForProject(input: {
+    organizationId: string;
+    projectId: string;
+  }): Promise<GatewayProjectKeyRef[]>;
+  /**
+   * Staff investigation reads (ADR-202): the keys among these ids in any organization, oldest
+   * first. An id no key has is left out.
+   */
+  findVirtualKeyOpsFacts(input: { ids: readonly string[] }): Promise<GatewayVirtualKeyOpsFacts[]>;
   /** One user's principal-scope ledger totals and most-used model (main's personal usage). */
   getPrincipalSpendSummary(input: {
     projectId: string;

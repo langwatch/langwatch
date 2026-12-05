@@ -42,6 +42,7 @@ import type {
   StaffAccessRequestRow,
 } from "../repositories/staff-access.repository.ts";
 import { functionsFor } from "../rules/staff-access-function.rules.ts";
+import { organizationNamed } from "../rules/staff-access-organization.rules.ts";
 import {
   approvalChallengeOf,
   approvalFieldsOf,
@@ -435,10 +436,8 @@ export class StaffAccessRequestService {
   }): Promise<OrganizationProvisioningSummary> {
     const byId = await this.deps.organizations.findProvisioningSummary(organization);
     if (byId) return byId;
-    const all = await this.deps.organizations.listProvisioningSummaries();
-    const bySlug = all.find((summary) => summary.slug === organization);
-    if (!bySlug) throw new StaffAccessNotFoundError();
-    return bySlug;
+    const summaries = await this.deps.organizations.listProvisioningSummaries();
+    return organizationNamed({ query: organization, summaries });
   }
 
   private async rowOf({ id }: { id: string }): Promise<StaffAccessRequestRow> {

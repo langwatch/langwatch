@@ -38,13 +38,13 @@ Feature: A human check on sign-up
     And no link is mailed
 
   @unit
-  Scenario: An address that already has an account and passes the challenge is answered as before
+  Scenario: An address that already has an account and passes the challenge gets a new address's answer
     Given a deployment with both Turnstile keys set
     When an address with a confirmed account asks for a link with a token that passes the challenge
-    Then it is told the address is registered
+    Then it is answered as sent, as a new address is
+    And it is mailed a sign-in notice instead of a link, after the sign-up policy admitted it
     When an address whose account awaits confirmation asks with a token that passes the challenge
-    Then its link is mailed again
-    And the sign-up policy is asked of neither
+    Then its link is mailed again, without asking the sign-up policy
 
   # The verifier: better-auth's own Turnstile check, never a hand-rolled siteverify.
 

@@ -17,6 +17,7 @@ import {
   type AppPage,
   type AuthApi as AuthApiContract,
   type AuthServerConfig,
+  type BlockedSignUp,
   type BrowserSessionInventoryEntry,
   type BrowserSessionResolution,
   type BrowserSessionVerification,
@@ -136,6 +137,7 @@ import { CliSignInNoticeService } from "../features/cli-device/services/cli-sign
 import type { AuthRateLimitRepository } from "../repositories/auth-rate-limit.repository.ts";
 import type { AuthRepositories } from "../repositories/auth.repositories.ts";
 import type { AuthSessionPoll } from "../rules/auth-session-poll.rules.ts";
+import { blockedSignUpReasonWords } from "../rules/blocked-sign-up.rules.ts";
 import { mountedSocialMethodIds } from "../rules/mounted-social-methods.rules.ts";
 import { queryCacheKeyDeriver } from "../rules/query-cache-key.rules.ts";
 import { signInHintSealer } from "../rules/sign-in-hint.rules.ts";
@@ -338,6 +340,8 @@ export class AuthModule implements AuthApiContract {
   readonly #registrations: CredentialRegistrationService;
   /** This deployment's sign-in mode, set once the provider secrets resolve. */
   #authProviders: AuthProviderService | null = null;
+  /** Our own sign-ups channel: joins and refused sign-ups. Set once the app is built. */
+  #signupAnnouncements: SignupAnnouncementService | null = null;
   /**
    * Composes the deployment's ONE Better Auth instance on first use (it asks
    * the SSO peer, which construction may not), or nothing where it named no
@@ -698,6 +702,7 @@ export class AuthModule implements AuthApiContract {
         isEmailUnconfigured: async () =>
           isEmailUnconfigured({ mail: await dependencies.notifications.getMailDelivery() }),
         challenge: channels.signUpChallenge,
+        announceRefusal: (input) => app.announceBlockedSignUp(input),
       }),
       processName,
       rateLimits: repositories.rateLimits,
@@ -817,7 +822,12 @@ export class AuthModule implements AuthApiContract {
       channel: channels.signupAnnouncements,
       publicBaseUrl: config.publicBaseUrl,
       logger,
+      blockedSignUps: repositories.blockedSignUps,
+      later: (run, delayMs) => {
+        setTimeout(run, delayMs).unref();
+      },
     });
+    app.#signupAnnouncements = signupAnnouncements;
 
     return setup.secrets.into(AuthModule.secrets.session, (sessionSecret) => {
       assertAuthServerConfig(config, sessionSecret);
@@ -1239,9 +1249,23 @@ export class AuthModule implements AuthApiContract {
   }
 
   async requestNewAccountVerification(
-    input: Readonly<{ email: string; callbackUrl?: string; captchaToken?: string }>,
+    input: Readonly<{
+      email: string;
+      callbackUrl?: string;
+      captchaToken?: string;
+      callerCountry?: string | null;
+    }>,
   ): Promise<SignUpVerificationRequest> {
     return this.requireSignUp().requestNewAccountVerification(input);
+  }
+
+  /** Not awaited: the refusal goes out at once, and `announceBlocked` logs its own failures. */
+  announceBlockedSignUp(input: BlockedSignUp): void {
+    void this.#signupAnnouncements?.announceBlocked({
+      email: input.email,
+      reason: blockedSignUpReasonWords(input.reason),
+      country: input.country,
+    });
   }
 
   /** Metered on the caller rather than the address, like the token check's own probe. */
@@ -1379,6 +1403,7 @@ function buildSignUpVerification({
   revokeAllBrowserSessions,
   isEmailUnconfigured,
   challenge,
+  announceRefusal,
 }: {
   publicBaseUrl: string | undefined;
   mail: SignUpVerificationMailChannel;
@@ -1391,6 +1416,7 @@ function buildSignUpVerification({
   revokeAllBrowserSessions: SignUpVerificationDeps["revokeAllBrowserSessions"];
   isEmailUnconfigured: SignUpVerificationDeps["isEmailUnconfigured"];
   challenge: SignUpVerificationDeps["challenge"];
+  announceRefusal: SignUpVerificationDeps["announceRefusal"];
 }): SignUpVerificationService | null {
   if (!publicBaseUrl) return null;
 
@@ -1404,8 +1430,13 @@ function buildSignUpVerification({
     revokeAllBrowserSessions,
     buildVerificationUrl: ({ token, callbackUrl }) =>
       buildSignUpVerificationUrl({ baseUrl: publicBaseUrl, token, callbackUrl }),
+    accountExistsLinks: () => ({
+      signInUrl: `${publicBaseUrl}/auth/signin`,
+      resetPasswordUrl: `${publicBaseUrl}/auth/forgot-password`,
+    }),
     isEmailUnconfigured,
     challenge,
+    ...(announceRefusal ? { announceRefusal } : {}),
     now,
   });
 }

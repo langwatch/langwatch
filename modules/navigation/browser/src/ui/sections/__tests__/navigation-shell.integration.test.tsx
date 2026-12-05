@@ -1631,6 +1631,7 @@ describe("a board with the organization's library released", () => {
           projectSlug: "support-bot",
         });
       });
+      expect(replaceMock).not.toHaveBeenCalled();
     });
 
     /** @scenario "A board only its project lists switches the app to that project" */
@@ -1661,6 +1662,46 @@ describe("a board with the organization's library released", () => {
       expect(screen.getByTestId("page-body")).toBeInTheDocument();
       await new Promise((resolve) => setTimeout(resolve, 0));
       expect(rememberScopeMock).not.toHaveBeenCalled();
+    });
+
+    /** @scenario "A board in my personal project opens at my personal project's address" */
+    it("moves a board in my personal project to that project's address, query kept", async () => {
+      releaseLibrary();
+      resolvedBoards = {
+        board_1: {
+          homeProduct: "me",
+          scope: "PRIVATE",
+          project: { id: "project_personal", slug: "personal-ada-abc123" },
+        },
+      };
+      renderShell({
+        readings: { ...releasedReadings, pathname: "/dashboards/board_1", search: "?widget=w1" },
+      });
+
+      await waitFor(() =>
+        expect(replaceMock).toHaveBeenCalledWith(
+          "/personal-ada-abc123/dashboards/board_1?widget=w1",
+        ),
+      );
+      expect(rememberScopeMock).not.toHaveBeenCalled();
+    });
+
+    /** @scenario "A board in my personal project opens at my personal project's address" */
+    it("leaves a board in my personal project where it is once the address names the project", async () => {
+      releaseLibrary();
+      resolvedBoards = {
+        board_1: {
+          homeProduct: "me",
+          scope: "PRIVATE",
+          project: { id: "project_personal", slug: "personal-ada-abc123" },
+        },
+      };
+      renderShell({
+        readings: { ...releasedReadings, pathname: "/personal-ada-abc123/dashboards/board_1" },
+      });
+
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      expect(replaceMock).not.toHaveBeenCalled();
     });
 
     /** @scenario "A Coding agents board stored in my personal project opens in Coding agents" */
