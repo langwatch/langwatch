@@ -541,6 +541,45 @@ describe("SignUpScreeningService", () => {
       expect(sent).toHaveLength(0);
     }, 15_000);
   });
+  describe("when the account is erased while the decision model is asked", () => {
+    /** The erasure subscriber runs while the model is still answering: it finds nothing yet. */
+    const erasedMidAnswer = ({ service }: { service: SignUpScreeningService }) => {
+      answers(0.1);
+      const answer = channel.reply;
+      channel.reply = async (request) => {
+        accounts.delete("user_sam");
+        await service.eraseForUser({ userId: "user_sam" });
+        return answer(request);
+      };
+    };
+    const namesSam = () =>
+      attempts.rows.some((row) => row.userId === "user_sam" || row.email === "sam.jones@acme.io");
+
+    /** @scenario "An account erased while it is screened keeps no attempt and no review" */
+    it("keeps no attempt and no review from a company check", async () => {
+      const service = screening({ mode: "enforce", modelMode: "watch" });
+      erasedMidAnswer({ service });
+
+      await service.screenCompany({ userId: "user_sam", companyName: "Northwind Traders" });
+
+      expect(modelAsked()).toBe(1);
+      expect(namesSam()).toBe(false);
+      expect(reviews.rows.has("user_sam")).toBe(false);
+    });
+
+    /** @scenario "An account erased while it is screened keeps no attempt and no review" */
+    it("keeps no attempt and no review from an existing account's first gated call", async () => {
+      const service = screening({ mode: "enforce", modelMode: "watch" });
+      erasedMidAnswer({ service });
+
+      await service.isUnderReview({ userId: "user_sam" });
+
+      expect(modelAsked()).toBe(1);
+      expect(namesSam()).toBe(false);
+      expect(reviews.rows.has("user_sam")).toBe(false);
+    });
+  });
+
   describe("when a company is created or renamed", () => {
     /** A company screened `hoursAgo` hours before now, by someone else. */
     const screenedCompany = ({

@@ -136,6 +136,33 @@ describe("SignUpReviewService", () => {
       ]);
     });
 
+    /** @scenario "A held account renamed to an allowed company keeps Accept on offer" */
+    it("shows the held screening and its decision when a later company screening allowed", async () => {
+      await screened({ screeningId: "s_series", userId: "user_sam", decision: "unsure" });
+      await held({ userId: "user_sam", screeningId: "s_series", decision: "unsure" });
+      await screened({
+        screeningId: "s_renamed",
+        userId: "user_sam",
+        decision: "allow",
+        minutes: 1,
+      });
+
+      expect(await service.reviews({ userIds: ["user_sam"] })).toEqual([
+        {
+          userId: "user_sam",
+          screeningId: "s_series",
+          decision: "unsure",
+          underReview: true,
+          review: null,
+        },
+      ]);
+      await expect(service.accept({ userId: "user_sam", operatorId: "user_ops" })).resolves.toEqual(
+        {
+          accepted: 1,
+        },
+      );
+    });
+
     /** @scenario "Accept lifts the review hold, even when the attempt was already swept" */
     it("keeps a hold whose attempt was swept on the list, so Ops can still accept it", async () => {
       await held({ userId: "user_sam", screeningId: "s_gone", decision: "unsure" });

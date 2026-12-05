@@ -205,6 +205,7 @@ export class SignUpScreeningService {
           decision: screening.decision,
         });
       }
+      await this.#eraseIfErased({ userId });
     } catch (failure) {
       this.dependencies.signals.reportError(failure, { tags: { part: "sign-up-company-check" } });
     }
@@ -251,7 +252,15 @@ export class SignUpScreeningService {
       exempt,
     });
     await this.dependencies.attempts.linkUser({ screeningId: screening.screeningId, userId });
-    return this.#recordReview({ userId, screening, exempt });
+    const review = await this.#recordReview({ userId, screening, exempt });
+    await this.#eraseIfErased({ userId });
+    return review;
+  }
+
+  /** Erasure may land while the model is asked: what this screening wrote for it goes too. */
+  async #eraseIfErased({ userId }: { userId: string }): Promise<void> {
+    if (await this.dependencies.users.findById({ id: userId })) return;
+    await this.eraseForUser({ userId });
   }
 
   async #holdsPaidMembership({ userId }: { userId: string }): Promise<boolean> {

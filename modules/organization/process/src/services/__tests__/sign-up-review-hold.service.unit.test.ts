@@ -228,7 +228,8 @@ describe("SignUpScreeningService review hold", () => {
           userId: "user_old",
         }),
       ]);
-      expect(accountReads).toBe(1);
+      // The screening's read and the erasure check after its writes; the second call reads none.
+      expect(accountReads).toBe(2);
     });
 
     /** @scenario "An account made before screening is screened at its first gated door" */

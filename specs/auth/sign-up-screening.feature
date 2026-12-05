@@ -594,6 +594,20 @@ Feature: Every sign-up is screened once, and watch mode records the verdict with
     Then the attempt store keeps its first 200 characters
     And the screened fact holds no company name
 
+  @unit
+  Scenario: A held account renamed to an allowed company keeps Accept on offer
+    Given SIGN_UP_SCREENING is "enforce"
+    And a founder's account is held for a company name the screening flagged
+    When the founder renames the company to a name the screening allows
+    Then staff's review list shows the account under review with the held screening and its decision
+    And Accept is still on offer
+
+  @unit
+  Scenario: An account erased while it is screened keeps no attempt and no review
+    Given a company check, or an existing account's first gated call, is waiting on the decision model
+    When the account is erased before the screening writes
+    Then the screening deletes what it wrote, so no attempt or review names the account
+
   @unimplemented
   Scenario: In enforce mode a refused sign-up sees that sign-ups are closed
     Given SIGN_UP_SCREENING is "enforce"

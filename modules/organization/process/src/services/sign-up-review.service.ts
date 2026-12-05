@@ -54,15 +54,16 @@ export class SignUpReviewService {
     const screened = states.flatMap(({ row, review }): SignUpReview[] => {
       if (!row.userId) return [];
       const hold = holdOf.get(row.userId);
-      // A hold still waiting keeps Accept on offer, even if an earlier Accept settled the attempt.
-      const waiting = hold ? hold.underReview : row.underReview && review === null;
+      // A waiting hold names the screening that holds the account, whatever was screened after it,
+      // and keeps Accept on offer even if an earlier Accept settled the attempt.
+      const waitingHold = hold?.underReview ? hold : undefined;
       return [
         {
           userId: row.userId,
-          screeningId: row.screeningId,
-          decision: row.decision,
-          underReview: waiting,
-          review: hold?.underReview ? null : review,
+          screeningId: waitingHold?.screeningId ?? row.screeningId,
+          decision: waitingHold?.decision ?? row.decision,
+          underReview: hold ? hold.underReview : row.underReview && review === null,
+          review: waitingHold ? null : review,
         },
       ];
     });
