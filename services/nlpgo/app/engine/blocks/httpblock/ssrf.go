@@ -143,7 +143,7 @@ func checkName(ctx context.Context, host string, opts SSRFOptions) error {
 		if !allowsLocal(opts) {
 			return refuseUnresolvable(opts, host, err)
 		}
-		return nil //nolint:nilerr // error is surfaced via the channel/result payload, not the function error return
+		return nil
 	}
 	for _, ip := range ips {
 		if ipBlocked(ip, opts, host) {
