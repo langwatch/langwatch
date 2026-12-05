@@ -107,7 +107,7 @@ describe.skipIf(!databaseUrl)("given accounts on addresses nobody has proven yet
 
   afterAll(async () => {
     const client = connection.client;
-    await client.processManagerOutbox.deleteMany({ where: { tenantId: { in: seededUserIds } } });
+    await client.processManagerOutbox.deleteMany({ where: { projectId: { in: seededUserIds } } });
     await client.organizationUser.deleteMany({ where: { organizationId } });
     await client.user.deleteMany({ where: { email: { contains: RUN } } });
     await client.organization.deleteMany({ where: { id: organizationId } });
