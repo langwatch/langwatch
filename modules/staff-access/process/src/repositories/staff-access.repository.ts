@@ -46,6 +46,12 @@ export type StaffAccessRequestRow = Readonly<{
   bannedDomains: string[];
   /** How long an `ops:lease` lasts from its redeem (ADR-219); null for every other request. */
   leaseMinutes: number | null;
+  /** The flag a `platform:feature-flag-rule` request sets (ADR-222); null for every other. */
+  featureFlagKey: string | null;
+  /** The value it sets the flag to for its organizations; null for every other request. */
+  featureFlagEnabled: boolean | null;
+  /** The organizations it names, sorted; empty for every other request. */
+  featureFlagOrganizationIds: string[];
   reason: string;
   codeChallenge: string;
   machine: string;

@@ -253,6 +253,12 @@ export const AUTHZ_RESOURCES = {
     actions: ["create"],
     scopes: ["platform"],
   },
+  // ADR-222. An approved staff agent setting one feature flag for the organizations its
+  // operator's passkey signed.
+  opsFeatureFlag: {
+    actions: ["update"],
+    scopes: ["platform"],
+  },
 } as const satisfies Record<
   string,
   {

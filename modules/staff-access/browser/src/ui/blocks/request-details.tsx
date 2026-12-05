@@ -22,8 +22,14 @@ function Fact({ label, children }: { label: string; children: ReactNode }) {
 
 /** What the Organization line says for a request that names none. */
 function noOrganizationLine(
-  view: Pick<StaffAccessApprovalView, "subjects" | "bannedDomains" | "leaseMinutes">,
+  view: Pick<
+    StaffAccessApprovalView,
+    "subjects" | "bannedDomains" | "leaseMinutes" | "featureFlagRule"
+  >,
 ) {
+  if (view.featureFlagRule !== null) {
+    return "None directly. The flag rule names its organizations below.";
+  }
   if (view.subjects.length > 0) return "None directly. See what the suspension changes below.";
   if (view.leaseMinutes !== null) {
     return "None directly. The lease reaches new accounts across the installation.";
@@ -53,6 +59,7 @@ export function RequestDetails({
     | "subjects"
     | "bannedDomains"
     | "leaseMinutes"
+    | "featureFlagRule"
   >;
   /** The countdown while pending, or the request's outcome once decided. */
   expiry: ReactNode;
@@ -113,6 +120,39 @@ export function RequestDetails({
               </Text>
             </VStack>
           </Fact>
+        )}
+        {view.featureFlagRule !== null && (
+          <>
+            <Fact label="Feature flag">
+              <HStack gap={2} wrap="wrap">
+                <InlineCode variant="neutral" data-testid="staff-access-feature-flag-key">
+                  {view.featureFlagRule.flagKey}
+                </InlineCode>
+                <Text fontWeight="semibold" data-testid="staff-access-feature-flag-value">
+                  {view.featureFlagRule.enabled ? "On" : "Off"}
+                </Text>
+              </HStack>
+            </Fact>
+            <Fact label={`Organizations (${view.featureFlagRule.organizations.length})`}>
+              <VStack align="stretch" gap={1}>
+                {view.featureFlagRule.organizations.map((organization) => (
+                  <HStack key={organization.id} gap={2} wrap="wrap">
+                    <Text
+                      fontWeight="semibold"
+                      data-testid="staff-access-feature-flag-organization"
+                    >
+                      {organization.name ?? "No longer exists"}
+                    </Text>
+                    <InlineCode variant="neutral">{organization.id}</InlineCode>
+                  </HStack>
+                ))}
+                <Text textStyle="bodySm" color="fg.muted">
+                  The agent can write this rule once, then the approval ends. It cannot name another
+                  flag, value or organization with this approval.
+                </Text>
+              </VStack>
+            </Fact>
+          </>
         )}
         {view.leaseMinutes !== null && (
           <Fact label="Lease">

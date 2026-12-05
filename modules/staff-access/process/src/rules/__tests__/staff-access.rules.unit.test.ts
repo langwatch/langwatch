@@ -28,6 +28,11 @@ const fields = {
   }[],
   bannedDomains: [] as string[],
   leaseMinutes: null as number | null,
+  featureFlagRule: null as {
+    flagKey: string;
+    enabled: boolean;
+    organizationIds: readonly string[];
+  } | null,
   reason: "fix the evaluator",
   machine: "laptop",
   requestIp: "203.0.113.7",
@@ -44,6 +49,39 @@ describe("approvalChallengeOf", () => {
       approvalChallengeOf({ ...lease, leaseMinutes: 60 }),
     );
     expect(approvalChallengeOf(fields)).toBe("wl2btGn5GmJe5bEOW8fAB_I28W4i2aTrvacfskXIknQ");
+  });
+
+  /** @scenario "The passkey signs the flag, the value and every organization" */
+  it("signs the flag, the value and every organization, in any order, and leaves other hashes unchanged", () => {
+    const featureFlagRule = {
+      flagKey: "release_pii_redaction_model_free",
+      enabled: true,
+      organizationIds: ["org_acme", "org_globex"],
+    };
+    const rule = {
+      ...fields,
+      scopes: ["platform:feature-flag-rule"],
+      functions: [],
+      featureFlagRule,
+    };
+    const signed = approvalChallengeOf(rule);
+    expect(
+      approvalChallengeOf({
+        ...rule,
+        featureFlagRule: { ...featureFlagRule, organizationIds: ["org_globex", "org_acme"] },
+      }),
+    ).toBe(signed);
+    for (const other of [
+      { ...featureFlagRule, flagKey: "release_pii_redaction_model_enabled" },
+      { ...featureFlagRule, enabled: false },
+      { ...featureFlagRule, organizationIds: ["org_acme"] },
+      { ...featureFlagRule, organizationIds: ["org_acme", "org_globex", "org_initech"] },
+    ]) {
+      expect(approvalChallengeOf({ ...rule, featureFlagRule: other })).not.toBe(signed);
+    }
+    expect(approvalChallengeOf({ ...fields, featureFlagRule: null })).toBe(
+      approvalChallengeOf(fields),
+    );
   });
 
   /** @scenario "The passkey signs every domain to ban" */
