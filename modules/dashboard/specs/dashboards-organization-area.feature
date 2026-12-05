@@ -133,6 +133,22 @@ Feature: Organization-wide Dashboards area
     Then it opens in the Coding agents chrome too, not in LLM Ops
     # Evidence: haven browser screenshots of both boards in the Coding agents sidebar, light and dark
 
+  # A personal project is in view only while the address names it: it is never remembered, since
+  # organization pages write against the remembered project (personal-workspace-not-ambient-context).
+  # So a board in it opens at the personal project's own address, never at "/dashboards/<id>".
+  @integration
+  Scenario: A board in my personal project opens at my personal project's address
+    Given I was last working in the project "Shop"
+    When I make a board with the Coding agents sidebar's "+" while my personal project is in view
+    Then the new board opens at "/<my personal project>/dashboards/new", not "/dashboards/new"
+    When I make a board in the Dashboards library and pick my personal project for it
+    Then the new board opens at "/<my personal project>/dashboards/new" too
+    When I open "/dashboards/<id>" of a board stored in my personal project, from any link
+    Then the address moves to "/<my personal project>/dashboards/<id>", its query kept
+    And the browser title, the top bar and the board's reads are about my personal project
+    And "Shop" is still the project I last used
+    # Evidence: haven browser screenshots of the board in the Coding agents chrome, light and dark
+
   # D2 (owner defaults, 2026-11-23): an LLM Ops board with no project reads the project in view,
   # switched from the LLM Ops top bar; Gateway and Governance boards read organization data.
   @integration @unimplemented

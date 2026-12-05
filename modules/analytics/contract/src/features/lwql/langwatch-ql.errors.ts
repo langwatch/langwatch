@@ -71,20 +71,27 @@ export class LangWatchQLResultTooLargeError extends HandledError {
 
 /**
  * Executor not provisioned or catalog missing; ACCESS_DENIED is separate
- * ({@link LangWatchQLProvisioningIncompleteError}). `message` narrows it to one
- * organization's private ClickHouse; it never carries a URL.
+ * ({@link LangWatchQLProvisioningIncompleteError}). `message` narrows it to one organization's
+ * private ClickHouse, never a URL. `retryable` names the cause: a retry clears it, or setup must.
  */
 export class LangWatchQLUnavailableError extends HandledError {
   declare readonly code: "lwql_unavailable";
 
   constructor({
     message = "The LangWatchQL analytics SQL API is not available on this deployment.",
+    retryable = false,
     ...options
-  }: { message?: string; reasons?: readonly Error[] } = {}) {
+  }: {
+    message?: string;
+    /** True where a retry can clear the cause: a key map filling in, a server not answering. */
+    retryable?: boolean;
+    reasons?: readonly Error[];
+  } = {}) {
     super("lwql_unavailable", message, {
       httpStatus: 503,
       fault: "platform",
-      ...remediation("lwql_unavailable"),
+      retryable,
+      ...remediation("lwql_unavailable", { retryable }),
       ...options,
     });
     this.name = "LangWatchQLUnavailableError";

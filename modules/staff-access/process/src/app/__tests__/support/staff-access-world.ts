@@ -19,7 +19,7 @@ import type { DataPrivacyApi } from "@langwatch/data-privacy-contract";
 import type { BillingApi } from "@langwatch/enterprise-billing-contract";
 import type { EntitlementApi } from "@langwatch/entitlement-contract";
 import type { EvaluationApi } from "@langwatch/evaluation-contract";
-import type { FeatureFlagApi } from "@langwatch/feature-flag-contract";
+import type { FeatureFlagApi, FeatureFlagRules } from "@langwatch/feature-flag-contract";
 import type { GatewayApi } from "@langwatch/gateway-contract";
 import {
   type LangyApi,
@@ -170,6 +170,10 @@ export function staffAccessWorld({
     lease: leasePeerState(),
     /** What the account suspension module's own peers answer about the people it suspends. */
     suspension: suspensionPeerState(),
+    /** Each stored flag's targeting rules, as the operator catalogue lists them (ADR-222). */
+    flagRules: new Map<string, FeatureFlagRules>(),
+    /** Every rule write, in order, with who it names as the last editor. */
+    flagWrites: [] as { key: string; rules: FeatureFlagRules; lastEditedBy: string | null }[],
   };
 
   const billingPeer = leaseBilling({ billing, lease: state.lease });
@@ -436,6 +440,26 @@ export function staffAccessWorld({
       featureFlags: createApiFixture<FeatureFlagApi>({
         isEnabled: async () => state.flag,
         findEnabledFlagsForOrganization: async () => ["release_trace_media_extraction"],
+        listOperatorCatalogue: async () => ({
+          flags: [...state.flagRules].map(([key, rules]) => ({
+            key,
+            scope: "PRODUCT" as const,
+            defaultValue: false,
+            description: key,
+            family: null,
+            storedValue: false,
+            rules,
+            envOverride: null,
+            effective: false,
+            lastEditedBy: null,
+            updatedAt: null,
+          })),
+          families: [],
+        }),
+        setRules: async ({ key, rules, lastEditedBy }) => {
+          state.flagRules.set(key, rules);
+          state.flagWrites.push({ key, rules, lastEditedBy });
+        },
       }),
       auth,
       users: usersOver(state),
@@ -612,6 +636,7 @@ export function requestBody({
   subjectUserIds,
   bannedDomains,
   leaseMinutes,
+  featureFlagRule,
 }: {
   scopes: StaffAccessScope[];
   organization?: string;
@@ -621,6 +646,7 @@ export function requestBody({
   subjectUserIds?: string[];
   bannedDomains?: string[];
   leaseMinutes?: number;
+  featureFlagRule?: { flagKey: string; enabled: boolean; organizationIds: string[] };
 }) {
   const metadataOnly =
     scopes.includes("org:metadata") &&
@@ -635,6 +661,7 @@ export function requestBody({
     ...(subjectUserIds ? { subjectUserIds } : {}),
     ...(bannedDomains ? { bannedDomains } : {}),
     ...(leaseMinutes === undefined ? {} : { leaseMinutes }),
+    ...(featureFlagRule ? { featureFlagRule } : {}),
     reason,
     codeChallenge: CHALLENGE,
     codeChallengeMethod: "S256" as const,

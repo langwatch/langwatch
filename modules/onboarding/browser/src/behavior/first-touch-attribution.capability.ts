@@ -6,28 +6,31 @@
 import type { FirstTouchAttribution } from "@langwatch/onboarding-client";
 import { toAttributionProperties } from "@langwatch/onboarding-contract";
 
-import { type AttributionField, readAttribution, URL_PARAM_TO_FIELD } from "./attribution.ts";
+import { type AttributionField, readAttribution, readUrlAttribution } from "./attribution.ts";
 import { useAttributionCapture } from "./use-attribution-capture.ts";
+
+/** The fields that name a campaign; the site's referrer and visitor id are not one. */
+const CAMPAIGN_FIELDS: readonly AttributionField[] = [
+  "leadSource",
+  "utmSource",
+  "utmMedium",
+  "utmCampaign",
+  "utmTerm",
+  "utmContent",
+];
 
 /**
  * Attribution from one source as a whole, so two campaigns are never mixed:
- * the UTM and `ref` params of the current URL when it has any, otherwise the
- * stored first-touch fields.
+ * the campaign params of the current URL when it has any, otherwise the stored
+ * first-touch fields. The site's referrer and visitor id on the URL apply either way.
  */
 function attributionEventProperties(): Readonly<Record<string, string>> {
   if (typeof window === "undefined") return {};
 
-  const params = new URLSearchParams(window.location.search);
-  const fromUrl: Partial<Record<AttributionField, string>> = {};
-  for (const [urlParam, field] of Object.entries(URL_PARAM_TO_FIELD) as [
-    string,
-    AttributionField,
-  ][]) {
-    const value = params.get(urlParam);
-    if (value) fromUrl[field] = value;
-  }
-
-  return toAttributionProperties(Object.keys(fromUrl).length > 0 ? fromUrl : readAttribution());
+  const fromUrl = readUrlAttribution(window.location.search);
+  const urlNamesCampaign = CAMPAIGN_FIELDS.some((field) => fromUrl[field]);
+  const base = urlNamesCampaign ? {} : readAttribution();
+  return toAttributionProperties({ ...base, ...fromUrl });
 }
 
 export const onboardingFirstTouchAttribution: FirstTouchAttribution = {

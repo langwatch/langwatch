@@ -8420,6 +8420,11 @@ model StaffAccessRequest {
   bannedDomains        String[]  @default([])
   /// How long an `ops:lease` lasts from its redeem; the passkey signs it (ADR-219).
   leaseMinutes         Int?
+  /// The flag a `platform:feature-flag-rule` request sets, the value, and the organizations it
+  /// names; the passkey signs all three (ADR-222).
+  featureFlagKey             String?
+  featureFlagEnabled         Boolean?
+  featureFlagOrganizationIds String[] @default([])
   reason               String
   codeChallenge        String
   machine              String

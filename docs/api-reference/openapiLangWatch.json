@@ -17751,7 +17751,8 @@
                                           "opsRead:view",
                                           "opsCopy:create",
                                           "opsSuspend:create",
-                                          "opsBanDomain:create"
+                                          "opsBanDomain:create",
+                                          "opsFeatureFlag:update"
                                         ]
                                       }
                                     ]
@@ -17987,7 +17988,8 @@
                                     "opsRead:view",
                                     "opsCopy:create",
                                     "opsSuspend:create",
-                                    "opsBanDomain:create"
+                                    "opsBanDomain:create",
+                                    "opsFeatureFlag:update"
                                   ]
                                 }
                               ]
@@ -18623,7 +18625,8 @@
                                                   "opsRead:view",
                                                   "opsCopy:create",
                                                   "opsSuspend:create",
-                                                  "opsBanDomain:create"
+                                                  "opsBanDomain:create",
+                                                  "opsFeatureFlag:update"
                                                 ]
                                               }
                                             ]
@@ -18859,7 +18862,8 @@
                                             "opsRead:view",
                                             "opsCopy:create",
                                             "opsSuspend:create",
-                                            "opsBanDomain:create"
+                                            "opsBanDomain:create",
+                                            "opsFeatureFlag:update"
                                           ]
                                         }
                                       ]
@@ -19316,7 +19320,8 @@
                                         "opsRead:view",
                                         "opsCopy:create",
                                         "opsSuspend:create",
-                                        "opsBanDomain:create"
+                                        "opsBanDomain:create",
+                                        "opsFeatureFlag:update"
                                       ]
                                     }
                                   ]
@@ -33891,7 +33896,7 @@
             }
           }
         },
-        "description": "Returns one dashboard widget with its React source and named queries. A widget saved in another project is reported as not found.",
+        "description": "Returns one dashboard widget with its React source and named queries. A widget saved in another project is reported as not found. It also answers the read-only template:<templateId>:<key> ids of the From LangWatch boards, which the list route never lists and on which PATCH and DELETE answer 404.",
         "summary": "Get a dashboard widget",
         "tags": [
           "Analytics / LangWatchQL"
@@ -40728,7 +40733,7 @@
             }
           }
         },
-        "description": "Returns one widget on this dashboard with its React source and named queries.",
+        "description": "Returns one widget on this dashboard with its React source and named queries. A From LangWatch board's read-only widgets (`template:<templateId>:<key>`) are answered under the board whose id is their template id, and as not found under any other board.",
         "summary": "Get a widget on a dashboard",
         "tags": [
           "Dashboards"
@@ -131723,7 +131728,8 @@
                         "org:support",
                         "account:suspend",
                         "signup:ban-domain",
-                        "ops:lease"
+                        "ops:lease",
+                        "platform:feature-flag-rule"
                       ]
                     }
                   },
@@ -131790,6 +131796,35 @@
                     "type": "integer",
                     "minimum": 60,
                     "maximum": 480
+                  },
+                  "featureFlagRule": {
+                    "type": "object",
+                    "properties": {
+                      "flagKey": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 200
+                      },
+                      "enabled": {
+                        "type": "boolean"
+                      },
+                      "organizationIds": {
+                        "minItems": 1,
+                        "maxItems": 50,
+                        "type": "array",
+                        "items": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 200
+                        }
+                      }
+                    },
+                    "required": [
+                      "flagKey",
+                      "enabled",
+                      "organizationIds"
+                    ],
+                    "additionalProperties": false
                   }
                 },
                 "required": [
@@ -131929,7 +131964,8 @@
                           "org:support",
                           "account:suspend",
                           "signup:ban-domain",
-                          "ops:lease"
+                          "ops:lease",
+                          "platform:feature-flag-rule"
                         ]
                       }
                     },
@@ -133406,6 +133442,100 @@
                 },
                 "required": [
                   "domains"
+                ],
+                "additionalProperties": false
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/staff-access/ops/feature-flag-rules": {
+      "post": {
+        "operationId": "setStaffAccessFeatureFlagRule",
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "flagKey": {
+                      "type": "string"
+                    },
+                    "enabled": {
+                      "type": "boolean"
+                    },
+                    "organizationIds": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
+                    },
+                    "rulesBefore": {
+                      "type": "integer",
+                      "minimum": -9007199254740991,
+                      "maximum": 9007199254740991
+                    },
+                    "rulesAfter": {
+                      "type": "integer",
+                      "minimum": -9007199254740991,
+                      "maximum": 9007199254740991
+                    }
+                  },
+                  "required": [
+                    "flagKey",
+                    "enabled",
+                    "organizationIds",
+                    "rulesBefore",
+                    "rulesAfter"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          }
+        },
+        "x-access-policy": {
+          "kind": "handlerManaged",
+          "credential": [
+            "internal"
+          ],
+          "permissions": [
+            "opsFeatureFlag:update"
+          ]
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "flagKey": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 200
+                  },
+                  "enabled": {
+                    "type": "boolean"
+                  },
+                  "organizationIds": {
+                    "minItems": 1,
+                    "maxItems": 50,
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 200
+                    }
+                  }
+                },
+                "required": [
+                  "flagKey",
+                  "enabled",
+                  "organizationIds"
                 ],
                 "additionalProperties": false
               }
