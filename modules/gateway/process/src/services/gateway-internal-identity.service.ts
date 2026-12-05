@@ -146,10 +146,20 @@ export class GatewayInternalIdentityService implements RestIdentity {
       );
     }
 
+    return this.#admitted(request);
+  }
+  /** The gateway's caller, naming the node it declared; the admission leaves a log line. */
+  #admitted(request: Request): RestCaller {
+    this.decisions.admitted({ request });
+    const node = request.headers.get("X-LangWatch-Gateway-Node")?.trim();
     return {
       actor: null,
       scope: null,
-      internal: { type: "internalSecret", secretName: "gateway-internal" },
+      internal: {
+        type: "internalSecret",
+        secretName: "gateway-internal",
+        ...(node ? { callerNode: node } : {}),
+      },
     };
   }
 }

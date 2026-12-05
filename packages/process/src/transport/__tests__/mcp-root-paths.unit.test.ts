@@ -83,6 +83,8 @@ function servedSurface({ doors }: { doors: RawHttpHost }): NodeHandler {
     instanceAdmin: bearerDoor({ name: "instance-admin", token: void 0 }),
     trustedProxies: void 0,
     trustCloudflare: false,
+    internalRoutesPrivateNetworkOnly: true,
+    internalRoutesExtraNetworks: [],
     executionProxyBaseUrl: void 0,
     publicBaseUrl: void 0,
     docsOrigins: [],

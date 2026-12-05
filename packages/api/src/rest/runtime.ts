@@ -56,7 +56,12 @@ import {
   SurfaceUnverifiedError,
   UnsupportedMediaTypeError,
 } from "../errors.ts";
-import type { RestAuditSink, RestCaller, RestIdentity } from "../hosting/api-door.ts";
+import type {
+  RestAuditSink,
+  RestCaller,
+  RestIdentity,
+  RestResolvedInternalCredential,
+} from "../hosting/api-door.ts";
 import { declaredPath } from "../output-issue-path.ts";
 import { withoutUndeclaredKeys } from "../output-salvage.ts";
 import { ClientAddress } from "../policy/client-address.ts";
@@ -1838,6 +1843,7 @@ async function servedAnswer<Api>({
       route,
       ports,
       actor,
+      internal: caller.internal,
       credential,
       scope: resolved,
       context,
@@ -1929,6 +1935,7 @@ async function auditing<TResult>({
   route,
   ports,
   actor,
+  internal,
   credential,
   scope,
   context,
@@ -1937,6 +1944,7 @@ async function auditing<TResult>({
   route: RestTransportRoute<unknown>;
   ports: RestRuntimeMembers;
   actor: Actor | null;
+  internal: RestResolvedInternalCredential | undefined;
   credential: RestDoorCredential;
   scope: AuthzDeclaredScopeId | null;
   context: Context;
@@ -1948,7 +1956,10 @@ async function auditing<TResult>({
 
   const sink = requireAudit(ports);
   const params = auditParams({ route, context });
-  const caller = auditCaller({ actor, credential, request: context.req.raw });
+  const caller = {
+    ...auditCaller({ actor, credential, request: context.req.raw }),
+    ...(internal ? { internal } : {}),
+  };
 
   try {
     const result = await run();

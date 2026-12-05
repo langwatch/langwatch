@@ -570,6 +570,7 @@
     "InstantEvalRowCapExceededError",
     "InstantEvalRunNotFoundError",
     "InstantEvalRunNotVisibleError",
+    "InternalRouteOutsideNetworkError",
     "InternalServerError",
     "InvalidActionParamsError",
     "InvalidAgentConfigError",

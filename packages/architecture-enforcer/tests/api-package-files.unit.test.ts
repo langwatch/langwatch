@@ -53,6 +53,8 @@ const TARGET_FILES = new Set([
   "policy/browser-origin.ts",
   "policy/index.ts",
   "policy/client-address.ts",
+  // Internal routes answer only the private network (ADR-224).
+  "policy/internal-network.ts",
   "policy/content-security-policy.ts",
   "policy/defaults.ts",
   "policy/security-headers.ts",
