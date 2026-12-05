@@ -1,0 +1,229 @@
+/**
+ * @vitest-environment node
+ * A replaced secret answers alike on memory and Postgres: the creator stays, and the
+ * last writer becomes the updater.
+ * @see modules/secret/specs/secret.feature
+ */
+import { randomUUID } from "node:crypto";
+
+import {
+  PrismaConfigService,
+  PrismaConnectionService,
+  PrismaQueryGuard,
+  PrismaShutdownService,
+  type PrismaQueryContext,
+  type PrismaQueryExecutor,
+} from "@langwatch/prisma-client";
+import type { PrismaClient } from "@langwatch/prisma-client/generated";
+import { createTestLogger } from "@langwatch/test-harness";
+import { fromDate } from "@langwatch/time";
+import { afterAll, describe, expect, it } from "vitest";
+
+import { ReversibleTestSecretEncryption } from "../../app/__tests__/secret.fixture.ts";
+import { MemorySecretRepository } from "../memory/memory.secret.repository.ts";
+import { PrismaSecretRepository } from "../prisma/prisma.secret.repository.ts";
+import type { SecretRepository } from "../secret.repository.ts";
+
+type Actor = { id: string; name: string };
+
+type SecretBackend = {
+  repository: SecretRepository;
+  /** Makes a project and two named people the secret can be written by. */
+  world: () => Promise<{ projectId: string; first: Actor; second: Actor }>;
+};
+
+function contractCases(backend: () => SecretBackend): void {
+  describe("when a second person replaces a secret the first created", () => {
+    it("keeps the creator and records the replacer as the updater", async () => {
+      const { repository, world } = backend();
+      const { projectId, first, second } = await world();
+      const created = await repository.create({
+        projectId,
+        name: "LANGY_KEY",
+        value: "vk-first",
+        actorId: first.id,
+      });
+
+      await repository.update({
+        projectId,
+        id: created.id,
+        value: "vk-second",
+        actorId: second.id,
+      });
+      const found = await repository.findById({ projectId, id: created.id });
+
+      expect(found?.createdBy.name).toBe(first.name);
+      expect(found?.updatedBy.name).toBe(second.name);
+    });
+  });
+
+  describe("when a secret is replaced only if unchanged since it was read", () => {
+    async function createdSecret() {
+      const { repository, world } = backend();
+      const { projectId, first, second } = await world();
+      const created = await repository.create({
+        projectId,
+        name: "LANGY_KEY",
+        value: "vk-first",
+        actorId: first.id,
+      });
+
+      return { repository, projectId, second, created };
+    }
+
+    it("writes when the row is untouched, and answers true", async () => {
+      const { repository, projectId, second, created } = await createdSecret();
+
+      const won = await repository.updateIfUnchanged({
+        projectId,
+        id: created.id,
+        value: "vk-second",
+        actorId: second.id,
+        expectedUpdatedAt: fromDate(created.updatedAt),
+      });
+
+      expect(won).toBe(true);
+      const values = await repository.findAllValues({ projectId });
+      expect(values).toEqual([{ name: "LANGY_KEY", readable: true, value: "vk-second" }]);
+    });
+
+    it("writes nothing and answers false when the row changed in between", async () => {
+      const { repository, projectId, second, created } = await createdSecret();
+      await repository.update({
+        projectId,
+        id: created.id,
+        value: "vk-other-writer",
+        actorId: second.id,
+      });
+
+      const won = await repository.updateIfUnchanged({
+        projectId,
+        id: created.id,
+        value: "vk-second",
+        actorId: second.id,
+        expectedUpdatedAt: fromDate(created.updatedAt),
+      });
+
+      expect(won).toBe(false);
+      const values = await repository.findAllValues({ projectId });
+      expect(values).toEqual([{ name: "LANGY_KEY", readable: true, value: "vk-other-writer" }]);
+    });
+
+    it("loses a second write guarded by the stamp the first write already moved", async () => {
+      const { repository, projectId, second, created } = await createdSecret();
+      const guarded = (value: string) =>
+        repository.updateIfUnchanged({
+          projectId,
+          id: created.id,
+          value,
+          actorId: second.id,
+          expectedUpdatedAt: fromDate(created.updatedAt),
+        });
+
+      await expect(guarded("vk-first")).resolves.toBe(true);
+      await expect(guarded("vk-late")).resolves.toBe(false);
+
+      const values = await repository.findAllValues({ projectId });
+      expect(values).toEqual([{ name: "LANGY_KEY", readable: true, value: "vk-first" }]);
+    });
+
+    it("answers false when the row is gone", async () => {
+      const { repository, projectId, second, created } = await createdSecret();
+      await repository.delete({ projectId, id: created.id });
+
+      await expect(
+        repository.updateIfUnchanged({
+          projectId,
+          id: created.id,
+          value: "vk-second",
+          actorId: second.id,
+          expectedUpdatedAt: fromDate(created.updatedAt),
+        }),
+      ).resolves.toBe(false);
+    });
+  });
+}
+
+describe("given the memory secret repository", () => {
+  contractCases(() => ({
+    repository: MemorySecretRepository.create({
+      userNames: { "user-a": "user-a", "user-b": "user-b" },
+    }),
+    world: async () => ({
+      projectId: `project-${randomUUID().slice(0, 8)}`,
+      first: { id: "user-a", name: "user-a" },
+      second: { id: "user-b", name: "user-b" },
+    }),
+  }));
+});
+
+class AllowTestQueries extends PrismaQueryGuard {
+  execute(context: PrismaQueryContext, next: PrismaQueryExecutor): Promise<unknown> {
+    return next(context.args);
+  }
+}
+
+const DB_URL = process.env.LANGWATCH_TEST_DATABASE_URL;
+// Built only with a test database, so a run without one opens no pool.
+const connection = DB_URL
+  ? PrismaConnectionService.create({
+      guard: new AllowTestQueries(),
+      logger: createTestLogger().logger,
+    }).connect(PrismaConfigService.create().resolve({ databaseUrl: DB_URL, log: ["error"] }))
+  : null;
+
+describe.skipIf(connection === null)("given the Postgres secret repository", () => {
+  const prisma = connection?.client as PrismaClient;
+  const repository = PrismaSecretRepository.create({
+    prisma,
+    cipher: new ReversibleTestSecretEncryption(),
+  });
+  const organizationIds: string[] = [];
+  const userIds: string[] = [];
+
+  afterAll(async () => {
+    await prisma.projectSecret.deleteMany({
+      where: { project: { team: { organizationId: { in: organizationIds } } } },
+    });
+    await prisma.project.deleteMany({
+      where: { team: { organizationId: { in: organizationIds } } },
+    });
+    await prisma.team.deleteMany({ where: { organizationId: { in: organizationIds } } });
+    await prisma.organization.deleteMany({ where: { id: { in: organizationIds } } });
+    await prisma.user.deleteMany({ where: { id: { in: userIds } } });
+    if (connection) await PrismaShutdownService.create().shutdown(connection);
+  });
+
+  async function actor(): Promise<Actor> {
+    const id = `usr-secret-contract-${randomUUID().slice(0, 8)}`.toLowerCase();
+    await prisma.user.create({ data: { id, name: id } });
+    userIds.push(id);
+    return { id, name: id };
+  }
+
+  contractCases(() => ({
+    repository,
+    world: async () => {
+      const suffix = randomUUID().slice(0, 8).toLowerCase();
+      const organizationId = `org-secret-contract-${suffix}`;
+      await prisma.organization.create({
+        data: { id: organizationId, name: organizationId, slug: organizationId },
+      });
+      organizationIds.push(organizationId);
+      const team = await prisma.team.create({
+        data: { name: "team", slug: `team-${organizationId}`, organizationId },
+      });
+      const project = await prisma.project.create({
+        data: {
+          name: "project",
+          slug: `project-${organizationId}`,
+          apiKey: `sk-lw-${organizationId}`,
+          teamId: team.id,
+          language: "other",
+          framework: "other",
+        },
+      });
+      return { projectId: project.id, first: await actor(), second: await actor() };
+    },
+  }));
+});

@@ -12,7 +12,7 @@ Installed by api, worker, tasks, from each app's generated module list (`pnpm ge
 
 ## Module API (`SecretApi`)
 
-Peers call these through the token, declared at `../contract/src/secret.api.ts:23`; nothing else in this package is public.
+Peers call these through the token, declared at `../contract/src/secret.api.ts:24`; nothing else in this package is public.
 
 #### `list`
 
@@ -68,6 +68,14 @@ Stores a reserved-name secret. When another writer stored it first, answers that
 
 ```typescript
 createReserved(input: CreateReservedSecretInput): Promise<{ value: string }>;
+```
+
+#### `replaceReserved`
+
+Compare-and-swap for a dead reserved-name secret: writes only over the value the caller saw (`replacing`), stores it when absent, and answers the value now stored, which is another writer's when theirs landed first.
+
+```typescript
+replaceReserved(input: ReplaceReservedSecretInput): Promise<{ value: string }>;
 ```
 
 #### `stashReveal`
@@ -240,7 +248,7 @@ interface Input {
   secretId: string;
   value: string;
 }
-// Output: secretWriteAcknowledgedSchema, ../contract/src/secret.ts:153
+// Output: secretWriteAcknowledgedSchema, ../contract/src/secret.ts:170
 interface Output {
   success: boolean;
 }
@@ -251,7 +259,7 @@ interface Input {
   projectId: string;
   secretId: string;
 }
-type Output = z.infer<typeof secretWriteAcknowledgedSchema>; // ../contract/src/secret.ts:153
+type Output = z.infer<typeof secretWriteAcknowledgedSchema>; // ../contract/src/secret.ts:170
 
 // secrets.revealOnce
 // Input: revealOnceInputSchema, ../contract/src/one-time-reveal.ts:43

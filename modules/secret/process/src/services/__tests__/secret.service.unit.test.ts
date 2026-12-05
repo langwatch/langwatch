@@ -18,6 +18,7 @@ import type {
   SecretIdentity,
   OpenedSecretValue,
   SecretRepository,
+  UpdateStoredSecretIfUnchangedInput,
   UpdateStoredSecretInput,
 } from "../../repositories/secret.repository.ts";
 import { SecretService } from "../secret.service.ts";
@@ -84,6 +85,12 @@ class RecordingSecretRepository implements SecretRepository {
     this.updateCall(input);
 
     return Promise.resolve(row({ id: input.id, projectId: input.projectId }));
+  }
+
+  updateIfUnchanged(input: UpdateStoredSecretIfUnchangedInput): Promise<boolean> {
+    this.updateCall(input);
+
+    return Promise.resolve(true);
   }
 
   delete({ projectId, id }: SecretIdentity): Promise<void> {
@@ -413,6 +420,160 @@ describe("SecretService", () => {
           projectId: "project-1",
           name: "OPENAI_API_KEY",
           value: "sk",
+          actorId: "user-1",
+        }),
+      ).rejects.toThrow("not a reserved project secret name");
+      await expect(repository.count({ projectId: "project-1" })).resolves.toBe(0);
+    });
+  });
+
+  describe("when the feature that owns a reserved name replaces its credential", () => {
+    function replaceReservedService() {
+      const repository = MemorySecretRepository.create();
+      const service = SecretService.create({
+        repository,
+        reservedNames: ["LANGY_KEY"],
+        maximumPerProject: 0,
+        ...teamWithMembers([]),
+      });
+      const replace = (value: string, replacing = "vk-revoked") =>
+        service.replaceReserved({
+          projectId: "project-1",
+          name: "LANGY_KEY",
+          value,
+          replacing,
+          actorId: "u",
+        });
+
+      return { repository, service, replace };
+    }
+
+    /** @scenario "The feature that owns a reserved name replaces a credential that stopped working" */
+    it("overwrites the stored value and still hides it", async () => {
+      const { service, replace } = replaceReservedService();
+      await service.createReserved({
+        projectId: "project-1",
+        name: "LANGY_KEY",
+        value: "vk-revoked",
+        actorId: "u",
+      });
+
+      await expect(replace("vk-fresh")).resolves.toEqual({ value: "vk-fresh" });
+
+      await expect(service.getValues({ projectId: "project-1" })).resolves.toEqual({
+        LANGY_KEY: "vk-fresh",
+      });
+      await expect(service.list({ projectId: "project-1" })).resolves.toEqual([]);
+    });
+
+    /** @scenario "The feature that owns a reserved name replaces a credential that stopped working" */
+    it("stores the value when nothing is stored yet", async () => {
+      const { service, replace } = replaceReservedService();
+
+      await expect(replace("vk-fresh")).resolves.toEqual({ value: "vk-fresh" });
+
+      await expect(service.getValues({ projectId: "project-1" })).resolves.toEqual({
+        LANGY_KEY: "vk-fresh",
+      });
+    });
+
+    /** @scenario "A replace over a credential another writer already replaced writes nothing" */
+    it("answers the stored value without writing when it is no longer the one replaced", async () => {
+      const { service, replace } = replaceReservedService();
+      await service.createReserved({
+        projectId: "project-1",
+        name: "LANGY_KEY",
+        value: "vk-other-writer",
+        actorId: "u",
+      });
+
+      await expect(replace("vk-fresh")).resolves.toEqual({ value: "vk-other-writer" });
+
+      await expect(service.getValues({ projectId: "project-1" })).resolves.toEqual({
+        LANGY_KEY: "vk-other-writer",
+      });
+    });
+
+    /** @scenario "A replace over a credential another writer already replaced writes nothing" */
+    it("lets one of two concurrent replaces win and answers both with its value", async () => {
+      const { service, replace } = replaceReservedService();
+      await service.createReserved({
+        projectId: "project-1",
+        name: "LANGY_KEY",
+        value: "vk-revoked",
+        actorId: "u",
+      });
+
+      const [first, second] = await Promise.all([replace("vk-a"), replace("vk-b")]);
+
+      const stored = (await service.getValues({ projectId: "project-1" })).LANGY_KEY;
+      expect(["vk-a", "vk-b"]).toContain(stored);
+      expect(first.value).toBe(stored);
+      expect(second.value).toBe(stored);
+    });
+
+    /** @scenario "A replace over a credential another writer already replaced writes nothing" */
+    it("answers the stored value when the row is deleted while it replaces", async () => {
+      const { service, repository, replace } = replaceReservedService();
+      await service.createReserved({
+        projectId: "project-1",
+        name: "LANGY_KEY",
+        value: "vk-revoked",
+        actorId: "u",
+      });
+      const [stored] = await repository.findAll({ projectId: "project-1" });
+
+      const [answer] = await Promise.all([
+        replace("vk-fresh"),
+        repository.delete({ projectId: "project-1", id: stored!.id }),
+      ]);
+
+      expect(answer).toEqual({ value: "vk-fresh" });
+      await expect(service.getValues({ projectId: "project-1" })).resolves.toEqual({
+        LANGY_KEY: "vk-fresh",
+      });
+    });
+
+    /** @scenario "The feature that owns a reserved name replaces a credential that stopped working" */
+    it("attributes the write to the actor it names", async () => {
+      const repository = MemorySecretRepository.create({
+        userNames: { "user-1": "Alex", "user-7": "Sam" },
+      });
+      const service = SecretService.create({
+        repository,
+        reservedNames: ["LANGY_KEY"],
+        maximumPerProject: 0,
+        ...teamWithMembers([]),
+      });
+      const reserved = { projectId: "project-1", name: "LANGY_KEY" };
+      await service.createReserved({ ...reserved, value: "vk-revoked", actorId: "user-1" });
+
+      await service.replaceReserved({
+        ...reserved,
+        value: "vk-fresh",
+        replacing: "vk-revoked",
+        actorId: "user-7",
+      });
+
+      await expect(repository.findAll({ projectId: "project-1" })).resolves.toEqual([
+        expect.objectContaining({
+          name: "LANGY_KEY",
+          createdBy: { name: "Alex" },
+          updatedBy: { name: "Sam" },
+        }),
+      ]);
+    });
+
+    /** @scenario "The feature that owns a reserved name replaces a credential that stopped working" */
+    it("refuses a name that is not reserved, writing nothing", async () => {
+      const { repository, service } = replaceReservedService();
+
+      await expect(
+        service.replaceReserved({
+          projectId: "project-1",
+          name: "OPENAI_API_KEY",
+          value: "sk",
+          replacing: "old",
           actorId: "user-1",
         }),
       ).rejects.toThrow("not a reserved project secret name");

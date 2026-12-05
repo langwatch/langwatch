@@ -3,6 +3,7 @@ import type { FeatureSetup } from "@langwatch/process";
 import {
   RESERVED_PROJECT_SECRET_NAMES,
   SecretApi,
+  type ReplaceReservedSecretInput,
   type RevealedSecret,
   type RevealOnceInput,
   type StashedReveal,
@@ -99,5 +100,9 @@ export class SecretModule implements SecretApiContract {
   /** Stores a reserved-name secret for its feature; a concurrent writer's value wins. */
   createReserved(input: CreateReservedSecretInput): Promise<{ value: string }> {
     return this.#secrets.createReserved(input);
+  }
+
+  replaceReserved(input: ReplaceReservedSecretInput): Promise<{ value: string }> {
+    return this.#secrets.replaceReserved(input);
   }
 }

@@ -82,6 +82,22 @@ Feature: Canonical project-secret lifecycle
     And a writer that raced it is answered with the value stored first
     And a name that is not reserved is refused without a write
 
+  @unit
+  Scenario: The feature that owns a reserved name replaces a credential that stopped working
+    Given a project stores a credential under a reserved name
+    When the feature that owns the name replaces it with a new value
+    Then the stored value is the new one, attributed to the actor it names
+    And a replace with nothing stored yet stores the value
+    And a name that is not reserved is refused without a write
+
+  @unit
+  Scenario: A replace over a credential another writer already replaced writes nothing
+    Given a project stores a credential under a reserved name
+    When the owner replaces a value that is no longer the stored one
+    Then nothing is written and the stored value is answered
+    And a write that finds the row changed in between answers the other writer's value
+    And a write that finds the row deleted in between stores its own value
+
   Scenario: Product-owned secrets are hidden and immutable
     Given application composition reserves a secret name for another feature
     When a caller lists, reads, updates, deletes, or creates that name

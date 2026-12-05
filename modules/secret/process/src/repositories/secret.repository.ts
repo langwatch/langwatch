@@ -1,4 +1,5 @@
 import type { Secret } from "@langwatch/secret-contract";
+import type { Instant } from "@langwatch/time";
 
 /**
  * One stored row's value, opened by the repository. A row the cipher refuses (another
@@ -36,6 +37,11 @@ export interface UpdateStoredSecretInput {
   readonly actorId: string;
 }
 
+export interface UpdateStoredSecretIfUnchangedInput extends UpdateStoredSecretInput {
+  /** The row version the caller read; encrypted values cannot be compared, so the stamp is. */
+  readonly expectedUpdatedAt: Instant;
+}
+
 export interface SecretRepository {
   findAll(input: SecretProjectScope): Promise<Secret[]>;
   findAllValues(input: SecretProjectScope): Promise<OpenedSecretValue[]>;
@@ -44,5 +50,7 @@ export interface SecretRepository {
   count(input: SecretProjectScope): Promise<number>;
   create(input: CreateStoredSecretInput): Promise<Secret>;
   update(input: UpdateStoredSecretInput): Promise<Secret>;
+  /** Optimistic write: answers false, writing nothing, when the row changed or is gone. */
+  updateIfUnchanged(input: UpdateStoredSecretIfUnchangedInput): Promise<boolean>;
   delete(input: SecretIdentity): Promise<void>;
 }
