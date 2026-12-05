@@ -1,5 +1,6 @@
 import type { AccessNoticeMailChannel } from "./access-notice-mail.channel.ts";
 import type { AccessNoticePushChannel } from "./access-notice-push.channel.ts";
+import type { HumanCheckChannel } from "./human-check.channel.ts";
 import type { OrganizationInviteMailChannel } from "./organization-invite-mail.channel.ts";
 import type { SignUpDecisionModelChannel } from "./sign-up-decision-model.channel.ts";
 import type { SignupAnnouncementChannel } from "./signup-announcement.channel.ts";
@@ -12,4 +13,6 @@ export interface OrganizationChannels {
   readonly accessNoticePush: AccessNoticePushChannel;
   /** The sign-up screening's decision model (ADR-219). */
   readonly signUpDecisionModel: SignUpDecisionModelChannel;
+  /** Auth's Turnstile check before an invitation is accepted or sent from the browser. */
+  readonly humanCheck: HumanCheckChannel;
 }

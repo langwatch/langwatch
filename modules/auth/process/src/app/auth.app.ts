@@ -117,7 +117,10 @@ import {
 import { SignInRouterShadow } from "../channels/http/http.sign-in-router-shadow.channel.ts";
 import { type SignUpAddressConfirmation } from "../channels/http/http.sign-up-confirmation.channel.ts";
 import type { PasswordResetMailChannel } from "../channels/password-reset-mail.channel.ts";
-import { turnstileSecretKey } from "../channels/sign-up-challenge.channel.ts";
+import {
+  type SignUpChallengeChannel,
+  turnstileSecretKey,
+} from "../channels/sign-up-challenge.channel.ts";
 import type { SignUpVerificationMailChannel } from "../channels/sign-up-verification-mail.channel.ts";
 import {
   type AuthLifecycleDefinition,
@@ -159,6 +162,7 @@ import { BrowserSessionService } from "../services/browser-session.service.ts";
 import { CredentialRegistrationService } from "../services/credential-registration.service.ts";
 import { CredentialSignInPolicyService } from "../services/credential-sign-in-policy.service.ts";
 import { FederatedAccountReadsService } from "../services/federated-account-reads.service.ts";
+import { HumanCheckService } from "../services/human-check.service.ts";
 import { ImpersonationEndService } from "../services/impersonation-end.service.ts";
 import {
   LegacySsoAccessService,
@@ -381,6 +385,20 @@ export class AuthModule implements AuthApiContract {
     return this.#offersSignUpChallenge;
   }
 
+  readonly #humanCheck: HumanCheckService;
+
+  assertHumanCheckPassed(input: {
+    token: string | undefined;
+    callerAddress: string | null;
+    purpose: "invite_acceptance" | "invite_sending";
+  }): Promise<void> {
+    return this.#humanCheck.assertPassed({
+      token: input.token,
+      remoteIp: input.callerAddress ?? undefined,
+      purpose: input.purpose,
+    });
+  }
+
   getSignedInWith(input: { userId: string; sessionId: string }): Promise<SignedInWith> {
     return this.#sessions.getSignedInWith(input);
   }
@@ -494,6 +512,7 @@ export class AuthModule implements AuthApiContract {
     twoStep,
     passwordResetMarks,
     operatorAddressesFixed,
+    humanCheck,
   }: {
     sessions: BrowserSessionService;
     cliSessions: CliDeviceSessionService;
@@ -514,6 +533,8 @@ export class AuthModule implements AuthApiContract {
     passwordResetMarks: PasswordResetMarks;
     /** The hosted service keeps operating to staff, so an operator's address is fixed there. */
     operatorAddressesFixed: boolean;
+    /** The Turnstile check before a social or OAuth sign-in starts; null without both keys. */
+    humanCheck: SignUpChallengeChannel | null;
   }) {
     this.#sessions = sessions;
     this.#cliSessions = cliSessions;
@@ -597,7 +618,9 @@ export class AuthModule implements AuthApiContract {
       signInHints: () => this.#signInHints,
       refusedSignIns: dependencies.identity,
       newReferenceId: () => randomBytes(16).toString("hex"),
+      humanCheck,
     });
+    this.#humanCheck = HumanCheckService.create({ challenge: humanCheck });
   }
 
   static async create(setup: AuthSetup): Promise<AuthModule> {
@@ -662,6 +685,7 @@ export class AuthModule implements AuthApiContract {
     const app = new AuthModule({
       passwordResetMarks: accountRows,
       operatorAddressesFixed: config.isSaas && config.nodeEnvironment !== "development",
+      humanCheck: channels.signUpChallenge,
       sessions,
       cliSessions,
       cliDeviceFlow: {

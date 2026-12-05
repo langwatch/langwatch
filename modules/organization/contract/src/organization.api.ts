@@ -240,8 +240,18 @@ export type OrganizationSeatOccupants = Readonly<{
 }>;
 
 /** One invitation batch as a transport asks for it, with the mode it chose. */
+/**
+ * The Turnstile token a browser door carried and the caller's resolved address: auth checks it
+ * before an invitation is accepted or sent from the browser (ADR-211 v5).
+ */
+export type OrganizationHumanCheck = Readonly<{
+  token: string | undefined;
+  callerAddress: string | null;
+}>;
+
+/** `humanCheck` is the browser door's; a management-API key and server-side callers carry none. */
 export type OrganizationApiCreateInvitationsInput = OrganizationApiCreateInvitesInput &
-  Readonly<{ validation: OrganizationInviteValidation }>;
+  Readonly<{ validation: OrganizationInviteValidation; humanCheck?: OrganizationHumanCheck }>;
 
 /** One administrator, as a peer that must name them reads them. */
 export interface OrganizationAdministrator {
@@ -914,7 +924,7 @@ export interface OrganizationApi {
     input: Readonly<{ organizationId: string }>,
   ): Promise<OrganizationListedInvite[]>;
   acceptInvitation(
-    input: Readonly<{ inviteCode: string }>,
+    input: Readonly<{ inviteCode: string; humanCheck: OrganizationHumanCheck }>,
     by: OrganizationCaller,
   ): Promise<OrganizationInviteAccepted>;
   /**

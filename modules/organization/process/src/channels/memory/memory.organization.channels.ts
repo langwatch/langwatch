@@ -4,10 +4,12 @@ import type { OrganizationChannels } from "../organization.channels.ts";
 import { SignupAnnouncementChannel } from "../signup-announcement.channel.ts";
 import { MemoryAccessNoticeMailChannel } from "./memory.access-notice-mail.channel.ts";
 import { MemoryAccessNoticePushChannel } from "./memory.access-notice-push.channel.ts";
+import { MemoryHumanCheckChannel } from "./memory.human-check.channel.ts";
 import { MemoryOrganizationInviteMailChannel } from "./memory.organization-invite-mail.channel.ts";
 import { MemorySignUpDecisionModelChannel } from "./memory.sign-up-decision-model.channel.ts";
 
-/** Sign-up announcements, invites and decision model questions are recorded for a test to read. */
+/** Sign-up announcements, invites and decision model questions are recorded for a test to read;
+ * the human check always passes. */
 export class MemoryOrganizationChannels {
   static readonly requires = [] as const;
 
@@ -18,6 +20,7 @@ export class MemoryOrganizationChannels {
       accessNoticeMail: MemoryAccessNoticeMailChannel.create(),
       accessNoticePush: MemoryAccessNoticePushChannel.create(),
       signUpDecisionModel: MemorySignUpDecisionModelChannel.create(),
+      humanCheck: MemoryHumanCheckChannel.create(),
     };
   }
 }

@@ -251,6 +251,40 @@ export class SignUpChallengeUnavailableError extends HandledError {
   }
 }
 
+/**
+ * A provider sign-in start, an invitation accepted or invitations sent without a passed
+ * Turnstile check (ADR-211 v5).
+ */
+export class HumanCheckFailedError extends HandledError {
+  declare readonly code: "auth_human_check_failed";
+
+  constructor(input: { reason: "missing" | "failed" }) {
+    super(
+      "auth_human_check_failed",
+      input.reason === "missing"
+        ? "The request carried no human check token."
+        : "The human check did not pass.",
+      { httpStatus: 403, fault: "customer", ...remediation("auth_human_check_failed") },
+    );
+    this.name = "HumanCheckFailedError";
+  }
+}
+
+/** Cloudflare could not check a Turnstile token, so the act it guards did not happen. */
+export class HumanCheckUnavailableError extends HandledError {
+  declare readonly code: "auth_human_check_unavailable";
+
+  constructor() {
+    super("auth_human_check_unavailable", "Checking is briefly unavailable. Try again shortly.", {
+      httpStatus: 503,
+      fault: "provider",
+      retryable: true,
+      ...remediation("auth_human_check_unavailable"),
+    });
+    this.name = "HumanCheckUnavailableError";
+  }
+}
+
 /** A sign-up request arrived from a web address other than the installation's configured one. */
 export class InvalidAuthOriginError extends HandledError {
   declare readonly code: "auth_invalid_origin";
