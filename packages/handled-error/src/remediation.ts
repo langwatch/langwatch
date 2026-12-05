@@ -1642,6 +1642,33 @@ const registry = {
   staff_feature_flag_unknown: {
     tips: ["Check the flag key against Ops: feature flags"],
   },
+  staff_plus_domain_mismatch: {
+    tips: ["Request a new approval naming this change and these domains"],
+  },
+  plus_address_domain_invalid: {
+    tips: ["Enter only the domain, such as your-domain.example"],
+  },
+  plus_address_domain_mail_provider: {
+    tips: ["Consumer mail providers such as gmail.com cannot be listed"],
+  },
+  plus_address_domain_bare_suffix: {
+    tips: ["Enter a registrable domain below the suffix, such as your-domain.example"],
+  },
+  plus_address_domain_duplicate: {
+    tips: ["The domain and its subdomains are already listed"],
+  },
+  plus_address_domain_not_found: {
+    tips: ["Reload Ops: banned email domains to see the current list"],
+  },
+  plus_address_domain_decision_used: {
+    tips: ["Make the change again and sign it with your passkey"],
+  },
+  plus_address_domain_decision_expired: {
+    tips: ["Make the change again and sign it within five minutes"],
+  },
+  auth_sign_up_inbox_taken: {
+    tips: ["Sign in with the address you first used, or use another inbox"],
+  },
   staff_lease_account_domain_in_use: {
     tips: ["Suspend this account from Ops: suspensions, after a person checks it"],
   },

@@ -239,15 +239,32 @@ export class DisposableEmailRefusedError extends HandledError {
   }
 }
 
+/**
+ * A new address whose inbox an existing account already holds (ADR-221): the same name without
+ * its `+` tag, or a Gmail spelling of it. Names no account.
+ */
+export class InboxTakenRefusedError extends HandledError {
+  declare readonly code: "auth_sign_up_inbox_taken";
+
+  constructor() {
+    super(
+      "auth_sign_up_inbox_taken",
+      "This inbox already has an account. Sign in with the address you first used.",
+      { httpStatus: 403, fault: "customer", ...remediation("auth_sign_up_inbox_taken") },
+    );
+    this.name = "InboxTakenRefusedError";
+  }
+}
+
 /** The handled refusal for a sign-up verdict that said no, chosen by its reason. */
 export function signUpRefusalFor({
   reason,
 }: {
   reason: SignUpRefusalReason;
-}): SignUpRestrictedError | DisposableEmailRefusedError {
-  return reason === "disposable_email"
-    ? new DisposableEmailRefusedError()
-    : new SignUpRestrictedError(reason);
+}): SignUpRestrictedError | DisposableEmailRefusedError | InboxTakenRefusedError {
+  if (reason === "disposable_email") return new DisposableEmailRefusedError();
+  if (reason === "inbox_taken") return new InboxTakenRefusedError();
+  return new SignUpRestrictedError(reason);
 }
 
 /**

@@ -566,6 +566,20 @@ export class StaffFeatureFlagRulesFullError extends HandledError {
   }
 }
 
+/** A plus-address approval's ops token names other domains or another change than was signed. */
+export class StaffPlusDomainMismatchError extends HandledError {
+  declare readonly code: "staff_plus_domain_mismatch";
+
+  constructor() {
+    super(
+      "staff_plus_domain_mismatch",
+      "This approval changes other domains, or makes the other change. Request a new approval naming these.",
+      { httpStatus: 403, fault: "customer", ...remediation("staff_plus_domain_mismatch") },
+    );
+    this.name = "StaffPlusDomainMismatchError";
+  }
+}
+
 /** A suspend approval's ops token names another person than the one its passkey signed. */
 export class StaffSuspendSubjectMismatchError extends HandledError {
   declare readonly code: "staff_suspend_subject_mismatch";

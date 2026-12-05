@@ -81,6 +81,12 @@ export interface UserEmailInputSchema extends Named<typeof userEmailInputSchemaD
 export const userEmailInputSchema: UserEmailInputSchema = userEmailInputSchemaDefinition;
 export type UserEmailInput = z.infer<typeof userEmailInputSchema>;
 
+/** An account holding an inbox, with its address as stored (ADR-221). */
+const inboxHolderSchemaDefinition = z.object({ userId: z.string(), email: z.string() });
+export interface InboxHolderSchema extends Named<typeof inboxHolderSchemaDefinition> {}
+export const inboxHolderSchema: InboxHolderSchema = inboxHolderSchemaDefinition;
+export type InboxHolder = z.infer<typeof inboxHolderSchema>;
+
 const createUserInputSchemaDefinition = z
   .object({ name: z.string(), email: userEmailSchema })
   .strict();

@@ -22,6 +22,31 @@ const ISSUER = "credential";
 const EMAIL = "ada@example.com";
 
 describe.each(backends)("given the $name user repositories", ({ create }) => {
+  describe("when accounts hold inboxes under several spellings", () => {
+    it("answers each inbox's accounts, and none for another inbox", async () => {
+      const { users } = create();
+      const john = await users.create({ name: "John", email: "j.ohn@gmail.com" });
+      const anna = await users.create({ name: "Anna", email: "anna+old@googlemail.com" });
+      const jo = await users.create({ name: "Jo", email: "j.ohn@outlook.example" });
+      const sam = await users.create({ name: "Sam", email: "sam+a@mailbox.example" });
+
+      await expect(users.findInboxHolders({ inbox: "john@gmail.com" })).resolves.toEqual([
+        { userId: john.id, email: "j.ohn@gmail.com" },
+      ]);
+      await expect(users.findInboxHolders({ inbox: "anna@gmail.com" })).resolves.toEqual([
+        { userId: anna.id, email: "anna+old@googlemail.com" },
+      ]);
+      await expect(users.findInboxHolders({ inbox: "j.ohn@outlook.example" })).resolves.toEqual([
+        { userId: jo.id, email: "j.ohn@outlook.example" },
+      ]);
+      await expect(users.findInboxHolders({ inbox: "sam@mailbox.example" })).resolves.toEqual([
+        { userId: sam.id, email: "sam+a@mailbox.example" },
+      ]);
+      await expect(users.findInboxHolders({ inbox: "john@outlook.example" })).resolves.toEqual([]);
+      await expect(users.findInboxHolders({ inbox: "johnny@gmail.com" })).resolves.toEqual([]);
+    });
+  });
+
   describe("when nobody has been created", () => {
     /** @scenario "The memory and Postgres user repositories answer alike" */
     it("answers absence for a user id nobody minted", async () => {

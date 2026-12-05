@@ -66,6 +66,7 @@ describe("a platform-operator grant", () => {
         "opsBanDomain:create",
         "opsCopy:create",
         "opsFeatureFlag:update",
+        "opsPlusDomain:manage",
         "opsRead:view",
         "opsSuspend:create",
       ];

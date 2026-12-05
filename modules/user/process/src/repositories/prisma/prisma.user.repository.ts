@@ -21,6 +21,7 @@ import {
   userCredentialAccountSchema,
   userPasskeyNudgeStatusSchema,
   userNotificationChoiceSchema,
+  inboxHolderSchema,
   type AdoptUnconfirmedAccountOutcome,
   type CreateUserInput,
   type UserAccountInfo,
@@ -35,6 +36,7 @@ import {
   type SetFirstUserPasswordResult,
   type UserAccountOnDomain,
   type UserUsageCount,
+  type InboxHolder,
 } from "@langwatch/user-contract";
 
 import type {
@@ -51,6 +53,11 @@ import type {
   StoredProfileChange,
 } from "../user.repository.ts";
 import { PrismaUserLifecycleOutboxStore } from "./prisma.user-lifecycle-outbox.store.ts";
+
+/** Text a LIKE pattern matches literally: `\`, `%` and `_` escaped with `\`. */
+function likeLiteral(text: string): string {
+  return text.replace(/[\\%_]/g, (character) => `\\${character}`);
+}
 
 /**
  * The stored map, read leniently: a choice this release does not know (one a
@@ -371,6 +378,40 @@ export class PrismaUserRepository
     });
 
     return rows.map((row) => userProfileSchema.parse(row));
+  }
+
+  /** The inbox itself, or its name with any `+` tag; on Gmail any dots too (ADR-221). */
+  async findInboxHolders(input: Readonly<{ inbox: string }>): Promise<InboxHolder[]> {
+    const at = input.inbox.lastIndexOf("@");
+    const name = input.inbox.slice(0, at);
+    const domain = input.inbox.slice(at + 1);
+    const rows =
+      domain === "gmail.com"
+        ? await this.#database.$queryRaw<unknown[]>`
+      ${skipTenantCheck({
+        // Platform-wide: an account's address belongs to no organization.
+        SKIP_TENANT_CHECK: true,
+      })}
+      SELECT "id" AS "userId", "email" FROM (
+        SELECT "id", "email", "createdAt", lower(btrim("email")) AS address FROM "User"
+      ) AS accounts
+      WHERE substring(address from '@([^@]*)$') IN ('gmail.com', 'googlemail.com')
+        AND replace(split_part(substring(address from '^(.*)@'), '+', 1), '.', '') || '@gmail.com'
+          = ${input.inbox}
+      ORDER BY "createdAt", "id"
+    `
+        : await this.#database.$queryRaw<unknown[]>`
+      ${skipTenantCheck({
+        // Platform-wide: an account's address belongs to no organization.
+        SKIP_TENANT_CHECK: true,
+      })}
+      SELECT "id" AS "userId", "email" FROM "User"
+      WHERE lower(btrim("email")) = ${input.inbox}
+        OR lower(btrim("email")) LIKE ${`${likeLiteral(name)}+%@${likeLiteral(domain)}`} ESCAPE '\\'
+      ORDER BY "createdAt", "id"
+    `;
+
+    return rows.map((row) => inboxHolderSchema.parse(row));
   }
 
   async findByEmail(email: string): Promise<UserProfile[]> {

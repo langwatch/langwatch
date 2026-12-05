@@ -3163,6 +3163,8 @@ export interface LwqlPrismaRows {
     readonly copyGrant: "String[]";
     readonly subjectUserIds: "String[]";
     readonly bannedDomains: "String[]";
+    readonly plusAddressDomains: "String[]";
+    readonly plusAddressChange: "String?";
     readonly leaseMinutes: "Int?";
     readonly featureFlagKey: "String?";
     readonly featureFlagEnabled: "Boolean?";
@@ -3300,6 +3302,15 @@ export interface LwqlPrismaRows {
     readonly domain: "String";
     readonly reason: "String?";
     readonly bannedById: "String";
+    readonly via: "String";
+    readonly staffAccessRequestId: "String?";
+    readonly createdAt: "DateTime";
+  };
+  readonly PlusAddressDomain: {
+    readonly id: "String";
+    readonly domain: "String";
+    readonly reason: "String?";
+    readonly allowedById: "String?";
     readonly via: "String";
     readonly staffAccessRequestId: "String?";
     readonly createdAt: "DateTime";

@@ -132,6 +132,12 @@ import type {
   PersonalWorkspace,
   PersonalWorkspaceFeaturesInput,
 } from "./personal-workspace.ts";
+import type {
+  PlusAddressChange,
+  PlusAddressDomainsActor,
+  PlusAddressDomainsChanged,
+  PlusAddressDomainsOverview,
+} from "./plus-address-domains.ts";
 import type { ScopeGraphOrganization } from "./scope-graph.ts";
 import type { OrganizationSeatPeak } from "./seat-peak.ts";
 import type {
@@ -977,6 +983,25 @@ export interface OrganizationApi {
    * @throws {BannedEmailDomainNotFoundError} when the domain is not banned
    */
   unbanEmailDomain(input: Readonly<{ domain: string }>): Promise<void>;
+  /** The domains that allow plus-addressed sign-ups, newest first, and whether the rule applies. */
+  findPlusAddressDomains(): Promise<PlusAddressDomainsOverview>;
+  /** Which of these stored domain names are on the allowlist now: one indexed read. */
+  findListedPlusAddressDomains(input: Readonly<{ domains: readonly string[] }>): Promise<string[]>;
+  /**
+   * Allows or removes 1 to 25 domains (ADR-221). An operator's signed change claims its nonce
+   * once, then is all or none; an agent's skips a domain already in that state and names it.
+   * @throws {PlusAddressDomainDecisionUsedError} when the operator's nonce was already claimed
+   * @throws {PlusAddressDomainInvalidError} and the other name refusals, before anything is written
+   * @throws {PlusAddressDomainDuplicateError} or {PlusAddressDomainNotFoundError} for an operator
+   */
+  changePlusAddressDomains(
+    input: Readonly<{
+      change: PlusAddressChange;
+      domains: readonly string[];
+      reason: string | null;
+      by: PlusAddressDomainsActor;
+    }>,
+  ): Promise<PlusAddressDomainsChanged>;
   /** Whether one more of a limited resource fits the organization's plan, for this caller. */
   checkLimit(
     input: Readonly<{ organizationId: string; limitType: LimitType }>,

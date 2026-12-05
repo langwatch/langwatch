@@ -152,6 +152,7 @@ describe("given a caller's own permissions bound what they may grant", () => {
         "opsBanDomain:create",
         "opsCopy:create",
         "opsFeatureFlag:update",
+        "opsPlusDomain:manage",
         "opsRead:view",
         "opsSuspend:create",
         "spans:braided",

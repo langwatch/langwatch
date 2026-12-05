@@ -22,6 +22,7 @@ import type { SignUpChallengeChannel } from "../channels/sign-up-challenge.chann
 import type { SignUpVerificationMailChannel } from "../channels/sign-up-verification-mail.channel.ts";
 import type { SignUpVerificationTokenRepository } from "../repositories/signup-verification.repository.ts";
 import { blockedSignUpReasonOf } from "../rules/blocked-sign-up.rules.ts";
+import { budgetAddressOf } from "../rules/signup-verification-link.rules.ts";
 
 /**
  * Sign-up's address confirmation (D13, ADR-117 §6): the link proves an address before an
@@ -57,6 +58,15 @@ export interface SignUpVerificationDeps {
   now?: () => Instant;
   mintToken?: () => string;
 }
+
+/** What a screened link request mails: nothing, a new link, or a notice to an existing account. */
+type ScreenedRequest =
+  | Readonly<{ mail: "unsent" }>
+  | Readonly<{ mail: "link" }>
+  | Readonly<{ mail: "account_exists"; to: string }>;
+
+/** Whether an existing account already holds the address's inbox (ADR-221). */
+type MailboxHolding = Readonly<{ held: false }> | Readonly<{ held: true; holderEmail: string }>;
 
 /** Namespaced: the same table holds other tokens, and none may be spent across features. */
 const SIGN_UP_TOKEN_NAMESPACE = "identity-signup-verification:";
@@ -142,9 +152,9 @@ export class SignUpVerificationService {
   }
 
   /**
-   * A signed-out sign-up's link. An organization's connection refuses; otherwise a confirmed
-   * address gets the answer a new one gets, and its mail is a sign-in notice instead of a link.
-   * Without email an existing account is named: there is no mail to say it in (ADR-117).
+   * A signed-out sign-up's link. An organization's connection refuses; a confirmed address, or a
+   * spelling of its inbox, gets a new one's answer and its account a sign-in notice. Without email
+   * an existing account is named: there is no mail to say it in (ADR-117).
    */
   async requestNewAccountVerification({
     email,
@@ -161,7 +171,7 @@ export class SignUpVerificationService {
   }): Promise<SignUpVerificationRequest> {
     const refused = (reason: BlockedSignUpReason) =>
       this.deps.announceRefusal?.({ email, reason, country: callerCountry });
-    const { withoutEmail, state } = await this.screenNewAccountRequest({
+    const screened = await this.screenNewAccountRequest({
       email,
       captchaToken,
     }).catch((error: unknown) => {
@@ -182,12 +192,12 @@ export class SignUpVerificationService {
       });
     }
 
-    if (withoutEmail) {
+    if (screened.mail === "unsent") {
       return { sent: false, addressProof: await this.issueUnconfirmedAddressProof({ email }) };
     }
-    if (state === "confirmed") {
+    if (screened.mail === "account_exists") {
       await this.deps.mailer.sendAccountExistsNotice({
-        email: normalizeIdentifierValue(email),
+        email: screened.to,
         ...this.deps.accountExistsLinks(),
       });
       return { sent: true };
@@ -203,7 +213,7 @@ export class SignUpVerificationService {
   }: {
     email: string;
     captchaToken: string | undefined;
-  }): Promise<Readonly<{ withoutEmail: boolean; state: SignUpAddressState }>> {
+  }): Promise<ScreenedRequest> {
     // The route answers per domain, as the public sign-in router already does, so it leaks nothing.
     const decision = await this.deps.route({ identifier: email, breakGlass: false });
     if (isOrganizationManagedDecision(decision)) {
@@ -216,13 +226,12 @@ export class SignUpVerificationService {
     if (withoutEmail && state !== "unknown") throw new EmailAlreadyRegisteredError();
     // An account awaiting confirmation is only finishing it. A confirmed one is asked like a new
     // address, so a refusal never tells the two apart.
-    if (state !== "awaiting_confirmation") {
-      const verdict = await this.deps.checkSignUp({ email });
-      if (!verdict.allowed) throw signUpRefusalFor({ reason: verdict.reason });
-    }
+    const mailbox: MailboxHolding =
+      state === "awaiting_confirmation" ? { held: false } : await this.askSignUpPolicy({ email });
+    if (withoutEmail && mailbox.held) throw new EmailAlreadyRegisteredError();
 
     const budget = await this.deps.isWithinBudget({
-      key: `auth.requestSignUpVerification:address:${email.toLowerCase()}`,
+      key: `auth.requestSignUpVerification:address:${budgetAddressOf({ email })}`,
       windowSeconds: 60 * 60,
       max: LINKS_PER_ADDRESS_PER_HOUR,
     });
@@ -231,7 +240,23 @@ export class SignUpVerificationService {
         retryAfterSeconds: budget.retryAfterSeconds,
       });
     }
-    return { withoutEmail, state };
+    if (withoutEmail) return { mail: "unsent" };
+    if (mailbox.held) return { mail: "account_exists", to: mailbox.holderEmail };
+    if (state === "confirmed") {
+      return { mail: "account_exists", to: normalizeIdentifierValue(email) };
+    }
+    return { mail: "link" };
+  }
+
+  /**
+   * Each refusal throws, except an inbox an account already holds: answered as that account is,
+   * by mail to its own address. The holder's address goes in no error or log (ADR-221).
+   */
+  private async askSignUpPolicy({ email }: { email: string }): Promise<MailboxHolding> {
+    const verdict = await this.deps.checkSignUp({ email });
+    if (verdict.allowed) return { held: false };
+    if (verdict.reason === "inbox_taken") return { held: true, holderEmail: verdict.holderEmail };
+    throw signUpRefusalFor({ reason: verdict.reason });
   }
 
   /** Refuses a request whose Turnstile token did not pass; no keys, no check (ADR-211). */

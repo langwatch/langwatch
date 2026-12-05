@@ -32128,6 +32128,7 @@ const (
 	GetApiV1QueryReference200JSONResponseBodyExamplesRequiresGates1OpsCopyCreate                 GetApiV1QueryReference200JSONResponseBodyExamplesRequiresGates1 = "opsCopy:create"
 	GetApiV1QueryReference200JSONResponseBodyExamplesRequiresGates1OpsFeatureFlagUpdate          GetApiV1QueryReference200JSONResponseBodyExamplesRequiresGates1 = "opsFeatureFlag:update"
 	GetApiV1QueryReference200JSONResponseBodyExamplesRequiresGates1OpsManage                     GetApiV1QueryReference200JSONResponseBodyExamplesRequiresGates1 = "ops:manage"
+	GetApiV1QueryReference200JSONResponseBodyExamplesRequiresGates1OpsPlusDomainManage           GetApiV1QueryReference200JSONResponseBodyExamplesRequiresGates1 = "opsPlusDomain:manage"
 	GetApiV1QueryReference200JSONResponseBodyExamplesRequiresGates1OpsReadView                   GetApiV1QueryReference200JSONResponseBodyExamplesRequiresGates1 = "opsRead:view"
 	GetApiV1QueryReference200JSONResponseBodyExamplesRequiresGates1OpsSuspendCreate              GetApiV1QueryReference200JSONResponseBodyExamplesRequiresGates1 = "opsSuspend:create"
 	GetApiV1QueryReference200JSONResponseBodyExamplesRequiresGates1OpsView                       GetApiV1QueryReference200JSONResponseBodyExamplesRequiresGates1 = "ops:view"
@@ -32364,6 +32365,8 @@ func (e GetApiV1QueryReference200JSONResponseBodyExamplesRequiresGates1) Valid()
 	case GetApiV1QueryReference200JSONResponseBodyExamplesRequiresGates1OpsFeatureFlagUpdate:
 		return true
 	case GetApiV1QueryReference200JSONResponseBodyExamplesRequiresGates1OpsManage:
+		return true
+	case GetApiV1QueryReference200JSONResponseBodyExamplesRequiresGates1OpsPlusDomainManage:
 		return true
 	case GetApiV1QueryReference200JSONResponseBodyExamplesRequiresGates1OpsReadView:
 		return true
@@ -32626,6 +32629,7 @@ const (
 	GetApiV1QueryReference200JSONResponseBodyLwqlSchemaAppFunctionsGates1OpsCopyCreate                 GetApiV1QueryReference200JSONResponseBodyLwqlSchemaAppFunctionsGates1 = "opsCopy:create"
 	GetApiV1QueryReference200JSONResponseBodyLwqlSchemaAppFunctionsGates1OpsFeatureFlagUpdate          GetApiV1QueryReference200JSONResponseBodyLwqlSchemaAppFunctionsGates1 = "opsFeatureFlag:update"
 	GetApiV1QueryReference200JSONResponseBodyLwqlSchemaAppFunctionsGates1OpsManage                     GetApiV1QueryReference200JSONResponseBodyLwqlSchemaAppFunctionsGates1 = "ops:manage"
+	GetApiV1QueryReference200JSONResponseBodyLwqlSchemaAppFunctionsGates1OpsPlusDomainManage           GetApiV1QueryReference200JSONResponseBodyLwqlSchemaAppFunctionsGates1 = "opsPlusDomain:manage"
 	GetApiV1QueryReference200JSONResponseBodyLwqlSchemaAppFunctionsGates1OpsReadView                   GetApiV1QueryReference200JSONResponseBodyLwqlSchemaAppFunctionsGates1 = "opsRead:view"
 	GetApiV1QueryReference200JSONResponseBodyLwqlSchemaAppFunctionsGates1OpsSuspendCreate              GetApiV1QueryReference200JSONResponseBodyLwqlSchemaAppFunctionsGates1 = "opsSuspend:create"
 	GetApiV1QueryReference200JSONResponseBodyLwqlSchemaAppFunctionsGates1OpsView                       GetApiV1QueryReference200JSONResponseBodyLwqlSchemaAppFunctionsGates1 = "ops:view"
@@ -32862,6 +32866,8 @@ func (e GetApiV1QueryReference200JSONResponseBodyLwqlSchemaAppFunctionsGates1) V
 	case GetApiV1QueryReference200JSONResponseBodyLwqlSchemaAppFunctionsGates1OpsFeatureFlagUpdate:
 		return true
 	case GetApiV1QueryReference200JSONResponseBodyLwqlSchemaAppFunctionsGates1OpsManage:
+		return true
+	case GetApiV1QueryReference200JSONResponseBodyLwqlSchemaAppFunctionsGates1OpsPlusDomainManage:
 		return true
 	case GetApiV1QueryReference200JSONResponseBodyLwqlSchemaAppFunctionsGates1OpsReadView:
 		return true
@@ -33124,6 +33130,7 @@ const (
 	GetApiV1QueryReference200JSONResponseBodyLwqlSchemaViewsColumnsGates1OpsCopyCreate                 GetApiV1QueryReference200JSONResponseBodyLwqlSchemaViewsColumnsGates1 = "opsCopy:create"
 	GetApiV1QueryReference200JSONResponseBodyLwqlSchemaViewsColumnsGates1OpsFeatureFlagUpdate          GetApiV1QueryReference200JSONResponseBodyLwqlSchemaViewsColumnsGates1 = "opsFeatureFlag:update"
 	GetApiV1QueryReference200JSONResponseBodyLwqlSchemaViewsColumnsGates1OpsManage                     GetApiV1QueryReference200JSONResponseBodyLwqlSchemaViewsColumnsGates1 = "ops:manage"
+	GetApiV1QueryReference200JSONResponseBodyLwqlSchemaViewsColumnsGates1OpsPlusDomainManage           GetApiV1QueryReference200JSONResponseBodyLwqlSchemaViewsColumnsGates1 = "opsPlusDomain:manage"
 	GetApiV1QueryReference200JSONResponseBodyLwqlSchemaViewsColumnsGates1OpsReadView                   GetApiV1QueryReference200JSONResponseBodyLwqlSchemaViewsColumnsGates1 = "opsRead:view"
 	GetApiV1QueryReference200JSONResponseBodyLwqlSchemaViewsColumnsGates1OpsSuspendCreate              GetApiV1QueryReference200JSONResponseBodyLwqlSchemaViewsColumnsGates1 = "opsSuspend:create"
 	GetApiV1QueryReference200JSONResponseBodyLwqlSchemaViewsColumnsGates1OpsView                       GetApiV1QueryReference200JSONResponseBodyLwqlSchemaViewsColumnsGates1 = "ops:view"
@@ -33360,6 +33367,8 @@ func (e GetApiV1QueryReference200JSONResponseBodyLwqlSchemaViewsColumnsGates1) V
 	case GetApiV1QueryReference200JSONResponseBodyLwqlSchemaViewsColumnsGates1OpsFeatureFlagUpdate:
 		return true
 	case GetApiV1QueryReference200JSONResponseBodyLwqlSchemaViewsColumnsGates1OpsManage:
+		return true
+	case GetApiV1QueryReference200JSONResponseBodyLwqlSchemaViewsColumnsGates1OpsPlusDomainManage:
 		return true
 	case GetApiV1QueryReference200JSONResponseBodyLwqlSchemaViewsColumnsGates1OpsReadView:
 		return true
@@ -33742,6 +33751,7 @@ const (
 	GetApiV1QuerySchema200JSONResponseBodyAppFunctionsGates1OpsCopyCreate                 GetApiV1QuerySchema200JSONResponseBodyAppFunctionsGates1 = "opsCopy:create"
 	GetApiV1QuerySchema200JSONResponseBodyAppFunctionsGates1OpsFeatureFlagUpdate          GetApiV1QuerySchema200JSONResponseBodyAppFunctionsGates1 = "opsFeatureFlag:update"
 	GetApiV1QuerySchema200JSONResponseBodyAppFunctionsGates1OpsManage                     GetApiV1QuerySchema200JSONResponseBodyAppFunctionsGates1 = "ops:manage"
+	GetApiV1QuerySchema200JSONResponseBodyAppFunctionsGates1OpsPlusDomainManage           GetApiV1QuerySchema200JSONResponseBodyAppFunctionsGates1 = "opsPlusDomain:manage"
 	GetApiV1QuerySchema200JSONResponseBodyAppFunctionsGates1OpsReadView                   GetApiV1QuerySchema200JSONResponseBodyAppFunctionsGates1 = "opsRead:view"
 	GetApiV1QuerySchema200JSONResponseBodyAppFunctionsGates1OpsSuspendCreate              GetApiV1QuerySchema200JSONResponseBodyAppFunctionsGates1 = "opsSuspend:create"
 	GetApiV1QuerySchema200JSONResponseBodyAppFunctionsGates1OpsView                       GetApiV1QuerySchema200JSONResponseBodyAppFunctionsGates1 = "ops:view"
@@ -33978,6 +33988,8 @@ func (e GetApiV1QuerySchema200JSONResponseBodyAppFunctionsGates1) Valid() bool {
 	case GetApiV1QuerySchema200JSONResponseBodyAppFunctionsGates1OpsFeatureFlagUpdate:
 		return true
 	case GetApiV1QuerySchema200JSONResponseBodyAppFunctionsGates1OpsManage:
+		return true
+	case GetApiV1QuerySchema200JSONResponseBodyAppFunctionsGates1OpsPlusDomainManage:
 		return true
 	case GetApiV1QuerySchema200JSONResponseBodyAppFunctionsGates1OpsReadView:
 		return true
@@ -34240,6 +34252,7 @@ const (
 	GetApiV1QuerySchema200JSONResponseBodyViewsColumnsGates1OpsCopyCreate                 GetApiV1QuerySchema200JSONResponseBodyViewsColumnsGates1 = "opsCopy:create"
 	GetApiV1QuerySchema200JSONResponseBodyViewsColumnsGates1OpsFeatureFlagUpdate          GetApiV1QuerySchema200JSONResponseBodyViewsColumnsGates1 = "opsFeatureFlag:update"
 	GetApiV1QuerySchema200JSONResponseBodyViewsColumnsGates1OpsManage                     GetApiV1QuerySchema200JSONResponseBodyViewsColumnsGates1 = "ops:manage"
+	GetApiV1QuerySchema200JSONResponseBodyViewsColumnsGates1OpsPlusDomainManage           GetApiV1QuerySchema200JSONResponseBodyViewsColumnsGates1 = "opsPlusDomain:manage"
 	GetApiV1QuerySchema200JSONResponseBodyViewsColumnsGates1OpsReadView                   GetApiV1QuerySchema200JSONResponseBodyViewsColumnsGates1 = "opsRead:view"
 	GetApiV1QuerySchema200JSONResponseBodyViewsColumnsGates1OpsSuspendCreate              GetApiV1QuerySchema200JSONResponseBodyViewsColumnsGates1 = "opsSuspend:create"
 	GetApiV1QuerySchema200JSONResponseBodyViewsColumnsGates1OpsView                       GetApiV1QuerySchema200JSONResponseBodyViewsColumnsGates1 = "ops:view"
@@ -34476,6 +34489,8 @@ func (e GetApiV1QuerySchema200JSONResponseBodyViewsColumnsGates1) Valid() bool {
 	case GetApiV1QuerySchema200JSONResponseBodyViewsColumnsGates1OpsFeatureFlagUpdate:
 		return true
 	case GetApiV1QuerySchema200JSONResponseBodyViewsColumnsGates1OpsManage:
+		return true
+	case GetApiV1QuerySchema200JSONResponseBodyViewsColumnsGates1OpsPlusDomainManage:
 		return true
 	case GetApiV1QuerySchema200JSONResponseBodyViewsColumnsGates1OpsReadView:
 		return true
@@ -37347,6 +37362,42 @@ func (e CopyStaffAccessOrganization200JSONResponseBodyItemsOutcome) Valid() bool
 	}
 }
 
+// Defines values for RemoveStaffAccessPlusAddressDomains200JSONResponseBodyChange.
+const (
+	RemoveStaffAccessPlusAddressDomains200JSONResponseBodyChangeAllow  RemoveStaffAccessPlusAddressDomains200JSONResponseBodyChange = "allow"
+	RemoveStaffAccessPlusAddressDomains200JSONResponseBodyChangeRemove RemoveStaffAccessPlusAddressDomains200JSONResponseBodyChange = "remove"
+)
+
+// Valid indicates whether the value is a known member of the RemoveStaffAccessPlusAddressDomains200JSONResponseBodyChange enum.
+func (e RemoveStaffAccessPlusAddressDomains200JSONResponseBodyChange) Valid() bool {
+	switch e {
+	case RemoveStaffAccessPlusAddressDomains200JSONResponseBodyChangeAllow:
+		return true
+	case RemoveStaffAccessPlusAddressDomains200JSONResponseBodyChangeRemove:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for AllowStaffAccessPlusAddressDomains200JSONResponseBodyChange.
+const (
+	AllowStaffAccessPlusAddressDomains200JSONResponseBodyChangeAllow  AllowStaffAccessPlusAddressDomains200JSONResponseBodyChange = "allow"
+	AllowStaffAccessPlusAddressDomains200JSONResponseBodyChangeRemove AllowStaffAccessPlusAddressDomains200JSONResponseBodyChange = "remove"
+)
+
+// Valid indicates whether the value is a known member of the AllowStaffAccessPlusAddressDomains200JSONResponseBodyChange enum.
+func (e AllowStaffAccessPlusAddressDomains200JSONResponseBodyChange) Valid() bool {
+	switch e {
+	case AllowStaffAccessPlusAddressDomains200JSONResponseBodyChangeAllow:
+		return true
+	case AllowStaffAccessPlusAddressDomains200JSONResponseBodyChangeRemove:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for SuspendStaffAccessAccount200JSONResponseBodyOutcomes0Outcome.
 const (
 	Suspended SuspendStaffAccessAccount200JSONResponseBodyOutcomes0Outcome = "suspended"
@@ -37491,6 +37542,24 @@ func (e CreateStaffAccessRequestJSONBodyCodeChallengeMethod) Valid() bool {
 	}
 }
 
+// Defines values for CreateStaffAccessRequestJSONBodyPlusAddressChange.
+const (
+	Allow  CreateStaffAccessRequestJSONBodyPlusAddressChange = "allow"
+	Remove CreateStaffAccessRequestJSONBodyPlusAddressChange = "remove"
+)
+
+// Valid indicates whether the value is a known member of the CreateStaffAccessRequestJSONBodyPlusAddressChange enum.
+func (e CreateStaffAccessRequestJSONBodyPlusAddressChange) Valid() bool {
+	switch e {
+	case Allow:
+		return true
+	case Remove:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for CreateStaffAccessRequestJSONBodyScopes.
 const (
 	CreateStaffAccessRequestJSONBodyScopesAccountSuspend          CreateStaffAccessRequestJSONBodyScopes = "account:suspend"
@@ -37502,6 +37571,7 @@ const (
 	CreateStaffAccessRequestJSONBodyScopesOrgMetadata             CreateStaffAccessRequestJSONBodyScopes = "org:metadata"
 	CreateStaffAccessRequestJSONBodyScopesOrgSupport              CreateStaffAccessRequestJSONBodyScopes = "org:support"
 	CreateStaffAccessRequestJSONBodyScopesPlatformFeatureFlagRule CreateStaffAccessRequestJSONBodyScopes = "platform:feature-flag-rule"
+	CreateStaffAccessRequestJSONBodyScopesSignupAllowPlusDomain   CreateStaffAccessRequestJSONBodyScopes = "signup:allow-plus-domain"
 	CreateStaffAccessRequestJSONBodyScopesSignupBanDomain         CreateStaffAccessRequestJSONBodyScopes = "signup:ban-domain"
 )
 
@@ -37525,6 +37595,8 @@ func (e CreateStaffAccessRequestJSONBodyScopes) Valid() bool {
 	case CreateStaffAccessRequestJSONBodyScopesOrgSupport:
 		return true
 	case CreateStaffAccessRequestJSONBodyScopesPlatformFeatureFlagRule:
+		return true
+	case CreateStaffAccessRequestJSONBodyScopesSignupAllowPlusDomain:
 		return true
 	case CreateStaffAccessRequestJSONBodyScopesSignupBanDomain:
 		return true
@@ -37589,6 +37661,7 @@ const (
 	RedeemStaffAccessRequest200JSONResponseBodyScopesOrgMetadata             RedeemStaffAccessRequest200JSONResponseBodyScopes = "org:metadata"
 	RedeemStaffAccessRequest200JSONResponseBodyScopesOrgSupport              RedeemStaffAccessRequest200JSONResponseBodyScopes = "org:support"
 	RedeemStaffAccessRequest200JSONResponseBodyScopesPlatformFeatureFlagRule RedeemStaffAccessRequest200JSONResponseBodyScopes = "platform:feature-flag-rule"
+	RedeemStaffAccessRequest200JSONResponseBodyScopesSignupAllowPlusDomain   RedeemStaffAccessRequest200JSONResponseBodyScopes = "signup:allow-plus-domain"
 	RedeemStaffAccessRequest200JSONResponseBodyScopesSignupBanDomain         RedeemStaffAccessRequest200JSONResponseBodyScopes = "signup:ban-domain"
 )
 
@@ -37612,6 +37685,8 @@ func (e RedeemStaffAccessRequest200JSONResponseBodyScopes) Valid() bool {
 	case RedeemStaffAccessRequest200JSONResponseBodyScopesOrgSupport:
 		return true
 	case RedeemStaffAccessRequest200JSONResponseBodyScopesPlatformFeatureFlagRule:
+		return true
+	case RedeemStaffAccessRequest200JSONResponseBodyScopesSignupAllowPlusDomain:
 		return true
 	case RedeemStaffAccessRequest200JSONResponseBodyScopesSignupBanDomain:
 		return true
@@ -62401,6 +62476,22 @@ type ListStaffAccessOrganizationsParams struct {
 	Cursor *string `form:"cursor,omitempty" json:"cursor,omitempty"`
 }
 
+// RemoveStaffAccessPlusAddressDomainsJSONBody defines parameters for RemoveStaffAccessPlusAddressDomains.
+type RemoveStaffAccessPlusAddressDomainsJSONBody struct {
+	Domains []string `json:"domains"`
+}
+
+// RemoveStaffAccessPlusAddressDomains200JSONResponseBodyChange defines parameters for RemoveStaffAccessPlusAddressDomains.
+type RemoveStaffAccessPlusAddressDomains200JSONResponseBodyChange string
+
+// AllowStaffAccessPlusAddressDomainsJSONBody defines parameters for AllowStaffAccessPlusAddressDomains.
+type AllowStaffAccessPlusAddressDomainsJSONBody struct {
+	Domains []string `json:"domains"`
+}
+
+// AllowStaffAccessPlusAddressDomains200JSONResponseBodyChange defines parameters for AllowStaffAccessPlusAddressDomains.
+type AllowStaffAccessPlusAddressDomains200JSONResponseBodyChange string
+
 // SuspendStaffAccessAccountJSONBody defines parameters for SuspendStaffAccessAccount.
 type SuspendStaffAccessAccountJSONBody struct {
 	UserIds []string `json:"userIds"`
@@ -62523,17 +62614,22 @@ type CreateStaffAccessRequestJSONBody struct {
 		FlagKey         string   `json:"flagKey"`
 		OrganizationIds []string `json:"organizationIds"`
 	} `json:"featureFlagRule,omitempty"`
-	Functions      *[]string                                `json:"functions,omitempty"`
-	LeaseMinutes   *int                                     `json:"leaseMinutes,omitempty"`
-	Machine        string                                   `json:"machine"`
-	Organization   *string                                  `json:"organization,omitempty"`
-	Reason         string                                   `json:"reason"`
-	Scopes         []CreateStaffAccessRequestJSONBodyScopes `json:"scopes"`
-	SubjectUserIds *[]string                                `json:"subjectUserIds,omitempty"`
+	Functions          *[]string                                          `json:"functions,omitempty"`
+	LeaseMinutes       *int                                               `json:"leaseMinutes,omitempty"`
+	Machine            string                                             `json:"machine"`
+	Organization       *string                                            `json:"organization,omitempty"`
+	PlusAddressChange  *CreateStaffAccessRequestJSONBodyPlusAddressChange `json:"plusAddressChange,omitempty"`
+	PlusAddressDomains *[]string                                          `json:"plusAddressDomains,omitempty"`
+	Reason             string                                             `json:"reason"`
+	Scopes             []CreateStaffAccessRequestJSONBodyScopes           `json:"scopes"`
+	SubjectUserIds     *[]string                                          `json:"subjectUserIds,omitempty"`
 }
 
 // CreateStaffAccessRequestJSONBodyCodeChallengeMethod defines parameters for CreateStaffAccessRequest.
 type CreateStaffAccessRequestJSONBodyCodeChallengeMethod string
+
+// CreateStaffAccessRequestJSONBodyPlusAddressChange defines parameters for CreateStaffAccessRequest.
+type CreateStaffAccessRequestJSONBodyPlusAddressChange string
 
 // CreateStaffAccessRequestJSONBodyScopes defines parameters for CreateStaffAccessRequest.
 type CreateStaffAccessRequestJSONBodyScopes string
@@ -67571,6 +67667,12 @@ type CopyStaffAccessOrganizationJSONRequestBody CopyStaffAccessOrganizationJSONB
 
 // SetStaffAccessFeatureFlagRuleJSONRequestBody defines body for SetStaffAccessFeatureFlagRule for application/json ContentType.
 type SetStaffAccessFeatureFlagRuleJSONRequestBody SetStaffAccessFeatureFlagRuleJSONBody
+
+// RemoveStaffAccessPlusAddressDomainsJSONRequestBody defines body for RemoveStaffAccessPlusAddressDomains for application/json ContentType.
+type RemoveStaffAccessPlusAddressDomainsJSONRequestBody RemoveStaffAccessPlusAddressDomainsJSONBody
+
+// AllowStaffAccessPlusAddressDomainsJSONRequestBody defines body for AllowStaffAccessPlusAddressDomains for application/json ContentType.
+type AllowStaffAccessPlusAddressDomainsJSONRequestBody AllowStaffAccessPlusAddressDomainsJSONBody
 
 // SuspendStaffAccessAccountJSONRequestBody defines body for SuspendStaffAccessAccount for application/json ContentType.
 type SuspendStaffAccessAccountJSONRequestBody SuspendStaffAccessAccountJSONBody
@@ -142621,6 +142723,16 @@ type ClientInterface interface {
 	// GetStaffAccessOrganizationUsage request
 	GetStaffAccessOrganizationUsage(ctx context.Context, organization string, reqEditors ...RequestEditorFn) (*http.Response, error)
 
+	// RemoveStaffAccessPlusAddressDomainsWithBody request with any body
+	RemoveStaffAccessPlusAddressDomainsWithBody(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	RemoveStaffAccessPlusAddressDomains(ctx context.Context, body RemoveStaffAccessPlusAddressDomainsJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// AllowStaffAccessPlusAddressDomainsWithBody request with any body
+	AllowStaffAccessPlusAddressDomainsWithBody(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	AllowStaffAccessPlusAddressDomains(ctx context.Context, body AllowStaffAccessPlusAddressDomainsJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
+
 	// GetStaffAccessQueueSummary request
 	GetStaffAccessQueueSummary(ctx context.Context, reqEditors ...RequestEditorFn) (*http.Response, error)
 
@@ -149478,6 +149590,54 @@ func (c *Client) ListStaffAccessOrganizations(ctx context.Context, params *ListS
 
 func (c *Client) GetStaffAccessOrganizationUsage(ctx context.Context, organization string, reqEditors ...RequestEditorFn) (*http.Response, error) {
 	req, err := NewGetStaffAccessOrganizationUsageRequest(c.Server, organization)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+func (c *Client) RemoveStaffAccessPlusAddressDomainsWithBody(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewRemoveStaffAccessPlusAddressDomainsRequestWithBody(c.Server, contentType, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+func (c *Client) RemoveStaffAccessPlusAddressDomains(ctx context.Context, body RemoveStaffAccessPlusAddressDomainsJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewRemoveStaffAccessPlusAddressDomainsRequest(c.Server, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+func (c *Client) AllowStaffAccessPlusAddressDomainsWithBody(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewAllowStaffAccessPlusAddressDomainsRequestWithBody(c.Server, contentType, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+func (c *Client) AllowStaffAccessPlusAddressDomains(ctx context.Context, body AllowStaffAccessPlusAddressDomainsJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewAllowStaffAccessPlusAddressDomainsRequest(c.Server, body)
 	if err != nil {
 		return nil, err
 	}
@@ -168403,6 +168563,86 @@ func NewGetStaffAccessOrganizationUsageRequest(server string, organization strin
 	return req, nil
 }
 
+// NewRemoveStaffAccessPlusAddressDomainsRequest calls the generic RemoveStaffAccessPlusAddressDomains builder with application/json body
+func NewRemoveStaffAccessPlusAddressDomainsRequest(server string, body RemoveStaffAccessPlusAddressDomainsJSONRequestBody) (*http.Request, error) {
+	var bodyReader io.Reader
+	buf, err := json.Marshal(body)
+	if err != nil {
+		return nil, err
+	}
+	bodyReader = bytes.NewReader(buf)
+	return NewRemoveStaffAccessPlusAddressDomainsRequestWithBody(server, "application/json", bodyReader)
+}
+
+// NewRemoveStaffAccessPlusAddressDomainsRequestWithBody generates requests for RemoveStaffAccessPlusAddressDomains with any type of body
+func NewRemoveStaffAccessPlusAddressDomainsRequestWithBody(server string, contentType string, body io.Reader) (*http.Request, error) {
+	var err error
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/api/v1/staff-access/ops/plus-address-domains")
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest(http.MethodDelete, queryURL.String(), body)
+	if err != nil {
+		return nil, err
+	}
+
+	req.Header.Add("Content-Type", contentType)
+
+	return req, nil
+}
+
+// NewAllowStaffAccessPlusAddressDomainsRequest calls the generic AllowStaffAccessPlusAddressDomains builder with application/json body
+func NewAllowStaffAccessPlusAddressDomainsRequest(server string, body AllowStaffAccessPlusAddressDomainsJSONRequestBody) (*http.Request, error) {
+	var bodyReader io.Reader
+	buf, err := json.Marshal(body)
+	if err != nil {
+		return nil, err
+	}
+	bodyReader = bytes.NewReader(buf)
+	return NewAllowStaffAccessPlusAddressDomainsRequestWithBody(server, "application/json", bodyReader)
+}
+
+// NewAllowStaffAccessPlusAddressDomainsRequestWithBody generates requests for AllowStaffAccessPlusAddressDomains with any type of body
+func NewAllowStaffAccessPlusAddressDomainsRequestWithBody(server string, contentType string, body io.Reader) (*http.Request, error) {
+	var err error
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/api/v1/staff-access/ops/plus-address-domains")
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest(http.MethodPost, queryURL.String(), body)
+	if err != nil {
+		return nil, err
+	}
+
+	req.Header.Add("Content-Type", contentType)
+
+	return req, nil
+}
+
 // NewGetStaffAccessQueueSummaryRequest generates requests for GetStaffAccessQueueSummary
 func NewGetStaffAccessQueueSummaryRequest(server string) (*http.Request, error) {
 	var err error
@@ -173096,6 +173336,16 @@ type ClientWithResponsesInterface interface {
 
 	// GetStaffAccessOrganizationUsageWithResponse request
 	GetStaffAccessOrganizationUsageWithResponse(ctx context.Context, organization string, reqEditors ...RequestEditorFn) (*GetStaffAccessOrganizationUsageResponse, error)
+
+	// RemoveStaffAccessPlusAddressDomainsWithBodyWithResponse request with any body
+	RemoveStaffAccessPlusAddressDomainsWithBodyWithResponse(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*RemoveStaffAccessPlusAddressDomainsResponse, error)
+
+	RemoveStaffAccessPlusAddressDomainsWithResponse(ctx context.Context, body RemoveStaffAccessPlusAddressDomainsJSONRequestBody, reqEditors ...RequestEditorFn) (*RemoveStaffAccessPlusAddressDomainsResponse, error)
+
+	// AllowStaffAccessPlusAddressDomainsWithBodyWithResponse request with any body
+	AllowStaffAccessPlusAddressDomainsWithBodyWithResponse(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*AllowStaffAccessPlusAddressDomainsResponse, error)
+
+	AllowStaffAccessPlusAddressDomainsWithResponse(ctx context.Context, body AllowStaffAccessPlusAddressDomainsJSONRequestBody, reqEditors ...RequestEditorFn) (*AllowStaffAccessPlusAddressDomainsResponse, error)
 
 	// GetStaffAccessQueueSummaryWithResponse request
 	GetStaffAccessQueueSummaryWithResponse(ctx context.Context, reqEditors ...RequestEditorFn) (*GetStaffAccessQueueSummaryResponse, error)
@@ -201904,6 +202154,74 @@ func (r GetStaffAccessOrganizationUsageResponse) ContentType() string {
 	return ""
 }
 
+type RemoveStaffAccessPlusAddressDomainsResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	JSON200      *struct {
+		Change    RemoveStaffAccessPlusAddressDomains200JSONResponseBodyChange `json:"change"`
+		Changed   []string                                                     `json:"changed"`
+		Unchanged []string                                                     `json:"unchanged"`
+	}
+}
+
+// Status returns HTTPResponse.Status
+func (r RemoveStaffAccessPlusAddressDomainsResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r RemoveStaffAccessPlusAddressDomainsResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r RemoveStaffAccessPlusAddressDomainsResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
+type AllowStaffAccessPlusAddressDomainsResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	JSON200      *struct {
+		Change    AllowStaffAccessPlusAddressDomains200JSONResponseBodyChange `json:"change"`
+		Changed   []string                                                    `json:"changed"`
+		Unchanged []string                                                    `json:"unchanged"`
+	}
+}
+
+// Status returns HTTPResponse.Status
+func (r AllowStaffAccessPlusAddressDomainsResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r AllowStaffAccessPlusAddressDomainsResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r AllowStaffAccessPlusAddressDomainsResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
 type GetStaffAccessQueueSummaryResponse struct {
 	Body         []byte
 	HTTPResponse *http.Response
@@ -210068,6 +210386,40 @@ func (c *ClientWithResponses) GetStaffAccessOrganizationUsageWithResponse(ctx co
 		return nil, err
 	}
 	return ParseGetStaffAccessOrganizationUsageResponse(rsp)
+}
+
+// RemoveStaffAccessPlusAddressDomainsWithBodyWithResponse request with arbitrary body returning *RemoveStaffAccessPlusAddressDomainsResponse
+func (c *ClientWithResponses) RemoveStaffAccessPlusAddressDomainsWithBodyWithResponse(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*RemoveStaffAccessPlusAddressDomainsResponse, error) {
+	rsp, err := c.RemoveStaffAccessPlusAddressDomainsWithBody(ctx, contentType, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseRemoveStaffAccessPlusAddressDomainsResponse(rsp)
+}
+
+func (c *ClientWithResponses) RemoveStaffAccessPlusAddressDomainsWithResponse(ctx context.Context, body RemoveStaffAccessPlusAddressDomainsJSONRequestBody, reqEditors ...RequestEditorFn) (*RemoveStaffAccessPlusAddressDomainsResponse, error) {
+	rsp, err := c.RemoveStaffAccessPlusAddressDomains(ctx, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseRemoveStaffAccessPlusAddressDomainsResponse(rsp)
+}
+
+// AllowStaffAccessPlusAddressDomainsWithBodyWithResponse request with arbitrary body returning *AllowStaffAccessPlusAddressDomainsResponse
+func (c *ClientWithResponses) AllowStaffAccessPlusAddressDomainsWithBodyWithResponse(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*AllowStaffAccessPlusAddressDomainsResponse, error) {
+	rsp, err := c.AllowStaffAccessPlusAddressDomainsWithBody(ctx, contentType, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseAllowStaffAccessPlusAddressDomainsResponse(rsp)
+}
+
+func (c *ClientWithResponses) AllowStaffAccessPlusAddressDomainsWithResponse(ctx context.Context, body AllowStaffAccessPlusAddressDomainsJSONRequestBody, reqEditors ...RequestEditorFn) (*AllowStaffAccessPlusAddressDomainsResponse, error) {
+	rsp, err := c.AllowStaffAccessPlusAddressDomains(ctx, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseAllowStaffAccessPlusAddressDomainsResponse(rsp)
 }
 
 // GetStaffAccessQueueSummaryWithResponse request returning *GetStaffAccessQueueSummaryResponse
@@ -242443,6 +242795,66 @@ func ParseGetStaffAccessOrganizationUsageResponse(rsp *http.Response) (*GetStaff
 				Slug string `json:"slug"`
 			} `json:"organization"`
 			Traces30Days int `json:"traces30Days"`
+		}
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseRemoveStaffAccessPlusAddressDomainsResponse parses an HTTP response from a RemoveStaffAccessPlusAddressDomainsWithResponse call
+func ParseRemoveStaffAccessPlusAddressDomainsResponse(rsp *http.Response) (*RemoveStaffAccessPlusAddressDomainsResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &RemoveStaffAccessPlusAddressDomainsResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest struct {
+			Change    RemoveStaffAccessPlusAddressDomains200JSONResponseBodyChange `json:"change"`
+			Changed   []string                                                     `json:"changed"`
+			Unchanged []string                                                     `json:"unchanged"`
+		}
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseAllowStaffAccessPlusAddressDomainsResponse parses an HTTP response from a AllowStaffAccessPlusAddressDomainsWithResponse call
+func ParseAllowStaffAccessPlusAddressDomainsResponse(rsp *http.Response) (*AllowStaffAccessPlusAddressDomainsResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &AllowStaffAccessPlusAddressDomainsResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest struct {
+			Change    AllowStaffAccessPlusAddressDomains200JSONResponseBodyChange `json:"change"`
+			Changed   []string                                                    `json:"changed"`
+			Unchanged []string                                                    `json:"unchanged"`
 		}
 		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
 			return nil, err
