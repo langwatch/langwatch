@@ -58,8 +58,6 @@ import {
   type ModelProviderExecutionParameters,
   type ModelProviderExecutionPrepareInput,
   type ModelProviderStructuredGenerationInput,
-  type ModelProviderPlatformGeneration,
-  type ModelProviderPlatformGenerationInput,
   type ModelProviderTextGenerationInput,
   type ModelProviderPlaygroundCompletion,
   type ModelProviderPlaygroundRequest,
@@ -144,7 +142,6 @@ import { ModelProviderUsageMeteringService } from "../services/model-provider-us
 import { ModelProviderWriteAuthorizationService } from "../services/model-provider-write-authorization.service.ts";
 import { ModelProviderService as ModelProviderGateway } from "../services/model-provider.service.ts";
 import { PlatformProviderChainService } from "../services/platform-provider-chain.service.ts";
-import { PlatformStructuredGenerationService } from "../services/platform-structured-generation.service.ts";
 import { PrefixedModelProviderIdService } from "../services/prefixed-model-provider-id.service.ts";
 import {
   RegistryModelProviderCatalogService,
@@ -486,7 +483,6 @@ export class ModelProviderModule implements ModelProviderApi {
   readonly #evaluatorModelEnv: ModelProviderEvaluatorModelEnvService;
   readonly #structuredGeneration: ModelProviderStructuredGenerationService;
   readonly #textGeneration: ModelProviderTextGenerationService;
-  readonly #platformGeneration: PlatformStructuredGenerationService;
   /** Staff investigation reads of the organization's provider rows (ADR-202). */
   readonly #opsFacts: ModelProviderOpsFactsService;
 
@@ -595,13 +591,6 @@ export class ModelProviderModule implements ModelProviderApi {
       execution,
       aiCallFailures: this.#aiCallFailures,
     });
-    this.#platformGeneration = PlatformStructuredGenerationService.create({
-      platformChain,
-      environment,
-      executionProxyBaseUrl,
-      nlpInternalSecret,
-      limiter: repositories.rateLimits,
-    });
   }
 
   // ── providers ──────────────────────────────────────────────────────────────
@@ -648,12 +637,6 @@ export class ModelProviderModule implements ModelProviderApi {
 
   generateStructured(input: ModelProviderStructuredGenerationInput): Promise<unknown> {
     return this.#structuredGeneration.generate(input);
-  }
-
-  generatePlatformStructured(
-    input: ModelProviderPlatformGenerationInput,
-  ): Promise<ModelProviderPlatformGeneration> {
-    return this.#platformGeneration.generate(input);
   }
 
   generateText(input: ModelProviderTextGenerationInput): Promise<{ text: string }> {

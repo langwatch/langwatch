@@ -13,7 +13,6 @@ import { SecretsChain, SecretsResolver } from "@langwatch/secrets";
 import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import type { TraceApi } from "@langwatch/trace-contract";
 import { describe, expect, it } from "vitest";
-import { z } from "zod";
 
 /**
  * Tests that ModelProviderModule.create builds collaborators from its registry, peers and config,
@@ -377,62 +376,6 @@ describe("ModelProviderModule.create", () => {
 
         expect(result).toEqual({ translation: "Hello" });
         expect(seen[0]?.["x-langwatch-nlp-secret"]).toBe("nlp-engine-secret");
-      });
-    });
-  });
-
-  describe("given a deployment holding its own Anthropic key", () => {
-    describe("when a platform feature asks for a structured answer", () => {
-      /** @scenario "The decision model runs on the platform's own key, the FAST platform model and no project" */
-      it("sends the key the secret handle resolved and the deployment's base URL, with no project", async () => {
-        const seen: IncomingHttpHeaders[] = [];
-        const engine = createServer((request, response) => {
-          seen.push(request.headers);
-          request.resume();
-          request.on("end", () => {
-            response.writeHead(200, { "content-type": "application/json" });
-            response.end(
-              JSON.stringify({
-                id: "chatcmpl-1",
-                object: "chat.completion",
-                created: 1,
-                model: "claude-haiku-5-5",
-                choices: [
-                  {
-                    index: 0,
-                    message: { role: "assistant", content: '{"decision":"refuse"}' },
-                    finish_reason: "stop",
-                  },
-                ],
-                usage: { prompt_tokens: 1, completion_tokens: 1, total_tokens: 2 },
-              }),
-            );
-          });
-        });
-        await new Promise<void>((resolve) => engine.listen(0, "127.0.0.1", resolve));
-        const app = await createRealModelProviderApp(undefined, undefined, {
-          nlpServiceUrl: `http://127.0.0.1:${(engine.address() as AddressInfo).port}`,
-          environment: { ANTHROPIC_API_KEY: "sk-ant-platform" },
-          providerFallbacks: { ANTHROPIC_BASE_URL: "http://llm.example.test/v1" },
-        });
-
-        const result = await app
-          .generatePlatformStructured({
-            featureKey: "signup.screening",
-            system: "Decide.",
-            prompt: "{}",
-            schema: z.object({ decision: z.enum(["allow", "refuse", "unsure"]) }),
-            timeoutMs: 2_000,
-          })
-          .finally(() => engine.close());
-
-        expect(result).toEqual({
-          outcome: "answered",
-          object: { decision: "refuse" },
-          model: "anthropic/claude-haiku-5-5",
-        });
-        expect(seen[0]?.["x-litellm-api_key"]).toBe("sk-ant-platform");
-        expect(seen[0]?.["x-litellm-api_base"]).toBe("http://llm.example.test");
       });
     });
   });

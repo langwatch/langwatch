@@ -15,8 +15,6 @@ export function handleForParameters(input: {
   executionProxyBaseUrl: string;
   /** The engine hop's shared credential, as the process resolved it. */
   internalSecret?: string | undefined;
-  /** Sends a structured answer's schema as `json_schema`, which the proxy's lanes enforce. */
-  structuredOutputs?: boolean;
 }): MeterableModel {
   const headers = {
     ...Object.fromEntries(
@@ -29,7 +27,6 @@ export function handleForParameters(input: {
     apiKey: input.parameters.api_key,
     baseURL: input.executionProxyBaseUrl,
     headers,
-    supportsStructuredOutputs: input.structuredOutputs ?? false,
   });
 
   return vercelProvider(input.model);

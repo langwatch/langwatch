@@ -35,8 +35,6 @@ import type {
   ModelProviderExecutionParameters,
   ModelProviderExecutionPrepareInput,
   ModelProviderStructuredGenerationInput,
-  ModelProviderPlatformGeneration,
-  ModelProviderPlatformGenerationInput,
   ModelProviderTextGenerationInput,
   ModelProviderListOrganizationInput,
   CodexTokenKeys,
@@ -269,14 +267,6 @@ export interface ModelProviderApi {
   ): Promise<Record<string, string>>;
   /** Resolves a feature's configured model and returns schema-validated structured data. */
   generateStructured(input: ModelProviderStructuredGenerationInput): Promise<unknown>;
-  /**
-   * Runs a platform feature's structured prompt on the platform's own key at platform scope,
-   * with no project (ADR-219 decision 6): the role's platform model, no retries, the feature's
-   * hourly cap. Throws when the provider fails or the timeout passes.
-   */
-  generatePlatformStructured(
-    input: ModelProviderPlatformGenerationInput,
-  ): Promise<ModelProviderPlatformGeneration>;
   /**
    * Runs a feature's plain-text completion on its configured model. Throws
    * `ModelNotConfiguredError` when nothing resolves, `AiCallFailedError` when the provider fails.

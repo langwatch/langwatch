@@ -78,10 +78,6 @@ export class TestModelProviderService implements ModelProviderApi {
     throw new Error("Not used by Workflow tests.");
   }
 
-  generatePlatformStructured(): Promise<never> {
-    throw new Error("Not used by Workflow tests.");
-  }
-
   generateText(): Promise<never> {
     throw new Error("Not used by Workflow tests.");
   }
