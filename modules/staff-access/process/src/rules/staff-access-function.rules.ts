@@ -29,15 +29,33 @@ import { isoText } from "./staff-access.rules.ts";
 
 export const DAY_MS = 24 * 60 * 60 * 1000;
 
+/** The call a read runs for: its session, its trail row, and when its caller goes away. */
+export type StaffAccessFunctionCall = Readonly<{
+  requestId: string;
+  eventId: string;
+  signal?: AbortSignal | undefined;
+}>;
+
 /** The most projects one function reads at once (a few reads each), so no call floods a store. */
 export const PROJECT_READS_IN_FLIGHT = 8;
 
 /** One function's read: `organizationId` is the approved organization, empty off `org` scope. */
-export type StaffAccessFunctionRun<Name extends StaffAccessFunctionName> = (input: {
+type RunInput<Name extends StaffAccessFunctionName> = Readonly<{
   input: StaffAccessFunctionInput<Name>;
   organizationId: string;
   at: Instant;
-}) => Promise<StaffAccessFunctionOutput<Name>>;
+}>;
+type RunOutput<Name extends StaffAccessFunctionName> = Promise<StaffAccessFunctionOutput<Name>>;
+export type StaffAccessFunctionRun<Name extends StaffAccessFunctionName> = (
+  input: RunInput<Name>,
+) => RunOutput<Name>;
+/** A read that also takes the call it runs for. */
+export type StaffAccessCalledFunctionRun<Name extends StaffAccessFunctionName> = (
+  input: RunInput<Name> & Readonly<{ call: StaffAccessFunctionCall }>,
+) => RunOutput<Name>;
+export type StaffAccessCalledFunctionRuns<Names extends StaffAccessFunctionName> = {
+  [Name in Names]: StaffAccessCalledFunctionRun<Name>;
+};
 export type StaffAccessFunctionRuns<Names extends StaffAccessFunctionName> = {
   [Name in Names]: StaffAccessFunctionRun<Name>;
 };

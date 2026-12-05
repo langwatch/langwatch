@@ -111,8 +111,8 @@ export const staffAccessRest = defineRestRouter(StaffAccessApi)
   .withInput(staffAccessFunctionCallBodySchema)
   .withAccess(FUNCTION_CALLER)
   .withOutput(staffAccessFunctionAnswerSchema)
-  .handle(({ app, session, input }) =>
-    app.callFunction({ session, name: input.functionName, input: input.input }),
+  .handle(({ app, session, input, signal }) =>
+    app.callFunction({ session, name: input.functionName, input: input.input, signal }),
   )
 
   .get("/api/staff-access/ops/organizations", "listStaffAccessOrganizations")

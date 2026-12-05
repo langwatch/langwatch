@@ -213,6 +213,13 @@ export interface StaffAccessEventRepository {
     projectId?: string;
   }): Promise<void>;
   findByRequest(input: { requestId: string }): Promise<StaffAccessEventRow[]>;
+  /** A request's calls of these functions written since `since` and not finished. */
+  findUnfinished(input: {
+    requestId: string;
+    functionNames: readonly string[];
+    since: Instant;
+  }): Promise<StaffAccessEventRow[]>;
+
   /**
    * Writes the trail row only while the targets its request's calls of the same operation named
    * since `since`, plus this row's `rowCount`, stay within `cap` (ADR-219, decision 5). Two writes
