@@ -209,6 +209,8 @@ describe("a connector's fixture types", () => {
         ok: false,
         path: expect.stringMatching(/^orgs\[0\]\.teams\[0\]\.members\[\d+\]\.note$/),
         reason: "brings the filled defaults past 64 KiB",
+        tooLarge: true,
+        bytes: expect.any(Number),
       });
     });
   });

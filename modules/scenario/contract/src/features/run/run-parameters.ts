@@ -2,7 +2,11 @@
  * whole if any parameter invalid, not partially.
  */
 
-import { type ConnectorFixtureType, fillFixture } from "@langwatch/agent-contract";
+import {
+  type ConnectorFixtureType,
+  type FillFixtureResult,
+  fillFixture,
+} from "@langwatch/agent-contract";
 import type { Named } from "@langwatch/module";
 import { z } from "zod";
 
@@ -207,15 +211,7 @@ function fillDeclaredFixtures({
     const value = parameters[type.name];
     if (value === undefined) continue;
     const filled = fillFixture({ value, type });
-    if (!filled.ok) {
-      const { path, reason } = filled;
-      throw new ScenarioParameterFixtureSchemaError({
-        name: type.name,
-        path,
-        reason,
-        ...(targetLabel ? { targetLabel } : {}),
-      });
-    }
+    if (!filled.ok) throw fillRefusal({ name: type.name, refused: filled, targetLabel });
     // fillFixture only adds schema defaults to an entity object or a list of them.
     parameters[type.name] = filled.value as FixtureValue;
   }
@@ -245,15 +241,34 @@ export function assertScenarioFixturesFitDeclaredTypes({
     if (results.length === 0 || results.some(({ filled }) => filled.ok)) continue;
     const [first] = results;
     if (first && !first.filled.ok) {
-      const { path, reason } = first.filled;
-      throw new ScenarioParameterFixtureSchemaError({
-        name,
-        path,
-        reason,
-        targetLabel: first.label,
-      });
+      throw fillRefusal({ name, refused: first.filled, targetLabel: first.label });
     }
   }
+}
+
+/** The error a refused fill gives: too large past the byte budget, else the schema's refusal. */
+function fillRefusal({
+  name,
+  refused,
+  targetLabel,
+}: {
+  name: string;
+  refused: Exclude<FillFixtureResult, { ok: true }>;
+  targetLabel?: string | undefined;
+}): ScenarioParameterValuesTooLargeError | ScenarioParameterFixtureSchemaError {
+  if (refused.tooLarge) {
+    return new ScenarioParameterValuesTooLargeError({
+      bytes: refused.bytes,
+      limit: MAX_RUN_PARAMETER_BYTES,
+    });
+  }
+  const { path, reason } = refused;
+  return new ScenarioParameterFixtureSchemaError({
+    name,
+    path,
+    reason,
+    ...(targetLabel ? { targetLabel } : {}),
+  });
 }
 
 /**

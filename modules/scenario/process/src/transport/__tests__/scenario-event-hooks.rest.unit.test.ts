@@ -8,7 +8,7 @@ import { canonicalErrorResponse, MANAGEMENT_API_VERSION } from "@langwatch/api/r
 import type { EntitlementApi } from "@langwatch/entitlement-contract";
 import { PlanLimitExceededError } from "@langwatch/entitlement-contract";
 import { type CommandHandlerClass, createTenantId, type Event } from "@langwatch/eventing";
-import { EventStoreMemory } from "@langwatch/eventing/testing";
+import { EventStoreMemory, processCommand } from "@langwatch/eventing/testing";
 import {
   isRunNotScored,
   type ScenarioRunHooks,
@@ -16,7 +16,7 @@ import {
   type SimulationService,
   type SimulationStartRun,
 } from "@langwatch/scenario-contract";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
 import { simulationRunState } from "../../__tests__/support/simulation-run-state.fixture.ts";
 import { SimulationProcessingCommandsAdapter } from "../../eventing/simulation-processing.commands.ts";
@@ -68,8 +68,9 @@ const foldProjection = SimulationRunStateFoldProjection.create({
 });
 
 /**
- * simulation_processing's log over memory: each write the route sends runs the real command,
- * as the queue lane would, and the store keeps what it appends; the run is the real fold of it.
+ * simulation_processing's log over memory: each write the route sends goes through the queue
+ * lane's own `processCommand` with the real command, and the store keeps what it appends; the
+ * run is the real fold of it.
  */
 function simulationLog() {
   const store = EventStoreMemory.createForTesting();
@@ -87,19 +88,25 @@ function simulationLog() {
   }): Promise<void> {
     const parsed = Command.schema.validate(input);
     if (!parsed.success) throw parsed.error;
-    const events = await new Command().handle({
-      tenantId: createTenantId(parsed.data.tenantId),
-      aggregateId: Command.getAggregateId(parsed.data),
-      type: Command.schema.type,
-      data: parsed.data,
-    });
-    // Two writes in one millisecond would sort by their random ids; the queue keeps a run's
-    // commands in arrival order, so the log stamps each write after the one before.
-    const stamped = events.map((event) => {
-      writtenAt += 1;
-      return { ...event, createdAt: writtenAt };
-    });
-    await store.storeEvents(stamped, { tenantId }, "simulation_run");
+    // Each write lands in a later millisecond than the one before. Two writes in one
+    // millisecond sort by their random event ids, an order the platform does not settle.
+    writtenAt += 1;
+    const clock = vi.spyOn(Date, "now").mockReturnValue(writtenAt);
+    try {
+      await processCommand({
+        payload: parsed.data,
+        commandType: Command.schema.type,
+        commandSchema: Command.schema,
+        handler: new Command(),
+        getAggregateId: (payload) => Command.getAggregateId(payload),
+        storeEventsFn: (events, context) => store.storeEvents(events, context, "simulation_run"),
+        aggregateType: "simulation_run",
+        commandName: Command.name,
+        pipelineName: "simulation_processing",
+      });
+    } finally {
+      clock.mockRestore();
+    }
   }
 
   const events = () =>

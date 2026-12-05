@@ -233,17 +233,24 @@ describe("fixture types a connector declares", () => {
   });
 
   describe("given a type whose filled default passes the cap", () => {
+    const notedUsers: ConnectorFixtureType = {
+      name: "users",
+      list: true,
+      schema: {
+        type: "object",
+        properties: { note: { type: "string", default: "x".repeat(40 * 1024) } },
+      },
+    };
+
     /** @scenario "Filled fixture defaults count toward the 64 KiB cap" */
     it("refuses the run once the defaults are filled", async () => {
-      const notedUsers: ConnectorFixtureType = {
-        name: "users",
-        list: true,
-        schema: {
-          type: "object",
-          properties: { note: { type: "string", default: "x".repeat(40 * 1024) } },
-        },
-      };
+      await expect(
+        resolved({ fixtureTypes: [notedUsers], values: { users: [{}, {}] } }),
+      ).rejects.toMatchObject({ code: "scenario_parameter_values_too_large" });
+    });
 
+    /** @scenario "Filled fixture defaults count toward the 64 KiB cap" */
+    it("refuses a run past the cap whose defaults fit the fill's budget", async () => {
       // One user brings its own 30 KiB note, so one 40 KiB default fills: within the fill's own
       // 64 KiB budget, past the run's cap.
       const users: Record<string, FixtureField>[] = [{ note: "y".repeat(30 * 1024) }, {}];

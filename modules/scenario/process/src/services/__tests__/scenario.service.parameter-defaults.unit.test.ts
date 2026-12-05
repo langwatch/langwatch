@@ -150,6 +150,29 @@ describe("ScenarioService saving fixture defaults against the project's connecto
     });
   });
 
+  describe("when a users default fills past 64 KiB from a connector's defaults", () => {
+    /** @scenario "Filled fixture defaults count toward the 64 KiB cap" */
+    it("refuses with scenario_parameter_values_too_large and stores nothing", async () => {
+      const notedUsers: ConnectorFixtureType = {
+        name: "users",
+        list: true,
+        schema: {
+          type: "object",
+          properties: { note: { type: "string", default: "x".repeat(40 * 1024) } },
+        },
+      };
+      const { service, repository } = serviceWith([
+        { name: "Notes connector", fixtureTypes: [notedUsers] },
+      ]);
+      const parameters = [{ name: "users", defaultValue: [{}, {}] }];
+
+      await expect(service.create({ ...base, parameters })).rejects.toMatchObject({
+        code: "scenario_parameter_values_too_large",
+      });
+      await expect(repository.findAll({ projectId })).resolves.toEqual([]);
+    });
+  });
+
   describe("when the default is for a name no connector declares", () => {
     /** @scenario "A fixture default no connector declares is saved with only the usual checks" */
     it("stores the scenario", async () => {

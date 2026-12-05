@@ -285,10 +285,15 @@ export function readConnectorFixtureTypes(config: unknown): ConnectorFixtureType
   return readable.slice(0, MAX_CONNECTOR_FIXTURE_TYPES);
 }
 
-/** What filling a fixture came to: the value with its defaults, or the first place it broke. */
+/**
+ * What filling a fixture came to: the value with its defaults, or the first place it broke.
+ * `tooLarge` marks a fill refused for passing the byte budget, with the bytes it had copied,
+ * not for breaking the schema.
+ */
 export type FillFixtureResult =
   | { ok: true; value: FixtureJsonValue }
-  | { ok: false; path: string; reason: string };
+  | { ok: false; path: string; reason: string; tooLarge?: never }
+  | { ok: false; path: string; reason: string; tooLarge: true; bytes: number };
 
 /**
  * The bytes of defaults one fill may copy. Nested list defaults multiply as they fill, so the
@@ -428,6 +433,8 @@ function fillProperties({
         ok: false,
         path: `${path}.${key}`,
         reason: `brings the filled defaults past ${FIXTURE_FILL_MAX_BYTES / 1024} KiB`,
+        tooLarge: true,
+        bytes: FIXTURE_FILL_MAX_BYTES - budget.bytes,
       };
     }
     const filled = fillNode({ value: field.value, node: child, path: `${path}.${key}`, budget });

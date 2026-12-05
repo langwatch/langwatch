@@ -910,8 +910,11 @@ Feature: Scenario run hooks: setup and teardown
     Scenario: Two hooks events with the same timestamp and different hooks: the later one replaces the earlier
       Given a run with a recorded hooks event whose teardown is "ok"
       When a second hooks event for the same run, with the same timestamp, says the teardown "failed"
+      And it is written in a later millisecond than the first
       Then the two events are kept apart in the event log
       And the run holds only the second record
+      # Two writes in the same millisecond sort by their random event ids: which one the run
+      # holds is not settled.
 
     @unit
     Scenario: An identical hooks event sent twice is recorded once
