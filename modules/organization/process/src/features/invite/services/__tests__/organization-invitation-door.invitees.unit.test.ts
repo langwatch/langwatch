@@ -8,6 +8,7 @@ import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import { Temporal } from "@langwatch/time";
 import { describe, expect, it, vi } from "vitest";
 
+import { MemoryHumanCheckChannel } from "../../../../channels/memory/memory.human-check.channel.ts";
 import type { OrganizationLifecycleNoticeService } from "../../../../services/organization-lifecycle-notice.service.ts";
 import type { OrganizationSignals } from "../../../../services/organization-signals.service.ts";
 import { OrganizationInvitationDoorService } from "../organization-invitation-door.service.ts";
@@ -56,6 +57,7 @@ function doorWith({
     return accounts[email] ?? null;
   });
   const service = OrganizationInvitationDoorService.create({
+    humanCheck: MemoryHumanCheckChannel.create(),
     billing: {
       createSeatCheckout: async () => {
         throw new Error("this suite opens no seat checkout");

@@ -6,7 +6,7 @@
  */
 import { installFakeTurnstile, renderWithDesignSystem } from "@langwatch/design-system/testing";
 import type { RoutingDecision } from "@langwatch/identity-contract";
-import { cleanup, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -448,6 +448,27 @@ describe("given an invitation opened signed in, on a deployment with a Turnstile
         const [first, second] = acceptMock.mock.calls.map(([input]) => input.captchaToken);
         expect(second).toMatch(/^dummy-token-\d+$/);
         expect(second).not.toBe(first);
+      } finally {
+        turnstile.uninstall();
+      }
+    });
+  });
+
+  describe("when they press Join twice before the challenge issued its token", () => {
+    it("joins once, with the token the challenge then issues", async () => {
+      const turnstile = installFakeTurnstile({ issue: "on-demand" });
+      try {
+        renderLanding();
+        const join = await screen.findByRole("button", { name: "Join Acme" });
+
+        await userEvent.click(join);
+        await userEvent.click(join);
+        act(() => turnstile.issuePending());
+
+        await waitFor(() => expect(acceptMock).toHaveBeenCalled());
+        expect(acceptMock.mock.calls).toEqual([
+          [{ inviteCode: INVITE_CODE, captchaToken: "dummy-token-1" }],
+        ]);
       } finally {
         turnstile.uninstall();
       }

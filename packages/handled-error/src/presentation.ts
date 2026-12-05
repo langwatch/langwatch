@@ -3021,7 +3021,7 @@ const presentations = {
   },
   auth_human_check_unavailable: {
     title: "Checking is briefly unavailable",
-    describe: () => "Nothing was changed. Try again shortly.",
+    describe: () => "We could not confirm you are a person just now. Try again shortly.",
   },
   auth_sign_up_challenge_failed: {
     title: "We could not confirm you are a person",

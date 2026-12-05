@@ -160,5 +160,6 @@ Feature: A human check on sign-up
   Scenario: Other ways in, and adding a passkey while signed in, ask for no challenge
     Given a deployment with passkeys, two-step verification and federated sign-in on
     Then Better Auth mounts no captcha check on any of its routes
-    So single sign-on, invitations, CLI device sign-in and a signed-in passkey add are untouched
+    So single sign-on, CLI device sign-in and a signed-in passkey add are untouched
     And social and OAuth sign-in are checked at the auth door instead (turnstile-provider-sign-in.feature)
+    And invitations are checked by organization instead (turnstile-invites.feature)

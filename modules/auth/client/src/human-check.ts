@@ -4,6 +4,9 @@ import { useEffect, useState, useSyncExternalStore } from "react";
 /** How long a press waits for a check still running before it goes on without a token. */
 export const HUMAN_CHECK_WAIT_MS = 30_000;
 
+/** How long a reserved token is handed out: Cloudflare accepts one for five minutes. */
+export const HUMAN_CHECK_RESERVED_FOR_MS = 240_000;
+
 /** What a page renders its Turnstile widget with: invisible unless Cloudflare asks to interact. */
 export type HumanCheckWidgetProps = Readonly<{
   siteKey: string;
@@ -21,6 +24,8 @@ export type HumanCheckWidgetProps = Readonly<{
  */
 export class HumanCheckTokens {
   #token: string | null = null;
+  #reserved: string | null = null;
+  #reservedUntil: ReturnType<typeof setTimeout> | undefined;
   #round = 0;
   #mounted = 0;
   readonly #waiters = new Set<(token: string | undefined) => void>();
@@ -72,10 +77,29 @@ export class HumanCheckTokens {
   async require({ waitMs = HUMAN_CHECK_WAIT_MS }: { waitMs?: number } = {}): Promise<
     string | undefined
   > {
+    const reserved = this.#takeReserved();
+    if (reserved) return reserved;
     const checked = this.#mounted > 0;
     const token = await this.take({ waitMs });
     if (checked && !token) throw new HumanCheckFailedError({ reason: "missing" });
     return token;
+  }
+
+  /** Takes a token before an overlay covers the widget; the next `require` hands it out. */
+  async reserve({ waitMs = HUMAN_CHECK_WAIT_MS }: { waitMs?: number } = {}): Promise<void> {
+    this.#takeReserved();
+    const token = await this.require({ waitMs });
+    if (!token) return;
+    this.#reserved = token;
+    // Past this a token may lapse at Cloudflare before it is spent, so a fresh one is asked.
+    this.#reservedUntil = setTimeout(() => this.#takeReserved(), HUMAN_CHECK_RESERVED_FOR_MS);
+  }
+
+  #takeReserved(): string | null {
+    clearTimeout(this.#reservedUntil);
+    const reserved = this.#reserved;
+    this.#reserved = null;
+    return reserved;
   }
 
   #next({ waitMs }: { waitMs: number }): Promise<string | undefined> {
@@ -121,19 +145,21 @@ export function useHumanCheckWidget({
 
 /**
  * Render `widget` with the design system's TurnstileChallenge and send `takeToken()` as the
- * request's `captchaToken`. Before an act that cannot be undone, such as buying seats,
- * `requireToken()` throws `auth_human_check_failed` rather than going on without a token.
+ * `captchaToken`. Before buying seats, `requireToken()` throws rather than go on without one;
+ * `reserveToken()` takes it before a dialog covers the widget, for `requireToken()` to hand out.
  */
 export function useHumanCheck({ siteKey }: { siteKey: string | null | undefined }): {
   widget: HumanCheckWidgetProps | null;
   takeToken: () => Promise<string | undefined>;
   requireToken: () => Promise<string | undefined>;
+  reserveToken: () => Promise<void>;
 } {
   const [tokens] = useState(() => new HumanCheckTokens());
   return {
     widget: useHumanCheckWidget({ tokens, siteKey }),
     takeToken: () => tokens.take(),
     requireToken: () => tokens.require(),
+    reserveToken: () => tokens.reserve(),
   };
 }
 

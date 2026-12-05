@@ -7,6 +7,7 @@ import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import { Temporal } from "@langwatch/time";
 import { describe, expect, it, vi } from "vitest";
 
+import { MemoryHumanCheckChannel } from "../../../../channels/memory/memory.human-check.channel.ts";
 import type { OrganizationInviteRepository } from "../../../../repositories/organization-invite.repository.ts";
 import type { OrganizationUserDirectoryRepository } from "../../../../repositories/organization-user-directory.repository.ts";
 import type { OrganizationSignals } from "../../../../services/organization-signals.service.ts";
@@ -22,6 +23,7 @@ type Landing = Awaited<ReturnType<OrganizationInvitations["findLandingByCode"]>>
 
 function door(invitations: OrganizationInvitations) {
   return OrganizationInvitationDoorService.create({
+    humanCheck: MemoryHumanCheckChannel.create(),
     billing: {
       createSeatCheckout: async () => {
         throw new Error("this suite opens no seat checkout");

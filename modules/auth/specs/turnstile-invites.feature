@@ -108,14 +108,15 @@ Feature: A human check before an invitation is accepted or sent
   @integration
   Scenario: The invite form takes its token before buying a seat
     Given an invitation that needs one more paid seat, on a page that runs the check
-    When the administrator confirms the seat
-    Then the token is taken first, the seat is bought, and the invitations carry that token
+    When the administrator sends it and confirms the seat
+    Then the token is held before the seat dialog covers the widget
+    And the seat is bought and the invitations carry that token
 
   @integration
   Scenario: The invite form buys no seat when the check gives no token
     Given an invitation that needs one more paid seat, on a page that runs the check
-    When the check issues no token before the seat would be bought
-    Then no seat is bought, no invitation is sent and the refusal is explained
+    When the check issues no token before the seat dialog would open
+    Then no seat dialog opens, no seat is bought, no invitation is sent and the refusal is explained
 
   @integration
   Scenario: Buying seats with invitations takes the token before the seat is bought
@@ -128,3 +129,15 @@ Feature: A human check before an invitation is accepted or sent
     Given Manage seats on the subscription page, on a page that runs the check
     When the check issues no token
     Then no seat is bought, nobody is invited and the refusal is explained
+
+  @integration
+  Scenario: Manage seats holds the token before its confirm dialog opens
+    Given Manage seats on the subscription page, on a page that runs the check
+    When the confirm dialog is about to cover the drawer and its widget
+    Then the token is held first, and the commit sends it without asking again
+
+  @integration
+  Scenario: Manage seats says the seats were bought when only the invitations failed
+    Given Manage seats on the subscription page, on a page that runs the check
+    When the seat is bought and the invitations are then refused by the human check
+    Then the screen says the seats were bought and the invitations were not sent

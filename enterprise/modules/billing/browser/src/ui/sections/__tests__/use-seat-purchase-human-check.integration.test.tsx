@@ -20,13 +20,17 @@ import {
 } from "../../../model/billing-host.ts";
 import { type SeatCommit, type SeatCommitOutcome, useSeatPurchase } from "../use-seat-purchase.ts";
 
-const { calls } = vi.hoisted(() => ({ calls: [] as { path: string; input: unknown }[] }));
+const { calls, refusal } = vi.hoisted(() => ({
+  calls: [] as { path: string; input: unknown }[],
+  refusal: { createInvites: undefined as unknown },
+}));
 
 vi.mock("../../../behavior/billing-api.ts", () => {
   const mutation = (path: string) => ({
     useMutation: () => ({
       mutateAsync: async (input: unknown) => {
         calls.push({ path, input });
+        if (path === "invite.createInvites" && refusal.createInvites) throw refusal.createInvites;
         return path === "invite.createInvites" ? [{ id: "invite-1" }] : {};
       },
       isPending: false,
@@ -133,6 +137,7 @@ let turnstile: FakeTurnstile;
 
 beforeEach(() => {
   calls.length = 0;
+  refusal.createInvites = undefined;
 });
 
 afterEach(() => {
@@ -157,6 +162,53 @@ describe("given Manage seats on a page that runs the human check", () => {
       expect(outcome).toBe("committed");
       expect(paths()).toEqual(["invite.checkInvites", "commitSeats", "invite.createInvites"]);
       expect(calls[2]?.input).toMatchObject({ captchaToken: "dummy-token-1" });
+    });
+  });
+
+  describe("when the confirm dialog is about to cover the widget", () => {
+    /** @scenario "Manage seats holds the token before its confirm dialog opens" */
+    it("holds the token first, and the commit sends it without asking again", async () => {
+      turnstile = installFakeTurnstile({ issue: "on-demand" });
+      renderManageSeats(new TestBillingHost(SITE_KEY));
+      await waitFor(() => expect(turnstile.widgets).toHaveLength(1));
+
+      let held: Promise<boolean> | undefined;
+      act(() => {
+        held = purchase!.reserveCheck(ONE_MORE_SEAT.emails);
+      });
+      act(() => turnstile.issuePending());
+      await expect(held).resolves.toBe(true);
+      await act(async () => {
+        await purchase!.commit(ONE_MORE_SEAT);
+      });
+
+      expect(paths()).toEqual(["invite.checkInvites", "commitSeats", "invite.createInvites"]);
+      expect(calls[2]?.input).toMatchObject({ captchaToken: "dummy-token-1" });
+    });
+  });
+
+  describe("when Cloudflare cannot check the invitations after the seat was bought", () => {
+    /** @scenario "Manage seats says the seats were bought when only the invitations failed" */
+    it("says the seats were bought and the invitations were not sent", async () => {
+      turnstile = installFakeTurnstile();
+      refusal.createInvites = {
+        code: "auth_human_check_unavailable",
+        httpStatus: 503,
+        message: "Checking is briefly unavailable.",
+      };
+      const host = new TestBillingHost(SITE_KEY);
+      renderManageSeats(host);
+      await waitFor(() => expect(turnstile.widgets).toHaveLength(1));
+
+      let outcome: SeatCommitOutcome | undefined;
+      await act(async () => {
+        outcome = await purchase!.commit(ONE_MORE_SEAT);
+      });
+
+      expect(outcome).toBe("notInvited");
+      expect(host.failures).toEqual([
+        expect.objectContaining({ fallbackTitle: "Seats updated, invitations not sent" }),
+      ]);
     });
   });
 

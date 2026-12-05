@@ -3,6 +3,7 @@
  * the confirm invites into Free or is the upgrade; on Growth it changes the seats in place.
  * @see specs/licensing/seat-buying.feature
  */
+import type { HumanCheckWidgetProps } from "@langwatch/auth-client";
 import { describeError } from "@langwatch/browser-host/errors";
 import { Banner } from "@langwatch/design-system/banner";
 import { Drawer } from "@langwatch/design-system/drawer";
@@ -21,6 +22,7 @@ import {
 } from "@langwatch/design-system/primitives";
 import { StatusChip } from "@langwatch/design-system/settings-card";
 import { SkeletonRows } from "@langwatch/design-system/skeletons";
+import { TurnstileChallenge } from "@langwatch/design-system/turnstile-challenge";
 import type { DeveloperSeats } from "@langwatch/enterprise-billing-contract";
 import type { MemberType } from "@langwatch/enterprise-licensing-contract";
 import { nowInstant } from "@langwatch/time";
@@ -216,6 +218,8 @@ export function UserManagementDrawer({
   onOpenMember,
   isUpgradeLoading,
   organizationName,
+  humanCheck,
+  onBeforeConfirm,
 }: {
   organizationName: string;
   open: boolean;
@@ -237,6 +241,10 @@ export function UserManagementDrawer({
   /** Opens a member, so a refused address leads to changing their role. */
   onOpenMember?: (userId: string) => void;
   isUpgradeLoading: boolean;
+  /** Auth's invisible check, shown in the drawer so an interaction it asks for stays in reach. */
+  humanCheck?: HumanCheckWidgetProps | null;
+  /** Holds the check's token before the confirm dialog covers the widget; false stops there. */
+  onBeforeConfirm?: (emails: string[]) => Promise<boolean>;
 }) {
   const isGrowth = mode.kind === "growth";
   const { rows, setRows, emailErrors, setEmailErrors, memberErrors, emails, validateRows } =
@@ -280,6 +288,7 @@ export function UserManagementDrawer({
       inviteNow,
       onUpgrade,
       openConfirm: growth?.openConfirm,
+      beforeConfirm: onBeforeConfirm,
     });
 
   const commit = async () => {
@@ -369,6 +378,7 @@ export function UserManagementDrawer({
             }}
           />
         )}
+        <SeatHumanCheck widget={humanCheck} />
       </Drawer>
       {growth && (
         <SeatConfirmDialog
@@ -383,6 +393,11 @@ export function UserManagementDrawer({
   );
 }
 
+/** Auth's invisible check, inside the drawer so an interaction Cloudflare asks for is in reach. */
+function SeatHumanCheck({ widget }: { widget: HumanCheckWidgetProps | null | undefined }) {
+  return widget ? <TurnstileChallenge key={widget.round} {...widget} /> : null;
+}
+
 /** Runs the footer's or the row's action once every address is valid. */
 async function chooseAction({
   action,
@@ -391,6 +406,7 @@ async function chooseAction({
   inviteNow,
   onUpgrade,
   openConfirm,
+  beforeConfirm,
 }: {
   action: SeatAction;
   emails: string[];
@@ -398,11 +414,15 @@ async function chooseAction({
   inviteNow: () => Promise<void>;
   onUpgrade: (input: { seats: number; emails: string[] }) => Promise<void>;
   openConfirm: ((emails: string[]) => void) | undefined;
+  /** Holds the human check's token before the confirm dialog covers the drawer's widget. */
+  beforeConfirm: ((emails: string[]) => Promise<boolean>) | undefined;
 }) {
   if (!validate()) return;
   if (action.kind === "invite") return inviteNow();
   if (action.kind === "upgrade") return onUpgrade({ seats: action.seats, emails });
-  if (action.kind === "change") openConfirm?.(emails);
+  if (action.kind !== "change" || !openConfirm) return;
+  if (beforeConfirm && !(await beforeConfirm(emails))) return;
+  openConfirm(emails);
 }
 
 /** The addresses typed into the drawer, their errors, and the ones that are real invites. */

@@ -102,8 +102,8 @@ afterEach(() => {
 describe("given an invitation that needs one more paid seat, on a page that runs the check", () => {
   describe("when the administrator confirms the seat", () => {
     /** @scenario "The invite form takes its token before buying a seat" */
-    it("takes the token, buys the seat, then sends the invitations with that token", async () => {
-      turnstile = installFakeTurnstile();
+    it("holds the token before the seat dialog opens, then buys and sends with it", async () => {
+      turnstile = installFakeTurnstile({ issue: "on-demand" });
       renderWithOrganizationHost(
         <InviteForm />,
         new FakeOrganizationHost({ turnstileSiteKey: SITE_KEY }),
@@ -111,6 +111,10 @@ describe("given an invitation that needs one more paid seat, on a page that runs
       await waitFor(() => expect(turnstile.widgets).toHaveLength(1));
 
       act(() => void actions!.onSubmit(ONE_MEMBER));
+      // The dialog would cover the widget, so it waits for the token the widget can still ask for.
+      expect(modal.onConfirm).toBeUndefined();
+      act(() => turnstile.issuePending());
+      await waitFor(() => expect(modal.onConfirm).toBeDefined());
       await act(() => modal.onConfirm!());
 
       await waitFor(() =>
@@ -120,9 +124,9 @@ describe("given an invitation that needs one more paid seat, on a page that runs
     });
   });
 
-  describe("when the check issues no token before the seat would be bought", () => {
+  describe("when the check issues no token before the seat dialog would open", () => {
     /** @scenario "The invite form buys no seat when the check gives no token" */
-    it("buys nothing, sends nothing, and explains the refusal", async () => {
+    it("opens no seat dialog, buys nothing, sends nothing, and explains the refusal", async () => {
       vi.useFakeTimers({ shouldAdvanceTime: true });
       turnstile = installFakeTurnstile({ issue: "on-demand" });
       const host = new FakeOrganizationHost({ turnstileSiteKey: SITE_KEY });
@@ -130,10 +134,9 @@ describe("given an invitation that needs one more paid seat, on a page that runs
       await waitFor(() => expect(turnstile.widgets).toHaveLength(1));
 
       act(() => void actions!.onSubmit(ONE_MEMBER));
-      const confirmed = act(() => modal.onConfirm!());
       await act(() => vi.advanceTimersByTimeAsync(30_000));
-      await confirmed;
 
+      expect(modal.onConfirm).toBeUndefined();
       expect(paths()).toEqual([]);
       expect(host.failures).toEqual([
         expect.objectContaining({

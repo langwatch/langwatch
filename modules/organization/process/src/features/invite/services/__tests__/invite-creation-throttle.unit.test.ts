@@ -8,6 +8,7 @@ import type { EntitlementApi } from "@langwatch/entitlement-contract";
 import type { OrganizationCaller } from "@langwatch/organization-contract";
 import { describe, expect, it, vi } from "vitest";
 
+import { MemoryHumanCheckChannel } from "../../../../channels/memory/memory.human-check.channel.ts";
 import {
   InviteCreationThrottleService,
   INVITE_CREATION_WINDOW_SECONDS,
@@ -206,6 +207,7 @@ describe("OrganizationInvitationDoorService.create", () => {
       });
       const invitations = invitationStub(create);
       const door = OrganizationInvitationDoorService.create({
+        humanCheck: MemoryHumanCheckChannel.create(),
         billing: {
           createSeatCheckout: async () => {
             throw new Error("this suite opens no seat checkout");

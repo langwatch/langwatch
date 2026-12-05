@@ -160,7 +160,6 @@ import { internalSlackSignupsWebhook } from "@langwatch/secrets";
 import { type Instant, nowInstant, toDate } from "@langwatch/time";
 import { UserApi } from "@langwatch/user-contract";
 
-import type { HumanCheckChannel } from "../channels/human-check.channel.ts";
 import type { OrganizationChannels } from "../channels/organization.channels.ts";
 import type { RecordAuditCommandData } from "../eventing/organization-audit.commands.ts";
 import type { OrganizationAuditSender } from "../eventing/organization-audit.intent.ts";
@@ -449,9 +448,9 @@ export class OrganizationModule implements OrganizationApi, TeamManagementApi {
     application.#personalTeamScope = PersonalTeamScopeService.create(
       setup.repositories.personalTeamScope,
     );
-    application.#humanCheck = setup.channels.humanCheck;
     application.#invitationDoor = OrganizationInvitationDoorService.create({
       invitations: infrastructure.invitations,
+      humanCheck: setup.channels.humanCheck,
       directory: infrastructure.directory,
       signals: infrastructure.signals,
       lifecycle: infrastructure.lifecycle,
@@ -752,7 +751,6 @@ export class OrganizationModule implements OrganizationApi, TeamManagementApi {
   #scopeGraph!: OrganizationScopeGraphService;
   #personalTeamScope!: PersonalTeamScopeService;
   #invitationDoor!: OrganizationInvitationDoorService;
-  #humanCheck!: HumanCheckChannel;
   #joinRequests!: OrganizationJoinRequests;
   #seatRoleChanges!: MemberRoleSeatPurchaseService;
   #initialization!: OrganizationInitializationService;
@@ -2009,13 +2007,9 @@ export class OrganizationModule implements OrganizationApi, TeamManagementApi {
   }
 
   async createInvitations(
-    { humanCheck, ...input }: OrganizationApiCreateInvitationsInput,
+    input: OrganizationApiCreateInvitationsInput,
     by: OrganizationCaller,
   ): Promise<OrganizationInviteCreated[]> {
-    // Asked of the browser's form, before the throttle spends: a script cannot mass-invite.
-    if (humanCheck) {
-      await this.#humanCheck.assertPassed({ ...humanCheck, purpose: "invite_sending" });
-    }
     return this.#invitationDoor.create(input, by);
   }
 
@@ -2292,14 +2286,10 @@ export class OrganizationModule implements OrganizationApi, TeamManagementApi {
   }
 
   async acceptInvitation(
-    {
-      inviteCode,
-      humanCheck,
-    }: Readonly<{ inviteCode: string; humanCheck: OrganizationHumanCheck }>,
+    input: Readonly<{ inviteCode: string; humanCheck: OrganizationHumanCheck }>,
     by: OrganizationCaller,
   ): Promise<OrganizationInviteAccepted> {
-    await this.#humanCheck.assertPassed({ ...humanCheck, purpose: "invite_acceptance" });
-    return this.#invitationDoor.accept({ inviteCode }, by);
+    return this.#invitationDoor.accept(input, by);
   }
 
   async getInviteLanding(input: Readonly<{ inviteCode: string }>): Promise<InviteLanding> {

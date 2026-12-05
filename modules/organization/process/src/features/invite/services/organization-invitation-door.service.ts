@@ -14,6 +14,7 @@ import {
   type OrganizationApiInviteScope,
   type InviteLanding,
   type OrganizationCaller,
+  type OrganizationHumanCheck,
   type OrganizationInvite,
   type OrganizationInviteAccepted,
   type OrganizationInviteCreated,
@@ -30,6 +31,7 @@ import {
 } from "@langwatch/organization-contract";
 import { toDate } from "@langwatch/time";
 
+import type { HumanCheckChannel } from "../../../channels/human-check.channel.ts";
 import { grantCallerOf } from "../../../rules/grant-caller.rules.ts";
 import { ORGANIZATION_TO_TEAM_ROLE_MAP } from "../../../rules/member-role-constraints.rules.ts";
 import { readSeatRefusal } from "../../../rules/seat-limit-refusal.rules.ts";
@@ -46,6 +48,8 @@ import type { OrganizationInvitations } from "./organization-invitations.service
 /** What the ceremony needs beside the invitation service itself. */
 interface OrganizationInvitationDoorDependencies {
   readonly invitations: OrganizationInvitations;
+  /** Auth's Turnstile check, asked before a browser's invitation write (ADR-211 v5). */
+  readonly humanCheck: Pick<HumanCheckChannel, "assertPassed">;
   /** The one proven-address rule the join door also reads. */
   readonly directory: Pick<OrganizationDirectory, "findProvenAddresses">;
   readonly signals: OrganizationSignals;
@@ -104,9 +108,13 @@ export class OrganizationInvitationDoorService {
    * that assignment (or invitation) and creates the rest.
    */
   async create(
-    input: OrganizationApiCreateInvitationsInput,
+    { humanCheck, ...input }: OrganizationApiCreateInvitationsInput,
     by: OrganizationCaller,
   ): Promise<OrganizationInviteCreated[]> {
+    // Asked of the browser's form before the throttle spends: a script cannot mass-invite.
+    if (humanCheck) {
+      await this.deps.humanCheck.assertPassed({ ...humanCheck, purpose: "invite_sending" });
+    }
     // Spent first, one per invited address: a refused batch never writes, and
     // a flooding sender spends against the counter, not the seat census.
     await this.deps.creationThrottle.assertCreationAllowed({
@@ -289,9 +297,11 @@ export class OrganizationInvitationDoorService {
    * Expired is different: the inviter resends in one click, its own refusal.
    */
   async accept(
-    input: Readonly<{ inviteCode: string }>,
+    { humanCheck, ...input }: Readonly<{ inviteCode: string; humanCheck: OrganizationHumanCheck }>,
     by: OrganizationCaller,
   ): Promise<OrganizationInviteAccepted> {
+    // Before the lookup, so an unchecked caller learns nothing about the code.
+    await this.deps.humanCheck.assertPassed({ ...humanCheck, purpose: "invite_acceptance" });
     const invite = await this.deps.invitations.findByCode(input);
 
     if (!invite || invite.status === "REVOKED") throw new InviteNotFoundError();

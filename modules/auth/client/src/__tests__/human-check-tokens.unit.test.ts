@@ -4,7 +4,7 @@
  */
 import { describe, expect, it, vi } from "vitest";
 
-import { HumanCheckTokens } from "../human-check.ts";
+import { HUMAN_CHECK_RESERVED_FOR_MS, HumanCheckTokens } from "../human-check.ts";
 
 describe("HumanCheckTokens", () => {
   describe("when no widget is on the page", () => {
@@ -87,6 +87,46 @@ describe("HumanCheckTokens", () => {
       tokens.mount();
       tokens.issued("token-1");
       await expect(tokens.require()).resolves.toBe("token-1");
+    });
+  });
+
+  describe("when a token is reserved before an overlay hides the widget", () => {
+    it("hands the reserved token to the next require while it is fresh", async () => {
+      const tokens = new HumanCheckTokens();
+      tokens.mount();
+      tokens.issued("token-early");
+
+      await tokens.reserve();
+      tokens.issued("token-later");
+
+      await expect(tokens.require()).resolves.toBe("token-early");
+    });
+
+    it("takes a fresh token once the reserved one is too old to pass", async () => {
+      vi.useFakeTimers();
+      try {
+        const tokens = new HumanCheckTokens();
+        tokens.mount();
+        tokens.issued("token-early");
+        await tokens.reserve();
+
+        vi.advanceTimersByTime(HUMAN_CHECK_RESERVED_FOR_MS + 1);
+        tokens.issued("token-fresh");
+
+        await expect(tokens.require()).resolves.toBe("token-fresh");
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    it("refuses to reserve where the page's check issued no token", async () => {
+      const tokens = new HumanCheckTokens();
+      tokens.mount();
+
+      const reserving = tokens.reserve();
+      tokens.lapsed();
+
+      await expect(reserving).rejects.toMatchObject({ code: "auth_human_check_failed" });
     });
   });
 });

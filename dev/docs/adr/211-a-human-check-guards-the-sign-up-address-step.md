@@ -18,7 +18,7 @@ Nothing asks whether a person or a script is signing up. Better-auth's own `/sig
 4. **Refusal is a HandledError** with its own code, and so is an outage (503, fault `provider`, retryable); the browser shows both through the shared error presentation and resets the widget.
 5. **The widget is a design-system component**, rendered once on the address step, absent when the public env carries no site key.
 
-6. **v5: the same check guards provider sign-in and invitations.** The auth door asks it before Better Auth's `/sign-in/social` and `/sign-in/oauth2` hand a browser to its provider, so Google, GitHub, GitLab, Microsoft, Auth0 and generic OAuth starts need a fresh token in `x-turnstile-token`, for new and existing accounts alike. Organization asks `AuthApi.assertHumanCheckPassed`, through a channel bound to it (auth already depends on organization, so it is not a peer), before an invitation is accepted and before the browser's invite form sends invitations; the token rides as `captchaToken`. Refusal is `auth_human_check_failed` (403), an outage `auth_human_check_unavailable` (503, kept through the 5xx mask). The channel now answers `unavailable` as a verdict and each caller picks its code. The verifier forwards the caller's resolved address as `remoteip`. Buttons render the design-system widget with `appearance: interaction-only` and take one token per press. Untouched: `/sign-in/sso` (organization SSO, SAML), the CLI device flow, the management API's invite route (an organization key, no browser) and the seat-request approval that invites on an administrator's behalf.
+6. **v5: the same check guards provider sign-in and invitations.** The auth door asks it before Better Auth's `/sign-in/social` and `/sign-in/oauth2` hand a browser to its provider, so Google, GitHub, GitLab, Microsoft, Auth0 and generic OAuth starts need a fresh token in `x-turnstile-token`, for new and existing accounts alike. Organization asks `AuthApi.assertHumanCheckPassed`, through a channel bound to it (auth already depends on organization, so it is not a peer), before an invitation is accepted and before the browser's invite form sends invitations; the token rides as `captchaToken`. Refusal is `auth_human_check_failed` (403), an outage `auth_human_check_unavailable` (503, kept through the 5xx mask). The channel now answers `unavailable` as a verdict and each caller picks its code. The verifier forwards the caller's resolved address as `remoteip`. Buttons render the design-system widget with `appearance: interaction-only` and take one token per press. A flow that buys seats holds its token before a dialog covers the widget, and buys nothing without one. Untouched: `/sign-in/sso` (organization SSO, SAML), the CLI device flow, the management API's invite route (an organization key, no browser) and the seat-request approval that invites on an administrator's behalf.
 
 ## Constants
 
@@ -36,15 +36,15 @@ Nothing asks whether a person or a script is signing up. Better-auth's own `/sig
 
 ## Invariants
 
-| invariant                                                                         | how satisfied                                                        |
-| --------------------------------------------------------------------------------- | -------------------------------------------------------------------- |
-| no keys, no challenge                                                             | config null; spec scenario with no keys                              |
-| a configured deployment refuses a missing, failed or replayed token               | specs plus the always-fail key                                       |
-| without a solve the answer says nothing about the address                         | challenge before the lookup; spec scenario                           |
-| an outage refuses, by its own code, and logs the alert's line                     | channel test against a down siteverify                               |
-| SSO, SAML, CLI device and signed-in passkey add are untouched                     | no plugin mount; the door checks two paths only; scenarios assert it |
-| a provider start or an invitation write without a passed check never happens (v5) | door and organization ask before acting; specs                       |
-| the secret never reaches the browser or `process.env` in module code              | secrets resolution only                                              |
+| invariant                                                                                                          | how satisfied                                                        |
+| ------------------------------------------------------------------------------------------------------------------ | -------------------------------------------------------------------- |
+| no keys, no challenge                                                                                              | config null; spec scenario with no keys                              |
+| a configured deployment refuses a missing, failed or replayed token                                                | specs plus the always-fail key                                       |
+| without a solve the answer says nothing about the address                                                          | challenge before the lookup; spec scenario                           |
+| an outage refuses, by its own code, and logs the alert's line                                                      | channel test against a down siteverify                               |
+| SSO, SAML, CLI device and signed-in passkey add are untouched                                                      | no plugin mount; the door checks two paths only; scenarios assert it |
+| with both keys, a provider start, an acceptance or a browser invite send never happens without a passed check (v5) | door and organization ask before acting; specs                       |
+| the secret never reaches the browser or `process.env` in module code                                               | secrets resolution only                                              |
 
 ## Assumptions
 

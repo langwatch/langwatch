@@ -254,8 +254,13 @@ function ConfirmAndJoin({
 
   // The join is the invitation's one write, so it passes the human check first (ADR-211 v5).
   const humanCheck = useAuthHumanCheck();
+  const [waitingForCheck, setWaitingForCheck] = useState(false);
+  const busy = waitingForCheck || accept.isPending;
   const join = async () => {
-    accept.mutate({ inviteCode, ...withCaptchaToken(await humanCheck.takeToken()) });
+    if (busy) return;
+    setWaitingForCheck(true);
+    const token = await humanCheck.takeToken().finally(() => setWaitingForCheck(false));
+    accept.mutate({ inviteCode, ...withCaptchaToken(token) });
   };
 
   // Signed in as somebody else is the one failure with a way out rather than
@@ -302,7 +307,7 @@ function ConfirmAndJoin({
       ) : (
         <>
           <HumanCheckWidget widget={humanCheck.widget} />
-          <FrontDoorPrimaryButton isBusy={accept.isPending} onClick={() => void join()}>
+          <FrontDoorPrimaryButton isBusy={busy} onClick={() => void join()}>
             {`Join ${organizationName}`}
           </FrontDoorPrimaryButton>
         </>

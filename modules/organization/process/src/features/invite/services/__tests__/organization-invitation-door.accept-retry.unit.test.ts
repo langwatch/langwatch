@@ -7,9 +7,13 @@
 import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import { describe, expect, it, vi } from "vitest";
 
+import { MemoryHumanCheckChannel } from "../../../../channels/memory/memory.human-check.channel.ts";
 import type { OrganizationSignals } from "../../../../services/organization-signals.service.ts";
 import { OrganizationInvitationDoorService } from "../organization-invitation-door.service.ts";
 import type { OrganizationInvitations } from "../organization-invitations.service.ts";
+
+/** The memory tier answers the human check as passed; a browser token plays no part here. */
+const NO_BROWSER_CHECK = { token: undefined, callerAddress: null };
 
 function doorOver({
   status,
@@ -34,6 +38,7 @@ function doorOver({
   const apply = vi.fn(async () => {});
   const ensurePersonalWorkspace = vi.fn(async () => undefined);
   const service = OrganizationInvitationDoorService.create({
+    humanCheck: MemoryHumanCheckChannel.create(),
     billing: { createSeatCheckout: vi.fn() },
     getOldestTeamId: vi.fn(),
     invitations: createApiFixture<OrganizationInvitations>({
@@ -64,7 +69,9 @@ describe("given a Billing-only invitation already accepted, whose Billing grant 
     it("answers that it was accepted and writes no grant", async () => {
       const { service, apply } = doorOver({ status: "ACCEPTED" });
 
-      await expect(service.accept({ inviteCode: "code-1" }, FINANCE)).rejects.toMatchObject({
+      await expect(
+        service.accept({ inviteCode: "code-1", humanCheck: NO_BROWSER_CHECK }, FINANCE),
+      ).rejects.toMatchObject({
         code: "invite_already_accepted",
       });
 
@@ -83,7 +90,9 @@ describe("given an admin invitation already accepted, whose holder was since dem
         role: "ADMIN",
       });
 
-      await expect(service.accept({ inviteCode: "code-1" }, FINANCE)).rejects.toMatchObject({
+      await expect(
+        service.accept({ inviteCode: "code-1", humanCheck: NO_BROWSER_CHECK }, FINANCE),
+      ).rejects.toMatchObject({
         code: "invite_already_accepted",
       });
 
@@ -98,7 +107,10 @@ describe("given a pending Billing-only invitation", () => {
     it("admits them and provisions no personal workspace", async () => {
       const { service, apply, ensurePersonalWorkspace } = doorOver({ status: "PENDING" });
 
-      const accepted = await service.accept({ inviteCode: "code-1" }, FINANCE);
+      const accepted = await service.accept(
+        { inviteCode: "code-1", humanCheck: NO_BROWSER_CHECK },
+        FINANCE,
+      );
 
       expect(accepted).toMatchObject({ billingOnly: true, project: null });
       expect(apply).toHaveBeenCalledOnce();

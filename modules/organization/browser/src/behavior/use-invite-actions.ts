@@ -172,22 +172,48 @@ function toInviteInput(invite: MembersForm["invites"][number]) {
   };
 }
 
-/** One press's token, the form busy meanwhile; `required` refuses a check that gave none. */
+/** How a press asks the check: go on without a token, refuse without one, or hold one. */
+type PressMode = "take" | "require" | "reserve";
+
+/** One press's token, the form busy meanwhile; `require` and `reserve` refuse a missing one. */
 async function pressToken({
   humanCheck,
-  required,
+  mode,
   setWaiting,
 }: {
   humanCheck: ReturnType<typeof useHumanCheck>;
-  required: boolean;
+  mode: PressMode;
   setWaiting: (waiting: boolean) => void;
 }): Promise<string | undefined> {
   setWaiting(true);
   try {
-    return await (required ? humanCheck.requireToken() : humanCheck.takeToken());
+    if (mode === "reserve") {
+      await humanCheck.reserveToken();
+      return undefined;
+    }
+    return await (mode === "require" ? humanCheck.requireToken() : humanCheck.takeToken());
   } finally {
     setWaiting(false);
   }
+}
+
+/** The seat dialog covers the widget, so its token is held first, while the widget is in reach. */
+async function reserveBeforeSeatDialog({
+  take,
+  fail,
+  open,
+}: {
+  take: (input: { mode: PressMode }) => Promise<string | undefined>;
+  fail: (error: unknown, fallbackTitle: string) => void;
+  open: () => void;
+}): Promise<void> {
+  try {
+    await take({ mode: "reserve" });
+  } catch (error) {
+    fail(error, "Couldn't send the invites");
+    return;
+  }
+  open();
 }
 
 /** Buys the seats only once the press holds its token, so a refused check buys nothing. */
@@ -199,7 +225,7 @@ async function confirmSeatsThenInvite({
   invite,
 }: {
   pressing: { current: boolean };
-  take: (input: { required: boolean }) => Promise<string | undefined>;
+  take: (input: { mode: PressMode }) => Promise<string | undefined>;
   fail: (error: unknown, fallbackTitle: string) => void;
   expandSeats: () => Promise<unknown>;
   invite: (captchaToken: string | undefined) => void;
@@ -208,7 +234,7 @@ async function confirmSeatsThenInvite({
   pressing.current = true;
   let captchaToken: string | undefined;
   try {
-    captchaToken = await take({ required: true });
+    captchaToken = await take({ mode: "require" });
   } catch (error) {
     pressing.current = false;
     fail(error, "Couldn't send the invites");
@@ -277,8 +303,9 @@ export function useInviteActions({
   const deleteInviteMutation = api.invite.deleteInvite.useMutation();
   const resendInviteMutation = api.invite.resendInvite.useMutation();
 
-  const take = ({ required }: { required: boolean }) =>
-    pressToken({ humanCheck, required, setWaiting: setWaitingForCheck });
+  const take = ({ mode }: { mode: PressMode }) =>
+    pressToken({ humanCheck, mode, setWaiting: setWaitingForCheck });
+  const fail = (error: unknown, fallbackTitle: string) => showErrorToast({ error, fallbackTitle });
 
   const performAdminInvite = (data: MembersForm, captchaToken: string | undefined) => {
     const billingOnlyEmail = soleBillingOnlyEmail(data.invites);
@@ -314,7 +341,7 @@ export function useInviteActions({
     if (pressing.current) return;
     const performMutation = (form: MembersForm) => {
       pressing.current = true;
-      void take({ required: false }).then((token) => performAdminInvite(form, token));
+      void take({ mode: "take" }).then((token) => performAdminInvite(form, token));
     };
     const proceedAfterLiteCheck = () => {
       // Billing only takes no seat (ADR-205), so only a real Lite invite asks the Lite pool.
@@ -345,33 +372,36 @@ export function useInviteActions({
     }
 
     const { currentSeats, newSeats } = decision;
-    analytics.track({
-      boundary: "organization",
-      action: "shown",
-      name: "upgrade_modal",
-      attributes: { mode: "seats", current: currentSeats, max: newSeats },
-    });
-    upgradeModal?.openSeats({
-      organizationId,
-      currentSeats,
-      newSeats,
-      onConfirm: () =>
-        confirmSeatsThenInvite({
-          pressing,
-          take,
-          fail: (error, fallbackTitle) => showErrorToast({ error, fallbackTitle }),
-          expandSeats: () =>
-            expandSeatsMutation.mutateAsync({
-              organizationId,
-              plan: activePlanType,
-              upgradeMembers: true,
-              upgradeTraces: false,
-              totalMembers: newSeats,
-              totalTraces: 0,
-            }),
-          invite: (captchaToken) => performAdminInvite(data, captchaToken),
-        }),
-    });
+    const openSeatDialog = () => {
+      analytics.track({
+        boundary: "organization",
+        action: "shown",
+        name: "upgrade_modal",
+        attributes: { mode: "seats", current: currentSeats, max: newSeats },
+      });
+      upgradeModal?.openSeats({
+        organizationId,
+        currentSeats,
+        newSeats,
+        onConfirm: () =>
+          confirmSeatsThenInvite({
+            pressing,
+            take,
+            fail,
+            expandSeats: () =>
+              expandSeatsMutation.mutateAsync({
+                organizationId,
+                plan: activePlanType,
+                upgradeMembers: true,
+                upgradeTraces: false,
+                totalMembers: newSeats,
+                totalTraces: 0,
+              }),
+            invite: (captchaToken) => performAdminInvite(data, captchaToken),
+          }),
+      });
+    };
+    void reserveBeforeSeatDialog({ take, fail, open: openSeatDialog });
   };
 
   const revokeInvite = (inviteId: string) => {
