@@ -184,6 +184,7 @@ import { buildSeatPeakPipeline, type SeatPeakDefinition } from "../eventing/seat
 import { GroupIdentityService } from "../features/group/services/group-identity.service.ts";
 import type { GroupIdentity } from "../features/group/services/group-identity.service.ts";
 import { OrganizationGroupScopeService } from "../features/group/services/organization-group-scope.service.ts";
+import { InvitationHumanCheckGateService } from "../features/invite/services/invitation-human-check-gate.service.ts";
 import { InviteCreationThrottleService } from "../features/invite/services/invite-creation-throttle.service.ts";
 import { OrganizationInviteFactsService } from "../features/invite/services/invite-facts.service.ts";
 import { InviteSeatCensusService } from "../features/invite/services/invite-seat-census.service.ts";
@@ -450,7 +451,6 @@ export class OrganizationModule implements OrganizationApi, TeamManagementApi {
     );
     application.#invitationDoor = OrganizationInvitationDoorService.create({
       invitations: infrastructure.invitations,
-      humanCheck: setup.channels.humanCheck,
       directory: infrastructure.directory,
       signals: infrastructure.signals,
       lifecycle: infrastructure.lifecycle,
@@ -459,6 +459,10 @@ export class OrganizationModule implements OrganizationApi, TeamManagementApi {
       billing: setup.dependencies.billing,
       getOldestTeamId: (input) => application.getOldestTeamId(input),
       ensurePersonalWorkspace: (input, by) => application.ensurePersonalWorkspace(input, by),
+    });
+    application.#checkedInvitations = InvitationHumanCheckGateService.create({
+      humanCheck: setup.channels.humanCheck,
+      door: application.#invitationDoor,
     });
     application.#joinRequests = infrastructure.joinRequests;
     application.#seatRoleChanges = MemberRoleSeatPurchaseService.create({
@@ -751,6 +755,7 @@ export class OrganizationModule implements OrganizationApi, TeamManagementApi {
   #scopeGraph!: OrganizationScopeGraphService;
   #personalTeamScope!: PersonalTeamScopeService;
   #invitationDoor!: OrganizationInvitationDoorService;
+  #checkedInvitations!: InvitationHumanCheckGateService;
   #joinRequests!: OrganizationJoinRequests;
   #seatRoleChanges!: MemberRoleSeatPurchaseService;
   #initialization!: OrganizationInitializationService;
@@ -2010,7 +2015,7 @@ export class OrganizationModule implements OrganizationApi, TeamManagementApi {
     input: OrganizationApiCreateInvitationsInput,
     by: OrganizationCaller,
   ): Promise<OrganizationInviteCreated[]> {
-    return this.#invitationDoor.create(input, by);
+    return this.#checkedInvitations.create(input, by);
   }
 
   async revokeInvitation(
@@ -2289,7 +2294,7 @@ export class OrganizationModule implements OrganizationApi, TeamManagementApi {
     input: Readonly<{ inviteCode: string; humanCheck: OrganizationHumanCheck }>,
     by: OrganizationCaller,
   ): Promise<OrganizationInviteAccepted> {
-    return this.#invitationDoor.accept(input, by);
+    return this.#checkedInvitations.accept(input, by);
   }
 
   async getInviteLanding(input: Readonly<{ inviteCode: string }>): Promise<InviteLanding> {

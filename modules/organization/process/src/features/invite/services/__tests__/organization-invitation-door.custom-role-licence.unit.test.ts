@@ -8,7 +8,6 @@ import type { OrganizationCaller } from "@langwatch/organization-contract";
 import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import { describe, expect, it, vi } from "vitest";
 
-import { MemoryHumanCheckChannel } from "../../../../channels/memory/memory.human-check.channel.ts";
 import type { OrganizationSignals } from "../../../../services/organization-signals.service.ts";
 import { OrganizationInvitationDoorService } from "../organization-invitation-door.service.ts";
 import type { OrganizationInvitations } from "../organization-invitations.service.ts";
@@ -38,7 +37,6 @@ function door(options: { beyondCaller?: string[] }) {
     createPaymentPending,
     assertWithinCaller,
     service: OrganizationInvitationDoorService.create({
-      humanCheck: MemoryHumanCheckChannel.create(),
       billing: {
         createSeatCheckout: async () => {
           throw new Error("this suite opens no seat checkout");

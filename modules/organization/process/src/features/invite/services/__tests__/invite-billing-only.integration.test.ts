@@ -15,7 +15,6 @@ import type { PrismaClient } from "@langwatch/prisma-client/generated";
 import { nanoid } from "nanoid";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 
-import { MemoryHumanCheckChannel } from "../../../../channels/memory/memory.human-check.channel.ts";
 import { PrismaOrganizationInviteRepository } from "../../../../repositories/prisma/prisma.organization-invite.repository.ts";
 import { PrismaOrganizationSeatRepository } from "../../../../repositories/prisma/prisma.organization-seat.repository.ts";
 import { inviteFromRecord } from "../../../../repositories/prisma/prisma.organization.mapper.ts";
@@ -28,9 +27,6 @@ import {
   makeInviteDeps,
   makePlanProvider,
 } from "./support/invite-fakes.ts";
-
-/** The memory tier answers the human check as passed; a browser token plays no part here. */
-const NO_BROWSER_CHECK = { token: undefined, callerAddress: null };
 
 const DB_URL = process.env.LANGWATCH_TEST_DATABASE_URL;
 
@@ -59,7 +55,6 @@ describe.skipIf(!DB_URL)("a Billing-only invite on a full Free plan (Postgres)",
   const ensurePersonalWorkspace = vi.fn(async () => undefined);
   // The invitation door as the accept page calls it, over the real invite service.
   const door = OrganizationInvitationDoorService.create({
-    humanCheck: MemoryHumanCheckChannel.create(),
     billing: { createSeatCheckout: vi.fn() },
     getOldestTeamId: vi.fn(),
     invitations: OrganizationInvitationsService.create({
@@ -187,7 +182,7 @@ describe.skipIf(!DB_URL)("a Billing-only invite on a full Free plan (Postgres)",
       const userId = await person("payer");
 
       await expect(
-        door.accept({ inviteCode: invite.inviteCode, humanCheck: NO_BROWSER_CHECK }, {
+        door.accept({ inviteCode: invite.inviteCode }, {
           id: userId,
           name: "payer",
           email,
@@ -225,12 +220,10 @@ describe.skipIf(!DB_URL)("a Billing-only invite on a full Free plan (Postgres)",
       });
       const userId = await person("payer-again");
       const caller = { id: userId, name: "payer", email } as never;
-      await door.accept({ inviteCode, humanCheck: NO_BROWSER_CHECK }, caller);
+      await door.accept({ inviteCode }, caller);
       grants.dropBillingGrant({ organizationId, userId });
 
-      await expect(
-        door.accept({ inviteCode, humanCheck: NO_BROWSER_CHECK }, caller),
-      ).rejects.toMatchObject({
+      await expect(door.accept({ inviteCode }, caller)).rejects.toMatchObject({
         code: "invite_already_accepted",
       });
 
