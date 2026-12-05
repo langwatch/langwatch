@@ -45,6 +45,7 @@ function callerOf(request: Request | string | undefined): Record<string, unknown
   }
 
   const header = (name: string) => request.headers.get(name);
+  // Raw addresses on purpose: naming the caller is the point of this line (ADR-224).
   return {
     path: new URL(request.url).pathname,
     gatewayNodeId: header(GATEWAY_NODE_HEADER),

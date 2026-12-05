@@ -85,6 +85,7 @@ export class InternalNetworkGate implements HttpMiddleware {
     const reason = refusalReasonOf({ headers: request.headers, peer });
     if (reason === null) return void 0;
 
+    // Raw addresses on purpose: naming the caller is the point of this line (ADR-224).
     this.logger.warn(
       {
         code: reason,
