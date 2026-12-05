@@ -27,6 +27,7 @@ function lifecyclePeers() {
     recordUserReactivated: { send: async () => undefined, sendBatch: async () => undefined },
     recordUserRegistered: { send: async () => undefined },
     recordUserCreated: { send: async () => undefined, sendBatch: async () => undefined },
+    recordUserEmailVerified: { send: async () => undefined },
     recordUserErased: { send: async () => undefined },
   });
 
@@ -703,6 +704,7 @@ describe("the lifecycle facts' clock", () => {
       },
       recordUserRegistered: { send: async () => undefined },
       recordUserCreated: { send: async () => undefined, sendBatch: async () => undefined },
+      recordUserEmailVerified: { send: async () => undefined },
       recordUserErased: { send: async () => undefined },
     });
     const service = UserService.create({

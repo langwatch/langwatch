@@ -26,6 +26,9 @@
     },
     {
       "path": "../../../../packages/test-harness/tsconfig.build.json"
+    },
+    {
+      "path": "../../../../modules/user/process/tsconfig.build.json"
     }
   ]
 }

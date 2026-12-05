@@ -71,6 +71,8 @@ export interface CioPersonTraits extends CioOrganizationUsageTraits {
   utm_campaign: string;
   how_heard: string;
   createdAt: number;
+  /** Whether the address is confirmed, for a planned Customer.io filter (not in place yet). */
+  email_verified?: boolean;
   integration_method: string;
   /**
    * ADR-038 org intent ("agent_governance" | "llm_ops") for

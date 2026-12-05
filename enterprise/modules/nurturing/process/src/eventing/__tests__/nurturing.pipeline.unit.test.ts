@@ -6,7 +6,13 @@ import {
   USAGE_REPORT_RECEIVED_EVENT_VERSION,
 } from "@langwatch/enterprise-saas-contract";
 import { SCENARIO_RUNS_THRESHOLD_REACHED_EVENT_TYPE } from "@langwatch/entitlement-contract";
-import { createTenantId, type Event, type EventSubscriberDefinition } from "@langwatch/eventing";
+import {
+  createTenantId,
+  type Event,
+  EventSourcing,
+  type EventSubscriberDefinition,
+} from "@langwatch/eventing";
+import { EventStoreMemory } from "@langwatch/eventing/testing";
 import {
   GUIDED_ONBOARDING_TURN_FAILED_EVENT_TYPE,
   GUIDED_ONBOARDING_TURN_FAILED_EVENT_VERSION,
@@ -28,6 +34,8 @@ import {
   ORGANIZATION_MEMBER_ROLE_CHANGED_EVENT_TYPE,
   ORGANIZATION_MEMBER_ROLE_CHANGED_EVENT_VERSION,
 } from "@langwatch/organization-contract";
+import { createApp } from "@langwatch/process";
+import { memoryStores } from "@langwatch/process-stores";
 import { SIMULATION_RUN_EVENT_TYPES } from "@langwatch/scenario-contract";
 import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import { Temporal } from "@langwatch/time";
@@ -38,14 +46,16 @@ import {
 import {
   USER_AGGREGATE_TYPE,
   USER_DEACTIVATED_EVENT_TYPE,
+  USER_EMAIL_VERIFIED_EVENT_TYPE,
   USER_ERASED_EVENT_TYPE,
   USER_LIFECYCLE_EVENT_VERSION,
   USER_REACTIVATED_EVENT_TYPE,
   USER_CREATED_EVENT_TYPE,
   USER_REGISTERED_EVENT_TYPE,
-  type UserApi,
+  UserApi,
 } from "@langwatch/user-contract";
-import { describe, expect, it, vi } from "vitest";
+import { userProcessModule } from "@langwatch/user-process";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 
 // SPDX-License-Identifier: LicenseRef-LangWatch-Enterprise
 /**
@@ -230,6 +240,7 @@ describe("nurturing's userRegistered peer subscriber", () => {
       ).toEqual([
         [USER_REGISTERED_EVENT_TYPE],
         [USER_CREATED_EVENT_TYPE],
+        [USER_EMAIL_VERIFIED_EVENT_TYPE],
         [USER_ERASED_EVENT_TYPE],
       ]);
     });
@@ -342,18 +353,93 @@ describe("nurturing's memberAdmitted peer subscriber", () => {
   });
 });
 
-/** User's created fact for user-1; `backfilled` when the seed step recorded it. */
-function createdFact({ backfilled }: { backfilled?: true } = {}): Event {
+/** User's fact of one type for one account, as user_lifecycle records it. */
+function factFor({ type, userId }: { type: string; userId: string }): Event {
   return {
-    ...userFact(USER_CREATED_EVENT_TYPE),
-    data: {
-      tenantId: "user-1",
-      userId: "user-1",
-      occurredAt: 1_000,
-      ...(backfilled ? { backfilled } : {}),
-    },
-    idempotencyKey: "user-1:created",
+    ...userFact(type),
+    aggregateId: userId,
+    tenantId: createTenantId(userId),
+    data: { tenantId: userId, userId, occurredAt: 1_000 },
   } as Event;
+}
+
+/** User's created fact; `backfilled` when the seed step recorded it. */
+function createdFact({
+  userId = "user-1",
+  backfilled,
+}: { userId?: string; backfilled?: true } = {}): Event {
+  return {
+    ...factFor({ type: USER_CREATED_EVENT_TYPE, userId }),
+    data: { tenantId: userId, userId, occurredAt: 1_000, ...(backfilled ? { backfilled } : {}) },
+    idempotencyKey: `${userId}:created`,
+  } as Event;
+}
+
+/** User's email verified fact, as adopting an unfinished account records it. */
+function emailVerifiedFact({ userId }: { userId: string }): Event {
+  return {
+    ...factFor({ type: USER_EMAIL_VERIFIED_EVENT_TYPE, userId }),
+    idempotencyKey: `${userId}:email_verified`,
+  } as Event;
+}
+
+/** The real user module booted alone over its memory repositories; its peers are never asked. */
+async function bootUsers() {
+  const runtime = await createApp({ role: "api" })
+    .withModules([userProcessModule])
+    .withStores(memoryStores())
+    .withEventing(
+      new EventSourcing({
+        eventStore: EventStoreMemory.createForTesting(),
+        executionTarget: "api",
+        consumersEnabled: false,
+        processManagerMode: "producer-only",
+      }),
+    )
+    .withConfig({
+      user: {
+        publicBaseUrl: undefined,
+        passkeysEnabled: false,
+        mfaEnrollmentOpen: false,
+        localPasswords: false,
+      },
+    })
+    .provide({
+      auth: createApiFixture({}, "AuthApi"),
+      authz: createApiFixture({}, "AuthzApi"),
+      notification: createApiFixture({}, "NotificationService"),
+      organization: createApiFixture({}, "OrganizationApi"),
+      "stored-object": createApiFixture({}, "StoredObjectApi"),
+    })
+    .boot();
+  return { users: runtime.service(UserApi), stop: () => runtime.stop() };
+}
+
+/** The real user module holding Jane, who confirmed her address, and Sam, who has not. */
+async function usersWithJaneConfirmedAndSamNot() {
+  const { users, stop } = await bootUsers();
+  const jane = await users.registerCredentialAccount({
+    name: "Jane Doe",
+    email: "jane@example.com",
+    password: "jane-password",
+    addressConfirmed: true,
+  });
+  const sam = await users.registerCredentialAccount({
+    name: "Sam Roe",
+    email: "sam@example.com",
+    password: "sam-password",
+    addressConfirmed: false,
+  });
+  return { users, janeId: jane.id, samId: sam.id, stop };
+}
+
+/** The batched requests Customer.io was sent, each as its parsed body. */
+function batchesSent(
+  customerIoFetch: ReturnType<typeof nurturingOverMemoryPostHog>["customerIoFetch"],
+) {
+  return customerIoFetch.mock.calls
+    .filter(([url]) => urlOf(url).endsWith("/batch"))
+    .map(([, init]) => (typeof init?.body === "string" ? JSON.parse(init.body) : init?.body));
 }
 
 /** The person behind user-1, read fresh at delivery and never stored (§9). */
@@ -377,29 +463,53 @@ function jane(): UserApi {
 }
 
 describe("nurturing's userCreated peer subscriber", () => {
+  let people: Awaited<ReturnType<typeof usersWithJaneConfirmedAndSamNot>>;
+  beforeAll(async () => {
+    people = await usersWithJaneConfirmedAndSamNot();
+  });
+  afterAll(() => people.stop());
+
   describe("when user records a minted account, delivered twice", () => {
     /** @scenario A minted account is identified to PostHog and Customer.io, with no signed_up */
+    /** @scenario A minted account tells Customer.io whether its address is confirmed */
     it("identifies the person once to each sink and tracks no signed_up", async () => {
-      const { posthog, customerIoFetch, deliverFact } = nurturingOverMemoryPostHog(jane());
+      const { posthog, customerIoFetch, deliverFact } = nurturingOverMemoryPostHog(people.users);
 
-      await deliverFact(createdFact());
-      await deliverFact(createdFact());
+      await deliverFact(createdFact({ userId: people.janeId }));
+      await deliverFact(createdFact({ userId: people.janeId }));
       await settle();
 
       expect(posthog.identified).toEqual([
-        { userId: "user-1", properties: { created_at: new Date(1_000).toISOString() } },
+        { userId: people.janeId, properties: { created_at: new Date(1_000).toISOString() } },
       ]);
       expect(posthog.tracked).toEqual([]);
       expect(customerIoFetch).toHaveBeenCalledTimes(1);
       const body = customerIoFetch.mock.calls[0]?.[1]?.body;
       expect(typeof body === "string" ? JSON.parse(body) : body).toEqual({
-        userId: "user-1",
+        userId: people.janeId,
         traits: {
           email: "jane@example.com",
           name: "Jane Doe",
           first_name: "Jane",
           createdAt: 1,
+          email_verified: true,
         },
+      });
+    });
+  });
+
+  describe("when the minted account's address is not confirmed", () => {
+    /** @scenario A minted account tells Customer.io whether its address is confirmed */
+    it("tells Customer.io email_verified false", async () => {
+      const { customerIoFetch, deliverFact } = nurturingOverMemoryPostHog(people.users);
+
+      await deliverFact(createdFact({ userId: people.samId }));
+      await settle();
+
+      const body = customerIoFetch.mock.calls[0]?.[1]?.body;
+      expect(typeof body === "string" ? JSON.parse(body) : body).toEqual({
+        userId: people.samId,
+        traits: expect.objectContaining({ email: "sam@example.com", email_verified: false }),
       });
     });
   });
@@ -415,6 +525,59 @@ describe("nurturing's userCreated peer subscriber", () => {
       expect(posthog.identified).toEqual([]);
       expect(posthog.tracked).toEqual([]);
       expect(customerIoFetch).not.toHaveBeenCalled();
+    });
+  });
+});
+
+describe("nurturing's userEmailVerified peer subscriber", () => {
+  let people: Awaited<ReturnType<typeof usersWithJaneConfirmedAndSamNot>>;
+  beforeAll(async () => {
+    people = await usersWithJaneConfirmedAndSamNot();
+  });
+  afterAll(() => people.stop());
+
+  /** The one identify a confirmed address sends Jane's Customer.io person. */
+  function janeVerified() {
+    return {
+      batch: [
+        {
+          type: "identify",
+          userId: people.janeId,
+          traits: { email_verified: true, email: "jane@example.com" },
+        },
+      ],
+    };
+  }
+
+  describe("when user records a confirmed address, delivered twice", () => {
+    /** @scenario A confirmed address tells Customer.io email_verified once */
+    it("tells Customer.io email_verified true once and PostHog nothing", async () => {
+      const { posthog, customerIoFetch, deliverFact } = nurturingOverMemoryPostHog(people.users);
+
+      await deliverFact(emailVerifiedFact({ userId: people.janeId }));
+      await deliverFact(emailVerifiedFact({ userId: people.janeId }));
+      await settle();
+
+      expect(batchesSent(customerIoFetch)).toEqual([janeVerified()]);
+      expect(posthog.identified).toEqual([]);
+      expect(posthog.tracked).toEqual([]);
+    });
+  });
+
+  describe("when Customer.io refuses the email_verified identify", () => {
+    /** @scenario A refused email_verified call is retried */
+    it("fails the delivery, and the retry tells Customer.io once", async () => {
+      const { customerIoFetch, deliverFact } = nurturingOverMemoryPostHog(people.users);
+      customerIoFetch.mockResolvedValueOnce(new Response(null, { status: 500 }));
+
+      await expect(
+        deliverFact(emailVerifiedFact({ userId: people.janeId })),
+      ).rejects.toBeInstanceOf(Error);
+      await deliverFact(emailVerifiedFact({ userId: people.janeId }));
+      await deliverFact(emailVerifiedFact({ userId: people.janeId }));
+      await settle();
+
+      expect(batchesSent(customerIoFetch)).toEqual([janeVerified(), janeVerified()]);
     });
   });
 });

@@ -438,7 +438,10 @@ export class NurturingDeliveryService {
       .catch(reportFailure);
   }
 
-  /** A minted account: Customer.io learns the person, its address and name read fresh (§9). */
+  /**
+   * A minted account: Customer.io learns the person, its address, name and whether the address is
+   * confirmed, all read fresh (§9).
+   */
   private identifyCreated(signal: NurturingSignalOf<"user_created">): void {
     void this.deps.users
       .findById({ id: signal.userId })
@@ -451,6 +454,7 @@ export class NurturingDeliveryService {
               ...(user?.email ? { email: user.email } : {}),
               ...(user?.name ? { name: user.name } : {}),
               ...firstNameTraitOf(user?.name),
+              ...(user ? { email_verified: user.emailVerified } : {}),
               createdAt: unixSecondsOf(signal.occurredAt),
             },
           },
