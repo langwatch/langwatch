@@ -12,7 +12,7 @@ Installed by api, worker, tasks, from each app's generated module list (`pnpm ge
 
 ## Module API (`OrganizationApi`)
 
-Peers call these through the token, declared at `../contract/src/organization.api.ts:293`; nothing else in this package is public.
+Peers call these through the token, declared at `../contract/src/organization.api.ts:303`; nothing else in this package is public.
 
 #### `createAndAssign`
 
@@ -1003,7 +1003,7 @@ listPendingInvitations(input: Readonly<{ organizationId: string }>): Promise<Org
 #### `acceptInvitation`
 
 ```typescript
-acceptInvitation(input: Readonly<{ inviteCode: string }>, by: OrganizationCaller): Promise<OrganizationInviteAccepted>;
+acceptInvitation(input: Readonly<{ inviteCode: string; humanCheck: OrganizationHumanCheck }>, by: OrganizationCaller): Promise<OrganizationInviteAccepted>;
 ```
 
 #### `getInviteLanding`
@@ -2140,23 +2140,23 @@ type Output = z.infer<typeof groupWriteAckSchema>; // ../contract/src/features/g
 
 ### `invite`
 
-Contract `../contract/src/invite.trpc.ts:31`, router `src/transport/invite.trpc.ts:14`.
+Contract `../contract/src/invite.trpc.ts:37`, router `src/transport/invite.trpc.ts:18`.
 
-| Procedure                              | Kind     | Gate                                                                                                                                  | Input                                     | Output                                          |
-| -------------------------------------- | -------- | ------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------- | ----------------------------------------------- |
-| `invite.createInvites`                 | mutation | Permission `organization:manage`; Entitlement `enterprise` (feature `RBAC`)                                                           | `organizationApiCreateInvitesInputSchema` | `organizationInvitesCreatedSchema`              |
-| `invite.deleteInvite`                  | mutation | Permission `organization:manage`                                                                                                      | `organizationApiInviteScopeSchema`        | –                                               |
-| `invite.checkInvites`                  | mutation | Permission `organization:manage`                                                                                                      | inline                                    | –                                               |
-| `invite.resendInvite`                  | mutation | Permission `organization:manage`                                                                                                      | `organizationApiInviteScopeSchema`        | `organizationInviteResentSchema`                |
-| `invite.getOrganizationPendingInvites` | query    | Permission `organization:manage`                                                                                                      | `organizationApiScopeSchema`              | `organizationListedInvitesSchema`               |
-| `invite.acceptInvite`                  | mutation | No permission: runs before or across organization membership: creating an organization, listing the caller's own, accepting an invite | `organizationApiAcceptInviteInputSchema`  | `organizationInviteAcceptedSchema`              |
-| `invite.upgradeWithInvites`            | mutation | Permission `organization:manage`                                                                                                      | `organizationApiSeatCheckoutInputSchema`  | `organizationSeatCheckoutRedirectSchema`        |
-| `invite.myPendingInvitation`           | query    | No permission: runs before or across organization membership: creating an organization, listing the caller's own, accepting an invite | inline                                    | `organizationPendingInvitationForCallerSchema`  |
-| `invite.pendingForMe`                  | query    | No permission: runs before or across organization membership: creating an organization, listing the caller's own, accepting an invite | inline                                    | `organizationPendingInvitationsForCallerSchema` |
+| Procedure                              | Kind     | Gate                                                                                                                                  | Input                                    | Output                                          |
+| -------------------------------------- | -------- | ------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------- | ----------------------------------------------- |
+| `invite.createInvites`                 | mutation | Permission `organization:manage`; Entitlement `enterprise` (feature `RBAC`)                                                           | `createInvitesFromBrowserSchema`         | `organizationInvitesCreatedSchema`              |
+| `invite.deleteInvite`                  | mutation | Permission `organization:manage`                                                                                                      | `organizationApiInviteScopeSchema`       | –                                               |
+| `invite.checkInvites`                  | mutation | Permission `organization:manage`                                                                                                      | inline                                   | –                                               |
+| `invite.resendInvite`                  | mutation | Permission `organization:manage`                                                                                                      | `organizationApiInviteScopeSchema`       | `organizationInviteResentSchema`                |
+| `invite.getOrganizationPendingInvites` | query    | Permission `organization:manage`                                                                                                      | `organizationApiScopeSchema`             | `organizationListedInvitesSchema`               |
+| `invite.acceptInvite`                  | mutation | No permission: runs before or across organization membership: creating an organization, listing the caller's own, accepting an invite | `organizationApiAcceptInviteInputSchema` | `organizationInviteAcceptedSchema`              |
+| `invite.upgradeWithInvites`            | mutation | Permission `organization:manage`                                                                                                      | `organizationApiSeatCheckoutInputSchema` | `organizationSeatCheckoutRedirectSchema`        |
+| `invite.myPendingInvitation`           | query    | No permission: runs before or across organization membership: creating an organization, listing the caller's own, accepting an invite | inline                                   | `organizationPendingInvitationForCallerSchema`  |
+| `invite.pendingForMe`                  | query    | No permission: runs before or across organization membership: creating an organization, listing the caller's own, accepting an invite | inline                                   | `organizationPendingInvitationsForCallerSchema` |
 
 ```typescript
 // invite.createInvites
-type Input = z.infer<typeof organizationApiCreateInvitesInputSchema>; // ../contract/src/organization.trpc-schemas.ts:199
+type Input = z.infer<typeof createInvitesFromBrowserSchema>; // ../contract/src/invite.trpc.ts:32
 type Output = z.infer<typeof organizationInvitesCreatedSchema>; // ../contract/src/organization.responses.ts:70
 
 // invite.deleteInvite
@@ -2167,7 +2167,7 @@ interface Input {
 }
 
 // invite.checkInvites
-// Input: inline, ../contract/src/invite.trpc.ts:42
+// Input: inline, ../contract/src/invite.trpc.ts:48
 interface Input {
   organizationId: string;
   invites: {
@@ -2185,9 +2185,10 @@ type Input = z.infer<typeof organizationApiScopeSchema>; // ../contract/src/orga
 type Output = z.infer<typeof organizationListedInvitesSchema>; // ../contract/src/organization.responses.ts:116
 
 // invite.acceptInvite
-// Input: organizationApiAcceptInviteInputSchema, ../contract/src/organization.trpc-schemas.ts:261
+// Input: organizationApiAcceptInviteInputSchema, ../contract/src/organization.trpc-schemas.ts:265
 interface Input {
   inviteCode: string;
+  captchaToken?: string;
 }
 type Output = z.infer<typeof organizationInviteAcceptedSchema>; // ../contract/src/organization.responses.ts:132
 
@@ -2211,7 +2212,7 @@ interface Output {
 }
 
 // invite.myPendingInvitation
-// Input: inline, ../contract/src/invite.trpc.ts:78
+// Input: inline, ../contract/src/invite.trpc.ts:84
 type Input = Record<string, unknown>;
 // Output: organizationPendingInvitationForCallerSchema, ../contract/src/organization.responses.ts:162
 interface Output {
@@ -2219,7 +2220,7 @@ interface Output {
 }
 
 // invite.pendingForMe
-// Input: inline, ../contract/src/invite.trpc.ts:83
+// Input: inline, ../contract/src/invite.trpc.ts:89
 type Input = Record<string, unknown>;
 // Output: organizationPendingInvitationsForCallerSchema, ../contract/src/organization.responses.ts:212
 type Output = {
@@ -2442,7 +2443,7 @@ interface Output {
 }
 
 // organization.updateTeamMemberRole
-// Input: organizationApiUpdateTeamMemberRoleInputSchema, ../contract/src/organization.trpc-schemas.ts:326
+// Input: organizationApiUpdateTeamMemberRoleInputSchema, ../contract/src/organization.trpc-schemas.ts:330
 interface Input {
   teamId: string;
   userId: string;
@@ -2462,7 +2463,7 @@ type Output = {
 }[];
 
 // organization.updateMemberRole
-// Input: organizationApiUpdateMemberRoleInputSchema, ../contract/src/organization.trpc-schemas.ts:285
+// Input: organizationApiUpdateMemberRoleInputSchema, ../contract/src/organization.trpc-schemas.ts:289
 interface Input {
   userId: string;
   organizationId: string;
@@ -2545,7 +2546,7 @@ interface Input {
 type Output = z.infer<typeof organizationWriteAckSchema>; // ../contract/src/organization.responses.ts:14
 
 // organization.getAuditLogs
-// Input: organizationApiAuditLogsInputSchema, ../contract/src/organization.trpc-schemas.ts:350
+// Input: organizationApiAuditLogsInputSchema, ../contract/src/organization.trpc-schemas.ts:354
 interface Input {
   organizationId: string;
   projectId?: string;
@@ -2893,7 +2894,7 @@ Declared at `src/eventing/seat-peak.pipeline.ts:66`. Events: `seatChangedEventSc
 
 | Kind   | Leaf                          | Environment variable        | Declared at                                 |
 | ------ | ----------------------------- | --------------------------- | ------------------------------------------- |
-| secret | `internalSlackSignupsWebhook` | `SLACK_CHANNEL_SIGNUPS`     | `src/app/organization.app.ts:371`           |
+| secret | `internalSlackSignupsWebhook` | `SLACK_CHANNEL_SIGNUPS`     | `src/app/organization.app.ts:373`           |
 | config | `signUp.mode`                 | `SIGN_UP_MODE`              | `../contract/src/organization.config.ts:21` |
 | config | `signUp.allowedDomains`       | `SIGN_UP_ALLOWED_DOMAINS`   | `../contract/src/organization.config.ts:22` |
 | config | `signUp.adminEmails`          | `ADMIN_EMAILS`              | `../contract/src/organization.config.ts:23` |
