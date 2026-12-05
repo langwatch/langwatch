@@ -14,7 +14,7 @@ import {
 import type { PrismaClient } from "@langwatch/prisma-client/generated";
 import { createTestLogger } from "@langwatch/test-harness";
 import { nanoid } from "nanoid";
-import { afterAll, describe, expect, it } from "vitest";
+import { afterAll, beforeEach, describe, expect, it } from "vitest";
 
 import { createGatewayTestPrismaConnection } from "../../app/__tests__/gateway-prisma.fixture.ts";
 import type { GatewayVirtualKeyRepository } from "../gateway-virtual-key.repository.ts";
@@ -22,11 +22,17 @@ import { MemoryGatewayVirtualKeyRepository } from "../memory/memory.gateway-virt
 import { MemoryGatewayStore } from "../memory/memory.gateway.store.ts";
 import { PrismaGatewayVirtualKeyRepository } from "../prisma/prisma.virtual-key.repository.ts";
 
-type KeySeed = { organizationId: string; userId: string; purpose: VirtualKeyPurpose };
+type KeySeed = {
+  organizationId: string;
+  userId: string;
+  purpose: VirtualKeyPurpose;
+  principalUserId?: string;
+  lineageUserId?: string;
+};
 
 type VirtualKeyBackend = {
   /** Answers the read under test. */
-  repository: Pick<GatewayVirtualKeyRepository, "findUnrevokedOfUser">;
+  repository: Pick<GatewayVirtualKeyRepository, "findUnrevokedOfUser" | "revoke">;
   /** Makes a live key of `purpose` the user created in the organization; answers its id. */
   keyOf: (input: KeySeed) => Promise<string>;
   /** Makes an organization the keys can live in; answers its id. */
@@ -51,6 +57,68 @@ function contractCases(backend: () => VirtualKeyBackend): void {
       expect(keys.map(({ id }) => id)).toEqual([userKey]);
     });
   });
+
+  describe("when one of the person's USER keys is revoked", () => {
+    it("leaves the revoked key out", async () => {
+      const { repository, keyOf, organization } = backend();
+      const organizationId = await organization();
+      const userId = `usr-${nanoid(8)}`;
+      const live = await keyOf({ organizationId, userId, purpose: "USER" });
+      const revoked = await keyOf({ organizationId, userId, purpose: "USER" });
+      await repository.revoke({ id: revoked, organizationId, revokedById: userId });
+
+      const keys = await repository.findUnrevokedOfUser({
+        organizationIds: [organizationId],
+        userId,
+      });
+
+      expect(keys.map(({ id }) => id)).toEqual([live]);
+    });
+  });
+
+  describe("when another user created a USER key the person holds", () => {
+    let held: VirtualKeyBackend;
+    let organizationId: string;
+    let userId: string;
+
+    beforeEach(async () => {
+      held = backend();
+      organizationId = await held.organization();
+      userId = `usr-${nanoid(8)}`;
+    });
+
+    it("lists a key whose principal is the person", async () => {
+      const key = await held.keyOf({
+        organizationId,
+        userId: `usr-${nanoid(8)}`,
+        purpose: "USER",
+        principalUserId: userId,
+      });
+
+      const keys = await held.repository.findUnrevokedOfUser({
+        organizationIds: [organizationId],
+        userId,
+      });
+
+      expect(keys.map(({ id }) => id)).toEqual([key]);
+    });
+
+    it("lists a key the person only matches through its lineage", async () => {
+      const key = await held.keyOf({
+        organizationId,
+        userId: `usr-${nanoid(8)}`,
+        purpose: "USER",
+        lineageUserId: userId,
+      });
+
+      const keys = await held.repository.findUnrevokedOfUser({
+        organizationIds: [organizationId],
+        userId,
+      });
+
+      expect(keys.map(({ id }) => id)).toEqual([key]);
+    });
+  });
 }
 
 function keyInput(input: KeySeed) {
@@ -63,6 +131,8 @@ function keyInput(input: KeySeed) {
     displayPrefix: "vk-lw-test",
     config: {},
     createdById: input.userId,
+    principalUserId: input.principalUserId,
+    lineageUserId: input.lineageUserId,
     scopes: [],
     purpose: input.purpose,
   };
