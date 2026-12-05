@@ -35,9 +35,14 @@ import {
 } from "@langwatch/eventing";
 import { FeatureFlagApi } from "@langwatch/feature-flag-contract";
 import { ValidationError } from "@langwatch/handled-error";
-import type { InstantEvalRunReference } from "@langwatch/instant-eval-contract";
+import type {
+  InstantEvalRunReference,
+  InstantEvalTraceResultWire,
+} from "@langwatch/instant-eval-contract";
 import { generate } from "@langwatch/ksuid";
+import { ReactEmailMailRenderer } from "@langwatch/mail";
 import { ModelProviderApi } from "@langwatch/model-provider-contract";
+import { NotificationService } from "@langwatch/notification-contract";
 import { createLogger } from "@langwatch/observability";
 import {
   type OtlpIngestCredential,
@@ -53,6 +58,22 @@ import { nowInstant, toEpochMs } from "@langwatch/time";
 import {
   TraceCapabilityUnavailableError,
   traceRecordSchema,
+  type ErasedTraceIdsInput,
+  type ErasureOrganizationInput,
+  type ErasureRequestDetail,
+  type ErasureRequestInput,
+  type ErasureRequestList,
+  type ErasureRetryResult,
+  type TraceArchiveResult,
+  type TraceErasureFiled,
+  type TraceErasureInput,
+  type TraceRemovalStateAnswer,
+  type TraceRemovalStateInput,
+  type TraceRestoreResult,
+  type TracesByUser,
+  type TracesByUserInput,
+  type TraceSelectionInput,
+  type UserErasureInput,
   type ExportProgressEvent,
   type Protections,
   type TraceFacetsAnswer,
@@ -229,8 +250,10 @@ import {
   UNKNOWN_SPAN_ANALYTICS_FLOOR,
 } from "@langwatch/trace-contract";
 import type { ConversationView } from "@langwatch/trace-contract/conversation";
+import { UserApi } from "@langwatch/user-contract";
 import type { z } from "zod";
 
+import type { TraceInstantEvalResults } from "../channels/trace-instant-eval-results.channel.ts";
 import type { TraceChannels } from "../channels/trace.channels.ts";
 import type { TraceProcessingPipelineDefinition } from "../eventing/trace-processing-projections.pipeline.ts";
 import { TraceProcessingRuntimeAdapter } from "../eventing/trace-processing-runtime.pipeline.ts";
@@ -391,6 +414,21 @@ import {
 } from "../features/read/services/trace-read-full-io.service.ts";
 import { SpanStorageService } from "../features/read/services/trace-span-storage-read.service.ts";
 import { TraceSummaryService } from "../features/read/services/trace-summary-read.service.ts";
+import {
+  buildTraceErasurePipeline,
+  buildTraceRemovalPipeline,
+  type TraceErasurePipelineDefinition,
+  type TraceRemovalPipelineDefinition,
+} from "../features/removal/eventing/trace-removal.pipeline.ts";
+import { TraceRemovalsStore } from "../features/removal/eventing/trace-removals.store.ts";
+import { TraceErasedIngestService } from "../features/removal/services/trace-erased-ingest.service.ts";
+import { TraceErasureJobService } from "../features/removal/services/trace-erasure-job.service.ts";
+import { TraceErasureMarkingService } from "../features/removal/services/trace-erasure-marking.service.ts";
+import { TraceErasureNotificationService } from "../features/removal/services/trace-erasure-notification.service.ts";
+import { TraceErasureRecoveryService } from "../features/removal/services/trace-erasure-recovery.service.ts";
+import { TraceErasureService } from "../features/removal/services/trace-erasure.service.ts";
+import { TraceRemovalCommandsService } from "../features/removal/services/trace-removal-commands.service.ts";
+import { TraceRemovalService } from "../features/removal/services/trace-removal.service.ts";
 import {
   SpanCostSuggestionService,
   type TraceSpanCostSuggestion,
@@ -799,6 +837,7 @@ export interface TraceAppDependencies {
   annotationCommands?: TraceAnnotationCommands;
   traces: Readonly<{
     existence: TraceExistenceRepository;
+    erasedIngest: Pick<TraceErasedIngestService, "erasedTraceIds">;
     /** The braid dialog's, Braids page's and header's reads (ADR-201 §7). */
     braidReads: TraceBraidReadsRepository;
     /** The legacy trace read the `traces.*` and `spans.*` surfaces call. */
@@ -831,6 +870,8 @@ export interface TraceAppDependencies {
   >;
   /** Dates eval chips' runs from instant-eval's shared table; absent, chips stay pending. */
   explorerEvalRuns?: TraceInstantEvalRunService;
+  /** Instant-eval's kept results for the drawer; absent, that read refuses by name. */
+  instantEvalResults?: TraceInstantEvalResults;
   /** The AI search composer's model seam; absent, the three AI operations refuse by name. */
   models?: Pick<ModelProviderApi, "generateText" | "generateStructured">;
   presence?: PresenceApi;
@@ -1018,6 +1059,19 @@ type TraceAppHeldDependencies = Omit<TraceAppDependencies, "traces"> & {
   };
 };
 
+/** What archive, restore and erasure run on in one process (ADR-217). */
+type TraceRemovalComposition = {
+  commands: TraceRemovalCommandsService;
+  store: TraceRemovalsStore;
+  requests: TraceRepositories["erasureRequests"];
+  removals: TraceRemovalService;
+  erasure: TraceErasureService;
+  job: TraceErasureJobService;
+  recovery: TraceErasureRecoveryService;
+  marking: TraceErasureMarkingService;
+  notifications: TraceErasureNotificationService;
+};
+
 /** Trace implements its public API and the collector's internal transport seam. */
 export class TraceModule implements TraceApi, CollectorApp {
   static readonly contract = TraceApiToken;
@@ -1039,6 +1093,9 @@ export class TraceModule implements TraceApi, CollectorApp {
     projects: ProjectApi,
     share: ShareApi,
     storedObjects: StoredObjectApi,
+    users: UserApi,
+    /** Sends the erasure-done email to the person who filed the request. */
+    notifications: NotificationService,
   };
   /** The span pipeline's settings and the shared public origin `platformUrl` links to. */
   static readonly config = traceConfig;
@@ -1094,6 +1151,7 @@ export class TraceModule implements TraceApi, CollectorApp {
           fallbackVisibilityDays: TRACE_FALLBACK_VISIBILITY_DAYS,
         },
       }),
+      instantEvalResults: setup.channels.instantEvalResults,
     });
     app.#processingCommands = commands;
     app.#modelSpend = setup.repositories.modelSpend;
@@ -1133,6 +1191,7 @@ export class TraceModule implements TraceApi, CollectorApp {
       retention: setup.dependencies.dataRetention,
     });
     app.#collectorEvaluations = TraceCollectorEvaluationsService.create({ role });
+    app.composeRemoval({ role, setup });
     const authorizeFoldRead = foldReadAuthorizer({
       authz: setup.dependencies.authz,
       codePath: FOLD_READ_CODE_PATH,
@@ -1216,6 +1275,9 @@ export class TraceModule implements TraceApi, CollectorApp {
     const editOverlay = TraceEditOverlayService.create(options.repositories.editOverlay);
     const ingestSourceBilling = TraceIngestSourceBillingService.create({
       repository: options.repositories.ingestSourceBilling,
+    });
+    const erasedIngest = TraceErasedIngestService.create({
+      removals: options.repositories.removals,
     });
     // ADR-022: media extraction first, then the whole-payload spool over 256 KB, as main ordered.
     const edgeSpool = TraceEdgeSpoolService.create({
@@ -1345,6 +1407,7 @@ export class TraceModule implements TraceApi, CollectorApp {
     return {
       traces: {
         existence: options.repositories.existence,
+        erasedIngest,
         braidReads: options.repositories.braidReads,
         read,
         list,
@@ -1362,7 +1425,7 @@ export class TraceModule implements TraceApi, CollectorApp {
         editOverlay,
         changeTraceName: (data) => options.commands.changeTraceName(data),
       },
-      spanIngest: options.commands,
+      spanIngest: erasedIngest.gate(options.commands),
       // The receiver the two ingestion doors share. ONE dedup claim and ONE
       // command sender across both, so a span posted to `/api/collector` and the
       // same span exported over OTLP are one record, not two.
@@ -1373,6 +1436,7 @@ export class TraceModule implements TraceApi, CollectorApp {
         codingAgentSpanFilterEnabled: options.codingAgentSpanFilterEnabled ?? true,
         dedup: options.dedup,
         commands: TraceComposedIngressCommand.create(options.commands),
+        erasures: erasedIngest,
         payloads,
       }),
       viewer: TraceViewerReadService.create({
@@ -1500,6 +1564,7 @@ export class TraceModule implements TraceApi, CollectorApp {
   }
 
   #processing: TraceProcessingRuntimeAdapter | null = null;
+  #removal: TraceRemovalComposition | null = null;
   #milestones: TraceProjectMilestonesService | null = null;
   #traceMonthIds: TraceMonthIdsMigrationService | null = null;
   #evaluationOutcomesBackfill: TraceEvaluationOutcomesMigrationService | null = null;
@@ -1552,6 +1617,135 @@ export class TraceModule implements TraceApi, CollectorApp {
   /** Binds the milestone senders the worker's project-metadata subscriber records through. */
   connectProjectMilestones(commands: EventingCommands<TraceProjectMilestonesDefinition>): void {
     this.#milestones?.connect(commands);
+  }
+
+  /** Archive, restore and GDPR erasure (ADR-217): one sender service, both pipelines' stores. */
+  private composeRemoval({ role, setup }: { role: string; setup: TraceSetup }): void {
+    const { repositories, dependencies } = setup;
+    const commands = TraceRemovalCommandsService.create({ role });
+    const recovery = TraceErasureRecoveryService.create({
+      job: {
+        eraseMarkedChunk: (marked) => this.#removalComposition().job.eraseMarkedChunk(marked),
+      },
+      commands,
+    });
+    this.#removal = {
+      commands,
+      store: TraceRemovalsStore.create({ removals: repositories.removals }),
+      requests: repositories.erasureRequests,
+      removals: TraceRemovalService.create({
+        removals: repositories.removals,
+        retention: dependencies.dataRetention,
+        users: dependencies.users,
+        commands,
+      }),
+      erasure: TraceErasureService.create({
+        removals: repositories.removals,
+        requests: repositories.erasureRequests,
+        projects: dependencies.projects,
+        authz: dependencies.authz,
+        users: dependencies.users,
+        commands,
+        recovery,
+      }),
+      job: TraceErasureJobService.create({
+        storage: repositories.erasureStorage,
+        requests: repositories.erasureRequests,
+        commands,
+        storedObjects: dependencies.storedObjects,
+      }),
+      recovery,
+      marking: TraceErasureMarkingService.create({
+        removals: repositories.removals,
+        requests: repositories.erasureRequests,
+        commands,
+      }),
+      notifications: TraceErasureNotificationService.create({
+        requests: repositories.erasureRequests,
+        users: dependencies.users,
+        mail: dependencies.notifications,
+        renderer: ReactEmailMailRenderer.create(),
+        publicBaseUrl: setup.config.publicBaseUrl,
+      }),
+    };
+  }
+
+  #removalComposition(): TraceRemovalComposition {
+    if (!this.#removal) {
+      throw new TraceCapabilityUnavailableError("this process", "trace removal");
+    }
+    return this.#removal;
+  }
+
+  /** trace_removal: archive and restore, the same in every role. */
+  traceRemovalPipeline(): TraceRemovalPipelineDefinition {
+    return buildTraceRemovalPipeline({
+      store: this.#removalComposition().store,
+      retention: this.#retention ?? undefined,
+    });
+  }
+
+  connectTraceRemoval(commands: EventingCommands<TraceRemovalPipelineDefinition>): void {
+    this.#removal?.commands.connectRemoval(commands);
+  }
+
+  /** trace_erasure: the request's record, its marks, and the worker's erase job. */
+  traceErasurePipeline(): TraceErasurePipelineDefinition {
+    return buildTraceErasurePipeline(this.#removalComposition());
+  }
+
+  connectTraceErasure(commands: EventingCommands<TraceErasurePipelineDefinition>): void {
+    this.#removal?.commands.connectErasure(commands);
+  }
+
+  archiveTraces(
+    input: TraceSelectionInput & { callerUserId: string },
+  ): Promise<TraceArchiveResult> {
+    return this.#removalComposition().removals.archiveTraces(input);
+  }
+
+  restoreTraces(
+    input: TraceSelectionInput & { callerUserId: string },
+  ): Promise<TraceRestoreResult> {
+    return this.#removalComposition().removals.restoreTraces(input);
+  }
+
+  traceRemovalState(input: TraceRemovalStateInput): Promise<TraceRemovalStateAnswer> {
+    return this.#removalComposition().removals.traceRemovalState(input);
+  }
+
+  requestTraceErasure(
+    input: TraceErasureInput & { callerUserId: string },
+  ): Promise<TraceErasureFiled> {
+    return this.#removalComposition().erasure.requestTraceErasure(input);
+  }
+
+  listTracesByUser(input: TracesByUserInput & { callerUserId: string }): Promise<TracesByUser> {
+    return this.#removalComposition().erasure.listTracesByUser(input);
+  }
+
+  requestUserErasure(
+    input: UserErasureInput & { callerUserId: string },
+  ): Promise<TraceErasureFiled> {
+    return this.#removalComposition().erasure.requestUserErasure(input);
+  }
+
+  listErasureRequests(
+    input: ErasureOrganizationInput & { callerUserId: string },
+  ): Promise<ErasureRequestList> {
+    return this.#removalComposition().erasure.listErasureRequests(input);
+  }
+
+  getErasureRequest(
+    input: ErasureRequestInput & { callerUserId: string },
+  ): Promise<ErasureRequestDetail> {
+    return this.#removalComposition().erasure.getErasureRequest(input);
+  }
+
+  retryErasureRequest(
+    input: ErasureRequestInput & { callerUserId: string },
+  ): Promise<ErasureRetryResult> {
+    return this.#removalComposition().erasure.retryErasureRequest(input);
   }
 
   /** Sends each project's trace ids first seen this month, for the upgrade step. */
@@ -2722,6 +2916,18 @@ export class TraceModule implements TraceApi, CollectorApp {
     traceIds: readonly string[];
   }): Promise<string[]> {
     return this.#dependencies.traces.existence.findExistingTraceIds(input);
+  }
+
+  findProjectsHoldingRemovedTraces(input: { projectIds: readonly string[] }): Promise<string[]> {
+    return this.#dependencies.traces.existence.findProjectsHoldingRemovedTraces(input);
+  }
+
+  async findErasedTraceIds({ projectId, traceIds }: ErasedTraceIdsInput): Promise<string[]> {
+    const erased = await this.#dependencies.traces.erasedIngest.erasedTraceIds({
+      tenantId: projectId,
+      traceIds,
+    });
+    return [...erased];
   }
 
   findTraceCosts(input: {
@@ -4033,6 +4239,37 @@ export class TraceModule implements TraceApi, CollectorApp {
       traceId: input.traceId,
     });
     return runs.map((evaluation) => gateEvaluationContent({ evaluation, protections }));
+  }
+
+  /** The trace member's kept Instant Evals results, asked of instant-eval (ADR-189 section 3). */
+  async readInstantEvalResults(input: {
+    projectId: string;
+    traceId: string;
+    tenantId?: string | undefined;
+    occurredFrom: number;
+    occurredUntil: number;
+    authorization: Authorization;
+    viewerUserId: string;
+  }): Promise<InstantEvalTraceResultWire[]> {
+    const results = this.#dependencies.instantEvalResults;
+    if (!results) {
+      throw new TraceCapabilityUnavailableError("this process", "the Instant Evals results read");
+    }
+    const { tenantId, protections, authorization } = await this.#readTraceMember(input);
+    if (tenantId === undefined) return [];
+    await this.assertTraceNotWithheld({
+      authorization,
+      traceId: input.traceId,
+      tenantId,
+      occurredAtMs: input.occurredFrom,
+      protections,
+    });
+    return results.findResultsByTrace({
+      projectId: tenantId,
+      traceId: input.traceId,
+      occurredFrom: input.occurredFrom,
+      occurredUntil: input.occurredUntil,
+    });
   }
 
   /** The trace's member (none while the proof reads several), and protections through it. */

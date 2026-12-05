@@ -51,6 +51,7 @@ export class LiveScenarioRepositories {
       voiceNonces: RedisVoiceNonceRepository.create(redis),
       simulations: SimulationClickHouseRepository.create(
         ClickHouseScenarioSession.resolverOver(clickhouse),
+        clickhouse,
       ),
       rateLimits: RedisScenarioRateLimitRepository.create(rateLimiter),
       cancellations: RedisScenarioCancellationRepository.create(redis),

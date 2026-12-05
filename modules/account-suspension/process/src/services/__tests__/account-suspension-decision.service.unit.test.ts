@@ -100,7 +100,12 @@ describe("AccountSuspensionDecisionService", () => {
     const decisions = decisionsOf(world);
     const basisOfSam = async () => (await decisions.findSuspensionBases({ userIds: [SAM] }))[0];
 
-    expect(await basisOfSam()).toEqual({ userId: SAM, basis: "none", liftUnfinished: false });
+    expect(await basisOfSam()).toEqual({
+      userId: SAM,
+      basis: "none",
+      liftUnfinished: false,
+      suspension: "none",
+    });
     await world.service().suspend({
       userIds: [SAM],
       reason: "abuse report",
@@ -108,7 +113,12 @@ describe("AccountSuspensionDecisionService", () => {
     });
     const [open] = await world.repository.findNewest({ userId: SAM });
     const id = open?.id ?? "";
-    expect(await basisOfSam()).toEqual({ userId: SAM, basis: `${id}:open`, liftUnfinished: false });
+    expect(await basisOfSam()).toEqual({
+      userId: SAM,
+      basis: `${id}:open`,
+      liftUnfinished: false,
+      suspension: "open",
+    });
     await world.repository.claimLift({
       id,
       liftedByUserId: OLIVIA,
@@ -120,12 +130,14 @@ describe("AccountSuspensionDecisionService", () => {
       userId: SAM,
       basis: `${id}:lifted`,
       liftUnfinished: true,
+      suspension: "lifted",
     });
     await world.repository.finishLift({ id, attemptId: "lift_1" });
     expect(await basisOfSam()).toEqual({
       userId: SAM,
       basis: `${id}:lifted`,
       liftUnfinished: false,
+      suspension: "lifted",
     });
   });
 

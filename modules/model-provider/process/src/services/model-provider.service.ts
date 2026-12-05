@@ -1,3 +1,4 @@
+import type { ApiKeyApi } from "@langwatch/api-key-contract";
 import type { AuthzApi } from "@langwatch/authz-contract";
 import { HandledError } from "@langwatch/handled-error";
 import {
@@ -84,6 +85,8 @@ interface ModelProviderServiceOptions {
   projects: ProjectApi;
   organizations: OrganizationApi;
   credentialPolicy: ModelProviderCredentialPolicy;
+  /** Operator opt-in: a keyless Bedrock row signs with the server's own AWS identity. */
+  allowAmbientBedrockCredentials?: boolean;
   codexTokenRefresher: CodexTokenRefresher;
   connectionRateLimiter: ModelProviderConnectionRateLimiter;
   defaults: ModelDefaultRepository;
@@ -101,6 +104,8 @@ interface ModelProviderServiceOptions {
   isJudgePreviewAllowed: OwnDecisionModelGate;
   /** Imports an OpenAI-compatible provider's listed models on save; absent imports nothing. */
   modelImport?: ModelProviderModelImportService;
+  /** The requesting key a new row's person is read from (ADR-210). */
+  apiKeys: Pick<ApiKeyApi, "findById">;
 }
 
 /**
@@ -144,6 +149,7 @@ export class ModelProviderService {
     this.execution = ModelProviderExecutionService.create({
       query: this.query,
       catalog: options.catalog,
+      allowAmbientBedrockCredentials: options.allowAmbientBedrockCredentials,
     });
     this.gatewayKeys = ModelProviderGatewayKeysService.create({
       repository: options.repository,
@@ -165,6 +171,8 @@ export class ModelProviderService {
       ids: options.ids,
       scopes,
       modelImport: options.modelImport,
+      standing: options.authorization,
+      apiKeys: options.apiKeys,
     });
     this.costs = ModelProviderCostsService.create({
       costs: options.costs,

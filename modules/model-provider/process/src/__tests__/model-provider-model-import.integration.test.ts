@@ -7,12 +7,15 @@
 import http from "node:http";
 import type { AddressInfo } from "node:net";
 
+import type { ApiKeyApi } from "@langwatch/api-key-contract";
+import type { AuthzApi } from "@langwatch/authz-contract";
 import {
   MASKED_KEY_PLACEHOLDER,
   ModelProviderTestRateLimitedError,
   type Model,
 } from "@langwatch/model-provider-contract";
 import type { PrismaClient } from "@langwatch/prisma-client/generated";
+import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 
 import { SsrfModelProviderEgressService } from "../features/credential-probe/services/ssrf-model-provider-egress.service.ts";
@@ -105,6 +108,10 @@ describe.skipIf(!DB_URL)(
         defaults: {} as never,
         connectionPing: {} as never,
         modelImport: ModelProviderModelImportService.create({ modelList, connectionRateLimiter }),
+        standing: createApiFixture<AuthzApi>({
+          getStanding: async () => ({ person: true, organization: true }),
+        }),
+        apiKeys: createApiFixture<ApiKeyApi>({ findById: async () => null }),
       });
     }
 

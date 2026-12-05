@@ -93,27 +93,27 @@ Contract `../contract/src/account-suspension.trpc.ts:18`, router `src/transport/
 // accountSuspension.overview
 // Input: inline, ../contract/src/account-suspension.trpc.ts:20
 type Input = unknown;
-type Output = z.infer<typeof accountSuspensionListSchema>; // ../contract/src/account-suspension.ts:403
+type Output = z.infer<typeof accountSuspensionListSchema>; // ../contract/src/account-suspension.ts:409
 
 // accountSuspension.preview
-// Input: accountSuspensionUserInputSchema, ../contract/src/account-suspension.ts:322
+// Input: accountSuspensionUserInputSchema, ../contract/src/account-suspension.ts:328
 interface Input {
   userIds: string[];
 }
-type Output = z.infer<typeof accountSuspensionPreviewListSchema>; // ../contract/src/account-suspension.ts:243
+type Output = z.infer<typeof accountSuspensionPreviewListSchema>; // ../contract/src/account-suspension.ts:249
 
 // accountSuspension.decisionOptions
-// Input: accountSuspensionDecisionSchema, ../contract/src/account-suspension.ts:336
+// Input: accountSuspensionDecisionSchema, ../contract/src/account-suspension.ts:342
 interface Input {
   action: "suspend" | "unsuspend";
   userIds: string[];
   reason: string;
 }
-type Output = z.infer<typeof accountSuspensionCeremonySchema>; // ../contract/src/account-suspension.ts:365
+type Output = z.infer<typeof accountSuspensionCeremonySchema>; // ../contract/src/account-suspension.ts:371
 
 // accountSuspension.decide
-type Input = z.infer<typeof accountSuspensionSignedDecisionSchema>; // ../contract/src/account-suspension.ts:351
-type Output = z.infer<typeof accountSuspensionDecidedSchema>; // ../contract/src/account-suspension.ts:393
+type Input = z.infer<typeof accountSuspensionSignedDecisionSchema>; // ../contract/src/account-suspension.ts:357
+type Output = z.infer<typeof accountSuspensionDecidedSchema>; // ../contract/src/account-suspension.ts:399
 ```
 
 ## Sockets

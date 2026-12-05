@@ -157,6 +157,8 @@ const evaluationReportedEventDataSchemaDefinition = z.object({
   error: z.string().nullable().optional(),
   errorDetails: z.string().nullable().optional(),
   costId: z.string().nullable().optional(),
+  /** The evaluator version that judged the run; absent on runs reported without one. */
+  evaluatorVersion: z.number().int().positive().nullish(),
 });
 export interface EvaluationReportedEventDataSchema extends Named<
   typeof evaluationReportedEventDataSchemaDefinition

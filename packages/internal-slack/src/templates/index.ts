@@ -1,6 +1,7 @@
 import type { RegisteredNotice } from "../notice.ts";
 import { accountPaymentFailedNotice } from "./account-payment-failed-notice.ts";
 import { billingThresholdFailureNotice } from "./billing-threshold-failure-notice.ts";
+import { blockedSignUpNotice, type BlockedSignUpNoticeProps } from "./blocked-sign-up-notice.ts";
 import { duplicateActiveSubscriptionsNotice } from "./duplicate-active-subscriptions-notice.ts";
 import { licensePurchaseNotice } from "./license-purchase-notice.ts";
 import { planLimitReachedNotice, resourceLimitReachedNotice } from "./limit-notices.ts";
@@ -26,6 +27,7 @@ import { upgradeDiagnosticsNotice } from "./upgrade-diagnostics-notice.ts";
 export const slackNotices: readonly RegisteredNotice[] = [
   newOrganizationNotice,
   newUserNotice,
+  blockedSignUpNotice,
   scimSyncSummaryNotice,
   subscriptionProspectiveNotice,
   subscriptionActivatedNotice,
@@ -41,11 +43,17 @@ export const slackNotices: readonly RegisteredNotice[] = [
   upgradeDiagnosticsNotice,
 ];
 
-export type { NewOrganizationNoticeProps, NewUserNoticeProps, ScimSyncSummaryNoticeProps };
+export type {
+  BlockedSignUpNoticeProps,
+  NewOrganizationNoticeProps,
+  NewUserNoticeProps,
+  ScimSyncSummaryNoticeProps,
+};
 
 export {
   accountPaymentFailedNotice,
   billingThresholdFailureNotice,
+  blockedSignUpNotice,
   duplicateActiveSubscriptionsNotice,
   licensePurchaseNotice,
   newOrganizationNotice,

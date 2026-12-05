@@ -28,6 +28,7 @@ import {
   RefreshCw,
   ScrollText,
   Settings2,
+  ShieldBan,
   ShieldCheck,
   Sparkles,
   Stethoscope,
@@ -45,6 +46,7 @@ import {
   Ticket,
   UserSearch,
   BookUser,
+  Trash2,
   type LucideIcon,
 } from "lucide-react";
 
@@ -344,6 +346,7 @@ function dataControlsGroup({ hasPermission }: SettingsMenuGates): SettingsMenuGr
         icon: Archive,
       },
       { label: "Data privacy", href: "/settings/data-privacy", icon: EyeOff },
+      { label: "Data deletion", href: "/settings/data-deletion", icon: Trash2 },
       ...(hasPermission("triggers:view")
         ? [
             {
@@ -469,6 +472,7 @@ export function instanceGroup(): SettingsMenuGroup {
       { label: "Operators", href: "/ops/operators", icon: UserStar },
       { label: "Users", href: "/ops/users", icon: UserCog },
       { label: "Suspensions", href: "/ops/suspensions", icon: UserX },
+      { label: "Banned email domains", href: "/ops/banned-email-domains", icon: ShieldBan },
       { label: "Organizations", href: "/ops/organizations", icon: Building2 },
       { label: "Projects", href: "/ops/projects", icon: FolderOpen },
       { label: "Single sign-on", href: "/ops/sso-connections", icon: ShieldUser },

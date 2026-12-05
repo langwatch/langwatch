@@ -10,7 +10,13 @@ interface CredentialHolder {
   apiKey?: string;
   projectId?: string;
   requestedProject?: string;
+  /** The organization the command line named with `--org`, as typed. */
+  requestedOrganization?: string;
+  /** The organization whose login key the request carries, under a multi-organization login. */
+  resolvedOrganization?: ResolvedOrganization;
   runsOutsideProject?: boolean;
+  /** The command answers for an organization (the management plane), not inside a project. */
+  runsInOrganization?: boolean;
   /** The request may act on the ops session (ADR-202): `--ops-session`, or an `ops` command. */
   usesOpsSession?: boolean;
   warnedProjectEnvIgnored?: boolean;
@@ -20,6 +26,13 @@ interface CredentialHolder {
    * fallback — always reads undefined here.
    */
   surface?: "cli";
+}
+
+/** An organization a multi-organization login reaches, as the request targets it. */
+export interface ResolvedOrganization {
+  id: string;
+  name?: string;
+  slug?: string;
 }
 
 const storage = new AsyncLocalStorage<CredentialHolder>();
@@ -108,6 +121,26 @@ export function requestedProject(): string | undefined {
   return currentHolder().requestedProject;
 }
 
+/** Publish the organization the command line named (`--org`), as typed; set from `preAction`. */
+export function setRequestedOrganization(selector: string | undefined): void {
+  currentHolder().requestedOrganization = selector;
+}
+
+/** The organization selector the command line asked for in this request, unresolved. */
+export function requestedOrganization(): string | undefined {
+  return currentHolder().requestedOrganization;
+}
+
+/** Publish the organization whose login key the request carries. */
+export function setResolvedOrganization(organization: ResolvedOrganization | undefined): void {
+  currentHolder().resolvedOrganization = organization;
+}
+
+/** The organization whose login key the current request carries, or undefined. */
+export function scopedOrganization(): ResolvedOrganization | undefined {
+  return currentHolder().resolvedOrganization;
+}
+
 /**
  * Publish whether the command about to run answers outside any project (machine-local or
  * organization-scoped), so nothing tells its user which project it reads.
@@ -119,6 +152,16 @@ export function setRunsOutsideProject(outsideProject: boolean): void {
 /** Whether the current request's command answers outside any project; false when nothing said. */
 export function runsOutsideProject(): boolean {
   return currentHolder().runsOutsideProject === true;
+}
+
+/** Publish whether the command about to run answers for an organization; set from `preAction`. */
+export function setRunsInOrganization(inOrganization: boolean): void {
+  currentHolder().runsInOrganization = inOrganization;
+}
+
+/** Whether the current request's command answers for an organization; false when nothing said. */
+export function runsInOrganization(): boolean {
+  return currentHolder().runsInOrganization === true;
 }
 
 /** Publish whether the command about to run may act on the ops session; set from `preAction`. */
@@ -168,6 +211,10 @@ export function resetFallbackCredentialHolder(): void {
   fallbackHolder.apiKey = undefined;
   fallbackHolder.projectId = undefined;
   fallbackHolder.requestedProject = undefined;
+  fallbackHolder.requestedOrganization = undefined;
+  fallbackHolder.resolvedOrganization = undefined;
+  fallbackHolder.runsOutsideProject = undefined;
+  fallbackHolder.runsInOrganization = undefined;
   fallbackHolder.usesOpsSession = undefined;
   fallbackHolder.warnedProjectEnvIgnored = undefined;
   fallbackHolder.surface = undefined;

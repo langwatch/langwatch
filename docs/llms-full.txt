@@ -4110,7 +4110,7 @@ Also check: [Evaluators on Scenarios](https://langwatch.ai/scenario/advanced/eva
 
 ## 6. Set Up and Clean Up Test Data
 
-When your scenarios need data to exist first, such as a test customer or organization, create it in a pytest fixture. Everything after `yield` runs when the test ends, so the cleanup runs whether the test passes or fails.
+When your scenarios need data to exist first, such as a test customer, create it in a pytest fixture. Put the cleanup in a `finally` block around `yield`. It runs when the test ends, whether the test passes or fails.
 
 ```python
 import pytest
@@ -4119,31 +4119,16 @@ import pytest
 def seeded_customer():
     # Set up: create the data the scenario needs
     customer = create_test_customer(name="Test Customer", plan="pro")
-    created_order_ids = []
-    customer["created_order_ids"] = created_order_ids
-
-    # your test appends ids the agent creates to created_order_ids
-    yield customer
-
-    # Clean up: delete only what this run created, even if the test failed.
-    # Try every delete, orders before the customer, then report every failure.
-    errors = []
-    for order_id in created_order_ids:
-        try:
-            delete_order(order_id)
-        except Exception as error:
-            errors.append(error)
     try:
+        yield customer
+    finally:
+        # Clean up: delete what this run created
         delete_test_customer(customer["id"])
-    except Exception as error:
-        errors.append(error)
-    if errors:
-        raise RuntimeError("cleanup failed: " + "; ".join(repr(e) for e in errors)) from errors[0]
 ```
 
-`create_test_customer`, `delete_order` and `delete_test_customer` are your own helpers, for example calls to your API or database.
+`create_test_customer` and `delete_test_customer` are your own helpers, for example calls to your API or database.
 
-Pass the seeded ids to your agent, and tell the judge about the seeded state with `additional_context` on the `scenario.judge()` script step. The judge reads it under `<additional_context>`, so your criteria can name the real facts.
+Pass the customer id to your agent. Then tell the judge about the seeded data with `additional_context` on the `scenario.judge()` script step. The judge reads it as extra context, so your criteria can name the real facts.
 
 ```python
 import pytest
@@ -4154,7 +4139,8 @@ import scenario
 async def test_support_agent_knows_the_customer(seeded_customer):
     class SupportAgent(scenario.AgentAdapter):
         async def call(self, input: scenario.AgentInput) -> scenario.AgentReturnTypes:
-            # On strict providers, support_agent drops each message's trace_id as in the quickstart
+            # support_agent is your own agent code. If your model provider rejects
+            # the trace_id key on messages, remove it as in step 3 above.
             return support_agent(
                 input.messages,
                 customer_id=seeded_customer["id"],
@@ -4187,28 +4173,35 @@ async def test_support_agent_knows_the_customer(seeded_customer):
 
 ### One test per region
 
-To run the same scenario in several regions, seed once with a session-scoped fixture and use `pytest.mark.parametrize` for one test per region. The fixture deletes only what the run created, and only once, after the last test.
+To run the same scenario in several regions, seed once for the whole test run with a session-scoped fixture. Use `pytest.mark.parametrize` to get one test per region. The cleanup runs once, after the last test.
 
 ```python
 REGIONS = ["eu", "us"]
 
 @pytest.fixture(scope="session")
-def seeded_regions(request):
+def seeded_regions():
     customers = {}
-    for region in REGIONS:
-        customer = create_test_customer(name="Test Customer", region=region)
-        # Register cleanup right after each create, so a later failure still cleans up
-        request.addfinalizer(lambda customer_id=customer["id"]: delete_test_customer(customer_id))
-        customers[region] = customer
-
-    return customers
+    try:
+        for region in REGIONS:
+            customers[region] = create_test_customer(name="Test Customer", region=region)
+        yield customers
+    finally:
+        # Try every delete, even if one fails, then report the failures
+        errors = []
+        for customer in customers.values():
+            try:
+                delete_test_customer(customer["id"])
+            except Exception as error:
+                errors.append(error)
+        if errors:
+            raise ExceptionGroup("cleanup failed", errors)
 
 @pytest.mark.agent_test
 @pytest.mark.asyncio
 @pytest.mark.parametrize("region", REGIONS)
 async def test_support_agent_per_region(seeded_regions, region):
     customer = seeded_regions[region]
-    ...  # build the adapter and run the scenario as above
+    ...  # build the adapter and run the scenario as above, using customer["id"]
 ```
 
 If your agent is connected to LangWatch and you run scenarios from the platform, use [setup and teardown hooks](/agent-testing/setup-and-teardown-hooks) instead.
@@ -12112,6 +12105,12 @@ Save the row. Every virtual key whose scope can see the row can now dispatch to 
 
 All three fields are required. The form has no field for a session token, so use a long-lived IAM user key and not a temporary role session credential. The form has no field for a VPC endpoint.
 
+A row with no access key or secret is refused when it is saved and when it is called.
+
+A self-hosted install that serves one organization can instead let such a row sign with the AWS identity the platform runs as (an instance role, IRSA or environment keys). Set `BEDROCK_UNSAFE_ALLOW_AMBIENT_CREDENTIALS=true` on the app, the workers, the AI gateway and the NLP service, or `global.bedrockAmbientCredentials: true` in the Helm chart. Leave it unset on any install that serves more than one organization, since every Bedrock row without keys would then spend that identity's AWS access.
+
+The form still asks for a key pair. To save a Bedrock row with only a region, use the [model providers API](/api-reference/model-providers/update-model-providers).
+
 ## Model names
 
 Write `bedrock/<inference profile id>`, for example `bedrock/us.anthropic.claude-haiku-4-5-20251001-v1:0` or `bedrock/eu.amazon.nova-lite-v1:0`. The region prefix of the profile (`us.`, `eu.`) must match the region of the credential. A plain model id such as `anthropic.claude-haiku-4-5-20251001-v1:0` is refused by Bedrock for on-demand models, and the gateway forwards that `400 provider_error` unchanged.
@@ -14208,6 +14207,7 @@ These apply to the base URLs customers configure on their own provider credentia
 | `REQUIRE_HTTPS_CUSTOM_ENDPOINTS` | `false` | Refuse a provider endpoint with an `http://` scheme                                                                                 |
 | `ALLOWED_PROXY_HOSTS`            | empty   | Comma-separated hosts, matched case-insensitively, allowed to reach a private address while `BLOCK_LOCAL_HTTP_CALLS` is on, at the endpoint check and at dispatch. See the matching rule below |
 | `SSL_CERT_DIR`                   | unset   | Colon-separated directories of PEM CA certificates trusted beside the public roots, for provider endpoints on a private CA            |
+| `BEDROCK_UNSAFE_ALLOW_AMBIENT_CREDENTIALS` | `false` | Let a Bedrock provider with no access key pair sign with the gateway's own AWS identity. Single-organization installs only; see [Bedrock](/ai-gateway/providers/bedrock) |
 
 An `ALLOWED_PROXY_HOSTS` entry matches the host a URL names, as written: a hostname entry admits that hostname and every address it resolves to, and an IP address entry admits a URL whose host is that IP address. The address a hostname resolves to is never matched, so listing `127.0.0.1` admits `https://127.0.0.1` but not `https://localhost`. Provider endpoints and A2A targets follow the same rule.
 
@@ -14804,6 +14804,7 @@ gateway:
     existingSecretName: langwatch-app-secrets
     internalSecretKey: LW_GATEWAY_INTERNAL_SECRET
     jwtSecretKey: LW_GATEWAY_JWT_SECRET
+    internalSecretPreviousKey: "" # set only during an internal secret rotation
     jwtSecretPreviousKey: "" # set only during a JWT secret rotation
 
   security:
@@ -14887,6 +14888,7 @@ The chart passes these environment variables to the container. Every other key i
 | `LW_GATEWAY_CORS_ALLOWED_ORIGINS`                      | `security.corsAllowedOrigins`, comma-joined                          | Browser origins allowed to call `/v1`          |
 | `LW_GATEWAY_INTERNAL_SECRET`                           | Secret `secrets.existingSecretName`, key `secrets.internalSecretKey` | HMAC secret for control plane calls            |
 | `LW_GATEWAY_JWT_SECRET`                                | Secret `secrets.existingSecretName`, key `secrets.jwtSecretKey`      | JWT verification secret                        |
+| `LW_GATEWAY_INTERNAL_SECRET_PREVIOUS`                  | Secret, key `secrets.internalSecretPreviousKey`, only when set       | Previous internal secret during rotation       |
 | `LW_GATEWAY_JWT_SECRET_PREVIOUS`                       | Secret, key `secrets.jwtSecretPreviousKey`, only when set            | Previous JWT secret during rotation            |
 
 The chart renders no authentication header for the OTLP export. Point `otel.endpoint` at a collector that accepts unauthenticated OTLP/HTTP, or leave it empty. The full variable reference is on [Config](/ai-gateway/self-hosting/config).
@@ -14897,12 +14899,17 @@ Write `maxRequestBodyBytes` as an integer literal. The chart renders it with `%d
 
 The gateway verifies a JWT against `LW_GATEWAY_JWT_SECRET` first, then against `LW_GATEWAY_JWT_SECRET_PREVIOUS` when that variable is set. The control plane signs with the `LW_GATEWAY_JWT_SECRET` key of the same Secret, and a JWT lives 15 minutes.
 
-1. Edit the Secret: copy the current `LW_GATEWAY_JWT_SECRET` value into a new key `LW_GATEWAY_JWT_SECRET_PREVIOUS`, then replace `LW_GATEWAY_JWT_SECRET` with the new value.
-2. Set `gateway.secrets.jwtSecretPreviousKey: LW_GATEWAY_JWT_SECRET_PREVIOUS` and run `helm upgrade`. The gateway pods restart with both values. Wait for `kubectl -n langwatch rollout status deploy/langwatch-gateway`.
-3. Run `kubectl -n langwatch rollout restart deploy/langwatch-app`. New JWTs are signed with the new value; JWTs signed before the restart still verify against the previous value.
-4. After 15 minutes, delete the `LW_GATEWAY_JWT_SECRET_PREVIOUS` key from the Secret, clear `jwtSecretPreviousKey`, and run `helm upgrade` again.
+1. Add a key `LW_GATEWAY_JWT_SECRET_PREVIOUS` holding the new value to the Secret, set `gateway.secrets.jwtSecretPreviousKey: LW_GATEWAY_JWT_SECRET_PREVIOUS` and run `helm upgrade`. Wait for `kubectl -n langwatch rollout status deploy/langwatch-gateway`. Every gateway pod now accepts the old and the new value.
+2. Swap the two values in one Secret update (`kubectl apply` or `kubectl patch` with both keys): `LW_GATEWAY_JWT_SECRET` gets the new value and `LW_GATEWAY_JWT_SECRET_PREVIOUS` the old one. Restart the gateway and wait for its rollout, then run `kubectl -n langwatch rollout restart deploy/langwatch-app` and wait for `kubectl -n langwatch rollout status deploy/langwatch-app`. New JWTs are signed with the new value; JWTs signed before still verify against the previous value.
+3. Wait 15 minutes after the app rollout finishes. Then clear `jwtSecretPreviousKey`, run `helm upgrade` and wait for the gateway rollout. Then delete the `LW_GATEWAY_JWT_SECRET_PREVIOUS` key from the Secret. The pods reference that key without `optional: true`, so a pod that starts after the key is gone but before the upgrade fails to start.
 
-`LW_GATEWAY_INTERNAL_SECRET` has no previous-key slot. Change it in the Secret and restart the app and the gateway Deployments together.
+## Rotate the internal secret without downtime
+
+The app and the gateway sign their calls to each other with `LW_GATEWAY_INTERNAL_SECRET`, and both also accept `LW_GATEWAY_INTERNAL_SECRET_PREVIOUS` when it is set. Pods restart one at a time, so each step leaves every pod accepting what every other pod signs with.
+
+1. Add a key `LW_GATEWAY_INTERNAL_SECRET_PREVIOUS` holding the new value to the Secret, set `gateway.secrets.internalSecretPreviousKey: LW_GATEWAY_INTERNAL_SECRET_PREVIOUS` and run `helm upgrade`. Wait for the app, workers and gateway rollouts.
+2. Swap the two values in one Secret update (`kubectl apply` or `kubectl patch` with both keys): `LW_GATEWAY_INTERNAL_SECRET` gets the new value and `LW_GATEWAY_INTERNAL_SECRET_PREVIOUS` the old one. Two separate writes leave both keys on the new value in between, and a pod that starts then refuses calls signed with the old value. Restart the app, workers and gateway Deployments and wait for the rollouts.
+3. Clear `internalSecretPreviousKey`, run `helm upgrade` and wait for the app, workers and gateway rollouts. Then delete the `LW_GATEWAY_INTERNAL_SECRET_PREVIOUS` key from the Secret. The pods reference that key without `optional: true`, so deleting it first breaks any pod that starts before the upgrade.
 
 ## Control plane dependency
 
@@ -16891,7 +16898,9 @@ This is the foundation that SOC 2 Type II, ISO 27001, EU AI Act general-purpose,
 
 ### 2. Retention
 
-Governance data is kept for as long as your retention policy says. Policies are set per organization, team, and project under **Settings > Data Retention**, the most specific scope winning, with periods from weeks to years. Deletion is enforced by the storage layer, not by an application worker that could be skipped. Configuring retention is an Enterprise capability; other plans use the platform default window.
+Governance data is kept for as long as your retention policy says. Policies are set per organization, team, and project under **Settings > Data Retention**, the most specific scope winning, with periods from weeks to years. Deletion is enforced by the storage layer, not by an application worker that could be skipped.
+
+Configuring retention needs a paid plan. The Free plan uses the platform default window, but a policy saved on a paid plan stays in effect after the organization moves to Free.
 
 See [Governance data retention](/ai-gateway/governance/retention) for the full contract, including the fixed 13-month lifetime billing records keep regardless of policy.
 
@@ -17563,7 +17572,8 @@ What happens:
 
 1. Your terminal prints a one-time device code and a URL.
 2. Your browser opens. You sign in via your company SSO (or email + password if your org runs the open-core flow).
-3. The CLI exchanges the device code for a [Personal Virtual Key](/ai-gateway/governance/personal-keys), persists it at `~/.langwatch/config.json` (mode `0600`), and prints `signed in`.
+3. The approval page shows the address the code was requested from, its country when your deployment knows it, and how long ago. Check that they match your machine, confirm the code and approve. When mail is set up, LangWatch then tries to email you that a device was signed in, with a link to sign it out. The approval does not wait on that email, and a failed send does not undo it.
+4. The CLI exchanges the device code for a [Personal Virtual Key](/ai-gateway/governance/personal-keys), persists it at `~/.langwatch/config.json` (mode `0600`), and prints `signed in`.
 
 The Personal VK is bound to your identity via JWT claims (`organization_id`, `principal_id`, `personal: true`). Every request the gateway sees from this key is attributed to **you**: your monthly budget, your audit trail, your usage chart.
 
@@ -23913,6 +23923,15 @@ openapi: "GET /api/v1/model-providers"
 
 ---
 
+# FILE: ./api-reference/model-providers/list-organization.mdx
+
+---
+title: "List Organization"
+openapi: "GET /api/v1/model-providers/organization"
+---
+
+---
+
 # FILE: ./api-reference/model-providers/overview.mdx
 
 ---
@@ -23931,6 +23950,15 @@ Manage model provider configurations (API keys for OpenAI, Anthropic, etc.) used
 ---
 title: "Create or update a model provider"
 openapi: "PUT /api/v1/model-providers/{provider}"
+---
+
+---
+
+# FILE: ./api-reference/model-providers/update-organization.mdx
+
+---
+title: "Update Organization"
+openapi: "PUT /api/v1/model-providers/organization/{provider}"
 ---
 
 ---
@@ -24662,7 +24690,7 @@ A query that would go past a cap answers `422` with the code `lwql_app_function_
 
 Three things can shorten a result, and each one leaves a diagnostic behind:
 
-- `RESULT_TRUNCATED` with `meta.ceiling` set to `hydratedBytes` means trailing rows were dropped at the 32 MB response budget.
+- `APP_FUNCTION_RESULT_TRUNCATED` means trailing rows were dropped at the 32 MB response budget.
 - `APP_FUNCTION_VALUE_TRUNCATED` means one conversation or trace was larger than a single value may be, so that value was cut. Ask for a smaller token budget to choose what is kept.
 - `APP_FUNCTION_UNRESOLVED_KEYS` means some rows are null because their conversation or trace identifier matched no record. Check the identifiers, and that the rows fall inside your retention window.
 
@@ -24760,7 +24788,7 @@ Judged columns are `Nullable`. A null means the row was not judged, and the resp
 - `INSTANT_EVAL_SKIPPED` means the row had text but was not judged, before or during classification. The reason rides in `meta`: rate limited, too large even after being cut, no judge configured on this deployment, or the judge was asked and did not answer (`classifier_failed`).
 - `APP_FUNCTION_UNRESOLVED_KEYS` means the extraction produced no text at all, so the row was never sent to the judge.
 
-`GET /api/v1/query/schema` lists every eval function with `kind` set to `eval` and `available` saying whether this project may call one. A call made while it may not is refused with `APP_FUNCTION_GATED`.
+`GET /api/v1/query/schema` lists every eval function with `kind` set to `eval` and `available` saying whether a run with this key's whole reach may call one. A key that reads several projects always sees `false`, although a run that names one project in an organization where Instant Evals is switched on can still call them. A call made while it may not is refused with `APP_FUNCTION_GATED`.
 
 ---
 
@@ -24792,11 +24820,11 @@ Send your LangWatch API key in any one of these forms:
 | Bearer | `Authorization: Bearer <token>` |
 | Basic | `Authorization: Basic base64(projectId:token)` |
 
-Any LangWatch API key works here: project, organization, or personal. Rows come from every project the key holds the `analytics:view` permission on: a project key reaches its one project, an organization or personal key reaches every project it can read. No project header is required.
+Any LangWatch API key works here: project, organization, or personal. A project key reads its one project, and so does any key that can read exactly one project. A key that reaches several must name the projects a run reads. A run reads only projects the key holds the `analytics:view` permission on, and `GET /api/v1/query/schema` answers for every project the key can read. No project header is required.
 
-To run `POST /api/v1/query` over one project only, send its id as `projectId` in the request body: the run then reads that project's rows alone, under that project's own content protections. Without `projectId` the run covers every project the key can read.
+To choose the projects for `POST /api/v1/query`, send `projects` in the request body: a list of project ids, or `"all"`. To read one project, you can send its id as `projectId` instead: the run then reads that project's rows alone, under that project's own content protections. A request that sends both is refused with `422 validation_error`. A key that reaches several projects and names none is refused with `422 projects_required`.
 
-You can also filter inside the statement itself with `WHERE TenantId = '<project id>'`, but the result is then redacted by the strictest protection across all the projects the key can read.
+You can also filter inside the statement itself with `WHERE TenantId = '<project id>'`, but the result is then redacted by the strictest protection across all the projects the run reads.
 
 A result that mixes rows from more than one project carries the `MULTI_PROJECT_RESULT` diagnostic, so a caller who expected a single project can tell.
 
@@ -24806,14 +24834,16 @@ Both endpoints answer with the standard LangWatch error envelope and a real HTTP
 
 | Status | `code` | When |
 |--------|--------|------|
-| `400` | `validation_error` | The request body failed validation. |
+| `400` | `malformed_request` | The request body cannot be read, for example it is not valid JSON. |
 | `400` | `lwql_unparseable` | The statement is not valid LangWatchQL. |
 | `400` | `lwql_not_permitted` | The statement is valid but calls something the policy withholds, for example a function outside the allowlist, or a `LIMIT` above 10,000 rows (`meta.violations` names it `LIMIT_TOO_HIGH` or `LIMIT_REQUIRED_PER_BRANCH`). |
 | `401` | `missing_credentials` | No supported authentication credential was sent. |
 | `401` | `invalid_credentials` | The API key is unknown, revoked, or has the wrong secret. |
-| `403` | `api_key_permission_denied` | The key lacks the `analytics:view` permission on any project. |
-| `404` | `project_not_found` | The body's `projectId` names a project the key cannot read with `analytics:view`, or one that does not exist. The two cases get the same answer. |
+| `404` | `project_not_found` | The body's `projectId` or `projects` names a project the key cannot read with `analytics:view`, or one that does not exist. The cases get the same answer. |
 | `413` | `lwql_result_too_large` | The result body exceeds about 8,000,000 bytes. |
+| `422` | `validation_error` | The request body does not match the expected shape, for example it sends both `projectId` and `projects`. |
+| `422` | `projects_required` | `POST` only. The key reaches several projects and the request names none. |
+| `422` | `projects_unreadable` | `POST` only. The key reads no project and the request names none or sends `"all"`. `GET /api/v1/query/schema` answers such a key with an empty scope. |
 | `422` | `query_scan_limit_exceeded` | The statement is valid but would scan more data than the key allows. |
 
 ## Queryable views
@@ -29421,6 +29451,169 @@ Every CLI sign-in, CI runners included, appears under **Devices** on [/coding-ag
 
 ---
 
+# FILE: ./coding-agents/measure-pull-requests.mdx
+
+---
+title: Measure Pull Requests from Coding Agents
+sidebarTitle: Measure Pull Requests
+description: Set up Claude Code or Codex so every pull request it works on shows its token cost in LangWatch.
+keywords:
+  - measure pull requests coding agent
+  - claude code cost per pull request
+  - codex cost per pull request
+  - langwatch instrument
+  - coding agent pr tracking
+---
+
+Three things have to be in place for a pull request to show its cost: the agent is wired with `langwatch instrument` ([a wrapper run](#which-agents-report-their-pull-requests) can also do it), you start the agent inside the repository's folder, and your organization has GitHub connected. This page covers each one, what the command writes on your machine, and how to remove it again.
+
+## Set it up
+
+<Steps>
+  <Step title="Install the command-line tool and sign in">
+    ```bash
+    npm install -g langwatch
+    langwatch login --device
+    ```
+
+    Install it globally, not through `npx`. The Claude Code hooks that `langwatch instrument` writes call the `langwatch` command, and the Codex `notify` entry points at the copy that ran the setup, so a copy that npm deletes from its `npx` cache stops the reporting. The same applies to a wrapper started with `npx langwatch <tool>`.
+  </Step>
+  <Step title="Wire the agent">
+    ```bash
+    langwatch instrument claude
+    langwatch instrument codex
+    ```
+
+    Run the line for each agent you use. The command prints where the telemetry goes, then exits. [The table below](#what-langwatch-instrument-does) lists every file it writes.
+  </Step>
+  <Step title="Connect GitHub">
+    An organization admin connects GitHub once, under **Settings → Integrations**. LangWatch needs it to turn a branch into its pull requests. The GitHub App must have access to the repository: if it has access to selected repositories only and this one is not selected, the branch's row on **Pull requests** shows **Link this repo** beside the repository name. An organization admin can use that button to grant access.
+  </Step>
+  <Step title="Start the agent inside the repository">
+    ```bash
+    cd ~/code/your-repo
+    claude
+    ```
+
+    Open a new terminal first if the agent was already running: it reads its configuration only at start.
+  </Step>
+</Steps>
+
+<Warning>
+  Start the agent from inside the repository folder. If you start the agent from your home directory, or any folder that is not a git checkout, the session reports no repository, so its cost shows in usage but on no pull request.
+</Warning>
+
+## What `langwatch instrument` does
+
+The command takes one tool name: `claude`, `codex`, `gemini`, `opencode`, `copilot`, `code` (the GitHub Copilot extension in VS Code), `grok` (Grok CLI) or `pi`. It runs these steps in order:
+
+1. Checks that your organization allows the tool to send telemetry directly. If it does not, the command stops before it writes anything and tells you to use `langwatch <tool>` instead.
+2. Picks the destination. With no flag, that is the project this tool is already pinned to, if it has one. Otherwise it is your personal workspace, using the ingest key cached for this machine or a new one. `--project <id-or-slug>` mints a key for a team project, `--key <ingest-key>` uses a key you paste (or `LANGWATCH_INGEST_KEY`), and `--personal` clears a project pin. You can pass only one of the three.
+3. Warns you if the endpoint is plain `http`, because the ingest key then crosses the network unencrypted. For a local instance it warns instead that the tool's global configuration file is about to be rewritten.
+4. Writes the wiring for that tool, listed in the table below.
+5. Prints `wired <tool>: plain <tool> runs now send telemetry to <destination> at <endpoint>`.
+
+`--endpoint <url>` sets the LangWatch address for a pasted `--key`, for example a self-hosted instance. It is refused without a key: `--key`, or `LANGWATCH_INGEST_KEY` set in the shell when you pass no other flag.
+
+| Tool       | What the command writes                                                                                                                                                                                                         |
+| ---------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `claude`   | The OpenTelemetry variables into the `env` block of `~/.claude/settings.json` (or `$CLAUDE_CONFIG_DIR/settings.json`), plus a `SessionStart` and a `Stop` hook in the same file. With the LangWatch Claude Code plugin installed, the plugin runs the hooks instead. |
+| `codex`    | An `[otel]` block and a `notify` program in `$CODEX_HOME/config.toml`, plus an instruction block in `$CODEX_HOME/AGENTS.md` (`~/.codex` by default). Your own `notify` program keeps running after the LangWatch one. If your `notify` cannot be moved safely, the command prints a warning that the conversation will not be recorded and installs no `notify` program, so a plain `codex` session reports tokens but no conversation, and no repository unless `langwatch ingest context` runs and the declaration reaches LangWatch. To fix it, remove your `notify` setting and run the command again. |
+| `gemini`   | A `gemini` shell function in `~/.zshrc`, `~/.bashrc` or `~/.config/fish/config.fish`.                                                                                                                                           |
+| `opencode` | An `opencode` shell function in the same file, plus `experimental.openTelemetry: true` in `~/.config/opencode/opencode.jsonc` (or under `$XDG_CONFIG_HOME`). If you set that flag to `false` yourself, the command fails and asks you to remove the line.                                                                                                 |
+| `copilot`  | A `copilot` shell function in the same file, plus a `sessionStart` and an `agentStop` hook in `~/.copilot/hooks/langwatch.json` (or `$COPILOT_HOME/hooks/langwatch.json`). If a file of yours is already at that path, the command leaves it alone and warns that Copilot sessions will not report their repository. |
+| `code`     | A `code` shell function in the same file, the same Copilot hook file, plus a VS Code setting that clears the telemetry variables from its integrated terminals, so the key does not leak into every command you run there. |
+| `grok`     | A `grok` shell function in the same file, plus a `SessionStart`, a `Stop` and a `SubagentStart` hook in `~/.grok/hooks/langwatch.json` (or `$GROK_HOME/hooks/langwatch.json`). If a file of yours is already at that path, the command leaves it alone and warns that Grok sessions will not report their repository. |
+| `pi`       | A `pi` shell function in the same file, plus the LangWatch extension `~/.pi/agent/extensions/langwatch-pi-telemetry.ts` (or under `$PI_CODING_AGENT_DIR/extensions/`). The extension sends the telemetry and reports the repository. If a file of yours is already at that path, the command fails. |
+
+The shell function sets the variables only for that one tool run, so other commands you start from the parent shell do not see the ingest key.
+
+## Which agents report their pull requests
+
+Claude Code, Codex, GitHub Copilot, GitHub Copilot in VS Code (`code`), Grok CLI and pi report the repository and branch after `langwatch instrument`, which is what joins a session to a pull request. Both Copilot tools read the same hook file. pi has no hooks of its own, so its LangWatch extension reports the repository each time the agent starts work.
+
+A `langwatch <tool>` wrapper run can also set this up. For Codex, a run that sends telemetry directly installs the `notify` program. For Claude Code and both Copilot tools, a direct run writes the reporting hooks only when you accept its prompt to keep the plain command reporting, or when that wiring is already there. A gateway-route run writes none.
+
+Grok CLI and pi only run directly. A `langwatch grok` run writes the Grok hook file every time, with no prompt, and a `langwatch pi` run writes or refreshes the pi extension every time.
+
+For Claude Code and both Copilot tools, if a direct run leaves no hooks in the file [the table above](#what-langwatch-instrument-does) names, and no LangWatch plugin runs them, run `langwatch instrument <tool>`: with no hooks, a session does not report its repository by itself.
+
+For Codex, look in `$CODEX_HOME/config.toml` for the `# >>> langwatch codex notify begin >>>` block. If it is missing, run `langwatch instrument codex`, which also turns conversation capture back on. If that command warns about your own `notify`, use the fix in the same table.
+
+For Gemini CLI and opencode, these commands wire the telemetry only, so their sessions show cost and tokens on [the sessions list](/coding-agents/sessions) but are not joined to a pull request.
+
+## Why the agent must start inside the repository
+
+The repository comes from git, run in the session's working directory. At the start of each Claude Code session and after every turn, the `SessionStart` and `Stop` hooks run `langwatch ingest hook claude-code`, which reads:
+
+- `git remote get-url origin` for the repository host, owner and name;
+- `git branch --show-current` for the branch;
+- `git rev-parse --git-dir` and `--git-common-dir` to tell a linked worktree from the main checkout.
+
+LangWatch uses the working directory the agent reports, so a `cd` inside a shell command does not move it, but in Claude Code a checkout switch the agent makes does. Codex reads the values through its `notify` program after each turn, from the directory where the session started. [Repository and PR attribution](/coding-agents/repository-and-pr-attribution) explains both reporting channels and their limits.
+
+A Claude Code session reports no repository in each of these cases:
+
+- you started it outside a git checkout;
+- the checkout has no remote named `origin`;
+- the `origin` URL does not parse to a host, an owner and a name.
+
+For Codex, when the working directory is not a git checkout with an `origin` remote, the repository URL and branch that Codex recorded for the session are used.
+
+On a detached `HEAD` the session reports the repository but no branch, so it maps to no pull request. When an agent works in a different checkout through shell commands, have it run `langwatch ingest context` from inside that checkout. [Repository and PR attribution](/coding-agents/repository-and-pr-attribution) covers that command.
+
+## What you see in LangWatch
+
+Open **Pull requests** in the sidebar of the workspace you wired: your personal workspace, or the project you passed with `--project`. Each session sends one record with these attributes, and again whenever one of them changes:
+
+| Attribute               | Value                                             |
+| ----------------------- | ------------------------------------------------- |
+| `vcs.repository.host`   | The host from the `origin` URL, such as `github.com` |
+| `vcs.repository.owner`  | The owner or organization                         |
+| `vcs.repository.name`   | The repository name, without `.git`               |
+| `vcs.ref.head.name`     | The current branch                                |
+| `vcs.worktree.name`     | The worktree folder name, for a linked worktree   |
+
+For each branch a session reported, LangWatch asks GitHub for every pull request in that repository whose head is `<owner>:<branch>`, open, closed or merged. Pull requests opened from a fork against another repository do not show, because LangWatch looks up pull requests only in the repository your `origin` remote points to. The [pull requests page](/coding-agents/pull-requests) explains the columns and the per-contributor breakdown.
+
+## What content is captured, and how to turn it off
+
+By default the wiring captures the conversation as well as the token counts. To turn content off at the source, remove the content variables for your tool, then restart the agent. Cost and token counts keep flowing. The variable names are on each tool page, for example [Claude Code](/coding-agents/claude-code#content-and-privacy), and [Privacy](/coding-agents/privacy) explains the controls.
+
+For Claude Code, also remove them from `.claude/settings.local.json` in any folder where you ran `langwatch claude`, because that file overrides your user settings.
+
+For Codex, the conversation is read from the transcript by the `notify` program. The same program reports the repository and branch, so with the `langwatch instrument` wiring, removing it also stops the automatic pull request join: see [the Codex page](/coding-agents/openai-codex).
+
+A removal on your machine may not last: `langwatch instrument`, a `langwatch <tool>` wrapper run that sends telemetry directly and `langwatch login` can write the variables back, and for Codex the `notify` program too. For content to stay off, drop it for the whole organization at ingestion: see [Privacy](/coding-agents/privacy).
+
+## Undo it
+
+```bash
+langwatch logout
+```
+
+`langwatch logout` signs this machine out and removes what LangWatch wrote:
+
+- for Claude Code: the telemetry variables and hooks, the LangWatch plugin and its marketplace entry, and the project pin in the current folder;
+- for Codex: the `[otel]`, `notify` and gateway blocks, its profile file, the `AGENTS.md` instruction and its entries in `~/.codex/hooks.json`;
+- the Copilot, Grok and opencode session hook files or plugins, and the pi extension;
+- the capture agent of the GitHub Copilot app;
+- the shell functions, and an older gateway block in your shell file;
+- the VS Code setting that clears the telemetry variables.
+
+In a file you also edit, it leaves the rest as it was.
+
+It reads a Claude Code project pin (`.claude/settings.local.json`) only in the current folder, so run it from each folder where you ran `langwatch claude`, linked worktrees included.
+
+- `--keep-credentials` removes the wiring and keeps you signed in.
+- `-y` skips the confirmation prompt.
+
+`experimental.openTelemetry` stays set in `opencode.jsonc`. Without the shell function it has no LangWatch endpoint to send to, and you can delete the line yourself.
+
+**Also check:** [Pull request cost](/coding-agents/pull-requests) for reading the results, and [Repository and PR attribution](/coding-agents/repository-and-pr-attribution) for agents that move between checkouts.
+
+---
+
 # FILE: ./coding-agents/openai-codex.mdx
 
 ---
@@ -29517,9 +29710,9 @@ Your agent can read all of this back. See [Explore your usage with your own agen
 
 The general model, both reporting channels and their limits, is covered on [Repository and PR attribution](/coding-agents/repository-and-pr-attribution). The Codex specifics live here.
 
-`langwatch instrument codex` installs a hook pair, and Codex fires it when the session starts and again at the end of every turn, so the session reports the directory it is working in each time and a `cd` inside the session is picked up at the next turn boundary.
+`langwatch instrument codex` installs a `notify` program. Codex runs it at the end of every turn, and the program reads the working directory from the session start record. That directory does not change during the session, so after a `cd` the agent must run `langwatch ingest context` to move attribution.
 
-The declared channel still carries weight: it lands the moment the agent runs it, mid-turn, without waiting for a turn to end, and it covers a session on a machine where the hooks were never approved, because Codex asks the user to review each new hook before it runs one.
+`langwatch ingest context` still matters. When the shell has network access, it updates attribution at once, mid-turn. Under Codex's default sandbox it is queued, and the `notify` report delivers it after the turn. With no `notify` program, a queued declaration can go undelivered, and any queued declaration is dropped after 60 minutes.
 
 The agent moves the attribution itself. `langwatch ingest context`, run from inside a checkout, declares that repository and branch for the running session, and the session's pull requests reflect every branch it declares.
 
@@ -29602,6 +29795,10 @@ Codex does write the whole conversation to a transcript on your machine, and eac
 It also reports the repository and branch the session worked in, read from the same transcript, which is what connects the session to its pull request. This is the path that carries content, and LangWatch installs it unless you say otherwise. A `notify` program of your own keeps running: LangWatch calls it after its own.
 
 To collect the usage numbers and no content, remove the `notify` setting from `~/.codex/config.toml` and keep the `[otel]` block. Tokens, cost, model, timing, tool counts and prompt lengths continue.
+
+With this wiring, the session then joins a pull request only if `langwatch ingest context` runs and the declaration reaches LangWatch. The default sandbox queues it, and with no `notify` program it can go undelivered.
+
+So give the sandbox network access, or run the command from your own terminal in the checkout with `--agent codex --session-id <id>`. Agents are told to run it only when they change checkout, so ask for it if the session stays in one place. Later LangWatch commands can put `notify` back: see [how to turn content off](/coding-agents/measure-pull-requests#what-content-is-captured-and-how-to-turn-it-off).
 
 <Warning>
   The `[otel]` block holds an ingest key on the `Authorization` header, because Codex reads that
@@ -35713,6 +35910,110 @@ curl -X POST "https://app.langwatch.ai/api/v1/collector" \
 EOF
 ```
 
+### From Any OpenTelemetry SDK
+
+OpenTelemetry defines a standard event for evaluation results, `gen_ai.evaluation.result` ([semantic conventions v1.38.0](https://github.com/open-telemetry/semantic-conventions/blob/v1.38.0/docs/gen-ai/gen-ai-events.md#event-gen_aievaluationresult)). LangWatch shows it as an evaluation on the trace, with no LangWatch SDK and no LangWatch attribute.
+
+Send it as a log record on `/api/otel/v1/logs`, or as an event on a span you send to `/api/otel/v1/traces`.
+
+
+### Log record
+
+
+```python
+import os
+
+from opentelemetry import trace
+from opentelemetry.exporter.otlp.proto.http._log_exporter import OTLPLogExporter
+from opentelemetry.exporter.otlp.proto.http.trace_exporter import OTLPSpanExporter
+from opentelemetry.sdk._logs import LoggerProvider
+from opentelemetry.sdk._logs.export import BatchLogRecordProcessor
+from opentelemetry.sdk.trace import TracerProvider
+from opentelemetry.sdk.trace.export import BatchSpanProcessor
+
+endpoint = os.environ.get("LANGWATCH_ENDPOINT", "https://app.langwatch.ai")
+headers = {"Authorization": f"Bearer {os.environ['LANGWATCH_API_KEY']}"}
+
+tracer_provider = TracerProvider()
+tracer_provider.add_span_processor(
+    BatchSpanProcessor(OTLPSpanExporter(f"{endpoint}/api/otel/v1/traces", headers=headers))
+)
+logger_provider = LoggerProvider()
+logger_provider.add_log_record_processor(
+    BatchLogRecordProcessor(OTLPLogExporter(f"{endpoint}/api/otel/v1/logs", headers=headers))
+)
+
+tracer = tracer_provider.get_tracer("my-app")
+logger = logger_provider.get_logger("my-evaluator")
+
+with tracer.start_as_current_span("chat gpt-5-mini") as span:
+    evaluated = trace.set_span_in_context(span)
+
+# Later, when the evaluator has finished
+logger.emit(
+    event_name="gen_ai.evaluation.result",
+    context=evaluated,
+    attributes={
+        "gen_ai.evaluation.name": "Relevance",
+        "gen_ai.evaluation.score.value": 0.85,
+        "gen_ai.evaluation.score.label": "relevant",
+        "gen_ai.evaluation.explanation": "The answer covers every part of the question.",
+    },
+)
+
+tracer_provider.shutdown()
+logger_provider.shutdown()
+```
+
+
+### Span event
+
+
+```python
+import os
+
+from opentelemetry.exporter.otlp.proto.http.trace_exporter import OTLPSpanExporter
+from opentelemetry.sdk.trace import TracerProvider
+from opentelemetry.sdk.trace.export import BatchSpanProcessor
+
+endpoint = os.environ.get("LANGWATCH_ENDPOINT", "https://app.langwatch.ai")
+headers = {"Authorization": f"Bearer {os.environ['LANGWATCH_API_KEY']}"}
+
+tracer_provider = TracerProvider()
+tracer_provider.add_span_processor(
+    BatchSpanProcessor(OTLPSpanExporter(f"{endpoint}/api/otel/v1/traces", headers=headers))
+)
+tracer = tracer_provider.get_tracer("my-app")
+
+with tracer.start_as_current_span("chat gpt-5-mini") as span:
+    span.add_event(
+        "gen_ai.evaluation.result",
+        attributes={
+            "gen_ai.evaluation.name": "Relevance",
+            "gen_ai.evaluation.score.value": 0.85,
+            "gen_ai.evaluation.score.label": "relevant",
+            "gen_ai.evaluation.explanation": "The answer covers every part of the question.",
+        },
+    )
+
+tracer_provider.shutdown()
+```
+
+| OpenTelemetry attribute | Required | In LangWatch |
+|-------------------------|----------|--------------|
+| `gen_ai.evaluation.name` | Yes | The evaluation's name |
+| `gen_ai.evaluation.score.value` | No | `score` |
+| `gen_ai.evaluation.score.label` | No | `label` |
+| `gen_ai.evaluation.explanation` | No | `details` |
+| `error.type` | No | Marks the evaluation as errored, with this value as the error. Its score and label are ignored |
+| `gen_ai.response.id` | No | Kept in the evaluation's inputs |
+
+The convention has no pass or fail, and what a label means depends on the evaluator, so these evaluations have no `passed` value, even when the label is `pass` or `fail`.
+
+<Note>
+The log record must carry the trace id of the trace it evaluates. A record without one is stored as a plain log. The log record itself stays on the trace as well.
+</Note>
+
 ### In Experiments
 
 Log custom scores during batch evaluation:
@@ -41390,6 +41691,38 @@ Inside `code`, a global `LW` object gives the widget everything it needs:
 - `LW.error(err)`: report an error without throwing.
 - `LW.navigate(target, params?)`: navigate the host to an allowlisted target,
   such as a trace list or a single trace.
+- `LW.formatTime(value, options?)` / `LW.parseTime(value)`: write a time from
+  a query row on the reader's clock, such as "Nov 25, 4:00 PM", or read it as
+  a `Date`.
+
+### Time zones
+
+A widget follows each reader's browser time zone when its queries read that
+zone. ClickHouse returns times in UTC, so label them with `LW.formatTime` rather than cutting text out
+of the value.
+
+To bucket by the reader's day, read `{dashboard_context_timezone:String}` in
+the query. The dashboard fills it with the reader's IANA zone, or `UTC` when
+the browser names none:
+
+```sql
+SELECT toTimeZone(toStartOfDay(OccurredAt, {dashboard_context_timezone:String}), 'UTC') AS day,
+  count() AS traces
+FROM trace_metrics
+WHERE OccurredAt >= {dashboard_context_period_start:DateTime}
+  AND OccurredAt < {dashboard_context_period_end:DateTime}
+GROUP BY day ORDER BY day
+```
+
+The outer `toTimeZone(..., 'UTC')` keeps the value a UTC time, so
+`LW.formatTime` shows it at the reader's midnight. `POST /api/v1/query` takes
+the zone as `timeZone`; a run without one is bound to `UTC`.
+
+The `@langwatch/charts` components label axes and tooltips on the reader's
+clock when one of the widget's queries reads the zone, and on UTC when none
+does, so a widget that still buckets by UTC days keeps its dates.
+`LW.formatTime` does the same for a label that shows only a day; a label with
+the hour is always on the reader's clock.
 
 ### Missing data: the `completeness` report
 
@@ -42581,6 +42914,596 @@ The same functions work in a plain `langwatch query`, which judges the rows the 
 
 ---
 
+# FILE: ./features/langwatchql/common-questions.mdx
+
+---
+title: "LangWatchQL common questions: error messages and fixes"
+sidebarTitle: Common questions
+keywords: langwatch, langwatchql, lwql, error, cannot be used here, not available to you, wildcard, limit, select only, timeout, rate limited
+description: The messages LangWatchQL returns when it refuses or stops a query, and what to change in each case.
+---
+
+When a statement is refused, the error lists each problem in `meta.violations`, often with the names you can use instead.
+
+## The function cannot be used here
+
+```text
+The function "<f>" cannot be used here. Rewrite the expression using one of the supported functions, listed under `functions` on GET /api/v1/query/schema...
+```
+
+LangWatchQL accepts a fixed list of ClickHouse functions. Rewrite the expression with one from the `allowedFunctions` list in the error, or from `langwatch query schema`. The [supported functions](/api-reference/query/overview#supported-functions) are also listed in the reference.
+
+## The view is not available to you
+
+```text
+The view "<v>" is not available to you. Use one of the views from the schema endpoint.
+```
+
+Check the spelling. Pick a view from the `availableViews` list in the violation, or from `langwatch query schema`. There is no `conversations` or `threads` view: group `trace_metrics` by `ConversationId` instead.
+
+If you prefixed a real view with another deployment's database, for example `analytics.traces`, the message says so instead:
+
+```text
+"<db>" is not this deployment's database. Write the bare view name "<v>": a bare name resolves to the database each deployment serves, so the same statement runs everywhere.
+```
+
+## The eval function is not available to you
+
+```text
+The function "<f>" is not available to you. A judgement is charged to one project, so it runs only in a query from one project, and only where Instant Evals is switched on for the organization. Run the query from one project, switch Instant Evals on for the organization, or remove the call.
+```
+
+First make the run read one project: use a project key, or name the project with `projects` in the request or `--project` on the CLI. In the app, a query cannot call eval functions when it names any project other than the one it runs from, which `projects: "all"` does once you can read another live project in its organization, or when it runs from a project that reads other projects.
+
+If the run already reads one project, Instant Evals is not switched on for the organization, or no judge is configured. A self-serve organization switches Instant Evals on from the search bar; a member without organization management rights is asked to turn to an organization admin. See [Limits and cost](/features/instant-evals/limits-and-cost). If you self-host, see what to do in [Instant Evals through Connect](/self-hosting/connect#instant-evals-through-connect).
+
+## The field is not available to you
+
+```text
+The field "<c>" is not available to you. Remove it from the query.
+```
+
+The column is gated. Message text (`input` and `output` columns such as `CapturedInput`) follows the project's [data privacy policy](/platform/data-privacy): if **Input** or **Output** content is **Restricted** to an audience you are not in, or **Dropped**, you cannot read it. Cost columns need the `cost:view` permission on your key. Remove the column, ask an admin to change **Settings > Data Privacy** or your access, or use a key with the permission. The error lists the columns you can read in `availableColumns`.
+
+## A wildcard cannot be used here
+
+```text
+List the fields you need by name
+```
+
+The message goes on to say that a wildcard cannot be used, because some fields are not available to you.
+
+Replace `SELECT *` with the column names. `langwatch query schema` lists them.
+
+## The LIMIT is above the maximum
+
+```text
+The LIMIT of N rows is above the maximum of 10,000 rows this API returns per request. Lower it and page the rest with LIMIT/OFFSET and an ORDER BY.
+```
+
+Set `LIMIT 10000` or lower and page through the rest, as in [How do I get more than 10,000 rows](/features/langwatchql/limits-and-cost#how-do-i-get-more-than-10000-rows).
+
+## Only a single SELECT statement can be submitted
+
+```text
+Only a single SELECT statement, optionally with a WITH clause, can be submitted here.
+Only one statement can be submitted at a time. Send a single SELECT statement.
+```
+
+LangWatchQL is read-only. Send one `SELECT`, with no `INSERT`, `ALTER` or second statement after a `;`. `FORMAT`, `INTO OUTFILE`, table functions and system databases are refused too.
+
+## This is not valid ClickHouse SQL
+
+```text
+This is not valid ClickHouse SQL. Check the syntax and try again.
+```
+
+Check quotes, commas and brackets. Parameters are written `{name:Type}`, for example `{days:UInt32}`.
+
+## A SETTINGS clause cannot be used here
+
+```text
+A SETTINGS clause cannot be used here.
+```
+
+The message goes on to say that execution settings are fixed by the API.
+
+Remove the `SETTINGS` clause. Run time, memory and the other server limits are the same for every query, see [Limits and cost](/features/langwatchql/limits-and-cost#limits).
+
+## The query names a column that does not exist
+
+```text
+The query names a column that does not exist: X.
+```
+
+Check the column against `langwatch query schema`. Columns differ between views: for example, `HasError` is on `trace_metrics`, while `traces` has `ContainsErrorStatus`.
+
+## The query declares parameters the request did not supply
+
+```text
+The query declares bound parameters the request did not supply values for.
+```
+
+`meta.parameters` lists the missing names. Send a value for each under `parameters`, keyed by the name inside the braces: `{since:DateTime}` reads `parameters.since`.
+
+## The query timed out or read too much data
+
+```text
+Query timed out (X.Xs)
+Query would read more data than its scan limit allows and was aborted
+```
+
+If the query reads captured input or output, leave those columns out until the other filters have narrowed the rows. Narrow the time filter, filter on the view's time column if the query does not yet, or move a count or sum over time to `trace_metrics_by_minute` or `model_usage_by_minute`, which hold data already summed per minute.
+
+## Too many queries
+
+```text
+Too many LangWatchQL queries for this project.
+Too many LangWatchQL queries are running right now.
+```
+
+The first is the per-minute rate limit (429): wait the number of seconds in `meta.retryAfterSeconds`. The second means too many queries are running at once (503): retry after the running ones finish. Plan limits are in [Limits and cost](/features/langwatchql/limits-and-cost#how-many-queries-can-i-run-per-minute).
+
+---
+
+# FILE: ./features/langwatchql/extraction-functions.mdx
+
+---
+title: "LangWatchQL extraction and eval functions"
+sidebarTitle: Extraction and eval functions
+keywords: langwatch, langwatchql, lwql, conversation, transcript, llm_messages, trace_json, eval, eval_passed, eval_score, eval_category, judge in sql
+description: Pull conversation transcripts, model calls and whole traces into a query result, and ask a question of each one with an eval function.
+---
+
+## What are extraction functions
+
+An extraction function reads the content of a conversation, a trace or a span and puts it into a column of your result. For example, `conversation_bounded(ConversationId, 8000, '')` returns each conversation as a transcript of at most 8,000 tokens, so you can export a week of chats to a file with one query.
+
+Write each one in the top-level `SELECT` list, with an alias (`AS transcript`). Anywhere else, or without an alias, the query is refused. The one exception is an eval function: its text argument may hold one extraction function, but not a second level, as in the `eval` example below. Exact signatures are in the [extraction functions reference](/api-reference/query/extraction-functions).
+
+## Which function do I need
+
+{/* lwql-key-caps-start */}
+| You want | Use | Distinct keys one query may read |
+| --- | --- | --- |
+| The conversation as the chat view shows it | `conversation(thread_key)` | 200 conversations |
+| The same, cut to a token budget | `conversation_bounded(thread_key, max_tokens, until_trace_id)` | 200 conversations |
+| The conversation plus the agent's tool calls, results and retrievals | `llm_readable_thread(thread_key, max_tokens)` | 200 conversations |
+| The trace ids of a conversation, oldest first | `thread_traces(thread_key)` | 200 conversations |
+| A readable digest of the spans in one trace | `llm_readable_trace(trace_id, max_tokens)` | 1,000 traces |
+| The model call's input and output as JSON | `llm_messages(trace_id)` | 1,000 traces |
+| Only the request side, or only the response side | `llm_input_messages(trace_id)`, `llm_output_messages(trace_id)` | 1,000 traces |
+| The model call of one span | `llm_messages_span(trace_id, span_id)` | 1,000 spans |
+| The whole trace as JSON | `trace_json(trace_id)` | 1,000 traces |
+{/* lwql-key-caps-end */}
+
+The cap counts distinct conversations, traces or spans, not rows. A row that repeats a key does not count again, so a query grouping ten thousand rows onto 50 conversations reads 50. A query that needs more keys than the cap is refused with `lwql_app_function_key_cap`.
+
+These functions return message content, so the project's [data privacy policy](/platform/data-privacy) must let you see both **Input** and **Output**. Two exceptions: `llm_input_messages` needs only **Input**, and `thread_traces` returns only ids and needs neither. Content set to **Restricted** is shown only to the audience of the rule, and **Dropped** content is never stored.
+
+## Export a week of conversations
+
+```sql
+SELECT ConversationId, conversation_bounded(ConversationId, 8000, '') AS transcript
+FROM trace_metrics
+WHERE OccurredAt >= subtractDays(now(), 7) AND ConversationId != ''
+GROUP BY ConversationId
+ORDER BY ConversationId
+LIMIT 200
+```
+
+```bash
+langwatch query --sql-file transcripts.sql --projects <project id> --format jsonl --out transcripts.jsonl
+```
+
+`LIMIT 200` is the conversation cap, so a week with more conversations returns only the first 200 ids. To get the next 200, add `OFFSET 200` after the `LIMIT`, and write each page to its own file, because `--out` replaces the file. Replace `subtractDays(now(), 7)` with a fixed start time and add a fixed end time, so that conversations that arrive during the export do not shift the pages.
+
+A page with fewer than 200 rows is the last page, unless it went over the [response size limit](/features/langwatchql/limits-and-cost#limits) and lost its trailing rows. `--format jsonl` holds rows only, so use `--format json` to see the diagnostics when you read large values. If a page has `APP_FUNCTION_RESULT_TRUNCATED`, add the number of rows it returned to the `OFFSET`, and go on.
+
+## What are eval functions
+
+An eval function asks a question in plain words of a text and returns the answer as a column. You can give it any text column, including the output of an extraction function, so one query can judge each conversation in a time window, up to the cap in the table above:
+
+```sql
+eval(conversation_bounded(ConversationId, 8000, ''), 'The customer sounds annoyed') AS annoyed
+```
+
+| Function | Returns |
+| --- | --- |
+| `eval(text, instructions)` | A probability from 0 to 1 |
+| `eval_criteria(text, instructions, criteria)` | The same, with two entries saying what counts as yes and what does not |
+| `eval_passed(text, instructions, threshold)` | 1 or 0 |
+| `eval_score(text, instructions, min, max)` | A score on a scale of at most 10 levels |
+| `eval_category(text, instructions, options)` | One of 2 to 255 options, each written `name: meaning` |
+| `eval_category_probs(text, instructions, options)` | A JSON object of each option and its probability |
+
+One query judges at most 1,000 distinct texts. If the text comes from an extraction function, that function's cap also applies, so a query that judges conversations reads at most 200. Eval functions need a run that reads one project, in an organization where Instant Evals is switched on: see [The eval function is not available to you](/features/langwatchql/common-questions#the-eval-function-is-not-available-to-you).
+
+Judging is metered and charged per query, see [Limits and cost](/features/langwatchql/limits-and-cost#what-does-a-query-cost). A judged column is null for a row the judge skipped, and the response then includes the `INSTANT_EVAL_SKIPPED` diagnostic.
+
+**Also check:** [Instant Evals](/features/instant-evals/overview) runs the same kind of question from the CLI, and writes every verdict to the `judgments` view.
+
+---
+
+# FILE: ./features/langwatchql/first-query.mdx
+
+---
+title: "LangWatchQL first queries: one example per view"
+sidebarTitle: Your first queries
+keywords: langwatch, langwatchql, lwql, sql examples, traces, spans, evaluations, simulations, trace_metrics, rollups, coding sessions, judgments
+description: Worked LangWatchQL statements for traces, spans, evaluations, simulations, per-minute rollups, conversations, coding-agent sessions and Instant Eval judgments.
+---
+
+Each statement below runs as written with `langwatch query "<statement>"` or in the `sql` field of `POST /api/v1/query`. The one exception is the judgments statement, which has a `{run:String}` parameter that needs a value.
+
+If your key reaches several projects, also name them: add `--projects <id,id>` or `--projects all` to the command, or send `projects` in the body.
+
+Every one filters on its view's time column, because that filter is what keeps the read small: without it the query reads every partition your project has.
+
+## Traces: the most recent failures
+
+`traces` has one row per trace, and its time column is `OccurredAt`.
+
+```sql
+SELECT TraceId, TraceName, OccurredAt, TotalDurationMs
+FROM traces
+WHERE OccurredAt >= subtractDays(now(), 1)
+  AND ContainsErrorStatus
+ORDER BY OccurredAt DESC
+LIMIT 100
+```
+
+For latency, use `quantile` on the same view:
+
+```sql
+SELECT
+  quantile(0.5)(TotalDurationMs) AS p50_ms,
+  quantile(0.95)(TotalDurationMs) AS p95_ms,
+  quantile(0.99)(TotalDurationMs) AS p99_ms
+FROM traces
+WHERE OccurredAt >= subtractDays(now(), 7)
+```
+
+## Spans: the slowest span in each trace
+
+`spans` has one row per span, and its time column is `StartTime`. When you join two views, filter the time column on both sides, because the join key does not narrow the read.
+
+```sql
+SELECT
+  t.TraceId AS TraceId,
+  t.TraceName AS TraceName,
+  count() AS spans,
+  max(s.DurationMs) AS slowest_span_ms
+FROM traces AS t
+INNER JOIN spans AS s
+  ON s.TenantId = t.TenantId AND s.TraceId = t.TraceId
+WHERE t.OccurredAt >= subtractDays(now(), 1)
+  AND s.StartTime >= subtractDays(now(), 1)
+GROUP BY TraceId, TraceName
+ORDER BY slowest_span_ms DESC
+LIMIT 50
+```
+
+## Evaluations: pass rate per evaluator
+
+`evaluations` has one row per evaluator result, and its time column is `ScheduledAt`. Filter on `Status = 'processed'` to leave out scheduled, skipped and errored rows. `Passed` is also empty for evaluators that return only a score, so the rate divides by the rows that have a verdict, `countIf(Passed IS NOT NULL)`, not by `count()`.
+
+```sql
+SELECT
+  EvaluatorName,
+  count() AS evaluations,
+  countIf(Passed = 1) AS passed,
+  countIf(Passed = 1) / countIf(Passed IS NOT NULL) AS pass_rate
+FROM evaluations
+WHERE ScheduledAt >= subtractDays(now(), 7)
+  AND Status = 'processed'
+GROUP BY EvaluatorName
+ORDER BY evaluations DESC
+LIMIT 50
+```
+
+## Simulations: runs that failed
+
+`simulations` has one row per scenario run, and its time column is `StartedAt`.
+
+```sql
+SELECT ScenarioRunId, Name, Verdict, StartedAt
+FROM simulations
+WHERE StartedAt >= subtractDays(now(), 7)
+  AND Verdict = 'failure'
+ORDER BY StartedAt DESC
+LIMIT 50
+```
+
+## Rollups: traffic per hour and cost per model
+
+`trace_metrics_by_minute` and `model_usage_by_minute` hold one row per minute that is already summed, so a count or a sum over time reads far less here than over `traces`. Every measure is a sum, so divide by a count when you want an average: `TraceCount` on `trace_metrics_by_minute`, `SpanCount` on `model_usage_by_minute`, which has no `TraceCount`. Their time column is `BucketStart`.
+
+```sql
+SELECT
+  toStartOfHour(BucketStart) AS hour,
+  sum(TraceCount) AS traces,
+  sum(ErrorCount) AS errors
+FROM trace_metrics_by_minute
+WHERE BucketStart >= subtractDays(now(), 2)
+GROUP BY hour
+ORDER BY hour
+```
+
+Cost columns need the `cost:view` permission on your key:
+
+```sql
+SELECT
+  Model,
+  sum(CostSum) AS cost_usd,
+  sum(PromptTokensSum + CompletionTokensSum) AS tokens
+FROM model_usage_by_minute
+WHERE BucketStart >= subtractDays(now(), 7)
+GROUP BY Model
+ORDER BY cost_usd DESC
+LIMIT 50
+```
+
+## Conversations: the longest ones of the week
+
+There is no conversations view. A conversation is the group of traces that share a `ConversationId`, and `trace_metrics` is the view that has that column, along with `UserId`, `CustomerId` and `HasError`.
+
+```sql
+SELECT
+  ConversationId,
+  count() AS turns,
+  min(OccurredAt) AS started_at,
+  max(OccurredAt) AS last_turn
+FROM trace_metrics
+WHERE OccurredAt >= subtractDays(now(), 7)
+  AND ConversationId != ''
+GROUP BY ConversationId
+ORDER BY turns DESC
+LIMIT 50
+```
+
+## Coding-agent sessions: sessions per agent and repository
+
+`coding_sessions` has one row per coding-agent session, and its time column is `StartedAt`.
+
+```sql
+SELECT
+  Agent,
+  RepositoryName,
+  count() AS sessions
+FROM coding_sessions
+WHERE StartedAt >= subtractDays(now(), 7)
+GROUP BY Agent, RepositoryName
+ORDER BY sessions DESC
+LIMIT 50
+```
+
+## Judgments: Instant Eval verdicts per question
+
+`judgments` has one row per [Instant Eval](/features/instant-evals/overview) run, trace and question, and its time column is `CreatedAt`. Rows with `Status` `skipped` or `failed` have no verdict, so the statement keeps only `judged` rows. Bind the run id as a parameter. With the CLI, add `--param run=<run-id>`. With REST, add `"parameters": {"run": "<run-id>"}` to the request body.
+
+```sql
+SELECT
+  QuestionId,
+  sum(Passed) AS yes,
+  count() AS judged
+FROM judgments
+WHERE RunId = {run:String}
+  AND Status = 'judged'
+  AND CreatedAt >= subtractDays(now(), 7)
+GROUP BY QuestionId
+ORDER BY QuestionId
+```
+
+To read verdicts next to trace data, join `judgments` to `traces` on `TraceId`, as in [Reading the results](/features/instant-evals/results#the-judgments-dataset).
+
+**Also check:** `langwatch query examples` prints more worked statements, and the [Query API reference](/api-reference/query/overview#queryable-views) lists every view and column.
+
+---
+
+# FILE: ./features/langwatchql/limits-and-cost.mdx
+
+---
+title: LangWatchQL limits, rate limits and cost
+sidebarTitle: Limits and cost
+keywords: langwatch, langwatchql, lwql, row limit, 10000 rows, timeout, rate limit, queries per minute, result too large, billing, cost
+description: How many rows a query returns, how large and long it can be, how many queries a plan runs per minute, and what is charged.
+---
+
+## Limits
+
+{/* lwql-limits-start */}
+| What | Limit | Over the limit |
+| --- | --- | --- |
+| Rows per response | 10,000. A statement with no `LIMIT` gets `LIMIT 10000` added: after the last clause, or before its `OFFSET` if it has one. | A `LIMIT` above 10,000 is refused with 400 `lwql_not_permitted`, `LIMIT_TOO_HIGH` |
+| Result size | About 8,000,000 bytes | 413 `lwql_result_too_large`, with no partial result |
+| Response size with extraction functions | About 32,000,000 bytes after the content is read | Trailing rows are dropped, and the response includes the `APP_FUNCTION_RESULT_TRUNCATED` diagnostic |
+| Statement length | 50,000 characters | 422 `validation_error` |
+| Run time | 60 seconds | 504 `query_timeout` |
+| Memory | 1 GB | 422 `query_memory_exceeded` |
+| Data read | 1,000,000,000 rows or 30,000,000,000 bytes | 422 `query_scan_limit_exceeded` |
+| Threads | 4 per query | |
+| Queries running at once | 10, shared by the whole deployment, not per project or per key | 503 `lwql_busy` |
+{/* lwql-limits-end */}
+
+Adding `LIMIT 10000` is the only change LangWatch makes to your statement, with one exception: on an aggregate project whose member has a dated window, each view is also replaced by a subquery that keeps rows inside that window. The server limits are the shipped defaults, which LangWatch Cloud uses. LangWatchQL refuses a `SETTINGS` clause that changes them.
+
+## How many queries can I run per minute
+
+{/* lwql-rates-start */}
+| Plan | Queries per minute, per project |
+| --- | --- |
+| Free, and Launch billed monthly | 30 |
+| Other paid plans, including Launch billed annually | 60 |
+| Enterprise, and self-hosted open source | 120 |
+{/* lwql-rates-end */}
+
+The window is a fixed 60 seconds. Over the limit the answer is 429 `lwql_rate_limited`, and `meta.retryAfterSeconds` in the error tells you how long to wait.
+
+## How do I get more than 10,000 rows
+
+Page through the result. Order by a time column and an id, alias those two columns to the cursor parameter names `after_ts` and `after_id`, and let the CLI rebind them for each page:
+
+```sql
+SELECT OccurredAt AS after_ts, TraceId AS after_id, CapturedInput, CapturedOutput
+FROM traces
+WHERE OccurredAt >= subtractDays(now(), 7)
+  AND (OccurredAt, TraceId) > ({after_ts:DateTime64(3)}, {after_id:String})
+ORDER BY OccurredAt, TraceId
+LIMIT 1000
+```
+
+```bash
+langwatch query --sql-file export.sql --projects <project id> --page-by keyset --format jsonl --out export.jsonl
+```
+
+From the REST API, page with `LIMIT` and `OFFSET` and an `ORDER BY`. In a `UNION`, give every branch its own `LIMIT`, or the query is refused with `LIMIT_REQUIRED_PER_BRANCH`.
+
+## What does a query cost
+
+Eval functions (`eval`, `eval_passed`, `eval_score` and the others) are metered and charged per query. The [extraction functions reference](/api-reference/query/extraction-functions#what-one-query-costs) has the details.
+
+## Error codes
+
+{/* lwql-error-codes-start */}
+| Status | Code | What it means |
+| --- | --- | --- |
+| 400 | `malformed_request` | The request body cannot be read, for example it is not valid JSON |
+| 400 | `lwql_unparseable` | The statement is not valid ClickHouse SQL |
+| 400 | `lwql_not_permitted` | The statement uses something LangWatchQL does not allow, such as a second statement, a view or a function |
+| 400 | `lwql_unknown_identifier` | The statement uses a column that does not exist |
+| 400 | `lwql_invalid_query` | The database rejected the statement as written, for example an aggregate in `WHERE` or a type clash |
+| 400 | `lwql_parameter_missing` | The statement declares a parameter the request has no value for. `meta.parameters` lists them: send each under `parameters` |
+| 400 | `lwql_parameter_invalid` | A parameter value does not match its declared type. `meta.parameter` names it: send a `DateTime` as `YYYY-MM-DD HH:MM:SS` in UTC |
+| 401 | `missing_credentials`, `invalid_credentials` | No API key, or a key LangWatch does not know |
+| 403 | `lwql_not_enabled` | LangWatchQL is not enabled for this project. Ask an administrator to enable it |
+| 404 | `project_not_found` | A project named in `projectId` or `projects` does not exist, or the key cannot read it with `analytics:view` |
+| 413 | `lwql_result_too_large` | The result is over the result size limit in [Limits](#limits) |
+| 422 | `validation_error` | The request body does not match the expected shape, for example it sends both `projectId` and `projects` |
+| 422 | `projects_required` | The key reaches several projects. Send `projects`, a list of project ids, or `"all"` |
+| 422 | `projects_unreadable` | The key reads no project. Ask an administrator to grant it `analytics:view` on one |
+| 422 | `query_scan_limit_exceeded`, `query_memory_exceeded` | The query reads too much data or uses too much memory |
+| 422 | `lwql_too_many_members` | The aggregate project has too many members for one query. `meta.maxMembers` gives the limit |
+| 422 | `lwql_member_grant_closed` | A member project of the aggregate is shared up to an end date, so the query does not run. `meta.projectNames` lists these projects |
+| 422 | `lwql_app_function_key_cap` | An extraction function needs more distinct keys than its cap |
+| 422 | `lwql_app_function_read_budget` | The query asks for more trace content than one run may read. Use a smaller `LIMIT` or run it in pages |
+| 422 | `instant_eval_query_budget_exceeded` | The eval functions in the query are over their token budget |
+| 429 | `lwql_rate_limited` | Too many queries this minute for this project |
+| 503 | `lwql_busy` | Too many queries are running at once |
+| 503 | `lwql_app_function_hydration_failed` | The query ran, but the conversation or trace content could not be read |
+| 503 | `lwql_app_function_unavailable` | The functions this query uses are not set up on this deployment yet. Contact support, or your administrator if you self-host |
+| 503 | `lwql_provisioning_incomplete` | LangWatchQL could not read one of the datasets the query needs. Contact support, or your administrator if you self-host |
+| 503 | `lwql_source_unavailable` | A table the query reads could not be reached right now. The query itself is fine: retry it in a few seconds |
+| 503 | `lwql_unavailable` | LangWatchQL is not set up on this deployment. Contact support, or your administrator if you self-host |
+| 503 | `clickhouse_unavailable` | The database is down for a moment. Retry in a few seconds |
+| 504 | `query_timeout` | The query ran past the run time limit in [Limits](#limits) |
+{/* lwql-error-codes-end */}
+
+[Common questions](/features/langwatchql/common-questions) has the exact messages and how to fix each one.
+
+---
+
+# FILE: ./features/langwatchql/overview.mdx
+
+---
+title: LangWatchQL
+sidebarTitle: Overview
+keywords: langwatch, langwatchql, lwql, sql, clickhouse, query api, analytics sql, mcp, cli, run_query
+description: Read-only SQL over your traces, spans, evaluations, simulations and coding-agent sessions, from the REST API, the CLI or an MCP client.
+---
+
+## What is LangWatchQL
+
+LangWatchQL is the ClickHouse SQL dialect that LangWatch accepts over its analytics views. You send one `SELECT` statement, optionally with a `WITH` clause, and you get back columns and rows. The database runs it with `readonly = 1`, so a statement cannot change your data.
+
+Name a view without a database, for example `traces` or `trace_metrics_by_minute`, as the examples in this guide do. A bare name resolves to the database your deployment serves, so the same statement runs on LangWatch Cloud and on a self-hosted deployment. Your deployment's own prefix also works (`langwatch.traces` on LangWatch Cloud), but any other prefix is refused.
+
+A self-hosted deployment serves the database named in its `CLICKHOUSE_URL`. LangWatchQL is unavailable when `CLICKHOUSE_URL` has no database in it. The full list, with every column and the permission it needs, is in the [Query API reference](/api-reference/query/overview#queryable-views), and `GET /api/v1/query/schema` returns the list your key can query today.
+
+## What is LangWatchQL for
+
+Use LangWatchQL for a join across views, a percentile on one group of traces, rows exported to a file, or a question an agent asks from code. [Dashboards](/features/dashboards#how-the-data-is-read) read their data with LangWatchQL too: each widget runs named LangWatchQL statements.
+
+For finding individual traces with their spans and evaluations, use the trace filter instead. [Querying your data](/features/querying-your-data) compares the two languages.
+
+## How do I run a query
+
+You can send the same statement from REST, the CLI or MCP, and each one needs the `analytics:view` permission. REST and the CLI sign in with an API key, while the hosted MCP server also accepts OAuth sign-in. See [MCP](/integration/mcp).
+
+
+  ### REST
+
+    `POST /api/v1/query` takes the statement in the `sql` field and answers with `columns`, `rows`, `statistics` and `diagnostics`.
+
+    ```bash
+    curl -X POST https://app.langwatch.ai/api/v1/query \
+      -H "X-Auth-Token: $LANGWATCH_API_KEY" \
+      -H "Content-Type: application/json" \
+      -d '{"sql": "SELECT TraceId, TraceName, OccurredAt, TotalDurationMs FROM traces WHERE OccurredAt >= subtractDays(now(), 1) AND ContainsErrorStatus ORDER BY OccurredAt DESC LIMIT 100"}'
+    ```
+
+    A key that reaches several projects must name them: send `projects`, a list of ids or `"all"`, or `projectId` for one. Without it the request is refused with 422 `projects_required`. Request fields, auth headers and status codes are in [Run a LangWatchQL query](/api-reference/query/run-a-langwatchql-query).
+
+  ### CLI
+
+    `langwatch query` runs a statement and prints a table. Add `--format json`, `jsonl` or `csv` for other formats, and `--out` to write a file.
+
+    ```bash
+    npm install -g langwatch
+    langwatch login
+    langwatch query --projects <project id> "SELECT TraceId, TraceName, OccurredAt, TotalDurationMs
+    FROM traces
+    WHERE OccurredAt >= subtractDays(now(), 1)
+      AND ContainsErrorStatus
+    ORDER BY OccurredAt DESC
+    LIMIT 100"
+    ```
+
+    | Command | What it does |
+    | --- | --- |
+    | `langwatch query --sql-file <path>` | Reads the statement from a file |
+    | `langwatch query --project <id>`, `--projects <id,id>`, `--projects all` | Names the projects to read. A key that reaches several projects must name them |
+    | `langwatch query --param key=value` | Binds a `{key:Type}` parameter; repeat it for each one |
+    | `langwatch query --start <datetime> --end <datetime>` | Fills the reserved period parameters |
+    | `langwatch query --page-by keyset` | Pages through a large result, see [Limits and cost](/features/langwatchql/limits-and-cost#how-do-i-get-more-than-10000-rows) |
+    | `langwatch query schema` | Lists the views and columns your key can query |
+    | `langwatch query examples` | Prints the worked examples, filter them with `--tag` |
+    | `langwatch query reference` | Prints the full language reference |
+
+    `langwatch analytics query` is a different command for timeseries charts. It does not take LangWatchQL.
+
+  ### MCP
+
+    The [LangWatch MCP server](/integration/mcp) gives your coding agent two tools for LangWatchQL:
+
+    | Tool | What it does |
+    | --- | --- |
+    | `discover_schema` | With `category: "lwql"`, returns the views, columns and functions as markdown |
+    | `run_query` | Runs a statement, with optional `parameters` and `projects` (project ids or `"all"`, needed when the key reaches several projects), and renders up to 50 rows as a table with the real row count, the time it took and any diagnostics |
+
+    Ask your agent a question such as "which model cost the most last week" and it can look up the schema, write the statement and run it.
+
+
+
+## Where to go next
+
+<CardGroup cols={2}>
+  <Card title="Your first queries" icon="play" href="/features/langwatchql/first-query">
+    One worked query for each main view
+  </Card>
+  <Card title="Read and judge conversations" icon="message-lines" href="/features/langwatchql/extraction-functions">
+    Pull transcripts and model calls into a result, and ask a question of each one
+  </Card>
+  <Card title="Limits and cost" icon="gauge" href="/features/langwatchql/limits-and-cost">
+    Row cap, timeouts, rate limits per plan and what is charged
+  </Card>
+  <Card title="Common questions" icon="circle-question" href="/features/langwatchql/common-questions">
+    The error messages you can get and how to fix each one
+  </Card>
+</CardGroup>
+
+---
+
 # FILE: ./features/querying-your-data.mdx
 
 ---
@@ -42597,6 +43520,9 @@ reaches attribute keys, span events and evaluator verdicts.
 Analytics SQL (LangWatchQL) answers questions about many traces at once: a
 count, a rate, a percentile, any of them grouped or over time, and joins across
 views. It returns columns, not traces.
+
+The [LangWatchQL guide](/features/langwatchql/overview) has worked queries for
+each view, the limits and rate limits, and fixes for common errors.
 
 | When you want                                              | Use           |
 | ---------------------------------------------------------- | ------------- |
@@ -43730,141 +44656,60 @@ LangWatch sends the external id on every `AssumeRole` call. A role connection wi
 
 ---
 title: Dashboards on your own ClickHouse (hybrid install)
-description: "Set up the read-only ClickHouse user that dashboards use in a hybrid install, and check that it only sees your projects"
+description: "Run dashboards on your own ClickHouse in a hybrid install, set up together with the LangWatch team"
 ---
 
-In a [hybrid setup](/hybrid-setup/overview), LangWatch runs the **control plane**
-and your data stays in the **data plane**: your own ClickHouse, reached over a
-private link. Dashboards query that ClickHouse as a read-only user that can only
-see your projects' rows. This page sets that user up and shows how to check that
-it works.
+In a [hybrid setup](/hybrid-setup/overview), dashboards can query your own
+ClickHouse through a read-only reader. The reader sees only your projects' rows,
+and the LangWatch team sets it up with you.
 
-## Before you start
+## What do I need to provide
 
 - ClickHouse 26.8 or later. See [External ClickHouse](/self-hosting/deployment/kubernetes-helm#external-clickhouse).
-- Query masking rules on every server, so the tenant key never lands in the
+- Query masking rules on every server, so the tenant key is never written to the
   server log, `system.text_log` or `system.query_log`. Use the rules in the
   LangWatchQL note of the [Kubernetes guide](/self-hosting/deployment/kubernetes-helm#1-provide-the-secrets).
 - More than one host? The LangWatch database must use the `Replicated` database
   engine.
 
-<Warning>
-Step 4, the key map, is not available yet for a ClickHouse you run yourself.
-Contact LangWatch at [support@langwatch.ai](mailto:support@langwatch.ai) before
-you start.
-</Warning>
+## How do I enable dashboards on my ClickHouse
 
-## Steps
+Contact the LangWatch team at [support@langwatch.ai](mailto:support@langwatch.ai).
+LangWatch sets up the reader with you and checks with you that dashboards work.
 
-### 1. LangWatch creates the reader password
+If the reader is not set up, dashboards show an error. Contact the LangWatch team.
 
-LangWatch sets a password of at least 32 characters, for your
-organisation only, and keeps it. You never handle the password.
+## How does the key map reach my ClickHouse
 
-**Check:** LangWatch confirms the password is in place for your organisation.
+The key map, `lwql_project_keys`, lists which projects a caller's key may read,
+and the reader's row policy filters every table through it.
 
-### 2. LangWatch gives you the reader file
+LangWatch can write your organisation's key rows to your ClickHouse over the
+existing link, adding the rows it lacks when projects change and every five
+minutes. While a project a run names has no row yet, LangWatch refuses that run
+instead of returning empty results.
 
-LangWatch renders one ClickHouse users file for your organisation. You do not
-write it. Ask LangWatch for it when you contact support before you start. It defines
-the reader's settings profile, grants and row policy. The file carries only the
-password's sha256 hash, never the password.
+LangWatch only adds rows: an archived or removed project's row stays in the map.
+Which projects a caller may read is checked in LangWatch's PostgreSQL on every
+request, so a revoked key or an archived project stops at once, whatever the map
+holds.
 
-The reader's name is `langwatch_lwql_` followed by the first 12 hex characters
-of the sha256 of your organisation id.
+Data LangWatch holds only in PostgreSQL, such as feedback, is not on your
+server, so LangWatch refuses a run on such a dataset with
+`lwql_dataset_not_on_server`.
 
-**Check:** the file names that user, and holds the hash, not the password.
-
-### 3. Mount the file on every replica
-
-Put the file in ClickHouse's `users.d` directory on each replica, then reload
-the configuration. Do not also define this user anywhere else, such as your own
-`users.d` files or SQL. If the reader is stored in SQL, LangWatch stops
-provisioning. LangWatch does not detect a second definition in another file, so
-remove any duplicate file definition yourself.
-
-**Check:** run this on each replica, one at a time. It must return the user on
-every one.
-
-```sql
-SELECT name FROM system.users WHERE name LIKE 'langwatch_lwql_%';
-```
-
-A replica without the file fails LangWatch's check whenever the load balancer
-picks it.
-
-### 4. Key map
-
-<Warning>
-This step is not available yet for a ClickHouse you run yourself. Contact
-LangWatch at [support@langwatch.ai](mailto:support@langwatch.ai).
-</Warning>
-
-The key map, `lwql_project_keys`, says which projects a caller's key may read.
-The reader's row policy filters every table through it, so without it the
-reader sees no rows. When the key map table exists but holds no rows for
-your projects, dashboards show empty results and do not refuse. A missing
-key map table can make the probe fail and refuse dashboards with
-`lwql_not_provisioned`.
-
-### 5. Provisioning runs by itself
-
-After each LangWatch upgrade, LangWatch connects to your ClickHouse with the
-admin login it holds for the private link and creates the views and tables in
-your LangWatch database. No action is needed on your side.
-
-**Check:** the views exist:
-
-```sql
-SHOW TABLES FROM <database>;
-```
-
-### 6. Open a dashboard
-
-Before the first dashboard loads, LangWatch runs one probe as the reader, with an
-empty tenant key:
-
-```sql
-SELECT 1 AS visible FROM traces LIMIT 1
-```
-
-The reader must log in, see `traces`, carry the tenant setting, and get zero
-rows back. LangWatch remembers the answer for 5 minutes.
-
-**Check:** the dashboard shows data, not an error.
-
-## Prove it
-
-On your ClickHouse, run this on each replica, or across all of them with
-`clusterAllReplicas('<cluster>', system.query_log)`:
-
-```sql
-SELECT event_time, user, exception_code, log_comment, substring(query, 1, 80) AS query
-FROM system.query_log
-WHERE user LIKE 'langwatch_lwql_%'
-  AND type != 'QueryStart'
-ORDER BY event_time DESC
-LIMIT 20;
-```
-
-Good: rows for your reader user, `exception_code` 0, and a `log_comment` of the
-form `lwql:project=<id>`. The probe's row has an empty project list
-(`lwql:project=`).
-
-## If it fails
-
-| Code | Meaning | Do |
-| --- | --- | --- |
-| `lwql_not_provisioned` (403) | A check failed: the login, the `traces` grant, the tenant setting, or the probe returned rows. Usually the reader file is missing on a replica. | Re-check step 3 on every replica. LangWatch remembers the answer for 5 minutes, so wait before you retry. |
-| `lwql_unavailable` (503) | LangWatch has no route to your ClickHouse for your organisation, or cannot decide. | Contact LangWatch. This is not a ClickHouse setup problem. |
-| `projects_required` (422) | An organisation, team or personal key ran a query without naming projects. | Name the projects. This is not a setup problem. |
-| `query_memory_exceeded` (422) | ClickHouse error 241: the query ran out of memory. | Narrow the dashboard with a shorter time range or a filter. Adding replica memory does not raise the reader's memory cap, which LangWatch sets. To change the cap, contact LangWatch. |
-| `lwql_not_permitted` (400) | LangWatch's own query check refused the query: it names a table or column the caller may not see. | Change the query. This is not a ClickHouse problem. |
+The operator of the LangWatch deployment sets
+`LWQL_PRIVATE_KEY_MAP__<label>__<organizationId>=pushed` only after every process
+runs a release that reads it. Before deploying an older release, the operator
+unsets it and removes the organisation's
+`LWQL_PRIVATE_READER_PASSWORD__<label>__<organizationId>` variable. The older
+release then cannot sign in, so dashboards refuse instead of showing empty.
 
 <Note>
 Only the LangWatch reader is isolated by tenant. Any other ClickHouse user you
-grant the LangWatch database reads every tenant's rows. To give people and tools
-their own logins, see [ClickHouse access](/self-hosting/configuration/clickhouse-access).
+grant the LangWatch database reads every tenant's rows.
+
+**Also check:** [ClickHouse access](/self-hosting/configuration/clickhouse-access) to give people and tools their own logins.
 </Note>
 
 ---
@@ -43947,7 +44792,7 @@ The hybrid setup requires coordination with our team to configure the secure con
 3. **Configure the connection**: We'll establish a secure link (typically via VPC peering, PrivateLink, or VPN) between LangWatch Cloud and your data plane
 4. **Verify**: Run traces and confirm data flows correctly while staying in your infrastructure
 
-To run dashboards on your data plane's ClickHouse, see [Dashboards on your own ClickHouse](/hybrid-setup/dashboards).
+**Also check:** [Dashboards on your own ClickHouse](/hybrid-setup/dashboards) to run dashboards on your data plane's ClickHouse.
 
 <Card title="Interested in hybrid setup?" icon="envelope" href="mailto:support@langwatch.ai">
   Contact our team to discuss your requirements and get started with a hybrid deployment.
@@ -45525,10 +46370,32 @@ Available resources include:
 - **`trigger`**, automations (alerts, webhooks, dataset-append on failure)
 - **`secret`**, encrypted environment variables for scheduled agent runs
 - **`workflow`**, reusable workflows built in the UI
-- **`model-provider`**, configure OpenAI, Anthropic, Azure, or Bedrock for your project
+- **`model-provider`**, configure OpenAI, Anthropic, Azure, or Bedrock for your project or organization
 - **`annotation`**, attach labels to traces for supervised fine-tuning data
 
 Run `langwatch <resource> --help` on any of these for subcommand-level options, and `--format json` to get structured output for scripting.
+
+### Model provider credentials
+
+`langwatch model-provider set <provider>` saves a [model provider](/platform/model-providers) credential. By default it writes the provider of the key's project. Add `--scope organization` to write the organization-level row instead, which needs `organization:manage` on the key. A CLI login leaves that permission out unless you sign in with `langwatch login --management`, which an organization owner or admin can do.
+
+`langwatch model-provider list` shows when each stored provider was last saved, in the `Updated` column and as `updatedAt` in `--format json`. Any write to the provider updates it: a key rotation, a change to its settings, or an upgrade step that rewrites the row. Add `--scope organization` to list the organization-level rows.
+
+Credential fields come from three flags, which you can combine:
+
+- `--custom-key NAME=VALUE`, repeatable
+- `--custom-keys-from-env NAME1,NAME2`, which reads each value from the environment
+- `--custom-keys-stdin`, which reads `KEY=value` lines from standard input
+
+The last two keep secret values out of the command line, where other processes on the machine can read them. This lets an agent save a credential that a secret manager put in its environment, without a person seeing it:
+
+```bash
+langwatch model-provider set bedrock \
+  --scope organization \
+  --custom-keys-from-env AWS_ACCESS_KEY_ID,AWS_SECRET_ACCESS_KEY,AWS_REGION_NAME
+```
+
+Fields you leave out keep their stored values, so `--custom-key AWS_REGION_NAME=eu-central-1` changes the region and keeps the key pair. The command never prints a credential value. When the organization has more than one organization-level row of the same provider, pass `--id <id>` to pick one; `langwatch model-provider set` refuses the write until you do.
 
 ## Organization management
 
@@ -51492,6 +52359,16 @@ public class LLMService {
     }
 }
 ```
+
+## Evaluation Results
+
+LangWatch reads OpenTelemetry's standard evaluation event, `gen_ai.evaluation.result`, and shows it as an evaluation on the trace. Send it as a span event, or as a log record with the span's trace and span ids to the logs endpoint:
+
+```text
+https://app.langwatch.ai/api/otel/v1/logs
+```
+
+See [Custom Scoring](/evaluations/evaluators/custom-scoring#from-any-opentelemetry-sdk) for a full example and the attributes it reads.
 
 ## Environment Variables
 
@@ -69690,6 +70567,82 @@ Paste an id and pick the entry under **Jump to ID**.
 
 ---
 
+# FILE: ./platform/data-deletion.mdx
+
+---
+title: Archive and Delete Traces
+description: Archive traces you no longer want to see, or delete every trace of a person on a GDPR request and keep a record of it.
+keywords: archive traces, delete traces, gdpr, right to erasure, data subject request, restore trace, erasure request
+---
+
+Project admins can remove traces in two ways:
+
+| Action                | When to use it                              | What happens                                                                                     |
+| --------------------- | ------------------------------------------- | ------------------------------------------------------------------------------------------------ |
+| Archive               | Everyday clean-up, for example of test runs | The traces are hidden everywhere. An admin can restore them until the retention period ends      |
+| Delete forever (GDPR) | A person asks you to erase their data       | The traces are hidden everywhere, then erased from storage within a few hours. It can't be undone |
+
+Both need the `traces:delete` permission, which the Admin role has. Only a person signed in to LangWatch can remove traces. An API key or a CLI login can't.
+
+Neither action lowers your usage or your invoice. The traces were billed when they arrived.
+
+## Archive traces
+
+Open a trace and pick **Archive trace** in its menu, or select several traces in the table and click **Archive**. They leave the traces table, analytics, exports, simulations, coding agent sessions and dataset suggestions.
+
+Click **Undo** in the message that follows to bring them back. Later, open a link to the trace and restore it there. The page also says when the trace will be erased.
+
+Archived traces are erased when the [retention period](/platform/data-retention) of the project ends. Archiving and restoring are recorded in the [audit log](/platform/audit-log).
+
+## Delete a person's data
+
+<Steps>
+  <Step title="Open Settings > Data deletion">
+    Enter the user ID your app sends on each trace, and click **Find traces**. You see how many
+    traces there are in each project. No trace is deleted at this step.
+  </Step>
+  <Step title="Delete the traces">
+    Add a reference if you have one, for example a ticket number. Type the user ID to confirm.
+  </Step>
+  <Step title="Follow the request">
+    The request goes from **Marked for deletion** to **Erasing** to **Done**. You get an email when
+    it is done.
+  </Step>
+</Steps>
+
+The request covers every project of the organization where you can remove traces, unless you pick fewer. Traces that arrive later with the same user ID are kept. File the request again to delete them.
+
+To delete selected traces instead, use **Delete forever (GDPR)** in the trace menu, or under **More** when you select traces in the table. These also file a request.
+
+If a step keeps failing, the request reads **Failed** and its record says what could not be erased. The traces marked so far stay hidden. Click **Retry** to finish it.
+
+### What is erased
+
+- Spans, inputs, outputs, metadata and the events they came from
+- Logs of the trace and its media files, unless another trace uses the same file
+- Evaluation results, annotations, pins and sent alerts
+- The trace's part of experiments, simulations and coding agent sessions
+- The end user ID, labels and metadata on AI Gateway spend, and on the copies kept for your [spend webhooks](/ai-gateway/billing-events)
+
+Webhooks that were already delivered are in your own systems. LangWatch can't erase those.
+
+### What is kept
+
+- **Usage and costs.** Amounts, token counts and budget totals never go down.
+- **The request itself.** It keeps the user ID, who asked, when, the reference, the projects and the number of traces. It holds no trace content.
+- **Budgets per end user.** If you set a [budget per end user](/ai-gateway/budgets#per-end-user), the user ID stays in that budget. Its running total holds the ID, the amounts, the counts and the period. Its alerts name the ID and the limit. The list of requests charged to it holds the ID with each request's ID, model, token counts, amount and time. None of these holds trace content.
+- **Queued budget updates.** An update to such a budget can hold the user ID for up to 30 days. If the update failed for good, it keeps the ID until someone handles it.
+
+The record of each request says the same, on the page and in the PDF and CSV downloads.
+
+## Read the request history
+
+**Settings > Data deletion** lists every request, newest first. Click one to see each step with its time, and download it as a PDF or CSV for an auditor. Only admins of a shared project see the history. Being the admin of your own personal workspace isn't enough.
+
+**Also check:** [Data Retention](/platform/data-retention) for how long LangWatch keeps traces, and [Data Privacy](/platform/data-privacy) for what it stores in the first place.
+
+---
+
 # FILE: ./platform/data-privacy.mdx
 
 ---
@@ -69819,9 +70772,9 @@ keywords: data retention, retention policy, delete data, ttl, retention period, 
 
 <Note>
   **Available on paid plans.** Configuring retention needs a paid plan. On the Free plan every
-  project keeps data for the platform default of 49 days. Enterprise plans and self-hosted
-  deployments with a license also get the longer presets and a custom period. Retained data over the
-  plan volume is billed per extra GB, see the [pricing page](/pricing).
+  project keeps data for the platform default of 49 days. Every paid plan, and every self-hosted
+  deployment with a license, can set any period from 7 days up, as a preset or a custom value.
+  Retained data over the plan volume is billed per extra GB, see the [pricing page](/pricing).
 </Note>
 
 ## What retention covers
@@ -69855,18 +70808,23 @@ The **Data Retention** panel at the top of the page shows the period that applie
 
 ## Periods
 
-Periods are whole weeks. The presets round up so that the label is always covered:
+Periods are whole weeks, because every retention-managed table is partitioned by week. The presets round up so that the label is always covered. Every paid plan gets the same list, up to its longest period:
 
-| Preset   | Days                                                                                    | Plans                         |
-| -------- | --------------------------------------------------------------------------------------- | ----------------------------- |
-| 1 month  | 35                                                                                      | Paid, Enterprise, self-hosted |
-| 2 months | 63                                                                                      | Paid, Enterprise, self-hosted |
-| 3 months | 91                                                                                      | Paid, Enterprise, self-hosted |
-| 1 year   | 371                                                                                     | Enterprise, self-hosted       |
-| 5 years  | 1827                                                                                    | Enterprise, self-hosted       |
-| Custom   | 49 days or more, in weeks, months (28 days) or years (364 days), rounded to whole weeks | Enterprise, self-hosted       |
+| Preset   | Days                                                                                  |
+| -------- | ------------------------------------------------------------------------------------- |
+| 7 days   | 7                                                                                     |
+| 14 days  | 14                                                                                    |
+| 30 days  | 35                                                                                    |
+| 60 days  | 63                                                                                    |
+| 90 days  | 91                                                                                    |
+| 180 days | 182                                                                                   |
+| 1 year   | 371                                                                                   |
+| 5 years  | 1827 (Enterprise and self-hosted)                                                     |
+| Custom   | 7 days or more, in weeks, months (28 days) or years (364 days), rounded to whole weeks |
 
-The longest period is 65,534 days.
+The shortest period is 7 days. The longest is 1 year (371 days) on a paid cloud plan below Enterprise, and 65,534 days on Enterprise and on a licensed self-hosted deployment. Deletion runs in the background as the storage layer merges expired data, so data can stay on disk for a while after its period ends.
+
+On the Growth plan the 90 days option (91 stored days) is included. A longer period adds the extra storage to your bill, and setting one needs billing access.
 
 ## Add a policy
 
@@ -69880,7 +70838,7 @@ Open **Settings > Data Retention**. Reading the page needs `project:view`. Writi
     The picker is multi-select. One **Create** writes the same period to every scope you pick.
   </Step>
   <Step title="Pick the retention period">
-    Choose a preset, or **Custom...** on Enterprise and self-hosted, and enter an amount and a unit.
+    Choose a preset, or **Custom...** and enter an amount and a unit.
   </Step>
   <Step title="Decide about existing data">
     **Apply this change to existing data** is off by default. Off: the period applies to data
@@ -69902,11 +70860,17 @@ ClickHouse deletes expired rows during its background merges through a TTL expre
 
 Shortening a period without **Apply this change to existing data** leaves stored rows on their old period. Lengthening a period never brings back deleted rows.
 
+To remove traces before their period ends, [archive them or delete them on a GDPR request](/platform/data-deletion).
+
+When you delete traces on a GDPR request, a cost chart grouped or filtered by user, model or another field stops counting them, so it adds up to less than your total cost, which still includes them.
+
 ## Self-hosted deployments
 
-Retention works the same way on your own ClickHouse. Files that traces reference in object storage, for example images, are not deleted by retention. Each file is stored under its content hash and shared by every trace in the project that references the same bytes, so deleting a trace never deletes its files. LangWatch removes them when the project is deleted. To remove them earlier, delete them from your bucket yourself, and check that no other trace still references them.
+Retention works the same way on your own ClickHouse. Files that traces reference in object storage, for example images, are not deleted by retention. Each file is stored under its content hash and shared by every trace in the project that references the same bytes, so retention never deletes a file.
 
-Without a license the deployment keeps the platform default of 49 days and cannot add a policy. An Enterprise license opens the same presets and custom period as the Enterprise plan.
+LangWatch removes those files when the project is deleted, or when you [delete the trace on a GDPR request](/platform/data-deletion) and no other trace uses the file. To remove them earlier, delete them from your bucket yourself, and check that no other trace still references them.
+
+Without a license the deployment keeps the platform default of 49 days and cannot add a policy. A license opens the same presets and custom period as a paid plan, from 7 days up.
 
 **Also check:** [Data Privacy](/platform/data-privacy) for what LangWatch stores in the first place, and [self-hosting](/self-hosting/overview) for the storage setup.
 
@@ -70111,6 +71075,12 @@ Bedrock, Vertex AI, Azure OpenAI, Azure Safety, Voyage AI and Codex cannot be te
 Scope is fixed after creation. To move a configuration to another scope, delete it and create it again at the new scope.
 
 Keys are encrypted at rest with AES-GCM. After save the drawer shows a masked placeholder instead of the key; type a new value to replace it, or leave the placeholder to keep it.
+
+## Set credentials from the CLI or API
+
+An API key can write providers without the dashboard. `langwatch model-provider set` writes the key's project provider, and `--scope organization` writes the organization-level row. It reads credential fields from flags, the environment or standard input, so a secret never has to appear on the command line. See [Model provider credentials](/integration/cli#model-provider-credentials).
+
+Over REST, `PUT /api/model-providers/:provider` writes the key's project provider and needs `project:update`. `GET /api/model-providers/organization` and `PUT /api/model-providers/organization/:provider` read and write the organization's own rows and need `organization:view` and `organization:manage` at the organization. Secret fields you leave out, or send back masked, keep their stored value.
 
 ## Custom models
 
@@ -71462,7 +72432,7 @@ For the exact arithmetic per family, what is never billed, and how retries are d
 
 ### What's included
 
-Each plan includes a base volume of events stored for a default window. For example, the **Growth** plan includes **200,000 events stored for 49 days.** If you need a longer retention window or a higher volume, you can [extend retention](#extending-retention) with an Enterprise plan.
+Each plan includes a base volume of events stored for a default window. For example, the **Growth** plan includes **200,000 events stored for 49 days.** Any paid plan can set a shorter or longer window, see [extending retention](#extending-retention).
 
 ## Instant Evals
 
@@ -71491,20 +72461,20 @@ Retention controls how long your events are kept before they're automatically re
 | Plan | Default retention | Windows you can set |
 | --- | --- | --- |
 | Free | 49 days | None. Trace content older than 14 days is redacted until you upgrade |
-| Accelerate (legacy) | 49 days | 35, 63 or 91 days |
-| Growth | 49 days | 35, 63 or 91 days |
-| Enterprise | 49 days | 35, 63 or 91 days, or any whole number of weeks from 49 days up |
+| Accelerate (legacy) | 49 days | Any whole number of weeks from 7 days up to 1 year |
+| Growth | 49 days | Any whole number of weeks from 7 days up to 1 year. Longer than the included 91 days, the extra storage is billed |
+| Enterprise | 49 days | Any whole number of weeks from 7 days up to 65,534 days |
 
-Retention is set in whole weeks.
+Retention is set in whole weeks. 1 year is stored as 371 days.
 
 ### Extending retention
 
-Windows longer than 63 days are available on **Enterprise plans**. Extended storage is priced from **€3 per GB** and configured as part of your agreement, so you only pay for the additional storage you actually use.
+On Growth, a window longer than the included 91 days (the 90 days option) adds the extra storage to your bill, so you only pay for the additional storage you actually use. On Enterprise plans extended storage is priced from **€3 per GB** and configured as part of your agreement.
 
-Self-hosted deployments keep the same 49-day default. An Enterprise license opens the same windows as the Enterprise plan, and a platform administrator can then keep data indefinitely. See [Editions and licensing](/self-hosting/licensing).
+Self-hosted deployments keep the same 49-day default. A license opens the same windows as a paid plan, from 7 days up, and a platform administrator can then keep data indefinitely. See [Editions and licensing](/self-hosting/licensing).
 
 <Note>
-  To extend retention beyond 63 days, reach out to your contact or [enterprise@langwatch.ai](mailto:enterprise@langwatch.ai).
+  For a custom storage agreement, reach out to your contact or [enterprise@langwatch.ai](mailto:enterprise@langwatch.ai).
 </Note>
 
 ## Frequently asked questions
@@ -71541,7 +72511,7 @@ Self-hosted deployments keep the same 49-day default. An Enterprise license open
 </Accordion>
 
   <Accordion title="Can I customize how long my data is retained?">
-    On LangWatch Cloud every plan keeps events for 49 days by default. Paid plans set 35, 63 or 91 days in **Settings → Data Retention**, per organization, team or project. Enterprise plans set any whole number of weeks from 49 days up, and a higher volume of stored events. Reach out to [enterprise@langwatch.ai](mailto:enterprise@langwatch.ai) to set up an Enterprise window or extra volume.
+    On LangWatch Cloud every plan keeps events for 49 days by default. Every paid plan sets any whole number of weeks from 7 days up in **Settings → Data Retention**, per organization, team or project. Reach out to [enterprise@langwatch.ai](mailto:enterprise@langwatch.ai) for a higher volume of stored events.
 
     Self-hosted, the data is in your own database and keeps the same 49-day default. A license adds per-scope retention policies, covering traces, logs, metrics, scenarios and experiments. Logs and metrics follow the traces window.
   </Accordion>
@@ -71662,7 +72632,7 @@ Your current billing-period count is on **Settings → Usage** in the platform. 
 
 ## Retention
 
-The event count and how long events are kept are separate levers. Each plan includes a default retention window; extending it is available on Enterprise plans or with a self-hosted license. See [Pricing](/pricing#custom-data-retention).
+The event count and how long events are kept are separate levers. Each plan includes a default retention window; any paid plan or self-hosted license can change it, from 7 days up to 1 year on paid cloud plans below Enterprise, and up to 65,534 days on Enterprise and licensed self-hosted installs. See [Pricing](/pricing#custom-data-retention).
 
 ---
 
@@ -75316,9 +76286,10 @@ tamper-evidence, requires an **Enterprise** license.
   default. It is not a period any of these frameworks prescribe.
 
   What you can set instead depends on the plan, per organization, team or
-  project. Paid cloud plans choose 35, 63 or 91 days. Enterprise plans and licensed
-  self-hosted deployments choose those or any whole number of weeks from 49
-  days up, and a self-hosted platform administrator can keep data indefinitely.
+  project. Paid cloud plans choose any whole number of weeks from 7 days up
+  to 1 year, Enterprise up to 65,534 days. Licensed self-hosted deployments
+  choose from 7 up to 65,534 days, and a self-hosted platform administrator
+  can keep data indefinitely.
   The free plan and an unlicensed self-hosted deployment stay on the default.
   See [Data Retention](/platform/data-retention) and
   [Pricing](/pricing#extending-retention).
@@ -75476,7 +76447,7 @@ free to run and free to modify:
   the thing you pay for. Webhook is the only destination type; Slack,
   PagerDuty and email are not implemented, so route through your own
   receiver if you need them.
-- **Extended retention** is Enterprise. The default window is sufficient for
+- **Extended retention** needs a paid plan or a license. The default window is sufficient for
   CC7.2 monitoring + Art. 30 GDPR processing-records-baseline.
 - **OCSF/SIEM export** is Enterprise. Apache 2.0 customers can still
   pull traces from the trace store via the same query API the dashboard
@@ -76492,6 +77463,8 @@ The AI Gateway uses three more secrets, `LW_GATEWAY_INTERNAL_SECRET`, `LW_GATEWA
 | `SIGN_UP_MODE` | Who can create an account. `open` lets anybody who can reach the install sign up. `invite_only` lets only invited addresses and `ADMIN_EMAILS` sign up, plus the first account on an install with no users when `ADMIN_EMAILS` is empty. See [Restricting sign-up](#restricting-sign-up). | `open` |
 | `SIGN_UP_ALLOWED_DOMAINS` | Comma-separated email domains that can sign up, such as `acme.com,acme.io`. Empty allows any domain. Invited addresses and `ADMIN_EMAILS` can sign up whatever their domain. | - |
 | `SIGN_UP_DISPOSABLE_EMAILS` | `refuse` stops a new account on a disposable (throwaway) email domain, from a maintained list. `allow` admits it. Invited addresses, `ADMIN_EMAILS` and domains listed in `SIGN_UP_ALLOWED_DOMAINS` skip this check; `SIGN_UP_MODE` still applies to them. Existing accounts are not affected. | `allow` |
+| `TURNSTILE_SITE_KEY` | The site key of a [Cloudflare Turnstile](https://developers.cloudflare.com/turnstile/) widget. With `TURNSTILE_SECRET_KEY` also set, the sign-up page shows a challenge and a confirmation link is sent only after the person passes it. See [A human check on sign-up](#a-human-check-on-sign-up). | - |
+| `TURNSTILE_SECRET_KEY` | The Turnstile widget's secret key, which the server checks each challenge with. It never reaches the browser. With either Turnstile key unset there is no challenge, and with only one set the server logs a warning when it starts. | - |
 
 A single sign-on connection is set up per organization in **Settings > Authentication**, with no environment variables. See [SSO Configuration](/self-hosting/configuration/sso). Installs that configure a deployment-wide provider with `AUTH_PROVIDER` and its provider variables keep working; see [Upgrading SSO](/platform/sso-update).
 
@@ -76513,6 +77486,18 @@ The first administrator on an invite-only install:
 With `ADMIN_EMAILS` empty, the first account on an install with no users is still allowed, so the install can be set up. When `SIGN_UP_ALLOWED_DOMAINS` is set, that first account also has to be on a listed domain, and with `SIGN_UP_DISPOSABLE_EMAILS=refuse` it cannot be on a disposable email domain unless `SIGN_UP_ALLOWED_DOMAINS` lists that domain. Anybody who reaches the install before you can take that account, so set `ADMIN_EMAILS` on an install that is reachable from outside your network.
 
 The restriction applies to email and password sign-up, passkey sign-up, and first sign-in through a deployment-wide identity provider (`AUTH_PROVIDER`). It does not apply to an organization's own single sign-on connection or to SCIM provisioning: those are the organization's decision. Existing accounts are not affected.
+
+### A human check on sign-up
+
+Set `TURNSTILE_SITE_KEY` and `TURNSTILE_SECRET_KEY` from a [Cloudflare Turnstile](https://developers.cloudflare.com/turnstile/get-started/) widget to put a challenge on the sign-up page. A confirmation link is sent only after the person passes it, which covers both email and password sign-up and passkey sign-up, since both start from that link. Add the install's own hostname to the widget in the Cloudflare dashboard.
+
+The challenge is off unless both keys are set, so an install without a Cloudflare account sees no change. With only one of them set, the server logs a warning when it starts.
+
+Every request for a link needs a passed challenge, including one for an address that already has an account, and the server checks it before it looks the address up. A request without one gets the same refusal whatever the address holds, so it cannot be used to find out which addresses have accounts.
+
+If Cloudflare cannot be reached, sign-up is refused rather than let through: the page says sign-up checking is briefly unavailable, and the server logs `sign-up challenge unavailable: Turnstile siteverify did not answer` at error level. Alert on that line to hear about an outage.
+
+Signing in to an existing account, sign-in through Google, another social provider or single sign-on, accepting an invitation by one of those, CLI sign-in and adding a passkey while signed in never show it.
 
 ## Network and Access
 
@@ -76775,6 +77760,7 @@ The app and the workers never migrate on startup: `pnpm task upgrade` does, befo
 | Variable | Description | Default |
 | --- | --- | --- |
 | `SKIP_LWQL_PROVISION` | `1` or `true` makes `pnpm task upgrade` skip LangWatchQL provisioning | `false` |
+| `LWQL_PRIVATE_KEY_MAP__<label>__<organizationId>` | How an organisation's own ClickHouse gets its LangWatchQL key map. `pushed`: LangWatch adds the key rows that server lacks, and refuses a run while a project it names has no row. It never removes a row: an archived project's row stays, and PostgreSQL authorisation on every request decides what a caller reads. `postgres`: the server reads them through its PostgreSQL link. With any other value, LangWatch refuses the organisation's runs. Set `pushed` only after a full rollout. See [Dashboards on your own ClickHouse](/hybrid-setup/dashboards) | `postgres` |
 | `CLICKHOUSE_MIGRATE_WAIT_SECONDS` | Listed under [Core Configuration](#core-configuration) | `180` |
 | `CLICKHOUSE_CLUSTER` | Cluster name. When set, the upgrade creates Replicated engines and replicates DDL across nodes | - |
 | `CLICKHOUSE_COLD_STORAGE_ENABLED` | `true` makes the upgrade's reconcile phase write TTLs that move aged data to the cold volume | `false` |
@@ -81173,7 +82159,7 @@ Members, lite members, teams, and projects. Invite your whole organization.
 </Card>
 
 <Card title="Full trace content" icon="clock-rotate-left">
-No visibility window, so LangWatch never redacts older trace content. Events are kept for 49 days by default, and a license lets you set the retention window per organization, team or project.
+No visibility window, so LangWatch never redacts older trace content. Events are kept for 49 days by default, and a license lets you set the retention window per organization, team or project, from 7 days up.
 </Card>
 
 <Card title="The whole product surface" icon="grid-2">
@@ -83442,7 +84428,7 @@ export ELASTICSEARCH_API_KEY="your-api-key"
 
 LangWatch uses TTL rules to manage data retention and tiered storage in ClickHouse. With cold storage on, data older than 49 days moves to S3. Separately, [data retention](/platform/data-retention) deletes data past its retention period, which defaults to 49 days. When you migrate historical data from Elasticsearch, much of it is older than 49 days, so ClickHouse tries to offload or delete it the moment it lands.
 
-**To keep history older than 49 days**, set a longer retention policy before you import. That needs an Enterprise license: without one the deployment keeps the 49-day default, and older history is deleted as it lands.
+**To keep history older than 49 days**, set a longer retention policy before you import. That needs a license: without one the deployment keeps the 49-day default, and older history is deleted as it lands.
 
 **With cold storage on**, also raise its TTL before starting the migration, so migrated data stays in hot storage:
 
@@ -84183,7 +85169,7 @@ keywords: usage report, telemetry, self-hosted, dictionary, fields, opt out, pri
 {/* Generated by `bash docs/scripts/generate-usage-report-dictionary.sh` from */}
 {/* modules/ops/contract/src/usage-report.ts. Do not edit by hand. */}
 
-This page is schema version 5 of the report, and the report carries that number in `report_schema_version`. The dictionary in the code renders this page, so a field on this page is a field the report can carry and a field the report carries is on this page.
+This page is schema version 6 of the report, and the report carries that number in `report_schema_version`. The dictionary in the code renders this page, so a field on this page is a field the report can carry and a field the report carries is on this page.
 
 Each field has a category, and the category decides what switches it off. The report is one JSON document a day; see [Data and telemetry](/self-hosting/data-and-telemetry) for where it goes and how to read your own copy of it.
 
@@ -84309,6 +85295,9 @@ Switched off as a whole from **Settings, Checkup**. `hostname` has a switch of i
 | `instant_eval_judgments` | lifetime | How many judgments those runs produced, which is how much of the install's traffic has been judged. | instant_eval_judgments, counted per organization and added up |
 | `instant_eval_judgments_7d` | last 7 days | How many judgments those runs produced, which is how much of the install's traffic has been judged. Over the last seven days. | instant_eval_judgments, counted per organization and added up |
 | `instant_eval_judgments_28d` | last 28 days | How many judgments those runs produced, which is how much of the install's traffic has been judged. Over the last twenty-eight days. | instant_eval_judgments, counted per organization and added up |
+| `instant_eval_judged_results` | lifetime | How many results Instant Evals judged, one per question per judged text (recalls add no row). | eval_results rows with Status judged, counted per organization and added up |
+| `instant_eval_judged_results_7d` | last 7 days | How many results Instant Evals judged, one per question per judged text (recalls add no row). Over the last seven days. | eval_results rows with Status judged, counted per organization and added up |
+| `instant_eval_judged_results_28d` | last 28 days | How many results Instant Evals judged, one per question per judged text (recalls add no row). Over the last twenty-eight days. | eval_results rows with Status judged, counted per organization and added up |
 | `langy_turns` | lifetime | How many questions Langy has answered, which says whether the assistant is used or only present. | LangyConversationTurnProjection |
 | `langy_turns_7d` | last 7 days | How many questions Langy has answered, which says whether the assistant is used or only present. Over the last seven days. | LangyConversationTurnProjection |
 | `langy_turns_28d` | last 28 days | How many questions Langy has answered, which says whether the assistant is used or only present. Over the last twenty-eight days. | LangyConversationTurnProjection |
@@ -92355,7 +93344,7 @@ Every query reads the dashboard's own period: bound the view's time column with 
 `--queries-file` is a JSON array of named queries: `{ name, sql, parameters?, sources?, projects? }`. A widget's code calls a query by `name` — the two files are one unit.
 
 - `parameters` declares what a `LW.query` call may pass for this query: each entry is `{ name, type, default? }`, where `type` is one of `"string" | "number" | "boolean"` (the JS type of the value, not the SQL type). Any key the widget code passes that is **not** declared here is rejected before any request fires — declare it or don't pass it.
-- The reserved bound names `{dashboard_context_period_start:DateTime}`, `{dashboard_context_period_end:DateTime}`, `{dashboard_context_granularity_seconds:UInt32}` are opt-in: use them in a query's SQL and the executor fills them from the page's own time window automatically. The `dashboard_context_` prefix is reserved — supplied by the dashboard, read-only; author-declared params are separate. **Do not** add them to that query's `parameters` array, and never pass them yourself in a `LW.query` call — either mistake is refused with `dashboard_widget_query_reserved_param` / a schema validation error. On the dashboard-widgets authoring page, that window comes from a session-only range chip (1h / 24h / 7d / 30d, default 24h, resets on reload) — a query using the reserved bounds automatically re-runs when the chip changes. On a dashboard, a pinned widget instead follows that dashboard's own period selector.
+- The reserved bound names `{dashboard_context_period_start:DateTime}`, `{dashboard_context_period_end:DateTime}`, `{dashboard_context_granularity_seconds:UInt32}` and `{dashboard_context_timezone:String}` (the reader's time zone, see "Time" below) are opt-in: use them in a query's SQL and the executor fills them from the page's own time window automatically. The `dashboard_context_` prefix is reserved — supplied by the dashboard, read-only; author-declared params are separate. **Do not** add them to that query's `parameters` array, and never pass them yourself in a `LW.query` call — either mistake is refused with `dashboard_widget_query_reserved_param` / a schema validation error. On the dashboard-widgets authoring page, that window comes from a session-only range chip (1h / 24h / 7d / 30d, default 24h, resets on reload) — a query using the reserved bounds automatically re-runs when the chip changes. On a dashboard, a pinned widget instead follows that dashboard's own period selector.
 - `sources` lists the trace origins `{dashboard_context_sources:Array(String)}` is bound to, from `application`, `simulation`, `evaluation`, `sample`, `coding_agent`, `ai_tool`, `gateway`, `workflow`, `playground`, `langy` and `other` (any origin not listed). A query that names none counts `["application"]`, and a new widget is stored with that. Add an origin when the question is about those traces: `langy` for the user's own conversations with Langy (`TraceName = 'langy.turn'`, Langy's failed or refused requests), `simulation` for scenario runs. Without it, such a widget is always empty. An unknown name is refused.
 - A query is kept to its `sources` **only where its SQL reads `{dashboard_context_sources:Array(String)}`**, for example `WHERE Source IN {dashboard_context_sources:Array(String)}` (the `Source` column of `trace_metrics` and `evaluation_metrics` is the origin: `application` for a missing one, `other` for an unlisted one; reach the other views through `(TenantId, TraceId) IN (SELECT TenantId, TraceId FROM trace_metrics WHERE Source IN {dashboard_context_sources:Array(String)})`). A query that does not read it counts every origin, and the editor says "The SQL does not read {dashboard_context_sources}". Every run answers with `params`, a flat map of each placeholder the SQL declares by its SQL name (`dashboard_context_sources`, `dashboard_context_projects`, your own) plus the `period`. Read `diagnostics` too: `SOURCES_IGNORED` means the query counts every origin whatever `sources` holds, `SHARE_WINDOW_LIMITED` means a project shared only from some date on, so the rows start later than the period asked for, and `GRANULARITY_COARSENED` means the step ran coarser than asked.
 - `projects` lists the project ids the query reads, bound to `{dashboard_context_projects:Array(String)}`. A query that names none reads its board's project. Name only projects the user can read; a project the writer cannot read, one that does not exist and one of another organization are all refused with `project_not_found` (404) and no id. A widget does not store `"all"` (it is for `langwatch query --projects all` and `run_query`, never in a queries file or `widget add --projects`); name the ids.
@@ -92404,6 +93393,24 @@ The widget runs in a frame on the dashboard, in the reader's light or dark theme
 Never write a hex colour, `white` or a light background such as `#f8fafc`: a stat tile like that is a white block in dark mode. A tile has no background of its own, only a `1px solid var(--chakra-colors-border-muted)` border. `LW.theme` (`"light"` or `"dark"`) is there for anything the variables do not cover.
 
 A new widget lands half the board wide and about 200 px tall inside. Fill that space rather than guessing a height: the outer element is `height: "100%"` and a flex column, at most one row of stat tiles goes on top, and the chart takes the rest (`flex: 1, minHeight: 0`, with `<ResponsiveContainer width="100%" height="100%">`). Never give a chart a fixed pixel height: one taller than the card hides its bars until the reader drags the card bigger.
+
+### Time: bucket and label on the reader's clock
+
+The reader can be in any time zone, and ClickHouse returns times in UTC. Never write "UTC" in a widget, and never cut a label out of a time string (`String(row.bucket).slice(5, 16)`): both show a reader in California data from the future.
+
+- Bucket with `{dashboard_context_timezone:String}`. The dashboard fills it with the reader's IANA zone (UTC when the browser names none), like the period names: never in `parameters`, never passed by you.
+- A fixed day or hour: `toTimeZone(toStartOfDay(OccurredAt, {dashboard_context_timezone:String}), 'UTC') AS day`, or `toStartOfHour` the same way. Keep the `toTimeZone(..., 'UTC')` wrapper: without it ClickHouse sends the reader's wall clock with no zone mark, and the label moves by the reader's offset.
+- The board's grain: a day starts at the reader's midnight, and an hour or a minute stays a step of the instant, so the hour the clocks go back counts as two:
+
+```sql
+SELECT if({dashboard_context_granularity_seconds:UInt32} >= 86400, toTimeZone(toDateTime(toString(addSeconds(toStartOfInterval(subtractSeconds(toDateTime(toString(toDateTime(OccurredAt), {dashboard_context_timezone:String}), 'UTC'), 345600), INTERVAL {dashboard_context_granularity_seconds:UInt32} SECOND), 345600)), {dashboard_context_timezone:String}), 'UTC'), toDateTime(addSeconds(toStartOfInterval(subtractSeconds(OccurredAt, 345600), INTERVAL {dashboard_context_granularity_seconds:UInt32} SECOND), 345600), 'UTC')) AS bucket,
+  count() AS traces
+FROM trace_metrics
+WHERE OccurredAt >= {dashboard_context_period_start:DateTime} AND OccurredAt < {dashboard_context_period_end:DateTime}
+GROUP BY bucket ORDER BY bucket
+```
+
+- Label with `LW.formatTime(row.bucket)`: the reader's clock, "Nov 25, 4:00 PM" below a one-day grain and "Nov 25" at a day or week grain. Pass `Intl.DateTimeFormat` options to choose the fields, for example `LW.formatTime(row.day, { weekday: "short" })`. `LW.parseTime(row.bucket)` gives a `Date`. The `@langwatch/charts` components already label their axes and tooltips on the reader's clock when a query declares `{dashboard_context_timezone:String}`, and on UTC when none does.
 
 ### Prebuilt charts: `@langwatch/charts`
 
@@ -92494,7 +93501,7 @@ export default function Widget() {
   }
 
   const rows = data.map((row) => ({
-    day: String(row.day).slice(0, 10),
+    day: LW.formatTime(row.day, { month: "short", day: "numeric" }),
     traces: Number(row.traces),
   }));
   const total = rows.reduce((sum, row) => sum + row.traces, 0);
@@ -92526,7 +93533,7 @@ export default function Widget() {
 [
   {
     "name": "daily_traces",
-    "sql": "SELECT toStartOfDay(OccurredAt) AS day, uniqExact(TraceId) AS traces FROM trace_metrics WHERE OccurredAt >= {dashboard_context_period_start:DateTime} AND OccurredAt < {dashboard_context_period_end:DateTime} AND Source IN {dashboard_context_sources:Array(String)} GROUP BY day ORDER BY day",
+    "sql": "SELECT toTimeZone(toStartOfDay(OccurredAt, {dashboard_context_timezone:String}), 'UTC') AS day, uniqExact(TraceId) AS traces FROM trace_metrics WHERE OccurredAt >= {dashboard_context_period_start:DateTime} AND OccurredAt < {dashboard_context_period_end:DateTime} AND Source IN {dashboard_context_sources:Array(String)} GROUP BY day ORDER BY day",
     "parameters": []
   }
 ]
@@ -92548,7 +93555,7 @@ langwatch dashboard widget add <dashboardId> \
 - `custom_chart_playground_not_enabled` — dashboard widgets are not enabled for this project (they need Dashboards and LangWatchQL); do not retry any `langwatch dashboard widget` command, and do not fall back to guessing. Use the `lwql-charts` skill / `langwatch chart` commands for a saved dashboard chart instead.
 - A save that succeeds but a blank or errored widget when opened — the SQL names a column that does not exist, or the component threw at render; re-read the schema (Step 1) and the error panel shown in the widget frame, then update.
 - `dashboard_widget_query_undeclared_param` (shows up in the hook's `error`) — the widget code passed a param the query's `parameters` array doesn't declare; add the declaration or stop passing it.
-- `dashboard_widget_query_reserved_param` (shows up in the hook's `error`) — the widget code passed `dashboard_context_period_start`, `dashboard_context_period_end`, or `dashboard_context_granularity_seconds` directly as a param; these are bound by the executor from the page window, never by the caller.
+- `dashboard_widget_query_reserved_param` (shows up in the hook's `error`) — the widget code passed `dashboard_context_period_start`, `dashboard_context_period_end`, `dashboard_context_granularity_seconds` or `dashboard_context_timezone` directly as a param; these are bound by the executor from the page window, never by the caller.
 - "Cannot import '\<specifier>'" — the widget imported something other than `react`, `react-dom`, `react-dom/client`, `recharts`, or `@langwatch/charts`; use only those, or the corresponding global.
 - A query returning 0 rows over the dashboard's period — the project has no matching data in that window; say so in the widget's empty state rather than widening the window.
 ````

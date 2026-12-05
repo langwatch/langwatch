@@ -75,8 +75,9 @@ export class StaffAccessDoorService implements RestIdentity {
   }): PlatformDecision {
     const parsed = staffAccessDoorSessionSchema.safeParse(caller.session);
     if (!parsed.success || parsed.data.kind !== "ops") return { permitted: false };
-    const answeredBy = DOOR_PERMISSION_SCOPES[permission];
-    return { permitted: answeredBy !== undefined && parsed.data.scopes.includes(answeredBy) };
+    const { scopes } = parsed.data;
+    const answeredBy = DOOR_PERMISSION_SCOPES[permission] ?? [];
+    return { permitted: answeredBy.some((scope) => scopes.includes(scope)) };
   }
 
   private async requesterSessionOf({
@@ -175,12 +176,15 @@ export class StaffAccessDoorService implements RestIdentity {
   }
 }
 
-/** The only platform permissions this door answers, each from one approved scope. */
-const DOOR_PERMISSION_SCOPES: Partial<Record<PlatformTierPermission, StaffAccessScope>> = {
-  "opsRead:view": "ops:read",
-  "opsCopy:create": "copy:target",
-  "opsSuspend:create": "account:suspend",
-};
+/** The only platform permissions this door answers, each from the approved scopes named. */
+const DOOR_PERMISSION_SCOPES: Partial<Record<PlatformTierPermission, readonly StaffAccessScope[]>> =
+  {
+    "opsRead:view": ["ops:read"],
+    "opsCopy:create": ["copy:target"],
+    "opsSuspend:create": ["account:suspend", "ops:lease"],
+    "opsBanDomain:create": ["signup:ban-domain", "ops:lease"],
+    "opsFeatureFlag:update": ["platform:feature-flag-rule"],
+  };
 
 /** RFC 6750: the Bearer scheme in any case, then the token; anything else presents "". */
 function presentedBearer(header: string | null): string {

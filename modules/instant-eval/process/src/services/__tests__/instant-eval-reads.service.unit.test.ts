@@ -28,6 +28,8 @@ class RecordingJudgments implements InstantEvalJudgmentsRepository {
     return 0;
   }
 
+  async eraseTraces(): Promise<void> {}
+
   async insert(): Promise<void> {
     // Nothing is written by a read.
   }

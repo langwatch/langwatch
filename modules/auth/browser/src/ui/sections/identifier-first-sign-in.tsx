@@ -1,6 +1,10 @@
 import { normalizeSignInErrorCode } from "@langwatch/auth-contract";
 import { Button, HStack, Spinner, Text, VStack } from "@langwatch/design-system/primitives";
-import type { RoutingDecision, SignInMethod } from "@langwatch/identity-contract";
+import {
+  looksLikeSsoConnectionId,
+  type RoutingDecision,
+  type SignInMethod,
+} from "@langwatch/identity-contract";
 import { type ReactNode, useEffect, useRef, useState } from "react";
 
 import { authApi as api } from "../../behavior/auth-api.ts";
@@ -15,8 +19,9 @@ import { usePasskeyAutofill } from "../../behavior/use-passkey-autofill.ts";
 import { usePublicEnv } from "../../behavior/use-public-env.ts";
 import { useSearchParams } from "../../behavior/use-route.ts";
 import { useSignInRouting } from "../../behavior/use-sign-in-routing.ts";
+import { useSignUpChallenge } from "../../behavior/use-sign-up-challenge.ts";
 import { useUnfinishedSignIn } from "../../behavior/use-unfinished-sign-in.ts";
-import { ssoHandOffFailureMessage } from "../../model/auth-failure-message.ts";
+import { watchHandOff } from "../../behavior/watch-hand-off.ts";
 import { signUpHref } from "../../model/carried-email.ts";
 import type { FrontDoorDepth } from "../../model/ground-palette.ts";
 import { usePublishFrontDoorStage } from "../../model/ground-stage.ts";
@@ -42,6 +47,7 @@ import { CheckYourEmail } from "../elements/check-your-email.tsx";
 import { FrontDoorPrimaryButton } from "../elements/front-door-primary-button.tsx";
 import { HandledErrorAlert } from "../elements/handled-error-alert.tsx";
 import { SecondaryActionLink } from "../elements/secondary-action-link.tsx";
+import { SignUpChallengeWidget } from "../elements/sign-up-challenge-widget.tsx";
 import { CredentialSignInForm } from "./credential-sign-in-form.tsx";
 import { FrontDoorFinePrint } from "./front-door-fine-print.tsx";
 import { IdentifierStepForm } from "./identifier-step-form.tsx";
@@ -50,6 +56,7 @@ import { SignInError } from "./sign-in-error-screen.tsx";
 import {
   AlternativeMethods,
   hasAlternativeMethods,
+  ProviderSignInChallenge,
   SignInMethodPicker,
 } from "./sign-in-method-picker.tsx";
 import { TwoStepChallengePanel, twoStepChallengeTitle } from "./two-step-challenge-panel.tsx";
@@ -395,6 +402,7 @@ function UnfinishedSignInNotice({
         testId="unfinished-sign-in-refused"
       />
       <Text data-testid="unfinished-sign-in">{copy.body}</Text>
+      {looksLikeSsoConnectionId(providerId) ? null : <ProviderSignInChallenge />}
       <FrontDoorPrimaryButton onClick={() => watchHandOff({ handOff: onTryAgain(), setRefusal })}>
         Try again
       </FrontDoorPrimaryButton>
@@ -493,6 +501,8 @@ function NoAccountYet({
   const guidance = reasonCode ? signInRoutingReasonCopy(reasonCode) : null;
   const requestVerification = api.auth.requestSignUpVerification.useMutation();
   const sendsEmail = usePublicEnv().data.HAS_EMAIL_PROVIDER_KEY;
+  // This card asks for a new account's link, so it carries sign-up's human check (ADR-211).
+  const challenge = useSignUpChallenge();
 
   if (!sendsEmail) {
     return (
@@ -516,12 +526,18 @@ function NoAccountYet({
   const beginSignUp = async () => {
     try {
       // Rides on the emailed link, so the sign-up it finishes lands where this log-in was going.
-      await requestVerification.mutateAsync({ email, ...(callbackUrl ? { callbackUrl } : {}) });
+      await requestVerification.mutateAsync({
+        email,
+        ...(callbackUrl ? { callbackUrl } : {}),
+        ...challenge.tokenInput,
+      });
       onAwaitingConfirmation(email);
     } catch (failure) {
       if (readHandledError(failure)?.code === "email_already_registered") {
         onAddressAlreadyRegistered();
       }
+    } finally {
+      challenge.renew();
     }
   };
 
@@ -542,6 +558,7 @@ function NoAccountYet({
           error={requestVerification.error}
           fallbackTitle="Couldn't start your sign-up"
         />
+        <SignUpChallengeWidget {...challenge.widget} />
         <FrontDoorPrimaryButton
           isBusy={requestVerification.isPending}
           onClick={() => void beginSignUp()}
@@ -558,28 +575,6 @@ function NoAccountYet({
         />
       </VStack>
     </AuthCard>
-  );
-}
-
-/**
- * Watches a hand-off's answer. Each start clears the last refusal. A network failure throws
- * rather than answering, and is a refusal all the same.
- */
-function watchHandOff({
-  handOff,
-  setRefusal,
-}: {
-  handOff: ReturnType<typeof signIn> | void;
-  setRefusal: (refusal: string | null) => void;
-}): void {
-  setRefusal(null);
-  if (!handOff) return;
-  const refuse = (message: string) => setRefusal(message);
-  void handOff.then(
-    (result) => {
-      if (result && result.ok !== true) refuse(ssoHandOffFailureMessage(result));
-    },
-    () => refuse(ssoHandOffFailureMessage({})),
   );
 }
 
@@ -672,6 +667,7 @@ export function RoutedToConnection({
           {waiting ? COMPANY_HANDOFF_LINE : `Log in with ${signInMethodLabel(method)} to continue.`}
         </Text>
       </HStack>
+      {looksLikeSsoConnectionId(method.id) ? null : <ProviderSignInChallenge />}
       <FrontDoorPrimaryButton
         onClick={() => watchHandOff({ handOff: onContinue(method), setRefusal })}
       >

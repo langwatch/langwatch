@@ -19,6 +19,11 @@ func TestCheckDialRefusesWhatThePolicyDoesNotAllow(t *testing.T) {
 	}{
 		{"8.8.8.8:443", true, true},
 		{"127.0.0.1:80", true, false},
+		{"100.64.0.7:443", true, false},
+		{"[64:ff9b::808:808]:443", true, false},
+		{"[64:ff9b::7f00:1]:443", true, false},
+		{"[::ffff:127.0.0.1]:443", true, false},
+		{"[::ffff:10.0.0.5]:443", true, false},
 		{"127.0.0.1:80", false, true},
 		{"10.0.0.5:80", true, false},
 		{"169.254.169.254:80", false, false},

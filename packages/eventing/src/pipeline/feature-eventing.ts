@@ -66,6 +66,34 @@ export interface OwnEventsAppend {
 }
 
 /**
+ * Aggregates of the erasing pipeline's own type on one tenant, whose events an erasure deletes;
+ * with `traceIdPath` and `traceIds` only their events naming one of those traces, and with
+ * `eventIds` only those events (ADR-217 §12).
+ */
+export interface OwnAggregatesErase {
+  readonly tenantId: string;
+  readonly aggregateIds: readonly string[];
+  readonly traceIdPath?: readonly string[];
+  readonly traceIds?: readonly string[];
+  readonly eventIds?: readonly string[];
+}
+
+/** Traces on one tenant, and the JSON keys from the payload root where an event names its trace. */
+export interface OwnAggregatesOfTraces {
+  readonly tenantId: string;
+  readonly traceIdPath: readonly string[];
+  readonly traceIds: readonly string[];
+  /** No event of these traces was received before this, epoch ms; absent or 0 narrows nothing. */
+  readonly receivedAtFromMs?: number | undefined;
+}
+
+/** Aggregates of the rebuilding pipeline's own type on one tenant, whose fold rows it refolds. */
+export interface OwnAggregatesRebuild {
+  readonly tenantId: string;
+  readonly aggregateIds: readonly string[];
+}
+
+/**
  * A pipeline's own event store (Alex, 2026-10-05): it appends to and reads the aggregate its
  * definition declares and nothing else, so no module holds the shared runtime to reach its log.
  * Spec: packages/eventing/specs/own-event-store.feature.
@@ -74,6 +102,18 @@ export interface OwnEventStore {
   readonly append: (input: OwnEventsAppend) => Promise<void>;
   readonly read: PriorEventsRead;
   readonly findAggregates: OwnAggregatesFind;
+  /**
+   * The ids of its own aggregates holding an event that names one of these traces, each once. It
+   * reads the tenant's events of this type, so it is for an erasure, never a request (ADR-217 §12).
+   */
+  readonly findAggregateIdsOfTraces?: (input: OwnAggregatesOfTraces) => Promise<readonly string[]>;
+  /** Deletes its own aggregates' events for a GDPR erasure (ADR-217); waits for the delete. */
+  readonly erase?: (input: OwnAggregatesErase) => Promise<void>;
+  /**
+   * Refolds its own aggregates' fold rows from the events left after an erase, deleting a row with
+   * none left (ADR-217 §12); returns once every refold ran in its aggregate's own queue slot.
+   */
+  readonly rebuild?: (input: OwnAggregatesRebuild) => Promise<void>;
 }
 
 /**

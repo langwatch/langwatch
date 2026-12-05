@@ -1,12 +1,16 @@
 from __future__ import annotations
 
 from collections.abc import Mapping
-from typing import Any, Literal, TypeVar, cast
+from typing import TYPE_CHECKING, Any, Literal, TypeVar, cast
 
 from attrs import define as _attrs_define
 
 from ..models.create_staff_access_request_body_scopes_item import CreateStaffAccessRequestBodyScopesItem
 from ..types import UNSET, Unset
+
+if TYPE_CHECKING:
+    from ..models.create_staff_access_request_body_feature_flag_rule import CreateStaffAccessRequestBodyFeatureFlagRule
+
 
 T = TypeVar("T", bound="CreateStaffAccessRequestBody")
 
@@ -24,6 +28,9 @@ class CreateStaffAccessRequestBody:
         counterpart_organization (str | Unset):
         functions (list[str] | Unset):
         subject_user_ids (list[str] | Unset):
+        banned_domains (list[str] | Unset):
+        lease_minutes (int | Unset):
+        feature_flag_rule (CreateStaffAccessRequestBodyFeatureFlagRule | Unset):
     """
 
     scopes: list[CreateStaffAccessRequestBodyScopesItem]
@@ -35,6 +42,9 @@ class CreateStaffAccessRequestBody:
     counterpart_organization: str | Unset = UNSET
     functions: list[str] | Unset = UNSET
     subject_user_ids: list[str] | Unset = UNSET
+    banned_domains: list[str] | Unset = UNSET
+    lease_minutes: int | Unset = UNSET
+    feature_flag_rule: CreateStaffAccessRequestBodyFeatureFlagRule | Unset = UNSET
 
     def to_dict(self) -> dict[str, Any]:
         scopes = []
@@ -62,6 +72,16 @@ class CreateStaffAccessRequestBody:
         if not isinstance(self.subject_user_ids, Unset):
             subject_user_ids = self.subject_user_ids
 
+        banned_domains: list[str] | Unset = UNSET
+        if not isinstance(self.banned_domains, Unset):
+            banned_domains = self.banned_domains
+
+        lease_minutes = self.lease_minutes
+
+        feature_flag_rule: dict[str, Any] | Unset = UNSET
+        if not isinstance(self.feature_flag_rule, Unset):
+            feature_flag_rule = self.feature_flag_rule.to_dict()
+
         field_dict: dict[str, Any] = {}
 
         field_dict.update(
@@ -81,11 +101,21 @@ class CreateStaffAccessRequestBody:
             field_dict["functions"] = functions
         if subject_user_ids is not UNSET:
             field_dict["subjectUserIds"] = subject_user_ids
+        if banned_domains is not UNSET:
+            field_dict["bannedDomains"] = banned_domains
+        if lease_minutes is not UNSET:
+            field_dict["leaseMinutes"] = lease_minutes
+        if feature_flag_rule is not UNSET:
+            field_dict["featureFlagRule"] = feature_flag_rule
 
         return field_dict
 
     @classmethod
     def from_dict(cls: type[T], src_dict: Mapping[str, Any]) -> T:
+        from ..models.create_staff_access_request_body_feature_flag_rule import (
+            CreateStaffAccessRequestBodyFeatureFlagRule,
+        )
+
         d = dict(src_dict)
         scopes = []
         _scopes = d.pop("scopes")
@@ -112,6 +142,17 @@ class CreateStaffAccessRequestBody:
 
         subject_user_ids = cast(list[str], d.pop("subjectUserIds", UNSET))
 
+        banned_domains = cast(list[str], d.pop("bannedDomains", UNSET))
+
+        lease_minutes = d.pop("leaseMinutes", UNSET)
+
+        _feature_flag_rule = d.pop("featureFlagRule", UNSET)
+        feature_flag_rule: CreateStaffAccessRequestBodyFeatureFlagRule | Unset
+        if isinstance(_feature_flag_rule, Unset):
+            feature_flag_rule = UNSET
+        else:
+            feature_flag_rule = CreateStaffAccessRequestBodyFeatureFlagRule.from_dict(_feature_flag_rule)
+
         create_staff_access_request_body = cls(
             scopes=scopes,
             reason=reason,
@@ -122,6 +163,9 @@ class CreateStaffAccessRequestBody:
             counterpart_organization=counterpart_organization,
             functions=functions,
             subject_user_ids=subject_user_ids,
+            banned_domains=banned_domains,
+            lease_minutes=lease_minutes,
+            feature_flag_rule=feature_flag_rule,
         )
 
         return create_staff_access_request_body

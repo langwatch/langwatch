@@ -7,6 +7,7 @@
 import { randomUUID } from "node:crypto";
 
 import {
+  LANGY_SESSION_API_KEY_NAME,
   STAFF_READ_KEY_NAME,
   STAFF_SUPPORT_KEY_NAME,
   type ResolvedApiKeyCredential,
@@ -56,6 +57,7 @@ describe.skipIf(!DB_URL)("staff access keys on Postgres", () => {
     duplicates: [],
   }));
   const defineRole = vi.fn<AuthzApi["defineRole"]>(async () => {});
+  const revokeBindingsWhere = vi.fn<AuthzApi["revokeBindingsWhere"]>(async () => 0);
 
   beforeAll(async () => {
     const organization = await prisma.organization.create({
@@ -103,10 +105,11 @@ describe.skipIf(!DB_URL)("staff access keys on Postgres", () => {
           apiKey: null,
           customRole: null,
         })),
-      revokeBindingsWhere: async () => 0,
+      revokeBindingsWhere,
       findPermissionsBeyondCaller: async () => [],
       listUserBindings: async () => [],
       hasPermission: async () => true,
+      getStanding: async () => ({ person: true, organization: true }),
     });
     const resolver = SecretsResolver.over(
       SecretsChain.start({ environment: { API_KEY_PEPPER: "pepper" } }).withEnv(),
@@ -125,6 +128,13 @@ describe.skipIf(!DB_URL)("staff access keys on Postgres", () => {
         organizations: createApiFixture<OrganizationApi>({ isMember: async () => true }),
         projects: createApiFixture<ProjectApi>({
           findPersonalWorkspaceOwner: async () => null,
+          getWithTeam: async (id: string) =>
+            Object.assign(Object.create(null), {
+              id,
+              archivedAt: null,
+              kind: "application",
+              team: { id: team.id, organizationId },
+            }),
           findIdentity: async (id: string) =>
             id === project.id
               ? {
@@ -281,6 +291,56 @@ describe.skipIf(!DB_URL)("staff access keys on Postgres", () => {
 
       await app.revokeStaffAccessKey({ apiKeyId: customer.apiKey.id });
 
+      expect(await app.findVerifiedToken({ token: customer.token })).not.toBeNull();
+    });
+  });
+
+  describe("when a Langy session key is revoked as a system-managed key", () => {
+    /** @scenario A Langy session key that ends releases its grants */
+    it("stops resolving and releases the key's grants", async () => {
+      const minted = await app.create({
+        isSystemManaged: true,
+        name: LANGY_SESSION_API_KEY_NAME,
+        userId: null,
+        createdByUserId: null,
+        organizationId,
+        permissionMode: "restricted",
+        permissions: ["traces:view"],
+        bindings: [{ role: "CUSTOM", scopeType: "PROJECT", scopeId: projectId }],
+        expiresAt: inAnHour(),
+      });
+      revokeBindingsWhere.mockClear();
+
+      const first = await app.revokeSystemManagedKey({
+        apiKeyId: minted.apiKey.id,
+        organizationId,
+      });
+      const second = await app.revokeSystemManagedKey({
+        apiKeyId: minted.apiKey.id,
+        organizationId,
+      });
+
+      expect([first, second]).toEqual([true, false]);
+      expect(await app.findVerifiedToken({ token: minted.token })).toBeNull();
+      expect(revokeBindingsWhere).toHaveBeenCalledTimes(1);
+      expect(revokeBindingsWhere).toHaveBeenCalledWith(
+        expect.objectContaining({ organizationId, where: { apiKeyId: minted.apiKey.id } }),
+      );
+    });
+
+    /** @scenario A Langy session key that ends releases its grants */
+    it("leaves a customer key alone", async () => {
+      const customer = await app.create({
+        name: `customer-langy-${ns}`,
+        userId: null,
+        createdByUserId: null,
+        organizationId,
+        bindings: [{ role: "ADMIN", scopeType: "ORGANIZATION", scopeId: organizationId }],
+      });
+
+      await expect(
+        app.revokeSystemManagedKey({ apiKeyId: customer.apiKey.id, organizationId }),
+      ).resolves.toBe(false);
       expect(await app.findVerifiedToken({ token: customer.token })).not.toBeNull();
     });
   });

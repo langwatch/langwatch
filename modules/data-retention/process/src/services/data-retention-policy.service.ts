@@ -4,15 +4,12 @@
  * shown.
  */
 import {
-  ENTERPRISE_CUSTOM_MIN_RETENTION_DAYS,
   GROWTH_INCLUDED_RETENTION_DAYS,
   INDEFINITE_RETENTION_DAYS,
-  PAID_RETENTION_PRESET_DAYS,
   RetentionBilledThroughBillingError,
   RetentionNotBilledError,
   RetentionDisableForbiddenError,
-  RetentionLengthBelowPlanMinimumError,
-  RetentionLengthNotOnPlanError,
+  RetentionLengthAbovePlanMaximumError,
   RetentionNotOnPlanError,
 } from "@langwatch/data-retention-contract";
 import { ProjectNotFoundError } from "@langwatch/project-contract";
@@ -30,21 +27,6 @@ type DataRetentionPolicyServiceOptions = Readonly<{
   plans: Pick<RetentionPlanService, "getPlan">;
 }>;
 
-/**
- * Which retention values a plan tier may persist.
- */
-type RetentionValueRule =
-  | { kind: "fixed"; presetDays: readonly number[] }
-  | { kind: "uncapped"; customMin: number };
-
-function ruleForPlan(plan: DataRetentionPlan): RetentionValueRule {
-  if (plan.uncapped) {
-    return { kind: "uncapped", customMin: ENTERPRISE_CUSTOM_MIN_RETENTION_DAYS };
-  }
-
-  return { kind: "fixed", presetDays: PAID_RETENTION_PRESET_DAYS };
-}
-
 export class DataRetentionPolicyService {
   /**
    * Refuses a free plan by name. Pure — the single source of the free-tier
@@ -59,38 +41,11 @@ export class DataRetentionPolicyService {
     throw new RetentionNotOnPlanError();
   }
 
-  /**
-   * Refuses by name when `plan` may not persist `retentionDays`.
-   */
-  static assertPlanAllowsRetentionValue(plan: DataRetentionPlan, retentionDays: number): void {
-    if (retentionDays === INDEFINITE_RETENTION_DAYS) {
-      return;
-    }
-
-    if (plan.free) {
-      return;
-    }
-
-    const rule = ruleForPlan(plan);
-
-    if (rule.kind === "uncapped") {
-      // The paid short presets are the only values allowed below the enterprise
-      // custom floor. Everything else must clear the floor; whole-week alignment
-      // is already enforced by the contract's own day schema.
-      if ((PAID_RETENTION_PRESET_DAYS as readonly number[]).includes(retentionDays)) {
-        return;
-      }
-
-      if (retentionDays < rule.customMin) {
-        throw new RetentionLengthBelowPlanMinimumError(rule.customMin);
-      }
-
-      return;
-    }
-
-    if (!rule.presetDays.includes(retentionDays)) {
-      throw new RetentionLengthNotOnPlanError();
-    }
+  /** Refuses a length longer than the plan may keep data. Keep-forever is gated apart. */
+  static assertWithinPlanMaximum(plan: DataRetentionPlan, retentionDays: number): void {
+    if (retentionDays === INDEFINITE_RETENTION_DAYS) return;
+    if (retentionDays <= plan.maxRetentionDays) return;
+    throw new RetentionLengthAbovePlanMaximumError(plan.maxRetentionDays);
   }
 
   /** Whether `retentionDays` adds storage to the bill of an organization on `plan`. */
@@ -174,8 +129,9 @@ export class DataRetentionPolicyService {
   }
 
   /**
-   * The full write gate for a NEW value: the plan once, then the free gate and the value gate. A
-   * `scope` write refuses a length that bills storage; the `billing` write sets only such a length.
+   * The full write gate for a NEW value: the plan once, the free gate, then the plan's maximum.
+   * Any paid plan may set any whole-week length from one week up to that maximum. A `scope` write
+   * refuses a length that bills storage; the `billing` write sets only such a length.
    */
   async assertWriteAllowed(input: {
     actor: RetentionActor;
@@ -188,7 +144,7 @@ export class DataRetentionPolicyService {
       userId: input.actor.userId,
     });
     DataRetentionPolicyService.assertPlanConfigurable(plan);
-    DataRetentionPolicyService.assertPlanAllowsRetentionValue(plan, input.retentionDays);
+    DataRetentionPolicyService.assertWithinPlanMaximum(plan, input.retentionDays);
     if (
       input.through === "scope" &&
       DataRetentionPolicyService.billsStorage(plan, input.retentionDays)
@@ -203,16 +159,18 @@ export class DataRetentionPolicyService {
     }
   }
 
-  /** Whether a billed length on this organization's plan is set through the billing write. */
-  async storageBilled(input: {
-    organizationId: string | null;
+  /**
+   * What the settings page needs from the plan: whether a billed length goes through the billing
+   * write, and the longest length the plan may set.
+   */
+  async planLimits(input: {
+    organizationId: string;
     actor: RetentionActor;
-  }): Promise<boolean> {
-    if (!input.organizationId) return false;
+  }): Promise<{ storageBilled: boolean; maxRetentionDays: number }> {
     const plan = await this.options.plans.getPlan({
       organizationId: input.organizationId,
       userId: input.actor.userId,
     });
-    return plan.billsStorage;
+    return { storageBilled: plan.billsStorage, maxRetentionDays: plan.maxRetentionDays };
   }
 }

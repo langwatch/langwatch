@@ -8,7 +8,12 @@ import type {
 } from "@langwatch/user-contract";
 import { beforeEach, describe, expect, it } from "vitest";
 
+import {
+  MemorySignUpChallengeChannel,
+  TURNSTILE_TEST_SECRETS,
+} from "../../channels/memory/memory.sign-up-challenge.channel.ts";
 import { MemorySignUpVerificationMailChannel } from "../../channels/memory/memory.sign-up-verification-mail.channel.ts";
+import type { SignUpChallengeChannel } from "../../channels/sign-up-challenge.channel.ts";
 import { SignUpVerificationMailChannel } from "../../channels/sign-up-verification-mail.channel.ts";
 import { MemoryAuthDatabase } from "../../repositories/memory/memory.auth.database.ts";
 import { MemorySignUpVerificationTokenRepository } from "../../repositories/memory/memory.signup-verification-token.repository.ts";
@@ -35,6 +40,11 @@ const DOMAIN_DECISION: RoutingDecision = {
   reasonCode: "domain_routed",
 };
 
+const ACCOUNT_EXISTS_LINKS = {
+  signInUrl: "https://app.test/auth/signin",
+  resetPasswordUrl: "https://app.test/auth/forgot-password",
+};
+
 function account({ emailVerified }: { emailVerified: boolean }): UserProfile {
   return {
     id: "user_sam",
@@ -58,6 +68,7 @@ function makeService({
   signUpRefused = false,
   adoption = "adopted",
   mailer,
+  challenge = null,
 }: {
   holder?: UserProfile | null;
   /** What user's adoption answers for the account the address holds. */
@@ -68,6 +79,8 @@ function makeService({
   /** `true` refuses as invite-only; a reason refuses with that reason. */
   signUpRefused?: boolean | "disposable_email";
   mailer?: SignUpVerificationMailChannel;
+  /** The Turnstile check; null is a deployment with no keys set. */
+  challenge?: SignUpChallengeChannel | null;
 } = {}) {
   const memory = MemoryAuthDatabase.create();
   const mail = MemorySignUpVerificationMailChannel.create();
@@ -75,6 +88,7 @@ function makeService({
   const lookups: string[] = [];
   const adoptions: string[] = [];
   const revoked: string[] = [];
+  const policyAsked: string[] = [];
   let clock = NOW;
   let minted = 0;
   let current = holder;
@@ -97,7 +111,8 @@ function makeService({
     revokeAllBrowserSessions: async ({ userId }) => {
       revoked.push(userId);
     },
-    checkSignUp: async () => {
+    checkSignUp: async ({ email }) => {
+      policyAsked.push(email);
       if (signUpRefused === "disposable_email") return { allowed: false, reason: signUpRefused };
       return signUpRefused
         ? { allowed: false, reason: "invite_only" }
@@ -111,7 +126,9 @@ function makeService({
       `https://app.test/auth/signup?verify=${token}${
         callbackUrl ? `&callbackUrl=${encodeURIComponent(callbackUrl)}` : ""
       }`,
+    accountExistsLinks: () => ACCOUNT_EXISTS_LINKS,
     isEmailUnconfigured: async () => unconfigured,
+    challenge,
     now: () => clock,
     mintToken: () => `token-${++minted}`,
   });
@@ -124,6 +141,7 @@ function makeService({
     lookups,
     adoptions,
     revoked,
+    policyAsked,
     advance: (milliseconds: number) => {
       clock = clock.add({ milliseconds });
     },
@@ -185,6 +203,10 @@ describe("given a sign-up address to confirm", () => {
     it("creates no account and no credential, even when the mailer is down", async () => {
       class DownMailer extends SignUpVerificationMailChannel {
         async sendVerificationLink(): Promise<void> {
+          throw new Error("mailer down");
+        }
+
+        async sendAccountExistsNotice(): Promise<void> {
           throw new Error("mailer down");
         }
       }
@@ -491,14 +513,66 @@ describe("given a signed-out sign-up asking for a new account's link", () => {
   });
 
   describe("when the address already holds a confirmed account", () => {
-    /** @scenario Sign-up still guides an existing account outside SSO domains */
-    it("refuses by name and mails nothing", async () => {
+    /** @scenario "Sign-up answers a confirmed account the way it answers a new address" */
+    it("answers as a new address is answered, and mails a sign-in notice instead of a link", async () => {
+      const known = makeService({ holder: account({ emailVerified: true }) });
+      const unknown = makeService();
+
+      const knownAnswer = await known.service.requestNewAccountVerification({
+        email: " Sam@Acme.com ",
+      });
+      const unknownAnswer = await unknown.service.requestNewAccountVerification({
+        email: " Sam@Acme.com ",
+      });
+
+      expect(knownAnswer).toEqual(unknownAnswer);
+      expect(knownAnswer).toEqual({ sent: true });
+      expect(known.mail.sent).toEqual([]);
+      expect(known.mail.accountExistsNotices).toEqual([
+        { email: "sam@acme.com", ...ACCOUNT_EXISTS_LINKS },
+      ]);
+      expect(unknown.mail.accountExistsNotices).toEqual([]);
+      expect(unknown.mail.sent).toHaveLength(1);
+    });
+
+    /** @scenario "Sign-up answers a confirmed account the way it answers a new address" */
+    it("leaves no sign-up token behind for the account", async () => {
       const harness = makeService({ holder: account({ emailVerified: true }) });
 
+      await harness.service.requestNewAccountVerification({ email: "sam@acme.com" });
+
+      expect(harness.memory.db.VerificationToken).toEqual([]);
+    });
+
+    /** @scenario "Sign-up asks the sign-up policy of a confirmed account as of a new address" */
+    it("refuses with the policy's own refusal, as a new address on that domain gets", async () => {
+      const known = makeService({
+        holder: account({ emailVerified: true }),
+        signUpRefused: "disposable_email",
+      });
+      const unknown = makeService({ signUpRefused: "disposable_email" });
+
+      for (const harness of [known, unknown]) {
+        await expect(
+          harness.service.requestNewAccountVerification({ email: "sam@mailinator.com" }),
+        ).rejects.toMatchObject({ code: "auth_sign_up_disposable_email" });
+        expect(harness.mail.sent).toEqual([]);
+        expect(harness.mail.accountExistsNotices).toEqual([]);
+      }
+    });
+
+    /** @scenario "A confirmed account's notice spends the same hourly budget as a link" */
+    it("refuses past the address's budget with the wait, and mails nothing", async () => {
+      const harness = makeService({
+        holder: account({ emailVerified: true }),
+        budgetAllowed: false,
+      });
+
       await expect(
-        harness.service.requestNewAccountVerification({ email: "sam@acme.com" }),
-      ).rejects.toMatchObject({ code: "email_already_registered" });
-      expect(harness.mail.sent).toEqual([]);
+        harness.service.requestNewAccountVerification({ email: "Sam@Acme.com" }),
+      ).rejects.toMatchObject({ code: "auth_rate_limited", meta: { retryAfterSeconds: 60 } });
+      expect(harness.budgets).toEqual(["auth.requestSignUpVerification:address:sam@acme.com"]);
+      expect(harness.mail.accountExistsNotices).toEqual([]);
     });
   });
 
@@ -593,6 +667,20 @@ describe("given an installation that cannot send email", () => {
         harness.service.requestNewAccountVerification({ email: "sam@acme.com" }),
       ).rejects.toMatchObject({ code: "email_already_registered" });
     });
+
+    /** @scenario "Sign-up on an installation that cannot send email still names a registered address" */
+    it("refuses a confirmed account by name, with no notice to send", async () => {
+      const harness = makeService({
+        emailUnconfigured: true,
+        holder: account({ emailVerified: true }),
+      });
+
+      await expect(
+        harness.service.requestNewAccountVerification({ email: "sam@acme.com" }),
+      ).rejects.toMatchObject({ code: "email_already_registered" });
+      expect(harness.mail.sent).toEqual([]);
+      expect(harness.mail.accountExistsNotices).toEqual([]);
+    });
   });
 
   describe("when an unconfirmed proof is issued", () => {
@@ -682,6 +770,166 @@ describe("given an installation that cannot send email", () => {
         harness.service.claimUnconfirmedAddressProof({ token: proof, email: "sam@acme.com" }),
       ).resolves.toBe(false);
       expect(harness.memory.db.VerificationToken.some((row) => row.token === proof)).toBe(true);
+    });
+  });
+});
+
+describe("given a deployment with both Turnstile keys set", () => {
+  const DUMMY_TOKEN = "XXXX.DUMMY.TOKEN.XXXX";
+  const passingChallenge = () =>
+    MemorySignUpChallengeChannel.create({ secretKey: TURNSTILE_TEST_SECRETS.alwaysPasses });
+  const failingChallenge = () =>
+    MemorySignUpChallengeChannel.create({ secretKey: TURNSTILE_TEST_SECRETS.alwaysFails });
+
+  describe("when a new address asks for its link with a token that passes", () => {
+    /** @scenario "A new address with a passed challenge is sent its confirmation link" */
+    it("checks the token, then mails the link", async () => {
+      const challenge = passingChallenge();
+      const harness = makeService({ challenge });
+
+      await expect(
+        harness.service.requestNewAccountVerification({
+          email: "new@acme.com",
+          captchaToken: DUMMY_TOKEN,
+        }),
+      ).resolves.toEqual({ sent: true });
+
+      expect(challenge.asked).toEqual([DUMMY_TOKEN]);
+      expect(harness.mail.sent).toHaveLength(1);
+    });
+  });
+
+  describe("when a new address asks without a token", () => {
+    /** @scenario "A new address without a challenge token is refused before anything is sent" */
+    it("refuses by code before the policy, the budget or the mailer is asked", async () => {
+      const challenge = passingChallenge();
+      const harness = makeService({ challenge });
+
+      await expect(
+        harness.service.requestNewAccountVerification({ email: "new@acme.com" }),
+      ).rejects.toMatchObject({ code: "auth_sign_up_challenge_failed", httpStatus: 403 });
+
+      expect(challenge.asked).toEqual([undefined]);
+      expect(harness.lookups).toEqual([]);
+      expect(harness.policyAsked).toEqual([]);
+      expect(harness.budgets).toEqual([]);
+      expect(harness.mail.sent).toEqual([]);
+    });
+  });
+
+  describe("when a new address's token is rejected by the challenge", () => {
+    /** @scenario "A new address whose challenge token fails is refused before anything is sent" */
+    it("refuses by code and mails nothing", async () => {
+      const harness = makeService({ challenge: failingChallenge() });
+
+      await expect(
+        harness.service.requestNewAccountVerification({
+          email: "new@acme.com",
+          captchaToken: DUMMY_TOKEN,
+        }),
+      ).rejects.toMatchObject({ code: "auth_sign_up_challenge_failed" });
+
+      expect(harness.policyAsked).toEqual([]);
+      expect(harness.mail.sent).toEqual([]);
+    });
+  });
+
+  describe("when Cloudflare cannot check a new address's token", () => {
+    /** @scenario "A challenge Cloudflare cannot answer fails the sign-up closed" */
+    it("refuses as briefly unavailable, by its own code, and mails nothing", async () => {
+      const challenge = MemorySignUpChallengeChannel.create({
+        secretKey: TURNSTILE_TEST_SECRETS.alwaysPasses,
+        siteVerify: "down",
+      });
+      const harness = makeService({ challenge });
+
+      await expect(
+        harness.service.requestNewAccountVerification({
+          email: "new@acme.com",
+          captchaToken: DUMMY_TOKEN,
+        }),
+      ).rejects.toMatchObject({
+        code: "auth_sign_up_challenge_unavailable",
+        httpStatus: 503,
+        fault: "provider",
+      });
+
+      expect(harness.policyAsked).toEqual([]);
+      expect(harness.mail.sent).toEqual([]);
+    });
+  });
+
+  describe("when an address asks without a passed challenge", () => {
+    const holders = [
+      ["a confirmed account", account({ emailVerified: true })],
+      ["an account awaiting confirmation", account({ emailVerified: false })],
+      ["no account", null],
+    ] as const;
+    const tokens = [
+      ["no token", passingChallenge, undefined],
+      ["a token the challenge rejects", failingChallenge, DUMMY_TOKEN],
+    ] as const;
+
+    /** @scenario "An address that already has an account and no passed challenge is refused as a new address is" */
+    it.each(
+      holders.flatMap(([holderLabel, holder]) =>
+        tokens.map(
+          ([tokenLabel, makeChallenge, token]) =>
+            [holderLabel, tokenLabel, holder, makeChallenge, token] as const,
+        ),
+      ),
+    )(
+      "refuses %s with %s by the challenge code, before the address is looked up",
+      async (_holderLabel, _tokenLabel, holder, makeChallenge, captchaToken) => {
+        const harness = makeService({ challenge: makeChallenge(), holder });
+
+        await expect(
+          harness.service.requestNewAccountVerification({
+            email: "sam@acme.com",
+            ...(captchaToken === undefined ? {} : { captchaToken }),
+          }),
+        ).rejects.toMatchObject({ code: "auth_sign_up_challenge_failed", httpStatus: 403 });
+
+        expect(harness.lookups).toEqual([]);
+        expect(harness.mail.sent).toEqual([]);
+      },
+    );
+  });
+
+  describe("when an address that already has an account passes the challenge", () => {
+    /** @scenario "An address that already has an account and passes the challenge gets a new address's answer" */
+    it("answers a confirmed account as sent and mails it a sign-in notice, after the challenge passed", async () => {
+      const challenge = passingChallenge();
+      const harness = makeService({ challenge, holder: account({ emailVerified: true }) });
+
+      await expect(
+        harness.service.requestNewAccountVerification({
+          email: "sam@acme.com",
+          captchaToken: DUMMY_TOKEN,
+        }),
+      ).resolves.toEqual({ sent: true });
+
+      expect(challenge.asked).toEqual([DUMMY_TOKEN]);
+      expect(harness.policyAsked).toEqual(["sam@acme.com"]);
+      expect(harness.mail.sent).toEqual([]);
+      expect(harness.mail.accountExistsNotices).toHaveLength(1);
+    });
+
+    /** @scenario "An address that already has an account and passes the challenge gets a new address's answer" */
+    it("mails an account awaiting confirmation its link again, after the challenge passed", async () => {
+      const challenge = passingChallenge();
+      const harness = makeService({ challenge, holder: account({ emailVerified: false }) });
+
+      await expect(
+        harness.service.requestNewAccountVerification({
+          email: "sam@acme.com",
+          captchaToken: DUMMY_TOKEN,
+        }),
+      ).resolves.toEqual({ sent: true });
+
+      expect(challenge.asked).toEqual([DUMMY_TOKEN]);
+      expect(harness.policyAsked).toEqual([]);
+      expect(harness.mail.sent).toHaveLength(1);
     });
   });
 });

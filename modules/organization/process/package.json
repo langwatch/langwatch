@@ -25,10 +25,11 @@
     "typecheck": "GOMAXPROCS=2 GOMEMLIMIT=2GiB tsc -b",
     "test": "vitest run",
     "test:integration": "vitest run --config vitest.integration.config.ts",
-    "generate:disposable-email-domains": "cd ../../.. && go run ./cmd/disposabledomains"
+    "generate:disposable-email-domains": "cd ../../.. && go run ./cmd/disposabledomains && pnpm exec oxfmt --write --disable-nested-config modules/organization/process/src/rules/disposable-email-domains.source.json"
   },
   "dependencies": {
     "@langwatch/api": "workspace:*",
+    "@langwatch/auth-contract": "workspace:*",
     "@langwatch/authorization": "workspace:*",
     "@langwatch/authz-contract": "workspace:*",
     "@langwatch/clickhouse-client": "workspace:*",
@@ -65,8 +66,10 @@
     "zod": "catalog:"
   },
   "devDependencies": {
+    "@langwatch/entitlement-process": "workspace:*",
     "@langwatch/process-stores": "workspace:*",
     "@langwatch/test-harness": "workspace:*",
+    "@langwatch/user-process": "workspace:*",
     "@langwatch/vitest-config": "workspace:*",
     "@types/node": "catalog:",
     "typescript": "catalog:",

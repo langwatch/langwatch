@@ -1,3 +1,5 @@
+import type { ApiKeyApi } from "@langwatch/api-key-contract";
+import type { AuthzApi } from "@langwatch/authz-contract";
 /**
  * @vitest-environment node
  * Suspension (ADR-209) revokes a person's virtual keys in a shared organization (the ones they
@@ -61,6 +63,10 @@ function harness() {
     auditLog: repositories.audit,
     crypto: VirtualKeyCryptoService.create({ pepper: "test-virtual-key-pepper" }),
     governanceSignals: governance,
+    standing: createApiFixture<AuthzApi>({
+      getStanding: async () => ({ person: true, organization: true }),
+    }),
+    apiKeys: createApiFixture<ApiKeyApi>({ findById: async () => null }),
   });
   const mint = (input: {
     organizationId: string;

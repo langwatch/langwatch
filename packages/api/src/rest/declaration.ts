@@ -192,6 +192,12 @@ export const browserSessionContext = defineMiddlewareContext(
  */
 export const callerAddressContext = defineMiddlewareContext("callerAddress", z.string().nullable());
 
+/**
+ * The caller's two-character country, as a trusted Cloudflare edge named it, or null. Provided
+ * with `callerCountryOfRequest`; it carries the same trust as `callerAddressContext`.
+ */
+export const callerCountryContext = defineMiddlewareContext("callerCountry", z.string().nullable());
+
 /** When a route points a delivery at a URL the caller names, read from its parsed input. */
 export type RestSendsToUrl = Readonly<{
   when: (input: Readonly<Record<string, unknown>>) => boolean;

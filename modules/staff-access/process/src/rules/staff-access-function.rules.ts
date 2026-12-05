@@ -2,7 +2,11 @@
  * The ops functions' pure decisions (ADR-202, amendment 2026-11-25): which functions fit which
  * scopes, the range limit, and keyset pages over a sort key with an opaque cursor.
  */
-import { reachesOrganization, type StaffAccessScope } from "@langwatch/authz-contract";
+import {
+  reachesOrganization,
+  STAFF_ACCESS_LEASE_SCOPE,
+  type StaffAccessScope,
+} from "@langwatch/authz-contract";
 import { ORGANIZATION_ID_PAGE_LIMIT } from "@langwatch/organization-contract";
 import {
   isStaffAccessFunctionName,
@@ -13,6 +17,7 @@ import {
   StaffFunctionBadInputError,
   StaffFunctionScopeMismatchError,
   StaffFunctionUnknownError,
+  type StaffAccessFunctionEntry,
   type StaffAccessFunctionInput,
   type StaffAccessFunctionName,
   type StaffAccessFunctionOutput,
@@ -24,22 +29,43 @@ import { isoText } from "./staff-access.rules.ts";
 
 export const DAY_MS = 24 * 60 * 60 * 1000;
 
+/** The call a read runs for: its session, its trail row, and when its caller goes away. */
+export type StaffAccessFunctionCall = Readonly<{
+  requestId: string;
+  eventId: string;
+  signal?: AbortSignal | undefined;
+}>;
+
 /** The most projects one function reads at once (a few reads each), so no call floods a store. */
 export const PROJECT_READS_IN_FLIGHT = 8;
 
 /** One function's read: `organizationId` is the approved organization, empty off `org` scope. */
-export type StaffAccessFunctionRun<Name extends StaffAccessFunctionName> = (input: {
+type RunInput<Name extends StaffAccessFunctionName> = Readonly<{
   input: StaffAccessFunctionInput<Name>;
   organizationId: string;
   at: Instant;
-}) => Promise<StaffAccessFunctionOutput<Name>>;
+}>;
+type RunOutput<Name extends StaffAccessFunctionName> = Promise<StaffAccessFunctionOutput<Name>>;
+export type StaffAccessFunctionRun<Name extends StaffAccessFunctionName> = (
+  input: RunInput<Name>,
+) => RunOutput<Name>;
+/** A read that also takes the call it runs for. */
+export type StaffAccessCalledFunctionRun<Name extends StaffAccessFunctionName> = (
+  input: RunInput<Name> & Readonly<{ call: StaffAccessFunctionCall }>,
+) => RunOutput<Name>;
+export type StaffAccessCalledFunctionRuns<Names extends StaffAccessFunctionName> = {
+  [Name in Names]: StaffAccessCalledFunctionRun<Name>;
+};
 export type StaffAccessFunctionRuns<Names extends StaffAccessFunctionName> = {
   [Name in Names]: StaffAccessFunctionRun<Name>;
 };
 
 const cursorShape = z.object({ f: z.string(), k: z.string() });
 
-/** `lookup` and `platform` need `ops:read`; `org` an organization scope (a copy side is none). */
+/**
+ * `lookup` and `platform` need `ops:read`; `org` an organization scope (a copy side is none). A
+ * lease reaches only the functions marked for it (ADR-219, decision 9).
+ */
 export function functionFitsScopes({
   name,
   scopes,
@@ -47,7 +73,9 @@ export function functionFitsScopes({
   name: StaffAccessFunctionName;
   scopes: readonly StaffAccessScope[];
 }): boolean {
-  const { scope } = STAFF_ACCESS_FUNCTIONS[name];
+  const entry: StaffAccessFunctionEntry = STAFF_ACCESS_FUNCTIONS[name];
+  if (entry.lease === true && scopes.includes(STAFF_ACCESS_LEASE_SCOPE)) return true;
+  const { scope } = entry;
   if (scope === "org") return reachesOrganization(scopes);
   return scopes.includes("ops:read");
 }

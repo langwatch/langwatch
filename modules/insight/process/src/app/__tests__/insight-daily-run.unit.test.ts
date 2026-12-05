@@ -6,6 +6,7 @@
  * @see modules/insight/specs/insight-daily-run.feature
  */
 
+import { curatedBoardDefinitionById } from "@langwatch/analytics-catalogue";
 import {
   deriveInsightInbox,
   INSIGHT_DAILY_RUN_EVENT_TYPES,
@@ -40,7 +41,7 @@ import {
 } from "./insight-daily-run.fixture.ts";
 import { OTHER_PROJECT, PROJECT } from "./insight.fixture.ts";
 
-const { RUN_REQUESTED, RUN_STARTED, RUN_SETTLED } = INSIGHT_DAILY_RUN_EVENT_TYPES;
+const { RUN_REQUESTED, RUN_STARTED, RUN_SETTLED, TURNED_OFF } = INSIGHT_DAILY_RUN_EVENT_TYPES;
 const TWO_FINDINGS = answerWith([
   finding(),
   finding({ title: "Errors fell by half", tone: "good" }),
@@ -83,6 +84,10 @@ async function run(scope: RunScope = {}) {
 
 const runsOf = (userId = MEMBER) => installed.app.findDailyRuns({ projectId: PROJECT, userId });
 const insightsOf = (userId = MEMBER) => installed.app.findInsights({ projectId: PROJECT, userId });
+
+/** The person's own setting on the board, as Run now reads it. */
+const settingOf = (userId = MEMBER) =>
+  installed.app.getDailyRunSetting({ projectId: PROJECT, userId, board: BOARD });
 
 /** How the person's last run on the board ended. */
 async function lastRunOf(scope: { userId?: string; board?: InsightRunBoard } = {}) {
@@ -136,6 +141,7 @@ describe("given a member with analytics:view and a board with widgets", () => {
           idempotencyKey: `insight-daily-run:${installed.scheduleIdOf()}:${runId}`,
           text: expect.stringContaining('Dashboard: "Costs" (id "dashboard-1")'),
           title: expect.stringMatching(/^Daily insights - Costs - \d{4}-\d{2}-\d{2}$/),
+          isExemptFromRateLimit: true,
         },
       ]);
       expect(installed.langy.waits).toEqual([
@@ -148,6 +154,17 @@ describe("given a member with analytics:view and a board with widgets", () => {
         }),
       ]);
       expect(await installed.runEventsOf()).toEqual([RUN_REQUESTED, RUN_STARTED, RUN_SETTLED]);
+    });
+
+    /** @scenario "A settled run keeps when it started on the board's row" */
+    it("reads when the run's turn started beside how it ended", async () => {
+      const before = nowInstant().epochMilliseconds;
+      await run();
+
+      const { lastRun } = await settingOf();
+
+      expect(lastRun?.startedAt).toBeGreaterThanOrEqual(before);
+      expect(lastRun?.startedAt).toBeLessThanOrEqual(lastRun?.at ?? 0);
     });
 
     /** @scenario "A run for one person changes nothing another person reads" */
@@ -392,6 +409,31 @@ describe("given the board a run is asked for", () => {
     },
   );
 
+  /** @scenario "A board that cannot be read in the project skips the run" */
+  it("skips a From LangWatch board while custom charts are off for the project", async () => {
+    const template: InsightRunBoard = { kind: "template", id: "data", name: "Data" };
+    installed.world.widgetsOpen = false;
+
+    await run({ board: template });
+
+    expect(await lastRunOf({ board: template })).toMatchObject({
+      outcome: "skipped",
+      reason: "board_unreadable",
+    });
+    expect(installed.langy.starts).toEqual([]);
+  });
+
+  /** @scenario "A board that cannot be read in the project skips the run" */
+  it("runs a From LangWatch board once the widget check lets the project through", async () => {
+    const template: InsightRunBoard = { kind: "template", id: "data", name: "Data" };
+    installed.world.widgetsOpen = true;
+
+    await run({ board: template });
+
+    expect(await lastRunOf({ board: template })).not.toMatchObject({ outcome: "skipped" });
+    expect(installed.langy.starts).toHaveLength(1);
+  });
+
   /** @scenario "A board with no widgets skips the run" */
   it("skips a board with no widgets", async () => {
     installed.world.boards.set(BOARD.id, { name: "Costs", widgets: [] });
@@ -400,23 +442,70 @@ describe("given the board a run is asked for", () => {
 
     expect(await lastRunOf()).toMatchObject({ outcome: "skipped", reason: "board_empty" });
     expect(installed.langy.starts).toEqual([]);
+    expect((await settingOf()).lastRun).not.toHaveProperty("startedAt");
   });
 
-  /** @scenario "A From LangWatch board is skipped with its own reason" */
-  it("skips a From LangWatch board with its own reason, and names it on the run's row", async () => {
-    const template: InsightRunBoard = { kind: "template", id: "llm-costs", name: "LLM costs" };
+  /** @scenario "A From LangWatch board is read from the catalogue" */
+  it("briefs Langy on a From LangWatch board's widgets in reading order, and names it on the run's row", async () => {
+    const template: InsightRunBoard = { kind: "template", id: "data", name: "Data" };
+    const curated = curatedBoardDefinitionById("data");
+    if (!curated) throw new Error("No From LangWatch board named data ships");
 
     await run({ board: template });
 
+    const [{ text } = { text: "" }] = installed.langy.starts;
+    const listed = [...text.matchAll(/^- "(template:data:[^"]+)"/gm)].map((match) => match[1]);
+    expect(text).toContain(`Dashboard: "${curated.name}"`);
+    expect(listed).toEqual(curated.widgets.map(({ key }) => `template:data:${key}`));
     expect(await runsOf()).toEqual([
       {
         id: installed.scheduleIdOf({ board: template }),
-        board: template,
-        lastRun: expect.objectContaining({ outcome: "skipped", reason: "template_board" }),
+        board: { ...template, name: curated.name },
+        lastRun: expect.objectContaining({ outcome: "nothing" }),
       },
     ]);
-    expect(installed.langy.starts).toEqual([]);
     expect(installed.boardReads).toEqual([]);
+  });
+
+  /** @scenario "A From LangWatch board is read from the catalogue" */
+  it("files a finding on a From LangWatch widget with its catalogue query, kept as a chat keeps it", async () => {
+    const template: InsightRunBoard = { kind: "template", id: "data", name: "Data" };
+    const curated = curatedBoardDefinitionById("data");
+    const [widget] = curated?.widgets ?? [];
+    const [query] = widget?.definition.queries ?? [];
+    if (!curated || !widget || !query) {
+      throw new Error("No From LangWatch board named data ships a query");
+    }
+    const widgetId = `template:data:${widget.key}`;
+    installed.world.langy.answer = answerWith([finding({ widgetId, lwql: query.sql })]);
+
+    await run({ board: template });
+
+    expect(await insightsOf()).toEqual([
+      expect.objectContaining({
+        lwql: query.sql,
+        board: {
+          id: "curated/data",
+          name: curated.name,
+          widget: { id: widget.key, name: widget.name },
+        },
+      }),
+    ]);
+    expect(await lastRunOf({ board: template })).toMatchObject({ outcome: "filed", filedCount: 1 });
+  });
+
+  /** @scenario "A From LangWatch board no longer offered reads as unreadable" */
+  it("skips a From LangWatch board the catalogue no longer offers as board_unreadable", async () => {
+    const gone: InsightRunBoard = { kind: "template", id: "llm-costs", name: "LLM costs" };
+
+    await run({ board: gone });
+
+    expect(await lastRunOf({ board: gone })).toMatchObject({
+      outcome: "skipped",
+      reason: "board_unreadable",
+    });
+    expect(await installed.runEventsOf({ board: gone })).not.toContain(TURNED_OFF);
+    expect(installed.langy.starts).toEqual([]);
   });
 
   /** @scenario "The board is read as the person the run is for" */
@@ -1070,7 +1159,7 @@ describe("given delivery at least once", () => {
     const runIds = (await installed.intentsOf()).map(
       ({ payload }) => (payload as { runId: string }).runId,
     );
-    expect(answer).toEqual({ requestId: expect.any(String) });
+    expect(answer).toEqual({ requestId: expect.any(String), requestedAt: expect.any(Number) });
     expect(runIds).toEqual([inFlight.runId]);
     expect(runIds).not.toContain(answer.requestId);
   });
@@ -1116,5 +1205,22 @@ describe("given the run's row", () => {
       "Costs",
       "Latency",
     ]);
+  });
+});
+
+describe("given a project whose unattended turns reached their window", () => {
+  describe("when an Insights run asks Langy for its turn", () => {
+    /** @scenario "An Insights run is not held to the unattended window" */
+    it("starts the turn, marked as not counted, and files what Langy found", async () => {
+      installed.world.langy.isWindowFull = true;
+      installed.world.langy.answer = TWO_FINDINGS;
+
+      await run();
+
+      expect(installed.langy.starts).toEqual([
+        expect.objectContaining({ isExemptFromRateLimit: true }),
+      ]);
+      expect(await lastRunOf()).toMatchObject({ outcome: "filed", filedCount: 2 });
+    });
   });
 });

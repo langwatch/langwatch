@@ -11,6 +11,7 @@ import {
   TestClickHouseEndpoint,
   TestClock,
   TestGithubService,
+  cumulativeMetricsFixture,
   storedTracesFixture,
   createTestProjects,
   session,
@@ -36,6 +37,7 @@ async function runtime() {
     projections: CodingAgentProjectionPersistenceService.create(repositories),
     service: CodingAgentFeatureService.create({
       ...repositories,
+      cumulativeMetrics: cumulativeMetricsFixture(),
       storedTraces: storedTracesFixture(),
       github: new TestGithubService(),
       projects: createTestProjects(),

@@ -37,6 +37,8 @@ export type FrontDoorEmailInput = z.infer<typeof frontDoorEmailInputSchema>;
 const signUpVerificationInputSchemaDefinition = z.object({
   ...frontDoorEmailInputSchema.shape,
   callbackUrl: z.string().max(2048).optional(),
+  /** The Turnstile token the address step's challenge returned (ADR-211); at most 2048 long. */
+  captchaToken: z.string().max(2048).optional(),
 });
 export interface SignUpVerificationInputSchema extends Named<
   typeof signUpVerificationInputSchemaDefinition
@@ -102,3 +104,6 @@ export function isSafeReturnToPath(value: unknown): value is string {
   if (value.startsWith("//") || value.startsWith("/\\")) return false;
   return !/[\r\n\t\0]/.test(value);
 }
+
+/** The header a social or OAuth sign-in start carries its Turnstile token in (ADR-211 v5). */
+export const PROVIDER_SIGN_IN_CHALLENGE_HEADER = "x-turnstile-token";
