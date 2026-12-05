@@ -131,6 +131,7 @@ const SIMULATION_KEYS = [
   "handler:simulationRunMetrics",
   "projection:simulationRunState",
   "projectionRebuild:simulationRunState",
+  "projectionRefold:simulationRunState",
   "subscriber:pm:scenario_evaluations",
   "subscriber:pm:simulation_run_execution",
   "subscriber:snapshotUpdateBroadcast",

@@ -11,6 +11,8 @@ import { createTenantId } from "../../domain/tenantId.ts";
 import type { Event } from "../../domain/types.ts";
 import { EventSourcing } from "../../eventSourcing.ts";
 import { definePipeline } from "../../pipeline/staticBuilder.ts";
+import { MemoryFoldStore } from "../../projections/__tests__/memoryFoldStore.fixture.ts";
+import type { FoldProjectionDefinition } from "../../projections/foldProjection.types.ts";
 import { testEventSchema } from "../../services/__tests__/testHelpers.ts";
 import { EventUtils } from "../../utils/event.utils.ts";
 import type { EventStore } from "../eventStore.types.ts";
@@ -37,6 +39,28 @@ function connectionPipeline() {
   })
     .withEvents([openedEventSchema, renamedEventSchema])
     .build();
+}
+
+interface ConnectionNotes {
+  notes: string[];
+  lastEventOccurredAt: number;
+}
+
+function connectionNotesFold(
+  store: MemoryFoldStore<ConnectionNotes>,
+): FoldProjectionDefinition<ConnectionNotes, ConnectionEvent> & { name: "connectionNotes" } {
+  return {
+    name: "connectionNotes",
+    version: "2026-12-02",
+    LastEventOccurredAtKey: "lastEventOccurredAt",
+    eventTypes: ["own.connection.opened", "own.connection.renamed"],
+    init: () => ({ notes: [], lastEventOccurredAt: 0 }),
+    apply: (state, event) => ({
+      notes: [...state.notes, event.data.note],
+      lastEventOccurredAt: event.occurredAt,
+    }),
+    store,
+  };
 }
 
 function eventOf({
@@ -72,6 +96,21 @@ function boundStore(log: EventStore = EventStoreMemory.createForTesting()) {
   const store = PipelineEventStore.create({ pipeline: "own_connections", log: () => log });
   store.bindTo(connectionPipeline());
   return { store, log };
+}
+
+/** A log holding only what every event store must: no erase, and no find by trace. */
+function logWithoutErasure(): EventStore {
+  const memory = EventStoreMemory.createForTesting();
+  return {
+    getEvent: (input) => memory.getEvent(input),
+    getEvents: (request) => memory.getEvents(request),
+    findEventsOfAggregates: (request) => memory.findEventsOfAggregates(request),
+    getEventsOccurredSince: (request) => memory.getEventsOccurredSince(request),
+    getEventsUpTo: (request) => memory.getEventsUpTo(request),
+    countEventsBefore: (request) => memory.countEventsBefore(request),
+    storeEvents: (events, context, aggregateType) =>
+      memory.storeEvents(events, context, aggregateType),
+  };
 }
 
 function readAll(store: PipelineEventStore) {
@@ -253,6 +292,204 @@ describe("PipelineEventStore", () => {
     });
   });
 
+  describe("given the pipeline erases one of its own aggregates", () => {
+    const KEPT_ID = "connection-kept";
+
+    /** @scenario "A pipeline erases the events of its own named aggregates" */
+    it("deletes only that aggregate's events, and a repeat erases nothing", async () => {
+      const log = EventStoreMemory.createForTesting();
+      const { store } = boundStore(log);
+      const kept = eventOf({ type: "own.connection.opened", note: "kept", aggregateId: KEPT_ID });
+      await store.append({
+        tenantId: TENANT,
+        events: [eventOf({ type: "own.connection.opened", note: "erased" }), kept],
+      });
+      const foreign = eventOf({
+        type: "own.connection.opened",
+        aggregateType: "other_aggregate",
+        note: "not ours",
+      });
+      await log.storeEvents([foreign], { tenantId: createTenantId(TENANT) }, "other_aggregate");
+
+      await store.erase({ tenantId: TENANT, aggregateIds: [AGGREGATE_ID] });
+      await store.erase({ tenantId: TENANT, aggregateIds: [AGGREGATE_ID] });
+
+      expect(await readAll(store)).toEqual([]);
+      const left = await store.read({
+        tenantId: TENANT,
+        aggregateId: KEPT_ID,
+        accepts: isConnectionEvent,
+      });
+      expect(left.map((event) => event.id)).toEqual([kept.id]);
+      const foreignLeft = await log.getEvents({
+        aggregateId: AGGREGATE_ID,
+        context: { tenantId: createTenantId(TENANT) },
+        aggregateType: "other_aggregate",
+      });
+      expect(foreignLeft.map((event) => event.id)).toEqual([foreign.id]);
+    });
+
+    /** @scenario "An erase over an event log that cannot erase is refused by name" */
+    it("refuses by name when the log cannot erase", async () => {
+      const { store } = boundStore(logWithoutErasure());
+
+      await expect(
+        store.erase({ tenantId: TENANT, aggregateIds: [AGGREGATE_ID] }),
+      ).rejects.toMatchObject({
+        name: "ConfigurationError",
+        context: { pipeline: "own_connections", operation: "erase" },
+      });
+    });
+  });
+
+  describe("given the pipeline finds its own aggregates by the traces their events name", () => {
+    const naming = ({
+      traceId,
+      aggregateId = AGGREGATE_ID,
+      aggregateType = "own_connection",
+      tenantId = TENANT,
+    }: {
+      traceId: string;
+      aggregateId?: string;
+      aggregateType?: string;
+      tenantId?: string;
+    }): Event =>
+      EventUtils.createEvent({
+        aggregateType,
+        aggregateId,
+        tenantId: createTenantId(tenantId),
+        type: "own.connection.opened",
+        version: "2026-10-05",
+        data: { note: "named", traceId },
+        createdAt: (clock += 1000),
+      });
+
+    /** @scenario "A pipeline finds its own aggregates whose events name a trace" */
+    it("answers its own aggregate once, not another tenant's, type's or trace's", async () => {
+      const log = EventStoreMemory.createForTesting();
+      const { store } = boundStore(log);
+      await store.append({
+        tenantId: TENANT,
+        events: [
+          naming({ traceId: "trace-1" }),
+          naming({ traceId: "trace-1" }),
+          naming({ traceId: "trace-2", aggregateId: "connection-2" }),
+        ],
+      });
+      await store.append({
+        tenantId: "organization-2",
+        events: [
+          naming({ traceId: "trace-1", aggregateId: "foreign", tenantId: "organization-2" }),
+        ],
+      });
+      await log.storeEvents(
+        [naming({ traceId: "trace-1", aggregateId: "other", aggregateType: "other_aggregate" })],
+        { tenantId: createTenantId(TENANT) },
+        "other_aggregate",
+      );
+      const find = (traceIds: string[]) =>
+        store.findAggregateIdsOfTraces({ tenantId: TENANT, traceIdPath: ["traceId"], traceIds });
+
+      expect(await find(["trace-1"])).toEqual([AGGREGATE_ID]);
+      expect(await find([])).toEqual([]);
+    });
+
+    /** @scenario "A find by trace over an event log that cannot look one up is refused by name" */
+    it("refuses by name when the log finds no aggregates by trace", async () => {
+      const { store } = boundStore(logWithoutErasure());
+
+      await expect(
+        store.findAggregateIdsOfTraces({
+          tenantId: TENANT,
+          traceIdPath: ["traceId"],
+          traceIds: ["trace-1"],
+        }),
+      ).rejects.toMatchObject({
+        name: "ConfigurationError",
+        context: { pipeline: "own_connections", operation: "find" },
+      });
+    });
+  });
+
+  describe("given the pipeline erases one of its own aggregates' events of named traces", () => {
+    function tracedEventOf({ note, traceId }: { note: string; traceId?: string }): Event {
+      return EventUtils.createEvent({
+        aggregateType: "own_connection",
+        aggregateId: AGGREGATE_ID,
+        tenantId: createTenantId(TENANT),
+        type: "own.connection.opened",
+        version: "2026-10-05",
+        data: traceId === undefined ? { note } : { note, traceId },
+        createdAt: (clock += 1000),
+      });
+    }
+
+    /** @scenario "An erase scoped to traces deletes only the events naming them" */
+    it("deletes only the events naming an erased trace, and a repeat erases nothing", async () => {
+      const { store } = boundStore();
+      const erased = tracedEventOf({ note: "erased", traceId: "trace-erased" });
+      const kept = tracedEventOf({ note: "kept", traceId: "trace-kept" });
+      const untraced = tracedEventOf({ note: "no trace" });
+      await store.append({ tenantId: TENANT, events: [erased, kept, untraced] });
+
+      const erase = () =>
+        store.erase({
+          tenantId: TENANT,
+          aggregateIds: [AGGREGATE_ID],
+          traceIdPath: ["traceId"],
+          traceIds: ["trace-erased"],
+        });
+      await erase();
+      await erase();
+
+      expect((await readAll(store)).map((event) => event.id)).toEqual([kept.id, untraced.id]);
+    });
+
+    /** @scenario "An erase scoped to event ids deletes only those events" */
+    it("deletes only the named events, nothing for no ids, and refuses ids with traces", async () => {
+      const { store } = boundStore();
+      const erased = tracedEventOf({ note: "erased" });
+      const kept = tracedEventOf({ note: "kept" });
+      await store.append({ tenantId: TENANT, events: [erased, kept] });
+
+      await store.erase({ tenantId: TENANT, aggregateIds: [AGGREGATE_ID], eventIds: [] });
+      expect(await readAll(store)).toHaveLength(2);
+      await expect(
+        store.erase({
+          tenantId: TENANT,
+          aggregateIds: [AGGREGATE_ID],
+          eventIds: [erased.id],
+          traceIdPath: ["traceId"],
+          traceIds: ["trace-erased"],
+        }),
+      ).rejects.toMatchObject({ name: "ValidationError", field: "eventIds" });
+
+      await store.erase({ tenantId: TENANT, aggregateIds: [AGGREGATE_ID], eventIds: [erased.id] });
+      expect((await readAll(store)).map((event) => event.id)).toEqual([kept.id]);
+    });
+
+    /** @scenario "An erase naming a trace path without trace ids is refused" */
+    it("refuses a scope naming only the path or only the trace ids, erasing nothing", async () => {
+      const log = EventStoreMemory.createForTesting();
+      const eraseAggregates = vi.spyOn(log, "eraseAggregates");
+      const { store } = boundStore(log);
+      await store.append({
+        tenantId: TENANT,
+        events: [tracedEventOf({ note: "kept", traceId: "trace-erased" })],
+      });
+
+      await expect(
+        store.erase({ tenantId: TENANT, aggregateIds: [AGGREGATE_ID], traceIdPath: ["traceId"] }),
+      ).rejects.toMatchObject({ name: "ValidationError", field: "traceIds" });
+      await expect(
+        store.erase({ tenantId: TENANT, aggregateIds: [AGGREGATE_ID], traceIds: ["trace-erased"] }),
+      ).rejects.toMatchObject({ name: "ValidationError", field: "traceIdPath" });
+
+      expect(eraseAggregates).not.toHaveBeenCalled();
+      expect(await readAll(store)).toHaveLength(1);
+    });
+  });
+
   describe("given a store whose definition has not been built", () => {
     /** @scenario "A store used before its pipeline is built refuses by name" */
     it("refuses an append and a read, each naming the pipeline and itself", async () => {
@@ -273,6 +510,75 @@ describe("PipelineEventStore", () => {
       await expect(readAll(store)).rejects.toMatchObject({
         name: "ConfigurationError",
         context: { pipeline: "own_connections", operation: "read" },
+      });
+    });
+  });
+
+  describe("given the pipeline rebuilds its own aggregates", () => {
+    const OTHER_ID = "connection-2";
+
+    /** A runtime folding each connection's notes into memory rows, and the pipeline's own log. */
+    function foldingRuntime() {
+      const rows = new MemoryFoldStore<ConnectionNotes>();
+      const runtime = new EventSourcing({ eventStore: EventStoreMemory.createForTesting() });
+      const definition = definePipeline({
+        name: "own_connections",
+        aggregate: defineAggregate({ type: "own_connection" }),
+      })
+        .withEvents([openedEventSchema, renamedEventSchema])
+        .withClickHouseFoldProjection(connectionNotesFold(rows))
+        .build();
+      const store = PipelineEventStore.create({
+        pipeline: "own_connections",
+        log: () => runtime.eventStore,
+        refold: () => (input) => runtime.refoldAggregates(input),
+      });
+      store.bindTo(definition);
+      const { service } = runtime.register(definition);
+      const notesOf = (aggregateId: string) =>
+        rows
+          .versionsOf({ tenantId: createTenantId(TENANT), aggregateId })
+          .map(({ state }) => state.notes);
+      const record = async ({ note, aggregateId }: { note: string; aggregateId: string }) => {
+        const event = openedEventSchema.parse(
+          eventOf({ type: "own.connection.opened", note, aggregateId }),
+        );
+        await service.storeEvents([event], { tenantId: createTenantId(TENANT) });
+        await vi.waitFor(() => expect(notesOf(aggregateId).at(-1)).toContain(note));
+        return event.id;
+      };
+      return { runtime, store, notesOf, record };
+    }
+
+    it("refolds the named aggregate's row from its events left, and no other row", async () => {
+      const { runtime, store, notesOf, record } = foldingRuntime();
+      const erased = await record({ note: "erased", aggregateId: AGGREGATE_ID });
+      await record({ note: "left", aggregateId: AGGREGATE_ID });
+      const unnamed = await record({ note: "not rebuilt", aggregateId: OTHER_ID });
+      await store.erase({
+        tenantId: TENANT,
+        aggregateIds: [AGGREGATE_ID, OTHER_ID],
+        eventIds: [erased, unnamed],
+      });
+
+      await store.rebuild({ tenantId: TENANT, aggregateIds: [] });
+      expect(notesOf(AGGREGATE_ID).at(-1)).toEqual(["erased", "left"]);
+
+      await store.rebuild({ tenantId: TENANT, aggregateIds: [AGGREGATE_ID] });
+      expect(notesOf(AGGREGATE_ID)).toEqual([["left"]]);
+      expect(notesOf(OTHER_ID)).toEqual([["not rebuilt"]]);
+      await runtime.close();
+    });
+
+    /** @scenario "A rebuild in a process whose eventing cannot refold is refused by name" */
+    it("refuses by name when the process's eventing does not refold", async () => {
+      const { store } = boundStore();
+
+      await expect(
+        store.rebuild({ tenantId: TENANT, aggregateIds: [AGGREGATE_ID] }),
+      ).rejects.toMatchObject({
+        name: "ConfigurationError",
+        context: { pipeline: "own_connections", operation: "rebuild" },
       });
     });
   });

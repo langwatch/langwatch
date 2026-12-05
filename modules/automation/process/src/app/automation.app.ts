@@ -88,6 +88,7 @@ import type { AutomationTestFire } from "../channels/automation-test-fire.channe
 import type { AutomationChannels } from "../channels/automation.channels.ts";
 import { SlackWebApiDeliveryChannel } from "../channels/slack/slack.web-api-delivery.channel.ts";
 import { OutboxAutomationAuditSink } from "../eventing/automation-audit.intent.ts";
+import type { AutomationTraceErasurePipeline } from "../eventing/automation-trace-erasure.pipeline.ts";
 import {
   createAutomationsPipeline,
   type AutomationsPipeline,
@@ -156,6 +157,7 @@ import {
 import { AutomationScheduledIntentsService } from "../services/automation-scheduled-intents.service.ts";
 import { AutomationTemplateService } from "../services/automation-template.service.ts";
 import { AutomationTestFireService } from "../services/automation-test-fire.service.ts";
+import { AutomationTraceErasureService } from "../services/automation-trace-erasure.service.ts";
 import { AutomationTraceFilterCompilerService } from "../services/automation-trace-filter-compiler.service.ts";
 import { AutomationTraceTriggerCatalogueService } from "../services/automation-trace-trigger-catalogue.service.ts";
 import {
@@ -392,6 +394,7 @@ interface AutomationAppCollaborators {
   triggerMatches: AutomationTriggerMatchDispatcherService;
   reportSchedules: ReportScheduleService;
   settlement: AutomationSettlement | undefined;
+  traceErasure: AutomationTraceErasureService;
 }
 
 /** The stored row as the operator table renders it: no project id, plus the automation's name. */
@@ -822,6 +825,7 @@ export class AutomationModule implements AutomationApi {
       triggerMatches,
       reportSchedules,
       settlement: undefined,
+      traceErasure: AutomationTraceErasureService.create({ sends: repositories.triggers }),
     });
   }
 
@@ -846,6 +850,7 @@ export class AutomationModule implements AutomationApi {
   #tenantRetention: RetentionPolicyResolver | undefined;
   #triggerSentRetention: TriggerSentRetentionRepository | undefined;
   #reportInstances: Pick<ProcessStore, "findByRef"> | undefined;
+  readonly #traceErasure: AutomationTraceErasureService;
 
   private constructor(collaborators: AutomationAppCollaborators) {
     this.#automation = collaborators.automation;
@@ -862,6 +867,16 @@ export class AutomationModule implements AutomationApi {
     this.#triggerMatches = collaborators.triggerMatches;
     this.#reportSchedules = collaborators.reportSchedules;
     this.#settlement = collaborators.settlement;
+    this.#traceErasure = collaborators.traceErasure;
+  }
+
+  /** automation_trace_erasure: this owner's part of a GDPR erasure (ADR-217). */
+  traceErasurePipeline(): AutomationTraceErasurePipeline {
+    return this.#traceErasure.pipeline;
+  }
+
+  connectTraceErasure(commands: EventingCommands<AutomationTraceErasurePipeline>): void {
+    this.#traceErasure.connect(commands);
   }
 
   /** The `automations` pipeline, over the settlement {@link create} composed. */

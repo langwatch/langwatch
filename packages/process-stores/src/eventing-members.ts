@@ -292,6 +292,7 @@ function eventingEventStore(options: {
     repository: EventingClickHouseEventRepository.create({
       resolveClient: eventingClickHouseResolver(eventLog.clickhouse),
       retention,
+      erasureClient: eventLog.clickhouse,
       ...(eventLog.organizationOf === undefined ? {} : { organizationOf: eventLog.organizationOf }),
       ...(options.eventLogIndex === undefined ? {} : { eventLogIndex: options.eventLogIndex }),
     }),

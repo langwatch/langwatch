@@ -599,6 +599,7 @@ export class MemoryWebhookEndpointRepository implements WebhookEndpointRepositor
       responseStatus: params.responseStatus ?? null,
       latencyMs: params.latencyMs ?? null,
       error: params.error ?? null,
+      response: params.response ?? null,
       firedAt: now,
     });
 

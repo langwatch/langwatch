@@ -68,7 +68,7 @@ export class LiveGatewayRepositories {
       ...PostgresGatewayRepositories.create({ prisma, budgetSpend, encryption }),
       budgetSpend,
       principalSpend: ClickHouseGatewayPrincipalSpendRepository.create(resolveClickHouse),
-      spendEvents: ClickHouseGatewaySpendEventsRepository.create(resolveClickHouse),
+      spendEvents: ClickHouseGatewaySpendEventsRepository.create(resolveClickHouse, clickhouse),
       openAdmissions: ClickHouseGatewayOpenAdmissionsSweepRepository.create(() =>
         Promise.resolve(everyClickHouseServer(clickhouse)),
       ),

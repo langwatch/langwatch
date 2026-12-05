@@ -66,6 +66,13 @@ export const FENCE_BYPASSES: readonly FenceBypass[] = [
   {
     module: "trace",
     table: "trace_summaries",
+    file: `${TRACE_REPOSITORIES}/clickhouse.trace-attribute-spend.repository.ts`,
+    reason:
+      "governance spend by attribute over an organization's projects: totals, and a detail list that leaves removed traces out; no span content",
+  },
+  {
+    module: "trace",
+    table: "trace_summaries",
     file: `${TRACE_REPOSITORIES}/clickhouse.trace-attributed-rollup.repository.ts`,
     reason:
       "the governance activity monitor's spend rollups of one project: cost, counts and attribute groups, no span content",
@@ -82,6 +89,13 @@ export const FENCE_BYPASSES: readonly FenceBypass[] = [
     table: "trace_summaries",
     file: `${TRACE_REPOSITORIES}/clickhouse.trace-model-spend.repository.ts`,
     reason: "personal usage spend of one project: cost and token totals by model, no span content",
+  },
+  {
+    module: "trace",
+    table: "trace_summaries",
+    file: `${TRACE_REPOSITORIES}/clickhouse.trace-removal.repository.ts`,
+    reason:
+      "removal's own reads: when named traces occurred, and the ids and count of one user's traces in projects the requester may remove from; archived traces stay in so a person's erase reaches them; no span content",
   },
   {
     module: "trace",

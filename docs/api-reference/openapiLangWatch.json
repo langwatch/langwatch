@@ -17752,7 +17752,8 @@
                                           "opsCopy:create",
                                           "opsSuspend:create",
                                           "opsBanDomain:create",
-                                          "opsFeatureFlag:update"
+                                          "opsFeatureFlag:update",
+                                          "traces:delete"
                                         ]
                                       }
                                     ]
@@ -17989,7 +17990,8 @@
                                     "opsCopy:create",
                                     "opsSuspend:create",
                                     "opsBanDomain:create",
-                                    "opsFeatureFlag:update"
+                                    "opsFeatureFlag:update",
+                                    "traces:delete"
                                   ]
                                 }
                               ]
@@ -18626,7 +18628,8 @@
                                                   "opsCopy:create",
                                                   "opsSuspend:create",
                                                   "opsBanDomain:create",
-                                                  "opsFeatureFlag:update"
+                                                  "opsFeatureFlag:update",
+                                                  "traces:delete"
                                                 ]
                                               }
                                             ]
@@ -18863,7 +18866,8 @@
                                             "opsCopy:create",
                                             "opsSuspend:create",
                                             "opsBanDomain:create",
-                                            "opsFeatureFlag:update"
+                                            "opsFeatureFlag:update",
+                                            "traces:delete"
                                           ]
                                         }
                                       ]
@@ -19321,7 +19325,8 @@
                                         "opsCopy:create",
                                         "opsSuspend:create",
                                         "opsBanDomain:create",
-                                        "opsFeatureFlag:update"
+                                        "opsFeatureFlag:update",
+                                        "traces:delete"
                                       ]
                                     }
                                   ]

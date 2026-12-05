@@ -84,7 +84,7 @@ describe("given the access level of one resource", () => {
         selected: [],
       });
 
-      expect(next.toSorted()).toEqual(["traces:share", "traces:view"]);
+      expect(next.toSorted()).toEqual(["traces:delete", "traces:share", "traces:view"]);
     });
   });
 
