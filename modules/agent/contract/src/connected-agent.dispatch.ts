@@ -32,6 +32,8 @@ export interface CallOutcome {
   output: CallOutput;
   session?: unknown;
   state?: CallEnvelope["state"];
+  /** What a setup or teardown hook said it changed (ADR-210). */
+  changes?: string[];
   instance: { instanceId: string; hostname: string; label: string | null };
   durationMs: number;
 }

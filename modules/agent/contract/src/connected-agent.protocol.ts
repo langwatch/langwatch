@@ -1,6 +1,12 @@
 import type { Named } from "@langwatch/module";
 import { z } from "zod";
 
+import {
+  HOOK_CHANGE_MAX_LENGTH,
+  HOOK_CHANGES_MAX_BYTES,
+  HOOK_CHANGES_MAX_LINES,
+} from "./connected-agent.constants.ts";
+
 /** Wire grammar is standalone for SDK parity; see ADR-128. */
 const MAX_PARAMETER_NAME_LENGTH = 64;
 const SCENARIO_PARAMETER_NAME_PATTERN = /^[A-Za-z_][A-Za-z0-9_]*$/;
@@ -34,6 +40,39 @@ export const sessionSchema = z.unknown().optional();
 const stateSchemaDefinition = z.record(z.string(), z.unknown()).nullable().optional();
 export interface StateSchema extends Named<typeof stateSchemaDefinition> {}
 export const stateSchema: StateSchema = stateSchemaDefinition;
+
+/** UTF-8 size without TextEncoder, which this isomorphic package's lib does not declare. */
+function utf8ByteLength(text: string): number {
+  let bytes = 0;
+  for (const char of text) {
+    const point = char.codePointAt(0) ?? 0;
+    bytes += 1 + Number(point >= 0x80) + Number(point >= 0x800) + Number(point >= 0x10000);
+  }
+  return bytes;
+}
+
+/** What a hook says it changed, one plain sentence per line (ADR-210); each limit names itself. */
+const changesSchemaDefinition = z
+  .array(
+    z.string().refine((line) => Array.from(line).length <= HOOK_CHANGE_MAX_LENGTH, {
+      message: `A change is over ${HOOK_CHANGE_MAX_LENGTH} characters`,
+    }),
+  )
+  .max(HOOK_CHANGES_MAX_LINES, { message: `At most ${HOOK_CHANGES_MAX_LINES} changes` })
+  .refine((changes) => utf8ByteLength(JSON.stringify(changes)) <= HOOK_CHANGES_MAX_BYTES, {
+    message: `The changes are over ${HOOK_CHANGES_MAX_BYTES / 1024} KiB`,
+  })
+  .optional();
+export interface ChangesSchema extends Named<typeof changesSchemaDefinition> {}
+export const changesSchema: ChangesSchema = changesSchemaDefinition;
+
+/**
+ * Changes as they travel: their limits are judged where the run uses the answer, so a setup that
+ * breaks one fails with its state kept, and teardown can still clean up what it made.
+ */
+const changeListSchemaDefinition = z.array(z.string()).optional();
+export interface ChangeListSchema extends Named<typeof changeListSchemaDefinition> {}
+export const changeListSchema: ChangeListSchema = changeListSchemaDefinition;
 
 /** What one call asks of the instance; an envelope without it is a turn. */
 export const CALL_KINDS = ["turn", "setup", "teardown"] as const;
@@ -241,6 +280,8 @@ const resultFrameSchemaDefinition = z
     session: sessionSchema,
     /** Setup's state, a turn's update, or teardown's returned object. */
     state: stateSchema,
+    /** What a setup or teardown hook said it changed. */
+    changes: changeListSchema,
     error: resultErrorSchema.optional(),
   })
   // A hook answers without an output, and a teardown may answer with nothing at all.

@@ -6,7 +6,12 @@
 
 import type { AgentHooks } from "@langwatch/agent-contract";
 import { generate } from "@langwatch/ksuid";
-import type { ConnectorAgentData, RunParameterValues } from "@langwatch/scenario-contract";
+import type {
+  ConnectorAgentData,
+  RunParameterValues,
+  ScenarioCallChanges,
+} from "@langwatch/scenario-contract";
+import { trace } from "@opentelemetry/api";
 
 import type { ConnectorBlockChannel } from "../channels/connector-block.channel.ts";
 import {
@@ -20,6 +25,7 @@ import {
   connectorBlockWorkflow,
   connectorCallReply,
   connectorCallState,
+  connectorChanges,
   connectorCodeTimeoutMs,
   connectorIdempotencyKey,
   connectorSetupAnswer,
@@ -32,7 +38,11 @@ import {
   redactInternalAddresses,
   stripErrorNoise,
 } from "../rules/execution-error.rules.ts";
-import type { ScenarioHookCaller } from "./scenario-run-hooks.service.ts";
+import {
+  recordChangeEvents,
+  type ScenarioHookAnswer,
+  type ScenarioHookCaller,
+} from "./scenario-run-hooks.service.ts";
 
 type HookKind = Exclude<ConnectorBlockKind, "call">;
 
@@ -51,6 +61,21 @@ type ScenarioConnectorOptions = {
   attemptId?: string;
 };
 
+/** Teardown's answer as the run shows it: its returned object and changes, each scrubbed. */
+function scrubbedTeardownAnswer({
+  outputs,
+  scrubber,
+}: {
+  outputs: ConnectorObject;
+  scrubber: SecretScrubber;
+}): ScenarioHookAnswer {
+  const answer = connectorTeardownAnswer(outputs);
+  return {
+    ...(answer.state ? { state: scrubber.json(answer.state) } : {}),
+    ...(answer.changes ? { changes: scrubber.json(answer.changes) } : {}),
+  };
+}
+
 /** One run of a connector agent, holding the state and run-scoped secrets setup returned. */
 export class ScenarioConnectorService implements ScenarioHookCaller {
   static create(options: ScenarioConnectorOptions): ScenarioConnectorService {
@@ -65,6 +90,8 @@ export class ScenarioConnectorService implements ScenarioHookCaller {
   private readonly threadId: string | undefined;
   private readonly attemptId: string;
   private state: ConnectorObject | null = null;
+  private keptSetupChanges: string[] | undefined;
+  private readonly turnChanges: ScenarioCallChanges[] = [];
   private turnCount = 0;
   private secrets: Record<string, string> = {};
   /** Every secret value setup returned, kept or refused, so none is shown. */
@@ -95,9 +122,19 @@ export class ScenarioConnectorService implements ScenarioHookCaller {
     return this.state;
   }
 
+  /** What setup said it changed, scrubbed; absent when it reported none (ADR-210). */
+  get setupChanges(): readonly string[] | undefined {
+    return this.keptSetupChanges;
+  }
+
+  /** The turns whose call block reported changes, scrubbed, in turn order. */
+  get callChanges(): readonly ScenarioCallChanges[] {
+    return this.turnChanges;
+  }
+
   /**
-   * Runs setup or teardown in the code runner. Setup's state and secrets are kept for the calls
-   * and teardown; teardown's object is returned to be shown. Every value is scrubbed of secrets.
+   * Runs setup or teardown in the code runner, every value scrubbed of secrets. Setup's state,
+   * secrets and changes are kept; teardown's object and changes are returned to be shown.
    * @throws ConnectorBlockError when the block fails, times out or answers out of shape.
    */
   async callHook({
@@ -106,14 +143,13 @@ export class ScenarioConnectorService implements ScenarioHookCaller {
   }: {
     kind: HookKind;
     timeoutMs: number;
-  }): Promise<{ state?: ConnectorObject }> {
+  }): Promise<ScenarioHookAnswer> {
     return this.scrubbingFailures(async () => {
       const block = this.config[kind];
       if (!block) throw this.refusal(kind);
       const outputs = await this.runBlock({ kind, block, timeoutMs });
       if (kind === "teardown") {
-        const answer = connectorTeardownAnswer(outputs);
-        return answer.state ? { state: this.scrubbed(answer.state) } : {};
+        return scrubbedTeardownAnswer({ outputs, scrubber: this.activeScrubber });
       }
       const answer = connectorSetupAnswer({
         outputs,
@@ -124,24 +160,29 @@ export class ScenarioConnectorService implements ScenarioHookCaller {
       this.scrubber = null;
       this.secrets = answer.secrets;
       this.state = answer.state ? this.scrubbed(answer.state) : null;
+      this.keptSetupChanges = answer.changes ? this.activeScrubber.json(answer.changes) : undefined;
       if (answer.problem) throw new ConnectorBlockError({ message: answer.problem });
-      return this.state ? { state: this.state } : {};
+      return {
+        ...(this.state ? { state: this.state } : {}),
+        ...(this.keptSetupChanges ? { changes: this.keptSetupChanges } : {}),
+      };
     });
   }
 
   /**
-   * Runs the call block for one turn and answers its reply, scrubbed of secrets. A `state` it
-   * returns, scrubbed, replaces the run's state for later calls, teardown and the judge.
-   * @throws ConnectorBlockError when the block fails, times out, returns no reply or a bad state.
+   * Runs the call block for one turn and answers its reply, scrubbed. Its `state` replaces the
+   * run's state; its `changes` are kept under the turn and recorded on the turn's span (ADR-210).
+   * @throws ConnectorBlockError on a failure, a timeout, no reply, or a bad state or changes.
    */
   async callTurn(turn: ConnectorTurn): Promise<string> {
     return this.scrubbingFailures(async () => {
+      const turnIndex = this.turnCount++;
       const outputs = await this.runBlock({
         kind: "call",
         block: this.config.call,
         timeoutMs: this.config.timeoutMs,
         turn,
-        turnIndex: this.turnCount++,
+        turnIndex,
       });
       // The reply is scrubbed as JSON before it is text, where each secret would be JSON-escaped.
       const reply = connectorCallReply({
@@ -149,7 +190,15 @@ export class ScenarioConnectorService implements ScenarioHookCaller {
         scrubbed: (value) => this.activeScrubber.json(value),
       });
       const state = connectorCallState(outputs);
+      // Kept before the changes are checked, so teardown can remove what this turn made.
       if (state) this.state = this.scrubbed(state);
+      const changes = connectorChanges({ kind: "call", outputs });
+      if (changes?.length) {
+        const shown = this.activeScrubber.json(changes);
+        this.turnChanges.push({ turn: turnIndex, changes: shown });
+        // The scenario library runs each agent call inside that turn's span.
+        recordChangeEvents({ span: trace.getActiveSpan(), changes: shown });
+      }
       return this.scrub(reply);
     });
   }

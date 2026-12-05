@@ -5,6 +5,7 @@
 
 import { STATE_MAX_BYTES } from "@langwatch/agent-contract";
 import type {
+  ScenarioCallChanges,
   ScenarioHookResult,
   ScenarioRunHooks,
   TargetAdapterData,
@@ -50,15 +51,33 @@ function capHookResult(result: ScenarioHookResult): ScenarioHookResult {
   return kept;
 }
 
-/** The run's hook results as the run record may keep them. */
+/** Each call's changes are within their limits, but a long run can report on every turn. */
+function capCalls(
+  calls: readonly ScenarioCallChanges[],
+): Pick<ScenarioRunHooks, "calls" | "callsTooLarge"> {
+  const kept: ScenarioCallChanges[] = [];
+  let bytes = 2; // the list's brackets
+  for (const call of calls) {
+    bytes += Buffer.byteLength(JSON.stringify(call), "utf8") + (kept.length > 0 ? 1 : 0);
+    if (bytes > STATE_MAX_BYTES) break;
+    kept.push(call);
+  }
+  return {
+    ...(kept.length > 0 ? { calls: kept } : {}),
+    ...(kept.length < calls.length ? { callsTooLarge: true } : {}),
+  };
+}
+
+/** The run's hook results as the run record keeps them; each hook's changes come in capped. */
 export function capRunHooks(hooks: ScenarioRunHooks): ScenarioRunHooks {
   return {
     ...(hooks.setup ? { setup: capHookResult(hooks.setup) } : {}),
     ...(hooks.teardown ? { teardown: capHookResult(hooks.teardown) } : {}),
+    ...capCalls(hooks.calls ?? []),
   };
 }
 
-/** Whether a child's result line carried any hook result worth recording. */
+/** Whether a child's result line carried hook results or call block changes worth recording. */
 export function hasHookResults(hooks: ScenarioRunHooks | undefined): hooks is ScenarioRunHooks {
-  return Boolean(hooks?.setup || hooks?.teardown);
+  return Boolean(hooks?.setup || hooks?.teardown || hooks?.calls?.length || hooks?.callsTooLarge);
 }

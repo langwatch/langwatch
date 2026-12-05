@@ -8,6 +8,9 @@ import {
   CONNECTOR_SECRET_NAMES_MAX,
   CONNECTOR_TIMEOUT_MIN_MS,
   CONNECTOR_SETUP_SECRETS_MAX_BYTES,
+  HOOK_CHANGE_MAX_LENGTH,
+  HOOK_CHANGES_MAX_BYTES,
+  HOOK_CHANGES_MAX_LINES,
   STATE_MAX_BYTES,
 } from "@langwatch/agent-contract";
 import { generate } from "@langwatch/ksuid";
@@ -270,8 +273,57 @@ export function connectorBlockOutputs({
   return isObject(outputs) ? outputs : {};
 }
 
+function isChangeList(value: unknown): value is string[] {
+  return Array.isArray(value) && value.every((line) => typeof line === "string");
+}
+
+/** Why a block's `changes` break their shape or a limit (ADR-210), naming no value. */
+function changesProblem({
+  kind,
+  changes,
+}: {
+  kind: ConnectorBlockKind;
+  changes: unknown;
+}): string | undefined {
+  if (changes === undefined || changes === null) return undefined;
+  if (!isChangeList(changes)) {
+    return `The ${kind} block's changes must be a list of strings.`;
+  }
+  if (changes.length > HOOK_CHANGES_MAX_LINES) {
+    return `The ${kind} block returned ${changes.length} changes; at most ${HOOK_CHANGES_MAX_LINES} may be returned.`;
+  }
+  if (changes.some((line) => Array.from(line).length > HOOK_CHANGE_MAX_LENGTH)) {
+    return `A change the ${kind} block returned is over ${HOOK_CHANGE_MAX_LENGTH} characters.`;
+  }
+  if (byteLength(changes) > HOOK_CHANGES_MAX_BYTES) {
+    return `The ${kind} block's changes are over the ${HOOK_CHANGES_MAX_BYTES / 1024} KiB a hook may report.`;
+  }
+  return undefined;
+}
+
+/**
+ * A call or teardown block's `changes`, or undefined when it returned none. Only a list of strings
+ * counts: a block written before ADR-210 may return a `changes` field that means something else.
+ * @throws ConnectorBlockError naming the limit they break.
+ */
+export function connectorChanges({
+  kind,
+  outputs,
+}: {
+  kind: ConnectorBlockKind;
+  outputs: ConnectorObject;
+}): string[] | undefined {
+  const { changes } = outputs;
+  if (!isChangeList(changes)) return undefined;
+  const problem = changesProblem({ kind, changes });
+  if (problem) throw new ConnectorBlockError({ message: problem });
+  return changes;
+}
+
 /** Setup's answer: what teardown can still use, and why setup fails when it breaks its shape. */
 export type ConnectorSetupAnswer = {
+  /** What setup said it changed, when it is within its limits. */
+  changes?: string[];
   /** The state when it is an object, kept even over the cap so teardown can clean up. */
   state?: ConnectorObject;
   /** The run-scoped secrets with a valid name that no project secret already holds. */
@@ -283,9 +335,9 @@ export type ConnectorSetupAnswer = {
 };
 
 /**
- * Setup's answer, checked: `state` (an object, at most 64 KiB) and run-scoped `secrets` (a valid
- * name, not a project secret's, to a string), nothing else. Never throws: the usable part is kept
- * beside the first problem, so a failed setup's data can still be torn down.
+ * Setup's answer, checked: `changes` (ADR-210), `state` (an object, at most 64 KiB) and run-scoped
+ * `secrets` (a valid name, not a project secret's, to a string), nothing else. Never throws: the
+ * usable part is kept beside the first problem, so a failed setup's data can still be torn down.
  */
 export function connectorSetupAnswer({
   outputs,
@@ -294,7 +346,7 @@ export function connectorSetupAnswer({
   outputs: ConnectorObject;
   projectSecretNames: readonly string[];
 }): ConnectorSetupAnswer {
-  const { state, secrets, ...rest } = outputs;
+  const { changes, state, secrets, ...rest } = outputs;
   const entries = isObject(secrets) ? Object.entries(secrets) : [];
   const named = entries.filter((entry): entry is [string, string] => typeof entry[1] === "string");
   // Over the cap no secret is handed on, but the state is kept so teardown can still clean up.
@@ -311,11 +363,14 @@ export function connectorSetupAnswer({
     setupProblem({
       unknownKeys: Object.keys(rest),
       state,
+      changesIssue: changesProblem({ kind: "setup", changes }),
       isSecretMap,
       badNames,
       clashes,
     });
+  const keptChanges = isChangeList(changes) && !problem ? changes : undefined;
   return {
+    ...(keptChanges ? { changes: keptChanges } : {}),
     ...(isObject(state) ? { state } : {}),
     secrets: overCap
       ? {}
@@ -343,19 +398,21 @@ function secretMapOverCap(named: readonly [string, string][]): string | undefine
 function setupProblem({
   unknownKeys,
   state,
+  changesIssue,
   isSecretMap,
   badNames,
   clashes,
 }: {
   unknownKeys: string[];
   state: unknown;
+  changesIssue: string | undefined;
   isSecretMap: boolean;
   badNames: string[];
   clashes: string[];
 }): string | undefined {
   // A bare `{"accountId": ...}` would otherwise record ok with an empty state.
   if (unknownKeys.length > 0) {
-    return `The setup block must return { state, secrets? }; it also returned: ${unknownKeys.join(", ")}.`;
+    return `The setup block must return { changes?, state?, secrets? }; it also returned: ${unknownKeys.join(", ")}.`;
   }
   if (state !== undefined && state !== null && !isObject(state)) {
     return "The setup block's state must be a JSON object.";
@@ -363,6 +420,7 @@ function setupProblem({
   if (isObject(state) && byteLength(state) > STATE_MAX_BYTES) {
     return `The setup block's state is over the ${STATE_MAX_BYTES / 1024} KiB a run keeps.`;
   }
+  if (changesIssue) return changesIssue;
   if (!isSecretMap) return "The setup block's secrets must map each name to a string.";
   if (badNames.length > 0) {
     return `Setup returned the secret name ${badNames.join(", ")}, which must be capital letters, digits and underscores, starting with a letter.`;
@@ -412,9 +470,25 @@ export function connectorCallState(outputs: ConnectorObject): ConnectorObject | 
   return state;
 }
 
-/** Teardown's whole answer, which the run only shows. */
-export function connectorTeardownAnswer(outputs: ConnectorObject): { state?: ConnectorObject } {
-  return Object.keys(outputs).length > 0 ? { state: outputs } : {};
+/**
+ * Teardown's answer, which the run only shows: its `changes`, and whatever else it returned. A
+ * `state` returned alone is the new shape (ADR-210), so the returned object is what it holds.
+ * @throws ConnectorBlockError when its changes break a limit.
+ */
+export function connectorTeardownAnswer(outputs: ConnectorObject): {
+  state?: ConnectorObject;
+  changes?: string[];
+} {
+  const changes = connectorChanges({ kind: "teardown", outputs });
+  const rest = changes
+    ? Object.fromEntries(Object.entries(outputs).filter(([key]) => key !== "changes"))
+    : outputs;
+  const { state, ...others } = rest;
+  const returned = Object.keys(others).length === 0 && isObject(state) ? state : rest;
+  return {
+    ...(Object.keys(returned).length > 0 ? { state: returned } : {}),
+    ...(changes ? { changes } : {}),
+  };
 }
 
 /**

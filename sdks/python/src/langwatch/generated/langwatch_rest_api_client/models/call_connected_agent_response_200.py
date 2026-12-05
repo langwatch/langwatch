@@ -30,6 +30,7 @@ class CallConnectedAgentResponse200:
         session (Any | Unset): The agent's per-conversation memory, to send on the next turn.
         state (CallConnectedAgentResponse200StateType0 | None | Unset): Setup's state, a turn's state update, or the
             object teardown returned.
+        changes (list[str] | Unset): What a setup or teardown hook said it changed, one plain sentence per line.
     """
 
     output: CallConnectedAgentResponse200OutputType1 | list[CallConnectedAgentResponse200OutputType2Item] | str
@@ -37,6 +38,7 @@ class CallConnectedAgentResponse200:
     duration_ms: float
     session: Any | Unset = UNSET
     state: CallConnectedAgentResponse200StateType0 | None | Unset = UNSET
+    changes: list[str] | Unset = UNSET
 
     def to_dict(self) -> dict[str, Any]:
         from ..models.call_connected_agent_response_200_output_type_1 import CallConnectedAgentResponse200OutputType1
@@ -68,6 +70,10 @@ class CallConnectedAgentResponse200:
         else:
             state = self.state
 
+        changes: list[str] | Unset = UNSET
+        if not isinstance(self.changes, Unset):
+            changes = self.changes
+
         field_dict: dict[str, Any] = {}
 
         field_dict.update(
@@ -81,6 +87,8 @@ class CallConnectedAgentResponse200:
             field_dict["session"] = session
         if state is not UNSET:
             field_dict["state"] = state
+        if changes is not UNSET:
+            field_dict["changes"] = changes
 
         return field_dict
 
@@ -149,12 +157,15 @@ class CallConnectedAgentResponse200:
 
         state = _parse_state(d.pop("state", UNSET))
 
+        changes = cast(list[str], d.pop("changes", UNSET))
+
         call_connected_agent_response_200 = cls(
             output=output,
             instance=instance,
             duration_ms=duration_ms,
             session=session,
             state=state,
+            changes=changes,
         )
 
         return call_connected_agent_response_200

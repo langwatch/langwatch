@@ -31,20 +31,30 @@ export const CONNECTED_CALL_FAILURE_PREFIX = "Connected agent call failed";
 export class ConnectedAgentCallError extends Error {
   readonly code: string;
   readonly httpStatus: number;
+  // Private, so a logged error never writes the test data it carries.
+  readonly #state: ConnectedRunState | undefined;
 
   constructor({
     code,
     message,
     httpStatus,
+    state,
   }: {
     code: string;
     message: string;
     httpStatus: number;
+    state?: ConnectedRunState;
   }) {
     super(`${CONNECTED_CALL_FAILURE_PREFIX} (${code}): ${message}`);
     this.name = "ConnectedAgentCallError";
     this.code = code;
     this.httpStatus = httpStatus;
+    this.#state = state;
+  }
+
+  /** The state a failed setup still answered, for teardown to clean up with. */
+  get state(): ConnectedRunState | undefined {
+    return this.#state;
   }
 }
 
@@ -62,6 +72,8 @@ type RelayAnswer = {
   output: unknown;
   session?: unknown;
   state?: ConnectedRunState | null;
+  /** What a setup or teardown hook said it changed (ADR-210). */
+  changes?: string[];
   instance: ServedInstance;
 };
 
@@ -94,6 +106,7 @@ export class HttpSerializedConnectedAgentChannel extends SerializedAgentChannel 
   private readonly run: ConnectedCallRun;
   private served: ServedInstance | null = null;
   private state: ConnectedRunState | null = null;
+  private keptSetupChanges: string[] | undefined;
 
   static create(options: {
     config: ConnectedAgentData;
@@ -149,6 +162,11 @@ export class HttpSerializedConnectedAgentChannel extends SerializedAgentChannel 
     return this.state;
   }
 
+  /** What setup said it changed; absent when it reported none, so the judge reads the state. */
+  get setupChanges(): readonly string[] | undefined {
+    return this.keptSetupChanges;
+  }
+
   async call(input: AgentInput): Promise<string> {
     const payload = await this.send({
       kind: "turn",
@@ -168,7 +186,7 @@ export class HttpSerializedConnectedAgentChannel extends SerializedAgentChannel 
 
   /**
    * Calls the agent's setup or teardown once, with the run's state and parameters. Setup's state
-   * becomes the run's state; teardown's answer is returned and not kept.
+   * and changes are kept for the turns and the judge; teardown's answer is returned and not kept.
    * @throws ConnectedAgentCallError when the hook fails, times out or cannot be reached.
    */
   async callHook({
@@ -177,16 +195,26 @@ export class HttpSerializedConnectedAgentChannel extends SerializedAgentChannel 
   }: {
     kind: Exclude<CallKind, "turn">;
     timeoutMs: number;
-  }): Promise<{ state?: ConnectedRunState }> {
+  }): Promise<{ state?: ConnectedRunState; changes?: string[] }> {
     const payload = await this.send({
       kind,
       messages: [],
       newMessages: [],
       hookBudgetMs: timeoutMs,
+    }).catch((error: unknown) => {
+      // A setup that failed with a state still made test data, which teardown must remove.
+      if (kind === "setup" && error instanceof ConnectedAgentCallError && error.state) {
+        this.state = error.state;
+      }
+      throw error;
     });
     const state = payload.state ?? undefined;
-    if (kind === "setup") this.state = state ?? null;
-    return state === undefined ? {} : { state };
+    const { changes } = payload;
+    if (kind === "setup") {
+      this.state = state ?? null;
+      this.keptSetupChanges = changes;
+    }
+    return { ...(state === undefined ? {} : { state }), ...(changes ? { changes } : {}) };
   }
 
   private async send({
@@ -360,11 +388,17 @@ async function failureOf(response: {
   if (typeof meta.message === "string" && meta.message.length > 0) {
     message = meta.message;
   }
+  const { state } = meta;
   return new ConnectedAgentCallError({
     code,
     message,
     httpStatus: response.status,
+    ...(isRunState(state) ? { state } : {}),
   });
+}
+
+function isRunState(value: unknown): value is ConnectedRunState {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
 function retryAfterMsOf(header: string | null): number {

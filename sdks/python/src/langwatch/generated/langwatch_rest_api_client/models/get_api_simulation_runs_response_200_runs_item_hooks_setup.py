@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from collections.abc import Mapping
-from typing import TYPE_CHECKING, Any, TypeVar
+from typing import TYPE_CHECKING, Any, TypeVar, cast
 
 from attrs import define as _attrs_define
 
@@ -31,6 +31,7 @@ class GetApiSimulationRunsResponse200RunsItemHooksSetup:
         trace_id (str | Unset):
         state (GetApiSimulationRunsResponse200RunsItemHooksSetupState | Unset):
         returned (GetApiSimulationRunsResponse200RunsItemHooksSetupReturned | Unset):
+        changes (list[str] | Unset):
         state_too_large (bool | Unset):
         returned_too_large (bool | Unset):
         error (str | Unset):
@@ -42,6 +43,7 @@ class GetApiSimulationRunsResponse200RunsItemHooksSetup:
     trace_id: str | Unset = UNSET
     state: GetApiSimulationRunsResponse200RunsItemHooksSetupState | Unset = UNSET
     returned: GetApiSimulationRunsResponse200RunsItemHooksSetupReturned | Unset = UNSET
+    changes: list[str] | Unset = UNSET
     state_too_large: bool | Unset = UNSET
     returned_too_large: bool | Unset = UNSET
     error: str | Unset = UNSET
@@ -61,6 +63,10 @@ class GetApiSimulationRunsResponse200RunsItemHooksSetup:
         returned: dict[str, Any] | Unset = UNSET
         if not isinstance(self.returned, Unset):
             returned = self.returned.to_dict()
+
+        changes: list[str] | Unset = UNSET
+        if not isinstance(self.changes, Unset):
+            changes = self.changes
 
         state_too_large = self.state_too_large
 
@@ -84,6 +90,8 @@ class GetApiSimulationRunsResponse200RunsItemHooksSetup:
             field_dict["state"] = state
         if returned is not UNSET:
             field_dict["returned"] = returned
+        if changes is not UNSET:
+            field_dict["changes"] = changes
         if state_too_large is not UNSET:
             field_dict["stateTooLarge"] = state_too_large
         if returned_too_large is not UNSET:
@@ -125,6 +133,8 @@ class GetApiSimulationRunsResponse200RunsItemHooksSetup:
         else:
             returned = GetApiSimulationRunsResponse200RunsItemHooksSetupReturned.from_dict(_returned)
 
+        changes = cast(list[str], d.pop("changes", UNSET))
+
         state_too_large = d.pop("stateTooLarge", UNSET)
 
         returned_too_large = d.pop("returnedTooLarge", UNSET)
@@ -139,6 +149,7 @@ class GetApiSimulationRunsResponse200RunsItemHooksSetup:
             trace_id=trace_id,
             state=state,
             returned=returned,
+            changes=changes,
             state_too_large=state_too_large,
             returned_too_large=returned_too_large,
             error=error,

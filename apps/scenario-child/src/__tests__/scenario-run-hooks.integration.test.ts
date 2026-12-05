@@ -1,8 +1,8 @@
 /**
- * The child calls a connected agent's setup and teardown around the run's turns, over the real
- * relay channel against a fake relay route (ADR-180).
+ * A connected agent's hooks around the run's turns, over the real channel and a fake relay.
  * @vitest-environment node
  * @see modules/scenario/specs/scenario-run-hooks.feature
+ * @see modules/agent/specs/scenario-hooks-protocol.feature
  */
 
 import { createLogger } from "@langwatch/observability";
@@ -10,7 +10,11 @@ import type { ConnectedAgentData } from "@langwatch/scenario-contract";
 import { describe, expect, it } from "vitest";
 
 import { HttpSerializedConnectedAgentChannel } from "../channels/http/http.serialized-connected-agent.channel.ts";
-import { scenarioChildFailureLine } from "../services/scenario-child-execution.service.ts";
+import { runNoteText } from "../rules/run-note.rules.ts";
+import {
+  runNoteReaderOf,
+  scenarioChildFailureLine,
+} from "../services/scenario-child-execution.service.ts";
 import {
   ScenarioRunHooksError,
   ScenarioRunHooksService,
@@ -229,6 +233,50 @@ describe("ScenarioRunHooksService over the connected channel", () => {
     });
   });
 
+  describe("when setup answers a state and changes over their limit", () => {
+    /** @scenario "A setup whose changes break a limit fails, and teardown still gets its state" */
+    it("fails setup naming the limit, runs no turn and hands teardown the state", async () => {
+      const changes = Array.from({ length: 51 }, (_, line) => `Created order ord_${line}`);
+      const relay = fakeRelay({ setup: ok({ state: { accountId: "acct_42" }, changes }) });
+      const channel = channelOver(relay);
+
+      const error = await hooksFor(channel)
+        .around(twoTurns(channel))
+        .catch((caught: unknown) => caught);
+
+      expect(relay.sent.map((body) => body.kind)).toEqual(["setup", "teardown"]);
+      expect(relay.sent[1]?.state).toEqual({ accountId: "acct_42" });
+      const line = scenarioChildFailureLine(error);
+      expect(line.error).toContain("At most 50 changes");
+      expect(line.hooks?.setup).toMatchObject({ status: "failed" });
+      expect(line.hooks?.teardown).toMatchObject({ state: { accountId: "acct_42" } });
+    });
+  });
+
+  describe("when setup fails with its state beside the error", () => {
+    /** @scenario "A change that is not a string fails the hook and keeps its state" */
+    it("fails setup and hands teardown the state", async () => {
+      const relay = fakeRelay({
+        setup: {
+          status: 502,
+          payload: {
+            code: "agent_call_failed",
+            meta: { message: "changes[1] must be a string", state: { accountId: "acct_42" } },
+          },
+        },
+      });
+      const channel = channelOver(relay);
+
+      const error = await hooksFor(channel)
+        .around(twoTurns(channel))
+        .catch((caught: unknown) => caught);
+
+      expect(relay.sent.map((body) => body.kind)).toEqual(["setup", "teardown"]);
+      expect(relay.sent[1]?.state).toEqual({ accountId: "acct_42" });
+      expect(scenarioChildFailureLine(error).error).toContain("changes[1] must be a string");
+    });
+  });
+
   describe("when setup does not answer within its timeout", () => {
     /** @scenario "Teardown runs after setup times out" */
     it("records setup as timed out, calls no turn and calls teardown once", async () => {
@@ -317,6 +365,32 @@ describe("ScenarioRunHooksService over the connected channel", () => {
         durationMs: 0,
         state: { orderId: "42" },
       });
+    });
+  });
+});
+
+describe("a connected agent's setup changes (ADR-210)", () => {
+  describe("when setup answers changes beside its state", () => {
+    /** @scenario "A connected agent's setup changes reach the judge's note" */
+    it("records the changes and shows the judge them in place of the state", async () => {
+      const relay = fakeRelay({
+        setup: ok({ state: { accountId: "acct_42" }, changes: ["Created account acct_42"] }),
+      });
+      const channel = channelOver(relay);
+      const readNote = runNoteReaderOf({
+        adapter: channel,
+        hookTarget: { caller: channel },
+        params: {},
+      });
+
+      const { hooks } = await hooksFor(channel).around(twoTurns(channel));
+
+      expect(hooks.setup).toMatchObject({
+        status: "ok",
+        state: { accountId: "acct_42" },
+        changes: ["Created account acct_42"],
+      });
+      expect(readNote && runNoteText(readNote())).toBe("Setup changed: Created account acct_42");
     });
   });
 });

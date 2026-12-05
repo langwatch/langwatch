@@ -52,14 +52,16 @@ export function checkResultShape({
   frame,
 }: {
   kind: CallKind;
-  frame: Pick<ResultFrame, "output" | "error" | "state">;
+  frame: Pick<ResultFrame, "output" | "error" | "state" | "changes">;
 }): ResultShape {
   if (frame.error !== undefined) return { complete: true };
   if (kind === "turn" && frame.output === undefined) {
     return { complete: false, issue: "a turn's result carries an output or an error" };
   }
-  if (kind === "setup" && (frame.state === undefined || frame.state === null)) {
-    return { complete: false, issue: "a setup's result carries a state or an error" };
+  const hasState = frame.state !== undefined && frame.state !== null;
+  // A setup that only reports what it changed needs no state (ADR-210).
+  if (kind === "setup" && !hasState && frame.changes === undefined) {
+    return { complete: false, issue: "a setup's result carries changes, a state or an error" };
   }
   return { complete: true };
 }

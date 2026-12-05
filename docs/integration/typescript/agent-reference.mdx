@@ -136,11 +136,14 @@ The object `connectAgent` returns has a `scenario` property that declares the ho
 
 ```typescript
 agent.scenario.setup(async (run, params) => {
-  return { customerId: "cus_123" }; // the state the run starts with
+  return {
+    changes: ["Created customer cus_123"], // what the judge and the run page read
+    state: { customerId: "cus_123" }, // the state the run starts with
+  };
 });
 
 agent.scenario.teardown(async (run, state, params) => {
-  return { deleted: state?.customerId }; // shown on the run
+  return { changes: [`Deleted customer ${state?.customerId}`] }; // shown on the run
 });
 ```
 
@@ -150,7 +153,11 @@ agent.scenario.teardown(async (run, state, params) => {
 | `state` | `Record<string, unknown> \| null` | Teardown only: the latest state |
 | `params` | typed from `parameters` | The run's values for the parameters declared in `connectAgent` |
 
-Each hook returns a JSON object, up to 64 kilobytes, or no value. Declared before the process yields, the hooks are part of the first registration. Declared later, the SDK registers the agent again.
+Each hook returns `{ changes?, state? }`, or no value. `changes` is a list of strings: at most 50, each at most 500 characters, 16 KiB in all. `state` is a JSON object up to 64 kilobytes.
+
+The SDK reads that shape only when every key is `changes` or `state`, `changes` is missing or a list, and `state` is missing or an object; any other object is sent as the state itself. A change that is not a string fails the hook, with its state still sent for teardown.
+
+Declared before the process yields, the hooks are part of the first registration. Declared later, the SDK registers the agent again.
 
 ### Lifecycle
 
