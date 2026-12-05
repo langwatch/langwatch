@@ -1,6 +1,5 @@
 /** The connector editor's module doubles, imported by each test's `vi.mock` factory. */
 
-import type { datasetClient } from "@langwatch/dataset-client";
 import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import { vi } from "vitest";
 
@@ -8,7 +7,6 @@ import type { agentApi } from "../../../../../behavior/agent-api.ts";
 
 type AgentApi = typeof agentApi;
 type Agents = AgentApi["agents"];
-type DatasetClient = typeof datasetClient;
 
 type SavedAgentRow = { id: string; name: string; type: string; config: Record<string, unknown> };
 
@@ -20,14 +18,12 @@ export const connectorState: {
   /** A save in flight, as the mutation reports it. */
   savePending: boolean;
   secrets: readonly { name: string }[];
-  datasets: readonly { id: string; name: string }[];
 } = {
   flagOn: true,
   agentById: void 0,
   agentByIdError: void 0,
   savePending: false,
   secrets: [],
-  datasets: [],
 };
 
 /** What a save answers: the stored agent, at once unless a test holds it back. */
@@ -78,19 +74,20 @@ export const agentApiDouble = {
   ),
 };
 
-export const datasetClientDouble = {
-  datasetClient: createApiFixture<DatasetClient>(
-    {
-      dataset: createApiFixture<DatasetClient["dataset"]>(
-        {
-          getAll: createApiFixture<DatasetClient["dataset"]["getAll"]>({
-            useQuery: (() => ({ data: connectorState.datasets })) as never,
-          }),
-        },
-        "datasetClient.dataset",
-      ),
-    },
-    "datasetClient",
+/** Stands in for Monaco under a fixture type's schema: a plain text area. */
+export const schemaEditorDouble = {
+  HttpBodyCodeEditor: ({
+    value,
+    onChange,
+  }: {
+    value: string;
+    onChange: (value: string) => void;
+  }) => (
+    <textarea
+      aria-label="Schema"
+      value={value}
+      onChange={(event) => onChange(event.target.value)}
+    />
   ),
 };
 
@@ -134,7 +131,18 @@ export const SAVED_CONNECTOR = {
     call: { language: "python", code: "class Code:\n    # call the shop\n" },
     teardown: { language: "python", code: "class Code:\n    # remove the account\n" },
     secretNames: ["SHOP_ADMIN_KEY"],
-    fixturesDatasetId: "dataset_orders",
+    fixtureTypes: [
+      {
+        name: "users",
+        list: true,
+        description: "Shop users",
+        schema: {
+          type: "object",
+          properties: { email: { type: "string" }, role: { type: "string", default: "member" } },
+          required: [],
+        },
+      },
+    ],
     timeoutMs: 30_000,
   },
 };

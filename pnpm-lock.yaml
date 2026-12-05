@@ -5123,9 +5123,6 @@ importers:
       '@langwatch/browser-host':
         specifier: workspace:*
         version: link:../../../packages/browser-host
-      '@langwatch/dataset-client':
-        specifier: workspace:*
-        version: link:../../dataset/client
       '@langwatch/design-system':
         specifier: workspace:*
         version: link:../../../packages/design-system
@@ -15065,9 +15062,6 @@ importers:
       '@langwatch/data-retention-contract':
         specifier: workspace:*
         version: link:../../data-retention/contract
-      '@langwatch/dataset-contract':
-        specifier: workspace:*
-        version: link:../../dataset/contract
       '@langwatch/enterprise-licensing-contract':
         specifier: workspace:*
         version: link:../../../enterprise/modules/licensing/contract

@@ -86,6 +86,31 @@ describe("parseServerFrame()", () => {
     });
   });
 
+  describe("when a call's run carries fixtures", () => {
+    /** @scenario "A connected agent's setup reads the fixtures from run.fixtures" */
+    it("hands them on unchanged, $ref links included", () => {
+      const fixtures = {
+        project: {},
+        customers: [{ name: "Anna" }, { referredBy: { $ref: "customers[0].id" } }],
+      };
+      const frame = parseServerFrame(
+        JSON.stringify({
+          type: "call",
+          protocol: 1,
+          kind: "setup",
+          callId: "call_1",
+          agentId: "agent_1",
+          params: { loyalty_tier: "gold" },
+          run: { scenarioRunId: "run_1", fixtures },
+        }),
+      );
+      expect(frame).toMatchObject({
+        params: { loyalty_tier: "gold" },
+        run: { scenarioRunId: "run_1", fixtures },
+      });
+    });
+  });
+
   describe("when given a registered frame that names agents by agentId", () => {
     it("reads agentId as the id", () => {
       const frame = parseServerFrame(

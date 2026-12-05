@@ -1,6 +1,6 @@
 /**
  * The Scenario Connector editor: the call, setup and teardown code LangWatch stores and runs,
- * the secrets the blocks may read and the dataset whose rows they receive (ADR-194).
+ * the secrets the blocks may read and the fixture types its setup can create (ADR-194).
  * @see modules/agent/specs/scenario-connector-agent.feature
  */
 
@@ -44,7 +44,6 @@ export function AgentConnectorEditorDrawer(props: AgentConnectorEditorDrawerProp
           onChange={editor.change}
           projectId={editor.projectId}
           projectSecretNames={editor.projectSecretNames}
-          datasets={editor.datasets}
         />
       )}
     </Drawer>
