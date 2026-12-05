@@ -183,6 +183,7 @@ const DOOR_PERMISSION_SCOPES: Partial<Record<PlatformTierPermission, readonly St
     "opsCopy:create": ["copy:target"],
     "opsSuspend:create": ["account:suspend", "ops:lease"],
     "opsBanDomain:create": ["signup:ban-domain", "ops:lease"],
+    "opsFeatureFlag:update": ["platform:feature-flag-rule"],
   };
 
 /** RFC 6750: the Bearer scheme in any case, then the token; anything else presents "". */

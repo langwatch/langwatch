@@ -2747,6 +2747,24 @@ const presentations = {
     title: "That domain is not banned",
     describe: () => "Someone may have unbanned it already. Reload the list.",
   },
+  staff_feature_flag_mismatch: {
+    title: "This approval sets another flag rule",
+    describe: () =>
+      "An approval to set a feature flag names exactly the flag, the value and the organizations, and this call names others.",
+  },
+  staff_feature_flag_organization_unknown: {
+    title: "An organization does not exist",
+    describe: () => "Every organization a feature flag rule names must exist on this installation.",
+  },
+  staff_feature_flag_rules_full: {
+    title: "The flag has too many rules",
+    describe: () => "A feature flag holds at most 50 targeting rules, and this would go past that.",
+  },
+  staff_feature_flag_unknown: {
+    title: "There is no product feature flag by that name",
+    describe: () =>
+      "An approved agent sets only registered product flags. System flags are set in Ops.",
+  },
   staff_ban_domain_mismatch: {
     title: "This approval bans other domains",
     describe: () =>
@@ -2996,6 +3014,14 @@ const presentations = {
     title: "Sign-up on this installation is by invitation",
     describe: () =>
       "Ask an administrator to invite your email address, then use the link in the invitation to create your account.",
+  },
+  auth_human_check_failed: {
+    title: "We could not confirm you are a person",
+    describe: () => "Wait for the check on this page to finish, then try again.",
+  },
+  auth_human_check_unavailable: {
+    title: "Checking is briefly unavailable",
+    describe: () => "We could not confirm you are a person just now. Try again shortly.",
   },
   auth_sign_up_challenge_failed: {
     title: "We could not confirm you are a person",
@@ -3372,6 +3398,35 @@ const presentations = {
     title: "Not found in this organization",
     describe: () =>
       "The project or record the function asked for is not in the approved organization.",
+  },
+  staff_observability_not_configured: {
+    title: "This store is not configured",
+    describe: () => "This deployment names no address for the store.",
+  },
+  staff_observability_store_unavailable: {
+    title: "The store did not answer",
+    describe: () => "Prometheus failed, refused the read or took too long.",
+  },
+  staff_trace_busy: {
+    title: "Another trace query is running",
+    describe: () => "Trace queries run one at a time in a session and a few at a time in all.",
+  },
+  staff_trace_too_large: {
+    title: "The trace is too large to read",
+    describe: () => "The trace store answered more than one read takes.",
+  },
+  staff_trace_query_refused: {
+    title: "The TraceQL query is refused",
+    describe: () =>
+      "The query could not be read, or asks for a field or stage trace functions do not answer.",
+  },
+  staff_traces_not_configured: {
+    title: "Traces are not configured",
+    describe: () => "This deployment names no trace store for staff access to read.",
+  },
+  staff_trace_store_unavailable: {
+    title: "The trace store did not answer",
+    describe: () => "The trace store failed or took too long.",
   },
   staff_write_not_allowed: {
     title: "Staff access cannot make this change",
@@ -5150,6 +5205,14 @@ const presentations = {
   trace_sharing_disabled: {
     title: "Sharing is turned off for this project",
     describe: () => "Ask a project admin to turn on trace sharing before creating a link.",
+  },
+  trace_deleted: {
+    title: "This trace was deleted forever",
+    describe: () => "It was erased on a GDPR request, so there is nothing to restore.",
+  },
+  no_matching_traces: {
+    title: "No trace carries this user ID",
+    describe: () => "Nothing was filed. Check the user ID as your SDK sends it.",
   },
 
   // ---- suites (run plans) ----

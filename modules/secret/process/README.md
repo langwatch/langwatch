@@ -72,9 +72,7 @@ createReserved(input: CreateReservedSecretInput): Promise<{ value: string }>;
 
 #### `replaceReserved`
 
-Compare-and-swap for a dead reserved-name secret: writes only over the value the caller
-saw (`replacing`), stores it when absent, and answers the value now stored, which is
-another writer's when theirs landed first.
+Compare-and-swap for a dead reserved-name secret: writes only over the value the caller saw (`replacing`), stores it when absent, and answers the value now stored, which is another writer's when theirs landed first.
 
 ```typescript
 replaceReserved(input: ReplaceReservedSecretInput): Promise<{ value: string }>;

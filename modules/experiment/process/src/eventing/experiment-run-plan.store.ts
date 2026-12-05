@@ -26,4 +26,8 @@ export class ExperimentRunPlanStore implements FoldProjectionStore<ExperimentRun
   get(aggregateId: string): Promise<FoldStateRead<ExperimentRunPlanFoldState>> {
     return this.repository.readPlan({ runKey: aggregateId });
   }
+
+  delete(aggregateId: string): Promise<void> {
+    return this.repository.deletePlan({ runKey: aggregateId });
+  }
 }

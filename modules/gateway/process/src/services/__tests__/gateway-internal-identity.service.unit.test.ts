@@ -100,6 +100,22 @@ describe("GatewayInternalIdentityService", () => {
     });
   });
 
+  describe("when the previous secret is shorter than the minimum length", () => {
+    /** @scenario the control plane ignores a previous internal secret shorter than the minimum length */
+    it("refuses a request signed with that placeholder value", () => {
+      const placeholder = GatewayInternalIdentityService.create({
+        secret: SECRET,
+        previousSecret: "unset",
+      });
+      expect(
+        refusalOf(() => placeholder.identify(signedRequest({ secret: "unset" }))),
+      ).toMatchObject(INVALID_SIGNATURE);
+      expect(placeholder.identify(signedRequest({ secret: SECRET }))).toMatchObject({
+        internal: { type: "internalSecret", secretName: "gateway-internal" },
+      });
+    });
+  });
+
   describe("when the body differs from the one signed", () => {
     it("refuses it as a signature mismatch", () => {
       expect(

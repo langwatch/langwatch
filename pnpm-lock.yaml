@@ -1223,6 +1223,9 @@ importers:
       '@langwatch/test-harness':
         specifier: workspace:*
         version: link:../../packages/test-harness
+      '@langwatch/trace-contract':
+        specifier: workspace:*
+        version: link:../../modules/trace/contract
       '@langwatch/user-contract':
         specifier: workspace:*
         version: link:../../modules/user/contract
@@ -5699,6 +5702,9 @@ importers:
       '@langwatch/clickhouse-client':
         specifier: workspace:*
         version: link:../../../packages/clickhouse-client
+      '@langwatch/clickhouse-markers':
+        specifier: workspace:*
+        version: link:../../../packages/clickhouse-markers
       '@langwatch/clickhouse-migrations':
         specifier: workspace:*
         version: link:../../../packages/clickhouse-migrations
@@ -5808,6 +5814,9 @@ importers:
       '@langwatch/test-harness':
         specifier: workspace:*
         version: link:../../../packages/test-harness
+      '@langwatch/trace-process':
+        specifier: workspace:*
+        version: link:../../trace/process
       '@testcontainers/clickhouse':
         specifier: 'catalog:'
         version: 12.1.0(supports-color@10.2.2)
@@ -6427,6 +6436,9 @@ importers:
       '@langwatch/api':
         specifier: workspace:*
         version: link:../../../packages/api
+      '@langwatch/auth-client':
+        specifier: workspace:*
+        version: link:../client
       '@langwatch/auth-contract':
         specifier: workspace:*
         version: link:../contract
@@ -6560,6 +6572,9 @@ importers:
       '@langwatch/auth-contract':
         specifier: workspace:*
         version: link:../contract
+      '@langwatch/time':
+        specifier: workspace:*
+        version: link:../../../packages/time
     devDependencies:
       '@langwatch/vitest-config':
         specifier: workspace:*
@@ -8059,6 +8074,9 @@ importers:
       '@langwatch/time':
         specifier: workspace:*
         version: link:../../../packages/time
+      '@langwatch/trace-contract':
+        specifier: workspace:*
+        version: link:../../trace/contract
       '@langwatch/upgrade':
         specifier: workspace:*
         version: link:../../../packages/upgrade
@@ -13221,6 +13239,9 @@ importers:
       '@langwatch/api':
         specifier: workspace:*
         version: link:../../../packages/api
+      '@langwatch/auth-client':
+        specifier: workspace:*
+        version: link:../../auth/client
       '@langwatch/auth-contract':
         specifier: workspace:*
         version: link:../../auth/contract
@@ -13449,6 +13470,9 @@ importers:
       '@langwatch/api':
         specifier: workspace:*
         version: link:../../../packages/api
+      '@langwatch/auth-contract':
+        specifier: workspace:*
+        version: link:../../auth/contract
       '@langwatch/authorization':
         specifier: workspace:*
         version: link:../../../packages/authorization
@@ -15482,6 +15506,9 @@ importers:
       '@langwatch/time':
         specifier: workspace:*
         version: link:../../../packages/time
+      '@langwatch/trace-contract':
+        specifier: workspace:*
+        version: link:../../trace/contract
       '@trpc/server':
         specifier: 'catalog:'
         version: 11.29.11(@types/express@5.0.6)(@types/ws@8.18.1)(typescript@7.0.2(patch_hash=3d59b42edf9ca773087e214683a851a88d7f0a6bcdda81663de148b9878822c2))
@@ -16886,6 +16913,9 @@ importers:
       '@langwatch/authz-contract':
         specifier: workspace:*
         version: link:../../authz/contract
+      '@langwatch/automation-contract':
+        specifier: workspace:*
+        version: link:../../automation/contract
       '@langwatch/clickhouse-client':
         specifier: workspace:*
         version: link:../../../packages/clickhouse-client
@@ -16919,9 +16949,15 @@ importers:
       '@langwatch/eventing':
         specifier: workspace:*
         version: link:../../../packages/eventing
+      '@langwatch/experiment-contract':
+        specifier: workspace:*
+        version: link:../../experiment/contract
       '@langwatch/feature-flag-contract':
         specifier: workspace:*
         version: link:../../feature-flag/contract
+      '@langwatch/gateway-contract':
+        specifier: workspace:*
+        version: link:../../gateway/contract
       '@langwatch/group-queue':
         specifier: workspace:*
         version: link:../../../packages/group-queue
@@ -16937,6 +16973,9 @@ importers:
       '@langwatch/log-contract':
         specifier: workspace:*
         version: link:../../log/contract
+      '@langwatch/mail':
+        specifier: workspace:*
+        version: link:../../../packages/mail
       '@langwatch/model-provider-contract':
         specifier: workspace:*
         version: link:../../model-provider/contract
@@ -16946,6 +16985,9 @@ importers:
       '@langwatch/monitor-contract':
         specifier: workspace:*
         version: link:../../monitor/contract
+      '@langwatch/notification-contract':
+        specifier: workspace:*
+        version: link:../../notification/contract
       '@langwatch/observability':
         specifier: workspace:*
         version: link:../../../packages/observability
@@ -16982,6 +17024,9 @@ importers:
       '@langwatch/scenario':
         specifier: 1.8.2
         version: 1.8.2(@aws-sdk/credential-provider-node@3.972.81)(@elevenlabs/elevenlabs-js@2.58.0(bufferutil@4.1.0)(encoding@0.1.13))(@smithy/signature-v4@5.7.0)(ai@6.0.217(zod@4.6.7))(bufferutil@4.1.0)(supports-color@10.2.2)(vitest@5.0.5)
+      '@langwatch/scenario-contract':
+        specifier: workspace:*
+        version: link:../../scenario/contract
       '@langwatch/share-contract':
         specifier: workspace:*
         version: link:../../share/contract
@@ -17000,6 +17045,12 @@ importers:
       '@langwatch/upgrade':
         specifier: workspace:*
         version: link:../../../packages/upgrade
+      '@langwatch/user-contract':
+        specifier: workspace:*
+        version: link:../../user/contract
+      '@langwatch/webhook-contract':
+        specifier: workspace:*
+        version: link:../../webhook/contract
       '@opentelemetry/api':
         specifier: 'catalog:'
         version: 1.9.1
@@ -17058,9 +17109,18 @@ importers:
       '@langwatch/dataset-contract':
         specifier: workspace:*
         version: link:../../dataset/contract
+      '@langwatch/notification-process':
+        specifier: workspace:*
+        version: link:../../notification/process
+      '@langwatch/stored-object-process':
+        specifier: workspace:*
+        version: link:../../stored-object/process
       '@langwatch/test-harness':
         specifier: workspace:*
         version: link:../../../packages/test-harness
+      '@langwatch/user-process':
+        specifier: workspace:*
+        version: link:../../user/process
       '@types/papaparse':
         specifier: 'catalog:'
         version: 5.5.2
@@ -17471,6 +17531,9 @@ importers:
       '@langwatch/time':
         specifier: workspace:*
         version: link:../../../packages/time
+      '@langwatch/trace-contract':
+        specifier: workspace:*
+        version: link:../../trace/contract
       '@langwatch/webhook-contract':
         specifier: workspace:*
         version: link:../contract
@@ -17493,6 +17556,9 @@ importers:
       '@langwatch/clickhouse-client':
         specifier: workspace:*
         version: link:../../../packages/clickhouse-client
+      '@langwatch/clickhouse-migrations':
+        specifier: workspace:*
+        version: link:../../../packages/clickhouse-migrations
       '@langwatch/test-harness':
         specifier: workspace:*
         version: link:../../../packages/test-harness
