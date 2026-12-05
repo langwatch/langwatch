@@ -1269,6 +1269,93 @@ Google, GitHub or SSO",
 }
 `;
 
+exports[`given the Slack notice registry > when sign-up-screened / company under review is rendered > matches its stored rendering 1`] = `
+{
+  "blocks": [
+    {
+      "text": {
+        "emoji": true,
+        "text": "⚠️ Company under review",
+        "type": "plain_text",
+      },
+      "type": "header",
+    },
+    {
+      "text": {
+        "text": "*Sam Rivera* · sam@mail.example",
+        "type": "mrkdwn",
+      },
+      "type": "section",
+    },
+    {
+      "fields": [
+        {
+          "text": "*Why*
+Company name in a series",
+          "type": "mrkdwn",
+        },
+        {
+          "text": "*Door*
+Company created or renamed",
+          "type": "mrkdwn",
+        },
+        {
+          "text": "*Company*
+acme1003",
+          "type": "mrkdwn",
+        },
+        {
+          "text": "*Look-alikes*
+acme1002 · acme1001",
+          "type": "mrkdwn",
+        },
+        {
+          "text": "*Screening*
+\`signupscreening_5\`",
+          "type": "mrkdwn",
+        },
+      ],
+      "type": "section",
+    },
+    {
+      "elements": [
+        {
+          "action_id": "sign-up-screened_0",
+          "style": "primary",
+          "text": {
+            "text": "Accept",
+            "type": "plain_text",
+          },
+          "type": "button",
+          "url": "https://app.langwatch.ai/ops/users?q=user_sam&review=accept",
+        },
+        {
+          "action_id": "sign-up-screened_1",
+          "text": {
+            "text": "Switch off",
+            "type": "plain_text",
+          },
+          "type": "button",
+          "url": "https://app.langwatch.ai/ops/suspensions?suspend=user_sam",
+        },
+      ],
+      "type": "actions",
+    },
+    {
+      "elements": [
+        {
+          "text": "app.langwatch.ai · <!date^1790000000^{date_short_pretty} at {time}|2026-09-21T14:13Z>",
+          "type": "mrkdwn",
+        },
+      ],
+      "type": "context",
+    },
+  ],
+  "colour": "#ECB22E",
+  "text": "⚠️ Company under review · Sam Rivera · sam@mail.example · Why: Company name in a series · Door: Company created or renamed · Company: acme1003 · Look-alikes: acme1002 · acme1001 · Screening: signupscreening_5",
+}
+`;
+
 exports[`given the Slack notice registry > when sign-up-screened / refused with no acco… is rendered > matches its stored rendering 1`] = `
 {
   "blocks": [

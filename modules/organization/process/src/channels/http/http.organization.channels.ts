@@ -1,5 +1,5 @@
 import { AuthApi } from "@langwatch/auth-contract";
-import { ModelProviderApi } from "@langwatch/model-provider-contract";
+import { InstantEvalJudgeApi } from "@langwatch/instant-eval-judge-contract";
 import { NotificationService } from "@langwatch/notification-contract";
 import type { BoundApis } from "@langwatch/process";
 import { internalSlackSignupsWebhook, type ScopedSecrets } from "@langwatch/secrets";
@@ -14,14 +14,14 @@ import { HttpSignUpDecisionModelChannel } from "./http.sign-up-decision-model.ch
 
 /**
  * Sign-ups go to our Slack when the webhook is set; invites go out through notification, auth
- * answers the human check and the screening's decision model is model-provider's platform call
- * (§5). Bound, not peers: auth depends on organization.
+ * answers the human check and instant-eval-judge the screening's decision model (§5). Bound,
+ * not peers: auth depends on organization, and a binding adds no peer edge to this hub.
  */
 export class HttpOrganizationChannels {
   static readonly requires = [] as const;
   static readonly binds = {
     notifications: NotificationService,
-    models: ModelProviderApi,
+    judge: InstantEvalJudgeApi,
     auth: AuthApi,
   } as const;
 
@@ -40,7 +40,7 @@ export class HttpOrganizationChannels {
       inviteMail: SesOrganizationInviteMailChannel.create({ notifications: bound.notifications }),
       accessNoticeMail: SesAccessNoticeMailChannel.create({ notifications: bound.notifications }),
       accessNoticePush: HttpAccessNoticePushChannel.create({ notifications: bound.notifications }),
-      signUpDecisionModel: HttpSignUpDecisionModelChannel.create({ models: bound.models }),
+      signUpDecisionModel: HttpSignUpDecisionModelChannel.create({ judge: bound.judge }),
       humanCheck: HttpHumanCheckChannel.create({ auth: bound.auth }),
     };
   }

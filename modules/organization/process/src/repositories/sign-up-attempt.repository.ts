@@ -1,6 +1,7 @@
 /**
- * The personal details of one sign-up screening (ADR-219): the address and name, keyed by the
- * screening id the SignUpScreened fact carries. Platform-wide: no tenant exists before sign-up.
+ * The personal details of one sign-up screening (ADR-223): the address, name and company name,
+ * keyed by the screening id the SignUpScreened fact carries. Platform-wide: no tenant exists
+ * before sign-up.
  */
 import type {
   SignUpDoor,
@@ -22,6 +23,8 @@ export type SignUpAttemptRow = Readonly<{
   underReview: boolean;
   /** The account the door wrote after this screening; null until then. */
   userId: string | null;
+  /** The company created or renamed, on the `company` door only; capped, never parsed. */
+  companyName?: string | null;
   createdAt: Instant;
 }>;
 
@@ -38,7 +41,7 @@ export type SignUpAttemptState = Readonly<{
 
 export abstract class SignUpAttemptRepository {
   abstract create(input: { row: SignUpAttemptRow }): Promise<void>;
-  /** The newest attempt for this address created at or after `since`, or null. */
+  /** The newest attempt for this address at or after `since`; a company's is never reused. */
   abstract findLatestSince(input: {
     email: string;
     since: Instant;
@@ -72,4 +75,10 @@ export abstract class SignUpAttemptRepository {
   abstract findOpenReviewsForUser(input: { userId: string }): Promise<SignUpAttemptRow[]>;
   /** Settles one attempt and clears its review mark; an unknown screening id changes nothing. */
   abstract settleReview(input: { screeningId: string; review: SignUpAttemptReview }): Promise<void>;
+  /** The company names screened from `since` until just before `before`, newest first. */
+  abstract findRecentCompanyNames(input: {
+    since: Instant;
+    before: Instant;
+    limit: number;
+  }): Promise<string[]>;
 }

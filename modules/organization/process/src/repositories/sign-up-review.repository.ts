@@ -1,5 +1,5 @@
 /**
- * Whether an account waits on sign-up review (ADR-219 decision 3), one row per account: ids only,
+ * Whether an account waits on sign-up review (ADR-223 decision 3), one row per account: ids only,
  * so it outlives the 90-day attempt sweep. Platform-wide: read by user id before any tenant.
  */
 import type { SignUpScreeningDecision } from "@langwatch/organization-contract";
@@ -23,6 +23,15 @@ export abstract class SignUpReviewRepository {
   abstract findForUsers(input: { userIds: readonly string[] }): Promise<SignUpReviewRow[]>;
   /** Stores the account's review unless it has one: the first screening linked to it wins. */
   abstract recordIfAbsent(input: { row: SignUpReviewRow }): Promise<void>;
+  /**
+   * Puts a review that never waited under review for this screening: a waiting or accepted one
+   * is left as it is, so staff's Accept is never reopened. Answers whether it was put.
+   */
+  abstract holdForReview(input: {
+    userId: string;
+    screeningId: string;
+    decision: SignUpScreeningDecision;
+  }): Promise<boolean>;
   /** Clears a waiting review; answers whether one was waiting. */
   abstract settle(input: { userId: string; at: Instant }): Promise<boolean>;
   abstract deleteForUser(input: { userId: string }): Promise<void>;

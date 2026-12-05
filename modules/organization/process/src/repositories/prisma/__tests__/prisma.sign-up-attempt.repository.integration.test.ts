@@ -105,6 +105,38 @@ describe.skipIf(!DB_URL)("PrismaSignUpAttemptRepository", () => {
   });
 
   /** @scenario "The review and attempt stores keep the hold's promises on Postgres" */
+  it("reads company names back from company screenings inside the window only, newest first", async () => {
+    const company = ({ companyName, minutes }: { companyName: string; minutes: number }) => ({
+      ...row({ email: `founder-${namespace}-${companyName}@acme.io`, minutes: minutes + 10_000 }),
+      door: "company" as const,
+      companyName: `${namespace}-${companyName}`,
+    });
+    await repository.create({ row: company({ companyName: "old", minutes: 0 }) });
+    await repository.create({ row: company({ companyName: "first", minutes: 10 }) });
+    await repository.create({ row: company({ companyName: "second", minutes: 20 }) });
+    await repository.create({ row: company({ companyName: "now", minutes: 30 }) });
+    const sameAddress = company({ companyName: "reuse", minutes: 40 });
+    await repository.create({ row: sameAddress });
+
+    const names = await repository.findRecentCompanyNames({
+      since: START.add({ minutes: 10_005 }),
+      before: START.add({ minutes: 10_030 }),
+      limit: 1_000,
+    });
+
+    expect(names.filter((name) => name.startsWith(namespace))).toEqual([
+      `${namespace}-second`,
+      `${namespace}-first`,
+    ]);
+    await expect(
+      repository.findLatestSince({ email: sameAddress.email, since: START }),
+    ).resolves.toBeNull();
+    await expect(repository.findById({ screeningId: sameAddress.screeningId })).resolves.toEqual(
+      sameAddress,
+    );
+  });
+
+  /** @scenario "The review and attempt stores keep the hold's promises on Postgres" */
   it("finds an attempt by its screening id, and nothing for an unknown one", async () => {
     const stored = row({ email: `byid-${namespace}@acme.io`, minutes: 0 });
     await repository.create({ row: stored });

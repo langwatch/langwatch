@@ -30,6 +30,7 @@ type StoredRow = Readonly<{
   signalIds: string[];
   underReview: boolean;
   userId: string | null;
+  companyName?: string | null;
   announcement?: string | null;
   review?: string | null;
   createdAt: Date;
@@ -69,6 +70,7 @@ export class PrismaSignUpAttemptRepository
         signalIds: [...row.signalIds],
         underReview: row.underReview,
         userId: row.userId,
+        companyName: row.companyName ?? null,
         createdAt: toDate(row.createdAt),
       },
     });
@@ -122,7 +124,7 @@ export class PrismaSignUpAttemptRepository
     since: SignUpAttemptRow["createdAt"];
   }): Promise<SignUpAttemptRow | null> {
     const row = await this.prisma.signUpAttempt.findFirst({
-      where: { email, createdAt: { gte: toDate(since) } },
+      where: { email, door: { not: "company" }, createdAt: { gte: toDate(since) } },
       orderBy: { createdAt: "desc" },
     });
     return row ? rowOf(row) : null;
@@ -213,6 +215,29 @@ export class PrismaSignUpAttemptRepository
       data: { review, underReview: false },
     });
   }
+
+  /** One read on the createdAt index, company screenings only. */
+  async findRecentCompanyNames({
+    since,
+    before,
+    limit,
+  }: {
+    since: SignUpAttemptRow["createdAt"];
+    before: SignUpAttemptRow["createdAt"];
+    limit: number;
+  }): Promise<string[]> {
+    const rows = await this.prisma.signUpAttempt.findMany({
+      where: {
+        door: "company",
+        companyName: { not: null },
+        createdAt: { gte: toDate(since), lt: toDate(before) },
+      },
+      orderBy: { createdAt: "desc" },
+      take: limit,
+      select: { companyName: true },
+    });
+    return rows.flatMap((row) => (row.companyName ? [row.companyName] : []));
+  }
 }
 
 function rowOf(row: StoredRow): SignUpAttemptRow {
@@ -230,6 +255,7 @@ function rowOf(row: StoredRow): SignUpAttemptRow {
     }),
     underReview: row.underReview,
     userId: row.userId,
+    ...(row.companyName ? { companyName: row.companyName } : {}),
     createdAt: fromDate(row.createdAt),
   };
 }

@@ -1,5 +1,5 @@
 /**
- * The words #new-signups shows for a screening's signals (ADR-219): short, and never more about
+ * The words #new-signups shows for a screening's signals (ADR-223): short, and never more about
  * the person than the post already shows. Spec: specs/auth/sign-up-screening.feature
  */
 import type { SignUpSignalId } from "@langwatch/organization-contract";
@@ -13,6 +13,7 @@ const SIGN_UP_SIGNAL_WORDS: Readonly<Record<SignUpSignalId, string>> = {
   numbered_suffix: "Numbered suffix",
   established_github: "Established GitHub account",
   company_google_domain: "Company Google domain",
+  company_name_series: "Company name in a series",
 };
 
 const NO_SIGNALS = "No warning signs";

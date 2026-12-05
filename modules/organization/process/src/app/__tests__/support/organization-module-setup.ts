@@ -49,6 +49,8 @@ export function organizationModuleSetup(
         disposableEmails: undefined,
         screening: undefined,
         screeningModel: undefined,
+        companySeriesWindowHours: 48,
+        companySeriesMinMatches: 2,
       },
       publicBaseUrl: "https://app.langwatch.test",
       isSaas: false,

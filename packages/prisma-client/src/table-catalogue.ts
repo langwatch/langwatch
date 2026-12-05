@@ -3887,6 +3887,7 @@ export const prismaModelFieldCatalogue = {
     "userId",
     "announcement",
     "review",
+    "companyName",
     "createdAt"
   ],
   "SignUpReview": [

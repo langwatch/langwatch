@@ -51,6 +51,8 @@ function worker() {
           disposableEmails: undefined,
           screening: undefined,
           screeningModel: undefined,
+          companySeriesWindowHours: 48,
+          companySeriesMinMatches: 2,
         },
         publicBaseUrl: undefined,
         isSaas: false,

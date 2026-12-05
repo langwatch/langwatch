@@ -13503,6 +13503,9 @@ importers:
       '@langwatch/identity-contract':
         specifier: workspace:*
         version: link:../../identity/contract
+      '@langwatch/instant-eval-judge-contract':
+        specifier: workspace:*
+        version: link:../../instant-eval-judge/contract
       '@langwatch/internal-slack':
         specifier: workspace:*
         version: link:../../../packages/internal-slack
@@ -13512,9 +13515,6 @@ importers:
       '@langwatch/mail':
         specifier: workspace:*
         version: link:../../../packages/mail
-      '@langwatch/model-provider-contract':
-        specifier: workspace:*
-        version: link:../../model-provider/contract
       '@langwatch/module':
         specifier: workspace:*
         version: link:../../../packages/module

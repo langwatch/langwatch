@@ -1,7 +1,7 @@
 /**
  * @vitest-environment node
  *
- * signup_screening over the real services and memory stores: ids-only facts (ADR-219, §9), the
+ * signup_screening over the real services and memory stores: ids-only facts (ADR-223, §9), the
  * sweep, erasure, the card, the digest and switch-off. @see specs/auth/sign-up-screening.feature
  */
 import { createTenantId, type EventSubscriberDefinition } from "@langwatch/eventing";
@@ -67,6 +67,7 @@ function built() {
     memberships: { findMembershipStates: async () => [] },
     plans: { getActivePlan: async () => ({ free: true }) },
     model: { decide: async () => "unsure" as never },
+    companySeries: { windowHours: 48, minMatches: 2 },
     signals: { reportError: () => undefined },
     now: () => NOW,
     newId: () => "screening_unused",
@@ -78,6 +79,7 @@ function built() {
       publicBaseUrl: "https://app.langwatch.example",
       logger: createTestLogger().logger,
     }),
+    companySeries: { windowHours: 48, minMatches: 2 },
   });
   const reviews = SignUpReviewService.create({ attempts, holds, now: () => NOW });
   const switchedOff: RecordSignUpScreeningSwitchedOffCommandData[] = [];
@@ -157,22 +159,39 @@ describe("organization's signup_screening pipeline", () => {
   });
 
   /** @scenario "The screened fact carries ids and enums only" */
-  it("adds the model's answer and reason code, and refuses free text for either", () => {
+  it("adds the model's answer and refuse probability, and refuses free text or a company name", () => {
     const [event] = new RecordSignUpScreenedCommand().handle({
       tenantId: createTenantId("platform"),
       aggregateId: "screening_1",
       type: RecordSignUpScreenedCommand.schema.type,
-      data: { ...SCREENED, modelAnswer: "refuse", modelReason: "random_identity" },
+      data: { ...SCREENED, modelAnswer: "refuse", modelRefuseProbability: 0.9 },
     });
 
-    expect(event?.data).toMatchObject({ modelAnswer: "refuse", modelReason: "random_identity" });
+    expect(event?.data).toMatchObject({ modelAnswer: "refuse", modelRefuseProbability: 0.9 });
     expect(Object.keys(event?.data ?? {})).toHaveLength(9);
-    expect(
-      signUpScreenedEventDataSchema.validate({ ...event?.data, modelReason: "looks random" }),
-    ).toBe(false);
-    expect(signUpScreenedEventDataSchema.validate({ ...event?.data, modelAnswer: "block" })).toBe(
+    const data = event?.data ?? {};
+    expect(signUpScreenedEventDataSchema.validate({ ...data, modelReason: "looks random" })).toBe(
       false,
     );
+    expect(signUpScreenedEventDataSchema.validate({ ...data, modelAnswer: "unsure" })).toBe(false);
+    expect(signUpScreenedEventDataSchema.validate({ ...data, modelRefuseProbability: 1.5 })).toBe(
+      false,
+    );
+    expect(signUpScreenedEventDataSchema.validate({ ...data, companyName: "acme1003" })).toBe(
+      false,
+    );
+    expect(
+      signUpScreenedEventDataSchema.validate({
+        screeningId: "screening_2",
+        underReview: true,
+        occurredAt: SCREENED.occurredAt,
+        decision: "unsure",
+        door: "company",
+        decidedBy: "series",
+        signalIds: ["company_name_series"],
+        modelReason: "model_timed_out",
+      }),
+    ).toBe(true);
   });
 
   /** @scenario "The sweep wakes daily and an erased account reaches the attempt store" */

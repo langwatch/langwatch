@@ -1,6 +1,6 @@
 /**
  * Posts each screened sign-up to #new-signups once, coloured by its verdict; refusals past 10 in
- * 15 minutes wait for one digest (ADR-219). A failed post throws to be retried; a posted one is
+ * 15 minutes wait for one digest (ADR-223). A failed post throws to be retried; a posted one is
  * marked, so a redelivery posts nothing. Spec: specs/auth/sign-up-screening.feature
  */
 import type {
@@ -8,6 +8,8 @@ import type {
   SignUpAttemptRow,
 } from "../repositories/sign-up-attempt.repository.ts";
 import { reasonOf, tallyReasons } from "../rules/sign-up-screening-reason.rules.ts";
+import { companyNameSeriesOf } from "../rules/sign-up-screening.rules.ts";
+import { SIGN_UP_COMPANY_SERIES_READ_LIMIT } from "./sign-up-screening.service.ts";
 import type { SignupAnnouncementService } from "./signup-announcement.service.ts";
 
 /** The window refusals are counted over, and how many in it get their own post. */
@@ -15,7 +17,7 @@ const SIGN_UP_REFUSAL_DIGEST_WINDOW_MS = 15 * 60 * 1000;
 const SIGN_UP_REFUSALS_BEFORE_DIGEST = 10;
 /** The most held refusals one digest folds; the rest wait for the next. */
 const DIGEST_BATCH = 5_000;
-/** No sign-up is refused yet in any mode (ADR-219 decision 7), so cards say "would be refused". */
+/** No sign-up is refused yet in any mode (ADR-223 decision 7), so cards say "would be refused". */
 const NOTICE_MODE = "watch";
 
 type SignUpScreeningAnnouncementDependencies = Readonly<{
@@ -24,6 +26,8 @@ type SignUpScreeningAnnouncementDependencies = Readonly<{
     SignupAnnouncementService,
     "announceSignUpScreened" | "announceRefusalDigest"
   >;
+  /** The company-name series settings, to name a held company's look-alikes on its card. */
+  companySeries: Readonly<{ windowHours: number; minMatches: number }>;
 }>;
 
 export class SignUpScreeningAnnouncementService {
@@ -41,8 +45,8 @@ export class SignUpScreeningAnnouncementService {
     const state = await attempts.findState({ screeningId });
     if (!state || state.announcement !== null) return;
     const { row } = state;
-    // Every old account is screened at its first gated door; only the ones held are posted.
-    if (row.door === "existing" && !row.underReview) return;
+    // Old accounts and new companies are screened at their doors; only the ones held are posted.
+    if ((row.door === "existing" || row.door === "company") && !row.underReview) return;
     if (row.decision === "refuse" && (await this.#flooding(row))) {
       await attempts.recordAnnouncement({ screeningIds: [screeningId], announcement: "held" });
       return;
@@ -56,8 +60,24 @@ export class SignUpScreeningAnnouncementService {
       userEmail: row.email,
       userName: row.name,
       userId: row.userId,
+      ...(row.companyName
+        ? { companyName: row.companyName, lookAlikes: await this.#lookAlikesOf(row) }
+        : {}),
     });
     await attempts.recordAnnouncement({ screeningIds: [screeningId], announcement: "card" });
+  }
+
+  /** The company names screened before this one, inside the window, that share its stem. */
+  async #lookAlikesOf(row: SignUpAttemptRow): Promise<string[]> {
+    if (!row.companyName) return [];
+    const { windowHours, minMatches } = this.dependencies.companySeries;
+    const recentCompanyNames = await this.dependencies.attempts.findRecentCompanyNames({
+      since: row.createdAt.subtract({ hours: windowHours }),
+      before: row.createdAt,
+      limit: SIGN_UP_COMPANY_SERIES_READ_LIMIT,
+    });
+    return companyNameSeriesOf({ companyName: row.companyName, recentCompanyNames, minMatches })
+      .lookAlikes;
   }
 
   /** The held refusals, in one post; nothing held, nothing posted. */

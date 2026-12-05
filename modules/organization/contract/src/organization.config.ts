@@ -17,6 +17,8 @@ import { signUpScreeningModeSchema } from "./sign-up-screening.ts";
  * `ADMIN_EMAILS` names, which may always sign up. `publicBaseUrl` is the shared deployment origin
  * the invitation links and the sign-up announcement point at.
  */
+const blankIsUnset = (value: unknown): unknown => (value === "" ? undefined : value);
+
 export const organizationServerConfig = Config.define((c) => ({
   signUp: {
     mode: signUpMode,
@@ -30,7 +32,7 @@ export const organizationServerConfig = Config.define((c) => ({
         signUpDisposableEmailsSchema.optional(),
       ),
     ),
-    /** `off`, `watch` or `enforce` (ADR-219); unset, the cloud watches and self-hosted is off. */
+    /** `off`, `watch` or `enforce` (ADR-223); unset, the cloud watches and self-hosted is off. */
     screening: c.env(
       "SIGN_UP_SCREENING",
       z.preprocess(
@@ -38,13 +40,26 @@ export const organizationServerConfig = Config.define((c) => ({
         signUpScreeningModeSchema.optional(),
       ),
     ),
-    /** The decision model's switch (ADR-219): `watch` asks it and records its answer only. */
+    /**
+     * The decision model's switch (ADR-223): LangWatch's hosted classifier on instant-eval-judge's
+     * `JEV_API_KEY`; `watch` asks it and records its answer, `enforce` lets the answer decide.
+     */
     screeningModel: c.env(
       "SIGN_UP_SCREENING_MODEL",
       z.preprocess(
         (value) => (value === "" ? undefined : value),
         signUpScreeningModeSchema.optional(),
       ),
+    ),
+    /** Company names screened inside this many hours count toward a series (ADR-223 8). */
+    companySeriesWindowHours: c.env(
+      "SIGN_UP_COMPANY_SERIES_WINDOW_HOURS",
+      z.preprocess(blankIsUnset, z.coerce.number().int().positive().default(48)),
+    ),
+    /** How many of them sharing a company name's stem and a number make it a series. */
+    companySeriesMinMatches: c.env(
+      "SIGN_UP_COMPANY_SERIES_MIN_MATCHES",
+      z.preprocess(blankIsUnset, z.coerce.number().int().positive().default(2)),
     ),
   },
   publicBaseUrl,

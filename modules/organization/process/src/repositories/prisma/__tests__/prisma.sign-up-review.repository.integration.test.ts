@@ -1,7 +1,8 @@
 /**
  * @vitest-environment node
  * One contract for the account review store, run against the memory and Prisma versions: the
- * first screening wins, settling clears only a waiting row, and erasing deletes the account's.
+ * first screening wins, a later hold never reopens an accepted row, settling clears only a
+ * waiting row, and erasing deletes the account's.
  * @see specs/auth/sign-up-screening.feature
  */
 import { createLogger } from "@langwatch/observability";
@@ -95,6 +96,29 @@ describe.each(stores)("SignUpReviewRepository (%s)", (name, store) => {
       settledAt: at,
     });
     await expect(store.find({ userId: clear })).resolves.toMatchObject({ settledAt: null });
+  });
+
+  /** @scenario "The review and attempt stores keep the hold's promises on Postgres" */
+  it("puts a review that never waited under review, and leaves a waiting or accepted one", async () => {
+    const free = user("hold_free");
+    const accepted = user("hold_accepted");
+    await store.recordIfAbsent({ row: review({ userId: free, underReview: false }) });
+    await store.recordIfAbsent({ row: review({ userId: accepted }) });
+    await store.settle({ userId: accepted, at: START.add({ minutes: 1 }) });
+    const hold = (userId: string) =>
+      store.holdForReview({ userId, screeningId: "screening_company", decision: "unsure" });
+
+    await expect(hold(free)).resolves.toBe(true);
+    await expect(hold(free)).resolves.toBe(false);
+    await expect(hold(accepted)).resolves.toBe(false);
+    await expect(hold(user("hold_none"))).resolves.toBe(false);
+
+    await expect(store.find({ userId: free })).resolves.toMatchObject({
+      underReview: true,
+      screeningId: "screening_company",
+      settledAt: null,
+    });
+    await expect(store.find({ userId: accepted })).resolves.toMatchObject({ underReview: false });
   });
 
   /** @scenario "The review and attempt stores keep the hold's promises on Postgres" */

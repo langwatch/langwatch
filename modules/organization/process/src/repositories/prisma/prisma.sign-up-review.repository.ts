@@ -51,6 +51,19 @@ export class PrismaSignUpReviewRepository
     });
   }
 
+  /** One guarded update: only a row that never waited and was never accepted changes. */
+  async holdForReview({
+    userId,
+    screeningId,
+    decision,
+  }: Pick<SignUpReviewRow, "userId" | "screeningId" | "decision">): Promise<boolean> {
+    const { count } = await this.prisma.signUpReview.updateMany({
+      where: { userId, underReview: false, settledAt: null },
+      data: { underReview: true, screeningId, decision },
+    });
+    return count > 0;
+  }
+
   async settle({
     userId,
     at,

@@ -1,5 +1,5 @@
 /**
- * One screened sign-up in the signups channel (ADR-219): green allow, amber unsure, red refuse.
+ * One screened sign-up in the signups channel (ADR-223): green allow, amber unsure, red refuse.
  * Unsure and refuse carry Accept and Switch off, which open the Ops pages that act.
  * Spec: specs/auth/sign-up-screening.feature
  */
@@ -13,14 +13,17 @@ const signUpScreenedSchema = z.object({
   decision: z.enum(["allow", "unsure", "refuse"]),
   /** `watch` refuses nobody, so a refusal reads "would be refused". */
   mode: z.enum(["watch", "enforce"]),
-  /** `existing`: an account made before screening, screened at its first gated door. */
-  door: z.enum(["social", "passkey", "email", "existing"]),
+  /** `existing`: an old account, at its first gated door; `company`: a company being made. */
+  door: z.enum(["social", "passkey", "email", "existing", "company"]),
   /** The signals' words, already short and free of personal data. */
   reason: z.string().min(1),
   userEmail: z.string().min(1),
   userName: z.string().nullish(),
   /** The account the door wrote; absent where none was written. */
   userId: z.string().min(1).nullish(),
+  /** On the `company` door: the company created or renamed, and recent ones built like it. */
+  companyName: z.string().nullish(),
+  lookAlikes: z.array(z.string()).max(5).optional(),
   appUrl: z.url(),
 });
 
@@ -36,11 +39,13 @@ const DOOR = {
   passkey: "Passkey",
   email: "Email",
   existing: "Existing account, at its first gated door",
+  company: "Company created or renamed",
 } as const;
 
 const titleOf = (props: z.output<typeof signUpScreenedSchema>): string => {
   if (props.decision === "allow") return "New sign-up allowed";
   if (props.door === "existing") return "Existing account under review";
+  if (props.door === "company") return "Company under review";
   if (props.decision === "unsure") return "New sign-up under review";
   return props.mode === "watch" ? "New sign-up would be refused" : "Sign-up refused";
 };
@@ -99,6 +104,10 @@ export const signUpScreenedNotice = defineNotice({
       fields: [
         { label: "Why", value: props.reason },
         { label: "Door", value: DOOR[props.door] },
+        ...(props.companyName ? [{ label: "Company", value: props.companyName }] : []),
+        ...(props.lookAlikes?.length
+          ? [{ label: "Look-alikes", value: props.lookAlikes.join(" · ") }]
+          : []),
         { label: "Screening", value: code(props.screeningId) },
       ],
       ...(reviewable && !props.userId ? { note: "No account was written." } : {}),
@@ -144,6 +153,19 @@ export const signUpScreenedNotice = defineNotice({
       door: "email",
       reason: "Throwaway domain",
       userEmail: "sam@throwaway.example",
+      appUrl: "https://app.langwatch.ai",
+    },
+    "company under review": {
+      screeningId: "signupscreening_5",
+      decision: "unsure",
+      mode: "watch",
+      door: "company",
+      reason: "Company name in a series",
+      userEmail: "sam@mail.example",
+      userName: "Sam Rivera",
+      userId: "user_sam",
+      companyName: "acme1003",
+      lookAlikes: ["acme1002", "acme1001"],
       appUrl: "https://app.langwatch.ai",
     },
   },

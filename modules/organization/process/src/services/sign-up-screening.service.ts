@@ -1,19 +1,21 @@
 /**
- * One screening per sign-up, at the last check before a door writes the account (ADR-219), and
- * the review hold it decides. Watch mode records each verdict and holds or refuses nobody.
- * Spec: specs/auth/sign-up-screening.feature
+ * One screening per sign-up, at the last check before a door writes the account (ADR-223), the
+ * company-name check, and the review hold they decide. Watch mode records each verdict and holds
+ * or refuses nobody. Spec: specs/auth/sign-up-screening.feature
  */
 import { PLATFORM_TENANT_ID } from "@langwatch/authz-contract";
 import type { EventingCommandSender } from "@langwatch/eventing";
-import type {
-  SignUpDoor,
-  SignUpScreening,
-  SignUpScreeningDecider,
-  SignUpScreeningDecision,
-  SignUpScreeningMode,
-  SignUpScreeningRequest,
-  SignUpScreeningResult,
-  SignUpSignalId,
+import {
+  SIGN_UP_DECISION_INPUT_CAP,
+  type SignUpDoor,
+  type SignUpProviderFacts,
+  type SignUpScreening,
+  type SignUpScreeningDecider,
+  type SignUpScreeningDecision,
+  type SignUpScreeningMode,
+  type SignUpScreeningRequest,
+  type SignUpScreeningResult,
+  type SignUpSignalId,
 } from "@langwatch/organization-contract";
 import type { Instant } from "@langwatch/time";
 
@@ -28,6 +30,7 @@ import type {
 } from "../repositories/sign-up-review.repository.ts";
 import {
   answerForInvitation,
+  companyNameSeriesOf,
   screenByRules,
   type SignUpScreeningFacts,
 } from "../rules/sign-up-screening.rules.ts";
@@ -39,14 +42,16 @@ import type {
 
 /** A repeat screening of one address inside this window returns the first verdict. */
 export const SIGN_UP_SCREENING_REUSE_MS = 30 * 60 * 1000;
-/** How long an attempt's address and name are kept (ADR-219 constants). */
+/** How long an attempt's address and name are kept (ADR-223 constants). */
 export const SIGN_UP_ATTEMPT_RETENTION_MS = 90 * 24 * 60 * 60 * 1000;
-/** How many accounts the process remembers as never held again: a settled review never reopens. */
+/** How many accepted accounts the process remembers: staff's Accept never reopens. */
 export const SIGN_UP_REVIEW_SETTLED_CACHE_SIZE = 10_000;
-/** Layer 4: asked only between the score's bands; it never throws, and a failure is no answer. */
+/** The most company names one series check reads. */
+export const SIGN_UP_COMPANY_SERIES_READ_LIMIT = 1_000;
+/** Asked past the hard rules when its switch is on; it never throws, and a failure is no answer. */
 export type SignUpDecisionModel = Pick<SignUpDecisionModelService, "decide">;
 
-/** What layers 1 to 4 answered, and the model's own answer when it was asked. */
+/** What the layers answered, and the model's own answer when it was asked. */
 type Answered = Readonly<{
   decision: SignUpScreeningDecision;
   decidedBy: SignUpScreeningDecider;
@@ -54,6 +59,20 @@ type Answered = Readonly<{
 }>;
 
 type ScreenedSender = Pick<EventingCommandSender<RecordSignUpScreenedCommandData>, "send">;
+
+/** What one screening is asked, whichever door it came through. */
+type ScreeningRequest = Readonly<{
+  email: string;
+  name?: string | null;
+  door: SignUpDoor;
+  providerFacts?: SignUpProviderFacts;
+  /** A paying organization's member: the verdict is kept, the account is never held. */
+  exempt?: boolean;
+  /** The company created or renamed, on the `company` door. */
+  companyName?: string;
+  /** The account, where it exists before the screening (`existing`, `company`). */
+  userId?: string;
+}>;
 
 type SignUpScreeningDependencies = Readonly<{
   mode: SignUpScreeningMode;
@@ -84,6 +103,8 @@ type SignUpScreeningDependencies = Readonly<{
     getActivePlan(input: { organizationId: string }): Promise<Readonly<{ free: boolean }>>;
   }>;
   model: SignUpDecisionModel;
+  /** `SIGN_UP_COMPANY_SERIES_*`: the window company names are counted over, and how many. */
+  companySeries: Readonly<{ windowHours: number; minMatches: number }>;
   signals: Pick<OrganizationSignals, "reportError">;
   now: () => Instant;
   newId: () => string;
@@ -95,8 +116,8 @@ export class SignUpScreeningService {
   }
 
   #sender: ScreenedSender | undefined;
-  /** Accounts settled or never waiting: never held again, so their review is not re-read. */
-  readonly #settled = new Set<string>();
+  /** Accounts staff accepted: never held again, so their review is not re-read. */
+  readonly #accepted = new Set<string>();
   /** First-door screenings running in this process, so requests arriving together share one. */
   readonly #screening = new Map<string, Promise<SignUpReviewRow | null>>();
 
@@ -134,16 +155,16 @@ export class SignUpScreeningService {
 
   /**
    * Whether the doors that spend, mint a credential or send to a URL hold this account: only in
-   * enforce. An account with no review is screened now, in watch too, so watch data covers it.
-   * A failed read or screening is reported and holds nobody.
+   * enforce. An account with no review is screened now, in watch too. Only an accepted account is
+   * remembered, as a later company check can hold any other; a failure holds nobody.
    */
   async isUnderReview({ userId }: { userId: string }): Promise<boolean> {
-    if (this.dependencies.mode === "off" || this.#settled.has(userId)) return false;
+    if (this.dependencies.mode === "off" || this.#accepted.has(userId)) return false;
     try {
       const review =
         (await this.dependencies.reviews.find({ userId })) ??
         (await this.#screenExistingOnce({ userId }));
-      if (review?.underReview !== true) this.#remember({ userId });
+      if (review?.settledAt) this.#remember({ userId });
       return this.dependencies.mode === "enforce" && review?.underReview === true;
     } catch (failure) {
       this.dependencies.signals.reportError(failure, { tags: { part: "sign-up-review-hold" } });
@@ -151,12 +172,50 @@ export class SignUpScreeningService {
     }
   }
 
+  /**
+   * The company-name check (ADR-223 decision 8): a company its founder creates or renames is
+   * screened on the `company` door, and a flagged one puts the founder's account under review.
+   * A failure is reported and never stops the company.
+   */
+  async screenCompany({
+    userId,
+    companyName,
+  }: {
+    userId: string;
+    companyName: string;
+  }): Promise<void> {
+    if (this.dependencies.mode === "off") return;
+    try {
+      const account = await this.dependencies.users.findById({ id: userId });
+      if (!account?.email) return;
+      const exempt = await this.#holdsPaidMembership({ userId });
+      const screening = await this.#screen({
+        email: account.email,
+        name: account.name,
+        door: "company",
+        companyName,
+        userId,
+        exempt,
+      });
+      const review = await this.#recordReview({ userId, screening, exempt });
+      if (screening.underReview && !review.underReview) {
+        await this.dependencies.reviews.holdForReview({
+          userId,
+          screeningId: screening.screeningId,
+          decision: screening.decision,
+        });
+      }
+    } catch (failure) {
+      this.dependencies.signals.reportError(failure, { tags: { part: "sign-up-company-check" } });
+    }
+  }
+
   /** Bounded: past the cap the oldest goes, and its next gated call reads the store again. */
   #remember({ userId }: { userId: string }): void {
-    this.#settled.add(userId);
-    if (this.#settled.size <= SIGN_UP_REVIEW_SETTLED_CACHE_SIZE) return;
-    const oldest = this.#settled.values().next().value;
-    if (oldest !== undefined) this.#settled.delete(oldest);
+    this.#accepted.add(userId);
+    if (this.#accepted.size <= SIGN_UP_REVIEW_SETTLED_CACHE_SIZE) return;
+    const oldest = this.#accepted.values().next().value;
+    if (oldest !== undefined) this.#accepted.delete(oldest);
   }
 
   /** The daily sweep: attempts older than the retention go; answers how many. */
@@ -230,35 +289,21 @@ export class SignUpScreeningService {
     return (await this.dependencies.reviews.find({ userId })) ?? row;
   }
 
-  async #screen(
-    request: Omit<SignUpScreeningRequest, "door"> & { door: SignUpDoor; exempt?: boolean },
-  ): Promise<SignUpScreening> {
+  async #screen(request: ScreeningRequest): Promise<SignUpScreening> {
     const sender = this.#sender;
     if (!sender) throw new Error("signup_screening is not registered in this process");
     const email = request.email.trim().toLowerCase();
     const now = this.dependencies.now();
-    const since = now.subtract({ milliseconds: SIGN_UP_SCREENING_REUSE_MS });
-    const recent = await this.dependencies.attempts.findLatestSince({ email, since });
+    const recent = await this.#reusable({ door: request.door, email, now });
     if (recent) return this.#verdictOf(recent);
 
     const facts = await this.dependencies.facts.readScreeningFacts({ email });
     const name = request.name?.trim() || null;
-    const ruled = screenByRules({
-      email,
-      facts,
-      providerFacts: request.providerFacts,
-      now: now.epochMilliseconds,
-    });
-    const answered: Answered =
-      ruled.kind === "decided"
-        ? { ...ruled, model: null }
-        : await this.#betweenBands({
-            email,
-            name,
-            door: request.door,
-            signalIds: ruled.signalIds,
-          });
+    const companyName = request.companyName?.trim().slice(0, SIGN_UP_DECISION_INPUT_CAP) || null;
+    const answered = await this.#layers({ request, email, name, companyName, facts, now });
     const decision = answerForInvitation({ decision: answered.decision, invited: facts.invited });
+    // An account that exists already cannot be refused, only held: a refusal waits on review.
+    const accountExists = request.door === "existing" || request.door === "company";
     const row: SignUpAttemptRow = {
       screeningId: this.dependencies.newId(),
       email,
@@ -266,12 +311,11 @@ export class SignUpScreeningService {
       door: request.door,
       decision,
       decidedBy: answered.decidedBy,
-      signalIds: ruled.signalIds,
-      // An existing account cannot be refused, only held: a refusal waits on review instead.
+      signalIds: answered.signalIds,
       underReview:
-        !request.exempt &&
-        (decision === "unsure" || (request.door === "existing" && decision === "refuse")),
-      userId: null,
+        !request.exempt && (decision === "unsure" || (accountExists && decision === "refuse")),
+      userId: request.userId ?? null,
+      ...(companyName ? { companyName } : {}),
       createdAt: now,
     };
     await this.dependencies.attempts.create({ row });
@@ -279,19 +323,86 @@ export class SignUpScreeningService {
     return this.#verdictOf(row);
   }
 
-  /** Layer 4: off, the score's unsure stands; watch asks and records; enforce lets it decide. */
-  async #betweenBands(input: {
+  /** A sign-up screened inside the reuse window answers again; a company is always screened. */
+  async #reusable({
+    door,
+    email,
+    now,
+  }: {
+    door: SignUpDoor;
+    email: string;
+    now: Instant;
+  }): Promise<SignUpAttemptRow | null> {
+    if (door === "company") return null;
+    const since = now.subtract({ milliseconds: SIGN_UP_SCREENING_REUSE_MS });
+    return this.dependencies.attempts.findLatestSince({ email, since });
+  }
+
+  /** The let-in list and the hard rules, the company-name series, then the score or the model. */
+  async #layers({
+    request,
+    email,
+    name,
+    companyName,
+    facts,
+    now,
+  }: {
+    request: ScreeningRequest;
     email: string;
     name: string | null;
-    door: SignUpDoor;
-    signalIds: readonly SignUpSignalId[];
+    companyName: string | null;
+    facts: SignUpScreeningFacts;
+    now: Instant;
+  }): Promise<Answered & Readonly<{ signalIds: SignUpSignalId[] }>> {
+    const ruled = screenByRules({
+      email,
+      facts,
+      providerFacts: request.providerFacts,
+      now: now.epochMilliseconds,
+    });
+    if (ruled.kind === "decided") return { ...ruled, model: null };
+    if (companyName && (await this.#seriesOf({ companyName, now }))) {
+      const signalIds: SignUpSignalId[] = [...ruled.signalIds, "company_name_series"];
+      return { decision: "unsure", decidedBy: "series", signalIds, model: null };
+    }
+    const answered = await this.#decide({
+      scored: ruled.decision,
+      question: { door: request.door, email, name, companyName },
+    });
+    return { ...answered, signalIds: ruled.signalIds };
+  }
+
+  /** Whether enough company names screened inside the window share this one's stem. */
+  async #seriesOf({ companyName, now }: { companyName: string; now: Instant }): Promise<boolean> {
+    const { windowHours, minMatches } = this.dependencies.companySeries;
+    const recentCompanyNames = await this.dependencies.attempts.findRecentCompanyNames({
+      since: now.subtract({ hours: windowHours }),
+      before: now,
+      limit: SIGN_UP_COMPANY_SERIES_READ_LIMIT,
+    });
+    return companyNameSeriesOf({ companyName, recentCompanyNames, minMatches }).matches;
+  }
+
+  /**
+   * Past the hard rules: off, the score's bands decide; watch asks the model and records its
+   * answer while the bands decide; enforce lets the answer decide, and no answer is unsure.
+   */
+  async #decide({
+    scored,
+    question,
+  }: {
+    scored: SignUpScreeningDecision;
+    question: Parameters<SignUpDecisionModel["decide"]>[0];
   }): Promise<Answered> {
     const { modelMode } = this.dependencies;
-    if (modelMode === "off") return { decision: "unsure", decidedBy: "score", model: null };
-    const model = await this.dependencies.model.decide(input);
-    return modelMode === "enforce"
-      ? { decision: model.answer ?? "unsure", decidedBy: "model", model }
-      : { decision: "unsure", decidedBy: "score", model };
+    if (modelMode === "off") return { decision: scored, decidedBy: "score", model: null };
+    const model = await this.dependencies.model.decide(question);
+    if (modelMode === "watch") return { decision: scored, decidedBy: "score", model };
+    return {
+      decision: model.outcome === "answered" ? model.answer : "unsure",
+      decidedBy: "model",
+      model,
+    };
   }
 
   /** A fact that cannot be sent drops its attempt, so the next sign-up screens anew. */
@@ -314,8 +425,10 @@ export class SignUpScreeningService {
         signalIds: [...row.signalIds],
         underReview: row.underReview,
         occurredAt: row.createdAt.epochMilliseconds,
-        ...(model?.answer ? { modelAnswer: model.answer } : {}),
-        ...(model ? { modelReason: model.reason } : {}),
+        ...(model?.outcome === "answered"
+          ? { modelAnswer: model.answer, modelRefuseProbability: model.refuseProbability }
+          : {}),
+        ...(model?.outcome === "no_answer" ? { modelReason: model.reason } : {}),
       });
     } catch (failure) {
       await this.dependencies.attempts.delete({ screeningId: row.screeningId }).catch((dropped) => {
@@ -325,7 +438,7 @@ export class SignUpScreeningService {
     }
   }
 
-  /** Watch and, until refusals ship, enforce: everyone is let in (ADR-219 decision 7). */
+  /** Watch and, until refusals ship, enforce: everyone is let in (ADR-223 decision 7). */
   #verdictOf(row: SignUpAttemptRow): SignUpScreening {
     return {
       screeningId: row.screeningId,

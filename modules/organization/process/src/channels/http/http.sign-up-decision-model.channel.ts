@@ -1,37 +1,41 @@
 import type {
-  ModelProviderApi,
-  ModelProviderPlatformGeneration,
-  PlatformFeatureKey,
-} from "@langwatch/model-provider-contract";
+  InstantEvalJudgeApi,
+  InstantEvalJudgement,
+} from "@langwatch/instant-eval-judge-contract";
+import { SIGN_UP_DECISION_QUESTION } from "@langwatch/organization-contract";
 
 import {
   SignUpDecisionModelChannel,
-  type SignUpDecisionModelQuestion,
+  type SignUpDecisionModelRequest,
 } from "../sign-up-decision-model.channel.ts";
 
-/** The platform feature key model-provider declares for the sign-up screening. */
-export const SIGN_UP_SCREENING_FEATURE_KEY: PlatformFeatureKey = "signup.screening";
+/** Sign-ups draw on their own share of the classifier's rate, never on a customer project's. */
+export const SIGN_UP_SCREENING_RATE_KEY = "platform:signup.screening";
 
-/** Asks model-provider, bound rather than a peer, so model-provider may depend back (§5). */
+/**
+ * Asks instant-eval-judge, which owns `JEV_API_KEY`; bound rather than a peer (§5). Its sends
+ * never count toward the classifier's breaker, so a sign-up flood cannot stop customers' evals.
+ */
 export class HttpSignUpDecisionModelChannel extends SignUpDecisionModelChannel {
   static create({
-    models,
+    judge,
   }: {
-    models: Pick<ModelProviderApi, "generatePlatformStructured">;
+    judge: Pick<InstantEvalJudgeApi, "classify">;
   }): HttpSignUpDecisionModelChannel {
-    return new HttpSignUpDecisionModelChannel(models);
+    return new HttpSignUpDecisionModelChannel(judge);
   }
 
-  private constructor(
-    private readonly models: Pick<ModelProviderApi, "generatePlatformStructured">,
-  ) {
+  private constructor(private readonly judge: Pick<InstantEvalJudgeApi, "classify">) {
     super();
   }
 
-  ask(question: SignUpDecisionModelQuestion): Promise<ModelProviderPlatformGeneration> {
-    return this.models.generatePlatformStructured({
-      featureKey: SIGN_UP_SCREENING_FEATURE_KEY,
-      ...question,
+  ask({ text, signal }: SignUpDecisionModelRequest): Promise<InstantEvalJudgement> {
+    return this.judge.classify({
+      projectId: SIGN_UP_SCREENING_RATE_KEY,
+      text,
+      questions: [SIGN_UP_DECISION_QUESTION],
+      signal,
+      countsTowardBreaker: false,
     });
   }
 }

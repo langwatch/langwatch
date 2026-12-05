@@ -215,6 +215,18 @@ describe("the sign-up screened notice", () => {
     expect(buttonUrlsOf(message)).toHaveLength(2);
   });
 
+  /** @scenario "In enforce, a flagged company holds its founder's account and posts to #new-signups" */
+  it("titles a held company and names it with its look-alikes, with Accept and Switch off", () => {
+    const company = signUpScreenedNotice.fixtures.find(
+      (fixture) => fixture.name === "company under review",
+    );
+    const message = render({ notice: signUpScreenedNotice, props: company?.props });
+    expect(headerOf(message)).toBe("⚠️ Company under review");
+    expect(fieldLabelsOf(message)).toEqual(["Why", "Door", "Company", "Look-alikes", "Screening"]);
+    expect(message.text).toContain("Look-alikes: acme1002 · acme1001");
+    expect(buttonUrlsOf(message)).toHaveLength(2);
+  });
+
   it("gives an allowed account only its user in ops, and an account never written no buttons", () => {
     expect(buttonUrlsOf(render({ notice: signUpScreenedNotice, props: allowed?.props }))).toEqual([
       "https://app.langwatch.ai/ops/users?q=user_riley",

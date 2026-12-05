@@ -80,7 +80,10 @@ export class MemorySignUpAttemptRepository extends SignUpAttemptRepository {
     since: SignUpAttemptRow["createdAt"];
   }): Promise<SignUpAttemptRow | null> {
     const recent = this.rows.filter(
-      (row) => row.email === email && row.createdAt.epochMilliseconds >= since.epochMilliseconds,
+      (row) =>
+        row.email === email &&
+        row.door !== "company" &&
+        row.createdAt.epochMilliseconds >= since.epochMilliseconds,
     );
     return (
       recent.toSorted((a, b) => b.createdAt.epochMilliseconds - a.createdAt.epochMilliseconds)[0] ??
@@ -171,5 +174,27 @@ export class MemorySignUpAttemptRepository extends SignUpAttemptRepository {
       announcement: this.announcements.get(row.screeningId) ?? null,
       review: this.reviews.get(row.screeningId) ?? null,
     };
+  }
+
+  async findRecentCompanyNames({
+    since,
+    before,
+    limit,
+  }: {
+    since: SignUpAttemptRow["createdAt"];
+    before: SignUpAttemptRow["createdAt"];
+    limit: number;
+  }): Promise<string[]> {
+    return this.rows
+      .filter(
+        (row) =>
+          row.door === "company" &&
+          row.companyName &&
+          row.createdAt.epochMilliseconds >= since.epochMilliseconds &&
+          row.createdAt.epochMilliseconds < before.epochMilliseconds,
+      )
+      .toSorted((a, b) => b.createdAt.epochMilliseconds - a.createdAt.epochMilliseconds)
+      .slice(0, limit)
+      .flatMap((row) => (row.companyName ? [row.companyName] : []));
   }
 }

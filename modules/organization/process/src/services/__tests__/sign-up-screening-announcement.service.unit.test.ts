@@ -2,7 +2,7 @@
  * @vitest-environment node
  *
  * The #new-signups card for each screened sign-up, and the digest a flood of refusals waits for
- * (ADR-219). @see specs/auth/sign-up-screening.feature
+ * (ADR-223). @see specs/auth/sign-up-screening.feature
  */
 import { toWebhookBody, type SlackNoticeMessage } from "@langwatch/internal-slack";
 import type { SignUpScreeningDecision, SignUpSignalId } from "@langwatch/organization-contract";
@@ -35,6 +35,7 @@ describe("SignUpScreeningAnnouncementService", () => {
         publicBaseUrl: "https://app.langwatch.example",
         logger: createTestLogger().logger,
       }),
+      companySeries: { windowHours: 48, minMatches: 2 },
     });
   });
 
@@ -89,6 +90,7 @@ describe("SignUpScreeningAnnouncementService", () => {
           publicBaseUrl: "https://app.langwatch.example",
           logger: createTestLogger().logger,
         }),
+        companySeries: { windowHours: 48, minMatches: 2 },
       });
 
       await service.announce({ screeningId: held.screeningId });
@@ -96,6 +98,57 @@ describe("SignUpScreeningAnnouncementService", () => {
 
       expect(channel.posted).toHaveLength(1);
       expect(channel.posted[0]?.text.startsWith("⚠️ Existing account under review")).toBe(true);
+    });
+  });
+
+  describe("given a company the company-name check screened", () => {
+    const company = (overrides: Partial<SignUpAttemptRow>): SignUpAttemptRow => ({
+      screeningId: `company_${overrides.companyName ?? "x"}`,
+      email: "sam@mail.example",
+      name: "Sam Rivera",
+      door: "company",
+      decision: "allow",
+      decidedBy: "score",
+      signalIds: [],
+      underReview: false,
+      userId: "user_sam",
+      createdAt: START,
+      ...overrides,
+    });
+
+    /** @scenario "In enforce, a flagged company holds its founder's account and posts to #new-signups" */
+    it("posts a held company with its name and earlier look-alikes, and not an allowed one", async () => {
+      for (const [companyName, minutesAgo] of [
+        ["acme1001", 90],
+        ["Acme-1002", 30],
+        ["acme1004", -5],
+      ] as const) {
+        await attempts.create({
+          row: company({ companyName, createdAt: START.subtract({ minutes: minutesAgo }) }),
+        });
+      }
+      const held = company({
+        companyName: "ACME 1003",
+        decision: "unsure",
+        decidedBy: "series",
+        signalIds: ["company_name_series"],
+        underReview: true,
+      });
+      const allowed = company({ companyName: "Northwind Traders" });
+      await attempts.create({ row: held });
+      await attempts.create({ row: allowed });
+
+      await service.announce({ screeningId: held.screeningId });
+      await service.announce({ screeningId: allowed.screeningId });
+
+      expect(channel.posted).toHaveLength(1);
+      const card = channel.posted[0];
+      expect(card?.text.startsWith("⚠️ Company under review")).toBe(true);
+      const body = JSON.stringify(card ? toWebhookBody(card) : null);
+      expect(body).toContain("ACME 1003");
+      expect(body).toContain("Acme-1002 · acme1001");
+      expect(body).not.toContain("acme1004");
+      expect(body).toContain("Company name in a series");
     });
   });
 
@@ -110,6 +163,7 @@ describe("SignUpScreeningAnnouncementService", () => {
           publicBaseUrl: "https://app.langwatch.example",
           logger: createTestLogger().logger,
         }),
+        companySeries: { windowHours: 48, minMatches: 2 },
       });
 
       await service.announce({ screeningId: row.screeningId });

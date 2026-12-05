@@ -3,10 +3,13 @@
  * @see specs/auth/sign-up-screening.feature
  */
 import type { AuthzApi } from "@langwatch/authz-contract";
-import type {
-  SignUpProviderFacts,
-  SignUpScreeningMode,
-  SignUpScreeningRequest,
+import { instantEvalSkipped } from "@langwatch/instant-eval-judge-contract";
+import {
+  SIGN_UP_DECISION_QUESTION,
+  type SignUpProviderFacts,
+  type SignUpScreeningDecision,
+  type SignUpScreeningMode,
+  type SignUpScreeningRequest,
 } from "@langwatch/organization-contract";
 import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import { Temporal, type Instant } from "@langwatch/time";
@@ -44,16 +47,28 @@ describe("SignUpScreeningService", () => {
   let clock: Instant;
   let ids: number;
   let adminEmails: string[];
+  let reviews: MemorySignUpReviewRepository;
+  let accounts: Map<string, { email: string; name: string | null }>;
 
-  /** The provider answers this object through model-provider's platform call. */
-  const answers = (object: { decision: string; reason: string }) => {
-    channel.reply = async () => ({ outcome: "answered", object, model: "memory" });
+  /** The hosted classifier answers the sign-up question with this probability of refuse. */
+  const answers = (refuse: number) => {
+    channel.reply = async () => ({
+      verdicts: [
+        {
+          questionId: SIGN_UP_DECISION_QUESTION.id,
+          label: refuse >= 0.5 ? "refuse" : "allow",
+          probabilities: { allow: 1 - refuse, refuse },
+        },
+      ],
+      inputTokens: 90,
+      isTextTruncated: false,
+    });
   };
   const modelAsked = () => channel.asked.length;
 
   function screening({
     mode = "watch",
-    modelMode = "enforce",
+    modelMode = "off",
     store = attempts,
   }: {
     mode?: SignUpScreeningMode;
@@ -71,14 +86,15 @@ describe("SignUpScreeningService", () => {
         findProvenAddresses: async () => [],
       }),
       attempts: store,
-      reviews: MemorySignUpReviewRepository.create(),
-      users: { findById: async () => null },
+      reviews,
+      users: { findById: async ({ id }) => accounts.get(id) ?? null },
       memberships: { findMembershipStates: async () => [] },
       plans: { getActivePlan: async () => ({ free: true }) },
       model: SignUpDecisionModelService.create({
         channel,
         signals: { reportError: (failure) => reported.push(failure) },
       }),
+      companySeries: { windowHours: 48, minMatches: 2 },
       signals: { reportError: (failure) => reported.push(failure) },
       now: () => clock,
       newId: () => `screening_${++ids}`,
@@ -110,6 +126,8 @@ describe("SignUpScreeningService", () => {
     clock = START;
     ids = 0;
     adminEmails = [];
+    reviews = MemorySignUpReviewRepository.create();
+    accounts = new Map([["user_sam", { email: "sam.jones@acme.io", name: "Sam Jones" }]]);
   });
 
   describe("when SIGN_UP_SCREENING is unset", () => {
@@ -151,7 +169,7 @@ describe("SignUpScreeningService", () => {
 
     /** @scenario "A banned domain stays refused whatever good signs the address carries" */
     it("keeps a banned domain refused and never asks the model, even when the model would allow", async () => {
-      answers({ decision: "allow", reason: "ordinary_identity" });
+      answers(0.01);
       await banned.createAll({
         rows: [
           {
@@ -166,11 +184,10 @@ describe("SignUpScreeningService", () => {
         ],
       });
 
-      const verdict = await screen({
-        email: "sam@spam-one.example",
-        door: "social",
-        providerFacts: ESTABLISHED_GITHUB,
-      });
+      const verdict = await screen(
+        { email: "sam@spam-one.example", door: "social", providerFacts: ESTABLISHED_GITHUB },
+        { modelMode: "enforce" },
+      );
 
       expect(verdict).toMatchObject({ decision: "refuse", decidedBy: "hard_rule" });
       expect(verdict?.signalIds).toContain("banned_domain");
@@ -254,9 +271,9 @@ describe("SignUpScreeningService", () => {
       expect(sent[0]).not.toHaveProperty("modelReason");
     });
 
-    /** @scenario "In watch, the decision model's answer is recorded and the address stays unsure" */
-    it("records the model's answer in watch and leaves the address unsure under review", async () => {
-      answers({ decision: "allow", reason: "ordinary_identity" });
+    /** @scenario "In watch, the decision model is asked past the hard rules and the score still decides" */
+    it("records the model's answer and probability in watch while the score decides", async () => {
+      answers(0.1);
 
       const verdict = await screen({ email: "xkqzvbtw@gmail.com" }, { modelMode: "watch" });
 
@@ -267,38 +284,62 @@ describe("SignUpScreeningService", () => {
         signalIds: ["random_address"],
         underReview: true,
       });
-      expect(sent[0]).toMatchObject({ modelAnswer: "allow", modelReason: "ordinary_identity" });
+      expect(sent[0]).toMatchObject({ modelAnswer: "allow", modelRefuseProbability: 0.1 });
+      expect(sent[0]).not.toHaveProperty("modelReason");
     });
 
-    /** @scenario "In enforce, the decision model's allow lets an address between the bands in without review" */
-    it("lets the model's allow decide in enforce, with no review", async () => {
-      answers({ decision: "allow", reason: "ordinary_identity" });
+    /** @scenario "In enforce, the decision model is asked for every sign-up past the hard rules" */
+    it("asks the model about an address the score would allow, and lets its refuse decide", async () => {
+      answers(0.9);
 
-      const verdict = await screen({ email: "xkqzvbtw@gmail.com" });
+      const verdict = await screen({ email: "sam.jones@acme.io" }, { modelMode: "enforce" });
 
       expect(modelAsked()).toBe(1);
+      expect(verdict).toMatchObject({ decision: "refuse", decidedBy: "model", signalIds: [] });
+      expect(sent[0]).toMatchObject({
+        decision: "refuse",
+        decidedBy: "model",
+        modelAnswer: "refuse",
+        modelRefuseProbability: 0.9,
+      });
+    });
+
+    /** @scenario "In enforce, the decision model's allow lets a random-looking address in without review" */
+    it("lets the model's allow decide over a score past the refuse band, with no review", async () => {
+      answers(0.2);
+
+      const verdict = await screen({ email: "xkqzvbt4471@gmail.com" }, { modelMode: "enforce" });
+
       expect(verdict).toMatchObject({
         decision: "allow",
         decidedBy: "model",
-        signalIds: ["random_address"],
+        signalIds: ["random_address", "numbered_suffix"],
         underReview: false,
-      });
-      expect(sent[0]).toMatchObject({
-        decision: "allow",
-        decidedBy: "model",
-        modelAnswer: "allow",
-        modelReason: "ordinary_identity",
       });
     });
 
     /** @scenario "In enforce, the decision model's refuse is recorded and watch mode still lets the person in" */
     it("records the model's refuse in enforce and still lets the person in under watch", async () => {
-      answers({ decision: "refuse", reason: "random_identity" });
+      answers(0.8);
 
-      const verdict = await screen({ email: "xkqzvbtw@gmail.com" });
+      const verdict = await screen({ email: "xkqzvbtw@gmail.com" }, { modelMode: "enforce" });
 
       expect(verdict).toMatchObject({ allowed: true, decision: "refuse", decidedBy: "model" });
-      expect(sent[0]).toMatchObject({ decision: "refuse", modelReason: "random_identity" });
+      expect(sent[0]).toMatchObject({ decision: "refuse", modelAnswer: "refuse" });
+    });
+
+    /** @scenario "The hard rules run before the decision model, which never reverses them" */
+    it("never asks the model about a throwaway address", async () => {
+      answers(0.01);
+
+      const verdict = await screen({ email: "sam@mailinator.com" }, { modelMode: "enforce" });
+
+      expect(modelAsked()).toBe(0);
+      expect(verdict).toMatchObject({
+        decision: "refuse",
+        decidedBy: "hard_rule",
+        signalIds: ["throwaway_domain"],
+      });
     });
 
     /** @scenario "An invited address the decision model would refuse is unsure and under review" */
@@ -308,9 +349,9 @@ describe("SignUpScreeningService", () => {
         inviteCode: "code",
         status: "PENDING",
       });
-      answers({ decision: "refuse", reason: "random_identity" });
+      answers(0.9);
 
-      const verdict = await screen({ email: "xkqzvbt4471@gmail.com" });
+      const verdict = await screen({ email: "xkqzvbt4471@gmail.com" }, { modelMode: "enforce" });
 
       expect(modelAsked()).toBe(1);
       expect(verdict).toMatchObject({
@@ -319,7 +360,7 @@ describe("SignUpScreeningService", () => {
         signalIds: ["random_address", "numbered_suffix", "invited"],
         underReview: true,
       });
-      expect(sent[0]).toMatchObject({ modelAnswer: "refuse", modelReason: "random_identity" });
+      expect(sent[0]).toMatchObject({ modelAnswer: "refuse", modelRefuseProbability: 0.9 });
     });
 
     /** @scenario "A decision model that does not answer within 2 seconds leaves the address unsure" */
@@ -328,7 +369,7 @@ describe("SignUpScreeningService", () => {
         throw Object.assign(new Error("The operation timed out"), { name: "TimeoutError" });
       };
 
-      const verdict = await screen({ email: "xkqzvbtw@gmail.com" });
+      const verdict = await screen({ email: "xkqzvbtw@gmail.com" }, { modelMode: "enforce" });
 
       expect(verdict).toMatchObject({ allowed: true, decision: "unsure", decidedBy: "model" });
       expect(sent[0]).toMatchObject({ decision: "unsure", modelReason: "model_timed_out" });
@@ -336,33 +377,29 @@ describe("SignUpScreeningService", () => {
     });
 
     /** @scenario "A decision model that fails answers unsure and never refuses" */
-    it("answers unsure when the model throws, and reports it", async () => {
-      channel.reply = async () => {
-        throw new Error("model provider is down");
-      };
+    it("answers unsure when the classifier fails, and reports it", async () => {
+      channel.reply = async () => instantEvalSkipped("classifier_failed");
 
-      const verdict = await screen({ email: "xkqzvbtw@gmail.com" });
+      const verdict = await screen({ email: "xkqzvbtw@gmail.com" }, { modelMode: "enforce" });
 
       expect(verdict).toMatchObject({ allowed: true, decision: "unsure", decidedBy: "model" });
       expect(sent[0]).toMatchObject({ modelReason: "model_failed" });
       expect(reported).toHaveLength(1);
     });
 
-    /** @scenario "Past the hourly cap the decision model is not called and the address stays unsure" */
-    it("leaves the address unsure past the hourly cap", async () => {
-      channel.reply = async () => ({ outcome: "capped" });
+    /** @scenario "A rate-limited classifier leaves the address unsure" */
+    it("leaves the address unsure when the classifier's rate is spent", async () => {
+      channel.reply = async () => instantEvalSkipped("classifier_rate_limited");
 
-      const verdict = await screen({ email: "xkqzvbtw@gmail.com" });
+      const verdict = await screen({ email: "xkqzvbtw@gmail.com" }, { modelMode: "enforce" });
 
       expect(verdict).toMatchObject({ decision: "unsure", decidedBy: "model", underReview: true });
       expect(sent[0]).toMatchObject({ modelReason: "model_capped" });
     });
 
-    /** @scenario "Without a platform key the decision model is unavailable and nothing is called" */
-    it("leaves the address unsure when the platform holds no key", async () => {
-      channel.reply = async () => ({ outcome: "unavailable" });
-
-      const verdict = await screen({ email: "xkqzvbtw@gmail.com" });
+    /** @scenario "Without the classifier key the decision model is unavailable" */
+    it("leaves the address unsure when the deployment holds no classifier key", async () => {
+      const verdict = await screen({ email: "xkqzvbtw@gmail.com" }, { modelMode: "enforce" });
 
       expect(verdict).toMatchObject({ decision: "unsure", decidedBy: "model" });
       expect(sent[0]).toMatchObject({ modelReason: "model_unavailable" });
@@ -504,4 +541,215 @@ describe("SignUpScreeningService", () => {
       expect(sent).toHaveLength(0);
     }, 15_000);
   });
+  describe("when a company is created or renamed", () => {
+    /** A company screened `hoursAgo` hours before now, by someone else. */
+    const screenedCompany = ({
+      companyName,
+      hoursAgo,
+    }: {
+      companyName: string;
+      hoursAgo: number;
+    }) => {
+      attempts.rows.push({
+        screeningId: `earlier_${companyName}`,
+        email: `founder.${attempts.rows.length}@example.org`,
+        name: null,
+        door: "company",
+        decision: "allow",
+        decidedBy: "score",
+        signalIds: [],
+        underReview: false,
+        userId: null,
+        companyName,
+        createdAt: START.subtract({ hours: hoursAgo }),
+      });
+    };
+    const companyAttempt = () =>
+      attempts.rows.find((row) => row.screeningId.startsWith("screening_"));
+    const allowedAt = (decision: SignUpScreeningDecision = "allow") =>
+      reviews.recordIfAbsent({
+        row: {
+          userId: "user_sam",
+          screeningId: "earlier_sign_up",
+          decision,
+          underReview: false,
+          settledAt: null,
+          createdAt: START.subtract({ hours: 1 }),
+        },
+      });
+
+    describe("when recent company names share the new one's stem and a number", () => {
+      beforeEach(() => {
+        screenedCompany({ companyName: "acme1001", hoursAgo: 30 });
+        screenedCompany({ companyName: "Acme-1002", hoursAgo: 2 });
+      });
+
+      /** @scenario "A company name sharing its stem and a number with recent company names is a series" */
+      it("records unsure decided by series on the company door, without asking the model", async () => {
+        answers(0.01);
+
+        await screening({ modelMode: "enforce" }).screenCompany({
+          userId: "user_sam",
+          companyName: "ACME 1003",
+        });
+
+        expect(modelAsked()).toBe(0);
+        expect(companyAttempt()).toMatchObject({
+          door: "company",
+          decision: "unsure",
+          decidedBy: "series",
+          signalIds: ["company_name_series"],
+          underReview: true,
+          userId: "user_sam",
+          companyName: "ACME 1003",
+        });
+        expect(sent[0]).toMatchObject({ door: "company", decidedBy: "series" });
+      });
+
+      /** @scenario "In enforce, a flagged company holds its founder's account and posts to #new-signups" */
+      it("puts an allowed founder's account under review in enforce", async () => {
+        await allowedAt();
+        const service = screening({ mode: "enforce" });
+        await expect(service.isUnderReview({ userId: "user_sam" })).resolves.toBe(false);
+
+        await service.screenCompany({ userId: "user_sam", companyName: "acme1003" });
+
+        await expect(service.isUnderReview({ userId: "user_sam" })).resolves.toBe(true);
+      });
+
+      /** @scenario "A hold placed after an account was let through is seen at its next gated call" */
+      it("is seen by a process that let the account through before, and by any other", async () => {
+        await allowedAt();
+        const before = screening({ mode: "enforce" });
+        const other = screening({ mode: "enforce" });
+        await before.isUnderReview({ userId: "user_sam" });
+        await other.isUnderReview({ userId: "user_sam" });
+
+        await screening({ mode: "enforce" }).screenCompany({
+          userId: "user_sam",
+          companyName: "acme1003",
+        });
+
+        await expect(before.isUnderReview({ userId: "user_sam" })).resolves.toBe(true);
+        await expect(other.isUnderReview({ userId: "user_sam" })).resolves.toBe(true);
+      });
+
+      /** @scenario "A hold placed after an account was let through is seen at its next gated call" */
+      it("remembers only an account staff accepted, which no later screening holds again", async () => {
+        await allowedAt("unsure");
+        await reviews.holdForReview({
+          userId: "user_sam",
+          screeningId: "earlier_sign_up",
+          decision: "unsure",
+        });
+        await reviews.settle({ userId: "user_sam", at: START });
+        const service = screening({ mode: "enforce" });
+        await expect(service.isUnderReview({ userId: "user_sam" })).resolves.toBe(false);
+        reviews.rows.set("user_sam", {
+          ...(reviews.rows.get("user_sam") ?? never()),
+          underReview: true,
+        });
+
+        await expect(service.isUnderReview({ userId: "user_sam" })).resolves.toBe(false);
+      });
+
+      /** @scenario "In watch, a flagged company is recorded and posted but holds nobody" */
+      it("records the flagged company in watch and holds nobody", async () => {
+        await allowedAt();
+        const service = screening({ mode: "watch" });
+
+        await service.screenCompany({ userId: "user_sam", companyName: "acme1003" });
+
+        expect(companyAttempt()).toMatchObject({ door: "company", decidedBy: "series" });
+        await expect(service.isUnderReview({ userId: "user_sam" })).resolves.toBe(false);
+      });
+
+      /** @scenario "An account staff accepted is not put back under review by a later company" */
+      it("leaves an accepted account's review closed", async () => {
+        await allowedAt("unsure");
+        await reviews.holdForReview({
+          userId: "user_sam",
+          screeningId: "earlier_sign_up",
+          decision: "unsure",
+        });
+        await reviews.settle({ userId: "user_sam", at: START });
+
+        await screening({ mode: "enforce" }).screenCompany({
+          userId: "user_sam",
+          companyName: "acme1003",
+        });
+
+        expect(reviews.rows.get("user_sam")).toMatchObject({ underReview: false });
+        await expect(
+          screening({ mode: "enforce" }).isUnderReview({ userId: "user_sam" }),
+        ).resolves.toBe(false);
+      });
+    });
+
+    describe("when only one look-alike is recent and another is outside the window", () => {
+      /** @scenario "One look-alike, or look-alikes outside the window, are not a series" */
+      it("is not decided by series", async () => {
+        screenedCompany({ companyName: "acme1001", hoursAgo: 2 });
+        screenedCompany({ companyName: "acme1000", hoursAgo: 72 });
+
+        await screening().screenCompany({ userId: "user_sam", companyName: "acme1002" });
+
+        expect(companyAttempt()?.decidedBy).not.toBe("series");
+        expect(companyAttempt()?.signalIds).not.toContain("company_name_series");
+      });
+    });
+
+    describe("when the company name is no series", () => {
+      /** @scenario "A company name with no series is put to the decision model with the company name" */
+      it("asks the model with the company name and lets its refuse decide", async () => {
+        answers(0.9);
+
+        await screening({ modelMode: "enforce" }).screenCompany({
+          userId: "user_sam",
+          companyName: "Northwind Traders",
+        });
+
+        expect(channel.asked[0]?.text).toContain("company: Northwind Traders");
+        expect(channel.asked[0]?.text).toContain("door: company");
+        expect(companyAttempt()).toMatchObject({
+          door: "company",
+          decision: "refuse",
+          decidedBy: "model",
+          underReview: true,
+        });
+      });
+
+      /** @scenario "A company name is kept capped in the attempt store and never in the fact" */
+      it("keeps 200 characters of a long company name, and none of it in the fact", async () => {
+        const companyName = `Northwind ${"Traders ".repeat(40)}`;
+
+        await screening().screenCompany({ userId: "user_sam", companyName });
+
+        expect(companyAttempt()?.companyName).toBe(companyName.trim().slice(0, 200));
+        expect(JSON.stringify(sent)).not.toContain("Northwind");
+        expect(sent[0]).not.toHaveProperty("companyName");
+      });
+
+      /** @scenario "Every way to create a company asks the company-name check, and a failed check never stops the company" */
+      it("reports a check that fails and does not throw", async () => {
+        const store = PrismaSignUpAttemptRepository.create(unreachableDatabase());
+
+        await expect(
+          screening({ store }).screenCompany({ userId: "user_sam", companyName: "Northwind" }),
+        ).resolves.toBeUndefined();
+
+        expect(reported).toHaveLength(1);
+      }, 15_000);
+
+      it("screens nothing with screening off", async () => {
+        await screening({ mode: "off" }).screenCompany({ userId: "user_sam", companyName: "x1" });
+
+        expect(attempts.rows).toHaveLength(0);
+      });
+    });
+  });
 });
+
+function never(): never {
+  throw new Error("the review was expected to exist");
+}

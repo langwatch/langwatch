@@ -1,6 +1,7 @@
 /**
- * The layers of a sign-up screening that need no model: the let-in list, the hard rules and the
- * score from one signal table (ADR-219 decision 2). Spec: specs/auth/sign-up-screening.feature
+ * The layers of a sign-up screening that need no model: the let-in list, the hard rules, the
+ * score from one signal table (ADR-223 decision 2) and the company-name series (decision 8).
+ * Spec: specs/auth/sign-up-screening.feature
  */
 import type {
   SignUpProviderFacts,
@@ -21,11 +22,11 @@ export const SIGN_UP_SIGNAL_WEIGHTS = {
 
 type ScoreSignalId = keyof typeof SIGN_UP_SIGNAL_WEIGHTS;
 
-/** At or below `allow` the score allows, at or above `refuse` it refuses; between, the model. */
+/** At or below `allow` the score allows, at or above `refuse` it refuses; between, unsure. */
 export const SIGN_UP_SCORE_BANDS = { allow: 20, refuse: 70 } as const;
 
 /**
- * What an invited sign-up the layers would refuse becomes (ADR-219 2.2, v2): `unsure` lets the
+ * What an invited sign-up the layers would refuse becomes (ADR-223 2.2, v2): `unsure` lets the
  * person in under review; `refuse` is the hardening the owner may switch to.
  */
 export const INVITED_SIGN_UP_WOULD_BE_REFUSED_BECOMES: Extract<
@@ -44,14 +45,15 @@ export type SignUpScreeningFacts = Readonly<{
   invited: boolean;
 }>;
 
+/** The let-in list and the hard rules decide; past them the score answers for the model. */
 export type SignUpRuleVerdict =
   | Readonly<{
       kind: "decided";
       decision: SignUpScreeningDecision;
-      decidedBy: Exclude<SignUpScreeningDecider, "model">;
+      decidedBy: Extract<SignUpScreeningDecider, "let_in" | "hard_rule">;
       signalIds: SignUpSignalId[];
     }>
-  | Readonly<{ kind: "between_bands"; signalIds: SignUpSignalId[] }>;
+  | Readonly<{ kind: "scored"; decision: SignUpScreeningDecision; signalIds: SignUpSignalId[] }>;
 
 /** `SIGN_UP_SCREENING` when set; unset, the cloud watches and a self-hosted one is off. */
 export function screeningModeOf({
@@ -94,13 +96,9 @@ export function screenByRules({
 
   const signalIds = scoreSignalsOf({ email, invited: facts.invited, providerFacts, now });
   const score = signalIds.reduce((sum, id) => sum + SIGN_UP_SIGNAL_WEIGHTS[id], 0);
-  if (score <= SIGN_UP_SCORE_BANDS.allow) {
-    return { kind: "decided", decision: "allow", decidedBy: "score", signalIds };
-  }
-  if (score >= SIGN_UP_SCORE_BANDS.refuse) {
-    return { kind: "decided", decision: "refuse", decidedBy: "score", signalIds };
-  }
-  return { kind: "between_bands", signalIds };
+  if (score <= SIGN_UP_SCORE_BANDS.allow) return { kind: "scored", decision: "allow", signalIds };
+  if (score >= SIGN_UP_SCORE_BANDS.refuse) return { kind: "scored", decision: "refuse", signalIds };
+  return { kind: "scored", decision: "unsure", signalIds };
 }
 
 /** An invited sign-up that would be refused gets the switch's answer instead. */
@@ -173,4 +171,81 @@ function isEstablishedGithubAccount({
     (providerFacts?.githubPublicRepos ?? 0) >= ESTABLISHED_GITHUB_MIN_REPOS_OR_FOLLOWERS ||
     (providerFacts?.githubFollowers ?? 0) >= ESTABLISHED_GITHUB_MIN_REPOS_OR_FOLLOWERS
   );
+}
+
+/** The most look-alike company names a card shows. */
+export const COMPANY_LOOK_ALIKES_SHOWN = 5;
+
+/** Cyrillic and Greek letters drawn like Latin ones, read as their Latin twins. */
+const LOOK_ALIKE_LETTERS: Readonly<Record<string, string>> = {
+  а: "a",
+  в: "b",
+  е: "e",
+  к: "k",
+  м: "m",
+  н: "h",
+  о: "o",
+  р: "p",
+  с: "c",
+  т: "t",
+  у: "y",
+  х: "x",
+  і: "i",
+  ј: "j",
+  ѕ: "s",
+  ԁ: "d",
+  ӏ: "l",
+  α: "a",
+  β: "b",
+  ε: "e",
+  ι: "i",
+  κ: "k",
+  ν: "v",
+  ο: "o",
+  ρ: "p",
+  τ: "t",
+  υ: "u",
+  χ: "x",
+};
+
+/** A company name read for a series: folded, without separators, as a stem and a number. */
+export type CompanyNameShape = Readonly<{ folded: string; stem: string | null }>;
+
+/**
+ * Folds case, full-width and look-alike letters, drops every separator, and reads the letters
+ * before the first digit as the stem: "ACME-1001" and "ａｃｍｅ１００２" share stem "acme".
+ * A name with no letter before a digit, or no digit, has no stem.
+ */
+export function companyNameShapeOf({ companyName }: { companyName: string }): CompanyNameShape {
+  const folded = companyName
+    .normalize("NFKC")
+    .toLowerCase()
+    .replace(/./gu, (character) => LOOK_ALIKE_LETTERS[character] ?? character)
+    .replace(/[^\p{L}\p{N}]+/gu, "");
+  const stem = /^(\p{L}+)\p{Nd}/u.exec(folded)?.[1] ?? null;
+  return { folded, stem };
+}
+
+/**
+ * Whether a company name is part of a series: at least `minMatches` of the recent company names
+ * share its stem and carry a number. The look-alikes are for the card, never for the fact.
+ */
+export function companyNameSeriesOf({
+  companyName,
+  recentCompanyNames,
+  minMatches,
+}: {
+  companyName: string;
+  recentCompanyNames: readonly string[];
+  minMatches: number;
+}): Readonly<{ matches: boolean; lookAlikes: string[] }> {
+  const { stem } = companyNameShapeOf({ companyName });
+  if (stem === null) return { matches: false, lookAlikes: [] };
+  const lookAlikes = recentCompanyNames.filter(
+    (recent) => companyNameShapeOf({ companyName: recent }).stem === stem,
+  );
+  return {
+    matches: lookAlikes.length >= minMatches,
+    lookAlikes: lookAlikes.slice(0, COMPANY_LOOK_ALIKES_SHOWN),
+  };
 }

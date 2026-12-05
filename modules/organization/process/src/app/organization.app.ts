@@ -430,6 +430,12 @@ export class OrganizationModule implements OrganizationApi, TeamManagementApi {
       testArrivals: {
         standingFor: (args) => setup.dependencies.identity.ssoTestArrival().standingFor(args),
       },
+      // Resolved per call: the screening is composed below, after the sign-up policy.
+      companyNames: {
+        screenCompany: async (input) => {
+          await application.#signUpScreening?.screenCompany(input);
+        },
+      },
     });
     const groups = OrganizationGroupScopeService.create({ organizations });
     const application = new OrganizationModule({
@@ -575,15 +581,23 @@ export class OrganizationModule implements OrganizationApi, TeamManagementApi {
         channel: setup.channels.signUpDecisionModel,
         signals: infrastructure.signals,
       }),
+      companySeries: {
+        windowHours: setup.config.signUp.companySeriesWindowHours,
+        minMatches: setup.config.signUp.companySeriesMinMatches,
+      },
       signals: infrastructure.signals,
       now: nowInstant,
       newId: () => generate("signupscreening").toString(),
     });
 
-    // ADR-219 slice 2: the #new-signups card and digest, and staff review.
+    // ADR-223 slice 2: the #new-signups card and digest, and staff review.
     application.#signUpAnnouncements = SignUpScreeningAnnouncementService.create({
       attempts: setup.repositories.signUpAttempts,
       announcements: signupAnnouncements,
+      companySeries: {
+        windowHours: setup.config.signUp.companySeriesWindowHours,
+        minMatches: setup.config.signUp.companySeriesMinMatches,
+      },
     });
     application.#signUpReviews = SignUpReviewService.create({
       attempts: setup.repositories.signUpAttempts,
@@ -821,7 +835,7 @@ export class OrganizationModule implements OrganizationApi, TeamManagementApi {
   #seatPeakCorrections!: SeatPeakCorrectionService;
   /** Who may sign up and found an organization; absent only in a test's app, which is open. */
   #signUpPolicy: SignUpPolicyService | null = null;
-  /** One screening per sign-up (ADR-219); absent only in a test's app, which screens nobody. */
+  /** One screening per sign-up (ADR-223); absent only in a test's app, which screens nobody. */
   #signUpScreening: SignUpScreeningService | null = null;
   /** The #new-signups card per screening and the flood digest; absent only in a test's app. */
   #signUpAnnouncements: SignUpScreeningAnnouncementService | null = null;
@@ -1180,14 +1194,34 @@ export class OrganizationModule implements OrganizationApi, TeamManagementApi {
     input: UpdateOrganizationSettingsInput,
     by: Readonly<{ id: string }> | null,
   ): Promise<UpdateOrganizationSettingsResult> {
+    const renamedTo = await this.#renamedTo({ input, by });
     const result = await this.#dependencies.organizations.updateSettings(input, by);
     await this.#recordTraceSharingDisabledIfRequired({
       organizationId: input.organizationId,
       result,
       by,
     });
+    if (renamedTo !== null && by) {
+      await this.#signUpScreening?.screenCompany({ userId: by.id, companyName: renamedTo });
+    }
 
     return result;
+  }
+
+  /** A person's new company name, or null when it stays: a rename is checked like a founding. */
+  async #renamedTo({
+    input,
+    by,
+  }: {
+    input: UpdateOrganizationSettingsInput;
+    by: Readonly<{ id: string }> | null;
+  }): Promise<string | null> {
+    if (!by || !input.name || !this.#signUpScreening) return null;
+    // A missing organization fails in the update itself, with its own error.
+    const stored = await this.#dependencies.organizations
+      .getSettings({ organizationId: input.organizationId })
+      .catch(() => null);
+    return stored && stored.name !== input.name ? input.name : null;
   }
 
   /** Trace sharing switched off: share revokes each project's links from its own side (§9, R7). */
@@ -2274,7 +2308,7 @@ export class OrganizationModule implements OrganizationApi, TeamManagementApi {
     this.#auditSender = commands.recordAudit;
   }
 
-  /** signup_screening: the screened fact, the attempt sweep and erasure (ADR-219). */
+  /** signup_screening: the screened fact, the attempt sweep and erasure (ADR-223). */
   signUpScreeningPipeline({
     processStore,
   }: {

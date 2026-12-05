@@ -2,86 +2,145 @@
  * @vitest-environment node
  * @see specs/auth/sign-up-screening.feature
  * One suite over both decision-model channels: the memory twin the service tests use, and the
- * HTTP channel bound to `ModelProviderApi` as model-provider's contract declares it.
+ * HTTP channel bound to `InstantEvalJudgeApi` as instant-eval-judge's contract declares it.
  */
 import {
-  findPlatformFeature,
-  type ModelProviderApi,
-  type ModelProviderPlatformGenerationInput,
-} from "@langwatch/model-provider-contract";
+  classifierResponseSchema,
+  readClassifierVerdicts,
+  toClassifierQuestions,
+  type InstantEvalClassification,
+  type InstantEvalJudgeApi,
+  type InstantEvalJudgement,
+} from "@langwatch/instant-eval-judge-contract";
+import { SIGN_UP_DECISION_QUESTION } from "@langwatch/organization-contract";
+import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import { describe, expect, it } from "vitest";
-import { z } from "zod";
 
-import { HttpSignUpDecisionModelChannel } from "../http/http.sign-up-decision-model.channel.ts";
+import {
+  HttpSignUpDecisionModelChannel,
+  SIGN_UP_SCREENING_RATE_KEY,
+} from "../http/http.sign-up-decision-model.channel.ts";
 import { MemorySignUpDecisionModelChannel } from "../memory/memory.sign-up-decision-model.channel.ts";
 import type {
   SignUpDecisionModelChannel,
-  SignUpDecisionModelQuestion,
+  SignUpDecisionModelRequest,
 } from "../sign-up-decision-model.channel.ts";
 
-const ANSWER = { decision: "allow", reason: "ordinary_identity" } as const;
-
-const QUESTION: SignUpDecisionModelQuestion = {
-  system: "You screen new sign-ups.",
-  prompt: JSON.stringify({ door: "email", signalIds: [], email: "sam@acme.example", name: null }),
-  schema: z.object({ decision: z.enum(["allow", "refuse", "unsure"]), reason: z.string() }),
-  timeoutMs: 2_000,
+const JUDGEMENT: InstantEvalJudgement = {
+  verdicts: [
+    {
+      questionId: SIGN_UP_DECISION_QUESTION.id,
+      label: "refuse",
+      probabilities: { allow: 0.1, refuse: 0.9 },
+    },
+  ],
+  inputTokens: 120,
+  isTextTruncated: false,
 };
+
+function request(): SignUpDecisionModelRequest {
+  return {
+    text: "A new LangWatch sign-up, as typed:\ndoor: email",
+    signal: new AbortController().signal,
+  };
+}
 
 type Lane = Readonly<{
   channel: SignUpDecisionModelChannel;
-  /** What reached the model: the timeout and the answer shape it was given. */
-  received: () => Pick<SignUpDecisionModelQuestion, "schema" | "timeoutMs"> | undefined;
+  /** The text and stop signal that reached the classifier. */
+  received: () => Readonly<{ text: string; signal?: AbortSignal }> | undefined;
 }>;
 
 function memoryLane(): Lane {
   const channel = MemorySignUpDecisionModelChannel.create();
-  channel.reply = async () => ({ outcome: "answered", object: ANSWER, model: "memory" });
+  channel.reply = async () => JUDGEMENT;
   return { channel, received: () => channel.asked[0] };
 }
 
-/** model-provider as its contract reads: a key no platform feature declares is refused. */
-function httpLane(): Lane & { inputs: ModelProviderPlatformGenerationInput[] } {
-  const inputs: ModelProviderPlatformGenerationInput[] = [];
-  const models: Pick<ModelProviderApi, "generatePlatformStructured"> = {
-    generatePlatformStructured: async (input) => {
-      inputs.push(input);
-      if (!findPlatformFeature(input.featureKey)) throw new Error("unknown platform feature");
-      return { outcome: "answered", object: input.schema.parse(ANSWER), model: "anthropic" };
+function httpLane(): Lane & { asked: InstantEvalClassification[] } {
+  const asked: InstantEvalClassification[] = [];
+  const judge = createApiFixture<InstantEvalJudgeApi>(
+    {
+      classify: async (input) => {
+        asked.push(input);
+        return JUDGEMENT;
+      },
     },
-  };
-  const channel = HttpSignUpDecisionModelChannel.create({ models });
-  return { channel, inputs, received: () => inputs[0] };
+    "InstantEvalJudgeApi",
+  );
+  const channel = HttpSignUpDecisionModelChannel.create({ judge });
+  return { channel, asked, received: () => asked[0] };
 }
 
 describe.each([
   ["memory", memoryLane],
   ["http", httpLane],
 ] as const)("the %s sign-up decision model channel", (_name, lane) => {
-  /** @scenario "The decision model runs on the platform's own key, the FAST platform model and no project" */
-  it("answers the question's shape and passes its timeout through unchanged", async () => {
+  /** @scenario "The decision model asks the hosted classifier on its own rate share, outside the customers' breaker" */
+  it("answers with the classifier's judgement and passes the text and stop signal through", async () => {
     const { channel, received } = lane();
+    const sent = request();
 
-    await expect(channel.ask(QUESTION)).resolves.toMatchObject({
-      outcome: "answered",
-      object: ANSWER,
-    });
-    expect(received()?.timeoutMs).toBe(2_000);
-    expect(received()?.schema).toBe(QUESTION.schema);
+    await expect(channel.ask(sent)).resolves.toEqual(JUDGEMENT);
+    expect(received()?.text).toBe(sent.text);
+    expect(received()?.signal).toBe(sent.signal);
   });
 });
 
 describe("the http sign-up decision model channel", () => {
-  /** @scenario "The decision model runs on the platform's own key, the FAST platform model and no project" */
-  it("asks the platform feature model-provider declares for the screening, on the fast role", async () => {
-    const { channel, inputs } = httpLane();
+  /** @scenario "The decision model asks the hosted classifier on its own rate share, outside the customers' breaker" */
+  it("asks the one sign-up question on its own rate key, outside the classifier's breaker", async () => {
+    const { channel, asked } = httpLane();
 
-    await channel.ask(QUESTION);
+    await channel.ask(request());
 
-    expect(findPlatformFeature(inputs[0]?.featureKey ?? "")).toMatchObject({
-      key: "signup.screening",
-      role: "FAST",
+    expect(asked[0]).toMatchObject({
+      projectId: SIGN_UP_SCREENING_RATE_KEY,
+      questions: [SIGN_UP_DECISION_QUESTION],
+      countsTowardBreaker: false,
     });
-    expect(inputs[0]).toMatchObject({ system: QUESTION.system, prompt: QUESTION.prompt });
+    expect(SIGN_UP_SCREENING_RATE_KEY).toBe("platform:signup.screening");
+    expect(asked[0]).not.toHaveProperty("decisionModel");
+    expect(asked[0]).not.toHaveProperty("route");
+  });
+});
+
+describe("the sign-up question on the hosted classifier's wire", () => {
+  /** @scenario "The sign-up question goes to the hosted classifier in its own wire shape and its answer is read back" */
+  it("is one choice question with allow and refuse as its criteria", () => {
+    const wire = toClassifierQuestions([SIGN_UP_DECISION_QUESTION]);
+
+    expect(Object.keys(wire)).toEqual(["sign_up_identity"]);
+    expect(wire.sign_up_identity).toEqual({
+      type: "choice",
+      instructions: SIGN_UP_DECISION_QUESTION.instructions,
+      criteria: {
+        allow: SIGN_UP_DECISION_QUESTION.options[0].description,
+        refuse: SIGN_UP_DECISION_QUESTION.options[1].description,
+      },
+    });
+  });
+
+  /** @scenario "The sign-up question goes to the hosted classifier in its own wire shape and its answer is read back" */
+  it("reads the classifier's answer back as a label and both probabilities", () => {
+    const response = classifierResponseSchema.parse({
+      model: "jev-1.14.0",
+      answers: {
+        sign_up_identity: {
+          type: "choice",
+          choice: "refuse",
+          probabilities: { allow: 0.18, refuse: 0.82 },
+        },
+      },
+      usage: { input_tokens: 96, output_tokens: 2 },
+    });
+
+    expect(readClassifierVerdicts({ questions: [SIGN_UP_DECISION_QUESTION], response })).toEqual([
+      {
+        questionId: "sign_up_identity",
+        label: "refuse",
+        probabilities: { allow: 0.18, refuse: 0.82 },
+      },
+    ]);
   });
 });

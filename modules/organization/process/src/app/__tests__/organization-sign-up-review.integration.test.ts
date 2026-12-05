@@ -1,6 +1,6 @@
 /**
  * @vitest-environment node
- * Staff review end to end on an installed worker (ADR-219): a sign-up screened unsure is tagged
+ * Staff review end to end on an installed worker (ADR-223): a sign-up screened unsure is tagged
  * under review for the Ops users list, and Accept records its fact and clears the tag.
  * @see specs/auth/sign-up-screening.feature
  */
@@ -49,6 +49,8 @@ function worker() {
           disposableEmails: undefined,
           screening: "watch",
           screeningModel: "off",
+          companySeriesWindowHours: 48,
+          companySeriesMinMatches: 2,
         },
         publicBaseUrl: undefined,
         isSaas: false,

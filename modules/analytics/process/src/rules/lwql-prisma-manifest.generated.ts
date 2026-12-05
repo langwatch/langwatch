@@ -3316,6 +3316,7 @@ export interface LwqlPrismaRows {
     readonly userId: "String?";
     readonly announcement: "String?";
     readonly review: "String?";
+    readonly companyName: "String?";
     readonly createdAt: "DateTime";
   };
   readonly SignUpReview: {

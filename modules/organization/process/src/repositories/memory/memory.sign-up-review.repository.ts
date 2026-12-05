@@ -27,6 +27,17 @@ export class MemorySignUpReviewRepository extends SignUpReviewRepository {
     if (!this.rows.has(row.userId)) this.rows.set(row.userId, row);
   }
 
+  async holdForReview({
+    userId,
+    screeningId,
+    decision,
+  }: Pick<SignUpReviewRow, "userId" | "screeningId" | "decision">): Promise<boolean> {
+    const row = this.rows.get(userId);
+    if (!row || row.underReview || row.settledAt !== null) return false;
+    this.rows.set(userId, { ...row, screeningId, decision, underReview: true });
+    return true;
+  }
+
   async settle({
     userId,
     at,

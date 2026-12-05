@@ -1,5 +1,5 @@
 /**
- * One screening per sign-up, beside the sign-up policy (ADR-219). The screened fact carries ids
+ * One screening per sign-up, beside the sign-up policy (ADR-223). The screened fact carries ids
  * and enums only; the address and name stay in organization's attempt store.
  * Spec: specs/auth/sign-up-screening.feature
  */
@@ -11,17 +11,24 @@ export const signUpScreeningModeSchema = z.enum(["off", "watch", "enforce"]);
 export type SignUpScreeningMode = z.infer<typeof signUpScreeningModeSchema>;
 
 /**
- * Where the account is being written: Better Auth's hook (social and SSO), passkey, or email; or
- * `existing`, an account made before screening, screened at its first gated door (ADR-219 3).
+ * Where the account is being written: Better Auth's hook (social and SSO), passkey, or email;
+ * `existing`, an account made before screening, at its first gated door (ADR-223 3); or
+ * `company`, a company its founder creates or renames (ADR-223 8).
  */
-export const signUpDoorSchema = z.enum(["social", "passkey", "email", "existing"]);
+export const signUpDoorSchema = z.enum(["social", "passkey", "email", "existing", "company"]);
 export type SignUpDoor = z.infer<typeof signUpDoorSchema>;
 
 export const signUpScreeningDecisionSchema = z.enum(["allow", "refuse", "unsure"]);
 export type SignUpScreeningDecision = z.infer<typeof signUpScreeningDecisionSchema>;
 
-/** The layer that answered. */
-export const signUpScreeningDeciderSchema = z.enum(["let_in", "hard_rule", "score", "model"]);
+/** The layer that answered; `series` is the company-name check. */
+export const signUpScreeningDeciderSchema = z.enum([
+  "let_in",
+  "hard_rule",
+  "series",
+  "score",
+  "model",
+]);
 export type SignUpScreeningDecider = z.infer<typeof signUpScreeningDeciderSchema>;
 
 /** Every signal a screening may name; the weights live in organization's signal table. */
@@ -34,27 +41,22 @@ export const signUpSignalIdSchema = z.enum([
   "numbered_suffix",
   "established_github",
   "company_google_domain",
+  "company_name_series",
 ]);
 export type SignUpSignalId = z.infer<typeof signUpSignalIdSchema>;
 
-/** What the decision model may answer as its reason (ADR-219): one code, never free text. */
-export const SIGN_UP_MODEL_ANSWER_REASONS = [
-  "ordinary_identity",
-  "random_identity",
-  "numbered_identity",
-  "mismatched_identity",
-  "not_enough_evidence",
-] as const;
+/** What the decision model answers: refuse or allow, read from its probability of refuse. */
+export const signUpModelAnswerSchema = z.enum(["allow", "refuse"]);
+export type SignUpModelAnswerValue = z.infer<typeof signUpModelAnswerSchema>;
 
-/** The model's reason, or why it gave none: each failure leaves the address `unsure`. */
-export const signUpModelReasonSchema = z.enum([
-  ...SIGN_UP_MODEL_ANSWER_REASONS,
+/** Why the decision model gave no answer: each leaves the address `unsure`, never refused. */
+export const signUpModelNoAnswerReasonSchema = z.enum([
   "model_timed_out",
   "model_failed",
   "model_capped",
   "model_unavailable",
 ]);
-export type SignUpModelReason = z.infer<typeof signUpModelReasonSchema>;
+export type SignUpModelNoAnswerReason = z.infer<typeof signUpModelNoAnswerReasonSchema>;
 
 /** What the provider's profile said about the person; absent on the passkey and email doors. */
 const signUpProviderFactsSchemaDefinition = z.object({
@@ -74,7 +76,7 @@ export type SignUpProviderFacts = z.infer<typeof signUpProviderFactsSchema>;
 
 export type SignUpScreeningRequest = Readonly<{
   email: string;
-  door: Exclude<SignUpDoor, "existing">;
+  door: Exclude<SignUpDoor, "existing" | "company">;
   name?: string | null;
   providerFacts?: SignUpProviderFacts;
 }>;
@@ -108,9 +110,11 @@ const signUpScreenedEventDataSchemaDefinition = z
     underReview: z.boolean(),
     occurredAt: z.number().int().nonnegative(),
     /** What the decision model answered; absent when it was not asked or gave no answer. */
-    modelAnswer: signUpScreeningDecisionSchema.optional(),
-    /** The model's reason code, or why it gave none; absent when it was not asked. */
-    modelReason: signUpModelReasonSchema.optional(),
+    modelAnswer: signUpModelAnswerSchema.optional(),
+    /** The model's probability of refuse, beside its answer. */
+    modelRefuseProbability: z.number().min(0).max(1).optional(),
+    /** Why the model gave no answer; absent when it answered or was not asked. */
+    modelReason: signUpModelNoAnswerReasonSchema.optional(),
   })
   .strict();
 export interface SignUpScreenedEventDataSchema extends Named<

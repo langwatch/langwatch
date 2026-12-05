@@ -1,7 +1,7 @@
 /**
  * @vitest-environment node
  * @see specs/auth/sign-up-screening.feature
- * The review hold's answer (ADR-219 decision 3): who waits on review, who is screened at their
+ * The review hold's answer (ADR-223 decision 3): who waits on review, who is screened at their
  * first gated door, and what an accept clears.
  */
 import type { AuthzApi } from "@langwatch/authz-contract";
@@ -82,13 +82,14 @@ describe("SignUpScreeningService review hold", () => {
           free: !paidOrganizations.has(organizationId),
         }),
       },
-      // Layer 4 off: between the bands the score's unsure stands.
+      // The decision model off: the score's bands decide.
       modelMode: "off",
       model: {
         decide: async () => {
           throw new Error("the decision model is off in these tests");
         },
       },
+      companySeries: { windowHours: 48, minMatches: 2 },
       signals: { reportError: (failure) => reported.push(failure) },
       now: () => clock,
       newId: () => `screening_${++ids}`,
@@ -155,14 +156,14 @@ describe("SignUpScreeningService review hold", () => {
     });
 
     /** @scenario "An account the screening allowed is never held" */
-    it("never holds an allowed account, and stops reading its review once it is settled", async () => {
+    it("never holds an allowed account, and reads its review again rather than screening it", async () => {
       await signUp({ email: "sam.jones@acme.io", userId: "user_allowed" });
       const service = hold();
 
       await expect(service.isUnderReview({ userId: "user_allowed" })).resolves.toBe(false);
-      reviews.rows.clear();
       await expect(service.isUnderReview({ userId: "user_allowed" })).resolves.toBe(false);
 
+      expect(reviews.rows.get("user_allowed")).toMatchObject({ underReview: false });
       expect(screened).toHaveLength(1);
       expect(accountReads).toBe(0);
     });
