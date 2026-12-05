@@ -31743,6 +31743,33 @@
           "documentation": "How long an `ops:lease` lasts from its redeem; the passkey signs it (ADR-219)."
         },
         {
+          "name": "featureFlagKey",
+          "columnName": "featureFlagKey",
+          "type": "String",
+          "kind": "scalar",
+          "isList": false,
+          "isOptional": true,
+          "documentation": "The flag a `platform:feature-flag-rule` request sets, the value, and the organizations it\nnames; the passkey signs all three (ADR-222)."
+        },
+        {
+          "name": "featureFlagEnabled",
+          "columnName": "featureFlagEnabled",
+          "type": "Boolean",
+          "kind": "scalar",
+          "isList": false,
+          "isOptional": true,
+          "documentation": ""
+        },
+        {
+          "name": "featureFlagOrganizationIds",
+          "columnName": "featureFlagOrganizationIds",
+          "type": "String",
+          "kind": "scalar",
+          "isList": true,
+          "isOptional": false,
+          "documentation": ""
+        },
+        {
           "name": "reason",
           "columnName": "reason",
           "type": "String",

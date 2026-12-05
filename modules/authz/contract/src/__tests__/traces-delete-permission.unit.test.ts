@@ -19,7 +19,7 @@ describe("traces:delete", () => {
 
   /** @scenario "The new permission moves no existing permission's index" */
   it("takes the next index after the last permission before it", () => {
-    const before = findPermissionIndex("opsBanDomain:create") ?? 0;
+    const before = findPermissionIndex("opsFeatureFlag:update") ?? 0;
     expect(findPermissionIndex("traces:delete")).toBe(before + 1);
   });
 });

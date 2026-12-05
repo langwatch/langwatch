@@ -102,6 +102,7 @@ function evaluatorErrorsOver({ count }: { count: number }) {
       modelProviders: createApiFixture({}),
       gateway: createApiFixture({}),
       projects: createApiFixture({}),
+      organizations: createApiFixture({}),
     }),
   });
   return { reads, monitorReadsFor, counter };

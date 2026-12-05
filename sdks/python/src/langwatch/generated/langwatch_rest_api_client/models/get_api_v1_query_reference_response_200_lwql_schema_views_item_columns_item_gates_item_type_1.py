@@ -83,6 +83,7 @@ class GetApiV1QueryReferenceResponse200LwqlSchemaViewsItemColumnsItemGatesItemTy
     MEMBERSVIEW = "members:view"
     OPSBANDOMAINCREATE = "opsBanDomain:create"
     OPSCOPYCREATE = "opsCopy:create"
+    OPSFEATUREFLAGUPDATE = "opsFeatureFlag:update"
     OPSMANAGE = "ops:manage"
     OPSREADVIEW = "opsRead:view"
     OPSSUSPENDCREATE = "opsSuspend:create"

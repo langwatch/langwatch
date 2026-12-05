@@ -253,6 +253,12 @@ export const AUTHZ_RESOURCES = {
     actions: ["create"],
     scopes: ["platform"],
   },
+  // ADR-222. An approved staff agent setting one feature flag for the organizations its
+  // operator's passkey signed.
+  opsFeatureFlag: {
+    actions: ["update"],
+    scopes: ["platform"],
+  },
 } as const satisfies Record<
   string,
   {
@@ -281,7 +287,7 @@ export type AuthzScopeType = z.infer<typeof authzScopeTypeSchema>;
  */
 export const APPENDED_RESOURCE_ACTIONS = [
   // Archive and GDPR erasure of traces; Admin by default (ADR-217).
-  { resource: "traces", action: "delete", after: "opsBanDomain" },
+  { resource: "traces", action: "delete", after: "opsFeatureFlag" },
 ] as const satisfies readonly {
   resource: AuthzResource;
   action: string;

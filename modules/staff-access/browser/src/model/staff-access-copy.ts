@@ -44,6 +44,10 @@ export const SCOPE_COPY: Readonly<Record<StaffAccessScopeName, ScopeCopy>> = {
     label: "Timed lease: suspend new accounts and ban sign-up domains",
     line: "For the length below, the agent may suspend accounts under two days old that are alone in their organizations and never paid, and ban sign-up domains no established account uses, up to 30 accounts and 12 domains an hour. It cannot undo either; lift or unban from Ops. Revoke it here at any time.",
   },
+  "platform:feature-flag-rule": {
+    label: "Set one feature flag rule",
+    line: "Turns the flag below on or off for the organizations listed, once. The flag's other rules stay. Change or remove it later from Ops, Feature flags.",
+  },
 };
 
 export const STATUS_LABEL: Readonly<Record<StaffAccessRequestStatus, string>> = {

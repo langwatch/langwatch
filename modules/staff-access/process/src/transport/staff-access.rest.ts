@@ -1,7 +1,7 @@
 /**
- * The agent's wire under `/api/staff-access` (ADR-202), behind the `staff_access` door. A
- * requester key asks, checks, withdraws, redeems and ends; an ops token reads, calls its
- * functions, copies, suspends accounts and bans sign-up email domains (ADR-209, ADR-218).
+ * The agent's wire under `/api/staff-access` (ADR-202), behind the `staff_access` door. A requester
+ * key asks, checks, withdraws, redeems and ends; an ops token reads, calls, copies, suspends, bans
+ * sign-up domains and sets one feature flag rule (ADR-209, ADR-218, ADR-222).
  */
 import { anyAuthenticated } from "@langwatch/api/access";
 import { defineRestRouter, MANAGEMENT_API_VERSION } from "@langwatch/api/rest";
@@ -32,6 +32,8 @@ import {
   staffAccessUsageSchema,
   staffAccessBanDomainAnswerSchema,
   staffAccessBanDomainBodySchema,
+  staffAccessFeatureFlagRuleAnswerSchema,
+  staffAccessFeatureFlagRuleBodySchema,
 } from "@langwatch/staff-access-contract";
 
 const AGENT = anyAuthenticated({
@@ -168,4 +170,14 @@ export const staffAccessRest = defineRestRouter(StaffAccessApi)
   .withPermission("opsBanDomain:create", OPS_PLATFORM)
   .withOutput(staffAccessBanDomainAnswerSchema)
   .handle(({ app, session, input }) => app.banEmailDomains({ session, body: input }))
+
+  .post("/api/staff-access/ops/feature-flag-rules", "setStaffAccessFeatureFlagRule")
+  .keepsRecords()
+  .withoutAudit(
+    "the trail row is written before it runs; the flag row names the approving operator",
+  )
+  .withInput(staffAccessFeatureFlagRuleBodySchema)
+  .withPermission("opsFeatureFlag:update", OPS_PLATFORM)
+  .withOutput(staffAccessFeatureFlagRuleAnswerSchema)
+  .handle(({ app, session, input }) => app.setFeatureFlagRule({ session, body: input }))
   .build();

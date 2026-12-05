@@ -119,6 +119,7 @@ import {
   type GatewayDailyKeySpend,
   type GatewayKeyDispatchChain,
   type GatewayProjectKeyRef,
+  type GatewayVirtualKeyOpsFacts,
   gatewayBrowserConfig,
   gatewayConfig,
   type GatewayDeploymentAddresses,
@@ -1722,6 +1723,10 @@ export class GatewayModule implements GatewayApi, GatewayInternalDoorApi, Gatewa
     projectId: string;
   }): Promise<GatewayProjectKeyRef[]> {
     return this.#internalProtocol.findVirtualKeysForProject(input);
+  }
+
+  findVirtualKeyOpsFacts(input: { ids: readonly string[] }): Promise<GatewayVirtualKeyOpsFacts[]> {
+    return this.#internalProtocol.findVirtualKeyOpsFacts(input);
   }
 
   materialiseConfig(input: VirtualKeyWithScopes): Promise<unknown> {

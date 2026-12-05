@@ -83,6 +83,7 @@ class GetApiV1QuerySchemaResponse200ViewsItemColumnsItemGatesItemType1(str, Enum
     MEMBERSVIEW = "members:view"
     OPSBANDOMAINCREATE = "opsBanDomain:create"
     OPSCOPYCREATE = "opsCopy:create"
+    OPSFEATUREFLAGUPDATE = "opsFeatureFlag:update"
     OPSMANAGE = "ops:manage"
     OPSREADVIEW = "opsRead:view"
     OPSSUSPENDCREATE = "opsSuspend:create"

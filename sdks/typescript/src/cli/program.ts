@@ -6588,6 +6588,33 @@ function registerOpsCommands(program: Command): void {
 
   emitsResult(
     opsCmd
+      .command("feature-flag-rule <flag>")
+      .description(
+        "Turn one product feature flag on or off for up to 50 organizations after your passkey approval; asks one approval naming the flag, the value and the organizations, keeps the flag's other rules",
+      )
+      .option("--on", "Turn the flag on for the organizations")
+      .option("--off", "Turn the flag off for the organizations")
+      .option("--org <ids...>", "The organization ids the rule applies to")
+      .option("--reason <text>", "Why; shown to the approver and recorded on the trail")
+      .option("-f, --format <format>", "Output format: table (default) or json", "table"),
+    run(async () => {
+      const { opsFeatureFlagRuleCommand } = await import("./commands/ops/feature-flag-rule.js");
+      return (
+        flagKey: string,
+        options: { on?: boolean; off?: boolean; org?: string[]; reason?: string },
+      ) =>
+        opsFeatureFlagRuleCommand({
+          flagKey,
+          on: options.on,
+          off: options.off,
+          organizationIds: options.org,
+          reason: options.reason,
+        });
+    }),
+  );
+
+  emitsResult(
+    opsCmd
       .command("banned-domains")
       .description(
         "List the banned sign-up email domains (needs a session approved for signup.banned_domains)",

@@ -65,6 +65,7 @@ describe("PERMISSION_CATEGORIES", () => {
       "opsCopy:create",
       "opsSuspend:create",
       "opsBanDomain:create",
+      "opsFeatureFlag:update",
       "traces:delete",
     ]);
 

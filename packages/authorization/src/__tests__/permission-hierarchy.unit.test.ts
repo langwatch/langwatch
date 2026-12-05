@@ -285,7 +285,7 @@ describe("the append-only registry", () => {
     expect(findPermissionIndex(SPAN_BRAID_PERMISSION)).toBe(INDICES_BEFORE_BRAIDS.length + 1);
   });
 
-  it("appends the A2A target permissions, then opsRead:view, opsCopy:create, opsSuspend:create, opsBanDomain:create and traces:delete, after spans:braided, moving no earlier index", () => {
+  it("appends the A2A target permissions, then the ops permissions and traces:delete in order, after spans:braided, moving no earlier index", () => {
     expect(ALL_PERMISSIONS.slice(INDICES_BEFORE_BRAIDS.length + 2)).toEqual([
       "gatewayA2aTargets:view",
       "gatewayA2aTargets:manage",
@@ -293,12 +293,13 @@ describe("the append-only registry", () => {
       "opsCopy:create",
       "opsSuspend:create",
       "opsBanDomain:create",
+      "opsFeatureFlag:update",
       "traces:delete",
     ]);
   });
 
   it("appends traces:delete after the last resource when it was added, moving no earlier index", () => {
-    expect(findPermissionIndex("traces:delete")).toBe(INDICES_BEFORE_BRAIDS.length + 8);
+    expect(findPermissionIndex("traces:delete")).toBe(INDICES_BEFORE_BRAIDS.length + 9);
     expect(findPermissionIndex("traces:share")).toBeLessThan(INDICES_BEFORE_BRAIDS.length);
     expect(grantablePermissionSchema.validate("traces:delete")).toBe(true);
   });

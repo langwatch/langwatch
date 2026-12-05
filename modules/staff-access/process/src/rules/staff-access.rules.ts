@@ -8,6 +8,7 @@ import type { AccountSuspensionBasis } from "@langwatch/account-suspension-contr
 import {
   STAFF_ACCESS_BAN_DOMAIN_SCOPE,
   STAFF_ACCESS_COPY_SCOPES,
+  STAFF_ACCESS_FEATURE_FLAG_RULE_SCOPE,
   STAFF_ACCESS_LEASE_SCOPE,
   STAFF_ACCESS_SUSPEND_SCOPE,
   staffCopyGrant,
@@ -72,7 +73,56 @@ export function mintsOpsToken({
     isCopySide(scopes) ||
     scopes.includes(STAFF_ACCESS_SUSPEND_SCOPE) ||
     scopes.includes(STAFF_ACCESS_BAN_DOMAIN_SCOPE) ||
-    scopes.includes(STAFF_ACCESS_LEASE_SCOPE)
+    scopes.includes(STAFF_ACCESS_LEASE_SCOPE) ||
+    scopes.includes(STAFF_ACCESS_FEATURE_FLAG_RULE_SCOPE)
+  );
+}
+
+/** The one rule a `platform:feature-flag-rule` request writes, as signed (ADR-222). */
+export type FeatureFlagRuleTarget = Readonly<{
+  flagKey: string;
+  enabled: boolean;
+  /** Sorted, each once. */
+  organizationIds: readonly string[];
+}>;
+
+/** What a row signed about feature flags: one rule, or none for every other request. */
+export type SignedFeatureFlagRule =
+  | Readonly<{ kind: "none" }>
+  | Readonly<{ kind: "rule"; rule: FeatureFlagRuleTarget }>;
+
+export function signedFeatureFlagRuleOf(
+  row: Pick<
+    StaffAccessRequestRow,
+    "featureFlagKey" | "featureFlagEnabled" | "featureFlagOrganizationIds"
+  >,
+): SignedFeatureFlagRule {
+  if (row.featureFlagKey === null || row.featureFlagEnabled === null) return { kind: "none" };
+  if (row.featureFlagOrganizationIds.length === 0) return { kind: "none" };
+  return {
+    kind: "rule",
+    rule: {
+      flagKey: row.featureFlagKey,
+      enabled: row.featureFlagEnabled,
+      organizationIds: row.featureFlagOrganizationIds,
+    },
+  };
+}
+
+/** Whether a call names exactly the signed rule: the flag, the value and the same organizations. */
+export function sameFeatureFlagRule({
+  signed,
+  asked,
+}: {
+  signed: FeatureFlagRuleTarget;
+  asked: Readonly<{ flagKey: string; enabled: boolean; organizationIds: readonly string[] }>;
+}): boolean {
+  const given = new Set(asked.organizationIds);
+  return (
+    asked.flagKey === signed.flagKey &&
+    asked.enabled === signed.enabled &&
+    given.size === signed.organizationIds.length &&
+    signed.organizationIds.every((id) => given.has(id))
   );
 }
 
@@ -129,6 +179,8 @@ export type StaffAccessApprovalFields = Readonly<{
   bannedDomains: readonly string[];
   /** A lease's length (ADR-219); left out of the hash for every other request. */
   leaseMinutes: number | null;
+  /** The flag rule a feature flag request writes (ADR-222); left out of the hash when none. */
+  featureFlagRule: FeatureFlagRuleTarget | null;
   reason: string;
   machine: string;
   requestIp: string | null;
@@ -172,6 +224,15 @@ export function approvalChallengeOf(fields: StaffAccessApprovalFields): string {
       ? {}
       : { bannedDomains: fields.bannedDomains.toSorted() }),
     ...(fields.leaseMinutes === null ? {} : { leaseMinutes: fields.leaseMinutes }),
+    ...(fields.featureFlagRule === null
+      ? {}
+      : {
+          featureFlagRule: [
+            fields.featureFlagRule.flagKey,
+            fields.featureFlagRule.enabled,
+            fields.featureFlagRule.organizationIds.toSorted(),
+          ],
+        }),
   };
   return createHash("sha256").update(JSON.stringify(canonical)).digest("base64url");
 }
@@ -185,19 +246,35 @@ export function namedTargetLines({
   return subjects.length > 0 ? [{ label: "Accounts to suspend", value: subjects.join(", ") }] : [];
 }
 
-/** The mail lines naming where a request reaches: its organization, the domains, or the lease. */
-export function organizationLines({
-  organizationName,
-  bannedDomains,
-  leaseMinutes,
-}: Readonly<{
-  organizationName: string | null;
-  bannedDomains: readonly string[];
-  leaseMinutes: number | null;
-}>): {
+/** The mail lines naming what a request reaches: its organization, domains, lease or flag rule. */
+export function organizationLines(
+  row: Readonly<{
+    organizationName: string | null;
+    bannedDomains: readonly string[];
+    leaseMinutes: number | null;
+    featureFlagKey: string | null;
+    featureFlagEnabled: boolean | null;
+    featureFlagOrganizationIds: string[];
+  }>,
+): {
   label: string;
   value: string;
 }[] {
+  const { organizationName, bannedDomains, leaseMinutes } = row;
+  const signed = signedFeatureFlagRuleOf(row);
+  if (signed.kind === "rule") {
+    const { rule } = signed;
+    return [
+      {
+        label: "Feature flag to set",
+        value: `${rule.flagKey}: ${rule.enabled ? "on" : "off"}`,
+      },
+      {
+        label: `Organizations (${rule.organizationIds.length})`,
+        value: rule.organizationIds.join(", "),
+      },
+    ];
+  }
   if (leaseMinutes !== null) {
     return [
       { label: "Organization", value: "None directly. The lease reaches new accounts." },
@@ -353,6 +430,9 @@ export function pendingRequestRow({
     subjectUserIds?: readonly string[] | undefined;
     bannedDomains?: readonly string[] | undefined;
     leaseMinutes?: number | undefined;
+    featureFlagRule?:
+      | Readonly<{ flagKey: string; enabled: boolean; organizationIds: readonly string[] }>
+      | undefined;
   }>;
   functions: readonly string[];
   organization: NamedOrganization;
@@ -376,6 +456,9 @@ export function pendingRequestRow({
     leaseMinutes: body.scopes.includes(STAFF_ACCESS_LEASE_SCOPE)
       ? (body.leaseMinutes ?? STAFF_ACCESS_LEASE_LIMITS.defaultMinutes)
       : null,
+    featureFlagKey: body.featureFlagRule?.flagKey ?? null,
+    featureFlagEnabled: body.featureFlagRule?.enabled ?? null,
+    featureFlagOrganizationIds: [...(body.featureFlagRule?.organizationIds ?? [])].toSorted(),
     reason: body.reason,
     codeChallenge: body.codeChallenge,
     machine: body.machine,
@@ -411,6 +494,7 @@ export function approvalFieldsOf({
   spendApproved: boolean;
   subjectBases: readonly SubjectBasis[];
 }): StaffAccessApprovalFields {
+  const signedFlagRule = signedFeatureFlagRuleOf(row);
   return {
     requestId: row.id,
     scopes: row.scopes,
@@ -424,6 +508,7 @@ export function approvalFieldsOf({
     subjectBases,
     bannedDomains: row.bannedDomains,
     leaseMinutes: row.leaseMinutes,
+    featureFlagRule: signedFlagRule.kind === "rule" ? signedFlagRule.rule : null,
     reason: row.reason,
     machine: row.machine,
     requestIp: row.requestIp,
