@@ -30,6 +30,9 @@ describe("the platform tier", () => {
         expect(
           bindingScopeCanGrantPermission({ scopeType, permission: "opsFeatureFlag:update" }),
         ).toBe(false);
+        expect(
+          bindingScopeCanGrantPermission({ scopeType, permission: "opsPlusDomain:manage" }),
+        ).toBe(false);
       },
     );
   });
@@ -43,6 +46,7 @@ describe("the platform tier", () => {
         "opsBanDomain:create",
         "opsCopy:create",
         "opsFeatureFlag:update",
+        "opsPlusDomain:manage",
         "opsRead:view",
         "opsSuspend:create",
       ]);

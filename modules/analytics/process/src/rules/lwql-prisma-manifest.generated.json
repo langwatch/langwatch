@@ -782,6 +782,15 @@
           "documentation": ""
         },
         {
+          "name": "createdBy",
+          "columnName": "createdBy",
+          "type": "String",
+          "kind": "scalar",
+          "isList": false,
+          "isOptional": true,
+          "documentation": "Who minted the account, as a ledger actor's string (`system:scim` for a directory push);\nNULL when the mint named nobody. The inbox rule exempts directory accounts (ADR-221 v11)."
+        },
+        {
           "name": "suspensionHeldAt",
           "columnName": "suspensionHeldAt",
           "type": "DateTime",
@@ -31734,6 +31743,24 @@
           "documentation": "The domains a `signup:ban-domain` request names; the passkey signs them (ADR-218)."
         },
         {
+          "name": "plusAddressDomains",
+          "columnName": "plusAddressDomains",
+          "type": "String",
+          "kind": "scalar",
+          "isList": true,
+          "isOptional": false,
+          "documentation": "The domains a `signup:allow-plus-domain` request names; the passkey signs them (ADR-221)."
+        },
+        {
+          "name": "plusAddressChange",
+          "columnName": "plusAddressChange",
+          "type": "String",
+          "kind": "scalar",
+          "isList": false,
+          "isOptional": true,
+          "documentation": "`allow` or `remove`, only on a `signup:allow-plus-domain` request; signed (ADR-221)."
+        },
+        {
           "name": "leaseMinutes",
           "columnName": "leaseMinutes",
           "type": "Int",
@@ -32903,6 +32930,79 @@
           "isList": false,
           "isOptional": true,
           "documentation": "The staff access request an agent's ban ran under."
+        },
+        {
+          "name": "createdAt",
+          "columnName": "createdAt",
+          "type": "DateTime",
+          "kind": "scalar",
+          "isList": false,
+          "isOptional": false,
+          "documentation": ""
+        }
+      ]
+    },
+    {
+      "name": "PlusAddressDomain",
+      "tableName": "PlusAddressDomain",
+      "documentation": "The email domains that allow plus-addressed sign-ups (ADR-221); organization owns it.",
+      "primaryKey": [
+        "id"
+      ],
+      "fields": [
+        {
+          "name": "id",
+          "columnName": "id",
+          "type": "String",
+          "kind": "scalar",
+          "isList": false,
+          "isOptional": false,
+          "documentation": ""
+        },
+        {
+          "name": "domain",
+          "columnName": "domain",
+          "type": "String",
+          "kind": "scalar",
+          "isList": false,
+          "isOptional": false,
+          "documentation": "Lowercase ASCII, no leading `@` or dot, at least two labels."
+        },
+        {
+          "name": "reason",
+          "columnName": "reason",
+          "type": "String",
+          "kind": "scalar",
+          "isList": false,
+          "isOptional": true,
+          "documentation": ""
+        },
+        {
+          "name": "allowedById",
+          "columnName": "allowedById",
+          "type": "String",
+          "kind": "scalar",
+          "isList": false,
+          "isOptional": true,
+          "documentation": "The operator who allowed it, or who approved the agent that did; null for the seed."
+        },
+        {
+          "name": "via",
+          "columnName": "via",
+          "type": "String",
+          "kind": "scalar",
+          "isList": false,
+          "isOptional": false,
+          "documentation": "`ops` (the Ops screen), `agent` (an approved staff access session) or `seed` (migration)."
+        },
+        {
+          "name": "staffAccessRequestId",
+          "columnName": "staffAccessRequestId",
+          "type": "String",
+          "kind": "scalar",
+          "isList": false,
+          "isOptional": true,
+          "documentation": "The staff access request an agent's change ran under."
         },
         {
           "name": "createdAt",

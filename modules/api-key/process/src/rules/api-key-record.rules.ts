@@ -1,4 +1,5 @@
 import type { ApiKeyScope, createApiKeyInputSchema } from "@langwatch/api-key-contract";
+import type { AuthzGrantCaller } from "@langwatch/authz-contract";
 import { fromDate } from "@langwatch/time";
 import type { z } from "zod";
 
@@ -73,4 +74,21 @@ export function createRecord({
     startsDisabled: true,
     grants,
   };
+}
+
+type Requester = { userId?: string | null | undefined; apiKeyId?: string | null | undefined };
+
+/** Who answers for a key's grants: the requesting key, else the person, else the system act. */
+export function grantCaller({ userId, apiKeyId }: Requester): AuthzGrantCaller {
+  if (apiKeyId) return { type: "apiKey", id: apiKeyId };
+
+  return userId ? { type: "user", id: userId } : { type: "system" };
+}
+
+/** Who a key's grant facts are recorded as: the person, else the system. */
+export function actor(userId: string | null | undefined): {
+  type: "user" | "system";
+  id: string | null;
+} {
+  return userId ? { type: "user", id: userId } : { type: "system", id: null };
 }

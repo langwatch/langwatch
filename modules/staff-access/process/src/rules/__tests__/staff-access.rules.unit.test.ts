@@ -27,6 +27,8 @@ const fields = {
     suspension: "none" | "open" | "lifted";
   }[],
   bannedDomains: [] as string[],
+  plusAddressDomains: [] as string[],
+  plusAddressChange: null as "allow" | "remove" | null,
   leaseMinutes: null as number | null,
   featureFlagRule: null as {
     flagKey: string;
@@ -82,6 +84,33 @@ describe("approvalChallengeOf", () => {
     expect(approvalChallengeOf({ ...fields, featureFlagRule: null })).toBe(
       approvalChallengeOf(fields),
     );
+  });
+
+  /** @scenario "The passkey signs the change and every domain" */
+  it("signs the change and every plus-address domain, in any order, and leaves other hashes unchanged", () => {
+    const plus = {
+      ...fields,
+      scopes: ["signup:allow-plus-domain"],
+      functions: [],
+      organizationId: null,
+      organizationName: null,
+      plusAddressDomains: ["a.example", "b.example"],
+      plusAddressChange: "allow" as const,
+    };
+    const signed = approvalChallengeOf(plus);
+
+    expect(approvalChallengeOf({ ...plus, plusAddressChange: "remove" })).not.toBe(signed);
+    for (const plusAddressDomains of [
+      ["a.example"],
+      ["a.example", "b.example", "c.example"],
+      ["a.example", "c.example"],
+    ]) {
+      expect(approvalChallengeOf({ ...plus, plusAddressDomains })).not.toBe(signed);
+    }
+    expect(approvalChallengeOf({ ...plus, plusAddressDomains: ["b.example", "a.example"] })).toBe(
+      signed,
+    );
+    expect(approvalChallengeOf(fields)).toBe("wl2btGn5GmJe5bEOW8fAB_I28W4i2aTrvacfskXIknQ");
   });
 
   /** @scenario "The passkey signs every domain to ban" */

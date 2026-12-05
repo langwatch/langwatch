@@ -152,6 +152,9 @@ const GLOBAL_MODELS = [
   // The sign-up email domains a platform operator banned (ADR-218): platform-wide, read on the
   // sign-up path before any tenant exists, like FeatureFlag.
   "BannedEmailDomain",
+  // The domains that allow plus-addressed sign-ups (ADR-221): platform-wide, read on the sign-up
+  // path before any tenant exists, like BannedEmailDomain.
+  "PlusAddressDomain",
 ] as const;
 
 /**

@@ -18061,7 +18061,8 @@
                                           "opsSuspend:create",
                                           "opsBanDomain:create",
                                           "opsFeatureFlag:update",
-                                          "traces:delete"
+                                          "traces:delete",
+                                          "opsPlusDomain:manage"
                                         ]
                                       }
                                     ]
@@ -18299,7 +18300,8 @@
                                     "opsSuspend:create",
                                     "opsBanDomain:create",
                                     "opsFeatureFlag:update",
-                                    "traces:delete"
+                                    "traces:delete",
+                                    "opsPlusDomain:manage"
                                   ]
                                 }
                               ]
@@ -18937,7 +18939,8 @@
                                                   "opsSuspend:create",
                                                   "opsBanDomain:create",
                                                   "opsFeatureFlag:update",
-                                                  "traces:delete"
+                                                  "traces:delete",
+                                                  "opsPlusDomain:manage"
                                                 ]
                                               }
                                             ]
@@ -19175,7 +19178,8 @@
                                             "opsSuspend:create",
                                             "opsBanDomain:create",
                                             "opsFeatureFlag:update",
-                                            "traces:delete"
+                                            "traces:delete",
+                                            "opsPlusDomain:manage"
                                           ]
                                         }
                                       ]
@@ -19634,7 +19638,8 @@
                                         "opsSuspend:create",
                                         "opsBanDomain:create",
                                         "opsFeatureFlag:update",
-                                        "traces:delete"
+                                        "traces:delete",
+                                        "opsPlusDomain:manage"
                                       ]
                                     }
                                   ]
@@ -132497,7 +132502,8 @@
                         "account:suspend",
                         "signup:ban-domain",
                         "ops:lease",
-                        "platform:feature-flag-rule"
+                        "platform:feature-flag-rule",
+                        "signup:allow-plus-domain"
                       ]
                     }
                   },
@@ -132559,6 +132565,23 @@
                       "minLength": 1,
                       "maxLength": 257
                     }
+                  },
+                  "plusAddressDomains": {
+                    "minItems": 1,
+                    "maxItems": 25,
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 257
+                    }
+                  },
+                  "plusAddressChange": {
+                    "type": "string",
+                    "enum": [
+                      "allow",
+                      "remove"
+                    ]
                   },
                   "leaseMinutes": {
                     "type": "integer",
@@ -132733,7 +132756,8 @@
                           "account:suspend",
                           "signup:ban-domain",
                           "ops:lease",
-                          "platform:feature-flag-rule"
+                          "platform:feature-flag-rule",
+                          "signup:allow-plus-domain"
                         ]
                       }
                     },
@@ -134304,6 +134328,162 @@
                   "flagKey",
                   "enabled",
                   "organizationIds"
+                ],
+                "additionalProperties": false
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/staff-access/ops/plus-address-domains": {
+      "post": {
+        "operationId": "allowStaffAccessPlusAddressDomains",
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "change": {
+                      "type": "string",
+                      "enum": [
+                        "allow",
+                        "remove"
+                      ]
+                    },
+                    "changed": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
+                    },
+                    "unchanged": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
+                    }
+                  },
+                  "required": [
+                    "change",
+                    "changed",
+                    "unchanged"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          }
+        },
+        "x-access-policy": {
+          "kind": "handlerManaged",
+          "credential": [
+            "internal"
+          ],
+          "permissions": [
+            "opsPlusDomain:manage"
+          ]
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "domains": {
+                    "minItems": 1,
+                    "maxItems": 25,
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 257
+                    }
+                  }
+                },
+                "required": [
+                  "domains"
+                ],
+                "additionalProperties": false
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "operationId": "removeStaffAccessPlusAddressDomains",
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "change": {
+                      "type": "string",
+                      "enum": [
+                        "allow",
+                        "remove"
+                      ]
+                    },
+                    "changed": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
+                    },
+                    "unchanged": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
+                    }
+                  },
+                  "required": [
+                    "change",
+                    "changed",
+                    "unchanged"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          }
+        },
+        "x-access-policy": {
+          "kind": "handlerManaged",
+          "credential": [
+            "internal"
+          ],
+          "permissions": [
+            "opsPlusDomain:manage"
+          ]
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "domains": {
+                    "minItems": 1,
+                    "maxItems": 25,
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 257
+                    }
+                  }
+                },
+                "required": [
+                  "domains"
                 ],
                 "additionalProperties": false
               }

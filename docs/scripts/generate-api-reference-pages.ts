@@ -118,6 +118,7 @@ const SKIP_PATHS: Record<string, string> = {
   "/api/v1/staff-access/ops/organizations/{organization}/usage": UNDOCUMENTED_STAFF_ACCESS,
   "/api/v1/staff-access/ops/queues": UNDOCUMENTED_STAFF_ACCESS,
   "/api/v1/staff-access/ops/banned-email-domains": UNDOCUMENTED_STAFF_ACCESS,
+  "/api/v1/staff-access/ops/plus-address-domains": UNDOCUMENTED_STAFF_ACCESS,
   "/api/v1/staff-access/ops/suspensions": UNDOCUMENTED_STAFF_ACCESS,
   "/api/v1/staff-access/requests": UNDOCUMENTED_STAFF_ACCESS,
   "/api/v1/staff-access/requests/{requestId}": UNDOCUMENTED_STAFF_ACCESS,

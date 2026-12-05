@@ -2,6 +2,11 @@
 
 from .ag_ui_tool_call import AgUiToolCall
 from .ag_ui_tool_call_function import AgUiToolCallFunction
+from .allow_staff_access_plus_address_domains_body import AllowStaffAccessPlusAddressDomainsBody
+from .allow_staff_access_plus_address_domains_response_200 import AllowStaffAccessPlusAddressDomainsResponse200
+from .allow_staff_access_plus_address_domains_response_200_change import (
+    AllowStaffAccessPlusAddressDomainsResponse200Change,
+)
 from .annotation import Annotation
 from .annotation_score_options import AnnotationScoreOptions
 from .api_key_info import ApiKeyInfo
@@ -327,6 +332,7 @@ from .create_scim_token_body import CreateScimTokenBody
 from .create_scim_token_response_201 import CreateScimTokenResponse201
 from .create_staff_access_request_body import CreateStaffAccessRequestBody
 from .create_staff_access_request_body_feature_flag_rule import CreateStaffAccessRequestBodyFeatureFlagRule
+from .create_staff_access_request_body_plus_address_change import CreateStaffAccessRequestBodyPlusAddressChange
 from .create_staff_access_request_body_scopes_item import CreateStaffAccessRequestBodyScopesItem
 from .create_staff_access_request_response_200 import CreateStaffAccessRequestResponse200
 from .create_stored_object_upload_body import CreateStoredObjectUploadBody
@@ -10937,6 +10943,11 @@ from .register_langy_control_session_response_200_frame_type_1_code import (
 )
 from .remove_agent_label_response_200 import RemoveAgentLabelResponse200
 from .remove_organization_member_response_200 import RemoveOrganizationMemberResponse200
+from .remove_staff_access_plus_address_domains_body import RemoveStaffAccessPlusAddressDomainsBody
+from .remove_staff_access_plus_address_domains_response_200 import RemoveStaffAccessPlusAddressDomainsResponse200
+from .remove_staff_access_plus_address_domains_response_200_change import (
+    RemoveStaffAccessPlusAddressDomainsResponse200Change,
+)
 from .replace_agent_body import ReplaceAgentBody
 from .replace_agent_body_config import ReplaceAgentBodyConfig
 from .replace_agent_body_type import ReplaceAgentBodyType
@@ -11712,6 +11723,9 @@ from .withdraw_staff_access_request_response_200 import WithdrawStaffAccessReque
 __all__ = (
     "AgUiToolCall",
     "AgUiToolCallFunction",
+    "AllowStaffAccessPlusAddressDomainsBody",
+    "AllowStaffAccessPlusAddressDomainsResponse200",
+    "AllowStaffAccessPlusAddressDomainsResponse200Change",
     "Annotation",
     "AnnotationScoreOptions",
     "ApiKeyInfo",
@@ -11981,6 +11995,7 @@ __all__ = (
     "CreateScimTokenResponse201",
     "CreateStaffAccessRequestBody",
     "CreateStaffAccessRequestBodyFeatureFlagRule",
+    "CreateStaffAccessRequestBodyPlusAddressChange",
     "CreateStaffAccessRequestBodyScopesItem",
     "CreateStaffAccessRequestResponse200",
     "CreateStoredObjectUploadBody",
@@ -17299,6 +17314,9 @@ __all__ = (
     "RegisterLangyControlSessionResponse200FrameType1Code",
     "RemoveAgentLabelResponse200",
     "RemoveOrganizationMemberResponse200",
+    "RemoveStaffAccessPlusAddressDomainsBody",
+    "RemoveStaffAccessPlusAddressDomainsResponse200",
+    "RemoveStaffAccessPlusAddressDomainsResponse200Change",
     "ReplaceAgentBody",
     "ReplaceAgentBodyConfig",
     "ReplaceAgentBodyType",

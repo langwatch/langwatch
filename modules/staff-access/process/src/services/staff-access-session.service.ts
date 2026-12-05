@@ -2,7 +2,7 @@ import type { ApiKeyApi } from "@langwatch/api-key-contract";
 import type { AuditLogApi } from "@langwatch/audit-log-contract";
 import type { StaffAccessScope } from "@langwatch/authz-contract";
 import { createLogger } from "@langwatch/observability";
-import type { OrganizationApi } from "@langwatch/organization-contract";
+import { type OrganizationApi, plusAddressChangeSchema } from "@langwatch/organization-contract";
 import {
   isStaffAccessFunctionName,
   STAFF_ACCESS_FUNCTIONS,
@@ -399,6 +399,8 @@ export class StaffAccessSessionService {
         email: emailOf.get(userId) ?? null,
       })),
       bannedDomains: row.bannedDomains,
+      plusAddressDomains: row.plusAddressDomains,
+      plusAddressChange: plusAddressChangeSchema.safeParse(row.plusAddressChange).data ?? null,
       leaseMinutes: row.leaseMinutes,
       featureFlagRule: featureFlagViewOf({ row, organizationNameOf }),
       reason: row.reason,

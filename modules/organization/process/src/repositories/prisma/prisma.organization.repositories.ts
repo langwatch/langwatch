@@ -12,6 +12,7 @@ import { PrismaOrganizationSeatRepository } from "./prisma.organization-seat.rep
 import { PrismaOrganizationUserDirectoryRepository } from "./prisma.organization-user-directory.repository.ts";
 import { PrismaOrganizationRepository } from "./prisma.organization.repository.ts";
 import { PrismaPersonalTeamScopeRepository } from "./prisma.personal-team-scope.repository.ts";
+import { PrismaPlusAddressDomainRepository } from "./prisma.plus-address-domain.repository.ts";
 import { PrismaScopeGraphRepository } from "./prisma.scope-graph.repository.ts";
 import { PrismaSeatHoldRepository } from "./prisma.seat-hold.repository.ts";
 import { PrismaSeatRequestRepository } from "./prisma.seat-request.repository.ts";
@@ -32,6 +33,7 @@ export const PostgresOrganizationRepositories = {
     | "inviteRateLimit"
     | "pendingSeatRoleChanges"
     | "seatApprovalPayments"
+    | "plusAddressDecisionClaims"
     | "privateClickHouseRoutes"
     | "privateS3Accounts"
     | "departures"
@@ -49,6 +51,7 @@ export const PostgresOrganizationRepositories = {
     scopeGraph: PrismaScopeGraphRepository.create(prisma),
     signUpPolicy: PrismaSignUpPolicyRepository.create(prisma),
     bannedEmailDomains: PrismaBannedEmailDomainRepository.create(prisma),
+    plusAddressDomains: PrismaPlusAddressDomainRepository.create(prisma),
     invite: PrismaOrganizationInviteRepository.create({ database: prisma }),
     seats: PrismaOrganizationSeatRepository.create(prisma),
     seatPeak: PrismaOrganizationSeatPeakRepository.create(prisma),

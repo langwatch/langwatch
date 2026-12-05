@@ -54,6 +54,7 @@ import type {
   UserAvatarRestParams,
   UserAvatarUrl,
   UserServerConfig,
+  InboxHolder,
 } from "@langwatch/user-contract";
 import {
   EmailAlreadyRegisteredError,
@@ -326,6 +327,10 @@ export class UserModule implements UserApi {
 
   findByEmail(input: UserEmailInput): Promise<UserProfile | null> {
     return this.#users.findByEmail(input);
+  }
+
+  findInboxHolders(input: Readonly<{ inbox: string }>): Promise<InboxHolder[]> {
+    return this.#signInAccounts.findInboxHolders(input);
   }
 
   findSignInAccounts(input: Readonly<{ email: string }>): Promise<UserSignInAccount[]> {
