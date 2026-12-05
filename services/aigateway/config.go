@@ -304,8 +304,6 @@ func LoadConfig(ctx context.Context) (Config, error) {
 	return cfg, nil
 }
 
-// validateCodexAPIBase refuses a CODEX_API_BASE that is set but is not an
-// absolute http(s) URL, so a typo fails at boot instead of on the first turn.
 // validatePreviousSecrets refuses a set but too-short rotation secret: a
 // placeholder such as "unset" would otherwise be a key anyone can sign with.
 func validatePreviousSecrets(cp ControlPlaneConfig) error {
@@ -321,6 +319,8 @@ func validatePreviousSecrets(cp ControlPlaneConfig) error {
 	return nil
 }
 
+// validateCodexAPIBase refuses a CODEX_API_BASE that is set but is not an
+// absolute http(s) URL, so a typo fails at boot instead of on the first turn.
 func validateCodexAPIBase(base string) error {
 	if strings.TrimSpace(base) == "" {
 		return nil
