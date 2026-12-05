@@ -641,6 +641,16 @@ export type UsageReportOpsHealth = z.infer<typeof usageReportOpsHealthSchema>;
 /** A rung of the onboarding ladder: the day first reached, or null on one never reached. */
 const ladderDate = z.string().max(40).nullable().optional();
 
+/** Whether every string in a value, record keys included, is well-formed UTF-16. */
+function isWellFormedText(value: unknown): boolean {
+  if (typeof value === "string") return value.isWellFormed();
+  if (Array.isArray(value)) return value.every(isWellFormedText);
+  if (typeof value !== "object" || value === null) return true;
+  return Object.entries(value).every(
+    ([key, entry]) => key.isWellFormed() && isWellFormedText(entry),
+  );
+}
+
 // Every stat field is optional and an unknown one is stripped, not refused: a
 // sender at any version, older or newer than this receiver, has to land.
 const usageReportBodySchemaDefinition = z.object({
@@ -775,7 +785,11 @@ const usageReportBodySchemaDefinition = z.object({
   ops_health: usageReportOpsHealthSchema.optional(),
 });
 export interface UsageReportBodySchema extends Named<typeof usageReportBodySchemaDefinition> {}
-export const usageReportBodySchema: UsageReportBodySchema = usageReportBodySchemaDefinition;
+// The report becomes an event: a lone surrogate anywhere in it would fail every write of it.
+export const usageReportBodySchema: UsageReportBodySchema = usageReportBodySchemaDefinition.refine(
+  isWellFormedText,
+  { message: "The report carries text that is not well-formed: half of a surrogate pair." },
+);
 
 export type UsageReportBody = z.infer<typeof usageReportBodySchema>;
 
