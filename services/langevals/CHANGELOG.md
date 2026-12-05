@@ -1,5 +1,32 @@
 # Changelog
 
+## [3.1.1](https://github.com/langwatch/langwatch/compare/langevals@v3.1.0...langevals@v3.1.1) (2026-12-05)
+
+
+### Bug Fixes
+
+* **evaluations:** keep a slow judge alive past the 100 s edge proxy, retry a fast failure once ([#10223](https://github.com/langwatch/langwatch/issues/10223)) ([5e13a2e](https://github.com/langwatch/langwatch/commit/5e13a2eaa3aa9965790062db754628ac48661d30))
+* **langevals:** accept only service account keys as Vertex AI credentials ([#10294](https://github.com/langwatch/langwatch/issues/10294)) ([c0a9719](https://github.com/langwatch/langwatch/commit/c0a9719e4ccff24424f67c9fbd72e85c48d68946))
+* **langevals:** give each judge call at least a minute before splitting the deadline into retries ([#10215](https://github.com/langwatch/langwatch/issues/10215)) ([d7452fc](https://github.com/langwatch/langwatch/commit/d7452fcd96974284f35baea740844f5350dfb90a))
+* **langevals:** read double-escaped and unicode line breaks in Presidio content ([#10120](https://github.com/langwatch/langwatch/issues/10120)) ([0818ba3](https://github.com/langwatch/langwatch/commit/0818ba3b22f47e624461619c6ba76f0c53300a35))
+* **langevals:** read escaped line breaks in Presidio content that is not JSON ([#10118](https://github.com/langwatch/langwatch/issues/10118)) ([04ed8b5](https://github.com/langwatch/langwatch/commit/04ed8b58c2e0869714ec90bf6617fae2b81aeabc))
+* **model-provider:** send each model's output token limit under the name it takes ([#9080](https://github.com/langwatch/langwatch/issues/9080)) ([82e552f](https://github.com/langwatch/langwatch/commit/82e552f5c077cf0f589c100cfc3f55927b2e84f6))
+* **security:** bump ragas to 0.4.4 for the multimodal SSRF advisory ([#10206](https://github.com/langwatch/langwatch/issues/10206)) ([222bc1a](https://github.com/langwatch/langwatch/commit/222bc1aae6faa7d6c81f5d44b3475fb2529a2e3b))
+* **security:** bump soupsieve, opentelemetry-api and tornado, drop unused arize-phoenix ([#9895](https://github.com/langwatch/langwatch/issues/9895)) ([95c5195](https://github.com/langwatch/langwatch/commit/95c5195023d83cab52121fea0098d2ff8db6b0cc))
+* **security:** fix 11 advisories (@trpc/server, litellm, go-chi, @hono/node-server, dompurify) ([#9838](https://github.com/langwatch/langwatch/issues/9838)) ([6ee78d8](https://github.com/langwatch/langwatch/commit/6ee78d8688903d39588b72888376a5fdfe8a43ae))
+* **security:** fix 9 advisories (msgpackr, papaparse, mcp-go, x/crypto, x/text, fastapi) ([#10213](https://github.com/langwatch/langwatch/issues/10213)) ([13f02d6](https://github.com/langwatch/langwatch/commit/13f02d6ef6f329a2111c9c80725bd4cb6f88598a))
+* **security:** fix CVE-2026-134821, CVE-2026-134820 (gunicorn) ([#9794](https://github.com/langwatch/langwatch/issues/9794)) ([a994f1e](https://github.com/langwatch/langwatch/commit/a994f1e8620013e34b414d7c240244ae536d9bc7))
+* **security:** fix GHSA-23P9-V872-36P9 (lxml) ([#10111](https://github.com/langwatch/langwatch/issues/10111)) ([3572e79](https://github.com/langwatch/langwatch/commit/3572e7986b48bea5e1ce8d2031a5c21b86b51fda))
+* **security:** raise uv floors for nltk, pyasn1, pypdf, filelock, dnspython and joserfc ([#9783](https://github.com/langwatch/langwatch/issues/9783)) ([0e3f51f](https://github.com/langwatch/langwatch/commit/0e3f51f4c40b0f3ac3dc6d2376bf6e91912c8baf))
+* **security:** vitest 5.0.5, go-chi, scenario-go grpc, fastmcp-slim and the remaining uv floors ([#8995](https://github.com/langwatch/langwatch/issues/8995)) ([1349269](https://github.com/langwatch/langwatch/commit/1349269a6001241beaf31ed23855808f15a13d7b))
+* tighten sign-in, egress and internal-route checks across services ([#10070](https://github.com/langwatch/langwatch/issues/10070)) ([f36a1c1](https://github.com/langwatch/langwatch/commit/f36a1c166c5d16c612f348660e9c875b6aad642a))
+* **topic:** answer a clustering model with no API key as the customer's to fix ([#10031](https://github.com/langwatch/langwatch/issues/10031)) ([f3468c5](https://github.com/langwatch/langwatch/commit/f3468c58f9fec31e1854af3af920cfa9d322b8e9))
+
+
+### Miscellaneous
+
+* **main:** release langwatch 3.31.0 ([#10004](https://github.com/langwatch/langwatch/issues/10004)) ([1edc0e5](https://github.com/langwatch/langwatch/commit/1edc0e59ff48ffe7704527abe0d741d21a45604c))
+
 ## [3.1.0](https://github.com/langwatch/langwatch/compare/langevals@v3.0.0...langevals@v3.1.0) (2026-09-12)
 
 ### Features
