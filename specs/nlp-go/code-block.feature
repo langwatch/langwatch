@@ -319,8 +319,10 @@ Feature: Code block — execute user Python with isolated subprocess and structu
     # An engine that is its container's PID 1 (the shipped k8s and compose
     # images start no init) adopts every orphan in the container, an exec
     # session's included. There an orphan is tied only by the run's marks or,
-    # for a fork that never exec'd, the interpreter's command line it kept; a
-    # process that exec'd and erased both marks outlives its run.
+    # for a fork that never exec'd, the interpreter's command line it kept.
+    # Such an engine confines each run to its process group where the platform
+    # allows the filter; only where it refuses it can a process that left the
+    # group, exec'd and erased both marks outlive its run.
 
     @unit
     Scenario: no process an execution started is left running
@@ -685,14 +687,14 @@ Feature: Code block — execute user Python with isolated subprocess and structu
       And the process that started the engine holds a cloud credential in its environment
       When a code block runs
       Then the result carries an error naming that process and the variable
-      And the advice is to start the engine from a process started without the variable, since unsetting it there leaves it in that process's /proc environment
+      And the advice is to stop that process and start the engine from a process started without the variable, since unsetting it there leaves it in that process's /proc environment
 
     @regression @integration
     Scenario: a credential held in another PID namespace disables code blocks with advice that fits it
       Given a readable process in another PID namespace holds a cloud credential in its environment
       When a code block runs
       Then the result carries an error naming that process and the variable
-      And the advice is to stop it or run the engine in a PID namespace of its own
+      And the advice is to stop it, or run the engine in a PID namespace of its own with its own /proc mounted
 
     @integration
     Scenario: the engine reports its hide mode once at start-up
@@ -785,7 +787,7 @@ Feature: Code block — execute user Python with isolated subprocess and structu
       Given teardown read a process to kill
       When that pid now names a process that started at another time
       Then teardown does not signal it
-      And it does not where the platform refuses pidfds either
+      And where the platform refuses pidfds it checks the start time again just before a plain kill, which narrows the window to that one call but cannot close it
 
     @unit
     Scenario: the start-up record names what the platform refused
@@ -823,6 +825,27 @@ Feature: Code block — execute user Python with isolated subprocess and structu
       And another thread's judgement in progress refuses nothing on this one
       Then every route is refused and the listener sees no connection
       And an ordinary loopback service stays reachable
+
+    @unit
+    Scenario: the egress proxy never dials the Lambda runtime API, whatever the allow-list admits
+      Given AWS_LAMBDA_RUNTIME_API names a loopback address and the operator allows loopback destinations
+      When a run asks the egress proxy for the API's port at a loopback, unspecified or mapped address, or by a name that resolves there
+      Then the proxy refuses it before it dials
+      And a connection that lands on the API anyway is closed unused
+      And every other destination is left to the operator's policy
+
+    @unit
+    Scenario: a runtime API endpoint given by name is fenced at the address it resolves to
+      Given AWS_LAMBDA_RUNTIME_API names its host by name
+      When the code block executor is built
+      Then the runner is handed the address that name resolves to
+
+    @regression @unit
+    Scenario: on AWS Lambda, a readable interpreter disables code blocks
+      Given AWS_LAMBDA_RUNTIME_API is set and the interpreter is readable
+      When the code block executor is built
+      Then code blocks are disabled, naming the interpreter, since a runner that loads ctypes to hide itself cannot be fenced
+      And an execute-only interpreter is not refused for it
 
     @integration
     Scenario: on AWS Lambda, the runner's loopback listener serves no credential and no debug route

@@ -1,6 +1,7 @@
 package ciguard
 
 import (
+	"encoding/json"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -114,21 +115,27 @@ func joinedInstructions(dockerfile string) []string {
 	return append(out, current)
 }
 
-// copiedInterpreterMode reads `COPY [--flag...] src... dst`: a copy that
-// names the interpreter (as a source or the destination) takes its --chmod;
-// without one it keeps the source's mode, known only for a stage of this file.
+// copiedInterpreterMode reads `COPY [--flag...] src... dst`, JSON form too: a
+// copy whose destination is the interpreter, or a directory a source named
+// the interpreter lands in, takes its --chmod; without one it keeps the
+// source's mode, known only for a stage of this file.
 func copiedInterpreterMode(args []string, modes map[string]interpreterMode) (interpreterMode, bool) {
-	chmod, source, names := "", "", false
+	chmod, source := "", ""
+	var operands []string
 	for _, arg := range args {
 		if value, ok := strings.CutPrefix(arg, "--chmod="); ok {
 			chmod = value
 		} else if value, ok := strings.CutPrefix(arg, "--from="); ok {
 			source = strings.ToLower(value)
-		} else if !strings.HasPrefix(arg, "--") && namesInterpreter(arg) {
-			names = true
+		} else if !strings.HasPrefix(arg, "--") {
+			operands = append(operands, arg)
 		}
 	}
-	if !names {
+	operands, readable := copyOperands(operands)
+	if !readable {
+		return modeUnknown, true
+	}
+	if !copiesOverInterpreter(operands) {
 		return modeReadable, false
 	}
 	if chmod != "" {
@@ -139,6 +146,36 @@ func copiedInterpreterMode(args []string, modes map[string]interpreterMode) (int
 	}
 
 	return modeUnknown, true
+}
+
+// copyOperands decodes a JSON-form operand list; false when one that names
+// the interpreter cannot be decoded.
+func copyOperands(operands []string) ([]string, bool) {
+	if len(operands) == 0 || !strings.HasPrefix(operands[0], "[") {
+		return operands, true
+	}
+	var decoded []string
+	if err := json.Unmarshal([]byte(strings.Join(operands, " ")), &decoded); err != nil {
+		return nil, !slices.ContainsFunc(operands, func(arg string) bool { return strings.Contains(arg, "python3") })
+	}
+
+	return decoded, true
+}
+
+// copiesOverInterpreter reports whether a copy writes the interpreter: its
+// destination names it, or the destination is a directory (a trailing slash,
+// or several sources) and a source names it.
+func copiesOverInterpreter(operands []string) bool {
+	if len(operands) < 2 {
+		return false
+	}
+	sources, destination := operands[:len(operands)-1], operands[len(operands)-1]
+	if namesInterpreter(destination) {
+		return true
+	}
+	directory := strings.HasSuffix(destination, "/") || len(sources) > 1
+
+	return directory && slices.ContainsFunc(sources, namesInterpreter)
 }
 
 // chmodedInterpreterMode reads a RUN for `chmod [flags] <mode> ...python3...`
@@ -163,22 +200,18 @@ func chmodedInterpreterMode(args []string) (interpreterMode, bool) {
 	return mode, names
 }
 
-// shellCommands splits a RUN's words into its commands at &&, ||, | and ;.
+// shellCommands splits a RUN's words into its commands at &&, ||, |, & and ;,
+// with or without spaces around them.
 func shellCommands(args []string) [][]string {
 	var commands [][]string
-	var current []string
-	for _, arg := range args {
-		word, ends := strings.CutSuffix(arg, ";")
-		if word != "" && word != "&&" && word != "||" && word != "|" {
-			current = append(current, word)
-		}
-		if ends || word == "&&" || word == "||" || word == "|" {
-			commands, current = append(commands, current), nil
-		}
+	for _, command := range shellOperator.Split(strings.Join(args, " "), -1) {
+		commands = append(commands, strings.Fields(command))
 	}
 
-	return append(commands, current)
+	return commands
 }
+
+var shellOperator = regexp.MustCompile(`&&|\|\||;|\||&`)
 
 // chmodFlag is an option of chmod rather than its mode: a long option, or
 // short ones (-R, -v, -c, -f). A symbolic mode such as -r is not.
@@ -190,23 +223,49 @@ func namesInterpreter(path string) bool {
 	return interpreterName.MatchString(filepath.Base(path))
 }
 
-// octalOrSymbolicMode is the interpreter mode a chmod argument leaves.
+// octalOrSymbolicMode is the interpreter mode a chmod argument leaves: octal,
+// or symbolic clauses applied to a readable start; one it cannot read is
+// unknown.
 func octalOrSymbolicMode(mode string) interpreterMode {
-	if executeOnly(mode) {
+	if bits, err := strconv.ParseUint(mode, 8, 32); err == nil {
+		if bits&0o005 == 0o001 {
+			return modeExecOnly
+		}
+		return modeReadable
+	}
+	others := othersBits{read: true, execute: true}
+	for _, clause := range strings.Split(mode, ",") {
+		parts := symbolicClause.FindStringSubmatch(clause)
+		if parts == nil {
+			return modeUnknown
+		}
+		if parts[1] != "" && !strings.ContainsAny(parts[1], "oa") {
+			continue
+		}
+		others = others.apply(parts[2], parts[3])
+	}
+	if others.execute && !others.read {
 		return modeExecOnly
 	}
 
 	return modeReadable
 }
 
-// executeOnly is true for a mode others may execute but not read: octal with
-// o+x and no o+r, or a symbolic one that takes read (and only read) from
-// others (o-r, go-r, a-r).
-func executeOnly(mode string) bool {
-	if bits, err := strconv.ParseUint(mode, 8, 32); err == nil {
-		return bits&0o005 == 0o001
-	}
-	who, what, ok := strings.Cut(mode, "-")
+// symbolicClause is one chmod clause: who, the operator, and the permissions.
+var symbolicClause = regexp.MustCompile(`^([ugoa]*)([-+=])([rwxXst]*)$`)
 
-	return ok && strings.ContainsAny(who, "oa") && strings.Contains(what, "r") && !strings.Contains(what, "x")
+// othersBits is the read and execute permission others hold.
+type othersBits struct{ read, execute bool }
+
+// apply is one clause's operator applied to others' bits.
+func (b othersBits) apply(op, perms string) othersBits {
+	r, x := strings.Contains(perms, "r"), strings.Contains(perms, "x")
+	switch op {
+	case "+":
+		return othersBits{read: b.read || r, execute: b.execute || x}
+	case "-":
+		return othersBits{read: b.read && !r, execute: b.execute && !x}
+	}
+
+	return othersBits{read: r, execute: x || (b.execute && strings.Contains(perms, "X"))}
 }

@@ -115,6 +115,7 @@ func runHolderCase(t *testing.T, holder int, advice string) {
 	})
 	require.NoError(t, err)
 	require.NotNil(t, res.Error, "code blocks must refuse to run beside a readable holder")
+	require.Equal(t, codeblock.RunnerErrorType, res.Error.Type, "the refusal is the runner's structured error: %+v", res.Error)
 	want := fmt.Sprintf("code blocks are disabled: process %d holds %s and its environment is readable by user code; %s", holder, roleSecretEnv, advice)
 	assert.Equal(t, want, res.Error.Message)
 }
@@ -123,13 +124,13 @@ func init() {
 	acceptsHide["holder-started-the-engine"] = true
 	lambdaCases["holder-started-the-engine"] = func(t *testing.T) {
 		t.Helper()
-		runHolderCase(t, os.Getppid(), "it started the engine, and /proc shows the environment it was started with, so unsetting "+roleSecretEnv+" there is not enough: start the engine from a process started without "+roleSecretEnv)
+		runHolderCase(t, os.Getppid(), "it started the engine, and /proc shows the environment it was started with, so unsetting "+roleSecretEnv+" there is not enough: stop it, and start the engine from a process started without "+roleSecretEnv)
 	}
 	acceptsHide["holder-in-another-pid-namespace"] = true
 	lambdaCases["holder-in-another-pid-namespace"] = func(t *testing.T) {
 		t.Helper()
 		holder, err := strconv.Atoi(os.Getenv(holderPidEnv))
 		require.NoError(t, err)
-		runHolderCase(t, holder, "it runs in another PID namespace, so stop it or run the engine in a PID namespace of its own")
+		runHolderCase(t, holder, "it runs in another PID namespace, so stop it, or run the engine in a PID namespace of its own with its own /proc mounted")
 	}
 }
