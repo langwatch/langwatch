@@ -19,7 +19,7 @@ import type { DataPrivacyApi } from "@langwatch/data-privacy-contract";
 import type { BillingApi } from "@langwatch/enterprise-billing-contract";
 import type { EntitlementApi } from "@langwatch/entitlement-contract";
 import type { EvaluationApi } from "@langwatch/evaluation-contract";
-import type { FeatureFlagApi } from "@langwatch/feature-flag-contract";
+import type { FeatureFlagApi, FeatureFlagRules } from "@langwatch/feature-flag-contract";
 import type { GatewayApi } from "@langwatch/gateway-contract";
 import {
   type LangyApi,
@@ -53,7 +53,7 @@ import type { TraceApi } from "@langwatch/trace-contract";
 import type { UserApi } from "@langwatch/user-contract";
 
 import { MemoryStaffAccessChannels } from "../../../channels/memory/memory.staff-access.channels.ts";
-import type { StaffAccessChannels } from "../../../channels/staff-access.channels.ts";
+import type { StaffAccessChannels, TempoTarget } from "../../../channels/staff-access.channels.ts";
 import type { RecordStaffAccessRequestChangedCommandData } from "../../../eventing/staff-access-request.commands.ts";
 import type { StaffAccessRepositories } from "../../../repositories/staff-access.repositories.ts";
 import type { StaffAccessRequestSenders } from "../../../services/staff-access-request-facts.service.ts";
@@ -121,6 +121,8 @@ export function staffAccessWorld({
   repositories,
   publicBaseUrl = "https://app.langwatch.test",
   billing = createApiFixture<BillingApi>({}),
+  tempo = { configured: false },
+  pageProjects,
   bans = createApiFixture<BannedDomainsPeer>({}),
   channels = MemoryStaffAccessChannels.create(),
   extraOrganizations = [],
@@ -129,6 +131,10 @@ export function staffAccessWorld({
   publicBaseUrl?: string;
   /** Billing as the billing functions read it; every operation is unconfigured by default. */
   billing?: BillingApi;
+  /** The trace store the deployment names; none by default. */
+  tempo?: TempoTarget;
+  /** Each organization's projects and their page slugs; one per organization by default. */
+  pageProjects?: ReadonlyMap<string, readonly { id: string; slug: string }[]>;
   /** Organization's banned domains: the real module in the ban suite, unconfigured elsewhere. */
   bans?: BannedDomainsPeer;
   /** Prometheus as the deployment names it; none by default. */
@@ -175,6 +181,10 @@ export function staffAccessWorld({
     lease: leasePeerState(),
     /** What the account suspension module's own peers answer about the people it suspends. */
     suspension: suspensionPeerState(),
+    /** Each stored flag's targeting rules, as the operator catalogue lists them (ADR-222). */
+    flagRules: new Map<string, FeatureFlagRules>(),
+    /** Every rule write, in order, with who it names as the last editor. */
+    flagWrites: [] as { key: string; rules: FeatureFlagRules; lastEditedBy: string | null }[],
   };
 
   const billingPeer = leaseBilling({ billing, lease: state.lease });
@@ -343,6 +353,7 @@ export function staffAccessWorld({
     createInOrganization: copy.projects.createInOrganization as never,
     listIdsByOrganization: async ({ organizationId }) => [`${organizationId}_project`],
     ...platformPeers.projectNames(state.platform),
+    ...(pageProjects ? pageProjectPeers(pageProjects) : {}),
   });
 
   let keyCounter = 0;
@@ -431,10 +442,10 @@ export function staffAccessWorld({
 
   const app = StaffAccessModule.create({
     repositories,
-    channels,
+    channels: { ...channels, tempo },
     resources: new ResourceScope(),
     secrets: new ScopedSecrets(async (_handle, build) => build(undefined)),
-    config: { publicBaseUrl, prometheusQueryEndpoint: undefined },
+    config: { publicBaseUrl, prometheusQueryEndpoint: undefined, tempoQueryEndpoint: undefined },
     dependencies: {
       ops,
       langy: langyStandIn(state.platform),
@@ -442,6 +453,26 @@ export function staffAccessWorld({
       featureFlags: createApiFixture<FeatureFlagApi>({
         isEnabled: async () => state.flag,
         findEnabledFlagsForOrganization: async () => ["release_trace_media_extraction"],
+        listOperatorCatalogue: async () => ({
+          flags: [...state.flagRules].map(([key, rules]) => ({
+            key,
+            scope: "PRODUCT" as const,
+            defaultValue: false,
+            description: key,
+            family: null,
+            storedValue: false,
+            rules,
+            envOverride: null,
+            effective: false,
+            lastEditedBy: null,
+            updatedAt: null,
+          })),
+          families: [],
+        }),
+        setRules: async ({ key, rules, lastEditedBy }) => {
+          state.flagRules.set(key, rules);
+          state.flagWrites.push({ key, rules, lastEditedBy });
+        },
       }),
       auth,
       users: usersOver(state),
@@ -618,6 +649,7 @@ export function requestBody({
   subjectUserIds,
   bannedDomains,
   leaseMinutes,
+  featureFlagRule,
 }: {
   scopes: StaffAccessScope[];
   organization?: string;
@@ -627,6 +659,7 @@ export function requestBody({
   subjectUserIds?: string[];
   bannedDomains?: string[];
   leaseMinutes?: number;
+  featureFlagRule?: { flagKey: string; enabled: boolean; organizationIds: string[] };
 }) {
   const metadataOnly =
     scopes.includes("org:metadata") &&
@@ -641,6 +674,7 @@ export function requestBody({
     ...(subjectUserIds ? { subjectUserIds } : {}),
     ...(bannedDomains ? { bannedDomains } : {}),
     ...(leaseMinutes === undefined ? {} : { leaseMinutes }),
+    ...(featureFlagRule ? { featureFlagRule } : {}),
     reason,
     codeChallenge: CHALLENGE,
     codeChallengeMethod: "S256" as const,
@@ -836,6 +870,25 @@ function peopleSignInAccounts({ email }: { email: string }) {
       deactivated: false,
     },
   ];
+}
+
+/** The project owner's answers about a set of live projects. */
+function pageProjectPeers(
+  pageProjects: ReadonlyMap<string, readonly { id: string; slug: string }[]>,
+): Pick<ProjectApi, "listByOrganization" | "listIdsByOrganization" | "listNamesByIds"> {
+  const all = [...pageProjects.values()].flat();
+  return {
+    listByOrganization: async ({ organizationId, projectIds, page, limit }) => {
+      const data = (pageProjects.get(organizationId) ?? []).filter(
+        (project) => projectIds?.includes(project.id) ?? true,
+      );
+      return { data, pagination: { page, limit, total: data.length } } as never;
+    },
+    listIdsByOrganization: async ({ organizationId }) =>
+      (pageProjects.get(organizationId) ?? []).map((project) => project.id),
+    listNamesByIds: async ({ projectIds }) =>
+      all.filter((project) => projectIds.includes(project.id)) as never,
+  };
 }
 
 function peopleProfiles({ userIds }: { userIds: readonly string[] }) {

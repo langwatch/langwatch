@@ -15,6 +15,8 @@ function docsUrl(path: string): string {
 
 interface RemediationEntry {
   readonly tips?: readonly string[];
+  /** Tips for a retryable cause where the code has a lasting one too; `tips` holds the lasting. */
+  readonly tipsWhenRetryable?: readonly string[];
   /** Leading-slashed Mintlify path, e.g. "/platform/data-retention". */
   readonly docsPath?: string;
 }
@@ -378,9 +380,18 @@ const registry = {
     ],
   },
   lwql_unavailable: {
+    // Split by `retryable`: lasting (not set up, a key map conflict or unreadable
+    // mode) gets the setup step and no retry wording; passing (a key map filling
+    // in, a server not answering) gets the retry. Each tip is one sentence of the
+    // presentation description, so the app does not show it twice.
     tips: [
-      "The LangWatchQL analytics SQL API is not provisioned on this deployment; retrying will not help",
-      "Contact support to have it enabled for this workspace",
+      "Analytics SQL isn't set up on the server that holds this workspace's data, or its set-up needs a fix only an administrator can make",
+      "Ask your workspace administrator to check how analytics SQL is set up, or contact LangWatch support",
+    ],
+    tipsWhenRetryable: [
+      "This usually clears within a few minutes, so try again shortly",
+      "If your organisation uses its own ClickHouse, its key map may still be filling in or the server may not be answering",
+      "If it keeps happening, ask your workspace administrator or contact support",
     ],
   },
   lwql_provisioning_incomplete: {
@@ -1503,6 +1514,23 @@ const registry = {
   staff_observability_store_unavailable: {
     tips: ["Ask for a shorter window or a longer step, or try again in a moment"],
   },
+  staff_trace_busy: {
+    tips: ["Wait for the running query to answer, then call the function again"],
+  },
+  staff_trace_too_large: {
+    tips: [
+      'Search inside the trace with a narrower query, such as { trace:id = "..." && status = error }',
+    ],
+  },
+  staff_trace_query_refused: {
+    tips: ["Change the part of the query the error names and call the function again"],
+  },
+  staff_traces_not_configured: {
+    tips: ["Set TEMPO_QUERY_ENDPOINT on the api to the trace store's query address"],
+  },
+  staff_trace_store_unavailable: {
+    tips: ["Ask for a shorter window or fewer spans, or try again in a moment"],
+  },
   staff_write_not_allowed: {
     tips: ["Ask a member of the organization to make this change"],
   },
@@ -1596,6 +1624,24 @@ const registry = {
   staff_ban_domain_mismatch: {
     tips: ["Request a new approval naming these domains"],
   },
+  staff_feature_flag_mismatch: {
+    tips: ["Request a new approval naming this flag, value and these organizations"],
+  },
+  staff_feature_flag_organization_unknown: {
+    tips: [
+      "Check the organization ids with the orgs.find ops function",
+      "Request a new approval without the unknown organizations; a signed rule cannot change",
+    ],
+  },
+  staff_feature_flag_rules_full: {
+    tips: [
+      "Clean up the flag's rules on Ops: feature flags, then request a new approval",
+      "Or request a new approval naming fewer organizations; a signed rule cannot change",
+    ],
+  },
+  staff_feature_flag_unknown: {
+    tips: ["Check the flag key against Ops: feature flags"],
+  },
   staff_lease_account_domain_in_use: {
     tips: ["Suspend this account from Ops: suspensions, after a person checks it"],
   },
@@ -1656,17 +1702,21 @@ export const REMEDIATION_DOC_PATHS: readonly string[] = Object.values(
   .filter((p): p is string => p !== undefined);
 
 /**
- * The remediation fields for a handled-error code, ready to spread into a
- * HandledError constructor's options: `{ tips, docsUrl }`, omitting either
- * when the registry has none.
+ * The remediation fields for a handled-error code, ready to spread into a HandledError
+ * constructor's options: `{ tips, docsUrl }`, omitting either when the registry has none.
+ * `retryable` picks `tipsWhenRetryable` where the code registers them.
  */
-export function remediation(code: RemediationCode): {
+export function remediation(
+  code: RemediationCode,
+  { retryable = false }: { retryable?: boolean } = {},
+): {
   tips?: readonly string[];
   docsUrl?: string;
 } {
   const entry = registry[code] as RemediationEntry;
+  const tips = (retryable ? entry.tipsWhenRetryable : undefined) ?? entry.tips;
   return {
-    ...(entry.tips ? { tips: entry.tips } : {}),
+    ...(tips ? { tips } : {}),
     ...(entry.docsPath ? { docsUrl: docsUrl(entry.docsPath) } : {}),
   };
 }

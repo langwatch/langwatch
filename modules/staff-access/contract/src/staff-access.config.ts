@@ -19,6 +19,8 @@ export const staffAccessConfig = Config.define((c) => ({
   publicBaseUrl,
   /** Prometheus's HTTP query address; unset, platform.metric_rate refuses. */
   prometheusQueryEndpoint: c.env("PROMETHEUS_QUERY_ENDPOINT", optionalOrigin),
+  /** Tempo's HTTP query address, such as http://tempo:3200; unset, the trace functions refuse. */
+  tempoQueryEndpoint: c.env("TEMPO_QUERY_ENDPOINT", optionalOrigin),
 }));
 
 export type StaffAccessServerConfig = ConfigOf<typeof staffAccessConfig>;

@@ -9,6 +9,7 @@ import type { OpsApi } from "@langwatch/ops-contract";
 import type { OrganizationApi } from "@langwatch/organization-contract";
 import type { ProjectApi } from "@langwatch/project-contract";
 import {
+  STAFF_ACCESS_TRACE_FUNCTIONS,
   StaffFunctionNotFoundError,
   type StaffAccessFunctionInput,
   type StaffAccessFunctionName,
@@ -17,14 +18,16 @@ import {
 import type { Instant } from "@langwatch/time";
 import type { TraceApi } from "@langwatch/trace-contract";
 
+import type { StaffAccessTraceFunctionReadsService } from "../features/traces/services/staff-access-trace-function-reads.service.ts";
 import {
   pageOf,
   PROJECT_READS_IN_FLIGHT,
   rangeOf,
   isoOfMs,
   pageInputOf,
-  type StaffAccessFunctionRun,
-  type StaffAccessFunctionRuns,
+  type StaffAccessFunctionCall,
+  type StaffAccessCalledFunctionRun,
+  type StaffAccessCalledFunctionRuns,
 } from "../rules/staff-access-function.rules.ts";
 import { isoText } from "../rules/staff-access.rules.ts";
 import type { StaffAccessActivityFunctionReadsService } from "./staff-access-activity-function-reads.service.ts";
@@ -56,17 +59,16 @@ type ReadsDeps = Readonly<{
   billing: Pick<StaffAccessBillingFunctionReadsService, "reads">;
   experiments: Pick<StaffAccessExperimentFunctionReadsService, "reads">;
   observability: Pick<StaffAccessObservabilityFunctionReadsService, "reads">;
+  platformTraces: Pick<StaffAccessTraceFunctionReadsService, "reads" | "trailInputOf">;
   providers: Pick<StaffAccessProviderFunctionReadsService, "reads">;
 }>;
-
-type Run<Name extends StaffAccessFunctionName> = StaffAccessFunctionRun<Name>;
 
 /**
  * Each ops function's read, through the owning module's `*Api` (ARCHITECTURE.md §3): staff
  * access reads no other module's tables. An `org` function reads only the approved organization.
  */
 export class StaffAccessFunctionReadsService {
-  private readonly reads: StaffAccessFunctionRuns<StaffAccessFunctionName>;
+  private readonly reads: StaffAccessCalledFunctionRuns<StaffAccessFunctionName>;
 
   private constructor(private readonly deps: ReadsDeps) {
     this.reads = {
@@ -87,6 +89,7 @@ export class StaffAccessFunctionReadsService {
       ...deps.billing.reads,
       ...deps.experiments.reads,
       ...deps.observability.reads,
+      ...deps.platformTraces.reads,
       ...deps.providers.reads,
     };
   }
@@ -101,18 +104,28 @@ export class StaffAccessFunctionReadsService {
     input,
     organizationId,
     at,
+    call,
   }: {
     name: Name;
     input: unknown;
     organizationId: string | null;
     at: Instant;
+    call: StaffAccessFunctionCall;
   }): Promise<StaffAccessFunctionOutput<Name>> {
-    const read = this.reads[name] as Run<Name>;
+    const read = this.reads[name] as StaffAccessCalledFunctionRun<Name>;
     return read({
       input: input as StaffAccessFunctionInput<Name>,
       organizationId: organizationId ?? "",
       at,
+      call,
     });
+  }
+
+  /** A call's input as its trail row keeps it. */
+  trailInputOf({ name, input }: { name: StaffAccessFunctionName; input: unknown }): unknown {
+    return Object.hasOwn(STAFF_ACCESS_TRACE_FUNCTIONS, name)
+      ? this.deps.platformTraces.trailInputOf(input)
+      : input;
   }
 
   private async findOrganizations({

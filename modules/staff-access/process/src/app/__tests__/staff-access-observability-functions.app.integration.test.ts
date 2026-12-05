@@ -36,7 +36,11 @@ function liveChannels(
   const prometheusQueryEndpoint =
     "prometheusQueryEndpoint" in settings ? settings.prometheusQueryEndpoint : prometheus.origin;
   return HttpStaffAccessChannels.create({
-    config: { publicBaseUrl: "https://app.langwatch.test", prometheusQueryEndpoint },
+    config: {
+      publicBaseUrl: "https://app.langwatch.test",
+      prometheusQueryEndpoint,
+      tempoQueryEndpoint: undefined,
+    },
   });
 }
 
@@ -229,6 +233,7 @@ describe("platform.metric_rate", () => {
         configured: true,
         channel: HttpPrometheusChannel.create({ origin: prometheus.origin, ...settings }),
       },
+      tempo: { configured: false },
     };
     const call = await caller(channels, ["platform.metric_rate"]);
 

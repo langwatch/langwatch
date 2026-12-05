@@ -23,9 +23,11 @@ import { STAFF_ACCESS_PEOPLE_FUNCTIONS } from "./staff-access-functions-people.t
 import { STAFF_ACCESS_PLATFORM_FUNCTIONS } from "./staff-access-functions-platform.ts";
 import { STAFF_ACCESS_PROVIDER_FUNCTIONS } from "./staff-access-functions-providers.ts";
 import { STAFF_ACCESS_TELEMETRY_FUNCTIONS } from "./staff-access-functions-telemetry.ts";
+import { STAFF_ACCESS_TRACE_FUNCTIONS } from "./staff-access-functions-traces.ts";
 
 export {
   STAFF_ACCESS_OBSERVABILITY_FUNCTIONS,
+  STAFF_ACCESS_TRACE_FUNCTIONS,
   STAFF_ACCESS_TELEMETRY_FUNCTIONS,
   STAFF_ACCESS_LANGY_FUNCTIONS,
   STAFF_ACCESS_PEOPLE_FUNCTIONS,
@@ -36,6 +38,7 @@ export {
   STAFF_ACCESS_PROVIDER_FUNCTIONS,
 };
 export { STAFF_ACCESS_EXPERIMENT_LIMITS } from "./staff-access-functions-experiments.ts";
+export { STAFF_ACCESS_TRACE_LIMITS } from "./staff-access-functions-traces.ts";
 export {
   STAFF_ACCESS_METRIC_LABELS,
   STAFF_ACCESS_OBSERVABILITY_LIMITS,
@@ -218,6 +221,7 @@ const STAFF_ACCESS_CORE_FUNCTIONS = {
 export const STAFF_ACCESS_FUNCTIONS = {
   ...STAFF_ACCESS_CORE_FUNCTIONS,
   ...STAFF_ACCESS_TELEMETRY_FUNCTIONS,
+  ...STAFF_ACCESS_TRACE_FUNCTIONS,
   ...STAFF_ACCESS_LANGY_FUNCTIONS,
   ...STAFF_ACCESS_PEOPLE_FUNCTIONS,
   ...STAFF_ACCESS_ACTIVITY_FUNCTIONS,

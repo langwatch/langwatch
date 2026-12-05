@@ -267,6 +267,64 @@ export class StaffObservabilityNotConfiguredError extends HandledError {
   }
 }
 
+/** The TraceQL could not be read, or asks for what trace functions do not answer. */
+export class StaffTraceQueryRefusedError extends HandledError {
+  declare readonly code: "staff_trace_query_refused";
+
+  constructor({ reason, position }: { reason: string; position?: number | undefined }) {
+    const at = position === undefined ? "" : ` at character ${position + 1}`;
+    super("staff_trace_query_refused", `The TraceQL query is refused${at}: ${reason}.`, {
+      httpStatus: 422,
+      fault: "customer",
+      meta: { reason, ...(position === undefined ? {} : { position: position + 1 }) },
+      ...remediation("staff_trace_query_refused"),
+    });
+    this.name = "StaffTraceQueryRefusedError";
+  }
+}
+
+export class StaffTracesNotConfiguredError extends HandledError {
+  declare readonly code: "staff_traces_not_configured";
+
+  constructor() {
+    super("staff_traces_not_configured", "Traces are not configured on this deployment.", {
+      httpStatus: 503,
+      fault: "platform",
+      ...remediation("staff_traces_not_configured"),
+    });
+    this.name = "StaffTracesNotConfiguredError";
+  }
+}
+
+/** Tempo serves ingestion too, so reads past the limit are refused rather than queued. */
+export class StaffTraceBusyError extends HandledError {
+  declare readonly code: "staff_trace_busy";
+
+  constructor({ limit }: { limit: "session" | "process" }) {
+    super("staff_trace_busy", "Another trace query is still running.", {
+      httpStatus: 429,
+      fault: "customer",
+      meta: { limit },
+      ...remediation("staff_trace_busy"),
+    });
+    this.name = "StaffTraceBusyError";
+  }
+}
+
+export class StaffTraceTooLargeError extends HandledError {
+  declare readonly code: "staff_trace_too_large";
+
+  constructor({ maxBytes }: { maxBytes: number }) {
+    super("staff_trace_too_large", "The trace store's answer is larger than one read takes.", {
+      httpStatus: 422,
+      fault: "customer",
+      meta: { maxBytes },
+      ...remediation("staff_trace_too_large"),
+    });
+    this.name = "StaffTraceTooLargeError";
+  }
+}
+
 /** What kept the store from answering; its own words are never passed on. */
 export type StaffObservabilityStoreFailure =
   | "timeout"
@@ -295,6 +353,23 @@ export class StaffObservabilityStoreUnavailableError extends HandledError {
       ...remediation("staff_observability_store_unavailable"),
     });
     this.name = "StaffObservabilityStoreUnavailableError";
+  }
+}
+
+/** What kept the trace store from answering; its own words are never passed on. */
+export type StaffTraceStoreFailure = Exclude<StaffObservabilityStoreFailure, "too_large">;
+
+export class StaffTraceStoreUnavailableError extends HandledError {
+  declare readonly code: "staff_trace_store_unavailable";
+
+  constructor({ reason }: { reason: StaffTraceStoreFailure }) {
+    super("staff_trace_store_unavailable", "The trace store did not answer the read.", {
+      httpStatus: 502,
+      fault: "platform",
+      meta: { reason },
+      ...remediation("staff_trace_store_unavailable"),
+    });
+    this.name = "StaffTraceStoreUnavailableError";
   }
 }
 
@@ -421,6 +496,73 @@ export class StaffBanDomainMismatchError extends HandledError {
       { httpStatus: 403, fault: "customer", ...remediation("staff_ban_domain_mismatch") },
     );
     this.name = "StaffBanDomainMismatchError";
+  }
+}
+
+/** A feature flag approval's ops token names another flag, value or organizations (ADR-222). */
+export class StaffFeatureFlagMismatchError extends HandledError {
+  declare readonly code: "staff_feature_flag_mismatch";
+
+  constructor() {
+    super(
+      "staff_feature_flag_mismatch",
+      "This approval sets another flag rule. Request a new approval naming this one.",
+      { httpStatus: 403, fault: "customer", ...remediation("staff_feature_flag_mismatch") },
+    );
+    this.name = "StaffFeatureFlagMismatchError";
+  }
+}
+
+/** The flag key is not a registered product flag; system flags stay with Ops (ADR-222). */
+export class StaffFeatureFlagUnknownError extends HandledError {
+  declare readonly code: "staff_feature_flag_unknown";
+
+  constructor({ flagKey }: { flagKey: string }) {
+    super("staff_feature_flag_unknown", `There is no product feature flag named ${flagKey}.`, {
+      httpStatus: 422,
+      fault: "customer",
+      meta: { flagKey },
+      ...remediation("staff_feature_flag_unknown"),
+    });
+    this.name = "StaffFeatureFlagUnknownError";
+  }
+}
+
+/** Organizations a feature flag request names that do not exist; `meta` names each (ADR-222). */
+export class StaffFeatureFlagOrganizationUnknownError extends HandledError {
+  declare readonly code: "staff_feature_flag_organization_unknown";
+
+  constructor({ organizationIds }: { organizationIds: readonly string[] }) {
+    super(
+      "staff_feature_flag_organization_unknown",
+      `No organization has the id ${organizationIds.join(", ")}.`,
+      {
+        httpStatus: 422,
+        fault: "customer",
+        meta: { organizationIds: [...organizationIds] },
+        ...remediation("staff_feature_flag_organization_unknown"),
+      },
+    );
+    this.name = "StaffFeatureFlagOrganizationUnknownError";
+  }
+}
+
+/** Writing the rule would take the flag past the feature-flag module's rule cap (ADR-222). */
+export class StaffFeatureFlagRulesFullError extends HandledError {
+  declare readonly code: "staff_feature_flag_rules_full";
+
+  constructor({ flagKey, rules, max }: { flagKey: string; rules: number; max: number }) {
+    super(
+      "staff_feature_flag_rules_full",
+      `${flagKey} would hold ${rules} targeting rules; a flag holds at most ${max}.`,
+      {
+        httpStatus: 422,
+        fault: "customer",
+        meta: { flagKey, rules, max },
+        ...remediation("staff_feature_flag_rules_full"),
+      },
+    );
+    this.name = "StaffFeatureFlagRulesFullError";
   }
 }
 

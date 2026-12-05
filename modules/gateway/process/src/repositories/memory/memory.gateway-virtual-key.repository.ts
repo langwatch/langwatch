@@ -11,6 +11,7 @@ import {
   type CreateGatewayVirtualKeyInput,
   type GatewayLicensedKey,
   type GatewayRecentlyUsedKey,
+  type GatewayVirtualKeyOpsRow,
   type SetGatewayVirtualKeyDisabledInput,
   type UpdateGatewayVirtualKeyInput,
 } from "../gateway-virtual-key.repository.ts";
@@ -108,6 +109,26 @@ export class MemoryGatewayVirtualKeyRepository extends GatewayVirtualKeyReposito
             (scope) => scope.scopeType === "PROJECT" && scope.scopeId === input.projectId,
           )),
     ).map((key) => ({ id: key.id, createdAt: key.createdAt }));
+  }
+
+  async findOpsRowsByIds(input: { ids: readonly string[] }): Promise<GatewayVirtualKeyOpsRow[]> {
+    return this.#oldestFirst((key) => input.ids.includes(key.id)).map((key) => ({
+      id: key.id,
+      organizationId: key.organizationId,
+      name: key.name,
+      status: key.status,
+      purpose: key.purpose,
+      createdAt: key.createdAt,
+      revokedAt: key.revokedAt,
+      disabledAt: key.disabledAt,
+      principalUserId: key.principalUserId,
+      traceProjectId: key.traceProjectId,
+      scopes: key.scopes
+        .map(({ scopeType, scopeId }) => ({ scopeType, scopeId }))
+        .toSorted(
+          (a, b) => a.scopeType.localeCompare(b.scopeType) || a.scopeId.localeCompare(b.scopeId),
+        ),
+    }));
   }
 
   async findAllInOrganization(organizationId: string): Promise<GatewayVirtualKeyRecord[]> {
