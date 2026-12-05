@@ -96,7 +96,7 @@ const registry = {
   },
   auth_human_check_failed: {
     tips: [
-      "Each check works once: wait for the check on this page to finish, then press the button again",
+      "If this page was open a long while, reload it so the check starts again",
       "If the check never finishes, let your browser load challenges.cloudflare.com or try another browser",
     ],
   },
