@@ -74,6 +74,7 @@ export interface LwqlPrismaRows {
     readonly updatedAt: "DateTime";
     readonly lastLoginAt: "DateTime?";
     readonly deactivatedAt: "DateTime?";
+    readonly createdBy: "String?";
     readonly suspensionHeldAt: "DateTime?";
     readonly suspensionHeldBy: "String?";
     readonly lastHomePath: "String?";

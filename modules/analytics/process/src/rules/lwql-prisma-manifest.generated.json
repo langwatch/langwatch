@@ -782,6 +782,15 @@
           "documentation": ""
         },
         {
+          "name": "createdBy",
+          "columnName": "createdBy",
+          "type": "String",
+          "kind": "scalar",
+          "isList": false,
+          "isOptional": true,
+          "documentation": "Who minted the account, as a ledger actor's string (`system:scim` for a directory push);\nNULL when the mint named nobody. The inbox rule exempts directory accounts (ADR-221 v11)."
+        },
+        {
           "name": "suspensionHeldAt",
           "columnName": "suspensionHeldAt",
           "type": "DateTime",
