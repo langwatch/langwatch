@@ -376,7 +376,7 @@ type Response = z.infer<typeof legacyListResponse>; // src/transport/agent-legac
 
 Create an agent; superseded by /api/v1/agents
 
-Permission `project:update`. Credential `project`. Hidden from the OpenAPI document. Declared at `src/transport/agent-legacy.rest.ts:86`.
+Permission `project:update`. Credential `project`. Hidden from the OpenAPI document. Declared at `src/transport/agent-legacy.rest.ts:88`.
 
 Answers at `/api/agents`; also, undocumented, `/api/agents/2026-08-07`, `/api/agents/latest`.
 
@@ -398,7 +398,7 @@ interface Response {
 
 Get an agent; superseded by /api/v1/agents
 
-Permission `project:view`. Hidden from the OpenAPI document. Declared at `src/transport/agent-legacy.rest.ts:106`.
+Permission `project:view`. Hidden from the OpenAPI document. Declared at `src/transport/agent-legacy.rest.ts:108`.
 
 Answers at `/api/agents/:id`; also, undocumented, `/api/agents/2026-08-07/:id`, `/api/agents/latest/:id`.
 
@@ -414,7 +414,7 @@ type Response = z.infer<typeof legacyResponse>; // src/transport/agent-legacy.re
 
 Update an agent; superseded by /api/v1/agents
 
-Permission `project:update`. Credential `project`. Hidden from the OpenAPI document. Declared at `src/transport/agent-legacy.rest.ts:116`.
+Permission `project:update`. Credential `project`. Hidden from the OpenAPI document. Declared at `src/transport/agent-legacy.rest.ts:120`.
 
 Answers at `/api/agents/:id`; also, undocumented, `/api/agents/2026-08-07/:id`, `/api/agents/latest/:id`.
 
@@ -435,7 +435,7 @@ type Response = z.infer<typeof legacyResponse>; // src/transport/agent-legacy.re
 
 Update an agent (PUT keeps partial semantics); superseded by /api/v1/agents
 
-Permission `project:update`. Credential `project`. Hidden from the OpenAPI document. Declared at `src/transport/agent-legacy.rest.ts:134`.
+Permission `project:update`. Credential `project`. Hidden from the OpenAPI document. Declared at `src/transport/agent-legacy.rest.ts:138`.
 
 Answers at `/api/agents/:id`; also, undocumented, `/api/agents/2026-08-07/:id`, `/api/agents/latest/:id`.
 
@@ -449,7 +449,7 @@ type Response = z.infer<typeof legacyResponse>; // src/transport/agent-legacy.re
 
 Archive an agent; superseded by /api/v1/agents
 
-Permission `project:delete`. Credential `project`. Hidden from the OpenAPI document. Declared at `src/transport/agent-legacy.rest.ts:155`.
+Permission `project:delete`. Credential `project`. Hidden from the OpenAPI document. Declared at `src/transport/agent-legacy.rest.ts:159`.
 
 Answers at `/api/agents/:id`; also, undocumented, `/api/agents/2026-08-07/:id`, `/api/agents/latest/:id`.
 
@@ -490,7 +490,7 @@ type Response = z.infer<typeof agentListResponseSchema>; // ../contract/src/agen
 
 Create an authored agent; connected agents register through the SDK
 
-Permission `project:update`. Credential `project`. Declared at `src/transport/agent.rest.ts:144`.
+Permission `project:update`. Credential `project`. Declared at `src/transport/agent.rest.ts:146`.
 
 Answers at `/api/v1/agents`.
 
@@ -512,7 +512,7 @@ interface Response {
 
 Get an agent in the caller's project
 
-Permission `project:view`. Declared at `src/transport/agent.rest.ts:169`.
+Permission `project:view`. Declared at `src/transport/agent.rest.ts:171`.
 
 Answers at `/api/v1/agents/:id`.
 
@@ -526,7 +526,7 @@ type Response = z.infer<typeof agentResponseSchema>; // ../contract/src/agent-re
 
 Update an authored agent
 
-Permission `project:update`. Credential `project`. Declared at `src/transport/agent.rest.ts:190`.
+Permission `project:update`. Credential `project`. Declared at `src/transport/agent.rest.ts:194`.
 
 Answers at `/api/v1/agents/:id`.
 
@@ -540,7 +540,7 @@ type Response = z.infer<typeof agentResponseSchema>; // ../contract/src/agent-re
 
 Update an authored agent; PUT retains partial update semantics
 
-Permission `project:update`. Credential `project`. Declared at `src/transport/agent.rest.ts:211`.
+Permission `project:update`. Credential `project`. Declared at `src/transport/agent.rest.ts:215`.
 
 Answers at `/api/v1/agents/:id`.
 
@@ -554,7 +554,7 @@ type Response = z.infer<typeof agentResponseSchema>; // ../contract/src/agent-re
 
 Archive an agent while keeping its runs
 
-Permission `project:delete`. Credential `project`. Declared at `src/transport/agent.rest.ts:232`.
+Permission `project:delete`. Credential `project`. Declared at `src/transport/agent.rest.ts:236`.
 
 Answers at `/api/v1/agents/:id`.
 
@@ -567,7 +567,7 @@ type Response = z.infer<typeof archiveResultSchema>; // ../contract/src/agent-re
 
 List an agent's versions
 
-Permission `project:view`. Declared at `src/transport/agent.rest.ts:250`.
+Permission `project:view`. Declared at `src/transport/agent.rest.ts:254`.
 
 Answers at `/api/v1/agents/:agentId/versions`.
 
@@ -583,7 +583,7 @@ type Response = z.infer<typeof agentVersionListResponseSchema>; // ../contract/s
 
 Point a deploy label at an agent version
 
-Permission `agents:deploy`. Credential `project`. Declared at `src/transport/agent.rest.ts:269`.
+Permission `agents:deploy`. Credential `project`. Declared at `src/transport/agent.rest.ts:275`.
 
 Answers at `/api/v1/agents/:agentId/labels/:label`.
 
@@ -609,13 +609,13 @@ interface Response {
 
 Remove a deploy label from an agent
 
-Permission `agents:deploy`. Declared at `src/transport/agent.rest.ts:293`.
+Permission `agents:deploy`. Declared at `src/transport/agent.rest.ts:299`.
 
 Answers at `/api/v1/agents/:agentId/labels/:label`.
 
 ```typescript
 type Params = z.infer<typeof agentLabelRestParamsSchema>; // ../contract/src/agent-version.ts:175
-// Response: inline, src/transport/agent.rest.ts:303
+// Response: inline, src/transport/agent.rest.ts:309
 interface Response {
   label: string;
   removed: true;
@@ -626,7 +626,7 @@ interface Response {
 
 Send one conversation turn to an online connected agent
 
-Permission `scenarios:create`. Declared at `src/transport/agent.rest.ts:311`.
+Permission `scenarios:create`. Declared at `src/transport/agent.rest.ts:317`.
 
 Answers at `/api/v1/agents/:id/call`.
 
