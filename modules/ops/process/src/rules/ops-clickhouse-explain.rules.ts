@@ -35,8 +35,10 @@ const TABLE_FUNCTION_RE =
 /// SYNTAX or PLAN would print the value it read.
 const DATA_READ_FUNCTION_RE = /\b(dict\w*|joinGet\w*)\s*\(/i;
 
-/// Any table function after FROM or JOIN, beyond the named ones above.
-const ANY_TABLE_FUNCTION_RE = /\b(?:FROM|JOIN)\s+([A-Za-z_][\w.]*)\s*\(/i;
+/// Any table function or parenthesised source after a top-level FROM or JOIN,
+/// beyond the named ones above. Read on the outer query only, so the FROM
+/// inside `EXTRACT(YEAR FROM x)` or `trim(BOTH ' ' FROM s)` is not a source.
+const ANY_TABLE_FUNCTION_RE = /\b(?:FROM|JOIN)\b\s*([A-Za-z_][\w.]*)?\s*\(/i;
 
 /// `x IN some_table` builds its set from the table while the query is analysed.
 const IN_TABLE_RE = /\bIN\s+[A-Za-z_`]/i;
@@ -159,8 +161,9 @@ export function buildExplainQuery(query: string, type: OpsExplainType = "PLAN"):
  */
 function analysisReadRefusals(normalized: string): string[] {
   const refusals: string[] = [];
-  if (!/^\s*\(*\s*(SELECT|WITH)\b/i.test(normalized)) refusals.push("query must be a SELECT");
-  if ((normalized.match(/\bSELECT\b/gi) ?? []).length > 1) {
+  const unquoted = normalized.replace(/`(?:``|\\.|[^`\\])*`/g, "``");
+  if (!/^\s*(SELECT|WITH)\b/i.test(unquoted)) refusals.push("query must start with SELECT or WITH");
+  if ((unquoted.match(/\bSELECT\b/gi) ?? []).length > 1) {
     refusals.push(
       "nested SELECT not allowed (subqueries, CTEs and UNION run while EXPLAIN analyses)",
     );
@@ -168,9 +171,23 @@ function analysisReadRefusals(normalized: string): string[] {
   const reader = DATA_READ_FUNCTION_RE.exec(normalized);
   if (reader) refusals.push(`function not allowed (reads data at analysis): ${reader[1] ?? ""}()`);
   if (IN_TABLE_RE.test(normalized)) refusals.push("IN over a table not allowed (read at analysis)");
-  const tableFn = ANY_TABLE_FUNCTION_RE.exec(normalized);
-  if (tableFn) refusals.push(`table function not allowed: ${(tableFn[1] ?? "").toLowerCase()}()`);
+  const tableFn = ANY_TABLE_FUNCTION_RE.exec(outerLevel(unquoted));
+  if (tableFn) {
+    refusals.push(`table function or parenthesised source not allowed: ${tableFn[1] ?? ""}(`);
+  }
   return refusals;
+}
+
+/** The query with everything inside parentheses blanked, the parentheses themselves kept. */
+function outerLevel(query: string): string {
+  let depth = 0;
+  let out = "";
+  for (const c of query) {
+    if (c === ")") depth = Math.max(0, depth - 1);
+    out += depth > 0 && c !== ")" ? " " : c;
+    if (c === "(") depth++;
+  }
+  return out;
 }
 
 /**

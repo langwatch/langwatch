@@ -100,7 +100,8 @@ cannot reach any customer route.
   the end; their reads stay in our own trail, not in the customer's log. `org:support` also writes
   a `staffAccess.write` row for each change. The audit log page is an Enterprise feature, so other
   plans do not see these rows in the product. Those rows show the agent's network (an IPv4 /24 or
-  an IPv6 /48), never its address; the exact address stays in our own trail.
+  an IPv6 /48) when the address parses, and no address when it does not; never the address
+  itself. The exact address stays in our own trail.
 - Spend control on run routes is enforced at declaration. Content control depends on routes
   declaring `.servesContent()`; a new content route under a metadata permission without it is
   open to an `org:metadata` key. `apps/api/src/__tests__/staff-metadata-routes.unit.test.ts`

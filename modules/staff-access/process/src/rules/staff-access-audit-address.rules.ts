@@ -14,7 +14,19 @@ export function customerAuditAddress({ address }: { address: string | null }): {
   const v4 = IPV4_MAPPED.exec(address)?.[1] ?? address;
   if (isIPv4(v4)) return { ipAddress: `${v4.split(".").slice(0, 3).join(".")}.0/24` };
   if (!isIPv6(address)) return {};
-  return { ipAddress: `${expandedHextets(address).slice(0, 3).join(":")}::/48` };
+  const hextets = expandedHextets(address);
+  const octets = hexMappedOctets(hextets);
+  if (octets.length > 0) return { ipAddress: `${octets.join(".")}.0/24` };
+  return { ipAddress: `${hextets.slice(0, 3).join(":")}::/48` };
+}
+
+/** The first three IPv4 octets of `::ffff:c633:6417`, the hex spelling of a mapped address. */
+function hexMappedOctets(hextets: string[]): number[] {
+  const mapped = hextets.slice(0, 5).every((group) => group === "0") && hextets[5] === "ffff";
+  if (!mapped) return [];
+  const high = Number.parseInt(hextets[6] ?? "0", 16);
+  const low = Number.parseInt(hextets[7] ?? "0", 16);
+  return [high >> 8, high & 0xff, low >> 8];
 }
 
 /** The eight hextets of an IPv6 address, `::` expanded and a trailing IPv4 part folded in. */
