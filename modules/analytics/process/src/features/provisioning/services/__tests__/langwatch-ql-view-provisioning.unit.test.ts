@@ -182,7 +182,8 @@ const JOIN_RIGHT = {
   sourceColumns: ["TenantId", "Key", "RightVal"],
 } as const;
 
-const joinGrant = `GRANT SELECT(\`TenantId\`, \`Key\`, \`RightVal\`) ON langwatch.join_right TO ${SNAPSHOT_NAMES.restrictedUser}`;
+const joinPrivilege = "SELECT(`TenantId`, `Key`, `RightVal`) ON langwatch.join_right";
+const joinGrant = `GRANT ${joinPrivilege} TO ${SNAPSHOT_NAMES.restrictedUser}`;
 
 describe("given a dataset whose source names its project column project_id", () => {
   describe("when the source tables are derived from the catalog", () => {
@@ -345,7 +346,9 @@ describe("given a catalog view that joins a second table", () => {
     });
 
     it("grants the joined side alongside the primary", () => {
-      expect(statements).toContain(joinGrant);
+      const grant = statements.find((statement) => statement.startsWith("GRANT "));
+      expect(grant).toContain(`${joinPrivilege},\n`);
+      expect(grant).toMatch(/ ON langwatch\.join_left(,|\n)/);
     });
   });
 });
@@ -603,6 +606,9 @@ describe("given the views over trace_evaluation_analytics", () => {
   const metrics = viewNamed("trace_evaluation_metrics");
   const checks = viewNamed("trace_evaluation_checks");
   const sign = `${LWQL_SOURCE_ALIAS}.\`Sign\``;
+  // Removed traces leave before the grouping (ADR-217 §4), between the source read and GROUP BY.
+  const removed = `\nWHERE (${LWQL_SOURCE_ALIAS}.\`TenantId\`, ifNull(${LWQL_SOURCE_ALIAS}.\`TraceId\`, '')) NOT IN (`;
+  const grouped = "'restored')\nGROUP BY ";
 
   describe("when trace_evaluation_metrics is rendered", () => {
     const sql = render(metrics);
@@ -622,8 +628,9 @@ describe("given the views over trace_evaluation_analytics", () => {
     /** @scenario "trace_evaluation_metrics keeps each evaluation's live revision without FINAL" */
     it("keeps a group whose signs sum above zero, reading its table with no FINAL", () => {
       expect(sql).toContain(
-        "  FROM langwatch.trace_evaluation_analytics\n" + `) AS ${LWQL_SOURCE_ALIAS}\nGROUP BY `,
+        "  FROM langwatch.trace_evaluation_analytics\n" + `) AS ${LWQL_SOURCE_ALIAS}${removed}`,
       );
+      expect(sql).toContain(grouped);
       expect(sql.endsWith(`\nHAVING sum(${sign}) > 0`)).toBe(true);
       expect(sql).not.toContain("FINAL");
     });
@@ -661,8 +668,9 @@ describe("given the views over trace_evaluation_analytics", () => {
     expect(twin).toContain(
       "  FROM langwatch.trace_evaluation_analytics\n" +
         "  WHERE `OccurredAt` >= {lwql_floor:DateTime64(3)}\n" +
-        `) AS ${LWQL_SOURCE_ALIAS}\nGROUP BY `,
+        `) AS ${LWQL_SOURCE_ALIAS}${removed}`,
     );
+    expect(twin).toContain(grouped);
   });
 
   /** @scenario "A settled view that declares no sign column is refused" */

@@ -98,9 +98,11 @@ import type { EvaluationRetentionLookup } from "../repositories/evaluation.repos
 import { findUnavailability } from "../rules/evaluator-availability-service.rules.ts";
 import { EvaluationCommandDispatcherService } from "../services/evaluation-command-dispatcher.service.ts";
 import { EvaluationDatasetLookupService } from "../services/evaluation-dataset-lookup.service.ts";
+import { EvaluationErasedTraceService } from "../services/evaluation-erased-trace.service.ts";
 import { EvaluationLifecycleService } from "../services/evaluation-lifecycle.service.ts";
 import { EvaluationRetentionDaysService } from "../services/evaluation-retention-days.service.ts";
 import { EvaluationRunProjectionService } from "../services/evaluation-run-projection.service.ts";
+import { EvaluationTraceErasureService } from "../services/evaluation-trace-erasure.service.ts";
 import { EvaluationService } from "../services/evaluation.service.ts";
 
 export type EvaluationInfrastructure = Readonly<{
@@ -305,6 +307,7 @@ export class EvaluationModule implements EvaluationApiContract {
   readonly #monitorTrend: MonitorTrendService;
   readonly #executionIntent: Pick<EvaluationExecutionIntentService, "execute">;
   readonly #eventing: EvaluationProcessingStoresAdapter;
+  readonly #erasedTraces: EvaluationErasedTraceService;
   readonly #lifecycle: EvaluationLifecycleService | undefined;
   readonly #peerReactions: EvaluationPeerReactions;
 
@@ -339,6 +342,7 @@ export class EvaluationModule implements EvaluationApiContract {
     this.#piiDetection = piiDetection;
     this.#executionIntent = executionIntent;
     this.#eventing = eventing;
+    this.#erasedTraces = EvaluationErasedTraceService.create({ traces: dependencies.traces });
     this.#azureSafety = AzureSafetyCredentialsService.create(dependencies.modelProviders);
     this.#environment = members.environment;
     this.#customEvaluators = members.customEvaluators;
@@ -400,11 +404,19 @@ export class EvaluationModule implements EvaluationApiContract {
     environment: EvaluatorEnvironmentService,
   ): EvaluationModule {
     const commands = EvaluationCommandDispatcherService.create();
+    const erasedTraces = EvaluationErasedTraceService.create({ traces: dependencies.traces });
+    const traceErasure = EvaluationTraceErasureService.create({
+      runs: repositories.runs,
+      inputs: repositories.inputs,
+      record: (fact) => lifecycle.traceRowsErased(fact),
+      recordFailed: (fact) => lifecycle.traceRowsEraseFailed(fact),
+    });
     const lifecycle = EvaluationLifecycleService.create({
       retention: {
         resolve: (tenantId) =>
           dependencies.retention.getResolvedForProject({ projectId: tenantId }),
       },
+      eraseMarkedTraces: (delivery) => traceErasure.eraseMarkedTraces(delivery),
     });
     const { langevals } = channels;
     const providerSpend = LangevalsProviderSpendService.create({ spend: channels.spend });
@@ -546,6 +558,8 @@ export class EvaluationModule implements EvaluationApiContract {
         }),
         analytics: dependencies.analytics,
         analyticsFoldCache: repositories.analyticsFoldCache,
+        erasedTraces,
+        eraseTraces: (input) => traceErasure.eraseTraces(input),
         defaultRetentionDays: () => dependencies.retention.getPlatformDefaultRetentionDays(),
         tenantRetention: {
           resolve: (tenantId) =>
@@ -613,6 +627,7 @@ export class EvaluationModule implements EvaluationApiContract {
     return EvaluationProcessingPipelineAdapter.createPipeline({
       ...this.#eventing.buildStores(),
       executeEvaluationCommand: ExecuteEvaluationCommand.create(this.#executionIntent),
+      erasedTraces: this.#erasedTraces,
       ...(this.#lifecycle ? { lifecycle: this.#lifecycle } : {}),
       peerReactions: this.#peerReactions,
     });

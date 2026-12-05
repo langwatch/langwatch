@@ -128,6 +128,7 @@ class GetApiV1QuerySchemaResponse200AppFunctionsItemGatesItemType1(str, Enum):
     TEAMMANAGE = "team:manage"
     TEAMVIEW = "team:view"
     TRACESCREATE = "traces:create"
+    TRACESDELETE = "traces:delete"
     TRACESSHARE = "traces:share"
     TRACESUPDATE = "traces:update"
     TRACESVIEW = "traces:view"

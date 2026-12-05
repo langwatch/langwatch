@@ -744,6 +744,7 @@ export const LWQL_POSTGRES_CATALOGUE = defineLwqlCatalog({
       LastReportAt: { source: "lastReportAt" },
       ReportedCostNanoUsd: { source: "reportedCostNanoUsd", access: { allOf: ["cost:view"] } },
       ReportCount: { source: "reportCount" },
+      erasurePending: "omit", // internal erasure bookkeeping (ADR-217)
       CreatedAt: { source: "createdAt" },
       UpdatedAt: { source: "updatedAt" },
     },

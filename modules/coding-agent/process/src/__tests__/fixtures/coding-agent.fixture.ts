@@ -482,6 +482,12 @@ export class TestSessions extends CodingAgentSessionRepository {
     return this.bySessionIdRows;
   }
 
+  async deleteSession(input: { tenantId: string; sessionId: string }): Promise<void> {
+    this.rows = this.rows.filter(
+      (row) => row.tenantId !== input.tenantId || row.sessionId !== input.sessionId,
+    );
+  }
+
   async countUsage(): Promise<{ sessions: number }> {
     return { sessions: this.rows.length };
   }
@@ -510,6 +516,12 @@ export class TestTraceSessions extends CodingAgentTraceSessionRepository {
   inputs: { tenantId: string; traceId: string }[] = [];
 
   async ensure(): Promise<void> {}
+
+  async eraseTraces(): Promise<void> {}
+
+  async sessionIdsOfTraces(): Promise<string[]> {
+    return this.mapping ? [this.mapping.sessionId] : [];
+  }
 
   async findByTraceId(input: {
     tenantId: string;
