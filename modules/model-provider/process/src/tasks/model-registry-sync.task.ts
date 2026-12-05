@@ -35,6 +35,10 @@ import {
   mapLitellmModels,
   type UnrepresentableModel,
 } from "../rules/litellm-prices.rules.ts";
+import {
+  mapOpenRouterPricing,
+  type OpenRouterRawPricing,
+} from "../rules/openrouter-pricing.rules.ts";
 import { pickOutputTokensParameter } from "../rules/output-tokens-parameter.rules.ts";
 import {
   extractProvider,
@@ -66,7 +70,6 @@ const BASELINE_PATH = fileURLToPath(
 );
 
 /** Raw pricing keys the OpenRouter SDK's generated schema drops. */
-type RawPricing = Record<string, string | number | undefined>;
 
 const MODELS_ENDPOINT = "https://openrouter.ai/api/v1/models";
 const EMBEDDINGS_ENDPOINT = "https://openrouter.ai/api/v1/embeddings/models";
@@ -111,12 +114,11 @@ function readAuditBaseline(): AuditBaseline {
 }
 
 /**
- * The one raw-pricing key the SDK's generated schema omits:
- * `input_cache_write_1h` (32 of 413 models, all Anthropic, as of 2026-08-15).
- * Needs the raw response, fetched once more without the SDK.
+ * The raw-pricing keys the SDK's generated schema omits: `input_cache_write_1h` and the
+ * prompt-length `overrides`. Needs the raw response, fetched once more without the SDK.
  */
-async function fetchRawPricing(apiKey: string): Promise<Map<string, RawPricing>> {
-  const byId = new Map<string, RawPricing>();
+async function fetchRawPricing(apiKey: string): Promise<Map<string, OpenRouterRawPricing>> {
+  const byId = new Map<string, OpenRouterRawPricing>();
   try {
     const response = await fetch(MODELS_ENDPOINT, {
       headers: { Authorization: `Bearer ${apiKey}` },
@@ -125,7 +127,9 @@ async function fetchRawPricing(apiKey: string): Promise<Map<string, RawPricing>>
       logger.warn({ status: response.status }, "Failed to fetch raw model pricing");
       return byId;
     }
-    const data = (await response.json()) as { data?: { id?: string; pricing?: RawPricing }[] };
+    const data = (await response.json()) as {
+      data?: { id?: string; pricing?: OpenRouterRawPricing }[];
+    };
     for (const model of data.data ?? []) {
       if (model.id && model.pricing) byId.set(model.id, model.pricing);
     }
@@ -133,6 +137,28 @@ async function fetchRawPricing(apiKey: string): Promise<Map<string, RawPricing>>
     logger.warn({ error }, "Error fetching raw model pricing");
   }
   return byId;
+}
+
+/**
+ * The raw pricing, or a refusal: without it the catalogue would lose every prompt-length tier and
+ * hour-long cache rate, so the sync stops and the committed catalogue stays as it is.
+ */
+async function fetchRequiredRawPricing(apiKey: string): Promise<Map<string, OpenRouterRawPricing>> {
+  const rawPricing = await fetchRawPricing(apiKey);
+  if (rawPricing.size === 0) {
+    throw new Error("OpenRouter raw model pricing is unavailable; the catalogue was not written");
+  }
+  logger.info(
+    {
+      count: rawPricing.size,
+      withHourLongCacheWrite: [...rawPricing.values()].filter(
+        (pricing) => pricing.input_cache_write_1h,
+      ).length,
+      withPriceOverrides: [...rawPricing.values()].filter((pricing) => pricing.overrides).length,
+    },
+    "Raw pricing available",
+  );
+  return rawPricing;
 }
 
 async function fetchEmbeddingModels(apiKey: string): Promise<Model[]> {
@@ -150,44 +176,6 @@ async function fetchEmbeddingModels(apiKey: string): Promise<Model[]> {
     logger.warn({ error }, "Error fetching embedding models");
     return [];
   }
-}
-
-function transformPricing(pricing: Model["pricing"], raw?: RawPricing): LLMModelPricing {
-  const parsePrice = (value: string | number | undefined): number =>
-    value ? parseFloat(String(value)) || 0 : 0;
-
-  const result: LLMModelPricing = {
-    inputCostPerToken: parsePrice(pricing.prompt),
-    outputCostPerToken: parsePrice(pricing.completion),
-  };
-
-  const inputCacheRead = parsePrice(pricing.inputCacheRead);
-  if (inputCacheRead > 0) result.inputCacheReadPerToken = inputCacheRead;
-
-  const inputCacheWrite = parsePrice(pricing.inputCacheWrite);
-  if (inputCacheWrite > 0) result.inputCacheWritePerToken = inputCacheWrite;
-
-  // The hour-long prompt-cache write rate. Without it the catalog falls back
-  // to a hardcoded 2x-of-input derivation that only covers Anthropic ids.
-  const inputCacheWrite1h = parsePrice(raw?.input_cache_write_1h);
-  if (inputCacheWrite1h > 0) result.inputCacheWrite1hPerToken = inputCacheWrite1h;
-
-  const imageCost = parsePrice(pricing.image);
-  if (imageCost > 0) result.imageCostPerToken = imageCost;
-
-  const imageOutput = parsePrice(pricing.imageOutput);
-  if (imageOutput > 0) result.imageOutputCostPerToken = imageOutput;
-
-  const audioCost = parsePrice(pricing.audio);
-  if (audioCost > 0) result.audioCostPerToken = audioCost;
-
-  const internalReasoning = parsePrice(pricing.internalReasoning);
-  if (internalReasoning > 0) result.internalReasoningCostPerToken = internalReasoning;
-
-  const webSearch = parsePrice(pricing.webSearch);
-  if (webSearch > 0) result.webSearchCostPerQuery = webSearch;
-
-  return result;
 }
 
 function determineMode(modality: string | null): "chat" | "embedding" {
@@ -211,7 +199,7 @@ function normalizeDescription(description: string | undefined): string | undefin
   return sanitized || undefined;
 }
 
-function transformModel(model: Model, raw?: RawPricing): LLMModelEntry {
+function transformModel(model: Model, raw?: OpenRouterRawPricing): LLMModelEntry {
   const originalProvider = extractProvider(model.id);
   const mappedProvider = mapProviderName(originalProvider);
   const mappedId = mapModelId(model.id);
@@ -220,7 +208,7 @@ function transformModel(model: Model, raw?: RawPricing): LLMModelEntry {
     id: mappedId,
     name: model.name,
     provider: mappedProvider,
-    pricing: transformPricing(model.pricing, raw),
+    pricing: mapOpenRouterPricing({ pricing: model.pricing, raw }),
     contextLength: model.contextLength ?? 0,
     maxCompletionTokens: model.topProvider?.maxCompletionTokens ?? null,
     supportedParameters: model.supportedParameters ?? [],
@@ -415,6 +403,8 @@ export async function syncModelRegistry({
   litellm: LitellmPriceChannel;
   doubleword: DoublewordModelChannel;
 }): Promise<ModelRegistrySyncResult> {
+  const rawPricing = await fetchRequiredRawPricing(apiKey);
+
   logger.info("Fetching models from OpenRouter API");
   const openRouter = new OpenRouter({ apiKey });
   const response = await openRouter.models.list();
@@ -432,17 +422,6 @@ export async function syncModelRegistry({
   logger.info(
     { kept: models.length, excludedVariants: allModels.length - models.length },
     "Filtered variant suffixes",
-  );
-
-  const rawPricing = await fetchRawPricing(apiKey);
-  logger.info(
-    {
-      count: rawPricing.size,
-      withHourLongCacheWrite: [...rawPricing.values()].filter(
-        (pricing) => pricing.input_cache_write_1h,
-      ).length,
-    },
-    "Raw pricing available",
   );
 
   const transformedModels: Record<string, LLMModelEntry> = {};

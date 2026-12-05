@@ -65,7 +65,17 @@ export const computeCost = (input: {
   /** Web search tool calls, each billed a flat rate on top of the tokens. */
   webSearchRequests?: number;
 }): number | undefined => {
-  const rate = input.rate;
+  const cacheWrite1h = Math.max(0, input.cacheCreation1hTokens);
+  const cacheWriteTotal = Math.max(Math.max(0, input.cacheCreationTokens), cacheWrite1h);
+  const rate = rateForPromptLength({
+    rate: input.rate,
+    promptTokens:
+      input.inputTokens +
+      input.cacheReadTokens +
+      cacheWriteTotal +
+      input.inputAudioTokens +
+      (input.inputImageTokens ?? 0),
+  });
   const hasAnyRate =
     !!rate.inputCostPerToken ||
     !!rate.outputCostPerToken ||
@@ -88,8 +98,6 @@ export const computeCost = (input: {
   const cacheReadRate = rate.cacheReadCostPerToken ?? inputRate;
   const cacheCreationRate = rate.cacheCreationCostPerToken ?? inputRate;
   const cacheCreation1hRate = rate.cacheCreation1hCostPerToken ?? cacheCreationRate;
-  const cacheWrite1h = Math.max(0, input.cacheCreation1hTokens);
-  const cacheWriteTotal = Math.max(Math.max(0, input.cacheCreationTokens), cacheWrite1h);
 
   // One billing unit per rate: a span can report tokens, characters and a duration at once,
   // and pricing more than one of them charges the same request twice. Tokens win, then
@@ -122,6 +130,44 @@ export const computeCost = (input: {
     (input.webSearchRequests ?? 0) * (rate.webSearchCostPerQuery ?? 0)
   );
 };
+
+const TIER_PRICE_KEYS = [
+  "inputCostPerToken",
+  "outputCostPerToken",
+  "cacheReadCostPerToken",
+  "cacheCreationCostPerToken",
+  "cacheCreation1hCostPerToken",
+] as const;
+
+/**
+ * The rate a request is billed at, by OpenRouter's override rules: start from the base rate and
+ * apply every tier the prompt is over in listed order, each setting the prices it states. Audio
+ * with no rate of its own stays on the base text rates, so a tier only reprices text and cache.
+ */
+function rateForPromptLength({
+  rate,
+  promptTokens,
+}: {
+  rate: ModelCostRate;
+  promptTokens: number;
+}): ModelCostRate {
+  const applicable = (rate.promptLengthTiers ?? []).filter(
+    (tier) => promptTokens > tier.abovePromptTokens,
+  );
+  if (applicable.length === 0) return rate;
+  const tiered: ModelCostRate = {
+    ...rate,
+    inputAudioCostPerToken: rate.inputAudioCostPerToken ?? rate.inputCostPerToken,
+    outputAudioCostPerToken: rate.outputAudioCostPerToken ?? rate.outputCostPerToken,
+  };
+  for (const tier of applicable) {
+    for (const key of TIER_PRICE_KEYS) {
+      const price = tier[key];
+      if (price !== undefined) tiered[key] = price;
+    }
+  }
+  return tiered;
+}
 
 export const normalizeModelName = (model: string): string => {
   let normalized = model.toLowerCase();
