@@ -105,6 +105,7 @@ describe.skipIf(!databaseUrl)("Scenario parameter definition persistence", () =>
     const mockSimulations = {
       getScenarioSetsData: async () => [],
       findScenarioRunData: async () => null,
+      hasRemovedTrace: async () => false,
       getBatchHistoryForScenarioSet: async () => ({
         batches: [],
         hasMore: false,

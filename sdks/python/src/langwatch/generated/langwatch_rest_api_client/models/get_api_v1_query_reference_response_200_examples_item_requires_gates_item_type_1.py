@@ -128,6 +128,7 @@ class GetApiV1QueryReferenceResponse200ExamplesItemRequiresGatesItemType1(str, E
     TEAMMANAGE = "team:manage"
     TEAMVIEW = "team:view"
     TRACESCREATE = "traces:create"
+    TRACESDELETE = "traces:delete"
     TRACESSHARE = "traces:share"
     TRACESUPDATE = "traces:update"
     TRACESVIEW = "traces:view"

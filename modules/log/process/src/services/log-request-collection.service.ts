@@ -17,6 +17,8 @@ import {
 import { SpanKind as ApiSpanKind } from "@opentelemetry/api";
 import { getLangWatchTracer } from "langwatch";
 
+import type { LogErasedTraceService } from "./log-erased-trace.service.ts";
+
 const ORIGIN_ATTR = "langwatch.origin";
 
 /** Trace's share of a log: its canonical names, its I/O preview and its contribution command. */
@@ -30,6 +32,7 @@ interface LogRequestCollectionDeps {
   /** Only the preparation half of `LogApi`: this collector sends its own batch, itself. */
   logs: Pick<LogApi, "prepareCanonicalLogRecords">;
   recordLogRecords: (data: CanonicalLogRecord[]) => Promise<void>;
+  erasedTraces: Pick<LogErasedTraceService, "withoutErased">;
 }
 
 /** Returned in place of a persistence exception, which may name internals. */
@@ -66,7 +69,7 @@ export class LogRequestCollectionService {
         },
       },
       async (span): Promise<LogRequestCollectionResult> => {
-        const preparation = await this.deps.logs.prepareCanonicalLogRecords({
+        const prepared = await this.deps.logs.prepareCanonicalLogRecords({
           tenantId,
           organizationId,
           request: logRequest,
@@ -76,9 +79,17 @@ export class LogRequestCollectionService {
         // Only preparation can reject: it is the sole stage that judges the
         // sender's payload. Everything after it either persists the record or
         // fails on our side, and neither may be reported as a rejection.
-        const acceptedLogRecords = preparation.accepted.length;
-        const rejectedLogRecords = preparation.rejectedLogRecords;
-        const errors = preparation.errors;
+        const acceptedLogRecords = prepared.accepted.length;
+        const rejectedLogRecords = prepared.rejectedLogRecords;
+        const errors = prepared.errors;
+        // Answered as accepted, like a late span, so the sender never retries it (ADR-217 §9).
+        const preparation = {
+          ...prepared,
+          accepted: await this.deps.erasedTraces.withoutErased(
+            prepared.accepted,
+            ({ record }) => record,
+          ),
+        };
 
         if (!(await this.persistAccepted({ tenantId, preparation }))) {
           span.setAttribute("logs.ingestion.unavailable", preparation.accepted.length);

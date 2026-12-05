@@ -9,6 +9,7 @@ import { defineProcessModule, type PublishedProcessModule } from "@langwatch/pro
 import { CodingAgentModule } from "./app/coding-agent.app.ts";
 import { codingAgentEventing } from "./eventing/coding-agent-processing.pipeline.ts";
 import { codingAgentProjectMilestonesEventing } from "./eventing/coding-agent-project-milestones.pipeline.ts";
+import { codingAgentTraceErasureEventing } from "./eventing/coding-agent-trace-erasure.pipeline.ts";
 import { CODING_AGENT_ID_INDEXES } from "./repositories/clickhouse/clickhouse.coding-agent-id-indexes.database.ts";
 import { codingAgentRepositories } from "./repositories/coding-agent-repositories.registry.ts";
 import { codingAgentV1Rest } from "./transport/coding-agent-v1.rest.ts";
@@ -30,6 +31,8 @@ export const codingAgentProcessModule: PublishedProcessModule<
   )
   .withEventing(codingAgentEventing)
   .withEventing(codingAgentProjectMilestonesEventing)
+  // Its part of a GDPR erasure: trace's marked chunks, its own per-trace rows (ADR-217).
+  .withEventing(codingAgentTraceErasureEventing)
   .provideMiddlewareContext({
     codingAgentRestCaller: (request) => {
       const resolved = projectCredentialOfRequest(request);

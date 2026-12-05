@@ -6,7 +6,7 @@ The server half of [coding-agent](../README.md). Coding-agent observability: ses
 
 ## Installation
 
-`defineProcessModule("coding-agent").withRepositories(codingAgentRepositories).withApi(CodingAgentModule).withTransports(codingAgentRest, codingAgentRollupRest, codingAgentV1Rest, codingAgentTrpcTransport).withEventing(codingAgentEventing).withEventing(codingAgentProjectMilestonesEventing).provideMiddlewareContext(…).withIdIndexes(CODING_AGENT_ID_INDEXES, …)`, `src/coding-agent.module.ts:22`.
+`defineProcessModule("coding-agent").withRepositories(codingAgentRepositories).withApi(CodingAgentModule).withTransports(codingAgentRest, codingAgentRollupRest, codingAgentV1Rest, codingAgentTrpcTransport).withEventing(codingAgentEventing).withEventing(codingAgentProjectMilestonesEventing).withEventing(codingAgentTraceErasureEventing).provideMiddlewareContext(…).withIdIndexes(CODING_AGENT_ID_INDEXES, …)`, `src/coding-agent.module.ts:23`.
 
 Installed by api, worker, tasks, from each app's generated module list (`pnpm generate:modules`).
 
@@ -353,7 +353,7 @@ interface Input {
 type Output = z.infer<typeof codingAgentTranscriptSchema>; // ../contract/src/coding-agent-transcript.ts:107
 
 // codingAgents.sessionGroups
-type Input = z.infer<typeof traceSessionGroupsInputSchema>; // ../../trace/contract/src/traces.trpc.ts:165
+type Input = z.infer<typeof traceSessionGroupsInputSchema>; // ../../trace/contract/src/traces.trpc.ts:191
 type Output = z.infer<typeof tracesSessionsPageSchema>; // ../../trace/contract/src/trace.responses.ts:148
 ```
 
@@ -392,12 +392,22 @@ Declared at `src/eventing/coding-agent-project-milestones.pipeline.ts:18`. Event
 | command   | `recordSessionStored` | –       | `src/eventing/coding-agent-project-milestones.pipeline.ts:23` |
 | retention | `≈ retention`         | –       | `src/eventing/coding-agent-project-milestones.pipeline.ts:24` |
 
+### Pipeline `coding_agent_trace_erasure` (aggregate `coding_agent_trace_erasure`)
+
+Declared at `src/eventing/coding-agent-trace-erasure.pipeline.ts:170`. Events: `codingAgentTraceRowsErasedEventSchema`, `codingAgentTraceRowsEraseFailedEventSchema`.
+
+| Kind            | Name                         | Handles                                                              | Declared at                                               |
+| --------------- | ---------------------------- | -------------------------------------------------------------------- | --------------------------------------------------------- |
+| command         | `recordTraceRowsErased`      | –                                                                    | `src/eventing/coding-agent-trace-erasure.pipeline.ts:175` |
+| command         | `recordTraceRowsEraseFailed` | –                                                                    | `src/eventing/coding-agent-trace-erasure.pipeline.ts:176` |
+| peer subscriber | `eraseTraceRows`             | `lw.trace_erasure.traces_marked` from [trace](../../trace/README.md) | `src/eventing/coding-agent-trace-erasure.pipeline.ts:177` |
+
 ## Configuration
 
 | Kind   | Leaf                    | Environment variable               | Declared at                                |
 | ------ | ----------------------- | ---------------------------------- | ------------------------------------------ |
-| secret | `repositoryKey`         | `CREDENTIALS_SECRET`               | `src/app/coding-agent.app.ts:161`          |
-| secret | `repositoryKeyFallback` | `NEXTAUTH_SECRET`                  | `src/app/coding-agent.app.ts:162`          |
+| secret | `repositoryKey`         | `CREDENTIALS_SECRET`               | `src/app/coding-agent.app.ts:163`          |
+| secret | `repositoryKeyFallback` | `NEXTAUTH_SECRET`                  | `src/app/coding-agent.app.ts:164`          |
 | config | `foldCacheTtlSeconds`   | `LANGWATCH_FOLD_CACHE_TTL_SECONDS` | `../contract/src/coding-agent.config.ts:4` |
 
 <!-- readme:generated:end -->

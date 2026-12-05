@@ -6,7 +6,7 @@ The server half of [automation](../README.md). Automations: triggers and their f
 
 ## Installation
 
-`defineProcessModule("automation").withRepositories(automationRepositories).withChannels(automationChannels).withApi(AutomationModule).withTransports(…, automationTrpcTransport, emailSuppressionTrpcTransport, slackAutomationRest, unsubscribeRest).provideMiddlewareContext(…).withTasks(…).withMigrations(…).withEventing(automationsEventing)`, `src/automation.module.ts:24`.
+`defineProcessModule("automation").withRepositories(automationRepositories).withChannels(automationChannels).withApi(AutomationModule).withTransports(…, automationTrpcTransport, emailSuppressionTrpcTransport, slackAutomationRest, unsubscribeRest).provideMiddlewareContext(…).withTasks(…).withMigrations(…).withEventing(automationsEventing).withEventing(automationTraceErasureEventing)`, `src/automation.module.ts:25`.
 
 Installed by api, worker, tasks, from each app's generated module list (`pnpm generate:modules`).
 
@@ -978,6 +978,16 @@ None: this module declares no websocket, rawsocket or rawhttp door.
 
 ## Workers
 
+### Pipeline `automation_trace_erasure` (aggregate `automation_trace_erasure`)
+
+Declared at `src/eventing/automation-trace-erasure.pipeline.ts:164`. Events: `automationTraceRowsErasedEventSchema`, `automationTraceRowsEraseFailedEventSchema`.
+
+| Kind            | Name                         | Handles                                                              | Declared at                                             |
+| --------------- | ---------------------------- | -------------------------------------------------------------------- | ------------------------------------------------------- |
+| command         | `recordTraceRowsErased`      | –                                                                    | `src/eventing/automation-trace-erasure.pipeline.ts:169` |
+| command         | `recordTraceRowsEraseFailed` | –                                                                    | `src/eventing/automation-trace-erasure.pipeline.ts:170` |
+| peer subscriber | `eraseTraceRows`             | `lw.trace_erasure.traces_marked` from [trace](../../trace/README.md) | `src/eventing/automation-trace-erasure.pipeline.ts:171` |
+
 ### Pipeline `automations` (aggregate `trigger`)
 
 Declared at `src/eventing/automation.pipeline.ts:237`. Events: `triggerMatchRecordedEventSchema`, `...reportScheduleEventSchemas`.
@@ -1018,7 +1028,7 @@ Run by the tasks process, before serve.
 
 | Kind   | Leaf                        | Environment variable                   | Declared at                               |
 | ------ | --------------------------- | -------------------------------------- | ----------------------------------------- |
-| secret | `unsubscribe`               | `NEXTAUTH_SECRET`                      | `src/app/automation.app.ts:436`           |
+| secret | `unsubscribe`               | `NEXTAUTH_SECRET`                      | `src/app/automation.app.ts:439`           |
 | config | `emailHourlyCap`            | `TRIGGER_EMAIL_HOURLY_CAP`             | `../contract/src/automation.config.ts:18` |
 | config | `tenantDailyCap`            | `TRIGGER_EMAIL_TENANT_DAILY_CAP`       | `../contract/src/automation.config.ts:19` |
 | config | `persistDailyCapFree`       | `TRIGGER_PERSIST_DAILY_CAP_FREE`       | `../contract/src/automation.config.ts:20` |

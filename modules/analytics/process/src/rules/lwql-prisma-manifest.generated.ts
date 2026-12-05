@@ -1523,6 +1523,30 @@ export interface LwqlPrismaRows {
     readonly createdAt: "DateTime";
     readonly updatedAt: "DateTime";
   };
+  readonly TraceErasureRequest: {
+    readonly id: "String";
+    readonly organizationId: "String";
+    readonly requestedByUserId: "String";
+    readonly reference: "String?";
+    readonly subjectKind: "String";
+    readonly subjectUserId: "String?";
+    readonly source: "String";
+    readonly projectIds: "String[]";
+    readonly traceCount: "Int";
+    readonly erasedTraceCount: "Int";
+    readonly status: "String";
+    readonly progress: "Json";
+    readonly timeline: "Json";
+    readonly requestedAt: "DateTime";
+    readonly erasingStartedAt: "DateTime?";
+    readonly finishedAt: "DateTime?";
+    readonly lastAppliedEventId: "String";
+    readonly lastAcceptedAt: "BigInt";
+    readonly lastOccurredAt: "BigInt";
+    readonly projectionVersion: "String";
+    readonly createdAt: "DateTime";
+    readonly updatedAt: "DateTime";
+  };
   readonly TraceIngestSourceBilling: {
     readonly organizationId: "String";
     readonly sourceType: "String";
@@ -2729,6 +2753,7 @@ export interface LwqlPrismaRows {
     readonly lastReportAt: "DateTime?";
     readonly reportedCostNanoUsd: "BigInt";
     readonly reportCount: "Int";
+    readonly erasurePending: "Boolean";
     readonly createdAt: "DateTime";
     readonly updatedAt: "DateTime";
   };

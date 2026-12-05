@@ -4102,6 +4102,36 @@ model TraceEditOverlay {
   @@index([projectId])
 }
 
+/// The `trace_erasure` aggregate's Postgres projection (ADR-217): one GDPR erasure request, who
+/// asked, for whom, which projects and how far each owner got, folded from the request's events.
+/// It holds no trace content.
+model TraceErasureRequest {
+  id                 String    @id
+  organizationId     String
+  requestedByUserId  String
+  reference          String?
+  subjectKind        String
+  subjectUserId      String?
+  source             String
+  projectIds         String[]
+  traceCount         Int
+  erasedTraceCount   Int       @default(0)
+  status             String
+  progress           Json
+  timeline           Json
+  requestedAt        DateTime
+  erasingStartedAt   DateTime?
+  finishedAt         DateTime?
+  lastAppliedEventId String
+  lastAcceptedAt     BigInt
+  lastOccurredAt     BigInt
+  projectionVersion  String
+  createdAt          DateTime  @default(now())
+  updatedAt          DateTime  @default(now()) @updatedAt
+
+  @@index([organizationId, requestedAt])
+}
+
 model TraceIngestSourceBilling {
   organizationId String
   sourceType     String
@@ -7477,6 +7507,10 @@ model GatewayRealtimeSession {
   reportedCostNanoUsd BigInt    @default(0)
   reportCount         Int       @default(0)
 
+  // Its trace was erased (ADR-217 §10): the row is a tombstone keeping only
+  // what report matching and billing need, deleted past the late-report window.
+  erasurePending Boolean @default(false)
+
   createdAt DateTime @default(now())
   updatedAt DateTime @default(now()) @updatedAt
 
@@ -7492,6 +7526,8 @@ model GatewayRealtimeSession {
   @@index([projectId, status, mintedAt])
   // The settlement sweep: metered sessions past the window, across tenants.
   @@index([status, metering, mintedAt])
+  // The erasure sweep: tombstones past the late-report window, across tenants.
+  @@index([erasurePending, mintedAt])
 }
 
 // One usage report of a realtime voice session: a model response, a

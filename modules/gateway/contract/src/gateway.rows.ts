@@ -164,6 +164,8 @@ export type GatewayRealtimeSession = {
   /** Everything recorded for the session: its reports plus what its own record confirmed. */
   reportedCostNanoUsd: number;
   reportCount: number;
+  /** Its trace was deleted forever; what is left is a tombstone (ADR-217 §10). */
+  erasurePending: boolean;
   createdAt: Instant;
   updatedAt: Instant;
 };

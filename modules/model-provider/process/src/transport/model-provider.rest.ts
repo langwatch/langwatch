@@ -182,7 +182,12 @@ function isOrganizationRow({
 function publishedOrganizationProvider(
   provider: PublishableProvider,
 ): ApiResponseOrganizationModelProvider {
-  return { ...publishedProvider(provider), id: provider.id, name: provider.name };
+  return {
+    ...publishedProvider(provider),
+    id: provider.id,
+    name: provider.name,
+    updatedAt: provider.updatedAt.toISOString(),
+  };
 }
 
 /**
@@ -239,6 +244,7 @@ function publishedProvider(provider: PublishableProvider): ApiResponseModelProvi
       provider.customEmbeddingsModels.length > 0
         ? toCustomModelEntries(provider.customEmbeddingsModels, "embedding")
         : null,
+    updatedAt: provider.updatedAt.toISOString(),
   };
 }
 
