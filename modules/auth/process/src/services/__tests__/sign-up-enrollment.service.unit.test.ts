@@ -2,6 +2,7 @@
  * @vitest-environment node
  * @see specs/identity/signin-router.feature
  * @see specs/auth/sign-up-disposable-email.feature
+ * @see specs/auth/sign-up-gmail-alias.feature
  */
 import type { RoutingDecision, SignInMethod } from "@langwatch/identity-contract";
 import { describe, expect, it } from "vitest";
@@ -28,7 +29,7 @@ function enrollment({
   defaults?: readonly SignInMethod[];
   passwordAllowed?: boolean;
   /** `true` refuses as invite-only; a reason refuses with that reason. */
-  signUpRefused?: boolean | "disposable_email";
+  signUpRefused?: boolean | "disposable_email" | "plus_address" | "gmail_alias";
 }) {
   const asked: { routed: (string | null)[]; takenFor: string[]; policyFor: string[] } = {
     routed: [],
@@ -50,7 +51,12 @@ function enrollment({
     passwordIsAllowed: async () => passwordAllowed,
     checkSignUp: async ({ email }) => {
       asked.policyFor.push(email);
-      if (signUpRefused === "disposable_email") return { allowed: false, reason: signUpRefused };
+      if (signUpRefused === "gmail_alias") {
+        return { allowed: false, reason: signUpRefused, holderEmail: "john@gmail.com" };
+      }
+      if (signUpRefused === "disposable_email" || signUpRefused === "plus_address") {
+        return { allowed: false, reason: signUpRefused };
+      }
       return signUpRefused
         ? { allowed: false, reason: "invite_only" }
         : { allowed: true, via: "open" };
@@ -133,6 +139,45 @@ describe("SignUpEnrollmentService", () => {
 
       await expect(
         service.getEnrollment({ email: "sam@mailinator.com", addressProof: "proof" }),
+      ).resolves.toMatchObject({ outcome: "existing_account" });
+      expect(asked.policyFor).toEqual([]);
+    });
+  });
+
+  describe("when the sign-up policy would refuse the address as a plus address", () => {
+    /** @scenario "Enrolment refuses a plus address before offering a sign-in method" */
+    it("refuses a proven new address by the plus-address code", async () => {
+      const { service } = enrollment({ decision: UNKNOWN, signUpRefused: "plus_address" });
+
+      await expect(
+        service.getEnrollment({ email: "sam+trial@mailbox.example", addressProof: "proof" }),
+      ).rejects.toMatchObject({ code: "auth_sign_up_plus_address" });
+    });
+
+    /** @scenario "An existing account with a plus address keeps signing in" */
+    it("answers that the account exists without asking the policy", async () => {
+      const { service, asked } = enrollment({
+        decision: UNKNOWN,
+        taken: true,
+        signUpRefused: "plus_address",
+      });
+
+      await expect(
+        service.getEnrollment({ email: "sam+old@mailbox.example", addressProof: "proof" }),
+      ).resolves.toMatchObject({ outcome: "existing_account" });
+      expect(asked.policyFor).toEqual([]);
+    });
+
+    /** @scenario "The exact address of an existing account keeps signing in" */
+    it("answers that a Gmail account exists at its exact address without asking the policy", async () => {
+      const { service, asked } = enrollment({
+        decision: UNKNOWN,
+        taken: true,
+        signUpRefused: "gmail_alias",
+      });
+
+      await expect(
+        service.getEnrollment({ email: "john@gmail.com", addressProof: "proof" }),
       ).resolves.toMatchObject({ outcome: "existing_account" });
       expect(asked.policyFor).toEqual([]);
     });

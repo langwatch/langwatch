@@ -68,6 +68,7 @@ function doors({
     auth,
     issuesOwnPasswords: () => localPasswords,
     resolveDefaultMethods: vi.fn(async () => defaultMethods),
+    addressProofHolds: vi.fn(async () => proof !== "refused"),
   });
 
   return { users, organizations, auth, service };
@@ -134,6 +135,21 @@ describe("registering through auth's door", () => {
       await expect(service.register(signUp({ email: "sam@mailinator.com" }))).rejects.toMatchObject(
         { code: "auth_sign_up_disposable_email" },
       );
+      expect(auth.claimSignUpAddressProof).not.toHaveBeenCalled();
+      expect(auth.claimUnconfirmedSignUpAddressProof).not.toHaveBeenCalled();
+      expect(users.registerCredentialAccount).not.toHaveBeenCalled();
+    });
+  });
+
+  describe("when the sign-up policy refuses the address as a plus address", () => {
+    /** @scenario "The sign-up form refuses a plus address before writing the account" */
+    it("refuses with the plus-address code before the proof is spent or the account written", async () => {
+      const { users, organizations, auth, service } = doors();
+      organizations.checkSignUp.mockResolvedValueOnce({ allowed: false, reason: "plus_address" });
+
+      await expect(
+        service.register(signUp({ email: "sam+trial@mailbox.example" })),
+      ).rejects.toMatchObject({ code: "auth_sign_up_plus_address" });
       expect(auth.claimSignUpAddressProof).not.toHaveBeenCalled();
       expect(auth.claimUnconfirmedSignUpAddressProof).not.toHaveBeenCalled();
       expect(users.registerCredentialAccount).not.toHaveBeenCalled();
@@ -207,6 +223,23 @@ describe("registering through auth's door", () => {
       await expect(service.register(signUp())).rejects.toMatchObject({
         code: "identity_verification_expired",
       });
+      expect(users.registerCredentialAccount).not.toHaveBeenCalled();
+    });
+  });
+
+  describe("when a Gmail spelling of a held mailbox brings a proof that does not hold", () => {
+    it("refuses as an expired verification, as a free address is, before asking the policy", async () => {
+      const { users, organizations, service } = doors({ proof: "refused" });
+      organizations.checkSignUp.mockResolvedValue({
+        allowed: false,
+        reason: "gmail_alias",
+        holderEmail: "john@gmail.com",
+      });
+
+      await expect(service.register(signUp({ email: "j.ohn@gmail.com" }))).rejects.toMatchObject({
+        code: "identity_verification_expired",
+      });
+      expect(organizations.checkSignUp).not.toHaveBeenCalled();
       expect(users.registerCredentialAccount).not.toHaveBeenCalled();
     });
   });

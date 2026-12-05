@@ -21,6 +21,7 @@ import {
   type OrganizationApi,
   type OrganizationUserRole,
   signUpRefusalFor,
+  type SignUpRefusalReason,
   type SignUpVerdict,
 } from "@langwatch/organization-contract";
 import { fromDate, nowInstant } from "@langwatch/time";
@@ -103,10 +104,13 @@ export function createBeforeUserCreateHook({
   };
 }
 
+/** The plus-address and Gmail-mailbox refusals no organization's connection vouches past. */
+const RULE_REFUSALS: ReadonlySet<SignUpRefusalReason> = new Set(["plus_address", "gmail_alias"]);
+
 /**
- * The one place every way of creating an account passes through, federated
- * sign-in included. An address an organization's own connection governs is
- * admitted: the organization that configured the connection vouches for it.
+ * The one place every way of creating an account passes through, federated sign-in included.
+ * An organization's own connection vouches for the address it governs, but never past a plus
+ * address off the allowlist or a Gmail spelling of a held mailbox (ADR-221).
  */
 async function refuseRestrictedSignUp({
   email,
@@ -119,18 +123,25 @@ async function refuseRestrictedSignUp({
 }): Promise<void> {
   const verdict = await policy.checkSignUp({ email });
   if (verdict.allowed) return;
-  if ((await findGoverningConnections({ email })).length > 0) return;
+  const vouched =
+    !RULE_REFUSALS.has(verdict.reason) && (await findGoverningConnections({ email })).length > 0;
+  if (vouched) return;
 
-  logger.warn(
-    { reason: verdict.reason },
-    verdict.reason === "disposable_email"
-      ? "Refused sign-up: the address is on a disposable email domain"
-      : "Refused sign-up: the installation restricts it",
-  );
+  logger.warn({ reason: verdict.reason }, refusalLogLine({ reason: verdict.reason }));
   // Thrown rather than returned false, so Better Auth carries the code to the
   // sign-in screen as `?error=`.
   const { code } = signUpRefusalFor({ reason: verdict.reason });
   throw APIError.from("FORBIDDEN", { code, message: code });
+}
+
+function refusalLogLine({ reason }: { reason: SignUpRefusalReason }): string {
+  if (reason === "disposable_email") {
+    return "Refused sign-up: the address is on a disposable email domain";
+  }
+  if (reason === "plus_address") return "Refused sign-up: a plus address off the allowlist";
+  if (reason === "gmail_alias")
+    return "Refused sign-up: a Gmail spelling of a mailbox already held";
+  return "Refused sign-up: the installation restricts it";
 }
 
 /**

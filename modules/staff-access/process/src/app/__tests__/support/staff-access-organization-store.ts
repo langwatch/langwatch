@@ -84,6 +84,10 @@ async function organizationsOn({ stores }: { stores: StoresMemberSource }) {
       role: createApiFixture(),
       auth: createApiFixture(),
       "stored-object": createApiFixture(),
+      licensing: createApiFixture({
+        isPlatformSsoLicensed: async () => true,
+        getPlatformSsoLicence: async () => "licensed",
+      }),
     })
     .boot();
   return { organizations: runtime.service(OrganizationApi), stop: () => runtime.stop() };

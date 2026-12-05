@@ -1,5 +1,6 @@
 import type { AuthzApi } from "@langwatch/authz-contract";
 import type { BillingApi } from "@langwatch/enterprise-billing-contract";
+import type { LicensingApi } from "@langwatch/enterprise-licensing-contract";
 import type { EntitlementApi } from "@langwatch/entitlement-contract";
 import type { IdentityApi } from "@langwatch/identity-contract";
 import type { NotificationService } from "@langwatch/notification-contract";
@@ -40,6 +41,7 @@ export function organizationModuleSetup(
         peers.notifications ?? createApiFixture<NotificationService>({}, "NotificationService"),
       billing: peers.billing ?? createApiFixture<BillingApi>({}, "BillingApi"),
       users: peers.users ?? createApiFixture<UserApi>({}, "UserApi"),
+      licensing: peers.licensing ?? createApiFixture<LicensingApi>({}, "LicensingApi"),
     },
     config: {
       signUp: { mode: "open", allowedDomains: [], adminEmails: [], disposableEmails: undefined },

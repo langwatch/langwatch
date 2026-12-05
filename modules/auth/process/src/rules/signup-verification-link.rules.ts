@@ -1,4 +1,11 @@
 import { isSafeReturnToPath } from "@langwatch/auth-contract";
+import { gmailMailbox } from "@langwatch/organization-contract";
+
+/** Every spelling of a Gmail mailbox, held or free, spends its canonical mailbox's budget. */
+export function budgetAddressOf({ email }: { email: string }): string {
+  const gmail = gmailMailbox({ email });
+  return gmail.kind === "gmail" ? gmail.mailbox : email.toLowerCase();
+}
 
 /**
  * The link a sign-up confirmation mail carries. The continuation survives the fresh tab the link

@@ -78,6 +78,8 @@ export function session(overrides: Partial<StaffAccessSessionView> = {}) {
     counterpartOrganizationName: null,
     subjects: [],
     bannedDomains: [],
+    plusAddressDomains: [],
+    plusAddressChange: null,
     leaseMinutes: null,
     featureFlagRule: null,
     reason: "check why the ACME evaluator fails",

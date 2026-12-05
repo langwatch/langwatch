@@ -295,6 +295,7 @@ describe("the append-only registry", () => {
       "opsBanDomain:create",
       "opsFeatureFlag:update",
       "traces:delete",
+      "opsPlusDomain:manage",
     ]);
   });
 

@@ -1,21 +1,23 @@
 import type { PlanProviderUser } from "@langwatch/entitlement-contract";
 import { HandledError } from "@langwatch/handled-error";
 import type { IdentityApi } from "@langwatch/identity-contract";
-import type {
-  LimitType,
-  OrganizationInvite,
-  OrganizationInviteValidation,
-  OrganizationListedInvite,
-  OrganizationPendingInviteApplied,
-  OrganizationUserRole,
-  OrganizationOpenInviteRefs,
-  PendingInvitationsByEmail,
+import {
+  InvitePlusAddressRefusedError,
+  type LimitType,
+  type OrganizationInvite,
+  type OrganizationInviteValidation,
+  type OrganizationListedInvite,
+  type OrganizationPendingInviteApplied,
+  type OrganizationUserRole,
+  type OrganizationOpenInviteRefs,
+  type PendingInvitationsByEmail,
 } from "@langwatch/organization-contract";
 
 import type { OrganizationInviteRepository } from "../../../repositories/organization-invite.repository.ts";
 import type { OrganizationUserDirectoryRepository } from "../../../repositories/organization-user-directory.repository.ts";
 import { resolveInviteDisplayStatus } from "../../../rules/invite-display-status.rules.ts";
 import { buildInviteAcceptUrl, buildMembersSettingsUrl } from "../../../rules/invite-link.rules.ts";
+import type { PlusAddressPolicyService } from "../../../services/plus-address-policy.service.ts";
 import type {
   SeatLimitNoticeService,
   SeatLimitReached,
@@ -185,6 +187,8 @@ export class OrganizationInvitationsService implements OrganizationInvitations {
     identity: Pick<IdentityApi, "verifiedEmailsOf">;
     userDirectory: OrganizationUserDirectoryRepository;
     notices: Pick<SeatLimitNoticeService, "record">;
+    /** The plus-address rule by domain alone: a refused plus address is not invited. */
+    plusAddresses: Pick<PlusAddressPolicyService, "checkPlusAddress">;
   }): OrganizationInvitationsService {
     return new OrganizationInvitationsService(options);
   }
@@ -198,6 +202,7 @@ export class OrganizationInvitationsService implements OrganizationInvitations {
       identity: Pick<IdentityApi, "verifiedEmailsOf">;
       userDirectory: OrganizationUserDirectoryRepository;
       notices: Pick<SeatLimitNoticeService, "record">;
+      plusAddresses: Pick<PlusAddressPolicyService, "checkPlusAddress">;
     },
   ) {}
 
@@ -241,7 +246,11 @@ export class OrganizationInvitationsService implements OrganizationInvitations {
     return this.options.repository.findOpenInvitesForAddress({ address });
   }
 
-  create(input: OrganizationInvitationsCreateInput): Promise<OrganizationInvitesCreated> {
+  /**
+   * @throws {InvitePlusAddressRefusedError} for a plus address off the allowlist
+   */
+  async create(input: OrganizationInvitationsCreateInput): Promise<OrganizationInvitesCreated> {
+    await this.assertInvitable({ emails: input.invites.map(({ email }) => email) });
     return this.options.invites.createInvites({
       organizationId: input.organizationId,
       invites: input.invites.map((invite) => ({
@@ -290,14 +299,31 @@ export class OrganizationInvitationsService implements OrganizationInvitations {
     return this.options.invites.extendInvite(input);
   }
 
-  createPaymentPending(
+  /**
+   * @throws {InvitePlusAddressRefusedError} for a plus address off the allowlist
+   */
+  async createPaymentPending(
     input: Readonly<{
       organizationId: string;
       subscriptionId: string;
       invites: readonly Readonly<{ email: string; role: OrganizationUserRole; teamIds: string }>[];
     }>,
   ): Promise<void> {
+    await this.assertInvitable({ emails: input.invites.map(({ email }) => email) });
     return this.options.invites.createPaymentPendingInvites(input);
+  }
+
+  /**
+   * By the domain alone, whether or not the address has an account, so an invitation never tells
+   * (ADR-221 decision 4). A Gmail spelling is invited; the sign-up doors refuse it after proof.
+   */
+  private async assertInvitable({ emails }: { emails: readonly string[] }): Promise<void> {
+    for (const email of emails) {
+      const address = email.trim().toLowerCase();
+      const verdict = await this.options.plusAddresses.checkPlusAddress({ email: address });
+      if (verdict.allowed) continue;
+      throw new InvitePlusAddressRefusedError({ email: address, domain: verdict.domain });
+    }
   }
 
   cancelPaymentPending(

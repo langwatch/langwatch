@@ -259,6 +259,12 @@ export const AUTHZ_RESOURCES = {
     actions: ["update"],
     scopes: ["platform"],
   },
+  // ADR-221. An approved staff agent allowing, or no longer allowing, plus-addressed sign-ups on
+  // the domains its operator's passkey signed.
+  opsPlusDomain: {
+    actions: ["manage"],
+    scopes: ["platform"],
+  },
 } as const satisfies Record<
   string,
   {

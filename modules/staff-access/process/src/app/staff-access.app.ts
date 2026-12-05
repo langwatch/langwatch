@@ -29,7 +29,11 @@ import { ModelProviderApi } from "@langwatch/model-provider-contract";
 import { MonitorApi } from "@langwatch/monitor-contract";
 import { NotificationService } from "@langwatch/notification-contract";
 import { OpsApi } from "@langwatch/ops-contract";
-import { OrganizationApi } from "@langwatch/organization-contract";
+import {
+  OrganizationApi,
+  type PlusAddressChange,
+  type PlusAddressDomainsChanged,
+} from "@langwatch/organization-contract";
 import type { FeatureSetup } from "@langwatch/process";
 import { ProjectApi } from "@langwatch/project-contract";
 import { PromptApi } from "@langwatch/prompt-contract";
@@ -62,6 +66,7 @@ import {
   type StaffAccessBanDomainBody,
   type StaffAccessFeatureFlagRuleAnswer,
   type StaffAccessFeatureFlagRuleBody,
+  type StaffAccessPlusDomainBody,
   type StaffAccessUsage,
 } from "@langwatch/staff-access-contract";
 import { type Instant, nowInstant, Temporal } from "@langwatch/time";
@@ -90,6 +95,7 @@ import { StaffAccessObservabilityFunctionReadsService } from "../services/staff-
 import { StaffAccessOpsReadService } from "../services/staff-access-ops-read.service.ts";
 import { StaffAccessPeopleFunctionReadsService } from "../services/staff-access-people-function-reads.service.ts";
 import { StaffAccessPlatformFunctionReadsService } from "../services/staff-access-platform-function-reads.service.ts";
+import { StaffAccessPlusDomainService } from "../services/staff-access-plus-domain.service.ts";
 import { StaffAccessProviderFunctionReadsService } from "../services/staff-access-provider-function-reads.service.ts";
 import { StaffAccessRefusalTrailService } from "../services/staff-access-refusal-trail.service.ts";
 import {
@@ -180,6 +186,7 @@ export class StaffAccessModule implements StaffAccessApiContract {
   readonly #suspensions: StaffAccessSuspendService;
   readonly #bans: StaffAccessBanDomainService;
   readonly #flagRules: StaffAccessFeatureFlagRuleService;
+  readonly #plusDomains: StaffAccessPlusDomainService;
   readonly #auth: Pick<AuthApi, "hasPasskey">;
   /** The `staff_access` door the REST runtime opens for this module's routes. */
   readonly staffAccessDoor: RestIdentity;
@@ -377,6 +384,14 @@ export class StaffAccessModule implements StaffAccessApiContract {
       lease,
       now,
     });
+    this.#plusDomains = StaffAccessPlusDomainService.create({
+      requests: repositories.requests,
+      events: repositories.events,
+      sessions: this.#sessions,
+      organizations: dependencies.organizations,
+      refusals,
+      now,
+    });
     this.staffAccessDoor = StaffAccessDoorService.create({
       availability: this.#availability,
       requesters: this.#requesters,
@@ -508,10 +523,19 @@ export class StaffAccessModule implements StaffAccessApiContract {
     const featureFlagRule = body.featureFlagRule
       ? await this.#flagRules.getSignableRule({ rule: body.featureFlagRule })
       : undefined;
+    const plusAddressDomains = await this.#plusDomains.signableDomains({
+      change: body.plusAddressChange,
+      domains: body.plusAddressDomains ?? [],
+    });
     return this.#requests.createRequest({
       requesterId: requester.requesterId,
       ownerUserId: requester.ownerUserId,
-      body: { ...body, bannedDomains, ...(featureFlagRule ? { featureFlagRule } : {}) },
+      body: {
+        ...body,
+        bannedDomains,
+        plusAddressDomains,
+        ...(featureFlagRule ? { featureFlagRule } : {}),
+      },
       ipAddress: requester.ipAddress,
     });
   }
@@ -606,6 +630,12 @@ export class StaffAccessModule implements StaffAccessApiContract {
     input: StaffAccessAgent & { body: StaffAccessFeatureFlagRuleBody },
   ): Promise<StaffAccessFeatureFlagRuleAnswer> {
     return this.#flagRules.setFeatureFlagRule(input);
+  }
+
+  changePlusAddressDomains(
+    input: StaffAccessAgent & { change: PlusAddressChange; body: StaffAccessPlusDomainBody },
+  ): Promise<PlusAddressDomainsChanged> {
+    return this.#plusDomains.changePlusAddressDomains(input);
   }
 
   sweepExpiredSessions({ at }: { at: number }): Promise<{ audited: number }> {

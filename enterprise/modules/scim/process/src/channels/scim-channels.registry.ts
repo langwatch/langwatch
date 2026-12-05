@@ -10,11 +10,16 @@ import { SlackScimSyncSummaryChannel } from "./slack/slack.scim-sync-summary.cha
 /**
  * What SCIM's services ask of organization, which owns the membership row and its seat: a
  * deleted directory user leaves through it, the seat hold is kept and taken back through it,
- * and a person left waiting gets their seat request through it.
+ * and a person left waiting gets their seat request through it. A new account asks organization's
+ * plus-address rule first (ADR-221).
  */
 export type ScimMembers = Pick<
   OrganizationApi,
-  "deleteMember" | "holdSeatOfDepartingMember" | "takeBackHeldSeat" | "openSeatRequestForAdmission"
+  | "deleteMember"
+  | "holdSeatOfDepartingMember"
+  | "takeBackHeldSeat"
+  | "openSeatRequestForAdmission"
+  | "checkPlusAddressSignUp"
 >;
 
 /** Every channel bound to a module that SCIM holds, as the container hands them to the class. */

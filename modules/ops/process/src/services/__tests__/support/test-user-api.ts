@@ -87,6 +87,9 @@ export class TestUserApi implements UserApi {
     this.overrides.searchForOperators?.(input) ?? this.unimplemented("searchForOperators");
   findByEmail: UserApi["findByEmail"] = (input) =>
     this.overrides.findByEmail?.(input) ?? this.unimplemented("findByEmail");
+  findGmailMailboxHolders: UserApi["findGmailMailboxHolders"] = (input) =>
+    this.overrides.findGmailMailboxHolders?.(input) ??
+    this.unimplemented("findGmailMailboxHolders");
   findCreatedSince: UserApi["findCreatedSince"] = (input) =>
     this.overrides.findCreatedSince?.(input) ?? this.unimplemented("findCreatedSince");
   findAccountsOnDomain: UserApi["findAccountsOnDomain"] = (input) =>

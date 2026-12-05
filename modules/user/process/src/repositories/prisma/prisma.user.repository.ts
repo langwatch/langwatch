@@ -21,6 +21,7 @@ import {
   userCredentialAccountSchema,
   userPasskeyNudgeStatusSchema,
   userNotificationChoiceSchema,
+  gmailMailboxHolderSchema,
   type AdoptUnconfirmedAccountOutcome,
   type CreateUserInput,
   type UserAccountInfo,
@@ -35,6 +36,7 @@ import {
   type SetFirstUserPasswordResult,
   type UserAccountOnDomain,
   type UserUsageCount,
+  type GmailMailboxHolder,
 } from "@langwatch/user-contract";
 
 import type {
@@ -371,6 +373,27 @@ export class PrismaUserRepository
     });
 
     return rows.map((row) => userProfileSchema.parse(row));
+  }
+
+  /** A full scan of User per call; an expression index is a follow-up (ADR-221 decision 10). */
+  async findGmailMailboxHolders(
+    input: Readonly<{ mailbox: string }>,
+  ): Promise<GmailMailboxHolder[]> {
+    const rows = await this.#database.$queryRaw<unknown[]>`
+      ${skipTenantCheck({
+        // Platform-wide: an account's address belongs to no organization.
+        SKIP_TENANT_CHECK: true,
+      })}
+      SELECT "id" AS "userId", "email" FROM (
+        SELECT "id", "email", "createdAt", lower(btrim("email")) AS address FROM "User"
+      ) AS accounts
+      WHERE substring(address from '@([^@]*)$') IN ('gmail.com', 'googlemail.com')
+        AND replace(split_part(substring(address from '^(.*)@'), '+', 1), '.', '') || '@gmail.com'
+          = ${input.mailbox}
+      ORDER BY "createdAt", "id"
+    `;
+
+    return rows.map((row) => gmailMailboxHolderSchema.parse(row));
   }
 
   async findByEmail(email: string): Promise<UserProfile[]> {

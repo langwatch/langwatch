@@ -44,6 +44,10 @@ export type StaffAccessRequestRow = Readonly<{
   subjectUserIds: string[];
   /** The domains a `signup:ban-domain` request names, canonical; empty for every other request. */
   bannedDomains: string[];
+  /** The domains a `signup:allow-plus-domain` request names, canonical; empty otherwise. */
+  plusAddressDomains: string[];
+  /** That request's change, `allow` or `remove`; null for every other request. */
+  plusAddressChange: string | null;
   /** How long an `ops:lease` lasts from its redeem (ADR-219); null for every other request. */
   leaseMinutes: number | null;
   /** The flag a `platform:feature-flag-rule` request sets (ADR-222); null for every other. */

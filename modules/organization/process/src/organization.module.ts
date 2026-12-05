@@ -23,6 +23,7 @@ import { organizationManagementRest } from "./transport/organization-management.
 import { organizationTrpcTransport } from "./transport/organization.trpc.ts";
 import { organizationsProvisioningRest } from "./transport/organizations.rest.ts";
 import { personalWorkspaceFeaturesTrpcTransport } from "./transport/personal-workspace-features.trpc.ts";
+import { plusAddressDomainsTrpcTransport } from "./transport/plus-address-domains.trpc.ts";
 import { seatPeakTrpcTransport } from "./transport/seat-peak.trpc.ts";
 import { seatRequestTrpcTransport } from "./transport/seat-request.trpc.ts";
 import { teamsRest } from "./transport/team.rest.ts";
@@ -46,6 +47,7 @@ export const organizationProcessModule: PublishedProcessModule<
     seatRequestTrpcTransport,
     seatPeakTrpcTransport,
     bannedEmailDomainsTrpcTransport,
+    plusAddressDomainsTrpcTransport,
     organizationManagementRest,
     organizationsProvisioningRest,
     groupsRest,

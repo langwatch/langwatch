@@ -239,15 +239,53 @@ export class DisposableEmailRefusedError extends HandledError {
   }
 }
 
+/**
+ * A plus address (name+tag@domain) on a domain that does not allow plus-addressed sign-ups
+ * (ADR-221). The answer depends on the domain alone, like a throwaway domain's.
+ */
+export class PlusAddressRefusedError extends HandledError {
+  declare readonly code: "auth_sign_up_plus_address";
+
+  constructor() {
+    super("auth_sign_up_plus_address", "Please use your email address without the +tag.", {
+      httpStatus: 403,
+      fault: "customer",
+    });
+    this.name = "PlusAddressRefusedError";
+  }
+}
+
+/**
+ * A Gmail address whose mailbox an existing account already holds (ADR-221 decision 10): Gmail
+ * ignores dots and case in the name and serves googlemail.com as gmail.com. Names no account.
+ */
+export class GmailAliasRefusedError extends HandledError {
+  declare readonly code: "auth_sign_up_gmail_alias";
+
+  constructor() {
+    super(
+      "auth_sign_up_gmail_alias",
+      "This Gmail address already has an account. Sign in with the address you first used.",
+      { httpStatus: 403, fault: "customer" },
+    );
+    this.name = "GmailAliasRefusedError";
+  }
+}
+
 /** The handled refusal for a sign-up verdict that said no, chosen by its reason. */
 export function signUpRefusalFor({
   reason,
 }: {
   reason: SignUpRefusalReason;
-}): SignUpRestrictedError | DisposableEmailRefusedError {
-  return reason === "disposable_email"
-    ? new DisposableEmailRefusedError()
-    : new SignUpRestrictedError(reason);
+}):
+  | SignUpRestrictedError
+  | DisposableEmailRefusedError
+  | PlusAddressRefusedError
+  | GmailAliasRefusedError {
+  if (reason === "disposable_email") return new DisposableEmailRefusedError();
+  if (reason === "plus_address") return new PlusAddressRefusedError();
+  if (reason === "gmail_alias") return new GmailAliasRefusedError();
+  return new SignUpRestrictedError(reason);
 }
 
 /**

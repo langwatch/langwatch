@@ -7,6 +7,7 @@ import {
   type AuthzGrantCaller,
 } from "@langwatch/authz-contract";
 import { BillingApi, type SeatPurchasePurpose } from "@langwatch/enterprise-billing-contract";
+import { LicensingApi } from "@langwatch/enterprise-licensing-contract";
 import { EntitlementApi } from "@langwatch/entitlement-contract";
 import type { EventingCommandSender, ProcessStore } from "@langwatch/eventing";
 import { IdentityApi } from "@langwatch/identity-contract";
@@ -135,6 +136,11 @@ import {
   type BanEmailDomainsActor,
   type BannedEmailDomainOnListed,
   type BannedEmailDomain,
+  type PlusAddressChange,
+  type PlusAddressDomainsActor,
+  type PlusAddressDomainsChanged,
+  type PlusAddressDomainsOverview,
+  type PlusAddressVerdict,
   type SignInSecurityPolicy,
   type DocsPlaygroundPolicy,
   type OrganizationApiSeatCheckoutInput,
@@ -242,6 +248,8 @@ import type { OrganizationSignals } from "../services/organization-signals.servi
 import { OrganizationVisibilityService } from "../services/organization-visibility.service.ts";
 import type { OrganizationDemoProject } from "../services/organization-visibility.service.ts";
 import { OrganizationService as OrganizationEntityService } from "../services/organization.service.ts";
+import { PlusAddressDomainService } from "../services/plus-address-domain.service.ts";
+import { PlusAddressPolicyService } from "../services/plus-address-policy.service.ts";
 import { PrivateDataplaneRecordService } from "../services/private-dataplane-record.service.ts";
 import { type SeatHoldCheckOutcome, SeatHoldService } from "../services/seat-hold.service.ts";
 import { SeatLimitNoticeService } from "../services/seat-limit-notice.service.ts";
@@ -323,6 +331,8 @@ type OrganizationInfrastructure = Readonly<{
   signals: OrganizationSignals;
   /** Where a reached seat limit is recorded as this module's event (§9). */
   seatLimits: SeatLimitNoticeService;
+  /** The plus-address rule sign-up, invitations and SCIM ask (ADR-221). */
+  plusAddresses: PlusAddressPolicyService;
   /** Where a sign-up, an invitation batch and an acceptance are recorded (§9). */
   lifecycle: OrganizationLifecycleNoticeService;
   directory: OrganizationDirectory;
@@ -366,6 +376,8 @@ export class OrganizationModule implements OrganizationApi, TeamManagementApi {
     billing: BillingApi,
     /** The operator emails beside each banned email domain; user owns the `User` table. */
     users: UserApi,
+    /** The platform licence gate the plus-address rule applies behind (ADR-221). */
+    licensing: LicensingApi,
   };
   /** Sign-up policy settings (specs/auth/sign-up-restriction.feature) and the public origin. */
   static readonly config = organizationServerConfig;
@@ -529,6 +541,7 @@ export class OrganizationModule implements OrganizationApi, TeamManagementApi {
       },
       repository: setup.repositories.signUpPolicy,
       bannedDomains: setup.repositories.bannedEmailDomains,
+      plusAddresses: infrastructure.plusAddresses,
       authorization: setup.dependencies.permissions,
       // The addresses accepting an invitation takes; an account identity has not resolved yet
       // answers with none, and the caller's session address stands in.
@@ -541,6 +554,14 @@ export class OrganizationModule implements OrganizationApi, TeamManagementApi {
     application.#bannedEmailDomains = BannedEmailDomainService.create({
       repository: setup.repositories.bannedEmailDomains,
       users: setup.dependencies.users,
+      now: nowInstant,
+    });
+    application.#plusAddressPolicy = infrastructure.plusAddresses;
+    application.#plusAddressDomains = PlusAddressDomainService.create({
+      repository: setup.repositories.plusAddressDomains,
+      claims: setup.repositories.plusAddressDecisionClaims,
+      users: setup.dependencies.users,
+      licensing: setup.dependencies.licensing,
       now: nowInstant,
     });
 
@@ -586,8 +607,16 @@ export class OrganizationModule implements OrganizationApi, TeamManagementApi {
       baseHost,
       mail: setup.channels.inviteMail,
     });
+    const plusAddresses = PlusAddressPolicyService.create({
+      allowlist: setup.repositories.plusAddressDomains,
+      accounts: dependencies.users,
+      licensing: dependencies.licensing,
+      allowedDomains: setup.config.signUp.allowedDomains,
+      adminEmails: setup.config.signUp.adminEmails,
+    });
 
     return {
+      plusAddresses,
       identities: PersonalWorkspaceIdentityService.create(),
       teamIdentities: TeamIdentityService.create(),
       groupIdentities: GroupIdentityService.create(),
@@ -612,6 +641,7 @@ export class OrganizationModule implements OrganizationApi, TeamManagementApi {
         identity: dependencies.identity,
         userDirectory,
         notices: seatLimits,
+        plusAddresses,
       }),
       // The sender-scoped creation counter spends the same fixed-window
       // repository as the resend throttle, so both invite limits share one counter.
@@ -769,6 +799,8 @@ export class OrganizationModule implements OrganizationApi, TeamManagementApi {
   /** Who may sign up and found an organization; absent only in a test's app, which is open. */
   #signUpPolicy: SignUpPolicyService | null = null;
   #bannedEmailDomains!: BannedEmailDomainService;
+  #plusAddressPolicy!: PlusAddressPolicyService;
+  #plusAddressDomains!: PlusAddressDomainService;
   /** organization_audit's sender, once registration answers with it. */
   #auditSender: OrganizationAuditSender | undefined;
 
@@ -2243,6 +2275,29 @@ export class OrganizationModule implements OrganizationApi, TeamManagementApi {
 
   async unbanEmailDomain(input: Readonly<{ domain: string }>): Promise<void> {
     await this.#bannedEmailDomains.unban({ domain: input.domain });
+  }
+
+  findPlusAddressDomains(): Promise<PlusAddressDomainsOverview> {
+    return this.#plusAddressDomains.find();
+  }
+
+  findListedPlusAddressDomains(input: Readonly<{ domains: readonly string[] }>): Promise<string[]> {
+    return this.#plusAddressDomains.findListed({ domains: input.domains });
+  }
+
+  changePlusAddressDomains(
+    input: Readonly<{
+      change: PlusAddressChange;
+      domains: readonly string[];
+      reason: string | null;
+      by: PlusAddressDomainsActor;
+    }>,
+  ): Promise<PlusAddressDomainsChanged> {
+    return this.#plusAddressDomains.change(input);
+  }
+
+  checkPlusAddressSignUp(input: Readonly<{ email: string }>): Promise<PlusAddressVerdict> {
+    return this.#plusAddressPolicy.checkPlusAddress({ email: input.email });
   }
 
   async getSeatPeak(input: Readonly<{ organizationId: string }>): Promise<OrganizationSeatPeak> {

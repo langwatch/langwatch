@@ -18,6 +18,7 @@ import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { PrismaOrganizationInviteRepository } from "../../../../repositories/prisma/prisma.organization-invite.repository.ts";
 import { PrismaOrganizationSeatRepository } from "../../../../repositories/prisma/prisma.organization-seat.repository.ts";
 import { inviteFromRecord } from "../../../../repositories/prisma/prisma.organization.mapper.ts";
+import { plusAddressPolicyOnCloud } from "../../../../services/__tests__/support/plus-address-policy.ts";
 import { InviteSeatCensusService } from "../invite-seat-census.service.ts";
 import { InviteService } from "../invite.service.ts";
 import { OrganizationInvitationDoorService } from "../organization-invitation-door.service.ts";
@@ -65,6 +66,7 @@ describe.skipIf(!DB_URL)("a Billing-only invite on a full Free plan (Postgres)",
       identity: { verifiedEmailsOf: async () => ({ kind: "unresolved" }) } as never,
       userDirectory: {} as never,
       notices: { record: async () => {} },
+      plusAddresses: plusAddressPolicyOnCloud(),
     }),
     directory: { findProvenAddresses: async () => [] },
     signals: { announceJoin: async () => {}, reportError: () => {} },

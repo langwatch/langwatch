@@ -85,6 +85,7 @@ class GetApiV1QueryReferenceResponse200ExamplesItemRequiresGatesItemType1(str, E
     OPSCOPYCREATE = "opsCopy:create"
     OPSFEATUREFLAGUPDATE = "opsFeatureFlag:update"
     OPSMANAGE = "ops:manage"
+    OPSPLUSDOMAINMANAGE = "opsPlusDomain:manage"
     OPSREADVIEW = "opsRead:view"
     OPSSUSPENDCREATE = "opsSuspend:create"
     OPSVIEW = "ops:view"

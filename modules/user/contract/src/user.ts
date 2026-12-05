@@ -81,6 +81,15 @@ export interface UserEmailInputSchema extends Named<typeof userEmailInputSchemaD
 export const userEmailInputSchema: UserEmailInputSchema = userEmailInputSchemaDefinition;
 export type UserEmailInput = z.infer<typeof userEmailInputSchema>;
 
+/** An account holding a Gmail mailbox, with its address as stored (ADR-221 decision 10). */
+const gmailMailboxHolderSchemaDefinition = z.object({ userId: z.string(), email: z.string() });
+export interface GmailMailboxHolderSchema extends Named<
+  typeof gmailMailboxHolderSchemaDefinition
+> {}
+export const gmailMailboxHolderSchema: GmailMailboxHolderSchema =
+  gmailMailboxHolderSchemaDefinition;
+export type GmailMailboxHolder = z.infer<typeof gmailMailboxHolderSchema>;
+
 const createUserInputSchemaDefinition = z
   .object({ name: z.string(), email: userEmailSchema })
   .strict();
