@@ -2,7 +2,9 @@ import type { LangWatchQLCaller, LangWatchQLProtections } from "@langwatch/analy
 import {
   InstantEvalNotEnabledError,
   InstantEvalRunNotFoundError,
+  InstantEvalRunNotVisibleError,
 } from "@langwatch/instant-eval-contract";
+import { isOutboxRetryRefused } from "@langwatch/eventing";
 import { nowInstant } from "@langwatch/time";
 import { describe, expect, it } from "vitest";
 
@@ -78,11 +80,31 @@ describe("loading the run a step is a step of", () => {
     expect(failure).not.toBeInstanceOf(InstantEvalRunNotFoundError);
   });
 
-  it("reports a run the project does not hold as missing", async () => {
-    const service = contextService({ row: null, hasDeploymentIdentity: true });
+  describe("when the run's row is not visible yet", () => {
+    const loadMiss = () =>
+      contextService({ row: null, hasDeploymentIdentity: true })
+        .load({ projectId: "project-1", runId: "run-1" })
+        .catch((error: unknown) => error);
 
-    await expect(service.load({ projectId: "project-1", runId: "run-1" })).rejects.toBeInstanceOf(
-      InstantEvalRunNotFoundError,
-    );
+    /** @scenario "A step whose run row is not visible yet is retried rather than failed" */
+    it("rejects with the not-visible error", async () => {
+      expect(await loadMiss()).toBeInstanceOf(InstantEvalRunNotVisibleError);
+    });
+
+    it("carries the code instant_eval_not_found", async () => {
+      expect(await loadMiss()).toMatchObject({ code: "instant_eval_not_found" });
+    });
+
+    it("blames the platform, not the customer", async () => {
+      expect(await loadMiss()).toMatchObject({ fault: "platform" });
+    });
+
+    it("is one the outbox will retry", async () => {
+      expect(isOutboxRetryRefused(await loadMiss())).toBe(false);
+    });
+
+    it("is not the customer's run-not-found error", async () => {
+      expect(await loadMiss()).not.toBeInstanceOf(InstantEvalRunNotFoundError);
+    });
   });
 });
