@@ -1,5 +1,5 @@
 import { generate } from "@langwatch/ksuid";
-import { gmailMailbox } from "@langwatch/organization-contract";
+import { inboxOf } from "@langwatch/organization-contract";
 import { nowInstant, Temporal, toDate, type Instant } from "@langwatch/time";
 import {
   EmailAlreadyRegisteredError,
@@ -28,7 +28,7 @@ import {
   type UserCodeAccessPreference,
   type UserAccountOnDomain,
   type UserUsageCount,
-  type GmailMailboxHolder,
+  type InboxHolder,
 } from "@langwatch/user-contract";
 
 import type {
@@ -237,9 +237,7 @@ export class MemoryUserRepository implements UserRepository {
       .map((row) => userProfileSchema.parse(profileOf(row)));
   }
 
-  async findGmailMailboxHolders(
-    input: Readonly<{ mailbox: string }>,
-  ): Promise<GmailMailboxHolder[]> {
+  async findInboxHolders(input: Readonly<{ inbox: string }>): Promise<InboxHolder[]> {
     return this.#database
       .rows()
       .toSorted(
@@ -248,8 +246,8 @@ export class MemoryUserRepository implements UserRepository {
       )
       .flatMap((row) => {
         if (row.email === null) return [];
-        const held = gmailMailbox({ email: row.email });
-        return held.kind === "gmail" && held.mailbox === input.mailbox
+        const held = inboxOf({ email: row.email });
+        return held.kind === "inbox" && held.inbox === input.inbox
           ? [{ userId: row.id, email: row.email }]
           : [];
       });

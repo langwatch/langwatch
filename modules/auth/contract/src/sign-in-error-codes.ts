@@ -71,10 +71,8 @@ export const STABLE_AUTH_ERRORS = [
   "auth_sign_up_restricted",
   // The address is on a disposable email domain: a permanent address has to be used instead.
   "auth_sign_up_disposable_email",
-  // A plus address on a domain that does not allow them: the address without the tag is the way.
-  "auth_sign_up_plus_address",
-  // A Gmail spelling of a mailbox an account holds: signing in with that account is the way.
-  "auth_sign_up_gmail_alias",
+  // An inbox an account already holds: signing in with that account is the way.
+  "auth_sign_up_inbox_taken",
   // The connection's arrival policy refused or held a newcomer: an administrator has to act.
   "identity_jit_disabled",
   "identity_link_proposed",
@@ -97,8 +95,7 @@ export const isStableAuthError = (error: string | null | undefined): boolean =>
 export const SIGN_UP_REFUSAL_CODES = [
   "auth_sign_up_restricted",
   "auth_sign_up_disposable_email",
-  "auth_sign_up_plus_address",
-  "auth_sign_up_gmail_alias",
+  "auth_sign_up_inbox_taken",
 ] as const;
 
 export const isSignUpRefusalCode = (code: string | null | undefined): boolean =>

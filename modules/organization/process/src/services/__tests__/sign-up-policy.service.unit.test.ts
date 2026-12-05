@@ -78,7 +78,9 @@ describe("SignUpPolicyService", () => {
       bannedDomains: bannedSource,
       plusAddresses: PlusAddressPolicyService.create({
         allowlist: MemoryPlusAddressDomainRepository.create(),
-        accounts: createApiFixture<UserApi>({}, "UserApi"),
+        accounts: createApiFixture<UserApi>({ findInboxHolders: async () => [] }, "UserApi"),
+        isSaas: true,
+        restrictEmailAliases: false,
         licensing: createApiFixture<LicensingApi>(
           { getPlatformSsoLicence: async () => "licensed" },
           "LicensingApi",

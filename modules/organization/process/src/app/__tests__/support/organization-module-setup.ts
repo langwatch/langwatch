@@ -44,7 +44,13 @@ export function organizationModuleSetup(
       licensing: peers.licensing ?? createApiFixture<LicensingApi>({}, "LicensingApi"),
     },
     config: {
-      signUp: { mode: "open", allowedDomains: [], adminEmails: [], disposableEmails: undefined },
+      signUp: {
+        mode: "open",
+        allowedDomains: [],
+        adminEmails: [],
+        disposableEmails: undefined,
+        restrictEmailAliases: false,
+      },
       publicBaseUrl: "https://app.langwatch.test",
       isSaas: false,
     },

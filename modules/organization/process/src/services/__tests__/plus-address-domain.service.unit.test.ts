@@ -16,6 +16,7 @@ import { MemoryPlusAddressDecisionClaimRepository } from "../../repositories/mem
 import { MemoryPlusAddressDomainRepository } from "../../repositories/memory/memory.plus-address-domain.repository.ts";
 import type { PlusAddressDecisionClaimRepository } from "../../repositories/plus-address-decision-claim.repository.ts";
 import { PlusAddressDomainService } from "../plus-address-domain.service.ts";
+import { PlusAddressPolicyService } from "../plus-address-policy.service.ts";
 
 const STAMP = Temporal.Instant.from("2031-03-01T09:00:00Z");
 
@@ -57,6 +58,8 @@ describe("PlusAddressDomainService", () => {
   let repository: MemoryPlusAddressDomainRepository;
   let claims: PlusAddressDecisionClaimRepository;
   let licence: "licensed" | "unlicensed" | "unreachable";
+  let isSaas: boolean;
+  let restrictEmailAliases: boolean;
 
   const service = () =>
     PlusAddressDomainService.create({
@@ -68,15 +71,23 @@ describe("PlusAddressDomainService", () => {
         },
         "UserApi",
       ),
-      licensing: createApiFixture<LicensingApi>(
-        {
-          getPlatformSsoLicence: async () => {
-            if (licence === "unreachable") throw new Error("the licence store timed out");
-            return licence;
+      rule: PlusAddressPolicyService.create({
+        allowlist: repository,
+        accounts: createApiFixture<UserApi>({ findInboxHolders: async () => [] }, "UserApi"),
+        isSaas,
+        restrictEmailAliases,
+        licensing: createApiFixture<LicensingApi>(
+          {
+            getPlatformSsoLicence: async () => {
+              if (licence === "unreachable") throw new Error("the licence store timed out");
+              return licence;
+            },
           },
-        },
-        "LicensingApi",
-      ),
+          "LicensingApi",
+        ),
+        allowedDomains: [],
+        adminEmails: [],
+      }),
       now: () => STAMP,
     });
   const listed = async () => (await service().find()).domains.map(({ domain }) => domain);
@@ -89,6 +100,8 @@ describe("PlusAddressDomainService", () => {
     repository = MemoryPlusAddressDomainRepository.create();
     claims = MemoryPlusAddressDecisionClaimRepository.create();
     licence = "licensed";
+    isSaas = true;
+    restrictEmailAliases = false;
   });
 
   describe("when an operator's signed change allows a domain", () => {
@@ -274,23 +287,27 @@ describe("PlusAddressDomainService", () => {
     });
   });
 
-  describe("when the installation is self-hosted with no licence", () => {
+  describe("when the installation is self-hosted with a licence", () => {
     /** @scenario "The list says whether the rule is enforced here" */
-    it("answers that the rule is not enforced, with the domains", async () => {
+    it("answers not enforced until SIGN_UP_RESTRICT_EMAIL_ALIASES is on, with the domains", async () => {
       await allow(["acme-labs.example"], operator("n1"));
-      licence = "unlicensed";
+      isSaas = false;
 
       await expect(service().find()).resolves.toMatchObject({
         enforced: false,
         domains: [{ domain: "acme-labs.example" }],
       });
+      restrictEmailAliases = true;
+      await expect(service().find()).resolves.toMatchObject({ enforced: true });
     });
   });
 
-  describe("when the licence cannot be checked", () => {
+  describe("when the installation opts in and the licence cannot be checked", () => {
     /** @scenario "The list is not answered when the licence cannot be checked" */
     it("fails the read rather than answering that the rule is not enforced", async () => {
       await allow(["acme-labs.example"], operator("n1"));
+      isSaas = false;
+      restrictEmailAliases = true;
       licence = "unreachable";
 
       await expect(service().find()).rejects.toThrow("the licence store timed out");

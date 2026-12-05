@@ -1,7 +1,7 @@
 /**
  * Who may create an account here, and who may found an organization, from the sign-up settings,
- * `ADMIN_EMAILS`, the banned domains (ADR-218) and the plus-address rule (ADR-221). Specs:
- * specs/auth/sign-up-{restriction,disposable-email,banned-domains,plus-address}.feature
+ * `ADMIN_EMAILS`, the banned domains (ADR-218) and one account per inbox (ADR-221). Specs:
+ * specs/auth/sign-up-{restriction,disposable-email,banned-domains,one-account-per-inbox}.feature
  */
 import type { AuthzApi } from "@langwatch/authz-contract";
 import {
@@ -33,7 +33,7 @@ interface SignUpPolicyDependencies {
   repository: SignUpPolicyRepository;
   /** The domains platform operators banned (ADR-218), read once per sign-up. */
   bannedDomains: Pick<BannedEmailDomainRepository, "findAnyOf">;
-  /** The plus-address and Gmail rule (ADR-221), asked before every other branch. */
+  /** One account per inbox (ADR-221), asked before every other branch. */
   plusAddresses: Pick<PlusAddressPolicyService, "check">;
   /** Whether an account holds the platform-operator grant: `ops:manage` on the platform. */
   authorization: Pick<AuthzApi, "can">;
@@ -70,13 +70,10 @@ export class SignUpPolicyService {
       email: email.trim().toLowerCase(),
     });
     if (ruled.allowed) return this.checkSettings({ email, hasAnyAccount });
-    if (ruled.reason === "gmail_alias") {
-      // The settings answer first, so a held and a free mailbox get one refusal (ADR-117).
-      const settled = await this.checkSettings({ email, hasAnyAccount });
-      if (!settled.allowed) return settled;
-      return { allowed: false, reason: "gmail_alias", holderEmail: ruled.holderEmail };
-    }
-    return { allowed: false, reason: "plus_address" };
+    // The settings answer first, so a taken and a free inbox get one refusal (ADR-117).
+    const settled = await this.checkSettings({ email, hasAnyAccount });
+    if (!settled.allowed) return settled;
+    return { allowed: false, reason: "inbox_taken", holderEmail: ruled.holderEmail };
   }
 
   private async checkSettings({

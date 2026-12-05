@@ -33,24 +33,6 @@ export class DuplicateInviteError extends HandledError {
 }
 
 /**
- * A plus address (name+tag@domain) whose domain does not allow plus-addressed sign-ups (ADR-221).
- * The invitation would create an account the sign-up rule refuses, so it is refused when sent.
- */
-export class InvitePlusAddressRefusedError extends HandledError {
-  declare readonly code: "invite_plus_address_refused";
-
-  constructor({ email, domain }: { email: string; domain: string }) {
-    super("invite_plus_address_refused", `${email} can't be invited`, {
-      httpStatus: 422,
-      fault: "customer",
-      meta: { email, domain },
-      ...remediation("invite_plus_address_refused"),
-    });
-    this.name = "InvitePlusAddressRefusedError";
-  }
-}
-
-/**
  * The address being invited already belongs to a member of this organization. Handled rather
  * than silently allowed: inviting someone who is already here used to succeed, writing a
  * pending invite row beside the membership it duplicated.

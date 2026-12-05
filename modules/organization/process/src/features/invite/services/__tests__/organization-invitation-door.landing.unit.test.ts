@@ -9,7 +9,6 @@ import { describe, expect, it, vi } from "vitest";
 
 import type { OrganizationInviteRepository } from "../../../../repositories/organization-invite.repository.ts";
 import type { OrganizationUserDirectoryRepository } from "../../../../repositories/organization-user-directory.repository.ts";
-import { plusAddressPolicyOnCloud } from "../../../../services/__tests__/support/plus-address-policy.ts";
 import type { OrganizationSignals } from "../../../../services/organization-signals.service.ts";
 import type { InviteSendThrottleService } from "../invite-send-throttle.service.ts";
 import type { InviteService } from "../invite.service.ts";
@@ -128,7 +127,6 @@ describe("given an invitation link opened by whoever holds it", () => {
       identity: { verifiedEmailsOf: vi.fn() },
       userDirectory: createApiFixture<OrganizationUserDirectoryRepository>(),
       notices: { record: vi.fn() },
-      plusAddresses: plusAddressPolicyOnCloud(),
     });
 
     await door(invitations).requestFresh({ inviteCode: "code-1" });

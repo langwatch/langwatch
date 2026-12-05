@@ -77463,6 +77463,7 @@ The AI Gateway uses three more secrets, `LW_GATEWAY_INTERNAL_SECRET`, `LW_GATEWA
 | `SIGN_UP_MODE` | Who can create an account. `open` lets anybody who can reach the install sign up. `invite_only` lets only invited addresses and `ADMIN_EMAILS` sign up, plus the first account on an install with no users when `ADMIN_EMAILS` is empty. See [Restricting sign-up](#restricting-sign-up). | `open` |
 | `SIGN_UP_ALLOWED_DOMAINS` | Comma-separated email domains that can sign up, such as `acme.com,acme.io`. Empty allows any domain. Invited addresses and `ADMIN_EMAILS` can sign up whatever their domain. | - |
 | `SIGN_UP_DISPOSABLE_EMAILS` | `refuse` stops a new account on a disposable (throwaway) email domain, from a maintained list. `allow` admits it. Invited addresses, `ADMIN_EMAILS` and domains listed in `SIGN_UP_ALLOWED_DOMAINS` skip this check; `SIGN_UP_MODE` still applies to them. Existing accounts are not affected. | `allow` |
+| `SIGN_UP_RESTRICT_EMAIL_ALIASES` | `true` turns on one account per inbox (see below). It needs an enterprise licence; without one it does nothing. Existing accounts are not affected. | `false` |
 | `TURNSTILE_SITE_KEY` | The site key of a [Cloudflare Turnstile](https://developers.cloudflare.com/turnstile/) widget. With `TURNSTILE_SECRET_KEY` also set, the sign-up page shows a challenge and a confirmation link is sent only after the person passes it. See [A human check on sign-up](#a-human-check-on-sign-up). | - |
 | `TURNSTILE_SECRET_KEY` | The Turnstile widget's secret key, which the server checks each challenge with. It never reaches the browser. With either Turnstile key unset there is no challenge, and with only one set the server logs a warning when it starts. | - |
 
@@ -77487,15 +77488,17 @@ With `ADMIN_EMAILS` empty, the first account on an install with no users is stil
 
 The restriction applies to email and password sign-up, passkey sign-up, and first sign-in through a deployment-wide identity provider (`AUTH_PROVIDER`). It does not apply to an organization's own single sign-on connection or to SCIM provisioning: those are the organization's decision. Existing accounts are not affected.
 
-#### Plus addresses
+#### One account per inbox
 
-On an install with an enterprise licence, a new account with a plus address (`name+tag@domain`) is refused unless its domain, or a parent domain, is allowed. An install without a licence admits plus addresses. Existing accounts keep signing in; a request for a new sign-up link is answered by the same rule.
+With this rule on, a new account is refused when an existing account already uses the same inbox. The inbox is the address without its `+tag`, so `sam+test@acme.com` and `sam@acme.com` are one inbox. On `gmail.com` and `googlemail.com`, dots and capital letters in the name are ignored too, as Gmail ignores them. A plus address on an inbox no account uses is admitted.
 
-Platform operators manage the allowed domains in **Ops > Banned email domains**, under **Allowed plus-address domains**; each change is signed with a passkey. A domain listed in `SIGN_UP_ALLOWED_DOMAINS` counts as allowed, and an exact address in `ADMIN_EMAILS` can always sign up.
+The rule is off on a self-hosted install. To turn it on, set `SIGN_UP_RESTRICT_EMAIL_ALIASES=true` on an install with an enterprise licence.
 
-The rule applies to every way an account is created, including an organization's own single sign-on connection and SCIM provisioning. An invitation to a plus address on a domain that is not allowed is refused when it is sent, whether or not the address has an account.
+A request for a sign-up link on an inbox that already has an account gets the usual answer, and the existing account is emailed instead. Existing accounts keep signing in.
 
-On the same installs, a new `gmail.com` or `googlemail.com` account is refused when an existing account already has the same Gmail inbox, because Gmail ignores dots, capital letters and a `+tag` in the name. Invitations and SCIM provisioning do not ask this rule; an invited Gmail spelling is refused when the person signs up.
+Platform operators can list domains in **Ops > Banned email domains**, under **Allowed plus-address domains**. Plus addresses on a listed domain, or a subdomain, may share an inbox. Each change is signed with a passkey. Domains in `SIGN_UP_ALLOWED_DOMAINS` and exact addresses in `ADMIN_EMAILS` are exempt too.
+
+The rule applies to every way an account is created, including an organization's own single sign-on connection. Invitations and SCIM provisioning do not ask it: an invited address on a taken inbox is refused when the person signs up.
 
 ### A human check on sign-up
 

@@ -2772,15 +2772,15 @@ const presentations = {
   plus_address_domain_mail_provider: {
     title: "That is a consumer mail provider",
     describe: () =>
-      "Allowing it would admit plus addresses for everyone with an address there. Allow only domains your team controls.",
+      "Listing it would let everyone with an address there make several accounts from one inbox. List only domains your team controls.",
   },
   plus_address_domain_bare_suffix: {
     title: "That is a bare or public suffix",
     describe: () =>
-      "Allowing a top-level domain such as com, or a public suffix such as co.uk, would admit plus addresses for everyone under it. Enter a domain such as your-domain.example.",
+      "Listing a top-level domain such as com, or a public suffix such as co.uk, would let everyone under it make several accounts from one inbox. Enter a domain such as your-domain.example.",
   },
   plus_address_domain_duplicate: {
-    title: "That domain already allows plus addresses",
+    title: "That domain is already on the list",
     describe: () => "It is in the list already, with every subdomain.",
   },
   plus_address_domain_not_found: {
@@ -2794,15 +2794,6 @@ const presentations = {
   plus_address_domain_decision_expired: {
     title: "The signature took too long",
     describe: () => "A signed change is good for five minutes. Make the change again.",
-  },
-  invite_plus_address_refused: {
-    title: "That address can't be invited",
-    describe: (error) => {
-      const domain = str(error, "domain", "");
-      return domain
-        ? `Plus addresses on ${domain} can't be invited.`
-        : "Plus addresses on this domain can't be invited.";
-    },
   },
   staff_plus_domain_mismatch: {
     title: "This approval changes other domains",
@@ -3075,14 +3066,10 @@ const presentations = {
     title: "Sign-up checking is briefly unavailable",
     describe: () => "No link was sent. Try again shortly.",
   },
-  auth_sign_up_plus_address: {
-    title: "Please use your email address without the +tag",
-    describe: () => "Sign-up does not accept plus addresses (name+tag@) on this email domain.",
-  },
-  auth_sign_up_gmail_alias: {
-    title: "This Gmail address already has an account",
+  auth_sign_up_inbox_taken: {
+    title: "This inbox already has an account",
     describe: () =>
-      "Gmail ignores dots and capital letters, so this address reaches the same inbox as an existing account. Sign in with that account.",
+      "This address reaches the same inbox as an existing account. Sign in with the address you first used.",
   },
   auth_sign_up_disposable_email: {
     title: "Please use a permanent email address",

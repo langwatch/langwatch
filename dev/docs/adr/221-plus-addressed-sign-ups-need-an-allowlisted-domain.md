@@ -1,14 +1,15 @@
-# ADR-221: Plus-addressed sign-ups need an allowlisted domain, which operators manage at runtime
+# ADR-221: One account per inbox, with an exemption list operators manage at runtime
 
-**Date:** 2026-12-04
+**Date:** 2026-12-04 (revised 2026-12-05)
 
 **Status:** Accepted
 
-> One line: a new account whose address holds a **plus tag** (`name+tag@domain`) is refused unless
-> its domain or a parent is on the **`PlusAddressDomain`** allowlist that organization owns; every
-> account-creation path and every invitation asks **one rule**, and operators change the list from
+> One line: a new account is refused when an existing account already holds the same **inbox**
+> (the address without its `+tag`, and on Gmail without dots); otherwise it is admitted. Every
+> account-creation door asks **one rule** in organization. On a domain on the
+> **`PlusAddressDomain`** list, plus addresses may share an inbox; operators change the list from
 > Ops with a **passkey** or through an agent whose passkey-approved request names the domains
-> (ADR-202, ADR-218).
+> (ADR-202, ADR-218). Cloud always; a self-hosted installation opts in with a licence.
 
 ## Context
 
@@ -31,130 +32,103 @@
 
 ## Decision
 
-1. **One rule, in organization.** `isPlusAddress` (the local part, before the last `@`, holds a
-   `+`) and the allowlist read by the domain and every parent (`bannedDomainCandidates`, reused)
-   live in `PlusAddressPolicyService`. Matching is on the trimmed, lowercase, UTS-46 ASCII form.
-   A plain address never reads the table. A failed read refuses (fail closed) and logs.
-2. **Default refuse on Cloud and on a licensed self-hosted installation, no setting.** There is
-   no flag or environment variable. The rule applies where licensing's platform gate answers yes
-   (`LicensingApi.getPlatformSsoLicence`: always on Cloud; on a self-hosted installation, a valid
-   instance or organization licence; it throws when the licence store does not answer, where
-   `isPlatformSsoLicensed` would deny). An unlicensed self-hosted installation admits plus
-   addresses as before, and its Ops section says so. The gate is asked only for a plus address;
-   a failed read refuses. A domain listed in `SIGN_UP_ALLOWED_DOMAINS` counts as allowlisted: the
-   installation named it as its own.
-3. **First in `checkSignUp`.** The plus check runs before every other branch, including the
-   open-mode early answer. Only an exact `ADMIN_EMAILS` address passes it. A pending invitation
-   and a governing SSO connection no longer admit a plus address off the allowlist: the hook
-   never skips a `plus_address` refusal. Rejects: placing it after the open fast path (it would
-   never run on the default installation).
-4. **Every path.** The five `checkSignUp` callers carry the new reason unchanged. SCIM asks
-   `OrganizationApi.checkPlusAddressSignUp` before minting a user and answers a SCIM 400 with
-   the reason. Invitations are refused when created, in `OrganizationInvitationsService.create`
-   and `.createPaymentPending`, where every invitation branch meets. Invitations and SCIM ask the
-   plus tag alone (`PlusAddressPolicyService.checkPlusAddress`): a plus address off the allowlist
-   is refused by its domain whether or not it has an account, and no account is read, so neither
-   tells whether an address has one. An exact `ADMIN_EMAILS` address passes on every path, SCIM
-   included, and `SIGN_UP_ALLOWED_DOMAINS` entries are matched in their ASCII form. Existing
-   accounts are never re-checked.
-5. **The refusal reads like the throwaway refusal.** Sign-up: reason `plus_address`, handled
-   error `auth_sign_up_plus_address` (403), with its own words in the presentation registry and a
-   stable sign-in error code for the `?error=` screens. Invitation: `invite_plus_address_refused`
-   (422) naming the domain.
-6. **The table.** `PlusAddressDomain`, owned by organization, platform-wide like
-   `BannedEmailDomain`: domain (unique), optional reason, who allowed it (null for the seed),
-   `via` (`ops`, `agent`, `seed`), the staff access request an agent's write ran under, when.
-   The migration that creates it inserts `langwatch.ai` (`via: seed`) with `ON CONFLICT DO
-NOTHING`, so the seed lands with the table and no release serves an empty list.
-7. **Ops: list, allow, remove, each passkey-signed once.** A section on the Banned email domains
+1. **One rule, in organization.** `PlusAddressPolicyService.check` answers one address. The inbox
+   (`inboxOf`, organization-contract) is the trimmed address lowercased with its name cut at the
+   first `+`; on `gmail.com` and `googlemail.com` the dots in the name are dropped too and the
+   domain is `gmail.com`. Elsewhere a dot is part of the name. The rule asks the user module for
+   the accounts holding that inbox (`UserApi.findInboxHolders`, user owns `User`): none admits;
+   one or more refuses with reason `inbox_taken`, unless the domain is exempt. A plus address on
+   a free inbox is admitted. A failed read throws (fail closed). Rejects: refusing every plus
+   address off a list (v1 to v9), which refused people who use tags on their own inbox.
+2. **Where it applies.** Always on Cloud, reading no licence. A self-hosted installation has it
+   off by default, licensed or not; `SIGN_UP_RESTRICT_EMAIL_ALIASES=true` (organization's config,
+   default false) turns it on where licensing's platform gate answers yes
+   (`LicensingApi.getPlatformSsoLicence`, which throws when the licence store does not answer).
+   Without a licence the setting does nothing. The Ops section says whether it applies.
+3. **First in `checkSignUp`.** The rule runs before every other branch, including the open-mode
+   early answer; when it refuses, the installation's own settings answer first, so a taken and a
+   free inbox read alike when the settings refuse both. An exact `ADMIN_EMAILS` address passes. A
+   pending invitation and a governing SSO connection do not admit a taken inbox: the hook never
+   skips an `inbox_taken` refusal.
+4. **Every door; invitations and SCIM never ask.** The `checkSignUp` callers (Better Auth's
+   user-create hook for social, OAuth and SSO first sign-in, the sign-up form, the sign-up link,
+   enrolment and the passkey door) refuse after the address is proven. Invitations and SCIM read
+   no account, so neither tells whether an inbox has one: an invitation is sent, and accepting it
+   creates the account through the doors, which refuse; a directory push mints the account its
+   identity provider names. Existing accounts are never re-checked.
+5. **Nothing tells before proof (ADR-117).** The sign-up link request on a taken inbox answers as
+   for a new address, writes no token, and mails the holding account's stored address the
+   existing "You already have a LangWatch account" email. The verdict carries that address
+   (`holderEmail`, oldest account first) for this door alone; it never goes into an error, its
+   message or its meta. Every spelling of an inbox spends that inbox's hourly link budget.
+6. **One refusal.** Reason `inbox_taken`, handled error `auth_sign_up_inbox_taken` (403),
+   "This inbox already has an account", a stable sign-in error code for the `?error=` screens.
+7. **The exemption list.** `PlusAddressDomain`, owned by organization, platform-wide like
+   `BannedEmailDomain`: domain (unique), optional reason, who listed it (null for the seed),
+   `via` (`ops`, `agent`, `seed`), the staff access request an agent's write ran under, when. On a
+   listed domain or a subdomain, plus addresses may share an inbox; the list is read only when an
+   inbox is taken. `SIGN_UP_ALLOWED_DOMAINS` entries (in their ASCII form) are exempt too. The
+   migration that creates it inserts `langwatch.ai` (`via: seed`) with `ON CONFLICT DO NOTHING`.
+   A consumer mail provider or a public suffix cannot be listed.
+8. **Ops: list, allow, remove, each passkey-signed once.** A section on the Banned email domains
    page. organization's tRPC `plusAddressDomains.find` (`ops:view`) answers the list and whether
-   the rule is enforced here. The ops module serves the ceremony, `opsPlusAddressDomains.options`
-   and `.decide` (`ops:manage`): `options` hashes the change (`allow` or `remove`), the domains as
-   stored, the reason, an issued moment and a random nonce, and asks `AuthApi` for assertion
-   options; the operator signs; `decide` verifies the signature within five minutes and calls
-   `OrganizationApi.changePlusAddressDomains` with the nonce, which organization claims once
-   (Redis, set-if-absent, ten minutes; a failed claim refuses) before it writes. A replayed
-   signature is refused even when the list looks as it did when signed. Rejects: the ceremony in
-   organization (its contract would need auth's passkey schemas, and auth's contract depends on
-   organization's: a package cycle), an unsigned mutation (ADR-218's ban shape; adding opens
-   sign-ups) and a hash over current state alone (allow, remove, replay the allow matches again).
-8. **Agent Access: one scope, one write per approval.** `signup:allow-plus-domain`, approved
-   alone, names 1 to 25 domains and the change (`allow` or `remove`); the passkey hash always
-   covers both, and the approval page and the other operators' mail show the change beside the
-   domains. `POST /api/staff-access/ops/plus-address-domains` allows and `DELETE` removes; each
-   refuses a body naming other domains or a method other than the signed change, writes its trail
-   row and ends the session before it runs, and writes the domains stored on the request, never
-   the body. Door permission `opsPlusDomain:manage`, answered for this scope alone. The request
-   is checked when created by the same normaliser the write uses, so no approval is spent on a
-   domain the write would refuse. The lease (ADR-219) does not reach it.
-9. **Staff read.** Ops function `signup.plus_address_domains` lists the allowlist with who, when
-   and how, answering user ids, never emails.
-10. **Gmail spellings of one mailbox.** Gmail ignores dots and case in the name and serves
-    `googlemail.com` as `gmail.com`, so one Gmail inbox has many spellings. A new account on
-    `gmail.com` or `googlemail.com` is refused with `auth_sign_up_gmail_alias` when an existing
-    account holds the same mailbox: name lowercased, cut at the first `+`, dots removed, domain
-    `gmail.com`. Only Gmail: on every other domain a dot is part of the name. The same rule
-    service answers it, after the plus check, at every sign-up door decision 3 names, with the
-    same licence gate and fail-closed read. Before the address is proven, the sign-up link request
-    does not say an account exists (ADR-117): it answers as for a new address and mails the
-    holding account's stored address, which is the same inbox; the doors after proof refuse.
-    Invitations and SCIM never ask the Gmail rule, so neither tells whether a mailbox has an
-    account: an invitation to such a spelling is sent and its acceptance meets the sign-up doors,
-    which refuse after proof; a directory push mints the account its identity provider names.
-    The lookup is a `UserApi` operation (user owns `User`), a full scan of `User` per Gmail
-    check; an expression index, in the user module, is a follow-up if sign-up volume needs it. The
-    installation's own settings answer first, and every Gmail address spends its sign-up link
-    budget on its mailbox, so neither the answer nor the budget tells a held mailbox apart.
+   the rule applies. The ops module serves the ceremony, `opsPlusAddressDomains.options` and
+   `.decide` (`ops:manage`): `options` hashes the change, the domains as stored, the reason, an
+   issued moment and a random nonce; the operator signs; `decide` verifies within five minutes and
+   calls `OrganizationApi.changePlusAddressDomains` with the nonce, which organization claims
+   once (Redis, set-if-absent, ten minutes) before it writes. Rejects: the ceremony in
+   organization (a contract package cycle with auth) and an unsigned mutation.
+9. **Agent Access: one scope, one write per approval.** `signup:allow-plus-domain`, approved
+   alone, names 1 to 25 domains and the change (`allow` or `remove`); the passkey hash covers
+   both. `POST`/`DELETE /api/staff-access/ops/plus-address-domains` refuse a body or method other
+   than what was signed, end the session before they run, and write the stored domains. Door
+   permission `opsPlusDomain:manage`. The lease (ADR-219) does not reach it.
+10. **Staff read.** Ops function `signup.plus_address_domains` lists the exemption list with who,
+    when and how, answering user ids, never emails.
 
 ## Constants
 
-| Name              | Value                                                      | Purpose                           |
-| ----------------- | ---------------------------------------------------------- | --------------------------------- |
-| Table             | `PlusAddressDomain`                                        | the allowlist                     |
-| Seeded domain     | `langwatch.ai`                                             | our own team keeps plus addresses |
-| Refusal reason    | `plus_address`                                             | `SignUpRefusalReason`             |
-| Sign-up error     | `auth_sign_up_plus_address`, 403                           | the sign-up refusal               |
-| Invitation error  | `invite_plus_address_refused`, 422                         | the invite refusal                |
-| Permission        | `ops:view` / `ops:manage`, `at: "platform"`                | read / signed write               |
-| Signed-write TTL  | 5 minutes                                                  | the Ops ceremony                  |
-| Nonce claim       | Redis set-if-absent, 10 minutes                            | one use per Ops signature         |
-| Scope             | `signup:allow-plus-domain`                                 | the agent's approved write        |
-| Domains per write | 1 to 25                                                    | one approval                      |
-| Door permission   | `opsPlusDomain:manage`                                     | the agent routes                  |
-| Routes            | `POST`/`DELETE /api/staff-access/ops/plus-address-domains` | agent write                       |
-| Ops function      | `signup.plus_address_domains`                              | the agent's read                  |
+| Name              | Value                                                      | Purpose                         |
+| ----------------- | ---------------------------------------------------------- | ------------------------------- |
+| Table             | `PlusAddressDomain`                                        | the exemption list              |
+| Seeded domain     | `langwatch.ai`                                             | our own team keeps tag accounts |
+| Opt-in            | `SIGN_UP_RESTRICT_EMAIL_ALIASES`, default `false`          | self-hosted, with a licence     |
+| Refusal reason    | `inbox_taken`                                              | `SignUpRefusalReason`           |
+| Sign-up error     | `auth_sign_up_inbox_taken`, 403                            | the sign-up refusal             |
+| Permission        | `ops:view` / `ops:manage`, `at: "platform"`                | read / signed write             |
+| Signed-write TTL  | 5 minutes                                                  | the Ops ceremony                |
+| Nonce claim       | Redis set-if-absent, 10 minutes                            | one use per Ops signature       |
+| Scope             | `signup:allow-plus-domain`                                 | the agent's approved write      |
+| Domains per write | 1 to 25                                                    | one approval                    |
+| Door permission   | `opsPlusDomain:manage`                                     | the agent routes                |
+| Routes            | `POST`/`DELETE /api/staff-access/ops/plus-address-domains` | agent write                     |
+| Ops function      | `signup.plus_address_domains`                              | the agent's read                |
 
 ## Invariants
 
-| Invariant                                                               | Meaning                      | Test anchor                                          |
-| ----------------------------------------------------------------------- | ---------------------------- | ---------------------------------------------------- |
-| A plus address off the list is refused on the default installation      | decision 3                   | unit: policy, open mode, no allowed domains          |
-| A subdomain of an allowed domain is admitted, a look-alike is not       | parent match                 | unit: rule                                           |
-| Case does not matter                                                    | lowercase before matching    | unit: `Sam+QA@LangWatch.AI`                          |
-| An unlicensed self-hosted installation admits a plus address            | decision 2                   | unit: gate answers no                                |
-| A licensed self-hosted installation refuses one off the list            | decision 2                   | unit: gate answers yes                               |
-| A pending invitation does not admit a plus address                      | decision 3                   | unit: policy                                         |
-| A governing SSO connection does not admit one                           | decision 3                   | unit: hook                                           |
-| SCIM refuses before minting                                             | decision 4                   | unit: provisioning service                           |
-| An invite to a plus address off the list is refused                     | both branches                | unit: invitations service                            |
-| An existing account is untouched                                        | no re-check                  | unit: policy only on create                          |
-| Invites and SCIM read no account                                        | decisions 4, 10              | unit: invitations service, policy; installation test |
-| A read failure refuses                                                  | fail closed                  | unit: repository throws                              |
-| An Ops write needs a fresh signature over exactly it                    | decision 7                   | unit: other domain, other change, expired refused    |
-| An agent writes only what was signed, once                              | decision 8                   | integration: mismatch refused, second call revoked   |
-| An Ops signature works once                                             | decision 7                   | unit: allow, remove, replay the allow refused        |
-| The approval shows the change                                           | decision 8                   | integration: page and mail name allow or remove      |
-| A domain that is not one, a public suffix or a mail provider is refused | shared name checks with bans | unit: contract                                       |
-| The seed is there once                                                  | `ON CONFLICT DO NOTHING`     | repo integration                                     |
-| A Gmail spelling of an existing account's mailbox is refused            | decision 10                  | unit: policy; repo integration for the lookup        |
-| A dot stays part of the name off Gmail                                  | decision 10                  | unit: policy                                         |
+| Invariant                                                     | Meaning     | Test anchor                                      |
+| ------------------------------------------------------------- | ----------- | ------------------------------------------------ |
+| A plus address on a taken inbox is refused; on a free one not | decision 1  | unit: sign-up policy; installation test          |
+| `name` is refused when `name+a` holds the inbox               | decision 1  | unit: sign-up policy                             |
+| Gmail dots, case and googlemail.com are one inbox             | decision 1  | unit: policy; repo integration for the lookup    |
+| A dot stays part of the name off Gmail                        | decision 1  | unit: policy                                     |
+| Cloud applies it; self-hosted only opted in with a licence    | decision 2  | unit: policy; installation test                  |
+| A governing SSO connection does not admit a taken inbox       | decision 3  | unit: hook                                       |
+| Invites and SCIM read no account                              | decision 4  | unit: invitations service, SCIM                  |
+| The link request on a taken inbox says nothing new            | decision 5  | unit: sign-up verification service               |
+| A listed domain lets plus addresses share an inbox            | decision 7  | unit: policy; installation test                  |
+| A read failure refuses                                        | fail closed | unit: lookup and licence throw                   |
+| An Ops write needs a fresh signature over exactly it, once    | decision 8  | unit: other domain, change, expired, replay      |
+| An agent writes only what was signed, once                    | decision 9  | integration: mismatch refused, second call ended |
+| The LIKE match takes `_` and `%` literally                    | lookup      | repo integration                                 |
+| An existing account is untouched                              | no re-check | unit: enrolment                                  |
 
 ## Assumptions
 
 | Assumption                                                              | What breaks if false                                                      |
 | ----------------------------------------------------------------------- | ------------------------------------------------------------------------- |
-| Every account creation goes through `checkSignUp` or SCIM               | a new door would bypass the rule; the spec lists paths                    |
-| Enterprise identity providers rarely issue plus addresses               | such an organization's people are refused until allowed                   |
+| Every account creation goes through `checkSignUp`, SCIM aside           | a new door would bypass the rule; the spec lists paths                    |
+| Real people rarely hold two accounts on one inbox                       | such a person signs in with their first address, or a domain is listed    |
 | The platform licence gate answers yes on Cloud and with a valid licence | the rule would be off where it should be on, or on where nobody bought it |
 
 ## Gates
@@ -163,7 +137,7 @@ NOTHING`, so the seed lands with the table and no release serves an empty list.
 | ------------------------------------- | ----------------------------- | -------------------- | -------------------------------------------------------- |
 | Migration creating the table and seed | no (rollback keeps the table) | small, additive      | IF NOT EXISTS, ON CONFLICT, IRREVERSIBLE header, review  |
 | StaffAccessRequest columns            | no                            | small, defaulted     | IF NOT EXISTS, constant defaults                         |
-| Sign-up and invite refusal            | yes (allow the domain)        | large: every sign-up | unit per path, default-settings test, fail closed tested |
+| Sign-up refusal                       | yes (list the domain)         | large: every sign-up | unit per path, default-settings test, fail closed tested |
 | Ops signed write                      | yes                           | medium               | declared permission, signature tests                     |
 | Agent write                           | yes (operator reverses)       | medium               | passkey over exact names and change, one-write session   |
 
@@ -193,13 +167,16 @@ model PlusAddressDomain {
 - The Ops ceremony in organization through a channel bound to `AuthApi`: the peer cycle is avoided,
   but the contract package cycle is not (v4).
 - A seed in a separate data step: the new api serves before the worker's upgrade runs it.
-- A feature flag: the ask is default refuse.
+- A feature flag: Cloud is always on; a self-hosted installation opts in with one setting.
+- Refusing every plus address off the list (v1 to v9): it refused people tagging their own inbox.
 
 ## Consequences
 
-- Positive: each mailbox maps to one account unless its domain is allowed; our team keeps plus
-  addresses on `langwatch.ai`.
-- Negative: a person whose only address is a plus address on another domain must ask an operator.
+- Positive: one inbox maps to one account unless its domain is listed; plus addresses on a free
+  inbox keep working; our team keeps tag accounts on `langwatch.ai`.
+- Negative: every sign-up reads `User` once; the non-Gmail read is an equality plus a prefix
+  match, the Gmail read scans the Gmail accounts. An expression index is a follow-up if volume
+  needs it.
 - Neutral: an operator can still change an existing account's email to any address in Ops.
 
 ## Open questions
@@ -253,3 +230,10 @@ model PlusAddressDomain {
 - v9 (2026-12-04), from review: invites and SCIM never tell whether a Gmail mailbox or a plus
   address has an account; plus invites refused by domain alone; Gmail spellings refused only at
   the sign-up doors after proof. Captain: the agent.
+- v10 (2026-12-05), from the owner: "idea is not to banning the usage ... email+tag, we check if
+  email exist, if so we denied, if not, we allow it, same for usage of dots in gmail" and "self
+  hosted should waive this but they can still have it". One account per inbox replaces refusing
+  plus addresses by domain; the list becomes an exemption; invitations and SCIM ask nothing; one
+  refusal code; Cloud on, self-hosted opt-in with a licence through
+  `SIGN_UP_RESTRICT_EMAIL_ALIASES`. Captain: the owner. Defaults the agent's: the list stays as an
+  exemption; the setting needs a licence.

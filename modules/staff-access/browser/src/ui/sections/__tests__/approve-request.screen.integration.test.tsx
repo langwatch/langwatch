@@ -589,7 +589,7 @@ describe("given a pending plus-address request naming two domains", () => {
       screen.getByText("None. Plus-address domains apply to new sign-ups across the installation."),
     ).toBeInTheDocument();
     expect(
-      screen.getByText("Change which domains allow plus-address sign-ups"),
+      screen.getByText("Change which domains let plus addresses share an inbox"),
     ).toBeInTheDocument();
   });
 

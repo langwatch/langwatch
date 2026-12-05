@@ -12,7 +12,7 @@ Installed by api, worker, tasks, from each app's generated module list (`pnpm ge
 
 ## Module API (`OrganizationApi`)
 
-Peers call these through the token, declared at `../contract/src/organization.api.ts:300`; nothing else in this package is public.
+Peers call these through the token, declared at `../contract/src/organization.api.ts:299`; nothing else in this package is public.
 
 #### `createAndAssign`
 
@@ -1132,14 +1132,6 @@ Allows or removes 1 to 25 domains (ADR-221). An operator's signed change claims 
 
 ```typescript
 changePlusAddressDomains(input: Readonly<{ change: PlusAddressChange; domains: readonly string[]; reason: string | null; by: PlusAddressDomainsActor; }>): Promise<PlusAddressDomainsChanged>;
-```
-
-#### `checkPlusAddressSignUp`
-
-The plus-address rule alone, for a path that creates an account without `checkSignUp`.
-
-```typescript
-checkPlusAddressSignUp(input: Readonly<{ email: string }>): Promise<PlusAddressVerdict>;
 ```
 
 #### `checkLimit`
@@ -2628,7 +2620,7 @@ type Output = z.infer<typeof personalFeaturesSchema>; // ../contract/src/persona
 
 ### `plusAddressDomains`
 
-Contract `../contract/src/plus-address-domains.ts:143`, router `src/transport/plus-address-domains.trpc.ts:17`.
+Contract `../contract/src/plus-address-domains.ts:142`, router `src/transport/plus-address-domains.trpc.ts:17`.
 
 | Procedure                 | Kind  | Gate                           | Input  | Output                             |
 | ------------------------- | ----- | ------------------------------ | ------ | ---------------------------------- |
@@ -2636,7 +2628,7 @@ Contract `../contract/src/plus-address-domains.ts:143`, router `src/transport/pl
 
 ```typescript
 // plusAddressDomains.find
-// Input: inline, ../contract/src/plus-address-domains.ts:145
+// Input: inline, ../contract/src/plus-address-domains.ts:144
 type Input = unknown;
 type Output = z.infer<typeof plusAddressDomainsOverviewSchema>; // ../contract/src/plus-address-domains.ts:52
 ```
@@ -2938,14 +2930,15 @@ Declared at `src/eventing/seat-peak.pipeline.ts:66`. Events: `seatChangedEventSc
 
 ## Configuration
 
-| Kind   | Leaf                          | Environment variable        | Declared at                                 |
-| ------ | ----------------------------- | --------------------------- | ------------------------------------------- |
-| secret | `internalSlackSignupsWebhook` | `SLACK_CHANNEL_SIGNUPS`     | `src/app/organization.app.ts:383`           |
-| config | `signUp.mode`                 | `SIGN_UP_MODE`              | `../contract/src/organization.config.ts:21` |
-| config | `signUp.allowedDomains`       | `SIGN_UP_ALLOWED_DOMAINS`   | `../contract/src/organization.config.ts:22` |
-| config | `signUp.adminEmails`          | `ADMIN_EMAILS`              | `../contract/src/organization.config.ts:23` |
-| config | `signUp.disposableEmails`     | `SIGN_UP_DISPOSABLE_EMAILS` | `../contract/src/organization.config.ts:25` |
-| config | `publicBaseUrl`               | `BASE_HOST`                 | `../contract/src/organization.config.ts:33` |
-| config | `isSaas`                      | `IS_SAAS`                   | `../contract/src/organization.config.ts:35` |
+| Kind   | Leaf                          | Environment variable             | Declared at                                 |
+| ------ | ----------------------------- | -------------------------------- | ------------------------------------------- |
+| secret | `internalSlackSignupsWebhook` | `SLACK_CHANNEL_SIGNUPS`          | `src/app/organization.app.ts:382`           |
+| config | `signUp.mode`                 | `SIGN_UP_MODE`                   | `../contract/src/organization.config.ts:22` |
+| config | `signUp.allowedDomains`       | `SIGN_UP_ALLOWED_DOMAINS`        | `../contract/src/organization.config.ts:23` |
+| config | `signUp.adminEmails`          | `ADMIN_EMAILS`                   | `../contract/src/organization.config.ts:24` |
+| config | `signUp.disposableEmails`     | `SIGN_UP_DISPOSABLE_EMAILS`      | `../contract/src/organization.config.ts:26` |
+| config | `signUp.restrictEmailAliases` | `SIGN_UP_RESTRICT_EMAIL_ALIASES` | `../contract/src/organization.config.ts:34` |
+| config | `publicBaseUrl`               | `BASE_HOST`                      | `../contract/src/organization.config.ts:36` |
+| config | `isSaas`                      | `IS_SAAS`                        | `../contract/src/organization.config.ts:38` |
 
 <!-- readme:generated:end -->

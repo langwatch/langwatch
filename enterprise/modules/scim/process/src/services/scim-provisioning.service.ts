@@ -70,7 +70,6 @@ export class ScimProvisioningService {
   private readonly patches: ScimUserPatchService;
   private readonly authority: Pick<ScimDirectoryIdentityService, "assertWritable">;
   private readonly admission: ScimAdmissionService;
-  private readonly members: Pick<ScimMembers, "checkPlusAddressSignUp">;
 
   private constructor({
     prisma,
@@ -102,7 +101,6 @@ export class ScimProvisioningService {
     connections: ScimHeldConnections;
   }) {
     this.prisma = prisma;
-    this.members = members;
     this.authority = authority;
     this.userService = users;
     this.membershipAccess = ScimMembershipAccessService.create({
@@ -229,20 +227,8 @@ export class ScimProvisioningService {
     }
   }
 
-  /**
-   * Asks organization's plus-address rule, by domain alone, before minting (ADR-221 decision 4);
-   * it never answers whether a Gmail mailbox has an account. A concurrent push that loses the
-   * mint answers as the sequential duplicate does.
-   */
+  /** A concurrent push that loses the mint answers as the sequential duplicate does. */
   private async mintUser(input: { name: string; email: string }): Promise<UserProfile> {
-    const verdict = await this.members.checkPlusAddressSignUp({ email: input.email });
-    if (!verdict.allowed) {
-      return this.scimError({
-        status: "400",
-        scimType: "invalidValue",
-        detail: `auth_sign_up_plus_address: plus addresses are not accepted on ${verdict.domain}`,
-      });
-    }
     try {
       return await this.userService.create(input);
     } catch (error) {

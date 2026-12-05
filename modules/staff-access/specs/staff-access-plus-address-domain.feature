@@ -1,6 +1,6 @@
 Feature: An agent changes the plus-address allowlist after its operator approves the change with a passkey
-  An operator's agent may ask to allow, or to stop allowing, plus-addressed sign-ups on one to 25
-  email domains. The request names the change, the domains and the reason; the operator's passkey
+  An operator's agent may ask to list, or to stop listing, one to 25 email domains whose plus
+  addresses may share an inbox. The request names the change, the domains and the reason; the operator's passkey
   signs exactly those; the approved session runs that one write and ends. The agent may read the
   allowlist through an ops function. ADR-221, ADR-218, ADR-202.
 
@@ -104,4 +104,4 @@ Feature: An agent changes the plus-address allowlist after its operator approves
   Scenario: The other operators' approval mail names the change and the domains
     Given a pending "signup:allow-plus-domain" request to remove "a.example"
     When Olivia approves it
-    Then Pedro's mail names "Stop allowing plus addresses" and "a.example"
+    Then Pedro's mail names "Stop letting plus addresses share an inbox" and "a.example"

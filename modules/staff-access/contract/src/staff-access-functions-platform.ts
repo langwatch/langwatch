@@ -236,9 +236,9 @@ export const STAFF_ACCESS_PLATFORM_FUNCTIONS = {
     ),
   }),
   "signup.plus_address_domains": entry({
-    title: "The domains that allow plus-address sign-ups, with who, when and how",
+    title: "The domains whose plus addresses may share an inbox, with who, when and how",
     scope: "platform",
-    answers: "Whether a domain already allows plus addresses before asking to change it (ADR-221).",
+    answers: "Whether a domain is already listed before asking to change it (ADR-221).",
     input: z.object({ ...pageInput }).strict(),
     output: staffAccessPageSchema(
       z

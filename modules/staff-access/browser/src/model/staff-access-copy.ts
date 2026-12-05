@@ -41,8 +41,8 @@ export const SCOPE_COPY: Readonly<Record<StaffAccessScopeName, ScopeCopy>> = {
     line: "New sign-ups from the named domains, and any subdomain, are refused with the throwaway-email message. Existing accounts are not touched. Unban from Ops, Banned email domains.",
   },
   "signup:allow-plus-domain": {
-    label: "Change which domains allow plus-address sign-ups",
-    line: "New sign-ups with a plus address (name+tag@) on the named domains, and any subdomain, are allowed or no longer allowed, as shown below. Existing accounts are not touched. Change it back from Ops, Banned email domains.",
+    label: "Change which domains let plus addresses share an inbox",
+    line: "On the named domains, and any subdomain, new plus addresses (name+tag@) can or can no longer share an inbox with an existing account, as shown below. Existing accounts are not touched. Change it back from Ops, Banned email domains.",
   },
   "ops:lease": {
     label: "Timed lease: suspend new accounts and ban sign-up domains",

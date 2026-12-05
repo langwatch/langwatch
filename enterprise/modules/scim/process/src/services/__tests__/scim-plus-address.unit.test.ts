@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: LicenseRef-LangWatch-Enterprise
 /**
- * A directory push asks organization's plus-address rule before it mints an account (ADR-221):
- * a refused address answers a SCIM 400 naming the refusal, and no user is created.
- * @see specs/auth/sign-up-plus-address.feature
+ * A directory push never asks the one-account-per-inbox rule (ADR-221): a plus address is minted
+ * as any address is, and organization is asked nothing about it.
+ * @see specs/auth/sign-up-one-account-per-inbox.feature
  */
 import type { EntitlementApi } from "@langwatch/entitlement-contract";
 import type { UserProfile } from "@langwatch/user-contract";
@@ -32,7 +32,7 @@ const bot: UserProfile = {
   deactivatedAt: null,
 };
 
-/** A licence with seats to spare, so only the plus-address rule can refuse the push. */
+/** A licence with seats to spare, so nothing refuses the push. */
 class RoomyPlan implements Pick<EntitlementApi, "getActivePlan"> {
   async getActivePlan() {
     return {
@@ -85,38 +85,16 @@ function directoryOver() {
   return { members, users, push };
 }
 
-describe("a directory push of a new user", () => {
-  describe("when organization's rule refuses the plus address", () => {
-    /** @scenario "SCIM provisioning refuses a plus address before minting the user" */
-    it("answers a SCIM 400 naming the refusal and creates no user", async () => {
-      const { members, users, push } = directoryOver();
-      members.checkPlusAddressSignUp.mockResolvedValue({
-        allowed: false,
-        reason: "plus_address",
-        domain: "acme.example",
-      });
+describe("a directory push of a new plus address", () => {
+  /** @scenario "SCIM provisioning does not ask the inbox rule" */
+  it("mints the user without asking organization about the inbox", async () => {
+    const { members, users, push } = directoryOver();
 
-      const failure = await push("bot+7@acme.example").then(
-        () => null,
-        (error: unknown) => error,
-      );
+    await push("bot+7@acme.example");
 
-      expect(failure).toMatchObject({
-        code: "scim_protocol_refusal",
-        response: { status: "400", detail: expect.stringContaining("auth_sign_up_plus_address") },
-      });
-      expect(members.checkPlusAddressSignUp).toHaveBeenCalledWith({ email: "bot+7@acme.example" });
-      expect(users.create).not.toHaveBeenCalled();
-    });
-  });
-
-  describe("when the rule admits the address", () => {
-    it("mints the user as before", async () => {
-      const { users, push } = directoryOver();
-
-      await push("bot+7@acme.example");
-
-      expect(users.create).toHaveBeenCalledTimes(1);
-    });
+    expect(users.create).toHaveBeenCalledWith(
+      expect.objectContaining({ email: "bot+7@acme.example" }),
+    );
+    expect(Object.keys(members)).not.toContain("checkPlusAddressSignUp");
   });
 });

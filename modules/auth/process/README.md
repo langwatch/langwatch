@@ -903,7 +903,7 @@ interface Input {
   password: string;
   addressProof: string;
 }
-// Output: createdUserSchema, ../../user/contract/src/user.ts:124
+// Output: createdUserSchema, ../../user/contract/src/user.ts:121
 interface Output {
   id: string;
 }

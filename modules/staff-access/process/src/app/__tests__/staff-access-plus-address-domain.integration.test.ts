@@ -230,7 +230,7 @@ function scenarios(backend: Backend): void {
         (mail) => mail.subject === "An operator approved staff access",
       );
       expect(approved?.to).toBe(`${PEDRO}@langwatch.test`);
-      expect(approved?.html).toContain("Stop allowing plus addresses");
+      expect(approved?.html).toContain("Stop letting plus addresses share an inbox");
       expect(approved?.html).toContain("a.example");
       expect(approved?.html).toContain(
         "Plus-address domains apply to new sign-ups across the installation",
