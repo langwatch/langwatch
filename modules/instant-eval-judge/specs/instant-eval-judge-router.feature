@@ -441,8 +441,8 @@ Feature: Routing an Instant Evals judgement across decision models and LLMs
 
   # --- The LLM-judge caller (ADR-190 open question 2: one caller behind the flag) ---
 
-  # LangWatch Evals (preview) is the router: the picker saves it as langwatch/instant-evals, the id the
-  # previous release reads, and langwatch/evals-preview reads the same. The LangWatch Instant (preview) id,
+  # LangWatch Evals (preview) is the router: the picker saves it as langwatch/evals-preview, and a judge
+  # stored on the earlier langwatch/instant-evals reads the same. The LangWatch Instant (preview) id,
   # langwatch/instant-preview, is the hosted decision model alone, never routed (ADR-182).
 
   @unit
@@ -462,7 +462,7 @@ Feature: Routing an Instant Evals judgement across decision models and LLMs
     And the router flag is not read
 
   @unit
-  Scenario: A judge saved on langwatch/instant-evals, the id the picker writes, is routed
+  Scenario: A judge saved on langwatch/instant-evals, the id the picker used to write, is routed
     Given the router flag is on for the project's organization
     And an LLM judge evaluation whose model is stored as "langwatch/instant-evals"
     When it runs on Instant Evals

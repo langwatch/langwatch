@@ -335,20 +335,19 @@ export function modelSelectionFrom({
 }
 
 /**
- * The options a stored model selects, best first: the one with its exact id, then the ones it reads
- * as (a legacy LangWatch id, ADR-182). Exact first, so two names on related ids stay apart.
+ * The option a stored model selects: the one with its exact id, else one it reads as (a legacy
+ * LangWatch id, ADR-182). Exact first, so two names on related ids stay apart.
  */
-export function findSelectedOptions<T extends { value: string }>({
+export function findSelectedOption<T extends { value: string }>({
   options,
   model,
 }: {
   options: readonly T[];
   model: string;
-}): T[] {
+}): T | undefined {
   const canonical = canonicalModelId(model);
-  const exact = options.filter((option) => option.value === model);
-  const read = options.filter(
-    (option) => option.value !== model && canonicalModelId(option.value) === canonical,
+  return (
+    options.find((option) => option.value === model) ??
+    options.find((option) => canonicalModelId(option.value) === canonical)
   );
-  return [...exact, ...read];
 }

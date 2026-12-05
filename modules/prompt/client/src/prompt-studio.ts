@@ -167,6 +167,23 @@ export type LlmConfigPopoverProps = {
   builtInModels?: readonly { value: string; label: string }[];
 };
 
+/**
+ * The parameters the lent popover sends beside a picked model it has no catalogue metadata for:
+ * every earlier parameter reset to the registry default, under its form key.
+ */
+export const LLM_CONFIG_POPOVER_PICK_DEFAULTS = {
+  reasoning: "medium",
+  verbosity: "medium",
+  temperature: 1,
+  topP: 1,
+  frequencyPenalty: 0,
+  presencePenalty: 0,
+  topK: 40,
+  minP: 0,
+  repetitionPenalty: 1,
+  seed: 0,
+} as const;
+
 const prompt = uiTokens("prompt");
 
 export const StudioPromptEditorToken =

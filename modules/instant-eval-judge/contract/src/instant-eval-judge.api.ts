@@ -155,8 +155,8 @@ export interface InstantEvalJudgeCostCeiling {
 }
 
 /**
- * The model a judge's settings are saved with to be answered by Instant Evals (ADR-174 decision
- * 11): the id the previous release reads. The -preview ids read the same (ADR-182).
+ * The model an eval_results row records for LangWatch's judge (ADR-189). Recall keys on it, so it
+ * stays the earliest saved id whichever id a judge is saved with.
  */
 export const INSTANT_EVAL_JUDGE_MODEL_ID = "langwatch/instant-evals";
 
