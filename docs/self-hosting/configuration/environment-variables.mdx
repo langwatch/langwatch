@@ -131,7 +131,9 @@ Signing in to an existing account, sign-in through Google, another social provid
 
 ### Outbound proxy and the address policy
 
-With `BLOCK_LOCAL_HTTP_CALLS=true`, LangWatch resolves a user-configured hostname once, checks every address it resolves to, and connects only to an address it checked, so the name cannot be repointed at a private address between the check and the connection. When `HTTPS_PROXY` (or `HTTP_PROXY`) is set and `NO_PROXY` does not name the host, the request goes to the proxy instead, and the proxy resolves the name again. That pinning is lost: LangWatch still refuses a name that resolves to a private address when it checks it, but the proxy connects to whatever the name resolves to when it asks.
+With `BLOCK_LOCAL_HTTP_CALLS=true`, LangWatch resolves a user-configured hostname once, checks every address it resolves to, and connects only to an address it checked. The name cannot be repointed at a private address between the check and the connection.
+
+When `HTTPS_PROXY` (or `HTTP_PROXY`) is set and `NO_PROXY` does not name the host, the request goes to the proxy instead, and the proxy resolves the name again. That pinning is lost: LangWatch still refuses a name that resolves to a private address when it checks it, but the proxy connects to whatever the name resolves to when it asks.
 
 If your outbound calls leave through a proxy, have the proxy refuse private, loopback, link-local and cloud metadata addresses itself (for example `10.0.0.0/8`, `172.16.0.0/12`, `192.168.0.0/16`, `127.0.0.0/8`, `169.254.0.0/16`, `100.64.0.0/10`, `::1`, `fc00::/7` and `fe80::/10`), and allow the internal hosts you need by name.
 
