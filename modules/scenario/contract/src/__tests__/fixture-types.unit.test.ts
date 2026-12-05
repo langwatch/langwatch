@@ -9,7 +9,11 @@ import type { ConnectorFixtureType } from "@langwatch/agent-contract";
 import { describe, expect, it } from "vitest";
 
 import { resolveRunParameters } from "../features/run/run-parameters.ts";
-import type { RunParameterValues, ScenarioParameterDefinition } from "../scenario.parameters.ts";
+import type {
+  FixtureField,
+  RunParameterValues,
+  ScenarioParameterDefinition,
+} from "../scenario.parameters.ts";
 import type { ScenarioRunConfig } from "../scenario.ts";
 
 const usersType: ConnectorFixtureType = {
@@ -242,7 +246,7 @@ describe("fixture types a connector declares", () => {
 
       // One user brings its own 30 KiB note, so one 40 KiB default fills: within the fill's own
       // 64 KiB budget, past the run's cap.
-      const users = [{ note: "y".repeat(30 * 1024) }, {}];
+      const users: Record<string, FixtureField>[] = [{ note: "y".repeat(30 * 1024) }, {}];
 
       await expect(
         resolved({ fixtureTypes: [notedUsers], values: { users } }),
