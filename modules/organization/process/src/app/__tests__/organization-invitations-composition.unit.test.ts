@@ -16,7 +16,6 @@ import { InviteSendThrottleService } from "../../features/invite/services/invite
 import type { InviteService } from "../../features/invite/services/invite.service.ts";
 import { OrganizationInvitationsService } from "../../features/invite/services/organization-invitations.service.ts";
 import { MemoryOrganizationRepositories } from "../../repositories/memory/memory.organization.repositories.ts";
-import { plusAddressPolicyOnCloud } from "../../services/__tests__/support/plus-address-policy.ts";
 import type { SeatLimitNoticeService } from "../../services/seat-limit-notice.service.ts";
 import { OrganizationModule } from "../organization.app.ts";
 import { organizationModuleSetup } from "./support/organization-module-setup.ts";
@@ -232,7 +231,6 @@ describe("given an invite code that names no invitation", () => {
       identity: createApiFixture<IdentityApi>({}, "IdentityApi"),
       userDirectory: repositories.userDirectory,
       notices: createApiFixture<SeatLimitNoticeService>({}, "SeatLimitNoticeService"),
-      plusAddresses: plusAddressPolicyOnCloud(),
     });
 
     await expect(invitations.findByCode({ inviteCode: "does-not-exist" })).resolves.toBeNull();

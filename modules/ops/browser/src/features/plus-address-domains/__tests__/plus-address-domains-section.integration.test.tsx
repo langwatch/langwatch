@@ -146,13 +146,13 @@ describe("Allowed plus-address domains", () => {
   it("says no domain allows plus addresses", async () => {
     renderSection();
 
-    expect(await screen.findByText("No domain allows plus addresses.")).toBeInTheDocument();
+    expect(await screen.findByText("No domain is listed.")).toBeInTheDocument();
   });
 
   /** @scenario "An operator allows a domain by signing with a passkey" */
   it("signs exactly the change, then lists the domain and clears the form", async () => {
     renderSection();
-    await screen.findByText("No domain allows plus addresses.");
+    await screen.findByText("No domain is listed.");
 
     await allow({ domain: "acme-labs.example", reason: "Team testing" });
 
@@ -190,12 +190,10 @@ describe("Allowed plus-address domains", () => {
       }),
     );
     const dialog = await screen.findByRole("alertdialog");
-    expect(
-      within(dialog).getByText("Stop allowing plus addresses on acme-labs.example?"),
-    ).toBeInTheDocument();
+    expect(within(dialog).getByText("Remove acme-labs.example from the list?")).toBeInTheDocument();
     expect(
       within(dialog).getByText(
-        "New sign-ups with a plus address on this domain and its subdomains are refused again, unless a parent domain is still listed. Existing accounts are not touched.",
+        "Plus addresses on this domain and its subdomains can no longer share an inbox, unless a parent domain is still listed. Existing accounts are not touched.",
       ),
     ).toBeInTheDocument();
     expect(passkey.sign).not.toHaveBeenCalled();
@@ -215,7 +213,7 @@ describe("Allowed plus-address domains", () => {
   it("keeps what was typed and says nothing changed when the passkey is cancelled", async () => {
     passkey.sign.mockRejectedValue(new PasskeyCancelledError());
     renderSection();
-    await screen.findByText("No domain allows plus addresses.");
+    await screen.findByText("No domain is listed.");
 
     await allow({ domain: "acme-labs.example", reason: "Team testing" });
 
@@ -232,11 +230,11 @@ describe("Allowed plus-address domains", () => {
     ["plus_address_domain_invalid", "That is not a valid domain name"],
     ["plus_address_domain_bare_suffix", "That is a bare or public suffix"],
     ["plus_address_domain_mail_provider", "That is a consumer mail provider"],
-    ["plus_address_domain_duplicate", "That domain already allows plus addresses"],
+    ["plus_address_domain_duplicate", "That domain is already on the list"],
   ])("shows %s inline and keeps what was typed", async (code, title) => {
     backend.refuseDecideWith = code;
     renderSection();
-    await screen.findByText("No domain allows plus addresses.");
+    await screen.findByText("No domain is listed.");
 
     await allow({ domain: "com" });
 
@@ -251,7 +249,7 @@ describe("Allowed plus-address domains", () => {
 
     expect(
       await screen.findByText(
-        "Not enforced here: plus-address sign-ups are refused only with an enterprise licence.",
+        "Not enforced here: on a self-hosted installation it needs an enterprise licence and SIGN_UP_RESTRICT_EMAIL_ALIASES=true.",
       ),
     ).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Allow domain" })).toBeEnabled();

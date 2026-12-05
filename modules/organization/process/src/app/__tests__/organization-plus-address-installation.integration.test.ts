@@ -1,9 +1,8 @@
 /**
  * @vitest-environment node
- * The plus-address and Gmail rule through the installed organization and user modules over their
- * memory stores (ADR-221): only licensing, a peer, is a fixture.
- * @see specs/auth/sign-up-plus-address.feature
- * @see specs/auth/sign-up-gmail-alias.feature
+ * One account per inbox through the installed organization and user modules over their memory
+ * stores (ADR-221): only licensing, a peer, is a fixture.
+ * @see specs/auth/sign-up-one-account-per-inbox.feature
  * @see modules/organization/specs/plus-address-domains.feature
  */
 import type { AuthzApi } from "@langwatch/authz-contract";
@@ -26,11 +25,18 @@ import { organizationProcessModule } from "../../organization.module.ts";
 
 type Installed = Awaited<ReturnType<typeof installed>>;
 
-/** Cloud, with the installation's own sign-up settings; every other peer throws when touched. */
+/** Cloud unless told otherwise, with the installation's own sign-up settings; other peers throw. */
 async function installed({
   allowedDomains = [],
   adminEmails = [],
-}: { allowedDomains?: string[]; adminEmails?: string[] } = {}) {
+  isSaas = true,
+  restrictEmailAliases = false,
+}: {
+  allowedDomains?: string[];
+  adminEmails?: string[];
+  isSaas?: boolean;
+  restrictEmailAliases?: boolean;
+} = {}) {
   const secrets = SecretsResolver.over(SecretsChain.start({ environment: {} }));
   const runtime = await createApp({
     role: "api",
@@ -48,9 +54,15 @@ async function installed({
     .withObservability((observability) => observability.withLogging(createTestLogger().logger))
     .withConfig({
       organization: {
-        signUp: { mode: "open", allowedDomains, adminEmails, disposableEmails: "allow" },
+        signUp: {
+          mode: "open",
+          allowedDomains,
+          adminEmails,
+          disposableEmails: "allow",
+          restrictEmailAliases,
+        },
         publicBaseUrl: undefined,
-        isSaas: true,
+        isSaas,
       },
       user: {
         publicBaseUrl: undefined,
@@ -94,20 +106,27 @@ const operator = (nonce: string): PlusAddressDomainsActor => ({
 
 describe("given the organization and user modules installed on Cloud", () => {
   let app: Installed | undefined;
+  const signUp = (email: string) => app!.organizations.checkSignUp({ email, hasAnyAccount: true });
 
   afterEach(async () => {
     await app?.stop();
     app = undefined;
   });
 
-  describe("when a plus address signs up off the allowlist, then its domain is allowed", () => {
-    /** @scenario "A plus address on an allowlisted domain is admitted" */
-    it("refuses it, then admits it once an operator's signed change lists the domain", async () => {
+  describe("when kim@acme-labs.example has an account, then the domain is allowlisted", () => {
+    it("refuses kim+2 as a taken inbox, then admits it once a signed change lists the domain", async () => {
       app = await installed();
-      const signUp = () =>
-        app!.organizations.checkSignUp({ email: "kim+2@acme-labs.example", hasAnyAccount: true });
+      await app.users.create({ name: "Kim", email: "kim@acme-labs.example" });
 
-      await expect(signUp()).resolves.toEqual({ allowed: false, reason: "plus_address" });
+      await expect(signUp("kim+2@acme-labs.example")).resolves.toEqual({
+        allowed: false,
+        reason: "inbox_taken",
+        holderEmail: "kim@acme-labs.example",
+      });
+      await expect(signUp("lee+2@acme-labs.example")).resolves.toEqual({
+        allowed: true,
+        via: "open",
+      });
       await app.organizations.changePlusAddressDomains({
         change: "allow",
         domains: ["Acme-Labs.example"],
@@ -115,7 +134,10 @@ describe("given the organization and user modules installed on Cloud", () => {
         by: operator("nonce-allow"),
       });
 
-      await expect(signUp()).resolves.toEqual({ allowed: true, via: "open" });
+      await expect(signUp("kim+2@acme-labs.example")).resolves.toEqual({
+        allowed: true,
+        via: "open",
+      });
       await expect(app.organizations.findPlusAddressDomains()).resolves.toMatchObject({
         enforced: true,
         domains: [{ domain: "acme-labs.example", via: "ops", reason: "QA team" }],
@@ -155,74 +177,73 @@ describe("given the organization and user modules installed on Cloud", () => {
   });
 
   describe("when the user module holds an account for john@gmail.com", () => {
-    /** @scenario "A Gmail address that differs from an existing account only by dots is refused" */
-    it("refuses a dotted spelling at sign-up, naming the holder for the caller alone", async () => {
+    it("refuses a dotted spelling, naming the holder for the caller alone, and admits another", async () => {
       app = await installed();
       await app.users.create({ name: "John", email: "john@gmail.com" });
 
-      await expect(
-        app.organizations.checkSignUp({ email: "j.ohn@gmail.com", hasAnyAccount: true }),
-      ).resolves.toEqual({ allowed: false, reason: "gmail_alias", holderEmail: "john@gmail.com" });
-      await expect(
-        app.organizations.checkSignUp({ email: "johnny@gmail.com", hasAnyAccount: true }),
-      ).resolves.toEqual({ allowed: true, via: "open" });
-    });
-
-    /** @scenario "SCIM provisioning does not ask the Gmail rule" */
-    it("admits that spelling on the plus-address check SCIM asks", async () => {
-      app = await installed();
-      await app.users.create({ name: "John", email: "john@gmail.com" });
-
-      await expect(
-        app.organizations.checkPlusAddressSignUp({ email: "j.ohn@gmail.com" }),
-      ).resolves.toEqual({ allowed: true, via: "not_plus" });
+      await expect(signUp("j.ohn+x@googlemail.com")).resolves.toEqual({
+        allowed: false,
+        reason: "inbox_taken",
+        holderEmail: "john@gmail.com",
+      });
+      await expect(signUp("johnny@gmail.com")).resolves.toEqual({ allowed: true, via: "open" });
     });
   });
 
-  describe("when an admin invites a plus address off the allowlist that has an account", () => {
-    /** @scenario "An invitation to a plus address off the allowlist is refused even when it has an account" */
-    it("refuses it by the domain alone", async () => {
+  describe("when an admin invites a plus address on an inbox an account holds", () => {
+    it("writes the invitation", async () => {
       app = await installed();
       const {
         organization: { id: organizationId },
       } = await app.organizations.createForProvisioning({ name: "Acme" });
-      await app.users.create({ name: "Kim", email: "kim+2@mailbox.example" });
-      const invite = (email: string) =>
-        app!.organizations.createInvitations(
-          { organizationId, validation: "strict", invites: [{ email, role: "MEMBER" }] },
-          { id: "user_admin", email: "admin@acme.example" },
-        );
+      await app.users.create({ name: "Kim", email: "kim@mailbox.example" });
 
-      await expect(codeOf(invite("kim+2@mailbox.example"))).resolves.toBe(
-        "invite_plus_address_refused",
-      );
-      await expect(codeOf(invite("lee+2@mailbox.example"))).resolves.toBe(
-        "invite_plus_address_refused",
-      );
+      await expect(
+        codeOf(
+          app.organizations.createInvitations(
+            {
+              organizationId,
+              validation: "strict",
+              invites: [{ email: "kim+2@mailbox.example", role: "MEMBER" }],
+            },
+            { id: "user_admin", email: "admin@acme.example" },
+          ),
+        ),
+      ).resolves.toBeUndefined();
     });
   });
+});
 
-  describe("when ADMIN_EMAILS and SIGN_UP_ALLOWED_DOMAINS name addresses and domains", () => {
-    /** @scenario "SCIM provisioning admits an exact address in ADMIN_EMAILS" */
-    it("admits the exact admin address and a plus address on a Unicode domain's ASCII form", async () => {
-      app = await installed({
-        allowedDomains: ["bücher.example"],
-        adminEmails: ["owner+root@acme.example"],
-      });
-      const check = (email: string) => app!.organizations.checkPlusAddressSignUp({ email });
+describe("given the organization and user modules installed on a licensed self-hosted installation", () => {
+  let app: Installed | undefined;
+  const signUp = (email: string) => app!.organizations.checkSignUp({ email, hasAnyAccount: true });
 
-      await expect(check("owner+root@acme.example")).resolves.toEqual({
+  afterEach(async () => {
+    await app?.stop();
+    app = undefined;
+  });
+
+  describe("when SIGN_UP_RESTRICT_EMAIL_ALIASES is off, then on", () => {
+    it("admits a taken inbox while the setting is off, and the Ops list says it does not apply", async () => {
+      app = await installed({ isSaas: false });
+      await app.users.create({ name: "Kim", email: "kim@mailbox.example" });
+
+      await expect(signUp("kim+2@mailbox.example")).resolves.toEqual({
         allowed: true,
-        via: "allowlisted",
+        via: "open",
       });
-      await expect(check("owner+other@acme.example")).resolves.toEqual({
+      await expect(app.organizations.findPlusAddressDomains()).resolves.toMatchObject({
+        enforced: false,
+      });
+    });
+
+    it("refuses a taken inbox once the setting is on", async () => {
+      app = await installed({ isSaas: false, restrictEmailAliases: true });
+      await app.users.create({ name: "Kim", email: "kim@mailbox.example" });
+
+      await expect(signUp("kim+2@mailbox.example")).resolves.toMatchObject({
         allowed: false,
-        reason: "plus_address",
-        domain: "acme.example",
-      });
-      await expect(check("reader+tag@xn--bcher-kva.example")).resolves.toEqual({
-        allowed: true,
-        via: "allowlisted",
+        reason: "inbox_taken",
       });
     });
   });

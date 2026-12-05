@@ -13,7 +13,7 @@ import type {
   CreateUserInput,
   CreatedUser,
   CredentialAccountInput,
-  GmailMailboxHolder,
+  InboxHolder,
   PasswordHolder,
   RemoveUserAvatarInput,
   RotateUserPasswordInput,
@@ -90,10 +90,10 @@ export interface UserApi {
   /** The account holding an address, matched on its stored lower-cased form, however typed. */
   findByEmail(input: UserEmailInput): Promise<UserProfile | null>;
   /**
-   * The accounts stored under any spelling of a canonical Gmail mailbox (`gmailMailbox` in
-   * organization-contract), oldest first. A full scan of User per call.
+   * The accounts stored under any spelling of one inbox (`inboxOf` in
+   * organization-contract), oldest first.
    */
-  findGmailMailboxHolders(input: Readonly<{ mailbox: string }>): Promise<GmailMailboxHolder[]>;
+  findInboxHolders(input: Readonly<{ inbox: string }>): Promise<InboxHolder[]>;
   /**
    * The accounts behind one address, matched the way sign-in matches it, as ids, method codes,
    * flags and times only (ADR-202). Empty when there is none or the text is no address.

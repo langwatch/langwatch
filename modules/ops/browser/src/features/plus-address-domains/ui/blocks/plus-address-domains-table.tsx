@@ -37,7 +37,7 @@ export function PlusAddressDomainsTable({
             <NoDataInfoBlock
               icon={<AtSign />}
               title={PLUS_ADDRESS_DOMAINS_EMPTY}
-              description="Allow a domain above to let new accounts on it, and its subdomains, sign up with a plus address."
+              description="Allow a domain above to let plus addresses on it, and its subdomains, share an inbox."
             />
           </ListTable.SpanRow>
         ) : null}

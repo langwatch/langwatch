@@ -87,10 +87,6 @@ class DirectoryStore {
       holdSeatOfDepartingMember: vi.fn(async () => undefined),
       takeBackHeldSeat: vi.fn(async () => undefined),
       openSeatRequestForAdmission: vi.fn(async () => undefined),
-      checkPlusAddressSignUp: vi.fn(async () => ({
-        allowed: true as const,
-        via: "not_plus" as const,
-      })),
     };
   }
 

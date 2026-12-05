@@ -1,6 +1,6 @@
 import {
   userEmailInputSchema,
-  type GmailMailboxHolder,
+  type InboxHolder,
   type UserProfile,
   type UserSignInAccount,
 } from "@langwatch/user-contract";
@@ -13,9 +13,9 @@ type SignInAccountReads =
   | "findByEmail"
   | "findByEmailAnyCase"
   | "findPasskeyNudgeStatus"
-  | "findGmailMailboxHolders";
+  | "findInboxHolders";
 
-/** The accounts behind one address or Gmail mailbox, as ids, method codes, flags and times. */
+/** The accounts behind one address or inbox, as ids, method codes, flags and times. */
 export class UserSignInAccountService {
   static create(options: {
     users: Pick<UserRepository, SignInAccountReads>;
@@ -41,9 +41,9 @@ export class UserSignInAccountService {
     return Promise.all(accounts.map((account) => this.#factsOf(account)));
   }
 
-  /** The accounts holding a canonical Gmail mailbox, oldest first: a full scan of User. */
-  findGmailMailboxHolders(input: Readonly<{ mailbox: string }>): Promise<GmailMailboxHolder[]> {
-    return this.options.users.findGmailMailboxHolders({ mailbox: input.mailbox });
+  /** The accounts holding one inbox, oldest first. */
+  findInboxHolders(input: Readonly<{ inbox: string }>): Promise<InboxHolder[]> {
+    return this.options.users.findInboxHolders({ inbox: input.inbox });
   }
 
   async #factsOf(account: UserProfile): Promise<UserSignInAccount> {

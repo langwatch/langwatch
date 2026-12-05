@@ -1649,13 +1649,13 @@ const registry = {
     tips: ["Enter only the domain, such as your-domain.example"],
   },
   plus_address_domain_mail_provider: {
-    tips: ["Consumer mail providers such as gmail.com cannot allow plus addresses"],
+    tips: ["Consumer mail providers such as gmail.com cannot be listed"],
   },
   plus_address_domain_bare_suffix: {
     tips: ["Enter a registrable domain below the suffix, such as your-domain.example"],
   },
   plus_address_domain_duplicate: {
-    tips: ["The domain and its subdomains already allow plus addresses"],
+    tips: ["The domain and its subdomains are already listed"],
   },
   plus_address_domain_not_found: {
     tips: ["Reload Ops: banned email domains to see the current list"],
@@ -1666,8 +1666,8 @@ const registry = {
   plus_address_domain_decision_expired: {
     tips: ["Make the change again and sign it within five minutes"],
   },
-  invite_plus_address_refused: {
-    tips: ["Invite the address without the +tag"],
+  auth_sign_up_inbox_taken: {
+    tips: ["Sign in with the address you first used, or use another inbox"],
   },
   staff_lease_account_domain_in_use: {
     tips: ["Suspend this account from Ops: suspensions, after a person checks it"],

@@ -303,8 +303,8 @@ export function organizationLines(
       {
         label:
           plusAddressChange === "remove"
-            ? "Stop allowing plus addresses on these sign-up domains"
-            : "Allow plus addresses on these sign-up domains",
+            ? "Stop letting plus addresses share an inbox on these domains"
+            : "Let plus addresses share an inbox on these domains",
         value: plusAddressDomains.join(", "),
       },
     ];

@@ -34,15 +34,18 @@ async function served() {
   const { users, stop } = await bootUsers();
   stops.push(stop);
   const operatorId = (await users.create({ name: "Olivia", email: "olivia@acme.example" })).id;
-  const organizations = await OrganizationModule.create(
-    organizationModuleSetup({
-      users,
-      licensing: createApiFixture<LicensingApi>(
-        { isPlatformSsoLicensed: async () => true, getPlatformSsoLicence: async () => "licensed" },
-        "LicensingApi",
-      ),
-    }),
-  );
+  const setup = organizationModuleSetup({
+    users,
+    licensing: createApiFixture<LicensingApi>(
+      { isPlatformSsoLicensed: async () => true, getPlatformSsoLicence: async () => "licensed" },
+      "LicensingApi",
+    ),
+  });
+  // A licensed self-hosted installation that opted in: the rule, and so the list, applies.
+  const organizations = await OrganizationModule.create({
+    ...setup,
+    config: { ...setup.config, signUp: { ...setup.config.signUp, restrictEmailAliases: true } },
+  });
 
   const as = (userId: string) => {
     const trpc = TrpcHost.create({

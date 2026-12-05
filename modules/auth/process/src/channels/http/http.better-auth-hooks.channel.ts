@@ -104,13 +104,13 @@ export function createBeforeUserCreateHook({
   };
 }
 
-/** The plus-address and Gmail-mailbox refusals no organization's connection vouches past. */
-const RULE_REFUSALS: ReadonlySet<SignUpRefusalReason> = new Set(["plus_address", "gmail_alias"]);
+/** The one-account-per-inbox refusal, which no organization's connection vouches past. */
+const RULE_REFUSALS: ReadonlySet<SignUpRefusalReason> = new Set(["inbox_taken"]);
 
 /**
  * The one place every way of creating an account passes through, federated sign-in included.
- * An organization's own connection vouches for the address it governs, but never past a plus
- * address off the allowlist or a Gmail spelling of a held mailbox (ADR-221).
+ * An organization's own connection vouches for the address it governs, but never past an inbox
+ * an account already holds (ADR-221).
  */
 async function refuseRestrictedSignUp({
   email,
@@ -138,9 +138,7 @@ function refusalLogLine({ reason }: { reason: SignUpRefusalReason }): string {
   if (reason === "disposable_email") {
     return "Refused sign-up: the address is on a disposable email domain";
   }
-  if (reason === "plus_address") return "Refused sign-up: a plus address off the allowlist";
-  if (reason === "gmail_alias")
-    return "Refused sign-up: a Gmail spelling of a mailbox already held";
+  if (reason === "inbox_taken") return "Refused sign-up: an account already holds the inbox";
   return "Refused sign-up: the installation restricts it";
 }
 

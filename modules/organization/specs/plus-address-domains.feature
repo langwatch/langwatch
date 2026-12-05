@@ -1,8 +1,8 @@
-Feature: Platform operators keep the list of domains that allow plus-addressed sign-ups
-  The organization module owns the PlusAddressDomain table and the rule (ADR-221). An operator's
-  change arrives from the ops module's passkey door with a one-use nonce; an approved agent's
-  arrives through staff access. Invitations ask the same rule as sign-up. Each refusal is a coded
-  HandledError.
+Feature: Platform operators keep the list of domains whose plus addresses may share an inbox
+  The organization module owns the PlusAddressDomain table and the one-account-per-inbox rule
+  (ADR-221): on a listed domain, or a subdomain of one, plus addresses may make several accounts
+  from one inbox. An operator's change arrives from the ops module's passkey door with a one-use
+  nonce; an approved agent's arrives through staff access. Each refusal is a coded HandledError.
 
   @unit
   Scenario: An operator's signed change allows a domain and it is listed with who, when and how
@@ -65,13 +65,16 @@ Feature: Platform operators keep the list of domains that allow plus-addressed s
 
   @unit
   Scenario: The list says whether the rule is enforced here
-    Given the installation is self-hosted with no licence
+    Given the installation is self-hosted with a valid licence
+    And SIGN_UP_RESTRICT_EMAIL_ALIASES is not set
     When an operator reads the list
     Then it answers that the rule is not enforced, with the domains
+    And with SIGN_UP_RESTRICT_EMAIL_ALIASES "true" it answers that the rule is enforced
 
   @unit
   Scenario: The list is not answered when the licence cannot be checked
-    Given the licence store does not answer
+    Given the installation is self-hosted with SIGN_UP_RESTRICT_EMAIL_ALIASES=true
+    And the licence store does not answer
     When an operator reads the list
     Then the read fails rather than answering that the rule is not enforced
 
@@ -87,31 +90,6 @@ Feature: Platform operators keep the list of domains that allow plus-addressed s
     When the rule asks about "eu.langwatch.ai" and its parents
     Then the read answers "langwatch.ai"
     And asking about "notlangwatch.ai" answers none
-
-  @unit
-  Scenario: An invitation to a plus address off the allowlist is refused when sent
-    When an organization admin invites "kim+2@mailbox.example"
-    Then it is refused with "invite_plus_address_refused" naming "mailbox.example"
-    And no invitation is written
-
-  @unit
-  Scenario: A paid-seat invitation to a plus address off the allowlist is refused
-    When an admin buys a seat for "kim+2@mailbox.example"
-    Then it is refused with "invite_plus_address_refused"
-    And no payment-pending invitation is written
-
-  @unit
-  Scenario: An invitation to an allowlisted plus address is sent
-    Given "acme-labs.example" is allowlisted
-    When an organization admin invites "kim+2@acme-labs.example"
-    Then the invitation is written
-
-  @unit
-  Scenario: An invitation to a plus address off the allowlist is refused even when it has an account
-    Given "kim+2@mailbox.example" already has an account
-    When an organization admin invites "kim+2@mailbox.example" and "lee+2@mailbox.example"
-    Then each is refused with "invite_plus_address_refused" naming "mailbox.example"
-    And the answer depends on the domain alone, not on whether an account exists
 
   @integration
   Scenario: The allowlist read declares its platform permission

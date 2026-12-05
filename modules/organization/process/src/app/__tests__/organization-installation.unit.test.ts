@@ -30,7 +30,13 @@ function process(role: "api" | "worker") {
     .withObservability((observability) => observability.withLogging(createTestLogger().logger))
     .withConfig({
       organization: {
-        signUp: { mode: "open", allowedDomains: [], adminEmails: [], disposableEmails: undefined },
+        signUp: {
+          mode: "open",
+          allowedDomains: [],
+          adminEmails: [],
+          disposableEmails: undefined,
+          restrictEmailAliases: false,
+        },
         publicBaseUrl: undefined,
         isSaas: false,
       },

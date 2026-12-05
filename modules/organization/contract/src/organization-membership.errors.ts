@@ -240,35 +240,19 @@ export class DisposableEmailRefusedError extends HandledError {
 }
 
 /**
- * A plus address (name+tag@domain) on a domain that does not allow plus-addressed sign-ups
- * (ADR-221). The answer depends on the domain alone, like a throwaway domain's.
+ * A new address whose inbox an existing account already holds (ADR-221): the same name without
+ * its `+` tag, or a Gmail spelling of it. Names no account.
  */
-export class PlusAddressRefusedError extends HandledError {
-  declare readonly code: "auth_sign_up_plus_address";
-
-  constructor() {
-    super("auth_sign_up_plus_address", "Please use your email address without the +tag.", {
-      httpStatus: 403,
-      fault: "customer",
-    });
-    this.name = "PlusAddressRefusedError";
-  }
-}
-
-/**
- * A Gmail address whose mailbox an existing account already holds (ADR-221 decision 10): Gmail
- * ignores dots and case in the name and serves googlemail.com as gmail.com. Names no account.
- */
-export class GmailAliasRefusedError extends HandledError {
-  declare readonly code: "auth_sign_up_gmail_alias";
+export class InboxTakenRefusedError extends HandledError {
+  declare readonly code: "auth_sign_up_inbox_taken";
 
   constructor() {
     super(
-      "auth_sign_up_gmail_alias",
-      "This Gmail address already has an account. Sign in with the address you first used.",
-      { httpStatus: 403, fault: "customer" },
+      "auth_sign_up_inbox_taken",
+      "This inbox already has an account. Sign in with the address you first used.",
+      { httpStatus: 403, fault: "customer", ...remediation("auth_sign_up_inbox_taken") },
     );
-    this.name = "GmailAliasRefusedError";
+    this.name = "InboxTakenRefusedError";
   }
 }
 
@@ -277,14 +261,9 @@ export function signUpRefusalFor({
   reason,
 }: {
   reason: SignUpRefusalReason;
-}):
-  | SignUpRestrictedError
-  | DisposableEmailRefusedError
-  | PlusAddressRefusedError
-  | GmailAliasRefusedError {
+}): SignUpRestrictedError | DisposableEmailRefusedError | InboxTakenRefusedError {
   if (reason === "disposable_email") return new DisposableEmailRefusedError();
-  if (reason === "plus_address") return new PlusAddressRefusedError();
-  if (reason === "gmail_alias") return new GmailAliasRefusedError();
+  if (reason === "inbox_taken") return new InboxTakenRefusedError();
   return new SignUpRestrictedError(reason);
 }
 

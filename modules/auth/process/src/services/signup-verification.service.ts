@@ -65,7 +65,7 @@ type ScreenedRequest =
   | Readonly<{ mail: "link" }>
   | Readonly<{ mail: "account_exists"; to: string }>;
 
-/** Whether a Gmail spelling reaches an existing account's inbox (ADR-221 decision 10). */
+/** Whether an existing account already holds the address's inbox (ADR-221). */
 type MailboxHolding = Readonly<{ held: false }> | Readonly<{ held: true; holderEmail: string }>;
 
 /** Namespaced: the same table holds other tokens, and none may be spent across features. */
@@ -153,7 +153,7 @@ export class SignUpVerificationService {
 
   /**
    * A signed-out sign-up's link. An organization's connection refuses; a confirmed address, or a
-   * Gmail spelling of one, gets a new one's answer and its account a sign-in notice. Without email
+   * spelling of its inbox, gets a new one's answer and its account a sign-in notice. Without email
    * an existing account is named: there is no mail to say it in (ADR-117).
    */
   async requestNewAccountVerification({
@@ -249,13 +249,13 @@ export class SignUpVerificationService {
   }
 
   /**
-   * Each refusal throws, except a Gmail spelling of a held mailbox: the same inbox as an existing
-   * account, answered as that account is. The holder's address goes in no error or log.
+   * Each refusal throws, except an inbox an account already holds: answered as that account is,
+   * by mail to its own address. The holder's address goes in no error or log (ADR-221).
    */
   private async askSignUpPolicy({ email }: { email: string }): Promise<MailboxHolding> {
     const verdict = await this.deps.checkSignUp({ email });
     if (verdict.allowed) return { held: false };
-    if (verdict.reason === "gmail_alias") return { held: true, holderEmail: verdict.holderEmail };
+    if (verdict.reason === "inbox_taken") return { held: true, holderEmail: verdict.holderEmail };
     throw signUpRefusalFor({ reason: verdict.reason });
   }
 

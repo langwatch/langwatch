@@ -3,7 +3,6 @@
  * nonce once, then is all or none; an approved agent's skips what is already so.
  * Spec: modules/organization/specs/plus-address-domains.feature
  */
-import type { LicensingApi } from "@langwatch/enterprise-licensing-contract";
 import { generate } from "@langwatch/ksuid";
 import {
   canonicalPlusAddressDomain,
@@ -25,14 +24,15 @@ import type {
   PlusAddressDomainRepository,
   PlusAddressDomainRow,
 } from "../repositories/plus-address-domain.repository.ts";
+import type { PlusAddressPolicyService } from "./plus-address-policy.service.ts";
 
 type PlusAddressDomainDependencies = Readonly<{
   repository: PlusAddressDomainRepository;
   claims: PlusAddressDecisionClaimRepository;
   /** The user module answers for each operator's email (it owns the `User` table). */
   users: Pick<UserApi, "getProfiles">;
-  /** Throws when the licence store does not answer, so the read fails rather than misreport. */
-  licensing: Pick<LicensingApi, "getPlatformSsoLicence">;
+  /** The sign-up rule's own answer; throws when it cannot tell, so the read never misreports. */
+  rule: Pick<PlusAddressPolicyService, "enforced">;
   now: () => Instant;
 }>;
 
@@ -45,12 +45,12 @@ export class PlusAddressDomainService {
 
   /** Every allowlisted domain, newest first, with its operator's email, and whether it applies. */
   async find(): Promise<PlusAddressDomainsOverview> {
-    const [licence, rows] = await Promise.all([
-      this.deps.licensing.getPlatformSsoLicence(),
+    const [enforced, rows] = await Promise.all([
+      this.deps.rule.enforced(),
       this.deps.repository.findAll(),
     ]);
     return {
-      enforced: licence === "licensed",
+      enforced,
       domains: viewsOf({ rows, emailOf: await this.emailsOf({ rows }) }),
     };
   }

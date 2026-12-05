@@ -1,10 +1,10 @@
 import { isSafeReturnToPath } from "@langwatch/auth-contract";
-import { gmailMailbox } from "@langwatch/organization-contract";
+import { inboxOf } from "@langwatch/organization-contract";
 
-/** Every spelling of a Gmail mailbox, held or free, spends its canonical mailbox's budget. */
+/** Every spelling of one inbox, held or free, spends that inbox's budget (ADR-221). */
 export function budgetAddressOf({ email }: { email: string }): string {
-  const gmail = gmailMailbox({ email });
-  return gmail.kind === "gmail" ? gmail.mailbox : email.toLowerCase();
+  const inbox = inboxOf({ email });
+  return inbox.kind === "inbox" ? inbox.inbox : email.toLowerCase();
 }
 
 /**

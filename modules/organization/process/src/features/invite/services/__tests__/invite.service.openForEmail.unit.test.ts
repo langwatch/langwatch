@@ -9,7 +9,6 @@ import { describe, expect, it } from "vitest";
 
 import { MemoryOrganizationInviteRepository } from "../../../../repositories/memory/memory.organization-invite.repository.ts";
 import { MemoryOrganizationDatabase } from "../../../../repositories/memory/memory.organization.database.ts";
-import { plusAddressPolicyOnCloud } from "../../../../services/__tests__/support/plus-address-policy.ts";
 import { OrganizationInvitationsService } from "../organization-invitations.service.ts";
 
 const STAMP = Temporal.Instant.from("2031-01-01T00:00:00Z");
@@ -44,7 +43,6 @@ function invitationsOver(rows: { id: string; email: string; status: "PENDING" | 
     identity: createApiFixture({}),
     userDirectory: createApiFixture({}),
     notices: createApiFixture({}),
-    plusAddresses: plusAddressPolicyOnCloud(),
   });
 }
 

@@ -165,20 +165,24 @@ describe("given passkey sign-up, which creates an account with no session", () =
       expect(createPasskeyUser).not.toHaveBeenCalled();
     });
 
-    describe("when the refusal is for a plus address", () => {
+    describe("when the refusal is for a taken inbox", () => {
       beforeEach(() => {
-        checkSignUp.mockResolvedValue({ allowed: false, reason: "plus_address" });
+        checkSignUp.mockResolvedValue({
+          allowed: false,
+          reason: "inbox_taken",
+          holderEmail: "sam@mailbox.example",
+        });
         verification.live.set("proof_plus", "sam+trial@mailbox.example");
       });
 
-      /** @scenario "A passkey sign-up refuses a plus address" */
-      it("refuses the ceremony with the plus-address code", async () => {
+      /** @scenario "A passkey sign-up refuses a taken inbox" */
+      it("refuses the ceremony with the taken-inbox code", async () => {
         await expect(
           resolveUser({
             ctx: fakeContext().ctx,
             context: signUp("sam+trial@mailbox.example", "proof_plus"),
           }),
-        ).rejects.toMatchObject({ body: { code: "auth_sign_up_plus_address" } });
+        ).rejects.toMatchObject({ body: { code: "auth_sign_up_inbox_taken" } });
         expect(createPasskeyUser).not.toHaveBeenCalled();
       });
     });

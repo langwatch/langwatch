@@ -1,30 +1,31 @@
 /**
- * The one plus-address and Gmail-mailbox rule every account-creation path asks (ADR-221,
- * decisions 4 and 10). Invitations and SCIM ask the plus tag alone, by domain, never an account.
- * A failed read throws, never admits. Specs: specs/auth/sign-up-{plus-address,gmail-alias}.feature
+ * One account per inbox (ADR-221): refused when an account already holds the inbox, unless the
+ * domain is exempt. Every sign-up door asks it; invitations and SCIM never do. Fails closed.
+ * Spec: specs/auth/sign-up-one-account-per-inbox.feature
  */
 import type { LicensingApi } from "@langwatch/enterprise-licensing-contract";
 import {
   canonicalPlusAddressDomain,
-  gmailMailbox,
+  inboxOf,
   type PlusAddressVerdict,
 } from "@langwatch/organization-contract";
 import type { UserApi } from "@langwatch/user-contract";
 
 import type { PlusAddressDomainRepository } from "../repositories/plus-address-domain.repository.ts";
-import {
-  addressDomain,
-  isPlusAddress,
-  plusAddressDomainCandidates,
-} from "../rules/plus-address.rules.ts";
+import { addressDomain, plusAddressDomainCandidates } from "../rules/plus-address.rules.ts";
 
 type PlusAddressPolicyDependencies = Readonly<{
+  /** The exemption list Ops manage: on a listed domain, plus addresses may share an inbox. */
   allowlist: Pick<PlusAddressDomainRepository, "findAnyOf">;
-  /** The user module's answer: the accounts already holding a Gmail mailbox, oldest first. */
-  accounts: Pick<UserApi, "findGmailMailboxHolders">;
-  /** Cloud always, a self-hosted installation with a valid licence; throws when it cannot tell. */
+  /** The user module's answer: the accounts already holding an inbox, oldest first. */
+  accounts: Pick<UserApi, "findInboxHolders">;
+  /** `IS_SAAS`: on Cloud the rule always applies and no licence is read. */
+  isSaas: boolean;
+  /** `SIGN_UP_RESTRICT_EMAIL_ALIASES`: a self-hosted installation's opt-in, off by default. */
+  restrictEmailAliases: boolean;
+  /** Asked only once a self-hosted installation opts in; throws when it cannot tell. */
   licensing: Pick<LicensingApi, "getPlatformSsoLicence">;
-  /** `SIGN_UP_ALLOWED_DOMAINS`: the installation named them as its own. */
+  /** `SIGN_UP_ALLOWED_DOMAINS`: the installation named them as its own, so they are exempt. */
   allowedDomains: readonly string[];
   /** `ADMIN_EMAILS`: an exact address passes the rule unasked. */
   adminEmails: readonly string[];
@@ -44,55 +45,43 @@ export class PlusAddressPolicyService {
     return new PlusAddressPolicyService(deps);
   }
 
-  /** The plus tag first, then a Gmail mailbox an existing account already holds. */
+  /** Refused only when an account already holds the inbox and the domain is not exempt. */
   async check({ email }: { email: string }): Promise<PlusAddressVerdict> {
-    if (this.isAdminEmail({ email })) return { allowed: true, via: "allowlisted" };
-    const plus = isPlusAddress({ email });
-    const gmail = gmailMailbox({ email });
-    if (!plus && gmail.kind === "not_gmail") return { allowed: true, via: "not_plus" };
+    if (this.isAdminEmail({ email })) return { allowed: true, via: "exempt" };
+    const inbox = inboxOf({ email });
+    if (inbox.kind === "no_inbox") return { allowed: true, via: "free" };
     if (!(await this.enforced())) return { allowed: true, via: "not_enforced" };
-    const tagged: PlusAddressVerdict = plus
-      ? await this.checkTag({ email })
-      : { allowed: true, via: "not_plus" };
-    if (!tagged.allowed || gmail.kind === "not_gmail") return tagged;
-    const [holder] = await this.deps.accounts.findGmailMailboxHolders({ mailbox: gmail.mailbox });
-    if (holder === undefined) return tagged;
+    const [holder] = await this.deps.accounts.findInboxHolders({ inbox: inbox.inbox });
+    if (holder === undefined) return { allowed: true, via: "free" };
+    if (await this.isExempt({ email })) return { allowed: true, via: "exempt" };
     return {
       allowed: false,
-      reason: "gmail_alias",
+      reason: "inbox_taken",
       domain: addressDomain({ email }),
       holderEmail: holder.email,
     };
-  }
-
-  /** The plus tag alone, by its domain: what an invitation and SCIM ask, reading no account. */
-  async checkPlusAddress({ email }: { email: string }): Promise<PlusAddressVerdict> {
-    if (this.isAdminEmail({ email })) return { allowed: true, via: "allowlisted" };
-    if (!isPlusAddress({ email })) return { allowed: true, via: "not_plus" };
-    if (!(await this.enforced())) return { allowed: true, via: "not_enforced" };
-    return this.checkTag({ email });
   }
 
   private isAdminEmail({ email }: { email: string }): boolean {
     return this.adminEmails.includes(email.trim().toLowerCase());
   }
 
-  private async enforced(): Promise<boolean> {
+  /** Cloud always; a self-hosted installation only once it opts in and holds a licence. */
+  async enforced(): Promise<boolean> {
+    if (this.deps.isSaas) return true;
+    if (!this.deps.restrictEmailAliases) return false;
     return (await this.deps.licensing.getPlatformSsoLicence()) === "licensed";
   }
 
-  /** A plus address is admitted on a domain the installation or the allowlist names. */
-  private async checkTag({ email }: { email: string }): Promise<PlusAddressVerdict> {
+  /** A domain the installation names, or that the allowlist lists with a parent. */
+  private async isExempt({ email }: { email: string }): Promise<boolean> {
     const candidates = plusAddressDomainCandidates({ email });
     const typed = addressDomain({ email });
     const domain = candidates[0] ?? typed;
     if (this.allowedDomains.some((allowed) => allowed === typed || allowed === domain)) {
-      return { allowed: true, via: "allowlisted" };
+      return true;
     }
-    if (candidates.length > 0) {
-      const listed = await this.deps.allowlist.findAnyOf({ domains: candidates });
-      if (listed.length > 0) return { allowed: true, via: "allowlisted" };
-    }
-    return { allowed: false, reason: "plus_address", domain };
+    if (candidates.length === 0) return false;
+    return (await this.deps.allowlist.findAnyOf({ domains: candidates })).length > 0;
   }
 }

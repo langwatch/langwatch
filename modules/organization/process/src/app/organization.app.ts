@@ -139,7 +139,6 @@ import {
   type PlusAddressDomainsActor,
   type PlusAddressDomainsChanged,
   type PlusAddressDomainsOverview,
-  type PlusAddressVerdict,
   type SignInSecurityPolicy,
   type DocsPlaygroundPolicy,
   type OrganizationApiSeatCheckoutInput,
@@ -550,12 +549,11 @@ export class OrganizationModule implements OrganizationApi, TeamManagementApi {
       users: setup.dependencies.users,
       now: nowInstant,
     });
-    application.#plusAddressPolicy = infrastructure.plusAddresses;
     application.#plusAddressDomains = PlusAddressDomainService.create({
       repository: setup.repositories.plusAddressDomains,
       claims: setup.repositories.plusAddressDecisionClaims,
       users: setup.dependencies.users,
-      licensing: setup.dependencies.licensing,
+      rule: infrastructure.plusAddresses,
       now: nowInstant,
     });
 
@@ -604,6 +602,8 @@ export class OrganizationModule implements OrganizationApi, TeamManagementApi {
     const plusAddresses = PlusAddressPolicyService.create({
       allowlist: setup.repositories.plusAddressDomains,
       accounts: dependencies.users,
+      isSaas: setup.config.isSaas,
+      restrictEmailAliases: setup.config.signUp.restrictEmailAliases,
       licensing: dependencies.licensing,
       allowedDomains: setup.config.signUp.allowedDomains,
       adminEmails: setup.config.signUp.adminEmails,
@@ -635,7 +635,6 @@ export class OrganizationModule implements OrganizationApi, TeamManagementApi {
         identity: dependencies.identity,
         userDirectory,
         notices: seatLimits,
-        plusAddresses,
       }),
       // The sender-scoped creation counter spends the same fixed-window
       // repository as the resend throttle, so both invite limits share one counter.
@@ -792,7 +791,6 @@ export class OrganizationModule implements OrganizationApi, TeamManagementApi {
   /** Who may sign up and found an organization; absent only in a test's app, which is open. */
   #signUpPolicy: SignUpPolicyService | null = null;
   #bannedEmailDomains!: BannedEmailDomainService;
-  #plusAddressPolicy!: PlusAddressPolicyService;
   #plusAddressDomains!: PlusAddressDomainService;
   /** organization_audit's sender, once registration answers with it. */
   #auditSender: OrganizationAuditSender | undefined;
@@ -2287,10 +2285,6 @@ export class OrganizationModule implements OrganizationApi, TeamManagementApi {
     }>,
   ): Promise<PlusAddressDomainsChanged> {
     return this.#plusAddressDomains.change(input);
-  }
-
-  checkPlusAddressSignUp(input: Readonly<{ email: string }>): Promise<PlusAddressVerdict> {
-    return this.#plusAddressPolicy.checkPlusAddress({ email: input.email });
   }
 
   async getSeatPeak(input: Readonly<{ organizationId: string }>): Promise<OrganizationSeatPeak> {

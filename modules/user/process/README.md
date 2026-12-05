@@ -138,12 +138,12 @@ The account holding an address, matched on its stored lower-cased form, however 
 findByEmail(input: UserEmailInput): Promise<UserProfile | null>;
 ```
 
-#### `findGmailMailboxHolders`
+#### `findInboxHolders`
 
-The accounts stored under any spelling of a canonical Gmail mailbox (`gmailMailbox` in organization-contract), oldest first. A full scan of User per call.
+The accounts stored under any spelling of one inbox (`inboxOf` in organization-contract), oldest first.
 
 ```typescript
-findGmailMailboxHolders(input: Readonly<{ mailbox: string }>): Promise<GmailMailboxHolder[]>;
+findInboxHolders(input: Readonly<{ inbox: string }>): Promise<InboxHolder[]>;
 ```
 
 #### `findSignInAccounts`
@@ -539,7 +539,7 @@ Contract `../contract/src/user.trpc.ts:40`, router `src/transport/user.trpc.ts:3
 ```typescript
 // user.getAvatarUrl
 type Input = z.infer<typeof userAvatarRestParamsSchema>; // ../contract/src/user-rest.schemas.ts:32
-// Output: userAvatarUrlSchema, ../contract/src/user.ts:428
+// Output: userAvatarUrlSchema, ../contract/src/user.ts:425
 interface Output {
   url: string;
 }
@@ -547,7 +547,7 @@ interface Output {
 // user.getTraceExplorerTourPreference
 // Input: userApiEmptyInputSchema, ../contract/src/user.schemas.ts:18
 type Input = Record<string, unknown>;
-// Output: userTourPreferenceSchema, ../contract/src/user.ts:301
+// Output: userTourPreferenceSchema, ../contract/src/user.ts:298
 interface Output {
   dismissed: boolean;
   dismissedAt: unknown | null;
@@ -555,14 +555,14 @@ interface Output {
 
 // user.dismissTraceExplorerTour
 type Input = z.infer<typeof userApiEmptyInputSchema>; // ../contract/src/user.schemas.ts:18
-type Output = z.infer<typeof userTourPreferenceSchema>; // ../contract/src/user.ts:301
+type Output = z.infer<typeof userTourPreferenceSchema>; // ../contract/src/user.ts:298
 
 // user.getNotificationPreference
 // Input: userApiNotificationTopicInputSchema, ../contract/src/user.schemas.ts:28
 interface Input {
   topic: "langy" | "staff-access";
 }
-// Output: userNotificationPreferenceSchema, ../contract/src/user.ts:326
+// Output: userNotificationPreferenceSchema, ../contract/src/user.ts:323
 interface Output {
   topic: "langy" | "staff-access";
   choice: "enabled" | "declined" | null;
@@ -574,7 +574,7 @@ interface Input {
   topic: "langy" | "staff-access";
   choice: "enabled" | "declined";
 }
-// Output: userNotificationPreferenceSavedSchema, ../contract/src/user.ts:344
+// Output: userNotificationPreferenceSavedSchema, ../contract/src/user.ts:341
 interface Output {
   topic: "langy" | "staff-access";
   choice: "enabled" | "declined";
@@ -593,14 +593,14 @@ type Input = z.infer<typeof userApiEmptyInputSchema>; // ../contract/src/user.sc
 
 // user.getSsoStatus
 type Input = z.infer<typeof userApiEmptyInputSchema>; // ../contract/src/user.schemas.ts:18
-// Output: userSsoStatusSchema, ../contract/src/user.ts:288
+// Output: userSsoStatusSchema, ../contract/src/user.ts:285
 interface Output {
   pendingSsoSetup: boolean;
 }
 
 // user.getAccountInfo
 type Input = z.infer<typeof userApiEmptyInputSchema>; // ../contract/src/user.schemas.ts:18
-// Output: userAccountInfoSchema, ../contract/src/user.ts:273
+// Output: userAccountInfoSchema, ../contract/src/user.ts:270
 interface Output {
   createdAt: unknown;
 }
@@ -616,7 +616,7 @@ type Output = {
 
 // user.secureAccountNudge
 type Input = z.infer<typeof userApiEmptyInputSchema>; // ../contract/src/user.schemas.ts:18
-// Output: userSecureAccountOfferSchema, ../contract/src/user.ts:556
+// Output: userSecureAccountOfferSchema, ../contract/src/user.ts:553
 interface Output {
   offer: boolean;
   passkey: boolean;
@@ -661,7 +661,7 @@ interface Input {
   organizationId: string;
   imageDataUrl: string;
 }
-// Output: userAvatarResultSchema, ../contract/src/user.ts:422
+// Output: userAvatarResultSchema, ../contract/src/user.ts:419
 interface Output {
   image: string;
 }

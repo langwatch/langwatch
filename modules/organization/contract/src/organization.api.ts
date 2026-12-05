@@ -137,7 +137,6 @@ import type {
   PlusAddressDomainsActor,
   PlusAddressDomainsChanged,
   PlusAddressDomainsOverview,
-  PlusAddressVerdict,
 } from "./plus-address-domains.ts";
 import type { ScopeGraphOrganization } from "./scope-graph.ts";
 import type { OrganizationSeatPeak } from "./seat-peak.ts";
@@ -1003,8 +1002,6 @@ export interface OrganizationApi {
       by: PlusAddressDomainsActor;
     }>,
   ): Promise<PlusAddressDomainsChanged>;
-  /** The plus-address rule alone, for a path that creates an account without `checkSignUp`. */
-  checkPlusAddressSignUp(input: Readonly<{ email: string }>): Promise<PlusAddressVerdict>;
   /** Whether one more of a limited resource fits the organization's plan, for this caller. */
   checkLimit(
     input: Readonly<{ organizationId: string; limitType: LimitType }>,

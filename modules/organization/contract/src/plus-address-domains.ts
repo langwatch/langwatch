@@ -108,13 +108,12 @@ export const plusAddressDomainsChangedSchema: PlusAddressDomainsChangedSchema =
 export type PlusAddressDomainsChanged = z.infer<typeof plusAddressDomainsChangedSchema>;
 
 /**
- * What the rule answers for one address. A Gmail refusal carries the holding account's stored
- * address for the caller's own use; it never goes into an error, its message or its meta.
+ * What the one-account-per-inbox rule answers for one address. A refusal carries the holding
+ * account's stored address for the caller's own use; it never goes into an error or its meta.
  */
 export type PlusAddressVerdict =
-  | Readonly<{ allowed: true; via: "not_plus" | "not_enforced" | "allowlisted" }>
-  | Readonly<{ allowed: false; reason: "plus_address"; domain: string }>
-  | Readonly<{ allowed: false; reason: "gmail_alias"; domain: string; holderEmail: string }>;
+  | Readonly<{ allowed: true; via: "free" | "not_enforced" | "exempt" }>
+  | Readonly<{ allowed: false; reason: "inbox_taken"; domain: string; holderEmail: string }>;
 
 /**
  * The domain as stored, with no policy applied: the same canonical form as a ban, so the rule

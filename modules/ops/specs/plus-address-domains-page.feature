@@ -1,6 +1,6 @@
-Feature: The Ops section for domains that allow plus-addressed sign-ups
-  A platform operator lists, allows and removes the domains that allow plus-addressed sign-ups in
-  "Allowed plus-address domains", a section of the Banned email domains page. Each change is
+Feature: The Ops section for domains whose plus addresses may share an inbox
+  A platform operator lists, allows and removes the domains whose plus addresses may share an
+  inbox in "Allowed plus-address domains", a section of the Banned email domains page. Each change is
   signed with the operator's passkey through the ops module's door; the list comes from the
   organization module's read. ops owns no table. ADR-221.
 
@@ -27,7 +27,7 @@ Feature: The Ops section for domains that allow plus-addressed sign-ups
   Scenario: An operator removes a domain after confirming and signing
     Given "acme-labs.example" is allowlisted
     When an operator chooses Remove on its row
-    Then a confirmation says new sign-ups with a plus address on that domain and its subdomains are refused again
+    Then a confirmation says plus addresses on that domain and its subdomains can no longer share an inbox
     And only after confirming and signing with a passkey is the domain removed
 
   @integration
@@ -44,7 +44,7 @@ Feature: The Ops section for domains that allow plus-addressed sign-ups
   Scenario: An unlicensed self-hosted installation says the rule is not enforced
     Given the installation is self-hosted with no licence
     When an operator opens Banned email domains
-    Then the section says plus-address sign-ups are refused only with an enterprise licence
+    Then the section says a self-hosted installation needs an enterprise licence and the setting
     And the list can still be changed
 
   @integration
