@@ -17,20 +17,20 @@ function setReferrer(value: string) {
 
 describe("useAttributionCapture", () => {
   beforeEach(() => {
-    window.sessionStorage.clear();
+    window.localStorage.clear();
     setUrl("");
     setReferrer("");
   });
 
-  describe("given no existing attribution in sessionStorage", () => {
+  describe("given no existing attribution in device storage", () => {
     describe("when the URL carries ref", () => {
       beforeEach(() => setUrl("?ref=website"));
 
-      /** @scenario "Attribution hook captures ref param in sessionStorage on first touch" */
+      /** @scenario "Attribution hook captures ref param in device storage on first touch" */
       it("captures ref into lw_attrib.leadSource", () => {
         renderHook(() => useAttributionCapture());
 
-        expect(window.sessionStorage.getItem("lw_attrib.leadSource")).toBe("website");
+        expect(window.localStorage.getItem("lw_attrib.leadSource")).toBe("website");
       });
     });
 
@@ -45,11 +45,11 @@ describe("useAttributionCapture", () => {
       it("captures all five utm params under their lw_attrib keys", () => {
         renderHook(() => useAttributionCapture());
 
-        expect(window.sessionStorage.getItem("lw_attrib.utmSource")).toBe("news");
-        expect(window.sessionStorage.getItem("lw_attrib.utmMedium")).toBe("email");
-        expect(window.sessionStorage.getItem("lw_attrib.utmCampaign")).toBe("apr");
-        expect(window.sessionStorage.getItem("lw_attrib.utmTerm")).toBe("agents");
-        expect(window.sessionStorage.getItem("lw_attrib.utmContent")).toBe("cta");
+        expect(window.localStorage.getItem("lw_attrib.utmSource")).toBe("news");
+        expect(window.localStorage.getItem("lw_attrib.utmMedium")).toBe("email");
+        expect(window.localStorage.getItem("lw_attrib.utmCampaign")).toBe("apr");
+        expect(window.localStorage.getItem("lw_attrib.utmTerm")).toBe("agents");
+        expect(window.localStorage.getItem("lw_attrib.utmContent")).toBe("cta");
       });
 
       it("reads the tuple back through readAttribution", () => {
@@ -66,9 +66,7 @@ describe("useAttributionCapture", () => {
       it("captures the referrer into lw_attrib.referrer", () => {
         renderHook(() => useAttributionCapture());
 
-        expect(window.sessionStorage.getItem("lw_attrib.referrer")).toBe(
-          "https://www.langwatch.ai/",
-        );
+        expect(window.localStorage.getItem("lw_attrib.referrer")).toBe("https://www.langwatch.ai/");
       });
     });
 
@@ -82,7 +80,7 @@ describe("useAttributionCapture", () => {
       it("stores the forwarded referrer, without its query, over document.referrer", () => {
         renderHook(() => useAttributionCapture());
 
-        expect(window.sessionStorage.getItem("lw_attrib.referrer")).toBe(
+        expect(window.localStorage.getItem("lw_attrib.referrer")).toBe(
           "https://www.linkedin.com/feed",
         );
       });
@@ -116,9 +114,7 @@ describe("useAttributionCapture", () => {
       it("stores the referrer without its query or fragment", () => {
         renderHook(() => useAttributionCapture());
 
-        expect(window.sessionStorage.getItem("lw_attrib.referrer")).toBe(
-          "https://example.com/page",
-        );
+        expect(window.localStorage.getItem("lw_attrib.referrer")).toBe("https://example.com/page");
       });
     });
 
@@ -128,7 +124,7 @@ describe("useAttributionCapture", () => {
       it("records no lead source", () => {
         renderHook(() => useAttributionCapture());
 
-        expect(window.sessionStorage.getItem("lw_attrib.leadSource")).toBeNull();
+        expect(window.localStorage.getItem("lw_attrib.leadSource")).toBeNull();
       });
     });
 
@@ -136,14 +132,14 @@ describe("useAttributionCapture", () => {
       it("writes nothing", () => {
         renderHook(() => useAttributionCapture());
 
-        expect(window.sessionStorage.length).toBe(0);
+        expect(window.localStorage.length).toBe(0);
       });
     });
   });
 
   describe("given lw_attrib.leadSource already holds a first-touch value", () => {
     beforeEach(() => {
-      window.sessionStorage.setItem("lw_attrib.leadSource", "original");
+      window.localStorage.setItem("lw_attrib.leadSource", "original");
       setUrl("?ref=later");
     });
 
@@ -151,7 +147,7 @@ describe("useAttributionCapture", () => {
     it("keeps the first-touch value", () => {
       renderHook(() => useAttributionCapture());
 
-      expect(window.sessionStorage.getItem("lw_attrib.leadSource")).toBe("original");
+      expect(window.localStorage.getItem("lw_attrib.leadSource")).toBe("original");
     });
   });
 });

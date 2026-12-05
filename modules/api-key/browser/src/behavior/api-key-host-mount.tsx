@@ -12,6 +12,7 @@ import {
 } from "@langwatch/browser-host/capabilities";
 import type { UiDrawerToken } from "@langwatch/browser-host/declarations";
 import { useDrawer } from "@langwatch/browser-host/drawer";
+import { BrowserUiStorage } from "@langwatch/browser-host/storage";
 import { useMemo, type ReactNode } from "react";
 
 import {
@@ -32,7 +33,9 @@ import {
 import { useApiKeyOrganizationGraph } from "./api-key-organization-graph.ts";
 import { approveCliDeviceCode, denyCliDeviceCode, lookupCliDeviceCode } from "./cli-device-flow.ts";
 
+/** Onboarding's first-touch store, on the device so a sign-up in another tab still reads it. */
 const LEAD_SOURCE_STORAGE_KEY = "lw_attrib.leadSource";
+const LEAD_SOURCE_STORAGE = new BrowserUiStorage();
 
 /**
  * The one DOM ability neither port's capabilities carry: writing to the
@@ -178,14 +181,9 @@ class HostServiceApiKeyHost extends ApiKeyHostApi {
   }
 
   recordLeadSourceIfAbsent(source: string): void {
-    if (typeof window === "undefined") return;
-    try {
-      if (window.sessionStorage.getItem(LEAD_SOURCE_STORAGE_KEY) !== null) return;
-      window.sessionStorage.setItem(LEAD_SOURCE_STORAGE_KEY, source);
-    } catch {
-      // Attribution is a nicety; a storage refusal is not the screen's failure.
-      return;
-    }
+    // Attribution is a nicety: the device store swallows a refusal rather than failing the screen.
+    if (LEAD_SOURCE_STORAGE.read(LEAD_SOURCE_STORAGE_KEY) !== undefined) return;
+    LEAD_SOURCE_STORAGE.write(LEAD_SOURCE_STORAGE_KEY, source);
   }
 
   openDrawerByToken<Props>(drawer: UiDrawerToken<Props>, props?: Partial<Props>): void {

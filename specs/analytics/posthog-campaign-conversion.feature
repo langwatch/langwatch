@@ -10,6 +10,53 @@ Feature: PostHog campaign conversion events
     And trackServerEvent uses that same user id as the distinct id so both sides join
 
   # ---------------------------------------------------------------------------
+  # First touch through every sign-up path
+  #
+  # langwatch.ai links to the app root, which sends a signed-out visitor to
+  # /auth/signin. An email sign-up finishes in the tab the confirmation mail
+  # opens, and a bot check on the auth pages reloads them with the sign-in page
+  # as the referrer. The first touch has to survive all three.
+  # ---------------------------------------------------------------------------
+
+  @integration
+  Scenario: A sign-up finished in the confirmation mail's tab keeps the first touch
+    Given a visitor landed on the app with utm_source, lw_referrer and lw_did
+    When they open the confirmation link in a new tab of the same browser
+    Then the attribution the onboarding form reads there is the landing's
+
+  @integration
+  Scenario: A redirect to the sign-in page before any effect runs keeps the landing params
+    Given a visitor lands on the app root with utm_source and lw_did
+    And the app replaces the address with the sign-in page on its first render
+    When the page finishes mounting
+    Then the landing's utm_source and website id are stored
+
+  @integration
+  Scenario: A referrer from the app's own pages is never the first touch
+    Given the page's referrer is the app's sign-in page, as after a bot check reload
+    When the attribution capture runs
+    Then no referrer is stored
+    And a later landing from another site still records its referrer
+
+  @integration
+  Scenario: A forwarded referrer naming the app itself is dropped
+    Given the URL carries lw_referrer pointing at the app's own sign-in page
+    When the attribution capture runs
+    Then no referrer is stored
+
+  @integration
+  Scenario: A first touch older than 30 days gives way to the next visit
+    Given a first touch with utm_source "old" was stored 31 days ago
+    When a visitor lands with utm_source "new"
+    Then the stored utm_source is "new"
+
+  @integration
+  Scenario: A browser that refuses storage still renders the app and signs up without attribution
+    Given the browser refuses device storage
+    When the attribution capture runs and the onboarding form reads attribution
+    Then nothing is thrown and every attribution field is empty
+
+  # ---------------------------------------------------------------------------
   # signed_in: an identified user loaded the app
   # ---------------------------------------------------------------------------
 
