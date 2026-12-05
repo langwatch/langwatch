@@ -19,7 +19,11 @@ function serviceWith(
   connectors: { name: string; fixtureTypes: ConnectorFixtureType[] }[] = [],
 ): ScenarioService {
   return ScenarioService.create({
-    repository: createApiFixture<ScenarioServiceOptions["repository"]>(writes),
+    repository: createApiFixture<ScenarioServiceOptions["repository"]>({
+      // A restore reads the scenario first, to refuse another project's as not found.
+      findById: vi.fn().mockResolvedValue({ id: "scenario_1" }),
+      ...writes,
+    }),
     simulations: {} as ScenarioServiceOptions["simulations"],
     ids: createApiFixture<ScenarioServiceOptions["ids"]>({ next: () => "scenario_1" }),
     testSuiteIds: {} as ScenarioServiceOptions["testSuiteIds"],
