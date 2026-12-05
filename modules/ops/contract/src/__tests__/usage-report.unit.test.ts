@@ -232,3 +232,27 @@ describe("given ops health from an install older or newer than the upgrade summa
     expect(newer.data?.ops_health?.upgrade).toEqual(upgrade);
   });
 });
+
+describe("given a report carrying text that is not well-formed", () => {
+  // A high surrogate with no low surrogate after it: JSON can spell it, storage cannot hold it.
+  const LONE_SURROGATE = "\ud800";
+  const report = { event: "daily_usage_stats", instance_id: "install-1" };
+
+  describe("when a known field, at any depth, holds a lone surrogate", () => {
+    /** @scenario "A report carrying malformed text is refused before the receiver runs" */
+    it.each([
+      ["the install id", { instance_id: `install-${LONE_SURROGATE}` }],
+      ["a top-level text field", { hostname: `host-${LONE_SURROGATE}` }],
+      ["an item of a list", { model_providers: ["openai", LONE_SURROGATE] }],
+      ["the key of a record", { user_email_domains: { [`acme${LONE_SURROGATE}.com`]: 3 } }],
+    ])("refuses %s", (_where, field) => {
+      expect(usageReportBodySchema.validate({ ...report, ...field })).toBe(false);
+    });
+  });
+
+  describe("when the text holds a whole surrogate pair", () => {
+    it("accepts it, since an emoji is well-formed text", () => {
+      expect(usageReportBodySchema.validate({ ...report, hostname: "host-🚀" })).toBe(true);
+    });
+  });
+});
