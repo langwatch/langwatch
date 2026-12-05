@@ -141,6 +141,11 @@ const RESOURCE_COPY = {
     blurb: "Banning sign-up email domains, by an approved staff agent.",
     area: "Platform operations",
   },
+  opsFeatureFlag: {
+    label: "Feature flag rules",
+    blurb: "Setting one feature flag for named organizations, by an approved staff agent.",
+    area: "Platform operations",
+  },
   auditLog: {
     label: "Audit log",
     blurb: "The record of what was done, and by whom.",

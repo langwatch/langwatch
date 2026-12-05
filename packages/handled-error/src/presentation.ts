@@ -893,12 +893,17 @@ const presentations = {
       "The new order wasn't saved. Reload to see the current list, then arrange it again.",
   },
   lwql_unavailable: {
-    // Names the workspace administrator first: on a self-hosted deployment
-    // the reader's own operator controls whether this is provisioned, and
-    // LangWatch support cannot switch it on there.
-    title: "Analytics SQL isn't available here",
-    describe: () =>
-      "This feature isn't switched on for this workspace yet. Ask your workspace administrator to enable it, or contact support.",
+    // `retryable` names the cause: a key map filling in or a server not answering
+    // clears on retry; not set up, or a key map conflict, lasts until someone fixes
+    // it, so that copy gives the setup step and no retry. Administrator first: on
+    // self-hosted the reader's own operator controls the set-up, not LangWatch.
+    title: "Analytics SQL can't answer for this workspace",
+    titleFor: (error) =>
+      error.retryable ? "Analytics SQL can't answer for this workspace right now" : undefined,
+    describe: (error) =>
+      error.retryable
+        ? "This usually clears within a few minutes, so try again shortly. If your organisation uses its own ClickHouse, its key map may still be filling in or the server may not be answering. If it keeps happening, ask your workspace administrator or contact support."
+        : "Analytics SQL isn't set up on the server that holds this workspace's data, or its set-up needs a fix only an administrator can make. Ask your workspace administrator to check how analytics SQL is set up, or contact LangWatch support.",
   },
   lwql_provisioning_incomplete: {
     // Deliberately does NOT name the workspace administrator: unlike
@@ -1822,6 +1827,11 @@ const presentations = {
         : "Check the provider's fields, then save again.";
     },
   },
+  model_provider_ambiguous: {
+    title: "More than one provider matches",
+    describe: () =>
+      "This organization has several providers of this kind. Pass the id of the one to update, then try again.",
+  },
   model_provider_custom_keys_missing: {
     title: "This provider has no credentials saved",
     describe: () => "Add the provider's API key in Model Providers settings, then try again.",
@@ -2463,6 +2473,13 @@ const presentations = {
     describe: () =>
       "Your membership is still here with everything you did. An organization admin can turn your access back on when a seat is free.",
   },
+  membership_ended: {
+    // The CLI's device login outlived the person's place in the organization.
+    // Signing in again only helps elsewhere, so the copy names both ways out.
+    title: "Your access to this organization has ended",
+    describe: () =>
+      "Ask an organization admin to add you back, or sign in to another organization.",
+  },
   migration_enrolled_automatically: {
     title: "This migration already covers every organization",
     describe: (error) => {
@@ -2730,10 +2747,76 @@ const presentations = {
     title: "That domain is not banned",
     describe: () => "Someone may have unbanned it already. Reload the list.",
   },
+  staff_feature_flag_mismatch: {
+    title: "This approval sets another flag rule",
+    describe: () =>
+      "An approval to set a feature flag names exactly the flag, the value and the organizations, and this call names others.",
+  },
+  staff_feature_flag_organization_unknown: {
+    title: "An organization does not exist",
+    describe: () => "Every organization a feature flag rule names must exist on this installation.",
+  },
+  staff_feature_flag_rules_full: {
+    title: "The flag has too many rules",
+    describe: () => "A feature flag holds at most 50 targeting rules, and this would go past that.",
+  },
+  staff_feature_flag_unknown: {
+    title: "There is no product feature flag by that name",
+    describe: () =>
+      "An approved agent sets only registered product flags. System flags are set in Ops.",
+  },
   staff_ban_domain_mismatch: {
     title: "This approval bans other domains",
     describe: () =>
       "An approval to ban sign-up domains names exactly the domains it covers, and this call names others.",
+  },
+  staff_lease_account_domain_in_use: {
+    title: "This account's email domain is used by an established team",
+    describe: () =>
+      "A lease suspends only accounts on a domain no established, shared or paying account uses.",
+  },
+  staff_lease_account_not_recent: {
+    title: "This account is too old for a lease",
+    describe: () => "A lease suspends only accounts created in the last 48 hours.",
+  },
+  staff_lease_account_paying: {
+    title: "This account's organization has a plan or subscription",
+    describe: () =>
+      "A lease never suspends an account in an organization with a subscription or a paid plan, or one whose billing it cannot read.",
+  },
+  staff_lease_account_shared: {
+    title: "This account shares an organization",
+    describe: () =>
+      "A lease suspends only accounts alone in their organizations, with no other member and no open invitation.",
+  },
+  staff_lease_account_suspended_before: {
+    title: "This account was suspended before",
+    describe: () =>
+      "A lease never suspends again an account that was suspended before, so a person's lift stays.",
+  },
+  staff_lease_batch_too_large: {
+    title: "Too many targets in one call",
+    describe: () => "A lease call names at most 10 accounts or domains.",
+  },
+  staff_lease_cap_reached: {
+    title: "This lease reached its hourly limit",
+    describe: () => "A lease suspends at most 30 accounts and bans at most 12 domains an hour.",
+  },
+  staff_lease_domain_established: {
+    title: "An established account uses this domain",
+    describe: () =>
+      "A lease bans only domains no account older than 48 hours uses, and that at most 25 accounts use.",
+  },
+  staff_lease_domain_in_use: {
+    title: "A shared or paying account uses this domain",
+    describe: () =>
+      "A lease never bans a domain an account in a shared or paying organization uses.",
+  },
+  staff_lease_target_failed: {
+    title: "This target's outcome is unknown",
+    describe: () =>
+      "The change failed part way for this target only, so it may or may not have taken effect. " +
+      "Check its state before you try it again.",
   },
   staff_suspend_subject_mismatch: {
     title: "This approval suspends someone else",
@@ -3308,6 +3391,35 @@ const presentations = {
     describe: () =>
       "The project or record the function asked for is not in the approved organization.",
   },
+  staff_observability_not_configured: {
+    title: "This store is not configured",
+    describe: () => "This deployment names no address for the store.",
+  },
+  staff_observability_store_unavailable: {
+    title: "The store did not answer",
+    describe: () => "Prometheus failed, refused the read or took too long.",
+  },
+  staff_trace_busy: {
+    title: "Another trace query is running",
+    describe: () => "Trace queries run one at a time in a session and a few at a time in all.",
+  },
+  staff_trace_too_large: {
+    title: "The trace is too large to read",
+    describe: () => "The trace store answered more than one read takes.",
+  },
+  staff_trace_query_refused: {
+    title: "The TraceQL query is refused",
+    describe: () =>
+      "The query could not be read, or asks for a field or stage trace functions do not answer.",
+  },
+  staff_traces_not_configured: {
+    title: "Traces are not configured",
+    describe: () => "This deployment names no trace store for staff access to read.",
+  },
+  staff_trace_store_unavailable: {
+    title: "The trace store did not answer",
+    describe: () => "The trace store failed or took too long.",
+  },
   staff_write_not_allowed: {
     title: "Staff access cannot make this change",
     describe: () =>
@@ -3346,6 +3458,11 @@ const presentations = {
     title: "The code verifier does not match",
     describe: () =>
       "The agent that redeems a request must present the verifier behind the challenge it sent.",
+  },
+  organization_ambiguous: {
+    title: "Several organizations match",
+    describe: () =>
+      "More than one organization answers to that slug or name. Name the one you mean by its id.",
   },
   organization_name_mismatch: {
     title: "The organization name does not match",
@@ -5080,6 +5197,14 @@ const presentations = {
   trace_sharing_disabled: {
     title: "Sharing is turned off for this project",
     describe: () => "Ask a project admin to turn on trace sharing before creating a link.",
+  },
+  trace_deleted: {
+    title: "This trace was deleted forever",
+    describe: () => "It was erased on a GDPR request, so there is nothing to restore.",
+  },
+  no_matching_traces: {
+    title: "No trace carries this user ID",
+    describe: () => "Nothing was filed. Check the user ID as your SDK sends it.",
   },
 
   // ---- suites (run plans) ----

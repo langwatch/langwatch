@@ -557,3 +557,76 @@ describe("given a pending ban-domain request naming two domains", () => {
     );
   });
 });
+
+describe("given a pending lease request of 240 minutes", () => {
+  beforeEach(() => {
+    backend.approval = approvalView({
+      scopes: ["ops:lease"],
+      organizationId: null,
+      organizationName: null,
+      functions: [],
+      leaseMinutes: 240,
+      reason: "Review new sign-ups",
+    });
+  });
+
+  /** @scenario "The approval page shows the lease length and the mail names it" */
+  it("shows the four hour lease and what the lease may and may not do", () => {
+    renderPage();
+
+    expect(screen.getByTestId("staff-access-lease-length")).toHaveTextContent(
+      "4 hours, from when the agent starts it",
+    );
+    expect(screen.getByText(/It cannot undo either/)).toBeInTheDocument();
+  });
+
+  /** @scenario "The approval page shows the lease length and the mail names it" */
+  it.each([
+    ["approved", { status: "approved" as const }, "staff-access-phase-approved"],
+    ["in use", { status: "redeemed" as const }, "staff-access-phase-live"],
+  ])("names the lease length, not one hour, once %s", (_label, overrides, testId) => {
+    backend.approval = {
+      ...backend.approval,
+      ...approvalView({ ...overrides, leaseMinutes: 240 }),
+    };
+    renderPage();
+
+    expect(screen.getByTestId(testId)).toHaveTextContent("lasts 4 hours from pickup");
+    expect(screen.getByTestId(testId)).not.toHaveTextContent("one hour");
+  });
+});
+
+describe("given a pending feature flag request for two organizations", () => {
+  beforeEach(() => {
+    backend.approval = approvalView({
+      scopes: ["platform:feature-flag-rule"],
+      organizationId: null,
+      organizationName: null,
+      functions: [],
+      featureFlagRule: {
+        flagKey: "release_pii_redaction_model_free",
+        enabled: true,
+        organizations: [
+          { id: "org_acme", name: "ACME" },
+          { id: "org_globex", name: "Globex" },
+        ],
+      },
+      reason: "Free PII model",
+    });
+  });
+
+  /** @scenario "The approval page shows the flag, the value and every organization by name" */
+  it("shows the flag, on, and both organizations by name before signing", () => {
+    renderPage();
+
+    expect(screen.getByTestId("staff-access-feature-flag-key")).toHaveTextContent(
+      "release_pii_redaction_model_free",
+    );
+    expect(screen.getByTestId("staff-access-feature-flag-value")).toHaveTextContent("On");
+    expect(
+      screen
+        .getAllByTestId("staff-access-feature-flag-organization")
+        .map((node) => node.textContent),
+    ).toEqual(["ACME", "Globex"]);
+  });
+});

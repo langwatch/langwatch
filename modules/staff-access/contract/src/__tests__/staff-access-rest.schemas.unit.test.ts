@@ -201,3 +201,84 @@ describe("a signup:ban-domain request", () => {
     ).toBe(false);
   });
 });
+
+describe("an ops:lease request", () => {
+  const { organization: _organization, functions: _functions, ...base } = request;
+  const lease = { ...base, scopes: ["ops:lease"], leaseMinutes: 240 };
+
+  /** @scenario "A lease request is approved alone and names no target" */
+  it("is approved alone, names no target and asks for 60 to 480 minutes", () => {
+    expect(staffAccessRequestBodySchema.validate(lease)).toBe(true);
+    const { leaseMinutes: _minutes, ...withoutLength } = lease;
+    expect(staffAccessRequestBodySchema.validate(withoutLength)).toBe(true);
+    for (const invalid of [
+      { ...lease, scopes: ["ops:lease", "ops:read"] },
+      { ...lease, organization: "acme" },
+      { ...lease, subjectUserIds: ["user_sam"] },
+      { ...lease, bannedDomains: ["a.example"] },
+      { ...lease, leaseMinutes: 59 },
+      { ...lease, leaseMinutes: 481 },
+      { ...lease, leaseMinutes: 90.5 },
+    ]) {
+      expect(staffAccessRequestBodySchema.validate(invalid), JSON.stringify(invalid)).toBe(false);
+    }
+  });
+
+  /** @scenario "A lease request is approved alone and names no target" */
+  it("refuses a lease length on any other scope", () => {
+    expect(staffAccessRequestBodySchema.validate({ ...request, leaseMinutes: 120 })).toBe(false);
+    expect(staffAccessRequestBodySchema.parse(request).leaseMinutes).toBeUndefined();
+  });
+});
+
+describe("a platform:feature-flag-rule request", () => {
+  const { organization: _organization, functions: _functions, ...base } = request;
+  const featureFlagRule = {
+    flagKey: "release_pii_redaction_model_free",
+    enabled: true,
+    organizationIds: ["org_acme", "org_globex"],
+  };
+  const rule = { ...base, scopes: ["platform:feature-flag-rule"], featureFlagRule };
+  const organizations = (count: number) => Array.from({ length: count }, (_, i) => `org_${i}`);
+
+  /** @scenario "A feature flag request names one rule and nothing else" */
+  it("names one rule for one to 50 different organizations and nothing else", () => {
+    expect(staffAccessRequestBodySchema.validate(rule)).toBe(true);
+    expect(
+      staffAccessRequestBodySchema.validate({
+        ...rule,
+        featureFlagRule: { ...featureFlagRule, enabled: false, organizationIds: organizations(50) },
+      }),
+    ).toBe(true);
+    const { featureFlagRule: _rule, ...withoutRule } = rule;
+    for (const invalid of [
+      withoutRule,
+      { ...rule, featureFlagRule: { ...featureFlagRule, organizationIds: [] } },
+      { ...rule, featureFlagRule: { ...featureFlagRule, organizationIds: ["org_a", "org_a"] } },
+      { ...rule, featureFlagRule: { ...featureFlagRule, flagKey: "" } },
+      { ...rule, organization: "acme" },
+      { ...rule, functions: ["org.snapshot"] },
+      { ...rule, scopes: ["platform:feature-flag-rule", "ops:read"] },
+    ]) {
+      expect(staffAccessRequestBodySchema.validate(invalid), JSON.stringify(invalid)).toBe(false);
+    }
+  });
+
+  /** @scenario "A feature flag request names one rule and nothing else" */
+  it("refuses any other scope naming a rule", () => {
+    expect(staffAccessRequestBodySchema.validate({ ...request, featureFlagRule })).toBe(false);
+    expect(
+      staffAccessRequestBodySchema.validate({ ...base, scopes: ["ops:read"], featureFlagRule }),
+    ).toBe(false);
+  });
+
+  /** @scenario "A request naming more organizations than the cap is refused before anyone is asked" */
+  it("refuses 51 organizations", () => {
+    expect(
+      staffAccessRequestBodySchema.validate({
+        ...rule,
+        featureFlagRule: { ...featureFlagRule, organizationIds: organizations(51) },
+      }),
+    ).toBe(false);
+  });
+});

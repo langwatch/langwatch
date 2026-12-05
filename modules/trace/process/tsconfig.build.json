@@ -10,6 +10,8 @@
   },
   "files": [
     "./src/index.ts",
+    "./src/__tests__/testing.ts",
+    "./src/__tests__/support/trace-removal-reads-over-memory.test-fakes.ts",
     "./src/repositories/prisma/prisma.trace-edit-overlay.repository.ts",
     "src/eventing/trace-processing-producer.pipeline.ts",
     "./src/rules/trace-read-mappers.rules.ts",
@@ -37,7 +39,13 @@
   ],
   "references": [
     {
+      "path": "../../webhook/contract/tsconfig.build.json"
+    },
+    {
       "path": "../../../sdks/typescript"
+    },
+    {
+      "path": "../../user/contract/tsconfig.build.json"
     },
     {
       "path": "../../../packages/upgrade/tsconfig.build.json"
@@ -56,6 +64,9 @@
     },
     {
       "path": "../../share/contract/tsconfig.build.json"
+    },
+    {
+      "path": "../../scenario/contract/tsconfig.build.json"
     },
     {
       "path": "../../../packages/redis-client/tsconfig.build.json"
@@ -88,10 +99,16 @@
       "path": "../../../packages/observability/tsconfig.build.json"
     },
     {
+      "path": "../../notification/contract/tsconfig.build.json"
+    },
+    {
       "path": "../../../packages/module/tsconfig.build.json"
     },
     {
       "path": "../../model-provider/contract/tsconfig.build.json"
+    },
+    {
+      "path": "../../../packages/mail/tsconfig.build.json"
     },
     {
       "path": "../../log/contract/tsconfig.build.json"
@@ -109,7 +126,13 @@
       "path": "../../../packages/group-queue/tsconfig.build.json"
     },
     {
+      "path": "../../gateway/contract/tsconfig.build.json"
+    },
+    {
       "path": "../../feature-flag/contract/tsconfig.build.json"
+    },
+    {
+      "path": "../../experiment/contract/tsconfig.build.json"
     },
     {
       "path": "../../../packages/eventing/tsconfig.build.json"
@@ -145,6 +168,9 @@
       "path": "../../../packages/clickhouse-client/tsconfig.build.json"
     },
     {
+      "path": "../../automation/contract/tsconfig.build.json"
+    },
+    {
       "path": "../../authz/contract/tsconfig.build.json"
     },
     {
@@ -173,8 +199,11 @@
         "@langwatch/clickhouse-migrations",
         "@langwatch/dataset-contract",
         "@langwatch/monitor-contract",
+        "@langwatch/notification-process",
         "@langwatch/redaction",
-        "@langwatch/test-harness"
+        "@langwatch/stored-object-process",
+        "@langwatch/test-harness",
+        "@langwatch/user-process"
       ]
     }
   }

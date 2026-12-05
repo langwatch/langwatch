@@ -6,7 +6,12 @@
  */
 import { ApiKeyApi } from "@langwatch/api-key-contract";
 import { apiKeyProcessModule } from "@langwatch/api-key-process";
-import { createRestRuntime } from "@langwatch/api/rest";
+import {
+  bindMiddlewareContext,
+  callerAddressContext,
+  callerCountryContext,
+  createRestRuntime,
+} from "@langwatch/api/rest";
 import { cliRefreshTokenKey } from "@langwatch/auth-contract";
 import { AuthzApi } from "@langwatch/authz-contract";
 import { authzProcessModule } from "@langwatch/authz-process";
@@ -176,6 +181,7 @@ async function loginWorld() {
     canViewProject: () => Promise.resolve(true),
     featureFlags: () => createApiFixture({ isEnabled: () => Promise.resolve(true) }),
     publicBaseUrl: () => "https://app.test",
+    noticeSignIn: () => Promise.resolve(),
     audit: () => Promise.resolve(),
   };
   const flow = CliDeviceFlowService.create({ collaborators });
@@ -200,6 +206,10 @@ async function loginWorld() {
       watchCliDeviceApproval: (input) => flow.watchDeviceApproval(input),
     }),
     credential: "public",
+    middlewareContext: [
+      bindMiddlewareContext(callerAddressContext, () => null),
+      bindMiddlewareContext(callerCountryContext, () => null),
+    ],
     onError: (error, context) =>
       context.json({ error: "refused" }, Reflect.get(error, "httpStatus") ?? 500),
   });

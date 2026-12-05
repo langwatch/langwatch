@@ -8,7 +8,9 @@ import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import { ORIGIN_RESOLVED_EVENT_TYPE, SPAN_RECEIVED_EVENT_TYPE } from "@langwatch/trace-contract";
 import { describe, expect, it, vi } from "vitest";
 
+import { ErasedTraces } from "../../__tests__/support/erased-traces.fixture.ts";
 import type { EvaluationExecutionIntentService } from "../../features/execution/services/evaluation-execution-intent.service.ts";
+import { EvaluationErasedTraceService } from "../../services/evaluation-erased-trace.service.ts";
 import type { EvaluationAnalyticsRollupRow } from "../evaluation-analytics-rollup.projection.ts";
 import type { EvaluationAnalyticsData } from "../evaluation-analytics-row.projection.ts";
 import { ExecuteEvaluationCommand } from "../evaluation-execution.intent.ts";
@@ -27,6 +29,7 @@ function build({ peerReactions }: { peerReactions?: EvaluationPeerReactions }) {
     executeEvaluationCommand: ExecuteEvaluationCommand.create(
       createApiFixture<Pick<EvaluationExecutionIntentService, "execute">>({}),
     ),
+    erasedTraces: EvaluationErasedTraceService.create({ traces: new ErasedTraces().api }),
     peerReactions,
   });
 }

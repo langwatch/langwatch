@@ -321,6 +321,7 @@
                   "platform/audit-log",
                   "platform/data-privacy",
                   "platform/data-retention",
+                  "platform/data-deletion",
                   "platform/secrets",
                   "platform/scim",
                   "platform/scim-groups",
@@ -1626,7 +1627,9 @@
             "pages": [
               "api-reference/model-providers/overview",
               "api-reference/model-providers/list-model-providers",
-              "api-reference/model-providers/update-model-providers"
+              "api-reference/model-providers/list-organization",
+              "api-reference/model-providers/update-model-providers",
+              "api-reference/model-providers/update-organization"
             ]
           },
           {

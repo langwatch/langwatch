@@ -34,6 +34,7 @@ from .ban_staff_access_email_domains_response_200_banned_item_banned_by import (
 from .ban_staff_access_email_domains_response_200_banned_item_via import (
     BanStaffAccessEmailDomainsResponse200BannedItemVia,
 )
+from .ban_staff_access_email_domains_response_200_refused_item import BanStaffAccessEmailDomainsResponse200RefusedItem
 from .call_connected_agent_body import CallConnectedAgentBody
 from .call_connected_agent_body_kind import CallConnectedAgentBodyKind
 from .call_connected_agent_body_messages_item import CallConnectedAgentBodyMessagesItem
@@ -316,6 +317,7 @@ from .create_role_response_201 import CreateRoleResponse201
 from .create_scim_token_body import CreateScimTokenBody
 from .create_scim_token_response_201 import CreateScimTokenResponse201
 from .create_staff_access_request_body import CreateStaffAccessRequestBody
+from .create_staff_access_request_body_feature_flag_rule import CreateStaffAccessRequestBodyFeatureFlagRule
 from .create_staff_access_request_body_scopes_item import CreateStaffAccessRequestBodyScopesItem
 from .create_staff_access_request_response_200 import CreateStaffAccessRequestResponse200
 from .create_stored_object_upload_body import CreateStoredObjectUploadBody
@@ -2673,6 +2675,44 @@ from .get_api_model_defaults_response_400 import GetApiModelDefaultsResponse400
 from .get_api_model_defaults_response_401 import GetApiModelDefaultsResponse401
 from .get_api_model_defaults_response_422 import GetApiModelDefaultsResponse422
 from .get_api_model_defaults_response_500 import GetApiModelDefaultsResponse500
+from .get_api_model_providers_organization_response_200 import GetApiModelProvidersOrganizationResponse200
+from .get_api_model_providers_organization_response_200_providers_item import (
+    GetApiModelProvidersOrganizationResponse200ProvidersItem,
+)
+from .get_api_model_providers_organization_response_200_providers_item_custom_embeddings_models_type_0_item import (
+    GetApiModelProvidersOrganizationResponse200ProvidersItemCustomEmbeddingsModelsType0Item,
+)
+from .get_api_model_providers_organization_response_200_providers_item_custom_embeddings_models_type_0_item_mode import (
+    GetApiModelProvidersOrganizationResponse200ProvidersItemCustomEmbeddingsModelsType0ItemMode,
+)
+from .get_api_model_providers_organization_response_200_providers_item_custom_embeddings_models_type_0_item_multimodal_inputs_item import (
+    GetApiModelProvidersOrganizationResponse200ProvidersItemCustomEmbeddingsModelsType0ItemMultimodalInputsItem,
+)
+from .get_api_model_providers_organization_response_200_providers_item_custom_embeddings_models_type_0_item_supported_parameters_item import (
+    GetApiModelProvidersOrganizationResponse200ProvidersItemCustomEmbeddingsModelsType0ItemSupportedParametersItem,
+)
+from .get_api_model_providers_organization_response_200_providers_item_custom_keys_type_0 import (
+    GetApiModelProvidersOrganizationResponse200ProvidersItemCustomKeysType0,
+)
+from .get_api_model_providers_organization_response_200_providers_item_custom_models_type_0_item import (
+    GetApiModelProvidersOrganizationResponse200ProvidersItemCustomModelsType0Item,
+)
+from .get_api_model_providers_organization_response_200_providers_item_custom_models_type_0_item_mode import (
+    GetApiModelProvidersOrganizationResponse200ProvidersItemCustomModelsType0ItemMode,
+)
+from .get_api_model_providers_organization_response_200_providers_item_custom_models_type_0_item_multimodal_inputs_item import (
+    GetApiModelProvidersOrganizationResponse200ProvidersItemCustomModelsType0ItemMultimodalInputsItem,
+)
+from .get_api_model_providers_organization_response_200_providers_item_custom_models_type_0_item_supported_parameters_item import (
+    GetApiModelProvidersOrganizationResponse200ProvidersItemCustomModelsType0ItemSupportedParametersItem,
+)
+from .get_api_model_providers_organization_response_200_providers_item_extra_headers_type_0_item import (
+    GetApiModelProvidersOrganizationResponse200ProvidersItemExtraHeadersType0Item,
+)
+from .get_api_model_providers_organization_response_400 import GetApiModelProvidersOrganizationResponse400
+from .get_api_model_providers_organization_response_401 import GetApiModelProvidersOrganizationResponse401
+from .get_api_model_providers_organization_response_422 import GetApiModelProvidersOrganizationResponse422
+from .get_api_model_providers_organization_response_500 import GetApiModelProvidersOrganizationResponse500
 from .get_api_model_providers_response_200 import GetApiModelProvidersResponse200
 from .get_api_model_providers_response_200_additional_property import GetApiModelProvidersResponse200AdditionalProperty
 from .get_api_model_providers_response_200_additional_property_custom_embeddings_models_type_0_item import (
@@ -10322,6 +10362,85 @@ from .put_api_model_providers_by_provider_response_401 import PutApiModelProvide
 from .put_api_model_providers_by_provider_response_409 import PutApiModelProvidersByProviderResponse409
 from .put_api_model_providers_by_provider_response_422 import PutApiModelProvidersByProviderResponse422
 from .put_api_model_providers_by_provider_response_500 import PutApiModelProvidersByProviderResponse500
+from .put_api_model_providers_organization_by_provider_body import PutApiModelProvidersOrganizationByProviderBody
+from .put_api_model_providers_organization_by_provider_body_custom_embeddings_models_type_0_item import (
+    PutApiModelProvidersOrganizationByProviderBodyCustomEmbeddingsModelsType0Item,
+)
+from .put_api_model_providers_organization_by_provider_body_custom_embeddings_models_type_0_item_mode import (
+    PutApiModelProvidersOrganizationByProviderBodyCustomEmbeddingsModelsType0ItemMode,
+)
+from .put_api_model_providers_organization_by_provider_body_custom_embeddings_models_type_0_item_multimodal_inputs_item import (
+    PutApiModelProvidersOrganizationByProviderBodyCustomEmbeddingsModelsType0ItemMultimodalInputsItem,
+)
+from .put_api_model_providers_organization_by_provider_body_custom_embeddings_models_type_0_item_supported_parameters_item import (
+    PutApiModelProvidersOrganizationByProviderBodyCustomEmbeddingsModelsType0ItemSupportedParametersItem,
+)
+from .put_api_model_providers_organization_by_provider_body_custom_keys import (
+    PutApiModelProvidersOrganizationByProviderBodyCustomKeys,
+)
+from .put_api_model_providers_organization_by_provider_body_custom_models_type_0_item import (
+    PutApiModelProvidersOrganizationByProviderBodyCustomModelsType0Item,
+)
+from .put_api_model_providers_organization_by_provider_body_custom_models_type_0_item_mode import (
+    PutApiModelProvidersOrganizationByProviderBodyCustomModelsType0ItemMode,
+)
+from .put_api_model_providers_organization_by_provider_body_custom_models_type_0_item_multimodal_inputs_item import (
+    PutApiModelProvidersOrganizationByProviderBodyCustomModelsType0ItemMultimodalInputsItem,
+)
+from .put_api_model_providers_organization_by_provider_body_custom_models_type_0_item_supported_parameters_item import (
+    PutApiModelProvidersOrganizationByProviderBodyCustomModelsType0ItemSupportedParametersItem,
+)
+from .put_api_model_providers_organization_by_provider_body_extra_headers_item import (
+    PutApiModelProvidersOrganizationByProviderBodyExtraHeadersItem,
+)
+from .put_api_model_providers_organization_by_provider_response_200 import (
+    PutApiModelProvidersOrganizationByProviderResponse200,
+)
+from .put_api_model_providers_organization_by_provider_response_200_custom_embeddings_models_type_0_item import (
+    PutApiModelProvidersOrganizationByProviderResponse200CustomEmbeddingsModelsType0Item,
+)
+from .put_api_model_providers_organization_by_provider_response_200_custom_embeddings_models_type_0_item_mode import (
+    PutApiModelProvidersOrganizationByProviderResponse200CustomEmbeddingsModelsType0ItemMode,
+)
+from .put_api_model_providers_organization_by_provider_response_200_custom_embeddings_models_type_0_item_multimodal_inputs_item import (
+    PutApiModelProvidersOrganizationByProviderResponse200CustomEmbeddingsModelsType0ItemMultimodalInputsItem,
+)
+from .put_api_model_providers_organization_by_provider_response_200_custom_embeddings_models_type_0_item_supported_parameters_item import (
+    PutApiModelProvidersOrganizationByProviderResponse200CustomEmbeddingsModelsType0ItemSupportedParametersItem,
+)
+from .put_api_model_providers_organization_by_provider_response_200_custom_keys_type_0 import (
+    PutApiModelProvidersOrganizationByProviderResponse200CustomKeysType0,
+)
+from .put_api_model_providers_organization_by_provider_response_200_custom_models_type_0_item import (
+    PutApiModelProvidersOrganizationByProviderResponse200CustomModelsType0Item,
+)
+from .put_api_model_providers_organization_by_provider_response_200_custom_models_type_0_item_mode import (
+    PutApiModelProvidersOrganizationByProviderResponse200CustomModelsType0ItemMode,
+)
+from .put_api_model_providers_organization_by_provider_response_200_custom_models_type_0_item_multimodal_inputs_item import (
+    PutApiModelProvidersOrganizationByProviderResponse200CustomModelsType0ItemMultimodalInputsItem,
+)
+from .put_api_model_providers_organization_by_provider_response_200_custom_models_type_0_item_supported_parameters_item import (
+    PutApiModelProvidersOrganizationByProviderResponse200CustomModelsType0ItemSupportedParametersItem,
+)
+from .put_api_model_providers_organization_by_provider_response_200_extra_headers_type_0_item import (
+    PutApiModelProvidersOrganizationByProviderResponse200ExtraHeadersType0Item,
+)
+from .put_api_model_providers_organization_by_provider_response_400 import (
+    PutApiModelProvidersOrganizationByProviderResponse400,
+)
+from .put_api_model_providers_organization_by_provider_response_401 import (
+    PutApiModelProvidersOrganizationByProviderResponse401,
+)
+from .put_api_model_providers_organization_by_provider_response_409 import (
+    PutApiModelProvidersOrganizationByProviderResponse409,
+)
+from .put_api_model_providers_organization_by_provider_response_422 import (
+    PutApiModelProvidersOrganizationByProviderResponse422,
+)
+from .put_api_model_providers_organization_by_provider_response_500 import (
+    PutApiModelProvidersOrganizationByProviderResponse500,
+)
 from .put_api_prompts_by_id_body import PutApiPromptsByIdBody
 from .put_api_prompts_by_id_body_inputs_item import PutApiPromptsByIdBodyInputsItem
 from .put_api_prompts_by_id_body_inputs_item_type import PutApiPromptsByIdBodyInputsItemType
@@ -11076,6 +11195,8 @@ from .search_request_filters_traces_origin_type_2_additional_property import (
 from .search_request_format import SearchRequestFormat
 from .search_response import SearchResponse
 from .search_response_pagination import SearchResponsePagination
+from .set_staff_access_feature_flag_rule_body import SetStaffAccessFeatureFlagRuleBody
+from .set_staff_access_feature_flag_rule_response_200 import SetStaffAccessFeatureFlagRuleResponse200
 from .span_input_output_type_0 import SpanInputOutputType0
 from .span_input_output_type_1_value_item_content_type_0_type_1_item_type_0 import (
     SpanInputOutputType1ValueItemContentType0Type1ItemType0,
@@ -11400,6 +11521,7 @@ __all__ = (
     "BanStaffAccessEmailDomainsResponse200BannedItem",
     "BanStaffAccessEmailDomainsResponse200BannedItemBannedBy",
     "BanStaffAccessEmailDomainsResponse200BannedItemVia",
+    "BanStaffAccessEmailDomainsResponse200RefusedItem",
     "CallConnectedAgentBody",
     "CallConnectedAgentBodyKind",
     "CallConnectedAgentBodyMessagesItem",
@@ -11634,6 +11756,7 @@ __all__ = (
     "CreateScimTokenBody",
     "CreateScimTokenResponse201",
     "CreateStaffAccessRequestBody",
+    "CreateStaffAccessRequestBodyFeatureFlagRule",
     "CreateStaffAccessRequestBodyScopesItem",
     "CreateStaffAccessRequestResponse200",
     "CreateStoredObjectUploadBody",
@@ -12945,6 +13068,22 @@ __all__ = (
     "GetApiModelDefaultsResponse401",
     "GetApiModelDefaultsResponse422",
     "GetApiModelDefaultsResponse500",
+    "GetApiModelProvidersOrganizationResponse200",
+    "GetApiModelProvidersOrganizationResponse200ProvidersItem",
+    "GetApiModelProvidersOrganizationResponse200ProvidersItemCustomEmbeddingsModelsType0Item",
+    "GetApiModelProvidersOrganizationResponse200ProvidersItemCustomEmbeddingsModelsType0ItemMode",
+    "GetApiModelProvidersOrganizationResponse200ProvidersItemCustomEmbeddingsModelsType0ItemMultimodalInputsItem",
+    "GetApiModelProvidersOrganizationResponse200ProvidersItemCustomEmbeddingsModelsType0ItemSupportedParametersItem",
+    "GetApiModelProvidersOrganizationResponse200ProvidersItemCustomKeysType0",
+    "GetApiModelProvidersOrganizationResponse200ProvidersItemCustomModelsType0Item",
+    "GetApiModelProvidersOrganizationResponse200ProvidersItemCustomModelsType0ItemMode",
+    "GetApiModelProvidersOrganizationResponse200ProvidersItemCustomModelsType0ItemMultimodalInputsItem",
+    "GetApiModelProvidersOrganizationResponse200ProvidersItemCustomModelsType0ItemSupportedParametersItem",
+    "GetApiModelProvidersOrganizationResponse200ProvidersItemExtraHeadersType0Item",
+    "GetApiModelProvidersOrganizationResponse400",
+    "GetApiModelProvidersOrganizationResponse401",
+    "GetApiModelProvidersOrganizationResponse422",
+    "GetApiModelProvidersOrganizationResponse500",
     "GetApiModelProvidersResponse200",
     "GetApiModelProvidersResponse200AdditionalProperty",
     "GetApiModelProvidersResponse200AdditionalPropertyCustomEmbeddingsModelsType0Item",
@@ -16622,6 +16761,33 @@ __all__ = (
     "PutApiModelProvidersByProviderResponse409",
     "PutApiModelProvidersByProviderResponse422",
     "PutApiModelProvidersByProviderResponse500",
+    "PutApiModelProvidersOrganizationByProviderBody",
+    "PutApiModelProvidersOrganizationByProviderBodyCustomEmbeddingsModelsType0Item",
+    "PutApiModelProvidersOrganizationByProviderBodyCustomEmbeddingsModelsType0ItemMode",
+    "PutApiModelProvidersOrganizationByProviderBodyCustomEmbeddingsModelsType0ItemMultimodalInputsItem",
+    "PutApiModelProvidersOrganizationByProviderBodyCustomEmbeddingsModelsType0ItemSupportedParametersItem",
+    "PutApiModelProvidersOrganizationByProviderBodyCustomKeys",
+    "PutApiModelProvidersOrganizationByProviderBodyCustomModelsType0Item",
+    "PutApiModelProvidersOrganizationByProviderBodyCustomModelsType0ItemMode",
+    "PutApiModelProvidersOrganizationByProviderBodyCustomModelsType0ItemMultimodalInputsItem",
+    "PutApiModelProvidersOrganizationByProviderBodyCustomModelsType0ItemSupportedParametersItem",
+    "PutApiModelProvidersOrganizationByProviderBodyExtraHeadersItem",
+    "PutApiModelProvidersOrganizationByProviderResponse200",
+    "PutApiModelProvidersOrganizationByProviderResponse200CustomEmbeddingsModelsType0Item",
+    "PutApiModelProvidersOrganizationByProviderResponse200CustomEmbeddingsModelsType0ItemMode",
+    "PutApiModelProvidersOrganizationByProviderResponse200CustomEmbeddingsModelsType0ItemMultimodalInputsItem",
+    "PutApiModelProvidersOrganizationByProviderResponse200CustomEmbeddingsModelsType0ItemSupportedParametersItem",
+    "PutApiModelProvidersOrganizationByProviderResponse200CustomKeysType0",
+    "PutApiModelProvidersOrganizationByProviderResponse200CustomModelsType0Item",
+    "PutApiModelProvidersOrganizationByProviderResponse200CustomModelsType0ItemMode",
+    "PutApiModelProvidersOrganizationByProviderResponse200CustomModelsType0ItemMultimodalInputsItem",
+    "PutApiModelProvidersOrganizationByProviderResponse200CustomModelsType0ItemSupportedParametersItem",
+    "PutApiModelProvidersOrganizationByProviderResponse200ExtraHeadersType0Item",
+    "PutApiModelProvidersOrganizationByProviderResponse400",
+    "PutApiModelProvidersOrganizationByProviderResponse401",
+    "PutApiModelProvidersOrganizationByProviderResponse409",
+    "PutApiModelProvidersOrganizationByProviderResponse422",
+    "PutApiModelProvidersOrganizationByProviderResponse500",
     "PutApiPromptsByIdBody",
     "PutApiPromptsByIdBodyInputsItem",
     "PutApiPromptsByIdBodyInputsItemType",
@@ -17146,6 +17312,8 @@ __all__ = (
     "SearchRequestFormat",
     "SearchResponse",
     "SearchResponsePagination",
+    "SetStaffAccessFeatureFlagRuleBody",
+    "SetStaffAccessFeatureFlagRuleResponse200",
     "SpanInputOutputType0",
     "SpanInputOutputType1ValueItemContentType0Type1ItemType0",
     "SpanInputOutputType1ValueItemContentType0Type1ItemType1",

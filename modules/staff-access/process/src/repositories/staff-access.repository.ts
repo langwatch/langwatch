@@ -44,6 +44,14 @@ export type StaffAccessRequestRow = Readonly<{
   subjectUserIds: string[];
   /** The domains a `signup:ban-domain` request names, canonical; empty for every other request. */
   bannedDomains: string[];
+  /** How long an `ops:lease` lasts from its redeem (ADR-219); null for every other request. */
+  leaseMinutes: number | null;
+  /** The flag a `platform:feature-flag-rule` request sets (ADR-222); null for every other. */
+  featureFlagKey: string | null;
+  /** The value it sets the flag to for its organizations; null for every other request. */
+  featureFlagEnabled: boolean | null;
+  /** The organizations it names, sorted; empty for every other request. */
+  featureFlagOrganizationIds: string[];
   reason: string;
   codeChallenge: string;
   machine: string;
@@ -205,6 +213,23 @@ export interface StaffAccessEventRepository {
     projectId?: string;
   }): Promise<void>;
   findByRequest(input: { requestId: string }): Promise<StaffAccessEventRow[]>;
+  /** A request's calls of these functions written since `since` and not finished. */
+  findUnfinished(input: {
+    requestId: string;
+    functionNames: readonly string[];
+    since: Instant;
+  }): Promise<StaffAccessEventRow[]>;
+
+  /**
+   * Writes the trail row only while the targets its request's calls of the same operation named
+   * since `since`, plus this row's `rowCount`, stay within `cap` (ADR-219, decision 5). Two writes
+   * at once are serialised on the request row, so they cannot both take the last slot.
+   */
+  createWithinCap(input: {
+    row: StaffAccessEventRow;
+    since: Instant;
+    cap: number;
+  }): Promise<boolean>;
 }
 
 export interface StaffAccessCopyLedgerRepository {

@@ -78,6 +78,14 @@ getStorageUsageByProject(input: { projectId: StoredObjectProjectId; purpose?: st
 deleteOwnedBy(input: { projectId: StoredObjectProjectId; }): Promise<DeleteProjectStoredObjectsResult>;
 ```
 
+#### `deleteOwnerObjects`
+
+Erases what these owners hold (ADR-217): ends their links, deletes each object no other owner holds. Safe to repeat; throws when an object could not be deleted, so the caller retries.
+
+```typescript
+deleteOwnerObjects(input: { projectId: StoredObjectProjectId; ownerKind: string; ownerIds: readonly string[]; }): Promise<{ deletedObjects: number }>;
+```
+
 #### `linkUnownedObjects`
 
 The owner's upgrade step: links objects stored before owner links (ADR-002 Consequences).

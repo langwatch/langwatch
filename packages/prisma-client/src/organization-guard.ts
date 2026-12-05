@@ -192,6 +192,8 @@ const ORG_SCOPED_MODELS: Record<string, OrgScopedModelConfig> = {
   DashboardSidebarOrder: {},
   // One row per retention scope; read by organizationId, written by row id.
   RetentionApplyStatus: {},
+  // The GDPR erasure record (ADR-217): read by organizationId, written by row id.
+  TraceErasureRequest: {},
   // "Which personal teams does this person own" is a READ bounded by the named owner: a personal
   // team has exactly one. Any other Team query, and every write, still names its organization.
   Team: {

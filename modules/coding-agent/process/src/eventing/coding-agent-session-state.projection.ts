@@ -6,6 +6,7 @@ import {
   type SessionWorkingContext,
 } from "@langwatch/coding-agent-contract";
 
+import { SESSION_SET_LIMIT } from "../rules/coding-agent-removed-traces.rules.ts";
 import type { SessionTitleSource } from "../rules/coding-agent-session-state-mapper.rules.ts";
 import { contextUsageKey } from "../rules/coding-agent-session-usage-key.rules.ts";
 
@@ -155,7 +156,7 @@ export interface CodingAgentSessionData {
 
 /** Ordered steps retained in a bounded session summary. */
 const MAX_STEPS = 100;
-export const MAX_SET = 50;
+export const MAX_SET = SESSION_SET_LIMIT;
 /**
  * How many working contexts one session's usage record holds; wider than `MAX_SET` because a branch
  * per pull request reaches fifty in weeks. A record of exactly this size reads as saturated.

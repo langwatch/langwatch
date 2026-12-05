@@ -66,6 +66,56 @@ describe("GatewayInternalIdentityService", () => {
     });
   });
 
+  describe("given a previous secret beside the current one", () => {
+    const PREVIOUS = "gateway-internal-previous-secret";
+    const rotating = GatewayInternalIdentityService.create({
+      secret: SECRET,
+      previousSecret: PREVIOUS,
+    });
+
+    /** @scenario the control plane accepts internal calls signed with the current or the previous internal secret */
+    it("admits a request signed with the current or the previous secret", () => {
+      for (const secret of [SECRET, PREVIOUS]) {
+        expect(rotating.identify(signedRequest({ secret }))).toMatchObject({
+          internal: { type: "internalSecret", secretName: "gateway-internal" },
+        });
+      }
+    });
+
+    /** @scenario the control plane refuses internal calls signed with any other secret during a rotation */
+    it("refuses a request signed with any other secret", () => {
+      expect(
+        refusalOf(() => rotating.identify(signedRequest({ secret: "another-secret" }))),
+      ).toMatchObject(INVALID_SIGNATURE);
+    });
+  });
+
+  describe("when no previous secret is set", () => {
+    /** @scenario without a previous internal secret the control plane accepts the current one only */
+    it("refuses a request signed with the retired secret", () => {
+      const steady = GatewayInternalIdentityService.create({ secret: SECRET, previousSecret: "" });
+      expect(
+        refusalOf(() => steady.identify(signedRequest({ secret: "gateway-internal-retired" }))),
+      ).toMatchObject(INVALID_SIGNATURE);
+    });
+  });
+
+  describe("when the previous secret is shorter than the minimum length", () => {
+    /** @scenario the control plane ignores a previous internal secret shorter than the minimum length */
+    it("refuses a request signed with that placeholder value", () => {
+      const placeholder = GatewayInternalIdentityService.create({
+        secret: SECRET,
+        previousSecret: "unset",
+      });
+      expect(
+        refusalOf(() => placeholder.identify(signedRequest({ secret: "unset" }))),
+      ).toMatchObject(INVALID_SIGNATURE);
+      expect(placeholder.identify(signedRequest({ secret: SECRET }))).toMatchObject({
+        internal: { type: "internalSecret", secretName: "gateway-internal" },
+      });
+    });
+  });
+
   describe("when the body differs from the one signed", () => {
     it("refuses it as a signature mismatch", () => {
       expect(

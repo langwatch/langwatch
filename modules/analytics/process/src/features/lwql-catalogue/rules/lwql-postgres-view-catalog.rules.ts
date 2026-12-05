@@ -744,6 +744,7 @@ export const LWQL_POSTGRES_CATALOGUE = defineLwqlCatalog({
       LastReportAt: { source: "lastReportAt" },
       ReportedCostNanoUsd: { source: "reportedCostNanoUsd", access: { allOf: ["cost:view"] } },
       ReportCount: { source: "reportCount" },
+      erasurePending: "omit", // internal erasure bookkeeping (ADR-217)
       CreatedAt: { source: "createdAt" },
       UpdatedAt: { source: "updatedAt" },
     },
@@ -1179,6 +1180,7 @@ export const LWQL_POSTGRES_CATALOGUE = defineLwqlCatalog({
       ProjectSlug: { source: "slug" },
       apiKey: "omit", // secret
       legacyApiKeyLastUsedAt: "omit", // operator column for retiring legacy keys
+      apiKeyHash: "omit", // digest of a secret
       lwqlKey: "omit", // secret
       TeamId: { source: "teamId" },
       Language: { source: "language", content: "output" },

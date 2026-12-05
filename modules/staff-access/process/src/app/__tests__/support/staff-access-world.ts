@@ -19,7 +19,7 @@ import type { DataPrivacyApi } from "@langwatch/data-privacy-contract";
 import type { BillingApi } from "@langwatch/enterprise-billing-contract";
 import type { EntitlementApi } from "@langwatch/entitlement-contract";
 import type { EvaluationApi } from "@langwatch/evaluation-contract";
-import type { FeatureFlagApi } from "@langwatch/feature-flag-contract";
+import type { FeatureFlagApi, FeatureFlagRules } from "@langwatch/feature-flag-contract";
 import type { GatewayApi } from "@langwatch/gateway-contract";
 import {
   type LangyApi,
@@ -27,6 +27,7 @@ import {
   type LangyTurnOutcomeCount,
   type LangyTurnOutcomeCounts,
 } from "@langwatch/langy-contract";
+import type { ModelProviderApi } from "@langwatch/model-provider-contract";
 import type { MonitorApi } from "@langwatch/monitor-contract";
 import type {
   NotificationService,
@@ -51,6 +52,8 @@ import { type Instant, Temporal, toDate } from "@langwatch/time";
 import type { TraceApi } from "@langwatch/trace-contract";
 import type { UserApi } from "@langwatch/user-contract";
 
+import { MemoryStaffAccessChannels } from "../../../channels/memory/memory.staff-access.channels.ts";
+import type { StaffAccessChannels, TempoTarget } from "../../../channels/staff-access.channels.ts";
 import type { RecordStaffAccessRequestChangedCommandData } from "../../../eventing/staff-access-request.commands.ts";
 import type { StaffAccessRepositories } from "../../../repositories/staff-access.repositories.ts";
 import type { StaffAccessRequestSenders } from "../../../services/staff-access-request-facts.service.ts";
@@ -63,6 +66,7 @@ import {
   platformPeerState,
   type PlatformPeerState,
 } from "./staff-access-platform-peers.ts";
+import { providerPeers, providerPeerState } from "./staff-access-provider-peers.ts";
 import { installAccountSuspensions, suspensionPeerState } from "./staff-access-suspension-peers.ts";
 
 export const OLIVIA = "user_olivia";
@@ -117,14 +121,26 @@ export function staffAccessWorld({
   repositories,
   publicBaseUrl = "https://app.langwatch.test",
   billing = createApiFixture<BillingApi>({}),
+  tempo = { configured: false },
+  pageProjects,
   bans = createApiFixture<BannedDomainsPeer>({}),
+  channels = MemoryStaffAccessChannels.create(),
+  extraOrganizations = [],
 }: {
   repositories: StaffAccessRepositories;
   publicBaseUrl?: string;
   /** Billing as the billing functions read it; every operation is unconfigured by default. */
   billing?: BillingApi;
+  /** The trace store the deployment names; none by default. */
+  tempo?: TempoTarget;
+  /** Each organization's projects and their page slugs; one per organization by default. */
+  pageProjects?: ReadonlyMap<string, readonly { id: string; slug: string }[]>;
   /** Organization's banned domains: the real module in the ban suite, unconfigured elsewhere. */
   bans?: BannedDomainsPeer;
+  /** Prometheus as the deployment names it; none by default. */
+  channels?: StaffAccessChannels;
+  /** More organizations beside ACME, Globex and Initech, for slug and name resolution. */
+  extraOrganizations?: readonly { id: string; slug: string; name: string }[];
 }) {
   const state = {
     at: Temporal.Instant.from("2026-11-02T10:00:00Z") as Instant,
@@ -156,13 +172,22 @@ export function staffAccessWorld({
     clickHouseErrorAsks: [] as Parameters<OpsApi["findClickHouseQueryErrors"]>[0][],
     platform: platformPeerState(),
     experiments: experimentPeerState(),
+    providers: providerPeerState(),
     /** The suspension store is down: a whole run fails, as no person's refusal would. */
     suspendRefused: false,
     /** People whose account has no email. */
     withoutEmail: new Set<string>(),
+    /** What a lease's guards read (ADR-219): new accounts and their own organizations. */
+    lease: leasePeerState(),
     /** What the account suspension module's own peers answer about the people it suspends. */
     suspension: suspensionPeerState(),
+    /** Each stored flag's targeting rules, as the operator catalogue lists them (ADR-222). */
+    flagRules: new Map<string, FeatureFlagRules>(),
+    /** Every rule write, in order, with who it names as the last editor. */
+    flagWrites: [] as { key: string; rules: FeatureFlagRules; lastEditedBy: string | null }[],
   };
+
+  const billingPeer = leaseBilling({ billing, lease: state.lease });
 
   const operators = (): OpsPlatformOperator[] =>
     state.operators.map((userId) => ({
@@ -273,13 +298,23 @@ export function staffAccessWorld({
 
   const copy = copyCatalog();
   const platformMonitors = platformPeers.monitors();
-  const summaries = [ACME, GLOBEX, INITECH].map((organization) => ({
+  const summaries = [ACME, GLOBEX, INITECH, ...extraOrganizations].map((organization) => ({
     ...organization,
     createdAt: Temporal.Instant.from("2025-01-01T00:00:00Z"),
   }));
   const organizations = createApiFixture<OrganizationApi>({
-    findInviteFacts: async ({ organizationId }) => peopleInviteFacts({ organizationId }),
-    listMembers: async (input) => peopleMembers(input),
+    findInviteFacts: async ({ organizationId }) =>
+      isOwnOrganization(organizationId)
+        ? leaseInviteFacts({ lease: state.lease, organizationId })
+        : peopleInviteFacts({ organizationId }),
+    findPendingInvitesForEmail: async ({ email }) =>
+      state.lease.invitedEmails.has(email.toLowerCase())
+        ? [{ organizationId: ACME.id, inviteId: "invite_lease" }]
+        : [],
+    listMembers: async (input) =>
+      isOwnOrganization(input.organizationId)
+        ? leaseMembers({ lease: state.lease, organizationId: input.organizationId })
+        : peopleMembers(input),
     getInvitedMemberIds: async ({ organizationId }) => ({
       memberUserIds: [],
       invitedUserIds: organizationId === ACME.id ? ["user_acme_ben"] : [],
@@ -318,6 +353,7 @@ export function staffAccessWorld({
     createInOrganization: copy.projects.createInOrganization as never,
     listIdsByOrganization: async ({ organizationId }) => [`${organizationId}_project`],
     ...platformPeers.projectNames(state.platform),
+    ...(pageProjects ? pageProjectPeers(pageProjects) : {}),
   });
 
   let keyCounter = 0;
@@ -406,9 +442,10 @@ export function staffAccessWorld({
 
   const app = StaffAccessModule.create({
     repositories,
+    channels: { ...channels, tempo },
     resources: new ResourceScope(),
     secrets: new ScopedSecrets(async (_handle, build) => build(undefined)),
-    config: { publicBaseUrl },
+    config: { publicBaseUrl, prometheusQueryEndpoint: undefined, tempoQueryEndpoint: undefined },
     dependencies: {
       ops,
       langy: langyStandIn(state.platform),
@@ -416,21 +453,29 @@ export function staffAccessWorld({
       featureFlags: createApiFixture<FeatureFlagApi>({
         isEnabled: async () => state.flag,
         findEnabledFlagsForOrganization: async () => ["release_trace_media_extraction"],
-      }),
-      auth,
-      users: createApiFixture<UserApi>({
-        findSignInAccounts: async ({ email }) => peopleSignInAccounts({ email }),
-        getProfiles: async ({ userIds }) => peopleProfiles({ userIds }) as never,
-        getNotificationPreference: notificationChoiceReader(state),
-        findById: async ({ id }) => {
-          if (state.usersRefused) throw new Error("user store unavailable");
-          return {
-            id,
-            name: id === OLIVIA ? "Olivia" : "Pedro",
-            email: state.withoutEmail.has(id) ? null : `${id}@langwatch.test`,
-          } as never;
+        listOperatorCatalogue: async () => ({
+          flags: [...state.flagRules].map(([key, rules]) => ({
+            key,
+            scope: "PRODUCT" as const,
+            defaultValue: false,
+            description: key,
+            family: null,
+            storedValue: false,
+            rules,
+            envOverride: null,
+            effective: false,
+            lastEditedBy: null,
+            updatedAt: null,
+          })),
+          families: [],
+        }),
+        setRules: async ({ key, rules, lastEditedBy }) => {
+          state.flagRules.set(key, rules);
+          state.flagWrites.push({ key, rules, lastEditedBy });
         },
       }),
+      auth,
+      users: usersOver(state),
       organizations,
       projects,
       apiKeys,
@@ -446,7 +491,11 @@ export function staffAccessWorld({
       gateway: createApiFixture<GatewayApi>({
         countUsage: async () => ({ requests: 120, spendUsd: 3.5 }),
         ...activityPeers.gateway(state.activityAsks),
+        ...providerPeers.gateway(state.providers),
       }),
+      modelProviders: createApiFixture<ModelProviderApi>(
+        providerPeers.modelProviders(state.providers),
+      ),
       traces: createApiFixture<TraceApi>({
         countUsage: async () => ({ traces: 42, spans: 300 }),
         countIngestionByProject: async ({ projectIds }) => {
@@ -503,7 +552,7 @@ export function staffAccessWorld({
       instantEvals: activityPeers.instantEvals(state.activityAsks),
       scenarios: activityPeers.scenarios(state.activityAsks, [ACME.id]),
       experiments: experimentPeer(state.experiments),
-      billing,
+      billing: billingPeer,
       evaluators: copy.evaluators,
       monitors: createApiFixture<MonitorApi>({
         getAllByIds: (input) => platformMonitors.getAllByIds(input),
@@ -599,6 +648,8 @@ export function requestBody({
   functions,
   subjectUserIds,
   bannedDomains,
+  leaseMinutes,
+  featureFlagRule,
 }: {
   scopes: StaffAccessScope[];
   organization?: string;
@@ -607,6 +658,8 @@ export function requestBody({
   functions?: string[];
   subjectUserIds?: string[];
   bannedDomains?: string[];
+  leaseMinutes?: number;
+  featureFlagRule?: { flagKey: string; enabled: boolean; organizationIds: string[] };
 }) {
   const metadataOnly =
     scopes.includes("org:metadata") &&
@@ -620,6 +673,8 @@ export function requestBody({
     ...(counterpartOrganization ? { counterpartOrganization } : {}),
     ...(subjectUserIds ? { subjectUserIds } : {}),
     ...(bannedDomains ? { bannedDomains } : {}),
+    ...(leaseMinutes === undefined ? {} : { leaseMinutes }),
+    ...(featureFlagRule ? { featureFlagRule } : {}),
     reason,
     codeChallenge: CHALLENGE,
     codeChallengeMethod: "S256" as const,
@@ -817,6 +872,25 @@ function peopleSignInAccounts({ email }: { email: string }) {
   ];
 }
 
+/** The project owner's answers about a set of live projects. */
+function pageProjectPeers(
+  pageProjects: ReadonlyMap<string, readonly { id: string; slug: string }[]>,
+): Pick<ProjectApi, "listByOrganization" | "listIdsByOrganization" | "listNamesByIds"> {
+  const all = [...pageProjects.values()].flat();
+  return {
+    listByOrganization: async ({ organizationId, projectIds, page, limit }) => {
+      const data = (pageProjects.get(organizationId) ?? []).filter(
+        (project) => projectIds?.includes(project.id) ?? true,
+      );
+      return { data, pagination: { page, limit, total: data.length } } as never;
+    },
+    listIdsByOrganization: async ({ organizationId }) =>
+      (pageProjects.get(organizationId) ?? []).map((project) => project.id),
+    listNamesByIds: async ({ projectIds }) =>
+      all.filter((project) => projectIds.includes(project.id)) as never,
+  };
+}
+
 function peopleProfiles({ userIds }: { userIds: readonly string[] }) {
   return userIds.map((id) => ({
     id,
@@ -845,6 +919,143 @@ function peoplePlan({ organizationId }: { organizationId: string }) {
     maxMembersLite: 2,
     overPlan: { sinceMs: Date.parse("2026-10-15T00:00:00Z"), members: 12, maxMembers: 10 },
   };
+}
+
+/** The user module as staff access reads it: fixture people, and the lease's new accounts. */
+function usersOver(state: {
+  usersRefused: boolean;
+  withoutEmail: ReadonlySet<string>;
+  lease: LeasePeerState;
+  notificationChoicesRefused: boolean;
+  notificationChoices: ReadonlyMap<string, "enabled" | "declined">;
+}): UserApi {
+  return createApiFixture<UserApi>({
+    findSignInAccounts: async ({ email }) => peopleSignInAccounts({ email }),
+    getProfiles: async ({ userIds }) => peopleProfiles({ userIds }) as never,
+    getNotificationPreference: notificationChoiceReader(state),
+    findById: async ({ id }) => {
+      if (state.usersRefused) throw new Error("user store unavailable");
+      const signup = state.lease.signups.get(id);
+      return {
+        id,
+        name: id === OLIVIA ? "Olivia" : "Pedro",
+        email: state.withoutEmail.has(id) ? null : (signup?.email ?? `${id}@langwatch.test`),
+        createdAt: toDate(signup?.createdAt ?? ESTABLISHED_AT),
+        deactivatedAt: null,
+      } as never;
+    },
+    findCreatedSince: async ({ since, limit }) =>
+      leaseSignups(state.lease)
+        .filter(({ createdAt }) => createdAt.getTime() >= since)
+        .toSorted((a, b) => b.createdAt.getTime() - a.createdAt.getTime())
+        .slice(0, limit) as never,
+    findAccountsOnDomain: async ({ domain, limit }) =>
+      leaseSignups(state.lease)
+        .filter(({ email }) => email.endsWith(`@${domain}`) || email.endsWith(`.${domain}`))
+        .toSorted((a, b) => a.createdAt.getTime() - b.createdAt.getTime())
+        .slice(0, limit)
+        .map(({ id, createdAt }) => ({ id, createdAt })),
+  });
+}
+
+/** Accounts created before any lease window: every operator and fixture person by default. */
+const ESTABLISHED_AT = Temporal.Instant.from("2026-01-01T00:00:00Z");
+const OWN_ORGANIZATION_PREFIX = "org_own_";
+
+export type LeasePeerState = {
+  /** New accounts by user id, each the one member of `org_own_<id>` unless told otherwise. */
+  signups: Map<string, { email: string; createdAt: Instant }>;
+  otherMembers: Map<string, number>;
+  pendingInvites: Map<string, number>;
+  invitedEmails: Set<string>;
+  /** Subscriptions per organization; an organization not named has none. */
+  subscriptions: Map<string, number>;
+  billingRefused: boolean;
+};
+
+function leasePeerState(): LeasePeerState {
+  return {
+    signups: new Map(),
+    otherMembers: new Map(),
+    pendingInvites: new Map(),
+    invitedEmails: new Set(),
+    subscriptions: new Map(),
+    billingRefused: false,
+  };
+}
+
+function isOwnOrganization(organizationId: string): boolean {
+  return organizationId.startsWith(OWN_ORGANIZATION_PREFIX);
+}
+
+function leaseSignups(lease: LeasePeerState) {
+  return [...lease.signups].map(([id, { email, createdAt }]) => ({
+    id,
+    email,
+    createdAt: toDate(createdAt),
+  }));
+}
+
+function leaseMembers({
+  lease,
+  organizationId,
+}: {
+  lease: LeasePeerState;
+  organizationId: string;
+}) {
+  return { members: [] as never, totalCount: 1 + (lease.otherMembers.get(organizationId) ?? 0) };
+}
+
+function leaseInviteFacts({
+  lease,
+  organizationId,
+}: {
+  lease: LeasePeerState;
+  organizationId: string;
+}) {
+  return Array.from({ length: lease.pendingInvites.get(organizationId) ?? 0 }, (_, index) => ({
+    inviteId: `invite_${organizationId}_${index}`,
+    role: "MEMBER" as const,
+    status: "PENDING" as const,
+    billingOnly: false,
+    viaCheckout: false,
+    teamIds: [],
+    requestedByUserId: null,
+    acceptedByUserId: null,
+    createdAt: 0,
+    updatedAt: 0,
+    expiresAt: null,
+  }));
+}
+
+/** Billing as given, answering the lease's own organizations from the lease state. */
+function leaseBilling({
+  billing,
+  lease,
+}: {
+  billing: BillingApi;
+  lease: LeasePeerState;
+}): BillingApi {
+  return new Proxy(billing, {
+    get: (target, property, receiver) => {
+      if (property !== "getOrganizationBillingFacts")
+        return Reflect.get(target, property, receiver);
+      return async ({ organizationId }: { organizationId: string }) => {
+        if (!isOwnOrganization(organizationId))
+          return target.getOrganizationBillingFacts({ organizationId });
+        if (lease.billingRefused) throw new Error("billing unavailable");
+        const count = lease.subscriptions.get(organizationId) ?? 0;
+        return {
+          organizationId,
+          pricingModel: "none",
+          current: null,
+          subscriptionsByState: count > 0 ? [{ state: "cancelled", count }] : [],
+          lastCancelledAt: null,
+          overPlanSince: null,
+        };
+      };
+    },
+  });
 }
 
 type StaffAccessOpsSession = Extract<StaffAccessDoorSession, { kind: "ops" }>;

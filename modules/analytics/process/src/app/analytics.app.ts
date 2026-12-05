@@ -1,8 +1,3 @@
-/**
- * The analytics feature's application: what both doors call, holding every service and
- * port as the one typed thing a transport is given. A caller is always an argument,
- * never read from a session, so one operation serves a browser, an API key, or a background job.
- */
 import {
   AggregateUnattendedReadError,
   analyticsServerConfig,
@@ -59,6 +54,12 @@ import { ConfigParseError } from "@langwatch/config";
 import { DataPrivacyApi } from "@langwatch/data-privacy-contract";
 import { DataRetentionApi } from "@langwatch/data-retention-contract";
 import { EntitlementApi } from "@langwatch/entitlement-contract";
+/**
+ * The analytics feature's application: what both doors call, holding every service and
+ * port as the one typed thing a transport is given. A caller is always an argument,
+ * never read from a session, so one operation serves a browser, an API key, or a background job.
+ */
+import type { EventingCommands } from "@langwatch/eventing";
 import { FeatureFlagApi } from "@langwatch/feature-flag-contract";
 import { ValidationError } from "@langwatch/handled-error";
 import type { InstantEvalApi } from "@langwatch/instant-eval-contract";
@@ -90,6 +91,11 @@ import {
 } from "@langwatch/trace-contract";
 
 import type { AnalyticsChannels } from "../channels/analytics.channels.ts";
+import type { AnalyticsTraceErasurePipeline } from "../eventing/analytics-trace-erasure.pipeline.ts";
+import {
+  type AnalyticsTraceRemovalHoldsPipeline,
+  buildAnalyticsTraceRemovalHoldsPipeline,
+} from "../eventing/analytics-trace-removal-holds.pipeline.ts";
 import { lwqlHydrationKeyCap } from "../features/app-functions/rules/langwatch-ql-app-function-catalog.rules.ts";
 import { canProvisionAppFunctions } from "../features/app-functions/rules/langwatch-ql-app-function-store.rules.ts";
 import { statementMightCallEvalFunction } from "../features/app-functions/rules/langwatch-ql-eval-function-catalog.rules.ts";
@@ -159,6 +165,7 @@ import {
   privateReaderLookupOf,
 } from "../rules/lwql-private-reader.rules.ts";
 import { buildQueryReference } from "../rules/query-reference.rules.ts";
+import { AnalyticsTraceErasureService } from "../services/analytics-trace-erasure.service.ts";
 import { LoggingAnalyticsTripwireService } from "../services/analytics-tripwire.service.ts";
 import { AnalyticsService as AnalyticsServiceClass } from "../services/analytics.service.ts";
 import { DashboardWidgetAccessService } from "../services/dashboard-widget-access.service.ts";
@@ -260,6 +267,8 @@ type AnalyticsFilterOptionsRequest = Readonly<{
 
 /** What the process composes this feature's application from. */
 interface AnalyticsAppDependencies {
+  /** Analytics' part of a GDPR erasure (ADR-217): its own pipeline and subscriber. */
+  traceErasure?: AnalyticsTraceErasureService;
   analytics: AnalyticsServiceClass;
   /** The host's filter catalogue; see {@link AnalyticsFilterOptionsLookup}. */
   filterOptions: AnalyticsFilterOptionsLookup;
@@ -692,6 +701,8 @@ export class AnalyticsModule
       spanAnalyticsFloor: SpanAnalyticsFloorReadService.create({
         read: () => setup.dependencies.traces.getSpanAnalyticsFloor(),
       }),
+      removedTraceHolders: setup.dependencies.traces,
+      traceRemovalHolds: setup.repositories.traceRemovalHolds,
       tripwire: LoggingAnalyticsTripwireService.create({
         isEnabled: (projectId) =>
           setup.dependencies.featureFlags.isEnabled(ANALYTICS_READ_TRIPWIRE_FLAG, {
@@ -790,6 +801,7 @@ export class AnalyticsModule
     setup.resources.own("Analytics LangWatchQL identity", () => langWatchQL.close());
     const app = new AnalyticsModule(
       {
+        traceErasure: AnalyticsTraceErasureService.create({ evaluations: evaluationRepository }),
         analytics,
         hydration,
         filterOptions: FilterService.create({ repository: setup.repositories.filterOptions }),
@@ -865,6 +877,26 @@ export class AnalyticsModule
   #protections: WorkbenchProtectionsService;
   #validationReport: LangWatchQLValidationReportService;
   #spanAnalyticsFloor: SpanAnalyticsFloorReadService;
+
+  /** analytics_trace_removal_holds: voids cached answers once a project's traces are removed. */
+  traceRemovalHoldsPipeline(): AnalyticsTraceRemovalHoldsPipeline {
+    return buildAnalyticsTraceRemovalHoldsPipeline({ analytics: this.#dependencies.analytics });
+  }
+
+  /** analytics_trace_erasure: this owner's part of a GDPR erasure (ADR-217). */
+  traceErasurePipeline(): AnalyticsTraceErasurePipeline {
+    return this.#traceErasure().pipeline;
+  }
+
+  connectTraceErasure(commands: EventingCommands<AnalyticsTraceErasurePipeline>): void {
+    this.#traceErasure().connect(commands);
+  }
+
+  #traceErasure(): AnalyticsTraceErasureService {
+    const { traceErasure } = this.#dependencies;
+    if (!traceErasure) throw new Error("This analytics app was composed without its trace erasure");
+    return traceErasure;
+  }
 
   private constructor(dependencies: AnalyticsAppDependencies, publicBaseUrl: string | undefined) {
     this.#dependencies = dependencies;

@@ -21,6 +21,8 @@ export const STAFF_ACCESS_SCOPES = [
   "org:support",
   "account:suspend",
   "signup:ban-domain",
+  "ops:lease",
+  "platform:feature-flag-rule",
 ] as const;
 
 export type StaffAccessScope = (typeof STAFF_ACCESS_SCOPES)[number];
@@ -35,12 +37,24 @@ export const STAFF_ACCESS_SUSPEND_SCOPE = "account:suspend" as const satisfies S
 export const STAFF_ACCESS_BAN_DOMAIN_SCOPE =
   "signup:ban-domain" as const satisfies StaffAccessScope;
 
+/** A time-boxed lease to suspend new accounts and ban sign-up domains, guarded (ADR-219). */
+export const STAFF_ACCESS_LEASE_SCOPE = "ops:lease" as const satisfies StaffAccessScope;
+
+/**
+ * An agent's ask to set one product feature flag on or off for 1 to 50 named organizations
+ * (ADR-222); it names the flag, the value and the organizations, nothing else.
+ */
+export const STAFF_ACCESS_FEATURE_FLAG_RULE_SCOPE =
+  "platform:feature-flag-rule" as const satisfies StaffAccessScope;
+
 /** The scopes answered by the staff access door; they never mint an organization key. */
 export const STAFF_ACCESS_PLATFORM_SCOPES: readonly StaffAccessScope[] = [
   "ops:read",
   ...STAFF_ACCESS_COPY_SCOPES,
   STAFF_ACCESS_SUSPEND_SCOPE,
   STAFF_ACCESS_BAN_DOMAIN_SCOPE,
+  STAFF_ACCESS_LEASE_SCOPE,
+  STAFF_ACCESS_FEATURE_FLAG_RULE_SCOPE,
 ];
 
 /** Whether the scopes reach into one organization, which mints an organization key. */

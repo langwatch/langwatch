@@ -128,6 +128,7 @@ export const expectedUiRouteTranscript: readonly string[] = [
   "    route /settings/data-retention -> pages/settings/data-retention",
   "    route /settings/integrations -> pages/settings/integrations",
   "    route /settings/data-privacy -> pages/settings/data-privacy",
+  "    route /settings/data-deletion -> pages/settings/data-deletion",
   "    route /settings/audit-log -> pages/settings/audit-log",
   "    route /settings/authentication -> pages/settings/authentication",
   "    route /settings/authentication/provider -> pages/settings/authentication/provider",

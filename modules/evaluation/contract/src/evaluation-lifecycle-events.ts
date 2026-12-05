@@ -8,6 +8,10 @@ export const EVALUATION_RAN_EVENT_TYPE = "lw.evaluation.ran" as const;
 export const EVALUATION_LIFECYCLE_COMPLETED_EVENT_TYPE =
   "lw.evaluation.lifecycle_completed" as const;
 export const EVALUATION_LIFECYCLE_EVENT_VERSION = "2026-09-30" as const;
+/** Evaluation erased its rows of one chunk of traces deleted forever (ADR-217); trace folds it. */
+export const EVALUATION_TRACE_ROWS_ERASED_EVENT_TYPE = "lw.evaluation.trace_rows_erased" as const;
+export const EVALUATION_TRACE_ROWS_ERASE_FAILED_EVENT_TYPE =
+  "lw.evaluation.trace_rows_erase_failed" as const;
 
 /** A person ran an evaluation on a trace by hand. */
 const evaluationRanEventDataSchemaDefinition = z.object({

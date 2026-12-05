@@ -98,10 +98,11 @@ func Run(ctx context.Context, opts Options) error {
 	// per-request credentials llmexecutor builds from the workflow's
 	// litellm_params. No HMAC, no fourth server, no public hop.
 	disp, err := dispatcher.New(ctx, dispatcher.Options{
-		Logger:                        deps.Logger,
-		BlockLocalHTTPCalls:           cfg.BlockLocalHTTPCalls,
-		RequireHTTPSCustomerEndpoints: cfg.RequireHTTPSCustomerEndpoints,
-		AllowedEndpointHosts:          allowedProxyHosts,
+		Logger:                         deps.Logger,
+		BlockLocalHTTPCalls:            cfg.BlockLocalHTTPCalls,
+		RequireHTTPSCustomerEndpoints:  cfg.RequireHTTPSCustomerEndpoints,
+		AllowedEndpointHosts:           allowedProxyHosts,
+		AllowAmbientBedrockCredentials: cfg.AllowAmbientBedrockCredentials,
 	})
 	if err != nil {
 		return err
