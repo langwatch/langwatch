@@ -5120,9 +5120,6 @@ importers:
       '@langwatch/browser-host':
         specifier: workspace:*
         version: link:../../../packages/browser-host
-      '@langwatch/dataset-client':
-        specifier: workspace:*
-        version: link:../../dataset/client
       '@langwatch/design-system':
         specifier: workspace:*
         version: link:../../../packages/design-system
