@@ -6,6 +6,7 @@ import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import { Temporal } from "@langwatch/time";
 import { describe, expect, it } from "vitest";
 
+import { StaffAccessTraceFunctionReadsService } from "../../features/traces/services/staff-access-trace-function-reads.service.ts";
 import { StaffAccessActivityFunctionReadsService } from "../staff-access-activity-function-reads.service.ts";
 import { StaffAccessBillingFunctionReadsService } from "../staff-access-billing-function-reads.service.ts";
 import { StaffAccessExperimentFunctionReadsService } from "../staff-access-experiment-function-reads.service.ts";
@@ -104,6 +105,12 @@ function evaluatorErrorsOver({ count }: { count: number }) {
       projects: createApiFixture({}),
       organizations: createApiFixture({}),
     }),
+    platformTraces: StaffAccessTraceFunctionReadsService.create({
+      tempo: { configured: false },
+      slots: { run: ({ read }) => read() },
+      projects: createApiFixture({}),
+      organizations: createApiFixture({}),
+    }),
   });
   return { reads, monitorReadsFor, counter };
 }
@@ -119,6 +126,7 @@ describe("org.evaluator_errors", () => {
         input: { since: "2026-10-30T10:00:00Z", limit: 200 },
         organizationId: "org_large",
         at: AT,
+        call: { requestId: "request_1", eventId: "event_1" },
       });
 
       expect(answered).toMatchObject({ total: 300, truncated: true });
