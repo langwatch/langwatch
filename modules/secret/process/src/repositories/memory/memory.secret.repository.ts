@@ -33,6 +33,7 @@ type StoredRow = Readonly<{ secret: Secret; value: string }>;
  */
 export class MemorySecretRepository implements SecretRepository {
   #rows = new Map<string, StoredRow>();
+  #unreadable = new Set<string>();
 
   private constructor(private readonly userNames: Readonly<Record<string, string>>) {}
 
@@ -49,12 +50,20 @@ export class MemorySecretRepository implements SecretRepository {
       .toSorted((left, right) => left.name.localeCompare(right.name));
   }
 
+  /** Models a row sealed under another key: it reads as unreadable until a write replaces it. */
+  makeUnreadable(input: { projectId: string; name: string }): void {
+    const row = this.#ofProject(input.projectId).find(
+      (candidate) => candidate.secret.name === input.name,
+    );
+    if (row) this.#unreadable.add(row.secret.id);
+  }
+
   async findAllValues(input: SecretProjectScope): Promise<OpenedSecretValue[]> {
-    return this.#ofProject(input.projectId).map((row) => ({
-      name: row.secret.name,
-      readable: true,
-      value: row.value,
-    }));
+    return this.#ofProject(input.projectId).map((row) =>
+      this.#unreadable.has(row.secret.id)
+        ? { name: row.secret.name, readable: false, reason: "sealed under another key" }
+        : { name: row.secret.name, readable: true, value: row.value },
+    );
   }
 
   async findValuesByName(input: NamedSecretsScope): Promise<OpenedSecretValue[]> {
@@ -104,6 +113,7 @@ export class MemorySecretRepository implements SecretRepository {
       updatedBy: this.#actor(input.actorId),
     });
     this.#rows.set(secret.id, { secret, value: input.value });
+    this.#unreadable.delete(secret.id);
 
     return structuredClone(secret);
   }
@@ -123,6 +133,7 @@ export class MemorySecretRepository implements SecretRepository {
     if (!row || row.secret.projectId !== input.projectId) throw new SecretNotFoundError();
 
     this.#rows.delete(input.id);
+    this.#unreadable.delete(input.id);
   }
 
   #actor(actorId: string): { name: string | null } {

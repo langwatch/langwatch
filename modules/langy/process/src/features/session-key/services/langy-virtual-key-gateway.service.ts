@@ -11,10 +11,14 @@ const LANGY_VK_DESCRIPTION = "Auto-provisioned virtual key for the Langy in-prod
 const logger = createLogger("langwatch:langy:virtual-key");
 
 interface LangyVirtualKeyGatewayServiceOptions {
-  secrets: Pick<SecretApi, "getValues" | "createReserved" | "replaceReserved">;
+  secrets: Pick<SecretApi, "getReserved" | "createReserved" | "replaceReserved">;
   gateway: Pick<
     GatewayApi,
-    "createVirtualKey" | "findVirtualKeyBySecret" | "revokeManagedVirtualKey"
+    | "createVirtualKey"
+    | "findVirtualKeyBySecret"
+    | "findVirtualKeysForProject"
+    | "findVirtualKeyOpsFacts"
+    | "revokeManagedVirtualKey"
   >;
 }
 
@@ -46,10 +50,14 @@ export class LangyVirtualKeyGatewayService implements LangyVirtualKeyService {
 
   /** Checked on every call: one indexed read, beside the session key every turn already mints. */
   async provision(input: ProvisionInput): Promise<string> {
-    const stored = await this.options.secrets.getValues({ projectId: input.projectId });
-    const existing = stored[LANGY_VK_SECRET_NAME];
-    if (!existing) return this.mintFirst(input);
+    const reading = await this.options.secrets.getReserved({
+      projectId: input.projectId,
+      name: LANGY_VK_SECRET_NAME,
+    });
+    if (reading.state === "absent") return this.mintFirst(input);
+    if (reading.state === "unreadable") return this.replaceUnreadable(input);
 
+    const existing = reading.value;
     const check = await this.inspectStoredKey({ projectId: input.projectId, secret: existing });
     if (check.kind !== "dead") return existing;
 
@@ -68,6 +76,53 @@ export class LangyVirtualKeyGatewayService implements LangyVirtualKeyService {
     }
 
     return replacement;
+  }
+
+  /** The old key cannot be found from an unreadable row, so the project's strays are swept. */
+  private async replaceUnreadable(input: ProvisionInput): Promise<string> {
+    logger.warn(
+      { projectId: input.projectId },
+      "Our encryption key cannot open the stored Langy key; minting a replacement",
+    );
+    const replacement = await this.replace({ input, replacing: null });
+    await this.revokeOrphans({ input, keptSecret: replacement });
+
+    return replacement;
+  }
+
+  /** Revokes every live Langy key of the project except the stored one. Never fails the turn. */
+  private async revokeOrphans({
+    input,
+    keptSecret,
+  }: {
+    input: ProvisionInput;
+    keptSecret: string;
+  }): Promise<void> {
+    const { gateway } = this.options;
+    try {
+      const kept = await gateway.findVirtualKeyBySecret(keptSecret);
+      if (!kept) {
+        logger.warn({ projectId: input.projectId }, "Could not find the stored Langy key to sweep");
+        return;
+      }
+      const refs = await gateway.findVirtualKeysForProject({
+        organizationId: input.organizationId,
+        projectId: input.projectId,
+      });
+      const facts = await gateway.findVirtualKeyOpsFacts({ ids: refs.map((ref) => ref.id) });
+      const orphans = facts.filter(
+        (key) => key.purpose === "LANGY" && key.status !== "REVOKED" && key.id !== kept.id,
+      );
+      for (const orphan of orphans) {
+        await this.revokeQuietly({
+          input,
+          id: orphan.id,
+          because: "Could not revoke a Langy key the unreadable row left behind",
+        });
+      }
+    } catch {
+      logger.warn({ projectId: input.projectId }, "Could not sweep the project's old Langy keys");
+    }
   }
 
   /** A throwing lookup is not a dead key: keep the stored one; the door refuses it if dead. */
@@ -107,7 +162,7 @@ export class LangyVirtualKeyGatewayService implements LangyVirtualKeyService {
     replacing,
   }: {
     input: ProvisionInput;
-    replacing: string;
+    replacing: string | null;
   }): Promise<string> {
     return this.mintAndStore({
       input,

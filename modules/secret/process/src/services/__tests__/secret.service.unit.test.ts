@@ -427,6 +427,76 @@ describe("SecretService", () => {
     });
   });
 
+  describe("when the feature that owns a reserved name reads its credential", () => {
+    function reservedReader() {
+      const repository = MemorySecretRepository.create();
+      const service = SecretService.create({
+        repository,
+        reservedNames: ["LANGY_KEY"],
+        maximumPerProject: 0,
+        ...teamWithMembers([]),
+      });
+      const read = () => service.getReserved({ projectId: "project-1", name: "LANGY_KEY" });
+
+      return { repository, service, read };
+    }
+
+    /** @scenario "A feature reads its reserved credential alone, as absent, readable or unreadable" */
+    it("answers absent when nothing is stored under the name", async () => {
+      const { read } = reservedReader();
+
+      await expect(read()).resolves.toEqual({ state: "absent" });
+    });
+
+    /** @scenario "A feature reads its reserved credential alone, as absent, readable or unreadable" */
+    it("answers the stored value", async () => {
+      const { service, read } = reservedReader();
+      await service.createReserved({
+        projectId: "project-1",
+        name: "LANGY_KEY",
+        value: "vk-1",
+        actorId: "u",
+      });
+
+      await expect(read()).resolves.toEqual({ state: "readable", value: "vk-1" });
+    });
+
+    /** @scenario "A feature reads its reserved credential alone, as absent, readable or unreadable" */
+    it("answers unreadable, without the reason, for a row the key cannot open", async () => {
+      const { repository, service, read } = reservedReader();
+      const reserved = { projectId: "project-1", name: "LANGY_KEY" };
+      await service.createReserved({ ...reserved, value: "vk-1", actorId: "u" });
+      repository.makeUnreadable(reserved);
+
+      await expect(read()).resolves.toEqual({ state: "unreadable" });
+    });
+
+    /** @scenario "A feature reads its reserved credential alone, as absent, readable or unreadable" */
+    it("is not failed by another secret that cannot be read", async () => {
+      const { repository, service, read } = reservedReader();
+      const other = { projectId: "project-1", name: "OTHER_KEY" };
+      await repository.create({ ...other, value: "other", actorId: "u" });
+      repository.makeUnreadable(other);
+      await service.createReserved({
+        projectId: "project-1",
+        name: "LANGY_KEY",
+        value: "vk-1",
+        actorId: "u",
+      });
+
+      await expect(read()).resolves.toEqual({ state: "readable", value: "vk-1" });
+    });
+
+    /** @scenario "A feature reads its reserved credential alone, as absent, readable or unreadable" */
+    it("refuses a name that is not reserved", async () => {
+      const { service } = reservedReader();
+
+      await expect(
+        service.getReserved({ projectId: "project-1", name: "OPENAI_API_KEY" }),
+      ).rejects.toThrow("not a reserved project secret name");
+    });
+  });
+
   describe("when the feature that owns a reserved name replaces its credential", () => {
     function replaceReservedService() {
       const repository = MemorySecretRepository.create();
@@ -436,7 +506,7 @@ describe("SecretService", () => {
         maximumPerProject: 0,
         ...teamWithMembers([]),
       });
-      const replace = (value: string, replacing = "vk-revoked") =>
+      const replace = (value: string, replacing: string | null = "vk-revoked") =>
         service.replaceReserved({
           projectId: "project-1",
           name: "LANGY_KEY",
@@ -561,6 +631,61 @@ describe("SecretService", () => {
           createdBy: { name: "Alex" },
           updatedBy: { name: "Sam" },
         }),
+      ]);
+    });
+
+    async function storeUnreadable() {
+      const fixture = replaceReservedService();
+      const reserved = { projectId: "project-1", name: "LANGY_KEY" };
+      await fixture.service.createReserved({ ...reserved, value: "vk-sealed", actorId: "u" });
+      fixture.repository.makeUnreadable(reserved);
+
+      return fixture;
+    }
+
+    /** @scenario "A credential this deployment's key cannot open is replaced by the version it was seen at" */
+    it("overwrites a row it saw unreadable", async () => {
+      const { service, replace } = await storeUnreadable();
+
+      await expect(replace("vk-fresh", null)).resolves.toEqual({ value: "vk-fresh" });
+
+      await expect(
+        service.getReserved({ projectId: "project-1", name: "LANGY_KEY" }),
+      ).resolves.toEqual({ state: "readable", value: "vk-fresh" });
+    });
+
+    /** @scenario "A credential this deployment's key cannot open is replaced by the version it was seen at" */
+    it("answers the other writer's value when it replaced the unreadable row first", async () => {
+      const { service, replace } = await storeUnreadable();
+      const first = await replace("vk-first", null);
+
+      await expect(replace("vk-second", null)).resolves.toEqual({ value: "vk-first" });
+      expect(first).toEqual({ value: "vk-first" });
+      await expect(
+        service.getReserved({ projectId: "project-1", name: "LANGY_KEY" }),
+      ).resolves.toEqual({ state: "readable", value: "vk-first" });
+    });
+
+    /** @scenario "A credential this deployment's key cannot open is replaced by the version it was seen at" */
+    it("lets one of two concurrent replaces over an unreadable row win", async () => {
+      const { service, replace } = await storeUnreadable();
+
+      const answers = await Promise.all([replace("vk-a", null), replace("vk-b", null)]);
+
+      const reading = await service.getReserved({ projectId: "project-1", name: "LANGY_KEY" });
+      expect(reading.state).toBe("readable");
+      const stored = reading.state === "readable" ? reading.value : "";
+      expect(["vk-a", "vk-b"]).toContain(stored);
+      expect(answers).toEqual([{ value: stored }, { value: stored }]);
+    });
+
+    /** @scenario "A credential this deployment's key cannot open is replaced by the version it was seen at" */
+    it("refuses a replace of a readable value over a row that has become unreadable", async () => {
+      const { repository, replace } = await storeUnreadable();
+
+      await expect(replace("vk-fresh", "vk-sealed")).rejects.toBeInstanceOf(SecretUnreadableError);
+      await expect(repository.findAllValues({ projectId: "project-1" })).resolves.toEqual([
+        expect.objectContaining({ readable: false }),
       ]);
     });
 
