@@ -500,7 +500,6 @@ const LEGACY_INERT: string[] = [
   "specs/features/devtools/worktree-creation.feature",
   "specs/features/evaluation-cli.feature",
   "specs/features/graph-cli.feature",
-  "specs/features/model-provider-cli.feature",
   "specs/features/onboarding/primary-use-setting.feature",
   "specs/features/prompt-versions-cli.feature",
   "specs/features/secret-cli.feature",
@@ -686,6 +685,10 @@ const LEGACY_INERT: string[] = [
 
 /** Feature files with mixed tagged/untagged scenarios (legacy tolerance; new files fail) */
 const LEGACY_PARTIAL: string[] = [
+  // Reason: left LEGACY_INERT when the list gained the Updated column and the
+  // organization scope, and the organization write scenarios were bound. The
+  // older list and set scenarios stay untagged.
+  "specs/features/model-provider-cli.feature",
   // Reason: left LEGACY_INERT when the not-found scenarios were bound: a tool
   // that cannot start exits 127 with a docs link and no setup written. The
   // login, env and routing scenarios stay untagged.

@@ -193790,9 +193790,10 @@ type GetApiModelProvidersResponse struct {
 			Key   string `json:"key"`
 			Value string `json:"value"`
 		} `json:"extraHeaders,omitempty"`
-		Id       *string   `json:"id,omitempty"`
-		Models   *[]string `json:"models,omitempty"`
-		Provider string    `json:"provider"`
+		Id        *string    `json:"id,omitempty"`
+		Models    *[]string  `json:"models,omitempty"`
+		Provider  string     `json:"provider"`
+		UpdatedAt *time.Time `json:"updatedAt,omitempty"`
 	}
 	JSON400 *struct {
 		Error   string  `json:"error"`
@@ -193866,10 +193867,11 @@ type GetApiModelProvidersOrganizationResponse struct {
 				Key   string `json:"key"`
 				Value string `json:"value"`
 			} `json:"extraHeaders,omitempty"`
-			Id       string    `json:"id"`
-			Models   *[]string `json:"models,omitempty"`
-			Name     string    `json:"name"`
-			Provider string    `json:"provider"`
+			Id        string    `json:"id"`
+			Models    *[]string `json:"models,omitempty"`
+			Name      string    `json:"name"`
+			Provider  string    `json:"provider"`
+			UpdatedAt time.Time `json:"updatedAt"`
 		} `json:"providers"`
 	}
 	JSON400 *struct {
@@ -193943,10 +193945,11 @@ type PutApiModelProvidersOrganizationByProviderResponse struct {
 			Key   string `json:"key"`
 			Value string `json:"value"`
 		} `json:"extraHeaders,omitempty"`
-		Id       string    `json:"id"`
-		Models   *[]string `json:"models,omitempty"`
-		Name     string    `json:"name"`
-		Provider string    `json:"provider"`
+		Id        string    `json:"id"`
+		Models    *[]string `json:"models,omitempty"`
+		Name      string    `json:"name"`
+		Provider  string    `json:"provider"`
+		UpdatedAt time.Time `json:"updatedAt"`
 	}
 	JSON400 *struct {
 		Error   string  `json:"error"`
@@ -194023,9 +194026,10 @@ type PutApiModelProvidersByProviderResponse struct {
 			Key   string `json:"key"`
 			Value string `json:"value"`
 		} `json:"extraHeaders,omitempty"`
-		Id       *string   `json:"id,omitempty"`
-		Models   *[]string `json:"models,omitempty"`
-		Provider string    `json:"provider"`
+		Id        *string    `json:"id,omitempty"`
+		Models    *[]string  `json:"models,omitempty"`
+		Provider  string     `json:"provider"`
+		UpdatedAt *time.Time `json:"updatedAt,omitempty"`
 	}
 	JSON400 *struct {
 		Error   string  `json:"error"`
@@ -233603,9 +233607,10 @@ func ParseGetApiModelProvidersResponse(rsp *http.Response) (*GetApiModelProvider
 				Key   string `json:"key"`
 				Value string `json:"value"`
 			} `json:"extraHeaders,omitempty"`
-			Id       *string   `json:"id,omitempty"`
-			Models   *[]string `json:"models,omitempty"`
-			Provider string    `json:"provider"`
+			Id        *string    `json:"id,omitempty"`
+			Models    *[]string  `json:"models,omitempty"`
+			Provider  string     `json:"provider"`
+			UpdatedAt *time.Time `json:"updatedAt,omitempty"`
 		}
 		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
 			return nil, err
@@ -233699,10 +233704,11 @@ func ParseGetApiModelProvidersOrganizationResponse(rsp *http.Response) (*GetApiM
 					Key   string `json:"key"`
 					Value string `json:"value"`
 				} `json:"extraHeaders,omitempty"`
-				Id       string    `json:"id"`
-				Models   *[]string `json:"models,omitempty"`
-				Name     string    `json:"name"`
-				Provider string    `json:"provider"`
+				Id        string    `json:"id"`
+				Models    *[]string `json:"models,omitempty"`
+				Name      string    `json:"name"`
+				Provider  string    `json:"provider"`
+				UpdatedAt time.Time `json:"updatedAt"`
 			} `json:"providers"`
 		}
 		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
@@ -233796,10 +233802,11 @@ func ParsePutApiModelProvidersOrganizationByProviderResponse(rsp *http.Response)
 				Key   string `json:"key"`
 				Value string `json:"value"`
 			} `json:"extraHeaders,omitempty"`
-			Id       string    `json:"id"`
-			Models   *[]string `json:"models,omitempty"`
-			Name     string    `json:"name"`
-			Provider string    `json:"provider"`
+			Id        string    `json:"id"`
+			Models    *[]string `json:"models,omitempty"`
+			Name      string    `json:"name"`
+			Provider  string    `json:"provider"`
+			UpdatedAt time.Time `json:"updatedAt"`
 		}
 		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
 			return nil, err
@@ -233902,9 +233909,10 @@ func ParsePutApiModelProvidersByProviderResponse(rsp *http.Response) (*PutApiMod
 				Key   string `json:"key"`
 				Value string `json:"value"`
 			} `json:"extraHeaders,omitempty"`
-			Id       *string   `json:"id,omitempty"`
-			Models   *[]string `json:"models,omitempty"`
-			Provider string    `json:"provider"`
+			Id        *string    `json:"id,omitempty"`
+			Models    *[]string  `json:"models,omitempty"`
+			Provider  string     `json:"provider"`
+			UpdatedAt *time.Time `json:"updatedAt,omitempty"`
 		}
 		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
 			return nil, err

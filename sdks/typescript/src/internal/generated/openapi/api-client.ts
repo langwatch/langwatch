@@ -11289,6 +11289,8 @@ export interface operations {
                                 key: string;
                                 value: string;
                             }[] | null;
+                            /** Format: date-time */
+                            updatedAt?: string;
                         };
                     };
                 };
@@ -11426,6 +11428,8 @@ export interface operations {
                                 key: string;
                                 value: string;
                             }[] | null;
+                            /** Format: date-time */
+                            updatedAt?: string;
                         };
                     };
                 };
@@ -11541,6 +11545,8 @@ export interface operations {
                                 key: string;
                                 value: string;
                             }[] | null;
+                            /** Format: date-time */
+                            updatedAt: string;
                             name: string;
                         }[];
                     };
@@ -11679,6 +11685,8 @@ export interface operations {
                             key: string;
                             value: string;
                         }[] | null;
+                        /** Format: date-time */
+                        updatedAt: string;
                         name: string;
                     };
                 };

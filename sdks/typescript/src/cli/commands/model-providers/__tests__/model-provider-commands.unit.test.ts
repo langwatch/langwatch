@@ -32,7 +32,7 @@ vi.mock("ora", () => ({
   }),
 }));
 
-import { listModelProvidersCommand } from "../list";
+import { formatUpdatedAt, listModelProvidersCommand } from "../list";
 import { setModelProviderCommand } from "../set";
 
 class ProcessExitError extends Error {
@@ -114,6 +114,80 @@ describe("listModelProvidersCommand()", () => {
 
       await expect(listModelProvidersCommand()).rejects.toThrow(ProcessExitError);
     });
+  });
+
+  /** @scenario List shows when each provider was last saved */
+  it("shows the last save time in the Updated column and keeps it in the JSON", async () => {
+    const providers = {
+      openai: {
+        id: "mp_openai",
+        provider: "openai",
+        enabled: true,
+        customKeys: { OPENAI_API_KEY: "sk-...abcd" },
+        updatedAt: "2026-12-04T17:18:09.123Z",
+      },
+    };
+    mockList.mockResolvedValue(providers);
+    const logged: string[] = [];
+    vi.mocked(console.log).mockImplementation((...args: unknown[]) => {
+      logged.push(args.join(" "));
+    });
+
+    const result = await listModelProvidersCommand();
+    result?.table?.();
+
+    expect(result?.data).toEqual(providers);
+    expect(logged.join("\n")).toContain("Updated");
+    expect(logged.join("\n")).toContain("2026-12-04 17:18 UTC");
+  });
+
+  /** @scenario A provider that was never saved shows no update time */
+  it("shows a dash for a registry default with no stored row", () => {
+    expect(formatUpdatedAt(undefined)).toBe("—");
+    expect(formatUpdatedAt("2026-01-02T03:04:05.000Z")).toBe("2026-01-02 03:04 UTC");
+  });
+
+  /** @scenario List the organization's own providers */
+  it("lists the organization-level rows with --scope organization", async () => {
+    const mockListForOrganization = vi.fn().mockResolvedValue({
+      providers: [
+        {
+          id: "mp_bedrock",
+          name: "Bedrock EU",
+          provider: "bedrock",
+          enabled: true,
+          customKeys: { AWS_ACCESS_KEY_ID: "AKIA...WXYZ" },
+          deploymentMapping: null,
+          updatedAt: "2026-12-04T17:18:09.123Z",
+        },
+      ],
+    });
+    vi.mocked(ModelProvidersApiService).mockImplementation(function () {
+      return {
+        list: mockList,
+        listForOrganization: mockListForOrganization,
+      } as unknown as ModelProvidersApiService;
+    });
+    const logged: string[] = [];
+    vi.mocked(console.log).mockImplementation((...args: unknown[]) => {
+      logged.push(args.join(" "));
+    });
+
+    const result = await listModelProvidersCommand({ scope: "organization" });
+    result?.table?.();
+
+    expect(mockListForOrganization).toHaveBeenCalledOnce();
+    expect(mockList).not.toHaveBeenCalled();
+    expect(logged.join("\n")).toContain("bedrock (Bedrock EU)");
+    expect(logged.join("\n")).toContain("2026-12-04 17:18 UTC");
+  });
+
+  /** @scenario An unknown list scope is refused before anything is sent */
+  it("refuses a scope other than project or organization without a request", async () => {
+    await expect(listModelProvidersCommand({ scope: "team" })).rejects.toThrow(ProcessExitError);
+
+    expect(exitSpy).toHaveBeenCalledWith(1);
+    expect(ModelProvidersApiService).not.toHaveBeenCalled();
   });
 });
 

@@ -620,7 +620,9 @@ Run `langwatch <resource> --help` on any of these for subcommand-level options, 
 
 ### Model provider credentials
 
-`langwatch model-provider set <provider>` saves a [model provider](/platform/model-providers) credential. By default it writes the provider of the key's project. Add `--scope organization` to write the organization-level row instead, which needs `organization:manage` on the key.
+`langwatch model-provider set <provider>` saves a [model provider](/platform/model-providers) credential. By default it writes the provider of the key's project. Add `--scope organization` to write the organization-level row instead, which needs `organization:manage` on the key. A CLI login leaves that permission out unless you sign in with `langwatch login --management`, which an organization owner or admin can do.
+
+`langwatch model-provider list` shows when each stored provider was last saved, in the `Updated` column and as `updatedAt` in `--format json`. Every save of the provider updates it, a key rotation included. Add `--scope organization` to list the organization-level rows.
 
 Credential fields come from three flags, which you can combine:
 
