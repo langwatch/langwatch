@@ -5,6 +5,10 @@
  */
 
 import { HandledError } from "@langwatch/handled-error";
+import {
+  InstantEvalRunNotFoundError,
+  InstantEvalRunNotVisibleError,
+} from "@langwatch/instant-eval-contract";
 import { Temporal } from "@langwatch/time";
 import { beforeEach, describe, expect, it } from "vitest";
 
@@ -64,6 +68,17 @@ describe("given a run of this project", () => {
       const row = await reads.getRun({ projectId: "project-1", runId: "run-1" });
 
       expect(row.id).toBe("run-1");
+    });
+
+    /** @scenario "A read of a run the project does not hold stays a customer's not-found" */
+    it("keeps the customer's not-found error, never the retryable not-visible one", async () => {
+      const refusal = await reads
+        .getRun({ projectId: "project-2", runId: "run-1" })
+        .catch((error: unknown) => error);
+
+      expect(refusal).toBeInstanceOf(InstantEvalRunNotFoundError);
+      expect(refusal).not.toBeInstanceOf(InstantEvalRunNotVisibleError);
+      expect(refusal).toMatchObject({ fault: "customer", httpStatus: 404 });
     });
 
     it("refuses another project's run by name rather than answering it", async () => {
