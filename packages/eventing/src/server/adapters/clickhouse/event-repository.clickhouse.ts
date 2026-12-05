@@ -878,6 +878,8 @@ export class EventingClickHouseEventRepository implements EventRepository {
         async_insert: 1,
         wait_for_async_insert: 1,
         async_insert_deduplicate: 0,
+        // A lone surrogate is kept as text: refused, its job retries until the group blocks.
+        input_format_json_throw_on_bad_escape_sequence: 0,
       },
       ...(tenantIds === undefined ? {} : { tenantIds }),
     });
