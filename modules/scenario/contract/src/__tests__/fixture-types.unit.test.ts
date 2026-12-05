@@ -240,8 +240,12 @@ describe("fixture types a connector declares", () => {
         },
       };
 
+      // One user brings its own 30 KiB note, so one 40 KiB default fills: within the fill's own
+      // 64 KiB budget, past the run's cap.
+      const users = [{ note: "y".repeat(30 * 1024) }, {}];
+
       await expect(
-        resolved({ fixtureTypes: [notedUsers], values: { users: [{}, {}] } }),
+        resolved({ fixtureTypes: [notedUsers], values: { users } }),
       ).rejects.toMatchObject({ code: "scenario_parameter_values_too_large" });
     });
   });

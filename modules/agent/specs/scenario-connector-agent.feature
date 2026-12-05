@@ -82,6 +82,12 @@ Feature: Scenario Connector agent
       Then it is refused
 
     @unit
+    Scenario: Filling a fixture copies at most 64 KiB of defaults
+      Given a fixture type whose nested list defaults multiply as they fill
+      When the config is parsed, or a fixture is filled from that type
+      Then it is refused once the copied defaults pass 64 KiB, before the fill is built
+
+    @unit
     Scenario: A stored connector config with a fixtures dataset still parses and keeps it
       Given a connector config stored with a fixturesDatasetId
       When it is read

@@ -7,9 +7,12 @@ import { describe, expect, it } from "vitest";
 
 import {
   CONNECTOR_FIXTURE_TYPES_MAX_BYTES,
+  type ConnectorFixtureType,
+  FIXTURE_FILL_MAX_BYTES,
   MAX_CONNECTOR_FIXTURE_TYPES,
   MAX_FIXTURE_SCHEMA_DEPTH,
   connectorAgentConfigSchema,
+  fillFixture,
   parseAgentConfig,
 } from "../index.ts";
 
@@ -166,6 +169,47 @@ describe("a connector's fixture types", () => {
     /** @scenario "A connector declares at most 20 fixture types and 64 KiB of them" */
     it("refuses two types of one name", () => {
       expect(accepts([project, typeNamed("project")])).toBe(false);
+    });
+  });
+
+  describe("given list defaults that multiply as they fill", () => {
+    // About 2.4 KB declared: 200 teams, each filled with 200 members, each with a 1 KB note,
+    // would fill to about 40 MB.
+    const emptyObjects = Array.from({ length: 200 }, () => ({}));
+    const members = {
+      type: "array",
+      default: emptyObjects,
+      items: {
+        type: "object",
+        properties: { note: { type: "string", default: "x".repeat(1024) } },
+      },
+    } as const;
+    const teams = {
+      type: "array",
+      default: emptyObjects,
+      items: { type: "object", properties: { members } },
+    } as const;
+    const multiplying: ConnectorFixtureType = {
+      name: "orgs",
+      list: true,
+      schema: { type: "object", properties: { teams } },
+    };
+
+    /** @scenario "Filling a fixture copies at most 64 KiB of defaults" */
+    it("refuses the config at the multiplying default", () => {
+      expect(FIXTURE_FILL_MAX_BYTES).toBe(64 * 1024);
+      expect(accepts([multiplying])).toBe(false);
+    });
+
+    /** @scenario "Filling a fixture copies at most 64 KiB of defaults" */
+    it("refuses the fill once the copied defaults pass 64 KiB", () => {
+      const filled = fillFixture({ value: [{}], type: multiplying });
+
+      expect(filled).toMatchObject({
+        ok: false,
+        path: expect.stringMatching(/^orgs\[0\]\.teams\[0\]\.members\[\d+\]\.note$/),
+        reason: "brings the filled defaults past 64 KiB",
+      });
     });
   });
 

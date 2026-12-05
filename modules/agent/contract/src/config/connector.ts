@@ -229,6 +229,13 @@ const connectorFixtureTypesSchemaDefinition = z
     `A connector declares at most ${MAX_CONNECTOR_FIXTURE_TYPES} fixture types`,
   )
   .superRefine((types, context) => {
+    if (utf8ByteLength(JSON.stringify(types)) > CONNECTOR_FIXTURE_TYPES_MAX_BYTES) {
+      context.addIssue({
+        code: "custom",
+        message: `A connector's fixture types are at most ${CONNECTOR_FIXTURE_TYPES_MAX_BYTES / 1024} KiB together`,
+      });
+      return;
+    }
     const names = new Set<string>();
     for (const [index, type] of types.entries()) {
       if (names.has(type.name)) {
@@ -240,7 +247,8 @@ const connectorFixtureTypesSchemaDefinition = z
       }
       names.add(type.name);
       for (const { node, at } of nodesWithDefaults(type.schema, [index, "schema"])) {
-        const filled = fillNode({ value: node.default ?? null, node, path: type.name });
+        const budget: FillBudget = { bytes: FIXTURE_FILL_MAX_BYTES };
+        const filled = fillNode({ value: node.default ?? null, node, path: type.name, budget });
         if (filled.ok) continue;
         context.addIssue({
           code: "custom",
@@ -248,12 +256,6 @@ const connectorFixtureTypesSchemaDefinition = z
           message: `The default does not fit its own schema: ${filled.reason}`,
         });
       }
-    }
-    if (utf8ByteLength(JSON.stringify(types)) > CONNECTOR_FIXTURE_TYPES_MAX_BYTES) {
-      context.addIssue({
-        code: "custom",
-        message: `A connector's fixture types are at most ${CONNECTOR_FIXTURE_TYPES_MAX_BYTES / 1024} KiB together`,
-      });
     }
   });
 /** The fixture types a connector declares: unique names, defaults that fit, at most 64 KiB. */
@@ -288,6 +290,14 @@ export type FillFixtureResult =
   | { ok: true; value: FixtureJsonValue }
   | { ok: false; path: string; reason: string };
 
+/**
+ * The bytes of defaults one fill may copy. Nested list defaults multiply as they fill, so the
+ * budget is debited while the value is built and refuses before an oversized fill exists.
+ */
+export const FIXTURE_FILL_MAX_BYTES = 64 * 1024;
+/** What one fill has left to copy, shared by every node it visits. */
+type FillBudget = { bytes: number };
+
 function isJsonObject(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
@@ -297,10 +307,6 @@ function isReference(value: unknown): boolean {
   if (!isJsonObject(value)) return false;
   const keys = Object.keys(value);
   return keys.length === 1 && keys[0] === REFERENCE_KEY && typeof value[REFERENCE_KEY] === "string";
-}
-
-function copyJson(value: FixtureJsonValue): FixtureJsonValue {
-  return JSON.parse(JSON.stringify(value)) as FixtureJsonValue;
 }
 
 const TYPE_NOUNS: Record<FixtureSchemaType, string> = {
@@ -337,17 +343,19 @@ function fillNode({
   value,
   node,
   path,
+  budget,
 }: {
   value: FixtureJsonValue;
   node: FixtureJsonSchema;
   path: string;
+  budget: FillBudget;
 }): FillFixtureResult {
   if (isReference(value)) return { ok: true, value };
   const checked = checkValue({ value, node, path });
   if (!checked.ok) return checked;
-  if (Array.isArray(value)) return fillItems({ items: value, node, path });
+  if (Array.isArray(value)) return fillItems({ items: value, node, path, budget });
   if (!isJsonObject(value)) return { ok: true, value };
-  return fillProperties({ value, node, path });
+  return fillProperties({ value, node, path, budget });
 }
 
 /** Whether a value fits its node's `type` and `enum`, or where and why it breaks one. */
@@ -378,15 +386,17 @@ function fillItems({
   items,
   node,
   path,
+  budget,
 }: {
   items: FixtureJsonValue[];
   node: FixtureJsonSchema;
   path: string;
+  budget: FillBudget;
 }): FillFixtureResult {
   if (!node.items) return { ok: true, value: items };
   const filled: FixtureJsonValue[] = [];
   for (const [index, item] of items.entries()) {
-    const result = fillNode({ value: item, node: node.items, path: `${path}[${index}]` });
+    const result = fillNode({ value: item, node: node.items, path: `${path}[${index}]`, budget });
     if (!result.ok) return result;
     filled.push(result.value);
   }
@@ -398,18 +408,29 @@ function fillProperties({
   value,
   node,
   path,
+  budget,
 }: {
   value: Record<string, FixtureJsonValue>;
   node: FixtureJsonSchema;
   path: string;
+  budget: FillBudget;
 }): FillFixtureResult {
   const result: Record<string, FixtureJsonValue> = { ...value };
   for (const [key, child] of Object.entries(node.properties ?? {})) {
     const present = Object.hasOwn(value, key);
     // A field the scenario leaves out without a default stays absent: setup generates it.
     if (!present && child.default === undefined) continue;
-    const field = present ? (value[key] as FixtureJsonValue) : copyJson(child.default ?? null);
-    const filled = fillNode({ value: field, node: child, path: `${path}.${key}` });
+    const field = present
+      ? { ok: true as const, value: value[key] as FixtureJsonValue }
+      : copyDefault({ node: child, budget });
+    if (!field.ok) {
+      return {
+        ok: false,
+        path: `${path}.${key}`,
+        reason: `brings the filled defaults past ${FIXTURE_FILL_MAX_BYTES / 1024} KiB`,
+      };
+    }
+    const filled = fillNode({ value: field.value, node: child, path: `${path}.${key}`, budget });
     if (!filled.ok) return filled;
     result[key] = filled.value;
   }
@@ -419,6 +440,20 @@ function fillProperties({
     }
   }
   return { ok: true, value: result };
+}
+
+/** A fresh copy of the node's default, debited from the budget, or a refusal once it is spent. */
+function copyDefault({
+  node,
+  budget,
+}: {
+  node: FixtureJsonSchema;
+  budget: FillBudget;
+}): { ok: true; value: FixtureJsonValue } | { ok: false; reason: "budget_exhausted" } {
+  const text = JSON.stringify(node.default ?? null);
+  budget.bytes -= utf8ByteLength(text);
+  if (budget.bytes < 0) return { ok: false, reason: "budget_exhausted" };
+  return { ok: true, value: JSON.parse(text) as FixtureJsonValue };
 }
 
 /**
@@ -433,9 +468,11 @@ export function fillFixture({
   value: unknown;
   type: ConnectorFixtureType;
 }): FillFixtureResult {
+  const budget: FillBudget = { bytes: FIXTURE_FILL_MAX_BYTES };
   if (!type.list) {
     if (!isJsonObject(value)) return { ok: false, path: type.name, reason: "must be one object" };
-    return fillNode({ value: value as FixtureJsonValue, node: type.schema, path: type.name });
+    const node = type.schema;
+    return fillNode({ value: value as FixtureJsonValue, node, path: type.name, budget });
   }
   if (!Array.isArray(value)) {
     return { ok: false, path: type.name, reason: "must be a list of objects" };
@@ -444,7 +481,8 @@ export function fillFixture({
   for (const [index, entity] of value.entries()) {
     const path = `${type.name}[${index}]`;
     if (!isJsonObject(entity)) return { ok: false, path, reason: "must be an object" };
-    const filled = fillNode({ value: entity as FixtureJsonValue, node: type.schema, path });
+    const node = type.schema;
+    const filled = fillNode({ value: entity as FixtureJsonValue, node, path, budget });
     if (!filled.ok) return filled;
     entities.push(filled.value);
   }

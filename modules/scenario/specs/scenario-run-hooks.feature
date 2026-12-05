@@ -744,7 +744,7 @@ Feature: Scenario run hooks: setup and teardown
       When it is created or updated
       Then the save is refused with scenario_parameter_values_too_large and nothing is stored
 
-    @unit
+    @integration
     Scenario: Restoring a version whose fixture defaults pass 64 KiB together is refused
       Given an earlier version of a scenario whose fixture defaults serialize to more than 65,536 bytes
       When that version is restored

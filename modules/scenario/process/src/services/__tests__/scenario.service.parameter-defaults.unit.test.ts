@@ -1,33 +1,31 @@
 /**
+ * Saving fixture defaults through the service over the memory repository; restores, which need
+ * version history, are covered against Postgres in scenario-parameter-definitions.
  * @vitest-environment node
  * @see modules/scenario/specs/scenario-run-hooks.feature (Rule: Fixture parameters)
  * @see specs/scenarios/scenario-run-parameters.feature (Rule: Fixture types a connector declares)
  */
 import type { AgentApi, AgentOverview, ConnectorFixtureType } from "@langwatch/agent-contract";
-import {
-  MAX_RUN_PARAMETER_BYTES,
-  type ScenarioParameterDefinition,
-  type ScenarioVersionDetail,
-} from "@langwatch/scenario-contract";
+import { MAX_RUN_PARAMETER_BYTES, type SimulationService } from "@langwatch/scenario-contract";
+import { frozenAt } from "@langwatch/test-harness";
 import { createApiFixture } from "@langwatch/test-harness/api-fixture";
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it } from "vitest";
 
-import { ScenarioService, type ScenarioServiceOptions } from "../scenario.service.ts";
+import { MemoryScenarioRepository } from "../../repositories/memory/memory.scenario.repository.ts";
+import { ScenarioService } from "../scenario.service.ts";
 
-function serviceWith(
-  writes: Partial<ScenarioServiceOptions["repository"]>,
-  connectors: { name: string; fixtureTypes: ConnectorFixtureType[] }[] = [],
-): ScenarioService {
-  return ScenarioService.create({
-    repository: createApiFixture<ScenarioServiceOptions["repository"]>({
-      // A restore reads the scenario first, to refuse another project's as not found.
-      findById: vi.fn().mockResolvedValue({ id: "scenario_1" }),
-      ...writes,
-    }),
-    simulations: {} as ScenarioServiceOptions["simulations"],
-    ids: createApiFixture<ScenarioServiceOptions["ids"]>({ next: () => "scenario_1" }),
-    testSuiteIds: {} as ScenarioServiceOptions["testSuiteIds"],
-    clock: {} as ScenarioServiceOptions["clock"],
+function serviceWith(connectors: { name: string; fixtureTypes: ConnectorFixtureType[] }[] = []): {
+  service: ScenarioService;
+  repository: MemoryScenarioRepository;
+} {
+  const repository = MemoryScenarioRepository.create();
+  let next = 0;
+  const service = ScenarioService.create({
+    repository,
+    simulations: createApiFixture<SimulationService>(),
+    ids: { next: () => `scenario_${++next}` },
+    testSuiteIds: { next: () => `suite_${++next}` },
+    clock: frozenAt("2026-01-01T00:00:00.000Z"),
     agents: createApiFixture<AgentApi>({
       getAll: async () =>
         connectors.map(
@@ -36,6 +34,7 @@ function serviceWith(
         ),
     }),
   });
+  return { service, repository };
 }
 
 /** Two fixture defaults that each fit the cap alone and pass it together. */
@@ -43,41 +42,11 @@ const oversizedDefaults = ["customers", "orders"].map((name) => ({
   name,
   defaultValue: [{ notes: "x".repeat(MAX_RUN_PARAMETER_BYTES / 2) }],
 }));
+const fittingDefaults = [{ name: "customers", defaultValue: [{ name: "Anna" }] }];
 
-function versionWith(parameters: ScenarioParameterDefinition[]): ScenarioVersionDetail {
-  return {
-    version: 2,
-    authorId: null,
-    authorLabel: null,
-    changeDescription: null,
-    changedFields: ["parameters"],
-    createdAt: new Date("2026-01-01T00:00:00Z"),
-    isSynthesized: false,
-    schemaVersion: 1,
-    fields: {
-      name: "Refund flow",
-      situation: "A customer asks for a refund",
-      criteria: [],
-      labels: [],
-      parameters,
-      simulatorModel: null,
-      judgeModel: null,
-      maxTurns: null,
-      minTurns: null,
-    },
-  };
-}
-
-const restoreInput = {
-  projectId: "project_1",
-  scenarioId: "scenario_1",
-  version: 2,
-  actor: { userId: "user_1", label: "user" as const },
-};
-
+const projectId = "project_1";
 const base = {
-  projectId: "project_1",
-  testSuiteId: "suite_1",
+  projectId,
   name: "Refund flow",
   situation: "A customer asks for a refund",
   criteria: [],
@@ -88,68 +57,39 @@ describe("ScenarioService saving fixture defaults", () => {
   describe("when a scenario is created with defaults past 64 KiB together", () => {
     /** @scenario "Fixture defaults that pass 64 KiB together are refused when the scenario is saved" */
     it("refuses with scenario_parameter_values_too_large and stores nothing", async () => {
-      const create = vi.fn();
-      const update = vi.fn();
+      const { service, repository } = serviceWith();
 
       await expect(
-        serviceWith({ create, update }).create({ ...base, parameters: oversizedDefaults }),
+        service.create({ ...base, parameters: oversizedDefaults }),
       ).rejects.toMatchObject({ code: "scenario_parameter_values_too_large" });
-      expect(create).not.toHaveBeenCalled();
+      await expect(repository.findAll({ projectId })).resolves.toEqual([]);
     });
   });
 
   describe("when a scenario is updated with defaults past 64 KiB together", () => {
     /** @scenario "Fixture defaults that pass 64 KiB together are refused when the scenario is saved" */
-    it("refuses with scenario_parameter_values_too_large and stores nothing", async () => {
-      const create = vi.fn();
-      const update = vi.fn();
+    it("refuses with scenario_parameter_values_too_large and keeps the stored defaults", async () => {
+      const { service, repository } = serviceWith();
+      const { id } = await service.create({ ...base, parameters: fittingDefaults });
 
       await expect(
-        serviceWith({ create, update }).update({
-          id: "scenario_1",
-          projectId: "project_1",
-          parameters: oversizedDefaults,
-        }),
+        service.update({ id, projectId, parameters: oversizedDefaults }),
       ).rejects.toMatchObject({ code: "scenario_parameter_values_too_large" });
-      expect(update).not.toHaveBeenCalled();
+      await expect(repository.findById({ id, projectId })).resolves.toMatchObject({
+        parameters: fittingDefaults,
+      });
     });
   });
 
   describe("when the defaults fit the cap", () => {
     it("stores the scenario with them", async () => {
-      const create = vi.fn().mockImplementation(async (row: unknown) => row);
-      const update = vi.fn();
-      const parameters = [{ name: "customers", defaultValue: [{ name: "Anna" }] }];
+      const { service, repository } = serviceWith();
 
-      await serviceWith({ create, update }).create({ ...base, parameters });
+      const { id } = await service.create({ ...base, parameters: fittingDefaults });
 
-      expect(create).toHaveBeenCalledWith(expect.objectContaining({ parameters }));
-    });
-  });
-
-  describe("when a version whose defaults pass 64 KiB together is restored", () => {
-    /** @scenario "Restoring a version whose fixture defaults pass 64 KiB together is refused" */
-    it("refuses with scenario_parameter_values_too_large and stores nothing", async () => {
-      const findVersion = vi.fn().mockResolvedValue(versionWith(oversizedDefaults));
-      const restoreVersion = vi.fn();
-
-      await expect(
-        serviceWith({ findVersion, restoreVersion }).restoreVersion(restoreInput),
-      ).rejects.toMatchObject({ code: "scenario_parameter_values_too_large" });
-      expect(restoreVersion).not.toHaveBeenCalled();
-    });
-  });
-
-  describe("when a version whose defaults fit the cap is restored", () => {
-    /** @scenario "Restoring a version whose fixture defaults pass 64 KiB together is refused" */
-    it("restores it", async () => {
-      const parameters = [{ name: "customers", defaultValue: [{ name: "Anna" }] }];
-      const findVersion = vi.fn().mockResolvedValue(versionWith(parameters));
-      const restoreVersion = vi.fn().mockResolvedValue({ id: "scenario_1" });
-
-      await serviceWith({ findVersion, restoreVersion }).restoreVersion(restoreInput);
-
-      expect(restoreVersion).toHaveBeenCalledWith(restoreInput);
+      await expect(repository.findById({ id, projectId })).resolves.toMatchObject({
+        parameters: fittingDefaults,
+      });
     });
   });
 });
@@ -172,67 +112,53 @@ describe("ScenarioService saving fixture defaults against the project's connecto
   describe("when a scenario is created with a users default no declaring connector accepts", () => {
     /** @scenario "A scenario whose fixture default no declaring connector accepts is refused when saved" */
     it("refuses naming the connector and stores nothing", async () => {
-      const create = vi.fn();
+      const { service, repository } = serviceWith(strict);
 
       await expect(
-        serviceWith({ create }, strict).create({ ...base, parameters: usersWithoutEmail }),
+        service.create({ ...base, parameters: usersWithoutEmail }),
       ).rejects.toMatchObject(refused);
-      expect(create).not.toHaveBeenCalled();
+      await expect(repository.findAll({ projectId })).resolves.toEqual([]);
     });
   });
 
   describe("when a scenario is updated with that default", () => {
     /** @scenario "A scenario whose fixture default no declaring connector accepts is refused when saved" */
-    it("refuses naming the connector and stores nothing", async () => {
-      const update = vi.fn();
+    it("refuses naming the connector and keeps the stored defaults", async () => {
+      const { service, repository } = serviceWith(strict);
+      const { id } = await service.create({ ...base, parameters: fittingDefaults });
 
       await expect(
-        serviceWith({ update }, strict).update({
-          id: "scenario_1",
-          projectId: "project_1",
-          parameters: usersWithoutEmail,
-        }),
+        service.update({ id, projectId, parameters: usersWithoutEmail }),
       ).rejects.toMatchObject(refused);
-      expect(update).not.toHaveBeenCalled();
-    });
-  });
-
-  describe("when a version with that default is restored", () => {
-    /** @scenario "A scenario whose fixture default no declaring connector accepts is refused when saved" */
-    it("refuses naming the connector and restores nothing", async () => {
-      const findVersion = vi.fn().mockResolvedValue(versionWith(usersWithoutEmail));
-      const restoreVersion = vi.fn();
-
-      await expect(
-        serviceWith({ findVersion, restoreVersion }, strict).restoreVersion(restoreInput),
-      ).rejects.toMatchObject(refused);
-      expect(restoreVersion).not.toHaveBeenCalled();
+      await expect(repository.findById({ id, projectId })).resolves.toMatchObject({
+        parameters: fittingDefaults,
+      });
     });
   });
 
   describe("when another connector declaring users accepts the default", () => {
     /** @scenario "A scenario's fixture default is saved when any connector declaring it accepts it" */
     it("stores the scenario", async () => {
-      const create = vi.fn().mockImplementation(async (row: unknown) => row);
       const connectors = [...strict, { name: "Loose connector", fixtureTypes: [anyUser] }];
+      const { service, repository } = serviceWith(connectors);
 
-      await serviceWith({ create }, connectors).create({ ...base, parameters: usersWithoutEmail });
+      const { id } = await service.create({ ...base, parameters: usersWithoutEmail });
 
-      expect(create).toHaveBeenCalledWith(
-        expect.objectContaining({ parameters: usersWithoutEmail }),
-      );
+      await expect(repository.findById({ id, projectId })).resolves.toMatchObject({
+        parameters: usersWithoutEmail,
+      });
     });
   });
 
   describe("when the default is for a name no connector declares", () => {
     /** @scenario "A fixture default no connector declares is saved with only the usual checks" */
     it("stores the scenario", async () => {
-      const create = vi.fn().mockImplementation(async (row: unknown) => row);
+      const { service, repository } = serviceWith(strict);
       const parameters = [{ name: "invoices", defaultValue: [{ amount: 3 }] }];
 
-      await serviceWith({ create }, strict).create({ ...base, parameters });
+      const { id } = await service.create({ ...base, parameters });
 
-      expect(create).toHaveBeenCalledWith(expect.objectContaining({ parameters }));
+      await expect(repository.findById({ id, projectId })).resolves.toMatchObject({ parameters });
     });
   });
 });
