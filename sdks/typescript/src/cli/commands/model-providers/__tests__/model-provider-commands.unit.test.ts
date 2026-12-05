@@ -1,9 +1,11 @@
+import createClient from "openapi-fetch";
 import { beforeEach, describe, expect, it, type MockInstance, vi } from "vitest";
 
 import {
   ModelProvidersApiError,
   ModelProvidersApiService,
 } from "@/client-sdk/services/model-providers/model-providers-api.service";
+import type { paths } from "@/internal/generated/openapi/api-client";
 
 vi.mock(
   "@/client-sdk/services/model-providers/model-providers-api.service",
@@ -149,24 +151,32 @@ describe("listModelProvidersCommand()", () => {
 
   /** @scenario List the organization's own providers */
   it("lists the organization-level rows with --scope organization", async () => {
-    const mockListForOrganization = vi.fn().mockResolvedValue({
-      providers: [
-        {
-          id: "mp_bedrock",
-          name: "Bedrock EU",
-          provider: "bedrock",
-          enabled: true,
-          customKeys: { AWS_ACCESS_KEY_ID: "AKIA...WXYZ" },
-          deploymentMapping: null,
-          updatedAt: "2026-12-04T17:18:09.123Z",
-        },
-      ],
-    });
+    const requested: string[] = [];
+    const { ModelProvidersApiService: RealService } = await vi.importActual<{
+      ModelProvidersApiService: typeof ModelProvidersApiService;
+    }>("@/client-sdk/services/model-providers/model-providers-api.service");
     vi.mocked(ModelProvidersApiService).mockImplementation(function () {
-      return {
-        list: mockList,
-        listForOrganization: mockListForOrganization,
-      } as unknown as ModelProvidersApiService;
+      return new RealService({
+        langwatchApiClient: createClient<paths>({
+          baseUrl: "http://langwatch.test",
+          fetch: async (request: Request) => {
+            requested.push(`${request.method} ${new URL(request.url).pathname}`);
+            return Response.json({
+              providers: [
+                {
+                  id: "mp_bedrock",
+                  name: "Bedrock EU",
+                  provider: "bedrock",
+                  enabled: true,
+                  customKeys: { AWS_ACCESS_KEY_ID: "AKIA...WXYZ" },
+                  deploymentMapping: null,
+                  updatedAt: "2026-12-04T17:18:09.123Z",
+                },
+              ],
+            });
+          },
+        }),
+      });
     });
     const logged: string[] = [];
     vi.mocked(console.log).mockImplementation((...args: unknown[]) => {
@@ -176,8 +186,7 @@ describe("listModelProvidersCommand()", () => {
     const result = await listModelProvidersCommand({ scope: "organization" });
     result?.table?.();
 
-    expect(mockListForOrganization).toHaveBeenCalledOnce();
-    expect(mockList).not.toHaveBeenCalled();
+    expect(requested).toEqual(["GET /api/v1/model-providers/organization"]);
     expect(logged.join("\n")).toContain("bedrock (Bedrock EU)");
     expect(logged.join("\n")).toContain("2026-12-04 17:18 UTC");
     expect(logged.join("\n")).toContain("set <provider> --scope organization");
