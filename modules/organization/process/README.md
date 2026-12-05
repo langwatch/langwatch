@@ -68,6 +68,14 @@ Whether the account waits on sign-up review, so the doors that spend, mint a cre
 isUnderReview(input: Readonly<{ userId: string }>): Promise<boolean>;
 ```
 
+#### `isOrganizationUnderReview`
+
+Whether a key with no person behind it is held in this organization: while any member waits on sign-up review, in enforce only, never in a paying organization (ADR-223 decision 3). Never throws: a failed read is reported, answers false.
+
+```typescript
+isOrganizationUnderReview(input: Readonly<{ organizationId: string }>): Promise<boolean>;
+```
+
 #### `getPendingInvitation`
 
 The invitation waiting for a caller who belongs to no organization yet, on an installation where accounts are created by invitation. Only addresses the account has proven count.

@@ -83,6 +83,7 @@ type SignUpScreeningDependencies = Readonly<{
     findMembershipStates(input: {
       userId: string;
     }): Promise<readonly Readonly<{ organizationId: string; disabled: boolean }>[]>;
+    findMemberUserIds(input: { organizationId: string }): Promise<string[]>;
   }>;
   plans: Readonly<{
     getActivePlan(input: { organizationId: string }): Promise<Readonly<{ free: boolean }>>;
@@ -162,6 +163,29 @@ export class SignUpScreeningService {
         (await this.#screenExistingOnce({ userId }));
       if (review?.settledAt) this.#remember({ userId });
       return this.dependencies.mode === "enforce" && review?.underReview === true;
+    } catch (failure) {
+      this.dependencies.signals.reportError(failure, { tags: { part: "sign-up-review-hold" } });
+      return false;
+    }
+  }
+
+  /**
+   * Whether a key with no person behind it is held in this organization: while any member waits
+   * on review, only in enforce. A paying organization's members are never held, so it is answered
+   * before its members are read; a failure holds nobody.
+   */
+  async isOrganizationUnderReview({
+    organizationId,
+  }: {
+    organizationId: string;
+  }): Promise<boolean> {
+    if (this.dependencies.mode !== "enforce") return false;
+    try {
+      if (!(await this.dependencies.plans.getActivePlan({ organizationId })).free) return false;
+      const userIds = await this.dependencies.memberships.findMemberUserIds({ organizationId });
+      if (userIds.length === 0) return false;
+      const reviews = await this.dependencies.reviews.findForUsers({ userIds });
+      return reviews.some((review) => review.underReview);
     } catch (failure) {
       this.dependencies.signals.reportError(failure, { tags: { part: "sign-up-review-hold" } });
       return false;

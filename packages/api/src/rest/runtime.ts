@@ -1516,18 +1516,22 @@ async function assertRouteReviewSettled({
   route,
   input,
   actor,
+  scope,
   authorize,
 }: {
   route: RestTransportRoute<unknown>;
   input: unknown;
-  actor: AccessActor | null;
+  /** As identified, before ids are required: a system caller stays one, not an ownerless key. */
+  actor: Actor | null;
+  /** The scope access resolved: a key with no person behind it is held by its organization. */
+  scope: AuthzDeclaredScopeId | null;
   authorize: Authorize;
 }): Promise<void> {
   const fields = input as Readonly<Record<string, unknown>> | undefined;
   const sendsToUrl = route.sendsToUrl !== undefined && (!fields || route.sendsToUrl.when(fields));
   if (!route.spends && !sendsToUrl && !route.mintsCredential) return;
 
-  await assertReviewSettled({ actor, authorize });
+  await assertReviewSettled({ actor, scope, authorize });
 }
 
 /** Authenticate, decide, handle, check the answer, respond. */
@@ -1665,7 +1669,13 @@ function handlerMiddleware<Api>({
       const authorize = ports.authorization.forRequest(context.req.raw);
 
       await assertRouteSecondFactor({ caller, actor: decision.actor, scope: resolved, authorize });
-      await assertRouteReviewSettled({ route, input, actor: decision.actor, authorize });
+      await assertRouteReviewSettled({
+        route,
+        input,
+        actor: caller.actor,
+        scope: resolved,
+        authorize,
+      });
 
       if (!planFirst(route)) {
         await checkEntitlement({ route, ports, scope: resolved, input, family });

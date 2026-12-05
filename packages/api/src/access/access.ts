@@ -170,6 +170,9 @@ export type Credential =
 /** An authenticated caller, normalized with a stable identifier for every kind. */
 export type AccessActor = Actor & Readonly<{ id: string }>;
 
+/** Whose review a gated call waits on: a person's, or a keyholding organization's members'. */
+export type ReviewSubject = Readonly<{ userId: string }> | Readonly<{ organizationId: string }>;
+
 export type Caller = Readonly<{
   actor: AccessActor | null;
   scope?: AuthzDeclaredScopeId | null;
@@ -205,8 +208,11 @@ export interface Authorize {
     organizationId: string;
     scope: AuthzDeclaredScopeId;
   }): Promise<void>;
-  /** Refuses a person whose account waits on sign-up review, for a gated declaration (ADR-223). */
-  assertReviewSettled(input: { userId: string }): Promise<void>;
+  /**
+   * Refuses a gated declaration while the account behind it waits on sign-up review (ADR-223): a
+   * person by id, or a key with no person behind it by the organization it acts in.
+   */
+  assertReviewSettled(input: ReviewSubject): Promise<void>;
 }
 
 /** When a declaration points a delivery at a URL the caller names, read from its parsed input. */
@@ -709,19 +715,29 @@ export async function assertSecondFactor({
 
 /**
  * ADR-223 decision 3: asked by both runtimes for a declaration that spends, mints a credential or
- * sends to a caller's URL. Only a person is held: a key's owner is its actor, and a key with no
- * owner, a system or an internal actor has no account to review.
+ * sends to a caller's URL. A person (a person's own key included) is asked by id; a key with no
+ * person behind it by the organization of the scope it acts at. System and internal actors pass.
  */
 export async function assertReviewSettled({
   actor,
+  scope,
   authorize,
 }: {
   actor: Actor | null;
+  scope: AuthzDeclaredScopeId | null;
   authorize: Authorize;
 }): Promise<void> {
-  if (actor?.type !== "user") return;
+  if (actor?.type === "user") return authorize.assertReviewSettled({ userId: actor.id });
+  if (actor !== null && actor.type !== "api_key") return;
+  if (scope === null) return;
 
-  await authorize.assertReviewSettled({ userId: actor.id });
+  const organizationId =
+    scope.tier === "organization"
+      ? scope.id
+      : await authorize.organizationOf({ tier: scope.tier, id: scope.id });
+  if (organizationId === null) return;
+
+  await authorize.assertReviewSettled({ organizationId });
 }
 
 /**

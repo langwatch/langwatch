@@ -360,6 +360,12 @@ export interface OrganizationApi {
    */
   isUnderReview(input: Readonly<{ userId: string }>): Promise<boolean>;
   /**
+   * Whether a key with no person behind it is held in this organization: while any member waits on
+   * sign-up review, in enforce only, never in a paying organization (ADR-223 decision 3). Never
+   * throws: a failed read is reported, answers false.
+   */
+  isOrganizationUnderReview(input: Readonly<{ organizationId: string }>): Promise<boolean>;
+  /**
    * The invitation waiting for a caller who belongs to no organization yet, on an
    * installation where accounts are created by invitation. Only addresses the account
    * has proven count.

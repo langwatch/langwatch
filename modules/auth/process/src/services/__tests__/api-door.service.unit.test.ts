@@ -117,6 +117,7 @@ const peers: ApiDoorPeers = {
     getOrganizationIdByTeamId: refuseEverything,
     findPersonalTeamOwners: refuseEverything,
     isUnderReview: refuseEverything,
+    isOrganizationUnderReview: refuseEverything,
   },
   entitlements: { getActivePlan: refuseEverything },
   auditLog: { record: refuseEverything },
@@ -1065,10 +1066,15 @@ describe("the door's review hold (ADR-223 decision 3)", () => {
           asked.push(userId);
           return underReview.includes(userId);
         },
+        isOrganizationUnderReview: async ({ organizationId }) => {
+          asked.push(organizationId);
+          return underReview.includes(organizationId);
+        },
       },
     }).door();
     return {
-      assertReviewSettled: (input: { userId: string }) => authz.assertReviewSettled(input),
+      assertReviewSettled: (input: Parameters<typeof authz.assertReviewSettled>[0]) =>
+        authz.assertReviewSettled(input),
       asked,
     };
   }
@@ -1092,6 +1098,20 @@ describe("the door's review hold (ADR-223 decision 3)", () => {
       const { assertReviewSettled } = held(["user-unsure"]);
 
       await expect(assertReviewSettled({ userId: "user-allowed" })).resolves.toBeUndefined();
+    });
+  });
+
+  describe("given a key with no person behind it, in an organization a member holds", () => {
+    /** @scenario "A key with no person behind it is held while a member of its organization waits on review" */
+    it("refuses with account_under_review, asking organization by organization id", async () => {
+      const { assertReviewSettled, asked } = held(["org-held"]);
+
+      await expect(assertReviewSettled({ organizationId: "org-held" })).rejects.toMatchObject({
+        code: "account_under_review",
+        httpStatus: 403,
+      });
+      await expect(assertReviewSettled({ organizationId: "org-free" })).resolves.toBeUndefined();
+      expect(asked).toEqual(["org-held", "org-free"]);
     });
   });
 });

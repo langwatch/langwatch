@@ -1891,7 +1891,7 @@ async function assertProcedureReviewSettled({
     (marks.sendsToUrl !== undefined && sendsToUrlHolds({ mark: marks.sendsToUrl, input }));
   if (!gated) return;
 
-  await assertReviewSettled({ actor: decision.actor, authorize });
+  await assertReviewSettled({ actor: decision.actor, scope: decision.scope, authorize });
 }
 
 /** The marks the door reads off a procedure request, each present exactly when declared. */

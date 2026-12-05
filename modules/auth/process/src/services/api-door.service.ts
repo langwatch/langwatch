@@ -1,5 +1,5 @@
 import { LEGACY_PROJECT_KEY_SCOPE_FLAGS } from "@langwatch/api-key-contract";
-import type { Entitlements } from "@langwatch/api/access";
+import type { Entitlements, ReviewSubject } from "@langwatch/api/access";
 import type { ApiDoor, RestCaller, RestIdentity } from "@langwatch/api/hosting";
 import {
   ForbiddenError,
@@ -64,10 +64,14 @@ export type ApiDoorPeers = Readonly<{
   > &
     ApiRestCredentialPeers["authz"] &
     Pick<AuthzApi, "getScope" | "can" | "authorize" | "authorizeInternal">;
-  /** `isUnderReview`: whether a person's account waits on sign-up review (ADR-223). */
+  /** `isUnderReview` and `isOrganizationUnderReview`: the review hold's answers (ADR-223). */
   organizations: Pick<
     OrganizationApi,
-    "getSettings" | "getOrganizationIdByTeamId" | "findPersonalTeamOwners" | "isUnderReview"
+    | "getSettings"
+    | "getOrganizationIdByTeamId"
+    | "findPersonalTeamOwners"
+    | "isUnderReview"
+    | "isOrganizationUnderReview"
   >;
   entitlements: Pick<EntitlementApi, "getActivePlan">;
   auditLog: Pick<AuditLogApi, "record">;
@@ -147,10 +151,13 @@ export class ApiDoorService {
   }
 
   /** The review hold: a gated declaration waits until organization accepts the account. */
-  async #assertReviewSettled({ userId }: { userId: string }): Promise<void> {
-    if (await this.#peers.organizations.isUnderReview({ userId })) {
-      throw new AccountUnderReviewError();
-    }
+  async #assertReviewSettled(subject: ReviewSubject): Promise<void> {
+    const { organizations } = this.#peers;
+    const held =
+      "userId" in subject
+        ? await organizations.isUnderReview({ userId: subject.userId })
+        : await organizations.isOrganizationUnderReview({ organizationId: subject.organizationId });
+    if (held) throw new AccountUnderReviewError();
   }
 
   /** A project's kind, read with its scope (ADR-177); an unknown project has none. */

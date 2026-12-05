@@ -64,7 +64,7 @@ function built() {
     attempts,
     reviews: holds,
     users: { findById: async () => null },
-    memberships: { findMembershipStates: async () => [] },
+    memberships: { findMembershipStates: async () => [], findMemberUserIds: async () => [] },
     plans: { getActivePlan: async () => ({ free: true }) },
     model: { decide: async () => "unsure" as never },
     companySeries: { windowHours: 48, minMatches: 2 },

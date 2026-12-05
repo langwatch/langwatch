@@ -1,8 +1,9 @@
 /** @vitest-environment node */
 /**
  * A REST route marked spends, mintsCredential or sendsToUrl asks whether its caller's account
- * waits on sign-up review, as the tRPC door does (ADR-223 decision 3); a key with no owner and an
- * unmarked route ask nothing. @see specs/auth/sign-up-screening.feature
+ * waits on sign-up review, as the tRPC door does (ADR-223 decision 3). A key with no person behind
+ * it asks for its organization; an unmarked route asks nothing.
+ * @see specs/auth/sign-up-screening.feature
  */
 import type { Actor } from "@langwatch/authorization";
 import { HandledError } from "@langwatch/handled-error";
@@ -31,7 +32,16 @@ const ThingsApi = moduleApi<ThingsApi>()("workflow");
 const OK = z.object({ ok: z.boolean() });
 const PROJECT = z.object({ projectId: z.string() });
 
-function mounted({ actor, underReview }: { actor: Actor | null; underReview: boolean }) {
+function mounted({
+  actor,
+  underReview,
+  credential = "browser",
+}: {
+  actor: Actor | null;
+  underReview: boolean;
+  /** `project`: the key door authenticates the caller at the key's own project. */
+  credential?: "browser" | "project";
+}) {
   const ran: string[] = [];
   const assertReviewSettled = vi.fn<Authorize["assertReviewSettled"]>(async () => {
     if (underReview) throw new AccountUnderReview();
@@ -52,7 +62,7 @@ function mounted({ actor, underReview }: { actor: Actor | null; underReview: boo
   const routes = defineRestRouter(ThingsApi)
     .withNamespace("things")
     .withVersion("2026-12-04")
-    .withCredential("browser")
+    .withCredential(credential)
     .withAddressing("literal", { v1Twin: false })
     .get("/api/things/:projectId", "read")
     .withParams(PROJECT)
@@ -89,13 +99,14 @@ function mounted({ actor, underReview }: { actor: Actor | null; underReview: boo
   const server = createRestRuntime({
     identity: {
       authenticate: () => {
-        throw new Error("a browser route never authenticates a key");
+        if (credential === "browser") throw new Error("a browser route never authenticates a key");
+        return { actor, scope: { tier: "project", id: "project_1" } };
       },
       identify: () => ({ actor, scope: null, browserSession: { id: "session-1" } }),
       authorize: () => ({ permitted: true, organizationRole: "MEMBER" }),
     },
     authorization: { forRequest: () => authorize },
-  }).mount(routes, { app: () => ({}), credential: "browser", onError: createErrorHandler() });
+  }).mount(routes, { app: () => ({}), credential, onError: createErrorHandler() });
 
   const post = (path: string, body: unknown = {}) =>
     server.request(path, {
@@ -165,15 +176,76 @@ describe("given a caller that is no person", () => {
     expect(ran).toEqual(["run"]);
   });
 
-  /** @scenario "Every route and procedure that spends, mints a credential or sends to a URL asks the door about its caller's account" */
-  it("asks nothing for a key no person owns and runs the route", async () => {
+  /** @scenario "A key with no person behind it is held while a member of its organization waits on review" */
+  it("holds a key no person owns while a member of its organization waits on review", async () => {
     const { post, ran, assertReviewSettled } = mounted({
       actor: { type: "api_key", id: "key_unowned" },
       underReview: true,
     });
 
-    expect((await post("/api/things/project_1/run")).status).toBe(200);
-    expect(assertReviewSettled).not.toHaveBeenCalled();
-    expect(ran).toEqual(["run"]);
+    expect((await post("/api/things/project_1/run")).status).toBe(403);
+    expect(assertReviewSettled).toHaveBeenCalledExactlyOnceWith({ organizationId: "org_acme" });
+    expect(ran).toEqual([]);
+  });
+});
+
+describe("given a project's own key, with no person behind it", () => {
+  describe("when a member of the project's organization waits on review", () => {
+    /** @scenario "A key with no person behind it is held while a member of its organization waits on review" */
+    it("refuses routes marked spends, mintsCredential and sendsToUrl, asking for the organization", async () => {
+      const { post, ran, assertReviewSettled } = mounted({
+        actor: null,
+        underReview: true,
+        credential: "project",
+      });
+
+      const answers = await Promise.all([
+        post("/api/things/project_1/run"),
+        post("/api/things/project_1/keys"),
+        post("/api/things/project_1/hooks", { url: "https://hooks.example.test" }),
+      ]);
+
+      expect(answers.map((response) => response.status)).toEqual([403, 403, 403]);
+      expect(ran).toEqual([]);
+      expect(assertReviewSettled).toHaveBeenCalledWith({ organizationId: "org_acme" });
+    });
+
+    /** @scenario "A key with no person behind it is held while a member of its organization waits on review" */
+    it("still answers an unmarked route, as ingestion is", async () => {
+      const { server, ran, assertReviewSettled } = mounted({
+        actor: null,
+        underReview: true,
+        credential: "project",
+      });
+
+      expect((await server.request("/api/things/project_1")).status).toBe(200);
+      expect(ran).toEqual(["read"]);
+      expect(assertReviewSettled).not.toHaveBeenCalled();
+    });
+  });
+
+  describe("when no member of its organization waits on review", () => {
+    /** @scenario "A key with no person behind it is held while a member of its organization waits on review" */
+    it("runs the route", async () => {
+      const { post, ran } = mounted({ actor: null, underReview: false, credential: "project" });
+
+      expect((await post("/api/things/project_1/run")).status).toBe(200);
+      expect(ran).toEqual(["run"]);
+    });
+  });
+});
+
+describe("given a person's own key, acting as that person", () => {
+  /** @scenario "Every route and procedure that spends, mints a credential or sends to a URL asks the door about its caller's account" */
+  it("holds it while that person's account waits on review", async () => {
+    const { post, ran, assertReviewSettled } = mounted({
+      actor: SAM,
+      underReview: true,
+      credential: "project",
+    });
+
+    expect((await post("/api/things/project_1/keys")).status).toBe(403);
+    expect(assertReviewSettled).toHaveBeenCalledExactlyOnceWith({ userId: "sam" });
+    expect(ran).toEqual([]);
   });
 });

@@ -93,7 +93,7 @@ describe("SignUpScreeningService", () => {
       attempts: store,
       reviews: reviewStore,
       users: { findById: async ({ id }) => accounts.get(id) ?? null },
-      memberships: { findMembershipStates: async () => [] },
+      memberships: { findMembershipStates: async () => [], findMemberUserIds: async () => [] },
       plans: { getActivePlan: async () => ({ free: true }) },
       model: SignUpDecisionModelService.create({
         channel,

@@ -369,6 +369,72 @@ describe("SignUpScreeningService review hold", () => {
     });
   });
 
+  describe("when a key with no person behind it acts in an organization", () => {
+    const member = ({ userId, organizationId }: { userId: string; organizationId: string }) =>
+      organizations.organizationUsers.push({
+        userId,
+        organizationId,
+        role: OrganizationUserRole.MEMBER,
+        disabledAt: null,
+        createdAt: START,
+        updatedAt: START,
+      });
+
+    /** @scenario "A key with no person behind it is held while a member of its organization waits on review" */
+    it("holds the organization while one of its members waits on review, and no other", async () => {
+      await signUp({ email: "xkqzvbtw@gmail.com", userId: "user_unsure" });
+      await signUp({ email: "sam.jones@acme.io", userId: "user_allowed" });
+      member({ userId: "user_allowed", organizationId: "org_acme" });
+      member({ userId: "user_unsure", organizationId: "org_acme" });
+      member({ userId: "user_allowed", organizationId: "org_other" });
+
+      await expect(hold().isOrganizationUnderReview({ organizationId: "org_acme" })).resolves.toBe(
+        true,
+      );
+      await expect(hold().isOrganizationUnderReview({ organizationId: "org_other" })).resolves.toBe(
+        false,
+      );
+    });
+
+    /** @scenario "A key with no person behind it is held while a member of its organization waits on review" */
+    it("lets the organization's keys through once staff accept the member", async () => {
+      await signUp({ email: "xkqzvbtw@gmail.com", userId: "user_unsure" });
+      member({ userId: "user_unsure", organizationId: "org_acme" });
+
+      await accept({ userId: "user_unsure" });
+
+      await expect(hold().isOrganizationUnderReview({ organizationId: "org_acme" })).resolves.toBe(
+        false,
+      );
+    });
+
+    /** @scenario "A key with no person behind it is held while a member of its organization waits on review" */
+    it("holds no paying organization, and none outside enforce", async () => {
+      await signUp({ email: "xkqzvbtw@gmail.com", userId: "user_unsure" });
+      member({ userId: "user_unsure", organizationId: "org_paid" });
+      member({ userId: "user_unsure", organizationId: "org_acme" });
+      paidOrganizations.add("org_paid");
+
+      await expect(hold().isOrganizationUnderReview({ organizationId: "org_paid" })).resolves.toBe(
+        false,
+      );
+      await expect(
+        hold({ mode: "watch" }).isOrganizationUnderReview({ organizationId: "org_acme" }),
+      ).resolves.toBe(false);
+    });
+
+    /** @scenario "A review read that fails holds nobody" */
+    it("answers not held and reports the failure when the review store is down", async () => {
+      member({ userId: "user_x", organizationId: "org_acme" });
+      const unreachable = PrismaSignUpReviewRepository.create(unreachableDatabase());
+
+      await expect(
+        hold({ store: unreachable }).isOrganizationUnderReview({ organizationId: "org_acme" }),
+      ).resolves.toBe(false);
+      expect(reported).toHaveLength(1);
+    }, 15_000);
+  });
+
   describe("when the account is erased", () => {
     /** @scenario "Erasing an account deletes its review" */
     it("deletes its review with its attempts", async () => {

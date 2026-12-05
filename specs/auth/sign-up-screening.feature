@@ -409,7 +409,18 @@ Feature: Every sign-up is screened once, and watch mode records the verdict with
     Given a REST route and a tRPC procedure marked spends, mintsCredential or sendsToUrl
     When a person whose account waits on review calls one
     Then the door asks about that person once per request and refuses the call
-    And an unmarked route, a sendsToUrl mark whose condition does not hold, and a key with no owner ask nothing
+    And a person's own key is held as that person
+    And an unmarked route, a sendsToUrl mark whose condition does not hold, and a system caller ask nothing
+
+  @unit
+  Scenario: A key with no person behind it is held while a member of its organization waits on review
+    Given SIGN_UP_SCREENING is "enforce"
+    And a free organization one of whose members waits on review
+    When its project's own key, or another key no person owns, calls a route that spends, mints a credential or sends to a URL
+    Then the door refuses it with code "account_under_review"
+    And the same key still sends traces, as ingestion is never held
+    And once staff accept the member, or in a paying organization, or outside enforce, the key is not held
+    And tRPC answers no key at all: a call with no session is refused as unauthenticated
 
   @unit
   Scenario: Creating keys, saving a provider credential, webhooks and model calls carry their marks

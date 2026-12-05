@@ -504,9 +504,13 @@ function decidingOnce(authz: Authorize): Required<Authorize> {
         () => authz.assertSecondFactor(input),
       ),
     projectKindOf: (projectId) => askOnce(kinds, projectId, () => authz.projectKindOf(projectId)),
-    // A batch asks whether one person's account waits on review once, refusal included (ADR-223).
+    // A batch asks about one person, or one organization's members, once, refusal included.
     assertReviewSettled: (input) =>
-      askOnce(reviews, input.userId, () => authz.assertReviewSettled(input)),
+      askOnce(
+        reviews,
+        "userId" in input ? `user:${input.userId}` : `organization:${input.organizationId}`,
+        () => authz.assertReviewSettled(input),
+      ),
     // Each proof names its route, so one is minted per procedure, never shared.
     authorization: (input) => authz.authorization(input),
   };

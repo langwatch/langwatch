@@ -98,7 +98,7 @@ function keyProcedures({ heard }: { heard: unknown[] }) {
     .build();
 }
 
-function served({ userId, underReview }: { userId: string; underReview: boolean }) {
+function served({ userId, underReview }: { userId: string | null; underReview: boolean }) {
   const authz = createApiDouble<Authorize>({
     getDecision: async (): Promise<PermissionDecision> => ({
       permitted: true,
@@ -131,7 +131,9 @@ function served({ userId, underReview }: { userId: string; underReview: boolean 
     deliverDefault: answer("deliverDefault"),
   };
   const trpc = TrpcHost.create({
-    sessions: SessionReader.create({ verify: async () => ({ userId, sessionId: "session-1" }) }),
+    sessions: SessionReader.create({
+      verify: async () => (userId === null ? null : { userId, sessionId: "session-1" }),
+    }),
     authz,
   });
   trpc.mount(composeTrpcRouters("keys", [keyProcedures({ heard })]), () => application);
@@ -243,5 +245,20 @@ describe("given a person whose account does not wait on review", () => {
       });
       expect(reviewCheck).toHaveBeenCalledWith({ userId: "sam" });
     });
+  });
+});
+
+describe("given a request that carries a key and no session", () => {
+  /** @scenario "A key with no person behind it is held while a member of its organization waits on review" */
+  it("is refused as unauthenticated before any hold or handler, as tRPC has no key door", async () => {
+    const { mutate, reviewCheck, ran } = served({ userId: null, underReview: false });
+
+    const answer = await mutate("keys.spend", { projectId: "p1" });
+
+    expect((answer as { error?: { data?: { code?: string } } }).error?.data?.code).toBe(
+      "UNAUTHORIZED",
+    );
+    expect(ran).toEqual([]);
+    expect(reviewCheck).not.toHaveBeenCalled();
   });
 });

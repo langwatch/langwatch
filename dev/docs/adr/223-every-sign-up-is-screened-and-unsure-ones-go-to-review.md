@@ -73,7 +73,11 @@ providerFacts? })` runs the score and the model, and is called **once, at the la
    marked `spends`, `mintsCredential` or `sendsToUrl` (v3: saving a model provider is `sendsToUrl` only, and
    a saved provider credential makes our servers call out; webhooks, A2A targets and the image proxy are the same). The hold is
    a new check in auth's door that asks organization's review state by `userId` through a contract operation
-   (`isUnderReview`), cached per request. It does not depend on PR #10242 (owner, v3): where a door lacks the
+   (`isUnderReview`), cached per request. A person's own key is held as that person. A key with no person
+   behind it (a project's own key, made with every project, or a key no person owns) acts for its
+   organization: it is held while any member of that organization waits on review (`isOrganizationUnderReview`,
+   in enforce, never in a paying organization; v10). Such a key keeps sending traces, as ingestion carries
+   no mark, but it mints no credential, spends nothing and sends to no URL. tRPC takes no key at all. It does not depend on PR #10242 (owner, v3): where a door lacks the
    `spends`, `sendsToUrl` or `mintsCredential` mark, this work adds the mark itself. **Existing accounts:** an account with no screening record is screened the first time it
    reaches one of those doors, with the same layers, so old, dormant free accounts are
    covered. An established agent (the owner's monitor agent) or an operator settles it: **accept** clears
@@ -386,3 +390,7 @@ userId, operatorId }` and `SignUpScreeningSwitchedOff { screeningId, userId }`, 
   must-allow rows, meeting both marks (95% and 99%); at 0.50 it allowed 98.0%, below the mark. The OpenAI
   decisions candidate met both marks at no threshold. The eval's production candidate is unchanged, and
   `enforce` still waits on the production model refusing every prompt-injection row (decision 9).
+- v10 (2026-12-05, builder, review): a key with no person behind it skipped the hold, so an account under
+  review could mint, spend or send to a URL through its project's own key on REST. Such a key is now held
+  while any member of its organization waits on review, read in one pass per organization per request; a
+  person's own key was already held as that person (decision 3).

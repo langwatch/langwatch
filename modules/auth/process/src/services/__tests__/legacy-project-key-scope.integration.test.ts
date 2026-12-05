@@ -125,6 +125,7 @@ function world({ enabled }: { enabled: readonly string[] }) {
       getOrganizationIdByTeamId: refuseEverything,
       findPersonalTeamOwners: refuseEverything,
       isUnderReview: refuseEverything,
+      isOrganizationUnderReview: refuseEverything,
     },
     entitlements: { getActivePlan: refuseEverything },
     auditLog: { record: refuseEverything },

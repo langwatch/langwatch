@@ -953,6 +953,11 @@ export class OrganizationModule implements OrganizationApi, TeamManagementApi {
     return (await this.#signUpScreening?.isUnderReview(input)) ?? false;
   }
 
+  /** Whether the gated doors hold this organization's ownerless keys; never outside enforce. */
+  async isOrganizationUnderReview(input: Readonly<{ organizationId: string }>): Promise<boolean> {
+    return (await this.#signUpScreening?.isOrganizationUnderReview(input)) ?? false;
+  }
+
   /** Every invitation waiting on the caller's proven addresses, in any organization. */
   async listPendingInvitationsForCaller(
     by: OrganizationCaller,
