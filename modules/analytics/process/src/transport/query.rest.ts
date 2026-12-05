@@ -127,6 +127,8 @@ export const queryRest = defineRestRouter(AnalyticsQueryApi)
   .withoutAudit("read sent as a POST")
   .withInput(lwqlKeyStatementSchema)
   .withAccess(anyAuthenticated({ reason: THE_KEY_FANS_OUT }))
+  // Content columns (evaluation details, captured inputs, judged text) answer under analytics:view.
+  .servesContent()
   .withMiddlewareContext(langWatchQLKeyReach, langWatchQLKeyDoor)
   .withOutput(lwqlResultSchema)
   .withDocs({
