@@ -328,7 +328,7 @@ Feature: AI Gateway — transparent upstream error forwarding
   @bdd @error-transparency @unit
   Scenario: A terminal setup failure does not spend the fallback chain
     Given "vk-demo" has two credentials in its fallback chain
-    And the first credential cannot authenticate at all
+    And the first provider has no API for this kind of request
     When the client calls the gateway with "vk-demo"
     Then no second credential is dialed, because the same failure would repeat
     And the credential's circuit breaker is not moved by the refusal

@@ -83,6 +83,9 @@ type AITraceEmitter interface {
 type MetricsRecorder interface {
 	RecordProviderAttempt(credentialID, outcome, provider, model string, seconds float64)
 	RecordFallback(fromCredential, toCredential string)
+	// RecordCredentialRejected counts a credential the provider refused, so
+	// a dead provider row the walk keeps skipping is visible per credential.
+	RecordCredentialRejected(credentialID, provider string)
 	SetCircuitState(credentialID string, state int)
 	RecordCacheOutcome(usage domain.Usage)
 	RecordCacheRuleHit(ruleID, mode string)
@@ -165,5 +168,6 @@ type CircuitBreaker interface {
 	Allow(id string) bool
 	RecordSuccess(id string)
 	RecordFailure(id string)
+	Release(id string)
 	State(id string) breaker.State
 }
