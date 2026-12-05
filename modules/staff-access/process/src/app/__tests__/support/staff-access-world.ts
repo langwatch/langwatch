@@ -52,7 +52,8 @@ import { type Instant, Temporal, toDate } from "@langwatch/time";
 import type { TraceApi } from "@langwatch/trace-contract";
 import type { UserApi } from "@langwatch/user-contract";
 
-import type { TempoTarget } from "../../../channels/staff-access.channels.ts";
+import { MemoryStaffAccessChannels } from "../../../channels/memory/memory.staff-access.channels.ts";
+import type { StaffAccessChannels, TempoTarget } from "../../../channels/staff-access.channels.ts";
 import type { RecordStaffAccessRequestChangedCommandData } from "../../../eventing/staff-access-request.commands.ts";
 import type { StaffAccessRepositories } from "../../../repositories/staff-access.repositories.ts";
 import type { StaffAccessRequestSenders } from "../../../services/staff-access-request-facts.service.ts";
@@ -123,6 +124,7 @@ export function staffAccessWorld({
   tempo = { configured: false },
   pageProjects,
   bans = createApiFixture<BannedDomainsPeer>({}),
+  channels = MemoryStaffAccessChannels.create(),
   extraOrganizations = [],
 }: {
   repositories: StaffAccessRepositories;
@@ -135,6 +137,8 @@ export function staffAccessWorld({
   pageProjects?: ReadonlyMap<string, readonly { id: string; slug: string }[]>;
   /** Organization's banned domains: the real module in the ban suite, unconfigured elsewhere. */
   bans?: BannedDomainsPeer;
+  /** Prometheus as the deployment names it; none by default. */
+  channels?: StaffAccessChannels;
   /** More organizations beside ACME, Globex and Initech, for slug and name resolution. */
   extraOrganizations?: readonly { id: string; slug: string; name: string }[];
 }) {
@@ -438,10 +442,10 @@ export function staffAccessWorld({
 
   const app = StaffAccessModule.create({
     repositories,
-    channels: { tempo },
+    channels: { ...channels, tempo },
     resources: new ResourceScope(),
     secrets: new ScopedSecrets(async (_handle, build) => build(undefined)),
-    config: { publicBaseUrl, tempoQueryEndpoint: undefined },
+    config: { publicBaseUrl, prometheusQueryEndpoint: undefined, tempoQueryEndpoint: undefined },
     dependencies: {
       ops,
       langy: langyStandIn(state.platform),

@@ -578,9 +578,10 @@ Declared at `src/eventing/staff-access-request.pipeline.ts:29`. Events: `staffAc
 
 ## Configuration
 
-| Kind   | Leaf                 | Environment variable   | Declared at                                 |
-| ------ | -------------------- | ---------------------- | ------------------------------------------- |
-| config | `publicBaseUrl`      | `BASE_HOST`            | `../contract/src/staff-access.config.ts:10` |
-| config | `tempoQueryEndpoint` | `TEMPO_QUERY_ENDPOINT` | `../contract/src/staff-access.config.ts:12` |
+| Kind   | Leaf                      | Environment variable        | Declared at                                 |
+| ------ | ------------------------- | --------------------------- | ------------------------------------------- |
+| config | `publicBaseUrl`           | `BASE_HOST`                 | `../contract/src/staff-access.config.ts:19` |
+| config | `prometheusQueryEndpoint` | `PROMETHEUS_QUERY_ENDPOINT` | `../contract/src/staff-access.config.ts:21` |
+| config | `tempoQueryEndpoint`      | `TEMPO_QUERY_ENDPOINT`      | `../contract/src/staff-access.config.ts:23` |
 
 <!-- readme:generated:end -->

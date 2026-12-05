@@ -964,6 +964,8 @@ export const APP_ERROR_CODES = [
   "staff_lease_domain_established",
   "staff_lease_domain_in_use",
   "staff_lease_target_failed",
+  "staff_observability_not_configured",
+  "staff_observability_store_unavailable",
   "staff_spend_not_approved",
   "staff_suspend_subject_mismatch",
   "staff_suspend_subject_without_email",

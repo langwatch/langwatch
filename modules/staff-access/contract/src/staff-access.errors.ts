@@ -249,6 +249,24 @@ export class StaffFunctionBadInputError extends HandledError {
   }
 }
 
+/** Which of the platform's observability stores a function reads. */
+export type StaffObservabilityStore = "prometheus";
+
+/** The deployment names no address for the store. */
+export class StaffObservabilityNotConfiguredError extends HandledError {
+  declare readonly code: "staff_observability_not_configured";
+
+  constructor({ store }: { store: StaffObservabilityStore }) {
+    super("staff_observability_not_configured", "The store is not configured on this deployment.", {
+      httpStatus: 503,
+      fault: "platform",
+      meta: { store },
+      ...remediation("staff_observability_not_configured"),
+    });
+    this.name = "StaffObservabilityNotConfiguredError";
+  }
+}
+
 /** The TraceQL could not be read, or asks for what trace functions do not answer. */
 export class StaffTraceQueryRefusedError extends HandledError {
   declare readonly code: "staff_trace_query_refused";
@@ -307,15 +325,39 @@ export class StaffTraceTooLargeError extends HandledError {
   }
 }
 
-/** What kept the trace store from answering; its own words are never passed on. */
-export type StaffTraceStoreFailure =
+/** What kept the store from answering; its own words are never passed on. */
+export type StaffObservabilityStoreFailure =
   | "timeout"
   | "unreachable"
   | "redirected"
   | "cancelled"
   | "unreadable"
+  | "too_large"
   | "refused"
   | "failed";
+
+export class StaffObservabilityStoreUnavailableError extends HandledError {
+  declare readonly code: "staff_observability_store_unavailable";
+
+  constructor({
+    store,
+    reason,
+  }: {
+    store: StaffObservabilityStore;
+    reason: StaffObservabilityStoreFailure;
+  }) {
+    super("staff_observability_store_unavailable", "The store did not answer the read.", {
+      httpStatus: 502,
+      fault: "platform",
+      meta: { store, reason },
+      ...remediation("staff_observability_store_unavailable"),
+    });
+    this.name = "StaffObservabilityStoreUnavailableError";
+  }
+}
+
+/** What kept the trace store from answering; its own words are never passed on. */
+export type StaffTraceStoreFailure = Exclude<StaffObservabilityStoreFailure, "too_large">;
 
 export class StaffTraceStoreUnavailableError extends HandledError {
   declare readonly code: "staff_trace_store_unavailable";

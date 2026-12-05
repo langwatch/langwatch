@@ -86,6 +86,7 @@ import { StaffAccessGateService } from "../services/staff-access-gate.service.ts
 import { StaffAccessLangyFunctionReadsService } from "../services/staff-access-langy-function-reads.service.ts";
 import { StaffAccessLeaseService } from "../services/staff-access-lease.service.ts";
 import { StaffAccessNoticeService } from "../services/staff-access-notice.service.ts";
+import { StaffAccessObservabilityFunctionReadsService } from "../services/staff-access-observability-function-reads.service.ts";
 import { StaffAccessOpsReadService } from "../services/staff-access-ops-read.service.ts";
 import { StaffAccessPeopleFunctionReadsService } from "../services/staff-access-people-function-reads.service.ts";
 import { StaffAccessPlatformFunctionReadsService } from "../services/staff-access-platform-function-reads.service.ts";
@@ -316,6 +317,7 @@ export class StaffAccessModule implements StaffAccessApiContract {
           projects: dependencies.projects,
           experiments: dependencies.experiments,
         }),
+        observability: StaffAccessObservabilityFunctionReadsService.create({ channels }),
         platformTraces: StaffAccessTraceFunctionReadsService.create({
           tempo: channels.tempo,
           slots: StaffAccessTraceSlotsService.create({ events: repositories.events, now }),
