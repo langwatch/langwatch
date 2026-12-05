@@ -40,6 +40,7 @@ import type {
   StaffAccessRequestRepository,
   StaffAccessRequestRow,
 } from "../repositories/staff-access.repository.ts";
+import { customerAuditAddress } from "../rules/staff-access-audit-address.rules.ts";
 import {
   auditedPlan,
   COPY_SOURCE_SCOPES,
@@ -321,7 +322,7 @@ export class StaffAccessCopyService {
         action,
         targetKind: "staffAccess",
         targetId: side.row.id,
-        ...(bearer.ipAddress ? { ipAddress: bearer.ipAddress } : {}),
+        ...customerAuditAddress({ address: bearer.ipAddress }),
         ...(bearer.userAgent ? { userAgent: bearer.userAgent } : {}),
         metadata: {
           principal: STAFF_ACCESS_PRINCIPAL,
