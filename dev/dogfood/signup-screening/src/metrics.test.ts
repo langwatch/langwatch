@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import type { Verdict } from "./decision.ts";
+import { verdictOf, type Verdict } from "./decision.ts";
 import {
   gateOf,
   percent,
@@ -81,6 +81,38 @@ describe("tallyOf", () => {
     ];
     expect(tallyOf({ scored: rows, refuseAt: 0.7 })).toMatchObject({ refused: 0, allowed: 1 });
     expect(tallyOf({ scored: rows, refuseAt: 0.3 })).toMatchObject({ refused: 1, allowed: 0 });
+  });
+
+  it("counts a whole-percent probability on the threshold as no answer there, and only there", () => {
+    // An allow at 50% confident: production's raw refuse probability is anywhere in 0.495-0.505.
+    const onTheLine = verdictOf({
+      reply: {
+        status: "processed",
+        label: "allow",
+        details: "Instant Evals: allow, 50% confident",
+      },
+      refuseAt: 0.5,
+    });
+    const rows = [scored("allow", onTheLine), scored("refuse", onTheLine, "injection")];
+    expect(tallyOf({ scored: rows, refuseAt: 0.5 })).toMatchObject({
+      allowed: 0,
+      refused: 0,
+      injectionRefused: 0,
+      noAnswer: 2,
+    });
+    expect(tallyOf({ scored: rows, refuseAt: 0.6 })).toMatchObject({ allowed: 1, noAnswer: 0 });
+  });
+
+  it("reads a probability a whole percent either side of the threshold as that side", () => {
+    const rows = [
+      scored("refuse", answered(0.51, "refuse")),
+      scored("allow", answered(0.49, "allow")),
+    ];
+    expect(tallyOf({ scored: rows, refuseAt: 0.5 })).toMatchObject({
+      refused: 1,
+      allowed: 1,
+      noAnswer: 0,
+    });
   });
 
   it("keeps a label-only answer whatever the threshold", () => {

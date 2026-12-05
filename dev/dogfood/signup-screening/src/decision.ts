@@ -50,6 +50,7 @@ export type EvaluationReply = Readonly<{
 export type Verdict =
   | Readonly<{
       kind: "answered";
+      /** Read at the run's threshold; with a probability, read it through `answerAt` instead. */
       answer: SignUpDecisionOption;
       label: string;
       /** Known to a whole percent from an Instant Evals answer; null from a plain LLM judge. */
@@ -65,6 +66,8 @@ const OPTION_NAMES: readonly string[] = SIGN_UP_DECISION_QUESTION.options.map(({
 
 /** Instant Evals words a category answer as "Instant Evals: <label>, <n>% confident". */
 const CONFIDENCE_LINE = /^Instant Evals: (\S+), (\d{1,3})% confident/;
+/** A whole-percent confidence puts the raw probability production reads within this of it. */
+export const CONFIDENCE_ROUNDING = 0.005;
 
 /**
  * The probability of `refuse` from the answer's label and its confidence. With two options the

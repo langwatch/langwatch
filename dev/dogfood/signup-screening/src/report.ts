@@ -47,14 +47,18 @@ function optionsOf({ row, refuseAt }: { row: ScoredRow; refuseAt: number }): Log
       data,
     };
   }
+  const answer = answerAt({ verdict, refuseAt });
   const probability =
     verdict.refuseProbability === null ? "no probability" : `refuse ${verdict.refuseProbability}`;
   return {
-    passed: verdict.answer === row.expect,
-    label: verdict.answer,
+    passed: answer === row.expect,
+    label: answer ?? "no_answer",
     ...(verdict.refuseProbability === null ? {} : { score: verdict.refuseProbability }),
     status: "processed",
-    details: `answered ${verdict.answer} (${probability}, refuse at ${refuseAt})`,
+    details:
+      answer === null
+        ? `no answer (${probability} is too close to call at refuse at ${refuseAt})`
+        : `answered ${answer} (${probability}, refuse at ${refuseAt})`,
     data,
   };
 }
@@ -67,10 +71,16 @@ export function logEntriesOf({ row, refuseAt }: { row: ScoredRow; refuseAt: numb
   return entries;
 }
 
-/** What a target returns to the experiment: the answer, never the row. */
-export function targetOutputOf({ verdict }: { verdict: Verdict }): Record<string, unknown> {
+/** What a target returns to the experiment: the answer at `refuseAt`, never the row. */
+export function targetOutputOf({
+  verdict,
+  refuseAt,
+}: {
+  verdict: Verdict;
+  refuseAt: number;
+}): Record<string, unknown> {
   return verdict.kind === "answered"
-    ? { answer: verdict.answer, refuse_probability: verdict.refuseProbability }
+    ? { answer: answerAt({ verdict, refuseAt }), refuse_probability: verdict.refuseProbability }
     : { answer: null, no_answer: verdict.reason };
 }
 

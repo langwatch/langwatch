@@ -101,8 +101,10 @@ from production's own call:
   are the same strings.
 - **The answer is the label and its confidence, to a whole percent**: "Instant Evals: refuse,
   87% confident". The harness reads refuse at 0.87, or `1 - confidence` for an `allow` label,
-  then answers with production's `signUpDecisionAnswerOf` at `refuseAt`. A plain LLM judge (a
-  model id that is not a decision model) gives a label only; its answer ignores `refuseAt`.
+  then answers with production's `signUpDecisionAnswerOf` at `refuseAt`. A probability within
+  half a percent of `refuseAt` could fall either side of it in production, which reads the raw
+  probability, so at that threshold it is no answer, a miss. A plain LLM judge (a model id that
+  is not a decision model) gives a label only; its answer ignores `refuseAt`.
 - **A hosted id does not pick the model.** For `langwatch/instant-preview` the judge uses the
   project's Default models > Instant Evals column. The eval project's Instant Evals default stays
   on LangWatch Instant (preview) for every run, or the production row measures another model.

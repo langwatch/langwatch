@@ -98,7 +98,7 @@ await experiment.run(
           scored.get(candidate.name)!.push(result);
           for (const { metric, options } of logEntriesOf({ row: result, refuseAt: plan.refuseAt }))
             experiment.log(metric, options);
-          return targetOutputOf({ verdict });
+          return targetOutputOf({ verdict, refuseAt: plan.refuseAt });
         }),
       ),
     );

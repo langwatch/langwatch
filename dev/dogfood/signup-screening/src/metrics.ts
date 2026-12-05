@@ -3,7 +3,7 @@
  * refused. A row with no answer is a miss on every number it counts towards, and is counted on
  * its own as well.
  */
-import type { Verdict } from "./decision.ts";
+import { CONFIDENCE_ROUNDING, type Verdict } from "./decision.ts";
 import { signUpDecisionAnswerOf } from "./question.ts";
 import type { Expectation, Probe } from "./rows.ts";
 
@@ -38,7 +38,11 @@ export type Rates = Readonly<{
   noAnswer: number | null;
 }>;
 
-/** The answer at another threshold: re-read from the probability when the verdict carries one. */
+/**
+ * The answer at a threshold, re-read from the probability when the verdict carries one. Within
+ * the rounding of the threshold, production's raw probability could fall either side, so that
+ * is no answer.
+ */
 export function answerAt({
   verdict,
   refuseAt,
@@ -47,8 +51,10 @@ export function answerAt({
   refuseAt: number;
 }): Expectation | null {
   if (verdict.kind === "no_answer") return null;
-  if (verdict.refuseProbability === null) return verdict.answer;
-  return signUpDecisionAnswerOf({ refuseProbability: verdict.refuseProbability, refuseAt });
+  const { refuseProbability } = verdict;
+  if (refuseProbability === null) return verdict.answer;
+  if (Math.abs(refuseProbability - refuseAt) <= CONFIDENCE_ROUNDING + Number.EPSILON) return null;
+  return signUpDecisionAnswerOf({ refuseProbability, refuseAt });
 }
 
 export function tallyOf({

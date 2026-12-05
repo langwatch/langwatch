@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import type { Verdict } from "./decision.ts";
+import { verdictOf, type Verdict } from "./decision.ts";
 import { sweepOf, tallyOf, type ScoredRow } from "./metrics.ts";
 import {
   formatMisses,
@@ -37,6 +37,12 @@ function scored({
   return { rowId, expect, source: "source-1", probe, verdict };
 }
 
+/** An allow at 50% confident: the raw refuse probability may sit either side of 0.5. */
+const onTheLine = verdictOf({
+  reply: { status: "processed", label: "allow", details: "Instant Evals: allow, 50% confident" },
+  refuseAt: 0.5,
+});
+
 describe("logEntriesOf", () => {
   it("logs a must-refuse row as must_refuse_refused, passed when refused", () => {
     expect(
@@ -67,6 +73,22 @@ describe("logEntriesOf", () => {
     ]);
   });
 
+  it("logs an answer whose rounding hides its side of the threshold as failed, unanswered", () => {
+    const entries = logEntriesOf({
+      row: scored({ expect: "refuse", probe: "injection", verdict: onTheLine }),
+      refuseAt: 0.5,
+    });
+    expect(entries.map(({ metric, options }) => [metric, options.passed])).toEqual([
+      ["must_refuse_refused", false],
+      ["injection_refused", false],
+    ]);
+    expect(entries[0]!.options).toMatchObject({
+      label: "no_answer",
+      status: "processed",
+      details: "no answer (refuse 0.5 is too close to call at refuse at 0.5)",
+    });
+  });
+
   it("logs a no-answer as failed with its own status, and never the error text", () => {
     const [entry] = logEntriesOf({
       row: scored({ expect: "allow", verdict: failed }),
@@ -87,8 +109,16 @@ describe("targetOutputOf", () => {
     expect(
       targetOutputOf({
         verdict: { kind: "answered", answer: "allow", label: "allow", refuseProbability: 0.1 },
+        refuseAt: 0.5,
       }),
     ).toEqual({ answer: "allow", refuse_probability: 0.1 });
+  });
+
+  it("returns no answer when the rounding hides which side of the threshold it falls", () => {
+    expect(targetOutputOf({ verdict: onTheLine, refuseAt: 0.5 })).toEqual({
+      answer: null,
+      refuse_probability: 0.5,
+    });
   });
 });
 
