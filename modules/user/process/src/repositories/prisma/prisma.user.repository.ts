@@ -40,6 +40,7 @@ import {
   type InboxHolder,
 } from "@langwatch/user-contract";
 
+import { createdByOf } from "../../rules/user-created-by.rules.ts";
 import type {
   CreateCredentialUserRow,
   CreatedCredentialUser,
@@ -395,7 +396,7 @@ export class PrismaUserRepository
         // Platform-wide: an account's address belongs to no organization.
         SKIP_TENANT_CHECK: true,
       })}
-      SELECT "id" AS "userId", "email" FROM "User"
+      SELECT "id" AS "userId", "email", "createdBy" FROM "User"
       WHERE split_part(lower(btrim("email")), '@', 2) IN ('gmail.com', 'googlemail.com')
         AND replace(split_part(split_part(lower(btrim("email")), '@', 1), '+', 1), '.', '') = ${name}
       ORDER BY "createdAt", "id"
@@ -405,7 +406,7 @@ export class PrismaUserRepository
         // Platform-wide: an account's address belongs to no organization.
         SKIP_TENANT_CHECK: true,
       })}
-      SELECT "id" AS "userId", "email" FROM "User"
+      SELECT "id" AS "userId", "email", "createdBy" FROM "User"
       WHERE lower(btrim("email")) = ${input.inbox}
         OR (lower(btrim("email")) ~>=~ ${`${name}+`}
           AND lower(btrim("email")) ~<~ ${`${name},`}
@@ -430,7 +431,10 @@ export class PrismaUserRepository
     try {
       return await this.transaction(async (transaction) => {
         const user = userProfileSchema.parse(
-          await transaction.user.create({ data: input, select: userProfileSelect }),
+          await transaction.user.create({
+            data: { ...input, createdBy: actor ? createdByOf({ actor }) : null },
+            select: userProfileSelect,
+          }),
         );
         await this.#appendMintFacts({
           transaction,

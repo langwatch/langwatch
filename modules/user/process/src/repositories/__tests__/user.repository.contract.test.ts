@@ -31,19 +31,37 @@ describe.each(backends)("given the $name user repositories", ({ create }) => {
       const sam = await users.create({ name: "Sam", email: "sam+a@mailbox.example" });
 
       await expect(users.findInboxHolders({ inbox: "john@gmail.com" })).resolves.toEqual([
-        { userId: john.id, email: "j.ohn@gmail.com" },
+        { userId: john.id, email: "j.ohn@gmail.com", createdBy: null },
       ]);
       await expect(users.findInboxHolders({ inbox: "anna@gmail.com" })).resolves.toEqual([
-        { userId: anna.id, email: "anna+old@googlemail.com" },
+        { userId: anna.id, email: "anna+old@googlemail.com", createdBy: null },
       ]);
       await expect(users.findInboxHolders({ inbox: "j.ohn@outlook.example" })).resolves.toEqual([
-        { userId: jo.id, email: "j.ohn@outlook.example" },
+        { userId: jo.id, email: "j.ohn@outlook.example", createdBy: null },
       ]);
       await expect(users.findInboxHolders({ inbox: "sam@mailbox.example" })).resolves.toEqual([
-        { userId: sam.id, email: "sam+a@mailbox.example" },
+        { userId: sam.id, email: "sam+a@mailbox.example", createdBy: null },
       ]);
       await expect(users.findInboxHolders({ inbox: "john@outlook.example" })).resolves.toEqual([]);
       await expect(users.findInboxHolders({ inbox: "johnny@gmail.com" })).resolves.toEqual([]);
+    });
+  });
+
+  describe("when a directory mints an account on an inbox under SCIM's actor", () => {
+    /** @scenario "A directory-provisioned account on a taken inbox stays active" */
+    it("answers who created each holder of the inbox", async () => {
+      const { users } = create();
+      const sam = await users.create({ name: "Sam", email: "sam@acme.example" });
+      const svc = await users.create({
+        name: "Svc",
+        email: "sam+svc@acme.example",
+        actor: { type: "system", id: "system:scim" },
+      });
+
+      await expect(users.findInboxHolders({ inbox: "sam@acme.example" })).resolves.toEqual([
+        { userId: sam.id, email: "sam@acme.example", createdBy: null },
+        { userId: svc.id, email: "sam+svc@acme.example", createdBy: "system:scim" },
+      ]);
     });
   });
 

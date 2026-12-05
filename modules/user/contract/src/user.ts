@@ -82,7 +82,12 @@ export const userEmailInputSchema: UserEmailInputSchema = userEmailInputSchemaDe
 export type UserEmailInput = z.infer<typeof userEmailInputSchema>;
 
 /** An account holding an inbox, with its address as stored (ADR-221). */
-const inboxHolderSchemaDefinition = z.object({ userId: z.string(), email: z.string() });
+/** `createdBy` is who minted the account (`system:scim` for a directory push), or null. */
+const inboxHolderSchemaDefinition = z.object({
+  userId: z.string(),
+  email: z.string(),
+  createdBy: z.string().nullable(),
+});
 export interface InboxHolderSchema extends Named<typeof inboxHolderSchemaDefinition> {}
 export const inboxHolderSchema: InboxHolderSchema = inboxHolderSchemaDefinition;
 export type InboxHolder = z.infer<typeof inboxHolderSchema>;

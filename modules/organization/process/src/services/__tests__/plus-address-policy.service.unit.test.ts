@@ -12,10 +12,28 @@ import { describe, expect, it } from "vitest";
 import { MemoryPlusAddressDomainRepository } from "../../repositories/memory/memory.plus-address-domain.repository.ts";
 import { PlusAddressPolicyService } from "../plus-address-policy.service.ts";
 
-const SAM: InboxHolder = { userId: "user_sam", email: "sam@mailbox.example" };
-const TRIAL: InboxHolder = { userId: "user_trial", email: "sam+trial@mailbox.example" };
-const LATER: InboxHolder = { userId: "user_later", email: "sam+later@mailbox.example" };
-const OLD_TAG: InboxHolder = { userId: "user_old_tag", email: "sam+old@mailbox.example" };
+const SAM: InboxHolder = { userId: "user_sam", email: "sam@mailbox.example", createdBy: null };
+const TRIAL: InboxHolder = {
+  userId: "user_trial",
+  email: "sam+trial@mailbox.example",
+  createdBy: null,
+};
+const LATER: InboxHolder = {
+  userId: "user_later",
+  email: "sam+later@mailbox.example",
+  createdBy: null,
+};
+const OLD_TAG: InboxHolder = {
+  userId: "user_old_tag",
+  email: "sam+old@mailbox.example",
+  createdBy: null,
+};
+/** A directory account SCIM minted after the others. */
+const SVC: InboxHolder = {
+  userId: "user_svc",
+  email: "sam+svc@mailbox.example",
+  createdBy: "system:scim",
+};
 const AT = new Date(Date.UTC(2026, 11, 5, 9));
 
 /** An account as user answers it, active. */
@@ -164,6 +182,15 @@ describe("PlusAddressPolicyService", () => {
       ]);
     });
 
+    /** @scenario "A directory-provisioned account on a taken inbox stays active" */
+    it("never refuses an account SCIM created, even one created after the new account", async () => {
+      const rule = afterTheFact({ account: SAM, holders: async () => [SAM, SVC, TRIAL] });
+
+      await expect(rule.findRefusedClaims({ userId: SAM.userId })).resolves.toEqual([
+        { userId: TRIAL.userId, holderUserId: SAM.userId, domain: "mailbox.example" },
+      ]);
+    });
+
     /** @scenario "A free inbox, an exempt domain or the self-hosted default changes nothing after the fact" */
     it("refuses nothing for the only account on its inbox", async () => {
       const rule = afterTheFact({ account: TRIAL, holders: async () => [TRIAL] });
@@ -232,7 +259,7 @@ describe("PlusAddressPolicyService", () => {
         afterTheFact({ account: null }).findRefusedClaims({ userId: TRIAL.userId }),
       ).resolves.toEqual([]);
       await expect(
-        afterTheFact({ account: { userId: TRIAL.userId, email: "+tag@" } }).findRefusedClaims({
+        afterTheFact({ account: { ...TRIAL, email: "+tag@" } }).findRefusedClaims({
           userId: TRIAL.userId,
         }),
       ).resolves.toEqual([]);

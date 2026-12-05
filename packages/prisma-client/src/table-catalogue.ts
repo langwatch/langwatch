@@ -335,6 +335,7 @@ export const prismaModelFieldCatalogue = {
     "updatedAt",
     "lastLoginAt",
     "deactivatedAt",
+    "createdBy",
     "suspensionHeldAt",
     "suspensionHeldBy",
     "lastHomePath",

@@ -273,8 +273,9 @@ Feature: One account per inbox
   Scenario: A directory-provisioned account on a taken inbox stays active
     Given an account exists for "sam@acme.example"
     When a directory pushes "sam+svc@acme.example" through SCIM
-    Then user's created fact names SCIM's system actor
+    Then user's created fact names SCIM's system actor, and the account records SCIM as its creator
     And no refusal is recorded and "sam+svc@acme.example" stays active
+    And it stays active even when "sam@acme.example"'s created fact is handled after the push
     But an account another person created there is still deactivated
 
   @unit

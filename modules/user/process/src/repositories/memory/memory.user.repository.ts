@@ -32,6 +32,7 @@ import {
   type InboxHolder,
 } from "@langwatch/user-contract";
 
+import { createdByOf } from "../../rules/user-created-by.rules.ts";
 import type {
   CreateCredentialUserRow,
   CreatedCredentialUser,
@@ -249,7 +250,7 @@ export class MemoryUserRepository implements UserRepository {
         if (row.email === null) return [];
         const held = inboxOf({ email: row.email });
         return held.kind === "inbox" && held.inbox === input.inbox
-          ? [{ userId: row.id, email: row.email }]
+          ? [{ userId: row.id, email: row.email, createdBy: row.createdBy ?? null }]
           : [];
       });
   }
@@ -268,7 +269,12 @@ export class MemoryUserRepository implements UserRepository {
     if (this.#database.usersWithEmail(input.email).length > 0) {
       throw new EmailAlreadyRegisteredError();
     }
-    const row = this.#insertUser({ name: input.name, email: input.email, emailVerified: false });
+    const row = this.#insertUser({
+      name: input.name,
+      email: input.email,
+      emailVerified: false,
+      createdBy: input.actor ? createdByOf({ actor: input.actor }) : null,
+    });
     await this.#appendMintFacts({ row, actor: input.actor });
 
     return userProfileSchema.parse(profileOf(row));
@@ -614,6 +620,7 @@ export class MemoryUserRepository implements UserRepository {
     name: string | null;
     email: string;
     emailVerified: boolean;
+    createdBy?: string | null;
   }): MemoryUserRow {
     const stamp = nowInstant();
     const row: MemoryUserRow = {
@@ -633,6 +640,7 @@ export class MemoryUserRepository implements UserRepository {
       twoFactorEnabled: false,
       joinOfferDismissedDomains: [],
       notificationPreferences: {},
+      createdBy: input.createdBy ?? null,
     };
     this.#database.writeUser(row);
 

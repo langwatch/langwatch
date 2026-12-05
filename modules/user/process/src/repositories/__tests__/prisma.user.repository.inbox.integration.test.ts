@@ -50,16 +50,16 @@ describe.skipIf(!DB_URL)("PrismaUserRepository inboxes", () => {
     const holders = (inbox: string) => repository.findInboxHolders({ inbox });
 
     await expect(holders(`john${namespace}@gmail.com`)).resolves.toEqual([
-      { userId: john.id, email: john.email },
+      { userId: john.id, email: john.email, createdBy: null },
     ]);
     await expect(holders(`anna${namespace}@gmail.com`)).resolves.toEqual([
-      { userId: anna.id, email: anna.email },
+      { userId: anna.id, email: anna.email, createdBy: null },
     ]);
     await expect(holders(`sam${namespace}@mailbox.example`)).resolves.toEqual([
-      { userId: sam.id, email: sam.email },
+      { userId: sam.id, email: sam.email, createdBy: null },
     ]);
     await expect(holders(`s_m${namespace}@mailbox.example`)).resolves.toEqual([
-      { userId: underscore.id, email: underscore.email },
+      { userId: underscore.id, email: underscore.email, createdBy: null },
     ]);
     await expect(holders(`samx${namespace}@mailbox.example`)).resolves.toEqual([]);
     await expect(holders(`johnny${namespace}@gmail.com`)).resolves.toEqual([]);
@@ -69,10 +69,10 @@ describe.skipIf(!DB_URL)("PrismaUserRepository inboxes", () => {
     const holders = (inbox: string) => repository.findInboxHolders({ inbox });
 
     await expect(holders(`@tags${namespace}.example`)).resolves.toEqual([
-      { userId: tagOnly.id, email: tagOnly.email },
+      { userId: tagOnly.id, email: tagOnly.email, createdBy: null },
     ]);
     await expect(holders(`j.ohn.${namespace}@outlook.example`)).resolves.toEqual([
-      { userId: elsewhere.id, email: elsewhere.email },
+      { userId: elsewhere.id, email: elsewhere.email, createdBy: null },
     ]);
     await expect(holders(`john${namespace}@outlook.example`)).resolves.toEqual([]);
   });

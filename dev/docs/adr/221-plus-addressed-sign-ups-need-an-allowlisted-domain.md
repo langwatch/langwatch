@@ -115,11 +115,12 @@
     auth-contract dependency (lockfile and project references) and leave the worker test without
     the real write. The 30 seconds bound the session; the CLI lookup checks `deactivatedAt`; authz
     standing follows `lw.user.deactivated`. A directory push is exempt (decision 4):
-    `UserApi.create` takes an optional `actor`, stamped on the created fact, and SCIM passes
-    `system:scim`. Operators reactivate a refused account in Ops; a reactivated account stays.
+    `UserApi.create` takes an optional `actor`, stamped on the created fact and stored as
+    `User.createdBy` (`system:scim`); organization skips a SCIM created fact, and `findInboxHolders`
+    answers each holder's `createdBy`, so no account SCIM created is ever refused, whichever fact is
+    handled last. Operators reactivate a refused account in Ops; a reactivated account stays.
     Not settled: an account whose created fact failed to record (social and SSO sign-ups record it
-    best effort), an operator's email change to another spelling of a held inbox, and a directory
-    account an older account's fact refuses when that fact is handled after the directory push.
+    best effort), and an operator's email change to another spelling of a held inbox.
 
 ## Constants
 
@@ -177,6 +178,7 @@
 | ------------------------------------- | ----------------------------- | -------------------- | -------------------------------------------------------- |
 | Migration creating the table and seed | no (rollback keeps the table) | small, additive      | IF NOT EXISTS, ON CONFLICT, IRREVERSIBLE header, review  |
 | StaffAccessRequest columns            | no                            | small, defaulted     | IF NOT EXISTS, constant defaults                         |
+| `User.createdBy` column               | no (rollback keeps it)        | small, nullable      | IF NOT EXISTS, one ALTER, no default                     |
 | Sign-up refusal                       | yes (list the domain)         | large: every sign-up | unit per path, default-settings test, fail closed tested |
 | Ops signed write                      | yes                           | medium               | declared permission, signature tests                     |
 | Agent write                           | yes (operator reverses)       | medium               | passkey over exact names and change, one-write session   |
@@ -195,6 +197,8 @@ model PlusAddressDomain {
   createdAt            DateTime @default(now())
   @@index([createdAt])
 }
+// User (v11)
+  createdBy          String?  // who minted it: "system:scim" for a directory push, else NULL
 // StaffAccessRequest
   plusAddressDomains String[] @default([])
   plusAddressChange  String?  // "allow" or "remove", only with signup:allow-plus-domain
@@ -290,4 +294,6 @@ model PlusAddressDomain {
   never settled. Captain: the owner; design rulings the coordinator's.
 - v11 rulings (2026-12-05): the owner exempts directory pushes (SCIM) by default, through an actor
   on user's created fact; the coordinator keeps user's API over `AuthApi.deactivateUser`, records
-  user's fact on every retry, and refuses newer accounts after an `ADMIN_EMAILS` holder.
+  user's fact on every retry, and refuses newer accounts after an `ADMIN_EMAILS` holder. From
+  review: "directory accounts are never switched off" (owner), so `User.createdBy` stores who
+  minted each account and the rule never refuses a holder SCIM created.

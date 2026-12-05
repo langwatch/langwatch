@@ -56,7 +56,7 @@ describe("SignUpPolicyService one account per inbox", () => {
                   const held = inboxOf({ email });
                   return held.kind === "inbox" && held.inbox === inbox;
                 })
-                .map((email) => ({ userId: `user_${email}`, email }));
+                .map((email) => ({ userId: `user_${email}`, email, createdBy: null }));
             },
           },
           "UserApi",

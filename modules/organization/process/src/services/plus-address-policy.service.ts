@@ -3,6 +3,7 @@
  * domain is exempt. Every door asks it; invitations and SCIM never do. Fails closed. After the fact
  * (v11) the oldest keeps it; SCIM is exempt. Spec: specs/auth/sign-up-one-account-per-inbox.feature
  */
+import { SYSTEM_ACTORS } from "@langwatch/authorization";
 import type { LicensingApi } from "@langwatch/enterprise-licensing-contract";
 import {
   canonicalPlusAddressDomain,
@@ -71,8 +72,8 @@ export class PlusAddressPolicyService {
 
   /**
    * After the fact (ADR-221 v11): once a new account is committed, it and every account created
-   * after it on its inbox are refused when an older account holds it. Older accounts and an exact
-   * `ADMIN_EMAILS` address are never named. Gates as `check`; a failed read throws.
+   * after it on its inbox are refused when an older account holds it. Older accounts, an exact
+   * `ADMIN_EMAILS` address and a directory (SCIM) account are never named. A failed read throws.
    */
   async findRefusedClaims({ userId }: { userId: string }): Promise<InboxClaimRefusal[]> {
     if (!(await this.enforced())) return [];
@@ -87,6 +88,7 @@ export class PlusAddressPolicyService {
     if (await this.isExempt({ email })) return [];
     return holders
       .slice(Math.max(position, 1))
+      .filter((holder) => holder.createdBy !== SYSTEM_ACTORS.scim)
       .filter((holder) => !this.isAdminEmail({ email: holder.email }))
       .map((holder) => ({
         userId: holder.userId,

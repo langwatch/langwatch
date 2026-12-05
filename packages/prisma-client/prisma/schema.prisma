@@ -221,6 +221,9 @@ model User {
   updatedAt                     DateTime                 @default(now()) @updatedAt
   lastLoginAt                   DateTime?
   deactivatedAt                 DateTime?
+  /// Who minted the account, as a ledger actor's string (`system:scim` for a directory push);
+  /// NULL when the mint named nobody. The inbox rule exempts directory accounts (ADR-221 v11).
+  createdBy                     String?
   /// Set while an account suspension holds the account: no path but lifting it reactivates (ADR-209).
   suspensionHeldAt              DateTime?
   suspensionHeldBy              String?

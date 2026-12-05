@@ -83,7 +83,7 @@ function directory(accounts: Account[]) {
             const held = inboxOf({ email: account.email });
             return held.kind === "inbox" && held.inbox === inbox;
           })
-          .map((account) => ({ userId: account.id, email: account.email })),
+          .map((account) => ({ userId: account.id, email: account.email, createdBy: null })),
       deactivate: async ({ id }) => {
         const account = accountOf(id);
         if (!account) throw new Error(`no account ${id}`);
