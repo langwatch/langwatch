@@ -651,7 +651,11 @@ describe("the limits of a trace read", () => {
     for (const name of ["org.traces", "platform.traces"] as const) {
       expect(await codeOf(called({ name, w }))).toBe("staff_traces_not_configured");
     }
-    const config = { publicBaseUrl: undefined, tempoQueryEndpoint: undefined };
+    const config = {
+      publicBaseUrl: undefined,
+      prometheusQueryEndpoint: undefined,
+      tempoQueryEndpoint: undefined,
+    };
     expect(HttpStaffAccessChannels.create({ config }).tempo.configured).toBe(false);
     expect(MemoryStaffAccessChannels.create().tempo.configured).toBe(false);
     expect(

@@ -4,6 +4,7 @@ import type { RestCaller, RestIdentity } from "@langwatch/api/hosting";
 import {
   GatewayInternalAuthenticationError,
   GatewayInternalAuthenticationUnavailableError,
+  isUsablePreviousGatewaySecret,
 } from "@langwatch/gateway-contract";
 import {
   GATEWAY_SIGNATURE_HEADER,
@@ -31,7 +32,10 @@ export class GatewayInternalIdentityService implements RestIdentity {
     this.#secret = secret;
     this.#previousSecret = previousSecret;
   }
-  /** `previousSecret` is also admitted while the secret rotates; unset admits `secret` only. */
+  /**
+   * `previousSecret` is also admitted while the secret rotates; unset, blank or under the
+   * floor admits `secret` only.
+   */
   static create({
     secret,
     previousSecret,
@@ -41,7 +45,11 @@ export class GatewayInternalIdentityService implements RestIdentity {
     previousSecret?: string | undefined;
     decisions?: GatewayAuthDecisionService;
   }): GatewayInternalIdentityService {
-    return new GatewayInternalIdentityService(secret, previousSecret || undefined, decisions);
+    return new GatewayInternalIdentityService(
+      secret,
+      isUsablePreviousGatewaySecret(previousSecret) ? previousSecret : undefined,
+      decisions,
+    );
   }
   authenticate(): never {
     throw new GatewayInternalAuthenticationError(

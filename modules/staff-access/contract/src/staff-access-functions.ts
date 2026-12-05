@@ -18,6 +18,7 @@ import { STAFF_ACCESS_ACTIVITY_FUNCTIONS } from "./staff-access-functions-activi
 import { STAFF_ACCESS_BILLING_FUNCTIONS } from "./staff-access-functions-billing.ts";
 import { STAFF_ACCESS_EXPERIMENT_FUNCTIONS } from "./staff-access-functions-experiments.ts";
 import { STAFF_ACCESS_LANGY_FUNCTIONS } from "./staff-access-functions-langy.ts";
+import { STAFF_ACCESS_OBSERVABILITY_FUNCTIONS } from "./staff-access-functions-observability.ts";
 import { STAFF_ACCESS_PEOPLE_FUNCTIONS } from "./staff-access-functions-people.ts";
 import { STAFF_ACCESS_PLATFORM_FUNCTIONS } from "./staff-access-functions-platform.ts";
 import { STAFF_ACCESS_PROVIDER_FUNCTIONS } from "./staff-access-functions-providers.ts";
@@ -25,6 +26,7 @@ import { STAFF_ACCESS_TELEMETRY_FUNCTIONS } from "./staff-access-functions-telem
 import { STAFF_ACCESS_TRACE_FUNCTIONS } from "./staff-access-functions-traces.ts";
 
 export {
+  STAFF_ACCESS_OBSERVABILITY_FUNCTIONS,
   STAFF_ACCESS_TRACE_FUNCTIONS,
   STAFF_ACCESS_TELEMETRY_FUNCTIONS,
   STAFF_ACCESS_LANGY_FUNCTIONS,
@@ -37,6 +39,11 @@ export {
 };
 export { STAFF_ACCESS_EXPERIMENT_LIMITS } from "./staff-access-functions-experiments.ts";
 export { STAFF_ACCESS_TRACE_LIMITS } from "./staff-access-functions-traces.ts";
+export {
+  STAFF_ACCESS_METRIC_LABELS,
+  STAFF_ACCESS_OBSERVABILITY_LIMITS,
+  type StaffAccessMetricName,
+} from "./staff-access-functions-observability.ts";
 export {
   STAFF_ACCESS_FUNCTION_LIMITS,
   staffAccessFunctionScopeSchema,
@@ -219,6 +226,7 @@ export const STAFF_ACCESS_FUNCTIONS = {
   ...STAFF_ACCESS_PEOPLE_FUNCTIONS,
   ...STAFF_ACCESS_ACTIVITY_FUNCTIONS,
   ...STAFF_ACCESS_PLATFORM_FUNCTIONS,
+  ...STAFF_ACCESS_OBSERVABILITY_FUNCTIONS,
   ...STAFF_ACCESS_BILLING_FUNCTIONS,
   ...STAFF_ACCESS_EXPERIMENT_FUNCTIONS,
   ...STAFF_ACCESS_PROVIDER_FUNCTIONS,
