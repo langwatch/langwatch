@@ -168,6 +168,23 @@ export function withoutRemovedEnvironment(
   return { kept, carriedRemoved: carried.length > 0 };
 }
 
+/** The fence settings this code owns on a function: one the deployment stops naming is removed. */
+const STUDIO_LAMBDA_FENCE_ENVIRONMENT = ["BLOCK_LOCAL_HTTP_CALLS", "ALLOWED_PROXY_HOSTS"] as const;
+
+/** A function's variables without the fence settings `desired` no longer names. */
+export function withoutUndesiredFence(input: {
+  variables: Readonly<Record<string, string>>;
+  desired: Readonly<Record<string, string>>;
+}): { kept: Record<string, string>; carriedUndesired: boolean } {
+  const kept = { ...input.variables };
+  const undesired = STUDIO_LAMBDA_FENCE_ENVIRONMENT.filter(
+    (name) => name in kept && !(name in input.desired),
+  );
+  for (const name of undesired) delete kept[name];
+
+  return { kept, carriedUndesired: undesired.length > 0 };
+}
+
 /**
  * A digest of everything reconciliation pushes to a function: its environment,
  * the variables it removes, memory and timeout. A cached ARN resolved under

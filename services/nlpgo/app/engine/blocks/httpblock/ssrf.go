@@ -140,10 +140,13 @@ func checkName(ctx context.Context, host string, opts SSRFOptions) error {
 		return err
 	}
 	if err != nil {
-		if !allowsLocal(opts) {
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
+		if !allowsLocal(opts) && ssrf.NameNotFound(err) {
 			return refuseUnresolvable(opts, host, err)
 		}
-		return nil
+		return nil // a resolver outage is left to fail at the connection
 	}
 	for _, ip := range ips {
 		if ipBlocked(ip, opts, host) {
@@ -233,8 +236,8 @@ func (o SSRFOptions) lookup() ssrf.Lookup {
 }
 
 // dialLookup is the lookup a dial resolves through. With local calls blocked a
-// failed lookup is the same refusal a private address gets, as in checkName; a
-// cancelled or timed-out request keeps its own error.
+// name that does not resolve is the same refusal a private address gets, as in
+// checkName; a cancelled request or a resolver outage keeps its own error.
 func (o SSRFOptions) dialLookup() ssrf.Lookup {
 	lookup := o.lookup()
 	if allowsLocal(o) {
@@ -242,7 +245,7 @@ func (o SSRFOptions) dialLookup() ssrf.Lookup {
 	}
 	return func(ctx context.Context, host string) ([]netip.Addr, error) {
 		addrs, err := lookup(ctx, host)
-		if err == nil || errors.Is(err, ErrSSRFBlocked) || ctx.Err() != nil {
+		if err == nil || errors.Is(err, ErrSSRFBlocked) || ctx.Err() != nil || !ssrf.NameNotFound(err) {
 			return addrs, err
 		}
 		return nil, refuseUnresolvable(o, host, err)

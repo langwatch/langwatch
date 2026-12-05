@@ -125,7 +125,11 @@ describe("the pinned fetch", () => {
       originHits = 0;
       await expect(
         fetchValidatedDestination(unresolved(portOf(origin)), undefined, tls),
-      ).rejects.toThrow(EGRESS_DESTINATION_REFUSED_MESSAGE);
+      ).rejects.toMatchObject({
+        name: "EgressDestinationRefusedError",
+        reason: "metadata_endpoint",
+        message: EGRESS_DESTINATION_REFUSED_MESSAGE,
+      });
       expect(originHits).toBe(0);
     });
 

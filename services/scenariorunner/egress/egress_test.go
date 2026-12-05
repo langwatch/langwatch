@@ -2,6 +2,7 @@ package egress
 
 import (
 	"context"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"net/netip"
@@ -263,4 +264,11 @@ func TestEveryAddressRefusalReadsTheSameAndKeepsItsReason(t *testing.T) {
 		require.EqualError(t, err, msgAddressRefused, url)
 		assert.Equal(t, reason, RefusalReason(err), url)
 	}
+}
+
+// @scenario "A scenario HTTP target refusal reads the same whatever the reason"
+func TestAConnectTimeRefusalKeepsItsReasonThroughTheSocketWording(t *testing.T) {
+	err := connectionError(fmt.Errorf("dial: %w", addressRefusal{reasonMetadata}), Destination{RequestHost: "imds.example", Port: 80})
+	require.EqualError(t, err, msgAddressRefused)
+	assert.Equal(t, reasonMetadata, RefusalReason(err))
 }

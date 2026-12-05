@@ -276,6 +276,10 @@ func connectionError(err error, dest Destination) error {
 	if errors.As(err, &refused) {
 		return refused
 	}
+	var addressRefused addressRefusal
+	if errors.As(err, &addressRefused) {
+		return addressRefused
+	}
 	host, port := dest.RequestHost, dest.Port
 	var dnsErr *net.DNSError
 	var certErr *tls.CertificateVerificationError

@@ -463,7 +463,8 @@ Feature: SSRF blocking via BLOCK_LOCAL_HTTP_CALLS toggle (TS + Go parity)
     reason stays in the structured log, where monitoring reads it. A name
     refused from the published deny lists is decided before any lookup; a
     name that does not resolve and one that resolves privately both cost one
-    lookup, so neither answers faster than the other.
+    lookup and no connection. Their latency still follows the resolver, so the
+    policy does not promise the two answer in the same time.
 
     @unit
     Scenario: The address policy refuses an unresolvable name, a private address and an internal domain alike

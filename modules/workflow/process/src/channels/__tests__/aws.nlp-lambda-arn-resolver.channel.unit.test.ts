@@ -209,6 +209,33 @@ describe("given a project whose studio engine needs a function", () => {
       expect(variables.CACHE_BUCKET).toBe("langwatch-nlp-cache");
     });
 
+    it("drops a fence setting the deployment no longer names", async () => {
+      const fenced = deployed({
+        Environment: {
+          Variables: {
+            ...desired,
+            BLOCK_LOCAL_HTTP_CALLS: "true",
+            ALLOWED_PROXY_HOSTS: "old.corp.test",
+            UNMANAGED: "keep-me",
+          },
+        },
+      });
+      const { sent, subject } = resolver({
+        reads: [
+          { Configuration: fenced },
+          { Code: { ImageUri: CONFIG.imageUri }, Configuration: fenced },
+          { Configuration: READY },
+        ],
+      });
+
+      await subject.resolve({ projectId: "project-1" });
+
+      expect(updates(sent)).toHaveLength(1);
+      expect(
+        (updates(sent)[0]!.input.Environment as { Variables: Record<string, string> }).Variables,
+      ).toEqual({ ...desired, UNMANAGED: "keep-me" });
+    });
+
     it("drops the engine hop's shared secret a function carries out of band", async () => {
       const carrying = deployed({
         Environment: {

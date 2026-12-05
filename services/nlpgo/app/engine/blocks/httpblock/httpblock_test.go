@@ -1027,3 +1027,17 @@ func TestSSRF_AnUnresolvableNameKeepsTheResolverErrorWhenLocalCallsAreAllowed(t 
 	require.NotErrorIs(t, err, httpblock.ErrSSRFBlocked)
 	assert.Contains(t, err.Error(), "no such host")
 }
+
+// @scenario "A workflow HTTP call to a name that does not resolve is refused like a private address"
+func TestSSRF_ATransientLookupFailureIsNotCalledARefusal(t *testing.T) {
+	opts := httpblock.SSRFOptions{
+		Resolver: func(host string) ([]net.IP, error) {
+			return nil, &net.DNSError{Err: "server misbehaving", Name: host, IsTemporary: true}
+		},
+	}
+
+	require.NoError(t, httpblock.CheckURL("http://flaky.example.com/x", opts), "left to fail at the connection")
+	_, err := httpblock.SafeDialer(opts)(context.Background(), "tcp", "flaky.example.com:80")
+	require.Error(t, err)
+	require.NotErrorIs(t, err, httpblock.ErrSSRFBlocked)
+}

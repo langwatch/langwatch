@@ -95,7 +95,7 @@ func validateCustomerEndpoint(ctx context.Context, rawURL string, policy custome
 	addresses, err := policy.resolve(ctx, host)
 	// With local calls blocked, a name that does not resolve reads as a private
 	// one does; a transient lookup failure stays retryable.
-	if policy.egress.BlockLocal && (len(addresses) == 0 && err == nil || isNotFound(err)) {
+	if policy.egress.BlockLocal && (len(addresses) == 0 && err == nil || ssrf.NameNotFound(err)) {
 		return egress.Refuse("unresolvable_host")
 	}
 	if err != nil {
@@ -136,12 +136,6 @@ func validateCredentialEndpoints(ctx context.Context, cred domain.Credential, po
 		}
 	}
 	return nil
-}
-
-// isNotFound reports whether a lookup answered that the name does not exist.
-func isNotFound(err error) bool {
-	var dnsErr *net.DNSError
-	return errors.As(err, &dnsErr) && dnsErr.IsNotFound
 }
 
 func isRetryableEndpointResolutionError(err error) bool {

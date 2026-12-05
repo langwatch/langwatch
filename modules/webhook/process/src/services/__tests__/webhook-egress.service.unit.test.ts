@@ -457,6 +457,14 @@ describe("describeTransportFailure", () => {
     });
   });
 
+  describe("given the URL itself could not be read", () => {
+    it("says the URL is not valid instead of blaming the address policy", () => {
+      const error = new EgressDestinationRefusedError("invalid_url", "Invalid URL format");
+
+      expect(describeTransportFailure({ error })).toMatch(/URL is not valid/);
+    });
+  });
+
   describe("given only the trigger name mentions a timeout", () => {
     it("reads the cause, not the label", () => {
       expect(describeTransportFailure({ error: new Error("ECONNRESET") })).toMatch(

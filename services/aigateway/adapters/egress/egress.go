@@ -171,7 +171,7 @@ func (p Policy) Dialer(timeout time.Duration) Dialer {
 
 // dialLookup is the resolver a dial uses. With BlockLocal a name that does not
 // resolve is the same refusal a private address gets, so the answer never says
-// which it was; a cancelled or timed-out dial keeps its own error.
+// which it was; a cancelled dial or a resolver outage keeps its own error.
 func (p Policy) dialLookup() ssrf.Lookup {
 	lookup := p.lookup
 	if lookup == nil {
@@ -182,7 +182,7 @@ func (p Policy) dialLookup() ssrf.Lookup {
 	}
 	return func(ctx context.Context, host string) ([]netip.Addr, error) {
 		addrs, err := lookup(ctx, host)
-		if err != nil && ctx.Err() == nil {
+		if err != nil && ctx.Err() == nil && ssrf.NameNotFound(err) {
 			return nil, Refuse("unresolvable_host")
 		}
 		return addrs, err

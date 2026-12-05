@@ -146,3 +146,14 @@ func TestAnUnresolvableNameKeepsTheResolverErrorWhenLocalCallsAreAllowed(t *test
 	require.Error(t, err)
 	require.NotErrorIs(t, err, ErrBlocked)
 }
+
+// @scenario "A gateway provider or A2A endpoint refusal reads the same whatever the reason"
+func TestATransientLookupFailureIsNotCalledARefusal(t *testing.T) {
+	lookup := func(_ context.Context, host string) ([]netip.Addr, error) {
+		return nil, &net.DNSError{Err: "server misbehaving", Name: host, IsTemporary: true}
+	}
+	_, err := NewPolicy(true, nil).WithLookup(lookup).Dialer(time.Second).
+		DialContext(context.Background(), "tcp", "flaky.example:443")
+	require.Error(t, err)
+	require.NotErrorIs(t, err, ErrBlocked, "a resolver outage is retried, never reported as a policy refusal")
+}
