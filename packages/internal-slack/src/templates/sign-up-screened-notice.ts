@@ -1,0 +1,150 @@
+/**
+ * One screened sign-up in the signups channel (ADR-219): green allow, amber unsure, red refuse.
+ * Unsure and refuse carry Accept and Switch off, which open the Ops pages that act.
+ * Spec: specs/auth/sign-up-screening.feature
+ */
+import { z } from "zod";
+
+import { bold, code, defineNotice, type NoticeAction, type NoticeColour } from "../notice.ts";
+import { userInOps } from "./ops-links.ts";
+
+const signUpScreenedSchema = z.object({
+  screeningId: z.string().min(1),
+  decision: z.enum(["allow", "unsure", "refuse"]),
+  /** `watch` refuses nobody, so a refusal reads "would be refused". */
+  mode: z.enum(["watch", "enforce"]),
+  /** `existing`: an account made before screening, screened at its first gated door. */
+  door: z.enum(["social", "passkey", "email", "existing"]),
+  /** The signals' words, already short and free of personal data. */
+  reason: z.string().min(1),
+  userEmail: z.string().min(1),
+  userName: z.string().nullish(),
+  /** The account the door wrote; absent where none was written. */
+  userId: z.string().min(1).nullish(),
+  appUrl: z.url(),
+});
+
+export type SignUpScreenedNoticeProps = z.input<typeof signUpScreenedSchema>;
+
+const COLOUR = { allow: "green", unsure: "amber", refuse: "red" } as const satisfies Record<
+  string,
+  NoticeColour
+>;
+const TONE = { allow: "signup", unsure: "warning", refuse: "failure" } as const;
+const DOOR = {
+  social: "Google, GitHub or SSO",
+  passkey: "Passkey",
+  email: "Email",
+  existing: "Existing account, at its first gated door",
+} as const;
+
+const titleOf = (props: z.output<typeof signUpScreenedSchema>): string => {
+  if (props.decision === "allow") return "New sign-up allowed";
+  if (props.door === "existing") return "Existing account under review";
+  if (props.decision === "unsure") return "New sign-up under review";
+  return props.mode === "watch" ? "New sign-up would be refused" : "Sign-up refused";
+};
+
+const opsUrl = (appUrl: string, path: string): string => `${appUrl.replace(/\/+$/, "")}${path}`;
+
+/** Accept clears the review on the users page; Switch off opens ADR-209's suspension. */
+export const reviewActions = ({
+  appUrl,
+  userId,
+}: {
+  appUrl: string;
+  userId: string;
+}): NoticeAction[] => [
+  {
+    label: "Accept",
+    url: opsUrl(appUrl, `/ops/users?q=${encodeURIComponent(userId)}&review=accept`),
+    primary: true,
+  },
+  {
+    label: "Switch off",
+    url: opsUrl(appUrl, `/ops/suspensions?suspend=${encodeURIComponent(userId)}`),
+  },
+];
+
+/** No account, no buttons; an open verdict acts on the account, an allowed one opens it. */
+function actionsFor({
+  appUrl,
+  userId,
+  reviewable,
+}: {
+  appUrl: string;
+  userId: string | null | undefined;
+  reviewable: boolean;
+}): NoticeAction[] {
+  if (!userId) return [];
+  if (reviewable) return reviewActions({ appUrl, userId });
+  return [userInOps({ appUrl, userId })];
+}
+
+export const signUpScreenedNotice = defineNotice({
+  id: "sign-up-screened",
+  title: "A sign-up was screened",
+  sentWhen:
+    "Every screened sign-up, coloured by its verdict; past 10 refusals in 15 minutes the refusals wait for one digest. To the signups channel.",
+  schema: signUpScreenedSchema,
+  compose: (props) => {
+    const who = props.userName ? [bold(props.userName), ` · ${props.userEmail}`] : props.userEmail;
+    const reviewable = props.decision !== "allow";
+    const actions = actionsFor({ appUrl: props.appUrl, userId: props.userId, reviewable });
+    return {
+      tone: TONE[props.decision],
+      colour: COLOUR[props.decision],
+      title: titleOf(props),
+      summary: who,
+      fields: [
+        { label: "Why", value: props.reason },
+        { label: "Door", value: DOOR[props.door] },
+        { label: "Screening", value: code(props.screeningId) },
+      ],
+      ...(reviewable && !props.userId ? { note: "No account was written." } : {}),
+      actions,
+    };
+  },
+  fixtures: {
+    allowed: {
+      screeningId: "signupscreening_1",
+      decision: "allow",
+      mode: "watch",
+      door: "social",
+      reason: "No warning signs",
+      userEmail: "riley.chen@acme.example",
+      userName: "Riley Chen",
+      userId: "user_riley",
+      appUrl: "https://app.langwatch.ai",
+    },
+    "under review": {
+      screeningId: "signupscreening_2",
+      decision: "unsure",
+      mode: "watch",
+      door: "email",
+      reason: "Random-looking address",
+      userEmail: "xkqzvbtw@mail.example",
+      userId: "user_xkqzvbtw",
+      appUrl: "https://app.langwatch.ai",
+    },
+    "would be refused": {
+      screeningId: "signupscreening_3",
+      decision: "refuse",
+      mode: "watch",
+      door: "passkey",
+      reason: "Random-looking address · Numbered suffix",
+      userEmail: "xkqzvbt4471@mail.example",
+      userId: "user_xkqzvbt4471",
+      appUrl: "https://app.langwatch.ai",
+    },
+    "refused with no account": {
+      screeningId: "signupscreening_4",
+      decision: "refuse",
+      mode: "enforce",
+      door: "email",
+      reason: "Throwaway domain",
+      userEmail: "sam@throwaway.example",
+      appUrl: "https://app.langwatch.ai",
+    },
+  },
+});

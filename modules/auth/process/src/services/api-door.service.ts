@@ -10,7 +10,7 @@ import {
   routeTemplateOf,
 } from "@langwatch/api/rest";
 import type { AuditLogApi } from "@langwatch/audit-log-contract";
-import type { AuthApi } from "@langwatch/auth-contract";
+import { AccountUnderReviewError, type AuthApi } from "@langwatch/auth-contract";
 import {
   PermissionDeniedError,
   type Actor,
@@ -64,9 +64,10 @@ export type ApiDoorPeers = Readonly<{
   > &
     ApiRestCredentialPeers["authz"] &
     Pick<AuthzApi, "getScope" | "can" | "authorize" | "authorizeInternal">;
+  /** `isUnderReview`: whether a person's account waits on sign-up review (ADR-219). */
   organizations: Pick<
     OrganizationApi,
-    "getSettings" | "getOrganizationIdByTeamId" | "findPersonalTeamOwners"
+    "getSettings" | "getOrganizationIdByTeamId" | "findPersonalTeamOwners" | "isUnderReview"
   >;
   entitlements: Pick<EntitlementApi, "getActivePlan">;
   auditLog: Pick<AuditLogApi, "record">;
@@ -141,7 +142,15 @@ export class ApiDoorService {
       projectKindOf: (projectId) => this.#projectKindOf(projectId),
       authorization: (input) => this.#mintProof(input),
       assertSecondFactor: (input) => this.#assertSecondFactor(input),
+      assertReviewSettled: (input) => this.#assertReviewSettled(input),
     };
+  }
+
+  /** The review hold: a gated declaration waits until organization accepts the account. */
+  async #assertReviewSettled({ userId }: { userId: string }): Promise<void> {
+    if (await this.#peers.organizations.isUnderReview({ userId })) {
+      throw new AccountUnderReviewError();
+    }
   }
 
   /** A project's kind, read with its scope (ADR-177); an unknown project has none. */

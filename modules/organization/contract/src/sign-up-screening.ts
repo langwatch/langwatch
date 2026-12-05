@@ -1,0 +1,205 @@
+/**
+ * One screening per sign-up, beside the sign-up policy (ADR-219). The screened fact carries ids
+ * and enums only; the address and name stay in organization's attempt store.
+ * Spec: specs/auth/sign-up-screening.feature
+ */
+import { defineTrpcContract, type Named } from "@langwatch/module";
+import { z } from "zod";
+
+/** `SIGN_UP_SCREENING`: `watch` records each verdict and refuses nobody. */
+export const signUpScreeningModeSchema = z.enum(["off", "watch", "enforce"]);
+export type SignUpScreeningMode = z.infer<typeof signUpScreeningModeSchema>;
+
+/**
+ * Where the account is being written: Better Auth's hook (social and SSO), passkey, or email; or
+ * `existing`, an account made before screening, screened at its first gated door (ADR-219 3).
+ */
+export const signUpDoorSchema = z.enum(["social", "passkey", "email", "existing"]);
+export type SignUpDoor = z.infer<typeof signUpDoorSchema>;
+
+export const signUpScreeningDecisionSchema = z.enum(["allow", "refuse", "unsure"]);
+export type SignUpScreeningDecision = z.infer<typeof signUpScreeningDecisionSchema>;
+
+/** The layer that answered. */
+export const signUpScreeningDeciderSchema = z.enum(["let_in", "hard_rule", "score", "model"]);
+export type SignUpScreeningDecider = z.infer<typeof signUpScreeningDeciderSchema>;
+
+/** Every signal a screening may name; the weights live in organization's signal table. */
+export const signUpSignalIdSchema = z.enum([
+  "let_in",
+  "throwaway_domain",
+  "banned_domain",
+  "invited",
+  "random_address",
+  "numbered_suffix",
+  "established_github",
+  "company_google_domain",
+]);
+export type SignUpSignalId = z.infer<typeof signUpSignalIdSchema>;
+
+/** What the decision model may answer as its reason (ADR-219): one code, never free text. */
+export const SIGN_UP_MODEL_ANSWER_REASONS = [
+  "ordinary_identity",
+  "random_identity",
+  "numbered_identity",
+  "mismatched_identity",
+  "not_enough_evidence",
+] as const;
+
+/** The model's reason, or why it gave none: each failure leaves the address `unsure`. */
+export const signUpModelReasonSchema = z.enum([
+  ...SIGN_UP_MODEL_ANSWER_REASONS,
+  "model_timed_out",
+  "model_failed",
+  "model_capped",
+  "model_unavailable",
+]);
+export type SignUpModelReason = z.infer<typeof signUpModelReasonSchema>;
+
+/** What the provider's profile said about the person; absent on the passkey and email doors. */
+const signUpProviderFactsSchemaDefinition = z.object({
+  /** Epoch milliseconds the GitHub account was created. */
+  githubAccountCreatedAt: z.number().int().optional(),
+  githubPublicRepos: z.number().int().nonnegative().optional(),
+  githubFollowers: z.number().int().nonnegative().optional(),
+  /** The Google Workspace domain (`hd`) the Google profile names. */
+  googleHostedDomain: z.string().optional(),
+});
+export interface SignUpProviderFactsSchema extends Named<
+  typeof signUpProviderFactsSchemaDefinition
+> {}
+export const signUpProviderFactsSchema: SignUpProviderFactsSchema =
+  signUpProviderFactsSchemaDefinition;
+export type SignUpProviderFacts = z.infer<typeof signUpProviderFactsSchema>;
+
+export type SignUpScreeningRequest = Readonly<{
+  email: string;
+  door: Exclude<SignUpDoor, "existing">;
+  name?: string | null;
+  providerFacts?: SignUpProviderFacts;
+}>;
+
+/** One screening's verdict; `allowed` is true in watch mode whatever the decision. */
+export type SignUpScreening = Readonly<{
+  screeningId: string;
+  door: SignUpDoor;
+  decision: SignUpScreeningDecision;
+  decidedBy: SignUpScreeningDecider;
+  signalIds: readonly SignUpSignalId[];
+  underReview: boolean;
+  allowed: boolean;
+}>;
+
+/** What a screening request answers: `off` and `failed` never refuse anyone. */
+export type SignUpScreeningResult =
+  | Readonly<{ outcome: "screened"; screening: SignUpScreening }>
+  | Readonly<{ outcome: "off" }>
+  | Readonly<{ outcome: "failed" }>;
+
+export const SIGN_UP_SCREENED_EVENT_TYPE = "lw.organization.sign_up_screened" as const;
+/** The screened fact: no address, name or caller address, ever (§9). */
+const signUpScreenedEventDataSchemaDefinition = z
+  .object({
+    screeningId: z.string().min(1),
+    door: signUpDoorSchema,
+    decision: signUpScreeningDecisionSchema,
+    decidedBy: signUpScreeningDeciderSchema,
+    signalIds: z.array(signUpSignalIdSchema),
+    underReview: z.boolean(),
+    occurredAt: z.number().int().nonnegative(),
+    /** What the decision model answered; absent when it was not asked or gave no answer. */
+    modelAnswer: signUpScreeningDecisionSchema.optional(),
+    /** The model's reason code, or why it gave none; absent when it was not asked. */
+    modelReason: signUpModelReasonSchema.optional(),
+  })
+  .strict();
+export interface SignUpScreenedEventDataSchema extends Named<
+  typeof signUpScreenedEventDataSchemaDefinition
+> {}
+export const signUpScreenedEventDataSchema: SignUpScreenedEventDataSchema =
+  signUpScreenedEventDataSchemaDefinition;
+export type SignUpScreenedEventData = z.infer<typeof signUpScreenedEventDataSchema>;
+
+/** Staff accepted an unsure or refused sign-up: its review is cleared. Ids only (§9). */
+export const SIGN_UP_SCREENING_ACCEPTED_EVENT_TYPE =
+  "lw.organization.sign_up_screening_accepted" as const;
+const signUpScreeningAcceptedEventDataSchemaDefinition = z
+  .object({
+    screeningId: z.string().min(1),
+    userId: z.string().min(1),
+    operatorId: z.string().min(1),
+    occurredAt: z.number().int().nonnegative(),
+  })
+  .strict();
+export interface SignUpScreeningAcceptedEventDataSchema extends Named<
+  typeof signUpScreeningAcceptedEventDataSchemaDefinition
+> {}
+export const signUpScreeningAcceptedEventDataSchema: SignUpScreeningAcceptedEventDataSchema =
+  signUpScreeningAcceptedEventDataSchemaDefinition;
+export type SignUpScreeningAcceptedEventData = z.infer<
+  typeof signUpScreeningAcceptedEventDataSchema
+>;
+
+/** A screened account was switched off (ADR-209's suspension) while its review was open. */
+export const SIGN_UP_SCREENING_SWITCHED_OFF_EVENT_TYPE =
+  "lw.organization.sign_up_screening_switched_off" as const;
+const signUpScreeningSwitchedOffEventDataSchemaDefinition = z
+  .object({
+    screeningId: z.string().min(1),
+    userId: z.string().min(1),
+    occurredAt: z.number().int().nonnegative(),
+  })
+  .strict();
+export interface SignUpScreeningSwitchedOffEventDataSchema extends Named<
+  typeof signUpScreeningSwitchedOffEventDataSchemaDefinition
+> {}
+export const signUpScreeningSwitchedOffEventDataSchema: SignUpScreeningSwitchedOffEventDataSchema =
+  signUpScreeningSwitchedOffEventDataSchemaDefinition;
+export type SignUpScreeningSwitchedOffEventData = z.infer<
+  typeof signUpScreeningSwitchedOffEventDataSchema
+>;
+
+/** The most accounts one read of review states names: an Ops users page. */
+export const SIGN_UP_REVIEWS_PER_READ = 100;
+
+/** How staff settled an unsure or refused sign-up; null while it is open. */
+export const signUpReviewOutcomeSchema = z.enum(["accepted", "switched_off"]);
+export type SignUpReviewOutcome = z.infer<typeof signUpReviewOutcomeSchema>;
+
+/** An account's latest screening, as the Ops users list tints it. */
+const signUpReviewSchemaDefinition = z.object({
+  userId: z.string().min(1),
+  screeningId: z.string().min(1),
+  decision: signUpScreeningDecisionSchema,
+  underReview: z.boolean(),
+  review: signUpReviewOutcomeSchema.nullable(),
+});
+export interface SignUpReviewSchema extends Named<typeof signUpReviewSchemaDefinition> {}
+export const signUpReviewSchema: SignUpReviewSchema = signUpReviewSchemaDefinition;
+export type SignUpReview = z.infer<typeof signUpReviewSchema>;
+
+const signUpReviewsInputSchemaDefinition = z.object({
+  userIds: z.array(z.string().min(1)).max(SIGN_UP_REVIEWS_PER_READ),
+});
+export interface SignUpReviewsInputSchema extends Named<
+  typeof signUpReviewsInputSchemaDefinition
+> {}
+export const signUpReviewsInputSchema: SignUpReviewsInputSchema =
+  signUpReviewsInputSchemaDefinition;
+
+const acceptSignUpReviewInputSchemaDefinition = z.object({ userId: z.string().min(1) });
+export interface AcceptSignUpReviewInputSchema extends Named<
+  typeof acceptSignUpReviewInputSchemaDefinition
+> {}
+export const acceptSignUpReviewInputSchema: AcceptSignUpReviewInputSchema =
+  acceptSignUpReviewInputSchemaDefinition;
+
+/** `signUpScreening.*`: the Ops users list's verdict tags and its Accept, declared once. */
+export const organizationSignUpScreeningTrpc = defineTrpcContract("signUpScreening")
+  .query("reviews")
+  .withInput(signUpReviewsInputSchema)
+  .withOutput(z.array(signUpReviewSchema))
+  .mutation("accept")
+  .withInput(acceptSignUpReviewInputSchema)
+  .withOutput(z.object({ accepted: z.number().int().nonnegative() }))
+  .build();

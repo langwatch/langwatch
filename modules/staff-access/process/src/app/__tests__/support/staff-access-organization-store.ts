@@ -64,7 +64,14 @@ async function organizationsOn({ stores }: { stores: StoresMemberSource }) {
     .withObservability((observability) => observability.withLogging(createTestLogger().logger))
     .withConfig({
       organization: {
-        signUp: { mode: "open", allowedDomains: [], adminEmails: [], disposableEmails: undefined },
+        signUp: {
+          mode: "open",
+          allowedDomains: [],
+          adminEmails: [],
+          disposableEmails: undefined,
+          screening: undefined,
+          screeningModel: undefined,
+        },
         publicBaseUrl: undefined,
         isSaas: false,
       },
@@ -84,6 +91,8 @@ async function organizationsOn({ stores }: { stores: StoresMemberSource }) {
       role: createApiFixture(),
       auth: createApiFixture(),
       "stored-object": createApiFixture(),
+      // The sign-up decision model's channel binds here; no scan asks it.
+      "model-provider": createApiFixture({}, "ModelProviderApi"),
     })
     .boot();
   return { organizations: runtime.service(OrganizationApi), stop: () => runtime.stop() };

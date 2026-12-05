@@ -526,8 +526,8 @@ Permission `workflows:manage`. Declared at `src/transport/workflow-studio.rest.t
 Answers at `/api/workflows/post_event`.
 
 ```typescript
-// Rawbody: "text" (inline, src/transport/workflow-studio.rest.ts:42)
-// Response: inline, src/transport/workflow-studio.rest.ts:49
+// Rawbody: "text" (inline, src/transport/workflow-studio.rest.ts:43)
+// Response: inline, src/transport/workflow-studio.rest.ts:50
 type Response = unknown;
 ```
 

@@ -479,6 +479,7 @@ function decidingOnce(authz: Authorize): Required<Authorize> {
   const platform = new Map<string, Promise<PlatformDecision>>();
   const organizations = new Map<string, Promise<string | null>>();
   const secondFactors = new Map<string, Promise<void>>();
+  const reviews = new Map<string, Promise<void>>();
   const kinds = new Map<string, Promise<string | null>>();
 
   return {
@@ -503,6 +504,9 @@ function decidingOnce(authz: Authorize): Required<Authorize> {
         () => authz.assertSecondFactor(input),
       ),
     projectKindOf: (projectId) => askOnce(kinds, projectId, () => authz.projectKindOf(projectId)),
+    // A batch asks whether one person's account waits on review once, refusal included (ADR-219).
+    assertReviewSettled: (input) =>
+      askOnce(reviews, input.userId, () => authz.assertReviewSettled(input)),
     // Each proof names its route, so one is minted per procedure, never shared.
     authorization: (input) => authz.authorization(input),
   };

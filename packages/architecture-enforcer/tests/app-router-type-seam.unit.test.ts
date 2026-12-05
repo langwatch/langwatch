@@ -17,9 +17,9 @@ const REPO_ROOT = join(dirname(fileURLToPath(import.meta.url)), "..", "..", ".."
 /** Ceilings: 1,540 `pnpm ensure:built` (#8795); 1,561-1,570 ADR-185/190/192/188, agent, evaluator,
  * dataset versions; 1,576-1,589 seat requests, Langy, Grok, trace cache, coalescer, entitlements,
  * telemetry, seat peak, braids; 1,592-1,607 registry, playground, http-mux, payments, SIEM, kill
- * switch, agents, run wait, Lake, A2A, span, floor, settings, models; 1,629-1,668 staff, digest,
- * judge, ops, seat, suspend, param, ban+rate, mp, traces, obs. */
-const CEILING = 1_668;
+ * switch, agents, run wait, Lake, A2A, span, floor, settings, models; 1,629-1,670 staff, digest,
+ * judge, ops, seat, suspend, param, ban+rate, mp, traces, obs, sign-up screening. */
+const CEILING = 1_670;
 
 /** Every browser file that declares a module's typed procedures through `createModuleApi`. */
 function moduleApiDeclarations(): string[] {

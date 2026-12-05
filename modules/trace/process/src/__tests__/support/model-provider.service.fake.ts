@@ -92,6 +92,10 @@ export class TestModelProviderService implements ModelProviderApi {
   generateStructured(): Promise<never> {
     throw new Error("Not used by Trace tests.");
   }
+
+  generatePlatformStructured(): Promise<never> {
+    throw new Error("Not used by Trace tests.");
+  }
   generateText(): Promise<never> {
     throw new Error("Not used by trace tests.");
   }

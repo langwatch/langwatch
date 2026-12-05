@@ -35,6 +35,23 @@ export class AuthUnavailableError extends HandledError {
   }
 }
 
+/**
+ * The door refuses a declaration that spends, mints a credential or sends to a URL while the
+ * caller's account waits on sign-up review (ADR-219 decision 3); everything else stays open.
+ */
+export class AccountUnderReviewError extends HandledError {
+  declare readonly code: "account_under_review";
+
+  constructor() {
+    super("account_under_review", "Your account is being reviewed; this unlocks shortly.", {
+      httpStatus: 403,
+      fault: "customer",
+      ...remediation("account_under_review"),
+    });
+    this.name = "AccountUnderReviewError";
+  }
+}
+
 export class NoAddressToConfirmError extends HandledError {
   constructor() {
     super("auth_no_address_to_confirm", "This account has no email address to confirm.", {

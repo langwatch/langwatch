@@ -60,6 +60,7 @@ export const evaluatorTrpcTransport: TrpcRouterDeclaration<
   )
 
   .procedure("create")
+  .spends()
   .withPermission("evaluations:manage")
   .handle(async ({ app, input, actor }) =>
     app.evaluators().create({
@@ -74,6 +75,7 @@ export const evaluatorTrpcTransport: TrpcRouterDeclaration<
   )
 
   .procedure("update")
+  .spends()
   .withPermission("evaluations:manage")
   .handle(async ({ app, input, actor }) =>
     app.evaluators().update({
@@ -144,6 +146,7 @@ export const evaluatorTrpcTransport: TrpcRouterDeclaration<
   )
 
   .procedure("copy")
+  .spends()
   .withPermission("evaluations:manage")
   .handle(async ({ app, actor, input }) =>
     app.evaluators().copy({

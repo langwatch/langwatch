@@ -756,7 +756,7 @@ interface Response {
 
 Ingest a finished browser voice call as a scenario run
 
-Authenticated: The voice flag and scenarios:create are checked in the app; evaluations:manage only when the call creates an agent, which a finish learns from its verified session token (#8021). Declared at `src/transport/scenario-voice.rest.ts:33`.
+Authenticated: The voice flag and scenarios:create are checked in the app; evaluations:manage only when the call creates an agent, which a finish learns from its verified session token (#8021). Declared at `src/transport/scenario-voice.rest.ts:35`.
 
 Answers at `/api/voice/session/:sessionId/finish`.
 
@@ -782,7 +782,7 @@ interface Response {
 
 Stream a voice call's recording from its provider
 
-Permission `scenarios:view`. Declared at `src/transport/scenario-voice.rest.ts:44`.
+Permission `scenarios:view`. Declared at `src/transport/scenario-voice.rest.ts:46`.
 
 Answers at `/api/voice/session/:conversationId/audio`.
 
@@ -795,7 +795,7 @@ interface Params {
 interface Query {
   projectId: string;
 }
-// Response: inline, src/transport/scenario-voice.rest.ts:48
+// Response: inline, src/transport/scenario-voice.rest.ts:50
 type Response = unknown;
 ```
 
@@ -803,7 +803,7 @@ type Response = unknown;
 
 Stream a headless voice run's whole-call recording from its provider
 
-Permission `scenarios:view`. Declared at `src/transport/scenario-voice.rest.ts:63`.
+Permission `scenarios:view`. Declared at `src/transport/scenario-voice.rest.ts:65`.
 
 Answers at `/api/voice/run/:scenarioRunId/audio`.
 
@@ -813,7 +813,7 @@ interface Params {
   scenarioRunId: string;
 }
 type Query = z.infer<typeof voiceSessionAudioQuerySchema>; // ../contract/src/voice/voice-session.schemas.ts:115
-// Response: inline, src/transport/scenario-voice.rest.ts:67
+// Response: inline, src/transport/scenario-voice.rest.ts:69
 type Response = unknown;
 ```
 

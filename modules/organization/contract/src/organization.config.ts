@@ -10,6 +10,7 @@ import {
 import { z } from "zod";
 
 import { signUpDisposableEmailsSchema } from "./organization.ts";
+import { signUpScreeningModeSchema } from "./sign-up-screening.ts";
 
 /**
  * The sign-up policy's settings: `SIGN_UP_MODE`, `SIGN_UP_ALLOWED_DOMAINS`, and the addresses
@@ -27,6 +28,22 @@ export const organizationServerConfig = Config.define((c) => ({
       z.preprocess(
         (value) => (value === "" ? undefined : value),
         signUpDisposableEmailsSchema.optional(),
+      ),
+    ),
+    /** `off`, `watch` or `enforce` (ADR-219); unset, the cloud watches and self-hosted is off. */
+    screening: c.env(
+      "SIGN_UP_SCREENING",
+      z.preprocess(
+        (value) => (value === "" ? undefined : value),
+        signUpScreeningModeSchema.optional(),
+      ),
+    ),
+    /** The decision model's switch (ADR-219): `watch` asks it and records its answer only. */
+    screeningModel: c.env(
+      "SIGN_UP_SCREENING_MODEL",
+      z.preprocess(
+        (value) => (value === "" ? undefined : value),
+        signUpScreeningModeSchema.optional(),
       ),
     ),
   },

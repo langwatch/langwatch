@@ -6,13 +6,13 @@ The server half of [organization](../README.md). Organisations and who is in the
 
 ## Installation
 
-`defineProcessModule("organization").withRepositories(organizationRepositories).withChannels(organizationChannels).withApi(OrganizationModule).withTransports(organizationTrpcTransport, inviteTrpcTransport, teamTrpcTransport, groupTrpcTransport, licenseEnforcementTrpcTransport, personalWorkspaceFeaturesTrpcTransport, seatRequestTrpcTransport, seatPeakTrpcTransport, bannedEmailDomainsTrpcTransport, organizationManagementRest, organizationsProvisioningRest, groupsRest, teamsRest).provideMiddlewareContext(…).withEventing(seatLimitEventing).withEventing(seatPeakEventing).withEventing(organizationLifecycleEventing).withEventing(organizationAuditEventing).withEventing(privateDataplaneRecorderEventing).withEventing(seatHoldCheckEventing).withMigrations(…)`, `src/organization.module.ts:35`.
+`defineProcessModule("organization").withRepositories(organizationRepositories).withChannels(organizationChannels).withApi(OrganizationModule).withTransports(organizationTrpcTransport, inviteTrpcTransport, teamTrpcTransport, groupTrpcTransport, licenseEnforcementTrpcTransport, personalWorkspaceFeaturesTrpcTransport, seatRequestTrpcTransport, seatPeakTrpcTransport, bannedEmailDomainsTrpcTransport, signUpScreeningTrpcTransport, organizationManagementRest, organizationsProvisioningRest, groupsRest, teamsRest).provideMiddlewareContext(…).withEventing(seatLimitEventing).withEventing(seatPeakEventing).withEventing(organizationLifecycleEventing).withEventing(organizationAuditEventing).withEventing(privateDataplaneRecorderEventing).withEventing(seatHoldCheckEventing).withEventing(signUpScreeningEventing).withMigrations(…)`, `src/organization.module.ts:37`.
 
 Installed by api, worker, tasks, from each app's generated module list (`pnpm generate:modules`).
 
 ## Module API (`OrganizationApi`)
 
-Peers call these through the token, declared at `../contract/src/organization.api.ts:293`; nothing else in this package is public.
+Peers call these through the token, declared at `../contract/src/organization.api.ts:298`; nothing else in this package is public.
 
 #### `createAndAssign`
 
@@ -26,6 +26,46 @@ Whether this address may create a new account on the installation (`SIGN_UP_MODE
 
 ```typescript
 checkSignUp(input: Readonly<{ email: string; hasAnyAccount: boolean }>): Promise<SignUpVerdict>;
+```
+
+#### `screenSignUp`
+
+Screens one sign-up at the last check before its door writes the account (ADR-219); a repeat within 30 minutes returns the same verdict. `off` with `SIGN_UP_SCREENING=off`; `failed` when it could not run, which never refuses.
+
+```typescript
+screenSignUp(input: SignUpScreeningRequest): Promise<SignUpScreeningResult>;
+```
+
+#### `linkSignUpScreening`
+
+Records the account a door wrote after its screening (ADR-219 decision 5), in the same step as the write. Never throws: a link that fails is reported and the sign-up goes on.
+
+```typescript
+linkSignUpScreening(input: Readonly<{ screeningId: string; userId: string }>): Promise<void>;
+```
+
+#### `findSignUpReviews`
+
+Each named account's latest screening, for the Ops users list; unscreened ones are absent.
+
+```typescript
+findSignUpReviews(input: Readonly<{ userIds: readonly string[] }>): Promise<SignUpReview[]>;
+```
+
+#### `acceptSignUpReview`
+
+Staff accepted the account's sign-up: every open review on it is cleared and recorded as an accepted fact (ADR-219 decision 3). Answers how many reviews it cleared.
+
+```typescript
+acceptSignUpReview(input: Readonly<{ userId: string; operatorId: string }>): Promise<{ accepted: number }>;
+```
+
+#### `isUnderReview`
+
+Whether the account waits on sign-up review, so the doors that spend, mint a credential or send to a URL hold it (ADR-219 decision 3). True only with `SIGN_UP_SCREENING=enforce`; an account never screened is screened now. Never throws: a failed read is reported, answers false.
+
+```typescript
+isUnderReview(input: Readonly<{ userId: string }>): Promise<boolean>;
 ```
 
 #### `getPendingInvitation`
@@ -2712,6 +2752,41 @@ interface Output {
 }
 ```
 
+### `signUpScreening`
+
+Contract `../contract/src/sign-up-screening.ts:198`, router `src/transport/sign-up-screening.trpc.ts:14`.
+
+| Procedure                 | Kind     | Gate                             | Input                           | Output |
+| ------------------------- | -------- | -------------------------------- | ------------------------------- | ------ |
+| `signUpScreening.reviews` | query    | Platform permission `ops:manage` | `signUpReviewsInputSchema`      | inline |
+| `signUpScreening.accept`  | mutation | Platform permission `ops:manage` | `acceptSignUpReviewInputSchema` | inline |
+
+```typescript
+// signUpScreening.reviews
+// Input: signUpReviewsInputSchema, ../contract/src/sign-up-screening.ts:188
+interface Input {
+  userIds: string[];
+}
+// Output: inline, ../contract/src/sign-up-screening.ts:201
+type Output = {
+  userId: string;
+  screeningId: string;
+  decision: "allow" | "refuse" | "unsure";
+  underReview: boolean;
+  review: "accepted" | "switched_off" | null;
+}[];
+
+// signUpScreening.accept
+// Input: acceptSignUpReviewInputSchema, ../contract/src/sign-up-screening.ts:195
+interface Input {
+  userId: string;
+}
+// Output: inline, ../contract/src/sign-up-screening.ts:204
+interface Output {
+  accepted: number;
+}
+```
+
 ### `team`
 
 Contract `../contract/src/features/team/team.trpc.ts:25`, router `src/transport/team.trpc.ts:9`.
@@ -2889,16 +2964,33 @@ Declared at `src/eventing/seat-peak.pipeline.ts:66`. Events: `seatChangedEventSc
 | process manager | `organizationSeatPeak` | every 1 d (`SEAT_PEAK_PRUNE_INTERVAL_MS = 24 * 60 * 60 * 1000`); intents `pruneSeatChanges`, `recordSeatChanged` (outbox) | `src/eventing/seat-peak.pipeline.ts:74` |
 | subscriber      | `seatPeakFold`         | –                                                                                                                         | `src/eventing/seat-peak.pipeline.ts:73` |
 
+### Pipeline `signup_screening` (aggregate `signup_screening`)
+
+Declared at `src/eventing/sign-up-screening.pipeline.ts:84`. Events: `signUpScreenedEventSchema`, `signUpScreeningAcceptedEventSchema`, `signUpScreeningSwitchedOffEventSchema`.
+
+| Kind            | Name                               | Handles                                                                                         | Declared at                                      |
+| --------------- | ---------------------------------- | ----------------------------------------------------------------------------------------------- | ------------------------------------------------ |
+| command         | `recordSignUpScreened`             | –                                                                                               | `src/eventing/sign-up-screening.pipeline.ts:93`  |
+| command         | `acceptSignUpScreening`            | –                                                                                               | `src/eventing/sign-up-screening.pipeline.ts:94`  |
+| command         | `recordSignUpScreeningSwitchedOff` | –                                                                                               | `src/eventing/sign-up-screening.pipeline.ts:95`  |
+| process manager | `signUpRefusalDigest`              | every 15 min (`SIGN_UP_REFUSAL_DIGEST_INTERVAL_MS = 15 * 60 * 1000`); intents `digest` (outbox) | `src/eventing/sign-up-screening.pipeline.ts:105` |
+| process manager | `signUpAttemptSweep`               | every 1 d (`SIGN_UP_ATTEMPT_SWEEP_INTERVAL_MS = 24 * 60 * 60 * 1000`); intents `sweep` (outbox) | `src/eventing/sign-up-screening.pipeline.ts:115` |
+| subscriber      | `signUpScreenedCard`               | `lw.organization.sign_up_screened` from [organization](../README.md)                            | `src/eventing/sign-up-screening.pipeline.ts:97`  |
+| peer subscriber | `signUpAttemptsUserErased`         | `lw.user.erased` from [user](../../user/README.md)                                              | `src/eventing/sign-up-screening.pipeline.ts:127` |
+| peer subscriber | `signUpReviewUserDeactivated`      | `lw.user.deactivated` from [user](../../user/README.md)                                         | `src/eventing/sign-up-screening.pipeline.ts:133` |
+
 ## Configuration
 
 | Kind   | Leaf                          | Environment variable        | Declared at                                 |
 | ------ | ----------------------------- | --------------------------- | ------------------------------------------- |
-| secret | `internalSlackSignupsWebhook` | `SLACK_CHANNEL_SIGNUPS`     | `src/app/organization.app.ts:371`           |
-| config | `signUp.mode`                 | `SIGN_UP_MODE`              | `../contract/src/organization.config.ts:21` |
-| config | `signUp.allowedDomains`       | `SIGN_UP_ALLOWED_DOMAINS`   | `../contract/src/organization.config.ts:22` |
-| config | `signUp.adminEmails`          | `ADMIN_EMAILS`              | `../contract/src/organization.config.ts:23` |
-| config | `signUp.disposableEmails`     | `SIGN_UP_DISPOSABLE_EMAILS` | `../contract/src/organization.config.ts:25` |
-| config | `publicBaseUrl`               | `BASE_HOST`                 | `../contract/src/organization.config.ts:33` |
-| config | `isSaas`                      | `IS_SAAS`                   | `../contract/src/organization.config.ts:35` |
+| secret | `internalSlackSignupsWebhook` | `SLACK_CHANNEL_SIGNUPS`     | `src/app/organization.app.ts:388`           |
+| config | `signUp.mode`                 | `SIGN_UP_MODE`              | `../contract/src/organization.config.ts:22` |
+| config | `signUp.allowedDomains`       | `SIGN_UP_ALLOWED_DOMAINS`   | `../contract/src/organization.config.ts:23` |
+| config | `signUp.adminEmails`          | `ADMIN_EMAILS`              | `../contract/src/organization.config.ts:24` |
+| config | `signUp.disposableEmails`     | `SIGN_UP_DISPOSABLE_EMAILS` | `../contract/src/organization.config.ts:26` |
+| config | `signUp.screening`            | `SIGN_UP_SCREENING`         | `../contract/src/organization.config.ts:34` |
+| config | `signUp.screeningModel`       | `SIGN_UP_SCREENING_MODEL`   | `../contract/src/organization.config.ts:42` |
+| config | `publicBaseUrl`               | `BASE_HOST`                 | `../contract/src/organization.config.ts:50` |
+| config | `isSaas`                      | `IS_SAAS`                   | `../contract/src/organization.config.ts:52` |
 
 <!-- readme:generated:end -->

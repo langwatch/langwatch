@@ -27,6 +27,7 @@ export * from "./catalog/recommended-chat-models.ts";
 export * from "./catalog/model-catalog.ts";
 export * from "./catalog/model-catalog.types.ts";
 export * from "./catalog/model-feature-registry.ts";
+export * from "./catalog/platform-feature-registry.ts";
 export * from "./catalog/model-id-boundary.ts";
 export * from "./catalog/onboarding-defaults.ts";
 export * from "./catalog/model-max-tokens.ts";

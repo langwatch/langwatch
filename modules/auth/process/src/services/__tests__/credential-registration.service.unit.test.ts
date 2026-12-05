@@ -52,6 +52,19 @@ function doors({
       allowed: true,
       via: "open",
     })),
+    screenSignUp: vi.fn<OrganizationApi["screenSignUp"]>(async ({ door }) => ({
+      outcome: "screened",
+      screening: {
+        screeningId: "screening-1",
+        door,
+        decision: "allow",
+        decidedBy: "score",
+        signalIds: [],
+        underReview: false,
+        allowed: true,
+      },
+    })),
+    linkSignUpScreening: vi.fn<OrganizationApi["linkSignUpScreening"]>(async () => undefined),
   };
   const auth = {
     assertSignUpOrigin: vi.fn<AuthApi["assertSignUpOrigin"]>(async () => undefined),
@@ -100,6 +113,30 @@ describe("registering through auth's door", () => {
         password: "supersecret",
         addressConfirmed: true,
       });
+    });
+  });
+
+  describe("when the address may sign up", () => {
+    /** @scenario "The email door screens once, at credential registration" */
+    it("screens the address once on the email door after the proof is spent, then links the account", async () => {
+      const { users, organizations, auth, service } = doors();
+
+      await service.register(signUp({ email: "Sam@Acme.com", name: "Sam Jones" }));
+
+      expect(organizations.screenSignUp).toHaveBeenCalledTimes(1);
+      expect(organizations.screenSignUp).toHaveBeenCalledWith({
+        email: "sam@acme.com",
+        door: "email",
+        name: "Sam Jones",
+      });
+      const [screenedAt] = organizations.screenSignUp.mock.invocationCallOrder;
+      const [claimedAt] = auth.claimSignUpAddressProof.mock.invocationCallOrder;
+      expect(claimedAt).toBeLessThan(screenedAt ?? 0);
+      expect(organizations.linkSignUpScreening).toHaveBeenCalledWith({
+        screeningId: "screening-1",
+        userId: "user-1",
+      });
+      expect(users.registerCredentialAccount).toHaveBeenCalledTimes(1);
     });
   });
 
@@ -208,6 +245,16 @@ describe("registering through auth's door", () => {
         code: "identity_verification_expired",
       });
       expect(users.registerCredentialAccount).not.toHaveBeenCalled();
+    });
+
+    /** @scenario "The email door screens once, at credential registration" */
+    it("screens nothing, so a refused proof leaves no screening for a later sign-up to reuse", async () => {
+      const { organizations, service } = doors({ proof: "refused" });
+
+      await expect(service.register(signUp())).rejects.toMatchObject({
+        code: "identity_verification_expired",
+      });
+      expect(organizations.screenSignUp).not.toHaveBeenCalled();
     });
   });
 

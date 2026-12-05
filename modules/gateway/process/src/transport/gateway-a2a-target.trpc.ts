@@ -2,6 +2,10 @@
 import { defineTrpcRouter, type TrpcRouterDeclaration } from "@langwatch/api/trpc";
 import { GatewayApi, gatewayA2aTargetTrpc } from "@langwatch/gateway-contract";
 
+/** An edit that names a new Agent Card or upstream address the gateway will dial (ADR-219). */
+const namesA2aAddress = (input: Readonly<Record<string, unknown>>): boolean =>
+  input.cardUrl !== undefined || input.upstreamUrl !== undefined;
+
 export const gatewayA2aTargetTrpcTransport: TrpcRouterDeclaration<
   GatewayApi,
   typeof gatewayA2aTargetTrpc
@@ -13,6 +17,7 @@ export const gatewayA2aTargetTrpcTransport: TrpcRouterDeclaration<
   })
 
   .procedure("create")
+  .sendsToUrl({ when: () => true })
   // A project-scoped row names the project's organization; an org-wide one derives its target.
   .withAudit({ target: "organization", via: "projectId" })
   .withPermission("gatewayA2aTargets:manage")
@@ -21,6 +26,7 @@ export const gatewayA2aTargetTrpcTransport: TrpcRouterDeclaration<
   })
 
   .procedure("update")
+  .sendsToUrl({ when: namesA2aAddress })
   .withPermission("gatewayA2aTargets:manage")
   .handle(({ app, input, actor }) => {
     return app.updateA2aTarget({ ...input, actorUserId: actor.id });
@@ -49,6 +55,7 @@ export const gatewayA2aTargetTrpcTransport: TrpcRouterDeclaration<
   })
 
   .procedure("updateForProject")
+  .sendsToUrl({ when: namesA2aAddress })
   .withPermission("gatewayA2aTargets:manage", { via: "projectId" })
   .handle(({ app, input, actor }) => {
     return app.updateProjectA2aTarget({ ...input, actorUserId: actor.id });

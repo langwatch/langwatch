@@ -140,6 +140,11 @@ import type {
   PendingSeatRoleChange,
   SeatRoleChangeOutcome,
 } from "./seat-role-change.ts";
+import type {
+  SignUpReview,
+  SignUpScreeningRequest,
+  SignUpScreeningResult,
+} from "./sign-up-screening.ts";
 
 export interface OrganizationCaller {
   readonly id: string;
@@ -312,6 +317,32 @@ export interface OrganizationApi {
    * `hasAnyAccount` (the caller's read) lets the first account bootstrap an invite-only one.
    */
   checkSignUp(input: Readonly<{ email: string; hasAnyAccount: boolean }>): Promise<SignUpVerdict>;
+  /**
+   * Screens one sign-up at the last check before its door writes the account (ADR-219); a repeat
+   * within 30 minutes returns the same verdict. `off` with `SIGN_UP_SCREENING=off`; `failed`
+   * when it could not run, which never refuses.
+   */
+  screenSignUp(input: SignUpScreeningRequest): Promise<SignUpScreeningResult>;
+  /**
+   * Records the account a door wrote after its screening (ADR-219 decision 5), in the same step
+   * as the write. Never throws: a link that fails is reported and the sign-up goes on.
+   */
+  linkSignUpScreening(input: Readonly<{ screeningId: string; userId: string }>): Promise<void>;
+  /** Each named account's latest screening, for the Ops users list; unscreened ones are absent. */
+  findSignUpReviews(input: Readonly<{ userIds: readonly string[] }>): Promise<SignUpReview[]>;
+  /**
+   * Staff accepted the account's sign-up: every open review on it is cleared and recorded as an
+   * accepted fact (ADR-219 decision 3). Answers how many reviews it cleared.
+   */
+  acceptSignUpReview(
+    input: Readonly<{ userId: string; operatorId: string }>,
+  ): Promise<{ accepted: number }>;
+  /**
+   * Whether the account waits on sign-up review, so the doors that spend, mint a credential or
+   * send to a URL hold it (ADR-219 decision 3). True only with `SIGN_UP_SCREENING=enforce`; an
+   * account never screened is screened now. Never throws: a failed read is reported, answers false.
+   */
+  isUnderReview(input: Readonly<{ userId: string }>): Promise<boolean>;
   /**
    * The invitation waiting for a caller who belongs to no organization yet, on an
    * installation where accounts are created by invitation. Only addresses the account

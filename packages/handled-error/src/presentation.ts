@@ -2725,6 +2725,13 @@ const presentations = {
     title: "No account has this id",
     describe: () => "Check the user id and try again.",
   },
+  account_under_review: {
+    // A new account waits on a short review before it may spend, mint keys or send outside.
+    // Reading and setting up still work; nothing the person does speeds it up.
+    title: "Your account is being reviewed",
+    describe: () =>
+      "Your account is being reviewed; this unlocks shortly. Everything else keeps working in the meantime.",
+  },
   banned_email_domain_invalid: {
     title: "That is not a valid domain name",
     describe: () => "Enter a domain such as spam-domain.example, without an address or a path.",

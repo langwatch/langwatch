@@ -30,6 +30,7 @@ import {
   type EntitlementGate,
   type EntitlementOptions,
   type RouteAccess,
+  type SendsToUrlMark,
 } from "../access/access.ts";
 import {
   assertInputPermission,
@@ -199,9 +200,7 @@ export const callerAddressContext = defineMiddlewareContext("callerAddress", z.s
 export const callerCountryContext = defineMiddlewareContext("callerCountry", z.string().nullable());
 
 /** When a route points a delivery at a URL the caller names, read from its parsed input. */
-export type RestSendsToUrl = Readonly<{
-  when: (input: Readonly<Record<string, unknown>>) => boolean;
-}>;
+export type RestSendsToUrl = SendsToUrlMark;
 
 /** What a superseded family or route answers with, and what replaces it. */
 export type RestDeprecation = Readonly<{

@@ -247,6 +247,8 @@ export const prismaTableCatalogue = {
   "StaffAccessCopyLedger": "StaffAccessCopyLedger",
   "AccountSuspension": "AccountSuspension",
   "BannedEmailDomain": "BannedEmailDomain",
+  "SignUpAttempt": "SignUpAttempt",
+  "SignUpReview": "SignUpReview",
   "PiiRedactionDailyOutcome": "PiiRedactionDailyOutcome"
 } as const;
 
@@ -3873,6 +3875,28 @@ export const prismaModelFieldCatalogue = {
     "staffAccessRequestId",
     "createdAt"
   ],
+  "SignUpAttempt": [
+    "screeningId",
+    "email",
+    "name",
+    "door",
+    "decision",
+    "decidedBy",
+    "signalIds",
+    "underReview",
+    "userId",
+    "announcement",
+    "review",
+    "createdAt"
+  ],
+  "SignUpReview": [
+    "userId",
+    "screeningId",
+    "decision",
+    "underReview",
+    "settledAt",
+    "createdAt"
+  ],
   "PiiRedactionDailyOutcome": [
     "day",
     "organizationId",
@@ -4544,6 +4568,8 @@ export const prismaRelationCatalogue = {
   "StaffAccessCopyLedger": {},
   "AccountSuspension": {},
   "BannedEmailDomain": {},
+  "SignUpAttempt": {},
+  "SignUpReview": {},
   "PiiRedactionDailyOutcome": {}
 } as const;
 

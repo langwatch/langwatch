@@ -5,13 +5,14 @@
 
 import type { AccountSuspensionView } from "@langwatch/account-suspension-contract";
 import { Link } from "@langwatch/browser-host/link";
+import { useRouter } from "@langwatch/browser-host/use-router";
 import { AccessState } from "@langwatch/design-system/access-state";
 import { PageLayout } from "@langwatch/design-system/page-layout";
 import { Button, Heading, HStack, Text, VStack } from "@langwatch/design-system/primitives";
 import { SkeletonRows } from "@langwatch/design-system/skeletons";
 import { HandledErrorAlert } from "@langwatch/error-views";
 import { UserX } from "lucide-react";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 
 import { useSuspensions } from "../../behavior/use-suspensions.ts";
 import { SuspensionsTable } from "../blocks/suspensions-table.tsx";
@@ -19,22 +20,30 @@ import { LiftSuspensionDialog } from "./lift-suspension-dialog.tsx";
 import { SuspendAccountDialog } from "./suspend-account-dialog.tsx";
 
 export default function SuspensionsScreen() {
+  // A screened sign-up's Switch off links here as ?suspend=<userId> (ADR-219).
+  const suspendUserId = useRouter().query.suspend;
   return (
     <>
       <PageLayout.Header>
         <PageLayout.Heading>Account suspensions</PageLayout.Heading>
       </PageLayout.Header>
       <PageLayout.Container width="fill">
-        <SuspensionsContent />
+        <SuspensionsContent suspendUserId={suspendUserId} />
       </PageLayout.Container>
     </>
   );
 }
 
-export function SuspensionsContent() {
+/** `suspendUserId` opens the suspend dialog for that account, still signed with a passkey. */
+export function SuspensionsContent({ suspendUserId }: { suspendUserId?: string } = {}) {
   const suspensions = useSuspensions();
   const { overview } = suspensions;
   const [suspendOpen, setSuspendOpen] = useState(false);
+  const [linkedUserId, setLinkedUserId] = useState(suspendUserId?.trim() || undefined);
+  const hasPasskey = overview.data?.hasPasskey === true;
+  useEffect(() => {
+    if (linkedUserId && hasPasskey) setSuspendOpen(true);
+  }, [linkedUserId, hasPasskey]);
   const [lifting, setLifting] = useState<AccountSuspensionView | null>(null);
 
   const loadFailed = overview.error ? (
@@ -88,7 +97,11 @@ export function SuspensionsContent() {
       <SuspensionsTable suspensions={overview.data.suspensions} onLift={setLifting} />
       <SuspendAccountDialog
         open={suspendOpen}
-        onClose={() => setSuspendOpen(false)}
+        initialUserId={linkedUserId}
+        onClose={() => {
+          setSuspendOpen(false);
+          setLinkedUserId(undefined);
+        }}
         signing={suspensions.signing}
         signDecision={suspensions.signDecision}
       />

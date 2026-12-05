@@ -42,7 +42,14 @@ export function organizationModuleSetup(
       users: peers.users ?? createApiFixture<UserApi>({}, "UserApi"),
     },
     config: {
-      signUp: { mode: "open", allowedDomains: [], adminEmails: [], disposableEmails: undefined },
+      signUp: {
+        mode: "open",
+        allowedDomains: [],
+        adminEmails: [],
+        disposableEmails: undefined,
+        screening: undefined,
+        screeningModel: undefined,
+      },
       publicBaseUrl: "https://app.langwatch.test",
       isSaas: false,
     },

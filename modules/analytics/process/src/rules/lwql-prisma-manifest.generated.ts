@@ -3304,6 +3304,28 @@ export interface LwqlPrismaRows {
     readonly staffAccessRequestId: "String?";
     readonly createdAt: "DateTime";
   };
+  readonly SignUpAttempt: {
+    readonly screeningId: "String";
+    readonly email: "String";
+    readonly name: "String?";
+    readonly door: "String";
+    readonly decision: "String";
+    readonly decidedBy: "String";
+    readonly signalIds: "String[]";
+    readonly underReview: "Boolean";
+    readonly userId: "String?";
+    readonly announcement: "String?";
+    readonly review: "String?";
+    readonly createdAt: "DateTime";
+  };
+  readonly SignUpReview: {
+    readonly userId: "String";
+    readonly screeningId: "String";
+    readonly decision: "String";
+    readonly underReview: "Boolean";
+    readonly settledAt: "DateTime?";
+    readonly createdAt: "DateTime";
+  };
   readonly PiiRedactionDailyOutcome: {
     readonly day: "DateTime";
     readonly organizationId: "String";

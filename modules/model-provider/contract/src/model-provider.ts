@@ -3,6 +3,7 @@ import type { Named } from "@langwatch/module";
 import { z } from "zod";
 
 import { MODEL_ROLES } from "./catalog/model-feature-registry.ts";
+import type { PlatformFeatureKey } from "./catalog/platform-feature-registry.ts";
 import type { ModelImportOutcome } from "./model-listing-import.ts";
 
 export const MODEL_PROVIDER_FEATURE_ID = "model-provider" as const;
@@ -164,6 +165,21 @@ export type ModelProviderStructuredGenerationInput = Readonly<{
   timeoutMs: number;
   maxRetries: number;
 }>;
+
+/** A platform feature's structured prompt, run on LangWatch's own key with no project (ADR-219). */
+export type ModelProviderPlatformGenerationInput = Readonly<{
+  featureKey: PlatformFeatureKey;
+  system: string;
+  prompt: string;
+  schema: z.ZodType;
+  timeoutMs: number;
+}>;
+
+/** `capped` past the feature's hourly cap and `unavailable` with no platform key: no call made. */
+export type ModelProviderPlatformGeneration =
+  | Readonly<{ outcome: "answered"; object: unknown; model: string }>
+  | Readonly<{ outcome: "capped" }>
+  | Readonly<{ outcome: "unavailable" }>;
 
 /** One message of a feature-owned text completion. */
 export type ModelProviderTextMessage = Readonly<{ role: "user" | "assistant"; content: string }>;

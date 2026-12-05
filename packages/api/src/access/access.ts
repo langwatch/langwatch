@@ -205,7 +205,14 @@ export interface Authorize {
     organizationId: string;
     scope: AuthzDeclaredScopeId;
   }): Promise<void>;
+  /** Refuses a person whose account waits on sign-up review, for a gated declaration (ADR-219). */
+  assertReviewSettled(input: { userId: string }): Promise<void>;
 }
+
+/** When a declaration points a delivery at a URL the caller names, read from its parsed input. */
+export type SendsToUrlMark = Readonly<{
+  when: (input: Readonly<Record<string, unknown>>) => boolean;
+}>;
 
 /** The platform question's answer: a platform grant carries no organization role. */
 export type PlatformDecision = Readonly<{ permitted: boolean }>;
@@ -698,6 +705,23 @@ export async function assertSecondFactor({
     organizationId,
     scope,
   });
+}
+
+/**
+ * ADR-219 decision 3: asked by both runtimes for a declaration that spends, mints a credential or
+ * sends to a caller's URL. Only a person is held: a key's owner is its actor, and a key with no
+ * owner, a system or an internal actor has no account to review.
+ */
+export async function assertReviewSettled({
+  actor,
+  authorize,
+}: {
+  actor: Actor | null;
+  authorize: Authorize;
+}): Promise<void> {
+  if (actor?.type !== "user") return;
+
+  await authorize.assertReviewSettled({ userId: actor.id });
 }
 
 /**
