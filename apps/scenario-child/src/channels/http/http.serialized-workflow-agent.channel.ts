@@ -8,7 +8,7 @@ import { randomBytes } from "crypto";
 import { injectTraceContextHeaders } from "@langwatch/observability/tracing";
 import type { AgentInput } from "@langwatch/scenario";
 import { AgentRole } from "@langwatch/scenario";
-import { resolveFieldMappings } from "@langwatch/scenario-contract";
+import { parameterValueText, resolveFieldMappings } from "@langwatch/scenario-contract";
 import type { RunParameterValues, WorkflowAgentData } from "@langwatch/scenario-contract";
 
 import { type ExecuteSyncResponse, type ExecuteSyncTransport } from "../execute-sync.channel.ts";
@@ -133,12 +133,12 @@ export class HttpSerializedWorkflowAgentChannel extends SerializedAgentChannel {
 
   /**
    * The run's parameters as entry inputs. Entry inputs are strings on the
-   * wire, so a number or a boolean is coerced here; a code node that wants the
-   * native value reads it from `params.NAME` instead.
+   * wire, so a number or a boolean is coerced here and a fixture becomes its JSON; a code node
+   * that wants the native value reads it from `params.NAME` instead.
    */
   private parametersAsEntryInputs(): Record<string, string> {
     return Object.fromEntries(
-      Object.entries(this.parameters).map(([name, value]) => [name, String(value)]),
+      Object.entries(this.parameters).map(([name, value]) => [name, parameterValueText(value)]),
     );
   }
 

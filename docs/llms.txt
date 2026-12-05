@@ -33,6 +33,7 @@ For agents: if anything in these docs is wrong, confusing, or fails when you try
 ### Connect your agent
 
 - [Connect Your Agent](https://langwatch.ai/docs/agent-testing/connect-your-agent.md): Add a small connect function beside your service startup that calls the agent you already have, so your team can run test suites from the platform against the real agent.
+- [Scenario Connector](https://langwatch.ai/docs/agent-testing/scenario-connector.md): Write the calls from LangWatch to your own API as Python blocks in the platform, with optional setup and teardown blocks that build each scenario's test data from fixtures.
 - [Targets](https://langwatch.ai/docs/agent-testing/targets.md): A target is the agent, prompt, code agent or workflow a run sends the conversation to, together with the parameters it runs with.
 - [Environments and Personal Agents](https://langwatch.ai/docs/agent-testing/environments.md): One agent name, one row per environment. Your machine, staging and production are separate targets that a single run compares.
 - [Linking Your Traces](https://langwatch.ai/docs/agent-testing/linking-your-traces.md): Judge scenario criteria against what your agent did, tool calls, writes and retrievals, read from its own traces rather than from its reply text.
@@ -53,6 +54,14 @@ For agents: if anything in these docs is wrong, confusing, or fails when you try
 - [Results](https://langwatch.ai/docs/agent-testing/results.md): The Results tab lists every run plan of the project with its pass rate and trend. Open a plan for its runs, and a run for every conversation and verdict.
 - [Compare Agents](https://langwatch.ai/docs/agent-testing/compare-agents.md): A comparison run sends every scenario to two or more targets in one run, so you see the pass rate, the cost and the latency of each side by side.
 - [Run from CI](https://langwatch.ai/docs/agent-testing/run-from-ci.md): Start a test suite from a CI job and wait for every run of the batch to finish.
+
+### Scenario testing best practices
+
+- [Scenario Testing Best Practices](https://langwatch.ai/docs/agent-testing/best-practices/overview.md): One worked story, a refund-support agent and its gold customer Anna, that takes a scenario from its first line to a gate in CI, and a table to choose how to build it.
+- [Write Scenarios a Judge Can Check](https://langwatch.ai/docs/agent-testing/best-practices/writing-scenarios.md): Give every scenario the world it assumes, write criteria a judge can verify, and let the judge read the agent's traces.
+- [Create and Remove a Scenario's Test Data](https://langwatch.ai/docs/agent-testing/best-practices/test-data.md): Write test data as fixtures, create it in setup through your real API, and remove it in reverse in teardown, so every run starts from the same world.
+- [Use Parameters and Test Suites Well](https://langwatch.ai/docs/agent-testing/best-practices/parameters-and-suites.md): Use run parameters for values that change between runs of the same world, keep fixtures with their scenario, and group scenarios into test suites by what they protect.
+- [Run Scenarios Often and Gate Releases on Them](https://langwatch.ai/docs/agent-testing/best-practices/running-and-ci.md): Repeat runs to measure flakiness, compare agents on the same world, gate CI on the result, and tell a Not scored run from a failed one.
 
 ### Improve your agent
 
@@ -219,6 +228,12 @@ For agents: if anything in these docs is wrong, confusing, or fails when you try
 - [Evaluating Tool Selection](https://langwatch.ai/docs/cookbooks/tool-selection.md): Understand how to evaluate tools and components in your RAG pipeline, covering retrievers, embedding models, chunking strategies, and vector stores.
 - [Finetuning Agents with GRPO](https://langwatch.ai/docs/cookbooks/finetuning-agents.md): Fine-tuning agentic systems with Group Relative Policy Optimization (GRPO) to improve their performance.
 - [Multi-Turn Conversations](https://langwatch.ai/docs/cookbooks/evaluating-multi-turn-conversations.md): A simulation-based approach for evaluating multi-turn customer support agents, with success criteria on outcomes rather than specific steps.
+
+#### Scenario testing
+
+- [Test an Agent Fully in Code](https://langwatch.ai/docs/cookbooks/scenario-testing-in-code.md): Create Anna's customer and order in a pytest fixture or vitest hooks, run the scenario with that state, delete the data in reverse, and see setup and teardown in LangWatch.
+- [Test an Agent with Code and the Platform](https://langwatch.ai/docs/cookbooks/scenario-testing-hybrid.md): Connect a refund-support agent with the SDK, create Anna's test data in setup and teardown hooks in your own process, and keep the scenarios, their fixtures and the suite in the platform.
+- [Test an Agent in the App with a Scenario Connector](https://langwatch.ai/docs/cookbooks/scenario-testing-in-the-app.md): Build Anna's refund scenario in the platform, with a Scenario Connector that creates her customer and order before the run and deletes them after, then run it and read the results.
 
 ### Use Cases
 

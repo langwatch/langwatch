@@ -667,6 +667,28 @@ const registry = {
     ],
     docsPath: "/agent-testing/connect-your-agent",
   },
+  scenario_parameter_fixture_invalid: {
+    tips: [
+      'Write a link as {"$ref": "customers[0].id"}, or {"$ref": "project.id"} for a single-object fixture',
+      "Declare the entity a link points at before the one that holds the link, so setup creates it first",
+    ],
+    docsPath: "/agent-testing/scenario-connector",
+  },
+  scenario_parameter_fixture_schema_invalid: {
+    tips: [
+      "Leave out a field to take the default the connector's schema gives it",
+      "A list fixture type takes a list of objects; a single type takes one object",
+      "A required field with no default must be set by the scenario",
+    ],
+    docsPath: "/agent-testing/scenario-connector",
+  },
+  scenario_parameter_values_too_large: {
+    tips: [
+      "Every value a run reads counts toward the cap, a scenario's fixture defaults as well as the values supplied for the run",
+      "Keep fixtures to the entities the scenario needs, and let setup create the rest",
+    ],
+    docsPath: "/agent-testing/run-parameters",
+  },
   scenario_parameter_option_invalid: {
     tips: [
       "A parameter with options accepts only the values it lists; pick one of them for this run",

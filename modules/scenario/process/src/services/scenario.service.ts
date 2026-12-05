@@ -1,5 +1,9 @@
+import type { AgentApi } from "@langwatch/agent-contract";
 import { TestSuiteLimitExceededError } from "@langwatch/enterprise-licensing-contract";
 import {
+  assertScenarioDefaultsFitTheCap,
+  assertScenarioFixturesFitDeclaredTypes,
+  isFixtureValue,
   ScenarioNotFoundError,
   ScenarioRedTeamConfigError,
   scenarioCreateInputSchema,
@@ -18,6 +22,7 @@ import {
   scenarioVersionRestoreInputSchema,
   type Scenario,
   type ScenarioLookup,
+  type ScenarioParameterDefinition,
   type ScenarioCreateInput,
   type ScenarioTestSuite,
   type ScenarioTestSuiteCreateInput,
@@ -66,12 +71,20 @@ function actorFor(lastUpdatedById: string | null | undefined): ScenarioActor {
     : { userId: null, label: "api" };
 }
 
+/** The read for the fixture types the project's connectors declare. */
+type ConnectorReader = Pick<AgentApi, "getAll">;
+
+/** For a caller with no agent peer: no connector declares a fixture type. */
+const NO_CONNECTORS: ConnectorReader = { getAll: async () => [] };
+
 export type ScenarioServiceOptions = {
   repository: ScenarioRepository;
   simulations: SimulationService;
   ids: ScenarioId;
   testSuiteIds: ScenarioTestSuiteId;
   clock: ScenarioClock;
+  /** The project's agents, read for the fixture types its connectors declare. */
+  agents?: ConnectorReader;
 };
 
 /**
@@ -101,6 +114,13 @@ export class ScenarioService {
     if ((kind === "red_team") !== (parsed.redTeam !== undefined)) {
       throw new ScenarioRedTeamConfigError({ kind });
     }
+    if (parsed.parameters) {
+      assertScenarioDefaultsFitTheCap(parsed.parameters);
+      await this.assertFixturesFitConnectors({
+        projectId: parsed.projectId,
+        parameters: parsed.parameters,
+      });
+    }
     // No scenario is loose: a create that names no suite files into the
     // project's Default, which is created here on the first such write.
     const testSuiteId =
@@ -119,6 +139,32 @@ export class ScenarioService {
       id: this.options.ids.next(),
       actor: parsed.actor ?? actorFor(parsed.lastUpdatedById),
       ...(options.sourceTemplateId ? { sourceTemplateId: options.sourceTemplateId } : {}),
+    });
+  }
+
+  /**
+   * Refuses fixture defaults that no project connector declaring the name accepts. Reads the
+   * agents only when a default is a fixture, so a scalar-only save costs no peer call.
+   */
+  private async assertFixturesFitConnectors({
+    projectId,
+    parameters,
+  }: {
+    projectId: string;
+    parameters: readonly ScenarioParameterDefinition[];
+  }): Promise<void> {
+    const hasFixture = parameters.some(
+      ({ defaultValue }) => defaultValue !== undefined && isFixtureValue(defaultValue),
+    );
+    if (!hasFixture) return;
+    const agents = await (this.options.agents ?? NO_CONNECTORS).getAll({ projectId });
+    assertScenarioFixturesFitDeclaredTypes({
+      parameters,
+      connectors: agents.flatMap((agent) =>
+        agent.type === "connector"
+          ? [{ label: agent.name, fixtureTypes: agent.fixtureTypes ?? [] }]
+          : [],
+      ),
     });
   }
 
@@ -175,6 +221,13 @@ export class ScenarioService {
 
   async update(input: ScenarioUpdateInput): Promise<Scenario> {
     const parsed = await this.withResolvedTestSuite(scenarioUpdateInputSchema.parse(input));
+    if (parsed.parameters) {
+      assertScenarioDefaultsFitTheCap(parsed.parameters);
+      await this.assertFixturesFitConnectors({
+        projectId: parsed.projectId,
+        parameters: parsed.parameters,
+      });
+    }
     let fields = parsed.fields;
     if (fields !== undefined) {
       const scenario = await this.options.repository.findById({
@@ -298,8 +351,22 @@ export class ScenarioService {
     return this.options.repository.findVersion(parsed);
   }
 
-  restoreVersion(input: ScenarioVersionRestoreInput): Promise<Scenario> {
-    return this.options.repository.restoreVersion(scenarioVersionRestoreInputSchema.parse(input));
+  async restoreVersion(input: ScenarioVersionRestoreInput): Promise<Scenario> {
+    const parsed = scenarioVersionRestoreInputSchema.parse(input);
+    const restored = await this.options.repository.findVersion({
+      projectId: parsed.projectId,
+      scenarioId: parsed.scenarioId,
+      version: parsed.version,
+    });
+    if (restored.fields.parameters) {
+      assertScenarioDefaultsFitTheCap(restored.fields.parameters);
+      await this.assertFixturesFitConnectors({
+        projectId: parsed.projectId,
+        parameters: restored.fields.parameters,
+      });
+    }
+
+    return this.options.repository.restoreVersion(parsed);
   }
 
   archive(input: ScenarioIdInput): Promise<Scenario> {
@@ -430,6 +497,7 @@ export class ScenarioService {
       scenarios: [config],
       values,
       targetDefinitions: input.targetDefinitions,
+      targetFixtureTypes: input.targetFixtureTypes,
       targetLabel: input.targetLabel,
     });
     if (!forScenario) {

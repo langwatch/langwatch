@@ -10,14 +10,14 @@ import { z } from "zod";
 
 import { MAX_CALL_TIMEOUT_MS } from "../connected-agent.constants.ts";
 import { baseAgentConfigSchema } from "./code.ts";
+import { connectorFixtureTypesSchema, utf8ByteLength } from "./fixture-types.ts";
 
 /** The languages the code runner offers for a block; JavaScript and TypeScript wait on ADR-183. */
 export const CONNECTOR_BLOCK_LANGUAGES = ["python"] as const;
 export type ConnectorBlockLanguage = (typeof CONNECTOR_BLOCK_LANGUAGES)[number];
 
-/** A block's code, and the fixture rows every block receives, in bytes. */
+/** A block's code, in bytes. */
 export const CONNECTOR_BLOCK_MAX_BYTES = 64 * 1024;
-export const CONNECTOR_ROWS_MAX_BYTES = 64 * 1024;
 /** All the secret values a setup block returns for its run, together, in bytes. */
 export const CONNECTOR_SETUP_SECRETS_MAX_BYTES = 64 * 1024;
 
@@ -29,16 +29,6 @@ export const CONNECTOR_TIMEOUT_MIN_MS = 6_000;
 
 /** The most project secrets one connector may name; the prefetch refuses more before any read. */
 export const CONNECTOR_SECRET_NAMES_MAX = 50;
-
-/** UTF-8 size without TextEncoder, which this isomorphic package's lib does not declare. */
-function utf8ByteLength(text: string): number {
-  let bytes = 0;
-  for (const char of text) {
-    const point = char.codePointAt(0) ?? 0;
-    bytes += 1 + Number(point >= 0x80) + Number(point >= 0x800) + Number(point >= 0x10000);
-  }
-  return bytes;
-}
 
 const connectorBlockSchemaDefinition = z.object({
   language: z.enum(CONNECTOR_BLOCK_LANGUAGES),
@@ -54,45 +44,66 @@ export interface ConnectorBlockSchema extends Named<typeof connectorBlockSchemaD
 export const connectorBlockSchema: ConnectorBlockSchema = connectorBlockSchemaDefinition;
 export type ConnectorBlock = z.infer<typeof connectorBlockSchema>;
 
-const connectorAgentConfigSchemaDefinition = z.object({
-  ...baseAgentConfigSchema.shape,
-  /** Runs once per turn: sends the scenario's message to the customer's API, returns the reply. */
-  call: connectorBlockSchema,
-  /** Makes the run's test data and returns `{ state, secrets? }`. */
-  setup: connectorBlockSchema.optional(),
-  /** Removes the test data, given the state setup returned. */
-  teardown: connectorBlockSchema.optional(),
-  /** The project secrets the blocks may read; no other secret travels to them. */
-  secretNames: z
-    .array(
-      z
-        .string()
-        .regex(
-          SECRET_NAME_PATTERN,
-          "A secret name is capital letters, digits and underscores, starting with a letter.",
-        ),
-    )
-    .max(
-      CONNECTOR_SECRET_NAMES_MAX,
-      `A connector names at most ${CONNECTOR_SECRET_NAMES_MAX} secrets.`,
-    )
-    .default([]),
-  /** The dataset whose rows every block receives as `rows`. */
-  fixturesDatasetId: z.string().min(1).optional(),
-  /** The call block's budget per turn, in milliseconds. */
-  timeoutMs: z
-    .number()
-    .int()
-    .min(
-      CONNECTOR_TIMEOUT_MIN_MS,
-      `A connector's call timeout is at least ${CONNECTOR_TIMEOUT_MIN_MS / 1000} seconds.`,
-    )
-    .max(
-      MAX_CALL_TIMEOUT_MS,
-      `A connector's call timeout is at most ${MAX_CALL_TIMEOUT_MS / 1000} seconds.`,
-    )
-    .optional(),
-});
+const connectorAgentConfigSchemaDefinition = z
+  .object({
+    ...baseAgentConfigSchema.shape,
+    /** Runs each turn: sends the scenario's message to the customer's API, returns the reply. */
+    call: connectorBlockSchema,
+    /** Makes the run's test data and returns `{ state, secrets? }`. */
+    setup: connectorBlockSchema.optional(),
+    /** Removes the test data, given the state setup returned. */
+    teardown: connectorBlockSchema.optional(),
+    /** The project secrets the blocks may read; no other secret travels to them. */
+    secretNames: z
+      .array(
+        z
+          .string()
+          .regex(
+            SECRET_NAME_PATTERN,
+            "A secret name is capital letters, digits and underscores, starting with a letter.",
+          ),
+      )
+      .max(
+        CONNECTOR_SECRET_NAMES_MAX,
+        `A connector names at most ${CONNECTOR_SECRET_NAMES_MAX} secrets.`,
+      )
+      .default([]),
+    fixturesDatasetId: z
+      .string()
+      .min(1)
+      .optional()
+      .describe("Deprecated and ignored. Kept so stored configs read and save unchanged."),
+    /** The fixture entity types setup creates; each schema's defaults fill what scenarios omit. */
+    fixtureTypes: connectorFixtureTypesSchema
+      .optional()
+      .describe(
+        "The fixture entity types this connector's setup creates, up to 20: name, list, description and a JSON Schema whose defaults fill the fields a scenario leaves out.",
+      ),
+    /** The call block's budget per turn, in milliseconds. */
+    timeoutMs: z
+      .number()
+      .int()
+      .min(
+        CONNECTOR_TIMEOUT_MIN_MS,
+        `A connector's call timeout is at least ${CONNECTOR_TIMEOUT_MIN_MS / 1000} seconds.`,
+      )
+      .max(
+        MAX_CALL_TIMEOUT_MS,
+        `A connector's call timeout is at most ${MAX_CALL_TIMEOUT_MS / 1000} seconds.`,
+      )
+      .optional(),
+  })
+  .superRefine((config, context) => {
+    const runParameterNames = new Set((config.runParameters ?? []).map(({ name }) => name));
+    for (const [index, { name }] of (config.fixtureTypes ?? []).entries()) {
+      if (!runParameterNames.has(name)) continue;
+      context.addIssue({
+        code: "custom",
+        path: ["fixtureTypes", index, "name"],
+        message: `"${name}" is declared as both a run parameter and a fixture type`,
+      });
+    }
+  });
 export interface ConnectorAgentConfigSchema extends Named<
   typeof connectorAgentConfigSchemaDefinition
 > {}
