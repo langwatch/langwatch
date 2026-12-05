@@ -252,6 +252,7 @@ export const reads = {
     "tools/dev-runtime/package.json",
     "tools/devscripts/ensurebuilt.go",
     "dev/dogfood/langy/package.json",
+    "dev/dogfood/signup-screening/package.json",
     "dev/dogfood/acme-support/typescript/package.json",
     "dev/scripts/**/*",
     "dev/nx/executors/package.json",
