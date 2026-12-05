@@ -534,9 +534,7 @@ class LaggingExecutor extends ScriptedExecutor {
     return super.plan();
   }
 
-  override async judgePage(input: {
-    deadlineAt?: number | null;
-  }): Promise<InstantEvalPageOutcome> {
+  override async judgePage(input: { deadlineAt?: number | null }): Promise<InstantEvalPageOutcome> {
     this.missWhileLagging();
 
     return super.judgePage(input);

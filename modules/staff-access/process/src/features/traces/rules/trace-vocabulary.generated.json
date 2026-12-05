@@ -568,6 +568,7 @@
     "InstantEvalResultTruncatedError",
     "InstantEvalRowCapExceededError",
     "InstantEvalRunNotFoundError",
+    "InstantEvalRunNotVisibleError",
     "InternalServerError",
     "InvalidActionParamsError",
     "InvalidAgentConfigError",
