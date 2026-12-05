@@ -22,7 +22,7 @@ import { type SeatCommit, type SeatCommitOutcome, useSeatPurchase } from "../use
 
 const { calls, refusal } = vi.hoisted(() => ({
   calls: [] as { path: string; input: unknown }[],
-  refusal: { createInvites: undefined as unknown },
+  refusal: { createInvites: undefined as unknown, noneCreated: false },
 }));
 
 vi.mock("../../../behavior/billing-api.ts", () => {
@@ -31,7 +31,8 @@ vi.mock("../../../behavior/billing-api.ts", () => {
       mutateAsync: async (input: unknown) => {
         calls.push({ path, input });
         if (path === "invite.createInvites" && refusal.createInvites) throw refusal.createInvites;
-        return path === "invite.createInvites" ? [{ id: "invite-1" }] : {};
+        if (path !== "invite.createInvites") return {};
+        return refusal.noneCreated ? [] : [{ id: "invite-1" }];
       },
       isPending: false,
     }),
@@ -138,6 +139,7 @@ let turnstile: FakeTurnstile;
 beforeEach(() => {
   calls.length = 0;
   refusal.createInvites = undefined;
+  refusal.noneCreated = false;
 });
 
 afterEach(() => {
@@ -196,6 +198,27 @@ describe("given Manage seats on a page that runs the human check", () => {
         httpStatus: 503,
         message: "Checking is briefly unavailable.",
       };
+      const host = new TestBillingHost(SITE_KEY);
+      renderManageSeats(host);
+      await waitFor(() => expect(turnstile.widgets).toHaveLength(1));
+
+      let outcome: SeatCommitOutcome | undefined;
+      await act(async () => {
+        outcome = await purchase!.commit(ONE_MORE_SEAT);
+      });
+
+      expect(outcome).toBe("notInvited");
+      expect(host.failures).toEqual([
+        expect.objectContaining({ fallbackTitle: "Seats updated, invitations not sent" }),
+      ]);
+    });
+  });
+
+  describe("when the seat was bought but none of the addresses could be invited", () => {
+    /** @scenario "Manage seats says the seats were bought when no invitation was created" */
+    it("says the seats were bought and the invitations were not sent", async () => {
+      turnstile = installFakeTurnstile();
+      refusal.noneCreated = true;
       const host = new TestBillingHost(SITE_KEY);
       renderManageSeats(host);
       await waitFor(() => expect(turnstile.widgets).toHaveLength(1));

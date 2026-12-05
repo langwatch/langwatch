@@ -1,6 +1,7 @@
 /**
  * One Turnstile token per press, from whichever widget a page mounted (ADR-211 v5).
  * @see modules/auth/specs/turnstile-provider-sign-in.feature
+ * @see modules/auth/specs/turnstile-invites.feature
  */
 import { describe, expect, it, vi } from "vitest";
 
@@ -102,6 +103,25 @@ describe("HumanCheckTokens", () => {
       await expect(tokens.require()).resolves.toBe("token-early");
     });
 
+    /** @scenario "A held token gone stale refuses at once rather than waiting behind a dialog" */
+    it("judges a token's age by the clock, with no timer that could run late", async () => {
+      let now = 1_000;
+      const clock = vi.spyOn(performance, "now").mockImplementation(() => now);
+      try {
+        const tokens = new HumanCheckTokens();
+        tokens.mount();
+        tokens.issued("token-early");
+        await tokens.reserve();
+
+        // Only the clock moves: no timer callback runs, as when a background tab is throttled.
+        now += HUMAN_CHECK_FRESH_FOR_MS + 1;
+
+        await expect(tokens.require()).rejects.toMatchObject({ code: "auth_human_check_failed" });
+      } finally {
+        clock.mockRestore();
+      }
+    });
+
     it("counts freshness from when Cloudflare issued the token, not from the reservation", async () => {
       vi.useFakeTimers();
       try {
@@ -119,6 +139,7 @@ describe("HumanCheckTokens", () => {
       }
     });
 
+    /** @scenario "A held token gone stale refuses at once rather than waiting behind a dialog" */
     it("refuses at once once the reservation went stale, so nothing waits under a dialog", async () => {
       vi.useFakeTimers();
       try {

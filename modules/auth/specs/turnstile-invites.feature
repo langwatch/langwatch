@@ -147,3 +147,22 @@ Feature: A human check before an invitation is accepted or sent
     Given Manage seats waiting for the human check's token before its confirm dialog
     When the drawer is closed, or closed and opened again, before the token arrives
     Then the confirm dialog does not open for the session that ended
+
+  @integration
+  Scenario: Manage seats says the seats were bought when no invitation was created
+    Given Manage seats on the subscription page, on a page that runs the check
+    When the seat is bought and none of the addresses could then be invited
+    Then the screen says the seats were bought and the invitations were not sent
+
+  @integration
+  Scenario: Manage seats holds the seat count while it waits for the human check
+    Given Manage seats on the subscription page, on a page that runs the check
+    When the administrator confirms a seat change before the token has arrived
+    Then the seat counts and the address cannot change until the token arrives
+    And the confirm dialog then shows the plan that was pressed
+
+  @unit
+  Scenario: A held token gone stale refuses at once rather than waiting behind a dialog
+    Given a token held before a confirm dialog covered the widget
+    When the token's age passes its freshness by the page's clock, whether or not a timer ran
+    Then spending it refuses with "auth_human_check_failed" at once

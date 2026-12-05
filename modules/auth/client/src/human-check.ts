@@ -17,8 +17,13 @@ export type HumanCheckWidgetProps = Readonly<{
   onExpire: () => void;
 }>;
 
-/** One token as Cloudflare issued it; it stops being fresh `HUMAN_CHECK_FRESH_FOR_MS` later. */
-type IssuedToken = { readonly value: string; fresh: boolean };
+/** One token and when it arrived, on the page's monotonic clock (`performance.now()`). */
+type IssuedToken = Readonly<{ value: string; issuedAt: number }>;
+
+/** Young enough to spend later: Cloudflare refuses a token 300 s after it issued it. */
+function isFresh(token: IssuedToken): boolean {
+  return performance.now() - token.issuedAt < HUMAN_CHECK_FRESH_FOR_MS;
+}
 
 /**
  * The tokens a page's Turnstile widgets issue, one taken per press (ADR-211 v5). A press takes
@@ -53,10 +58,7 @@ export class HumanCheckTokens {
   }
 
   issued(value: string): void {
-    const token: IssuedToken = { value, fresh: true };
-    setTimeout(() => {
-      token.fresh = false;
-    }, HUMAN_CHECK_FRESH_FOR_MS);
+    const token: IssuedToken = { value, issuedAt: performance.now() };
     if (this.#waiters.size > 0) this.#settle(token);
     else this.#token = token;
   }
@@ -82,7 +84,7 @@ export class HumanCheckTokens {
   > {
     const reserved = this.#reserved;
     this.#reserved = null;
-    if (reserved?.fresh) return reserved.value;
+    if (reserved && isFresh(reserved)) return reserved.value;
     if (reserved) throw new HumanCheckFailedError({ reason: "missing" });
     return (await this.#takeFresh({ waitMs }))?.value;
   }
@@ -97,8 +99,10 @@ export class HumanCheckTokens {
   async #takeFresh({ waitMs }: { waitMs: number }): Promise<IssuedToken | undefined> {
     const checked = this.#mounted > 0;
     let token = await this.#takeIssued({ waitMs });
-    if (token && !token.fresh) token = await this.#takeIssued({ waitMs });
-    if (checked && !token?.fresh) throw new HumanCheckFailedError({ reason: "missing" });
+    if (token && !isFresh(token)) token = await this.#takeIssued({ waitMs });
+    if (checked && !(token && isFresh(token))) {
+      throw new HumanCheckFailedError({ reason: "missing" });
+    }
     return token;
   }
 

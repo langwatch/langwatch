@@ -254,6 +254,8 @@ export function UserManagementDrawer({
     useInviteRows({ open, isGrowth, users });
   const [isInviting, setIsInviting] = useState(false);
   const [isCommitting, setIsCommitting] = useState(false);
+  // While the token is awaited the plan stays as pressed, so the confirm shows what it commits.
+  const [isHolding, setIsHolding] = useState(false);
   const [addedNotice, setAddedNotice] = useState<AddedNotice | undefined>(undefined);
   useEffect(() => {
     if (open) setAddedNotice(undefined);
@@ -291,7 +293,14 @@ export function UserManagementDrawer({
       inviteNow,
       onUpgrade,
       openConfirm: growth?.openConfirm,
-      beforeConfirm: inThisSession(onBeforeConfirm),
+      beforeConfirm: async (emails: string[]) => {
+        setIsHolding(true);
+        try {
+          return await inThisSession(onBeforeConfirm)(emails);
+        } finally {
+          setIsHolding(false);
+        }
+      },
     });
 
   const commit = async () => {
@@ -349,7 +358,7 @@ export function UserManagementDrawer({
           primaryAction: {
             label: primary.label,
             onClick: () => void (primary.isDone ? onClose() : choose()),
-            loading: isInviting || isUpgradeLoading,
+            loading: isInviting || isUpgradeLoading || isHolding,
             disabledReason: primary.isDone ? undefined : disabledReason,
           },
         }}
@@ -364,7 +373,9 @@ export function UserManagementDrawer({
             users={users}
             pendingInvitesWithMemberType={pendingInvitesWithMemberType}
             price={price}
+            frozen={isHolding}
             invite={{
+              frozen: isHolding,
               rows,
               setRows,
               emailErrors: rowErrorsOf({ emailErrors, memberErrors }),
@@ -373,7 +384,7 @@ export function UserManagementDrawer({
               onOpenMember,
               rowInvite: isGrowth
                 ? {
-                    enabled: action.kind === "invite" && !isInviting,
+                    enabled: action.kind === "invite" && !isInviting && !isHolding,
                     loading: isInviting,
                     onInvite: () => void choose(),
                   }
@@ -500,6 +511,8 @@ function rowErrorsOf({
 }
 
 type InviteRowsState = {
+  /** The human check is being awaited: the addresses stay as they were pressed. */
+  frozen: boolean;
   rows: InviteRow[];
   setRows: (update: (rows: InviteRow[]) => InviteRow[]) => void;
   emailErrors: Record<string, string>;
@@ -517,6 +530,7 @@ function SeatDrawerBody({
   users,
   pendingInvitesWithMemberType,
   price,
+  frozen,
   invite,
 }: {
   growth: GrowthSeats | undefined;
@@ -525,6 +539,8 @@ function SeatDrawerBody({
   users: SubscriptionUser[];
   pendingInvitesWithMemberType: PendingInviteWithMemberType[];
   price: SeatPrice;
+  /** The human check is being awaited: no seat count changes under the confirm it opens. */
+  frozen: boolean;
   invite: InviteRowsState;
 }) {
   // A price that did not load leaves nothing to total, so the lines are left out.
@@ -536,7 +552,7 @@ function SeatDrawerBody({
           {addedNotice.body}
         </Banner>
       )}
-      <FullSeatsHeader view={view} growth={growth} />
+      <FullSeatsHeader view={view} growth={growth} frozen={frozen} />
       {growth?.view.changed && !priceFailed && <SeatSummaryLines lines={growth.view.summary} />}
       {growth && <SeatMinimumHint hint={GROWTH_SEATS_HINT} testId="seat-drawer-hint" />}
       <SeatDrawerNote priceFailed={priceFailed} priceError={growth?.priceError} note={view?.note} />
@@ -549,7 +565,7 @@ function SeatDrawerBody({
         />
       )}
       <InviteSection single={growth !== undefined} chip={view?.rowChip ?? ""} {...invite} />
-      {growth && <OtherSeatTypes growth={growth} price={price} />}
+      {growth && <OtherSeatTypes growth={growth} price={price} frozen={frozen} />}
     </VStack>
   );
 }
@@ -628,9 +644,11 @@ function SeatDrawerNote({
 function FullSeatsHeader({
   view,
   growth,
+  frozen,
 }: {
   view: { heading: string } | undefined;
   growth: GrowthSeats | undefined;
+  frozen: boolean;
 }) {
   const freeSeats = growth?.view.freeSeats ?? 0;
   return (
@@ -660,6 +678,7 @@ function FullSeatsHeader({
             value={growth.seats}
             minimum={growth.minimum}
             onChange={growth.setRequested}
+            disabled={frozen}
             label="Full seats"
             testId="drawer-seats-stepper"
           />
@@ -686,6 +705,7 @@ function SeatMinimumHint({ hint, testId }: { hint: string; testId: string }) {
 type RowInvite = { enabled: boolean; loading: boolean; onInvite: () => void };
 
 function InviteSection({
+  frozen,
   single,
   rows,
   setRows,
@@ -739,6 +759,7 @@ function InviteSection({
           onRemove={() => setRows((prev) => prev.filter((r) => r.id !== row.id))}
           onOpenMember={onOpenMember}
           invite={rowInvite}
+          frozen={frozen}
         />
       ))}
     </VStack>
@@ -756,6 +777,7 @@ function InviteRowField({
   onRemove,
   onOpenMember,
   invite,
+  frozen,
 }: {
   row: InviteRow;
   index: number;
@@ -767,6 +789,7 @@ function InviteRowField({
   onRemove: () => void;
   onOpenMember: ((userId: string) => void) | undefined;
   invite: RowInvite | undefined;
+  frozen: boolean;
 }) {
   const filled = row.email.trim() !== "";
   const showChip = filled && !refusal && !error;
@@ -788,6 +811,7 @@ function InviteRowField({
           size="sm"
           flex={1}
           value={row.email}
+          disabled={frozen}
           onChange={(event) => onEmail(event.target.value)}
         />
         <Badge colorPalette="blue" variant="outline">
@@ -868,7 +892,15 @@ function InviteRowError({
   );
 }
 
-function OtherSeatTypes({ growth, price }: { growth: GrowthSeats; price: SeatPrice }) {
+function OtherSeatTypes({
+  growth,
+  price,
+  frozen,
+}: {
+  growth: GrowthSeats;
+  price: SeatPrice;
+  frozen: boolean;
+}) {
   const [open, setOpen] = useState(false);
   const developer = growth.developer;
   return (
@@ -909,6 +941,7 @@ function OtherSeatTypes({ growth, price }: { growth: GrowthSeats; price: SeatPri
                 value={developer.target}
                 minimum={growth.developerMinimum}
                 onChange={growth.setDeveloperTarget}
+                disabled={frozen}
                 label="Developer seats"
                 testId="developer-seats-stepper"
               />

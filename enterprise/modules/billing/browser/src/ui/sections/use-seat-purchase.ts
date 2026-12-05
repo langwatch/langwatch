@@ -8,7 +8,11 @@ import { useHumanCheck, withCaptchaToken } from "@langwatch/auth-client";
 import { useState } from "react";
 
 import { billingApi } from "../../behavior/billing-api.ts";
-import { type BillingHostApi, useBillingHost } from "../../model/billing-host.ts";
+import {
+  type BillingFailureNotice,
+  type BillingHostApi,
+  useBillingHost,
+} from "../../model/billing-host.ts";
 import { OrganizationUserRole, TeamUserRole } from "../../model/prisma-types.ts";
 import { joinEmails } from "../../model/seat-purchase.ts";
 
@@ -80,24 +84,35 @@ async function sendInvites({
       ...withCaptchaToken(captchaToken),
     });
     if (Array.isArray(created) && created.length > 0) return true;
-    host.failed({
-      error: void 0,
-      fallbackTitle: "No invitations were sent",
-      description: "None of these addresses could be invited. Check them and try again.",
-    });
+    host.failed(
+      afterSeatChange
+        ? seatsBoughtNotice(
+            "None of these addresses could be invited. Check them and invite again.",
+          )
+        : {
+            error: void 0,
+            fallbackTitle: "No invitations were sent",
+            description: "None of these addresses could be invited. Check them and try again.",
+          },
+    );
     return false;
   } catch (error) {
     host.failed(
       afterSeatChange
-        ? {
-            error: void 0,
-            fallbackTitle: "Seats updated, invitations not sent",
-            description: "Your seats were bought. Invite these people again in a moment.",
-          }
+        ? seatsBoughtNotice("Invite these people again in a moment.")
         : { error, fallbackTitle: "Couldn't send invites" },
     );
     return false;
   }
+}
+
+/** Seats were already bought, so a failed invitation must not read as nothing done. */
+function seatsBoughtNotice(nextStep: string): BillingFailureNotice {
+  return {
+    error: void 0,
+    fallbackTitle: "Seats updated, invitations not sent",
+    description: `Your seats were bought. ${nextStep}`,
+  };
 }
 
 /**
