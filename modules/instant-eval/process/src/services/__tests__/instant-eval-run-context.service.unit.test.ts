@@ -1,10 +1,10 @@
 import type { LangWatchQLCaller, LangWatchQLProtections } from "@langwatch/analytics-contract";
+import { isOutboxRetryRefused } from "@langwatch/eventing";
 import {
   InstantEvalNotEnabledError,
   InstantEvalRunNotFoundError,
   InstantEvalRunNotVisibleError,
 } from "@langwatch/instant-eval-contract";
-import { isOutboxRetryRefused } from "@langwatch/eventing";
 import { nowInstant } from "@langwatch/time";
 import { describe, expect, it } from "vitest";
 
@@ -103,8 +103,12 @@ describe("loading the run a step is a step of", () => {
       expect(isOutboxRetryRefused(await loadMiss())).toBe(false);
     });
 
-    it("is not the customer's run-not-found error", async () => {
-      expect(await loadMiss()).not.toBeInstanceOf(InstantEvalRunNotFoundError);
+    it("waits at least two seconds before the retry", async () => {
+      expect(await loadMiss()).toMatchObject({ retryAfterMs: 2000 });
+    });
+
+    it("says it may be retried", async () => {
+      expect(await loadMiss()).toMatchObject({ retryable: true });
     });
   });
 });

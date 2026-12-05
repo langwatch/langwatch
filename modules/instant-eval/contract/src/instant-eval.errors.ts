@@ -175,16 +175,16 @@ export class InstantEvalRunNotFoundError extends HandledError {
 }
 
 /**
- * The job path's miss: the row was written moments ago and may not have
- * reached the replica that served the read (langwatch/tasks#1344). The
- * outbox retries it; the REST read keeps `InstantEvalRunNotFoundError`.
+ * The job path's miss: the row may not yet be visible to the read (e.g. a lagging
+ * replica). The outbox retries it; the REST read keeps `InstantEvalRunNotFoundError`
+ * (langwatch/tasks#1344).
  */
 export class InstantEvalRunNotVisibleError extends HandledError {
   declare readonly code: "instant_eval_not_found";
 
   /**
-   * At least as long as the fold-state replica wait (FoldStateNotVisibleError),
-   * so a lagging replica has caught up.
+   * Matches the floor of the fold-state replica wait (2 to 5s). The first
+   * contract error to carry `retryAfterMs`; the outbox reads it by name.
    */
   readonly retryAfterMs = 2_000;
 
@@ -192,7 +192,7 @@ export class InstantEvalRunNotVisibleError extends HandledError {
     super(
       "instant_eval_not_found",
       "That Instant Eval run is not visible yet; the step will be retried.",
-      { httpStatus: 503, fault: "platform", meta: { runId } },
+      { httpStatus: 503, fault: "platform", retryable: true, meta: { runId } },
     );
     this.name = "InstantEvalRunNotVisibleError";
   }

@@ -350,8 +350,8 @@ Feature: The Instant Eval run on the queue, plan, judge page by page, finish
   Scenario: A read of a run the project does not hold stays a customer's not-found
     Given a project that holds no run with the id asked for
     When the run is read over REST
-    Then the response is 404 with code "instant_eval_not_found"
-    And the refusal is the customer's not-found error, not the retryable not-visible one
+    Then the read refuses with the customer's not-found error (404 instant_eval_not_found)
+    And it is not the retryable not-visible one
 
   @unit
   Scenario: A page the judge could not answer for mixed reasons fails as the judge being unavailable

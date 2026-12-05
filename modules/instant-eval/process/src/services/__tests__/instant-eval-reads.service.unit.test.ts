@@ -78,13 +78,6 @@ describe("given a run of this project", () => {
 
       expect(refusal).toBeInstanceOf(InstantEvalRunNotFoundError);
       expect(refusal).not.toBeInstanceOf(InstantEvalRunNotVisibleError);
-    });
-
-    it("blames the customer for an unknown run id", async () => {
-      const refusal = await reads
-        .getRun({ projectId: "project-2", runId: "run-1" })
-        .catch((error: unknown) => error);
-
       expect(refusal).toMatchObject({ fault: "customer", httpStatus: 404 });
     });
 

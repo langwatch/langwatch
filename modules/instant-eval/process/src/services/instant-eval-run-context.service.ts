@@ -54,9 +54,8 @@ export class InstantEvalRunContextService {
   }
 
   /**
-   * A run with no row is retried as not visible yet; a run on a deployment that provisions no
-   * query identity is a configuration gap, and answers `instant_eval_not_enabled`
-   * so the reader is not sent after a row that is there (ADR-137).
+   * A missing row is not visible yet: the step is retried. No query identity means
+   * a deployment gap, answered `instant_eval_not_enabled` (ADR-137).
    */
   async load({
     projectId,

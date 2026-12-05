@@ -534,12 +534,17 @@ class LaggingExecutor extends ScriptedExecutor {
     return super.plan();
   }
 
-  override async judgePage(input: { deadlineAt?: number | null }): Promise<InstantEvalPageOutcome> {
+  override async judgePage(input: {
+    deadlineAt?: number | null;
+  }): Promise<InstantEvalPageOutcome> {
     this.missWhileLagging();
 
     return super.judgePage(input);
   }
 }
+
+/** More misses than any attempt count, so the step never finds the row. */
+const ALWAYS_MISSES = Number.POSITIVE_INFINITY;
 
 function laggingDeps(misses: number): {
   deps: InstantEvalDispatchDeps;
@@ -653,7 +658,7 @@ describe("given a step whose run row is not visible yet", () => {
 
     beforeEach(() => {
       let dispatch: InstantEvalDispatchDeps;
-      ({ deps: dispatch, commands } = laggingDeps(3));
+      ({ deps: dispatch, commands } = laggingDeps(ALWAYS_MISSES));
       outcome = plan(dispatch, 3).then(
         () => "resolved",
         () => "rejected",
@@ -682,7 +687,7 @@ describe("given a step whose run row is not visible yet", () => {
 
     beforeEach(() => {
       let dispatch: InstantEvalDispatchDeps;
-      ({ deps: dispatch, commands } = laggingDeps(3));
+      ({ deps: dispatch, commands } = laggingDeps(ALWAYS_MISSES));
       outcome = page(dispatch, 3).then(
         () => "resolved",
         () => "rejected",
