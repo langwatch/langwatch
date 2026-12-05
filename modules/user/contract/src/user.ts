@@ -87,8 +87,9 @@ export interface InboxHolderSchema extends Named<typeof inboxHolderSchemaDefinit
 export const inboxHolderSchema: InboxHolderSchema = inboxHolderSchemaDefinition;
 export type InboxHolder = z.infer<typeof inboxHolderSchema>;
 
+/** `actor` is who minted it, stamped on the created fact (a directory push names SCIM's). */
 const createUserInputSchemaDefinition = z
-  .object({ name: z.string(), email: userEmailSchema })
+  .object({ name: z.string(), email: userEmailSchema, actor: ledgerActorSchema.optional() })
   .strict();
 export interface CreateUserInputSchema extends Named<typeof createUserInputSchemaDefinition> {}
 export const createUserInputSchema: CreateUserInputSchema = createUserInputSchemaDefinition;

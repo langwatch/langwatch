@@ -55,7 +55,9 @@
    enrolment and the passkey door) refuse after the address is proven. Invitations and SCIM read
    no account, so neither tells whether an inbox has one: an invitation is sent, and accepting it
    creates the account through the doors, which refuse; a directory push mints the account its
-   identity provider names. Existing accounts are never re-checked.
+   identity provider names, and by default (owner, v11) is exempt from decision 11 too: user's
+   created fact names SCIM's system actor, and organization skips it. Existing accounts are never
+   re-checked.
 5. **Nothing tells before proof (ADR-117).** The sign-up link request on a taken inbox answers as
    for a new address, writes no token, and mails the holding account's stored address the
    existing "You already have a LangWatch account" email. The verdict carries that address
@@ -85,6 +87,39 @@
    permission `opsPlusDomain:manage`. The lease (ADR-219) does not reach it.
 10. **Staff read.** Ops function `signup.plus_address_domains` lists the exemption list with who,
     when and how, answering user ids, never emails.
+11. **After the fact, event-driven.** A door's check and the write after it are two steps, so two
+    accounts can still land on one inbox. Organization's
+    `organization_inbox_claim` pipeline settles each new account's inbox from user's
+    `lw.user.created` (a peer subscriber; `backfilled` facts mint no job and are skipped), after the
+    account's row committed. `PlusAddressPolicyService.findRefusedClaims` applies decision 1's gates
+    (not enforced and exempt domain refuse nothing; a new account at an exact `ADMIN_EMAILS` address
+    is never refused, but newer accounts after it are; no inbox refuses nothing), reads the account
+    (`UserApi.findById`) and the inbox's holders oldest first (`findInboxHolders`, by creation then
+    id), and refuses the new account and every holder after it when an older one exists. Holders
+    older than the new account and an exact `ADMIN_EMAILS` address are never refused. Of two
+    accounts created at once, whichever fact is handled second sees both rows and refuses the newer,
+    so the clash resolves by commit order, with no lock. Each refusal is organization's own fact,
+    `lw.organization.inbox_claim_refused { tenantId, userId, holderUserId, domain, occurredAt }`
+    (ids and a domain, never an address), on aggregate `organization_inbox_claim` keyed by the
+    refused account, idempotency key its id. A process manager keyed by the refused account
+    (`inboxClaimDeactivation`) arms one `deactivate` intent on the account's first refusal and none
+    on a repeat; the outbox delivers it later, so no send nests inside user's recording of the
+    created fact. The intent calls `UserApi.deactivate` (skipped when already deactivated) then
+    always `recordDeactivated`, which user keys on the stored stamp, so a retry after a failed fact
+    records it once; actor `system:organization-service`; a gone account is left as it is. A
+    refusal from user (the last active platform operator) is retired by the outbox at once and
+    logged ("exhausted delivery attempts"); other failures stop after 5 attempts. A live session
+    ends within 30 seconds (auth's browser session refuses a deactivated person once its person
+    cache expires). Organization calls user, not `AuthApi.deactivateUser`, which also revokes
+    sessions and CLI tokens and writes authz standing at once: binding `AuthApi` would add an
+    auth-contract dependency (lockfile and project references) and leave the worker test without
+    the real write. The 30 seconds bound the session; the CLI lookup checks `deactivatedAt`; authz
+    standing follows `lw.user.deactivated`. A directory push is exempt (decision 4):
+    `UserApi.create` takes an optional `actor`, stamped on the created fact, and SCIM passes
+    `system:scim`. Operators reactivate a refused account in Ops; a reactivated account stays.
+    Not settled: an account whose created fact failed to record (social and SSO sign-ups record it
+    best effort), an operator's email change to another spelling of a held inbox, and a directory
+    account an older account's fact refuses when that fact is handled after the directory push.
 
 ## Constants
 
@@ -122,6 +157,10 @@
 | An agent writes only what was signed, once                    | decision 9  | integration: mismatch refused, second call ended |
 | The LIKE match takes `_` and `%` literally                    | lookup      | repo integration                                 |
 | An existing account is untouched                              | no re-check | unit: enrolment                                  |
+| Two accounts created at once on one inbox leave the older one | decision 11 | unit: policy, pipeline (both orders); worker     |
+| A replayed created fact changes nothing                       | decision 11 | unit: pipeline run twice; process repeat         |
+| A deactivation user refuses is retired, not retried forever   | decision 11 | worker: last active operator                     |
+| A refusal names ids and a domain, never an address            | decision 11 | unit: pipeline                                   |
 
 ## Assumptions
 
@@ -130,6 +169,7 @@
 | Every account creation goes through `checkSignUp`, SCIM aside           | a new door would bypass the rule; the spec lists paths                    |
 | Real people rarely hold two accounts on one inbox                       | such a person signs in with their first address, or a domain is listed    |
 | The platform licence gate answers yes on Cloud and with a valid licence | the rule would be off where it should be on, or on where nobody bought it |
+| Every account creation commits before its created fact is handled       | two accounts could each be handled before the other committed             |
 
 ## Gates
 
@@ -140,6 +180,7 @@
 | Sign-up refusal                       | yes (list the domain)         | large: every sign-up | unit per path, default-settings test, fail closed tested |
 | Ops signed write                      | yes                           | medium               | declared permission, signature tests                     |
 | Agent write                           | yes (operator reverses)       | medium               | passkey over exact names and change, one-write session   |
+| Deactivation after the fact           | yes (operator reactivates)    | medium: new accounts | both orders, both queues, run twice, bounded attempts    |
 
 ## Schema
 
@@ -237,3 +278,15 @@ model PlusAddressDomain {
   refusal code; Cloud on, self-hosted opt-in with a licence through
   `SIGN_UP_RESTRICT_EMAIL_ALIASES`. Captain: the owner. Defaults the agent's: the list stays as an
   exemption; the setting needs a licence.
+- v11 (2026-12-05), from the owner: "make the implementation event driven ... so when 2 accounts
+  created same time don't clash or pass". Decision 11: organization settles every new account's
+  inbox from user's created fact; the oldest account keeps it, a later one is refused as
+  organization's fact and deactivated, and operators can reactivate it in Ops. This reverses the
+  earlier "no automatic deactivation" line for new accounts only; existing accounts stay untouched.
+  Defaults the agent's: the decision reads committed rows only, so it needs no lock or inbox
+  aggregate; the actor is organization's existing system principal. The coordinator ruled the deactivation an outbox intent
+  rather than a direct subscriber, since on the in-memory queue a send nested in user's recording
+  never settled. Captain: the owner; design rulings the coordinator's.
+- v11 rulings (2026-12-05): the owner exempts directory pushes (SCIM) by default, through an actor
+  on user's created fact; the coordinator keeps user's API over `AuthApi.deactivateUser`, records
+  user's fact on every retry, and refuses newer accounts after an `ADMIN_EMAILS` holder.

@@ -1,3 +1,4 @@
+import type { LedgerActor } from "@langwatch/authorization";
 import {
   isUniqueConstraintError,
   PrismaRepository,
@@ -134,14 +135,16 @@ export class PrismaUserRepository
     userId,
     createdAt,
     registration,
+    actor,
   }: {
     transaction: object;
     userId: string;
     createdAt: Date;
     registration?: { accountId: string; createdAtMs: number; email: string };
+    actor?: LedgerActor;
   }): Promise<void> {
     const occurredAt = createdAt.getTime();
-    const fact = { tenantId: userId, userId, occurredAt };
+    const fact = { tenantId: userId, userId, occurredAt, ...(actor ? { actor } : {}) };
     await this.#facts.append({
       userId,
       transaction,
@@ -424,13 +427,18 @@ export class PrismaUserRepository
   }
 
   /** A racing mint of the same address loses on the store's unique email and reads as taken. */
-  async create(input: CreateUserInput): Promise<UserProfile> {
+  async create({ actor, ...input }: CreateUserInput): Promise<UserProfile> {
     try {
       return await this.transaction(async (transaction) => {
         const user = userProfileSchema.parse(
           await transaction.user.create({ data: input, select: userProfileSelect }),
         );
-        await this.#appendMintFacts({ transaction, userId: user.id, createdAt: user.createdAt });
+        await this.#appendMintFacts({
+          transaction,
+          userId: user.id,
+          createdAt: user.createdAt,
+          actor,
+        });
         return user;
       });
     } catch (error) {

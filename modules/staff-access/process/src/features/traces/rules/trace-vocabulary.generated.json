@@ -5012,6 +5012,8 @@
     "process groupQueueReaper evolve",
     "process impersonationExpiry dispatch sweep",
     "process impersonationExpiry evolve",
+    "process inboxClaimDeactivation dispatch deactivate",
+    "process inboxClaimDeactivation evolve",
     "process ingestionPull dispatch listAgents",
     "process ingestionPull dispatch listPeople",
     "process ingestionPull dispatch run",

@@ -166,6 +166,11 @@ import { type Instant, nowInstant, toDate } from "@langwatch/time";
 import { UserApi } from "@langwatch/user-contract";
 
 import type { OrganizationChannels } from "../channels/organization.channels.ts";
+import type { RefuseInboxClaimCommandData } from "../eventing/inbox-claim.events.ts";
+import {
+  buildInboxClaimPipeline,
+  type InboxClaimDefinition,
+} from "../eventing/inbox-claim.pipeline.ts";
 import type { RecordAuditCommandData } from "../eventing/organization-audit.commands.ts";
 import type { OrganizationAuditSender } from "../eventing/organization-audit.intent.ts";
 import {
@@ -213,6 +218,7 @@ import type { TeamRoleValue } from "../rules/member-role-constraints.rules.ts";
 import { isTeamRoleAllowedForOrganizationRole } from "../rules/member-role-constraints.rules.ts";
 import type { SeatPaymentRef } from "../rules/seat-role-change.rules.ts";
 import { BannedEmailDomainService } from "../services/banned-email-domain.service.ts";
+import { InboxClaimService } from "../services/inbox-claim.service.ts";
 import { LicenseLimitService } from "../services/license-limit.service.ts";
 import { MemberProvenanceService } from "../services/member-provenance.service.ts";
 import { MemberRoleSeatPurchaseService } from "../services/member-role-seat-purchase.service.ts";
@@ -332,6 +338,8 @@ type OrganizationInfrastructure = Readonly<{
   seatLimits: SeatLimitNoticeService;
   /** The plus-address rule sign-up, invitations and SCIM ask (ADR-221). */
   plusAddresses: PlusAddressPolicyService;
+  /** The same rule after the fact: the newer of two accounts on one inbox goes (ADR-221 v11). */
+  inboxClaims: InboxClaimService;
   /** Where a sign-up, an invitation batch and an acceptance are recorded (§9). */
   lifecycle: OrganizationLifecycleNoticeService;
   directory: OrganizationDirectory;
@@ -617,6 +625,7 @@ export class OrganizationModule implements OrganizationApi, TeamManagementApi {
 
     return {
       plusAddresses,
+      inboxClaims: InboxClaimService.create({ policy: plusAddresses, users: dependencies.users }),
       identities: PersonalWorkspaceIdentityService.create(),
       teamIdentities: TeamIdentityService.create(),
       groupIdentities: GroupIdentityService.create(),
@@ -2212,6 +2221,17 @@ export class OrganizationModule implements OrganizationApi, TeamManagementApi {
     commands: Readonly<{ recordAudit: EventingCommandSender<RecordAuditCommandData> }>,
   ): void {
     this.#auditSender = commands.recordAudit;
+  }
+
+  /** organization_inbox_claim: user's created fact settles a new account's inbox (ADR-221 v11). */
+  inboxClaimPipeline(): InboxClaimDefinition {
+    return buildInboxClaimPipeline({ claims: this.#infrastructure.inboxClaims });
+  }
+
+  connectInboxClaim(
+    commands: Readonly<{ refuseInboxClaim: EventingCommandSender<RefuseInboxClaimCommandData> }>,
+  ): void {
+    this.#infrastructure.inboxClaims.connect(commands.refuseInboxClaim);
   }
 
   connectSeatLimit(

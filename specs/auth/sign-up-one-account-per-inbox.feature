@@ -210,3 +210,86 @@ Feature: One account per inbox
     When the inboxes "john@gmail.com", "anna@gmail.com" and "sam@mailbox.example" are looked up
     Then each answers its account
     And "samx@mailbox.example" and "johnny@gmail.com" answer none
+
+  # After the fact (ADR-221 v11). A door's check and the account it then writes are two steps, and
+  # SCIM asks nothing, so two accounts can still land on one inbox. Once an account is committed,
+  # organization settles its inbox again from user's created fact: the oldest account keeps it, and
+  # any account created after it is refused as organization's own fact and deactivated. Operators
+  # can reactivate it in Ops. Seed-step (backfilled) facts, existing accounts and, by default, a
+  # directory push (SCIM, named by the created fact's actor) are never settled.
+
+  @integration
+  Scenario: Two accounts created at the same moment on one inbox leave exactly one active
+    Given "sam@mailbox.example" and "sam+trial@mailbox.example" are created at the same moment
+    When each created fact is handled, in either order
+    Then the older account stays active
+    And the newer account is deactivated once
+
+  @integration
+  Scenario: An account created on an inbox an older account holds is deactivated
+    Given an account exists for "sam@mailbox.example"
+    When an account is created for "sam+trial@mailbox.example" by a path that asked no rule
+    Then "sam+trial@mailbox.example" is refused and deactivated
+    And "sam@mailbox.example" stays active
+
+  @unit
+  Scenario: Accounts that shared an inbox before the new one are left alone
+    Given accounts exist for "sam@mailbox.example" and "sam+old@mailbox.example"
+    When "sam+trial@mailbox.example" is created, then "sam+later@mailbox.example"
+    Then "sam+trial@mailbox.example" and "sam+later@mailbox.example" are refused
+    And "sam+old@mailbox.example" is not
+
+  @unit
+  Scenario: A free inbox, an exempt domain or the self-hosted default changes nothing after the fact
+    When an account is created alone on its inbox, on an exempt domain, or on a self-hosted default
+    Then no refusal is recorded and no account is deactivated
+
+  @unit
+  Scenario: An exact ADMIN_EMAILS address is never deactivated after the fact
+    Given "sam+ops@mailbox.example" is in ADMIN_EMAILS
+    When it shares an inbox with an older or a newer account
+    Then it is never refused
+
+  @unit
+  Scenario: A failed lookup after the fact is retried, never taken as a free inbox
+    Given the account lookup is unavailable
+    When a created fact is handled
+    Then the handling fails and the fact is delivered again
+
+  @unit
+  Scenario: The refusal names accounts by id and the domain, never an address
+    When "sam+trial@mailbox.example" is refused after the fact
+    Then the recorded fact carries the refused account's id, the older account's id and "mailbox.example"
+    And no address appears in it
+
+  @integration
+  Scenario: A deactivation user refuses is retired, never retried without end
+    Given the newer account on an inbox is the installation's last active platform operator
+    When organization asks user to deactivate it
+    Then the deactivation is retired after its bounded attempts and logged
+    And the account stays active
+
+  @unit
+  Scenario: A directory-provisioned account on a taken inbox stays active
+    Given an account exists for "sam@acme.example"
+    When a directory pushes "sam+svc@acme.example" through SCIM
+    Then user's created fact names SCIM's system actor
+    And no refusal is recorded and "sam+svc@acme.example" stays active
+    But an account another person created there is still deactivated
+
+  @unit
+  Scenario: A refused account an operator reactivated stays active
+    Given "sam+trial@mailbox.example" was refused and deactivated
+    When an operator reactivates it and the created facts are handled again
+    Then it stays active
+
+  @unit
+  Scenario: A replayed created fact changes nothing
+    Given "sam+trial@mailbox.example" was refused and deactivated
+    When its created fact, and the older account's, are handled again
+    Then one refusal reads back and the account was deactivated once
+
+  @unit
+  Scenario: A backfilled created fact settles nothing
+    When the seed step records a created fact for an older account
+    Then no job is minted for it, and a stale job for it refuses nothing

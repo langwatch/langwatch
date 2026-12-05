@@ -6,7 +6,7 @@ The server half of [organization](../README.md). Organisations and who is in the
 
 ## Installation
 
-`defineProcessModule("organization").withRepositories(organizationRepositories).withChannels(organizationChannels).withApi(OrganizationModule).withTransports(organizationTrpcTransport, inviteTrpcTransport, teamTrpcTransport, groupTrpcTransport, licenseEnforcementTrpcTransport, personalWorkspaceFeaturesTrpcTransport, seatRequestTrpcTransport, seatPeakTrpcTransport, bannedEmailDomainsTrpcTransport, plusAddressDomainsTrpcTransport, organizationManagementRest, organizationsProvisioningRest, groupsRest, teamsRest).provideMiddlewareContext(…).withEventing(seatLimitEventing).withEventing(seatPeakEventing).withEventing(organizationLifecycleEventing).withEventing(organizationAuditEventing).withEventing(privateDataplaneRecorderEventing).withEventing(seatHoldCheckEventing).withMigrations(…)`, `src/organization.module.ts:36`.
+`defineProcessModule("organization").withRepositories(organizationRepositories).withChannels(organizationChannels).withApi(OrganizationModule).withTransports(organizationTrpcTransport, inviteTrpcTransport, teamTrpcTransport, groupTrpcTransport, licenseEnforcementTrpcTransport, personalWorkspaceFeaturesTrpcTransport, seatRequestTrpcTransport, seatPeakTrpcTransport, bannedEmailDomainsTrpcTransport, plusAddressDomainsTrpcTransport, organizationManagementRest, organizationsProvisioningRest, groupsRest, teamsRest).provideMiddlewareContext(…).withEventing(seatLimitEventing).withEventing(seatPeakEventing).withEventing(organizationLifecycleEventing).withEventing(organizationAuditEventing).withEventing(privateDataplaneRecorderEventing).withEventing(seatHoldCheckEventing).withEventing(inboxClaimEventing).withMigrations(…)`, `src/organization.module.ts:37`.
 
 Installed by api, worker, tasks, from each app's generated module list (`pnpm generate:modules`).
 
@@ -2857,6 +2857,16 @@ None: this module declares no websocket, rawsocket or rawhttp door.
 
 ## Workers
 
+### Pipeline `organization_inbox_claim` (aggregate `organization_inbox_claim`)
+
+Declared at `src/eventing/inbox-claim.pipeline.ts:36`. Events: `inboxClaimRefusedEventSchema`.
+
+| Kind            | Name                     | Handles                                             | Declared at                               |
+| --------------- | ------------------------ | --------------------------------------------------- | ----------------------------------------- |
+| command         | `refuseInboxClaim`       | –                                                   | `src/eventing/inbox-claim.pipeline.ts:41` |
+| process manager | `inboxClaimDeactivation` | intents `deactivate` (outbox)                       | `src/eventing/inbox-claim.pipeline.ts:52` |
+| peer subscriber | `inboxClaimUserCreated`  | `lw.user.created` from [user](../../user/README.md) | `src/eventing/inbox-claim.pipeline.ts:42` |
+
 ### Pipeline `organization_audit` (aggregate `organization_audit`)
 
 Declared at `src/eventing/organization-audit.pipeline.ts:46`. Events: `organizationAuditRecordedEventSchema`.
@@ -2932,7 +2942,7 @@ Declared at `src/eventing/seat-peak.pipeline.ts:66`. Events: `seatChangedEventSc
 
 | Kind   | Leaf                          | Environment variable             | Declared at                                 |
 | ------ | ----------------------------- | -------------------------------- | ------------------------------------------- |
-| secret | `internalSlackSignupsWebhook` | `SLACK_CHANNEL_SIGNUPS`          | `src/app/organization.app.ts:382`           |
+| secret | `internalSlackSignupsWebhook` | `SLACK_CHANNEL_SIGNUPS`          | `src/app/organization.app.ts:390`           |
 | config | `signUp.mode`                 | `SIGN_UP_MODE`                   | `../contract/src/organization.config.ts:22` |
 | config | `signUp.allowedDomains`       | `SIGN_UP_ALLOWED_DOMAINS`        | `../contract/src/organization.config.ts:23` |
 | config | `signUp.adminEmails`          | `ADMIN_EMAILS`                   | `../contract/src/organization.config.ts:24` |

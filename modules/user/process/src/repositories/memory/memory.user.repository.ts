@@ -1,3 +1,4 @@
+import type { LedgerActor } from "@langwatch/authorization";
 import { generate } from "@langwatch/ksuid";
 import { inboxOf } from "@langwatch/organization-contract";
 import { nowInstant, Temporal, toDate, type Instant } from "@langwatch/time";
@@ -268,7 +269,7 @@ export class MemoryUserRepository implements UserRepository {
       throw new EmailAlreadyRegisteredError();
     }
     const row = this.#insertUser({ name: input.name, email: input.email, emailVerified: false });
-    await this.#appendMintFacts({ row });
+    await this.#appendMintFacts({ row, actor: input.actor });
 
     return userProfileSchema.parse(profileOf(row));
   }
@@ -586,11 +587,18 @@ export class MemoryUserRepository implements UserRepository {
   async #appendMintFacts({
     row,
     registration,
+    actor,
   }: {
     row: MemoryUserRow;
     registration?: { accountId: string; createdAtMs: number; email: string };
+    actor?: LedgerActor;
   }): Promise<void> {
-    const fact = { tenantId: row.id, userId: row.id, occurredAt: row.createdAt.epochMilliseconds };
+    const fact = {
+      tenantId: row.id,
+      userId: row.id,
+      occurredAt: row.createdAt.epochMilliseconds,
+      ...(actor ? { actor } : {}),
+    };
     await this.#database.appendFacts({
       userId: row.id,
       intents: [
