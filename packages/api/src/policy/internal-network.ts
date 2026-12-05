@@ -105,9 +105,28 @@ export class InternalNetworkGate implements HttpMiddleware {
   }
 }
 
-/** `/api/internal` and every path beneath it, never a sibling such as `/api/internal-status`. */
+/**
+ * `/api/internal` and every path beneath it, never a sibling such as `/api/internal-status`.
+ * Percent-encoding, repeated slashes and letter case are read the way a lenient router might.
+ */
 export function isInternalPath(path: string): boolean {
-  return path === INTERNAL_ROUTE_PREFIX || path.startsWith(`${INTERNAL_ROUTE_PREFIX}/`);
+  return spellingsOf(path).some(
+    (candidate) =>
+      candidate === INTERNAL_ROUTE_PREFIX || candidate.startsWith(`${INTERNAL_ROUTE_PREFIX}/`),
+  );
+}
+
+function spellingsOf(path: string): string[] {
+  const decoded = safelyDecoded(path);
+  return [path, decoded].map((spelling) => spelling.replace(/\/{2,}/g, "/").toLowerCase());
+}
+
+function safelyDecoded(path: string): string {
+  try {
+    return decodeURIComponent(path);
+  } catch {
+    return path;
+  }
 }
 
 /** Why a call with these headers from this peer is refused, or null when it is admitted. */

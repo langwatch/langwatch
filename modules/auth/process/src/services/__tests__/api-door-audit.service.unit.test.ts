@@ -96,7 +96,11 @@ describe("ApiDoorAuditService.restAudit", () => {
         expect.objectContaining({
           userId: "internal:gateway-internal",
           action: "gatewayInternal.codexRefresh",
-          metadata: { channel: "api", internalSecret: "gateway-internal", callerNode: "gw-node-1" },
+          metadata: {
+            channel: "api",
+            internalSecretName: "gateway-internal",
+            callerNode: "gw-node-1",
+          },
         }),
       ]);
     });

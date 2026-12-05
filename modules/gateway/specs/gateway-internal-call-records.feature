@@ -4,8 +4,9 @@ Feature: Every gateway internal call leaves a record
   refused, must leave enough behind to tell who made it: the address it came
   from, its user agent, the Cloudflare ray id when there is one, and the node
   id the gateway names itself with (X-LangWatch-Gateway-Node). A refusal on
-  logger langwatch:gateway-internal pages (an alert in the platform's Grafana
-  rules), so the door's own refusals must carry their code.
+  logger langwatch:gateway-internal is what the platform's paging alert reads
+  (a Grafana rule kept in the platform repository, not shipped by the app), so
+  the door's own refusals must carry their code.
 
   @unit
   Scenario: a refused signed call logs its code, address, user agent and cf-ray
@@ -46,4 +47,4 @@ Feature: Every gateway internal call leaves a record
     Given a REST audit row for a call admitted by the gateway-internal secret from node gw-node-1
     When the API door's audit sink records it
     Then the audit log entry's user is internal:gateway-internal
-    And its metadata names internalSecret gateway-internal and callerNode gw-node-1
+    And its metadata names internalSecretName gateway-internal and callerNode gw-node-1

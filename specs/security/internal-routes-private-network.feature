@@ -67,6 +67,12 @@ Feature: Internal routes answer only callers inside the deployment's network
       Then it is answered 403 with code forbidden and reason internal_route_unknown_peer
 
     @unit
+    Scenario: an internal path spelled with percent-encoding, repeated slashes or capitals is still checked
+      Given a request from a public peer to /api/%69nternal/gateway/changes, /api/internal%2Fgateway/changes, /api//internal/gateway/changes or /API/Internal/gateway/changes
+      When the internal network gate checks it
+      Then it is answered 403 with code forbidden and reason internal_route_public_peer
+
+    @unit
     Scenario: every refusal leaves a warn line saying where the call came from
       Given a refused request to /api/internal/gateway/codex/refresh
       When the internal network gate refuses it

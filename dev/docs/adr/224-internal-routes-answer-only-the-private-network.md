@@ -46,17 +46,18 @@
    `http`, default `true`; chart `app.internalRoutesPrivateNetworkOnly`). `false` turns the gate
    off for an install whose gateway or agent must pass a proxy, a mesh sidecar that writes
    `x-forwarded-for`, or a control plane outside the install. The secrets still apply.
-4. **Every refusal is a log line that pages.** The gate logs at warn on
+4. **Every refusal is a log line an alert can page on.** The gate logs at warn on
    `langwatch:internal-network`; the gateway door logs its own refusals at warn on
    `langwatch:gateway-internal`. Both carry the code, path, client address, user agent, `cf-ray`
-   and the self-declared `X-LangWatch-Gateway-Node`. The platform's Grafana rule pages on one
-   such refusal in 15 minutes: our gateway signs with the right secret from inside the cluster, so
+   and the self-declared `X-LangWatch-Gateway-Node`. The app ships no alert: the platform's
+   Grafana rule (`sec-internal-route-refusal`) pages on one such refusal in 15 minutes, and a
+   self-hosted install can add the same query to its own alerting. One refusal is enough: our gateway signs with the right secret from inside the cluster, so
    any refusal is a stranger or a broken rotation.
 5. **Every admitted gateway call is a log line**, at info on `langwatch:gateway-internal`, with
    the same fields.
 6. **Audit rows where the volume allows.** The door names the node the gateway declared on the
    internal credential (`callerNode`), and an audited internal route's row is written as
-   `internal:<secret name>` with `internalSecret` and `callerNode` in its metadata. Audited:
+   `internal:<secret name>` with `internalSecretName` and `callerNode` in its metadata. Audited:
    Codex refresh (hands out a live token), spend commands (writes billing data, one row per
    drained batch, not per record), realtime session reserve, patch and usage. Not audited:
    resolve-key and guardrail check (reads sent as a POST, once per uncached key and once per model

@@ -123,7 +123,7 @@ function restAuditMetadataOf(row: RestAuditRow): Record<string, string> {
   const metadata: Record<string, string> = { channel: "api" };
   if (row.impersonatorId) metadata.impersonatorId = row.impersonatorId;
   if (row.actorId && row.apiKeyId) metadata.apiKeyId = row.apiKeyId;
-  if (row.internal) metadata.internalSecret = row.internal.secretName;
+  if (row.internal) metadata.internalSecretName = row.internal.secretName;
   if (row.internal?.callerNode) metadata.callerNode = row.internal.callerNode;
   if (row.staffAccess) {
     metadata.staffPrincipal = row.staffAccess.principal;

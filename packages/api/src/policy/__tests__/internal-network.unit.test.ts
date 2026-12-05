@@ -123,6 +123,24 @@ describe("InternalNetworkGate", () => {
     );
   });
 
+  describe("when the internal path is spelled another way", () => {
+    /** @scenario "an internal path spelled with percent-encoding, repeated slashes or capitals is still checked" */
+    it.each([
+      "/api/%69nternal/gateway/changes",
+      "/api/internal%2Fgateway/changes",
+      "/api//internal/gateway/changes",
+      "/API/Internal/gateway/changes",
+    ])("refuses %s from a public peer", async (path) => {
+      const answer = gate.handle(exchange({ path, socketAddress: "203.0.113.9" }));
+
+      expect(await refusalOf(answer)).toEqual({
+        status: 403,
+        code: "forbidden",
+        reason: "internal_route_public_peer",
+      });
+    });
+  });
+
   describe("when the socket peer is unknown", () => {
     /** @scenario "a call whose socket peer is unknown is refused" */
     it("refuses the call", async () => {
