@@ -3,8 +3,8 @@
  * without one is "Coming soon" wherever it is listed.
  */
 
-import type { WidgetAction } from "../../langy/model/board-langy.ts";
 import { BOARD_LWQL_VIEWS } from "../../model/board-lwql-views.ts";
+import type { WidgetAction } from "../../model/widget-actions.ts";
 import type { BoardTemplateWidget } from "../../templates/model/board-template.ts";
 import { definition, full, half } from "../../templates/model/template-widget.ts";
 import { CATALOGUE_WIDGET_BUILDS } from "../widgets/index.ts";

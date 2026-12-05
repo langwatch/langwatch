@@ -19,6 +19,17 @@ export {
   RETIRED_PICKER_WIDGETS,
 } from "./model/picker-ranking.ts";
 export { CATALOGUE_WIDGET_BUILDS, type CatalogueWidgetBuild } from "./widgets/index.ts";
+export { LAST_CHANGE_SQL, VERSION_PASS_RATES_SQL } from "./widgets/agent-kind-queries.ts";
+export {
+  CHANGES_SQL,
+  DOCUMENT_COST_HALVES_SQL,
+  DOCUMENT_COST_TREND_SQL,
+  OUTCOMES_SEEN_SQL,
+  RESOLVED_TREND_SQL,
+} from "./widgets/flight-deck-costs-queries.ts";
+export { HEALTH_FIELDS } from "./widgets/trust-queries.ts";
+export { HEALTH_REPORT, SHARE_PCT } from "./widgets/trust-widgets-code.ts";
+export { CATALOGUE_WIDGET_ACTIONS } from "./model/catalogue-widget-actions.ts";
 export {
   catalogueWidgetActions,
   IMPLEMENTED_WIDGET_IDS,
@@ -59,6 +70,7 @@ export {
   CATALOGUE_WIDGETS,
   type CatalogueBuild,
   type CatalogueWidget,
+  isCodingWidget,
 } from "./model/catalogue-widgets.ts";
 export {
   DATA_REQUIREMENTS,

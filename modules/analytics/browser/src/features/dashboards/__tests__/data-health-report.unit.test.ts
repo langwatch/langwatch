@@ -5,15 +5,18 @@
  * @see modules/dashboard/specs/dashboards-v2.feature AC166b to AC166e
  */
 
+import {
+  CATALOGUE_WIDGET_BUILDS,
+  catalogueWidgetActions,
+  HEALTH_FIELDS,
+  HEALTH_REPORT,
+  NUMBERS,
+  SHARE_PCT,
+} from "@langwatch/analytics-catalogue";
 import { Temporal } from "@langwatch/time";
 import { describe, expect, it } from "vitest";
 
-import { boardSubject, widgetChartDraft, widgetClickFor } from "../../langy/model/board-langy.ts";
-import { NUMBERS } from "../../templates/model/widget-code-parts.ts";
-import { CATALOGUE_WIDGET_ACTIONS } from "../model/catalogue-widget-actions.ts";
-import { CATALOGUE_WIDGET_BUILDS } from "../widgets/index.ts";
-import { HEALTH_FIELDS } from "../widgets/trust-queries.ts";
-import { HEALTH_REPORT, SHARE_PCT } from "../widgets/trust-widgets-code.ts";
+import { boardSubject, widgetChartDraft, widgetClickFor } from "../langy/model/board-langy.ts";
 
 interface Ask {
   kind: string;
@@ -248,7 +251,7 @@ describe("given the data completeness card", () => {
     };
     const widget = { name: "What is my agent not sending yet?", definition: { queries: [] } };
     const board = boardSubject({ board: { id: "board-1", name: "Trust" }, widgets: [widget] });
-    const actions = CATALOGUE_WIDGET_ACTIONS["data-health"] ?? [];
+    const actions = catalogueWidgetActions("data-health");
     const draftOf = (ask: Ask) =>
       widgetChartDraft({
         subject: ask,

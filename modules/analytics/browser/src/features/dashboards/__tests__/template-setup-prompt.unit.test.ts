@@ -4,14 +4,13 @@
  * @see modules/dashboard/specs/dashboards-v2.feature
  */
 
-import { describe, expect, it } from "vitest";
-
 import {
   CATALOGUE_TEMPLATES,
   CATALOGUE_WIDGETS,
   templateSetupNeeds,
   templateWidgetGaps,
-} from "../index.ts";
+} from "@langwatch/analytics-catalogue";
+import { describe, expect, it } from "vitest";
 
 /** A report prompt stays short enough to read in the composer at a glance. */
 const MAX_REPORT_PROMPT_LENGTH = 3_000;

@@ -4,7 +4,7 @@
  * title, `{period}` the board's range in words and `{<kind>}` the clicked value.
  */
 
-import type { WidgetAction } from "../../langy/model/board-langy.ts";
+import type { WidgetAction } from "../../model/widget-actions.ts";
 
 /** Keyed by catalogue widget id; a widget missing here offers no buttons and generic clicks. */
 export const CATALOGUE_WIDGET_ACTIONS: Readonly<Record<string, readonly WidgetAction[]>> = {

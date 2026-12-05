@@ -4,18 +4,19 @@
  * @see modules/dashboard/specs/dashboards-v2.feature AC214, AC215, AC215b, AC215d, AC216
  */
 
-import { describe, expect, it } from "vitest";
-
-import { isLowerBound } from "../../../../model/dashboard-widget/chartsLib/index.ts";
-import { IMPLEMENTED_WIDGET_IDS, implementedWidget } from "../../catalogue/index.ts";
-import { BOARD_TEMPLATES } from "../index.ts";
 import {
+  BOARD_TEMPLATES,
   COMPLETENESS,
+  IMPLEMENTED_WIDGET_IDS,
+  implementedWidget,
   MARK_HOVER,
   NUMBERS,
   SERIES_CHART,
   SPENT_HINT,
-} from "../model/widget-code-parts.ts";
+} from "@langwatch/analytics-catalogue";
+import { describe, expect, it } from "vitest";
+
+import { isLowerBound } from "../../../model/dashboard-widget/chartsLib/index.ts";
 
 interface CostParts {
   sum: number | null;
