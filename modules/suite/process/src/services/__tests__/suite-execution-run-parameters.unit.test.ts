@@ -7,6 +7,7 @@ import {
  * @vitest-environment node
  * @see specs/scenarios/scenario-run-parameters.feature
  */
+import { suiteRunParametersSchema, type SuiteRunParameters } from "@langwatch/suite-contract";
 import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import { describe, expect, it } from "vitest";
 
@@ -36,6 +37,7 @@ function declaringScenarios(queued: QueueSimulationRunInput[]): ScenarioApi {
 function execute(
   runParameters: Record<string, unknown>,
   tracking: { queued: QueueSimulationRunInput[]; started: boolean },
+  parameters?: SuiteRunParameters,
 ): Promise<unknown> {
   const service = SuiteExecutionService.create({
     commands: {
@@ -60,10 +62,11 @@ function execute(
         version: 2,
         situation: "A customer asks for a refund",
         criteria: [],
-        parameters: [{ name: "account_tier", defaultValue: "gold" }],
+        parameters: [{ name: "account_tier", defaultValue: "gold" }, { name: "customers" }],
       },
     ],
     activeTargets: [{ type: "http", referenceId: "agent-1", runParameters }] as never,
+    ...(parameters ? { parameters } : {}),
     repeatCount: 1,
     skippedArchived: { scenarios: [], targets: [] },
     idempotencyKey: `idem-${Math.random().toString(36).slice(2)}`,
@@ -86,5 +89,25 @@ describe("given a target override no scenario in the run declares", () => {
 
     expect(tracking.started).toBe(false);
     expect(tracking.queued).toHaveLength(0);
+  });
+});
+
+describe("given a suite run whose values carry a fixture", () => {
+  /** @scenario "A suite run carries a fixture value to each scenario run unchanged" */
+  it("accepts the fixture and queues the scenario run with it as sent", async () => {
+    const customers = [
+      { name: "Anna", loyalty_tier: "gold" },
+      { name: "Ben", referredBy: { $ref: "customers[0].id" } },
+    ];
+    const tracking: { queued: QueueSimulationRunInput[]; started: boolean } = {
+      queued: [],
+      started: false,
+    };
+
+    const values = suiteRunParametersSchema.parse({ customers });
+    await execute({}, tracking, values);
+
+    expect(tracking.queued).toHaveLength(1);
+    expect(tracking.queued[0]?.parameters).toEqual({ account_tier: "gold", customers });
   });
 });

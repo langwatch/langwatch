@@ -920,6 +920,11 @@ export interface GatewayApi extends GatewayInternalProtocol {
   rotateVirtualKey(input: GatewayVirtualKeyCommand): Promise<GatewayMintedVirtualKey>;
   revokeVirtualKey(input: GatewayVirtualKeyCommand): Promise<GatewayVirtualKeyRecord>;
   /**
+   * Ends a product-managed key for the feature that minted it, which `revokeVirtualKey` refuses.
+   * A key that is not product-managed or already gone is left alone, so it is safe to repeat.
+   */
+  revokeManagedVirtualKey(input: GatewayVirtualKeyCommand): Promise<void>;
+  /**
    * Suspension (ADR-209): every unrevoked key of the organization, product-managed ones too,
    * each through `revokeVirtualKey`'s path. Answers how many this call revoked; a rerun, 0.
    */

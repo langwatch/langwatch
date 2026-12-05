@@ -2498,6 +2498,10 @@ export class GatewayModule implements GatewayApi, GatewayInternalDoorApi, Gatewa
     return this.#dependencies.virtualKeys.revoke(input);
   }
 
+  revokeManagedVirtualKey(input: GatewayVirtualKeyRevokeInput): Promise<void> {
+    return this.#dependencies.virtualKeys.revokeManagedInternal(input);
+  }
+
   revokeOrganizationVirtualKeys(
     input: GatewayOrganizationVirtualKeysRevokeCommand,
   ): Promise<{ revoked: number }> {

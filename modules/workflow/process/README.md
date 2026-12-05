@@ -858,7 +858,7 @@ interface Input {
   sourceProjectId: string;
   newAgentId?: string;
 }
-// Output: agentCopyCreatedSchema, ../../agent/contract/src/agent.queries.ts:215
+// Output: agentCopyCreatedSchema, ../../agent/contract/src/agent.queries.ts:221
 interface Output {
   id: string;
   projectId: string;

@@ -99,11 +99,14 @@ cannot reach any customer route.
   organization and writes no customer row. `org:metadata` and `org:content` write the approval and
   the end; their reads stay in our own trail, not in the customer's log. `org:support` also writes
   a `staffAccess.write` row for each change. The audit log page is an Enterprise feature, so other
-  plans do not see these rows in the product.
+  plans do not see these rows in the product. Those rows show the agent's network (an IPv4 /24 or
+  an IPv6 /48), never its address; the exact address stays in our own trail.
 - Spend control on run routes is enforced at declaration. Content control depends on routes
   declaring `.servesContent()`; a new content route under a metadata permission without it is
-  open to an `org:metadata` key. Route review must check this. A missed write is refused, not
-  let through.
+  open to an `org:metadata` key. `apps/api/src/__tests__/staff-metadata-routes.unit.test.ts`
+  lists every read such a key reaches as content or metadata, so a new read fails until it is
+  classed. LangWatchQL is content as a whole: its views carry captured inputs and judge
+  explanations. A missed write is refused, not let through.
 - Customer-facing creator fields on evaluators, monitors, datasets and triggers do not exist, so
   "LangWatch Support" shows in the audit log rather than on every object.
 - The standing database paths are closed. AWS root keys were removed on 2026-11-10; production

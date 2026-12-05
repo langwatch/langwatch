@@ -285,6 +285,7 @@ export class PrismaGatewayVirtualKeyRepository extends GatewayVirtualKeyReposito
         where: {
           organizationId: { in: [...input.organizationIds] },
           revokedAt: null,
+          purpose: "USER",
           OR: [
             { createdById: input.userId },
             { principalUserId: input.userId },
