@@ -233,6 +233,12 @@ func octalOrSymbolicMode(mode string) interpreterMode {
 		}
 		return modeReadable
 	}
+
+	return symbolicMode(mode)
+}
+
+// symbolicMode applies comma-separated symbolic clauses to a readable start.
+func symbolicMode(mode string) interpreterMode {
 	others := othersBits{read: true, execute: true}
 	for _, clause := range strings.Split(mode, ",") {
 		parts := symbolicClause.FindStringSubmatch(clause)
