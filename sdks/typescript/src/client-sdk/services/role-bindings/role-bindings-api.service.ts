@@ -83,6 +83,8 @@ export class RoleBindingsApiError extends Error {
     message: string,
     public readonly operation: string,
     public readonly originalError?: unknown,
+    /** The HTTP status the platform answered with; a body-less refusal is read by it. */
+    public readonly status?: number,
   ) {
     super(message);
     this.name = "RoleBindingsApiError";
@@ -99,8 +101,8 @@ export class RoleBindingsApiService {
     this.#request = createManagementRequest({
       endpoint: resolveEndpoint(config?.endpoint),
       token: resolveManagementToken({ apiKey: config?.apiKey }),
-      errorFactory: ({ message, operation, body }) =>
-        new RoleBindingsApiError(message, operation, body),
+      errorFactory: ({ message, operation, body, status }) =>
+        new RoleBindingsApiError(message, operation, body, status),
     });
   }
 
