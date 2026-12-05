@@ -7,7 +7,7 @@ import type { SyncChange } from "./sync-diff.ts";
 
 export interface DatasetWriter {
   createRecords(input: { entries: DatasetEntry[] }): Promise<void>;
-  updateRecord(input: { recordId: string; entry: DatasetEntry }): Promise<void>;
+  updateRecord(input: { recordId: string; entry: Record<string, unknown> }): Promise<void>;
   deleteRecords(input: { recordIds: string[] }): Promise<void>;
 }
 
@@ -59,8 +59,9 @@ async function writeChanges({
   deletes: readonly Extract<SyncChange, { kind: "delete" }>[];
   writer: DatasetWriter;
 }): Promise<void> {
-  for (const { recordId, row } of updates) {
-    await writer.updateRecord({ recordId, entry: toDatasetEntry(row) });
+  // An update replaces the whole entry: start from the stored one, so other columns survive.
+  for (const { recordId, row, stored } of updates) {
+    await writer.updateRecord({ recordId, entry: { ...stored, ...toDatasetEntry(row) } });
   }
   for (let start = 0; start < creates.length; start += CREATE_BATCH) {
     const batch = creates.slice(start, start + CREATE_BATCH);

@@ -8,7 +8,14 @@ export type RemoteRecord = Readonly<{ id: string; entry: Record<string, unknown>
 
 export type SyncChange =
   | Readonly<{ kind: "create"; row: SignUpRow }>
-  | Readonly<{ kind: "update"; recordId: string; row: SignUpRow; fields: RowColumn[] }>
+  | Readonly<{
+      kind: "update";
+      recordId: string;
+      row: SignUpRow;
+      fields: RowColumn[];
+      /** The record's entry as stored, so columns the sync does not own survive the update. */
+      stored: Record<string, unknown>;
+    }>
   | Readonly<{ kind: "delete"; recordId: string; rowId: string }>
   | Readonly<{ kind: "unchanged"; recordId: string; rowId: string }>;
 
@@ -64,7 +71,7 @@ export function diffDataset({
     const fields = ROW_COLUMNS.filter((column) => cellOf(record.entry[column]) !== entry[column]);
     return fields.length === 0
       ? { kind: "unchanged", recordId: record.id, rowId: row.rowId }
-      : { kind: "update", recordId: record.id, row, fields };
+      : { kind: "update", recordId: record.id, row, fields, stored: record.entry };
   });
   for (const [rowId, [record]] of byRowId) {
     if (!wanted.has(rowId) && record) changes.push({ kind: "delete", recordId: record.id, rowId });

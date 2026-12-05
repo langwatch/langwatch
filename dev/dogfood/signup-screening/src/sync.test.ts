@@ -36,7 +36,13 @@ describe("diffDataset", () => {
       { id: "rec_gone", entry: toDatasetEntry(rowOf("gone")) },
     ];
     expect(diffDataset({ rows: [kept, added], records }).changes).toEqual([
-      { kind: "update", recordId: "rec_kept", row: kept, fields: ["name"] },
+      {
+        kind: "update",
+        recordId: "rec_kept",
+        row: kept,
+        fields: ["name"],
+        stored: records[0]?.entry,
+      },
       { kind: "create", row: added },
       { kind: "delete", recordId: "rec_gone", rowId: "gone" },
     ]);
@@ -95,10 +101,33 @@ describe("applyChanges", () => {
   const kept = rowOf("kept");
   const changes: SyncChange[] = [
     { kind: "create", row: rowOf("new") },
-    { kind: "update", recordId: "rec_kept", row: kept, fields: ["name"] },
+    { kind: "update", recordId: "rec_kept", row: kept, fields: ["name"], stored: {} },
     { kind: "delete", recordId: "rec_gone", rowId: "gone" },
     { kind: "unchanged", recordId: "rec_same", rowId: "same" },
   ];
+
+  it("keeps a column the sync does not own when it updates a record", async () => {
+    const renamed = rowOf("kept", { name: "New Name" });
+    const stored = { ...toDatasetEntry(kept), name: "Old Name", notes: "checked by hand" };
+    const sent: Record<string, unknown>[] = [];
+    const { writer } = recordingWriter();
+    const update: SyncChange = {
+      kind: "update",
+      recordId: "rec_kept",
+      row: renamed,
+      fields: ["name"],
+      stored,
+    };
+
+    await applyChanges({
+      changes: [update],
+      writer: { ...writer, updateRecord: async ({ entry }) => void sent.push(entry) },
+      dryRun: false,
+      log: () => {},
+    });
+
+    expect(sent).toEqual([{ ...toDatasetEntry(renamed), notes: "checked by hand" }]);
+  });
 
   it("writes nothing on a dry run, and prints every change", async () => {
     const { writer, calls } = recordingWriter();
