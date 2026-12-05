@@ -14,6 +14,7 @@ import {
   SecretReservedNameError,
   SecretUnreadableError,
   type CreateReservedSecretInput,
+  type ReplaceReservedSecretInput,
   type CreateSecretInput,
   type DeleteSecretInput,
   type GetSecretInput,
@@ -23,6 +24,7 @@ import {
   type SecretCaller,
   type UpdateSecretInput,
 } from "@langwatch/secret-contract";
+import { fromDate } from "@langwatch/time";
 
 import type { SecretRepository } from "../repositories/secret.repository.ts";
 
@@ -139,23 +141,32 @@ export class SecretService {
     }
   }
 
-  /** Last writer wins; a racing owner reads the value back to learn whether its write lost. */
-  async replaceReserved(input: CreateReservedSecretInput): Promise<void> {
+  /**
+   * Compare-and-swap: the write lands only over the value the caller saw stop working, and
+   * only if the row is untouched since it was read. The loser learns the winner's value.
+   */
+  async replaceReserved(input: ReplaceReservedSecretInput): Promise<{ value: string }> {
     this.assertReserved(input.name);
 
+    // Version before value: a write after this read moves the stamp, so the guard sees it.
     const rows = await this.options.repository.findAll({ projectId: input.projectId });
-    const stored = rows.find((row) => row.name === input.name);
-    if (!stored) {
-      await this.createReserved(input);
-      return;
-    }
+    const row = rows.find((candidate) => candidate.name === input.name);
+    const current = row && (await this.findStoredValue(input));
+    if (!row || current === undefined) return this.createReserved(input);
+    if (current !== input.replacing) return { value: current };
 
-    await this.options.repository.update({
+    const won = await this.options.repository.updateIfUnchanged({
       projectId: input.projectId,
-      id: stored.id,
+      id: row.id,
       value: input.value,
       actorId: input.actorId,
+      expectedUpdatedAt: fromDate(row.updatedAt),
     });
+    if (won) return { value: input.value };
+
+    return {
+      value: (await this.findStoredValue(input)) ?? (await this.createReserved(input)).value,
+    };
   }
 
   async delete(input: DeleteSecretInput): Promise<void> {
@@ -170,12 +181,23 @@ export class SecretService {
   }
 
   private async getStoredValue(input: { projectId: string; name: string }): Promise<string> {
+    const stored = await this.findStoredValue(input);
+    if (stored === undefined) {
+      throw new Error(`Project secret "${input.name}" vanished after a duplicate write`);
+    }
+
+    return stored;
+  }
+
+  private async findStoredValue(input: {
+    projectId: string;
+    name: string;
+  }): Promise<string | undefined> {
     const rows = await this.options.repository.findAllValues({ projectId: input.projectId });
     const stored = rows.find((row) => row.name === input.name);
-    if (!stored) throw new Error(`Project secret "${input.name}" vanished after a duplicate write`);
-    if (!stored.readable) throw new Error(stored.reason);
+    if (stored && !stored.readable) throw new Error(stored.reason);
 
-    return stored.value;
+    return stored?.value;
   }
 
   /** A key bound to nobody writes as the first member of the project's team, as main did. */

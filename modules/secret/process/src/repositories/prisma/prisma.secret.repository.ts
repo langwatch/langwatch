@@ -1,6 +1,7 @@
 import { PrismaRepository, type PrismaRepositoryClient } from "@langwatch/prisma-client";
 import { isRecordNotFoundError, isUniqueConstraintError } from "@langwatch/prisma-client/errors";
 import { SecretDuplicateError, SecretNotFoundError, type Secret } from "@langwatch/secret-contract";
+import { toDate } from "@langwatch/time";
 
 import type { SecretCipher } from "../secret.repositories.ts";
 import type {
@@ -10,6 +11,7 @@ import type {
   OpenedSecretValue,
   SecretProjectScope,
   SecretRepository,
+  UpdateStoredSecretIfUnchangedInput,
   UpdateStoredSecretInput,
 } from "../secret.repository.ts";
 
@@ -130,6 +132,22 @@ export class PrismaSecretRepository
 
       throw error;
     }
+  }
+
+  async updateIfUnchanged(input: UpdateStoredSecretIfUnchangedInput): Promise<boolean> {
+    const { count } = await this.prisma.projectSecret.updateMany({
+      where: {
+        id: input.id,
+        projectId: input.projectId,
+        updatedAt: toDate(input.expectedUpdatedAt),
+      },
+      data: {
+        encryptedValue: this.#cipher.encrypt(input.value),
+        updatedById: input.actorId,
+      },
+    });
+
+    return count === 1;
   }
 
   async delete(input: SecretIdentity): Promise<void> {

@@ -6,7 +6,7 @@ import {
   secretSchema,
   type Secret,
 } from "@langwatch/secret-contract";
-import { nowInstant, toDate } from "@langwatch/time";
+import { fromDate, nowInstant, toDate, Temporal, type Instant } from "@langwatch/time";
 
 import type {
   CreateStoredSecretInput,
@@ -15,8 +15,14 @@ import type {
   OpenedSecretValue,
   SecretProjectScope,
   SecretRepository,
+  UpdateStoredSecretIfUnchangedInput,
   UpdateStoredSecretInput,
 } from "../secret.repository.ts";
+
+/** Two writes in one millisecond must still move the stamp the guarded write compares. */
+function laterThan({ now, previous }: { now: Instant; previous: Instant }) {
+  return Temporal.Instant.compare(now, previous) > 0 ? now : previous.add({ milliseconds: 1 });
+}
 
 type StoredRow = Readonly<{ secret: Secret; value: string }>;
 
@@ -94,12 +100,22 @@ export class MemorySecretRepository implements SecretRepository {
 
     const secret = secretSchema.parse({
       ...row.secret,
-      updatedAt: toDate(nowInstant()),
+      updatedAt: toDate(laterThan({ now: nowInstant(), previous: fromDate(row.secret.updatedAt) })),
       updatedBy: this.#actor(input.actorId),
     });
     this.#rows.set(secret.id, { secret, value: input.value });
 
     return structuredClone(secret);
+  }
+
+  async updateIfUnchanged(input: UpdateStoredSecretIfUnchangedInput): Promise<boolean> {
+    const row = this.#rows.get(input.id);
+    if (!row || row.secret.projectId !== input.projectId) return false;
+    if (!fromDate(row.secret.updatedAt).equals(input.expectedUpdatedAt)) return false;
+
+    await this.update(input);
+
+    return true;
   }
 
   async delete(input: SecretIdentity): Promise<void> {

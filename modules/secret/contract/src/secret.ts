@@ -130,6 +130,23 @@ export const createReservedSecretInputSchema: CreateReservedSecretInputSchema =
   createReservedSecretInputSchemaDefinition;
 export type CreateReservedSecretInput = z.infer<typeof createReservedSecretInputSchema>;
 
+/** `replacing` is the value the caller saw stop working: the write lands only over that one. */
+const replaceReservedSecretInputSchemaDefinition = z
+  .object({
+    projectId: secretProjectIdSchema,
+    name: storedSecretNameSchema,
+    value: secretValueSchema,
+    replacing: secretValueSchema,
+    actorId: secretActorIdSchema,
+  })
+  .strict();
+export interface ReplaceReservedSecretInputSchema extends Named<
+  typeof replaceReservedSecretInputSchemaDefinition
+> {}
+export const replaceReservedSecretInputSchema: ReplaceReservedSecretInputSchema =
+  replaceReservedSecretInputSchemaDefinition;
+export type ReplaceReservedSecretInput = z.infer<typeof replaceReservedSecretInputSchema>;
+
 const updateSecretInputSchemaDefinition = z
   .object({
     projectId: secretProjectIdSchema,

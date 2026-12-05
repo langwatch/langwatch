@@ -44,14 +44,30 @@ export class LangyVirtualKeyGatewayService implements LangyVirtualKeyService {
     const existing = stored[LANGY_VK_SECRET_NAME];
     if (!existing) return this.mintFirst(input);
 
-    const key = await this.options.gateway.findVirtualKeyBySecret(existing);
-    if (servesTurns(key)) return existing;
+    const key = await this.findStoredKey({ projectId: input.projectId, secret: existing });
+    if (key === "unknown" || servesTurns(key)) return existing;
 
     logger.warn(
       { projectId: input.projectId, virtualKeyId: key?.id ?? null, status: key?.status ?? null },
       "Langy's stored virtual key no longer serves; minting a replacement",
     );
-    return this.replace(input);
+    return this.replace({ input, replacing: existing });
+  }
+
+  /** A throwing lookup is not a dead key: keep the stored one; the door refuses it if dead. */
+  private async findStoredKey({
+    projectId,
+    secret,
+  }: {
+    projectId: string;
+    secret: string;
+  }): Promise<GatewayPresentedVirtualKey | null | "unknown"> {
+    try {
+      return await this.options.gateway.findVirtualKeyBySecret(secret);
+    } catch (error) {
+      logger.warn({ projectId, error }, "Could not check Langy's stored virtual key; keeping it");
+      return "unknown";
+    }
   }
 
   private async mintFirst(input: ProvisionInput): Promise<string> {
@@ -66,17 +82,23 @@ export class LangyVirtualKeyGatewayService implements LangyVirtualKeyService {
     return this.settle({ input, minted, stored: value });
   }
 
-  private async replace(input: ProvisionInput): Promise<string> {
+  private async replace({
+    input,
+    replacing,
+  }: {
+    input: ProvisionInput;
+    replacing: string;
+  }): Promise<string> {
     const minted = await this.mint(input);
-    await this.options.secrets.replaceReserved({
+    const { value } = await this.options.secrets.replaceReserved({
       projectId: input.projectId,
       name: LANGY_VK_SECRET_NAME,
       value: minted.secret,
+      replacing,
       actorId: input.actorUserId,
     });
-    const stored = await this.options.secrets.getValues({ projectId: input.projectId });
 
-    return this.settle({ input, minted, stored: stored[LANGY_VK_SECRET_NAME] });
+    return this.settle({ input, minted, stored: value });
   }
 
   /** A racing caller's write won: revoke this call's key so no live key is left unstored. */
@@ -87,15 +109,22 @@ export class LangyVirtualKeyGatewayService implements LangyVirtualKeyService {
   }: {
     input: ProvisionInput;
     minted: MintedKey;
-    stored: string | undefined;
+    stored: string;
   }): Promise<string> {
-    if (!stored || stored === minted.secret) return minted.secret;
+    if (stored === minted.secret) return minted.secret;
 
-    await this.options.gateway.revokeManagedVirtualKey({
-      id: minted.id,
-      organizationId: input.organizationId,
-      actorUserId: input.actorUserId,
-    });
+    try {
+      await this.options.gateway.revokeManagedVirtualKey({
+        id: minted.id,
+        organizationId: input.organizationId,
+        actorUserId: input.actorUserId,
+      });
+    } catch (error) {
+      logger.warn(
+        { projectId: input.projectId, virtualKeyId: minted.id, error },
+        "Could not revoke the Langy key this turn minted and did not store",
+      );
+    }
     return stored;
   }
 

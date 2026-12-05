@@ -49,6 +49,23 @@ Feature: Langy's gateway virtual key
     And the key this turn minted is revoked, so no live Langy key is left unstored
 
   @unit
+  Scenario: A failed revoke of an unstored Langy key does not fail the turn
+    Given another turn's key was stored over the key this turn minted
+    And the gateway refuses to revoke the key this turn minted
+    When this turn settles
+    Then the turn runs on the stored key
+    And the failed revoke is logged with the project and the minted key's id, never its secret
+
+  @unit
+  Scenario: A failed check of the stored Langy key does not fail the turn
+    Given a project that already stores its Langy key
+    And the gateway cannot say whether that key still serves
+    When Langy needs its credentials for that project
+    Then the stored key is used
+    And the gateway mints nothing
+    And the failed check is logged
+
+  @unit
   Scenario: A conversation's credentials resolve once the project's Langy key is provisioned
     Given the process composes Langy with the gateway and project secrets
     When a conversation asks for the project's Langy key

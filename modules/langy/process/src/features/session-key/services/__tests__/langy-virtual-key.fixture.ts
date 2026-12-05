@@ -7,11 +7,11 @@ import { Temporal } from "@langwatch/time";
 export const LANGY_KEY_CREATED_AT = Temporal.Instant.from("2026-09-27T00:00:00Z");
 
 /** A freshly minted Langy key, as the gateway answers a create. */
-export function mintedLangyKey(secret: string): GatewayMintedVirtualKey {
+export function mintedLangyKey(secret: string, id = "vk_1"): GatewayMintedVirtualKey {
   return {
     secret,
     virtualKey: {
-      id: "vk_1",
+      id,
       organizationId: "org_1",
       name: "Langy",
       description: null,

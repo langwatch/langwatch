@@ -16,6 +16,7 @@ import {
 } from "@langwatch/prisma-client";
 import type { PrismaClient } from "@langwatch/prisma-client/generated";
 import { createTestLogger } from "@langwatch/test-harness";
+import { fromDate } from "@langwatch/time";
 import { afterAll, describe, expect, it } from "vitest";
 
 import { ReversibleTestSecretEncryption } from "../../app/__tests__/secret.fixture.ts";
@@ -53,6 +54,74 @@ function contractCases(backend: () => SecretBackend): void {
 
       expect(found?.createdBy.name).toBe(first.name);
       expect(found?.updatedBy.name).toBe(second.name);
+    });
+  });
+
+  describe("when a secret is replaced only if unchanged since it was read", () => {
+    async function createdSecret() {
+      const { repository, world } = backend();
+      const { projectId, first, second } = await world();
+      const created = await repository.create({
+        projectId,
+        name: "LANGY_KEY",
+        value: "vk-first",
+        actorId: first.id,
+      });
+
+      return { repository, projectId, second, created };
+    }
+
+    it("writes when the row is untouched, and answers true", async () => {
+      const { repository, projectId, second, created } = await createdSecret();
+
+      const won = await repository.updateIfUnchanged({
+        projectId,
+        id: created.id,
+        value: "vk-second",
+        actorId: second.id,
+        expectedUpdatedAt: fromDate(created.updatedAt),
+      });
+
+      expect(won).toBe(true);
+      const values = await repository.findAllValues({ projectId });
+      expect(values).toEqual([{ name: "LANGY_KEY", readable: true, value: "vk-second" }]);
+    });
+
+    it("writes nothing and answers false when the row changed in between", async () => {
+      const { repository, projectId, second, created } = await createdSecret();
+      await repository.update({
+        projectId,
+        id: created.id,
+        value: "vk-other-writer",
+        actorId: second.id,
+      });
+
+      const won = await repository.updateIfUnchanged({
+        projectId,
+        id: created.id,
+        value: "vk-second",
+        actorId: second.id,
+        expectedUpdatedAt: fromDate(created.updatedAt),
+      });
+
+      expect(won).toBe(false);
+      const values = await repository.findAllValues({ projectId });
+      expect(values).toEqual([{ name: "LANGY_KEY", readable: true, value: "vk-other-writer" }]);
+    });
+
+    it("answers false when the row is gone", async () => {
+      const { repository, projectId, second, created } = await createdSecret();
+      await repository.delete({ projectId, id: created.id });
+
+      await expect(
+        repository.updateIfUnchanged({
+          projectId,
+          id: created.id,
+          value: "vk-second",
+          actorId: second.id,
+          expectedUpdatedAt: fromDate(created.updatedAt),
+        }),
+      ).resolves.toBe(false);
     });
   });
 }

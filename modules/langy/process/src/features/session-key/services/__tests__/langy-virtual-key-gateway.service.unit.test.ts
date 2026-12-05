@@ -29,6 +29,8 @@ function setup(input: {
   /** A racing turn's secret, written over this call's own replace as it lands. */
   racer?: string;
   storedKey?: GatewayPresentedVirtualKey | null;
+  revokeFails?: boolean;
+  lookupFails?: boolean;
 }) {
   const values: Record<string, string> = { ...input.stored };
   const statuses = new Map<string, "ACTIVE" | "REVOKED">();
@@ -43,28 +45,38 @@ function setup(input: {
       values[write.name] ??= input.winner ?? write.value;
       return { value: values[write.name] ?? write.value };
     },
+    // The real service's compare-and-swap: a write lands only over the value it replaces.
     replaceReserved: async (write) => {
       replaces.push(write);
-      values[write.name] = input.racer ?? write.value;
+      if (input.racer) values[write.name] = input.racer;
+      if (values[write.name] === write.replacing) values[write.name] = write.value;
+      return { value: values[write.name] ?? write.value };
     },
   });
   const gateway = createApiFixture<GatewayApi>({
     findVirtualKeyBySecret: async (secret) => {
       lookups.push(secret);
+      if (input.lookupFails) throw new Error("gateway unavailable");
       return input.storedKey === undefined ? storedLangyKey() : input.storedKey;
     },
     createVirtualKey: async (command) => {
       mints.push(command);
-      const minted = mintedLangyKey("vk-secret-minted");
+      const nth = mints.length;
+      const minted = mintedLangyKey(
+        nth === 1 ? "vk-secret-minted" : `vk-secret-minted-${nth}`,
+        `vk_${nth}`,
+      );
       statuses.set(minted.virtualKey.id, "ACTIVE");
       return minted;
     },
     revokeManagedVirtualKey: async ({ id }) => {
+      if (input.revokeFails) throw new Error("gateway unavailable");
       if (statuses.has(id)) statuses.set(id, "REVOKED");
     },
   });
 
   return {
+    values,
     mints,
     writes,
     replaces,
@@ -158,6 +170,7 @@ describe("LangyVirtualKeyGatewayService", () => {
           projectId: "project_1",
           name: LANGY_VK_SECRET_NAME,
           value: "vk-secret-minted",
+          replacing: "vk-stored",
           actorId: "user_1",
         },
       ]);
@@ -199,6 +212,49 @@ describe("LangyVirtualKeyGatewayService", () => {
 
       await expect(service.provision(PROVISION)).resolves.toBe("vk-secret-minted");
       expect(statuses.get("vk_1")).toBe("ACTIVE");
+    });
+  });
+
+  describe("when two turns see the same dead key and replace it at once", () => {
+    /** @scenario "Two turns replacing a revoked Langy key agree on one key" */
+    it("ends with one stored key, and the loser's minted key revoked", async () => {
+      const { service, statuses, values } = setup({
+        stored: { [LANGY_VK_SECRET_NAME]: "vk-dead" },
+        storedKey: null,
+      });
+
+      const answers = await Promise.all([
+        service.provision(PROVISION),
+        service.provision(PROVISION),
+      ]);
+
+      expect(answers).toEqual(["vk-secret-minted", "vk-secret-minted"]);
+      expect(values[LANGY_VK_SECRET_NAME]).toBe("vk-secret-minted");
+      expect(statuses.get("vk_1")).toBe("ACTIVE");
+      expect(statuses.get("vk_2")).toBe("REVOKED");
+    });
+  });
+
+  describe("when revoking the key it minted fails", () => {
+    /** @scenario "A failed revoke of an unstored Langy key does not fail the turn" */
+    it("still answers the stored key", async () => {
+      const { service } = setup({ winner: "vk-secret-winner", revokeFails: true });
+
+      await expect(service.provision(PROVISION)).resolves.toBe("vk-secret-winner");
+    });
+  });
+
+  describe("when the gateway cannot check the stored key", () => {
+    /** @scenario "A failed check of the stored Langy key does not fail the turn" */
+    it("answers the stored key, minting nothing", async () => {
+      const { service, mints, replaces } = setup({
+        stored: { [LANGY_VK_SECRET_NAME]: "vk-stored" },
+        lookupFails: true,
+      });
+
+      await expect(service.provision(PROVISION)).resolves.toBe("vk-stored");
+      expect(mints).toEqual([]);
+      expect(replaces).toEqual([]);
     });
   });
 });

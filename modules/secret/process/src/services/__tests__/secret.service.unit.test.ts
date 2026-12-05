@@ -18,6 +18,7 @@ import type {
   SecretIdentity,
   OpenedSecretValue,
   SecretRepository,
+  UpdateStoredSecretIfUnchangedInput,
   UpdateStoredSecretInput,
 } from "../../repositories/secret.repository.ts";
 import { SecretService } from "../secret.service.ts";
@@ -84,6 +85,12 @@ class RecordingSecretRepository implements SecretRepository {
     this.updateCall(input);
 
     return Promise.resolve(row({ id: input.id, projectId: input.projectId }));
+  }
+
+  updateIfUnchanged(input: UpdateStoredSecretIfUnchangedInput): Promise<boolean> {
+    this.updateCall(input);
+
+    return Promise.resolve(true);
   }
 
   delete({ projectId, id }: SecretIdentity): Promise<void> {
@@ -429,8 +436,14 @@ describe("SecretService", () => {
         maximumPerProject: 0,
         ...teamWithMembers([]),
       });
-      const replace = (value: string) =>
-        service.replaceReserved({ projectId: "project-1", name: "LANGY_KEY", value, actorId: "u" });
+      const replace = (value: string, replacing = "vk-revoked") =>
+        service.replaceReserved({
+          projectId: "project-1",
+          name: "LANGY_KEY",
+          value,
+          replacing,
+          actorId: "u",
+        });
 
       return { repository, service, replace };
     }
@@ -445,7 +458,7 @@ describe("SecretService", () => {
         actorId: "u",
       });
 
-      await replace("vk-fresh");
+      await expect(replace("vk-fresh")).resolves.toEqual({ value: "vk-fresh" });
 
       await expect(service.getValues({ projectId: "project-1" })).resolves.toEqual({
         LANGY_KEY: "vk-fresh",
@@ -457,8 +470,72 @@ describe("SecretService", () => {
     it("stores the value when nothing is stored yet", async () => {
       const { service, replace } = replaceReservedService();
 
-      await replace("vk-fresh");
+      await expect(replace("vk-fresh")).resolves.toEqual({ value: "vk-fresh" });
 
+      await expect(service.getValues({ projectId: "project-1" })).resolves.toEqual({
+        LANGY_KEY: "vk-fresh",
+      });
+    });
+
+    /** @scenario "A replace over a credential another writer already replaced writes nothing" */
+    it("answers the stored value without writing when it is no longer the one replaced", async () => {
+      const { service, repository, replace } = replaceReservedService();
+      await service.createReserved({
+        projectId: "project-1",
+        name: "LANGY_KEY",
+        value: "vk-other-writer",
+        actorId: "u",
+      });
+      const updateIfUnchanged = vi.spyOn(repository, "updateIfUnchanged");
+
+      await expect(replace("vk-fresh")).resolves.toEqual({ value: "vk-other-writer" });
+
+      expect(updateIfUnchanged).not.toHaveBeenCalled();
+      await expect(service.getValues({ projectId: "project-1" })).resolves.toEqual({
+        LANGY_KEY: "vk-other-writer",
+      });
+    });
+
+    /** @scenario "A replace over a credential another writer already replaced writes nothing" */
+    it("answers the other writer's value when the row changed between its read and write", async () => {
+      const { service, repository, replace } = replaceReservedService();
+      await service.createReserved({
+        projectId: "project-1",
+        name: "LANGY_KEY",
+        value: "vk-revoked",
+        actorId: "u",
+      });
+      const guarded = repository.updateIfUnchanged.bind(repository);
+      vi.spyOn(repository, "updateIfUnchanged").mockImplementationOnce(async (input) => {
+        const [row] = await repository.findAll({ projectId: "project-1" });
+        await repository.update({
+          projectId: "project-1",
+          id: row!.id,
+          value: "vk-other-writer",
+          actorId: "u",
+        });
+        return guarded(input);
+      });
+
+      await expect(replace("vk-fresh")).resolves.toEqual({ value: "vk-other-writer" });
+    });
+
+    /** @scenario "A replace over a credential another writer already replaced writes nothing" */
+    it("stores its value when the row vanished between its read and write", async () => {
+      const { service, repository, replace } = replaceReservedService();
+      await service.createReserved({
+        projectId: "project-1",
+        name: "LANGY_KEY",
+        value: "vk-revoked",
+        actorId: "u",
+      });
+      const guarded = repository.updateIfUnchanged.bind(repository);
+      vi.spyOn(repository, "updateIfUnchanged").mockImplementationOnce(async (input) => {
+        await repository.delete({ projectId: "project-1", id: input.id });
+        return guarded(input);
+      });
+
+      await expect(replace("vk-fresh")).resolves.toEqual({ value: "vk-fresh" });
       await expect(service.getValues({ projectId: "project-1" })).resolves.toEqual({
         LANGY_KEY: "vk-fresh",
       });
@@ -478,7 +555,12 @@ describe("SecretService", () => {
       const reserved = { projectId: "project-1", name: "LANGY_KEY" };
       await service.createReserved({ ...reserved, value: "vk-revoked", actorId: "user-1" });
 
-      await service.replaceReserved({ ...reserved, value: "vk-fresh", actorId: "user-7" });
+      await service.replaceReserved({
+        ...reserved,
+        value: "vk-fresh",
+        replacing: "vk-revoked",
+        actorId: "user-7",
+      });
 
       await expect(repository.findAll({ projectId: "project-1" })).resolves.toEqual([
         expect.objectContaining({
@@ -498,6 +580,7 @@ describe("SecretService", () => {
           projectId: "project-1",
           name: "OPENAI_API_KEY",
           value: "sk",
+          replacing: "old",
           actorId: "user-1",
         }),
       ).rejects.toThrow("not a reserved project secret name");
