@@ -26,7 +26,8 @@ describe.skipIf(!DB_URL)("PrismaUserRepository inboxes", () => {
   const sam = { id: `user_sam_${namespace}`, email: `Sam${namespace}+A@Mailbox.example` };
   const underscore = { id: `user_sx_${namespace}`, email: `s_m${namespace}+b@mailbox.example` };
   const lookalike = { id: `user_sxm_${namespace}`, email: `sxm${namespace}+c@mailbox.example` };
-  const users = [john, anna, elsewhere, sam, underscore, lookalike];
+  const tagOnly = { id: `user_tag_${namespace}`, email: `+foo@tags${namespace}.example` };
+  const users = [john, anna, elsewhere, sam, underscore, lookalike, tagOnly];
   const connection = PrismaConnectionService.create({
     guard: PrismaTenancyGuardService.create(),
     logger: createLogger("langwatch:user:test:inbox-holders"),
@@ -62,5 +63,17 @@ describe.skipIf(!DB_URL)("PrismaUserRepository inboxes", () => {
     ]);
     await expect(holders(`samx${namespace}@mailbox.example`)).resolves.toEqual([]);
     await expect(holders(`johnny${namespace}@gmail.com`)).resolves.toEqual([]);
+  });
+
+  it("agrees with inboxOf on a tag-only address and on a dotted name off Gmail", async () => {
+    const holders = (inbox: string) => repository.findInboxHolders({ inbox });
+
+    await expect(holders(`@tags${namespace}.example`)).resolves.toEqual([
+      { userId: tagOnly.id, email: tagOnly.email },
+    ]);
+    await expect(holders(`j.ohn.${namespace}@outlook.example`)).resolves.toEqual([
+      { userId: elsewhere.id, email: elsewhere.email },
+    ]);
+    await expect(holders(`john${namespace}@outlook.example`)).resolves.toEqual([]);
   });
 });

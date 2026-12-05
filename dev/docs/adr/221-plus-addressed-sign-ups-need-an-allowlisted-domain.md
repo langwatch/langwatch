@@ -215,9 +215,10 @@ model PlusAddressDomain {
 
 - Positive: one inbox maps to one account unless its domain is listed; plus addresses on a free
   inbox keep working; our team keeps tag accounts on `langwatch.ai`.
-- Negative: every sign-up reads `User` once; the non-Gmail read is an equality plus a prefix
-  match, the Gmail read scans the Gmail accounts. An expression index is a follow-up if volume
-  needs it.
+- Negative: every sign-up reads `User` once, through one of two expression indexes
+  (`20261205160000_user_inbox_lookup_indexes`): the lowercased address with `text_pattern_ops`
+  for the equality and the `name+` range, and the Gmail form on Gmail domains. Each build takes a
+  SHARE lock on `User` unless an operator pre-builds it concurrently, as the migration says.
 - Neutral: an operator can still change an existing account's email to any address in Ops.
 
 ## Open questions

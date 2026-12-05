@@ -395,12 +395,9 @@ export class PrismaUserRepository
         // Platform-wide: an account's address belongs to no organization.
         SKIP_TENANT_CHECK: true,
       })}
-      SELECT "id" AS "userId", "email" FROM (
-        SELECT "id", "email", "createdAt", lower(btrim("email")) AS address FROM "User"
-      ) AS accounts
-      WHERE substring(address from '@([^@]*)$') IN ('gmail.com', 'googlemail.com')
-        AND replace(split_part(substring(address from '^(.*)@'), '+', 1), '.', '') || '@gmail.com'
-          = ${input.inbox}
+      SELECT "id" AS "userId", "email" FROM "User"
+      WHERE split_part(lower(btrim("email")), '@', 2) IN ('gmail.com', 'googlemail.com')
+        AND replace(split_part(split_part(lower(btrim("email")), '@', 1), '+', 1), '.', '') = ${name}
       ORDER BY "createdAt", "id"
     `
         : await this.#database.$queryRaw<unknown[]>`
@@ -410,7 +407,9 @@ export class PrismaUserRepository
       })}
       SELECT "id" AS "userId", "email" FROM "User"
       WHERE lower(btrim("email")) = ${input.inbox}
-        OR lower(btrim("email")) LIKE ${`${likeLiteral(name)}+%@${likeLiteral(domain)}`} ESCAPE '\\'
+        OR (lower(btrim("email")) ~>=~ ${`${name}+`}
+          AND lower(btrim("email")) ~<~ ${`${name},`}
+          AND lower(btrim("email")) LIKE ${`${likeLiteral(name)}+%@${likeLiteral(domain)}`} ESCAPE '\\')
       ORDER BY "createdAt", "id"
     `;
 
