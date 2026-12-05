@@ -174,6 +174,7 @@ describe("buildExplainQuery", () => {
         `(SELECT count() FROM numbers_mt_alias(10))`,
         `SELECT count() FROM stored_spans AS a JOIN (trace_summaries) AS b USING TraceId`,
         `SELECT count() FROM mergeTreeIndex (default, stored_spans)`,
+        "SELECT 1 AS `a\\`b`, (SELECT any(Input) FROM stored_spans) AS `c`",
       ];
       for (const q of cases) {
         const r = buildExplainQuery(q, "SYNTAX");
@@ -192,6 +193,7 @@ describe("buildExplainQuery", () => {
         `SELECT trim(BOTH ' ' FROM Name) FROM stored_spans`,
         "SELECT count() AS `select` FROM stored_spans",
         `SELECT count() FROM stored_spans AS a JOIN trace_summaries AS b ON (a.TraceId = b.TraceId)`,
+        `SELECT fromUnixTimestamp(0), joinedName(1) FROM stored_spans`,
       ];
       for (const q of cases) expect(buildExplainQuery(q).wrapped, q).toBeDefined();
     });

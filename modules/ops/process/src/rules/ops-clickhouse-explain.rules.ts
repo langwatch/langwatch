@@ -38,7 +38,7 @@ const DATA_READ_FUNCTION_RE = /\b(dict\w*|joinGet\w*)\s*\(/i;
 /// Any table function or parenthesised source after a top-level FROM or JOIN,
 /// beyond the named ones above. Read on the outer query only, so the FROM
 /// inside `EXTRACT(YEAR FROM x)` or `trim(BOTH ' ' FROM s)` is not a source.
-const ANY_TABLE_FUNCTION_RE = /\b(?:FROM|JOIN)\s*([A-Za-z_][\w.]*)?\s*\(/i;
+const ANY_TABLE_FUNCTION_RE = /\b(?:FROM|JOIN)\b\s*([A-Za-z_][\w.]*)?\s*\(/i;
 
 /// `x IN some_table` builds its set from the table while the query is analysed.
 const IN_TABLE_RE = /\bIN\s+[A-Za-z_`]/i;
@@ -161,7 +161,7 @@ export function buildExplainQuery(query: string, type: OpsExplainType = "PLAN"):
  */
 function analysisReadRefusals(normalized: string): string[] {
   const refusals: string[] = [];
-  const unquoted = normalized.replace(/`(?:``|[^`])*`/g, "``");
+  const unquoted = normalized.replace(/`(?:``|\\.|[^`\\])*`/g, "``");
   if (!/^\s*(SELECT|WITH)\b/i.test(unquoted)) refusals.push("query must start with SELECT or WITH");
   if ((unquoted.match(/\bSELECT\b/gi) ?? []).length > 1) {
     refusals.push(
