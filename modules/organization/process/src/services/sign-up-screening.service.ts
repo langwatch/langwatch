@@ -263,13 +263,17 @@ export class SignUpScreeningService {
   }
 
   /**
-   * Erasure may land while the model is asked, so what this screening wrote goes too, even when a
-   * later write failed: its attempt by id, since an unlinked one escapes the account's erasure.
+   * Erasure may land while the model is asked, so what this screening wrote goes too: first every
+   * attempt for the account's addresses, found through this linked one, then this one by id, since
+   * an attempt whose link failed escapes the account's erasure.
    */
   async #eraseIfErased({ userId, screeningId }: { userId: string; screeningId: string }) {
     if (await this.dependencies.users.findById({ id: userId })) return;
-    await this.dependencies.attempts.delete({ screeningId });
-    await this.eraseForUser({ userId });
+    try {
+      await this.eraseForUser({ userId });
+    } finally {
+      await this.dependencies.attempts.delete({ screeningId });
+    }
   }
 
   async #holdsPaidMembership({ userId }: { userId: string }): Promise<boolean> {

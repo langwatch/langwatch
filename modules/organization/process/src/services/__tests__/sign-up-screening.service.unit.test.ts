@@ -23,7 +23,6 @@ import { MemorySignUpAttemptRepository } from "../../repositories/memory/memory.
 import { MemorySignUpPolicyRepository } from "../../repositories/memory/memory.sign-up-policy.repository.ts";
 import { MemorySignUpReviewRepository } from "../../repositories/memory/memory.sign-up-review.repository.ts";
 import { PrismaSignUpAttemptRepository } from "../../repositories/prisma/prisma.sign-up-attempt.repository.ts";
-import { PrismaSignUpReviewRepository } from "../../repositories/prisma/prisma.sign-up-review.repository.ts";
 import type { SignUpAttemptRepository } from "../../repositories/sign-up-attempt.repository.ts";
 import type { SignUpReviewRepository } from "../../repositories/sign-up-review.repository.ts";
 import { screeningModeOf } from "../../rules/sign-up-screening.rules.ts";
@@ -590,9 +589,19 @@ describe("SignUpScreeningService", () => {
       expect(reviews.rows.has("user_sam")).toBe(false);
     });
 
+    /** The memory twin with one failing write, so the failure is the only thing under test. */
+    const failing = <T extends object>(target: T, method: keyof T): T =>
+      new Proxy(target, {
+        get: (held, key) => {
+          if (key === method) return async () => Promise.reject(new Error("store down"));
+          const value: unknown = Reflect.get(held, key);
+          return typeof value === "function" ? value.bind(held) : value;
+        },
+      });
+
     /** @scenario "An account erased while it is screened keeps no attempt and no review" */
     it("still deletes the company check's attempt when writing the review fails", async () => {
-      const reviewStore = PrismaSignUpReviewRepository.create(unreachableDatabase());
+      const reviewStore = failing(reviews, "recordIfAbsent");
       const service = screening({ mode: "enforce", modelMode: "watch", reviewStore });
       erasedMidAnswer({ service, runErasure: false });
 
@@ -604,17 +613,33 @@ describe("SignUpScreeningService", () => {
 
     /** @scenario "An account erased while it is screened keeps no attempt and no review" */
     it("still deletes an existing account's attempt when linking it fails", async () => {
-      const linkFails = new Proxy(attempts, {
-        get: (target, key) => {
-          if (key === "linkUser") return async () => Promise.reject(new Error("store down"));
-          const value: unknown = Reflect.get(target, key);
-          return typeof value === "function" ? value.bind(target) : value;
-        },
-      });
-      const service = screening({ mode: "enforce", modelMode: "watch", store: linkFails });
+      const store = failing(attempts, "linkUser");
+      const service = screening({ mode: "enforce", modelMode: "watch", store });
       erasedMidAnswer({ service, runErasure: false });
 
       await service.isUnderReview({ userId: "user_sam" });
+
+      expect(namesSam()).toBe(false);
+    });
+
+    /** @scenario "An account erased while it is screened keeps no attempt and no review" */
+    it("also deletes an older unlinked attempt for the account's address", async () => {
+      attempts.rows.push({
+        screeningId: "earlier_unlinked",
+        email: "sam.jones@acme.io",
+        name: "Sam Jones",
+        door: "email",
+        decision: "allow",
+        decidedBy: "score",
+        signalIds: [],
+        underReview: false,
+        userId: null,
+        createdAt: START.subtract({ hours: 1 }),
+      });
+      const service = screening({ mode: "enforce", modelMode: "watch" });
+      erasedMidAnswer({ service, runErasure: false });
+
+      await service.screenCompany({ userId: "user_sam", companyName: "Northwind Traders" });
 
       expect(namesSam()).toBe(false);
     });
