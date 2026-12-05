@@ -1,6 +1,5 @@
 import { randomBytes } from "node:crypto";
 
-import { OrganizationInvalidCredentialsError } from "@langwatch/api";
 import { ApiKeyApi } from "@langwatch/api-key-contract";
 import { AuditLogApi } from "@langwatch/audit-log-contract";
 /**
@@ -10,7 +9,6 @@ import { AuditLogApi } from "@langwatch/audit-log-contract";
 import {
   AuthApi,
   assertAuthServerConfig,
-  cliAccessTokenKey,
   authBrowserConfig,
   authServerConfig,
   AuthUnavailableError,
@@ -19,6 +17,7 @@ import {
   type AppPage,
   type AuthApi as AuthApiContract,
   type AuthServerConfig,
+  type BlockedSignUp,
   type BrowserSessionInventoryEntry,
   type BrowserSessionResolution,
   type BrowserSessionVerification,
@@ -54,7 +53,6 @@ import {
 } from "@langwatch/enterprise-sso-contract/sign-in-providers";
 import { EntitlementApi } from "@langwatch/entitlement-contract";
 import { FeatureFlagApi } from "@langwatch/feature-flag-contract";
-import { HandledError } from "@langwatch/handled-error";
 import {
   type EmailIdentifierAdded,
   IdentityApi,
@@ -119,6 +117,10 @@ import {
 import { SignInRouterShadow } from "../channels/http/http.sign-in-router-shadow.channel.ts";
 import { type SignUpAddressConfirmation } from "../channels/http/http.sign-up-confirmation.channel.ts";
 import type { PasswordResetMailChannel } from "../channels/password-reset-mail.channel.ts";
+import {
+  type SignUpChallengeChannel,
+  turnstileSecretKey,
+} from "../channels/sign-up-challenge.channel.ts";
 import type { SignUpVerificationMailChannel } from "../channels/sign-up-verification-mail.channel.ts";
 import {
   type AuthLifecycleDefinition,
@@ -134,13 +136,16 @@ import {
   type CliDeviceFlowCollaborators,
 } from "../features/cli-device/services/cli-device-flow.service.ts";
 import { CliDeviceSessionService } from "../features/cli-device/services/cli-device-session.service.ts";
+import { CliSignInNoticeService } from "../features/cli-device/services/cli-sign-in-notice.service.ts";
 import type { AuthRateLimitRepository } from "../repositories/auth-rate-limit.repository.ts";
 import type { AuthRepositories } from "../repositories/auth.repositories.ts";
 import type { AuthSessionPoll } from "../rules/auth-session-poll.rules.ts";
+import { blockedSignUpReasonWords } from "../rules/blocked-sign-up.rules.ts";
 import { mountedSocialMethodIds } from "../rules/mounted-social-methods.rules.ts";
 import { queryCacheKeyDeriver } from "../rules/query-cache-key.rules.ts";
 import { signInHintSealer } from "../rules/sign-in-hint.rules.ts";
 import { keyedIdentifierHasher } from "../rules/sign-in-identifier-hash.rules.ts";
+import { turnstileKeyCoverage } from "../rules/sign-up-challenge.rules.ts";
 import { buildSignUpVerificationUrl } from "../rules/signup-verification-link.rules.ts";
 import { resolveDialableIdentityProviderOrigins } from "../rules/trusted-origins.rules.ts";
 import { AccountLifecycleService } from "../services/account-lifecycle.service.ts";
@@ -157,6 +162,7 @@ import { BrowserSessionService } from "../services/browser-session.service.ts";
 import { CredentialRegistrationService } from "../services/credential-registration.service.ts";
 import { CredentialSignInPolicyService } from "../services/credential-sign-in-policy.service.ts";
 import { FederatedAccountReadsService } from "../services/federated-account-reads.service.ts";
+import { HumanCheckService } from "../services/human-check.service.ts";
 import { ImpersonationEndService } from "../services/impersonation-end.service.ts";
 import {
   LegacySsoAccessService,
@@ -225,6 +231,8 @@ type AuthAppPeers = Readonly<{
     | "hasPassword"
     | "registerCredentialAccount"
   >;
+  /** Authz's standing record, which a deactivation updates before it returns (ADR-210). */
+  standing: Pick<AuthzApi, "recordUserDeactivated">;
 }>;
 
 type AuthSetup = FeatureSetup<
@@ -292,6 +300,8 @@ export class AuthModule implements AuthApiContract {
     ...signInProviderSecrets,
     /** LangWatch's own sign-ups Slack webhook, shared with organization, billing and identity. */
     internalSlackSignupsWebhook,
+    /** Cloudflare Turnstile's private key: with TURNSTILE_SITE_KEY, sign-up's human check. */
+    turnstileSecretKey,
   } as const;
 
   readonly #sessions: BrowserSessionService;
@@ -334,6 +344,8 @@ export class AuthModule implements AuthApiContract {
   readonly #registrations: CredentialRegistrationService;
   /** This deployment's sign-in mode, set once the provider secrets resolve. */
   #authProviders: AuthProviderService | null = null;
+  /** Our own sign-ups channel: joins and refused sign-ups. Set once the app is built. */
+  #signupAnnouncements: SignupAnnouncementService | null = null;
   /**
    * Composes the deployment's ONE Better Auth instance on first use (it asks
    * the SSO peer, which construction may not), or nothing where it named no
@@ -364,6 +376,27 @@ export class AuthModule implements AuthApiContract {
 
   offersTwoStepVerification(): boolean {
     return this.#offersTwoStepVerification;
+  }
+
+  /** This deployment's answer to {@link AuthModule.offersSignUpChallenge}. */
+  #offersSignUpChallenge = false;
+
+  offersSignUpChallenge(): boolean {
+    return this.#offersSignUpChallenge;
+  }
+
+  readonly #humanCheck: HumanCheckService;
+
+  assertHumanCheckPassed(input: {
+    token: string | undefined;
+    callerAddress: string | null;
+    purpose: "invite_acceptance" | "invite_sending";
+  }): Promise<void> {
+    return this.#humanCheck.assertPassed({
+      token: input.token,
+      remoteIp: input.callerAddress ?? undefined,
+      purpose: input.purpose,
+    });
   }
 
   getSignedInWith(input: { userId: string; sessionId: string }): Promise<SignedInWith> {
@@ -479,6 +512,7 @@ export class AuthModule implements AuthApiContract {
     twoStep,
     passwordResetMarks,
     operatorAddressesFixed,
+    humanCheck,
   }: {
     sessions: BrowserSessionService;
     cliSessions: CliDeviceSessionService;
@@ -499,6 +533,8 @@ export class AuthModule implements AuthApiContract {
     passwordResetMarks: PasswordResetMarks;
     /** The hosted service keeps operating to staff, so an operator's address is fixed there. */
     operatorAddressesFixed: boolean;
+    /** The Turnstile check before a social or OAuth sign-in starts; null without both keys. */
+    humanCheck: SignUpChallengeChannel | null;
   }) {
     this.#sessions = sessions;
     this.#cliSessions = cliSessions;
@@ -527,6 +563,7 @@ export class AuthModule implements AuthApiContract {
     });
     this.#accounts = AccountLifecycleService.create({
       users: dependencies.users,
+      standing: dependencies.standing,
       operatorAddressesFixed,
       credentials: {
         revokeAllBrowserSessions: (input) => this.revokeAllBrowserSessions(input),
@@ -551,6 +588,9 @@ export class AuthModule implements AuthApiContract {
       auth: this,
       issuesOwnPasswords: () => this.#issuesOwnPasswords,
       resolveDefaultMethods,
+      addressProofHolds: async (proof) =>
+        (await this.requireSignUp().validateAddressProof(proof)) ||
+        this.requireSignUp().validateUnconfirmedAddressProof(proof),
     });
     this.#providerAccountLinks = ProviderAccountLinkService.create({
       issuers: connectionIssuers,
@@ -581,7 +621,9 @@ export class AuthModule implements AuthApiContract {
       signInHints: () => this.#signInHints,
       refusedSignIns: dependencies.identity,
       newReferenceId: () => randomBytes(16).toString("hex"),
+      humanCheck,
     });
+    this.#humanCheck = HumanCheckService.create({ challenge: humanCheck });
   }
 
   static async create(setup: AuthSetup): Promise<AuthModule> {
@@ -620,6 +662,7 @@ export class AuthModule implements AuthApiContract {
 
     const cliDeviceDirectory = CliDeviceDirectoryService.create({
       people: repositories.directory,
+      users: dependencies.users,
       organizations: dependencies.organizations,
       projects: dependencies.projects,
     });
@@ -637,9 +680,15 @@ export class AuthModule implements AuthApiContract {
       return policy.defaultMethods;
     };
 
+    const cliSignInNotices = CliSignInNoticeService.create({
+      mail: channels.cliSignInNoticeMail,
+      publicBaseUrl: () => config.publicBaseUrl,
+      reportError: (error) => logger.error({ error }, "a device sign-in notice was not sent"),
+    });
     const app = new AuthModule({
       passwordResetMarks: accountRows,
       operatorAddressesFixed: config.isSaas && config.nodeEnvironment !== "development",
+      humanCheck: channels.signUpChallenge,
       sessions,
       cliSessions,
       cliDeviceFlow: {
@@ -656,6 +705,16 @@ export class AuthModule implements AuthApiContract {
           }),
         featureFlags: () => dependencies.featureFlags,
         publicBaseUrl: () => config.publicBaseUrl,
+        noticeSignIn: (notice) => cliSignInNotices.notice(notice),
+        audit: async ({ organizationId, userId, action, details, apiKeyId }) => {
+          await dependencies.auditLog.record({
+            userId,
+            organizationId,
+            action,
+            ...(apiKeyId ? { targetKind: "api_key", targetId: apiKeyId } : {}),
+            metadata: { ...details },
+          });
+        },
       },
       signUp: buildSignUpVerification({
         publicBaseUrl: config.publicBaseUrl,
@@ -669,6 +728,8 @@ export class AuthModule implements AuthApiContract {
         revokeAllBrowserSessions: (input) => app.revokeAllBrowserSessions(input),
         isEmailUnconfigured: async () =>
           isEmailUnconfigured({ mail: await dependencies.notifications.getMailDelivery() }),
+        challenge: channels.signUpChallenge,
+        announceRefusal: (input) => app.announceBlockedSignUp(input),
       }),
       processName,
       rateLimits: repositories.rateLimits,
@@ -684,6 +745,7 @@ export class AuthModule implements AuthApiContract {
             dependencies.organizations.countMembershipsForUser(input),
         },
         users: dependencies.users,
+        standing: dependencies.authz,
       },
       legacySsoAccess: LegacySsoAccessService.create({
         accounts: accountRows,
@@ -738,6 +800,16 @@ export class AuthModule implements AuthApiContract {
       }),
     });
 
+    const turnstileKeys = await setup.secrets.into(turnstileSecretKey, (secretKey) =>
+      turnstileKeyCoverage({ siteKey: config.turnstileSiteKey, secretKey }),
+    );
+    if (turnstileKeys.coverage === "one") {
+      logger.warn(
+        { module: "auth", missingTurnstileKey: turnstileKeys.missing },
+        `Only one Turnstile key is set and ${turnstileKeys.missing} is missing: sign-up asks for no challenge. Set both, or neither`,
+      );
+    }
+    app.#offersSignUpChallenge = channels.signUpChallenge !== null;
     app.#offersPasskeys = config.passkeysEnabled;
     app.#passkeyAssertions = PasskeyAssertionService.create({
       passkeys: repositories.passkeys,
@@ -777,7 +849,12 @@ export class AuthModule implements AuthApiContract {
       channel: channels.signupAnnouncements,
       publicBaseUrl: config.publicBaseUrl,
       logger,
+      blockedSignUps: repositories.blockedSignUps,
+      later: (run, delayMs) => {
+        setTimeout(run, delayMs).unref();
+      },
     });
+    app.#signupAnnouncements = signupAnnouncements;
 
     return setup.secrets.into(AuthModule.secrets.session, (sessionSecret) => {
       assertAuthServerConfig(config, sessionSecret);
@@ -988,36 +1065,10 @@ export class AuthModule implements AuthApiContract {
     return this.#sessions.resolveBrowserSession(input);
   }
 
-  async getCliAccessSession(input: {
+  getCliAccessSession(input: {
     authorization: string;
   }): Promise<CliAccessSession & Readonly<{ tokenKey: string }>> {
-    const token = CliDeviceSessionService.extractBearerCliAccessToken(input.authorization);
-    const record = await this.#cliSessions
-      .getAccessToken(input.authorization)
-      .catch((error: unknown) => {
-        if (HandledError.isHandled(error) && error.code === "cli_session_record_not_found") {
-          throw new OrganizationInvalidCredentialsError();
-        }
-        throw error;
-      });
-    if (token === null) throw new OrganizationInvalidCredentialsError();
-
-    return {
-      userId: record.user_id,
-      organizationId: record.organization_id,
-      ...(record.project_id ? { projectId: record.project_id } : {}),
-      ...(record.project_locked ? { projectLocked: true } : {}),
-      tokenKey: cliAccessTokenKey(token),
-      ...(record.cli_api_key_id ? { cliApiKeyId: record.cli_api_key_id } : {}),
-      ...(record.client_info
-        ? {
-            clientInfo: {
-              deviceLabel: record.client_info.device_label,
-              hostname: record.client_info.hostname,
-            },
-          }
-        : {}),
-    };
+    return this.#cliDeviceFlow.getAccessSession(input);
   }
 
   /** The API door's reader for a project-bound bearer; auth's own, not an `AuthApi` operation. */
@@ -1025,7 +1076,10 @@ export class AuthModule implements AuthApiContract {
     return this.#cliDeviceFlow.getAccessProject(input);
   }
 
-  startCliDeviceCode(input: { raw: string }): Promise<CliDeviceFlowAnswer> {
+  startCliDeviceCode(input: {
+    raw: string;
+    requester: Readonly<{ address: string | null; country: string | null }>;
+  }): Promise<CliDeviceFlowAnswer> {
     return this.#cliDeviceFlow.startDeviceCode(input);
   }
 
@@ -1222,9 +1276,23 @@ export class AuthModule implements AuthApiContract {
   }
 
   async requestNewAccountVerification(
-    input: Readonly<{ email: string; callbackUrl?: string }>,
+    input: Readonly<{
+      email: string;
+      callbackUrl?: string;
+      captchaToken?: string;
+      callerCountry?: string | null;
+    }>,
   ): Promise<SignUpVerificationRequest> {
     return this.requireSignUp().requestNewAccountVerification(input);
+  }
+
+  /** Not awaited: the refusal goes out at once, and `announceBlocked` logs its own failures. */
+  announceBlockedSignUp(input: BlockedSignUp): void {
+    void this.#signupAnnouncements?.announceBlocked({
+      email: input.email,
+      reason: blockedSignUpReasonWords(input.reason),
+      country: input.country,
+    });
   }
 
   /** Metered on the caller rather than the address, like the token check's own probe. */
@@ -1361,6 +1429,8 @@ function buildSignUpVerification({
   isWithinBudget,
   revokeAllBrowserSessions,
   isEmailUnconfigured,
+  challenge,
+  announceRefusal,
 }: {
   publicBaseUrl: string | undefined;
   mail: SignUpVerificationMailChannel;
@@ -1372,6 +1442,8 @@ function buildSignUpVerification({
   isWithinBudget: SignUpVerificationDeps["isWithinBudget"];
   revokeAllBrowserSessions: SignUpVerificationDeps["revokeAllBrowserSessions"];
   isEmailUnconfigured: SignUpVerificationDeps["isEmailUnconfigured"];
+  challenge: SignUpVerificationDeps["challenge"];
+  announceRefusal: SignUpVerificationDeps["announceRefusal"];
 }): SignUpVerificationService | null {
   if (!publicBaseUrl) return null;
 
@@ -1385,7 +1457,13 @@ function buildSignUpVerification({
     revokeAllBrowserSessions,
     buildVerificationUrl: ({ token, callbackUrl }) =>
       buildSignUpVerificationUrl({ baseUrl: publicBaseUrl, token, callbackUrl }),
+    accountExistsLinks: () => ({
+      signInUrl: `${publicBaseUrl}/auth/signin`,
+      resetPasswordUrl: `${publicBaseUrl}/auth/forgot-password`,
+    }),
     isEmailUnconfigured,
+    challenge,
+    ...(announceRefusal ? { announceRefusal } : {}),
     now,
   });
 }

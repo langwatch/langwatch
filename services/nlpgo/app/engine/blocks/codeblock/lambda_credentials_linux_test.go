@@ -18,6 +18,9 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"go.uber.org/zap"
+	"go.uber.org/zap/zapcore"
+	"go.uber.org/zap/zaptest/observer"
 
 	"github.com/langwatch/langwatch/pkg/health"
 	"github.com/langwatch/langwatch/services/nlpgo/adapters/httpapi"
@@ -327,6 +330,8 @@ def execute(spool):
     time.sleep(0.2)
     with open(spool, "w") as handle:
         handle.write(pid)
+    with open(spool + ".how", "w") as handle:
+        handle.write(how)
     return {"how": how}
 `
 
@@ -336,6 +341,7 @@ func TestLambdaCredentials_NothingUserCodeStartsOutlivesItsRun(t *testing.T) {
 }
 
 // @scenario "on AWS Lambda, a run the platform will not confine still leaves nothing behind"
+// @scenario "a platform that refuses seccomp filters still runs code blocks"
 func TestLambdaCredentials_ARunThatCannotBeConfinedLeavesNothingBehind(t *testing.T) {
 	runInLambdaSandbox(t, "lambda-cage-refused", lambdaSandbox{execOnly: true})
 }
@@ -355,8 +361,11 @@ func TestLambdaCredentials_ARunThatCannotBeConfinedReadsNoCredential(t *testing.
 // allowed, and the process in it is gone once the run returns or times out.
 func runCageRefused(t *testing.T, timesOut bool) {
 	t.Helper()
-	exe, err := codeblock.New(codeblock.Options{Python: os.Getenv(lambdaPythonEnv)})
+	core, logs := observer.New(zapcore.WarnLevel)
+	exe, err := codeblock.New(codeblock.Options{Python: os.Getenv(lambdaPythonEnv), Logger: zap.New(core), EgressAllowedHosts: []string{"127.0.0.1"}})
 	require.NoError(t, err)
+	require.Equal(t, 1, logs.FilterMessage("codeblock_network_unconfined").Len(),
+		"a platform that refuses the filter must be reported once at start-up")
 	spool := filepath.Join(t.TempDir(), "pid")
 	code, timeout := leftBehindByFork, 30*time.Second
 	if timesOut {
@@ -371,9 +380,21 @@ func runCageRefused(t *testing.T, timesOut bool) {
 	require.NoError(t, err)
 	if timesOut {
 		require.True(t, res.TimedOut, "the run must time out: %+v", res)
+		how, err := os.ReadFile(spool + ".how")
+		require.NoError(t, err, "user code never reported how it left the run")
+		assert.Equal(t, "session", string(how), "with no filter to refuse it, the process that outlives the timeout is in a session of its own")
 	} else {
 		require.Nil(t, res.Error, "a run the platform will not confine must still run: %+v\nstderr: %s", res.Error, res.Stderr)
 		assert.Equal(t, "session", res.Outputs["how"], "with no filter to refuse it, user code gets its new session")
+	}
+	if !timesOut {
+		probe, err := exe.Execute(context.Background(), codeblock.Request{
+			Code:            "import socket\ndef execute():\n    return {'cls': socket.socket.__name__}\n",
+			DeclaredOutputs: []string{"cls"},
+		})
+		require.NoError(t, err)
+		require.Nil(t, probe.Error, "%+v", probe.Error)
+		assert.Equal(t, "socket", probe.Outputs["cls"], "with no filter to hold it, the runner must not route through the proxy")
 	}
 	pid := spooledPid(t, spool)
 	assert.Eventually(t, func() bool { return !processRunsNow(pid) }, 5*time.Second, 20*time.Millisecond,
@@ -394,7 +415,7 @@ def execute(spool):
 // it started to be gone once the run returns.
 func runLeftBehind(t *testing.T) {
 	t.Helper()
-	exe, err := codeblock.New(codeblock.Options{Python: os.Getenv(lambdaPythonEnv)})
+	exe, err := codeblock.New(codeblock.Options{Python: os.Getenv(lambdaPythonEnv), EgressAllowedHosts: []string{"127.0.0.1"}})
 	require.NoError(t, err)
 	spool := filepath.Join(t.TempDir(), "pid")
 	res, err := exe.Execute(context.Background(), codeblock.Request{
@@ -432,7 +453,7 @@ func runLambdaProbe(t *testing.T, name string) {
 		router = srv.URL
 	}
 	control, _ := strconv.Atoi(os.Getenv(controlPidEnv))
-	exe, err := codeblock.New(codeblock.Options{Python: os.Getenv(lambdaPythonEnv)})
+	exe, err := codeblock.New(codeblock.Options{Python: os.Getenv(lambdaPythonEnv), EgressAllowedHosts: []string{"127.0.0.1"}})
 	require.NoError(t, err)
 	res, err := exe.Execute(context.Background(), codeblock.Request{
 		Code: credentialProbe,
@@ -550,7 +571,7 @@ func TestCodeBlock_ExecOnlyInterpreterLeavesNothingBehindBesideALiveRun(t *testi
 	// The marks teardown reads are closed on an execute-only interpreter's
 	// processes, and the older live run below keeps the age rule from
 	// claiming an orphan, so only the process group can hold the run.
-	exe, err := codeblock.New(codeblock.Options{Python: execOnlyCopy(t, mustLookPath(t, "python3"))})
+	exe, err := codeblock.New(codeblock.Options{Python: execOnlyCopy(t, mustLookPath(t, "python3")), EgressAllowedHosts: []string{"127.0.0.1"}})
 	require.NoError(t, err)
 	older := make(chan *codeblock.Result, 1)
 	go func() {

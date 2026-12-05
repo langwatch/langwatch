@@ -13,9 +13,6 @@
       "path": "./apps/backend"
     },
     {
-      "path": "./apps/docs"
-    },
-    {
       "path": "./apps/haven-web"
     },
     {
@@ -176,6 +173,9 @@
     },
     {
       "path": "./modules/analytics/browser"
+    },
+    {
+      "path": "./modules/analytics/catalogue"
     },
     {
       "path": "./modules/analytics/client"
@@ -824,6 +824,15 @@
     },
     {
       "path": "./modules/auth/client"
+    },
+    {
+      "path": "./modules/account-suspension/contract"
+    },
+    {
+      "path": "./modules/account-suspension/process"
+    },
+    {
+      "path": "./modules/account-suspension/browser"
     }
   ]
 }

@@ -26,6 +26,7 @@ const TARGET_FILES = new Set([
   "output-issue-path.ts",
   "ports.ts",
   "schema.ts",
+  "sse-keepalive.ts",
   "websocket.ts",
   // Raw HTTP and raw socket doors (record section 8).
   "raw-http.ts",

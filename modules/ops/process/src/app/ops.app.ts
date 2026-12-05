@@ -275,8 +275,15 @@ import {
   type ClickHouseQueryErrorGroup,
   type ClickHouseQueryErrorsInput,
   type ClickHouseServerHealth,
+  type OpsPlusAddressDomainCaller,
+  type OpsPlusAddressDomainCeremony,
+  type OpsPlusAddressDomainSignedDecision,
 } from "@langwatch/ops-contract";
-import { OrganizationApi } from "@langwatch/organization-contract";
+import {
+  OrganizationApi,
+  type PlusAddressDomainDecision,
+  type PlusAddressDomainsChanged,
+} from "@langwatch/organization-contract";
 import type { FeatureSetup, ResourceOwnership, ServerRole } from "@langwatch/process";
 import {
   ProjectApi,
@@ -288,6 +295,7 @@ import { ScenarioApi } from "@langwatch/scenario-contract";
 import {
   credentialsSecret,
   credentialsSecretPrevious,
+  gatewayInternalSecret,
   sessionSecret,
 } from "@langwatch/secrets/shared-secrets";
 import { ShareApi, type ShareApi as ShareApiContract } from "@langwatch/share-contract";
@@ -347,6 +355,7 @@ import type { StorageFootprintRepository } from "../repositories/storage-footpri
 import { decideCloudOps } from "../rules/cloud-ops.rules.ts";
 import { buildExplainQuery, redactQueryForAudit } from "../rules/ops-clickhouse-explain.rules.ts";
 import { grantsAreStaffOnly } from "../rules/platform-operator-staff.rules.ts";
+import { ownOperatorOf } from "../rules/plus-address-domain-signing.rules.ts";
 import { MOVED_TO_OWNERS } from "../rules/system-migration-support.rules.ts";
 import {
   type AdminAccess,
@@ -383,6 +392,7 @@ import {
   type PlatformOperatorSeedOutcome,
   type PlatformOperatorSeedSettings,
 } from "../services/platform-operators.service.ts";
+import { PlusAddressDomainSigningService } from "../services/plus-address-domain-signing.service.ts";
 import { ProcessAuditService } from "../services/process-audit.service.ts";
 import { ProcessFleetCollectionService } from "../services/process-fleet-collection.service.ts";
 import { QueueAuditService } from "../services/queue-audit.service.ts";
@@ -780,6 +790,8 @@ type OpsRuntimeDependencies = Readonly<{
   signUpHealth: SignUpHealthService | undefined;
   /** The Operators page, the recovery task and the seed; absent where a composition built none. */
   platformOperators: PlatformOperatorsService | undefined;
+  /** The signed Ops door to the plus-address allowlist; absent where a composition built none. */
+  plusAddressDomainSigning: PlusAddressDomainSigningService | undefined;
   /** The Upgrades pages' reads over the upgrade ledger. */
   upgrades: OpsUpgradeService;
   /** The check `ops_upgrade_alerts` runs hourly; absent where a composition built none. */
@@ -867,6 +879,8 @@ export class OpsModule implements OpsApi {
     credentials: credentialsSecret,
     credentialsFallback: sessionSecret,
     credentialsPrevious: credentialsSecretPrevious,
+    /** Signs the checkup's GET of the gateway's `/internal/control-plane`. */
+    gatewayInternal: gatewayInternalSecret,
   } as const;
   static readonly publicConfig = opsBrowserConfig.project;
 
@@ -937,6 +951,10 @@ export class OpsModule implements OpsApi {
         cloudNotices: repositories.cloudNotices,
       },
       channels: setup.channels,
+      gatewayInternalSecret: await setup.secrets.into(
+        OpsModule.secrets.gatewayInternal,
+        (secret) => secret,
+      ),
       // Read only when a report is taken, by which time `app` below exists.
       opsHealth: OpsHealthService.create({
         findDashboardData: () => app.findDashboardData(),
@@ -1026,6 +1044,11 @@ export class OpsModule implements OpsApi {
         identity: dependencies.identity,
       }),
       platformOperators,
+      plusAddressDomainSigning: PlusAddressDomainSigningService.create({
+        auth: dependencies.auth,
+        organizations: dependencies.organizations,
+        now: nowInstant,
+      }),
       upgradeAlerts: UpgradeAlertsService.create({
         ledger: repositories.upgradeLedger,
         operators: platformOperators,
@@ -1060,6 +1083,7 @@ export class OpsModule implements OpsApi {
     seatSharing?: SeatSharingCheckService;
     signUpHealth?: SignUpHealthService;
     platformOperators?: PlatformOperatorsService;
+    plusAddressDomainSigning?: PlusAddressDomainSigningService;
     upgradeAlerts?: UpgradeAlertsService;
     upgradeDiagnostics?: UpgradeDiagnosticsService;
     featureFlagTargets?: FeatureFlagTargetDirectoryService;
@@ -1118,6 +1142,7 @@ export class OpsModule implements OpsApi {
       }),
       signUpHealth: setup.signUpHealth,
       platformOperators: setup.platformOperators,
+      plusAddressDomainSigning: setup.plusAddressDomainSigning,
       upgradeAlerts: setup.upgradeAlerts,
       upgradeDiagnostics: setup.upgradeDiagnostics,
       featureFlagTargets: setup.featureFlagTargets,
@@ -2329,6 +2354,42 @@ export class OpsModule implements OpsApi {
         });
       },
     });
+  }
+
+  plusAddressDomainOptions({
+    actor,
+    ...decision
+  }: OpsPlusAddressDomainCaller &
+    PlusAddressDomainDecision): Promise<OpsPlusAddressDomainCeremony> {
+    return this.#plusAddressDomainSigning().options({
+      operatorUserId: ownOperatorOf({ actor }),
+      decision,
+    });
+  }
+
+  decidePlusAddressDomains({
+    actor,
+    issuedAtMs,
+    nonce,
+    assertion,
+    ...decision
+  }: OpsPlusAddressDomainCaller &
+    OpsPlusAddressDomainSignedDecision): Promise<PlusAddressDomainsChanged> {
+    return this.#plusAddressDomainSigning().decide({
+      operatorUserId: ownOperatorOf({ actor }),
+      decision,
+      issuedAtMs,
+      nonce,
+      assertion,
+    });
+  }
+
+  #plusAddressDomainSigning(): PlusAddressDomainSigningService {
+    const { plusAddressDomainSigning } = this.#dependencies;
+    if (!plusAddressDomainSigning) {
+      throw new OpsCapabilityUnavailableError("the plus-address allowlist");
+    }
+    return plusAddressDomainSigning;
   }
 
   #platformOperators(): PlatformOperatorsService {

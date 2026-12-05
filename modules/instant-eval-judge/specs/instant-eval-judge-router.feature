@@ -31,6 +31,17 @@ Feature: Routing an Instant Evals judgement across decision models and LLMs
     When the deployment boots
     Then the configuration is refused, naming the slot
 
+  @unit @regression
+  Scenario: The route table refuses an entry that can never answer as written
+    Given a route table with one of these
+      | a pair whose second backend is its primary            |
+      | an escalation to its own primary                      |
+      | a threshold with neither an escalation nor a gate     |
+      | a yes-or-no slot key that is not a bucket or the arithmetic slot |
+    When the deployment boots
+    Then the configuration is refused, naming the slot
+    And a stray slot key's own entries are checked as every other slot's are
+
   @unit
   Scenario: A decision-model backend names its model in the table
     Given a route table with a Decisions backend that names no model
@@ -321,6 +332,13 @@ Feature: Routing an Instant Evals judgement across decision models and LLMs
     And an own decision model still bills nothing to LangWatch
     And a call with no route is still priced from its input tokens alone, as before
 
+  @unit @regression
+  Scenario: A long-context tier that names no output rate keeps the base output rate
+    Given a backend priced at ten dollars per million output tokens, with a long-context tier that sets only an input rate
+    When a leg past the tier's bound reports output tokens
+    Then its output tokens are billed at ten dollars per million, never at zero
+    And a tier that sets its own output rate is billed at that rate
+
   @unit
   Scenario: Every judgement a routed call returns carries its cost
     Given a call that carries a route but asks a question the router does not route
@@ -382,6 +400,19 @@ Feature: Routing an Instant Evals judgement across decision models and LLMs
     And its send settles on the ceiling at its whole hold, so the room left for the next send shrinks
     And the customer is billed nothing for that call
 
+  @unit @regression
+  Scenario: An LLM answer of the wrong shape is still billed for the tokens it reports
+    Given an OpenAI, Anthropic or Gemini leg that answers 200 with usage but a body of another shape
+    When the answer is read
+    Then no tool call is read from it
+    And the tokens its usage reports are billed
+
+  @unit @regression
+  Scenario: Upstream numbers outside their range are read as not reported
+    Given an upstream that reports a negative or fractional token count, or a probability outside 0 to 1
+    When the answer is read
+    Then that token count is read as not reported, so it never lowers the summed cost
+    And that probability is read as no answer for its question, never as a verdict
   @unit
   Scenario: A send whose worst case passes the ceiling is not sent
     Given a routed call whose ceiling has room for the primary's worst case but not the escalation's

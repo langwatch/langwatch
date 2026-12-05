@@ -671,6 +671,13 @@ const EVALUATIONS: UngatedViewDefinition = {
       description: "The payload the evaluator was given.",
       sourceColumns: ["Inputs"],
     },
+    {
+      name: "EvaluatorVersion",
+      type: "Nullable(UInt32)",
+      description:
+        "Version of the evaluator that judged the run. Null when the evaluator has no versions, or the run was written before this column existed.",
+      sourceColumns: ["EvaluatorVersion"],
+    },
   ],
 };
 
@@ -3071,6 +3078,7 @@ export const LWQL_CLICKHOUSE_CATALOGUE = defineLwqlCatalog({
       NextAttemptAt: "omit",
       LastProcessedEventId: "omit",
       LastEventOccurredAt: "omit",
+      EvaluatorVersion: "inherit",
       _retention_days: "omit",
       _size_bytes: "omit",
       CapturedInputs: { source: "Inputs", content: "input" },
@@ -4478,8 +4486,8 @@ export const LWQL_VIEW_CATALOG: readonly LangWatchQLViewDefinition[] = [
   // Deliberately excluded (absent = unqueryable), see specs/lwql/catalog-inclusion.feature:
   // the *_mv materialised-view objects, the *_id_index tables (read plumbing that maps an id to
   // its time range, dev/docs/plans/id-index-2026-10-10.md), goose_db_version (tooling, no tenant
-  // column), instant_eval_runs (read through the runs API) and lwql_api_key_tenant_map
-  // (access-control plumbing the row policy reads).
+  // column), instant_eval_runs (read through the runs API), lwql_api_key_tenant_map
+  // (access-control plumbing the row policy reads) and trace_removals (read only by the views).
   ...LWQL_POSTGRES_CATALOG,
 ];
 

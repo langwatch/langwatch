@@ -41,8 +41,13 @@ export class MemoryCodingAgentSessionEventRepository extends CodingAgentSessionE
     cursor?: CodingAgentSessionCursor;
     limit: number;
   }): Promise<{ events: CodingAgentSessionEvent[]; nextCursor: CodingAgentSessionCursor | null }> {
+    const holdsRemovedTrace = this.memory
+      .mappedTraceIdsOf(input)
+      .some((traceId) => this.memory.isRemovedTrace({ tenantId: input.tenantId, traceId }));
     const matching = this.memory.sessionEvents
       .filter((held) => held.tenantId === input.tenantId && held.sessionId === input.sessionId)
+      .filter((held) => !this.memory.isRemovedTrace(held))
+      .filter((held) => held.traceId !== "" || !holdsRemovedTrace)
       .filter((held) => !input.kinds || input.kinds.includes(held.eventKind))
       .filter(
         (held) =>
@@ -71,13 +76,16 @@ export class MemoryCodingAgentSessionEventRepository extends CodingAgentSessionE
     tenantIds: string[];
     sessionIds: string[];
     fromMs: number;
+    toMs?: number;
   }): Promise<SessionModelTotalsRow[]> {
     const totals = new Map<string, SessionModelTotalsRow>();
 
     for (const held of this.memory.sessionEvents) {
       if (!input.tenantIds.includes(held.tenantId)) continue;
       if (!input.sessionIds.includes(held.sessionId)) continue;
+      if (held.eventKind !== "model_call") continue;
       if (held.timeUnixMs < input.fromMs) continue;
+      if (input.toMs !== undefined && held.timeUnixMs > input.toMs) continue;
 
       const key = `${held.tenantId}:${held.sessionId}:${held.model}`;
       const row = totals.get(key) ?? emptyTotals(held);

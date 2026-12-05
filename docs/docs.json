@@ -175,6 +175,16 @@
                 ]
               },
               "features/querying-your-data",
+              {
+                "group": "LangWatchQL",
+                "pages": [
+                  "features/langwatchql/overview",
+                  "features/langwatchql/first-query",
+                  "features/langwatchql/extraction-functions",
+                  "features/langwatchql/limits-and-cost",
+                  "features/langwatchql/common-questions"
+                ]
+              },
               "features/dashboards",
               "features/automations",
               "features/braids",
@@ -311,6 +321,7 @@
                   "platform/audit-log",
                   "platform/data-privacy",
                   "platform/data-retention",
+                  "platform/data-deletion",
                   "platform/secrets",
                   "platform/scim",
                   "platform/scim-groups",
@@ -980,6 +991,7 @@
             "group": "See Your Usage",
             "pages": [
               "coding-agents/sessions",
+              "coding-agents/measure-pull-requests",
               "coding-agents/pull-requests",
               "coding-agents/usage-analytics",
               "coding-agents/repository-and-pr-attribution"
@@ -1075,6 +1087,7 @@
               "self-hosting/data-and-telemetry",
               "self-hosting/usage-report-dictionary",
               "hybrid-setup/overview",
+              "hybrid-setup/dashboards",
               "self-hosting/checkup",
               "self-hosting/troubleshooting"
             ]
@@ -1614,7 +1627,9 @@
             "pages": [
               "api-reference/model-providers/overview",
               "api-reference/model-providers/list-model-providers",
-              "api-reference/model-providers/update-model-providers"
+              "api-reference/model-providers/list-organization",
+              "api-reference/model-providers/update-model-providers",
+              "api-reference/model-providers/update-organization"
             ]
           },
           {

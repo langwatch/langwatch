@@ -6,7 +6,7 @@ The server half of [workflow](../README.md). Workflows: definitions, graph versi
 
 ## Installation
 
-`defineProcessModule("workflow").withRepositories(workflowRepositories).withChannels(workflowChannels).withApi(WorkflowModule).withTransports(…, workflowTrpcTransport, workflowOptimizationTrpcTransport, workflowRunRest, workflowStudioRest, workflowExecuteSyncRest).withEventing(workflowNlpLambdaCleanupEventing).withEventing(workflowLifecycleEventing).withEventing(workflowAgentArchiveCascadeEventing).withMigrations(…).provideMiddlewareContext(…)`, `src/workflow.module.ts:30`.
+`defineProcessModule("workflow").withRepositories(workflowRepositories).withChannels(workflowChannels).withApi(WorkflowModule).withTransports(…, workflowTrpcTransport, workflowOptimizationTrpcTransport, workflowRunRest, workflowStudioRest, workflowExecuteSyncRest).withEventing(workflowNlpLambdaCleanupEventing).withEventing(workflowLifecycleEventing).withEventing(workflowAgentArchiveCascadeEventing).withEventing(workflowProviderSpendEventing).withTasks(…).withMigrations(…).provideMiddlewareContext(…)`, `src/workflow.module.ts:32`.
 
 Installed by api, worker, tasks, from each app's generated module list (`pnpm generate:modules`).
 
@@ -14,7 +14,7 @@ Installed by api, worker, tasks, from each app's generated module list (`pnpm ge
 
 Callable capability exposed by the composed Workflow application.
 
-Peers call these through the token, declared at `../contract/src/workflow.api.ts:173`; nothing else in this package is public.
+Peers call these through the token, declared at `../contract/src/workflow.api.ts:174`; nothing else in this package is public.
 
 #### `executeComponent`
 
@@ -380,6 +380,30 @@ The usage report's figures (ADR-156, section 10).
 
 ```typescript
 countUsage(input: { projectIds: readonly string[]; since?: number }): Promise<WorkflowUsageCount>;
+```
+
+#### `listRunningRunners`
+
+Of these projects, those whose runner is running: it has a function not reserved at 0.
+
+```typescript
+listRunningRunners(input: WorkflowProjectRunnersInput): Promise<{ projectIds: string[]; configured: boolean }>;
+```
+
+#### `stopProjectRunners`
+
+Stops each project's runner at reserved concurrency 0; a project with no function is skipped. `configured: false` when the deployment has no runner fleet. A rerun answers 0.
+
+```typescript
+stopProjectRunners(input: WorkflowProjectRunnersInput): Promise<{ stopped: number; configured: boolean }>;
+```
+
+#### `resumeProjectRunners`
+
+Clears the 0 a stop set, and only that; a rerun answers 0.
+
+```typescript
+resumeProjectRunners(input: WorkflowProjectRunnersInput): Promise<{ resumed: number; configured: boolean }>;
 ```
 
 ## REST transport
@@ -834,7 +858,7 @@ interface Input {
   sourceProjectId: string;
   newAgentId?: string;
 }
-// Output: agentCopyCreatedSchema, ../../agent/contract/src/agent.queries.ts:211
+// Output: agentCopyCreatedSchema, ../../agent/contract/src/agent.queries.ts:215
 interface Output {
   id: string;
   projectId: string;
@@ -875,13 +899,30 @@ Declared at `src/eventing/workflow-nlp-lambda-cleanup.pipeline.ts:31`.
 | --------------- | -------------------------- | -------------------------------------------------------------------------------------------- | --------------------------------------------------------- |
 | process manager | `workflowNlpLambdaCleanup` | every 1 d (`NLP_LAMBDA_CLEANUP_INTERVAL_MS = 24 * 60 * 60 * 1000`); intents `sweep` (outbox) | `src/eventing/workflow-nlp-lambda-cleanup.pipeline.ts:36` |
 
+### Pipeline `workflow_provider_spend` (aggregate `workflow_provider_usage`)
+
+Declared at `src/eventing/workflow-provider-spend.pipeline.ts:49`. Events: `providerUsageWriteRequestedEventSchema`.
+
+| Kind            | Name                        | Handles                               | Declared at                                           |
+| --------------- | --------------------------- | ------------------------------------- | ----------------------------------------------------- |
+| command         | `requestProviderUsageWrite` | –                                     | `src/eventing/workflow-provider-spend.pipeline.ts:54` |
+| process manager | `workflowProviderSpend`     | intents `writeProviderUsage` (outbox) | `src/eventing/workflow-provider-spend.pipeline.ts:55` |
+
+### Tasks
+
+Run by the tasks process, before serve.
+
+| Task                              | Class                              | Declared at                                            |
+| --------------------------------- | ---------------------------------- | ------------------------------------------------------ |
+| `workflow-provider-usage-reenter` | `WorkflowProviderUsageReenterTask` | `src/tasks/workflow-provider-usage-reenter.task.ts:15` |
+
 ## Configuration
 
 | Kind   | Leaf                         | Environment variable                      | Declared at                              |
 | ------ | ---------------------------- | ----------------------------------------- | ---------------------------------------- |
-| secret | `nlpLambdaFleet`             | `LANGWATCH_NLP_LAMBDA_CONFIG`             | `src/app/workflow.app.ts:504`            |
-| secret | `nlpInternal`                | `LANGWATCH_NLP_INTERNAL_SECRET`           | `src/app/workflow.app.ts:505`            |
-| secret | `s3KeySalt`                  | `S3_KEY_SALT`                             | `src/app/workflow.app.ts:506`            |
+| secret | `nlpLambdaFleet`             | `LANGWATCH_NLP_LAMBDA_CONFIG`             | `src/app/workflow.app.ts:526`            |
+| secret | `nlpInternal`                | `LANGWATCH_NLP_INTERNAL_SECRET`           | `src/app/workflow.app.ts:527`            |
+| secret | `s3KeySalt`                  | `S3_KEY_SALT`                             | `src/app/workflow.app.ts:528`            |
 | config | `nlpServiceUrl`              | `LANGWATCH_NLP_SERVICE`                   | `../contract/src/workflow.config.ts:123` |
 | config | `stagingThresholdBytes`      | `LANGEVALS_STAGING_THRESHOLD_BYTES`       | `../contract/src/workflow.config.ts:125` |
 | config | `stagingTtlSeconds`          | `LANGEVALS_STAGING_TTL_SECONDS`           | `../contract/src/workflow.config.ts:126` |

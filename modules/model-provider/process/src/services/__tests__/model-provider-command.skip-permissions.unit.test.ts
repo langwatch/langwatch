@@ -1,15 +1,21 @@
 // A regex pattern (ADR-129) that never compiles matches nothing, so storing it would leave the
 // operator believing a model is trusted when the gate always says no — the save must be refused.
 
+import type { ApiKeyApi } from "@langwatch/api-key-contract";
+import type { AuthzApi } from "@langwatch/authz-contract";
 import {
   ModelProviderNotFoundError,
   ModelProviderSkipPermissionsPatternInvalidError,
 } from "@langwatch/model-provider-contract";
 import { ProjectNotFoundError } from "@langwatch/project-contract";
+import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import { describe, expect, it } from "vitest";
 
+import { UnavailableModelProviderCredentialProbeService } from "../../features/credential-probe/services/unavailable-model-provider-credential-probe.service.ts";
 import { ModelProviderCommandService } from "../model-provider-command.service.ts";
 import { ModelProviderKeysService } from "../model-provider-keys.service.ts";
+import { RegistryModelProviderCatalogService } from "../registry-model-provider-catalog.service.ts";
+import { UnmanagedModelProviderGatewayService } from "../unmanaged-model-provider-gateway.service.ts";
 
 function serviceWith(
   options: {
@@ -41,10 +47,12 @@ function serviceWith(
     getAnchorOrganizationId: async () => "organization-1",
     getOrganizationIdForScopes: async () => "organization-1",
   };
-  const catalog = {
-    exists: () => true,
-    pickProviderDeprecation: () => null,
-  };
+  const catalog = RegistryModelProviderCatalogService.create({
+    managed: UnmanagedModelProviderGatewayService.create(),
+    probe: UnavailableModelProviderCredentialProbeService.create(),
+    systemProviderEnvironment: {},
+    isSaas: false,
+  });
   const ids = {
     generate: () => "provider-1",
   };
@@ -63,6 +71,10 @@ function serviceWith(
       ids,
       onboardingDefaults,
       credentialPolicy: ModelProviderKeysService.create(),
+      standing: createApiFixture<AuthzApi>({
+        getStanding: async () => ({ person: true, organization: true }),
+      }),
+      apiKeys: createApiFixture<ApiKeyApi>({ findById: async () => null }),
     } as never),
   };
 }
@@ -120,6 +132,7 @@ describe("ModelProviderCommandService.upsert — skip-permissions patterns", () 
           provider: "openai",
           enabled: true,
           scopes: [{ scopeType: "PROJECT", scopeId: "project-1" }],
+          customKeys: { OPENAI_API_KEY: "sk-invented" },
           langySkipPermissionsModels: ["gpt-5.*", "^claude-opus-5"],
         } as never);
 
@@ -165,6 +178,7 @@ describe("ModelProviderCommandService.upsert — the list that reaches the repos
           provider: "openai",
           enabled: true,
           scopes: [{ scopeType: "PROJECT", scopeId: "project-1" }],
+          customKeys: { OPENAI_API_KEY: "sk-invented" },
           langySkipPermissionsModels: ["^gpt-9$", "^gpt-10$"],
         } as never);
 

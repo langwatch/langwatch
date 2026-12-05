@@ -166,6 +166,7 @@ describe("SCIM user parity", () => {
     expect(users.create).toHaveBeenCalledWith({
       name: "Alice Smith",
       email: "alice@acme.com",
+      actor: { type: "system", id: "system:scim" },
     });
     expect(repo.addMembership).toHaveBeenCalledWith({
       userId: "user-1",

@@ -1,3 +1,7 @@
+import {
+  AccountSuspensionApi,
+  type AccountSuspensionBatchResult,
+} from "@langwatch/account-suspension-contract";
 import { ApiKeyApi } from "@langwatch/api-key-contract";
 import type { RestIdentity } from "@langwatch/api/hosting";
 import type { RestStaffAccessGate } from "@langwatch/api/rest";
@@ -8,21 +12,28 @@ import {
   type PasskeyAssertionResponse,
 } from "@langwatch/auth-contract";
 import { CodingAgentApi } from "@langwatch/coding-agent-contract";
+import { DataPrivacyApi } from "@langwatch/data-privacy-contract";
 import { DataRetentionApi } from "@langwatch/data-retention-contract";
 import { DatasetApi } from "@langwatch/dataset-contract";
 import { BillingApi } from "@langwatch/enterprise-billing-contract";
 import { EntitlementApi } from "@langwatch/entitlement-contract";
 import { EvaluationApi } from "@langwatch/evaluation-contract";
 import { EvaluatorApi } from "@langwatch/evaluator-contract";
+import { ExperimentApi } from "@langwatch/experiment-contract";
 import { FeatureFlagApi } from "@langwatch/feature-flag-contract";
 import { GatewayApi } from "@langwatch/gateway-contract";
 import { InstantEvalApi } from "@langwatch/instant-eval-contract";
 import { LangyApi } from "@langwatch/langy-contract";
 import { ReactEmailMailRenderer } from "@langwatch/mail";
+import { ModelProviderApi } from "@langwatch/model-provider-contract";
 import { MonitorApi } from "@langwatch/monitor-contract";
 import { NotificationService } from "@langwatch/notification-contract";
 import { OpsApi } from "@langwatch/ops-contract";
-import { OrganizationApi } from "@langwatch/organization-contract";
+import {
+  OrganizationApi,
+  type PlusAddressChange,
+  type PlusAddressDomainsChanged,
+} from "@langwatch/organization-contract";
 import type { FeatureSetup } from "@langwatch/process";
 import { ProjectApi } from "@langwatch/project-contract";
 import { PromptApi } from "@langwatch/prompt-contract";
@@ -50,35 +61,58 @@ import {
   type StaffAccessRequestCreated,
   type StaffAccessRequestStatusAnswer,
   type StaffAccessServerConfig,
+  type StaffAccessSuspendBody,
+  type StaffAccessBanDomainAnswer,
+  type StaffAccessBanDomainBody,
+  type StaffAccessFeatureFlagRuleAnswer,
+  type StaffAccessFeatureFlagRuleBody,
+  type StaffAccessPlusDomainBody,
   type StaffAccessUsage,
 } from "@langwatch/staff-access-contract";
 import { type Instant, nowInstant, Temporal } from "@langwatch/time";
 import { TraceApi } from "@langwatch/trace-contract";
 import { UserApi } from "@langwatch/user-contract";
 
+import type { StaffAccessChannels } from "../channels/staff-access.channels.ts";
+import { StaffAccessTraceFunctionReadsService } from "../features/traces/services/staff-access-trace-function-reads.service.ts";
+import { StaffAccessTraceSlotsService } from "../features/traces/services/staff-access-trace-slots.service.ts";
 import type { StaffAccessRepositories } from "../repositories/staff-access.repositories.ts";
 import { StaffAccessActivityFunctionReadsService } from "../services/staff-access-activity-function-reads.service.ts";
 import { StaffAccessAvailabilityService } from "../services/staff-access-availability.service.ts";
+import { StaffAccessBanDomainService } from "../services/staff-access-ban-domain.service.ts";
 import { StaffAccessBillingFunctionReadsService } from "../services/staff-access-billing-function-reads.service.ts";
 import { StaffAccessCopyService } from "../services/staff-access-copy.service.ts";
 import { StaffAccessDoorService } from "../services/staff-access-door.service.ts";
+import { StaffAccessExperimentFunctionReadsService } from "../services/staff-access-experiment-function-reads.service.ts";
+import { StaffAccessFeatureFlagRuleService } from "../services/staff-access-feature-flag-rule.service.ts";
 import { StaffAccessFunctionReadsService } from "../services/staff-access-function-reads.service.ts";
 import { StaffAccessFunctionService } from "../services/staff-access-function.service.ts";
 import { StaffAccessGateService } from "../services/staff-access-gate.service.ts";
 import { StaffAccessLangyFunctionReadsService } from "../services/staff-access-langy-function-reads.service.ts";
+import { StaffAccessLeaseService } from "../services/staff-access-lease.service.ts";
 import { StaffAccessNoticeService } from "../services/staff-access-notice.service.ts";
+import { StaffAccessObservabilityFunctionReadsService } from "../services/staff-access-observability-function-reads.service.ts";
 import { StaffAccessOpsReadService } from "../services/staff-access-ops-read.service.ts";
 import { StaffAccessPeopleFunctionReadsService } from "../services/staff-access-people-function-reads.service.ts";
 import { StaffAccessPlatformFunctionReadsService } from "../services/staff-access-platform-function-reads.service.ts";
+import { StaffAccessPlusDomainService } from "../services/staff-access-plus-domain.service.ts";
+import { StaffAccessProviderFunctionReadsService } from "../services/staff-access-provider-function-reads.service.ts";
+import { StaffAccessRefusalTrailService } from "../services/staff-access-refusal-trail.service.ts";
+import {
+  StaffAccessRequestFactsService,
+  type StaffAccessRequestSenders,
+} from "../services/staff-access-request-facts.service.ts";
 import { StaffAccessRequestService } from "../services/staff-access-request.service.ts";
 import { StaffAccessRequesterService } from "../services/staff-access-requester.service.ts";
 import { StaffAccessSessionService } from "../services/staff-access-session.service.ts";
+import { StaffAccessSuspendService } from "../services/staff-access-suspend.service.ts";
 import { StaffAccessTelemetryFunctionReadsService } from "../services/staff-access-telemetry-function-reads.service.ts";
 
 type StaffAccessSetup = FeatureSetup<
   typeof StaffAccessModule.dependencies,
   StaffAccessServerConfig,
-  StaffAccessRepositories
+  StaffAccessRepositories,
+  StaffAccessChannels
 >;
 
 type StaffAccessRequesterSession = Extract<StaffAccessDoorSession, { kind: "requester" }>;
@@ -90,11 +124,11 @@ export class StaffAccessModule implements StaffAccessApiContract {
   static readonly dependencies = {
     /** Whether this deployment offers cloud ops, the operators, and the queue summary. */
     ops: OpsApi,
-    /** The `ops_agent_access_enabled` system flag. */
+    /** The `ops_agent_access_enabled` system flag, and the one rule an approved agent sets. */
     featureFlags: FeatureFlagApi,
     /** The operator's passkey ceremonies, and members holding a live browser session. */
     auth: AuthApi,
-    /** The approver's name and email, for the audit row and the console. */
+    /** The approver's name and email, and whether an owner turned request pushes on. */
     users: UserApi,
     /** Resolves an organization by id or slug, and its members. */
     organizations: OrganizationApi,
@@ -104,10 +138,13 @@ export class StaffAccessModule implements StaffAccessApiContract {
     apiKeys: ApiKeyApi,
     /** The customer's audit log: approved, write, revoked and expired rows. */
     auditLog: AuditLogApi,
-    /** Tells the other operators about an enrolment or an approval. */
+    /** Emails the operators; pushes to an agent's owner that a request waits. */
     notifications: NotificationService,
     codingAgents: CodingAgentApi,
+    /** Gateway spend, and each virtual key's dispatch chain as its config resolves it. */
     gateway: GatewayApi,
+    /** The organization's provider rows with a fingerprint of each stored key, never the key. */
+    modelProviders: ModelProviderApi,
     /** Trace counts and presence for the ops functions, and usage. */
     traces: TraceApi,
     /** The plan and its limits beside what the organization used. */
@@ -118,6 +155,8 @@ export class StaffAccessModule implements StaffAccessApiContract {
     monitors: MonitorApi,
     /** Each project's retention days and its pending retention rewrites. */
     dataRetention: DataRetentionApi,
+    /** How Strict batches routed to the PII redaction model ended, per day and organization. */
+    dataPrivacy: DataPrivacyApi,
     /** Subscription facts, subscription counts and the Stripe price catalogue; Cloud only. */
     billing: BillingApi,
     /** Langy turn outcomes and one conversation's turn facts, without text. */
@@ -126,19 +165,28 @@ export class StaffAccessModule implements StaffAccessApiContract {
     instantEvals: InstantEvalApi,
     /** Scenario runs per project, for the activity functions. */
     scenarios: ScenarioApi,
+    /** How big each experiment's runs are, as counts, bytes and times. */
+    experiments: ExperimentApi,
     /** The organization copy's allowlist, each read and written through its owner. */
     evaluators: EvaluatorApi,
     prompts: PromptApi,
     datasets: DatasetApi,
+    /** The one suspension operation an approved `account:suspend` session runs (ADR-209). */
+    accountSuspensions: AccountSuspensionApi,
   };
 
   readonly #availability: StaffAccessAvailabilityService;
   readonly #requesters: StaffAccessRequesterService;
   readonly #requests: StaffAccessRequestService;
+  readonly #facts: StaffAccessRequestFactsService;
   readonly #sessions: StaffAccessSessionService;
   readonly #opsRead: StaffAccessOpsReadService;
   readonly #functions: StaffAccessFunctionService;
   readonly #copies: StaffAccessCopyService;
+  readonly #suspensions: StaffAccessSuspendService;
+  readonly #bans: StaffAccessBanDomainService;
+  readonly #flagRules: StaffAccessFeatureFlagRuleService;
+  readonly #plusDomains: StaffAccessPlusDomainService;
   readonly #auth: Pick<AuthApi, "hasPasskey">;
   /** The `staff_access` door the REST runtime opens for this module's routes. */
   readonly staffAccessDoor: RestIdentity;
@@ -146,12 +194,16 @@ export class StaffAccessModule implements StaffAccessApiContract {
   readonly staffAccessGate: RestStaffAccessGate;
 
   private constructor(setup: StaffAccessSetup & { now: () => Instant }) {
-    const { repositories, dependencies, config, now } = setup;
+    const { repositories, channels, dependencies, config, now } = setup;
     const notices = StaffAccessNoticeService.create({
       ops: dependencies.ops,
       notifications: dependencies.notifications,
+      users: dependencies.users,
+      requesters: repositories.requesters,
       renderer: ReactEmailMailRenderer.create(),
     });
+    this.#facts = StaffAccessRequestFactsService.create({ ops: dependencies.ops, now });
+    const refusals = StaffAccessRefusalTrailService.create({ events: repositories.events, now });
     this.#availability = StaffAccessAvailabilityService.create({
       ops: dependencies.ops,
       featureFlags: dependencies.featureFlags,
@@ -171,7 +223,9 @@ export class StaffAccessModule implements StaffAccessApiContract {
       apiKeys: dependencies.apiKeys,
       auditLog: dependencies.auditLog,
       users: dependencies.users,
+      organizations: dependencies.organizations,
       notices,
+      facts: this.#facts,
       now,
     });
     this.#requests = StaffAccessRequestService.create({
@@ -183,9 +237,23 @@ export class StaffAccessModule implements StaffAccessApiContract {
       apiKeys: dependencies.apiKeys,
       auditLog: dependencies.auditLog,
       users: dependencies.users,
+      accountSuspensions: dependencies.accountSuspensions,
       notices,
+      facts: this.#facts,
       sessions: this.#sessions,
       publicBaseUrl: config.publicBaseUrl ?? null,
+      now,
+    });
+    const lease = StaffAccessLeaseService.create({
+      requests: repositories.requests,
+      events: repositories.events,
+      requesters: this.#requesters,
+      users: dependencies.users,
+      organizations: dependencies.organizations,
+      accountSuspensions: dependencies.accountSuspensions,
+      billing: dependencies.billing,
+      entitlements: dependencies.entitlements,
+      refusals,
       now,
     });
     this.#opsRead = StaffAccessOpsReadService.create({
@@ -198,6 +266,7 @@ export class StaffAccessModule implements StaffAccessApiContract {
       traces: dependencies.traces,
       apiKeys: dependencies.apiKeys,
       auth: dependencies.auth,
+      refusals,
       now,
     });
     this.#functions = StaffAccessFunctionService.create({
@@ -240,12 +309,36 @@ export class StaffAccessModule implements StaffAccessApiContract {
           ops: dependencies.ops,
           langy: dependencies.langy,
           projects: dependencies.projects,
+          organizations: dependencies.organizations,
+          monitors: dependencies.monitors,
+          entitlements: dependencies.entitlements,
+          auth: dependencies.auth,
           dataRetention: dependencies.dataRetention,
           traces: dependencies.traces,
           evaluations: dependencies.evaluations,
+          dataPrivacy: dependencies.dataPrivacy,
+          lease,
         }),
         billing: StaffAccessBillingFunctionReadsService.create({ billing: dependencies.billing }),
+        experiments: StaffAccessExperimentFunctionReadsService.create({
+          projects: dependencies.projects,
+          experiments: dependencies.experiments,
+        }),
+        observability: StaffAccessObservabilityFunctionReadsService.create({ channels }),
+        platformTraces: StaffAccessTraceFunctionReadsService.create({
+          tempo: channels.tempo,
+          slots: StaffAccessTraceSlotsService.create({ events: repositories.events, now }),
+          projects: dependencies.projects,
+          organizations: dependencies.organizations,
+        }),
+        providers: StaffAccessProviderFunctionReadsService.create({
+          modelProviders: dependencies.modelProviders,
+          gateway: dependencies.gateway,
+          projects: dependencies.projects,
+          organizations: dependencies.organizations,
+        }),
       }),
+      refusals,
       now,
     });
     this.#copies = StaffAccessCopyService.create({
@@ -260,6 +353,43 @@ export class StaffAccessModule implements StaffAccessApiContract {
       prompts: dependencies.prompts,
       datasets: dependencies.datasets,
       auditLog: dependencies.auditLog,
+      refusals,
+      now,
+    });
+    this.#suspensions = StaffAccessSuspendService.create({
+      requests: repositories.requests,
+      events: repositories.events,
+      requesters: this.#requesters,
+      sessions: this.#sessions,
+      accountSuspensions: dependencies.accountSuspensions,
+      refusals,
+      lease,
+      now,
+    });
+    this.#flagRules = StaffAccessFeatureFlagRuleService.create({
+      requests: repositories.requests,
+      events: repositories.events,
+      sessions: this.#sessions,
+      featureFlags: dependencies.featureFlags,
+      organizations: dependencies.organizations,
+      refusals,
+      now,
+    });
+    this.#bans = StaffAccessBanDomainService.create({
+      requests: repositories.requests,
+      events: repositories.events,
+      sessions: this.#sessions,
+      organizations: dependencies.organizations,
+      refusals,
+      lease,
+      now,
+    });
+    this.#plusDomains = StaffAccessPlusDomainService.create({
+      requests: repositories.requests,
+      events: repositories.events,
+      sessions: this.#sessions,
+      organizations: dependencies.organizations,
+      refusals,
       now,
     });
     this.staffAccessDoor = StaffAccessDoorService.create({
@@ -267,6 +397,7 @@ export class StaffAccessModule implements StaffAccessApiContract {
       requesters: this.#requesters,
       sessions: this.#sessions,
       ops: dependencies.ops,
+      refusals,
       now,
     });
     this.staffAccessGate = StaffAccessGateService.create({
@@ -275,6 +406,7 @@ export class StaffAccessModule implements StaffAccessApiContract {
       events: repositories.events,
       ops: dependencies.ops,
       auditLog: dependencies.auditLog,
+      refusals,
       now,
     });
   }
@@ -287,14 +419,20 @@ export class StaffAccessModule implements StaffAccessApiContract {
     });
   }
 
+  /** Binds the request pipeline's own senders. */
+  connectRequestFacts(senders: StaffAccessRequestSenders): void {
+    this.#facts.connect(senders);
+  }
+
   async overview({ actor }: StaffAccessOperator): Promise<StaffAccessOverview> {
     const { userId } = await this.#availability.operatorOf({ actor });
-    const [hasPasskey, requesters, sessions] = await Promise.all([
+    const [hasPasskey, requesters, sessions, awaitingYou] = await Promise.all([
       this.#auth.hasPasskey({ userId }),
       this.#requesters.findForOwner({ userId }),
-      this.#sessions.findRecentSessions(),
+      this.#sessions.findRecentSessions({ viewerUserId: userId }),
+      this.#sessions.findAwaitingApproval({ userId }),
     ]);
-    return { hasPasskey, requesters, sessions };
+    return { hasPasskey, requesters, sessions, awaitingYou };
   }
 
   async enrolOptions({ actor }: StaffAccessOperator): Promise<PasskeyAssertionOptions> {
@@ -381,10 +519,23 @@ export class StaffAccessModule implements StaffAccessApiContract {
     body,
   }: StaffAccessAgent & { body: StaffAccessRequestBody }): Promise<StaffAccessRequestCreated> {
     const requester = requesterOf(session);
+    const bannedDomains = await this.#bans.signableDomains({ domains: body.bannedDomains ?? [] });
+    const featureFlagRule = body.featureFlagRule
+      ? await this.#flagRules.getSignableRule({ rule: body.featureFlagRule })
+      : undefined;
+    const plusAddressDomains = await this.#plusDomains.signableDomains({
+      change: body.plusAddressChange,
+      domains: body.plusAddressDomains ?? [],
+    });
     return this.#requests.createRequest({
       requesterId: requester.requesterId,
       ownerUserId: requester.ownerUserId,
-      body,
+      body: {
+        ...body,
+        bannedDomains,
+        plusAddressDomains,
+        ...(featureFlagRule ? { featureFlagRule } : {}),
+      },
       ipAddress: requester.ipAddress,
     });
   }
@@ -436,7 +587,7 @@ export class StaffAccessModule implements StaffAccessApiContract {
   }
 
   callFunction(
-    input: StaffAccessAgent & { name: string; input: unknown },
+    input: StaffAccessAgent & { name: string; input: unknown; signal?: AbortSignal | undefined },
   ): Promise<StaffAccessFunctionAnswer> {
     return this.#functions.callFunction(input);
   }
@@ -461,6 +612,30 @@ export class StaffAccessModule implements StaffAccessApiContract {
     input: StaffAccessAgent & { body: StaffAccessCopyBody },
   ): Promise<StaffAccessCopyReport> {
     return this.#copies.copyOrganization(input);
+  }
+
+  suspendAccount(
+    input: StaffAccessAgent & { body: StaffAccessSuspendBody },
+  ): Promise<AccountSuspensionBatchResult> {
+    return this.#suspensions.suspendAccount(input);
+  }
+
+  banEmailDomains(
+    input: StaffAccessAgent & { body: StaffAccessBanDomainBody },
+  ): Promise<StaffAccessBanDomainAnswer> {
+    return this.#bans.banEmailDomains(input);
+  }
+
+  setFeatureFlagRule(
+    input: StaffAccessAgent & { body: StaffAccessFeatureFlagRuleBody },
+  ): Promise<StaffAccessFeatureFlagRuleAnswer> {
+    return this.#flagRules.setFeatureFlagRule(input);
+  }
+
+  changePlusAddressDomains(
+    input: StaffAccessAgent & { change: PlusAddressChange; body: StaffAccessPlusDomainBody },
+  ): Promise<PlusAddressDomainsChanged> {
+    return this.#plusDomains.changePlusAddressDomains(input);
   }
 
   sweepExpiredSessions({ at }: { at: number }): Promise<{ audited: number }> {

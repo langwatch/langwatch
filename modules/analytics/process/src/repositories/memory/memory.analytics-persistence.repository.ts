@@ -45,7 +45,7 @@ export class MemoryAnalyticsEvaluationRepository extends AnalyticsEvaluationRepo
 
   readonly #table: MemoryEvaluationAnalyticsTable;
 
-  private constructor(table: MemoryEvaluationAnalyticsTable) {
+  protected constructor(table: MemoryEvaluationAnalyticsTable) {
     super();
     this.#table = table;
   }
@@ -94,6 +94,15 @@ export class MemoryAnalyticsEvaluationRepository extends AnalyticsEvaluationRepo
 
     validateTenant(tenantId, "appendRollupBatch");
     refuseMixedTenants({ tenantId, rows: parsed.rows, operation: "appendRollupBatch" });
+  }
+
+  async eraseTraces(input: { tenantId: string; traceIds: readonly string[] }): Promise<void> {
+    const evaluations = this.#table.get(input.tenantId);
+    if (!evaluations) return;
+    for (const [evaluationId, versions] of evaluations) {
+      const traceId = versions[0]?.row.traceId;
+      if (traceId && input.traceIds.includes(traceId)) evaluations.delete(evaluationId);
+    }
   }
 
   #keep(

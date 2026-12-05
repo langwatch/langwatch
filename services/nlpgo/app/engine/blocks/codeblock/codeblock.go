@@ -120,6 +120,18 @@ type Options struct {
 	// an endpoint with no key, gives agent code half a credential and one
 	// failure it cannot read.
 	SandboxEndpoint string
+	// EgressAllowedHosts names hosts a code block may reach on any port although
+	// they are not globally routable (an operator's ALLOWED_PROXY_HOSTS).
+	// SandboxEndpoint is admitted separately, on its own port only; link-local
+	// and metadata never are.
+	EgressAllowedHosts []string
+	// EgressAllowLocal lets code blocks reach private addresses, as the HTTP
+	// block may (BLOCK_LOCAL_HTTP_CALLS=false). The zero value refuses them.
+	// Cloud metadata and link-local stay refused either way.
+	EgressAllowLocal bool
+	// EgressStrictPublicOnly refuses every non-public address, as the HTTP
+	// block's strict mode does; it wins over EgressAllowLocal.
+	EgressStrictPublicOnly bool
 	// Logger reports what teardown could not finish. Optional: a nil logger
 	// discards those reports rather than failing an execution.
 	Logger *zap.Logger
@@ -180,6 +192,10 @@ type Executor struct {
 	// payload is how an execution's payload reaches its interpreter, nil
 	// where there is no channel and the payload goes on stdin.
 	payload *payloadChannel
+	egress  *egressProxy
+	// confined: the platform accepts the seccomp filter that makes the egress
+	// proxy the only way out. Independent of how runs are torn down.
+	confined bool
 	// mode is decided once in New; see hideModeFor.
 	mode hideMode
 	// exposure is what disabled code blocks, empty in strict mode.
@@ -296,14 +312,25 @@ func New(opts Options) (*Executor, error) {
 	if err != nil {
 		return nil, err
 	}
-	scratchRoot, err := newScratchRoot()
+	runtimeAPI := literalRuntimeAPI(context.Background(), os.Getenv(lambdaRuntimeAPIEnv))
+	egress, err := newEgressProxy(opts, runtimeAPI)
 	if err != nil {
 		channel.close()
 		return nil, err
 	}
-	exposure := detectExposure(opts.Python)
-	runtimeAPI := os.Getenv(lambdaRuntimeAPIEnv)
+	scratchRoot, err := newScratchRoot()
+	if err != nil {
+		channel.close()
+		egress.close()
+		return nil, err
+	}
+	exposure := detectExposure(opts.Python, runtimeAPI != "")
 	teardown := runTeardownFor(opts.Python, runtimeAPI != "")
+	confined := egress != nil && confinementAvailable()
+	if egress != nil && !confined {
+		opts.logger().Warn("codeblock_network_unconfined",
+			zap.String("reason", "the platform refuses seccomp filters"))
+	}
 	return &Executor{
 		mode:           resolveHideMode(exposure, teardown, opts.logger()),
 		exposure:       exposure,
@@ -314,6 +341,8 @@ func New(opts Options) (*Executor, error) {
 		fakeDspySource: fakeDspySource,
 		scratchRoot:    scratchRoot,
 		payload:        channel,
+		egress:         egress,
+		confined:       confined,
 	}, nil
 }
 
@@ -491,6 +520,26 @@ func (e *Executor) DefaultTimeout() time.Duration {
 	return e.opts.DefaultTimeout
 }
 
+// egressSocket names the proxy the runner routes through, or nothing where the
+// platform refuses the seccomp filter that makes it the only way out (AWS
+// Lambda). There the network is bounded by the function's own network
+// configuration, which is outside this process, and the executor says so.
+func (e *Executor) egressSocket() string {
+	if !e.confined {
+		return ""
+	}
+	return e.egress.socketName()
+}
+
+// egressRun registers the execution with the proxy when the runner will route
+// through it; its token travels in the payload, never in the environment.
+func (e *Executor) egressRun() (string, func(), error) {
+	if !e.confined {
+		return "", func() {}, nil
+	}
+	return e.egress.openRun()
+}
+
 // childEnv builds the environment handed to the user-code subprocess from
 // the configured allowlist. It always returns a non-nil slice — even when
 // no allowlisted variable is present — so the caller can assign it to
@@ -595,6 +644,12 @@ func (e *Executor) Execute(ctx context.Context, req Request) (*Result, error) {
 		return nil, err
 	}
 
+	egressToken, endEgress, err := e.egressRun()
+	if err != nil {
+		return nil, err
+	}
+	defer endEgress()
+
 	// Everything the run needs that is worth hiding goes here rather than into
 	// the environment or the command line, both of which another process
 	// running as the same user can read out of /proc: the project's secrets
@@ -613,6 +668,8 @@ func (e *Executor) Execute(ctx context.Context, req Request) (*Result, error) {
 		"confine_process_group": e.teardown == teardownConfined,
 		"fence_runtime_api":     e.runtimeAPI,
 		"syscall_filter":        confinementAvailable(),
+		"egress_socket":         e.egressSocket(),
+		"egress_token":          egressToken,
 		"env":                   runnerEnv(sandboxCredential(req.SandboxAPIKey, e.opts.SandboxEndpoint), runDir, token),
 	})
 	if err != nil {

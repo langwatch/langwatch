@@ -82,6 +82,31 @@ Feature: Web Push delivery
       Then the laptop and the phone each receive exactly one push
 
     @unit
+    Scenario: A push of no project waits under the framework's own tenant
+      Given a push that names no project
+      When it is queued
+      Then its outbox row belongs to the framework's own tenant and to no project
+
+    @unit
+    Scenario: A push is never kept past its expiry
+      Given a push that expires in 90 seconds and is worth a day otherwise
+      When it is sent
+      Then the push service is asked to keep it 80 seconds, leaving 10 for the way there
+
+    @unit
+    Scenario: A push that expired while it waited is not sent
+      Given a queued push whose expiry has passed
+      When its send runs
+      Then nothing is sent and the send is done
+
+    @unit
+    Scenario: The lookups before a push count against its expiry
+      Given a push that expires in 90 seconds
+      When looking up its browser and the key takes 60 seconds
+      Then the push service is asked to keep it 20 seconds
+      And nothing is sent when the lookups take it past its expiry
+
+    @unit
     Scenario: A person with no device queues nothing
       Given a person who never subscribed a browser
       When a producer requests a push to that person
@@ -138,6 +163,12 @@ Feature: Web Push delivery
       Given a send queued for a browser
       When the browser's subscription is deleted before the send runs
       Then nothing is sent
+
+    @unit
+    Scenario: A send never reaches the browser's next person
+      Given a send queued for one person's browser
+      When another person subscribes that browser before the send runs
+      Then nothing is sent to it
 
   Rule: Every installation can push without configuration
 

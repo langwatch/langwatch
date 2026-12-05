@@ -370,8 +370,8 @@ export const modelProviders = {
     langySkipPermissionsModels: NO_SKIP_PERMISSIONS_MODELS,
     apiKey: "AWS_ACCESS_KEY_ID",
     keysSchema: z.object({
-      AWS_ACCESS_KEY_ID: z.string().nullable().optional(),
-      AWS_SECRET_ACCESS_KEY: z.string().nullable().optional(),
+      AWS_ACCESS_KEY_ID: z.string().trim().min(1),
+      AWS_SECRET_ACCESS_KEY: z.string().trim().min(1),
       AWS_REGION_NAME: z.string().nullable().optional(),
     }),
     optionalKeys: [],
@@ -383,7 +383,9 @@ export const modelProviders = {
     langySkipPermissionsModels: NO_SKIP_PERMISSIONS_MODELS,
     apiKey: "GOOGLE_APPLICATION_CREDENTIALS",
     keysSchema: z.object({
-      GOOGLE_APPLICATION_CREDENTIALS: z.string().min(1).refine(isValidJson),
+      GOOGLE_APPLICATION_CREDENTIALS: z.string().min(1).refine(isServiceAccountKey, {
+        message: 'Paste the service account key JSON from Google Cloud ("type": "service_account")',
+      }),
       VERTEXAI_PROJECT: z.string().min(1),
       VERTEXAI_LOCATION: z.string().min(1),
     }),
@@ -564,10 +566,19 @@ export function lookUpMappedDeployment({
   return deployment ? { kind: "mapped", deployment } : { kind: "unmapped" };
 }
 
-function isValidJson(value: string): boolean {
+/** A Google Cloud service account key, not an OAuth client file; `token_uri` is optional. */
+const serviceAccountKeySchema = z.object({
+  type: z.literal("service_account"),
+  token_uri: z
+    .enum(["https://oauth2.googleapis.com/token", "https://accounts.google.com/o/oauth2/token"])
+    .optional(),
+  installed: z.never().optional(),
+  web: z.never().optional(),
+});
+
+export function isServiceAccountKey(value: string): boolean {
   try {
-    JSON.parse(value);
-    return true;
+    return serviceAccountKeySchema.validate(JSON.parse(value));
   } catch {
     return false;
   }

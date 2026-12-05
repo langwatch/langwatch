@@ -19,10 +19,12 @@ import {
 import { LangWatchQLSqlTextService } from "../../../services/langwatch-ql-sql-text.service.ts";
 import { LWQL_SOURCE_ALIAS } from "../../lwql-catalogue/rules/lwql-source-alias.rules.ts";
 import { postgresEngineColumnType } from "../rules/lwql-postgres-engine-type.rules.ts";
+import { LangWatchQLRemovedTracesService } from "./langwatch-ql-removed-traces.service.ts";
 import { LangWatchQLViewDedupService } from "./langwatch-ql-view-dedup.service.ts";
 
 const catalogShapes = LangWatchQLCatalogShapesService.create();
 const sqlText = LangWatchQLSqlTextService.create();
+const removedTraces = LangWatchQLRemovedTracesService.create();
 const viewDedup = LangWatchQLViewDedupService.create();
 
 /**
@@ -325,6 +327,7 @@ export class LangWatchQLViewStatementsService {
     dedup,
     floor,
     traceIds,
+    traceRemovalsGranted = true,
   }: {
     names: LangWatchQLNames;
     sourceDatabase: string;
@@ -334,6 +337,8 @@ export class LangWatchQLViewStatementsService {
     floor?: string;
     /** Renders the trace-ids twin, whose dedup reads only these traces. */
     traceIds?: string;
+    /** False until the reader holds its removals grant: the body then reads no removals. */
+    traceRemovalsGranted?: boolean;
   }): string {
     const relation = sourceRelation({ names, sourceDatabase, view });
     // A PostgreSQL-resident source keeps one row per key, so there is no version
@@ -361,7 +366,10 @@ export class LangWatchQLViewStatementsService {
     const settled = !postgres && strategy === "settled";
     const projection = view.columns
       .map((column) => {
-        const expression = projectedExpression({ view, column, postgres, grouped, joinedColumn });
+        const projected = projectedExpression({ view, column, postgres, grouped, joinedColumn });
+        const expression = traceRemovalsGranted
+          ? removedTraces.maskedTraceId({ view, column, expression: projected, sourceDatabase })
+          : projected;
 
         return `  ${expression} AS ${sqlText.quotedColumn(column.name)}`;
       })
@@ -384,6 +392,9 @@ export class LangWatchQLViewStatementsService {
       ? `\n${postgresTenantPredicate({ names, sourceDatabase })}`
       : enginePredicate;
     const preFilter = preFilterClause(view, where);
+    const removed = traceRemovalsGranted
+      ? removedTraces.clause({ view, sourceDatabase, opened: `${where}${preFilter}` !== "" })
+      : "";
     const grouping = groupingClause({ view, grouped, settled });
     const collapse = postgres ? postgresFanOutCollapse(view) : "";
 
@@ -393,7 +404,7 @@ export class LangWatchQLViewStatementsService {
       `${sqlText.assertIdentifier(names.database, "database")}.${sqlText.assertIdentifier(viewName, "view")}\n` +
       `SQL SECURITY INVOKER\n` +
       `AS SELECT\n${projection}\n` +
-      `FROM ${from}${joinClause}${where}${preFilter}${grouping}${collapse}`
+      `FROM ${from}${joinClause}${where}${preFilter}${removed}${grouping}${collapse}`
     );
   }
 

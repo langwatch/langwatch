@@ -1,4 +1,5 @@
 import type { EventLogPageCursor } from "../event-log-page-order.ts";
+import type { EventEraseScope } from "../eventEraseScope.ts";
 
 /**
  * Event record format used by repositories for data storage.
@@ -73,6 +74,30 @@ export interface EventRepository {
     aggregates: readonly { tenantId: string; aggregateId: string }[];
     aggregateType: string;
   }): Promise<EventRecord[]>;
+
+  /**
+   * The ids of one tenant's aggregates of one type with a record whose payload names one of
+   * `traceIds` at `traceIdPath`, each once (ADR-217 §12). Optional, as the erase below is.
+   */
+  findAggregateIdsOfTraces?: (request: {
+    tenantId: string;
+    aggregateType: string;
+    traceIdPath: readonly string[];
+    traceIds: readonly string[];
+    receivedAtFromMs?: number | undefined;
+  }) => Promise<string[]>;
+
+  /**
+   * Deletes every record of the named aggregates of one type on one tenant, for a GDPR erasure
+   * (ADR-217), and waits for the delete. Optional: a store without it refuses an erase by name.
+   */
+  eraseEventRecordsOfAggregates?: (
+    request: {
+      tenantId: string;
+      aggregateType: string;
+      aggregateIds: readonly string[];
+    } & EventEraseScope,
+  ) => Promise<void>;
 
   /**
    * Retrieves event records up to a specific event; occurredAtFromMs prunes

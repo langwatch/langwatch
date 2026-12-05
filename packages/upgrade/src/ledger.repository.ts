@@ -304,6 +304,15 @@ export class UpgradeLedgerRepository {
     return rows.map((row) => upgradeTargetSchema.parse(row));
   }
 
+  /** Every ClickHouse target row, done or not: which steps the ledger records on which target. */
+  async findClickHouseTargets(): Promise<UpgradeTarget[]> {
+    const { rows } = await this.query<object>(
+      (t) => `SELECT ${TARGET_COLUMNS} FROM ${t.target}
+        WHERE "step_id" LIKE 'clickhouse:%' ORDER BY "target", "step_id"`,
+    );
+    return rows.map((row) => upgradeTargetSchema.parse(row));
+  }
+
   /** Every ClickHouse step a target has not applied yet: a held private target's backlog. */
   async findTargetsBehind(): Promise<UpgradeTarget[]> {
     const { rows } = await this.query<object>(

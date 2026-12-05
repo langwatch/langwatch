@@ -1,6 +1,8 @@
 import { Field, Input, Text, VStack } from "@langwatch/design-system/primitives";
 import { useState } from "react";
 
+import { editedRunParameterRows } from "../../../../model/run-parameter-rows.ts";
+import { RunParametersEditor } from "../../../../ui/blocks/run-parameters-editor.tsx";
 import { CodeEditorModalHost } from "../../../../ui/elements/workflow/code/code-editor-modal-host.tsx";
 import { WorkflowCodeEditorModal } from "../../../../ui/elements/workflow/code/workflow-code-editor.tsx";
 import type {
@@ -102,6 +104,11 @@ export function ConnectorAgentForm({
         timeoutSeconds={form.timeoutSeconds}
         error={errors.timeoutMs}
         onChange={(timeoutSeconds) => onChange({ timeoutSeconds })}
+      />
+      <RunParametersEditor
+        rows={form.runParameters.rows}
+        onChange={(rows) => onChange({ runParameters: editedRunParameterRows({ rows }) })}
+        errors={errors.runParameters}
       />
       {errors.config && (
         <Text textStyle="bodySm" color="fg.error" role="alert">

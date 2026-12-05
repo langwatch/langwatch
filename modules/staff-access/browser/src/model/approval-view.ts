@@ -1,8 +1,9 @@
 /** The approval page's reading of a request: its phase and what approving asks of the operator. */
 
-import type {
-  StaffAccessApprovalView,
-  StaffAccessSessionView,
+import {
+  accountEmailsMatch,
+  type StaffAccessApprovalView,
+  type StaffAccessSessionView,
 } from "@langwatch/staff-access-contract";
 import { toEpochMs } from "@langwatch/time";
 
@@ -60,16 +61,30 @@ export function isTypedNameRequired({
   return spendApproved ? view.typedNameRequired.withSpend : view.typedNameRequired.withoutSpend;
 }
 
-/** Approve is offered once the typed name, when asked for, matches exactly. */
+/** Approve is offered once the typed name and every email, when asked for, match what is shown. */
 export function canApprove({
   view,
   spendApproved,
   typedName,
+  typedEmail = "",
 }: {
-  view: Pick<StaffAccessApprovalView, "typedNameRequired" | "organizationName">;
+  view: Pick<
+    StaffAccessApprovalView,
+    "typedNameRequired" | "organizationName" | "typedAccountEmailRequired" | "subjects"
+  >;
   spendApproved: boolean;
   typedName: string;
+  typedEmail?: string;
 }): boolean {
+  if (
+    view.typedAccountEmailRequired &&
+    !accountEmailsMatch({
+      typed: typedEmail,
+      actual: view.subjects.map((subject) => subject.email),
+    })
+  ) {
+    return false;
+  }
   if (!isTypedNameRequired({ view, spendApproved })) return true;
   return typedName.trim() !== "" && typedName.trim() === (view.organizationName ?? "").trim();
 }
@@ -83,6 +98,54 @@ export function formatCountdown(msLeft: number): string {
   if (hours > 0) return minutes > 0 ? `${hours} h ${minutes} min` : `${hours} h`;
   if (minutes > 0) return seconds > 0 ? `${minutes} min ${seconds} s` : `${minutes} min`;
   return `${seconds} s`;
+}
+
+/** A list's countdown: seconds only in the last minute, so a row does not change every second. */
+function wholeMinutes(msLeft: number): string {
+  const minuteMs = 60_000;
+  return formatCountdown(msLeft < minuteMs ? msLeft : Math.floor(msLeft / minuteMs) * minuteMs);
+}
+
+/** A request the reader may open and approve: theirs, undecided and not past its expiry. */
+export function isApprovable({
+  session,
+  nowMs,
+}: {
+  session: Pick<StaffAccessSessionView, "status" | "expiresAt" | "isOwnedByViewer">;
+  nowMs: number;
+}): boolean {
+  return (
+    session.isOwnedByViewer && session.status === "pending" && toEpochMs(session.expiresAt) > nowMs
+  );
+}
+
+/** A row whose standing a passing second can change: waiting, approved or in its hour. */
+export function isUnderway(session: Pick<StaffAccessSessionView, "status">): boolean {
+  return (
+    session.status === "pending" || session.status === "approved" || session.status === "redeemed"
+  );
+}
+
+/**
+ * What a request or session is running out of: the time to approve it, the time its agent has to
+ * pick the key up, or the hour of access.
+ */
+export function sessionDeadline({
+  session,
+  nowMs,
+}: {
+  session: Pick<StaffAccessSessionView, "status" | "expiresAt" | "accessExpiresAt" | "revokedAt">;
+  nowMs: number;
+}): { kind: "text"; label: string } | { kind: "date"; at: string } {
+  const msLeft = toEpochMs(session.expiresAt) - nowMs;
+  if (session.status === "pending" && msLeft > 0) {
+    return { kind: "text", label: `${wholeMinutes(msLeft)} left to approve` };
+  }
+  if (session.status === "approved" && msLeft > 0) {
+    return { kind: "text", label: `${wholeMinutes(msLeft)} left to start` };
+  }
+  if (session.status === "denied") return { kind: "text", label: "Never started" };
+  return { kind: "date", at: session.revokedAt ?? session.accessExpiresAt ?? session.expiresAt };
 }
 
 /** A session an operator can still end: undecided, approved, or picked up and not yet over. */

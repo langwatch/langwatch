@@ -6,6 +6,7 @@
  */
 import type { AuthzApi } from "@langwatch/authz-contract";
 import type { BillingApi } from "@langwatch/enterprise-billing-contract";
+import type { LicensingApi } from "@langwatch/enterprise-licensing-contract";
 import type { EntitlementApi, Plan } from "@langwatch/entitlement-contract";
 import { EventSourcing } from "@langwatch/eventing";
 import { EventStoreMemory } from "@langwatch/eventing/testing";
@@ -19,6 +20,7 @@ import { SecretsChain, SecretsResolver } from "@langwatch/secrets";
 import { createTestLogger } from "@langwatch/test-harness";
 import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import { nowInstant } from "@langwatch/time";
+import type { UserApi } from "@langwatch/user-contract";
 import { describe, expect, it, vi } from "vitest";
 
 import { organizationProcessModule } from "../../organization.module.ts";
@@ -43,7 +45,13 @@ function worker() {
     .withObservability((observability) => observability.withLogging(createTestLogger().logger))
     .withConfig({
       organization: {
-        signUp: { mode: "open", allowedDomains: [], adminEmails: [] },
+        signUp: {
+          mode: "open",
+          allowedDomains: [],
+          adminEmails: [],
+          disposableEmails: undefined,
+          restrictEmailAliases: false,
+        },
         publicBaseUrl: undefined,
         isSaas: false,
       },
@@ -55,8 +63,10 @@ function worker() {
         getActivePlan: async () => createApiFixture<Plan>({ maxMembers: 50, maxMembersLite: 10 }),
       }),
       identity: createApiFixture<IdentityApi>(),
+      licensing: createApiFixture<LicensingApi>(),
       notification: createApiFixture<NotificationService>(),
       role: createApiFixture<RoleApi>(),
+      user: createApiFixture<UserApi>({ getProfiles: async () => [] }),
     });
   return { app, stores, eventing };
 }

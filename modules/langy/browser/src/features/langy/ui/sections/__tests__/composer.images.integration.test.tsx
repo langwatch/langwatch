@@ -38,7 +38,8 @@ const attachmentOf = (file: File): LangyAttachment => ({
 
 function renderComposer({
   uploadImage = async (file: File) => attachmentOf(file),
-}: { uploadImage?: (file: File) => Promise<LangyAttachment> } = {}) {
+  variant,
+}: { uploadImage?: (file: File) => Promise<LangyAttachment>; variant?: "hero" } = {}) {
   return render(
     <DesignSystemProvider forcedTheme="light">
       <Composer
@@ -48,6 +49,7 @@ function renderComposer({
         onSend={() => {}}
         disabled={false}
         uploadImage={uploadImage}
+        {...(variant === "hero" ? { variant } : {})}
       />
     </DesignSystemProvider>,
   );
@@ -159,13 +161,95 @@ describe("given the Langy composer is open", () => {
     });
   });
 
+  describe("when the plus button is opened", () => {
+    /** @scenario The plus menu offers Attach an image */
+    it("offers Attach an image and hands the chosen files to onAttach", async () => {
+      renderComposer();
+      fireEvent.click(screen.getByRole("button", { name: "Add to message" }));
+      const item = await screen.findByRole("menuitem", { name: "Attach an image" });
+      const picker = screen.getByTestId("langy-composer-attach-input") as HTMLInputElement;
+      const click = vi.spyOn(picker, "click");
+
+      fireEvent.click(item);
+      expect(click).toHaveBeenCalled();
+
+      const image = new File(["PNG!"], "chart.png", { type: "image/png" });
+      await act(async () => {
+        fireEvent.change(picker, { target: { files: [image] } });
+      });
+      expect(useLangyComposerImages.getState().images).toEqual([
+        expect.objectContaining({ fileName: "chart.png" }),
+      ]);
+    });
+  });
+
+  describe("when an attached image is hovered", () => {
+    const attach = async () => {
+      renderComposer();
+      const image = new File(["PNG!"], "chart.png", { type: "image/png" });
+      await act(async () => {
+        fireEvent.paste(textarea(), { clipboardData: { files: [image] } });
+      });
+    };
+
+    /** @scenario Hovering an attached image previews it large */
+    it("shows the image large with its name when the thumbnail is focused", async () => {
+      await attach();
+      const thumb = screen.getByTestId("langy-image-thumb");
+      await act(async () => {
+        fireEvent.focus(thumb.parentElement as HTMLElement);
+        fireEvent.pointerEnter(thumb.parentElement as HTMLElement);
+      });
+      const preview = await screen.findByTestId("langy-image-preview");
+      const img = within(preview).getByAltText("chart.png") as HTMLImageElement;
+      expect(img.getAttribute("src")).toBe(useLangyComposerImages.getState().images[0]?.previewUrl);
+      expect(within(preview).getByText("chart.png")).toBeTruthy();
+    });
+
+    /** @scenario Hovering an attached image previews it large */
+    it("does not open the preview when the remove button is pressed", async () => {
+      await attach();
+      const remove = screen.getByRole("button", { name: "Remove chart.png" });
+      await act(async () => {
+        fireEvent.pointerEnter(remove);
+        fireEvent.focus(remove);
+        await new Promise((resolve) => setTimeout(resolve, 400));
+      });
+      expect(screen.queryByTestId("langy-image-preview")).toBeNull();
+    });
+  });
+
+  describe("when the panel composer lays out its rail", () => {
+    /** @scenario Send sits at the right end of the rail */
+    it("orders the model picker, the plus button and Send inside the rail", () => {
+      renderComposer();
+      const pill = screen.getByTestId("model-pill");
+      const plus = screen.getByTestId("langy-composer-attach");
+      const send = screen.getByTestId("langy-composer-send");
+      const follows = (a: Element, b: Element) =>
+        Boolean(a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING);
+
+      expect(follows(pill, plus)).toBe(true);
+      expect(follows(plus, send)).toBe(true);
+      expect(follows(screen.getByTestId("langy-composer-input"), pill)).toBe(true);
+    });
+
+    /** @scenario Send sits at the right end of the rail */
+    it("keeps Send beside the input in the home composer", () => {
+      renderComposer({ variant: "hero" });
+      const send = screen.getByTestId("langy-composer-send");
+      const input = screen.getByTestId("langy-composer-input");
+      expect(send.parentElement).toBe(input.parentElement?.parentElement);
+    });
+  });
+
   describe("when it renders", () => {
     /** @scenario The composer has no Context and Skills hint buttons */
     it("shows the model picker and the attach button, and no Context or Skills button", () => {
       renderComposer();
 
       expect(screen.getByTestId("model-pill")).toBeTruthy();
-      expect(screen.getByRole("button", { name: "Attach an image" })).toBeTruthy();
+      expect(screen.getByRole("button", { name: "Add to message" })).toBeTruthy();
       expect(screen.queryByRole("button", { name: /Add something from this page/ })).toBeNull();
       expect(screen.queryByRole("button", { name: /Pick what Langy should do/ })).toBeNull();
       expect(screen.queryByText("Skills")).toBeNull();

@@ -1,9 +1,18 @@
 import { createHash } from "node:crypto";
 
-import type { DataRetentionApi } from "@langwatch/data-retention-contract";
+import type { AuthApi } from "@langwatch/auth-contract";
+import {
+  type DataPrivacyApi,
+  PII_REDACTION_MODEL_ANSWERED_OUTCOMES,
+} from "@langwatch/data-privacy-contract";
+import type { DataRetentionApi, ResolvedRetention } from "@langwatch/data-retention-contract";
+import type { EntitlementApi } from "@langwatch/entitlement-contract";
 import type { EvaluationApi } from "@langwatch/evaluation-contract";
+import { pMapLimited } from "@langwatch/eventing";
 import type { LangyApi } from "@langwatch/langy-contract";
+import type { MonitorApi } from "@langwatch/monitor-contract";
 import type { OpsApi, OpsServingProcess, OpsUpgradeStep } from "@langwatch/ops-contract";
+import type { OrganizationApi } from "@langwatch/organization-contract";
 import type { ProjectApi } from "@langwatch/project-contract";
 import type {
   STAFF_ACCESS_PLATFORM_FUNCTIONS,
@@ -15,12 +24,14 @@ import type { TraceApi } from "@langwatch/trace-contract";
 
 import {
   pageOf,
+  PROJECT_READS_IN_FLIGHT,
   rangeOf,
   isoOfMs,
   pageInputOf,
   type StaffAccessFunctionRuns,
 } from "../rules/staff-access-function.rules.ts";
 import {
+  foldFallbacks,
   imageTagOf,
   countsByPlainWord,
   plainWordOf,
@@ -29,6 +40,8 @@ import {
   utcMonthsUntil,
 } from "../rules/staff-access-platform-function.rules.ts";
 import { isoText } from "../rules/staff-access.rules.ts";
+import { StaffAccessEvaluatorProjectReadsService } from "./staff-access-evaluator-project-reads.service.ts";
+import type { StaffAccessLeaseService } from "./staff-access-lease.service.ts";
 
 type PlatformReadsDeps = Readonly<{
   ops: Pick<
@@ -36,10 +49,20 @@ type PlatformReadsDeps = Readonly<{
     "getUpgradeStatus" | "findServingProcesses" | "listUpgradeSteps" | "listUpgradeTenants"
   >;
   langy: Pick<LangyApi, "getMirrorSettings">;
-  projects: Pick<ProjectApi, "listIdsByOrganization">;
+  projects: Pick<ProjectApi, "listIdsByOrganization" | "listNamesByIds">;
+  organizations: Pick<
+    OrganizationApi,
+    "findBannedEmailDomains" | "findPlusAddressDomains" | "getAllMembers"
+  >;
+  monitors: Pick<MonitorApi, "list">;
+  entitlements: Pick<EntitlementApi, "getActivePlan">;
+  auth: Pick<AuthApi, "findSessionUsersSince">;
   dataRetention: Pick<DataRetentionApi, "getResolvedForProject" | "getRetroactiveMutationProgress">;
   traces: Pick<TraceApi, "countIngestionByProject">;
-  evaluations: Pick<EvaluationApi, "countEvaluatorUsageByType">;
+  evaluations: Pick<EvaluationApi, "countEvaluatorUsageByType" | "countEvaluatorRunsByProject">;
+  dataPrivacy: Pick<DataPrivacyApi, "countPiiRedactionOutcomes">;
+  /** `signups.recent` answers with the lease's own guard (ADR-219, decision 9). */
+  lease: Pick<StaffAccessLeaseService, "recentSignups">;
 }>;
 
 /** Tenant rows one step failure read walks at most, 200 a page. */
@@ -52,17 +75,28 @@ const RETENTION_MONTHS = 12;
 export class StaffAccessPlatformFunctionReadsService {
   readonly reads: StaffAccessFunctionRuns<keyof typeof STAFF_ACCESS_PLATFORM_FUNCTIONS>;
 
-  private constructor(private readonly deps: PlatformReadsDeps) {
+  private constructor(
+    private readonly deps: PlatformReadsDeps,
+    private readonly evaluatorProjects: StaffAccessEvaluatorProjectReadsService,
+  ) {
     this.reads = {
       "releases.state": (call) => this.releasesState(call),
       "upgrade.step_failures": (call) => this.stepFailures(call),
       "org.retention": (call) => this.retention(call),
       "evaluators.platform_usage": (call) => this.evaluatorUsage(call),
+      "evaluators.projects_by_type": (call) => this.evaluatorProjects.projectsByType(call),
+      "pii.redaction_fallbacks": (call) => this.piiFallbacks(call),
+      "signup.banned_domains": (call) => this.bannedDomains(call),
+      "signup.plus_address_domains": (call) => this.plusAddressDomains(call),
+      "signups.recent": (call) => this.deps.lease.recentSignups(call),
     };
   }
 
   static create(deps: PlatformReadsDeps): StaffAccessPlatformFunctionReadsService {
-    return new StaffAccessPlatformFunctionReadsService(deps);
+    return new StaffAccessPlatformFunctionReadsService(
+      deps,
+      StaffAccessEvaluatorProjectReadsService.create(deps),
+    );
   }
 
   private async releasesState({
@@ -70,9 +104,10 @@ export class StaffAccessPlatformFunctionReadsService {
   }: {
     input: StaffAccessFunctionInput<"releases.state">;
   }): Promise<StaffAccessFunctionOutput<"releases.state">> {
-    const [status, processes] = await Promise.all([
+    const [status, processes, steps] = await Promise.all([
       this.deps.ops.getUpgradeStatus(),
       this.deps.ops.findServingProcesses(),
+      this.deps.ops.listUpgradeSteps({}),
     ]);
     const mirror = this.deps.langy.getMirrorSettings();
     const version = status.version;
@@ -84,6 +119,11 @@ export class StaffAccessPlatformFunctionReadsService {
         version.kind === "development" && version.commit ? commitOf(version.commit) : null,
       upgradeState: plainWordOf(status.state),
       stepsByStatus: countsByPlainWord(status.counts),
+      unfinishedSteps: pageOf({
+        rows: unfinishedStepsOf(steps.items),
+        keyOf: (row) => row.stepId,
+        name: "releases.state.unfinishedSteps",
+      }),
       failedTargets: status.failedTargets,
       lastRunOutcome: status.lastRun?.outcome ? plainWordOf(status.lastRun.outcome) : null,
       lastRunFinishedAt: status.lastRun?.finishedAt ? isoTextOf(status.lastRun.finishedAt) : null,
@@ -182,7 +222,13 @@ export class StaffAccessPlatformFunctionReadsService {
     organizationId: string;
     at: Instant;
   }): Promise<StaffAccessFunctionOutput<"org.retention">> {
-    const projectIds = await this.deps.projects.listIdsByOrganization({ organizationId });
+    const page = pageOf({
+      rows: await this.deps.projects.listIdsByOrganization({ organizationId }),
+      keyOf: (projectId) => projectId,
+      name: "org.retention",
+      ...pageInputOf(input),
+    });
+    const projectIds = page.items;
     const months = utcMonthsUntil({ at, count: RETENTION_MONTHS });
     const monthly = await Promise.all(
       months.map(async (month) => ({
@@ -194,36 +240,50 @@ export class StaffAccessPlatformFunctionReadsService {
         }),
       })),
     );
-    const rows = await Promise.all(
-      projectIds.map(async (projectId) => {
+    const facts = await this.retentionFactsOf({ projectIds });
+    const items = projectIds.flatMap((projectId) => {
+      const fact = facts.get(projectId);
+      if (fact === undefined) return [];
+      const tracesByMonth = Object.fromEntries(
+        monthly.map(({ key, counts }) => [
+          key,
+          counts.find((count) => count.projectId === projectId)?.traces ?? 0,
+        ]),
+      );
+      const oldest = Object.entries(tracesByMonth).find(([, traces]) => traces > 0);
+      return [
+        {
+          projectId,
+          tracesRetentionDays: fact.resolved.traces,
+          scenariosRetentionDays: fact.resolved.scenarios,
+          experimentsRetentionDays: fact.resolved.experiments,
+          tracesByMonth,
+          oldestMonthWithTraces: oldest ? oldest[0] : null,
+          pendingRetentionRewrites: fact.pendingRewrites,
+        },
+      ];
+    });
+    return { ...page, items };
+  }
+
+  /** Each project's retention days and unfinished rewrites, a few projects at a time. */
+  private async retentionFactsOf({ projectIds }: { projectIds: readonly string[] }) {
+    const facts = new Map<string, { resolved: ResolvedRetention; pendingRewrites: number }>();
+    await pMapLimited({
+      items: [...projectIds],
+      concurrency: PROJECT_READS_IN_FLIGHT,
+      fn: async (projectId) => {
         const [resolved, rewrites] = await Promise.all([
           this.deps.dataRetention.getResolvedForProject({ projectId }),
           this.deps.dataRetention.getRetroactiveMutationProgress({ projectId }),
         ]);
-        const tracesByMonth = Object.fromEntries(
-          monthly.map(({ key, counts }) => [
-            key,
-            counts.find((count) => count.projectId === projectId)?.traces ?? 0,
-          ]),
-        );
-        const oldest = Object.entries(tracesByMonth).find(([, traces]) => traces > 0);
-        return {
-          projectId,
-          tracesRetentionDays: resolved.traces,
-          scenariosRetentionDays: resolved.scenarios,
-          experimentsRetentionDays: resolved.experiments,
-          tracesByMonth,
-          oldestMonthWithTraces: oldest ? oldest[0] : null,
-          pendingRetentionRewrites: rewrites.filter((rewrite) => !rewrite.isDone).length,
-        };
-      }),
-    );
-    return pageOf({
-      rows,
-      keyOf: (row) => row.projectId,
-      name: "org.retention",
-      ...pageInputOf(input),
+        facts.set(projectId, {
+          resolved,
+          pendingRewrites: rewrites.filter((rewrite) => !rewrite.isDone).length,
+        });
+      },
     });
+    return facts;
   }
 
   private async evaluatorUsage({
@@ -261,6 +321,83 @@ export class StaffAccessPlatformFunctionReadsService {
     });
     return { ...page, items: page.items.map((entry) => entry.row) };
   }
+
+  /** Tallied outcomes over the range as fallbacks per day, reason and organization. */
+  private async piiFallbacks({
+    input,
+    at,
+  }: {
+    input: StaffAccessFunctionInput<"pii.redaction_fallbacks">;
+    at: Instant;
+  }): Promise<StaffAccessFunctionOutput<"pii.redaction_fallbacks">> {
+    const range = rangeOf({
+      since: input.since,
+      ...(input.until ? { until: input.until } : {}),
+      at,
+    });
+    const tallies = await this.deps.dataPrivacy.countPiiRedactionOutcomes({
+      since: range.since.epochMilliseconds,
+      until: range.until.epochMilliseconds,
+    });
+    const fold = foldFallbacks({ tallies, answered: PII_REDACTION_MODEL_ANSWERED_OUTCOMES });
+    return {
+      fallbacks: fold.fallbacks,
+      modelBatches: fold.modelBatches,
+      organizationsAffected: fold.organizationsAffected,
+      days: pageOf({
+        rows: fold.days.map((row) => ({ ...row, day: isoOfMs(row.day) })),
+        keyOf: (row) => row.day,
+        name: "pii.redaction_fallbacks.days",
+      }),
+      organizations: pageOf({
+        rows: fold.organizations,
+        keyOf: (row) => row.organizationId,
+        name: "pii.redaction_fallbacks.organizations",
+        ...pageInputOf(input),
+      }),
+    };
+  }
+
+  private async bannedDomains({
+    input,
+  }: {
+    input: StaffAccessFunctionInput<"signup.banned_domains">;
+  }): Promise<StaffAccessFunctionOutput<"signup.banned_domains">> {
+    const banned = await this.deps.organizations.findBannedEmailDomains();
+    return pageOf({
+      rows: banned.map((row) => ({
+        domain: row.domain,
+        reason: row.reason,
+        bannedByUserId: row.bannedBy.userId,
+        via: row.via,
+        bannedAt: isoOfMs(row.createdAt),
+      })),
+      keyOf: (row) => row.domain,
+      name: "signup.banned_domains",
+      ...pageInputOf(input),
+    });
+  }
+
+  /** The allowlist with who allowed each domain and how, as user ids, never emails (ADR-221). */
+  private async plusAddressDomains({
+    input,
+  }: {
+    input: StaffAccessFunctionInput<"signup.plus_address_domains">;
+  }): Promise<StaffAccessFunctionOutput<"signup.plus_address_domains">> {
+    const { domains } = await this.deps.organizations.findPlusAddressDomains();
+    return pageOf({
+      rows: domains.map((row) => ({
+        domain: row.domain,
+        reason: row.reason,
+        allowedByUserId: row.allowedBy?.userId ?? null,
+        via: row.via,
+        allowedAt: isoOfMs(row.createdAt),
+      })),
+      keyOf: (row) => row.domain,
+      name: "signup.plus_address_domains",
+      ...pageInputOf(input),
+    });
+  }
 }
 
 const EVALUATOR_TYPE = /^[a-z0-9_.-]+(\/[a-z0-9_.-]+)*$/i;
@@ -280,6 +417,23 @@ function evaluatorUsageKeyOf(value: string): string {
 
 function commitOf(value: string): string {
   return COMMIT.test(value) ? value : "other";
+}
+
+const FINISHED_STEP_STATUSES: ReadonlySet<string> = new Set(["done", "not-needed"]);
+
+/** The steps still to finish, without their reports, log lines or error text. */
+function unfinishedStepsOf(steps: readonly OpsUpgradeStep[]) {
+  return steps
+    .filter((step) => !FINISHED_STEP_STATUSES.has(step.status))
+    .map((step) => ({
+      stepId: step.id,
+      mode: plainWordOf(step.mode),
+      state: plainWordOf(step.status),
+      attempt: step.attempt,
+      waitingOnProcesses: step.waitingOn.length,
+      startedAt: step.startedAt ? isoTextOf(step.startedAt) : null,
+      updatedAt: step.updatedAt ? isoTextOf(step.updatedAt) : null,
+    }));
 }
 
 /** One row per role, release and image tag: how many processes, since when, last seen. */

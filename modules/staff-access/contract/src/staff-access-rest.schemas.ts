@@ -2,8 +2,27 @@
  * The agent's wire under `/api/staff-access` (ADR-202): request, status, redeem and end with
  * a requester key; the `ops:read` allowlist with an ops token. Read by the `langwatch` CLI.
  */
-import { namesOrganization, STAFF_ACCESS_COPY_SCOPES } from "@langwatch/authz-contract";
+import {
+  accountSuspensionBatchResultSchema,
+  accountSuspensionUserIdsSchema,
+} from "@langwatch/account-suspension-contract";
+import {
+  namesOrganization,
+  STAFF_ACCESS_BAN_DOMAIN_SCOPE,
+  STAFF_ACCESS_COPY_SCOPES,
+  STAFF_ACCESS_FEATURE_FLAG_RULE_SCOPE,
+  STAFF_ACCESS_LEASE_SCOPE,
+  STAFF_ACCESS_PLUS_DOMAIN_SCOPE,
+  STAFF_ACCESS_SUSPEND_SCOPE,
+} from "@langwatch/authz-contract";
 import type { Named } from "@langwatch/module";
+import {
+  bannedEmailDomainListSchema,
+  bannedEmailDomainSchema,
+  plusAddressChangeSchema,
+  plusAddressDomainListSchema,
+  plusAddressDomainsChangedSchema,
+} from "@langwatch/organization-contract";
 import { z } from "zod";
 
 import {
@@ -12,6 +31,8 @@ import {
   staffAccessPageSchema,
 } from "./staff-access-functions.ts";
 import {
+  STAFF_ACCESS_FEATURE_FLAG_RULE_LIMITS,
+  STAFF_ACCESS_LEASE_LIMITS,
   STAFF_ACCESS_MACHINE_MAX_LENGTH,
   STAFF_ACCESS_REASON_MAX_LENGTH,
   staffAccessRequestStatusSchema,
@@ -19,6 +40,28 @@ import {
 } from "./staff-access.ts";
 
 const base64UrlSchema = z.string().regex(/^[A-Za-z0-9_-]+$/, "base64url without padding");
+
+/**
+ * One feature flag rule an approved agent writes (ADR-222): the flag, on or off, and the 1 to 50
+ * organizations it applies to, each named once by id.
+ */
+const staffAccessFeatureFlagRuleSchemaDefinition = z
+  .object({
+    flagKey: z.string().trim().min(1).max(200),
+    enabled: z.boolean(),
+    organizationIds: z
+      .array(z.string().trim().min(1).max(200))
+      .min(1)
+      .max(STAFF_ACCESS_FEATURE_FLAG_RULE_LIMITS.organizationsPerRequest)
+      .refine((ids) => new Set(ids).size === ids.length, { message: "Each organization once." }),
+  })
+  .strict();
+export interface StaffAccessFeatureFlagRuleSchema extends Named<
+  typeof staffAccessFeatureFlagRuleSchemaDefinition
+> {}
+export const staffAccessFeatureFlagRuleSchema: StaffAccessFeatureFlagRuleSchema =
+  staffAccessFeatureFlagRuleSchemaDefinition;
+export type StaffAccessFeatureFlagRule = z.infer<typeof staffAccessFeatureFlagRuleSchema>;
 
 const staffAccessRequestBodySchemaDefinition = z
   .object({
@@ -37,6 +80,23 @@ const staffAccessRequestBodySchemaDefinition = z
       .array(z.string().trim().min(1).max(64))
       .max(STAFF_ACCESS_FUNCTION_LIMITS.maxPerRequest)
       .optional(),
+    /** The 1 to 25 people an `account:suspend` request names, and only it (ADR-209). */
+    subjectUserIds: accountSuspensionUserIdsSchema.optional(),
+    /** The 1 to 25 domains a `signup:ban-domain` request names, and only it (ADR-218). */
+    bannedDomains: bannedEmailDomainListSchema.optional(),
+    /** The 1 to 25 domains a `signup:allow-plus-domain` request names, and only it (ADR-221). */
+    plusAddressDomains: plusAddressDomainListSchema.optional(),
+    /** Which way that request changes them, `allow` or `remove`; signed with them (ADR-221). */
+    plusAddressChange: plusAddressChangeSchema.optional(),
+    /** How long an `ops:lease` lasts from its redeem, 60 to 480; 60 when left out (ADR-219). */
+    leaseMinutes: z
+      .number()
+      .int()
+      .min(STAFF_ACCESS_LEASE_LIMITS.minMinutes)
+      .max(STAFF_ACCESS_LEASE_LIMITS.maxMinutes)
+      .optional(),
+    /** The flag rule a `platform:feature-flag-rule` request writes, and only it (ADR-222). */
+    featureFlagRule: staffAccessFeatureFlagRuleSchemaDefinition.optional(),
   })
   .strict()
   .superRefine((body, context) => {
@@ -74,7 +134,160 @@ const staffAccessRequestBodySchemaDefinition = z
       });
     }
     refineCopySide({ body, context });
+    refineSuspend({ body, context });
+    refineBanDomain({ body, context });
+    refinePlusDomain({ body, context });
+    refineLease({ body, context });
+    refineFeatureFlagRule({ body, context });
   });
+/** A feature flag request is approved alone and names its rule, nothing else (ADR-222). */
+function refineFeatureFlagRule({
+  body,
+  context,
+}: {
+  body: { scopes: string[]; featureFlagRule?: unknown; functions?: string[] };
+  context: z.RefinementCtx;
+}): void {
+  const rule = body.scopes.includes(STAFF_ACCESS_FEATURE_FLAG_RULE_SCOPE);
+  if (rule && body.scopes.length !== 1) {
+    context.addIssue({
+      code: "custom",
+      path: ["scopes"],
+      message: "A feature flag rule is approved alone.",
+    });
+  }
+  if (rule !== (body.featureFlagRule !== undefined)) {
+    context.addIssue({
+      code: "custom",
+      path: ["featureFlagRule"],
+      message: "platform:feature-flag-rule names the rule to write, and only it names one.",
+    });
+  }
+  if (rule && (body.functions ?? []).length > 0) {
+    context.addIssue({
+      code: "custom",
+      path: ["functions"],
+      message: "platform:feature-flag-rule calls no function.",
+    });
+  }
+}
+/** A lease is approved alone, names no target, and only it carries a length (ADR-219). */
+function refineLease({
+  body,
+  context,
+}: {
+  body: {
+    scopes: string[];
+    leaseMinutes?: number;
+    subjectUserIds?: string[];
+    bannedDomains?: string[];
+  };
+  context: z.RefinementCtx;
+}): void {
+  const lease = body.scopes.includes(STAFF_ACCESS_LEASE_SCOPE);
+  if (lease && body.scopes.length !== 1) {
+    context.addIssue({ code: "custom", path: ["scopes"], message: "A lease is approved alone." });
+  }
+  if (!lease && body.leaseMinutes !== undefined) {
+    context.addIssue({
+      code: "custom",
+      path: ["leaseMinutes"],
+      message: "Only ops:lease carries a lease length.",
+    });
+  }
+}
+/** A ban-domain request is approved alone and names its domains, nothing else (ADR-218). */
+function refineBanDomain({
+  body,
+  context,
+}: {
+  body: { scopes: string[]; bannedDomains?: string[]; functions?: string[] };
+  context: z.RefinementCtx;
+}): void {
+  const ban = body.scopes.includes(STAFF_ACCESS_BAN_DOMAIN_SCOPE);
+  if (ban && body.scopes.length !== 1) {
+    context.addIssue({ code: "custom", path: ["scopes"], message: "A ban is approved alone." });
+  }
+  if (ban !== (body.bannedDomains !== undefined)) {
+    context.addIssue({
+      code: "custom",
+      path: ["bannedDomains"],
+      message: "signup:ban-domain names the domains to ban, and only it names any.",
+    });
+  }
+  if (ban && (body.functions ?? []).length > 0) {
+    context.addIssue({
+      code: "custom",
+      path: ["functions"],
+      message: "signup:ban-domain calls no function.",
+    });
+  }
+}
+/** A plus-address request is approved alone and names its change and domains, nothing else. */
+function refinePlusDomain({
+  body,
+  context,
+}: {
+  body: {
+    scopes: string[];
+    plusAddressDomains?: string[];
+    plusAddressChange?: string;
+    functions?: string[];
+  };
+  context: z.RefinementCtx;
+}): void {
+  const plus = body.scopes.includes(STAFF_ACCESS_PLUS_DOMAIN_SCOPE);
+  if (plus && body.scopes.length !== 1) {
+    context.addIssue({
+      code: "custom",
+      path: ["scopes"],
+      message: "A plus-address change is approved alone.",
+    });
+  }
+  for (const field of ["plusAddressDomains", "plusAddressChange"] as const) {
+    if (plus !== (body[field] !== undefined)) {
+      context.addIssue({
+        code: "custom",
+        path: [field],
+        message: "signup:allow-plus-domain names its change and domains, and only it names any.",
+      });
+    }
+  }
+  if (plus && (body.functions ?? []).length > 0) {
+    context.addIssue({
+      code: "custom",
+      path: ["functions"],
+      message: "signup:allow-plus-domain calls no function.",
+    });
+  }
+}
+/** A suspend request is approved alone and names its people, no organization and no function. */
+function refineSuspend({
+  body,
+  context,
+}: {
+  body: { scopes: string[]; subjectUserIds?: string[]; functions?: string[] };
+  context: z.RefinementCtx;
+}): void {
+  const suspend = body.scopes.includes(STAFF_ACCESS_SUSPEND_SCOPE);
+  if (suspend && body.scopes.length !== 1) {
+    context.addIssue({ code: "custom", path: ["scopes"], message: "A suspend is approved alone." });
+  }
+  if (suspend !== (body.subjectUserIds !== undefined)) {
+    context.addIssue({
+      code: "custom",
+      path: ["subjectUserIds"],
+      message: "account:suspend names the people to suspend, and only it names any.",
+    });
+  }
+  if (suspend && (body.functions ?? []).length > 0) {
+    context.addIssue({
+      code: "custom",
+      path: ["functions"],
+      message: "account:suspend calls no function.",
+    });
+  }
+}
 /** A copy side is approved alone, names its other organization, and only it names one. */
 function refineCopySide({
   body,
@@ -401,3 +614,78 @@ export interface StaffAccessCopyReportSchema extends Named<
 export const staffAccessCopyReportSchema: StaffAccessCopyReportSchema =
   staffAccessCopyReportSchemaDefinition;
 export type StaffAccessCopyReport = z.infer<typeof staffAccessCopyReportSchema>;
+
+/** `POST /api/staff-access/ops/suspensions`: exactly the people the approval's passkey signed. */
+const staffAccessSuspendBodySchemaDefinition = z
+  .object({ userIds: accountSuspensionUserIdsSchema })
+  .strict();
+export interface StaffAccessSuspendBodySchema extends Named<
+  typeof staffAccessSuspendBodySchemaDefinition
+> {}
+export const staffAccessSuspendBodySchema: StaffAccessSuspendBodySchema =
+  staffAccessSuspendBodySchemaDefinition;
+/** The suspension's answer on this module's wire: one outcome per person (ADR-209). */
+export const staffAccessSuspendAnswerSchema = accountSuspensionBatchResultSchema;
+
+export type StaffAccessSuspendBody = z.infer<typeof staffAccessSuspendBodySchema>;
+
+/** `POST /api/staff-access/ops/banned-email-domains`: exactly the domains the passkey signed. */
+const staffAccessBanDomainBodySchemaDefinition = z
+  .object({ domains: bannedEmailDomainListSchema })
+  .strict();
+export interface StaffAccessBanDomainBodySchema extends Named<
+  typeof staffAccessBanDomainBodySchemaDefinition
+> {}
+export const staffAccessBanDomainBodySchema: StaffAccessBanDomainBodySchema =
+  staffAccessBanDomainBodySchemaDefinition;
+export type StaffAccessBanDomainBody = z.infer<typeof staffAccessBanDomainBodySchema>;
+
+/** The ban's answer: each domain it wrote, and each signed one already banned (ADR-218). */
+const staffAccessBanDomainAnswerSchemaDefinition = z.object({
+  banned: z.array(bannedEmailDomainSchema),
+  /** Signed domains someone banned before this ban wrote; left as they were. */
+  alreadyBanned: z.array(z.string()),
+  /** Domains a lease left alone, each with why (ADR-219); always empty for a one-write ban. */
+  refused: z.array(z.object({ domain: z.string(), code: z.string(), message: z.string() })),
+});
+export interface StaffAccessBanDomainAnswerSchema extends Named<
+  typeof staffAccessBanDomainAnswerSchemaDefinition
+> {}
+export const staffAccessBanDomainAnswerSchema: StaffAccessBanDomainAnswerSchema =
+  staffAccessBanDomainAnswerSchemaDefinition;
+export type StaffAccessBanDomainAnswer = z.infer<typeof staffAccessBanDomainAnswerSchema>;
+
+/** `POST /api/staff-access/ops/feature-flag-rules`: exactly the rule the passkey signed. */
+export const staffAccessFeatureFlagRuleBodySchema: StaffAccessFeatureFlagRuleSchema =
+  staffAccessFeatureFlagRuleSchemaDefinition;
+export type StaffAccessFeatureFlagRuleBody = StaffAccessFeatureFlagRule;
+
+/** The write's answer: the rule it wrote and the flag's rule count before and after (ADR-222). */
+const staffAccessFeatureFlagRuleAnswerSchemaDefinition = z.object({
+  flagKey: z.string(),
+  enabled: z.boolean(),
+  organizationIds: z.array(z.string()),
+  rulesBefore: z.number().int(),
+  rulesAfter: z.number().int(),
+});
+export interface StaffAccessFeatureFlagRuleAnswerSchema extends Named<
+  typeof staffAccessFeatureFlagRuleAnswerSchemaDefinition
+> {}
+export const staffAccessFeatureFlagRuleAnswerSchema: StaffAccessFeatureFlagRuleAnswerSchema =
+  staffAccessFeatureFlagRuleAnswerSchemaDefinition;
+export type StaffAccessFeatureFlagRuleAnswer = z.infer<
+  typeof staffAccessFeatureFlagRuleAnswerSchema
+>;
+
+/** `POST` or `DELETE /api/staff-access/ops/plus-address-domains`: exactly the signed domains. */
+const staffAccessPlusDomainBodySchemaDefinition = z
+  .object({ domains: plusAddressDomainListSchema })
+  .strict();
+export interface StaffAccessPlusDomainBodySchema extends Named<
+  typeof staffAccessPlusDomainBodySchemaDefinition
+> {}
+export const staffAccessPlusDomainBodySchema: StaffAccessPlusDomainBodySchema =
+  staffAccessPlusDomainBodySchemaDefinition;
+export type StaffAccessPlusDomainBody = z.infer<typeof staffAccessPlusDomainBodySchema>;
+/** The change's answer on this module's wire: the domains it changed and those already so. */
+export const staffAccessPlusDomainAnswerSchema = plusAddressDomainsChangedSchema;

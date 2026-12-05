@@ -71,6 +71,8 @@ describe("judgePreviewLeafCallOf", () => {
         properties: { criteria: { properties: Record<string, Record<string, unknown>> } };
       };
       const entries = parameters.properties.criteria.properties;
+      // The SDK labels every entry; drop the second one's label to read the fallback to its key.
+      const { description: _apologisesLabel, ...apologisesEntry } = entries.the_agent_apologises!;
       const call = judgePreviewLeafCallOf({
         ...request,
         tools: [
@@ -89,7 +91,7 @@ describe("judgePreviewLeafCallOf", () => {
                         ...entries.the_agent_offers_a_refund,
                         description: "Criterion 1: The agent offers a refund",
                       },
-                      the_agent_apologises: entries.the_agent_apologises!,
+                      the_agent_apologises: apologisesEntry,
                     },
                   },
                 },

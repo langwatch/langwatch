@@ -23,6 +23,7 @@ import {
 import { EvaluationRunFoldProjection } from "../eventing/evaluation-run.projection.ts";
 import { MemoryEvaluationRunRepository } from "../repositories/memory/memory.evaluation-run.repository.ts";
 import { MemoryEvaluationAnalyticsFoldCacheRepository } from "../repositories/memory/memory.evaluation.repositories.ts";
+import { EvaluationErasedTraceService } from "../services/evaluation-erased-trace.service.ts";
 import { EvaluationRunProjectionService } from "../services/evaluation-run-projection.service.ts";
 import {
   experimentReportedEvent,
@@ -30,6 +31,7 @@ import {
   rollupReportedEvent,
 } from "./fixtures/stuck-reported-events.fixture.ts";
 import { ownProofAuthorizer } from "./support/authorization-proofs.fixture.ts";
+import { ErasedTraces } from "./support/erased-traces.fixture.ts";
 
 const RETENTION = { traces: 63, scenarios: 63, experiments: 63 };
 
@@ -64,6 +66,8 @@ function stores() {
     defaultRetentionDays: () => 30,
     tenantRetention: { resolve: async () => RETENTION },
     authorizeFoldRead: ownProofAuthorizer,
+    erasedTraces: EvaluationErasedTraceService.create({ traces: new ErasedTraces().api }),
+    eraseTraces: async () => {},
   }).buildStores();
 }
 

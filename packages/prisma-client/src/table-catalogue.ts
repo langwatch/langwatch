@@ -69,6 +69,7 @@ export const prismaTableCatalogue = {
   "InsightProjection": "InsightProjection",
   "InsightReaderProjection": "InsightReaderProjection",
   "InsightDailyScheduleProjection": "InsightDailyScheduleProjection",
+  "InsightRunInFlightProjection": "InsightRunInFlightProjection",
   "SavedView": "SavedView",
   "CustomGraph": "CustomGraph",
   "BatchEvaluation": "BatchEvaluation",
@@ -105,6 +106,7 @@ export const prismaTableCatalogue = {
   "ShareLink": "ShareLink",
   "PinnedTrace": "PinnedTrace",
   "TraceEditOverlay": "TraceEditOverlay",
+  "TraceErasureRequest": "TraceErasureRequest",
   "TraceIngestSourceBilling": "TraceIngestSourceBilling",
   "TracePlanLimitRefusal": "TracePlanLimitRefusal",
   "RetentionPolicy": "RetentionPolicy",
@@ -242,7 +244,11 @@ export const prismaTableCatalogue = {
   "DigestUserWeek": "DigestUserWeek",
   "DigestSend": "DigestSend",
   "DigestSettings": "DigestSettings",
-  "StaffAccessCopyLedger": "StaffAccessCopyLedger"
+  "StaffAccessCopyLedger": "StaffAccessCopyLedger",
+  "AccountSuspension": "AccountSuspension",
+  "BannedEmailDomain": "BannedEmailDomain",
+  "PlusAddressDomain": "PlusAddressDomain",
+  "PiiRedactionDailyOutcome": "PiiRedactionDailyOutcome"
 } as const;
 
 export const prismaModelFieldCatalogue = {
@@ -329,6 +335,9 @@ export const prismaModelFieldCatalogue = {
     "updatedAt",
     "lastLoginAt",
     "deactivatedAt",
+    "createdBy",
+    "suspensionHeldAt",
+    "suspensionHeldBy",
     "lastHomePath",
     "tracesExplorerTourDismissedAt",
     "langyCodeAccessPreference",
@@ -1012,6 +1021,7 @@ export const prismaModelFieldCatalogue = {
     "slug",
     "apiKey",
     "legacyApiKeyLastUsedAt",
+    "apiKeyHash",
     "lwqlKey",
     "teamId",
     "team",
@@ -1373,6 +1383,34 @@ export const prismaModelFieldCatalogue = {
     "lastEventId",
     "projectionVersion"
   ],
+  "InsightRunInFlightProjection": [
+    "id",
+    "projectId",
+    "runId",
+    "conversationId",
+    "startedAt",
+    "lastSettledRunId",
+    "lastRunAt",
+    "lastRunOutcome",
+    "lastRunReason",
+    "lastRunFiled",
+    "lastRunRenewed",
+    "lastRunConversationId",
+    "newestRunId",
+    "newestRunSlot",
+    "newestRunSince",
+    "lastSettledRunSlot",
+    "lastSettledRunSince",
+    "lastSettledRunStartedAt",
+    "overtakenRunId",
+    "overtakenRunStartedAt",
+    "createdAt",
+    "updatedAt",
+    "occurredAt",
+    "acceptedAt",
+    "lastEventId",
+    "projectionVersion"
+  ],
   "SavedView": [
     "id",
     "projectId",
@@ -1615,6 +1653,8 @@ export const prismaModelFieldCatalogue = {
     "createdAt",
     "updatedAt",
     "scopes",
+    "lineageUserId",
+    "lineageApiKeyId",
     "organizationId"
   ],
   "ModelProviderScope": [
@@ -1936,6 +1976,30 @@ export const prismaModelFieldCatalogue = {
     "createdBy",
     "updatedById",
     "updatedBy",
+    "createdAt",
+    "updatedAt"
+  ],
+  "TraceErasureRequest": [
+    "id",
+    "organizationId",
+    "requestedByUserId",
+    "reference",
+    "subjectKind",
+    "subjectUserId",
+    "source",
+    "projectIds",
+    "traceCount",
+    "erasedTraceCount",
+    "status",
+    "progress",
+    "timeline",
+    "requestedAt",
+    "erasingStartedAt",
+    "finishedAt",
+    "lastAppliedEventId",
+    "lastAcceptedAt",
+    "lastOccurredAt",
+    "projectionVersion",
     "createdAt",
     "updatedAt"
   ],
@@ -2563,6 +2627,8 @@ export const prismaModelFieldCatalogue = {
     "createdByDeviceLabel",
     "isSystemManaged",
     "createdByBrowserSessionId",
+    "lineageUserId",
+    "lineageApiKeyId",
     "createdAt",
     "updatedAt"
   ],
@@ -2696,6 +2762,7 @@ export const prismaModelFieldCatalogue = {
     "meter",
     "lastReportedTotal",
     "pendingReportedTotal",
+    "pendingSince",
     "consecutiveFailures",
     "lastCountedEventId",
     "updatedAt"
@@ -2736,7 +2803,9 @@ export const prismaModelFieldCatalogue = {
     "licenseTokenHash",
     "licenseInstanceId",
     "licenseExpiresAt",
-    "licenseId"
+    "licenseId",
+    "lineageUserId",
+    "lineageApiKeyId"
   ],
   "VirtualKeyScope": [
     "id",
@@ -3255,6 +3324,7 @@ export const prismaModelFieldCatalogue = {
     "lastReportAt",
     "reportedCostNanoUsd",
     "reportCount",
+    "erasurePending",
     "createdAt",
     "updatedAt"
   ],
@@ -3662,6 +3732,14 @@ export const prismaModelFieldCatalogue = {
     "counterpartOrganizationId",
     "counterpartOrganizationName",
     "copyGrant",
+    "subjectUserIds",
+    "bannedDomains",
+    "plusAddressDomains",
+    "plusAddressChange",
+    "leaseMinutes",
+    "featureFlagKey",
+    "featureFlagEnabled",
+    "featureFlagOrganizationIds",
     "reason",
     "codeChallenge",
     "machine",
@@ -3768,6 +3846,52 @@ export const prismaModelFieldCatalogue = {
     "targetProjectId",
     "incomplete",
     "createdAt"
+  ],
+  "AccountSuspension": [
+    "id",
+    "userId",
+    "status",
+    "reason",
+    "actor",
+    "failedSteps",
+    "retries",
+    "lastRunAt",
+    "counts",
+    "needsHuman",
+    "wasDeactivated",
+    "disabledOrganizationIds",
+    "stoppedProjectIds",
+    "suspendedAt",
+    "updatedAt",
+    "liftedAt",
+    "liftedByUserId",
+    "liftReason",
+    "liftAttemptId"
+  ],
+  "BannedEmailDomain": [
+    "id",
+    "domain",
+    "reason",
+    "bannedById",
+    "via",
+    "staffAccessRequestId",
+    "createdAt"
+  ],
+  "PlusAddressDomain": [
+    "id",
+    "domain",
+    "reason",
+    "allowedById",
+    "via",
+    "staffAccessRequestId",
+    "createdAt"
+  ],
+  "PiiRedactionDailyOutcome": [
+    "day",
+    "organizationId",
+    "outcome",
+    "batches",
+    "updatedAt"
   ]
 } as const;
 
@@ -4013,6 +4137,7 @@ export const prismaRelationCatalogue = {
   "InsightProjection": {},
   "InsightReaderProjection": {},
   "InsightDailyScheduleProjection": {},
+  "InsightRunInFlightProjection": {},
   "SavedView": {
     "project": "Project",
     "user": "User"
@@ -4137,6 +4262,7 @@ export const prismaRelationCatalogue = {
     "createdBy": "User",
     "updatedBy": "User"
   },
+  "TraceErasureRequest": {},
   "TraceIngestSourceBilling": {},
   "TracePlanLimitRefusal": {},
   "RetentionPolicy": {},
@@ -4428,7 +4554,11 @@ export const prismaRelationCatalogue = {
   "DigestUserWeek": {},
   "DigestSend": {},
   "DigestSettings": {},
-  "StaffAccessCopyLedger": {}
+  "StaffAccessCopyLedger": {},
+  "AccountSuspension": {},
+  "BannedEmailDomain": {},
+  "PlusAddressDomain": {},
+  "PiiRedactionDailyOutcome": {}
 } as const;
 
 export type PrismaTableModel = keyof typeof prismaTableCatalogue;

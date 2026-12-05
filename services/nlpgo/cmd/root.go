@@ -37,6 +37,9 @@ import (
 // service's own configuration resolved", which is what every deployment uses.
 type Options struct {
 	Addr string
+	// WithoutInternalSecret serves /go/* with no shared secret, the posture of a
+	// per-project studio function, whose environment never carries one (lambdasim).
+	WithoutInternalSecret bool
 }
 
 // Root is the service entrypoint called by cmd/service.
@@ -52,6 +55,9 @@ func Run(ctx context.Context, opts Options) error {
 	}
 	if opts.Addr != "" {
 		cfg.Server.Addr = opts.Addr
+	}
+	if opts.WithoutInternalSecret {
+		cfg.InternalSecret = ""
 	}
 
 	ctx = withPublicServiceName(ctx, &cfg)
@@ -81,7 +87,7 @@ func Run(ctx context.Context, opts Options) error {
 	)
 
 	httpExec := newHTTPExecutor(cfg.Engine, ssrfOpts)
-	codeExec, err := newCodeExecutor(cfg.Engine, os.Getenv, deps.Logger)
+	codeExec, err := newCodeExecutor(&cfg, os.Getenv, deps.Logger)
 	if err != nil {
 		return err
 	}
@@ -92,10 +98,11 @@ func Run(ctx context.Context, opts Options) error {
 	// per-request credentials llmexecutor builds from the workflow's
 	// litellm_params. No HMAC, no fourth server, no public hop.
 	disp, err := dispatcher.New(ctx, dispatcher.Options{
-		Logger:                        deps.Logger,
-		BlockLocalHTTPCalls:           cfg.BlockLocalHTTPCalls,
-		RequireHTTPSCustomerEndpoints: cfg.RequireHTTPSCustomerEndpoints,
-		AllowedEndpointHosts:          allowedProxyHosts,
+		Logger:                         deps.Logger,
+		BlockLocalHTTPCalls:            cfg.BlockLocalHTTPCalls,
+		RequireHTTPSCustomerEndpoints:  cfg.RequireHTTPSCustomerEndpoints,
+		AllowedEndpointHosts:           allowedProxyHosts,
+		AllowAmbientBedrockCredentials: cfg.AllowAmbientBedrockCredentials,
 	})
 	if err != nil {
 		return err
@@ -185,8 +192,18 @@ func newEngine(cfg *nlpgo.Config, parts engineParts) *engine.Engine {
 // standing up the whole service.
 //
 // `getenv` is injected so tests don't need to mutate process env.
-func newCodeExecutor(engineCfg nlpgo.EngineConfig, getenv func(string) string, logger *zap.Logger) (*codeblock.Executor, error) {
-	return codeblock.New(codeExecutorOptions(engineCfg, getenv, logger))
+func newCodeExecutor(cfg *nlpgo.Config, getenv func(string) string, logger *zap.Logger) (*codeblock.Executor, error) {
+	return codeblock.New(codeExecutorOptionsFor(cfg, getenv, logger))
+}
+
+// codeExecutorOptionsFor adds the operator's HTTP-block egress settings to the
+// engine options, so code blocks reach what HTTP nodes may reach.
+func codeExecutorOptionsFor(cfg *nlpgo.Config, getenv func(string) string, logger *zap.Logger) codeblock.Options {
+	options := codeExecutorOptions(cfg.Engine, getenv, logger)
+	options.EgressAllowedHosts = resolveAllowedProxyHosts(cfg)
+	options.EgressAllowLocal = !cfg.BlockLocalHTTPCalls
+	options.EgressStrictPublicOnly = cfg.Engine.EgressStrictPublicOnly
+	return options
 }
 
 // codeExecutorOptions maps the operator's engine config to executor options.

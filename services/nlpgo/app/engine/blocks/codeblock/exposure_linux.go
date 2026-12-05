@@ -42,8 +42,9 @@ var ambientCredentialVariables = cloudcredentials.Names()
 
 // detectExposure names the first thing a code block could read that it must
 // not, or returns "" when there is none. python is the interpreter the
-// executor starts.
-func detectExposure(python string) string {
+// executor starts; fenced says the runner keeps user code off the Lambda
+// runtime API, which needs that interpreter execute-only.
+func detectExposure(python string, fenced bool) string {
 	if !processHidden() {
 		return fmt.Sprintf("the engine's own process files are readable by user code: the platform refused prctl(PR_SET_DUMPABLE) (%s) and the engine's binary is readable; ship it execute-only (mode 0711)", errnoText(hideRefusal))
 	}
@@ -54,6 +55,16 @@ func detectExposure(python string) string {
 	}
 	if pid, name, found := readableCredentialHolder(); found {
 		return credentialHolderExposure(pid, name)
+	}
+	return fencedInterpreterExposure(python, fenced)
+}
+
+// fencedInterpreterExposure names a readable interpreter where the runner
+// fences the Lambda runtime API: hiding a run from it loads ctypes, whose
+// types write memory past the fence.
+func fencedInterpreterExposure(python string, fenced bool) string {
+	if path, readable := interpreterReadable(python); fenced && readable {
+		return fmt.Sprintf("the runner cannot keep user code off the Lambda runtime API: %s is readable, so every run would load ctypes to hide itself, and ctypes writes memory past the fence; ship it execute-only (mode 0711)", path)
 	}
 	return ""
 }
@@ -66,9 +77,9 @@ func credentialHolderExposure(pid int, name string) string {
 	held := fmt.Sprintf("process %d holds %s and its environment is readable by user code", pid, name)
 	switch {
 	case startedTheEngine(pid):
-		return held + "; it started the engine, and /proc shows the environment it was started with, so unsetting " + name + " there is not enough: start the engine from a process started without " + name
+		return held + "; it started the engine, and /proc shows the environment it was started with, so unsetting " + name + " there is not enough: stop it, and start the engine from a process started without " + name
 	case inAnotherPIDNamespace(pid):
-		return held + "; it runs in another PID namespace, so stop it or run the engine in a PID namespace of its own"
+		return held + "; it runs in another PID namespace, so stop it, or run the engine in a PID namespace of its own with its own /proc mounted"
 	}
 	return held + "; ship its binary execute-only (mode 0711)"
 }

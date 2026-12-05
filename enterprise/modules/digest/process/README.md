@@ -6,7 +6,7 @@ The server half of [digest](../README.md). Weekly digest emails: folds the week'
 
 ## Installation
 
-`defineProcessModule("digest").withRepositories(digestRepositories).withChannels(digestChannels).withApi(DigestModule).withTransports(digestTrpcTransport, digestUnsubscribeRest).provideMiddlewareContext(…).withEventing(digestEventing).withEventing(digestSendEventing)`, `src/digest.module.ts:15`.
+`defineProcessModule("digest").withRepositories(digestRepositories).withChannels(digestChannels).withApi(DigestModule).withTransports(digestTrpcTransport, digestUnsubscribeRest, digestOpsRest).provideMiddlewareBindings(…).provideMiddlewareContext(…).withEventing(digestEventing).withEventing(digestSendEventing)`, `src/digest.module.ts:16`.
 
 Installed by api, worker, tasks, from each app's generated module list (`pnpm generate:modules`).
 
@@ -44,6 +44,14 @@ Mails the operator, or with `deliverTo: "person"` the person at their own addres
 
 ```typescript
 sendTestFor(input: DigestSendTestForInput & Operated): Promise<DigestTestsFor>;
+```
+
+#### `sendOwnerTests`
+
+Mails the configured owner their own tests, as `sendMyTests` does, for the agent endpoint (ADR-005). No recipient is named: no owner, or no account with its address, refuses with `digest_owner_unavailable`; past five calls an hour, `digest_owner_tests_rate_limited`.
+
+```typescript
+sendOwnerTests(): Promise<DigestMyTests>;
 ```
 
 #### `getPreference`
@@ -87,6 +95,29 @@ resubscribe(input: DigestTokenCall): Promise<void>;
 ```
 
 ## REST transport
+
+### `digestOpsRest`
+
+|             |                                        |
+| ----------- | -------------------------------------- |
+| Declared at | `src/transport/digest-ops.rest.ts:19`  |
+| Base URL    | none: each route's path is its address |
+| Addressing  | literal                                |
+| Credential  | project                                |
+
+#### `POST /api/digest/owner-tests` · `sendDigestOwnerTests`
+
+Mail the deployment's owner their own weekly digest tests
+
+Authenticated: the caller is the deployment's operator, not a tenant: the ops operator key is the whole gate, and the only recipient is the owner config names, so no RBAC grain applies. Credential `internal_secret`. Hidden from the OpenAPI document. Declared at `src/transport/digest-ops.rest.ts:24`.
+
+Answers at `/api/digest/owner-tests`.
+
+```typescript
+// Body: digestNoInputSchema, ../contract/src/digest.ts:40
+type Body = Record<string, unknown>;
+type Response = z.infer<typeof digestMyTestsSchema>; // ../contract/src/digest.ts:103
+```
 
 ### `digestUnsubscribeRest`
 
@@ -180,8 +211,7 @@ interface Output {
 }
 
 // digest.sendMyTests
-// Input: digestNoInputSchema, ../contract/src/digest.ts:40
-type Input = Record<string, unknown>;
+type Input = z.infer<typeof digestNoInputSchema>; // ../contract/src/digest.ts:40
 type Output = z.infer<typeof digestMyTestsSchema>; // ../contract/src/digest.ts:103
 
 // digest.sendTestFor
@@ -241,9 +271,11 @@ Declared at `src/eventing/digest.pipeline.ts:73`. Events: `projectActivityRecord
 
 ## Configuration
 
-| Kind   | Leaf            | Environment variable | Declared at                          |
-| ------ | --------------- | -------------------- | ------------------------------------ |
-| secret | `unsubscribe`   | `NEXTAUTH_SECRET`    | `src/app/digest.app.ts:74`           |
-| config | `publicBaseUrl` | `BASE_HOST`          | `../contract/src/digest.config.ts:5` |
+| Kind   | Leaf            | Environment variable    | Declared at                           |
+| ------ | --------------- | ----------------------- | ------------------------------------- |
+| secret | `unsubscribe`   | `NEXTAUTH_SECRET`       | `src/app/digest.app.ts:77`            |
+| config | `publicBaseUrl` | `BASE_HOST`             | `../contract/src/digest.config.ts:12` |
+| config | `opsApiKey`     | `LANGWATCH_OPS_API_KEY` | `../contract/src/digest.config.ts:13` |
+| config | `ownerEmail`    | `DIGEST_OWNER_EMAIL`    | `../contract/src/digest.config.ts:14` |
 
 <!-- readme:generated:end -->

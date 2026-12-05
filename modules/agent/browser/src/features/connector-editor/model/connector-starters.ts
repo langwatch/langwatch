@@ -11,9 +11,11 @@ export const CALL_STARTER = `class Code:
     def __call__(self, input: dict):
         # input["message"]: the user's message this turn
         # input["history"]: the whole conversation, this message included, each {"role": ..., "content": ...}
-        # input["state"]: what setup returned; input["rows"]: the fixtures dataset's rows
+        # input["state"]: the run's state; input["rows"]: the fixtures dataset's rows
+        # input["threadId"]: the scenario's conversation id, the same for every block of the run
         # input["idempotencyKey"]: send it so a retried turn is not applied twice
         # A secret this agent names reads as secrets.NAME
+        # Also return "state" to replace the run's state for later turns, teardown and the judge.
         return {"reply": f"You said: {input['message']}"}
 `;
 
@@ -27,7 +29,7 @@ export const SETUP_STARTER = `class Code:
 
 export const TEARDOWN_STARTER = `class Code:
     def __call__(self, input: dict):
-        # Remove what setup made; input["state"] is what setup returned.
+        # Remove what setup made; input["state"] is the run's state (setup's, or a call's update).
         return {}
 `;
 

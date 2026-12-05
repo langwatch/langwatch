@@ -507,6 +507,20 @@ describe("parseHandledError, given a failure the platform did NOT name", () => {
     });
   });
 
+  // A 403 the platform did not explain is still missing access, never a lapsed sign-in.
+  /** @scenario "A refusal the platform did not explain reads as missing access" */
+  it("reads a body-less 403 as forbidden, not unauthorized", () => {
+    const parsed = parseHandledError({ status: 403, body: "<html>Forbidden</html>" });
+
+    expect(parsed).toMatchObject({ code: "forbidden", kind: "forbidden", httpStatus: 403 });
+  });
+
+  it("keeps a body-less 401 as unauthorized", () => {
+    const parsed = parseHandledError({ status: 401, body: "" });
+
+    expect(parsed).toMatchObject({ code: "unauthorized", kind: "unauthorized", httpStatus: 401 });
+  });
+
   it("calls a dead socket a network error, with status 0 semantics unchanged", () => {
     const parsed = parseHandledError({ status: 0, body: null });
 

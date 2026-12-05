@@ -15,6 +15,12 @@ Feature: Ops functions
     And every input is strict, so an unknown field is refused
 
   @unit
+  Scenario: Only a lease's sign-up read answers emails and organization names
+    Given every function in the registry
+    Then only "signups.recent", a platform read a lease may call, answers an email or a name
+    And no other output field it answers reads as content or a secret
+
+  @unit
   Scenario: No org function input names an organization
     Given every function with the "org" scope
     Then its input has no organization, project list or user field that could reach another organization
@@ -149,6 +155,12 @@ Feature: Ops functions
     Then each evaluator carries its run count, its error count by code and its last error time
     And its creator's user id, and when and why it was paused when it is off
     And no error message
+
+  @unit
+  Scenario: org.evaluator_errors reads monitors at most 8 projects at a time
+    Given an organization whose evaluators ran in 300 projects
+    When the agent calls "org.evaluator_errors"
+    Then it reads every project's monitors, never more than 8 projects at a time
 
   @integration
   Scenario: queues.tenant answers the queue groups of one organization

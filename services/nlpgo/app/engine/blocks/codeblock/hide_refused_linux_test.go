@@ -304,7 +304,7 @@ func casePython() string {
 func runExecutorCase(t *testing.T, name string) {
 	t.Helper()
 	core, logs := observer.New(zapcore.DebugLevel)
-	exe, err := codeblock.New(codeblock.Options{Python: casePython(), Logger: zap.New(core)})
+	exe, err := codeblock.New(codeblock.Options{Python: casePython(), Logger: zap.New(core), EgressAllowedHosts: []string{"127.0.0.1"}})
 	require.NoError(t, err, "codeblock.New must never abort the engine over the hide step")
 
 	assertHideModeLogged(t, logs, name)

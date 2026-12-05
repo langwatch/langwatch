@@ -1,14 +1,16 @@
 /**
  * @vitest-environment jsdom
  * The post-login offer on a dashboard: a pending request decides nothing until
- * the dashboard's own organization has resolved. Spec: specs/identity/join-requests.feature
+ * the dashboard's own organization has resolved. Spec: specs/identity/join-requests.feature,
+ * modules/auth/specs/turnstile-invites.feature
  */
-import { cleanup, fireEvent, screen } from "@testing-library/react";
+import { installFakeTurnstile } from "@langwatch/design-system/testing";
+import { cleanup, fireEvent, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const { state, calls } = vi.hoisted(() => ({
   state: {
-    mine: [] as { joinRequestId: string; organizationId: string }[],
+    mine: [] as { joinRequestId: string; organizationId: string; organizationName: string }[],
     offer: { outcome: "none" } as unknown,
     lookup: undefined as unknown,
     invitations: { data: [] as unknown[], isPending: false, isSuccess: true, isError: false },
@@ -78,7 +80,7 @@ vi.mock("../../../../../behavior/organization-feedback.ts", () => ({
   useShowErrorToast: () => () => {},
 }));
 
-import { renderWithOrganizationHost } from "../../../../../testing.tsx";
+import { FakeOrganizationHost, renderWithOrganizationHost } from "../../../../../testing.tsx";
 import { JoinYourTeamTakeover } from "../join-your-team-takeover.tsx";
 
 const acme = { organizationId: "org_acme", name: "Acme", colleagues: 3 };
@@ -100,7 +102,9 @@ afterEach(cleanup);
 describe("given a person with a pending request to join an organization", () => {
   /** @scenario "A pending request for another organization does not take over a dashboard that is still loading" */
   it("decides nothing while the current organization has not resolved yet", () => {
-    state.mine = [{ joinRequestId: "jr_other", organizationId: "org_other" }];
+    state.mine = [
+      { joinRequestId: "jr_other", organizationId: "org_other", organizationName: "Other" },
+    ];
 
     renderWithOrganizationHost(
       <JoinYourTeamTakeover
@@ -116,7 +120,9 @@ describe("given a person with a pending request to join an organization", () => 
 
   /** @scenario "A pending request for another organization does not block the current organization" */
   it("shows the waiting screen once the current organization has resolved and the request is for it", () => {
-    state.mine = [{ joinRequestId: "jr_1", organizationId: "org_current" }];
+    state.mine = [
+      { joinRequestId: "jr_1", organizationId: "org_current", organizationName: "Current" },
+    ];
 
     renderWithOrganizationHost(
       <JoinYourTeamTakeover
@@ -131,7 +137,9 @@ describe("given a person with a pending request to join an organization", () => 
 
   /** @scenario A pending join request can be left by signing out */
   it("starts the sign-out flow from the waiting screen", () => {
-    state.mine = [{ joinRequestId: "jr_1", organizationId: "org_current" }];
+    state.mine = [
+      { joinRequestId: "jr_1", organizationId: "org_current", organizationName: "Current" },
+    ];
 
     const { host } = renderWithOrganizationHost(
       <JoinYourTeamTakeover currentOrganizationId="org_current" fallback={<div />} />,
@@ -143,7 +151,9 @@ describe("given a person with a pending request to join an organization", () => 
 
   /** @scenario "Checking again after an approval re-reads the organizations as well as the request" */
   it("re-reads the request and the organizations when asked to check again", () => {
-    state.mine = [{ joinRequestId: "jr_1", organizationId: "org_current" }];
+    state.mine = [
+      { joinRequestId: "jr_1", organizationId: "org_current", organizationName: "Current" },
+    ];
 
     renderWithOrganizationHost(
       <JoinYourTeamTakeover currentOrganizationId="org_current" fallback={<div />} />,
@@ -154,7 +164,9 @@ describe("given a person with a pending request to join an organization", () => 
   });
 
   it("leaves the dashboard alone once it has resolved to a different organization", () => {
-    state.mine = [{ joinRequestId: "jr_other", organizationId: "org_other" }];
+    state.mine = [
+      { joinRequestId: "jr_other", organizationId: "org_other", organizationName: "Other" },
+    ];
 
     renderWithOrganizationHost(
       <JoinYourTeamTakeover
@@ -183,7 +195,7 @@ describe("given the welcome screen and an invitation already waiting (ADR-171 v6
 
   /** @scenario A pending invitation leads even while a request to join is open */
   it("leads with the invitation even over a request already waiting", () => {
-    state.mine = [{ joinRequestId: "jr_1", organizationId: "org_acme" }];
+    state.mine = [{ joinRequestId: "jr_1", organizationId: "org_acme", organizationName: "Acme" }];
     state.invitations = { ...state.invitations, data: [invitation] };
 
     renderWithOrganizationHost(<JoinYourTeamTakeover currentOrganizationId={null} />);
@@ -193,13 +205,34 @@ describe("given the welcome screen and an invitation already waiting (ADR-171 v6
   });
 
   /** @scenario Accepting the invitation from the welcome screen lands the invited seat */
-  it("accepts through the invitation's own code", () => {
+  it("accepts through the invitation's own code", async () => {
     state.invitations = { ...state.invitations, data: [invitation] };
 
     renderWithOrganizationHost(<JoinYourTeamTakeover currentOrganizationId={null} />);
     fireEvent.click(screen.getByRole("button", { name: /Accept the invitation to Acme/ }));
 
-    expect(calls.accept).toEqual([{ inviteCode: "code_1" }]);
+    await waitFor(() => expect(calls.accept).toEqual([{ inviteCode: "code_1" }]));
+  });
+
+  /** @scenario "The join offer's accept button sends a challenge token" */
+  it("sends the invisible challenge's token with the acceptance, where auth runs the check", async () => {
+    const turnstile = installFakeTurnstile();
+    try {
+      state.invitations = { ...state.invitations, data: [invitation] };
+
+      renderWithOrganizationHost(
+        <JoinYourTeamTakeover currentOrganizationId={null} />,
+        new FakeOrganizationHost({ turnstileSiteKey: "1x00000000000000000000AA" }),
+      );
+      fireEvent.click(screen.getByRole("button", { name: /Accept the invitation to Acme/ }));
+
+      await waitFor(() =>
+        expect(calls.accept).toEqual([{ inviteCode: "code_1", captchaToken: "dummy-token-1" }]),
+      );
+      expect(turnstile.widgets[0]).toMatchObject({ appearance: "interaction-only" });
+    } finally {
+      turnstile.uninstall();
+    }
   });
 
   /** @scenario The invitation can be set aside without accepting it */
@@ -288,13 +321,64 @@ describe("given the welcome screen after the offer was declined at sign-up", () 
 
   /** @scenario "Joining from the organization step runs the same request as the offer" */
   it("names the organization on the wait that follows a request from the form", () => {
-    state.lookup = { outcome: "ask", organizations: [acme] };
-    state.mine = [{ joinRequestId: "jr_1", organizationId: "org_acme" }];
+    state.mine = [{ joinRequestId: "jr_1", organizationId: "org_acme", organizationName: "Acme" }];
 
     renderWithOrganizationHost(<JoinYourTeamTakeover currentOrganizationId={null} />);
 
     expect(screen.getByTestId("join-team-waiting")).toHaveTextContent(
       "Your request to join Acme is with their administrators.",
     );
+  });
+});
+
+describe("given a request single sign-on raised on an organization the offer does not carry", () => {
+  /** @scenario The welcome screen names the organization a request waits on */
+  it("names it on the welcome screen's waiting state", () => {
+    state.mine = [
+      { joinRequestId: "jr_sso", organizationId: "org_sso", organizationName: "ACME Corp" },
+    ];
+    state.offer = {
+      outcome: "ask",
+      organizations: [{ organizationId: "org_stray", name: "ACME", colleagueCount: 1 }],
+    };
+
+    renderWithOrganizationHost(<JoinYourTeamTakeover currentOrganizationId={null} />);
+
+    expect(screen.getByTestId("join-team-waiting")).toHaveTextContent(
+      "Your request to join ACME Corp is with their administrators.",
+    );
+    expect(screen.queryByRole("button", { name: /Ask to join/ })).not.toBeInTheDocument();
+  });
+});
+
+describe("given a domain whose single sign-on one organization owns", () => {
+  const company = {
+    outcome: "sso",
+    organization: { organizationId: "org_sso", name: "ACME Corp" },
+  };
+
+  /** @scenario The welcome screen names the single sign-on organization instead of offering workspaces */
+  it("names that organization on the welcome screen and offers no workspace", () => {
+    state.offer = company;
+
+    renderWithOrganizationHost(<JoinYourTeamTakeover currentOrganizationId={null} />);
+
+    expect(screen.getByTestId("join-team-company")).toHaveTextContent("ACME Corp");
+    expect(screen.queryByRole("button", { name: /Ask to join/ })).not.toBeInTheDocument();
+  });
+
+  /** @scenario The welcome screen names the single sign-on organization instead of offering workspaces */
+  it("leaves an organization's own pages alone", () => {
+    state.offer = company;
+
+    renderWithOrganizationHost(
+      <JoinYourTeamTakeover
+        currentOrganizationId="org_stray"
+        fallback={<div data-testid="current-organization" />}
+      />,
+    );
+
+    expect(screen.queryByTestId("join-team-company")).not.toBeInTheDocument();
+    expect(screen.getByTestId("current-organization")).toBeInTheDocument();
   });
 });

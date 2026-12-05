@@ -53,6 +53,14 @@ Feature: A scenario judgement answered by the judge router
     And a bare status, or the older true, false or inconclusive string or boolean, is still read
 
   @unit @regression
+  Scenario: Criteria the LLM writes as a JSON string are read as the scenario SDK reads them
+    Given an unsure criterion escalated to the judge's own verdict call
+    When the LLM answers finish_test with its criteria object written as a JSON string
+    Then each criterion is read from that string by its key, as scenario SDK 1.8.1 reads it
+    And the verdict follows what the LLM answered, never the unsure decision answer
+    And a string that is not a JSON object reads no criteria
+
+  @unit @regression
   Scenario: The verdict carries the shared call's reasoning only when that call settled every criterion
     Given an unsure criterion read from the judge's own verdict call
     When a sure decision answer settles another criterion of the same verdict
@@ -239,6 +247,13 @@ Feature: A scenario judgement answered by the judge router
     And the system text, the one user turn and the tools are sent with the tool's call required
     And JSON-schema keys the API refuses are left out of the tool parameters
     And the function call's arguments are read back, with thinking tokens billed as output
+
+  @unit @regression
+  Scenario: A criterion named like a refused schema key still reaches a Gemini backend
+    Given a scenario criterion whose property name is "strict", "additionalProperties" or "$schema"
+    When the judge's own call is sent on a Gemini backend
+    Then the refused keys are left out only where they are schema keywords
+    And every criterion the tool names stays defined, as its required list says
 
   @unit
   Scenario: A Gemini backend answers a routed question of any kind

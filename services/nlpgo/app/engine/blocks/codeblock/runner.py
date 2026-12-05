@@ -188,6 +188,25 @@ def install_dspy_stub(source):
     sys.modules.setdefault("dspy", module)
 
 
+CODE_BLOCK_USER_AGENT = "langwatch-code-block/1.0"
+
+
+def name_the_code_block_in_urllib() -> None:
+    """Every opener urllib builds sends CODE_BLOCK_USER_AGENT: Cloudflare refuses
+    the default "Python-urllib/3.x" with 403 error 1010. build_opener() looks the
+    class up when it runs, so urlopen, urlopen(context=...) and the block's own
+    openers all get it, and nothing is built here: a proxy set later is still read.
+    """
+    import urllib.request
+
+    class OpenerDirector(urllib.request.OpenerDirector):
+        def __init__(self):
+            super().__init__()
+            self.addheaders = [("User-agent", CODE_BLOCK_USER_AGENT)]
+
+    urllib.request.OpenerDirector = OpenerDirector
+
+
 # The runner is compiled from source nlpgo passes on the command line, so its
 # frames carry the interpreter's placeholder filename rather than a path. They
 # are dropped from what the customer is shown: they say nothing about why the
@@ -426,6 +445,7 @@ def fence_runtime_api(address: str) -> None:
         """A module that would restore an unaudited exec, an unguarded module
         creation or a sub-interpreter, which starts without the hook."""
         return last(exact(name), ".")[2] in {"_imp", "_posixsubprocess", "_xxsubinterpreters", "_xxinterpchannels",
+                                             "_interpreters", "_interpchannels", "_interpqueues",
                                              "ctypes", "_ctypes", "_testcapi", "_testinternalcapi"}
 
     # Native code loads only from the read-only library directories this
@@ -533,6 +553,167 @@ def fence_runtime_api(address: str) -> None:
     del _posixsubprocess.fork_exec, subprocess._fork_exec
     sys.addaudithook(hook)
 
+_EGRESS_SYSCALLS = {
+    # arch, socket, io_uring_setup (enter and register follow it)
+    "x86_64": (0xC000003E, 41, 425),
+    "aarch64": (0xC00000B7, 198, 425),
+}
+
+
+def confine_network() -> None:
+    """Refuse every socket that is not a Unix socket, and io_uring.
+
+    A seccomp filter cannot be removed, so nothing user code runs afterwards
+    can open an IP, packet or netlink socket by any API. io_uring is refused
+    because it can create and connect sockets without the socket syscall.
+    """
+    import ctypes
+    import platform
+
+    numbers = _EGRESS_SYSCALLS.get(platform.machine())
+    if numbers is None:
+        raise OSError(0, f"no network filter for {platform.machine()}")
+    arch, socket_nr, uring = numbers
+    ld, jeq, jge, ret = 0x20, 0x15, 0x35, 0x06
+    allow, refuse = 0x7FFF0000, 0x00050000 | 1
+    # (label, opcode, k, label if true, label if false); None falls through.
+    steps = [
+        (None, ld, 4, None, None),
+        (None, jeq, arch, "nr", "refuse"),
+        ("nr", ld, 0, None, None),
+        (None, jge, 0x40000000, "refuse", None),
+        (None, jeq, socket_nr, "sock", None),
+        (None, jge, uring, "ring", None),
+        (None, ret, allow, None, None),
+        ("ring", jge, uring + 3, "allow", "refuse"),
+        ("sock", ld, 16, None, None),
+        (None, jeq, 1, "allow", None),
+        (None, jeq, 0, "allow", "refuse"),
+        ("allow", ret, allow, None, None),
+        ("refuse", ret, refuse, None, None),
+    ]
+    labels = {step[0]: i for i, step in enumerate(steps) if step[0]}
+
+    class SockFilter(ctypes.Structure):
+        _fields_ = [("code", ctypes.c_ushort), ("jt", ctypes.c_ubyte),
+                    ("jf", ctypes.c_ubyte), ("k", ctypes.c_uint)]
+
+    class SockFprog(ctypes.Structure):
+        _fields_ = [("len", ctypes.c_ushort), ("filter", ctypes.POINTER(SockFilter))]
+
+    program = []
+    for index, (_, code, k, yes, no) in enumerate(steps):
+        jt = labels[yes] - index - 1 if yes else 0
+        jf = labels[no] - index - 1 if no else 0
+        program.append(SockFilter(code, jt, jf, k))
+    filters = (SockFilter * len(program))(*program)
+    fprog = SockFprog(len(program), filters)
+    libc = ctypes.CDLL(None, use_errno=True)
+    if libc.prctl(38, 1, 0, 0, 0) != 0:
+        raise OSError(ctypes.get_errno(), "prctl(PR_SET_NO_NEW_PRIVS) failed")
+    if libc.prctl(22, 2, ctypes.byref(fprog), 0, 0) != 0:
+        raise OSError(ctypes.get_errno(), "prctl(PR_SET_SECCOMP) failed")
+
+
+def route_network_through(channel: str, token: str) -> None:
+    """Make the socket module reach out through nlpgo's egress proxy.
+
+    The kernel refuses real IP sockets (see confine_network); this keeps the
+    ordinary client libraries working by giving them a stream to the proxy,
+    which names the destination and applies the egress policy.
+    """
+    import errno
+    import socket as _socket
+
+    def _text(host):
+        return host.decode("ascii") if isinstance(host, (bytes, bytearray)) else host
+
+    real = _socket.socket
+    inet = (_socket.AF_INET, _socket.AF_INET6)
+    address = "\0" + channel
+
+    class Socket(real):
+        def __init__(self, family=-1, type=-1, proto=-1, fileno=None):
+            self._via_proxy = fileno is None and family in (-1, 0, *inet)
+            if not self._via_proxy:
+                super().__init__(family, type, proto, fileno)
+                return
+            kind = _socket.SOCK_STREAM if type in (-1, 0) else type
+            if kind & 0xF != _socket.SOCK_STREAM:
+                raise PermissionError(errno.EPERM, "only TCP is available to a code block")
+            super().__init__(_socket.AF_UNIX, kind, 0)
+            self._wanted = _socket.AF_INET if family in (-1, 0) else family
+
+        @property
+        def family(self):
+            return self._wanted if getattr(self, "_via_proxy", False) else super().family
+
+        def setsockopt(self, *args):
+            try:
+                super().setsockopt(*args)
+            except OSError:
+                if not self._via_proxy:
+                    raise
+
+        def connect(self, target):
+            if not self._via_proxy:
+                return super().connect(target)
+            host, port = _text(target[0]), target[1]
+            wait = self.gettimeout()
+            self.settimeout(wait if wait else 30)
+            try:
+                super().connect(address)
+                name = f"[{host}]" if ":" in str(host) else host
+                self.sendall(f"{token} {name}:{port}\n".encode())
+                reply = b""
+                while not reply.endswith(b"\n"):
+                    chunk = self.recv(1)
+                    if not chunk:
+                        break
+                    reply += chunk
+            finally:
+                self.settimeout(wait)
+            if reply.strip() == b"OK":
+                return None
+            if reply.strip() == b"ERR blocked":
+                raise PermissionError(errno.EPERM, f"{host}:{port} is not reachable from a code block")
+            if reply.strip() == b"ERR busy":
+                raise OSError(errno.EMFILE, "this code block has too many open connections")
+            raise ConnectionRefusedError(errno.ECONNREFUSED, f"{host}:{port} is unreachable")
+
+        def connect_ex(self, target):
+            try:
+                self.connect(target)
+            except OSError as e:
+                return e.errno or errno.ECONNREFUSED
+            return 0
+
+    def getaddrinfo(host, port, family=0, type=0, proto=0, flags=0):
+        # The proxy resolves the name, so the address it checks is the one it dials.
+        host = _text(host)
+        if port is None:
+            number = 0
+        else:
+            number = int(port) if not isinstance(port, str) or port.isdigit() else _socket.getservbyname(port)
+        v6 = host is not None and ":" in host
+        return [(_socket.AF_INET6 if v6 else _socket.AF_INET, type or _socket.SOCK_STREAM,
+                 6, "", (host, number, 0, 0) if v6 else (host, number))]
+
+    def gethostbyname(host):
+        host = _text(host)
+        if host.replace(".", "").isdigit():
+            return host
+        raise _socket.gaierror(_socket.EAI_FAIL, "name lookups are not available in a code block; connect by name instead")
+
+    def gethostbyname_ex(host):
+        return (_text(host), [], [gethostbyname(host)])
+
+    _socket.socket = Socket
+    _socket.getaddrinfo = getaddrinfo
+    _socket.gethostbyname = gethostbyname
+    _socket.gethostbyname_ex = gethostbyname_ex
+
+
 def read_payload() -> tuple:
     """Ask nlpgo for this run's payload, now that this process is hidden, and
     say whether it was staged by this process before a restage.
@@ -570,10 +751,11 @@ def confine_before_user_code(payload: dict, raw: str) -> int:
     the run: one that cannot be held where nlpgo asked does not run at all."""
     fence = bool(payload.get("fence_runtime_api"))
     confine = bool(payload.get("confine_process_group"))
+    egress = bool(payload.get("egress_socket"))
     syscall_filter = fence and bool(payload.get("syscall_filter"))
     exec_fd = -1
     try:
-        if fence and (confine or syscall_filter):
+        if fence and (confine or egress or syscall_filter):
             exec_fd = os.open(sys.executable, os.O_PATH | os.O_CLOEXEC)
     except OSError as e:
         sys.stderr.write(f"runner: cannot keep this run off the Lambda runtime API: {e}\n")
@@ -583,6 +765,12 @@ def confine_before_user_code(payload: dict, raw: str) -> int:
             confine_process_group()
         except OSError as e:
             sys.stderr.write(f"runner: cannot keep this run in its process group: {e}\n")
+            return 1
+    if egress:
+        try:
+            confine_network()
+        except OSError as e:
+            sys.stderr.write(f"runner: cannot restrict this run's network: {e}\n")
             return 1
     try:
         if syscall_filter:
@@ -635,6 +823,12 @@ def main() -> int:
     for name, value in (payload.get("env") or {}).items():
         os.environ[str(name)] = str(value)
 
+    # The filter that leaves the egress channel as the only way out is in
+    # place (confine_before_user_code); this routes the socket module to it.
+    egress = payload.get("egress_socket")
+    if egress:
+        route_network_through(egress, payload.get("egress_token") or "")
+
     runtime_api = payload.get("fence_runtime_api")
     if runtime_api:
         try:
@@ -652,6 +846,7 @@ def main() -> int:
         })
         return 1
     install_dspy_stub(stub_source)
+    name_the_code_block_in_urllib()
 
     code = payload.get("code", "")
     inputs = payload.get("inputs", {}) or {}

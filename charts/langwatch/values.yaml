@@ -41,6 +41,8 @@ global:
     readOnlyRootFilesystem: true
   ## @param global.automountServiceAccountToken [default: false] Mount the ServiceAccount token into first-party workload pods (app, workers, nlp, langevals, PII redaction model, cronjobs, postgresql, redis). Defaults to false — none of these call the Kubernetes API, and many clusters deny pods that automount the token. Set true only if a sidecar needs in-cluster API access.
   automountServiceAccountToken: false
+  ## @param global.bedrockAmbientCredentials [default: false] Let a Bedrock provider with no saved access key pair sign with this deployment's own AWS identity (instance role, IRSA or environment keys), on the app, the workers, the NLP service and the chart-managed gateway (BEDROCK_UNSAFE_ALLOW_AMBIENT_CREDENTIALS). Only for single-organization installs. Off, such a provider is refused.
+  bedrockAmbientCredentials: false
   ## @param global.nodeHeapCeiling.enabled [default: true] Give the app and workers containers a JavaScript heap of three quarters of their memory limit (NODE_OPTIONS=--max-old-space-size-percentage=75). Rendered only for a container with a memory limit and no NODE_OPTIONS in its extraEnvs. Set false when NODE_OPTIONS reaches the containers another way, such as extraEnvFrom: the chart's entry would replace it.
   nodeHeapCeiling:
     enabled: true
@@ -1227,8 +1229,8 @@ langwatch_nlp:
   service: { type: ClusterIP, port: 5561 }
 
   # Where workflows are allowed to send HTTP requests. This is the service that
-  # runs HTTP agents and workflow HTTP nodes, so this is the setting that
-  # decides whether an agent can reach a service on your own network.
+  # runs HTTP agents, workflow HTTP nodes and code blocks, so this is the
+  # setting that decides whether they can reach a service on your own network.
   #
   # Keep blockLocalHTTPCalls false for a self-hosted install whose agents are
   # internal — the common case, and the default. Set it true for a
@@ -1439,6 +1441,22 @@ langevals:
   resources:
     requests: { cpu: 1000m, memory: 6Gi }
     limits: { cpu: 2000m, memory: 8Gi }
+
+  # Outbound policy for the model calls LLM evaluators make to a caller-supplied
+  # base URL, the same policy and variable names the NLP service and the gateway
+  # read. On by default: an evaluator only needs public model providers, and a
+  # model server on your own network is reached by naming it in
+  # allowedProxyHosts. Cloud metadata is refused either way.
+  #
+  # Upgrading: this differs from langwatch_nlp and gateway, which default to
+  # false. An evaluator whose model server sits on a private address stops
+  # reaching it until you list that host in allowedProxyHosts (or set this
+  # false); helm upgrade prints a note while this is on.
+  ## @param langevals.security.blockLocalHTTPCalls [default: true] Refuse evaluator model calls to private, loopback and link-local addresses.
+  ## @param langevals.security.allowedProxyHosts [array, default: []] Hostnames evaluators may reach even when blockLocalHTTPCalls is on. Matched literally, case-insensitive, port ignored. Cloud metadata is never allow-listed.
+  security:
+    blockLocalHTTPCalls: true
+    allowedProxyHosts: []
 
   # =============================================================================
   # Kubernetes Pass-Through Configuration
@@ -1800,10 +1818,10 @@ ingress:
   # another way needs its own restriction. To disable, set `[]` in a values file
   # or `--set-json` (plain `--set` assigns a string and is rejected).
   #
-  # `/api/cron`, `/metrics` and `/api/ops` are internal-only in the default
-  # topology but are NOT blocked by default — some installs drive cron
-  # externally, federate metrics, or run ops tooling from outside. Add them here
-  # if yours does not.
+  # `/api/cron`, `/metrics` and the ops-key routes (`/api/ops`,
+  # `/api/digest/owner-tests`) are internal-only in the default topology but are
+  # NOT blocked by default — some installs drive cron externally, federate
+  # metrics, or run ops tooling from outside. Add them here if yours does not.
   #
   # Full operator guide, including the AWS/GKE caveat: docs/self-hosting/security
   ## @param ingress.blockedPaths [array] Path prefixes this ingress hard-blocks by routing them to a no-endpoints blackhole Service. Defaults to ["/api/internal"], the private control-plane surface. Set to an empty list to disable.
@@ -1937,10 +1955,10 @@ prometheus:
     # Image configuration (prometheus-community default: prom/prometheus)
     ## @extra prometheus.server.image Image configuration.
     ## @param prometheus.server.image.repository [string, default: quay.io/prometheus/prometheus] Image repository.
-    ## @param prometheus.server.image.tag [string, default: v3.5.5] Image tag.
+    ## @param prometheus.server.image.tag [string, default: v3.16.0] Image tag.
     image:
       repository: quay.io/prometheus/prometheus
-      tag: v3.5.5
+      tag: v3.16.0
 
     # Number of Prometheus replicas
     # See: https://kubespec.dev/apps/v1/Deployment#spec.replicas
@@ -2452,10 +2470,14 @@ gateway:
   ## @param gateway.secrets.existingSecretName [string, default: langwatch-app-secrets] Name of the Secret the gateway pod mounts for LW_GATEWAY_INTERNAL_SECRET + LW_GATEWAY_JWT_SECRET. this release collapsed gateway-auth into the umbrella's app Secret so both langwatch-app and the gateway pod mount the SAME Secret. Default matches the autogen app-secret name when release name is `langwatch`. If you override the release name OR set `autogen.secretNames.app` / `secrets.existingSecret`, set this to the same Secret name so the gateway subchart bridges to it.
   ## @param gateway.secrets.internalSecretKey [string, default: LW_GATEWAY_INTERNAL_SECRET] Key in that Secret holding the gateway internal secret. The app and the gateway pod both read this key.
   ## @param gateway.secrets.jwtSecretKey [string, default: LW_GATEWAY_JWT_SECRET] Key in that Secret holding the gateway JWT secret. The app and the gateway pod both read this key.
+  ## @param gateway.secrets.internalSecretPreviousKey [string, default: ""] Key in that Secret holding the previous gateway internal secret, set only while it rotates. The app and the gateway pod both accept calls signed with it.
+  ## @param gateway.secrets.jwtSecretPreviousKey [string, default: ""] Key in that Secret holding the previous gateway JWT secret, set only while it rotates. The gateway pod accepts JWTs signed with it.
   secrets:
     existingSecretName: langwatch-app-secrets
     internalSecretKey: LW_GATEWAY_INTERNAL_SECRET
     jwtSecretKey: LW_GATEWAY_JWT_SECRET
+    internalSecretPreviousKey: ""
+    jwtSecretPreviousKey: ""
 
   ## @param gateway.security.blockLocalHTTPCalls [default: false] Reject tenant-supplied provider endpoints resolving to local/private networks. Keep false for local/self-hosted installs that intentionally use private services; set true for SaaS together with a restrictive gateway NetworkPolicy.
   ## @param gateway.security.requireHTTPSCustomEndpoints [default: false] Require HTTPS for customer-configured provider endpoints. Hosted-cloud hardening; disabled by default for self-hosted compatibility.
@@ -2549,9 +2571,11 @@ langyagent:
 
   ## @param langyagent.secrets.existingSecretName [string, default: the app Secret] Secret carrying LANGY_INTERNAL_SECRET, shared by the app, the workers, and the agent pod. Defaults to this chart's own app Secret, which materialises the key for you (generated when autogen.enabled, supplied by you otherwise — add LANGY_INTERNAL_SECRET to your existing Secret in that case). Point it elsewhere only if the value is managed by external-secrets or terraform.
   ## @param langyagent.secrets.internalSecretKey [string, default: LANGY_INTERNAL_SECRET] Key inside that Secret holding the shared value.
+  ## @param langyagent.secrets.internalSecretPreviousKey [string, default: ""] Key inside that Secret holding the previous value while the secret rotates. The app, the workers and the agent accept both. Empty accepts only the current value.
   secrets:
     existingSecretName: langwatch-app-secrets
     internalSecretKey: LANGY_INTERNAL_SECRET
+    internalSecretPreviousKey: ""
 
   # Watch Langy work with LangWatch itself. Point the mirror at one of your own
   # projects and every Langy turn lands there as a trace: the model calls it

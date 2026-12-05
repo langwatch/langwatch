@@ -3,10 +3,12 @@
  * page shows (the spend tick and typed name go into the signed challenge), and deny.
  */
 
+import { signWithPasskey } from "@langwatch/browser-host/passkey";
 import { readHandledError } from "@langwatch/handled-error/read-handled-error";
+import type { StaffAccessApprovalView } from "@langwatch/staff-access-contract";
 import { useState } from "react";
 
-import { signWithPasskey } from "./passkey-ceremony.ts";
+import { withDecidedSession } from "../model/overview-updates.ts";
 import { staffAccessApi } from "./staff-access-api.ts";
 
 /** Refusals that mean the request moved on; the page rereads it to show where it is now. */
@@ -24,6 +26,17 @@ export function useApproval({ requestId }: { requestId: string }) {
   const [failure, setFailure] = useState<unknown>(null);
   const [signing, setSigning] = useState(false);
 
+  /** The answer lands on this page and on the agents page's list, which may be cached. */
+  const showDecision = async (view: StaffAccessApprovalView) => {
+    utils.staffAccess.getApprovalRequest.setData({ requestId }, view);
+    // A list read already on its way would put the request back as it was.
+    await utils.staffAccess.overview.cancel();
+    utils.staffAccess.overview.setData(
+      void 0,
+      (overview) => overview && withDecidedSession({ overview, decided: view }),
+    );
+  };
+
   const settle = async (error: unknown) => {
     setFailure(error);
     if (MOVED_ON.has(readHandledError(error)?.code ?? "")) await request.refetch();
@@ -32,9 +45,11 @@ export function useApproval({ requestId }: { requestId: string }) {
   const approveWithPasskey = async ({
     spendApproved,
     typedOrganizationName,
+    typedAccountEmail,
   }: {
     spendApproved: boolean;
     typedOrganizationName: string | undefined;
+    typedAccountEmail?: string | undefined;
   }) => {
     setFailure(null);
     setSigning(true);
@@ -43,11 +58,12 @@ export function useApproval({ requestId }: { requestId: string }) {
         requestId,
         spendApproved,
         ...(typedOrganizationName === undefined ? {} : { typedOrganizationName }),
+        ...(typedAccountEmail === undefined ? {} : { typedAccountEmail }),
       };
       const assertionOptions = await options.mutateAsync(choice);
       const assertion = await signWithPasskey(assertionOptions);
       const view = await approve.mutateAsync({ ...choice, assertion });
-      utils.staffAccess.getApprovalRequest.setData({ requestId }, view);
+      await showDecision(view);
     } catch (error) {
       await settle(error);
     } finally {
@@ -59,7 +75,7 @@ export function useApproval({ requestId }: { requestId: string }) {
     setFailure(null);
     try {
       const view = await deny.mutateAsync({ requestId });
-      utils.staffAccess.getApprovalRequest.setData({ requestId }, view);
+      await showDecision(view);
     } catch (error) {
       await settle(error);
     }

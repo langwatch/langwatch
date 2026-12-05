@@ -75,6 +75,13 @@ spec:
             - name: SSL_CERT_DIR
               value: /etc/langwatch/ca
             {{- end }}
+            {{- if .Values.secrets.internalSecretPreviousKey }}
+            - name: LW_GATEWAY_INTERNAL_SECRET_PREVIOUS
+              valueFrom:
+                secretKeyRef:
+                  name: {{ .Values.secrets.existingSecretName }}
+                  key: {{ .Values.secrets.internalSecretPreviousKey }}
+            {{- end }}
             {{- if .Values.secrets.jwtSecretPreviousKey }}
             - name: LW_GATEWAY_JWT_SECRET_PREVIOUS
               valueFrom:

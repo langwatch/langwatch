@@ -22,7 +22,7 @@ func enableProcessHardening() {}
 const hideRefusal syscall.Errno = 0
 
 // detectExposure finds nothing off Linux: there is no /proc to read through.
-func detectExposure(string) string { return "" }
+func detectExposure(string, bool) string { return "" }
 
 func runStartMarker(int) uint64 { return 0 }
 
