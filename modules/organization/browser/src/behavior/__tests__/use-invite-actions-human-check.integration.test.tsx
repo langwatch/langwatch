@@ -138,7 +138,7 @@ describe("given an invitation that needs one more paid seat, on a page that runs
 
   describe("when the seat was bought and the server then refuses the invitations", () => {
     /** @scenario "The invite form says the seats were bought when only the invitations failed" */
-    it("says the seats were bought, then the server's refusal with its own code", async () => {
+    it("shows the server's refusal with its own code, the seats-bought notice in front", async () => {
       turnstile = installFakeTurnstile();
       refusal.createInvites = { code: "auth_human_check_failed", httpStatus: 403 };
       const host = new FakeOrganizationHost({ turnstileSiteKey: SITE_KEY });
@@ -153,10 +153,10 @@ describe("given an invitation that needs one more paid seat, on a page that runs
         expect(paths()).toEqual(["subscription.addTeamMemberOrEvents", "invite.createInvites"]),
       );
       expect(host.failures).toEqual([
-        expect.objectContaining({ fallbackTitle: "Seats updated, invitations not sent" }),
         expect.objectContaining({
           error: expect.objectContaining({ code: "auth_human_check_failed" }),
         }),
+        expect.objectContaining({ fallbackTitle: "Seats updated, invitations not sent" }),
       ]);
     });
   });

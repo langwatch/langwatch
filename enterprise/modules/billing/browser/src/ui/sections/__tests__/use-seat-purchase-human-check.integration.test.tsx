@@ -191,7 +191,7 @@ describe("given Manage seats on a page that runs the human check", () => {
 
   describe("when Cloudflare cannot check the invitations after the seat was bought", () => {
     /** @scenario "Manage seats says the seats were bought when only the invitations failed" */
-    it("says the seats were bought, then the server's refusal with its own code", async () => {
+    it("shows the server's refusal with its own code, the seats-bought notice in front", async () => {
       turnstile = installFakeTurnstile();
       refusal.createInvites = {
         code: "auth_human_check_unavailable",
@@ -209,10 +209,10 @@ describe("given Manage seats on a page that runs the human check", () => {
 
       expect(outcome).toBe("notInvited");
       expect(host.failures).toEqual([
-        expect.objectContaining({ fallbackTitle: "Seats updated, invitations not sent" }),
         expect.objectContaining({
           error: expect.objectContaining({ code: "auth_human_check_unavailable" }),
         }),
+        expect.objectContaining({ fallbackTitle: "Seats updated, invitations not sent" }),
       ]);
     });
   });

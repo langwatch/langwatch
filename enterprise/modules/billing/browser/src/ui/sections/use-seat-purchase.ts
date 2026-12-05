@@ -97,9 +97,9 @@ async function sendInvites({
     );
     return false;
   } catch (error) {
-    // The server's refusal keeps its own copy and error id; the seats notice comes first.
-    if (afterSeatChange) host.failed(seatsBoughtNotice("Invite these people again in a moment."));
+    // The refusal keeps its own copy and error id; the seats notice, last, stays in front.
     host.failed({ error, fallbackTitle: "Couldn't send invites" });
+    if (afterSeatChange) host.failed(seatsBoughtNotice("Invite these people again in a moment."));
     return false;
   }
 }

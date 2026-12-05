@@ -119,7 +119,7 @@ function seatsBoughtToast(nextStep: string) {
   };
 }
 
-/** A refused batch in the server's own copy; after a seat purchase, says the seats were bought. */
+/** A refused batch in the server's own copy; a seat purchase before it stays on top. */
 function reportInviteFailure({
   error,
   afterSeatChange,
@@ -131,8 +131,8 @@ function reportInviteFailure({
   toaster: OrganizationToaster;
   fail: (error: unknown, fallbackTitle: string) => void;
 }) {
-  if (afterSeatChange) toaster.create(seatsBoughtToast("Invite these people again in a moment."));
   fail(error, "Couldn't send the invites");
+  if (afterSeatChange) toaster.create(seatsBoughtToast("Invite these people again in a moment."));
 }
 
 /** The email of a batch that is one Billing only invite, which the toast names. */
