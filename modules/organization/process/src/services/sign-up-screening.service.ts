@@ -207,13 +207,12 @@ export class SignUpScreeningService {
     }
   }
 
-  /** Whether staff accepted the account; a failed read is reported and counts as not accepted. */
+  /**
+   * Whether staff accepted the account. A failed read throws, so the check stops before anything
+   * is written: a refusal may switch the account off, and an accepted one never is.
+   */
   async #wasAccepted({ userId }: { userId: string }): Promise<boolean> {
-    const review = await this.dependencies.reviews.find({ userId }).catch((failure: unknown) => {
-      this.dependencies.signals.reportError(failure, { tags: { part: "sign-up-company-check" } });
-      return null;
-    });
-    return review?.settledAt != null;
+    return (await this.dependencies.reviews.find({ userId }))?.settledAt != null;
   }
 
   /** The daily sweep: attempts older than the retention go; answers how many. */
@@ -322,11 +321,15 @@ export class SignUpScreeningService {
     const foldedName = companyName ? foldedCompanyNameOf({ companyName }) : "";
     const userId = request.userId ?? null;
     const recent = await this.#reusable({ door: request.door, email, userId, foldedName, now });
-    if (recent && !(await this.#invitedSinceRefusal({ row: recent, email }))) {
+    const read = () => this.dependencies.facts.readScreeningFacts({ email });
+    // A sign-up refusal whose address was invited since is screened again, as "unsure".
+    const recheck = recent && recent.decision === "refuse" && recent.door !== "company";
+    const known = recheck ? await read() : null;
+    if (recent && !known?.invited) {
       return { verdict: this.#verdictOf(recent), exempt: request.exempt === true, reused: true };
     }
 
-    const facts = await this.dependencies.facts.readScreeningFacts({ email });
+    const facts = known ?? (await read());
     const { mode } = this.dependencies;
     const name = request.name?.trim() || null;
     const keyed = companyName ? companySeriesKeyOf({ companyName }) : undefined;
@@ -436,15 +439,6 @@ export class SignUpScreeningService {
       });
       throw failure;
     }
-  }
-
-  /**
-   * A sign-up refusal whose address was invited since is screened again, so the attempt, the
-   * fact, the card and the review all record the invitation's "unsure".
-   */
-  async #invitedSinceRefusal({ row, email }: { row: SignUpAttemptRow; email: string }) {
-    if (row.decision !== "refuse" || row.door === "company") return false;
-    return (await this.dependencies.facts.readScreeningFacts({ email })).invited;
   }
 
   /** Watch and off let everyone in; enforce refuses a refusal (ADR-223 decision 4). */

@@ -173,5 +173,22 @@ describe("SignUpScreeningService in enforce mode", () => {
 
       expect(w.refusals()).toEqual([]);
     });
+
+    /** @scenario "A company refusal never switches off a paying organization's member, an accepted account, or anybody in watch" */
+    it("checks nothing when whether staff accepted the founder cannot be read", async () => {
+      await w.acceptedAt();
+      w.reviews.find = async () => {
+        throw new Error("review store unreachable");
+      };
+
+      await w.screening({ mode: "enforce", modelMode: "enforce" }).screenCompany({
+        userId: "user_sam",
+        companyName: "Northwind Traders",
+      });
+
+      expect(w.companyAttempt()).toBeUndefined();
+      expect(w.refusals()).toEqual([]);
+      expect(w.reported).toHaveLength(1);
+    });
   });
 });

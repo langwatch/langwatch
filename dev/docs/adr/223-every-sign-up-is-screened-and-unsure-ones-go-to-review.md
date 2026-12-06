@@ -231,6 +231,7 @@ providerFacts? })` runs the score and the model, and is called **once, at the la
 | company-name series hold           | yes (config)      | new companies    | unit tests on the rule and the hold; store contract on memory and Postgres; watch data |
 | attempt store + sweep              | no (deletes data) | personal data    | sweep tested on a fixed clock; ships with its spec                                     |
 | refuse-after-review (switch-off)   | yes (unsuspend)   | one account      | ADR-209's passkey approval, unchanged                                                  |
+| company refusal switch-off (v20)   | partly (lift)     | one account      | owner flips `enforce`; only while the review waits, once per screening (v20)           |
 
 ## Schema
 
@@ -517,4 +518,7 @@ userId, operatorId }` and `SignUpScreeningSwitchedOff { screeningId, userId }`, 
   in the account's whole suspension history, and only while the review still waits. A paying
   organization's member and an account staff accepted are never refused. `watch` and `off`
   refuse nobody, so switching to `watch` stops new refusals; accounts already switched off stay
-  off until staff lift them. Cards say "Sign-up refused" in `enforce`. Amends decisions 4 and 7.
+  off until staff lift them. Cards say "Sign-up refused" in `enforce`. The company switch-off
+  asks no passkey approval: a lift restores the account, but keys ADR-209 revoked stay revoked, so
+  a wrong refusal costs the founder their keys. A failed read of whether staff accepted the
+  founder stops the company check. Amends decisions 4 and 7.
