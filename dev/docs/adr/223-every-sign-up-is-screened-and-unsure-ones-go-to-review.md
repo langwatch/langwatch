@@ -193,19 +193,19 @@ providerFacts? })` runs the score and the model, and is called **once, at the la
 
 ## Invariants
 
-| invariant                  | meaning                                                                           | how / test anchor                                                            |
-| -------------------------- | --------------------------------------------------------------------------------- | ---------------------------------------------------------------------------- |
-| hard refusal is final      | no model answer, invitation or good sign turns a hard-rule refusal into allow     | unit: model stub says allow, verdict stays refuse                            |
-| same words everywhere      | email, Google, GitHub, passkey show the same closed screen                        | browser + spec scenario per door                                             |
-| one screening per sign-up  | repeat calls within 30 minutes reuse the verdict                                  | integration: a passkey and a password sign-up each make exactly 1 model call |
-| nobody waits on review     | `unsure` returns allow in the same request                                        | unit: verdict `allow` with `underReview: true`                               |
-| model down never refuses   | a failed or capped model call never refuses or hangs; `enforce` reads it `unsure` | unit with failing stub and a timeout                                         |
-| accepted stays accepted    | no later screening reopens a review staff accepted                                | unit: company series after Accept, account not under review                  |
-| renames are no series      | a founder's own earlier company names never count toward a series                 | unit: three names by one founder, not decided by series                      |
-| the same name is no series | other founders' copies of the same company name never count toward a series       | unit: one name cased and spaced three ways, not decided by series            |
-| no personal data in events | `SignUpScreened` has ids and enums only                                           | schema test on the event                                                     |
-| watch refuses nobody       | `watch` posts and records, returns allow                                          | config unit test                                                             |
-| switch-off is ADR-209's    | refuse after review calls `AccountSuspensionApi.suspend`                          | integration with the suspension stub                                         |
+| invariant                  | meaning                                                                          | how / test anchor                                                            |
+| -------------------------- | -------------------------------------------------------------------------------- | ---------------------------------------------------------------------------- |
+| hard refusal is final      | no model answer, invitation or good sign turns a hard-rule refusal into allow    | unit: model stub says allow, verdict stays refuse                            |
+| same words everywhere      | email, Google, GitHub, passkey show the same closed screen                       | browser + spec scenario per door                                             |
+| one screening per sign-up  | repeat calls within 30 minutes reuse the verdict                                 | integration: a passkey and a password sign-up each make exactly 1 model call |
+| nobody waits on review     | `unsure` returns allow in the same request                                       | unit: verdict `allow` with `underReview: true`                               |
+| model down falls back      | a failed or capped call never hangs; the score's verdict stands, reason recorded | unit with failing stub and a timeout                                         |
+| accepted stays accepted    | no later screening reopens a review staff accepted                               | unit: company series after Accept, account not under review                  |
+| renames are no series      | a founder's own earlier company names never count toward a series                | unit: three names by one founder, not decided by series                      |
+| the same name is no series | other founders' copies of the same company name never count toward a series      | unit: one name cased and spaced three ways, not decided by series            |
+| no personal data in events | `SignUpScreened` has ids and enums only                                          | schema test on the event                                                     |
+| watch refuses nobody       | `watch` posts and records, returns allow                                         | config unit test                                                             |
+| switch-off is ADR-209's    | refuse after review calls `AccountSuspensionApi.suspend`                         | integration with the suspension stub                                         |
 
 ## Assumptions
 
@@ -453,9 +453,10 @@ userId, operatorId }` and `SignUpScreeningSwitchedOff { screeningId, userId }`, 
   every real sign-up in the window: staff release one account at a time and a held account is never
   screened again, so an outage became a backlog that outlived it. The bands were the verdict before
   the model and still catch what they caught: the hard rules, the score past its refuse band and the
-  company series run first, the model only ever made a verdict stricter, and the runner gate already
-  read the score in this case (v14), so code runs are unchanged. The cost: while the model gives no
-  answer, an address the score allows is let in and not held. A flood that spends the sign-up rate
+  company series run first, and the model only ever made a verdict stricter. The runner gate already
+  read the score in this case (v14), so in `watch` code runs are unchanged; in `enforce` the hold no
+  longer covers them. The cost: while the model gives no answer, an address the score allows is let
+  in and not held, so in `enforce` it can also spend, mint keys, send to URLs and run code. A flood that spends the sign-up rate
   key buys that window, and so do renames that spend the company rate key, which needs no new
   account: a company name the model would doubt but that is in no series then passes on its
   founder's score. The screened facts record `model_capped` for each, and no alert reads them yet.

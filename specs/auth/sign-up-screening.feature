@@ -194,7 +194,7 @@ Feature: Every sign-up is screened once, and watch mode records the verdict with
     And the sign-ups that ask while it is on its way share that one read
     And once a read lands within 5 seconds, later sign-ups are asked in the version it read
     But a read that fails or takes more than 5 seconds keeps version 2 and is reported
-    And a read given up after 5 seconds is discarded, and no other read starts until it settles
+    And a read given up after 5 seconds is discarded, and no other read starts until it settles or 2 minutes pass
 
   @unit
   Scenario: A read of the prompt that never settles holds off the next read for 2 minutes at most
