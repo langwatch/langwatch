@@ -21,6 +21,7 @@ import type { z } from "zod";
 import { SurfaceUnverifiedError } from "./errors.ts";
 import type { ApiDoor, RestIdentity } from "./hosting/api-door.ts";
 import type { MiddlewareBinding } from "./hosting/transport-hosts.ts";
+import type { RequestTargetScope } from "./policy/request-target-scope.ts";
 import { ConnectUpgradeRouter, type UpgradeHandler } from "./ports.ts";
 import { projectCredentialOf } from "./rest/credential-census.ts";
 import { projectCredentialOfRequest, recordRouteTemplate } from "./rest/credential.ts";
@@ -499,6 +500,7 @@ export class WebSocketHost extends ConnectUpgradeRouter {
   readonly #handlers = new Map<string, UpgradeHandler>();
   readonly #closers: (() => Promise<void>)[] = [];
   #door: RestIdentity | null = null;
+  #targetScope: RequestTargetScope | null = null;
 
   static create(): WebSocketHost {
     return new WebSocketHost();
@@ -511,6 +513,13 @@ export class WebSocketHost extends ConnectUpgradeRouter {
   /** The door every doored protocol asks at upgrade; the api process opens it before mounting. */
   withDoor(door: Pick<ApiDoor, "identities">): this {
     this.#door = door.identities.project;
+
+    return this;
+  }
+
+  /** What a raw upgrade target may reach, asked before the path is parsed (ADR-225). */
+  withTargetScope(scope: RequestTargetScope): this {
+    this.#targetScope = scope;
 
     return this;
   }
@@ -543,6 +552,7 @@ export class WebSocketHost extends ConnectUpgradeRouter {
   }
 
   upgrade(request: IncomingMessage, socket: Duplex, head: Buffer): void {
+    if (this.#targetScope?.refusesUpgrade({ request, socket })) return;
     const pathname = new URL(request.url ?? "/", "http://localhost").pathname;
     const handler = this.#handlers.get(pathname);
 
