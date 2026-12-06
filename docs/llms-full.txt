@@ -31828,8 +31828,10 @@ One session can take messages from several places, such as a few Kanban Code con
 
 There are two ways to declare them, both with the Claude Code plugin and the `langwatch` CLI on the machine where the session runs:
 
-- **Attribute providers.** On every prompt, the plugin runs each executable in `~/.langwatch/attribute-providers/` (set `LANGWATCH_ATTRIBUTE_PROVIDERS_DIR` to use another folder). The file name is the namespace: a provider named `kanban` can only set `kanban.*` keys. It reads the hook payload, including the prompt text, on stdin, has 2 seconds, and prints a JSON object such as `{"kanban.conversation": "swift-otter"}`. The answers of all providers are merged. A prompt no provider recognises clears the set. With no providers installed, the plugin skips the step. The hook runs after the prompt was submitted, so LangWatch starts the set at that prompt: the prompt's own row and the turn's first model calls carry it.
+- **Attribute providers.** On every prompt, the plugin runs each executable in `~/.langwatch/attribute-providers/` (set `LANGWATCH_ATTRIBUTE_PROVIDERS_DIR` to use another folder). The file name is the namespace: a provider named `kanban` can only set `kanban.*` keys. It reads the hook payload, including the prompt text, on stdin, has 2 seconds, and prints a JSON object such as `{"kanban.conversation": "swift-otter"}`. The answers of all providers are merged. A prompt no provider recognises clears the set. With no providers installed, the plugin skips the step.
 - **`langwatch ingest attributes`.** For a message handed over without a new prompt, such as through a Stop hook, run `langwatch ingest attributes laze.channel=deploys laze.thread=msg_123` from inside the session. `--clear` declares an empty set, and `--session-id <id>` names another session.
+
+The hook runs after the prompt was submitted, so LangWatch starts a provider's set at that prompt: the prompt's own row and the turn's first model calls carry it.
 
 Each declaration replaces the set before it. Keys are `<namespace>.<name>` in lowercase, up to 64 characters and 16 keys, and cannot use the `langwatch`, `session`, `vcs`, `gen_ai`, `user`, `claude_code`, `codex`, `otel`, `service`, `telemetry`, `event` or `prompt` namespaces. Values are strings of up to 200 characters. Values that look like keys or tokens are dropped.
 
