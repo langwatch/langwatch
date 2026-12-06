@@ -35,6 +35,9 @@ describe("RequestTargetScope", () => {
       ["/api/auth/session", "connect.example.test."],
       ["http://app.example.test/api/auth/session", CONNECT],
       ["http://connect.example.test/api/auth/me", "app.example.test"],
+      ["http://%63onnect.example.test/api/auth/session", "app.example.test"],
+      ["http://user@CONNECT.example.test:80/api/auth/session", "app.example.test"],
+      ["/api/auth/session", "%63onnect.example.test"],
       ["*", CONNECT],
     ])("answers %s with Host %s 404", (target, host) => {
       expect(scope.refusalOf({ target, host })).toEqual({
@@ -99,6 +102,9 @@ describe("RequestTargetScope", () => {
       "/v1/..\\api/auth/session",
       "/v1/%252e%252e/api/auth/session",
       "/v1/%25252525252e%25252525252e/api/auth/session",
+      "/v1/%25%32%65%25%32%65/api/auth/session",
+      "/v1/%%32%65%%32%65/api/auth/session",
+      "/v1/%2e%25252%2565/api/auth/session",
       "/api/connect/v1/license/..",
       "http://app.example.test/v1/../api/auth/me",
     ])("refuses %s with 400 on every host", (target) => {
@@ -118,10 +124,28 @@ describe("RequestTargetScope", () => {
       expect(performance.now() - started).toBeLessThan(100);
     });
 
+    /** `%41` ("A") with every `%` spelled `%2%35`, which decodes to `%25`: one pass per level. */
+    function nested(levels: number): string {
+      let spelled = "%41";
+      for (let level = 0; level < levels; level++) spelled = spelled.replaceAll("%", "%2%35");
+      return `/v1/${spelled}/api`;
+    }
+
+    it("decodes a harmless segment nested ten levels deep and lets it through", () => {
+      expect(scope.refusalOf({ target: nested(10), host: "app.example.test" })).toBeNull();
+    });
+
+    it("refuses a path still decoding after every pass, whatever it spells", () => {
+      expect(scope.refusalOf({ target: nested(16), host: "app.example.test" })).toEqual({
+        status: 400,
+        reason: "dot_segment",
+      });
+    });
+
     it("leaves a lone escaped percent sign alone", () => {
-      expect(
-        scope.refusalOf({ target: "/api/prompts/100%25-off/a", host: "app.example.test" }),
-      ).toBeNull();
+      for (const target of ["/api/prompts/100%25-off/a", "/a%25b", "/api/files/report%2e.pdf"]) {
+        expect(scope.refusalOf({ target, host: "app.example.test" })).toBeNull();
+      }
     });
 
     /** @scenario "dots inside a segment are not dot segments" */
@@ -195,12 +219,13 @@ describe("RequestTargetScope", () => {
         request: {
           method: "GET",
           url: "http://user:pass@connect.example.test/api/auth/session?x=1",
-          headers: { host: CONNECT },
+          headers: { host: `user:pass@${CONNECT}` },
         },
         response: recorder.response,
       });
 
       expect(logger.lines[0]?.context.path).toBe("/api/auth/session");
+      expect(logger.lines[0]?.context.host).toBe(CONNECT);
       expect(JSON.stringify(logger.lines)).not.toContain("pass");
     });
 

@@ -96,7 +96,7 @@ export class RequestTargetScope {
         code: refusal.reason,
         status: refusal.status,
         method: request.method,
-        host: host ?? null,
+        host: hostnameOf(host) ?? null,
         path: (pathOf(target) ?? target.slice(0, 1)).slice(0, LOGGED_PATH_LENGTH),
         userAgent: request.headers["user-agent"] ?? null,
         cfRay: request.headers["cf-ray"] ?? null,
@@ -116,27 +116,44 @@ function pathOf(target: string): string | undefined {
 }
 
 /**
- * A `.` or `..` segment in any spelling a parser or proxy might fold: percent-encoded at any
- * depth, with `\` or an encoded slash as the separator, and with the tabs and newlines a URL
- * parser strips.
+ * A `.` or `..` segment in any spelling a parser or proxy might fold: every percent-escape decoded
+ * again and again, `\` read as `/`, the tabs and newlines a URL parser strips removed. A path
+ * still changing after the last pass is encoded deeper than any client sends, and is refused.
  */
 function hasDotSegment(path: string): boolean {
-  // `%` then any run of `25` decodes to `%` at any depth: one linear pass, the same fixpoint.
-  const spelled = path.replace(/[\t\n\r]/g, "").replace(/%(?:25)+/g, "%");
-  const plain = spelled
-    .replace(/%2e/gi, ".")
-    .replace(/%2f|%5c/gi, "/")
-    .replace(/\\/g, "/");
-  return plain.split("/").some((segment) => segment === "." || segment === "..");
+  const plain = fullyDecoded(path);
+  if (plain === undefined) return true;
+  return plain.split(/[/\\]/).some((segment) => segment === "." || segment === "..");
 }
 
-/** A Host header or authority as a bare, lower-case host name: no userinfo, port or final dot. */
+const PERCENT_ESCAPE = /%([0-9a-f]{2})/gi;
+const MAX_DECODE_PASSES = 16;
+
+/** Each pass is linear; a `%25` run collapses at once, so depth costs passes only when it grows. */
+function fullyDecoded(path: string): string | undefined {
+  let current = path;
+  for (let pass = 0; pass < MAX_DECODE_PASSES; pass++) {
+    const next = current
+      .replace(/[\t\n\r]/g, "")
+      .replace(/%(?:25)+/g, "%")
+      .replace(PERCENT_ESCAPE, (_escape, hex: string) =>
+        String.fromCharCode(Number.parseInt(hex, 16)),
+      );
+    if (next === current) return current;
+    current = next;
+  }
+  return undefined;
+}
+
+/**
+ * A Host header or authority as the URL parser resolves it (userinfo, port and escapes gone, case
+ * folded), without a final dot; the router reads the same host, so no spelling of it differs here.
+ */
 function hostnameOf(authority: string | undefined): string | undefined {
   if (!authority) return undefined;
-  const host = authority
-    .slice(authority.lastIndexOf("@") + 1)
-    .trim()
-    .toLowerCase();
-  const name = host.startsWith("[") ? host.slice(0, host.indexOf("]") + 1) : host.split(":")[0];
-  return name?.replace(/\.+$/, "") || undefined;
+  try {
+    return new URL(`http://${authority.trim()}`).hostname.replace(/\.+$/, "") || undefined;
+  } catch {
+    return authority.trim().toLowerCase() || undefined;
+  }
 }
