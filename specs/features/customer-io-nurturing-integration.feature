@@ -349,8 +349,9 @@ Feature: Customer.io nurturing integration
   # R14: Attribution capture — URL -> Customer.io
   #
   # Captures first-touch URL parameters (ref, utm_*) and document.referrer
-  # on the first pageview after hydration, persists them in sessionStorage,
-  # and forwards them through the onboarding signUpData so they land in
+  # on the first render of each page load, holds them in memory (nothing is
+  # written to the device), carries them between page loads in URLs, and
+  # forwards them through the onboarding signUpData so they land in
   # Customer.io as identify traits AND signed_up event properties.
   #
   # First-touch semantics: once captured, subsequent navigations do not
@@ -359,54 +360,54 @@ Feature: Customer.io nurturing integration
   # ---------------------------------------------------------------------------
 
   @unit
-  Scenario: Attribution hook captures ref param in sessionStorage on first touch
-    Given no existing attribution in sessionStorage
+  Scenario: Attribution hook holds the ref param on first touch
+    Given no first touch is held
     And the URL contains "?ref=website"
     When the attribution capture hook mounts
-    Then sessionStorage key "lw_attrib.leadSource" equals "website"
+    Then the held lead source is "website"
 
   @unit
   Scenario: Attribution hook does not overwrite existing first-touch values
-    Given sessionStorage "lw_attrib.leadSource" is already "original"
+    Given the held first touch already has lead source "original"
     And the URL contains "?ref=later"
     When the attribution capture hook mounts
-    Then sessionStorage key "lw_attrib.leadSource" remains "original"
+    Then the held lead source remains "original"
 
   @unit
   Scenario: Attribution hook captures full utm tuple when present in URL
-    Given no existing attribution in sessionStorage
+    Given no first touch is held
     And the URL contains utm_source, utm_medium, utm_campaign, utm_term, utm_content
     When the attribution capture hook mounts
-    Then sessionStorage contains all five lw_attrib.utm_* keys with the URL values
+    Then the held first touch has all five utm fields with the URL values
 
   @unit
   Scenario: Attribution hook captures document.referrer when present
-    Given no existing attribution in sessionStorage
+    Given no first touch is held
     And document.referrer is "https://www.langwatch.ai/"
     When the attribution capture hook mounts
-    Then sessionStorage key "lw_attrib.referrer" equals "https://www.langwatch.ai/"
+    Then the held referrer is "https://www.langwatch.ai/"
 
   @unit
   Scenario: The website's first-touch referrer wins over the website as referrer
-    Given no existing attribution in sessionStorage
+    Given no first touch is held
     And the URL carries lw_referrer "https://www.linkedin.com/feed?x=1"
     And document.referrer is "https://langwatch.ai/"
     When the attribution capture hook mounts
-    Then sessionStorage key "lw_attrib.referrer" equals "https://www.linkedin.com/feed"
+    Then the held referrer is "https://www.linkedin.com/feed"
 
   @unit
   Scenario: The website visitor's PostHog id is kept for the sign-up
-    Given no existing attribution in sessionStorage
+    Given no first touch is held
     And the URL carries lw_did with a PostHog distinct id
     When the attribution capture hook mounts
-    Then the stored attribution's websiteDistinctId is that id
+    Then the held websiteDistinctId is that id
 
   @unit
   Scenario: A forwarded id that is not a PostHog id is dropped
-    Given no existing attribution in sessionStorage
+    Given no first touch is held
     And the URL carries lw_did "$posthog_cookieless"
     When the attribution capture hook mounts
-    Then no websiteDistinctId is stored
+    Then no websiteDistinctId is held
 
   @integration
   Scenario: Signup with ref in URL sends lead_source trait and event property to Customer.io
