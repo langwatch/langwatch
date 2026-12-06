@@ -27,6 +27,9 @@ type PresentedSignature = {
   v2: { signature: string; nonce: string } | null;
 };
 
+/** Outlives every timestamp the window still admits, with a margin for clock rounding. */
+const NONCE_TTL_SECONDS = 2 * GATEWAY_SIGNATURE_WINDOW_SECONDS + 60;
+
 /** A Redis client queueing commands offline never settles; the claim gives up after this. */
 const NONCE_CLAIM_TIMEOUT_MS = 250;
 
@@ -248,7 +251,7 @@ export class GatewayInternalIdentityService implements RestIdentity {
     let first: boolean;
     try {
       first = await withinNonceClaimTimeout(
-        this.#nonces.claimOnce({ nonce, ttlSeconds: 2 * GATEWAY_SIGNATURE_WINDOW_SECONDS }),
+        this.#nonces.claimOnce({ nonce, ttlSeconds: NONCE_TTL_SECONDS }),
       );
     } catch (error) {
       this.decisions.record({

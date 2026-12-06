@@ -18,7 +18,7 @@ const VERSION = "lwgs1";
 const INFO = "langwatch-gateway-config-v1";
 const X25519_KEY_BYTES = 32;
 
-/** A gateway public key read from its base64 form, or `null` when it is not 32 raw bytes. */
+/** A gateway public key from its base64 form; `null` unless 32 bytes that complete an agreement. */
 export function parseSealingPublicKey(base64: string): { raw: Buffer; key: KeyObject } | null {
   const raw = Buffer.from(base64.trim(), "base64");
   if (raw.length !== X25519_KEY_BYTES || raw.toString("base64") !== base64.trim()) return null;
@@ -26,6 +26,11 @@ export function parseSealingPublicKey(base64: string): { raw: Buffer; key: KeyOb
     key: { kty: "OKP", crv: "X25519", x: raw.toString("base64url") },
     format: "jwk",
   });
+  try {
+    diffieHellman({ privateKey: generateKeyPairSync("x25519").privateKey, publicKey: key });
+  } catch {
+    return null;
+  }
 
   return { raw, key };
 }

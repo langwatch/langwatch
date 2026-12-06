@@ -231,3 +231,14 @@ describe("GatewayInternalSealingService", () => {
     ).toThrow(/LW_GATEWAY_CONFIG_SEALING_PUBLIC_KEY/);
   });
 });
+
+describe("GatewayInternalSealingService key checks", () => {
+  it("refuses a low-order public key that cannot complete an agreement, naming the variable", () => {
+    expect(() =>
+      GatewayInternalSealingService.create({
+        publicKey: Buffer.alloc(32).toString("base64"),
+        strict: false,
+      }),
+    ).toThrow(/LW_GATEWAY_CONFIG_SEALING_PUBLIC_KEY/);
+  });
+});
