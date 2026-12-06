@@ -7,7 +7,6 @@
 
 * **ci:** retry the flaky metrics probe, Playwright install, clipboard read and apt update ([#9978](https://github.com/langwatch/langwatch/issues/9978)) ([e9cce5d](https://github.com/langwatch/langwatch/commit/e9cce5de64586c5b83d0f1c4a7a9e0811174ef01))
 * **instant-evals:** judge on the Conversations lens, settle ended runs, judge questions typed in search ([#9876](https://github.com/langwatch/langwatch/issues/9876)) ([24af415](https://github.com/langwatch/langwatch/commit/24af415ff68747952f2669cc5bde7611fcb85024))
-* **security:** bump msgpackr, papaparse, mcp-go, x/crypto, x/text and fastapi ([13f02d6](https://github.com/langwatch/langwatch/commit/13f02d6ef6f329a2111c9c80725bd4cb6f88598a))
 * **security:** fix 9 advisories (msgpackr, papaparse, mcp-go, x/crypto, x/text, fastapi) ([#10213](https://github.com/langwatch/langwatch/issues/10213)) ([13f02d6](https://github.com/langwatch/langwatch/commit/13f02d6ef6f329a2111c9c80725bd4cb6f88598a))
 
 ## [0.5.0](https://github.com/langwatch/langwatch/compare/clickhouse-serverless-image@v0.4.0...clickhouse-serverless-image@v0.5.0) (2026-11-16)
