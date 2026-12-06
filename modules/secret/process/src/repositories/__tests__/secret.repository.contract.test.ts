@@ -323,6 +323,10 @@ describe.skipIf(connection === null)("given the Postgres secret repository", () 
         prisma: zoned.client as PrismaClient,
         cipher: new RefusingTestSecretEncryption(),
       });
+      const sessionZone = await (zoned.client as PrismaClient).$queryRaw<
+        { tz: string }[]
+      >`SELECT current_setting('TimeZone') AS tz`;
+      expect(sessionZone).toEqual([{ tz: "Asia/Kolkata" }]);
       const { projectId, first, second } = await postgresBackend().world();
       const created = await inZone.create({
         projectId,

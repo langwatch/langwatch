@@ -187,12 +187,12 @@ describe("the gateway trace export key", () => {
     expect(revoked).toEqual(["key-1"]);
   });
 
-  it("leaves the minted key live when the write committed and then threw", async () => {
+  it("keeps the minted key when the write committed and then threw", async () => {
     const { minted, revoked, service } = harness({
       flaw: { failing: "saveFirst", commitFirst: true },
     });
 
-    await expect(service.tokenFor(project)).rejects.toThrow("database unavailable");
+    expect(await service.tokenFor(project)).toBe("sk-lw-key-1");
     expect(revoked).toEqual([]);
 
     expect(await service.tokenFor(project)).toBe("sk-lw-key-1");
@@ -283,15 +283,15 @@ describe("the gateway trace export key", () => {
       expect(minted).toHaveLength(2);
     });
 
-    it("leaves the minted key live when the replace committed and then threw", async () => {
+    it("keeps the minted key and revokes the stale one when the replace landed", async () => {
       const { minted, revoked, repository, service } = harness({
         flaw: { failing: "replaceIfUnchanged", commitFirst: true },
       });
       await repository.saveFirst({ projectId: "proj-1", apiKeyId: "key-old", token: "sk-lw-old" });
       repository.makeUnreadable("proj-1");
 
-      await expect(service.tokenFor(project)).rejects.toThrow("database unavailable");
-      expect(revoked).toEqual([]);
+      expect(await service.tokenFor(project)).toBe("sk-lw-key-1");
+      expect(revoked).toEqual(["key-old"]);
 
       expect(await service.tokenFor(project)).toBe("sk-lw-key-1");
       expect(minted).toHaveLength(1);

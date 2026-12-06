@@ -48,6 +48,10 @@ function setup(input: {
   revokeFails?: boolean;
   lookupFails?: boolean;
   storeFails?: boolean;
+  /** The write lands and then throws, as a connection reset after commit would. */
+  commitThenThrow?: boolean;
+  /** Reading the secret back throws once a write has been tried. */
+  rereadFails?: boolean;
   /** The stored row cannot be opened under this deployment's key until it is replaced. */
   unreadable?: boolean;
   /** The project's keys as the gateway lists them, besides the ones this turn mints. */
@@ -68,6 +72,9 @@ function setup(input: {
   let unreadable = input.unreadable ?? false;
   const secrets = createApiFixture<SecretApi>({
     getReserved: async ({ name }) => {
+      if (input.rereadFails && writes.length + replaces.length > 0) {
+        throw new Error("secret store unavailable");
+      }
       if (unreadable) return { state: "unreadable" };
       const value = values[name];
 
@@ -77,6 +84,7 @@ function setup(input: {
       writes.push(write);
       if (input.storeFails) throw new Error("secret store unavailable");
       values[write.name] ??= input.winner ?? write.value;
+      if (input.commitThenThrow) throw new Error("connection reset");
       return { value: values[write.name] ?? write.value };
     },
     // The real service's compare-and-swap: a write lands only over the value it replaces.
@@ -92,6 +100,7 @@ function setup(input: {
         values[write.name] = write.value;
         unreadable = false;
       }
+      if (input.commitThenThrow) throw new Error("connection reset");
       return { value: values[write.name] ?? write.value };
     },
   });
@@ -504,6 +513,33 @@ describe("LangyVirtualKeyGatewayService", () => {
       await service.provision(PROVISION);
 
       expect(revokes).toEqual(["vk_same_instant"]);
+    });
+
+    /** @scenario "A Langy key sealed under another encryption key is replaced and its strays revoked" */
+    it("keeps the key and sweeps when the replace landed and then threw", async () => {
+      const { service, revokes, listings } = setup({
+        unreadable: true,
+        commitThenThrow: true,
+        projectKeys: [{ id: "vk_older", createdAt: 10 }],
+      });
+
+      await expect(service.provision(PROVISION)).resolves.toBe("vk-secret-minted");
+
+      expect(revokes).toEqual(["vk_older"]);
+      expect(listings).toHaveLength(1);
+    });
+
+    /** @scenario "A Langy key sealed under another encryption key is replaced and its strays revoked" */
+    it("leaves the key live and rethrows the write error when the re-read throws", async () => {
+      const { service, revokes } = setup({
+        unreadable: true,
+        storeFails: true,
+        rereadFails: true,
+      });
+
+      await expect(service.provision(PROVISION)).rejects.toThrow("secret store unavailable");
+
+      expect(revokes).toEqual([]);
     });
 
     /** @scenario "A Langy key sealed under another encryption key is replaced and its strays revoked" */

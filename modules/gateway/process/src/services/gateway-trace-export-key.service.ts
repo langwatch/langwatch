@@ -52,11 +52,14 @@ export class GatewayTraceExportKeyService {
 
   private async mintFirst(input: TraceProject): Promise<string> {
     const minted = await this.mint(input);
-    const kept = await this.guardingMint({
+    const stored = await this.guardingMint({
       input,
       minted,
       write: () => this.options.repository.saveFirst(minted),
     });
+    if (stored.landed) return minted.token;
+
+    const kept = stored.value;
     if (kept.apiKeyId === minted.apiKeyId) return minted.token;
 
     await this.revokeQuietly({ input, apiKeyId: minted.apiKeyId });
@@ -78,7 +81,7 @@ export class GatewayTraceExportKeyService {
       "Our encryption key cannot open the stored trace-export token; minting a replacement",
     );
     const minted = await this.mint(input);
-    const won = await this.guardingMint({
+    const replaced = await this.guardingMint({
       input,
       minted,
       write: () =>
@@ -87,7 +90,7 @@ export class GatewayTraceExportKeyService {
           replacingApiKeyId: stale.apiKeyId,
         }),
     });
-    if (won) {
+    if (replaced.landed || replaced.value) {
       await this.revokeQuietly({ input, apiKeyId: stale.apiKeyId });
       return minted.token;
     }
@@ -101,8 +104,9 @@ export class GatewayTraceExportKeyService {
   }
 
   /**
-   * A failed write may still have committed, so the minted key is revoked only when the row
-   * does not hold it. If that cannot be told, the key stays live: a stray beats a dead token.
+   * A failed write may still have committed: `landed` then stands in for its answer and the
+   * error is only logged. Otherwise the minted key is revoked and the error rethrown. If the
+   * re-read fails, the key stays live (a stray beats a dead token) and the error is rethrown.
    */
   private async guardingMint<T>({
     input,
@@ -112,33 +116,41 @@ export class GatewayTraceExportKeyService {
     input: TraceProject;
     minted: StoredGatewayTraceExportKey;
     write: () => Promise<T>;
-  }): Promise<T> {
+  }): Promise<{ landed: true } | { landed: false; value: T }> {
     try {
-      return await write();
+      return { landed: false, value: await write() };
     } catch (error) {
-      if (!(await this.wasStored({ input, apiKeyId: minted.apiKeyId }))) {
-        await this.revokeQuietly({ input, apiKeyId: minted.apiKeyId });
+      const { apiKeyId } = minted;
+      if (await this.wasStored({ input, apiKeyId, error })) {
+        logger.warn(
+          { projectId: input.projectId, apiKeyId, error },
+          "A trace-export key write threw after it was stored; keeping it",
+        );
+        return { landed: true };
       }
+      await this.revokeQuietly({ input, apiKeyId });
       throw error;
     }
   }
 
-  /** True also when that cannot be told, so the caller leaves the key alone. */
+  /** A re-read that fails rethrows the write's own error, with the key left live. */
   private async wasStored({
     input,
     apiKeyId,
+    error,
   }: {
     input: TraceProject;
     apiKeyId: string;
+    error: unknown;
   }): Promise<boolean> {
     try {
       return (await this.options.repository.findApiKeyIds(input.projectId)).includes(apiKeyId);
-    } catch (error) {
+    } catch (rereadError) {
       logger.warn(
-        { projectId: input.projectId, apiKeyId, error },
+        { projectId: input.projectId, apiKeyId, error: rereadError },
         "Could not tell whether a trace-export key was stored; leaving it live",
       );
-      return true;
+      throw error;
     }
   }
 

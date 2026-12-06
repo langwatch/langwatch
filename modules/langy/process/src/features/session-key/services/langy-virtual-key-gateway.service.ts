@@ -98,7 +98,7 @@ export class LangyVirtualKeyGatewayService implements LangyVirtualKeyService {
     return replacement.secret;
   }
 
-  /** Revokes the live Langy keys older than the stored one. Never fails the turn. */
+  /** Revokes the live Langy keys created at or before the stored one. Never fails the turn. */
   private async revokeOrphans({
     input,
     keptSecret,
@@ -203,7 +203,7 @@ export class LangyVirtualKeyGatewayService implements LangyVirtualKeyService {
     });
   }
 
-  /** A key whose store failed is unreachable, so it is revoked before the error leaves. */
+  /** A key whose store failed is revoked, unless the write landed or that cannot be told. */
   private async mintAndStore({
     input,
     write,
@@ -216,6 +216,9 @@ export class LangyVirtualKeyGatewayService implements LangyVirtualKeyService {
     try {
       stored = (await write(minted.secret)).value;
     } catch (error) {
+      if (await this.landedDespite({ input, minted, error })) {
+        return { secret: minted.secret, won: true };
+      }
       await this.revokeQuietly({
         input,
         id: minted.id,
@@ -232,6 +235,36 @@ export class LangyVirtualKeyGatewayService implements LangyVirtualKeyService {
       because: "Could not revoke the Langy key this turn minted and did not store",
     });
     return { secret: stored, won: false };
+  }
+
+  /**
+   * A write can commit and then throw. True when the row holds the minted secret; a re-read
+   * that fails rethrows the original error with the key left live, as a stray beats a dead key.
+   */
+  private async landedDespite({
+    input,
+    minted,
+    error,
+  }: {
+    input: ProvisionInput;
+    minted: MintedKey;
+    error: unknown;
+  }): Promise<boolean> {
+    const fields = { projectId: input.projectId, virtualKeyId: minted.id, error };
+    let landed: boolean;
+    try {
+      const reading = await this.options.secrets.getReserved({
+        projectId: input.projectId,
+        name: LANGY_VK_SECRET_NAME,
+      });
+      landed = reading.state === "readable" && reading.value === minted.secret;
+    } catch {
+      logger.warn(fields, "Could not tell whether the Langy key was stored; leaving it live");
+      throw error;
+    }
+    if (landed) logger.warn(fields, "A Langy key write threw after it was stored; keeping it");
+
+    return landed;
   }
 
   private async revokeQuietly({
