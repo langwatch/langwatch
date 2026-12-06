@@ -1,5 +1,6 @@
 import type { PersonalFeatures } from "@langwatch/organization-contract";
 import {
+  type FindIdentityOptions,
   NEVER_LANDED_ON_PROJECT_KINDS,
   NON_DESTINATION_PROJECT_KINDS,
   UNMANAGED_PROJECT_KEY_KINDS,
@@ -421,10 +422,15 @@ export class MemoryProjectRepository implements ProjectRepository {
       .toSorted(newestFirst);
   }
 
-  async findIdentity(id: string): Promise<ProjectIdentity | null> {
+  async findIdentity(
+    id: string,
+    options: FindIdentityOptions = {},
+  ): Promise<ProjectIdentity | null> {
     const project = this.#database.findProject(id);
+    if (!project) return null;
+    if (options.activeOnly && project.archivedAt !== null) return null;
 
-    return project ? this.#identity(project) : null;
+    return this.#identity(project);
   }
 
   async findNamesByIds(projectIds: string[]): Promise<ProjectIdentity[]> {
