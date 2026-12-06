@@ -159,7 +159,7 @@ Feature: Every sign-up is screened once, and watch mode records the verdict with
     When the sign-up screening asks the decision model
     Then the classifier is asked the one category question in version 2's instructions and option descriptions
     And the prompt is read by project, handle and tag at most once a minute
-    And a newly tagged version is asked in once the minute has passed
+    And a newly tagged version is asked in once the minute has passed and its read lands
 
   @unit
   Scenario: The screened fact records the prompt version the model was asked in
@@ -179,6 +179,27 @@ Feature: Every sign-up is screened once, and watch mode records the verdict with
     And the screening is under review
     And the failure is reported once a minute at most
     But a good copy read earlier is still asked in when a later read fails
+
+  # The prompt read is one in-process lookup, normally tens of milliseconds. A sign-up with no copy
+  # waits 300 ms at most for it, which leaves the classifier 1.7 of its 2 seconds.
+  @unit
+  Scenario: A slow read of the prompt never holds a sign-up that has a good copy
+    Given the prompt "screening/account-question" version 2 was read more than a minute ago
+    And the next read of the prompt is slow
+    When "sam.jones@acme.io" signs up
+    Then the decision model is asked in version 2 at once, without waiting for the read
+    And the sign-ups that ask while it is on its way share that one read
+    And a read that fails or takes more than 5 seconds keeps version 2 and is reported
+    And once the read lands, later sign-ups are asked in the version it read
+
+  @unit
+  Scenario: A sign-up with no copy of the prompt waits at most 300 milliseconds for it
+    Given SIGN_UP_SCREENING_MODEL is "enforce"
+    And no copy of the prompt has been read yet and its first read is slow
+    When "sam.jones@acme.io" signs up
+    Then the sign-up waits 300 milliseconds for the read, then the classifier is not asked
+    And the screening records "unsure" decided by "model" with reason "prompt_unavailable"
+    And the wait is reported once for that read, which carries on for the sign-ups after it
 
   @unit
   Scenario: A prompt that is not the question's shape leaves the sign-up unsure

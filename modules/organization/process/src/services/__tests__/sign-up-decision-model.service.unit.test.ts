@@ -10,6 +10,7 @@ import {
   SIGN_UP_DECISION_QUESTION_ID,
   signUpDecisionAnswerOf,
 } from "@langwatch/organization-contract";
+import { Temporal } from "@langwatch/time";
 import { trace } from "@opentelemetry/api";
 import { InMemorySpanExporter, SimpleSpanProcessor } from "@opentelemetry/sdk-trace-base";
 import { NodeTracerProvider } from "@opentelemetry/sdk-trace-node";
@@ -22,6 +23,10 @@ import {
   SignUpDecisionModelService,
   type SignUpModelQuestion,
 } from "../sign-up-decision-model.service.ts";
+import {
+  SIGN_UP_DECISION_PROMPT_COLD_WAIT_MS,
+  SIGN_UP_DECISION_PROMPT_TTL_MS,
+} from "../sign-up-decision-prompt.service.ts";
 import { PROMPT_SOURCE, PROMPT_WORDS, screeningPrompt } from "./support/sign-up-decision-prompt.ts";
 
 const exporter = new InMemorySpanExporter();
@@ -203,8 +208,8 @@ describe("SignUpDecisionModelService", () => {
       expect(reported).toHaveLength(0);
     });
 
-    /** @scenario "A decision model that does not answer within 2 seconds leaves the address unsure" */
-    it("counts a stalled prompt read inside the 2 seconds and never asks the classifier", async () => {
+    /** @scenario "A sign-up with no copy of the prompt waits at most 300 milliseconds for it" */
+    it("gives up a stalled first prompt read after 300 ms, well inside the 2 seconds, and never asks the classifier", async () => {
       vi.useFakeTimers();
       prompts.channel.stall();
       let settled: unknown;
@@ -212,10 +217,34 @@ describe("SignUpDecisionModelService", () => {
         .decide(QUESTION)
         .then((answer) => (settled = answer));
 
-      await vi.advanceTimersByTimeAsync(SIGN_UP_MODEL_TIMEOUT_MS);
+      await vi.advanceTimersByTimeAsync(SIGN_UP_DECISION_PROMPT_COLD_WAIT_MS);
 
-      expect(settled).toEqual({ outcome: "no_answer", reason: "model_timed_out", prompt: null });
+      expect(settled).toEqual({ outcome: "no_answer", reason: "prompt_unavailable", prompt: null });
       expect(channel.asked).toHaveLength(0);
+    });
+
+    /** @scenario "A slow read of the prompt never holds a sign-up that has a good copy" */
+    it("asks in the cached prompt at once while a slow re-read of it runs", async () => {
+      let clock = Temporal.Instant.from("2026-12-05T12:00:00Z");
+      prompts = screeningPrompt({ reported, now: () => clock });
+      channel.reply = judged(0.1);
+      await model().decide(QUESTION);
+      clock = clock.add({ milliseconds: SIGN_UP_DECISION_PROMPT_TTL_MS });
+      prompts.channel.stall();
+      vi.useFakeTimers();
+
+      let settled: unknown;
+      void model()
+        .decide(QUESTION)
+        .then((answer) => (settled = answer));
+      await vi.advanceTimersByTimeAsync(0);
+
+      expect(settled).toEqual({
+        outcome: "answered",
+        answer: "allow",
+        refuseProbability: 0.1,
+        prompt: PROMPTED,
+      });
     });
 
     /** @scenario "A decision model that does not answer within 2 seconds leaves the address unsure" */

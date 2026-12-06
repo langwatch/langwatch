@@ -5,21 +5,36 @@
  * minute, and kept as the last good copy when a later read fails (ADR-223 decision 6).
  */
 import { Temporal, type Instant } from "@langwatch/time";
-import { beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { SIGN_UP_DECISION_PROMPT_TTL_MS } from "../sign-up-decision-prompt.service.ts";
+import {
+  SIGN_UP_DECISION_PROMPT_COLD_WAIT_MS,
+  SIGN_UP_DECISION_PROMPT_READ_TIMEOUT_MS,
+  SIGN_UP_DECISION_PROMPT_TTL_MS,
+  type SignUpDecisionPromptState,
+} from "../sign-up-decision-prompt.service.ts";
 import { PROMPT_SOURCE, PROMPT_WORDS, screeningPrompt } from "./support/sign-up-decision-prompt.ts";
 
 const START = Temporal.Instant.from("2026-12-05T12:00:00Z");
+const PART = "sign-up-decision-prompt";
+
+function versionOf(state: SignUpDecisionPromptState | undefined): number | null {
+  return state?.kind === "ready" ? state.version : null;
+}
 
 describe("SignUpDecisionPromptService", () => {
   let clock: Instant;
   let reported: unknown[];
-  const prompt = () => screeningPrompt({ reported, now: () => clock });
+  let reportedTags: unknown[];
+  const prompt = () => screeningPrompt({ reported, reportedTags, now: () => clock });
 
   beforeEach(() => {
     clock = START;
     reported = [];
+    reportedTags = [];
+  });
+  afterEach(() => {
+    vi.useRealTimers();
   });
 
   describe("when the tagged prompt is the question's shape", () => {
@@ -37,7 +52,8 @@ describe("SignUpDecisionPromptService", () => {
     });
 
     /** @scenario "The decision model asks in the words of the tagged versioned prompt" */
-    it("reads it once a minute, and picks up a newly tagged version after that", async () => {
+    it("reads it once a minute, and picks up a newly tagged version once that read lands", async () => {
+      vi.useFakeTimers();
       const { channel, service } = prompt();
       await service.current();
 
@@ -45,11 +61,11 @@ describe("SignUpDecisionPromptService", () => {
       clock = START.add({ milliseconds: SIGN_UP_DECISION_PROMPT_TTL_MS - 1 });
       const cached = await service.current();
       clock = START.add({ milliseconds: SIGN_UP_DECISION_PROMPT_TTL_MS });
+      const stale = await service.current();
+      await vi.advanceTimersByTimeAsync(0);
       const fresh = await service.current();
 
-      expect(
-        [cached, fresh].map((state) => (state.kind === "ready" ? state.version : null)),
-      ).toEqual([2, 3]);
+      expect([cached, stale, fresh].map(versionOf)).toEqual([2, 2, 3]);
       expect(channel.asked).toHaveLength(2);
     });
 
@@ -66,7 +82,9 @@ describe("SignUpDecisionPromptService", () => {
     });
 
     /** @scenario "A missing prompt leaves the sign-up unsure" */
+    /** @scenario "A slow read of the prompt never holds a sign-up that has a good copy" */
     it("keeps the last good copy when a later read fails, and reports the failure", async () => {
+      vi.useFakeTimers();
       const { channel, service } = prompt();
       await service.current();
 
@@ -74,7 +92,84 @@ describe("SignUpDecisionPromptService", () => {
       clock = START.add({ milliseconds: SIGN_UP_DECISION_PROMPT_TTL_MS });
 
       await expect(service.current()).resolves.toMatchObject({ kind: "ready", version: 2 });
-      expect(reported).toHaveLength(1);
+      await vi.advanceTimersByTimeAsync(0);
+      await expect(service.current()).resolves.toMatchObject({ kind: "ready", version: 2 });
+      expect(reportedTags).toEqual([{ part: PART, reason: "read_failed" }]);
+    });
+  });
+
+  describe("when a good copy is cached, its minute has passed and the next read is slow", () => {
+    let channel: ReturnType<typeof prompt>["channel"];
+    let service: ReturnType<typeof prompt>["service"];
+
+    beforeEach(async () => {
+      vi.useFakeTimers();
+      ({ channel, service } = prompt());
+      await service.current();
+      clock = START.add({ milliseconds: SIGN_UP_DECISION_PROMPT_TTL_MS });
+    });
+
+    /** @scenario "A slow read of the prompt never holds a sign-up that has a good copy" */
+    it("answers the cached copy at once, with one read shared by every sign-up that asks", async () => {
+      channel.publish({ ...PROMPT_SOURCE, text: JSON.stringify(PROMPT_WORDS), version: 3 });
+      const release = channel.stall();
+
+      const during: SignUpDecisionPromptState[] = [];
+      for (const ask of [service.current(), service.current(), service.current()]) {
+        void ask.then((state) => during.push(state));
+      }
+      await vi.advanceTimersByTimeAsync(0);
+      expect(during.map(versionOf)).toEqual([2, 2, 2]);
+      expect(channel.asked).toHaveLength(2);
+
+      release();
+      await vi.advanceTimersByTimeAsync(0);
+      expect(versionOf(await service.current())).toBe(3);
+      expect(channel.asked).toHaveLength(2);
+      expect(reported).toHaveLength(0);
+    });
+
+    /** @scenario "A slow read of the prompt never holds a sign-up that has a good copy" */
+    it("gives up a read past 5 seconds, keeps the cached copy, reports it, and reads again after the minute", async () => {
+      channel.stall();
+
+      await expect(service.current()).resolves.toMatchObject({ kind: "ready", version: 2 });
+      await vi.advanceTimersByTimeAsync(SIGN_UP_DECISION_PROMPT_READ_TIMEOUT_MS - 1);
+      expect(reported).toHaveLength(0);
+      await vi.advanceTimersByTimeAsync(1);
+
+      expect(SIGN_UP_DECISION_PROMPT_READ_TIMEOUT_MS).toBe(5_000);
+      expect(reportedTags).toEqual([{ part: PART, reason: "read_timed_out" }]);
+      await expect(service.current()).resolves.toMatchObject({ kind: "ready", version: 2 });
+      clock = START.add({ milliseconds: 2 * SIGN_UP_DECISION_PROMPT_TTL_MS });
+      await service.current();
+      expect(channel.asked).toHaveLength(3);
+    });
+  });
+
+  describe("when no copy has been read yet and the first read is slow", () => {
+    /** @scenario "A sign-up with no copy of the prompt waits at most 300 milliseconds for it" */
+    it("waits 300 ms, answers unavailable, reports the wait once, and caches the read when it lands", async () => {
+      vi.useFakeTimers();
+      const { channel, service } = prompt();
+      const release = channel.stall();
+
+      const settled: SignUpDecisionPromptState[] = [];
+      for (const ask of [service.current(), service.current()]) {
+        void ask.then((state) => settled.push(state));
+      }
+      await vi.advanceTimersByTimeAsync(SIGN_UP_DECISION_PROMPT_COLD_WAIT_MS - 1);
+      expect(settled).toEqual([]);
+      await vi.advanceTimersByTimeAsync(1);
+
+      expect(SIGN_UP_DECISION_PROMPT_COLD_WAIT_MS).toBe(300);
+      expect(settled).toEqual([{ kind: "unavailable" }, { kind: "unavailable" }]);
+      expect(reportedTags).toEqual([{ part: PART, reason: "first_read_slow" }]);
+
+      release();
+      await vi.advanceTimersByTimeAsync(0);
+      expect(versionOf(await service.current())).toBe(2);
+      expect(channel.asked).toHaveLength(1);
     });
   });
 
