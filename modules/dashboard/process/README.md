@@ -1573,7 +1573,7 @@ interface Output {
 
 ### `graphs`
 
-Contract `../contract/src/graph.trpc.ts:169`, router `src/transport/graph.trpc.ts:31`.
+Contract `../contract/src/graph.trpc.ts:169`, router `src/transport/graph.trpc.ts:21`.
 
 | Procedure                   | Kind     | Gate                          | Input                                   | Output                      |
 | --------------------------- | -------- | ----------------------------- | --------------------------------------- | --------------------------- |
