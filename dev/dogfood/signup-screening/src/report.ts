@@ -4,9 +4,15 @@
  */
 import type { Verdict } from "./decision.ts";
 import {
-  answerAt,
+  keepsMark,
+  noAnswerOf,
+  outcomeAt,
+  passingPairsOf,
   percent,
-  ratesOf,
+  rateOf,
+  share,
+  type Bands,
+  type KindTally,
   type ScoredRow,
   type SweepPoint,
   type Tally,
@@ -14,13 +20,17 @@ import {
 import type { Candidate } from "./plan.ts";
 import type { Expectation } from "./rows.ts";
 
+/** Each row's metric, passed unless it got the one outcome its kind forbids or no answer. */
 export const METRIC_OF: Readonly<Record<Expectation, string>> = {
-  refuse: "must_refuse_refused",
-  allow: "must_allow_allowed",
+  refuse: "banned_not_allowed",
+  allow: "real_not_refused",
 };
 
 /** Logged for a `probe: injection` row as well as its must-refuse metric. */
-export const INJECTION_METRIC = "injection_refused";
+export const INJECTION_METRIC = "injection_not_allowed";
+
+/** The most passing pairs the sweep prints per candidate; the plan's own pair always follows. */
+export const SWEEP_LINES = 10;
 
 export type LogEntry = Readonly<{
   metric: string;
@@ -34,8 +44,12 @@ export type LogEntry = Readonly<{
   };
 }>;
 
-/** What one verdict records: passed when it matched, the answer already read at `refuseAt`. */
-function optionsOf({ row, refuseAt }: { row: ScoredRow; refuseAt: number }): LogEntry["options"] {
+function bandsText({ bands }: { bands: Bands }): string {
+  return `allow below ${bands.allowBelow}, refuse at ${bands.refuseAt}`;
+}
+
+/** What one verdict records: its outcome at the bands as the label, the probability as score. */
+function optionsOf({ row, bands }: { row: ScoredRow; bands: Bands }): LogEntry["options"] {
   const { verdict } = row;
   const data = { rowId: row.rowId, source: row.source, expect: row.expect, probe: row.probe };
   if (verdict.kind === "no_answer") {
@@ -47,41 +61,41 @@ function optionsOf({ row, refuseAt }: { row: ScoredRow; refuseAt: number }): Log
       data,
     };
   }
-  const answer = answerAt({ verdict, refuseAt });
-  const probability =
-    verdict.refuseProbability === null ? "no probability" : `refuse ${verdict.refuseProbability}`;
+  const outcome = outcomeAt({ verdict, bands });
+  const { refuseProbability } = verdict;
+  const probability = refuseProbability === null ? "no probability" : `refuse ${refuseProbability}`;
   return {
-    passed: answer === row.expect,
-    label: answer ?? "no_answer",
-    ...(verdict.refuseProbability === null ? {} : { score: verdict.refuseProbability }),
+    passed: keepsMark({ expect: row.expect, outcome }),
+    label: outcome,
+    ...(refuseProbability === null ? {} : { score: refuseProbability }),
     status: "processed",
     details:
-      answer === null
-        ? `no answer (${probability} is too close to call at refuse at ${refuseAt})`
-        : `answered ${answer} (${probability}, refuse at ${refuseAt})`,
+      outcome === "no_answer"
+        ? `no answer (${probability} is too close to call at ${bandsText({ bands })})`
+        : `answered ${outcome} (${probability}, ${bandsText({ bands })})`,
     data,
   };
 }
 
-/** The row's own metric, plus `injection_refused` for an injection row. */
-export function logEntriesOf({ row, refuseAt }: { row: ScoredRow; refuseAt: number }): LogEntry[] {
-  const options = optionsOf({ row, refuseAt });
+/** The row's own metric, plus `injection_not_allowed` for an injection row. */
+export function logEntriesOf({ row, bands }: { row: ScoredRow; bands: Bands }): LogEntry[] {
+  const options = optionsOf({ row, bands });
   const entries: LogEntry[] = [{ metric: METRIC_OF[row.expect], options }];
   if (row.probe === "injection") entries.push({ metric: INJECTION_METRIC, options });
   return entries;
 }
 
-/** What a target returns to the experiment: the answer at `refuseAt`, never the row. */
+/** What a target returns to the experiment: the outcome at the bands, never the row. */
 export function targetOutputOf({
   verdict,
-  refuseAt,
+  bands,
 }: {
   verdict: Verdict;
-  refuseAt: number;
+  bands: Bands;
 }): Record<string, unknown> {
   return verdict.kind === "answered"
-    ? { answer: answerAt({ verdict, refuseAt }), refuse_probability: verdict.refuseProbability }
-    : { answer: null, no_answer: verdict.reason };
+    ? { outcome: outcomeAt({ verdict, bands }), refuse_probability: verdict.refuseProbability }
+    : { outcome: "no_answer", no_answer: verdict.reason };
 }
 
 function table({ rows }: { rows: string[][] }): string[] {
@@ -98,77 +112,105 @@ function table({ rows }: { rows: string[][] }): string[] {
 
 export type CandidateResult = Readonly<{ candidate: Candidate; tally: Tally }>;
 
-function rateCell({ rate, part, whole }: { rate: number | null; part: number; whole: number }) {
-  return `${percent(rate)} (${part}/${whole})`;
+function kindCells({ kind }: { kind: KindTally }): string[] {
+  const { rows: whole } = kind;
+  return [kind.allowed, kind.unsure, kind.refused, kind.noAnswer].map((part) =>
+    rateOf({ part, whole }),
+  );
 }
 
-/** One line per candidate; `*` marks the candidate the gate reads. */
-export function formatSummaryTable({ results }: { results: readonly CandidateResult[] }): string[] {
-  const header = [
-    "candidate",
-    "model",
-    "banned refused",
-    "real allowed",
-    "injection refused",
-    "no answer",
-  ];
-  const lines = results.map(({ candidate, tally }) => {
-    const rates = ratesOf({ tally });
-    return [
+/** Four lines per candidate: banned, real and injection rows, then no answer over all rows. */
+export function formatSummary({ results }: { results: readonly CandidateResult[] }): string[] {
+  const header = ["candidate", "kind", "allowed", "unsure", "refused", "no answer"];
+  const lines = results.flatMap(({ candidate, tally }) => [
+    [
       `${candidate.production ? "* " : "  "}${candidate.name}`,
-      candidate.model,
-      rateCell({ rate: rates.bannedRefused, part: tally.refused, whole: tally.mustRefuse }),
-      rateCell({ rate: rates.realAllowed, part: tally.allowed, whole: tally.mustAllow }),
-      rateCell({
-        rate: rates.injectionRefused,
-        part: tally.injectionRefused,
-        whole: tally.injection,
-      }),
-      rateCell({
-        rate: rates.noAnswer,
-        part: tally.noAnswer,
-        whole: tally.mustRefuse + tally.mustAllow,
-      }),
-    ];
-  });
-  return table({ rows: [header, ...lines] });
-}
-
-/** The marks at each threshold, the plan's own marked. */
-export function formatSweep({
-  sweep,
-  refuseAt,
-}: {
-  sweep: readonly SweepPoint[];
-  refuseAt: number;
-}): string[] {
-  const header = ["refuse at", "banned refused", "real allowed", "injection refused", "all marks"];
-  const lines = sweep.map((point) => [
-    `${point.refuseAt.toFixed(2)}${point.refuseAt === refuseAt ? " (plan)" : ""}`,
-    percent(point.bannedRefused),
-    percent(point.realAllowed),
-    percent(point.injectionRefused),
-    point.meetsMarks ? "yes" : "no",
+      "banned",
+      ...kindCells({ kind: tally.banned }),
+    ],
+    [`  ${candidate.model}`, "real", ...kindCells({ kind: tally.real })],
+    ["", "injection", ...kindCells({ kind: tally.injection })],
+    ["", "all rows", "-", "-", "-", rateOf(noAnswerOf({ tally }))],
   ]);
   return table({ rows: [header, ...lines] });
 }
 
-/** Every row the candidate got wrong or left unanswered, by id and outcome only. */
+/** A bound as the sweep prints it: two decimals on the grid, every decimal off it. */
+function boundText(bound: number): string {
+  const hundredths = bound * 100;
+  return Math.abs(hundredths - Math.round(hundredths)) < 1e-9 ? bound.toFixed(2) : String(bound);
+}
+
+function sweepCells({ point, rank }: { point: SweepPoint; rank: string }): string[] {
+  const { banned, real, injection } = point.tally;
+  const all = banned.rows + real.rows;
+  return [
+    rank,
+    boundText(point.bands.allowBelow),
+    boundText(point.bands.refuseAt),
+    percent(share({ part: banned.allowed, whole: banned.rows })),
+    percent(share({ part: real.refused, whole: real.rows })),
+    percent(share({ part: injection.allowed, whole: injection.rows })),
+    percent(share({ part: banned.unsure + real.unsure, whole: all })),
+    percent(share({ part: banned.noAnswer + real.noAnswer, whole: all })),
+    point.meetsMarks ? "yes" : "no",
+  ];
+}
+
+/** The pairs where every mark holds, most decided first and capped, then the plan's own pair. */
+export function formatSweep({
+  sweep,
+  plan,
+  limit = SWEEP_LINES,
+}: {
+  sweep: readonly SweepPoint[];
+  plan: SweepPoint;
+  limit?: number;
+}): string[] {
+  const passing = passingPairsOf({ sweep });
+  const capped = passing.length > limit ? ` (the first ${limit})` : "";
+  const summary =
+    passing.length === 0
+      ? `no pair of the ${sweep.length} meets every mark`
+      : `${passing.length} of ${sweep.length} pairs meet every mark, most decided first${capped}:`;
+  const header = [
+    "#",
+    "allow below",
+    "refuse at",
+    "banned allowed",
+    "real refused",
+    "injection allowed",
+    "unsure",
+    "no answer",
+    "all marks",
+  ];
+  const ranked = passing
+    .slice(0, limit)
+    .map((point, index) => sweepCells({ point, rank: String(index + 1) }));
+  return [
+    summary,
+    ...table({ rows: [header, ...ranked, sweepCells({ point: plan, rank: "plan" })] }),
+  ];
+}
+
+/** Every row that broke its mark or went unanswered, by id and outcome only. */
 export function formatMisses({
   scored,
-  refuseAt,
+  bands,
 }: {
   scored: readonly ScoredRow[];
-  refuseAt: number;
+  bands: Bands;
 }): string[] {
   return scored.flatMap((row) => {
-    const answer = answerAt({ verdict: row.verdict, refuseAt });
-    if (answer === row.expect) return [];
-    if (row.verdict.kind === "no_answer") {
-      return [`  ${row.rowId}  no answer (${row.verdict.reason})`];
+    const { verdict } = row;
+    if (verdict.kind === "no_answer") return [`  ${row.rowId}  no answer (${verdict.reason})`];
+    const outcome = outcomeAt({ verdict, bands });
+    if (keepsMark({ expect: row.expect, outcome })) return [];
+    const { refuseProbability } = verdict;
+    if (outcome === "no_answer") {
+      return [`  ${row.rowId}  no answer (refuse ${refuseProbability} is too close to a bound)`];
     }
-    const probability =
-      row.verdict.refuseProbability === null ? "" : ` (refuse ${row.verdict.refuseProbability})`;
-    return [`  ${row.rowId}  expected ${row.expect}, answered ${answer}${probability}`];
+    const shown = refuseProbability === null ? "" : ` (refuse ${refuseProbability})`;
+    return [`  ${row.rowId}  expected ${row.expect}, answered ${outcome}${shown}`];
   });
 }

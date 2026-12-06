@@ -5,6 +5,8 @@
 import { join } from "node:path";
 
 import type { RunPlan } from "./plan.ts";
+import type { PromptSelector } from "./prompt.ts";
+import { SIGN_UP_DECISION_PROMPT_TAG } from "./question.ts";
 
 export type LangWatchConfig = Readonly<{ endpoint: string; apiKey: string; projectId: string }>;
 
@@ -50,6 +52,16 @@ export function requireDatasetSlug({
     );
   }
   return slug;
+}
+
+/** The prompt version tagged production, or the one SIGNUP_SCREENING_PROMPT_VERSION names. */
+export function promptSelectorOf({ env }: { env: NodeJS.ProcessEnv }): PromptSelector {
+  const value = env.SIGNUP_SCREENING_PROMPT_VERSION?.trim() ?? "";
+  if (value === "") return { kind: "tag", tag: SIGN_UP_DECISION_PROMPT_TAG };
+  if (!/^[1-9][0-9]*$/.test(value)) {
+    throw new Error("SIGNUP_SCREENING_PROMPT_VERSION must be a whole number of at least 1");
+  }
+  return { kind: "version", version: Number(value) };
 }
 
 export function runPlanFileOf({ env, here }: { env: NodeJS.ProcessEnv; here: string }): string {

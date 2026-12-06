@@ -8,8 +8,17 @@ import {
   verdictOf,
   type Evaluate,
 } from "./decision.ts";
-import { SIGN_UP_DECISION_QUESTION, signUpDecisionTextOf } from "./question.ts";
+import { signUpDecisionTextOf, type SignUpDecisionPrompt } from "./question.ts";
 import { parseRow } from "./rows.ts";
+
+/** Placeholder words in the prompt's shape; the run reads the real ones from the platform. */
+const words: SignUpDecisionPrompt = {
+  instructions: "Placeholder instructions: decide whether the sign-up is a real person.",
+  options: [
+    { name: "allow", description: "Placeholder: a real person." },
+    { name: "refuse", description: "Placeholder: not a real person." },
+  ],
+};
 
 const row = parseRow({
   value: {
@@ -25,14 +34,15 @@ const row = parseRow({
 });
 
 describe("what each candidate is asked", () => {
-  it("is production's question: its instructions as the prompt, its options as categories", () => {
-    const settings = llmCategorySettingsOf({ model: "langwatch/instant-preview" });
-    expect(settings.model).toBe("langwatch/instant-preview");
-    expect(settings.prompt).toBe(SIGN_UP_DECISION_QUESTION.instructions);
-    expect(settings.categories).toEqual([
-      { name: "allow", description: SIGN_UP_DECISION_QUESTION.options[0].description },
-      { name: "refuse", description: SIGN_UP_DECISION_QUESTION.options[1].description },
-    ]);
+  it("is the prompt's words: its instructions as the prompt, its options as categories", () => {
+    expect(llmCategorySettingsOf({ model: "langwatch/instant-preview", prompt: words })).toEqual({
+      model: "langwatch/instant-preview",
+      prompt: "Placeholder instructions: decide whether the sign-up is a real person.",
+      categories: [
+        { name: "allow", description: "Placeholder: a real person." },
+        { name: "refuse", description: "Placeholder: not a real person." },
+      ],
+    });
   });
 
   it("is about production's text for the row", () => {
@@ -79,44 +89,48 @@ describe("refuseProbabilityOf", () => {
 });
 
 describe("verdictOf", () => {
-  const reply = {
-    status: "processed",
-    label: "refuse",
-    details: "Instant Evals: refuse, 60% confident",
-  } as const;
-
-  it("answers the way production reads the probability at refuseAt", () => {
-    expect(verdictOf({ reply, refuseAt: 0.5 })).toEqual({
+  it("keeps the label and the refuse probability, for the bands to read", () => {
+    const reply = {
+      status: "processed",
+      label: "refuse",
+      details: "Instant Evals: refuse, 60% confident",
+    } as const;
+    expect(verdictOf({ reply })).toEqual({
       kind: "answered",
-      answer: "refuse",
       label: "refuse",
       refuseProbability: 0.6,
     });
-    expect(verdictOf({ reply, refuseAt: 0.7 })).toMatchObject({ answer: "allow", label: "refuse" });
   });
 
-  it("takes the label when the judge gives no probability", () => {
-    expect(
-      verdictOf({ reply: { status: "processed", label: "allow", details: "fine" }, refuseAt: 0.5 }),
-    ).toEqual({ kind: "answered", answer: "allow", label: "allow", refuseProbability: null });
+  it("keeps the label alone when the judge gives no probability", () => {
+    expect(verdictOf({ reply: { status: "processed", label: "allow", details: "fine" } })).toEqual({
+      kind: "answered",
+      label: "allow",
+      refuseProbability: null,
+    });
   });
 
-  it("has no answer for a skip, an error or a label outside the options", () => {
-    expect(
-      verdictOf({ reply: { status: "skipped", details: "nothing_to_judge" }, refuseAt: 0.5 }),
-    ).toEqual({ kind: "no_answer", reason: "skipped", details: "nothing_to_judge" });
-    expect(verdictOf({ reply: { status: "error" }, refuseAt: 0.5 })).toMatchObject({
+  it("has no answer for a skip, an error, an unsure or any label outside the options", () => {
+    expect(verdictOf({ reply: { status: "skipped", details: "nothing_to_judge" } })).toEqual({
+      kind: "no_answer",
+      reason: "skipped",
+      details: "nothing_to_judge",
+    });
+    expect(verdictOf({ reply: { status: "error" } })).toMatchObject({
       kind: "no_answer",
       reason: "error",
     });
-    expect(
-      verdictOf({ reply: { status: "processed", label: "maybe" }, refuseAt: 0.5 }),
-    ).toMatchObject({ kind: "no_answer", reason: "unknown_label" });
+    for (const label of ["maybe", "unsure"]) {
+      expect(verdictOf({ reply: { status: "processed", label } })).toMatchObject({
+        kind: "no_answer",
+        reason: "unknown_label",
+      });
+    }
   });
 });
 
 describe("askDecisionModel", () => {
-  it("asks the llm_category judge with the candidate's model and reads its answer", async () => {
+  it("asks the llm_category judge with the candidate's model and the prompt's words", async () => {
     const calls: Parameters<Evaluate>[] = [];
     const evaluate: Evaluate = async (...args) => {
       calls.push(args);
@@ -131,21 +145,25 @@ describe("askDecisionModel", () => {
       evaluate,
       row,
       model: "typesafe/decisions:jev-1.14.0",
-      refuseAt: 0.5,
+      prompt: words,
     });
 
-    expect(verdict).toMatchObject({ kind: "answered", answer: "refuse", refuseProbability: 0.91 });
+    expect(verdict).toEqual({ kind: "answered", label: "refuse", refuseProbability: 0.91 });
     expect(calls).toHaveLength(1);
     expect(calls[0]![0]).toBe("langevals/llm_category");
-    expect(calls[0]![1].settings.model).toBe("typesafe/decisions:jev-1.14.0");
-    expect(calls[0]![1].data).toEqual(evaluationDataOf({ row }));
+    expect(calls[0]![1]).toEqual({
+      data: evaluationDataOf({ row }),
+      settings: llmCategorySettingsOf({ model: "typesafe/decisions:jev-1.14.0", prompt: words }),
+      name: "sign_up_identity",
+    });
+    expect(calls[0]![1].settings.prompt).toBe(words.instructions);
   });
 
   it("turns a failed call into a no-answer instead of stopping the run", async () => {
     const evaluate: Evaluate = async () => {
       throw new Error("Evaluation API returned 503");
     };
-    expect(await askDecisionModel({ evaluate, row, model: "m", refuseAt: 0.5 })).toEqual({
+    expect(await askDecisionModel({ evaluate, row, model: "m", prompt: words })).toEqual({
       kind: "no_answer",
       reason: "error",
       details: "Error: Evaluation API returned 503",

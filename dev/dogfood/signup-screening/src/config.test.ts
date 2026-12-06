@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import {
   datasetSlugOf,
   parseFlags,
+  promptSelectorOf,
   readConfig,
   requireDatasetSlug,
   runPlanFileOf,
@@ -46,6 +47,31 @@ describe("the dataset slug", () => {
     expect(() => requireDatasetSlug({ env: {}, plan })).toThrow(
       "SIGNUP_SCREENING_DATASET must be set",
     );
+  });
+});
+
+describe("the prompt version", () => {
+  it("is the version tagged production while SIGNUP_SCREENING_PROMPT_VERSION is blank", () => {
+    expect(promptSelectorOf({ env: {} })).toEqual({ kind: "tag", tag: "production" });
+    expect(promptSelectorOf({ env: { SIGNUP_SCREENING_PROMPT_VERSION: " " } })).toEqual({
+      kind: "tag",
+      tag: "production",
+    });
+  });
+
+  it("is the version SIGNUP_SCREENING_PROMPT_VERSION names, for comparing one with another", () => {
+    expect(promptSelectorOf({ env: { SIGNUP_SCREENING_PROMPT_VERSION: " 3 " } })).toEqual({
+      kind: "version",
+      version: 3,
+    });
+  });
+
+  it("stops the eval on anything but a whole number of at least 1, naming the env var", () => {
+    for (const value of ["0", "-1", "1.5", "v3", "3a", "1e3"]) {
+      expect(() => promptSelectorOf({ env: { SIGNUP_SCREENING_PROMPT_VERSION: value } })).toThrow(
+        "SIGNUP_SCREENING_PROMPT_VERSION must be a whole number of at least 1",
+      );
+    }
   });
 });
 

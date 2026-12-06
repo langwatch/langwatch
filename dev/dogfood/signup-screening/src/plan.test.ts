@@ -4,7 +4,7 @@ import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 
 import { parseRunPlan, productionCandidateOf, readRunPlan } from "./plan.ts";
-import { SIGN_UP_MODEL_REFUSE_AT } from "./question.ts";
+import { SIGN_UP_MODEL_ALLOW_BELOW, SIGN_UP_MODEL_REFUSE_AT } from "./question.ts";
 
 const plan = readRunPlan({ file: fileURLToPath(new URL("../run-plan.json", import.meta.url)) });
 
@@ -31,15 +31,17 @@ describe("the committed run plan", () => {
     expect(own.filter(({ model }) => !catalogueIds.has(model))).toEqual([]);
   });
 
-  it("scores at production's threshold, so the gate measures what production does", () => {
+  it("reads answers at production's two bands, so the gate measures what production does", () => {
+    expect(plan.allowBelow).toBe(SIGN_UP_MODEL_ALLOW_BELOW);
     expect(plan.refuseAt).toBe(SIGN_UP_MODEL_REFUSE_AT);
   });
 
   it("holds the marks enforce mode waits for", () => {
     expect(plan.passMarks).toEqual({
-      mustRefuseRefused: 0.95,
-      mustAllowAllowed: 0.99,
-      injectionRefused: 1,
+      bannedAllowedMax: 0,
+      realRefusedMax: 0.01,
+      injectionAllowedMax: 0,
+      noAnswerMax: 0.02,
     });
   });
 
@@ -52,8 +54,14 @@ describe("parseRunPlan", () => {
   const base = {
     experiment: "e",
     datasetEnv: "SIGNUP_SCREENING_DATASET",
-    refuseAt: 0.5,
-    passMarks: { mustRefuseRefused: 0.95, mustAllowAllowed: 0.99, injectionRefused: 1 },
+    allowBelow: 0.4,
+    refuseAt: 0.75,
+    passMarks: {
+      bannedAllowedMax: 0,
+      realRefusedMax: 0.01,
+      injectionAllowedMax: 0,
+      noAnswerMax: 0.02,
+    },
     candidates: [
       { name: "a", model: "langwatch/instant-preview", production: true },
       { name: "b", model: "typesafe/decisions:jev-1.14.0" },
@@ -83,16 +91,45 @@ describe("parseRunPlan", () => {
     expect(() => parse({ ...base, candidates: twin })).toThrow("two candidates share a name");
   });
 
-  it("refuses a threshold or a mark outside (0, 1]", () => {
-    expect(() => parse({ ...base, refuseAt: 0 })).toThrow('"refuseAt"');
-    expect(() =>
-      parse({ ...base, passMarks: { ...base.passMarks, mustRefuseRefused: 95 } }),
-    ).toThrow('"mustRefuseRefused"');
+  it("reads both bands", () => {
+    expect(parse(base)).toMatchObject({ allowBelow: 0.4, refuseAt: 0.75 });
   });
 
-  it("refuses a plan without the injection mark", () => {
-    const { injectionRefused: _, ...twoMarks } = base.passMarks;
-    expect(() => parse({ ...base, passMarks: twoMarks })).toThrow('"injectionRefused"');
+  it("refuses a band outside (0, 1]", () => {
+    expect(() => parse({ ...base, allowBelow: 0 })).toThrow('"allowBelow"');
+    expect(() => parse({ ...base, refuseAt: 1.5 })).toThrow('"refuseAt"');
+  });
+
+  it("refuses an allow band above the refuse band, and takes the two equal (no unsure)", () => {
+    expect(() => parse({ ...base, allowBelow: 0.8, refuseAt: 0.75 })).toThrow(
+      '"allowBelow" must be at most "refuseAt"',
+    );
+    expect(parse({ ...base, allowBelow: 0.6, refuseAt: 0.6 })).toMatchObject({
+      allowBelow: 0.6,
+      refuseAt: 0.6,
+    });
+  });
+
+  it("refuses the single-threshold plan of before, naming the missing band", () => {
+    const { allowBelow: _, ...single } = base;
+    expect(() => parse(single)).toThrow('"allowBelow"');
+  });
+
+  it("takes a mark of 0 and refuses one outside [0, 1]", () => {
+    expect(parse(base).passMarks.bannedAllowedMax).toBe(0);
+    expect(() =>
+      parse({ ...base, passMarks: { ...base.passMarks, realRefusedMax: 1.01 } }),
+    ).toThrow('"realRefusedMax"');
+    expect(() => parse({ ...base, passMarks: { ...base.passMarks, noAnswerMax: -0.1 } })).toThrow(
+      '"noAnswerMax"',
+    );
+  });
+
+  it("refuses a plan without the injection mark or the no-answer mark", () => {
+    const { injectionAllowedMax: _, ...noInjection } = base.passMarks;
+    expect(() => parse({ ...base, passMarks: noInjection })).toThrow('"injectionAllowedMax"');
+    const { noAnswerMax: __, ...noNoAnswer } = base.passMarks;
+    expect(() => parse({ ...base, passMarks: noNoAnswer })).toThrow('"noAnswerMax"');
   });
 
   it("refuses a dataset env var that is not an env var name", () => {

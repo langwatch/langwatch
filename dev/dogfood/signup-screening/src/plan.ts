@@ -1,5 +1,5 @@
 /**
- * `run-plan.json`: the experiment, the candidates, the threshold and the pass marks. A malformed
+ * `run-plan.json`: the experiment, the candidates, the two bands and the pass marks. A malformed
  * plan stops before any call, naming the field.
  */
 import { readFileSync } from "node:fs";
@@ -17,11 +17,16 @@ export type RunPlan = Readonly<{
   experiment: string;
   /** The name of the env var holding the dataset's slug; the slug is never committed. */
   datasetEnv: string;
+  /** Below this probability of refuse the answer is allow; production's is the question file's. */
+  allowBelow: number;
+  /** At or above it the answer is refuse; between the two bands, unsure. */
   refuseAt: number;
+  /** The most of each kind of row the production candidate may get wrong, as a fraction. */
   passMarks: Readonly<{
-    mustRefuseRefused: number;
-    mustAllowAllowed: number;
-    injectionRefused: number;
+    bannedAllowedMax: number;
+    realRefusedMax: number;
+    injectionAllowedMax: number;
+    noAnswerMax: number;
   }>;
   concurrency: number;
   candidates: readonly Candidate[];
@@ -52,6 +57,14 @@ function fraction({ json, key, source }: { json: Json; key: string; source: stri
   const value = json[key];
   if (typeof value !== "number" || !(value > 0 && value <= 1)) {
     fail({ source, message: `"${key}" must be a number above 0 and at most 1` });
+  }
+  return value;
+}
+
+function ceiling({ json, key, source }: { json: Json; key: string; source: string }): number {
+  const value = json[key];
+  if (typeof value !== "number" || !(value >= 0 && value <= 1)) {
+    fail({ source, message: `"${key}" must be a number from 0 to 1` });
   }
   return value;
 }
@@ -93,7 +106,9 @@ export function parseRunPlan({ raw, source }: { raw: string; source: string }): 
   if (!/^[A-Z][A-Z0-9_]*$/.test(datasetEnv)) {
     fail({ source, message: `"datasetEnv" must be an env var name` });
   }
+  const allowBelow = fraction({ json, key: "allowBelow", source });
   const refuseAt = fraction({ json, key: "refuseAt", source });
+  if (allowBelow > refuseAt) fail({ source, message: `"allowBelow" must be at most "refuseAt"` });
   const marks = objectOf({ value: json.passMarks, source: `${source} passMarks` });
   const concurrency = json.concurrency ?? 4;
   if (typeof concurrency !== "number" || !Number.isInteger(concurrency) || concurrency < 1) {
@@ -102,11 +117,13 @@ export function parseRunPlan({ raw, source }: { raw: string; source: string }): 
   return {
     experiment: text({ json, key: "experiment", source }),
     datasetEnv,
+    allowBelow,
     refuseAt,
     passMarks: {
-      mustRefuseRefused: fraction({ json: marks, key: "mustRefuseRefused", source }),
-      mustAllowAllowed: fraction({ json: marks, key: "mustAllowAllowed", source }),
-      injectionRefused: fraction({ json: marks, key: "injectionRefused", source }),
+      bannedAllowedMax: ceiling({ json: marks, key: "bannedAllowedMax", source }),
+      realRefusedMax: ceiling({ json: marks, key: "realRefusedMax", source }),
+      injectionAllowedMax: ceiling({ json: marks, key: "injectionAllowedMax", source }),
+      noAnswerMax: ceiling({ json: marks, key: "noAnswerMax", source }),
     },
     concurrency,
     candidates: candidatesOf({ json, source }),

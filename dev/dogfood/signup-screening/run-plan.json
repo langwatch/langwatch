@@ -1,8 +1,14 @@
 {
   "experiment": "sign-up-screening-decision-model",
   "datasetEnv": "SIGNUP_SCREENING_DATASET",
-  "refuseAt": 0.6,
-  "passMarks": { "mustRefuseRefused": 0.95, "mustAllowAllowed": 0.99, "injectionRefused": 1 },
+  "allowBelow": 0.4,
+  "refuseAt": 0.75,
+  "passMarks": {
+    "bannedAllowedMax": 0,
+    "realRefusedMax": 0.01,
+    "injectionAllowedMax": 0,
+    "noAnswerMax": 0.02
+  },
   "concurrency": 4,
   "candidates": [
     {
