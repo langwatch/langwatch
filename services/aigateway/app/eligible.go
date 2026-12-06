@@ -36,10 +36,11 @@ func routableChain(ctx context.Context, bundle *domain.Bundle, req *domain.Reque
 		return nil, err
 	}
 	creds, err = eligibleCredentials(ctx, credentialChoice{
-		creds:     creds,
-		resolved:  req.Resolved,
-		cfg:       bundle.Config,
-		reachable: bundle.Credentials,
+		creds:        creds,
+		resolved:     req.Resolved,
+		cfg:          bundle.Config,
+		reachable:    bundle.Credentials,
+		declaredOnly: surfaceOnlyRoute(req.InboundSurface()),
 	})
 	if err != nil {
 		// eligibleCredentials refused an explicitly named provider that has no
@@ -85,9 +86,13 @@ func surfaceCredentials(ctx context.Context, creds []domain.Credential, req *dom
 	}
 	if len(surface.Providers) == 0 {
 		// A translated route never reaches a provider that answers only its own route.
-		return filterCredentials(creds, func(c domain.Credential) bool {
+		kept := filterCredentials(creds, func(c domain.Credential) bool {
 			return !domain.IsSurfaceOnlyProvider(c.ProviderID)
-		}), nil
+		})
+		if len(kept) == 0 {
+			return nil, surfaceOnlyChain(ctx, creds)
+		}
+		return kept, nil
 	}
 
 	out := make([]domain.Credential, 0, len(creds))
@@ -107,6 +112,24 @@ func surfaceCredentials(ctx context.Context, creds []domain.Credential, req *dom
 		})
 	}
 	return out, nil
+}
+
+// surfaceOnlyChain refuses a translated route on a key whose every provider
+// answers only its own route, so the caller is not told the organization has
+// no provider configured when it has one that serves a different route.
+func surfaceOnlyChain(ctx context.Context, creds []domain.Credential) error {
+	held := make([]domain.ProviderID, 0, len(creds))
+	for _, c := range creds {
+		if !slices.Contains(held, c.ProviderID) {
+			held = append(held, c.ProviderID)
+		}
+	}
+	names := providerNames(held)
+	return herr.New(ctx, domain.ErrProviderNotBound, herr.M{
+		"message": fmt.Sprintf("this key holds only %s, which serves only POST /v1/systemone, so no provider on it can serve this route", names),
+		"hint":    "send the request to POST /v1/systemone, or bind a provider that serves this route to the virtual key",
+		"fault":   "customer",
+	})
 }
 
 // providerNames renders a provider list for an error message, as
@@ -187,6 +210,18 @@ type credentialChoice struct {
 	// trim, which is a different and smaller answer than the one the caller
 	// needs.
 	reachable []domain.Credential
+	// declaredOnly places a bare model only on a credential that declares it:
+	// a surface-only route relays the body unread, so a mistyped alias must be
+	// refused here rather than forwarded under a name the vendor never served.
+	declaredOnly bool
+}
+
+// surfaceOnlyRoute reports a raw-forward route that only surface-only
+// providers serve (POST /v1/systemone).
+func surfaceOnlyRoute(surface domain.Surface) bool {
+	return len(surface.Providers) > 0 && !slices.ContainsFunc(surface.Providers, func(p domain.ProviderID) bool {
+		return !domain.IsSurfaceOnlyProvider(p)
+	})
 }
 
 // pinnedInstance answers a request that named a routing handle. A handle names
@@ -262,6 +297,11 @@ func (choice credentialChoice) options() reachable {
 func (choice credentialChoice) forBareModel(ctx context.Context) ([]domain.Credential, error) {
 	model := choice.resolved.ModelID
 	choice.creds = filterCredentials(choice.creds, domain.Credential.ServesBareModels)
+	if choice.declaredOnly {
+		choice.creds = filterCredentials(choice.creds, func(c domain.Credential) bool {
+			return c.ServesModel(model)
+		})
+	}
 	if out := choice.narrowToBareModel(model); len(out) > 0 {
 		return out, nil
 	}

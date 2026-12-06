@@ -66,7 +66,8 @@ Feature: Gateway System One endpoint, TypeSafe Jev through a virtual key
   Scenario: A TypeSafe credential serves no other route
     Given the virtual key holds only a TypeSafe provider
     When the client POSTs /v1/chat/completions naming "typesafe/jev-1.14.0"
-    Then the request is refused as a bad request
+    Then the request is refused as a bad request with error type "model_provider_not_bound"
+    And the error names POST /v1/systemone as the only route the provider serves
     And no provider is called
 
   @unit
@@ -106,6 +107,20 @@ Feature: Gateway System One endpoint, TypeSafe Jev through a virtual key
     When the client POSTs /v1/systemone with model "typesafe/jev-latest"
     Then the response is 400 with error type "model_not_allowed"
     And no provider is called
+
+  @unit
+  Scenario: A System One call naming a model no alias resolves is refused before the provider
+    Given the virtual key aliases "sign-up-screening" to "typesafe/jev-1.14.0"
+    And its TypeSafe provider declares no models
+    When the client POSTs /v1/systemone with model "sign-up-screenin" or the bare "jev-1.14.0"
+    Then the response is 400 with error type "model_not_recognized"
+    And the provider is never called
+
+  @unit
+  Scenario: A bare model the TypeSafe provider declares is relayed
+    Given the TypeSafe provider declares the model "jev-1.14.0"
+    When the client POSTs /v1/systemone with model "jev-1.14.0"
+    Then the provider receives the body with the model "jev-1.14.0"
 
   @unit
   Scenario: A System One call with no model is refused

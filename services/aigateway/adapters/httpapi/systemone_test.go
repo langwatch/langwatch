@@ -257,8 +257,46 @@ func TestSystemOne_TypeSafeCredentialServesNoOtherRoute(t *testing.T) {
 		`{"model":"typesafe/jev-1.14.0","messages":[{"role":"user","content":"hi"}]}`)
 
 	assert.Equal(t, http.StatusBadRequest, rec.Code, rec.Body.String())
+	assert.Equal(t, string(domain.ErrProviderNotBound), gjson.Get(rec.Body.String(), "error.type").String(), rec.Body.String())
+	assert.Contains(t, gjson.Get(rec.Body.String(), "error.message").String(), "POST /v1/systemone")
 	_, _, _, hits := vendor.snapshot()
 	assert.Equal(t, 0, hits)
+}
+
+// @scenario "A System One call naming a model no alias resolves is refused before the provider"
+func TestSystemOne_UnresolvedModelIsRefused(t *testing.T) {
+	for _, model := range []string{"sign-up-screenin", "jev-1.14.0"} {
+		t.Run(model, func(t *testing.T) {
+			vendor := newSystemOneVendor(t, http.StatusOK, systemOneAnswer)
+			gw := newSystemOneGateway(t, systemOneSetup{
+				creds: []domain.Credential{typeSafeCred(vendor.server.URL)},
+				aliases: map[string]domain.ModelAlias{
+					"sign-up-screening": {ProviderID: domain.ProviderTypeSafe, Model: "jev-1.14.0"},
+				},
+			})
+
+			rec := postSystemOne(t, gw, "/v1/systemone", strings.Replace(systemOneRequest, "typesafe/jev-1.14.0", model, 1))
+
+			assert.Equal(t, http.StatusBadRequest, rec.Code, rec.Body.String())
+			assert.Equal(t, string(domain.ErrModelNotRecognized), gjson.Get(rec.Body.String(), "error.type").String(), rec.Body.String())
+			_, _, _, hits := vendor.snapshot()
+			assert.Equal(t, 0, hits)
+		})
+	}
+}
+
+// @scenario "A bare model the TypeSafe provider declares is relayed"
+func TestSystemOne_DeclaredBareModelIsRelayed(t *testing.T) {
+	vendor := newSystemOneVendor(t, http.StatusOK, systemOneAnswer)
+	cred := typeSafeCred(vendor.server.URL)
+	cred.Models = []string{"jev-1.14.0"}
+	gw := newSystemOneGateway(t, systemOneSetup{creds: []domain.Credential{cred}})
+
+	rec := postSystemOne(t, gw, "/v1/systemone", strings.Replace(systemOneRequest, "typesafe/jev-1.14.0", "jev-1.14.0", 1))
+
+	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+	_, _, body, _ := vendor.snapshot()
+	assert.Equal(t, "jev-1.14.0", gjson.Get(body, "model").String())
 }
 
 // @scenario "A System One call naming a model the key does not allow is refused"
