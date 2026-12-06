@@ -102,9 +102,7 @@ describe("the launcher's attribute providers folder", () => {
     delete process.env.LANGWATCH_CLI_CONFIG;
 
     expect(providers.envVar).toBe(ATTRIBUTE_PROVIDERS_DIR_VAR);
-    expect(path.join(path.dirname(configPath()), ...providers.dir)).toBe(
-      attributeProvidersDir({}),
-    );
+    expect(path.join(path.dirname(configPath()), ...providers.dir)).toBe(attributeProvidersDir({}));
   });
 });
 

@@ -81,7 +81,9 @@ export async function attributesCommand({
       readCliConfig,
     });
     if (!target) {
-      writeLine("LangWatch telemetry is not configured on this machine, so there is nowhere to declare to.");
+      writeLine(
+        "LangWatch telemetry is not configured on this machine, so there is nowhere to declare to.",
+      );
       return;
     }
 

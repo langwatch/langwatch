@@ -116,7 +116,9 @@ export class EventingContributeLogFactsService implements CommandHandler<
   }
 
   /** The custom attributes in effect when this record happened; empty when none or unreadable. */
-  private async attributesInEffect(data: ContributeLogFactsCommandData): Promise<SessionAttributes> {
+  private async attributesInEffect(
+    data: ContributeLogFactsCommandData,
+  ): Promise<SessionAttributes> {
     try {
       return await this.deps.contextMemo.attributesAt({
         tenantId: data.tenantId,

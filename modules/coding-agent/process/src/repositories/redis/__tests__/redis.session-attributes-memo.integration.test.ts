@@ -39,6 +39,7 @@ describe.skipIf(!url)("RedisSessionContextMemoRepository attribute declarations"
     await redis.quit();
   });
 
+  /** @scenario Declarations are kept in Redis by time */
   it("answers the set in effect at a time, whatever order the declarations arrived in", async () => {
     const sessionId = session("order");
     await memo.addAttributes({
@@ -52,14 +53,13 @@ describe.skipIf(!url)("RedisSessionContextMemoRepository attribute declarations"
       declaration: { atMs: T0, attributes: { "kanban.conversation": "swift-otter" } },
     });
 
-    const find = (atMs: number) =>
-      memo.attributesAt({ tenantId: "tenant-a", sessionId, atMs });
+    const find = (atMs: number) => memo.attributesAt({ tenantId: "tenant-a", sessionId, atMs });
     expect(await find(T0 - 1)).toEqual({});
     expect(await find(T0 + 5_000)).toEqual({ "kanban.conversation": "swift-otter" });
     expect(await find(T0 + 10_000)).toEqual({ "laze.channel": "deploys" });
-    expect(
-      await memo.attributesAt({ tenantId: "tenant-b", sessionId, atMs: T0 + 5_000 }),
-    ).toEqual({});
+    expect(await memo.attributesAt({ tenantId: "tenant-b", sessionId, atMs: T0 + 5_000 })).toEqual(
+      {},
+    );
   });
 
   it("keeps only the newest declarations, with an expiry", async () => {

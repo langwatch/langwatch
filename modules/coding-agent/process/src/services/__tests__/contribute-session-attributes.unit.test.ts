@@ -102,6 +102,7 @@ describe("custom session attributes on fact rows", () => {
     expect(next.attributes).toEqual({ "laze.channel": "general" });
   });
 
+  /** @scenario A cleared set leaves the rows that follow without attributes */
   it("leaves a row before every declaration, and a cleared set, without attributes", async () => {
     const contribute = handler();
     await contribute(declaration(T0, { "kanban.conversation": "swift-otter" }));

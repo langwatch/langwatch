@@ -4,7 +4,11 @@
  * Spec: specs/ai-governance/cli-wrappers/session-attributes.feature
  */
 
-import { readFingerprint, stateFilePath, writeFingerprint } from "@/cli/utils/governance/hook-state";
+import {
+  readFingerprint,
+  stateFilePath,
+  writeFingerprint,
+} from "@/cli/utils/governance/hook-state";
 import {
   type SessionAttributes,
   serializeSessionAttributes,

@@ -90,7 +90,11 @@ describe("langwatch ingest attributes", () => {
   });
 
   it("declares for an explicit session id as a claude session", async () => {
-    await run({ pairs: ["laze.channel=general"], sessionId: "other-session", env: { OTEL_EXPORTER_OTLP_ENDPOINT: ENDPOINT } });
+    await run({
+      pairs: ["laze.channel=general"],
+      sessionId: "other-session",
+      env: { OTEL_EXPORTER_OTLP_ENDPOINT: ENDPOINT },
+    });
 
     expect(attributesOf(posted[0]!)["session.id"]).toBe("other-session");
   });

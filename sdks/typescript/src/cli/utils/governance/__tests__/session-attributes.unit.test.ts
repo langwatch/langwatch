@@ -114,7 +114,7 @@ describe("attribute providers", () => {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), "lw-providers-"));
     try {
       const file = path.join(dir, "slow");
-      fs.writeFileSync(file, "#!/bin/sh\nsleep 5\necho '{\"slow.x\":\"y\"}'\n");
+      fs.writeFileSync(file, '#!/bin/sh\nsleep 5\necho \'{"slow.x":"y"}\'\n');
       fs.chmodSync(file, 0o755);
 
       const started = Date.now();

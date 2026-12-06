@@ -8,16 +8,16 @@ import * as fs from "node:fs";
 import * as path from "node:path";
 
 import {
-  type ProcessArgsReader,
-  readClaudeLaunch,
-  readProcessArgs,
-} from "@/cli/utils/governance/claude-launch";
-import {
   attributeProvidersDir,
   collectProviderAttributes,
   listAttributeProviders,
   type ProviderRunner,
 } from "@/cli/utils/governance/attribute-providers";
+import {
+  type ProcessArgsReader,
+  readClaudeLaunch,
+  readProcessArgs,
+} from "@/cli/utils/governance/claude-launch";
 import {
   defaultClaudeSessionRegistryDir,
   readClaudePlaceholderName,
