@@ -70,6 +70,30 @@ Feature: Gateway System One endpoint, TypeSafe Jev through a virtual key
     And no provider is called
 
   @unit
+  Scenario: A chat call on a key holding TypeSafe and another provider goes to the other provider
+    Given the virtual key holds a TypeSafe provider and an OpenAI provider
+    When the client POSTs /v1/chat/completions naming a model with no provider prefix
+    Then the OpenAI provider serves it and TypeSafe is never called
+
+  @unit
+  Scenario: A System One call never follows a redirect
+    Given the TypeSafe endpoint answers with a redirect to another host
+    When the client POSTs /v1/systemone
+    Then the call fails without reaching the other host, so the provider key never travels there
+
+  @unit
+  Scenario: A TypeSafe endpoint the egress policy refuses is never called
+    Given the gateway refuses local addresses and the TypeSafe base URL is a local address
+    When the client POSTs /v1/systemone
+    Then the request is refused and the endpoint is never called
+
+  @unit
+  Scenario: A rate-limited TypeSafe answer keeps its status and Retry-After
+    Given the provider answers /v1/systemone with 429 and a Retry-After
+    When the client POSTs /v1/systemone
+    Then the response is 429 with that Retry-After
+
+  @unit
   Scenario: A System One call naming a model the key does not allow is refused
     Given the virtual key allows only "typesafe/jev-1.14.0"
     When the client POSTs /v1/systemone with model "typesafe/jev-latest"

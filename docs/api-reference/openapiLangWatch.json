@@ -61218,6 +61218,13 @@
                             }
                           }
                         }
+                      },
+                      "traceContent": {
+                        "type": "string",
+                        "enum": [
+                          "content",
+                          "structural"
+                        ]
                       }
                     }
                   },
@@ -62634,6 +62641,13 @@
                             }
                           }
                         }
+                      },
+                      "traceContent": {
+                        "type": "string",
+                        "enum": [
+                          "content",
+                          "structural"
+                        ]
                       }
                     }
                   },

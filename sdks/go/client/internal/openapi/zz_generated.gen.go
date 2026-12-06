@@ -5016,6 +5016,24 @@ func (e PostApiGatewayV1VirtualKeysJSONBodyConfigGuardrailAttachmentsDirection) 
 	}
 }
 
+// Defines values for PostApiGatewayV1VirtualKeysJSONBodyConfigTraceContent.
+const (
+	PostApiGatewayV1VirtualKeysJSONBodyConfigTraceContentContent    PostApiGatewayV1VirtualKeysJSONBodyConfigTraceContent = "content"
+	PostApiGatewayV1VirtualKeysJSONBodyConfigTraceContentStructural PostApiGatewayV1VirtualKeysJSONBodyConfigTraceContent = "structural"
+)
+
+// Valid indicates whether the value is a known member of the PostApiGatewayV1VirtualKeysJSONBodyConfigTraceContent enum.
+func (e PostApiGatewayV1VirtualKeysJSONBodyConfigTraceContent) Valid() bool {
+	switch e {
+	case PostApiGatewayV1VirtualKeysJSONBodyConfigTraceContentContent:
+		return true
+	case PostApiGatewayV1VirtualKeysJSONBodyConfigTraceContentStructural:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for PostApiGatewayV1VirtualKeysJSONBodyPurpose.
 const (
 	PostApiGatewayV1VirtualKeysJSONBodyPurposeUser PostApiGatewayV1VirtualKeysJSONBodyPurpose = "user"
@@ -5526,6 +5544,24 @@ func (e PatchApiGatewayV1VirtualKeysByIdJSONBodyConfigGuardrailAttachmentsDirect
 	case PatchApiGatewayV1VirtualKeysByIdJSONBodyConfigGuardrailAttachmentsDirectionPre:
 		return true
 	case PatchApiGatewayV1VirtualKeysByIdJSONBodyConfigGuardrailAttachmentsDirectionStreamChunk:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for PatchApiGatewayV1VirtualKeysByIdJSONBodyConfigTraceContent.
+const (
+	PatchApiGatewayV1VirtualKeysByIdJSONBodyConfigTraceContentContent    PatchApiGatewayV1VirtualKeysByIdJSONBodyConfigTraceContent = "content"
+	PatchApiGatewayV1VirtualKeysByIdJSONBodyConfigTraceContentStructural PatchApiGatewayV1VirtualKeysByIdJSONBodyConfigTraceContent = "structural"
+)
+
+// Valid indicates whether the value is a known member of the PatchApiGatewayV1VirtualKeysByIdJSONBodyConfigTraceContent enum.
+func (e PatchApiGatewayV1VirtualKeysByIdJSONBodyConfigTraceContent) Valid() bool {
+	switch e {
+	case PatchApiGatewayV1VirtualKeysByIdJSONBodyConfigTraceContentContent:
+		return true
+	case PatchApiGatewayV1VirtualKeysByIdJSONBodyConfigTraceContentStructural:
 		return true
 	default:
 		return false
@@ -47648,6 +47684,7 @@ type PostApiGatewayV1VirtualKeysJSONBody struct {
 		Realtime *struct {
 			MaxOpenSessions *PostApiGatewayV1VirtualKeysJSONBody_Config_Realtime_MaxOpenSessions `json:"maxOpenSessions,omitempty"`
 		} `json:"realtime,omitempty"`
+		TraceContent *PostApiGatewayV1VirtualKeysJSONBodyConfigTraceContent `json:"traceContent,omitempty"`
 	} `json:"config,omitempty"`
 	Description     *string                                         `json:"description,omitempty"`
 	ExpiresAt       *time.Time                                      `json:"expires_at,omitempty"`
@@ -47726,6 +47763,9 @@ type PostApiGatewayV1VirtualKeysJSONBodyConfigRealtimeMaxOpenSessions0 = int
 type PostApiGatewayV1VirtualKeysJSONBody_Config_Realtime_MaxOpenSessions struct {
 	union json.RawMessage
 }
+
+// PostApiGatewayV1VirtualKeysJSONBodyConfigTraceContent defines parameters for PostApiGatewayV1VirtualKeys.
+type PostApiGatewayV1VirtualKeysJSONBodyConfigTraceContent string
 
 // PostApiGatewayV1VirtualKeysJSONBodyPurpose defines parameters for PostApiGatewayV1VirtualKeys.
 type PostApiGatewayV1VirtualKeysJSONBodyPurpose string
@@ -47837,6 +47877,7 @@ type PatchApiGatewayV1VirtualKeysByIdJSONBody struct {
 		Realtime *struct {
 			MaxOpenSessions *PatchApiGatewayV1VirtualKeysByIdJSONBody_Config_Realtime_MaxOpenSessions `json:"maxOpenSessions,omitempty"`
 		} `json:"realtime,omitempty"`
+		TraceContent *PatchApiGatewayV1VirtualKeysByIdJSONBodyConfigTraceContent `json:"traceContent,omitempty"`
 	} `json:"config,omitempty"`
 	Description     *string                                              `json:"description,omitempty"`
 	ExpiresAt       interface{}                                          `json:"expires_at,omitempty"`
@@ -47906,6 +47947,9 @@ type PatchApiGatewayV1VirtualKeysByIdJSONBodyConfigRealtimeMaxOpenSessions0 = in
 type PatchApiGatewayV1VirtualKeysByIdJSONBody_Config_Realtime_MaxOpenSessions struct {
 	union json.RawMessage
 }
+
+// PatchApiGatewayV1VirtualKeysByIdJSONBodyConfigTraceContent defines parameters for PatchApiGatewayV1VirtualKeysById.
+type PatchApiGatewayV1VirtualKeysByIdJSONBodyConfigTraceContent string
 
 // PatchApiGatewayV1VirtualKeysByIdJSONBodyRoutingMode defines parameters for PatchApiGatewayV1VirtualKeysById.
 type PatchApiGatewayV1VirtualKeysByIdJSONBodyRoutingMode string

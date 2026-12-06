@@ -4923,6 +4923,9 @@ from .patch_api_gateway_v1_virtual_keys_by_id_body_config_rate_limits import (
 from .patch_api_gateway_v1_virtual_keys_by_id_body_config_realtime import (
     PatchApiGatewayV1VirtualKeysByIdBodyConfigRealtime,
 )
+from .patch_api_gateway_v1_virtual_keys_by_id_body_config_trace_content import (
+    PatchApiGatewayV1VirtualKeysByIdBodyConfigTraceContent,
+)
 from .patch_api_gateway_v1_virtual_keys_by_id_body_metadata import PatchApiGatewayV1VirtualKeysByIdBodyMetadata
 from .patch_api_gateway_v1_virtual_keys_by_id_body_routing_mode import PatchApiGatewayV1VirtualKeysByIdBodyRoutingMode
 from .patch_api_gateway_v1_virtual_keys_by_id_body_scopes_item import PatchApiGatewayV1VirtualKeysByIdBodyScopesItem
@@ -7192,6 +7195,9 @@ from .post_api_gateway_v1_virtual_keys_body_config_guardrail_attachments_item_di
 from .post_api_gateway_v1_virtual_keys_body_config_metadata import PostApiGatewayV1VirtualKeysBodyConfigMetadata
 from .post_api_gateway_v1_virtual_keys_body_config_rate_limits import PostApiGatewayV1VirtualKeysBodyConfigRateLimits
 from .post_api_gateway_v1_virtual_keys_body_config_realtime import PostApiGatewayV1VirtualKeysBodyConfigRealtime
+from .post_api_gateway_v1_virtual_keys_body_config_trace_content import (
+    PostApiGatewayV1VirtualKeysBodyConfigTraceContent,
+)
 from .post_api_gateway_v1_virtual_keys_body_metadata import PostApiGatewayV1VirtualKeysBodyMetadata
 from .post_api_gateway_v1_virtual_keys_body_routing_mode import PostApiGatewayV1VirtualKeysBodyRoutingMode
 from .post_api_gateway_v1_virtual_keys_body_scopes_item import PostApiGatewayV1VirtualKeysBodyScopesItem
@@ -14458,6 +14464,7 @@ __all__ = (
     "PatchApiGatewayV1VirtualKeysByIdBodyConfigMetadata",
     "PatchApiGatewayV1VirtualKeysByIdBodyConfigRateLimits",
     "PatchApiGatewayV1VirtualKeysByIdBodyConfigRealtime",
+    "PatchApiGatewayV1VirtualKeysByIdBodyConfigTraceContent",
     "PatchApiGatewayV1VirtualKeysByIdBodyMetadata",
     "PatchApiGatewayV1VirtualKeysByIdBodyRoutingMode",
     "PatchApiGatewayV1VirtualKeysByIdBodyScopesItem",
@@ -15505,6 +15512,7 @@ __all__ = (
     "PostApiGatewayV1VirtualKeysBodyConfigMetadata",
     "PostApiGatewayV1VirtualKeysBodyConfigRateLimits",
     "PostApiGatewayV1VirtualKeysBodyConfigRealtime",
+    "PostApiGatewayV1VirtualKeysBodyConfigTraceContent",
     "PostApiGatewayV1VirtualKeysBodyMetadata",
     "PostApiGatewayV1VirtualKeysBodyRoutingMode",
     "PostApiGatewayV1VirtualKeysBodyScopesItem",

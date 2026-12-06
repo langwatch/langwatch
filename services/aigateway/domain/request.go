@@ -208,6 +208,12 @@ func SystemOneSurface() Surface {
 	return Surface{Name: "/v1/systemone", Providers: []ProviderID{ProviderTypeSafe}}
 }
 
+// IsSurfaceOnlyProvider reports a provider that answers its own raw-forward
+// route and no translated one, so its credentials never join another chain.
+func IsSurfaceOnlyProvider(p ProviderID) bool {
+	return p == ProviderTypeSafe
+}
+
 // RequestMetadata holds extracted fields for policy evaluation (guardrails, blocked patterns).
 type RequestMetadata struct {
 	ToolNames          []string

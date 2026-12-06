@@ -16,24 +16,17 @@ import (
 	"github.com/langwatch/langwatch/services/aigateway/domain"
 )
 
-// TypeSafe's Jev on its System One wire, relayed as a plain passthrough
-// (specs/ai-gateway/systemone-endpoint.feature, ADR-223 v17).
-//
-// Facts that shape this file:
-//
-//   - The gateway judges nothing. It reads the model off the body, rewrites it
-//     to the bare version the key resolved, swaps the virtual key for the
-//     TypeSafe key and reads usage off the answer. Everything else in the body
-//     goes as the caller wrote it, and the answer comes back as it came.
-//   - Bifrost has no TypeSafe provider, so the call is made here, through the
-//     same endpoint policy every customer-supplied base URL is held to.
-//   - A TypeSafe credential serves this route and no other: Jev is not a chat
-//     model, and a chat body sent to it would only fail at the vendor.
-//   - The body carries the text being judged, so no log line here names it.
+// TypeSafe's Jev on its System One wire, relayed as a plain passthrough: the
+// model is rewritten to the resolved version, the virtual key swapped for the
+// provider key, usage read off the answer; nothing else in the body is read,
+// and no log line names it. specs/ai-gateway/systemone-endpoint.feature
 const (
 	typeSafeDefaultBaseURL = "https://api.typesafe.ai"
 	typeSafeSystemOnePath  = "/v1/systemone"
 	typeSafeModelPrefix    = "typesafe/"
+	// typeSafeMaxAnswerBytes bounds an answer read into memory: a System One
+	// answer is a few hundred bytes of probabilities.
+	typeSafeMaxAnswerBytes = 4 << 20
 )
 
 // newTypeSafeClient builds the client for TypeSafe calls: it re-checks every
@@ -92,13 +85,19 @@ func (r *BifrostRouter) dispatchTypeSafe(ctx context.Context, call typeSafeDispa
 		})
 	}
 	defer func() { _ = resp.Body.Close() }()
-	raw, err := io.ReadAll(resp.Body)
+	raw, err := io.ReadAll(io.LimitReader(resp.Body, typeSafeMaxAnswerBytes))
 	if err != nil {
 		return nil, herr.New(ctx, domain.ErrProviderError, herr.M{
 			"reason": fmt.Sprintf("typesafe read body: %v", err),
 		})
 	}
 
+	if resp.StatusCode >= http.StatusMultipleChoices && resp.StatusCode < http.StatusBadRequest {
+		// The client follows no redirect, so a 3xx is an answer we cannot relay.
+		return nil, herr.New(ctx, domain.ErrProviderError, herr.M{
+			"reason": fmt.Sprintf("typesafe answered %d, a redirect the gateway does not follow", resp.StatusCode),
+		})
+	}
 	out := &domain.Response{
 		Body:       raw,
 		StatusCode: resp.StatusCode,
@@ -116,7 +115,8 @@ func typeSafeServes(ctx context.Context, reqType domain.RequestType) error {
 	if reqType == domain.RequestTypeSystemOne {
 		return nil
 	}
-	return herr.New(ctx, domain.ErrBadRequest, herr.M{
+	// Config-invalid rather than bad-request, so a fallback walk moves past it.
+	return herr.New(ctx, domain.ErrProviderConfigInvalid, herr.M{
 		"message": fmt.Sprintf("a TypeSafe credential serves POST /v1/systemone only; got %s", reqType),
 		"fault":   "customer",
 	})
@@ -125,7 +125,7 @@ func typeSafeServes(ctx context.Context, reqType domain.RequestType) error {
 // typeSafeEndpoint joins the System One path to the credential's base URL,
 // written with or without /v1, or to TypeSafe's own when it names none.
 func typeSafeEndpoint(cred domain.Credential) string {
-	base := strings.TrimRight(strings.TrimSpace(cred.Extra["base_url"]), "/")
+	base := strings.TrimRight(strings.TrimSpace(credBaseURL(cred)), "/")
 	if base == "" {
 		base = typeSafeDefaultBaseURL
 	}

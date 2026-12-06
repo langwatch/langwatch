@@ -67,16 +67,19 @@ func (v *systemOneVendor) snapshot() (path, auth, body string, hits int) {
 }
 
 type systemOneSetup struct {
-	creds   []domain.Credential
-	budget  app.Option
-	limiter app.Option
-	allow   []string
-	aliases map[string]domain.ModelAlias
+	blockLocal bool
+	creds      []domain.Credential
+	budget     app.Option
+	limiter    app.Option
+	allow      []string
+	aliases    map[string]domain.ModelAlias
 }
 
 func newSystemOneGateway(t *testing.T, setup systemOneSetup) *decisionsGateway {
 	t.Helper()
-	bf, err := providers.NewBifrostRouter(context.Background(), providers.BifrostOptions{Logger: zap.NewNop()})
+	bf, err := providers.NewBifrostRouter(context.Background(), providers.BifrostOptions{
+		Logger: zap.NewNop(), BlockLocalHTTPCalls: setup.blockLocal,
+	})
 	require.NoError(t, err)
 	t.Cleanup(bf.Close)
 
@@ -283,4 +286,69 @@ func TestSystemOne_MissingModelIsRefused(t *testing.T) {
 	assert.Contains(t, rec.Body.String(), "POST /v1/systemone")
 	_, _, _, hits := vendor.snapshot()
 	assert.Equal(t, 0, hits)
+}
+
+// @scenario "A chat call on a key holding TypeSafe and another provider goes to the other provider"
+func TestSystemOne_ChatOnAMixedKeySkipsTypeSafe(t *testing.T) {
+	typeSafe := newSystemOneVendor(t, http.StatusOK, systemOneAnswer)
+	openAI := newSystemOneVendor(t, http.StatusOK,
+		`{"id":"c1","object":"chat.completion","model":"gpt-5-mini","choices":[{"index":0,"message":{"role":"assistant","content":"hi"},"finish_reason":"stop"}],"usage":{"prompt_tokens":3,"completion_tokens":1,"total_tokens":4}}`)
+	gw := newSystemOneGateway(t, systemOneSetup{creds: []domain.Credential{
+		typeSafeCred(typeSafe.server.URL),
+		openAICred(map[string]string{"base_url": openAI.server.URL}),
+	}})
+
+	rec := postSystemOne(t, gw, "/v1/chat/completions",
+		`{"model":"some-model-no-prefix","messages":[{"role":"user","content":"hi"}]}`)
+
+	_, _, _, typeSafeHits := typeSafe.snapshot()
+	assert.Equal(t, 0, typeSafeHits, "TypeSafe never joins a translated route's chain: %s", rec.Body.String())
+	_, _, _, openAIHits := openAI.snapshot()
+	assert.Equal(t, 1, openAIHits, rec.Body.String())
+}
+
+// @scenario "A System One call never follows a redirect"
+func TestSystemOne_RedirectIsNotFollowed(t *testing.T) {
+	elsewhere := newSystemOneVendor(t, http.StatusOK, systemOneAnswer)
+	redirecting := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		http.Redirect(w, r, elsewhere.server.URL+"/v1/systemone", http.StatusTemporaryRedirect)
+	}))
+	t.Cleanup(redirecting.Close)
+	gw := newSystemOneGateway(t, systemOneSetup{creds: []domain.Credential{typeSafeCred(redirecting.URL)}})
+
+	rec := postSystemOne(t, gw, "/v1/systemone", systemOneRequest)
+
+	assert.GreaterOrEqual(t, rec.Code, 400, rec.Body.String())
+	_, _, _, hits := elsewhere.snapshot()
+	assert.Equal(t, 0, hits, "the provider key must never reach the redirect's target")
+}
+
+// @scenario "A TypeSafe endpoint the egress policy refuses is never called"
+func TestSystemOne_RefusedEndpointIsNeverCalled(t *testing.T) {
+	vendor := newSystemOneVendor(t, http.StatusOK, systemOneAnswer)
+	gw := newSystemOneGateway(t, systemOneSetup{
+		blockLocal: true, creds: []domain.Credential{typeSafeCred(vendor.server.URL)},
+	})
+
+	rec := postSystemOne(t, gw, "/v1/systemone", systemOneRequest)
+
+	assert.GreaterOrEqual(t, rec.Code, 400, rec.Body.String())
+	_, _, _, hits := vendor.snapshot()
+	assert.Equal(t, 0, hits)
+}
+
+// @scenario "A rate-limited TypeSafe answer keeps its status and Retry-After"
+func TestSystemOne_RateLimitedAnswerKeepsRetryAfter(t *testing.T) {
+	limited := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Retry-After", "7")
+		w.WriteHeader(http.StatusTooManyRequests)
+		_, _ = w.Write([]byte(`{"error":"slow down"}`))
+	}))
+	t.Cleanup(limited.Close)
+	gw := newSystemOneGateway(t, systemOneSetup{creds: []domain.Credential{typeSafeCred(limited.URL)}})
+
+	rec := postSystemOne(t, gw, "/v1/systemone", systemOneRequest)
+
+	assert.Equal(t, http.StatusTooManyRequests, rec.Code, rec.Body.String())
+	assert.Equal(t, "7", rec.Header().Get("Retry-After"))
 }

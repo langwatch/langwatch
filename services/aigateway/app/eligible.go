@@ -80,8 +80,14 @@ func routableChain(ctx context.Context, bundle *domain.Bundle, req *domain.Reque
 // can serve the request and eligibleCredentials makes the choice.
 func surfaceCredentials(ctx context.Context, creds []domain.Credential, req *domain.Request) ([]domain.Credential, error) {
 	surface := req.InboundSurface()
-	if len(creds) == 0 || len(surface.Providers) == 0 {
+	if len(creds) == 0 {
 		return creds, nil
+	}
+	if len(surface.Providers) == 0 {
+		// A translated route never reaches a provider that answers only its own route.
+		return filterCredentials(creds, func(c domain.Credential) bool {
+			return !domain.IsSurfaceOnlyProvider(c.ProviderID)
+		}), nil
 	}
 
 	out := make([]domain.Credential, 0, len(creds))
