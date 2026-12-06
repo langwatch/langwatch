@@ -447,25 +447,25 @@ userId, operatorId }` and `SignUpScreeningSwitchedOff { screeningId, userId }`, 
   a failed read, its late answer discarded, and no other read starts until it settles. Amends
   decision 6's prompt cache.
 - v18 (2026-12-06, captain: Sergio Cardenas, review): when the decision model gives no answer (a
-  timeout, a failure, a spent rate, no key, no good prompt), the score's bands decide in `enforce` as
-  in `watch`, and the missing answer is still recorded on the fact. v15 enforced with no answer read
-  as `unsure`, so that a model outage could not let bulk accounts past the model. It held instead
-  every real sign-up in the window: staff release one account at a time and a held account is never
-  screened again, so an outage became a backlog that outlived it. The bands were the verdict before
-  the model and still catch what they caught: the hard rules, the score past its refuse band and the
-  company series run first. The model moves the score's verdict both ways: its doubt or refuse
-  tightens an address the score allows, and its allow lets one between the bands in and turns a
-  score refusal into `unsure`. Falling back loses both: the tightening is the cost, and an address
-  between the bands is held as before. The runner gate already read the score in this case (v14), so
-  in `watch` code runs are unchanged; in `enforce` the hold no longer covers them. The cost: while
-  the model gives no answer, an address the score allows is let in and not held, so in `enforce` it
-  can also spend, mint keys, send to URLs and run code. A flood that spends the sign-up rate key buys
-  that window, and so do renames that spend the company rate key, which needs no new account: a
-  company name the model would doubt but that is in no series then passes on its founder's score.
-  The screened facts record `model_capped` for each, and no alert reads them yet. The company-name
-  check takes the same rule. Holds written before v18 stay until staff accept them; the cloud does
-  not enforce yet. `runnerDecision` is no longer written; attempts written before keep it and the
-  gate still reads it. With this, each api process reads the prompt once as it starts without
-  waiting, and a read unsettled for 2 minutes no longer holds the next one off, so a truly hung read
-  may leave one held connection per process every 2 minutes rather than no copy for the life of the
-  process. Amends decisions 4 and 6, v11, v13, v14 and v17.
+  timeout, a failure, a spent rate, no key, no good prompt), the score's bands decide in `enforce`
+  as in `watch`, and the missing answer is still recorded on the fact. v15 enforced with no answer
+  read as `unsure`, so that a model outage could not let bulk accounts past the model. It held
+  instead every real sign-up in the window: staff release one account at a time and a held account
+  is never screened again, so an outage became a backlog that outlived it. The bands were the
+  verdict before the model and still catch what they caught: the hard rules, the score past its
+  refuse band and the company series run first. The model moves the score's verdict both ways: its
+  doubt or refuse tightens an address the score allows, and its allow lets one between the bands in
+  and turns a score refusal into `unsure`. Falling back loses both: the tightening is the cost, and
+  an address between the bands is held as before. The runner gate already read the score in this
+  case (v14), so in `watch` code runs are unchanged; in `enforce` the hold no longer covers them.
+  The cost: while the model gives no answer, an address the score allows is let in and not held, so
+  in `enforce` it can also spend, mint keys, send to URLs and run code. A flood that spends the
+  sign-up rate key buys that window, and so do renames that spend the company rate key, which needs
+  no new account: a company name the model would doubt but that is in no series then passes on its
+  founder's score. The screened facts record `model_capped` for each, and no alert reads them yet.
+  The company-name check takes the same rule. Holds written before v18 stay until staff accept them.
+  `runnerDecision` is no longer written; attempts written before keep it and the gate still reads
+  it. With this, each api process reads the prompt once as it starts without waiting, and a read
+  unsettled for 2 minutes no longer holds the next one off, so a truly hung read may leave one held
+  connection per process every 2 minutes rather than no copy for the life of the process. Amends
+  decisions 4 and 6, v11, v13, v14 and v17.
