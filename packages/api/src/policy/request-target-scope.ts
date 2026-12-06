@@ -79,7 +79,10 @@ export class RequestTargetScope {
   refusesUpgrade({ request, socket }: { request: ScopedRequest; socket: Duplex }): boolean {
     const refusal = this.#refusalFor(request);
     if (refusal === null) return false;
-    socket.end(`HTTP/1.1 ${STATUS_LINES[refusal.status]}\r\nConnection: close\r\n\r\n`);
+    // Flushed first, then released: a client that never closes its side holds nothing.
+    socket.end(`HTTP/1.1 ${STATUS_LINES[refusal.status]}\r\nConnection: close\r\n\r\n`, () =>
+      socket.destroy(),
+    );
     return true;
   }
 
@@ -118,9 +121,8 @@ function pathOf(target: string): string | undefined {
  * parser strips.
  */
 function hasDotSegment(path: string): boolean {
-  let spelled = path.replace(/[\t\n\r]/g, "");
-  // Each pass shortens the path, so this ends; no depth of `%25` escapes it.
-  while (/%25/i.test(spelled)) spelled = spelled.replace(/%25/gi, "%");
+  // `%` then any run of `25` decodes to `%` at any depth: one linear pass, the same fixpoint.
+  const spelled = path.replace(/[\t\n\r]/g, "").replace(/%(?:25)+/g, "%");
   const plain = spelled
     .replace(/%2e/gi, ".")
     .replace(/%2f|%5c/gi, "/")

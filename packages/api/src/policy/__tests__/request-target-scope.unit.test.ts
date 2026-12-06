@@ -107,6 +107,23 @@ describe("RequestTargetScope", () => {
       }
     });
 
+    it("decodes a deeply nested escape in linear time", () => {
+      const started = performance.now();
+      const refusal = scope.refusalOf({
+        target: `/v1/%${"25".repeat(40_000)}2e%2e/api`,
+        host: "app.example.test",
+      });
+
+      expect(refusal).toEqual({ status: 400, reason: "dot_segment" });
+      expect(performance.now() - started).toBeLessThan(100);
+    });
+
+    it("leaves a lone escaped percent sign alone", () => {
+      expect(
+        scope.refusalOf({ target: "/api/prompts/100%25-off/a", host: "app.example.test" }),
+      ).toBeNull();
+    });
+
     /** @scenario "dots inside a segment are not dot segments" */
     it("lets dots inside a segment and dots in the query through", () => {
       expect(
