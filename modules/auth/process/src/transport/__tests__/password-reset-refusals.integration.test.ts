@@ -7,6 +7,7 @@
 import { randomUUID } from "node:crypto";
 
 import { createApiFixture } from "@langwatch/test-harness/api-fixture";
+import { nowInstant, type Instant } from "@langwatch/time";
 import { hash } from "bcrypt";
 import { memoryAdapter } from "better-auth/adapters/memory";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -42,8 +43,9 @@ async function seededHolder() {
       {
         id: `account-${randomUUID()}`,
         userId,
-        accountId: userId,
-        providerId: "credential",
+        // The stored column names Better Auth's `accountId` and `providerId` are mapped to.
+        providerAccountId: userId,
+        provider: "credential",
         password: await hash(OLD_PASSWORD, 10),
         createdAt: new Date(),
         updatedAt: new Date(),
@@ -56,7 +58,16 @@ async function seededHolder() {
   return { db, userId };
 }
 
-function transportOver({ db }: { db: MemoryDb }) {
+/** Whether the holder is deactivated, as the hooks repository reads it; a test may flip it. */
+type Standing = { deactivatedAt: Instant | null };
+
+function transportOver({
+  db,
+  standing = { deactivatedAt: null },
+}: {
+  db: MemoryDb;
+  standing?: Standing;
+}) {
   const sent: { email: string; token: string }[] = [];
   const revoked: string[] = [];
   const transport = betterAuthTransportFor(
@@ -68,7 +79,7 @@ function transportOver({ db }: { db: MemoryDb }) {
           id: userId,
           email: EMAIL,
           name: "Holder",
-          deactivatedAt: null,
+          deactivatedAt: standing.deactivatedAt,
           pendingSsoSetup: false,
           signupConfirmationPending: false,
           passwordResetRequiredAt: null,
@@ -106,7 +117,7 @@ function transportOver({ db }: { db: MemoryDb }) {
     return mail.token;
   };
 
-  return { post, requestToken, revoked };
+  return { post, requestToken, revoked, sent };
 }
 
 /** The transport releases a handled refusal as a throw; the host's error handler answers it. */
@@ -183,5 +194,44 @@ describe("a sign-in that cannot be told which half was wrong", () => {
     expect(db.User).toEqual(before.User);
     expect(db.Account).toEqual(before.Account);
     expect(db.Session).toEqual([]);
+  });
+});
+
+describe("a deactivated account", () => {
+  describe("when it asks for a reset link", () => {
+    /** @scenario A deactivated account is sent no reset link and is answered like an unknown address */
+    it("sends no mail and answers exactly as it answers an unknown address", async () => {
+      const { db } = await seededHolder();
+      const { post, sent } = transportOver({ db, standing: { deactivatedAt: nowInstant() } });
+
+      const deactivated = await post("/request-password-reset", { email: EMAIL });
+      const unknown = await post("/request-password-reset", { email: "nobody@company.test" });
+
+      expect(deactivated.status).toBe(200);
+      expect(deactivated.status).toBe(unknown.status);
+      expect(await deactivated.json()).toEqual(await unknown.json());
+      expect(sent).toEqual([]);
+      expect(db.VerificationToken).toEqual([]);
+    });
+  });
+
+  describe("when it spends a reset link issued before it was deactivated", () => {
+    /** @scenario A deactivated account cannot complete a reset or get a session from one */
+    it("refuses the link as invalid, keeps the old password and opens no session", async () => {
+      const { db } = await seededHolder();
+      const standing: Standing = { deactivatedAt: null };
+      const { post, requestToken } = transportOver({ db, standing });
+      const token = await requestToken();
+      const credentialBefore = credentialOf(db);
+      standing.deactivatedAt = nowInstant();
+
+      const refusal = await refusalOf(
+        post("/reset-password", { token, newPassword: "the-first-new-password" }),
+      );
+
+      expect(refusal).toMatchObject({ code: "identity_reset_link_invalid", httpStatus: 400 });
+      expect(credentialOf(db)).toEqual(credentialBefore);
+      expect(db.Session).toEqual([]);
+    });
   });
 });
