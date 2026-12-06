@@ -30,6 +30,8 @@ export type ModelProviderDefinition = {
   name: string;
   /** `decision`: holds a key for an Instant Evals decision model only (ADR-182). */
   type: "llm" | "safety" | "decision";
+  /** A decision provider the AI gateway relays on this one route, so its keys reach the gateway. */
+  gatewayRoute?: "POST /v1/systemone";
   apiKey: string;
   endpointKey?: string;
   keysSchema: z.ZodType;
@@ -476,6 +478,7 @@ export const modelProviders = {
     name: "TypeSafe",
     type: "decision",
     langySkipPermissionsModels: NO_SKIP_PERMISSIONS_MODELS,
+    gatewayRoute: "POST /v1/systemone",
     apiKey: "TYPESAFE_API_KEY",
     keysSchema: z.object({ TYPESAFE_API_KEY: z.string().min(1) }),
     enabledSince: Temporal.Instant.from("2026-11-02T00:00:00Z"),
@@ -524,8 +527,8 @@ export function findModelProviderDefinition(provider: string): ModelProviderDefi
 }
 
 export function isDispatchableProvider(providerId: string): boolean {
-  const definition = modelProviders[providerId as keyof typeof modelProviders];
-  return !definition || definition.type === "llm";
+  const definition = findModelProviderDefinition(providerId);
+  return !definition || definition.type === "llm" || definition.gatewayRoute !== undefined;
 }
 
 export function findProviderDeprecation(provider: string): { replacedBy: string }[] {

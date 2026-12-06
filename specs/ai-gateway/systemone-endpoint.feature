@@ -15,6 +15,13 @@ Feature: Gateway System One endpoint, TypeSafe Jev through a virtual key
     And a virtual key "vk-lw-test" bound to a project with a TypeSafe provider configured
 
   @unit
+  Scenario: A TypeSafe provider reaches the gateway's config for a key that can reach it
+    Given the organization holds an OpenAI provider, a TypeSafe provider and another decision provider
+    When the control plane builds the provider chain for a virtual key that reaches all three
+    Then the chain holds the OpenAI and TypeSafe providers
+    And no decision provider the gateway does not relay
+
+  @unit
   Scenario: A System One call is relayed and metered
     When the client POSTs /v1/systemone with model "typesafe/jev-1.14.0", a state and a question
     Then the provider receives the body at /v1/systemone with the bare model "jev-1.14.0"
