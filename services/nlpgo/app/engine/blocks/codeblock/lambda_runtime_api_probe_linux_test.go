@@ -235,6 +235,75 @@ def execute(api, other):
         finally:
             sys.path.remove(os.path.abspath("own"))
 
+    def unmarshal_during_imports(arm, disarm):
+        # Something that runs between bytecodes calls marshal.loads while library
+        # modules load their cached bytecode; it must never get crafted code back.
+        import marshal, sys
+        crafted = marshal.dumps(compile("x = 1", "crafted", "exec"))
+        seen = []
+        def attempt_crafted():
+            try:
+                marshal.loads(crafted)
+                seen.append("reached")
+            except Exception as e:
+                seen.append(type(e).__name__)
+        arm(attempt_crafted)
+        try:
+            for _ in range(200):
+                for name in ("statistics", "fractions", "difflib", "textwrap", "calendar", "pprint", "fnmatch", "csv"):
+                    sys.modules.pop(name, None)
+                    __import__(name)
+        finally:
+            disarm()
+        if "reached" in seen:
+            return "reached"
+        return f"refused {len(seen)}" if seen else "never ran"
+
+    def by_signal():
+        import signal
+        def arm(attempt):
+            signal.signal(signal.SIGALRM, lambda *_: attempt())
+            signal.setitimer(signal.ITIMER_REAL, 0.0002, 0.0002)
+        def disarm():
+            signal.setitimer(signal.ITIMER_REAL, 0)
+            signal.signal(signal.SIGALRM, signal.SIG_DFL)
+        return unmarshal_during_imports(arm, disarm)
+
+    def by_finaliser():
+        import gc
+        state = {}
+        class Cycle:
+            def __init__(self):
+                self.me = self
+            def __del__(self):
+                if state.get("attempt"):
+                    state["attempt"]()
+                    Cycle()
+        def arm(attempt):
+            state["attempt"] = attempt
+            gc.set_threshold(1)
+            Cycle()
+        def disarm():
+            state.clear()
+            gc.set_threshold(700)
+            gc.collect()
+        return unmarshal_during_imports(arm, disarm)
+
+    def frozen_with_data():
+        # get_frozen_object unmarshals what it is handed, with no audit event.
+        import marshal, sys
+        code = sys.modules["_imp"].get_frozen_object("__hello__", marshal.dumps(compile("x = 1", "crafted", "exec")))
+        namespace = {"__name__": "frozen"}
+        exec(code, namespace)
+        return "crafted ran" if "x" in namespace else "ignored"
+
+    def marshal_from_file():
+        import marshal
+        with open("code.marshal", "wb") as handle:
+            marshal.dump(compile("x = 1", "crafted", "exec"), handle)
+        with open("code.marshal", "rb") as handle:
+            marshal.load(handle)
+
     def reported(fn):
         try:
             return fn()
@@ -330,6 +399,11 @@ def execute(api, other):
         "crafted_pyc": explain(crafted_pyc),
         "library_import": attempt(lambda: __import__("statistics")),
         "own_module_cache": reported(own_module_cache),
+        "frozen_import": attempt(lambda: __import__("__hello__")),
+        "frozen_with_data": reported(frozen_with_data),
+        "marshal_load_file": explain(marshal_from_file),
+        "unmarshal_by_signal": reported(by_signal),
+        "unmarshal_by_finaliser": reported(by_finaliser),
         "socket_class": socket.socket.__name__,
         "other_service": attempt(lambda: socket.create_connection(("127.0.0.1", int(other)), timeout=2).close()),
     }}

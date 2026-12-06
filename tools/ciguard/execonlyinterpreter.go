@@ -77,7 +77,7 @@ func interpreterFinalModes(dockerfile string) ([]string, map[string]interpreterM
 			}
 			stages = append(stages, stage)
 			modes[stage] = modes[strings.ToLower(from.from)]
-		} else if mode, names := instructionMode(fields, modes); names {
+		} else if mode, names := instructionMode(fields, modes, modes[stage]); names {
 			modes[stage] = mode
 		}
 	}
@@ -85,14 +85,17 @@ func interpreterFinalModes(dockerfile string) ([]string, map[string]interpreterM
 	return stages, modes
 }
 
-// instructionMode judges one COPY or RUN: whether it names the interpreter,
-// and if so what it leaves it as. modes holds the earlier stages'.
-func instructionMode(fields []string, modes map[string]interpreterMode) (interpreterMode, bool) {
+// instructionMode judges one COPY, ADD or RUN: whether it names the
+// interpreter, and if so what it leaves it as. modes holds the earlier
+// stages', current what the interpreter is now. ADD is not followed.
+func instructionMode(fields []string, modes map[string]interpreterMode, current interpreterMode) (interpreterMode, bool) {
 	switch strings.ToUpper(fields[0]) {
 	case "COPY":
 		return copiedInterpreterMode(fields[1:], modes)
+	case "ADD":
+		return modeUnknown, slices.ContainsFunc(fields[1:], func(arg string) bool { return strings.Contains(arg, "python3") })
 	case "RUN":
-		return chmodedInterpreterMode(fields[1:])
+		return chmodedInterpreterMode(fields[1:], current)
 	}
 
 	return modeReadable, false
@@ -140,7 +143,7 @@ func copiedInterpreterMode(args []string, modes map[string]interpreterMode) (int
 		return modeReadable, false
 	}
 	if chmod != "" {
-		return octalOrSymbolicMode(chmod), true
+		return octalOrSymbolicMode(chmod, modeReadable), true
 	}
 	if mode, built := modes[source]; built && source != "" {
 		return mode, true
@@ -188,54 +191,141 @@ func holdsInterpreter(dir string) bool {
 	return slices.Contains([]string{"/", "/bin", "/usr", "/usr/bin", "/usr/local", "/usr/local/bin"}, path.Clean(dir))
 }
 
-// chmodedInterpreterMode reads a RUN for `chmod [flags] <mode> ...python3...`
-// commands: the last one that names the interpreter decides. In a RUN that
-// joins commands with || or backgrounds one with &, a chmod may not run or may
-// finish last, so the mode is unknown.
-func chmodedInterpreterMode(args []string) (interpreterMode, bool) {
-	mode, names := modeReadable, false
-	for _, command := range shellCommands(args) {
-		at := slices.IndexFunc(command, func(arg string) bool { return !envAssignment(arg) })
-		if at < 0 || filepath.Base(command[at]) != "chmod" {
+// chmodedInterpreterMode reads a RUN for what it does to the interpreter,
+// starting from the mode it has: each chmod of it in turn, behind any wrapper
+// such as sudo or env. A chmod that may not run or may finish last (beside ||
+// or a background &), and a RUN that touches the interpreter in a form this
+// does not follow (exec form, heredoc, install, cp, a shell's -c), is unknown.
+func chmodedInterpreterMode(args []string, current interpreterMode) (interpreterMode, bool) {
+	words := runWords(args)
+	text := strings.Join(words, " ")
+	if len(words) > 0 && (strings.HasPrefix(words[0], "[") || strings.Contains(text, "<<")) {
+		return modeUnknown, strings.Contains(text, "python3")
+	}
+	mode, names := current, false
+	for _, segment := range shellSegments(text) {
+		changed, touched, followed := segmentMode(segment, mode)
+		if !touched {
 			continue
 		}
-		operands := slices.DeleteFunc(slices.Clone(command[at+1:]), chmodFlag)
-		if len(operands) > 1 && slices.ContainsFunc(operands[1:], namesInterpreter) {
-			mode, names = octalOrSymbolicMode(operands[0]), true
+		if !followed {
+			return modeUnknown, true
 		}
-	}
-	if names && conditionalOrBackground.MatchString(strings.Join(args, " ")) {
-		return modeUnknown, true
+		mode, names = changed, true
 	}
 
 	return mode, names
 }
 
-// conditionalOrBackground finds || or a lone & in a RUN.
-var conditionalOrBackground = regexp.MustCompile(`\|\||(^|[^&])&([^&]|$)`)
+// runWords drops a RUN's own --flags (--mount=...), which come first.
+func runWords(args []string) []string {
+	at := slices.IndexFunc(args, func(arg string) bool { return !strings.HasPrefix(arg, "--") })
+	if at < 0 {
+		return nil
+	}
+
+	return args[at:]
+}
+
+// shellSegment is one command of a RUN and the operators either side of it.
+type shellSegment struct {
+	words         []string
+	before, after string
+}
+
+// shellSegments splits a RUN at &&, ||, |, & and ;, with or without spaces,
+// once redirections such as 2>&1 are out of the way.
+func shellSegments(text string) []shellSegment {
+	text = shellRedirection.ReplaceAllString(text, " ")
+	bounds := shellOperator.FindAllStringIndex(text, -1)
+	var segments []shellSegment
+	start, before := 0, ""
+	for _, bound := range append(bounds, []int{len(text), len(text)}) {
+		after := text[bound[0]:bound[1]]
+		var words []string
+		for _, word := range strings.Fields(text[start:bound[0]]) {
+			words = append(words, shellQuotes.Replace(word))
+		}
+		segments = append(segments, shellSegment{words: words, before: before, after: after})
+		start, before = bound[1], after
+	}
+
+	return segments
+}
+
+// segmentMode is what one command does to the interpreter: the mode it
+// leaves, whether it touches the interpreter, and whether this follows it.
+func segmentMode(segment shellSegment, current interpreterMode) (interpreterMode, bool, bool) {
+	command := unwrapped(segment.words)
+	if len(command) == 0 {
+		return current, false, true
+	}
+	name := filepath.Base(command[0])
+	if name != "chmod" {
+		mentions := slices.ContainsFunc(command, func(word string) bool { return strings.Contains(word, "python3") })
+		return modeUnknown, mentions && slices.Contains(fileWriters, name), false
+	}
+	operands := slices.DeleteFunc(slices.Clone(command[1:]), chmodFlag)
+	if len(operands) < 2 || !chmodReaches(command[1:], operands[1:]) {
+		return current, false, true
+	}
+	maybe := slices.Contains([]string{"||", "&"}, segment.before) || slices.Contains([]string{"||", "&"}, segment.after)
+
+	return octalOrSymbolicMode(operands[0], current), true, !maybe
+}
+
+// chmodReaches reports whether a chmod's targets include the interpreter: by
+// name or glob, or a directory it lives in when the chmod is recursive.
+func chmodReaches(args, targets []string) bool {
+	if slices.ContainsFunc(targets, namesInterpreter) {
+		return true
+	}
+	recursive := slices.ContainsFunc(args, func(arg string) bool {
+		return arg == "--recursive" || (chmodFlag(arg) && !strings.HasPrefix(arg, "--") && strings.Contains(arg, "R"))
+	})
+
+	return recursive && slices.ContainsFunc(targets, holdsInterpreter)
+}
+
+// unwrapped drops NAME=value words and the wrappers that run the command
+// after them (sudo, env and its options, command, exec, nice, busybox...).
+func unwrapped(words []string) []string {
+	for len(words) > 0 {
+		word := filepath.Base(words[0])
+		switch {
+		case envAssignment(words[0]):
+			words = words[1:]
+		case slices.Contains(commandWrappers, word):
+			words = words[1:]
+			for len(words) > 0 && (strings.HasPrefix(words[0], "-") || envAssignment(words[0])) {
+				words = words[1:]
+			}
+		default:
+			return words
+		}
+	}
+
+	return words
+}
+
+// commandWrappers run the command that follows them.
+var commandWrappers = []string{"sudo", "doas", "env", "command", "exec", "nice", "nohup", "time", "busybox"}
+
+// fileWriters change or replace a file in ways this does not follow; a shell
+// is here for its -c string.
+var fileWriters = []string{"install", "cp", "mv", "ln", "rsync", "setfacl", "sh", "bash", "dash", "ash"}
 
 // envAssignment is a NAME=value word before a command.
 var envAssignment = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*=`).MatchString
-
-// shellCommands splits a RUN's words into its commands at &&, ||, |, & and ;,
-// with or without spaces around them.
-func shellCommands(args []string) [][]string {
-	var commands [][]string
-	for _, command := range shellOperator.Split(strings.Join(args, " "), -1) {
-		var words []string
-		for _, word := range strings.Fields(command) {
-			words = append(words, shellQuotes.Replace(word))
-		}
-		commands = append(commands, words)
-	}
-
-	return commands
-}
 
 // shellQuotes removes the quoting a word may carry anywhere in it.
 var shellQuotes = strings.NewReplacer(`"`, "", `'`, "", `\`, "")
 
 var shellOperator = regexp.MustCompile(`&&|\|\||;|\||&`)
+
+// shellRedirection is a redirection that carries a & or |, such as 2>&1, &>
+// or >|, which is not an operator.
+var shellRedirection = regexp.MustCompile(`[0-9]*[<>]&[0-9-]*|&>>?|>\|`)
 
 // chmodFlag is an option of chmod rather than its mode: a long option, or
 // short ones (-R, -v, -c, -f). A symbolic mode such as -r is not.
@@ -243,14 +333,25 @@ var chmodFlag = regexp.MustCompile(`^(--.+|-[RvcfHLP]+)$`).MatchString
 
 var interpreterName = regexp.MustCompile(`^python3(\.[0-9]+)?$`)
 
+// namesInterpreter matches the interpreter by its file name, or a glob that
+// would match it.
 func namesInterpreter(path string) bool {
-	return interpreterName.MatchString(filepath.Base(path))
+	base := filepath.Base(path)
+	if strings.ContainsAny(base, "*?[") {
+		for _, name := range []string{"python3", "python3.11", "python3.12"} {
+			if matched, err := filepath.Match(base, name); err == nil && matched {
+				return true
+			}
+		}
+	}
+
+	return interpreterName.MatchString(base)
 }
 
 // octalOrSymbolicMode is the interpreter mode a chmod argument leaves: octal,
-// or symbolic clauses applied to a readable start; one it cannot read is
+// or symbolic clauses applied to the current mode; one it cannot read is
 // unknown.
-func octalOrSymbolicMode(mode string) interpreterMode {
+func octalOrSymbolicMode(mode string, current interpreterMode) interpreterMode {
 	if bits, err := strconv.ParseUint(mode, 8, 32); err == nil {
 		if bits&0o005 == 0o001 {
 			return modeExecOnly
@@ -258,24 +359,21 @@ func octalOrSymbolicMode(mode string) interpreterMode {
 		return modeReadable
 	}
 
-	return symbolicMode(mode)
+	return symbolicMode(mode, current)
 }
 
-// symbolicMode applies comma-separated symbolic clauses to a readable start.
-func symbolicMode(mode string) interpreterMode {
-	others := othersBits{read: true, execute: true}
+// symbolicMode applies comma-separated symbolic clauses to the current mode.
+func symbolicMode(mode string, current interpreterMode) interpreterMode {
+	if current == modeUnknown {
+		return modeUnknown
+	}
+	others := othersBits{read: current == modeReadable, execute: true}
 	for _, clause := range strings.Split(mode, ",") {
-		parts := symbolicClause.FindStringSubmatch(clause)
-		if parts == nil {
+		next, known := others.clause(clause)
+		if !known {
 			return modeUnknown
 		}
-		if parts[1] != "" && !strings.ContainsAny(parts[1], "oa") {
-			continue
-		}
-		if strings.Contains(parts[3], "X") {
-			return modeUnknown // X depends on the owner's and group's bits, which this does not model
-		}
-		others = others.apply(parts[2], parts[3])
+		others = next
 	}
 	if others.execute && !others.read {
 		return modeExecOnly
@@ -289,6 +387,20 @@ var symbolicClause = regexp.MustCompile(`^([ugoa]*)([-+=])([rwxXst]*)$`)
 
 // othersBits is the read and execute permission others hold.
 type othersBits struct{ read, execute bool }
+
+// clause applies one symbolic clause; false for one this cannot read, or one
+// with X, which depends on the owner's and group's bits it does not model.
+func (b othersBits) clause(clause string) (othersBits, bool) {
+	parts := symbolicClause.FindStringSubmatch(clause)
+	if len(parts) < 4 || strings.Contains(parts[3], "X") {
+		return b, false
+	}
+	if parts[1] != "" && !strings.ContainsAny(parts[1], "oa") {
+		return b, true
+	}
+
+	return b.apply(parts[2], parts[3]), true
+}
 
 // apply is one clause's operator applied to others' bits.
 func (b othersBits) apply(op, perms string) othersBits {

@@ -159,6 +159,12 @@ func runRuntimeAPIFence(t *testing.T, apiHost string) {
 	assert.Contains(t, outcomes["crafted_pyc"], "load cached bytecode only from the sandbox libraries", "bytecode user code wrote must not load: %v", outcomes)
 	assert.Equal(t, "reached", outcomes["library_import"], "a library module still imports: %v", outcomes)
 	assert.Equal(t, "from source", outcomes["own_module_cache"], "a cache user code wrote is never loaded: %v", outcomes)
+	assert.Equal(t, "reached", outcomes["frozen_import"], "a frozen module still imports: %v", outcomes)
+	assert.Equal(t, "ignored", outcomes["frozen_with_data"], "frozen code comes from the interpreter's own table: %v", outcomes)
+	assert.Equal(t, "PermissionError: code blocks on AWS Lambda cannot load code with marshal", outcomes["marshal_load_file"], "%v", outcomes)
+	for _, route := range []string{"unmarshal_by_signal", "unmarshal_by_finaliser"} {
+		assert.Regexp(t, `^refused [1-9]`, outcomes[route], "code that runs while a library loads must not unmarshal: route %s: %v", route, outcomes)
+	}
 	for _, route := range []string{"forked", "forked_child"} {
 		assert.Equal(t, "PermissionError", outcomes[route], "a forked child keeps the hook: route %s: %v", route, outcomes)
 	}

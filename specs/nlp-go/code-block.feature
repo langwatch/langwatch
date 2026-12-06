@@ -829,8 +829,9 @@ Feature: Code block — execute user Python with isolated subprocess and structu
     @regression @integration
     Scenario: on AWS Lambda, user code cannot run bytecode it supplies
       Given AWS_LAMBDA_RUNTIME_API names a listener on this machine
-      When user code builds or replaces a code object, unmarshals one, or imports a cached module file it wrote
-      Then each is refused
+      When user code builds or replaces a code object, unmarshals one from bytes or a file, imports a cached module file it wrote, or hands crafted bytes to the frozen-module loader
+      And a signal handler or a finaliser tries to unmarshal code while library modules load
+      Then each is refused, and the frozen-module loader ignores the bytes
       And a cached file it wrote beside its own source is ignored and the source is compiled
       And library and frozen modules still import
 

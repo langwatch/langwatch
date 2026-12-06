@@ -457,11 +457,13 @@ def fence_runtime_api(address: str) -> None:
     )
 
     # Bytecode user code supplies can corrupt memory past the hook, so code
-    # objects are never built and marshal loads only for load_cached below.
+    # objects are never built, and marshal loads only the exact bytes a loader
+    # below expects, once: `loading` holds (thread id, bytes) per expected load.
     loading = []
 
     def judge(event, args, *, busy=busy, loading=loading, ident=_thread.get_ident, mine=(), sub=issubclass, kind=type,
-              string=str, integer=int, starts=str.startswith, refused_target=refused_target, resolved=resolved,
+              string=str, integer=int, octets=bytes, same=bytes.__eq__, starts=str.startswith,
+              refused_target=refused_target, resolved=resolved,
               names_memory=names_memory, ends_in_mem=ends_in_mem,
               withheld=withheld, trusted=trusted, refusal=PermissionError,
               missing=ImportError, failure=BaseException, api_refusal=_RUNTIME_API_REFUSAL,
@@ -484,8 +486,11 @@ def fence_runtime_api(address: str) -> None:
             elif event == "code.__new__":
                 return refusal("code blocks on AWS Lambda cannot build code objects")
             elif event in ("marshal.loads", "marshal.load"):
-                if me not in loading:
-                    return refusal("code blocks on AWS Lambda cannot load code with marshal")
+                for entry in loading:
+                    if event == "marshal.loads" and entry[0] == me and sub(kind(args[0]), octets) and same(entry[1], args[0]):
+                        loading.remove(entry)
+                        return None
+                return refusal("code blocks on AWS Lambda cannot load code with marshal")
             elif event == "import":
                 name, path = args[0], args[1]
                 if sub(kind(name), string) and withheld(name):
@@ -586,15 +591,17 @@ def fence_runtime_api(address: str) -> None:
         except failure as e:
             return text(e)
         me = ident()
-        loading.append(me)
+        expected = (me, data[16:])
+        loading.append(expected)
         busy.append(me)
         try:
-            return compile_cached(data[16:], name=name, bytecode_path=bytecode_path, source_path=source_path)
+            return compile_cached(expected[1], name=name, bytecode_path=bytecode_path, source_path=source_path)
         except failure as e:
             return text(e)
         finally:
             busy.remove(me)
-            loading.remove(me)
+            if expected in loading:
+                loading.remove(expected)
 
     def load_cached(data, name=None, bytecode_path=None, source_path=None, *, read_cached=read_cached,
                     sub=issubclass, kind=type, string=str, missing=ImportError):
@@ -603,20 +610,25 @@ def fence_runtime_api(address: str) -> None:
             raise missing(loaded, name=name, path=bytecode_path)
         return loaded
 
-    def thaw(name, *, thaw_frozen=_imp.get_frozen_object, loading=loading, busy=busy, ident=_thread.get_ident,
-             text=str, failure=Exception):
+    def thaw(name, *, thaw_frozen=_imp.get_frozen_object, find_frozen=_imp.find_frozen, loading=loading, busy=busy,
+             ident=_thread.get_ident, octets=bytes, text=str, failure=Exception):
         """A frozen module's code, by name only, so it comes from the interpreter's
         own table; or why not. Never raises, so no traceback carries `loading`."""
         me = ident()
-        loading.append(me)
+        expected = None
         busy.append(me)
         try:
+            found = find_frozen(name, withdata=True)
+            if found is not None and found[0] is not None:
+                expected = (me, octets(found[0]))
+                loading.append(expected)
             return thaw_frozen(name)
         except failure as e:
             return text(e)
         finally:
             busy.remove(me)
-            loading.remove(me)
+            if expected is not None and expected in loading:
+                loading.remove(expected)
 
     def load_frozen(name, data=None, *, thaw=thaw, sub=issubclass, kind=type, string=str, exact=str.__str__,
                     missing=ImportError):
