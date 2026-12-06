@@ -48,6 +48,7 @@ export const LWQL_DIAGNOSTIC_CODES = [
   "SHARE_WINDOW_LIMITED",
   "SOURCES_IGNORED",
   "GRANULARITY_COARSENED",
+  "SLOW_QUERY",
 ] as const;
 export const langWatchQLDiagnosticCodeSchema = z.enum(LWQL_DIAGNOSTIC_CODES);
 export type LangWatchQLDiagnosticCode = z.infer<typeof langWatchQLDiagnosticCodeSchema>;
