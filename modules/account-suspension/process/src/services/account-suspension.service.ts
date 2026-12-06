@@ -41,6 +41,23 @@ export const ACCOUNT_SUSPENSION_QUIET_MS = 2 * 60 * 1000;
 /** How many stuck suspensions one sweep reruns. */
 const SWEEP_BATCH = 20;
 
+/** Refusals a later delivery may pass: an unexpected failure, or a lift still restoring. */
+const RETRIED_REFUSALS: ReadonlySet<string> = new Set([
+  UNEXPECTED_CODE,
+  "account_suspension_lift_unfinished",
+]);
+
+/** Whether this suspension was the one the screening asked for. */
+function suspendedFor({
+  row,
+  screeningId,
+}: {
+  row: AccountSuspensionRow;
+  screeningId: string;
+}): boolean {
+  return row.actor.kind === "screening" && row.actor.screeningId === screeningId;
+}
+
 export class AccountSuspensionService {
   private readonly standing: AccountSuspensionStandingService;
   private readonly runs: AccountSuspensionRunService;
@@ -110,9 +127,9 @@ export class AccountSuspensionService {
   }
 
   /**
-   * The sign-up screening refused a company Sam created, in enforce (ADR-223): Sam is suspended
-   * through the same operation, once per screening, so a fact delivered again after a lift
-   * suspends nobody anew. An unexpected failure throws, so the delivery is retried.
+   * The sign-up screening refused a company its founder created, in enforce (ADR-223): the
+   * founder is suspended through the same operation, at most once per screening and only while
+   * the sign-up review still waits on staff. A refusal that can pass later throws, to be retried.
    */
   async suspendForRefusedCompany({
     userId,
@@ -121,16 +138,18 @@ export class AccountSuspensionService {
     userId: string;
     screeningId: string;
   }): Promise<void> {
-    const [newest] = await this.deps.suspensions.findNewest({ userId });
-    if (newest?.actor.kind === "screening" && newest.actor.screeningId === screeningId) return;
+    const history = await this.deps.suspensions.findForUser({ userId });
+    if (history.some((row) => suspendedFor({ row, screeningId }))) return;
+    const [review] = await this.deps.organizations.findSignUpReviews({ userIds: [userId] });
+    if (!review?.underReview) return;
     const { outcomes } = await this.suspend({
       userIds: [userId],
       reason: SIGN_UP_SCREENING_SUSPENSION_REASON,
       actor: { kind: "screening", screeningId },
     });
     const [outcome] = outcomes;
-    if (outcome?.outcome === "refused" && outcome.code === UNEXPECTED_CODE) {
-      throw new Error("the sign-up screening's suspension could not run");
+    if (outcome?.outcome === "refused" && RETRIED_REFUSALS.has(outcome.code)) {
+      throw new Error(`the sign-up screening's suspension is to be retried: ${outcome.code}`);
     }
   }
 

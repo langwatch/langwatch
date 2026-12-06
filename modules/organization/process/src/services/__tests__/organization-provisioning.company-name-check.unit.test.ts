@@ -103,10 +103,7 @@ function founding({ store }: { store?: SignUpAttemptRepository } = {}) {
       retention: processStore,
     }),
   );
-  screening.connect({
-    screened: pipeline.commands.recordSignUpScreened,
-    refused: pipeline.commands.recordSignUpScreeningRefused,
-  });
+  screening.connect(pipeline.commands.recordSignUpScreened);
   const service = OrganizationProvisioningService.create({
     repository: memberships,
     creations: { created: async () => undefined, reportError: signals.reportError },

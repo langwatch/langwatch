@@ -52,6 +52,7 @@ export type AccountSuspensionPeers = Readonly<{
     | "getMember"
     | "findProvisioningSummary"
     | "setMemberDisabled"
+    | "findSignUpReviews"
   >;
   projects: Pick<ProjectApi, "listIdsByOrganization">;
   apiKeys: Pick<ApiKeyApi, "revokeForSuspension" | "revokeLegacyProjectKeys">;

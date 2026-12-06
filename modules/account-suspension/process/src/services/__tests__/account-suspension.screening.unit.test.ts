@@ -3,18 +3,23 @@
  * founder through the one operation, with the screening as the actor.
  * Spec: modules/account-suspension/specs/account-suspension.feature
  */
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
 import { SuspensionWorld } from "./support/suspension-world.ts";
 
 const SAM = "user_sam";
 const SCREENING_ACTOR = "system:sign-up-screening";
 
+const OLIVIA = "user_olivia";
+
+/** Sam alone in his organization, his sign-up review still waiting on staff. */
 function samsWorld(): SuspensionWorld {
-  return new SuspensionWorld()
-    .addUser("user_olivia", { operator: true })
+  const world = new SuspensionWorld()
+    .addUser(OLIVIA, { operator: true })
     .addUser(SAM)
     .addOrganization("org_sam", { members: [SAM], projects: ["project_sam"] });
+  world.waitingOnReview.add(SAM);
+  return world;
 }
 
 describe("AccountSuspensionService.suspendForRefusedCompany", () => {
@@ -56,6 +61,62 @@ describe("AccountSuspensionService.suspendForRefusedCompany", () => {
 
       const [newest] = await world.repository.findNewest({ userId: SAM });
       expect(newest?.liftedAt).not.toBeNull();
+      expect(world.users.get(SAM)?.deactivatedAt).toBeNull();
+    });
+
+    /** @scenario "The sign-up screening switches an account off through the same operation" */
+    it("suspends Sam no second time after an operator's own suspension came and went", async () => {
+      const world = samsWorld();
+      const service = world.service();
+      const asOlivia = { kind: "operator", operatorUserId: OLIVIA } as const;
+      await service.suspendForRefusedCompany({ userId: SAM, screeningId: "screening_1" });
+      await service.unsuspend({ userId: SAM, reason: "looked fine", operatorUserId: OLIVIA });
+      await service.suspend({ userIds: [SAM], reason: "abuse report", actor: asOlivia });
+      await service.unsuspend({ userId: SAM, reason: "appeal", operatorUserId: OLIVIA });
+
+      await service.suspendForRefusedCompany({ userId: SAM, screeningId: "screening_1" });
+
+      expect(world.users.get(SAM)?.deactivatedAt).toBeNull();
+      const [newest] = await world.repository.findNewest({ userId: SAM });
+      expect(newest?.actor).toEqual(asOlivia);
+    });
+
+    /** @scenario "The sign-up screening switches an account off through the same operation" */
+    it("throws while an earlier lift is still restoring, so the delivery is retried", async () => {
+      const world = samsWorld();
+      const service = world.service();
+      await service.suspend({
+        userIds: [SAM],
+        reason: "abuse report",
+        actor: { kind: "operator", operatorUserId: OLIVIA },
+      });
+      world.failing.add("audit");
+      await service.unsuspend({ userId: SAM, reason: "appeal", operatorUserId: OLIVIA });
+      world.failing.delete("audit");
+
+      await expect(
+        service.suspendForRefusedCompany({ userId: SAM, screeningId: "screening_1" }),
+      ).rejects.toThrow("account_suspension_lift_unfinished");
+    });
+
+    /** @scenario "The sign-up screening switches an account off through the same operation" */
+    it("throws when a step fails unexpectedly, so the delivery is retried", async () => {
+      const world = samsWorld();
+      vi.spyOn(world.repository, "createOpen").mockRejectedValue(new Error("the store is down"));
+
+      await expect(
+        world.service().suspendForRefusedCompany({ userId: SAM, screeningId: "screening_1" }),
+      ).rejects.toThrow("is to be retried");
+    });
+
+    /** @scenario "A company refusal never switches off a paying organization's member, an accepted account, or anybody in watch" */
+    it("suspends nobody once staff accepted Sam's sign-up, however late the refusal arrives", async () => {
+      const world = samsWorld();
+      world.waitingOnReview.delete(SAM);
+
+      await world.service().suspendForRefusedCompany({ userId: SAM, screeningId: "screening_1" });
+
+      expect(await world.repository.findNewest({ userId: SAM })).toEqual([]);
       expect(world.users.get(SAM)?.deactivatedAt).toBeNull();
     });
   });

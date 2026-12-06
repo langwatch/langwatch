@@ -51,6 +51,24 @@ describe("SignUpScreeningService in enforce mode", () => {
       });
     });
 
+    /** @scenario "In enforce mode an invited address the screening would refuse is let in under review" */
+    it("lets an address invited after its refusal in under review, even within 30 minutes", async () => {
+      await screenIn({ email: "xkqzvbtw@gmail.com" });
+      w.invites.invites.push({
+        email: "xkqzvbtw@gmail.com",
+        inviteCode: "code",
+        status: "PENDING",
+      });
+      w.clock = w.clock.add({ minutes: 10 });
+
+      const again = await screenIn({ email: "xkqzvbtw@gmail.com" });
+
+      expect(again).toMatchObject({
+        outcome: "screened",
+        screening: { decision: "unsure", underReview: true, allowed: true },
+      });
+    });
+
     /** @scenario "Only enforce refuses, so switching back to watch lets a refused sign-up in again" */
     it("lets the same sign-up in with SIGN_UP_SCREENING watch, and screens nothing when off", async () => {
       const watched = await screenIn({ email: "xkqzvbtw@gmail.com", mode: "watch" });
@@ -91,7 +109,7 @@ describe("SignUpScreeningService in enforce mode", () => {
     beforeEach(() => w.answers(0.9));
 
     /** @scenario "In enforce mode a company the screening refuses switches its founder's account off" */
-    it("holds the founder at once and records a refused fact with ids only", async () => {
+    it("holds the founder at once and asks for the switch-off in the screened fact, ids only", async () => {
       await w.allowedAt();
       const service = w.screening({ mode: "enforce", modelMode: "enforce" });
 
@@ -99,13 +117,29 @@ describe("SignUpScreeningService in enforce mode", () => {
 
       expect(w.companyAttempt()).toMatchObject({ decision: "refuse", decidedBy: "model" });
       await expect(w.heldBy(service).isUnderReview({ userId: "user_sam" })).resolves.toBe(true);
-      expect(w.refused).toEqual([
-        {
-          tenantId: expect.any(String),
-          screeningId: w.companyAttempt()?.screeningId,
-          userId: "user_sam",
-          occurredAt: expect.any(Number),
+      expect(w.refusals()).toEqual([
+        { screeningId: w.companyAttempt()?.screeningId, userId: "user_sam" },
+      ]);
+    });
+
+    /** @scenario "In enforce mode a company the screening refuses switches its founder's account off" */
+    it("leaves nothing behind when the fact cannot be sent, so the next check asks again", async () => {
+      await w.allowedAt();
+      const failing = w.screening({ mode: "enforce", modelMode: "enforce" });
+      failing.connect({
+        send: async () => {
+          throw new Error("queue unavailable");
         },
+      });
+
+      await failing.screenCompany({ userId: "user_sam", companyName: "Northwind Traders" });
+      expect(w.companyAttempt()).toBeUndefined();
+
+      await w
+        .screening({ mode: "enforce", modelMode: "enforce" })
+        .screenCompany({ userId: "user_sam", companyName: "Northwind Traders" });
+      expect(w.refusals()).toEqual([
+        { screeningId: w.companyAttempt()?.screeningId, userId: "user_sam" },
       ]);
     });
 
@@ -128,7 +162,7 @@ describe("SignUpScreeningService in enforce mode", () => {
         companyName: "Fabrikam Holdings",
       });
 
-      expect(w.refused).toEqual([]);
+      expect(w.refusals()).toEqual([]);
     });
   });
 });

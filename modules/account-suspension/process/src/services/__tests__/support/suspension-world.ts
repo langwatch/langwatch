@@ -74,6 +74,8 @@ export class SuspensionWorld {
   readonly seatless = new Set<string>();
   /** Organizations whose seat lease another change holds: a retryable refusal. */
   readonly busy = new Set<string>();
+  /** Accounts whose sign-up review still waits on staff (ADR-223); staff accepting clears one. */
+  readonly waitingOnReview = new Set<string>();
   readonly repository = MemoryAccountSuspensionRepository.create();
   #clock = T0;
   #ids = 0;
@@ -274,8 +276,17 @@ export class SuspensionWorld {
     | "getMember"
     | "findProvisioningSummary"
     | "setMemberDisabled"
+    | "findSignUpReviews"
   > {
     return createApiFixture<OrganizationApi>({
+      findSignUpReviews: async ({ userIds }) =>
+        userIds.map((userId) => ({
+          userId,
+          screeningId: "screening_1",
+          decision: "refuse" as const,
+          underReview: this.waitingOnReview.has(userId),
+          review: this.waitingOnReview.has(userId) ? null : ("accepted" as const),
+        })),
       organizationIdsForMember: async ({ userId }) => {
         this.#fail("standing");
         return this.memberships

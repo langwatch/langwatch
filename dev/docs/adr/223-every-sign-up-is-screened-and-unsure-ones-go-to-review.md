@@ -510,9 +510,11 @@ userId, operatorId }` and `SignUpScreeningSwitchedOff { screeningId, userId }`, 
   still always sends the link. An invited address, or one an organization's own connection
   governs, is let in under review instead. With no model answer the score's bands decide (v18),
   so an outage never refuses an address the score allows. A company refused in `enforce` puts
-  its founder under review at once and records `SignUpScreeningRefused { screeningId, userId }`;
-  account-suspension reacts with ADR-209's `suspend`, its actor the sign-up screening (a new
-  actor kind, recorded as the system's `sign-up-screening`), once per screening. A paying
+  its founder under review at once and records `SignUpScreeningRefused { screeningId, userId }`
+  in the same write as the screened fact, so a failed write keeps neither and the next check
+  screens again. account-suspension reacts with ADR-209's `suspend`, its actor the sign-up
+  screening (a new actor kind, recorded as the system's `sign-up-screening`), once per screening
+  in the account's whole suspension history, and only while the review still waits. A paying
   organization's member and an account staff accepted are never refused. `watch` and `off`
-  refuse nobody, so switching to `watch` rolls it back. Cards say "Sign-up refused" in
-  `enforce`. Amends decisions 4 and 7.
+  refuse nobody, so switching to `watch` stops new refusals; accounts already switched off stay
+  off until staff lift them. Cards say "Sign-up refused" in `enforce`. Amends decisions 4 and 7.

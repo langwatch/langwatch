@@ -31,7 +31,6 @@ import {
 import {
   AcceptSignUpScreeningCommand,
   RecordSignUpScreenedCommand,
-  RecordSignUpScreeningRefusedCommand,
   RecordSignUpScreeningSwitchedOffCommand,
 } from "./sign-up-screening.commands.ts";
 import {
@@ -110,7 +109,6 @@ function signUpScreeningCommands({
       .withCommand("recordSignUpScreened", RecordSignUpScreenedCommand)
       .withCommand("acceptSignUpScreening", AcceptSignUpScreeningCommand)
       .withCommand("recordSignUpScreeningSwitchedOff", RecordSignUpScreeningSwitchedOffCommand)
-      .withCommand("recordSignUpScreeningRefused", RecordSignUpScreeningRefusedCommand)
       // Slack down never reaches the sign-up: the card is a worker reaction, retried until posted.
       .withEventSubscriber("signUpScreenedCard", {
         events: [SIGN_UP_SCREENED_EVENT_TYPE],

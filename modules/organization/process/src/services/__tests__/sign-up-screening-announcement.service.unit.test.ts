@@ -217,7 +217,7 @@ describe("SignUpScreeningAnnouncementService", () => {
     });
 
     /** @scenario "The #new-signups card says a sign-up was refused in enforce and would be refused in watch" */
-    it("says a refusal let in anyway is under review, and a refused company switched its account off", async () => {
+    it("says a refusal let in anyway is under review, and names a refused company without claiming a switch-off", async () => {
       const letIn = await stored({ decision: "refuse", userId: "user_kim" });
       const company: SignUpAttemptRow = {
         screeningId: "screening_company",
@@ -238,7 +238,8 @@ describe("SignUpScreeningAnnouncementService", () => {
       await announcedIn("enforce").announce({ screeningId: company.screeningId });
 
       expect(channel.posted[0]?.text).toContain("New sign-up under review");
-      expect(channel.posted[1]?.text).toContain("Company refused, account switched off");
+      expect(channel.posted[1]?.text).toContain("Company refused");
+      expect(channel.posted[1]?.text).not.toContain("switched off");
     });
   });
 

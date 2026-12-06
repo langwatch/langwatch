@@ -16,10 +16,7 @@ import {
 } from "@langwatch/organization-contract";
 import type { Instant } from "@langwatch/time";
 
-import type {
-  RecordSignUpScreenedCommandData,
-  RecordSignUpScreeningRefusedCommandData,
-} from "../eventing/sign-up-screening.events.ts";
+import type { RecordSignUpScreenedCommandData } from "../eventing/sign-up-screening.events.ts";
 import type {
   SignUpAttemptRepository,
   SignUpAttemptRow,
@@ -47,11 +44,6 @@ export const SIGN_UP_SCREENING_REUSE_MS = 30 * 60 * 1000;
 /** How long an attempt's address and name are kept (ADR-223 constants). */
 export const SIGN_UP_ATTEMPT_RETENTION_MS = 90 * 24 * 60 * 60 * 1000;
 type ScreenedSender = Pick<EventingCommandSender<RecordSignUpScreenedCommandData>, "send">;
-/** The screened fact's sender, and the refused company's, which switches its founder off. */
-type ScreeningSenders = Readonly<{
-  screened: ScreenedSender;
-  refused: Pick<EventingCommandSender<RecordSignUpScreeningRefusedCommandData>, "send">;
-}>;
 
 /** What one screening is asked, whichever door it came through. */
 type ScreeningRequest = Readonly<{
@@ -123,7 +115,7 @@ export class SignUpScreeningService {
     );
   }
 
-  #senders: ScreeningSenders | undefined;
+  #sender: ScreenedSender | undefined;
   /** First-door screenings running in this process, so requests arriving together share one. */
   readonly #screening = new Map<string, Promise<ExistingAccountScreening>>();
 
@@ -132,9 +124,9 @@ export class SignUpScreeningService {
     private readonly layers: SignUpScreeningLayersService,
   ) {}
 
-  /** The senders arrive once the pipeline registers, after construction. */
-  connect(senders: ScreeningSenders): void {
-    this.#senders = senders;
+  /** The sender arrives once the pipeline registers, after construction. */
+  connect(sender: ScreenedSender): void {
+    this.#sender = sender;
   }
 
   /** A screening that fails is reported and never refuses; enforce refuses a refusal. */
@@ -207,32 +199,12 @@ export class SignUpScreeningService {
             decision: verdict.decision,
           });
         }
-        // Held above at once; the worker then switches the account off (ADR-223, ADR-209).
-        if (
-          holds &&
-          refusalIsEnforced({ mode: this.dependencies.mode, decision: verdict.decision })
-        ) {
-          await this.#switchOff({ userId, screeningId: verdict.screeningId });
-        }
       } finally {
         await this.#eraseIfErased({ userId, email: account.email });
       }
     } catch (failure) {
       this.dependencies.signals.reportError(failure, { tags: { part: "sign-up-company-check" } });
     }
-  }
-
-  /** Asks for the account's switch-off, unless staff accepted it meanwhile. */
-  async #switchOff({ userId, screeningId }: { userId: string; screeningId: string }) {
-    const senders = this.#senders;
-    if (!senders) throw new Error("signup_screening is not registered in this process");
-    if (await this.#wasAccepted({ userId })) return;
-    await senders.refused.send({
-      tenantId: PLATFORM_TENANT_ID,
-      screeningId,
-      userId,
-      occurredAt: this.dependencies.now().epochMilliseconds,
-    });
   }
 
   /** Whether staff accepted the account; a failed read is reported and counts as not accepted. */
@@ -342,7 +314,7 @@ export class SignUpScreeningService {
   }
 
   async #screen(request: ScreeningRequest): Promise<Screened> {
-    const sender = this.#senders?.screened;
+    const sender = this.#sender;
     if (!sender) throw new Error("signup_screening is not registered in this process");
     const email = addressOf(request.email);
     const now = this.dependencies.now();
@@ -351,10 +323,12 @@ export class SignUpScreeningService {
     const userId = request.userId ?? null;
     const recent = await this.#reusable({ door: request.door, email, userId, foldedName, now });
     if (recent) {
-      return { verdict: this.#verdictOf(recent), exempt: request.exempt === true, reused: true };
+      const verdict = await this.#reusedVerdictOf({ row: recent, email });
+      return { verdict, exempt: request.exempt === true, reused: true };
     }
 
     const facts = await this.dependencies.facts.readScreeningFacts({ email });
+    const { mode } = this.dependencies;
     const name = request.name?.trim() || null;
     const keyed = companyName ? companySeriesKeyOf({ companyName }) : undefined;
     const series = keyed?.kind === "key" ? keyed : null;
@@ -386,7 +360,12 @@ export class SignUpScreeningService {
       now,
     });
     await this.dependencies.attempts.create({ row });
-    await this.#sendOrDrop({ sender, row, model: answered.model });
+    // A refused company names its founder in the same command, so a failed send drops both.
+    const switchOff =
+      row.door === "company" &&
+      row.underReview &&
+      refusalIsEnforced({ mode, decision: row.decision });
+    await this.#sendOrDrop({ sender, row, model: answered.model, switchOff });
     return { verdict: this.#verdictOf(row), exempt, reused: false };
   }
 
@@ -426,10 +405,12 @@ export class SignUpScreeningService {
     sender,
     row,
     model,
+    switchOff,
   }: {
     sender: ScreenedSender;
     row: SignUpAttemptRow;
     model: SignUpModelAnswer | null;
+    switchOff: boolean;
   }) {
     try {
       await sender.send({
@@ -448,6 +429,7 @@ export class SignUpScreeningService {
         ...(model?.prompt
           ? { promptHandle: model.prompt.handle, promptVersion: model.prompt.version }
           : {}),
+        ...(switchOff && row.userId ? { switchOffUserId: row.userId } : {}),
       });
     } catch (failure) {
       await this.dependencies.attempts.delete({ screeningId: row.screeningId }).catch((dropped) => {
@@ -455,6 +437,21 @@ export class SignUpScreeningService {
       });
       throw failure;
     }
+  }
+
+  /** A reused sign-up refusal of an address invited since is let in under review, as a new one. */
+  async #reusedVerdictOf({
+    row,
+    email,
+  }: {
+    row: SignUpAttemptRow;
+    email: string;
+  }): Promise<SignUpScreening> {
+    const verdict = this.#verdictOf(row);
+    if (verdict.allowed || row.door === "company") return verdict;
+    const { invited } = await this.dependencies.facts.readScreeningFacts({ email });
+    if (!invited) return verdict;
+    return { ...verdict, decision: "unsure", underReview: true, allowed: true };
   }
 
   /** Watch and off let everyone in; enforce refuses a refusal (ADR-223 decision 4). */

@@ -22,6 +22,8 @@ export const RECORD_SIGN_UP_SCREENED_COMMAND_TYPE =
 /** The fact's data, which organization's contract declares for its peers, under its tenant. */
 export const recordSignUpScreenedCommandDataSchema = signUpScreenedEventDataSchema.safeExtend({
   tenantId: z.literal(PLATFORM_TENANT_ID),
+  /** In enforce, a refused company's founder: the same command records the refused fact. */
+  switchOffUserId: z.string().min(1).optional(),
 });
 export type RecordSignUpScreenedCommandData = z.infer<typeof recordSignUpScreenedCommandDataSchema>;
 
@@ -72,15 +74,6 @@ export type SignUpScreeningSwitchedOffEvent = z.infer<typeof signUpScreeningSwit
 
 /** In enforce, a refused company switches its founder off (ADR-223); one fact per screening. */
 export const SIGN_UP_SCREENING_REFUSED_EVENT_VERSION = "2026-12-06" as const;
-export const RECORD_SIGN_UP_SCREENING_REFUSED_COMMAND_TYPE =
-  "lw.organization.record_sign_up_screening_refused" as const;
-
-export const recordSignUpScreeningRefusedCommandDataSchema =
-  signUpScreeningRefusedEventDataSchema.safeExtend({ tenantId: z.literal(PLATFORM_TENANT_ID) });
-export type RecordSignUpScreeningRefusedCommandData = z.infer<
-  typeof recordSignUpScreeningRefusedCommandDataSchema
->;
-
 export const signUpScreeningRefusedEventSchema = z.object({
   ...EventSchema.shape,
   type: z.literal(SIGN_UP_SCREENING_REFUSED_EVENT_TYPE),

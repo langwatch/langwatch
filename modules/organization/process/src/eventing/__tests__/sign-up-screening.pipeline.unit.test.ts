@@ -9,6 +9,7 @@ import { NOTICE_COLOURS } from "@langwatch/internal-slack";
 import {
   SIGN_UP_SCREENED_EVENT_TYPE,
   SIGN_UP_SCREENING_ACCEPTED_EVENT_TYPE,
+  SIGN_UP_SCREENING_REFUSED_EVENT_TYPE,
   SIGN_UP_SCREENING_SWITCHED_OFF_EVENT_TYPE,
   signUpScreenedEventDataSchema,
   signUpScreeningAcceptedEventDataSchema,
@@ -102,6 +103,28 @@ describe("organization's signup_screening pipeline", () => {
         modelReason: "model_timed_out",
       }),
     ).toBe(true);
+  });
+
+  /** @scenario "In enforce mode a company the screening refuses switches its founder's account off" */
+  it("records a refused company's founder in a second fact of the same write, ids only", () => {
+    const events = new RecordSignUpScreenedCommand().handle({
+      tenantId: createTenantId("platform"),
+      aggregateId: "screening_1",
+      type: RecordSignUpScreenedCommand.schema.type,
+      data: { ...SCREENED, door: "company", decision: "refuse", switchOffUserId: "user_sam" },
+    });
+
+    expect(events.map((event) => event.type)).toEqual([
+      SIGN_UP_SCREENED_EVENT_TYPE,
+      SIGN_UP_SCREENING_REFUSED_EVENT_TYPE,
+    ]);
+    expect(events[0]?.data).not.toHaveProperty("switchOffUserId");
+    expect(events[1]?.idempotencyKey).toBe("screening_1:refused");
+    expect(events[1]?.data).toEqual({
+      screeningId: SCREENED.screeningId,
+      userId: "user_sam",
+      occurredAt: SCREENED.occurredAt,
+    });
   });
 
   /** @scenario "The sweep wakes daily and an erased account reaches the attempt store" */

@@ -204,7 +204,6 @@ import { buildSeatPeakPipeline, type SeatPeakDefinition } from "../eventing/seat
 import type {
   AcceptSignUpScreeningCommandData,
   RecordSignUpScreenedCommandData,
-  RecordSignUpScreeningRefusedCommandData,
   RecordSignUpScreeningSwitchedOffCommandData,
 } from "../eventing/sign-up-screening.events.ts";
 import {
@@ -2509,13 +2508,9 @@ export class OrganizationModule implements OrganizationApi, TeamManagementApi {
       recordSignUpScreened: EventingCommandSender<RecordSignUpScreenedCommandData>;
       acceptSignUpScreening: EventingCommandSender<AcceptSignUpScreeningCommandData>;
       recordSignUpScreeningSwitchedOff: EventingCommandSender<RecordSignUpScreeningSwitchedOffCommandData>;
-      recordSignUpScreeningRefused: EventingCommandSender<RecordSignUpScreeningRefusedCommandData>;
     }>,
   ): void {
-    this.#signUpScreening?.connect({
-      screened: commands.recordSignUpScreened,
-      refused: commands.recordSignUpScreeningRefused,
-    });
+    this.#signUpScreening?.connect(commands.recordSignUpScreened);
     this.#signUpReviews?.connect(commands);
   }
 

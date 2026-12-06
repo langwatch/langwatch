@@ -42,13 +42,13 @@ const DOOR = {
   company: "Company created or renamed",
 } as const;
 
-/** In enforce a refusal refuses: no account, or a refused company's account switched off. */
+/** In enforce a refusal refuses: no account, or a company whose founder the worker switches off. */
 const titleOf = (props: z.output<typeof signUpScreenedSchema>): string => {
   const enforced = props.decision === "refuse" && props.mode === "enforce";
   if (props.decision === "allow") return "New sign-up allowed";
   if (props.door === "existing") return "Existing account under review";
   if (props.door === "company") {
-    return enforced ? "Company refused, account switched off" : "Company under review";
+    return enforced ? "Company refused" : "Company under review";
   }
   // A refusal with an account was let in anyway (an organization's own connection): held.
   if (props.decision === "unsure" || (enforced && props.userId)) return "New sign-up under review";

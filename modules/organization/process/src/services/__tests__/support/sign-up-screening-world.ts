@@ -14,10 +14,7 @@ import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import { Temporal, type Instant } from "@langwatch/time";
 
 import { MemorySignUpDecisionModelChannel } from "../../../channels/memory/memory.sign-up-decision-model.channel.ts";
-import type {
-  RecordSignUpScreenedCommandData,
-  RecordSignUpScreeningRefusedCommandData,
-} from "../../../eventing/sign-up-screening.events.ts";
+import type { RecordSignUpScreenedCommandData } from "../../../eventing/sign-up-screening.events.ts";
 import { MemoryBannedEmailDomainRepository } from "../../../repositories/memory/memory.banned-email-domain.repository.ts";
 import { MemoryOrganizationDatabase } from "../../../repositories/memory/memory.organization.database.ts";
 import { MemorySignUpAttemptRepository } from "../../../repositories/memory/memory.sign-up-attempt.repository.ts";
@@ -54,7 +51,6 @@ export function screeningWorld() {
     banned: MemoryBannedEmailDomainRepository.create(),
     attempts: MemorySignUpAttemptRepository.create(),
     sent: [] as RecordSignUpScreenedCommandData[],
-    refused: [] as RecordSignUpScreeningRefusedCommandData[],
     reported,
     channel: MemorySignUpDecisionModelChannel.create(),
     clock: START as Instant,
@@ -129,15 +125,8 @@ export function screeningWorld() {
       newId: () => `screening_${++world.ids}`,
     });
     service.connect({
-      screened: {
-        send: async (data: RecordSignUpScreenedCommandData) => {
-          world.sent.push(data);
-        },
-      },
-      refused: {
-        send: async (data: RecordSignUpScreeningRefusedCommandData) => {
-          world.refused.push(data);
-        },
+      send: async (data: RecordSignUpScreenedCommandData) => {
+        world.sent.push(data);
       },
     });
     return service;
@@ -210,7 +199,14 @@ export function screeningWorld() {
     await world.reviews.settle({ userId: "user_sam", at: START });
   };
 
+  /** The facts that asked for their founder's switch-off, by screening and account. */
+  const refusals = () =>
+    world.sent.flatMap(({ screeningId, switchOffUserId }) =>
+      switchOffUserId ? [{ screeningId, userId: switchOffUserId }] : [],
+    );
+
   return Object.assign(world, {
+    refusals,
     prompts,
     answers,
     modelAsked,

@@ -1083,8 +1083,8 @@ Feature: Every sign-up is screened once, and watch mode records the verdict with
   # An invited address, or one an organization's own connection vouches for, is let in under
   # review instead. A decision model with no answer leaves the score's bands to decide, so an
   # outage never refuses anybody the score allows. watch and off refuse nobody, so switching
-  # back to watch undoes it. A company the screening refuses in enforce switches its founder's
-  # account off through ADR-209's suspension, as staff's Switch off does.
+  # back to watch stops new refusals; accounts already switched off stay off until staff lift
+  # them. A company refused in enforce switches its founder off through ADR-209's suspension.
 
   @unit
   Scenario: In enforce mode a refused sign-up sees that sign-ups are closed
@@ -1110,6 +1110,7 @@ Feature: Every sign-up is screened once, and watch mode records the verdict with
     When "xkqzvbtw@gmail.com" signs up
     Then the sign-up is allowed
     And the screening records "unsure" and is under review
+    And an address invited after its refusal is let in under review, even within the 30 minutes a refusal is reused
 
   @unit
   Scenario: Only enforce refuses, so switching back to watch lets a refused sign-up in again
@@ -1164,7 +1165,8 @@ Feature: Every sign-up is screened once, and watch mode records the verdict with
     And the decision model answers "refuse" with a refuse probability of 0.9
     When the founder "user_sam" creates the company "Northwind Traders"
     Then the account is under review at once
-    And a refused fact holding the screening id and "user_sam" is recorded, ids only
+    And a refused fact holding the screening id and "user_sam" is recorded in the same write as the screened fact, ids only
+    And when that write fails no attempt is kept, so the next company check screens again
 
   @unit
   Scenario: A company refusal never switches off a paying organization's member, an accepted account, or anybody in watch
@@ -1172,17 +1174,19 @@ Feature: Every sign-up is screened once, and watch mode records the verdict with
     When a founder in an organization on a paid plan, or one staff accepted, creates a company in enforce
     And any founder creates one with SIGN_UP_SCREENING "watch"
     Then no refused fact is recorded and no account is switched off
+    And a refused fact arriving after staff accepted the account switches nobody off
 
   @unit
   Scenario: A refused company switches the account off through ADR-209's suspension, as the sign-up screening
     When organization records that the screening refused "user_sam"'s company
     Then account-suspension suspends "user_sam" through its one operation, the actor named the sign-up screening with the screening id
     And the account is retired as the system's sign-up screening, not as any operator
-    And a redelivered fact suspends nobody twice
+    And a redelivered fact suspends nobody twice, even after a lift or an operator's own suspension
+    And while an earlier lift is still restoring the account, the delivery is retried
 
   @unit
   Scenario: The #new-signups card says a sign-up was refused in enforce and would be refused in watch
     Given a sign-up the screening refused
     Then its card is titled "Sign-up refused" with SIGN_UP_SCREENING "enforce" and "New sign-up would be refused" with "watch"
     And a refused sign-up that was let in anyway is titled "New sign-up under review"
-    And a company refused in enforce is titled "Company refused, account switched off"
+    And a company refused in enforce is titled "Company refused"
