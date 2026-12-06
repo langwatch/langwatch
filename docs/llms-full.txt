@@ -72275,7 +72275,11 @@ PII redaction masks personal data in stored content and replaces each value with
 | **Strict** | Essential plus names, locations and more, through deeper detection that can add latency |
 | **Custom** | Exactly the entities you tick, from both lists |
 
-Card numbers and Brazilian CPF are checksum-validated before redaction. Attribute values over 250,000 characters are skipped. When the deep detection service cannot be reached, LangWatch applies the Essential level and marks the span with `langwatch.privacy.pii_incomplete`.
+Card numbers and Brazilian CPF are checksum-validated before redaction. Essential detection leaves any single value over 250,000 characters unredacted. Secrets redaction still scans such a value in full, in chunks.
+
+Deep detection, used by Strict and by Custom entities from the deeper list, reads up to 400,000 characters of a span's text in total. A value that would push the total past 400,000 is skipped whole, and later values that still fit are read. A value over 250,000 characters is read only up to that point, and the rest is stored unscanned. When deep detection skips or cuts text, the span's `langwatch.reserved.pii_redaction_status` attribute is set to `partial` if any text was read, or `none` if nothing was.
+
+When the deep detection service cannot be reached in production, LangWatch refuses the span instead of storing it half-scrubbed. Outside production, LangWatch keeps the Essential level and marks the span with `langwatch.privacy.pii_incomplete`.
 
 ### Strict with the LangWatch PII Redaction Model
 
