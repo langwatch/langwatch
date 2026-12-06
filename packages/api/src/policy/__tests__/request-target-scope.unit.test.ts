@@ -229,6 +229,22 @@ describe("RequestTargetScope", () => {
       expect(JSON.stringify(logger.lines)).not.toContain("pass");
     });
 
+    it("logs no host when the Host header does not parse, and refuses it", () => {
+      const refused = answering.refuses({
+        request: {
+          method: "GET",
+          url: "/api/auth/session",
+          headers: { host: "user:pass@connect example.test" },
+        },
+        response: recorder.response,
+      });
+
+      expect(refused).toBe(true);
+      expect(recorder.written.status).toBe(404);
+      expect(logger.lines[0]?.context.host).toBeNull();
+      expect(JSON.stringify(logger.lines)).not.toContain("pass");
+    });
+
     it("leaves an allowed request alone", () => {
       expect(
         answering.refuses({
