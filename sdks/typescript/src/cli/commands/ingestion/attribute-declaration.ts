@@ -18,6 +18,7 @@ export async function declareSessionAttributes({
   agent,
   attributes,
   atMs,
+  fromPrompt = false,
   env,
   post,
 }: {
@@ -26,6 +27,8 @@ export async function declareSessionAttributes({
   attributes: SessionAttributes;
   /** When the set starts to apply: the moment the turn began, not when the post went out. */
   atMs: number;
+  /** Declared by the prompt hook: the server starts it at the turn's prompt. */
+  fromPrompt?: boolean;
   env: NodeJS.ProcessEnv;
   post: (payload: OtlpLogsPayload) => Promise<{ ok: boolean }>;
 }): Promise<boolean> {
@@ -38,6 +41,7 @@ export async function declareSessionAttributes({
       scopeVersion: LANGWATCH_SDK_VERSION,
       trace: parseTraceparent(env.TRACEPARENT),
       attributes,
+      attributesFromPrompt: fromPrompt,
     }),
   );
   return posted.ok;

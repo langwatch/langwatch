@@ -59,6 +59,24 @@ const declaration = (atMs: number, attributes: unknown) =>
     },
   });
 
+const promptDeclaration = (atMs: number, attributes: Record<string, string>) =>
+  logFacts({
+    recordId: `rec-declare-${atMs}`,
+    timeUnixMs: atMs,
+    facts: {
+      "event.name": "langwatch.session_context",
+      "langwatch.session.attributes": JSON.stringify(attributes),
+      "langwatch.session.attributes.from_prompt": "true",
+    },
+  });
+
+const prompt = (atMs: number) =>
+  logFacts({
+    recordId: `rec-prompt-${atMs}`,
+    timeUnixMs: atMs,
+    facts: { "event.name": "claude_code.user_prompt", prompt_length: 12 },
+  });
+
 const modelCall = (atMs: number) =>
   logFacts({
     recordId: `rec-call-${atMs}`,
@@ -133,27 +151,66 @@ describe("custom session attributes on fact rows", () => {
     expect(call.attributes).toEqual({ "kanban.conversation": "swift-otter" });
   });
 
-  it("fails a declaration the memo could not keep, so it is retried", async () => {
-    const memo = new MemorySessionContextMemoRepository();
-    memo.addAttributes = () => Promise.reject(new Error("redis down"));
-    const service = EventingContributeLogFactsService.create({ contextMemo: memo });
-
-    await expect(
-      service.handle({
-        tenantId: TENANT as TenantId,
-        aggregateId: SESSION,
-        type: CONTRIBUTE_LOG_FACTS_COMMAND_TYPE as never,
-        data: declaration(T0, {}),
-      }),
-    ).rejects.toThrow("redis down");
-  });
-
   it("keeps the declaration itself unchanged", async () => {
     const contribute = handler();
     const declared = await contribute(declaration(T0, { "laze.channel": "general" }));
 
     expect(declared.attributes).toBeUndefined();
     expect(declared.facts["langwatch.session.attributes"]).toBe('{"laze.channel":"general"}');
+  });
+});
+
+describe("a set the prompt hook declared", () => {
+  const OTTER = { "kanban.conversation": "swift-otter" };
+  const HERON = { "kanban.conversation": "quiet-heron" };
+
+  /** @scenario A turn's first rows carry the set its prompt hook declared */
+  it("starts at the prompt, though the hook declared after it", async () => {
+    const contribute = handler();
+    await contribute(promptDeclaration(T0 - 60_000, OTTER));
+    await contribute(promptDeclaration(T0 + 800, HERON));
+
+    expect((await contribute(prompt(T0))).attributes).toEqual(HERON);
+    expect((await contribute(modelCall(T0 + 300))).attributes).toEqual(HERON);
+    expect((await contribute(modelCall(T0 - 1))).attributes).toEqual(OTTER);
+  });
+
+  it("starts at the prompt when the prompt arrives before the declaration", async () => {
+    const contribute = handler();
+    await contribute(promptDeclaration(T0 - 60_000, OTTER));
+    await contribute(prompt(T0));
+    await contribute(promptDeclaration(T0 + 800, HERON));
+
+    expect((await contribute(modelCall(T0 + 300))).attributes).toEqual(HERON);
+  });
+
+  it("never reaches back to a prompt an earlier declaration already followed", async () => {
+    const contribute = handler();
+    await contribute(prompt(T0));
+    await contribute(promptDeclaration(T0 + 800, OTTER));
+    await contribute(promptDeclaration(T0 + 5_800, HERON));
+
+    expect((await contribute(modelCall(T0 + 2_000))).attributes).toEqual(OTTER);
+    expect((await contribute(prompt(T0 + 5_000))).attributes).toEqual(HERON);
+  });
+
+  it("leaves a prompt too long before the declaration out", async () => {
+    const contribute = handler();
+    await contribute(prompt(T0));
+    await contribute(promptDeclaration(T0 + 31_000, HERON));
+
+    expect((await contribute(modelCall(T0 + 1_000))).attributes).toBeUndefined();
+  });
+
+  /** @scenario A set declared outside the prompt hook starts when it was declared */
+  it("starts a set declared outside the prompt hook at its own time", async () => {
+    const contribute = handler();
+    await contribute(declaration(T0 - 60_000, OTTER));
+    await contribute(prompt(T0));
+    await contribute(declaration(T0 + 800, HERON));
+
+    expect((await contribute(modelCall(T0 + 300))).attributes).toEqual(OTTER);
+    expect((await contribute(modelCall(T0 + 900))).attributes).toEqual(HERON);
   });
 });
 

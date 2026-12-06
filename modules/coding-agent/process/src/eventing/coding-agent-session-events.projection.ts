@@ -321,6 +321,15 @@ export class CodingAgentSessionEventsMapProjection
     };
   }
 
+  /** Whether a contribution is the record of a submitted prompt. */
+  static isUserPrompt(event: { data?: unknown }): boolean {
+    return (
+      CodingAgentSessionEventsMapProjection.resolveEventKind(
+        CodingAgentSessionEventsMapProjection.rawEventName(event),
+      ) === "user_prompt"
+    );
+  }
+
   private static resolveEventKind(rawName: string): string | null {
     if (rawName === "") return null;
     return EVENT_KIND_BY_RAW_NAME[CodingAgentSessionEventsMapProjection.bare(rawName)] ?? null;

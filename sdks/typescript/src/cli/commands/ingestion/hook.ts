@@ -613,7 +613,15 @@ async function declareTurnAttributes({
     env,
     ...(runProvider ? { run: runProvider } : {}),
   });
-  const ok = await declareSessionAttributes({ sessionId, agent, attributes, atMs, env, post });
+  const ok = await declareSessionAttributes({
+    sessionId,
+    agent,
+    attributes,
+    atMs,
+    fromPrompt: true,
+    env,
+    post,
+  });
   debug({
     message: `turn attributes ${ok ? "posted" : "refused"}: ${JSON.stringify(attributes)}`,
     env,

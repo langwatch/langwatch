@@ -6,6 +6,7 @@
 
 import {
   SESSION_ATTRIBUTES_ATTR,
+  SESSION_ATTRIBUTES_FROM_PROMPT_ATTR,
   type SessionAttributes,
   serializeSessionAttributes,
 } from "./session-attributes";
@@ -264,6 +265,7 @@ export function buildSessionContextLogPayload({
   auxiliary,
   placeholderName,
   attributes: customAttributes,
+  attributesFromPrompt = false,
 }: {
   sessionId: string;
   agent: string;
@@ -286,6 +288,8 @@ export function buildSessionContextLogPayload({
    * before it. `{}` clears; absent leaves the set as it was.
    */
   attributes?: SessionAttributes | null;
+  /** The prompt hook's set, for the turn its prompt started. */
+  attributesFromPrompt?: boolean;
 }): OtlpLogsPayload {
   const attributes: OtlpKeyValue[] = [
     attribute({ key: "event.name", value: SESSION_CONTEXT_EVENT_NAME }),
@@ -330,6 +334,9 @@ export function buildSessionContextLogPayload({
         value: serializeSessionAttributes(customAttributes),
       }),
     );
+    if (attributesFromPrompt) {
+      attributes.push(attribute({ key: SESSION_ATTRIBUTES_FROM_PROMPT_ATTR, value: "true" }));
+    }
   }
 
   return {

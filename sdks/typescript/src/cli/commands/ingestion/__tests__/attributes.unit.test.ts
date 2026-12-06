@@ -75,6 +75,7 @@ describe("langwatch ingest attributes", () => {
       "laze.channel": "general",
       "laze.thread": "msg_1",
     });
+    expect(attributes["langwatch.session.attributes.from_prompt"]).toBeUndefined();
     expect(lines[0]).toMatch(/^Declared /);
   });
 

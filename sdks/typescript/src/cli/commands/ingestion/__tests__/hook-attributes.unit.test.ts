@@ -64,6 +64,8 @@ describe("the prompt hook", () => {
         "kanban.card": "card_1",
         "kanban.conversation": "swift-otter",
       });
+      // Declared after the prompt was submitted: the server starts it at that prompt.
+      expect(attributes["langwatch.session.attributes.from_prompt"]).toBe("true");
       // Each provider reads the payload exactly as the hook got it.
       expect(seen.map((raw) => JSON.parse(raw).prompt)).toEqual([PROMPT.prompt, PROMPT.prompt]);
       // Only the attributes: the git context is the Stop hook's to report.

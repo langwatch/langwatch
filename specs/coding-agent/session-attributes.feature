@@ -25,6 +25,19 @@ Feature: Custom session attributes on coding agent cost
     When a model call from between the two arrives after the second declaration
     Then its row carries kanban.conversation "swift-otter", the set in effect at its own time
 
+  @unit @integration
+  Scenario: A turn's first rows carry the set its prompt hook declared
+    Given the prompt hook declares kanban.conversation "quiet-heron" a moment after the prompt was submitted
+    When the prompt's own row and a model call made before the declaration are contributed
+    Then both rows carry kanban.conversation "quiet-heron", from the prompt on
+    And a declaration never reaches back to a prompt an earlier declaration already followed
+
+  @unit
+  Scenario: A set declared outside the prompt hook starts when it was declared
+    Given a set declared with langwatch ingest attributes a moment after a prompt
+    When a model call from between the prompt and the declaration is contributed
+    Then its row carries the set in effect before the declaration
+
   @unit
   Scenario: A cleared set leaves the rows that follow without attributes
     Given the session declared a set and then an empty one
@@ -42,6 +55,12 @@ Feature: Custom session attributes on coding agent cost
     Given declarations that arrive out of order
     When the set in effect at a time is read
     Then the newest declaration at or before that time answers, and only the newest twenty are kept
+
+  @integration
+  Scenario: With Redis out of reach a declaration is retried and a row goes on unstamped
+    Given the memo's Redis cannot be reached
+    When a declaration, a prompt, a model call and a model call span are contributed
+    Then the declaration fails so it is retried, and the other rows are contributed without attributes
 
   @integration
   Scenario: A dashboard groups a session's cost by an attribute

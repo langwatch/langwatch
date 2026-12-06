@@ -10,6 +10,7 @@ import {
   type SessionWorkingContext,
   extractWorkingContext,
   extractSessionAttributes,
+  isPromptDeclaration,
   type LogFactsContributedEvent,
   type SessionAttributes,
 } from "@langwatch/coding-agent-contract";
@@ -77,6 +78,9 @@ export class EventingContributeLogFactsService implements CommandHandler<
     }
 
     if (!CodingAgentSessionEventsMapProjection.accepts({ data })) return data;
+    if (CodingAgentSessionEventsMapProjection.isUserPrompt({ data })) {
+      await this.rememberPrompt(data);
+    }
 
     const [context, attributes] = await Promise.all([
       this.stampableContext(data),
@@ -107,8 +111,29 @@ export class EventingContributeLogFactsService implements CommandHandler<
     await this.deps.contextMemo.addAttributes({
       tenantId: data.tenantId,
       sessionId: data.sessionId,
-      declaration: { atMs: data.timeUnixMs, attributes },
+      declaration: {
+        atMs: data.timeUnixMs,
+        attributes,
+        ...(isPromptDeclaration(data.facts) ? { fromPrompt: true } : {}),
+      },
     });
+  }
+
+  /**
+   * Keep a prompt's time: the prompt hook declares only after its prompt was
+   * submitted, so that turn's set starts here. A failed write leaves the set
+   * starting at the declaration.
+   */
+  private async rememberPrompt(data: ContributeLogFactsCommandData): Promise<void> {
+    try {
+      await this.deps.contextMemo.addPrompt({
+        tenantId: data.tenantId,
+        sessionId: data.sessionId,
+        atMs: data.timeUnixMs,
+      });
+    } catch {
+      return;
+    }
   }
 
   /** The custom attributes in effect when this record happened; empty when none or unreadable. */

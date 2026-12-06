@@ -4,6 +4,7 @@ import {
   type SessionAttributesDeclaration,
   type SessionWorkingContext,
   withDeclaration,
+  withPromptTime,
 } from "@langwatch/coding-agent-contract";
 
 import {
@@ -26,6 +27,8 @@ export class MemorySessionContextMemoRepository extends CodingAgentSessionContex
   >();
 
   private readonly declarations = new Map<string, SessionAttributesDeclaration[]>();
+
+  private readonly prompts = new Map<string, number[]>();
 
   constructor(private readonly now: () => number = Date.now) {
     super();
@@ -96,6 +99,26 @@ export class MemorySessionContextMemoRepository extends CodingAgentSessionContex
     }
   }
 
+  async addPrompt({
+    tenantId,
+    sessionId,
+    atMs,
+  }: {
+    tenantId: string;
+    sessionId: string;
+    atMs: number;
+  }): Promise<void> {
+    const key = CodingAgentSessionContextMemoRepository.promptsKey({ tenantId, sessionId });
+    const next = withPromptTime(this.prompts.get(key) ?? [], atMs);
+    this.prompts.delete(key);
+    this.prompts.set(key, next);
+    while (this.prompts.size > IN_MEMORY_MEMO_MAX_ENTRIES) {
+      const oldest = this.prompts.keys().next();
+      if (oldest.done === true) break;
+      this.prompts.delete(oldest.value);
+    }
+  }
+
   async attributesAt({
     tenantId,
     sessionId,
@@ -106,6 +129,11 @@ export class MemorySessionContextMemoRepository extends CodingAgentSessionContex
     atMs: number;
   }): Promise<SessionAttributes> {
     const key = CodingAgentSessionContextMemoRepository.attributesKey({ tenantId, sessionId });
-    return attributesInEffectAt(this.declarations.get(key) ?? [], atMs);
+    const prompts = CodingAgentSessionContextMemoRepository.promptsKey({ tenantId, sessionId });
+    return attributesInEffectAt(
+      this.declarations.get(key) ?? [],
+      atMs,
+      this.prompts.get(prompts) ?? [],
+    );
   }
 }

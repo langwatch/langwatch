@@ -253,6 +253,7 @@ export const CODING_AGENT_CONTRIBUTION_KEYS: readonly string[] = [
   // conversation or channel a prompt came from), one JSON object string. The
   // contribute command validates it again and stamps it on the fact rows.
   "langwatch.session.attributes",
+  "langwatch.session.attributes.from_prompt",
   "user.id",
   "user.email",
   "user.account_uuid",

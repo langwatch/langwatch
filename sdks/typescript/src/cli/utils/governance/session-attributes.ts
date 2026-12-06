@@ -6,6 +6,8 @@
 
 /** The record attribute the set rides on, as one JSON object string. */
 export const SESSION_ATTRIBUTES_ATTR = "langwatch.session.attributes";
+/** Marks a set the prompt hook declared: it applies from the prompt that started the turn. */
+export const SESSION_ATTRIBUTES_FROM_PROMPT_ATTR = "langwatch.session.attributes.from_prompt";
 
 /** The most keys one declaration carries; the rest are dropped. */
 export const MAX_SESSION_ATTRIBUTES = 16;

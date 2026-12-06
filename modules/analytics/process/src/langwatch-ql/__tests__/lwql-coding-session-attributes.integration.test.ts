@@ -1,26 +1,33 @@
 /**
  * @vitest-environment node
- * A dashboard widget's query over the custom attributes of `coding_session_events`: one
- * session's cost split by the Kanban conversation or Laze channel each turn came from, on a
- * real ClickHouse. A table shaped as the catalogue's view stands in for it.
+ * A dashboard widget's query over `coding_session_events` Attributes: one session's cost split
+ * by the Kanban conversation or Laze channel of each turn, read through the provisioned view.
  * @see specs/coding-agent/session-attributes.feature
  */
-import { createClient, type ClickHouseClient } from "@clickhouse/client";
+import type { ClickHouseClient } from "@clickhouse/client";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
+import { LangWatchQLViewProvisioningService } from "../../features/provisioning/services/langwatch-ql-view-provisioning.service.ts";
+import { SHIPPED_LWQL_DEDUP } from "../../features/provisioning/services/langwatch-ql-view-statements.service.ts";
 import { LWQL_VIEW_CATALOG } from "../../rules/lwql-view-catalog.rules.ts";
+import {
+  type LangWatchQLClickHouseHarness,
+  type LangWatchQLPostgresHarness,
+  mapPostgresIntoClickHouse,
+  selectRows,
+  startLangWatchQLClickHouse,
+  startLangWatchQLPostgres,
+} from "./lwql-clickhouse-harness.ts";
 
-const url =
-  process.env.LANGWATCH_TEST_CLICKHOUSE_URL ??
-  process.env.TEST_CLICKHOUSE_URL ??
-  process.env.CI_CLICKHOUSE_URL;
-const DATABASE = `lwql_coding_attributes_${process.pid}`;
+const viewProvisioning = LangWatchQLViewProvisioningService.create();
+
+const SESSION_ID = "session-og";
 const NOW = Date.now();
 
 const at = (time: number) => new Date(time).toISOString().slice(0, 23).replace("T", " ");
 
 /** The widget query the usage-analytics docs show. */
-const COST_BY_SOURCE_QUERY = `
+const costBySourceQuery = (database: string) => `
   SELECT
     multiIf(
       Attributes['kanban.conversation'] != '', concat('kanban: ', Attributes['kanban.conversation']),
@@ -29,8 +36,8 @@ const COST_BY_SOURCE_QUERY = `
     ) AS Source,
     round(sumIf(CostUsd, EventKind = 'model_call'), 4) AS Cost,
     countIf(EventKind = 'model_call') AS Calls
-  FROM coding_session_events
-  WHERE SessionId = 'session-og'
+  FROM ${database}.coding_session_events
+  WHERE SessionId = '${SESSION_ID}'
   GROUP BY Source
   ORDER BY Cost DESC
 `;
@@ -42,72 +49,77 @@ const SEEDS: { record: string; cost: number; attributes: Record<string, string> 
   { record: "d", cost: 0.25, attributes: {} },
 ];
 
-describe.skipIf(!url)(
-  "given one session that talks in a Kanban conversation and a Laze channel",
-  () => {
-    let admin: ClickHouseClient;
-    let client: ClickHouseClient;
+describe("given one session that talks in a Kanban conversation and a Laze channel", () => {
+  let harness: LangWatchQLClickHouseHarness;
+  let postgres: LangWatchQLPostgresHarness;
+  let tenantA: ClickHouseClient;
+  let database: string;
 
-    beforeAll(async () => {
-      admin = createClient({ url });
-      await admin.command({ query: `DROP DATABASE IF EXISTS ${DATABASE}` });
-      await admin.command({ query: `CREATE DATABASE ${DATABASE}` });
-      const onDatabase = new URL(String(url));
-      onDatabase.pathname = `/${DATABASE}`;
-      client = createClient({ url: onDatabase.toString() });
-
-      const view = LWQL_VIEW_CATALOG.find(
-        (candidate) => candidate.name === "coding_session_events",
-      );
-      if (!view) throw new Error('the catalogue lacks "coding_session_events"');
-      if (
-        view.columns.find((column) => column.name === "Attributes")?.type !== "Map(String, String)"
-      ) {
-        throw new Error("the catalogue's coding_session_events lacks the Attributes map");
-      }
-      const columns = view.columns.map((column) => `\`${column.name}\` ${column.type}`);
-      await client.command({
-        query: `CREATE TABLE ${DATABASE}.coding_session_events (${columns.join(", ")}) ENGINE = Memory`,
-      });
-      await client.insert({
-        table: `${DATABASE}.coding_session_events`,
-        values: SEEDS.map((seed, index) => ({
-          TenantId: "project_coding_attributes",
-          SessionId: "session-og",
-          TimeUnixMs: at(NOW - (SEEDS.length - index) * 60_000),
-          RecordId: seed.record.padEnd(64, "0"),
-          EventKind: "model_call",
-          Agent: "claude_code",
-          Model: "claude-opus-5-5",
-          CostUsd: seed.cost,
-          Attributes: seed.attributes,
-        })),
-        format: "JSONEachRow",
-      });
+  beforeAll(async () => {
+    postgres = await startLangWatchQLPostgres();
+    harness = await startLangWatchQLClickHouse({
+      suite: "coding-session-attributes",
+      facts: "migrated",
+    });
+    database = harness.names.database;
+    const facts = harness.factDatabase;
+    const row = (tenantId: string, index: number, seed: (typeof SEEDS)[number]) => ({
+      TenantId: tenantId,
+      SessionId: SESSION_ID,
+      TimeUnixMs: at(NOW - (SEEDS.length - index) * 60_000),
+      RecordId: `${tenantId}-${seed.record}`.padEnd(64, "0"),
+      EventKind: "model_call",
+      Agent: "claude_code",
+      Model: "claude-opus-5-5",
+      CostUsd: seed.cost,
+      UpdatedAt: at(NOW),
+      Attributes: seed.attributes,
     });
 
-    afterAll(async () => {
-      await admin?.command({ query: `DROP DATABASE IF EXISTS ${DATABASE}` });
-      await client?.close();
-      await admin?.close();
+    await harness.admin.insert({
+      table: `${facts}.coding_agent_session_events`,
+      format: "JSONEachRow",
+      values: [
+        ...SEEDS.map((seed, index) => row(harness.tenantA.tenantId, index, seed)),
+        row(harness.tenantB.tenantId, 0, {
+          record: "other",
+          cost: 9,
+          attributes: { "kanban.conversation": "swift-otter" },
+        }),
+      ],
     });
 
-    /** @scenario "A dashboard groups a session's cost by an attribute" */
-    it("splits the session's cost by where each turn came from", async () => {
-      const result = await client.query({ query: COST_BY_SOURCE_QUERY, format: "JSONEachRow" });
-      const rows = await result.json<Record<string, unknown>>();
+    await mapPostgresIntoClickHouse({ harness, postgres });
+    await harness.applyAsAdmin(
+      viewProvisioning.setupStatements({
+        names: harness.names,
+        sourceDatabase: facts,
+        dedup: SHIPPED_LWQL_DEDUP,
+      }),
+    );
+    await harness.applyAccessModel({ views: LWQL_VIEW_CATALOG, sourceDatabase: facts });
+    tenantA = await harness.restrictedClient({ keyHash: harness.tenantA.keyHash });
+  }, 600_000);
 
-      expect(
-        rows.map((row) => ({
-          source: row.Source,
-          cost: Number(row.Cost),
-          calls: Number(row.Calls),
-        })),
-      ).toEqual([
-        { source: "kanban: swift-otter", cost: 2, calls: 2 },
-        { source: "laze: deploys", cost: 0.75, calls: 1 },
-        { source: "other", cost: 0.25, calls: 1 },
-      ]);
-    });
-  },
-);
+  afterAll(async () => {
+    await harness?.stop();
+    await postgres?.stop();
+  });
+
+  /** @scenario "A dashboard groups a session's cost by an attribute" */
+  it("splits the session's cost by where each turn came from", async () => {
+    const rows = await selectRows<Record<string, unknown>>(tenantA, costBySourceQuery(database));
+
+    expect(
+      rows.map((row) => ({
+        source: row.Source,
+        cost: Number(row.Cost),
+        calls: Number(row.Calls),
+      })),
+    ).toEqual([
+      { source: "kanban: swift-otter", cost: 2, calls: 2 },
+      { source: "laze: deploys", cost: 0.75, calls: 1 },
+      { source: "other", cost: 0.25, calls: 1 },
+    ]);
+  });
+});

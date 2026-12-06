@@ -5,6 +5,7 @@ import {
   type SessionWorkingContext,
   sanitizeSessionAttributes,
   withDeclaration,
+  withPromptTime,
 } from "@langwatch/coding-agent-contract";
 import type { Cluster, Redis } from "ioredis";
 
@@ -80,6 +81,20 @@ export class RedisSessionContextMemoRepository extends CodingAgentSessionContext
     await this.redis.set(key, JSON.stringify(next), "EX", SESSION_CONTEXT_MEMO_TTL_SECONDS);
   }
 
+  async addPrompt({
+    tenantId,
+    sessionId,
+    atMs,
+  }: {
+    tenantId: string;
+    sessionId: string;
+    atMs: number;
+  }): Promise<void> {
+    const key = CodingAgentSessionContextMemoRepository.promptsKey({ tenantId, sessionId });
+    const next = withPromptTime(parsePromptTimes(await this.redis.get(key)), atMs);
+    await this.redis.set(key, JSON.stringify(next), "EX", SESSION_CONTEXT_MEMO_TTL_SECONDS);
+  }
+
   async attributesAt({
     tenantId,
     sessionId,
@@ -89,10 +104,30 @@ export class RedisSessionContextMemoRepository extends CodingAgentSessionContext
     sessionId: string;
     atMs: number;
   }): Promise<SessionAttributes> {
-    const raw = await this.redis.get(
-      CodingAgentSessionContextMemoRepository.attributesKey({ tenantId, sessionId }),
+    // Two GETs, not an MGET: on a cluster the two keys can sit in different slots.
+    const [declarations, prompts] = await Promise.all([
+      this.redis.get(
+        CodingAgentSessionContextMemoRepository.attributesKey({ tenantId, sessionId }),
+      ),
+      this.redis.get(CodingAgentSessionContextMemoRepository.promptsKey({ tenantId, sessionId })),
+    ]);
+    return attributesInEffectAt(
+      parseDeclarations(declarations ?? null),
+      atMs,
+      parsePromptTimes(prompts ?? null),
     );
-    return attributesInEffectAt(parseDeclarations(raw), atMs);
+  }
+}
+
+/** The kept prompt times, read totally: anything malformed is left out. */
+function parsePromptTimes(raw: string | null): number[] {
+  if (raw === null) return [];
+  try {
+    const parsed: unknown = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return [];
+    return parsed.filter((at): at is number => typeof at === "number" && Number.isFinite(at));
+  } catch {
+    return [];
   }
 }
 
@@ -104,9 +139,19 @@ function parseDeclarations(raw: string | null): SessionAttributesDeclaration[] {
     if (!Array.isArray(parsed)) return [];
     return parsed.flatMap((entry: unknown) => {
       if (entry === null || typeof entry !== "object") return [];
-      const { atMs, attributes } = entry as { atMs?: unknown; attributes?: unknown };
+      const { atMs, attributes, fromPrompt } = entry as {
+        atMs?: unknown;
+        attributes?: unknown;
+        fromPrompt?: unknown;
+      };
       if (typeof atMs !== "number" || !Number.isFinite(atMs)) return [];
-      return [{ atMs, attributes: sanitizeSessionAttributes(attributes) }];
+      return [
+        {
+          atMs,
+          attributes: sanitizeSessionAttributes(attributes),
+          ...(fromPrompt === true ? { fromPrompt: true } : {}),
+        },
+      ];
     });
   } catch {
     return [];

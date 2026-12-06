@@ -144,8 +144,6 @@ async function reportSessionEnd(cli, command) {
   child.unref();
 }
 
-// Every prompt runs this hook, so with no provider installed it ends here,
-// before the CLI is looked up or started.
 // The namespaces the CLI keeps for itself; a provider named after one is never run.
 const RESERVED_NAMESPACES = new Set([
   "langwatch",
@@ -191,6 +189,8 @@ async function main() {
   const hook = process.argv[2];
   const command = CLI_COMMANDS[hook];
   if (!command || !CLAUDE_MARKERS.some((name) => (process.env[name] ?? "").trim())) return;
+  // Every prompt runs this hook, so with no provider installed it ends here,
+  // before the CLI is looked up or started.
   if (hook === "session-attributes" && !hasAttributeProviders()) return;
   // Grok runs Claude Code's plugin hooks with Claude's markers set; its own hook reports.
   if ((process.env.GROK_HOOK_EVENT ?? "").trim()) return;

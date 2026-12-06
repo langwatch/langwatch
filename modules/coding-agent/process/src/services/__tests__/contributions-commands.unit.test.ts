@@ -234,6 +234,7 @@ describe("EventingContributeSpanFactsService", () => {
         },
         set: async () => {},
         addAttributes: async () => {},
+        addPrompt: async () => {},
         attributesAt: async () => {
           throw new Error("memo down");
         },
@@ -458,6 +459,9 @@ describe("EventingContributeLogFactsService", () => {
         addAttributes: async () => {
           throw new Error("redis away");
         },
+        addPrompt: async () => {
+          throw new Error("redis away");
+        },
         attributesAt: async () => {
           throw new Error("redis away");
         },
@@ -481,6 +485,9 @@ describe("EventingContributeLogFactsService", () => {
           throw new Error("redis away");
         },
         addAttributes: async () => {
+          throw new Error("redis away");
+        },
+        addPrompt: async () => {
           throw new Error("redis away");
         },
         attributesAt: async () => ({}),

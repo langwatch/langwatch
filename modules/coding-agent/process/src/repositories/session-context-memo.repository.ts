@@ -19,6 +19,11 @@ export abstract class CodingAgentSessionContextMemoRepository {
     return `coding-agent:session-attributes:${tenantId}:${sessionId}`;
   }
 
+  /** Where both adapters keep the times of a session's recent prompts. */
+  static promptsKey({ tenantId, sessionId }: { tenantId: string; sessionId: string }): string {
+    return `coding-agent:session-prompts:${tenantId}:${sessionId}`;
+  }
+
   abstract find(params: {
     tenantId: string;
     sessionId: string;
@@ -35,6 +40,8 @@ export abstract class CodingAgentSessionContextMemoRepository {
     sessionId: string;
     declaration: SessionAttributesDeclaration;
   }): Promise<void>;
+  /** Keep the time of one more prompt of the session, where a prompt hook's set starts. */
+  abstract addPrompt(params: { tenantId: string; sessionId: string; atMs: number }): Promise<void>;
   /** The attribute set in effect at `atMs`; empty when none was declared by then. */
   abstract attributesAt(params: {
     tenantId: string;
