@@ -503,3 +503,16 @@ userId, operatorId }` and `SignUpScreeningSwitchedOff { screeningId, userId }`, 
   screened fact records the outcome as that trace's parent span there: the verdict, the layer that
   decided, the model's answer and probability or its no-answer reason, and the prompt version, never an
   address, name, domain, IP or text. Amends decision 6, its rate key and the decision model constant.
+- v20 (2026-12-06, captain: Sergio Cardenas): refusals now refuse in `enforce`. A sign-up the score
+  or the decision model refuses gets no account: the email door after its link is opened, the
+  passkey door after its ceremony and Google, GitHub and SSO in the user-create hook all answer
+  `closed`, `auth_sign_up_closed`, "Sign-ups are closed for now." (decision 4); the address step
+  still always sends the link. An invited address, or one an organization's own connection
+  governs, is let in under review instead. With no model answer the score's bands decide (v18),
+  so an outage never refuses an address the score allows. A company refused in `enforce` puts
+  its founder under review at once and records `SignUpScreeningRefused { screeningId, userId }`;
+  account-suspension reacts with ADR-209's `suspend`, its actor the sign-up screening (a new
+  actor kind, recorded as the system's `sign-up-screening`), once per screening. A paying
+  organization's member and an account staff accepted are never refused. `watch` and `off`
+  refuse nobody, so switching to `watch` rolls it back. Cards say "Sign-up refused" in
+  `enforce`. Amends decisions 4 and 7.

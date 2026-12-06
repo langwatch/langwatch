@@ -18,9 +18,6 @@ const SIGN_UP_REFUSAL_DIGEST_WINDOW_MS = 15 * 60 * 1000;
 const SIGN_UP_REFUSALS_BEFORE_DIGEST = 10;
 /** The most held sign-ups one digest folds; the rest wait for the next. */
 const DIGEST_BATCH = 5_000;
-/** No sign-up is refused yet in any mode (ADR-223 decision 7), so cards say "would be refused". */
-const NOTICE_MODE = "watch";
-
 type SignUpScreeningAnnouncementDependencies = Readonly<{
   attempts: SignUpAttemptRepository;
   announcements: Pick<
@@ -29,6 +26,8 @@ type SignUpScreeningAnnouncementDependencies = Readonly<{
   >;
   /** The company-name series window, to name a held company's look-alikes on its card. */
   companySeries: Readonly<{ windowHours: number }>;
+  /** `SIGN_UP_SCREENING`: a refusal reads "refused" in enforce, "would be refused" in watch. */
+  mode: "watch" | "enforce";
 }>;
 
 export class SignUpScreeningAnnouncementService {
@@ -64,7 +63,7 @@ export class SignUpScreeningAnnouncementService {
     await announcements.announceSignUpScreened({
       screeningId,
       decision: row.decision,
-      mode: NOTICE_MODE,
+      mode: this.dependencies.mode,
       door: row.door,
       reason: reasonOf(row.signalIds),
       userEmail: row.email,
@@ -101,7 +100,7 @@ export class SignUpScreeningAnnouncementService {
       await announcements.announceRefusalDigest({
         refused: refused.length,
         windowMinutes,
-        mode: NOTICE_MODE,
+        mode: this.dependencies.mode,
         reasons: tallyReasons(refused),
       });
       await this.#digested(refused);

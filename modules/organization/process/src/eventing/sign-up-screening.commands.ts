@@ -3,6 +3,7 @@ import { createTenantId, defineCommandSchema, EventUtils } from "@langwatch/even
 import {
   SIGN_UP_SCREENED_EVENT_TYPE,
   SIGN_UP_SCREENING_ACCEPTED_EVENT_TYPE,
+  SIGN_UP_SCREENING_REFUSED_EVENT_TYPE,
   SIGN_UP_SCREENING_SWITCHED_OFF_EVENT_TYPE,
 } from "@langwatch/organization-contract";
 
@@ -11,16 +12,21 @@ import {
   type AcceptSignUpScreeningCommandData,
   acceptSignUpScreeningCommandDataSchema,
   RECORD_SIGN_UP_SCREENED_COMMAND_TYPE,
+  RECORD_SIGN_UP_SCREENING_REFUSED_COMMAND_TYPE,
   RECORD_SIGN_UP_SCREENING_SWITCHED_OFF_COMMAND_TYPE,
   type RecordSignUpScreenedCommandData,
   recordSignUpScreenedCommandDataSchema,
+  type RecordSignUpScreeningRefusedCommandData,
+  recordSignUpScreeningRefusedCommandDataSchema,
   type RecordSignUpScreeningSwitchedOffCommandData,
   recordSignUpScreeningSwitchedOffCommandDataSchema,
   SIGN_UP_REVIEW_EVENT_VERSION,
   SIGN_UP_SCREENED_EVENT_VERSION,
   SIGN_UP_SCREENING_AGGREGATE_TYPE,
+  SIGN_UP_SCREENING_REFUSED_EVENT_VERSION,
   type SignUpScreenedEvent,
   type SignUpScreeningAcceptedEvent,
+  type SignUpScreeningRefusedEvent,
   type SignUpScreeningSwitchedOffEvent,
 } from "./sign-up-screening.events.ts";
 
@@ -144,6 +150,45 @@ export class RecordSignUpScreeningSwitchedOffCommand implements CommandHandler<
 
   static getSpanAttributes(
     payload: RecordSignUpScreeningSwitchedOffCommandData,
+  ): Record<string, string | number | boolean> {
+    return { "payload.sign_up_screening.id": payload.screeningId };
+  }
+}
+
+/** In enforce, the screening refused a founder's company: switch the account off; one fact. */
+export class RecordSignUpScreeningRefusedCommand implements CommandHandler<
+  Command<RecordSignUpScreeningRefusedCommandData>,
+  SignUpScreeningRefusedEvent
+> {
+  static readonly schema = defineCommandSchema(
+    RECORD_SIGN_UP_SCREENING_REFUSED_COMMAND_TYPE,
+    recordSignUpScreeningRefusedCommandDataSchema,
+    "Record that the screening refused a founder's company",
+  );
+
+  handle(command: Command<RecordSignUpScreeningRefusedCommandData>): SignUpScreeningRefusedEvent[] {
+    const { tenantId, ...data } = command.data;
+    return [
+      EventUtils.createEvent<SignUpScreeningRefusedEvent>({
+        aggregateType: SIGN_UP_SCREENING_AGGREGATE_TYPE,
+        aggregateId: data.screeningId,
+        tenantId: createTenantId(tenantId),
+        type: SIGN_UP_SCREENING_REFUSED_EVENT_TYPE,
+        version: SIGN_UP_SCREENING_REFUSED_EVENT_VERSION,
+        data,
+        metadata: {},
+        occurredAt: data.occurredAt,
+        idempotencyKey: `${data.screeningId}:refused`,
+      }),
+    ];
+  }
+
+  static getAggregateId(payload: RecordSignUpScreeningRefusedCommandData): string {
+    return payload.screeningId;
+  }
+
+  static getSpanAttributes(
+    payload: RecordSignUpScreeningRefusedCommandData,
   ): Record<string, string | number | boolean> {
     return { "payload.sign_up_screening.id": payload.screeningId };
   }

@@ -256,14 +256,32 @@ export class InboxTakenRefusedError extends HandledError {
   }
 }
 
+/** The sign-up screening refused the sign-up (ADR-223 decision 4): one refusal, no reason. */
+export class SignUpClosedError extends HandledError {
+  declare readonly code: "auth_sign_up_closed";
+
+  constructor() {
+    super("auth_sign_up_closed", "Sign-ups are closed for now.", {
+      httpStatus: 403,
+      fault: "customer",
+    });
+    this.name = "SignUpClosedError";
+  }
+}
+
 /** The handled refusal for a sign-up verdict that said no, chosen by its reason. */
 export function signUpRefusalFor({
   reason,
 }: {
   reason: SignUpRefusalReason;
-}): SignUpRestrictedError | DisposableEmailRefusedError | InboxTakenRefusedError {
+}):
+  | SignUpRestrictedError
+  | DisposableEmailRefusedError
+  | InboxTakenRefusedError
+  | SignUpClosedError {
   if (reason === "disposable_email") return new DisposableEmailRefusedError();
   if (reason === "inbox_taken") return new InboxTakenRefusedError();
+  if (reason === "closed") return new SignUpClosedError();
   return new SignUpRestrictedError(reason);
 }
 

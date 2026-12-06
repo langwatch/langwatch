@@ -144,9 +144,12 @@ export function holdWorld() {
       newId: () => `screening_${++world.ids}`,
     });
     service.connect({
-      send: async (data: RecordSignUpScreenedCommandData) => {
-        world.screened.push(data);
+      screened: {
+        send: async (data: RecordSignUpScreenedCommandData) => {
+          world.screened.push(data);
+        },
       },
+      refused: { send: async () => undefined },
     });
     return service;
   }

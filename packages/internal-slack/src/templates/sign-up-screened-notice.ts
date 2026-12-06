@@ -11,7 +11,7 @@ import { userInOps } from "./ops-links.ts";
 const signUpScreenedSchema = z.object({
   screeningId: z.string().min(1),
   decision: z.enum(["allow", "unsure", "refuse"]),
-  /** `watch` refuses nobody, so a refusal reads "would be refused". */
+  /** `watch` refuses nobody, so a refusal reads "would be refused"; `enforce` reads "refused". */
   mode: z.enum(["watch", "enforce"]),
   /** `existing`: an old account, at its first gated door; `company`: a company being made. */
   door: z.enum(["social", "passkey", "email", "existing", "company"]),
@@ -42,12 +42,17 @@ const DOOR = {
   company: "Company created or renamed",
 } as const;
 
+/** In enforce a refusal refuses: no account, or a refused company's account switched off. */
 const titleOf = (props: z.output<typeof signUpScreenedSchema>): string => {
+  const enforced = props.decision === "refuse" && props.mode === "enforce";
   if (props.decision === "allow") return "New sign-up allowed";
   if (props.door === "existing") return "Existing account under review";
-  if (props.door === "company") return "Company under review";
-  if (props.decision === "unsure") return "New sign-up under review";
-  return props.mode === "watch" ? "New sign-up would be refused" : "Sign-up refused";
+  if (props.door === "company") {
+    return enforced ? "Company refused, account switched off" : "Company under review";
+  }
+  // A refusal with an account was let in anyway (an organization's own connection): held.
+  if (props.decision === "unsure" || (enforced && props.userId)) return "New sign-up under review";
+  return enforced ? "Sign-up refused" : "New sign-up would be refused";
 };
 
 const opsUrl = (appUrl: string, path: string): string => `${appUrl.replace(/\/+$/, "")}${path}`;

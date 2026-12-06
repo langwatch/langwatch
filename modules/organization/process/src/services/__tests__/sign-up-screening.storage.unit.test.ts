@@ -84,9 +84,12 @@ describe("SignUpScreeningService attempt store", () => {
     it("drops the stored attempt when its fact cannot be sent, so the next sign-up screens anew", async () => {
       const service = w.screening();
       service.connect({
-        send: async () => {
-          throw new Error("queue unavailable");
+        screened: {
+          send: async () => {
+            throw new Error("queue unavailable");
+          },
         },
+        refused: { send: async () => undefined },
       });
 
       await expect(service.screen({ email: "sam.jones@acme.io", door: "email" })).resolves.toEqual({

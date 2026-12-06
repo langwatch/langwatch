@@ -23,6 +23,7 @@ import type { AccountSuspensionRow } from "../repositories/account-suspension.re
 import {
   NO_SUSPENSION_BASIS,
   refusalOf,
+  SIGN_UP_SCREENING_SUSPENSION_REASON,
   suspensionBasisOf,
   UNEXPECTED_CODE,
   viewOf,
@@ -106,6 +107,31 @@ export class AccountSuspensionService {
       }
     }
     return { outcomes };
+  }
+
+  /**
+   * The sign-up screening refused a company Sam created, in enforce (ADR-223): Sam is suspended
+   * through the same operation, once per screening, so a fact delivered again after a lift
+   * suspends nobody anew. An unexpected failure throws, so the delivery is retried.
+   */
+  async suspendForRefusedCompany({
+    userId,
+    screeningId,
+  }: {
+    userId: string;
+    screeningId: string;
+  }): Promise<void> {
+    const [newest] = await this.deps.suspensions.findNewest({ userId });
+    if (newest?.actor.kind === "screening" && newest.actor.screeningId === screeningId) return;
+    const { outcomes } = await this.suspend({
+      userIds: [userId],
+      reason: SIGN_UP_SCREENING_SUSPENSION_REASON,
+      actor: { kind: "screening", screeningId },
+    });
+    const [outcome] = outcomes;
+    if (outcome?.outcome === "refused" && outcome.code === UNEXPECTED_CODE) {
+      throw new Error("the sign-up screening's suspension could not run");
+    }
   }
 
   /**
@@ -195,7 +221,8 @@ export class AccountSuspensionService {
     actor: AccountSuspensionActor;
     signedBasis?: string;
   }): Promise<AccountSuspensionResult> {
-    const user = await this.refusalsBefore({ userId, operatorUserId: actor.operatorUserId });
+    const operatorUserId = actor.kind === "screening" ? null : actor.operatorUserId;
+    const user = await this.refusalsBefore({ userId, operatorUserId });
     const row = await this.openRow({ user, reason, actor, signedBasis });
     return this.runs.run({ user, row, actor, retries: 0 });
   }
@@ -211,7 +238,8 @@ export class AccountSuspensionService {
     operatorUserId,
   }: {
     userId: string;
-    operatorUserId: string;
+    /** Null for the sign-up screening, which has no self to refuse. */
+    operatorUserId: string | null;
   }): Promise<UserProfile> {
     const user = await this.userOf({ userId });
     if (operatorUserId === userId) throw new AccountSuspensionSelfRefusedError();

@@ -187,6 +187,22 @@ describe("given a sign-up address to confirm", () => {
     });
   });
 
+  describe("when the screening would refuse the address", () => {
+    /** @scenario "The email door's address step sends the link to an address the screening would refuse" */
+    it("sends the link like any other, as the address step never asks the screening", async () => {
+      const harness = makeService();
+
+      await harness.service.requestVerification({ email: "xkqzvbtw@gmail.com" });
+
+      expect(harness.mail.sent).toEqual([
+        {
+          email: "xkqzvbtw@gmail.com",
+          verificationUrl: "https://app.test/auth/signup?verify=token-1",
+        },
+      ]);
+    });
+  });
+
   describe("when the screen was started with a continuation", () => {
     /** @scenario The emailed confirmation link brings the terminal's continuation along */
     it("carries it on the link, so a fresh tab lands where the first one was going", async () => {

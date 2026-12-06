@@ -14,7 +14,10 @@ import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import { Temporal, type Instant } from "@langwatch/time";
 
 import { MemorySignUpDecisionModelChannel } from "../../../channels/memory/memory.sign-up-decision-model.channel.ts";
-import type { RecordSignUpScreenedCommandData } from "../../../eventing/sign-up-screening.events.ts";
+import type {
+  RecordSignUpScreenedCommandData,
+  RecordSignUpScreeningRefusedCommandData,
+} from "../../../eventing/sign-up-screening.events.ts";
 import { MemoryBannedEmailDomainRepository } from "../../../repositories/memory/memory.banned-email-domain.repository.ts";
 import { MemoryOrganizationDatabase } from "../../../repositories/memory/memory.organization.database.ts";
 import { MemorySignUpAttemptRepository } from "../../../repositories/memory/memory.sign-up-attempt.repository.ts";
@@ -40,6 +43,8 @@ type ScreeningOptions = {
   modelMode?: SignUpScreeningMode;
   store?: SignUpAttemptRepository;
   reviewStore?: SignUpReviewRepository;
+  /** Every founder holds a seat in an organization on a paid plan. */
+  paying?: boolean;
 };
 
 export function screeningWorld() {
@@ -49,6 +54,7 @@ export function screeningWorld() {
     banned: MemoryBannedEmailDomainRepository.create(),
     attempts: MemorySignUpAttemptRepository.create(),
     sent: [] as RecordSignUpScreenedCommandData[],
+    refused: [] as RecordSignUpScreeningRefusedCommandData[],
     reported,
     channel: MemorySignUpDecisionModelChannel.create(),
     clock: START as Instant,
@@ -85,6 +91,7 @@ export function screeningWorld() {
     modelMode = "off",
     store = world.attempts,
     reviewStore = world.reviews,
+    paying = false,
   }: ScreeningOptions = {}) {
     const service = SignUpScreeningService.create({
       mode,
@@ -105,8 +112,12 @@ export function screeningWorld() {
       attempts: store,
       reviews: reviewStore,
       users: { findById: async ({ id }) => world.accounts.get(id) ?? null },
-      memberships: { findMembershipStates: async () => [], findMemberUserIds: async () => [] },
-      plans: { getActivePlan: async () => ({ free: true }) },
+      memberships: {
+        findMembershipStates: async () =>
+          paying ? [{ organizationId: "organization_paid", disabled: false }] : [],
+        findMemberUserIds: async () => [],
+      },
+      plans: { getActivePlan: async () => ({ free: !paying }) },
       model: SignUpDecisionModelService.create({
         channel: world.channel,
         prompt: prompts.service,
@@ -118,8 +129,15 @@ export function screeningWorld() {
       newId: () => `screening_${++world.ids}`,
     });
     service.connect({
-      send: async (data: RecordSignUpScreenedCommandData) => {
-        world.sent.push(data);
+      screened: {
+        send: async (data: RecordSignUpScreenedCommandData) => {
+          world.sent.push(data);
+        },
+      },
+      refused: {
+        send: async (data: RecordSignUpScreeningRefusedCommandData) => {
+          world.refused.push(data);
+        },
       },
     });
     return service;

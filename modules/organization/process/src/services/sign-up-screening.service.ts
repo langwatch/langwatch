@@ -16,7 +16,10 @@ import {
 } from "@langwatch/organization-contract";
 import type { Instant } from "@langwatch/time";
 
-import type { RecordSignUpScreenedCommandData } from "../eventing/sign-up-screening.events.ts";
+import type {
+  RecordSignUpScreenedCommandData,
+  RecordSignUpScreeningRefusedCommandData,
+} from "../eventing/sign-up-screening.events.ts";
 import type {
   SignUpAttemptRepository,
   SignUpAttemptRow,
@@ -25,17 +28,17 @@ import type {
   SignUpReviewRepository,
   SignUpReviewRow,
 } from "../repositories/sign-up-review.repository.ts";
+import { attemptOf } from "../rules/sign-up-attempt.rules.ts";
 import {
-  answerForInvitation,
   companySeriesKeyOf,
   foldedCompanyNameOf,
+  refusalIsEnforced,
   type SignUpScreeningFacts,
 } from "../rules/sign-up-screening.rules.ts";
 import type { OrganizationSignals } from "./organization-signals.service.ts";
 import type { SignUpModelAnswer } from "./sign-up-decision-model.service.ts";
 import {
   type SignUpDecisionModel,
-  type SignUpScreeningAnswer,
   SignUpScreeningLayersService,
 } from "./sign-up-screening-layers.service.ts";
 
@@ -44,6 +47,11 @@ export const SIGN_UP_SCREENING_REUSE_MS = 30 * 60 * 1000;
 /** How long an attempt's address and name are kept (ADR-223 constants). */
 export const SIGN_UP_ATTEMPT_RETENTION_MS = 90 * 24 * 60 * 60 * 1000;
 type ScreenedSender = Pick<EventingCommandSender<RecordSignUpScreenedCommandData>, "send">;
+/** The screened fact's sender, and the refused company's, which switches its founder off. */
+type ScreeningSenders = Readonly<{
+  screened: ScreenedSender;
+  refused: Pick<EventingCommandSender<RecordSignUpScreeningRefusedCommandData>, "send">;
+}>;
 
 /** What one screening is asked, whichever door it came through. */
 type ScreeningRequest = Readonly<{
@@ -115,7 +123,7 @@ export class SignUpScreeningService {
     );
   }
 
-  #sender: ScreenedSender | undefined;
+  #senders: ScreeningSenders | undefined;
   /** First-door screenings running in this process, so requests arriving together share one. */
   readonly #screening = new Map<string, Promise<ExistingAccountScreening>>();
 
@@ -124,12 +132,12 @@ export class SignUpScreeningService {
     private readonly layers: SignUpScreeningLayersService,
   ) {}
 
-  /** The sender arrives once the pipeline registers, after construction. */
-  connect(sender: ScreenedSender): void {
-    this.#sender = sender;
+  /** The senders arrive once the pipeline registers, after construction. */
+  connect(senders: ScreeningSenders): void {
+    this.#senders = senders;
   }
 
-  /** A screening that fails is reported and never refuses. */
+  /** A screening that fails is reported and never refuses; enforce refuses a refusal. */
   async screen(request: SignUpScreeningRequest): Promise<SignUpScreeningResult> {
     if (this.dependencies.mode === "off") return { outcome: "off" };
     try {
@@ -199,12 +207,29 @@ export class SignUpScreeningService {
             decision: verdict.decision,
           });
         }
+        // Held above at once; the worker then switches the account off (ADR-223, ADR-209).
+        if (holds && refusalIsEnforced({ mode: this.dependencies.mode, ...verdict })) {
+          await this.#switchOff({ userId, screeningId: verdict.screeningId });
+        }
       } finally {
         await this.#eraseIfErased({ userId, email: account.email });
       }
     } catch (failure) {
       this.dependencies.signals.reportError(failure, { tags: { part: "sign-up-company-check" } });
     }
+  }
+
+  /** Asks for the account's switch-off, unless staff accepted it meanwhile. */
+  async #switchOff({ userId, screeningId }: { userId: string; screeningId: string }) {
+    const senders = this.#senders;
+    if (!senders) throw new Error("signup_screening is not registered in this process");
+    if (await this.#wasAccepted({ userId })) return;
+    await senders.refused.send({
+      tenantId: PLATFORM_TENANT_ID,
+      screeningId,
+      userId,
+      occurredAt: this.dependencies.now().epochMilliseconds,
+    });
   }
 
   /** Whether staff accepted the account; a failed read is reported and counts as not accepted. */
@@ -314,7 +339,7 @@ export class SignUpScreeningService {
   }
 
   async #screen(request: ScreeningRequest): Promise<Screened> {
-    const sender = this.#sender;
+    const sender = this.#senders?.screened;
     if (!sender) throw new Error("signup_screening is not registered in this process");
     const email = addressOf(request.email);
     const now = this.dependencies.now();
@@ -429,7 +454,7 @@ export class SignUpScreeningService {
     }
   }
 
-  /** Watch and, until refusals ship, enforce: everyone is let in (ADR-223 decision 7). */
+  /** Watch and off let everyone in; enforce refuses a refusal (ADR-223 decision 4). */
   #verdictOf(row: SignUpAttemptRow): SignUpScreening {
     return {
       screeningId: row.screeningId,
@@ -438,55 +463,9 @@ export class SignUpScreeningService {
       decidedBy: row.decidedBy,
       signalIds: row.signalIds,
       underReview: row.underReview,
-      allowed: true,
+      allowed: !refusalIsEnforced({ mode: this.dependencies.mode, decision: row.decision }),
     };
   }
-}
-
-/**
- * The attempt a screening stores: an invited address's refusal softened, and an account that exists
- * already held on a refusal, never refused, as a refusal waits on review.
- */
-function attemptOf({
-  screeningId,
-  door,
-  email,
-  name,
-  userId,
-  company,
-  answered,
-  invited,
-  exempt,
-  now,
-}: {
-  screeningId: string;
-  door: SignUpDoor;
-  email: string;
-  name: string | null;
-  userId: string | null;
-  company: Readonly<{ companyName: string | null; seriesKey: string | null; foldedName: string }>;
-  answered: SignUpScreeningAnswer;
-  invited: boolean;
-  exempt: boolean;
-  now: Instant;
-}): SignUpAttemptRow {
-  const decision = answerForInvitation({ decision: answered.decision, invited });
-  const accountExists = door === "existing" || door === "company";
-  return {
-    screeningId,
-    email,
-    name,
-    door,
-    decision,
-    decidedBy: answered.decidedBy,
-    signalIds: answered.signalIds,
-    underReview: !exempt && (decision === "unsure" || (accountExists && decision === "refuse")),
-    userId,
-    ...(company.companyName ? { companyName: company.companyName } : {}),
-    ...(company.seriesKey ? { companySeriesKey: company.seriesKey } : {}),
-    ...(company.foldedName ? { companyFoldedName: company.foldedName } : {}),
-    createdAt: now,
-  };
 }
 
 /** An address as attempts are stored and erased by: trimmed and lowercased. */

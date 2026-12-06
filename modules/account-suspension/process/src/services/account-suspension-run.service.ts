@@ -30,6 +30,7 @@ import type {
   AccountSuspensionRow,
 } from "../repositories/account-suspension.repository.ts";
 import {
+  ledgerActorOf,
   statusAfterRun,
   sumCounts,
   viewOf,
@@ -157,8 +158,8 @@ export class AccountSuspensionRunService {
     const ownIds = standing.own.map((org) => org.organizationId);
     const everyId = [...ownIds, ...standing.shared.map((org) => org.organizationId)];
     const projectIds = standing.own.flatMap((org) => org.projectIds);
-    const actorUserId = actor.operatorUserId;
-    const ledgerActor = { type: "user" as const, id: actorUserId };
+    const ledgerActor = ledgerActorOf(actor);
+    const actorUserId = ledgerActor.id;
     return [
       [
         "hold",
@@ -315,7 +316,7 @@ export class AccountSuspensionRunService {
     standing: Standing;
   }): Promise<Partial<AccountSuspensionCounts>> {
     await this.deps.auditLog.record({
-      userId: actor.operatorUserId,
+      userId: ledgerActorOf(actor).id,
       action: ACCOUNT_SUSPENDED_AUDIT_ACTION,
       targetKind: "user",
       targetId: row.userId,
@@ -402,7 +403,9 @@ export class AccountSuspensionRunService {
     if (!after.liftedAt) return;
     await this.deps.users.setSuspensionHold({ id, held: false, suspensionId: newer.id });
     if (row.wasDeactivated) return;
-    const actor = { type: "user" as const, id: after.liftedByUserId ?? row.actor.operatorUserId };
+    const actor = after.liftedByUserId
+      ? { type: "user" as const, id: after.liftedByUserId }
+      : ledgerActorOf(row.actor);
     try {
       await this.deps.users.reactivate({ id, actor });
     } catch (error) {
@@ -430,7 +433,7 @@ export class AccountSuspensionRunService {
         await this.lifts.unsuspend({
           user,
           reason: current?.liftReason ?? row.reason,
-          operatorUserId: current?.liftedByUserId ?? row.actor.operatorUserId,
+          operatorUserId: current?.liftedByUserId ?? ledgerActorOf(row.actor).id,
           suspensionId: row.id,
         });
         return this.resultOf({ id: row.id, user, run });

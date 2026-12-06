@@ -11,7 +11,8 @@ Feature: Every sign-up is screened once, and watch mode records the verdict with
   # hard rules (throwaway, reserved and banned domains, recorded for invited addresses); the
   # score from one signal table; then the decision model. SIGN_UP_SCREENING=watch records each
   # verdict as a SignUpScreened fact and the address and name in the attempt store, and refuses
-  # nobody. Unset, LangWatch Cloud watches and a self-hosted installation is off. The decision
+  # nobody; enforce refuses what the score or the model refuses (see the refusals below).
+  # Unset, LangWatch Cloud watches and a self-hosted installation is off. The decision
   # model is Jev, asked one category question ("allow" or "refuse") through instant-eval-judge's
   # classify, sent through our own AI gateway on a LangWatch-owned virtual key (ADR-223, the
   # gateway revision), never on JEV_API_KEY, within 2 seconds, in the words
@@ -759,7 +760,7 @@ Feature: Every sign-up is screened once, and watch mode records the verdict with
   @unit
   Scenario: A sign-up the screening would refuse that still got in waits on review
     Given SIGN_UP_SCREENING is "enforce"
-    And "xkqzvbt4471@gmail.com" signed up while refusals were not enforced
+    And "xkqzvbt4471@gmail.com" was refused, but got in as an organization's own connection lets it
     Then the account is under review
 
   @unit
@@ -1076,8 +1077,112 @@ Feature: Every sign-up is screened once, and watch mode records the verdict with
     When the account is erased before the door links the screening to it
     Then the link deletes what it wrote, so no attempt or review names the account
 
-  @unimplemented
+  # Refusals (ADR-223 decision 4). With SIGN_UP_SCREENING=enforce a sign-up the score or the
+  # decision model refuses gets no account: every door answers the one refusal, code
+  # "auth_sign_up_closed" with the words "Sign-ups are closed for now.", and gives no reason.
+  # An invited address, or one an organization's own connection vouches for, is let in under
+  # review instead. A decision model with no answer leaves the score's bands to decide, so an
+  # outage never refuses anybody the score allows. watch and off refuse nobody, so switching
+  # back to watch undoes it. A company the screening refuses in enforce switches its founder's
+  # account off through ADR-209's suspension, as staff's Switch off does.
+
+  @unit
   Scenario: In enforce mode a refused sign-up sees that sign-ups are closed
-    Given SIGN_UP_SCREENING is "enforce"
-    When "sam@mailinator.com" signs up
-    Then the sign-up is refused with code "auth_sign_up_closed" and the words "Sign-ups are closed for now."
+    Given SIGN_UP_SCREENING is "enforce" and SIGN_UP_SCREENING_MODEL is "enforce"
+    And the decision model answers "refuse" with a refuse probability of 0.9
+    When "xkqzvbtw@gmail.com" signs up
+    Then the screening records "refuse" decided by "model"
+    And the sign-up is not allowed, so no account is written
+
+  @unit
+  Scenario: In enforce mode a score past the refuse band refuses the sign-up when the decision model gives no answer
+    Given SIGN_UP_SCREENING is "enforce" and SIGN_UP_SCREENING_MODEL is "enforce"
+    And the decision model gives no answer
+    When "xkqzvbt4471@gmail.com", past the score's refuse band, signs up
+    Then the screening records "refuse" decided by "score" and the sign-up is not allowed
+    But "sam.jones@acme.io", whose score allows it, is allowed, as an outage never refuses anybody
+
+  @unit
+  Scenario: In enforce mode an invited address the screening would refuse is let in under review
+    Given SIGN_UP_SCREENING is "enforce" and SIGN_UP_SCREENING_MODEL is "enforce"
+    And the decision model answers "refuse" with a refuse probability of 0.9
+    And "xkqzvbtw@gmail.com" holds a pending invitation
+    When "xkqzvbtw@gmail.com" signs up
+    Then the sign-up is allowed
+    And the screening records "unsure" and is under review
+
+  @unit
+  Scenario: Only enforce refuses, so switching back to watch lets a refused sign-up in again
+    Given the decision model answers "refuse" with a refuse probability of 0.9
+    When "xkqzvbtw@gmail.com" signs up with SIGN_UP_SCREENING "watch" and SIGN_UP_SCREENING_MODEL "enforce"
+    Then the sign-up is allowed and the screening records "refuse"
+    And with SIGN_UP_SCREENING "off" nothing is screened and nobody is refused
+
+  @unit
+  Scenario: The email door writes no account for a refused sign-up and answers that sign-ups are closed
+    Given the screening refuses "xkqzvbtw@gmail.com"
+    When "xkqzvbtw@gmail.com" opens the link and registers a password
+    Then registration is refused with code "auth_sign_up_closed"
+    And no account is written and nothing is linked
+
+  @unit
+  Scenario: The email door's address step sends the link to an address the screening would refuse
+    Given the screening would refuse "xkqzvbtw@gmail.com"
+    When "xkqzvbtw@gmail.com" asks for a sign-up link
+    Then the address step answers that the link was sent, without asking the screening
+    And the refusal is shown only after the link is opened, so an address cannot be tested for free
+
+  @unit
+  Scenario: Google, GitHub and SSO sign-ups the screening refuses create no account
+    Given the screening refuses "xkqzvbtw@gmail.com"
+    When "xkqzvbtw@gmail.com" signs up through GitHub
+    Then the user-create hook refuses with code "auth_sign_up_closed", which the sign-in page shows
+    And no account is written
+
+  @unit
+  Scenario: A sign-up an organization's own connection vouches for is let in, not refused
+    Given the screening refuses "kim@acme.example"
+    And a company SSO connection governs "acme.example"
+    When "kim@acme.example" signs up through that connection
+    Then the account is written, and its review holds it until staff decide
+
+  @unit
+  Scenario: The passkey door writes no account for a refused sign-up
+    Given the screening refuses "someone@example.com"
+    When "someone@example.com" finishes a passkey sign-up
+    Then the ceremony is refused with code "auth_sign_up_closed"
+    And no account is written and no sign-up is announced
+
+  @integration
+  Scenario: The sign-in page tells a refused sign-up that sign-ups are closed
+    When the sign-in page is opened with the error "auth_sign_up_closed"
+    Then it reads "Sign-ups are closed for now" and "No account was created.", and gives no reason
+
+  @unit
+  Scenario: In enforce mode a company the screening refuses switches its founder's account off
+    Given SIGN_UP_SCREENING is "enforce" and SIGN_UP_SCREENING_MODEL is "enforce"
+    And the decision model answers "refuse" with a refuse probability of 0.9
+    When the founder "user_sam" creates the company "Northwind Traders"
+    Then the account is under review at once
+    And a refused fact holding the screening id and "user_sam" is recorded, ids only
+
+  @unit
+  Scenario: A company refusal never switches off a paying organization's member, an accepted account, or anybody in watch
+    Given the decision model answers "refuse" with a refuse probability of 0.9
+    When a founder in an organization on a paid plan, or one staff accepted, creates a company in enforce
+    And any founder creates one with SIGN_UP_SCREENING "watch"
+    Then no refused fact is recorded and no account is switched off
+
+  @unit
+  Scenario: A refused company switches the account off through ADR-209's suspension, as the sign-up screening
+    When organization records that the screening refused "user_sam"'s company
+    Then account-suspension suspends "user_sam" through its one operation, the actor named the sign-up screening with the screening id
+    And the account is retired as the system's sign-up screening, not as any operator
+    And a redelivered fact suspends nobody twice
+
+  @unit
+  Scenario: The #new-signups card says a sign-up was refused in enforce and would be refused in watch
+    Given a sign-up the screening refused
+    Then its card is titled "Sign-up refused" with SIGN_UP_SCREENING "enforce" and "New sign-up would be refused" with "watch"
+    And a refused sign-up that was let in anyway is titled "New sign-up under review"
+    And a company refused in enforce is titled "Company refused, account switched off"

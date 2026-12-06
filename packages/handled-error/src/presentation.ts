@@ -3040,6 +3040,11 @@ const presentations = {
     describe: () =>
       "This address reaches the same inbox as an existing account. Sign in with the address you first used.",
   },
+  auth_sign_up_closed: {
+    // One refusal for every sign-up the screening refuses, with no reason (ADR-223 decision 4).
+    title: "Sign-ups are closed for now",
+    describe: () => "No account was created.",
+  },
   auth_sign_up_disposable_email: {
     title: "Please use a permanent email address",
     describe: () =>

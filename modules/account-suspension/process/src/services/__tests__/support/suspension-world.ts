@@ -62,6 +62,8 @@ export class SuspensionWorld {
   readonly runners = new Map<string, "running" | "stopped">();
   readonly signedIn = new Set<string>();
   readonly audit: AuditLogEntry[] = [];
+  /** Who each deactivation was recorded under, in order. */
+  readonly deactivatedBy: { id: string; actor: { type: string; id: string | null } }[] = [];
   /** Owner operations that throw, by name, to model a failed step. */
   readonly failing = new Set<string>();
   /** Runs once just before the named owner call takes effect, to model a race with it. */
@@ -222,9 +224,10 @@ export class SuspensionWorld {
 
   private auth(): Pick<AuthApi, "deactivateUser"> {
     return createApiFixture<AuthApi>({
-      deactivateUser: async ({ id }) => {
+      deactivateUser: async ({ id, actor }) => {
         const user = this.users.get(id);
         if (!user) throw new UserNotFoundError(id);
+        this.deactivatedBy.push({ id, actor });
         await this.#before("deactivate");
         user.deactivatedAt = this.#clock;
         this.signedIn.delete(id);

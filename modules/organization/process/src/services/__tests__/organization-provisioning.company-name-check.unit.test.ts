@@ -93,6 +93,7 @@ function founding({ store }: { store?: SignUpAttemptRepository } = {}) {
           logger: createTestLogger().logger,
         }),
         companySeries: { windowHours: 48 },
+        mode: "watch",
       }),
       reviews: SignUpReviewService.create({ attempts, holds: reviews, now: nowInstant }),
       traces: SignUpScreeningTraceService.create({
@@ -102,7 +103,10 @@ function founding({ store }: { store?: SignUpAttemptRepository } = {}) {
       retention: processStore,
     }),
   );
-  screening.connect(pipeline.commands.recordSignUpScreened);
+  screening.connect({
+    screened: pipeline.commands.recordSignUpScreened,
+    refused: pipeline.commands.recordSignUpScreeningRefused,
+  });
   const service = OrganizationProvisioningService.create({
     repository: memberships,
     creations: { created: async () => undefined, reportError: signals.reportError },
