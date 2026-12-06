@@ -56,7 +56,7 @@ export class RequestTargetScope {
     host: string | undefined;
   }): RequestTargetRefusal | null {
     const absolute = ABSOLUTE_FORM.exec(target);
-    const path = absolute ? absolute[2] || "/" : originFormPath(target);
+    const path = pathOf(target);
     if (path !== undefined && hasDotSegment(path)) return { status: 400, reason: "dot_segment" };
 
     if (this.connectHost === undefined) return null;
@@ -79,8 +79,7 @@ export class RequestTargetScope {
   refusesUpgrade({ request, socket }: { request: ScopedRequest; socket: Duplex }): boolean {
     const refusal = this.#refusalFor(request);
     if (refusal === null) return false;
-    socket.write(`HTTP/1.1 ${STATUS_LINES[refusal.status]}\r\nConnection: close\r\n\r\n`);
-    socket.destroy();
+    socket.end(`HTTP/1.1 ${STATUS_LINES[refusal.status]}\r\nConnection: close\r\n\r\n`);
     return true;
   }
 
@@ -95,7 +94,7 @@ export class RequestTargetScope {
         status: refusal.status,
         method: request.method,
         host: host ?? null,
-        path: target.split(/[?#]/, 1)[0]?.slice(0, LOGGED_PATH_LENGTH),
+        path: (pathOf(target) ?? target.slice(0, 1)).slice(0, LOGGED_PATH_LENGTH),
         userAgent: request.headers["user-agent"] ?? null,
         cfRay: request.headers["cf-ray"] ?? null,
       },
@@ -105,21 +104,23 @@ export class RequestTargetScope {
   }
 }
 
-function originFormPath(target: string): string | undefined {
+/** The path alone, never the authority (it may carry userinfo), query or fragment. */
+function pathOf(target: string): string | undefined {
+  const absolute = ABSOLUTE_FORM.exec(target);
+  if (absolute) return absolute[2] || "/";
   if (!target.startsWith("/")) return undefined;
   return target.split(/[?#]/, 1)[0];
 }
 
 /**
- * A `.` or `..` segment in any spelling a parser or proxy might fold: percent-encoded (once or
- * more), with `\` or an encoded slash as the separator, and with the tabs and newlines a URL
+ * A `.` or `..` segment in any spelling a parser or proxy might fold: percent-encoded at any
+ * depth, with `\` or an encoded slash as the separator, and with the tabs and newlines a URL
  * parser strips.
  */
 function hasDotSegment(path: string): boolean {
   let spelled = path.replace(/[\t\n\r]/g, "");
-  for (let pass = 0; pass < 4 && /%25/i.test(spelled); pass++) {
-    spelled = spelled.replace(/%25/gi, "%");
-  }
+  // Each pass shortens the path, so this ends; no depth of `%25` escapes it.
+  while (/%25/i.test(spelled)) spelled = spelled.replace(/%25/gi, "%");
   const plain = spelled
     .replace(/%2e/gi, ".")
     .replace(/%2f|%5c/gi, "/")

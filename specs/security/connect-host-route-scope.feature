@@ -100,6 +100,7 @@ Feature: The connect host serves only the connect routes
         | /v1/..%5capi/auth/session                 |
         | /v1/..\api/auth/session                   |
         | /v1/%252e%252e/api/auth/session           |
+        | /v1/%25252525252e/api/auth/session        |
         | /api/connect/v1/license/..                |
         | http://app.example.test/v1/../api/auth/me |
 
