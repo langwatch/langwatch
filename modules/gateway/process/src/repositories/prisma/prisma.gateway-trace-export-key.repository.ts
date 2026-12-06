@@ -1,4 +1,5 @@
 import type { PrismaClient } from "@langwatch/prisma-client/generated";
+import { isSealedUnderAnotherKey } from "@langwatch/process-stores";
 
 import {
   GatewayTraceExportKeyRepository,
@@ -85,6 +86,8 @@ export class PrismaGatewayTraceExportKeyRepository extends GatewayTraceExportKey
         token: this.cipher.decrypt(row.encryptedToken),
       };
     } catch (error) {
+      // Only a wrong key is unreadable; a misconfigured cipher must never lead to a replacement.
+      if (!isSealedUnderAnotherKey(error)) throw error;
       const reason = error instanceof Error ? error.message : String(error);
       return { projectId: row.projectId, apiKeyId: row.apiKeyId, unreadable: true, reason };
     }

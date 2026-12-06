@@ -99,6 +99,12 @@ Feature: Canonical project-secret lifecycle
     And a write that finds the row deleted in between stores its own value
 
   @unit
+  Scenario: A credential the cipher refuses for another reason is never replaced
+    Given a reserved row the cipher refuses as malformed, not as sealed under another key
+    When a feature reads it or tries to replace it
+    Then the call fails as unreadable and the row is left unchanged
+
+  @unit
   Scenario: A feature reads its reserved credential alone, as absent, readable or unreadable
     Given a project stores several secrets, one of them unreadable under the deployment's key
     When the feature that owns a reserved name reads that name

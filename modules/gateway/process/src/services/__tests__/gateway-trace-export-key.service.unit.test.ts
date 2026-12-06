@@ -4,11 +4,13 @@ import {
   TRACE_EXPORT_API_KEY_NAME,
 } from "@langwatch/api-key-contract";
 import { GatewayTraceExportKeyUnreadableError } from "@langwatch/gateway-contract";
+import type * as Observability from "@langwatch/observability";
 /**
  * The key a gateway trace project's spans are exported with.
  * Spec: specs/ai-gateway/governance/vk-config-bundle.feature
  */
 import { createApiFixture } from "@langwatch/test-harness/api-fixture";
+import { prismaDouble } from "@langwatch/test-harness/client-doubles/prisma";
 import { describe, expect, it, vi } from "vitest";
 
 import {
@@ -17,10 +19,12 @@ import {
   type StoredGatewayTraceExportKey,
 } from "../../repositories/gateway-trace-export-key.repository.ts";
 import { MemoryGatewayTraceExportKeyRepository } from "../../repositories/memory/memory.gateway-trace-export-key.repository.ts";
+import { PrismaGatewayTraceExportKeyRepository } from "../../repositories/prisma/prisma.gateway-trace-export-key.repository.ts";
 import { GatewayTraceExportKeyService } from "../gateway-trace-export-key.service.ts";
 
 const { warn } = vi.hoisted(() => ({ warn: vi.fn() }));
-vi.mock("@langwatch/observability", () => ({
+vi.mock("@langwatch/observability", async (importOriginal) => ({
+  ...(await importOriginal<typeof Observability>()),
   createLogger: () => ({ debug: vi.fn(), info: vi.fn(), warn, error: vi.fn() }),
 }));
 
@@ -101,7 +105,9 @@ function harness({
   revokeFails = false,
   revokeRefused = false,
   flaw,
+  stored,
 }: {
+  stored?: GatewayTraceExportKeyRepository;
   revokeFails?: boolean;
   revokeRefused?: boolean;
   flaw?: ConstructorParameters<typeof FlakyRepository>[1];
@@ -123,7 +129,7 @@ function harness({
   });
   const repository = MemoryGatewayTraceExportKeyRepository.create();
   const service = GatewayTraceExportKeyService.create({
-    repository: flaw ? new FlakyRepository(repository, flaw) : repository,
+    repository: stored ?? (flaw ? new FlakyRepository(repository, flaw) : repository),
     apiKeys,
   });
   return { minted, revoked, repository, service };
@@ -196,6 +202,29 @@ describe("the gateway trace export key", () => {
     await expect(service.tokenFor(project)).rejects.toThrow("database unavailable");
 
     expect(revoked).toEqual(["key-1"]);
+  });
+
+  it("neither mints nor revokes when the cipher refuses for a reason other than the key", async () => {
+    const database = prismaDouble({
+      gatewayTraceExportKey: {
+        findMany: () =>
+          Promise.resolve([{ projectId: "proj-1", apiKeyId: "key-old", encryptedToken: "x" }]),
+      },
+    });
+    const refusing = {
+      encrypt: (plaintext: string) => plaintext,
+      decrypt: () => {
+        throw new Error("malformed iv");
+      },
+    };
+    const { minted, revoked, service } = harness({
+      stored: PrismaGatewayTraceExportKeyRepository.create({ prisma: database, cipher: refusing }),
+    });
+
+    await expect(service.tokenFor(project)).rejects.toThrow("malformed iv");
+
+    expect(minted).toHaveLength(0);
+    expect(revoked).toEqual([]);
   });
 
   it("keeps the minted key when the write committed and then threw", async () => {

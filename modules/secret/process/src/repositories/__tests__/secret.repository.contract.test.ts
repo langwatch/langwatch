@@ -1,9 +1,3 @@
-/**
- * @vitest-environment node
- * A replaced secret answers alike on memory and Postgres: the creator stays, and the
- * last writer becomes the updater.
- * @see modules/secret/specs/secret.feature
- */
 import { randomUUID } from "node:crypto";
 
 import {
@@ -15,11 +9,23 @@ import {
   type PrismaQueryExecutor,
 } from "@langwatch/prisma-client";
 import type { PrismaClient } from "@langwatch/prisma-client/generated";
+/**
+ * @vitest-environment node
+ * A replaced secret answers alike on memory and Postgres: the creator stays, and the
+ * last writer becomes the updater.
+ * @see modules/secret/specs/secret.feature
+ */
+import { SealedUnderAnotherKeyError } from "@langwatch/process-stores";
+import { SecretUnreadableError } from "@langwatch/secret-contract";
 import { createTestLogger } from "@langwatch/test-harness";
 import { fromDate } from "@langwatch/time";
 import { afterAll, describe, expect, it } from "vitest";
 
-import { ReversibleTestSecretEncryption } from "../../app/__tests__/secret.fixture.ts";
+import {
+  ReversibleTestSecretEncryption,
+  teamWithMembers,
+} from "../../app/__tests__/secret.fixture.ts";
+import { SecretService } from "../../services/secret.service.ts";
 import { MemorySecretRepository } from "../memory/memory.secret.repository.ts";
 import { PrismaSecretRepository } from "../prisma/prisma.secret.repository.ts";
 import type { SecretRepository } from "../secret.repository.ts";
@@ -226,13 +232,15 @@ describe("given the memory secret repository", () => {
 /** Refuses the one sealed value the Postgres hook writes, as a cipher does a foreign key's. */
 class RefusingTestSecretEncryption extends ReversibleTestSecretEncryption {
   decrypt(value: string): string {
-    if (value === SEALED_UNDER_ANOTHER_KEY) throw new Error("unable to authenticate data");
+    if (value === SEALED_UNDER_ANOTHER_KEY) throw new SealedUnderAnotherKeyError();
+    if (value === NOT_SEALED) throw new Error("malformed value");
 
     return super.decrypt(value);
   }
 }
 
 const SEALED_UNDER_ANOTHER_KEY = "sealed-under-another-key";
+const NOT_SEALED = "not-sealed";
 
 class AllowTestQueries extends PrismaQueryGuard {
   execute(context: PrismaQueryContext, next: PrismaQueryExecutor): Promise<unknown> {
@@ -310,6 +318,38 @@ describe.skipIf(connection === null)("given the Postgres secret repository", () 
     },
   });
   contractCases(postgresBackend);
+
+  it("refuses to replace a value the cipher rejects for a reason other than the key", async () => {
+    const { projectId, first } = await postgresBackend().world();
+    const created = await repository.create({
+      projectId,
+      name: "LANGY_KEY",
+      value: "vk-first",
+      actorId: first.id,
+    });
+    await prisma.projectSecret.update({
+      where: { id: created.id },
+      data: { encryptedValue: NOT_SEALED },
+    });
+    const service = SecretService.create({
+      repository,
+      reservedNames: ["LANGY_KEY"],
+      ...teamWithMembers([]),
+    });
+
+    await expect(
+      service.replaceReserved({
+        projectId,
+        name: "LANGY_KEY",
+        value: "vk-new",
+        replacing: null,
+        actorId: first.id,
+      }),
+    ).rejects.toBeInstanceOf(SecretUnreadableError);
+
+    const row = await prisma.projectSecret.findUnique({ where: { id: created.id } });
+    expect(row?.encryptedValue).toBe(NOT_SEALED);
+  });
 
   it("guards the replace the same under a session time zone that is not UTC", async () => {
     const joiner = DB_URL?.includes("?") ? "&" : "?";

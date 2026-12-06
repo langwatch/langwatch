@@ -100,11 +100,19 @@ class RecordingSecretRepository implements SecretRepository {
   }
 }
 
-/** A row as the live repository opens it; `corrupt` reads as a row sealed under another key. */
+/**
+ * A row as the live repository opens it; `corrupt` reads as a row sealed under another key,
+ * and `misconfigured` as one the cipher refused for any other reason.
+ */
 function opened(name: string, value: string): OpenedSecretValue {
-  return value === "corrupt"
-    ? { name, readable: false, reason: "unsupported state or unable to authenticate data" }
-    : { name, readable: true, value };
+  if (value === "corrupt") {
+    return { name, readable: false, reason: "authentication failed", keyMismatch: true };
+  }
+  if (value === "misconfigured") {
+    return { name, readable: false, reason: "malformed iv", keyMismatch: false };
+  }
+
+  return { name, readable: true, value };
 }
 
 function createService(options?: {
@@ -459,6 +467,20 @@ describe("SecretService", () => {
       });
 
       await expect(read()).resolves.toEqual({ state: "readable", value: "vk-1" });
+    });
+
+    /** @scenario "A credential the cipher refuses for another reason is never replaced" */
+    it("refuses, rather than answer unreadable, for a row the cipher refused for another reason", async () => {
+      const { repository, service } = createService();
+      repository.rows.push(row({ id: "reserved", name: "LANGY_KEY" }));
+      repository.values.push(opened("LANGY_KEY", "misconfigured"));
+      const reserved = { projectId: "project-1", name: "LANGY_KEY" };
+
+      await expect(service.getReserved(reserved)).rejects.toBeInstanceOf(SecretUnreadableError);
+      await expect(
+        service.replaceReserved({ ...reserved, value: "vk-new", replacing: null, actorId: "u" }),
+      ).rejects.toBeInstanceOf(SecretUnreadableError);
+      expect(repository.updateCall).not.toHaveBeenCalled();
     });
 
     /** @scenario "A feature reads its reserved credential alone, as absent, readable or unreadable" */

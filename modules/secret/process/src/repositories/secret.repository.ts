@@ -3,11 +3,12 @@ import type { Instant } from "@langwatch/time";
 
 /**
  * One stored row's value, opened by the repository. A row the cipher refuses (another
- * key, or altered) carries why instead, so only a read that needs it fails.
+ * key, or altered) carries why instead, so only a read that needs it fails. `keyMismatch`
+ * marks the one refusal a wrong key causes; any other is not safe to overwrite.
  */
 export type OpenedSecretValue =
   | Readonly<{ name: string; readable: true; value: string }>
-  | Readonly<{ name: string; readable: false; reason: string }>;
+  | Readonly<{ name: string; readable: false; reason: string; keyMismatch: boolean }>;
 
 export interface SecretProjectScope {
   readonly projectId: string;

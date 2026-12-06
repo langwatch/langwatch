@@ -6,6 +6,7 @@ import type {
 } from "@langwatch/gateway-contract";
 import {
   LANGY_VK_SECRET_NAME,
+  SecretUnreadableError,
   type CreateReservedSecretInput,
   type SecretApi,
 } from "@langwatch/secret-contract";
@@ -48,6 +49,8 @@ function setup(input: {
   revokeFails?: boolean;
   lookupFails?: boolean;
   storeFails?: boolean;
+  /** The secret service refuses the stored row for a reason other than the encryption key. */
+  refused?: boolean;
   /** The write lands and then throws, as a connection reset after commit would. */
   commitThenThrow?: boolean;
   /** Reading the secret back throws once a write has been tried. */
@@ -72,6 +75,7 @@ function setup(input: {
   let unreadable = input.unreadable ?? false;
   const secrets = createApiFixture<SecretApi>({
     getReserved: async ({ name }) => {
+      if (input.refused) throw new SecretUnreadableError(name);
       if (input.rereadFails && writes.length + replaces.length > 0) {
         throw new Error("secret store unavailable");
       }
@@ -194,6 +198,18 @@ describe("LangyVirtualKeyGatewayService", () => {
           actorId: "user_1",
         },
       ]);
+    });
+  });
+
+  describe("given the stored Langy key is refused for a reason other than the encryption key", () => {
+    /** @scenario "A stored Langy key the cipher refuses for another reason is never replaced" */
+    it("rejects and mints nothing", async () => {
+      const { service, mints, revokes } = setup({ refused: true });
+
+      await expect(service.provision(PROVISION)).rejects.toBeInstanceOf(SecretUnreadableError);
+
+      expect(mints).toEqual([]);
+      expect(revokes).toEqual([]);
     });
   });
 

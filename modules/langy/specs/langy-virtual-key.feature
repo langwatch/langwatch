@@ -87,6 +87,12 @@ Feature: Langy's gateway virtual key
     Then no revoke is requested for the old key
 
   @unit
+  Scenario: A stored Langy key the cipher refuses for another reason is never replaced
+    Given the stored Langy key is refused by the cipher as malformed, not as sealed under another key
+    When Langy needs its credentials for that project
+    Then the turn fails and no key is minted or revoked
+
+  @unit
   Scenario: A Langy key sealed under another encryption key is replaced and its strays revoked
     Given the project's stored Langy key cannot be opened under this deployment's encryption key
     When Langy needs its credentials for that project

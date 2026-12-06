@@ -1,10 +1,3 @@
-/**
- * @vitest-environment node
- * A trace-export key whose token this deployment cannot open answers alike on memory and Postgres:
- * its id stays readable, the guarded replace lets exactly one writer win, and two concurrent
- * `tokenFor` calls over it leave one live key.
- * @see specs/ai-gateway/governance/vk-config-bundle.feature
- */
 import { randomUUID } from "node:crypto";
 
 import type { ApiKeyApi, CreateApiKeyInput } from "@langwatch/api-key-contract";
@@ -18,6 +11,14 @@ import {
   type PrismaQueryExecutor,
 } from "@langwatch/prisma-client";
 import type { PrismaClient } from "@langwatch/prisma-client/generated";
+/**
+ * @vitest-environment node
+ * A trace-export key whose token this deployment cannot open answers alike on memory and Postgres:
+ * its id stays readable, the guarded replace lets exactly one writer win, and two concurrent
+ * `tokenFor` calls over it leave one live key.
+ * @see specs/ai-gateway/governance/vk-config-bundle.feature
+ */
+import { SealedUnderAnotherKeyError } from "@langwatch/process-stores";
 import { createTestLogger } from "@langwatch/test-harness";
 import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import { afterAll, describe, expect, it, vi } from "vitest";
@@ -177,10 +178,12 @@ class AllowTestQueries extends PrismaQueryGuard {
 
 /** Refuses the one sealed value the Postgres hook writes, as a cipher does a foreign key's. */
 const SEALED_UNDER_ANOTHER_KEY = "sealed-under-another-key";
+const NOT_SEALED = "not-sealed";
 const refusingCipher = {
   encrypt: (plaintext: string) => `encrypted(${plaintext})`,
   decrypt: (ciphertext: string) => {
-    if (ciphertext === SEALED_UNDER_ANOTHER_KEY) throw new Error("unable to authenticate data");
+    if (ciphertext === SEALED_UNDER_ANOTHER_KEY) throw new SealedUnderAnotherKeyError();
+    if (ciphertext === NOT_SEALED) throw new Error("malformed value");
 
     return ciphertext.replace(/^encrypted\((.*)\)$/, "$1");
   },
@@ -214,7 +217,7 @@ describe.skipIf(connection === null)("given the Postgres trace-export key reposi
     if (connection) await PrismaShutdownService.create().shutdown(connection);
   });
 
-  contractCases(() => ({
+  const postgresBackend = (): TraceExportBackend => ({
     repository,
     makeUnreadable: async ({ projectId }) => {
       await prisma.gatewayTraceExportKey.update({
@@ -246,5 +249,17 @@ describe.skipIf(connection === null)("given the Postgres trace-export key reposi
 
       return { projectId: project.id, organizationId };
     },
-  }));
+  });
+  contractCases(postgresBackend);
+
+  it("does not read a malformed token as unreadable, so nothing is replaced", async () => {
+    const { projectId } = await postgresBackend().world();
+    await repository.saveFirst({ projectId, ...OLD_KEY });
+    await prisma.gatewayTraceExportKey.update({
+      where: { projectId },
+      data: { encryptedToken: NOT_SEALED },
+    });
+
+    await expect(repository.findForProject(projectId)).rejects.toThrow("malformed value");
+  });
 });

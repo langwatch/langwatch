@@ -211,6 +211,8 @@ export class SecretService {
       names: [input.name],
     });
     if (!stored) return ABSENT;
+    // Only a wrong key may be replaced; any other refusal leaves the row for a person to see.
+    if (!stored.readable && !stored.keyMismatch) throw new SecretUnreadableError(input.name);
     if (!stored.readable) return { state: "unreadable" };
 
     return { state: "readable", value: stored.value };

@@ -1,6 +1,7 @@
 import { PrismaRepository, type PrismaRepositoryClient } from "@langwatch/prisma-client";
 import { isRecordNotFoundError, isUniqueConstraintError } from "@langwatch/prisma-client/errors";
 import type { PrismaClient } from "@langwatch/prisma-client/generated";
+import { isSealedUnderAnotherKey } from "@langwatch/process-stores";
 import { SecretDuplicateError, SecretNotFoundError, type Secret } from "@langwatch/secret-contract";
 import { nowInstant, Temporal, toDate, type Instant } from "@langwatch/time";
 
@@ -33,7 +34,8 @@ function opened(cipher: SecretCipher, row: { name: string; encryptedValue: strin
     return { name: row.name, readable: true, value: cipher.decrypt(row.encryptedValue) } as const;
   } catch (error) {
     const reason = error instanceof Error ? error.message : String(error);
-    return { name: row.name, readable: false, reason } as const;
+    const keyMismatch = isSealedUnderAnotherKey(error);
+    return { name: row.name, readable: false, reason, keyMismatch } as const;
   }
 }
 

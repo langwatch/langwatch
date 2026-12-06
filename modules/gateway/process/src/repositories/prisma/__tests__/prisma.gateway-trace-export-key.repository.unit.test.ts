@@ -3,6 +3,7 @@
  * stored key wins, and both read back opened.
  * Spec: specs/ai-gateway/governance/vk-config-bundle.feature
  */
+import { SealedUnderAnotherKeyError } from "@langwatch/process-stores";
 import { prismaDouble } from "@langwatch/test-harness/client-doubles/prisma";
 import { describe, expect, it } from "vitest";
 
@@ -71,7 +72,8 @@ describe("PrismaGatewayTraceExportKeyRepository", () => {
     const refusing = {
       encrypt: cipher.encrypt,
       decrypt: (ciphertext: string) => {
-        if (ciphertext === "foreign") throw new Error("unable to authenticate data");
+        if (ciphertext === "foreign") throw new SealedUnderAnotherKeyError();
+        if (ciphertext === "malformed") throw new Error("malformed iv");
         return cipher.decrypt(ciphertext);
       },
     };
@@ -92,10 +94,24 @@ describe("PrismaGatewayTraceExportKeyRepository", () => {
           projectId: "proj-1",
           apiKeyId: "key-1",
           unreadable: true,
-          reason: "unable to authenticate data",
+          reason: new SealedUnderAnotherKeyError().message,
         },
       ]);
       expect(await repository.findApiKeyIds("proj-1")).toEqual(["key-1"]);
+    });
+
+    it("throws for a token the cipher refuses for a reason other than the key", async () => {
+      const { rows } = keyTable();
+      rows.set("proj-1", { projectId: "proj-1", apiKeyId: "key-1", encryptedToken: "malformed" });
+      const database = prismaDouble({
+        gatewayTraceExportKey: { findMany: () => Promise.resolve([...rows.values()]) },
+      });
+      const repository = PrismaGatewayTraceExportKeyRepository.create({
+        prisma: database,
+        cipher: refusing,
+      });
+
+      await expect(repository.findForProject("proj-1")).rejects.toThrow("malformed iv");
     });
   });
 });

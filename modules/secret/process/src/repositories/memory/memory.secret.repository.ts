@@ -61,7 +61,12 @@ export class MemorySecretRepository implements SecretRepository {
   async findAllValues(input: SecretProjectScope): Promise<OpenedSecretValue[]> {
     return this.#ofProject(input.projectId).map((row) =>
       this.#unreadable.has(row.secret.id)
-        ? { name: row.secret.name, readable: false, reason: "sealed under another key" }
+        ? {
+            name: row.secret.name,
+            readable: false,
+            reason: "sealed under another key",
+            keyMismatch: true,
+          }
         : { name: row.secret.name, readable: true, value: row.value },
     );
   }
