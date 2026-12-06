@@ -16,6 +16,15 @@ import {
 } from "./scim-sync-summary-notice.ts";
 import { selfHostedSignalNotice } from "./self-hosted-signal-notice.ts";
 import {
+  signUpRefusalDigestNotice,
+  type SignUpRefusalDigestNoticeProps,
+} from "./sign-up-refusal-digest-notice.ts";
+import {
+  signUpReviewDigestNotice,
+  type SignUpReviewDigestNoticeProps,
+} from "./sign-up-review-digest-notice.ts";
+import { signUpScreenedNotice, type SignUpScreenedNoticeProps } from "./sign-up-screened-notice.ts";
+import {
   seatRequestedNotice,
   subscriptionActivatedNotice,
   subscriptionCancelledNotice,
@@ -27,6 +36,9 @@ import { upgradeDiagnosticsNotice } from "./upgrade-diagnostics-notice.ts";
 export const slackNotices: readonly RegisteredNotice[] = [
   newOrganizationNotice,
   newUserNotice,
+  signUpScreenedNotice,
+  signUpRefusalDigestNotice,
+  signUpReviewDigestNotice,
   blockedSignUpNotice,
   scimSyncSummaryNotice,
   subscriptionProspectiveNotice,
@@ -48,6 +60,9 @@ export type {
   NewOrganizationNoticeProps,
   NewUserNoticeProps,
   ScimSyncSummaryNoticeProps,
+  SignUpRefusalDigestNoticeProps,
+  SignUpReviewDigestNoticeProps,
+  SignUpScreenedNoticeProps,
 };
 
 export {
@@ -63,6 +78,9 @@ export {
   scimSyncSummaryNotice,
   seatRequestedNotice,
   selfHostedSignalNotice,
+  signUpRefusalDigestNotice,
+  signUpReviewDigestNotice,
+  signUpScreenedNotice,
   subscriptionActivatedNotice,
   subscriptionCancelledNotice,
   subscriptionProspectiveNotice,

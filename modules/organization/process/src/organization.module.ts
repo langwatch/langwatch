@@ -12,6 +12,7 @@ import { privateDataplaneRecorderEventing } from "./eventing/organization-privat
 import { seatHoldCheckEventing } from "./eventing/seat-hold-check.pipeline.ts";
 import { seatLimitEventing } from "./eventing/seat-limit.pipeline.ts";
 import { seatPeakEventing } from "./eventing/seat-peak.pipeline.ts";
+import { signUpScreeningEventing } from "./eventing/sign-up-screening.pipeline.ts";
 import { organizationRepositories } from "./repositories/organization-repositories.registry.ts";
 import { OrganizationPageBackfillService } from "./services/organization-page-backfill.service.ts";
 import { OrganizationPresenceSettingBackfillService } from "./services/organization-presence-setting-backfill.service.ts";
@@ -27,6 +28,7 @@ import { personalWorkspaceFeaturesTrpcTransport } from "./transport/personal-wor
 import { plusAddressDomainsTrpcTransport } from "./transport/plus-address-domains.trpc.ts";
 import { seatPeakTrpcTransport } from "./transport/seat-peak.trpc.ts";
 import { seatRequestTrpcTransport } from "./transport/seat-request.trpc.ts";
+import { signUpScreeningTrpcTransport } from "./transport/sign-up-screening.trpc.ts";
 import { teamsRest } from "./transport/team.rest.ts";
 import { teamTrpcTransport } from "./transport/team.trpc.ts";
 
@@ -48,6 +50,7 @@ export const organizationProcessModule: PublishedProcessModule<
     seatRequestTrpcTransport,
     seatPeakTrpcTransport,
     bannedEmailDomainsTrpcTransport,
+    signUpScreeningTrpcTransport,
     plusAddressDomainsTrpcTransport,
     organizationManagementRest,
     organizationsProvisioningRest,
@@ -66,6 +69,7 @@ export const organizationProcessModule: PublishedProcessModule<
   .withEventing(organizationAuditEventing)
   .withEventing(privateDataplaneRecorderEventing)
   .withEventing(seatHoldCheckEventing)
+  .withEventing(signUpScreeningEventing)
   .withEventing(inboxClaimEventing)
   // Old images record no presence fact: run once none serves (ADR-173 §3).
   .withMigrations(({ app }) => [

@@ -1,0 +1,179 @@
+/**
+ * The review hold (ADR-223 decision 3): whether the gated doors hold an account, or a key acting
+ * for its organization. Enforce holds; the runner gate also refuses a free account the screening
+ * refused or was unsure of at a `runsCode` door, in watch too. Spec: sign-up-screening.feature
+ */
+import type { SignUpScreeningMode } from "@langwatch/organization-contract";
+
+import type { SignUpAttemptRepository } from "../repositories/sign-up-attempt.repository.ts";
+import type {
+  SignUpReviewRepository,
+  SignUpReviewRow,
+} from "../repositories/sign-up-review.repository.ts";
+import type { OrganizationSignals } from "./organization-signals.service.ts";
+import type { SignUpScreeningService } from "./sign-up-screening.service.ts";
+
+/** How many accepted accounts the process remembers: staff's Accept never reopens. */
+export const SIGN_UP_REVIEW_SETTLED_CACHE_SIZE = 10_000;
+
+type SignUpReviewHoldDependencies = Readonly<{
+  mode: SignUpScreeningMode;
+  /** `SIGN_UP_RUNNER_GATE`: whether a `runsCode` door asks the runner gate outside enforce too. */
+  runnerGate: boolean;
+  reviews: Pick<SignUpReviewRepository, "find" | "findForUsers">;
+  /** The account's attempts staff have not settled, whose verdicts the runner gate reads. */
+  attempts: Pick<SignUpAttemptRepository, "findOpenReviewsForUser">;
+  memberships: Readonly<{
+    findEnabledMemberUserIds(input: { organizationId: string }): Promise<string[]>;
+  }>;
+  plans: Readonly<{
+    getActivePlan(input: { organizationId: string }): Promise<Readonly<{ free: boolean }>>;
+  }>;
+  /** Screens an account with no review at its first gated door, and tells a paid seat apart. */
+  screening: Pick<SignUpScreeningService, "screenExisting" | "holdsPaidMembership">;
+  signals: Pick<OrganizationSignals, "reportError">;
+}>;
+
+export class SignUpReviewHoldService {
+  static create(dependencies: SignUpReviewHoldDependencies): SignUpReviewHoldService {
+    return new SignUpReviewHoldService(dependencies);
+  }
+
+  /** Accounts staff accepted: never held again, so their review is not re-read. */
+  readonly #accepted = new Set<string>();
+
+  private constructor(private readonly dependencies: SignUpReviewHoldDependencies) {}
+
+  /**
+   * Whether the account is held. One with no review is screened now: awaited in enforce and at a
+   * runner-gated door, left to run otherwise. Only an accepted account is remembered, as a later
+   * company check can hold any other. A failed read is reported; `failClosed` holds in enforce.
+   */
+  async isUnderReview({
+    userId,
+    failClosed = false,
+    runsCode = false,
+  }: {
+    userId: string;
+    failClosed?: boolean;
+    runsCode?: boolean;
+  }): Promise<boolean> {
+    const { mode } = this.dependencies;
+    if (mode === "off" || this.#accepted.has(userId)) return false;
+    const gate = this.#gated({ runsCode });
+    try {
+      const review =
+        (await this.dependencies.reviews.find({ userId })) ??
+        (await this.#screenFirst({ userId, wait: mode === "enforce" || gate }));
+      if (review?.settledAt) this.#remember({ userId });
+      return !!review && (await this.#holds({ review, gate }));
+    } catch (failure) {
+      return this.#failed({ failure, failClosed });
+    }
+  }
+
+  /**
+   * Whether a key with no person behind it is held in this organization: while any member is held
+   * as `isUnderReview` holds them, never in a paying organization, which is answered first. Members
+   * with no review (made before screening) are screened before answering.
+   */
+  async isOrganizationUnderReview({
+    organizationId,
+    failClosed = false,
+    runsCode = false,
+  }: {
+    organizationId: string;
+    failClosed?: boolean;
+    runsCode?: boolean;
+  }): Promise<boolean> {
+    const gate = this.#gated({ runsCode });
+    if (this.dependencies.mode !== "enforce" && !gate) return false;
+    try {
+      if (!(await this.dependencies.plans.getActivePlan({ organizationId })).free) return false;
+      const userIds = await this.dependencies.memberships.findEnabledMemberUserIds({
+        organizationId,
+      });
+      if (userIds.length === 0) return false;
+      const reviews = await this.dependencies.reviews.findForUsers({ userIds });
+      const reviewed = new Set(reviews.map((review) => review.userId));
+      const screened = await Promise.all(
+        userIds
+          .filter((userId) => !reviewed.has(userId))
+          .map((userId) => this.dependencies.screening.screenExisting({ userId })),
+      );
+      const fresh = screened.flatMap((each) => (each.kind === "reviewed" ? [each.review] : []));
+      for (const review of [...reviews, ...fresh]) {
+        if (await this.#holds({ review, gate })) return true;
+      }
+      return false;
+    } catch (failure) {
+      return this.#failed({ failure, failClosed });
+    }
+  }
+
+  /** The runner gate asks only at a `runsCode` door, while screening runs and the switch is on. */
+  #gated({ runsCode }: { runsCode: boolean }): boolean {
+    return runsCode && this.dependencies.runnerGate && this.dependencies.mode !== "off";
+  }
+
+  /** Enforce holds a review that waits; the gate, a refuse or unsure verdict. A paid seat never. */
+  async #holds({ review, gate }: { review: SignUpReviewRow; gate: boolean }): Promise<boolean> {
+    if (review.settledAt) return false;
+    const held =
+      (this.dependencies.mode === "enforce" && review.underReview) ||
+      (gate && (await this.#failsRunnerGate({ review })));
+    return held && !(await this.#paid({ userId: review.userId }));
+  }
+
+  /**
+   * The verdicts staff have not settled decide, each by the other layers' verdict where the model
+   * gave none; with none open (allowed, or swept after 90 days), the review's own verdict does.
+   */
+  async #failsRunnerGate({ review }: { review: SignUpReviewRow }): Promise<boolean> {
+    const open = await this.dependencies.attempts.findOpenReviewsForUser({ userId: review.userId });
+    if (open.length === 0) return review.decision !== "allow";
+    return open.some((attempt) => (attempt.runnerDecision ?? attempt.decision) !== "allow");
+  }
+
+  /** Watch waits on a screening only at a runner-gated door; a failure is reported. */
+  async #screenFirst({
+    userId,
+    wait,
+  }: {
+    userId: string;
+    wait: boolean;
+  }): Promise<SignUpReviewRow | null> {
+    const { screening } = this.dependencies;
+    if (wait) {
+      const screened = await screening.screenExisting({ userId });
+      return screened.kind === "reviewed" ? screened.review : null;
+    }
+    void screening.screenExisting({ userId }).catch((failure: unknown) => this.#report(failure));
+    return null;
+  }
+
+  /** Asked only of a review that holds; a paid seat that cannot be read keeps the hold. */
+  #paid({ userId }: { userId: string }): Promise<boolean> {
+    return this.dependencies.screening.holdsPaidMembership({ userId }).catch((failure: unknown) => {
+      this.#report(failure);
+      return false;
+    });
+  }
+
+  #failed({ failure, failClosed }: { failure: unknown; failClosed: boolean }): boolean {
+    this.#report(failure);
+    return this.dependencies.mode === "enforce" && failClosed;
+  }
+
+  #report(failure: unknown): void {
+    this.dependencies.signals.reportError(failure, { tags: { part: "sign-up-review-hold" } });
+  }
+
+  /** Bounded: past the cap the oldest goes, and its next gated call reads the store again. */
+  #remember({ userId }: { userId: string }): void {
+    this.#accepted.add(userId);
+    if (this.#accepted.size <= SIGN_UP_REVIEW_SETTLED_CACHE_SIZE) return;
+    const oldest = this.#accepted.values().next().value;
+    if (oldest !== undefined) this.#accepted.delete(oldest);
+  }
+}

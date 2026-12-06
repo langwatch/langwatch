@@ -105,6 +105,7 @@ export class InstantEvalJudgeService {
     route,
     costCeiling,
     requestKey,
+    countsTowardBreaker,
   }: InstantEvalClassification & {
     requestKey?: string | undefined;
   }): Promise<InstantEvalJudgement> {
@@ -137,7 +138,16 @@ export class InstantEvalJudgeService {
       });
     }
     if (!classifier) return instantEvalSkipped("classifier_not_configured");
-    return classifier.classify({ projectId, text, questions, limiter }, ...signalArgs);
+    return classifier.classify(
+      {
+        projectId,
+        text,
+        questions,
+        limiter,
+        ...(countsTowardBreaker === false ? { countsTowardBreaker } : {}),
+      },
+      ...signalArgs,
+    );
   }
 
   /** Best effort: the provider already billed the call, so a ledger failure is only logged. */

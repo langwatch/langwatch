@@ -1,0 +1,114 @@
+# Measures the sign-up screening's decision model with dev/dogfood/signup-screening. A PR that
+# touches the harness, this file or the question production asks runs the offline tests only.
+# The eval runs weekly and by hand (a dry run by default) on the dataset in our LangWatch project.
+# Without any of its four secrets it skips with a notice, so forks stay green.
+name: Sign-up screening evals
+
+on:
+  pull_request:
+    paths:
+      - "dev/dogfood/signup-screening/**"
+      - ".github/workflows/signup-screening-evals.yml"
+      - "modules/organization/contract/src/sign-up-decision-question.ts"
+      - "modules/model-provider/contract/src/catalog/decision-models.ts"
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: "Print the eval's plan without reading the dataset or asking"
+        type: boolean
+        default: true
+  schedule:
+    # Mondays 06:17 UTC.
+    - cron: "17 6 * * 1"
+
+permissions:
+  contents: read
+
+# A newer push to the same pull request cancels the superseded test run.
+# The eval job keeps its own non-cancelling group below.
+concurrency:
+  group: signup-screening-evals-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      # The SDK is a file: dependency, so npm needs its package.json to link it. The tests read
+      # the question file and the decision model catalogue.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: |
+            dev/dogfood/signup-screening
+            sdks/typescript
+            modules/organization/contract
+            modules/model-provider/contract/src/catalog
+
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          node-version: "24.22.1"
+
+      # The tests never import the SDK at runtime, so it needs no build.
+      - run: npm ci
+        working-directory: dev/dogfood/signup-screening
+
+      - run: npm test
+        working-directory: dev/dogfood/signup-screening
+
+  eval:
+    needs: test
+    if: github.event_name != 'pull_request'
+    # Only one eval at a time writes the experiment; PR test runs never cancel it.
+    concurrency:
+      group: signup-screening-evals
+      cancel-in-progress: false
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    env:
+      LANGWATCH_API_KEY: ${{ secrets.SIGNUP_SCREENING_LANGWATCH_API_KEY }}
+      LANGWATCH_PROJECT_ID: ${{ secrets.SIGNUP_SCREENING_LANGWATCH_PROJECT_ID }}
+      LANGWATCH_ENDPOINT: ${{ secrets.SIGNUP_SCREENING_LANGWATCH_ENDPOINT }}
+      # A secret, not a variable, so the slug is masked in any log line that names it.
+      SIGNUP_SCREENING_DATASET: ${{ secrets.SIGNUP_SCREENING_DATASET }}
+    steps:
+      - name: Check the secrets
+        id: secrets
+        run: |
+          if [ -z "$LANGWATCH_API_KEY" ] || [ -z "$LANGWATCH_PROJECT_ID" ] || [ -z "$LANGWATCH_ENDPOINT" ] || [ -z "$SIGNUP_SCREENING_DATASET" ]; then
+            echo "::notice::SIGNUP_SCREENING_LANGWATCH_API_KEY, SIGNUP_SCREENING_LANGWATCH_PROJECT_ID, SIGNUP_SCREENING_LANGWATCH_ENDPOINT or SIGNUP_SCREENING_DATASET is not set; skipping the sign-up screening eval"
+            echo "ready=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "ready=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      # A full checkout: the SDK build generates sources from packages/, services/ and skills/.
+      - if: steps.secrets.outputs.ready == 'true'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - if: steps.secrets.outputs.ready == 'true'
+        uses: ./.github/actions/setup-pnpm-node
+        with:
+          install: "langwatch..."
+
+      # The runner imports the SDK, so this job builds it (the PR test job does not).
+      - name: Build the SDK
+        if: steps.secrets.outputs.ready == 'true'
+        working-directory: sdks/typescript
+        run: pnpm build
+
+      - name: Install the harness
+        if: steps.secrets.outputs.ready == 'true'
+        working-directory: dev/dogfood/signup-screening
+        run: npm ci
+
+      # Exits 1 when the production candidate misses any of the three pass marks.
+      - name: Run the eval
+        if: steps.secrets.outputs.ready == 'true'
+        working-directory: dev/dogfood/signup-screening
+        env:
+          DRY_RUN: ${{ inputs.dry_run && '--dry-run' || '' }}
+        run: node eval.ts ${DRY_RUN:+"$DRY_RUN"}
