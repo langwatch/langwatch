@@ -419,7 +419,7 @@ function createBeforeRequestHook({
   addressRoutesToConnection: AddressRoutesToConnection;
   repo: BetterAuthHooksRepository;
 }): NonNullable<BetterAuthOptions["hooks"]>["before"] {
-  return async (ctx) => {
+  return createAuthMiddleware(async (ctx) => {
     const url = ctx.request?.url ?? "";
     const pathname = normalizedRequestPathname(url);
 
@@ -467,7 +467,7 @@ function createBeforeRequestHook({
           "SSO is not available on this deployment — sign in with your email and password instead.",
       });
     }
-  };
+  });
 }
 
 /** The row with the issuer it is stored under: its own, else the one this sign-in proved. */
