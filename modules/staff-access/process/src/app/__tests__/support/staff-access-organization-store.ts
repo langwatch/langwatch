@@ -101,6 +101,8 @@ async function organizationsOn({ stores }: { stores: StoresMemberSource }) {
       "instant-eval-judge": createApiFixture({}, "InstantEvalJudgeApi"),
       // The sign-up decision prompt's channel binds here; no scan asks it.
       prompt: createApiFixture({}, "PromptApi"),
+      // The sign-up screening's trace channel binds here; no scan asks it.
+      trace: createApiFixture({}, "TraceApi"),
       licensing: createApiFixture({
         isPlatformSsoLicensed: async () => true,
         getPlatformSsoLicence: async () => "licensed",

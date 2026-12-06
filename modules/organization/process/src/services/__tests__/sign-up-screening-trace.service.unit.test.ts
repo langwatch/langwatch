@@ -102,7 +102,8 @@ describe("SignUpScreeningTraceService", () => {
     });
 
     /** @scenario "The screening's outcome is recorded on its gateway trace in the screening prompt project" */
-    it("marks a failed or timed-out call as an error on the span", async () => {
+    /** @scenario "A screening that never asked the decision model records no outcome span" */
+    it("marks a failed or timed-out call as an error on the span, sent or not", async () => {
       const { modelAnswer: _a, modelRefuseProbability: _p, ...asked } = ANSWERED;
 
       for (const modelReason of ["model_failed", "model_timed_out"] as const) {
@@ -128,8 +129,8 @@ describe("SignUpScreeningTraceService", () => {
     });
   });
 
-  describe("when a screening sent nothing to the gateway", () => {
-    /** @scenario "A screening that sent nothing to the gateway records no outcome span" */
+  describe("when a screening never asked the decision model", () => {
+    /** @scenario "A screening that never asked the decision model records no outcome span" */
     it.each([
       ["a hard rule decided", { decision: "refuse", decidedBy: "hard_rule" }],
       ["the model is off", { decision: "unsure", decidedBy: "score" }],
@@ -152,7 +153,7 @@ describe("SignUpScreeningTraceService", () => {
       expect(channel.recorded).toEqual([]);
     });
 
-    /** @scenario "A screening that sent nothing to the gateway records no outcome span" */
+    /** @scenario "A screening that never asked the decision model records no outcome span" */
     it("records no span on a deployment with no screening prompt project", async () => {
       const unset = SignUpScreeningTraceService.create({ channel, projectId: undefined });
 

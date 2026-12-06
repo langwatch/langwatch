@@ -16,17 +16,17 @@ import { DEFAULT_PII_REDACTION_LEVEL, type RecordSpanCommandData } from "@langwa
 export type SignUpScreeningTrace = Readonly<{ traceId: string; spanId: string }>;
 
 /**
- * Per no-answer: whether the call was sent, so the check is a trace (the gateway may refuse it
- * before its own span), and whether the outcome span reads as an error.
+ * Per no-answer: whether the model was asked, with a key and a prompt, so the check is a trace
+ * (one the call never left holds the outcome alone), and whether its span reads as an error.
  */
 const NO_ANSWER_OUTCOMES: Readonly<
-  Record<SignUpModelNoAnswerReason, Readonly<{ sent: boolean; isError: boolean }>>
+  Record<SignUpModelNoAnswerReason, Readonly<{ asked: boolean; isError: boolean }>>
 > = {
-  model_timed_out: { sent: true, isError: true },
-  model_failed: { sent: true, isError: true },
-  model_capped: { sent: true, isError: false },
-  model_unavailable: { sent: false, isError: false },
-  prompt_unavailable: { sent: false, isError: false },
+  model_timed_out: { asked: true, isError: true },
+  model_failed: { asked: true, isError: true },
+  model_capped: { asked: true, isError: false },
+  model_unavailable: { asked: false, isError: false },
+  prompt_unavailable: { asked: false, isError: false },
 };
 
 /** OTLP's span status codes. */
@@ -64,11 +64,11 @@ export function signUpScreeningGatewayTraceOf({
   };
 }
 
-/** Whether the screening asked the gateway at all, so its trace exists to join. */
-export function wasSentToGateway(fact: SignUpScreenedEventData): boolean {
+/** Whether the screening asked the decision model at all; a hard rule or no key never does. */
+export function wasModelAsked(fact: SignUpScreenedEventData): boolean {
   if (fact.modelAnswer !== undefined) return true;
   if (fact.modelReason === undefined || fact.promptVersion === undefined) return false;
-  return NO_ANSWER_OUTCOMES[fact.modelReason].sent;
+  return NO_ANSWER_OUTCOMES[fact.modelReason].asked;
 }
 
 /** The outcome as the parent span of the gateway's: the fact's ids and enums, nothing else. */

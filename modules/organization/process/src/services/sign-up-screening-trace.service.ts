@@ -8,7 +8,7 @@ import type { SignUpScreenedEventData } from "@langwatch/organization-contract";
 import type { SignUpScreeningTraceChannel } from "../channels/sign-up-screening-trace.channel.ts";
 import {
   signUpScreeningOutcomeSpanOf,
-  wasSentToGateway,
+  wasModelAsked,
 } from "../rules/sign-up-screening-trace.rules.ts";
 
 export class SignUpScreeningTraceService {
@@ -33,7 +33,7 @@ export class SignUpScreeningTraceService {
     recordedAt: number;
   }): Promise<void> {
     const { projectId, channel } = this.dependencies;
-    if (!projectId || !wasSentToGateway(fact)) return;
+    if (!projectId || !wasModelAsked(fact)) return;
     await channel.record(signUpScreeningOutcomeSpanOf({ fact, projectId, recordedAt }));
   }
 }

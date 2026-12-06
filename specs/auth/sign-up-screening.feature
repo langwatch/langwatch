@@ -402,11 +402,12 @@ Feature: Every sign-up is screened once, and watch mode records the verdict with
     And they hold no IP, as the screening is never given one
 
   @unit
-  Scenario: A screening that sent nothing to the gateway records no outcome span
+  Scenario: A screening that never asked the decision model records no outcome span
     Given the screening prompt project is set
     When a screening is decided by a hard rule, gives no answer as "model_unavailable" or "prompt_unavailable", or the model is off
     Then no span is recorded
     And a deployment with no screening prompt project records none either
+    But a model asked with a key and a prompt that fails before its call leaves the gateway, as on an over-long prompt, still records its outcome as an error span, alone on its trace
 
   @unit
   Scenario: The sign-up screening reports whether both gateway keys are set and valid
