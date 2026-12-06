@@ -20,6 +20,13 @@ import type { GatewayInternalNonceRepository } from "../repositories/gateway-int
 import { GATEWAY_SIGNATURE_WINDOW_SECONDS } from "../rules/gateway-internal-identity.rules.ts";
 import { GatewayAuthDecisionService } from "./gateway-auth-decision.service.ts";
 
+/** What a call presented: its timestamp, v1 signature, and v2 signature with its nonce. */
+type PresentedSignature = {
+  timestamp: string;
+  v1: string | null;
+  v2: { signature: string; nonce: string } | null;
+};
+
 /** Methods Go's transport resends unchanged on a dropped connection: they claim no nonce. */
 const RESENT_UNCHANGED = new Set(["GET", "HEAD"]);
 
@@ -117,63 +124,14 @@ export class GatewayInternalIdentityService implements RestIdentity {
       throw new GatewayInternalAuthenticationUnavailableError();
     }
 
-    const presentedV2 = request.headers.get(GATEWAY_SIGNATURE_V2_HEADER);
-    const presentedNonce = request.headers.get(GATEWAY_NONCE_HEADER);
-    const presentedSig = request.headers.get(GATEWAY_SIGNATURE_HEADER);
-    const presentedTs = request.headers.get(GATEWAY_TIMESTAMP_HEADER);
-    const v2 = Boolean(presentedV2 && presentedNonce);
-    if (!presentedTs || (!v2 && (!presentedSig || this.#strict))) {
-      this.decisions.record({
-        request,
-        code: "missing_signature",
-        status: 401,
-        detail: {
-          hasSignature: Boolean(presentedSig),
-          hasSignatureV2: v2,
-          hasTimestamp: Boolean(presentedTs),
-        },
-      });
-
-      throw new GatewayInternalAuthenticationError(
-        "missing_signature",
-        "X-LangWatch-Gateway-Signature-V2, X-LangWatch-Gateway-Nonce and X-LangWatch-Gateway-Timestamp are required",
-      );
-    }
-
+    const presented = this.#presentedHeaders(request);
     const body = typeof rawBody === "string" ? rawBody : new TextDecoder().decode(rawBody);
-    const url = new URL(request.url);
-    const signed = v2
-      ? this.#signedByAnySecret({
-          secret,
-          presentedSig: presentedV2 ?? "",
-          sign: (candidate) =>
-            gatewayInternalSignatureV2({
-              secret: candidate,
-              method: request.method,
-              path: url.pathname,
-              query: url.search.replace(/^\?/, ""),
-              timestamp: presentedTs,
-              nonce: presentedNonce ?? "",
-              body,
-            }),
-        })
-      : this.#signedByAnySecret({
-          secret,
-          presentedSig: presentedSig ?? "",
-          sign: (candidate) =>
-            gatewayInternalSignature({
-              secret: candidate,
-              method: request.method,
-              path: url.pathname,
-              timestamp: presentedTs,
-              body,
-            }),
-        });
-    if (!signed) {
+    if (!this.#signatureMatches({ request, secret, presented, body })) {
       this.decisions.record({ request, code: "invalid_signature", status: 401 });
 
       throw new GatewayInternalAuthenticationError("invalid_signature", "signature mismatch");
     }
+    const presentedTs = presented.timestamp;
 
     const ts = Number.parseInt(presentedTs, 10);
     if (!Number.isFinite(ts)) {
@@ -205,11 +163,72 @@ export class GatewayInternalIdentityService implements RestIdentity {
       );
     }
 
-    if (v2 && !RESENT_UNCHANGED.has(request.method)) {
-      await this.#claimNonce({ request, nonce: presentedNonce ?? "" });
+    if (presented.v2 && !RESENT_UNCHANGED.has(request.method)) {
+      await this.#claimNonce({ request, nonce: presented.v2.nonce });
     }
 
     return this.#admitted(request);
+  }
+  /** The signature headers; refuses a call carrying neither signature, or only v1 under strict. */
+  #presentedHeaders(request: Request): PresentedSignature {
+    const signatureV2 = request.headers.get(GATEWAY_SIGNATURE_V2_HEADER);
+    const nonce = request.headers.get(GATEWAY_NONCE_HEADER);
+    const signature = request.headers.get(GATEWAY_SIGNATURE_HEADER);
+    const timestamp = request.headers.get(GATEWAY_TIMESTAMP_HEADER);
+    const v2 = signatureV2 && nonce ? { signature: signatureV2, nonce } : null;
+    if (timestamp && v2) return { timestamp, v1: signature, v2 };
+    if (timestamp && signature && !this.#strict) return { timestamp, v1: signature, v2: null };
+
+    this.decisions.record({
+      request,
+      code: "missing_signature",
+      status: 401,
+      detail: {
+        hasSignature: Boolean(signature),
+        hasSignatureV2: Boolean(v2),
+        hasTimestamp: Boolean(timestamp),
+      },
+    });
+    throw new GatewayInternalAuthenticationError(
+      "missing_signature",
+      "X-LangWatch-Gateway-Signature-V2, X-LangWatch-Gateway-Nonce and X-LangWatch-Gateway-Timestamp are required",
+    );
+  }
+  /** v2 when presented (then v1 is not read), else v1; each against both secrets. */
+  #signatureMatches({
+    request,
+    secret,
+    presented,
+    body,
+  }: {
+    request: Request;
+    secret: string;
+    presented: PresentedSignature;
+    body: string;
+  }): boolean {
+    const url = new URL(request.url);
+    const signed = {
+      method: request.method,
+      path: url.pathname,
+      timestamp: presented.timestamp,
+      body,
+    };
+    const { v2 } = presented;
+    if (v2) {
+      const query = url.search.replace(/^\?/, "");
+      return this.#signedByAnySecret({
+        secret,
+        presentedSig: v2.signature,
+        sign: (candidate) =>
+          gatewayInternalSignatureV2({ secret: candidate, ...signed, query, nonce: v2.nonce }),
+      });
+    }
+
+    return this.#signedByAnySecret({
+      secret,
+      presentedSig: presented.v1 ?? "",
+      sign: (candidate) => gatewayInternalSignature({ secret: candidate, ...signed }),
+    });
   }
   /** A nonce seen before refuses; a store that cannot answer admits, the signature still held. */
   async #claimNonce({ request, nonce }: { request: Request; nonce: string }): Promise<void> {

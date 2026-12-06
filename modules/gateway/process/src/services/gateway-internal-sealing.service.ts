@@ -7,7 +7,7 @@ import {
   sealToGateway,
 } from "../rules/gateway-internal-sealing.rules.ts";
 
-export const GATEWAY_SEALING_PUBLIC_KEY_ENV = "LW_GATEWAY_CONFIG_SEALING_PUBLIC_KEY";
+const GATEWAY_SEALING_PUBLIC_KEY_ENV = "LW_GATEWAY_CONFIG_SEALING_PUBLIC_KEY";
 
 /** Seals the config and Codex refresh answers to the gateway's offered key (ADR-224 decision 7). */
 export class GatewayInternalSealingService {

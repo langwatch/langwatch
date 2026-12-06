@@ -9,8 +9,7 @@ import {
   type gatewayInternalChangesAnswers,
   type gatewayInternalChangesQuerySchema,
   type gatewayInternalCodexRefreshAnswers,
-  gatewayInternalCodexRefreshSchema,
-  gatewayInternalConfigAnswers,
+  type gatewayInternalConfigAnswers,
   type gatewayInternalGuardrailAnswers,
   gatewayInternalGuardrailCheckSchema,
   type GatewayInternalProtocol,
@@ -34,10 +33,10 @@ import { GatewayAuthDecisionService } from "./gateway-auth-decision.service.ts";
 import { GatewayInternalKeyResolutionService } from "./gateway-internal-key-resolution.service.ts";
 import type { LangwatchModelsKeyService } from "./langwatch-models-door-key.service.ts";
 import type { GatewayInternalSealingService } from "./gateway-internal-sealing.service.ts";
+import { GatewayInternalSecretAnswersService } from "./gateway-internal-secret-answers.service.ts";
 
 const logger = createLogger("langwatch:gateway-internal");
 
-const PRODUCES_JSON = "application/json";
 const CHANGES_PAGE = 500;
 
 /** 503 when no session store: the gateway must refuse the mint, not book an unbilled call. */
@@ -46,14 +45,6 @@ const realtimeSessionsUnavailable = () =>
     type: "unavailable",
     code: "realtime_sessions_unavailable",
     message: "this deployment composes no realtime voice session store",
-  });
-
-/** Strict and no matching sealing key offered: the answer would carry secrets in the clear. */
-const sealingRequired = () =>
-  refuse(403, {
-    type: "forbidden",
-    code: "sealing_required",
-    message: "offer the control plane's sealing key in X-LangWatch-Gateway-Sealing-Keys",
   });
 
 const realtimeSessionNotFound = () =>
@@ -89,11 +80,15 @@ export class GatewayInternalDoorService {
     return new GatewayInternalDoorService(input.protocol, input.sealing, keys);
   }
 
+  private readonly secretAnswers: GatewayInternalSecretAnswersService;
+
   private constructor(
     private readonly protocol: GatewayInternalProtocol,
-    private readonly sealing: GatewayInternalSealingService,
+    sealing: GatewayInternalSealingService,
     private readonly keys: GatewayInternalKeyResolutionService,
-  ) {}
+  ) {
+    this.secretAnswers = GatewayInternalSecretAnswersService.create({ protocol, sealing, logger });
+  }
 
   /** §4.1: a raw virtual key or license token, resolved to a signed JWT and its revision. */
   answerResolveKey(input: {
@@ -103,104 +98,21 @@ export class GatewayInternalDoorService {
     return this.keys.answerResolveKey(input);
   }
 
-  async answerCodexRefresh({
-    raw,
-    sealingKeys,
-  }: {
+  /** §4.3: a Codex session refreshed by provider row; sealed when the gateway offers its key. */
+  answerCodexRefresh(input: {
     raw: string;
     sealingKeys: string | undefined;
   }): Promise<RestDeclaredResult<typeof gatewayInternalCodexRefreshAnswers>> {
-    const sealing = this.sealing.admits(sealingKeys);
-    if (sealing === "refuse") return sealingRequired();
-    const parsed = gatewayInternalCodexRefreshSchema.safeParse(readJson(raw));
-    if (!parsed.success) {
-      return refuse(400, {
-        type: "bad_request",
-        code: "missing_provider_row_id",
-        message: "provider_row_id is required",
-      });
-    }
-
-    const result = await this.protocol.refreshCodex({
-      providerRowId: parsed.data.provider_row_id,
-    });
-    if (result.status === "unavailable") {
-      // Refused by name rather than reported as a dead session: telling a customer to sign in
-      // again would loop forever, since this deployment has no provider service to refresh on.
-      return refuse(503, {
-        type: "unavailable",
-        code: "codex_refresh_unavailable",
-        message: "this deployment composes no model provider service to refresh a Codex session",
-      });
-    }
-    if (result.status === "not_connected") {
-      return refuse(404, {
-        type: "codex_not_connected",
-        code: "codex_not_connected",
-        message: "no connected Codex account on this provider",
-      });
-    }
-    if (result.status === "session_expired") {
-      logger.warn(
-        { providerRowId: parsed.data.provider_row_id },
-        "codex session expired; user must sign in again",
-      );
-      return refuse(401, {
-        type: "codex_session_expired",
-        code: "codex_session_expired",
-        message: "OpenAI session expired; sign in to Codex again",
-      });
-    }
-
-    const refreshed = { access_token: result.accessToken, account_id: result.accountId };
-    if (sealing === "seal") {
-      return answer(this.sealing.seal({ boundTo: parsed.data.provider_row_id, answer: refreshed }));
-    }
-
-    return answer(refreshed);
+    return this.secretAnswers.answerCodexRefresh(input);
   }
 
-  async answerConfig({
-    vkId,
-    ifNoneMatch,
-    sealingKeys,
-  }: {
+  /** §4.2: the key's config; sealed when the gateway offers its key. */
+  answerConfig(input: {
     vkId: string;
     ifNoneMatch: string | undefined;
     sealingKeys: string | undefined;
   }): Promise<RestDeclaredResult<typeof gatewayInternalConfigAnswers>> {
-    const sealing = this.sealing.admits(sealingKeys);
-    if (sealing === "refuse") return sealingRequired();
-    const vk = await this.protocol.findVirtualKeyForConfig(vkId);
-    if (!vk) {
-      return refuse(404, {
-        type: "invalid_api_key",
-        code: "virtual_key_not_found",
-        message: "unknown virtual key",
-      });
-    }
-
-    const currentETag = await this.protocol.configVersionToken(vk);
-    const headers = {
-      "content-type": PRODUCES_JSON,
-      ETag: currentETag,
-      "Cache-Control": "no-store",
-    };
-    if (ifNoneMatch && ifNoneMatch === currentETag) {
-      return { status: 304 as const, body: void 0, headers };
-    }
-
-    // EC4: materialising stamps current-period spend (sumMerge from the rollup) onto each
-    // applicable budget, so the gateway's Precheck sees fresh state after a BUDGET_UPDATED
-    // eviction instead of the stale spentUsd column no writer updates.
-    const payload = gatewayInternalConfigAnswers[200].parse(
-      await this.protocol.materialiseConfig(vk),
-    );
-    return {
-      status: 200 as const,
-      headers,
-      body: sealing === "seal" ? this.sealing.seal({ boundTo: vkId, answer: payload }) : payload,
-    };
+    return this.secretAnswers.answerConfig(input);
   }
 
   async answerChanges({
