@@ -85,7 +85,10 @@ function getWindowEndByCursor({ cursor, until }: { cursor: string; until?: strin
   let sameWindow = false;
   try {
     const pinned = Temporal.Instant.from(windowEnd);
-    const asked = until === undefined ? pinned : Temporal.Instant.from(until);
+    const asked =
+      until === undefined
+        ? pinned
+        : Temporal.Instant.fromEpochMilliseconds(Temporal.Instant.from(until).epochMilliseconds);
     sameWindow = rest !== undefined && Temporal.Instant.compare(pinned, asked) === 0;
   } catch {
     // An unreadable window end is refused below like a foreign cursor.

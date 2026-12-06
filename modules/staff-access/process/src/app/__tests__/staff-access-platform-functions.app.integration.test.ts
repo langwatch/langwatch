@@ -541,6 +541,24 @@ describe("the platform ops functions", () => {
       ).resolves.toBe("staff_function_bad_cursor");
     });
 
+    it("takes the cursor back with an until finer than a millisecond", async () => {
+      const w = world();
+      const call = await opsRead(w, ["platform.bug_reports"]);
+      const range = { since: "2026-10-26T10:00:00Z", until: "2026-11-01T10:00:00.123456Z" };
+      const first = await call("platform.bug_reports", { ...range, limit: 1 });
+      const { nextCursor } = (first.output as { callers: { nextCursor: string | null } }).callers;
+
+      const second = await call("platform.bug_reports", {
+        ...range,
+        limit: 1,
+        cursor: nextCursor ?? "",
+      });
+
+      expect(second.output).toMatchObject({
+        callers: { items: [{ callerBucket: "aaaa000011112222" }] },
+      });
+    });
+
     it("answers the busiest title shapes without a cursor it could not take back", async () => {
       const w = world();
       w.state.platform.bugReportScreening = {

@@ -41,13 +41,13 @@ export type BugReportRateLimitWindow = Readonly<{
 
 /** Fixed-window counters for the public report intake, one bucket per key. */
 export interface BugReportRateLimitRepository {
-  /** Counts one more in the window; `count` includes this one. */
+  /** Counts one more in the window (`count` includes it); never rejects, counts locally instead. */
   consume(window: BugReportRateLimitWindow): Promise<Readonly<{ allowed: boolean; count: number }>>;
   /** As `consume`, but only on the shared count: rejects when it cannot be read, never local. */
   consumeShared(
     window: BugReportRateLimitWindow,
   ): Promise<Readonly<{ allowed: boolean; count: number }>>;
-  /** Adds `member` to the key's set for the window; answers how many distinct members it holds. */
+  /** Adds `member` to the key's window set and counts it; never rejects, counts locally instead. */
   countDistinct(input: {
     key: string;
     member: string;
