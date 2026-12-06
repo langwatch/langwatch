@@ -54,7 +54,10 @@ import {
   SessionMetricSeriesRepository,
   type SessionMetricTotal,
 } from "../../repositories/session-metric-series.repository.ts";
-import { isSessionActiveWithin } from "../../rules/coding-agent-session-activity.rules.ts";
+import {
+  byLastActivityDesc,
+  isSessionActiveWithin,
+} from "../../rules/coding-agent-session-activity.rules.ts";
 
 export const TEST_NOW_MS = CODING_AGENT_TEST_NOW_MS;
 
@@ -461,6 +464,7 @@ export class TestSessions extends CodingAgentSessionRepository {
       .filter((row) =>
         isSessionActiveWithin({ row, window: { fromMs: input.fromMs, toMs: input.toMs } }),
       )
+      .toSorted(byLastActivityDesc)
       .slice(0, input.limit);
   }
 

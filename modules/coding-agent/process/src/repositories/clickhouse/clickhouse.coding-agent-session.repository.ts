@@ -142,6 +142,17 @@ const LISTED_TRACE_MAP_PREDICATE = "OccurredAt >= fromUnixTimestamp64Milli({from
 /** When a session last did something: its last event, or its start before it has one. */
 const LAST_ACTIVITY_SQL = "greatest(LastEventOccurredAt, StartedAt)";
 
+/** The sessions the fenced page lists: started by the window end, active after its start. */
+const ACTIVE_IN_WINDOW_SQL = `StartedAt <= fromUnixTimestamp64Milli({to:Int64})
+  AND ${LAST_ACTIVITY_SQL} >= fromUnixTimestamp64Milli({from:Int64})`;
+
+/** The trace map of the window's sessions, read from the first of them to start. */
+function activeTraceMapPredicate(tenantPredicate: string): string {
+  return `OccurredAt >= (
+    SELECT min(StartedAt) FROM ${TABLE_NAME} WHERE ${tenantPredicate} AND ${ACTIVE_IN_WINDOW_SQL}
+  )`;
+}
+
 /**
  * How much `findManyRecent` over-reads so its TypeScript dedup cannot shorten the page.
  */
@@ -1005,10 +1016,9 @@ export class CodingAgentSessionClickHouseRepository implements SessionRepository
           WHERE ${tenantScope("StartedAt")}
             ${withoutRemovedSessionsSql({
               tenantPredicate: tenantSet(),
-              traceMapPredicate: LISTED_TRACE_MAP_PREDICATE,
+              traceMapPredicate: activeTraceMapPredicate(tenantSet()),
             })}
-            AND StartedAt <= fromUnixTimestamp64Milli({to:Int64})
-            AND ${LAST_ACTIVITY_SQL} >= fromUnixTimestamp64Milli({from:Int64})
+            AND ${ACTIVE_IN_WINDOW_SQL}
             AND (TenantId, SessionId, UpdatedAt) IN (
               SELECT TenantId, SessionId, max(UpdatedAt)
               FROM ${TABLE_NAME}

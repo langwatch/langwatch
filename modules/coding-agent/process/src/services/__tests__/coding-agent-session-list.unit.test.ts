@@ -403,6 +403,19 @@ describe("Coding Agent sessions list for a picked period", () => {
       expect(lifetime?.[field]).toBeGreaterThanOrEqual(recent?.[field] ?? Number.NaN);
     }
   });
+
+  /** @scenario "A wider period never shows less than a narrower one" */
+  it("counts a metric-only session's recent metrics with no period, weeks after it started", async () => {
+    const thirtyDays = { fromMs: TEST_NOW_MS - 30 * 24 * HOUR_MS, toMs: TEST_NOW_MS };
+    const { list, metricSeries } = await listOver({ sessions: oneSession("metric-only") });
+    await metricSeries.ensure([metric({ seriesId: "recent", value: 1_200 })], 30);
+
+    const lifetime = (await list()).get("metric-only");
+    const recent = (await list(thirtyDays)).get("metric-only");
+
+    expect(recent?.inputTokens).toBe(1_200);
+    expect(lifetime?.inputTokens).toBe(1_200);
+  });
 });
 
 describe("Coding Agent sessions list", () => {

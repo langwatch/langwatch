@@ -232,7 +232,10 @@ export class CodingAgentSessionReadService {
     const filled =
       usageWindow === undefined
         ? await this.dependencies.periodUsage.withLifetimeUsage({
-            rows: await this.withMetricTotalsPerTenant({ rows }),
+            rows: await this.withMetricTotalsPerTenant({
+              rows,
+              range: CodingAgentSessionReadService.lifetimeOf({ rows, toMs: input.toMs }),
+            }),
             toMs: input.toMs,
           })
         : await this.dependencies.periodUsage.replaceWithPeriodUsage({ rows, period: usageWindow });
@@ -364,6 +367,19 @@ export class CodingAgentSessionReadService {
       .catch(() => []);
 
     return fillUsageFromMetrics({ rows, totals });
+  }
+
+  /** From the first listed session's start to `toMs`, so a session's recent metrics count. */
+  private static lifetimeOf({
+    rows,
+    toMs,
+  }: {
+    rows: CodingAgentSession[];
+    toMs: number;
+  }): { fromMs: number; toMs: number } | undefined {
+    const startedAts = rows.map((row) => row.startedAtMs).filter((ms) => ms > 0);
+    if (startedAts.length === 0) return undefined;
+    return { fromMs: Math.min(...startedAts), toMs };
   }
 
   private static readWindowAround(anchorMs: number): { fromMs: number; toMs: number } {

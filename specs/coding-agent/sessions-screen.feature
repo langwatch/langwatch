@@ -173,6 +173,7 @@ Rule: A picked period scopes a row's tokens and cost
     Given a session whose model calls spread over sixty days
     When the sessions list is read for the last thirty days and with no period
     Then every token total and the cost with no period are at least those of the thirty days
+    And a session reported only through metrics counts its recent metrics with no period too
 
   @integration
   Scenario: The model call totals read stops at the end of the period
