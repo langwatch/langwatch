@@ -44,6 +44,7 @@ function process(role: "api" | "worker") {
           restrictEmailAliases: false,
         },
         publicBaseUrl: undefined,
+        gateway: { internalUrl: undefined, publicUrl: undefined, legacyUrl: undefined },
         isSaas: false,
       },
     })

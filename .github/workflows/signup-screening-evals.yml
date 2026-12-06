@@ -1,7 +1,7 @@
 # Measures the sign-up screening's decision model with dev/dogfood/signup-screening. A PR that
 # touches the harness, this file or the question production asks runs the offline tests only.
 # The eval runs weekly and by hand (a dry run by default) on the dataset in our LangWatch project.
-# Without any of its four secrets it skips with a notice, so forks stay green.
+# Without any of its six secrets it skips with a notice, so forks stay green.
 name: Sign-up screening evals
 
 on:
@@ -72,12 +72,14 @@ jobs:
       LANGWATCH_ENDPOINT: ${{ secrets.SIGNUP_SCREENING_LANGWATCH_ENDPOINT }}
       # A secret, not a variable, so the slug is masked in any log line that names it.
       SIGNUP_SCREENING_DATASET: ${{ secrets.SIGNUP_SCREENING_DATASET }}
+      SIGNUP_SCREENING_GATEWAY_URL: ${{ secrets.SIGNUP_SCREENING_GATEWAY_URL }}
+      SIGNUP_SCREENING_GATEWAY_KEY: ${{ secrets.SIGNUP_SCREENING_GATEWAY_KEY }}
     steps:
       - name: Check the secrets
         id: secrets
         run: |
-          if [ -z "$LANGWATCH_API_KEY" ] || [ -z "$LANGWATCH_PROJECT_ID" ] || [ -z "$LANGWATCH_ENDPOINT" ] || [ -z "$SIGNUP_SCREENING_DATASET" ]; then
-            echo "::notice::SIGNUP_SCREENING_LANGWATCH_API_KEY, SIGNUP_SCREENING_LANGWATCH_PROJECT_ID, SIGNUP_SCREENING_LANGWATCH_ENDPOINT or SIGNUP_SCREENING_DATASET is not set; skipping the sign-up screening eval"
+          if [ -z "$LANGWATCH_API_KEY" ] || [ -z "$LANGWATCH_PROJECT_ID" ] || [ -z "$LANGWATCH_ENDPOINT" ] || [ -z "$SIGNUP_SCREENING_DATASET" ] || [ -z "$SIGNUP_SCREENING_GATEWAY_URL" ] || [ -z "$SIGNUP_SCREENING_GATEWAY_KEY" ]; then
+            echo "::notice::SIGNUP_SCREENING_LANGWATCH_API_KEY, SIGNUP_SCREENING_LANGWATCH_PROJECT_ID, SIGNUP_SCREENING_LANGWATCH_ENDPOINT, SIGNUP_SCREENING_DATASET, SIGNUP_SCREENING_GATEWAY_URL or SIGNUP_SCREENING_GATEWAY_KEY is not set; skipping the sign-up screening eval"
             echo "ready=false" >> "$GITHUB_OUTPUT"
           else
             echo "ready=true" >> "$GITHUB_OUTPUT"

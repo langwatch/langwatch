@@ -6650,6 +6650,11 @@ const presentations = {
     title: "Redis did not answer",
     describe: () => "Check REDIS_URL and that Redis accepts connections from the app.",
   },
+  checkup_sign_up_screening_keys: {
+    title: "A sign-up screening gateway key is missing or refused",
+    describe: () =>
+      "Mint the key in the screening prompt project, allow the sign-up-screening model and set the secret.",
+  },
   checkup_smtp_refused: {
     title: "The SMTP server refused the connection",
     describe: () => "Check the SMTP host, port and credentials.",

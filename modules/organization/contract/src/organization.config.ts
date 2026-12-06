@@ -3,6 +3,9 @@ import {
   Config,
   environmentBooleanSchema,
   environmentOneOrTrueSchema,
+  gatewayInternalUrl,
+  gatewayLegacyUrl,
+  gatewayPublicUrl,
   isSaas,
   publicBaseUrl,
   signUpAllowedDomains,
@@ -43,8 +46,8 @@ export const organizationServerConfig = Config.define((c) => ({
       ),
     ),
     /**
-     * The decision model's switch (ADR-223): LangWatch's hosted classifier on instant-eval-judge's
-     * `JEV_API_KEY`; `watch` asks it and records its answer, `enforce` lets the answer decide.
+     * The decision model's switch (ADR-223): Jev through our own AI gateway on the screening key;
+     * `watch` asks it and records its answer, `enforce` lets the answer decide.
      */
     screeningModel: c.env(
       "SIGN_UP_SCREENING_MODEL",
@@ -84,6 +87,12 @@ export const organizationServerConfig = Config.define((c) => ({
     restrictEmailAliases: c.env("SIGN_UP_RESTRICT_EMAIL_ALIASES", environmentOneOrTrueSchema),
   },
   publicBaseUrl,
+  /** Where the screening reaches our own AI gateway: the control plane's address first. */
+  gateway: {
+    internalUrl: gatewayInternalUrl,
+    publicUrl: gatewayPublicUrl,
+    legacyUrl: gatewayLegacyUrl,
+  },
   /** Whether this is LangWatch Cloud: decides how a seat request is approved (ruling R6). */
   isSaas,
 }));

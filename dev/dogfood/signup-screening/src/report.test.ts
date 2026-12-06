@@ -209,7 +209,12 @@ describe("formatSummary", () => {
     const [header, banned, real, injection, all] = formatSummary({
       results: [
         {
-          candidate: { name: "Prod", model: "langwatch/instant-preview", production: true },
+          candidate: {
+            name: "Prod",
+            model: "langwatch/instant-preview",
+            production: true,
+            via: "evaluate",
+          },
           tally,
         },
       ],

@@ -78,6 +78,7 @@ async function organizationsOn({ stores }: { stores: StoresMemberSource }) {
           restrictEmailAliases: false,
         },
         publicBaseUrl: undefined,
+        gateway: { internalUrl: undefined, publicUrl: undefined, legacyUrl: undefined },
         isSaas: false,
       },
       user: {

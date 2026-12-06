@@ -317,6 +317,29 @@ Feature: Instant Evals decision model column in Default models
 
   # --- Metering ---
 
+  # ADR-223's gateway revision: the sign-up screening sends its decision model through
+  # LangWatch's own AI gateway, which already rate limits, budgets, prices and traces the call.
+
+  @unit
+  Scenario: A decision model the AI gateway meters is sent once and writes no spend row of its own
+    Given a classification on a decision model marked as metered by the gateway
+    When the gateway answers 429
+    Then the call is not retried and is skipped as rate limited
+    And when it answers, the judge writes nothing to the spend ledger, because the gateway already recorded it
+
+  @unit
+  Scenario: A gateway-metered decision model whose key budget is spent is skipped as rate limited
+    Given a classification on a decision model marked as metered by the gateway
+    When the gateway answers 402 with its own error type "budget_exceeded", the key's budget spent
+    Then the call is not retried and is skipped as rate limited, not as a refused key
+    But a 402 the gateway relays from the provider, with any other error type, is skipped as a refused key
+
+  @unit
+  Scenario: A gateway-metered decision model's 404 is a failure, not a model the account lacks
+    Given a classification on a decision model marked as metered by the gateway
+    When the gateway answers 404, a route or alias it does not serve
+    Then the call is skipped as failed, so its caller reports it, never as not configured
+
   @unit
   Scenario: An LLM judge on an own decision model is not metered or capped
     Given a judge call carries an own decision model

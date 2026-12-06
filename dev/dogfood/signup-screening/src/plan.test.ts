@@ -4,7 +4,11 @@ import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 
 import { parseRunPlan, productionCandidateOf, readRunPlan } from "./plan.ts";
-import { SIGN_UP_MODEL_ALLOW_BELOW, SIGN_UP_MODEL_REFUSE_AT } from "./question.ts";
+import {
+  SIGN_UP_DECISION_GATEWAY_MODEL,
+  SIGN_UP_MODEL_ALLOW_BELOW,
+  SIGN_UP_MODEL_REFUSE_AT,
+} from "./question.ts";
 
 const plan = readRunPlan({ file: fileURLToPath(new URL("../run-plan.json", import.meta.url)) });
 
@@ -20,15 +24,27 @@ const hostedModelId = /export const LANGWATCH_DECISION_MODEL_ID = "([^"]+)"/.exe
 const catalogueIds = new Set([...catalogue.matchAll(/\bid: "([^"]+)"/g)].map((match) => match[1]));
 
 describe("the committed run plan", () => {
-  it("gates on the hosted model production asks", () => {
-    expect(hostedModelId).toBe("langwatch/instant-preview");
-    expect(productionCandidateOf({ plan }).model).toBe(hostedModelId);
+  it("gates on what production asks: Jev through the AI gateway on the screening alias", () => {
+    expect(productionCandidateOf({ plan })).toMatchObject({
+      model: SIGN_UP_DECISION_GATEWAY_MODEL,
+      via: "gateway",
+    });
   });
 
-  it("names only own-key decision models the platform's catalogue lists", () => {
-    const own = plan.candidates.filter((candidate) => !candidate.production);
-    expect(own.length).toBeGreaterThan(0);
-    expect(own.filter(({ model }) => !catalogueIds.has(model))).toEqual([]);
+  it("keeps the hosted model as a comparison", () => {
+    expect(hostedModelId).toBe("langwatch/instant-preview");
+    expect(plan.candidates.find(({ model }) => model === hostedModelId)).toMatchObject({
+      production: false,
+      via: "evaluate",
+    });
+  });
+
+  it("names only decision models the platform's catalogue lists on the evaluate route", () => {
+    const evaluated = plan.candidates.filter((candidate) => candidate.via === "evaluate");
+    expect(evaluated.length).toBeGreaterThan(0);
+    expect(
+      evaluated.filter(({ model }) => !catalogueIds.has(model) && model !== hostedModelId),
+    ).toEqual([]);
   });
 
   it("reads answers at production's two bands, so the gate measures what production does", () => {
@@ -76,7 +92,19 @@ describe("parseRunPlan", () => {
       name: "b",
       model: "typesafe/decisions:jev-1.14.0",
       production: false,
+      via: "evaluate",
     });
+  });
+
+  it("reads a candidate asked through the AI gateway, and refuses another route", () => {
+    const gateway = { name: "g", model: "sign-up-screening", via: "gateway" };
+    expect(parse({ ...base, candidates: [...base.candidates, gateway] }).candidates[2]).toEqual({
+      ...gateway,
+      production: false,
+    });
+    expect(() =>
+      parse({ ...base, candidates: [...base.candidates, { ...gateway, via: "direct" }] }),
+    ).toThrow('"via" must be "evaluate" or "gateway"');
   });
 
   it("refuses no production candidate, or two", () => {

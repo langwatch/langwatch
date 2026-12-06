@@ -15,6 +15,7 @@ import {
   type SignUpDoor,
   type SignUpModelAnswerValue,
   type SignUpModelNoAnswerReason,
+  type SignUpScreeningGatewayKeysCheck,
 } from "@langwatch/organization-contract";
 import type { Span } from "@opentelemetry/api";
 import { getLangWatchTracer } from "langwatch";
@@ -151,6 +152,19 @@ export class SignUpDecisionModelService {
     if (quiet) return noAnswer({ reason: quiet, prompt });
     this.#report(new Error(`sign-up decision model gave no verdict: ${skipped ?? "none"}`));
     return noAnswer({ reason: "model_failed", prompt });
+  }
+
+  /** Both gateway keys' states for the Ops checkup (ADR-223); never a key. */
+  async checkGatewayKeys({
+    modelRequested,
+  }: {
+    modelRequested: boolean;
+  }): Promise<SignUpScreeningGatewayKeysCheck> {
+    const [signUps, companies] = await Promise.all([
+      this.dependencies.channel.checkKey("sign_ups"),
+      this.dependencies.channel.checkKey("companies"),
+    ]);
+    return { modelRequested, keys: { signUps, companies } };
   }
 
   #report(failure: Error): void {

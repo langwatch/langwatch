@@ -230,6 +230,16 @@ Feature: The checkup page of a self-hosted install
     And the row says which input it needs
 
   @unit
+  Scenario: The sign-up screening keys row says whether both gateway keys are set and valid
+    Given organization reports its two sign-up screening gateway keys
+    When an administrator runs the connection checks
+    Then the "Sign-up screening keys" row passes when both keys are valid
+    And it fails naming each key that is refused by the gateway or missing the "sign-up-screening" model, or a sign-up key that is not set, with the minting steps as the fix and the public environment variables page as its docs
+    And it passes with a warning that company names get no model answer when only the company key is not set, as the running app only warns of it
+    And it reads not checked when the gateway did not answer, or when neither key is set and the screening model is off
+    And on page load it reads not checked, as it asks the gateway
+
+  @unit
   Scenario: A gateway that reaches this app by its in-cluster address passes the control plane check
     Given the app's public address is "http://localhost:5560"
     And the app is also reached in the cluster at "http://langwatch-app:5560"

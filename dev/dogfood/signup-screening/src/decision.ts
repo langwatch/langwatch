@@ -57,6 +57,8 @@ export type Verdict =
       label: SignUpDecisionOption;
       /** Known to a whole percent from an Instant Evals answer; null from a plain LLM judge. */
       refuseProbability: number | null;
+      /** The gateway's raw probability, read as production reads it: no rounding to allow for. */
+      exact?: true;
     }>
   | Readonly<{
       kind: "no_answer";

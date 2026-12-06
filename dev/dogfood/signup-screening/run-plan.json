@@ -12,10 +12,12 @@
   "concurrency": 4,
   "candidates": [
     {
-      "name": "LangWatch Instant (production)",
-      "model": "langwatch/instant-preview",
+      "name": "Jev through the AI gateway (production)",
+      "model": "sign-up-screening",
+      "via": "gateway",
       "production": true
     },
+    { "name": "LangWatch Instant (hosted)", "model": "langwatch/instant-preview" },
     { "name": "Jev 1.14 (own key)", "model": "typesafe/decisions:jev-1.14.0" },
     { "name": "OpenAI gpt-6-luna decisions (own key)", "model": "openai/decisions:gpt-6-luna" }
   ]

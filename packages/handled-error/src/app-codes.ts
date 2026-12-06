@@ -205,6 +205,7 @@ export const APP_ERROR_CODES = [
   "checkup_postgres_unreachable",
   "checkup_redis_not_configured",
   "checkup_redis_unreachable",
+  "checkup_sign_up_screening_keys",
   "checkup_smtp_refused",
   "checkup_storage_write_failed",
   "cli_device_flow_refused",

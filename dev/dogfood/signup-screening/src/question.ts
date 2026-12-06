@@ -1,5 +1,6 @@
 /** The question's fixed parts production reads (ADR-223), imported here so the path moves once. */
 export {
+  SIGN_UP_DECISION_GATEWAY_MODEL,
   SIGN_UP_DECISION_OPTION_NAMES,
   SIGN_UP_DECISION_PROMPT_HANDLE,
   SIGN_UP_DECISION_PROMPT_TAG,

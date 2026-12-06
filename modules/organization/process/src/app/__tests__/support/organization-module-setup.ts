@@ -58,6 +58,7 @@ export function organizationModuleSetup(
         restrictEmailAliases: false,
       },
       publicBaseUrl: "https://app.langwatch.test",
+      gateway: { internalUrl: undefined, publicUrl: undefined, legacyUrl: undefined },
       isSaas: false,
     },
     resources: new ResourceScope(),

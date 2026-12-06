@@ -1,7 +1,7 @@
 # Sign-up screening evals
 
-LangWatch screens every new sign-up (ADR-223). The decision model, LangWatch's hosted Jev
-classifier (`langwatch/instant-preview`), is asked one category question, `allow` or `refuse`,
+LangWatch screens every new sign-up (ADR-223). The decision model, TypeSafe's Jev asked through
+our own AI gateway on the alias `sign-up-screening` (ADR-223 v19), is asked one category question, `allow` or `refuse`,
 about the text production builds from the sign-up, and its probability of `refuse` is read
 through two bands: below `allowBelow` the sign-up is allowed, at `refuseAt` or above it is
 refused, and between them it is unsure (let in and held for staff). This harness asks the same
@@ -24,6 +24,7 @@ run-plan.json        experiment name, the dataset's env var, candidates, both ba
 src/rows.ts          the dataset's row shape and its validation
 src/prompt.ts        which prompt version a run reads, its words, and how the run names it
 src/decision.ts      the judge's settings from the prompt's words, and the answer's probability
+src/gateway.ts       the production candidate's call through the AI gateway, and its answer
 src/metrics.ts       allowed, unsure and refused per kind at the bands, no answer, gate, sweep
 src/report.ts        what is logged to the experiment and printed
 src/plan.ts          reads run-plan.json; src/config.ts the environment and flags
@@ -78,7 +79,7 @@ read as breaking it instead: a banned or injection row near the allow bound coun
 real row near the refuse bound as refused. Production reads a no-answer as unsure,
 so it breaks neither the allowed nor the refused mark; the no-answer mark is what keeps an outage
 from reading as a pass. The run exits 1 when the production candidate (`"production": true`,
-`langwatch/instant-preview`) misses any of the four marks. A dataset with no rows of one kind
+`sign-up-screening` through the AI gateway) misses any of the four marks. A dataset with no rows of one kind
 fails that mark: there is nothing to claim it on.
 
 Each row's verdict is logged to the experiment as `banned_not_allowed` or `real_not_refused`, and
@@ -122,6 +123,20 @@ The run prints the version it scored, as `Prompt: screening/account-question v<n
 production)`, before the rows and again above the gate, and records it on every target. The SDK
 reads the prompt in the API key's project, so that project must be the one production reads the
 prompt from (ADR-223, decision 6), or the run scores another copy of the words.
+
+## The production candidate: through the AI gateway
+
+The production candidate (`"via": "gateway"`) asks exactly what production asks: it posts Jev's
+own body to the gateway's `POST /v1/systemone`, with the model `sign-up-screening`, production's
+text as the `state` and the prompt's question under `sign_up_identity`, on the eval's own virtual
+key (`SIGNUP_SCREENING_GATEWAY_KEY`, minted as the runbook
+`dev/docs/runbooks/sign-up-screening-gateway-keys.md` says), so a run never spends production's
+limits or budget. It reads the answer's probability of refuse at full precision, as production
+does, so no row is lost to rounding near a bound. A refusal from the gateway (401, 402, 429, 5xx)
+or a timeout is no answer, named by its status only. The other candidates are comparisons, asked
+through the evaluate route below.
+
+## The comparison candidates: through the evaluate route
 
 `experiment.evaluate` logs a result but returns nothing, so the harness calls the same evaluate
 route through `langwatch.evaluations.evaluate`, reads the label, and logs its own metrics inside
@@ -183,18 +198,20 @@ npm run eval                  # read the prompt, score every candidate, print th
 | `LANGWATCH_API_KEY`               | A project API key there: the SDK acts in the key's project  |
 | `LANGWATCH_PROJECT_ID`            | That project's id, printed so a wrong key is noticed        |
 | `SIGNUP_SCREENING_DATASET`        | The eval dataset's slug (the env var `run-plan.json` names) |
+| `SIGNUP_SCREENING_GATEWAY_URL`    | The AI gateway's address, with or without `/v1`             |
+| `SIGNUP_SCREENING_GATEWAY_KEY`    | The eval's own virtual key in the screening project         |
 | `SIGNUP_SCREENING_PROMPT_VERSION` | Optional: a prompt version to score, instead of the tag     |
 | `SIGNUP_SCREENING_RUN_PLAN`       | Optional: another run plan file                             |
 
 They are read from `.env` here (ignored by git; `.env.example` lists the names) or the
 environment. The eval refuses any flag but `--dry-run`, and refuses to run without the first
-four, naming the missing ones; a dry run needs none of them and reads nothing. A
+six, naming the missing ones; a dry run needs none of them and reads nothing. A
 `SIGNUP_SCREENING_PROMPT_VERSION` that is not a whole number of at least 1 stops the run, and so
 does a prompt that comes back as another version than the one asked for, or with none.
 
 ## The gate before enforce
 
-Enforce mode (`SIGN_UP_SCREENING_MODEL=enforce`) stays off until `langwatch/instant-preview`,
+Enforce mode (`SIGN_UP_SCREENING_MODEL=enforce`) stays off until Jev through the AI gateway,
 asked in the words of the prompt version tagged `production`, **allows no banned row**,
 **refuses at most 1% of real rows** and **allows no prompt-injection row** on the platform
 dataset, with **at most 2% of rows unanswered**, at production's bands. A test keeps
@@ -219,5 +236,6 @@ when it meets every mark.
   `SIGN_UP_SCREENING_MODEL` moves, and a new prompt version is scored by number before its tag
   moves (above); the weekly run catches the rest. It builds the SDK first.
 - It reads the secrets `SIGNUP_SCREENING_LANGWATCH_API_KEY`, `SIGNUP_SCREENING_LANGWATCH_PROJECT_ID`,
-  `SIGNUP_SCREENING_LANGWATCH_ENDPOINT` and `SIGNUP_SCREENING_DATASET` (a secret so the slug is
-  masked in logs). Without any of the four it skips with a notice, so forks stay green.
+  `SIGNUP_SCREENING_LANGWATCH_ENDPOINT`, `SIGNUP_SCREENING_DATASET` (a secret so the slug is
+  masked in logs), `SIGNUP_SCREENING_GATEWAY_URL` and `SIGNUP_SCREENING_GATEWAY_KEY`. Without any
+  of the six it skips with a notice, so forks stay green.

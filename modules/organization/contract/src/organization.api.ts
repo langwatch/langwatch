@@ -148,6 +148,7 @@ import type {
 } from "./seat-role-change.ts";
 import type {
   SignUpReview,
+  SignUpScreeningGatewayKeysCheck,
   SignUpScreeningRequest,
   SignUpScreeningResult,
 } from "./sign-up-screening.ts";
@@ -369,6 +370,11 @@ export interface OrganizationApi {
   isOrganizationUnderReview(
     input: Readonly<{ organizationId: string; failClosed?: boolean; runsCode?: boolean }>,
   ): Promise<boolean>;
+  /**
+   * Whether the sign-up screening's two AI gateway keys are set and accepted by the gateway, for
+   * the Ops checkup (ADR-223). Answers states only, never a key.
+   */
+  checkSignUpScreeningGatewayKeys(): Promise<SignUpScreeningGatewayKeysCheck>;
   /**
    * The invitation waiting for a caller who belongs to no organization yet, on an
    * installation where accounts are created by invitation. Only addresses the account

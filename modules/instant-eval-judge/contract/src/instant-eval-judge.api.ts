@@ -97,9 +97,17 @@ export interface InstantEvalOwnDecisionModel {
   readonly authHeader?: InstantEvalDecisionAuthHeader;
   /** Never logged, stored or returned. */
   readonly apiKey: string;
+  /**
+   * `gateway`: the endpoint is LangWatch's own AI gateway, which rate limits, prices and records
+   * the call, so the judge sends it once and writes no spend row of its own (ADR-223).
+   */
+  readonly meteredBy?: "gateway";
 }
 
-/** The judge's view of a resolved own model; every caller of the judge maps it here. */
+/**
+ * The judge's view of an organization's resolved own model; every caller of the judge maps it
+ * here. It never carries `meteredBy`: a customer's model always writes its own spend row.
+ */
 export function instantEvalOwnDecisionModelOf(
   resolved: InstantEvalOwnDecisionModel,
 ): InstantEvalOwnDecisionModel {

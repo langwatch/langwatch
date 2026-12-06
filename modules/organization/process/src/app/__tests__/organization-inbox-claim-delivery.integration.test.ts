@@ -96,6 +96,7 @@ function worker({ queueFactory }: { queueFactory: QueueFactory }) {
           runnerGate: true,
         },
         publicBaseUrl: undefined,
+        gateway: { internalUrl: undefined, publicUrl: undefined, legacyUrl: undefined },
         isSaas: true,
       },
       user: {
