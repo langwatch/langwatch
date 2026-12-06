@@ -138,6 +138,11 @@ export interface InstantEvalClassification {
   readonly route?: InstantEvalJudgeRouteRequest;
   /** A routed call's spend cap, shared by every call of one judged query (ADR-190 decision 13). */
   readonly costCeiling?: InstantEvalJudgeCostCeiling;
+  /**
+   * False for a caller with its own short deadline (the sign-up screening, ADR-223): it is held
+   * back while the classifier's breaker is open, but its failed sends never open it.
+   */
+  readonly countsTowardBreaker?: boolean;
 }
 
 /**

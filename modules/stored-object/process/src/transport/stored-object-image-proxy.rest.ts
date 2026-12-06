@@ -23,6 +23,7 @@ export const storedObjectImageProxyRest = defineRestRouter(StoredObjectImageProx
 
   .get("/api/image-proxy", "proxyExternalImage")
   .withQuery(imageProxyQuerySchema)
+  .sendsToUrl({ when: () => true })
   .withAccess(
     anyAuthenticated({
       reason:

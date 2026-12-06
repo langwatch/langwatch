@@ -4,10 +4,13 @@
  * never admits it, and the refusal names no account.
  * @see specs/auth/sign-up-one-account-per-inbox.feature
  */
-import type { SignUpVerdict } from "@langwatch/organization-contract";
+import type { OrganizationApi, SignUpVerdict } from "@langwatch/organization-contract";
 import { describe, expect, it, vi } from "vitest";
 
-import { createBeforeUserCreateHook } from "../../channels/http/http.better-auth-hooks.channel.ts";
+import {
+  createBeforeUserCreateHook,
+  NO_SIGN_UP_REQUEST_SCOPE,
+} from "../../channels/http/http.better-auth-hooks.channel.ts";
 
 const TAKEN: SignUpVerdict = {
   allowed: false,
@@ -25,11 +28,18 @@ function userCreateBefore({
 }) {
   const checkSignUp = vi.fn(async ({ email }: { email: string }) => verdictFor(email));
   const findGoverningConnections = vi.fn(async () => governingConnections);
-  const before = createBeforeUserCreateHook({ policy: { checkSignUp }, findGoverningConnections });
+  const screenSignUp = vi.fn<OrganizationApi["screenSignUp"]>(async () => ({
+    outcome: "off",
+  }));
+  const before = createBeforeUserCreateHook({
+    policy: { checkSignUp, screenSignUp, linkSignUpScreening: async () => undefined },
+    findGoverningConnections,
+    request: NO_SIGN_UP_REQUEST_SCOPE,
+  });
 
   const create = (email: string) => Reflect.apply(before, null, [{ email, name: "John" }, null]);
 
-  return { create, checkSignUp };
+  return { create, checkSignUp, screenSignUp };
 }
 
 describe("user.create.before for an inbox an account holds", () => {
@@ -50,12 +60,22 @@ describe("user.create.before for an inbox an account holds", () => {
       expect(message).not.toContain("dev@acme.example");
       expect(checkSignUp).toHaveBeenCalledWith({ email: "dev+ops@acme.example" });
     });
+
+    /** @scenario "A sign-up refused for a taken inbox is never screened" */
+    it("never asks the sign-up screening, so the decision model never sees it", async () => {
+      const { create, screenSignUp } = userCreateBefore({ verdictFor: () => TAKEN });
+
+      await expect(create("dev+ops@acme.example")).rejects.toMatchObject({
+        body: { code: "auth_sign_up_inbox_taken" },
+      });
+      expect(screenSignUp).not.toHaveBeenCalled();
+    });
   });
 
   describe("when a company SSO connection governs the address", () => {
     /** @scenario "A company SSO connection does not admit a taken inbox" */
     it("still refuses the taken inbox and admits an address it only restricts", async () => {
-      const { create } = userCreateBefore({
+      const { create, screenSignUp } = userCreateBefore({
         verdictFor: (email) => (email === "dev+ops@acme.example" ? TAKEN : RESTRICTED),
         governingConnections: [{ connectionId: "ssoc_acme", methodId: "ssoc_acme" }],
       });
@@ -64,6 +84,7 @@ describe("user.create.before for an inbox an account holds", () => {
         body: { code: "auth_sign_up_inbox_taken" },
       });
       await expect(create("kim@acme.example")).resolves.toBeUndefined();
+      expect(screenSignUp).toHaveBeenCalledTimes(1);
     });
   });
 });

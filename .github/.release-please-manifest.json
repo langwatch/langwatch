@@ -1,14 +1,14 @@
 {
   "charts/clickhouse-serverless": "0.5.1",
-  "infra/clickhouse-serverless": "0.5.0",
+  "infra/clickhouse-serverless": "0.5.1",
   "sdks/go": "1.1.0",
   "sdks/typescript": "2.6.0",
-  "sdks/python": "2.0.1",
-  "mcp/typescript": "3.2.1",
+  "sdks/python": "2.1.0",
+  "mcp/typescript": "3.3.0",
   "packages/ksuid": "2.0.3",
-  "packages/ksuid-python": "1.0.1",
+  "packages/ksuid-python": "1.0.2",
   "services/langevals": "3.1.0",
   ".": "3.31.0",
-  "skills": "1.5.0",
-  "plugins/langwatch": "1.2.0"
+  "skills": "1.6.0",
+  "plugins/langwatch": "1.2.1"
 }

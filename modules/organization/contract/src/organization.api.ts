@@ -146,6 +146,11 @@ import type {
   PendingSeatRoleChange,
   SeatRoleChangeOutcome,
 } from "./seat-role-change.ts";
+import type {
+  SignUpReview,
+  SignUpScreeningRequest,
+  SignUpScreeningResult,
+} from "./sign-up-screening.ts";
 
 export interface OrganizationCaller {
   readonly id: string;
@@ -328,6 +333,42 @@ export interface OrganizationApi {
    * `hasAnyAccount` (the caller's read) lets the first account bootstrap an invite-only one.
    */
   checkSignUp(input: Readonly<{ email: string; hasAnyAccount: boolean }>): Promise<SignUpVerdict>;
+  /**
+   * Screens one sign-up at the last check before its door writes the account (ADR-223); a repeat
+   * within 30 minutes returns the same verdict. `off` with `SIGN_UP_SCREENING=off`; `failed`
+   * when it could not run, which never refuses.
+   */
+  screenSignUp(input: SignUpScreeningRequest): Promise<SignUpScreeningResult>;
+  /**
+   * Records the account a door wrote after its screening (ADR-223 decision 5), in the same step
+   * as the write. Never throws: a link that fails is reported and the sign-up goes on.
+   */
+  linkSignUpScreening(input: Readonly<{ screeningId: string; userId: string }>): Promise<void>;
+  /** Each named account's latest screening, for the Ops users list; unscreened ones are absent. */
+  findSignUpReviews(input: Readonly<{ userIds: readonly string[] }>): Promise<SignUpReview[]>;
+  /**
+   * Staff accepted the account's sign-up: every open review on it is cleared and recorded as an
+   * accepted fact (ADR-223 decision 3). Answers how many reviews it cleared.
+   */
+  acceptSignUpReview(
+    input: Readonly<{ userId: string; operatorId: string }>,
+  ): Promise<{ accepted: number }>;
+  /**
+   * Whether a gated door holds the account (ADR-223 3): in enforce, or at a `runsCode` door with
+   * the runner gate on; never while a paid seat lasts; an unscreened account is screened now. Never
+   * throws: a failed read is reported, answering `failClosed` (a mint asks it) in enforce only.
+   */
+  isUnderReview(
+    input: Readonly<{ userId: string; failClosed?: boolean; runsCode?: boolean }>,
+  ): Promise<boolean>;
+  /**
+   * Whether a key with no person behind it is held in this organization: while any member waits on
+   * sign-up review (or, at a `runsCode` door, fails the runner gate), unscreened members screened
+   * first, never in a paying organization. Never throws: a failed read answers as `isUnderReview`.
+   */
+  isOrganizationUnderReview(
+    input: Readonly<{ organizationId: string; failClosed?: boolean; runsCode?: boolean }>,
+  ): Promise<boolean>;
   /**
    * The invitation waiting for a caller who belongs to no organization yet, on an
    * installation where accounts are created by invitation. Only addresses the account

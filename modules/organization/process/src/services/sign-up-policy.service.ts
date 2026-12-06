@@ -16,6 +16,7 @@ import type { BannedEmailDomainRepository } from "../repositories/banned-email-d
 import type { SignUpPolicyRepository } from "../repositories/sign-up-policy.repository.ts";
 import { bannedDomainCandidates } from "../rules/banned-email-domain.rules.ts";
 import { isDisposableEmailDomain } from "../rules/disposable-email.rules.ts";
+import type { SignUpScreeningFacts } from "../rules/sign-up-screening.rules.ts";
 import type { PlusAddressPolicyService } from "./plus-address-policy.service.ts";
 
 export interface SignUpPolicySettings {
@@ -124,6 +125,27 @@ export class SignUpPolicyService {
       return { allowed: true, via: "first_account" };
     }
     return { allowed: false, reason: "invite_only" };
+  }
+
+  /**
+   * The facts a sign-up screening decides over (ADR-223): the let-in list, the throwaway and
+   * banned-domain rules {@link checkSignUp} applies, and a pending invitation. A failed read
+   * throws.
+   */
+  async readScreeningFacts({ email }: { email: string }): Promise<SignUpScreeningFacts> {
+    const { allowedDomains, refuseDisposableEmails } = this.dependencies.settings;
+    const address = email.trim().toLowerCase();
+    const domain = domainOf(address);
+    const ownDomain = allowedDomains.includes(domain);
+    const ban = ownDomain ? { banned: false } : await this.readBan({ domain });
+    if ("failure" in ban) throw ban.failure;
+    const invited = await this.dependencies.repository.findPendingInviteCodes({ email: address });
+    return {
+      letIn: this.adminEmails.includes(address),
+      throwaway: refuseDisposableEmails && !ownDomain && isDisposableEmailDomain({ domain }),
+      banned: ban.banned,
+      invited: invited.length > 0,
+    };
   }
 
   /** Whether an operator banned the domain or a parent; a failed read counts as banned, kept. */
