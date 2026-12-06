@@ -194,7 +194,12 @@ The config and Codex refresh answers carry provider credentials. With a sealing 
 3. Set `LW_GATEWAY_CONFIG_SEALING_PUBLIC_KEY` to the public key on the app and workers (`app.extraEnvs`) and run `helm upgrade`. The app now seals both answers to every gateway that offers the key.
 4. Once every gateway runs this release with the key, set `LW_GATEWAY_INTERNAL_STRICT=true` on the app. The app then refuses an internal call without the v2 signature and a config or Codex refresh ask that offers no matching key. Set it back to `false` before rolling a gateway back to an older release.
 
-To rotate the key, add the new private key as `LW_GATEWAY_CONFIG_SEALING_PRIVATE_KEY` and the old one as the previous key (`configSealing.previousPrivateKeyKey`), roll the gateway and wait for its rollout. Switch the app and workers to the new public key and wait for both rollouts. Only then clear the previous key and roll the gateway again: a pod still on the old public key finds no matching key once the gateway stops offering it, and under strict that refuses the answer.
+To rotate the key, keep every gateway offering the key each app pod seals to at every step:
+
+1. Add a key `LW_GATEWAY_CONFIG_SEALING_PRIVATE_KEY_PREVIOUS` holding the new private key to the sealing Secret, set `gateway.configSealing.previousPrivateKeyKey: LW_GATEWAY_CONFIG_SEALING_PRIVATE_KEY_PREVIOUS` and run `helm upgrade`. Wait for the gateway rollout. Gateways now offer both keys.
+2. Switch `LW_GATEWAY_CONFIG_SEALING_PUBLIC_KEY` on the app and workers to the new public key, run `helm upgrade` and wait for both rollouts.
+3. Swap the two values in one Secret update: `LW_GATEWAY_CONFIG_SEALING_PRIVATE_KEY` gets the new key and `LW_GATEWAY_CONFIG_SEALING_PRIVATE_KEY_PREVIOUS` the old one. Restart the gateway Deployment and wait for the rollout.
+4. Clear `configSealing.previousPrivateKeyKey`, run `helm upgrade` and wait for the gateway rollout. Then delete the `LW_GATEWAY_CONFIG_SEALING_PRIVATE_KEY_PREVIOUS` key from the Secret. The pods reference that key without `optional: true`, so deleting it first breaks any pod that starts before the upgrade.
 
 ## Control plane dependency
 
