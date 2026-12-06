@@ -25,6 +25,8 @@ const RATE_LIMIT_MAX_PER_WINDOW = 10;
 /** Slack alerts across every caller per window; past it reports are only stored. */
 const ALERT_CAP_PER_WINDOW = 30;
 const ALERT_CAP_KEY = "bug-report-alert:all";
+/** How long the stored report's response waits on the shared alert count before skipping. */
+const ALERT_CAP_DEADLINE_MS = 500;
 
 export class BugReportIntakeService {
   static create({
@@ -112,15 +114,26 @@ export class BugReportIntakeService {
    */
   async #alert({ report }: { report: BugReport }): Promise<void> {
     let alerts: Readonly<{ allowed: boolean; count: number }>;
+    let timer: ReturnType<typeof setTimeout> | undefined;
     try {
-      alerts = await this.deps.rateLimiter.consumeShared({
+      const deadline = new Promise<never>((_, reject) => {
+        timer = setTimeout(
+          () => reject(new Error("the shared alert count did not answer in time")),
+          ALERT_CAP_DEADLINE_MS,
+        );
+      });
+      const shared = this.deps.rateLimiter.consumeShared({
         key: ALERT_CAP_KEY,
         windowSeconds: RATE_LIMIT_WINDOW_SECONDS,
         max: ALERT_CAP_PER_WINDOW,
       });
+      shared.catch(() => void 0);
+      alerts = await Promise.race([shared, deadline]);
     } catch (error) {
       logger.warn({ error, reportId: report.id }, "bug report alert cap unreadable, alert skipped");
       return;
+    } finally {
+      clearTimeout(timer);
     }
     try {
       if (alerts.allowed) {

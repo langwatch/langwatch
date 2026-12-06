@@ -171,6 +171,19 @@ describe("given Slack notification credentials are configured", () => {
     });
   });
 
+  describe("when the reporter supplied no contact, agent or CLI version", () => {
+    it("adds no unverified line", async () => {
+      const send = slackAnswering({ ok: true });
+
+      await notifierOver({ send }).notify({
+        report: report({ agent: null, cliVersion: null, contactEmail: null }),
+      });
+
+      const text = JSON.stringify(JSON.parse(send.mock.calls[0]?.[1].body as string));
+      expect(text).not.toContain("as reported, not verified");
+    });
+  });
+
   describe("when the hourly alert cap is reached", () => {
     it("posts one plain notice pointing at the Cloud admin", async () => {
       const send = slackAnswering({ ok: true });

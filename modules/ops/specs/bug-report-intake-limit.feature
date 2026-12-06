@@ -71,6 +71,13 @@ Feature: Report intake allowance per caller
     And no Slack alert is sent for it
 
   @unit
+  Scenario: A stalled shared alert count never holds the response
+    Given the shared alert count does not answer
+    When a report arrives
+    Then after half a second the report's id is returned
+    And no Slack alert is sent for it
+
+  @unit
   Scenario: The alert cap keeps the shared count when only its window cannot be set
     Given the shared alert count is raised but its expiry cannot be set
     When a report arrives
