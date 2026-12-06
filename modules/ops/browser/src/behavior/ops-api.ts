@@ -23,6 +23,7 @@ import type {
   organizationBannedEmailDomainsTrpc,
   organizationPlusAddressDomainsTrpc,
   organizationSeatPeakTrpc,
+  organizationSignUpScreeningTrpc,
 } from "@langwatch/organization-contract";
 import type { promptTrpc } from "@langwatch/prompt-contract";
 import type { TimeInput } from "@langwatch/time";
@@ -100,6 +101,7 @@ export type OpsApiMap = ContractApiMap<typeof opsDashboardTrpc> &
   ContractApiMap<typeof identityLookupTrpc> &
   ContractApiMap<typeof organizationSeatPeakTrpc> &
   ContractApiMap<typeof organizationBannedEmailDomainsTrpc> &
+  ContractApiMap<typeof organizationSignUpScreeningTrpc> &
   ContractApiMap<typeof organizationPlusAddressDomainsTrpc> &
   ContractApiMap<typeof opsPlusAddressDomainsTrpc> &
   BorrowedProcedures;

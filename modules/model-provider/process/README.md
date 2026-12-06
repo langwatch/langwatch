@@ -539,7 +539,7 @@ type Response = z.infer<typeof apiResponseModelProvidersSchema>; // ../contract/
 
 List the organization's own model providers with masked API keys. Requires organization:view at the organization.
 
-Permission `organization:view`. Credential `api_key`. Declared at `src/transport/model-provider.rest.ts:104`.
+Permission `organization:view`. Credential `api_key`. Declared at `src/transport/model-provider.rest.ts:106`.
 
 Answers at `/api/model-providers/organization`, `/api/v1/model-providers/organization`; also, undocumented, `/api/model-providers/2026-08-07/organization`, `/api/v1/model-providers/2026-08-07/organization`, `/api/model-providers/latest/organization`, `/api/v1/model-providers/latest/organization`.
 
@@ -551,7 +551,7 @@ type Response = z.infer<typeof apiResponseOrganizationModelProvidersSchema>; // 
 
 Create or update an organization-level model provider. Secret fields left out, or sent masked, keep their stored value. Requires organization:manage at the organization.
 
-Permission `organization:manage`. Credential `api_key`. Declared at `src/transport/model-provider.rest.ts:125`.
+Permission `organization:manage`. Credential `api_key`. Declared at `src/transport/model-provider.rest.ts:127`.
 
 Answers at `/api/model-providers/organization/:provider`, `/api/v1/model-providers/organization/:provider`; also, undocumented, `/api/model-providers/2026-08-07/organization/:provider`, `/api/v1/model-providers/2026-08-07/organization/:provider`, `/api/model-providers/latest/organization/:provider`, `/api/v1/model-providers/latest/organization/:provider`.
 
