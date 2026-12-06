@@ -79,6 +79,25 @@ Feature: PostHog campaign conversion events
     And an address off this site, before or after normalising, is left untouched
 
   @integration
+  Scenario: Provider sign-in and sign-up links carry the held first touch
+    Given a first touch is held
+    When the sign-in or sign-up screen hands the visitor to Google, GitHub or a company connection
+    Then the provider's callback carries the first touch
+    And the link to create an account carries it in its callbackUrl
+
+  @integration
+  Scenario: The join step's departures carry the held first touch
+    Given a first touch is held when sign-up reaches the join step
+    When the step moves on to workspace creation or into the joined organization
+    Then the address it leaves for carries the first touch
+
+  @integration
+  Scenario: The CLI sign-in stamps its lead source on the held first touch
+    Given onboarding lends the held first touch
+    When the CLI sign-in screen records its lead source
+    Then onboarding holds "cli" as the lead source
+
+  @integration
   Scenario: Without a held first touch the sign-up's navigations are unchanged
     Given no first touch is held
     When the sign-up navigates in full to a path on this site
