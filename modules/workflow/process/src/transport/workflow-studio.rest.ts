@@ -40,6 +40,7 @@ export const workflowStudioRest = defineRestRouter(WorkflowApi)
   .keepsRecords()
   .withoutAudit("studio event relay, not a change")
   .spends()
+  .runsCode()
   .withRawBody("text", { mediaType: "application/json" })
   .withBodyLimit({ maxBytes: BODY_LIMIT_JSON_BYTES })
   .withPermission("workflows:manage", {

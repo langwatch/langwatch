@@ -279,9 +279,9 @@ Answers at `/api/evaluations/:evaluator/evaluate`, `/api/v1/evaluations/:evaluat
 interface Params {
   evaluator: string;
 }
-// Body: inline, src/transport/evaluations-legacy.rest.ts:216
+// Body: inline, src/transport/evaluations-legacy.rest.ts:217
 type Body = Record<string, unknown>;
-// Response: inline, src/transport/evaluations-legacy.rest.ts:221
+// Response: inline, src/transport/evaluations-legacy.rest.ts:222
 type Response = unknown;
 ```
 
@@ -289,7 +289,7 @@ type Response = unknown;
 
 Run a namespaced evaluator
 
-Permission `evaluations:manage`. Declared at `src/transport/evaluations-legacy.rest.ts:248`.
+Permission `evaluations:manage`. Declared at `src/transport/evaluations-legacy.rest.ts:249`.
 
 Answers at `/api/evaluations/:evaluator/:subpath/evaluate`, `/api/v1/evaluations/:evaluator/:subpath/evaluate`.
 
@@ -299,9 +299,9 @@ interface Params {
   evaluator: string;
   subpath: string;
 }
-// Body: inline, src/transport/evaluations-legacy.rest.ts:257
+// Body: inline, src/transport/evaluations-legacy.rest.ts:259
 type Body = Record<string, unknown>;
-// Response: inline, src/transport/evaluations-legacy.rest.ts:262
+// Response: inline, src/transport/evaluations-legacy.rest.ts:264
 type Response = unknown;
 ```
 
@@ -309,15 +309,15 @@ type Response = unknown;
 
 Run an evaluator as a guardrail
 
-Permission `evaluations:manage`. Declared at `src/transport/evaluations-legacy.rest.ts:289`.
+Permission `evaluations:manage`. Declared at `src/transport/evaluations-legacy.rest.ts:291`.
 
 Answers at `/api/guardrails/:evaluator/evaluate`, `/api/v1/guardrails/:evaluator/evaluate`.
 
 ```typescript
 type Params = z.infer<typeof evaluatorParamsSchema>; // ../contract/src/evaluation-legacy.schemas.ts:17
-// Body: inline, src/transport/evaluations-legacy.rest.ts:294
+// Body: inline, src/transport/evaluations-legacy.rest.ts:297
 type Body = Record<string, unknown>;
-// Response: inline, src/transport/evaluations-legacy.rest.ts:297
+// Response: inline, src/transport/evaluations-legacy.rest.ts:300
 type Response = unknown;
 ```
 

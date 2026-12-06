@@ -426,7 +426,7 @@ Answers at `/api/scenario/execute-sync`.
 ```typescript
 // Body: executeSyncRelayEventSchema, ../contract/src/workflow-rest.schemas.ts:210
 type Body = Record<string, unknown>;
-// Response: inline, src/transport/workflow-execute-sync.rest.ts:29
+// Response: inline, src/transport/workflow-execute-sync.rest.ts:30
 type Response = unknown;
 ```
 
@@ -462,7 +462,7 @@ type Response = z.infer<typeof workflowRunAnswerSchema>; // ../contract/src/work
 
 Run a workflow
 
-Permission `workflows:manage`. Declared at `src/transport/workflow-run.rest.ts:85`.
+Permission `workflows:manage`. Declared at `src/transport/workflow-run.rest.ts:86`.
 
 Answers at `/api/workflows/:workflowId/run`, `/api/v1/workflows/:workflowId/run`.
 
@@ -479,7 +479,7 @@ type Response = z.infer<typeof workflowRunAnswerSchema>; // ../contract/src/work
 
 Run a specific workflow version
 
-Permission `workflows:manage`. Declared at `src/transport/workflow-run.rest.ts:115`.
+Permission `workflows:manage`. Declared at `src/transport/workflow-run.rest.ts:117`.
 
 Answers at `/api/workflows/:workflowId/:versionId/run`, `/api/v1/workflows/:workflowId/:versionId/run`.
 
@@ -526,8 +526,8 @@ Permission `workflows:manage`. Declared at `src/transport/workflow-studio.rest.t
 Answers at `/api/workflows/post_event`.
 
 ```typescript
-// Rawbody: "text" (inline, src/transport/workflow-studio.rest.ts:43)
-// Response: inline, src/transport/workflow-studio.rest.ts:50
+// Rawbody: "text" (inline, src/transport/workflow-studio.rest.ts:44)
+// Response: inline, src/transport/workflow-studio.rest.ts:51
 type Response = unknown;
 ```
 

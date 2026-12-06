@@ -150,13 +150,23 @@ export class ApiDoorService {
     };
   }
 
-  /** The review hold: a gated declaration waits until organization accepts the account. */
+  /**
+   * The review hold: a gated declaration waits until organization accepts the account. A credential
+   * mint asks it fail-closed, so a review that cannot be read holds it; a declaration that runs
+   * code asks it with the runner gate (ADR-223 decision 3).
+   */
   async #assertReviewSettled(subject: ReviewSubject): Promise<void> {
     const { organizations } = this.#peers;
+    const failClosed = subject.failClosed === true;
+    const runsCode = subject.runsCode === true;
     const held =
       "userId" in subject
-        ? await organizations.isUnderReview({ userId: subject.userId })
-        : await organizations.isOrganizationUnderReview({ organizationId: subject.organizationId });
+        ? await organizations.isUnderReview({ userId: subject.userId, failClosed, runsCode })
+        : await organizations.isOrganizationUnderReview({
+            organizationId: subject.organizationId,
+            failClosed,
+            runsCode,
+          });
     if (held) throw new AccountUnderReviewError();
   }
 

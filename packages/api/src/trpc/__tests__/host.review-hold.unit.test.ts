@@ -32,6 +32,7 @@ interface KeyApi {
   mintForProject(input: { projectId: string }): { ok: boolean };
   mintBySelf(input: { organizationId: string }): { ok: boolean };
   spend(input: { projectId: string }): { ok: boolean };
+  runCode(input: { projectId: string }): { ok: boolean };
   deliver(input: { projectId: string; url?: string }): { ok: boolean };
   deliverDefault(input: { url?: string } | undefined): { ok: boolean };
 }
@@ -53,6 +54,9 @@ const contract = defineTrpcContract("keys")
   .withInput(organization)
   .withOutput(ok)
   .mutation("spend")
+  .withInput(project)
+  .withOutput(ok)
+  .mutation("runCode")
   .withInput(project)
   .withOutput(ok)
   .mutation("deliver")
@@ -87,6 +91,10 @@ function keyProcedures({ heard }: { heard: unknown[] }) {
     .spends()
     .withPermission("annotations:view")
     .handle(({ app, input }) => app.spend(input))
+    .procedure("runCode")
+    .runsCode()
+    .withPermission("annotations:view")
+    .handle(({ app, input }) => app.runCode(input))
     .procedure("deliver")
     .sendsToUrl({ when: (input: Readonly<Record<string, unknown>>) => input.url !== undefined })
     .withPermission("annotations:view")
@@ -127,6 +135,7 @@ function served({ userId, underReview }: { userId: string | null; underReview: b
     mintForProject: answer("mintForProject"),
     mintBySelf: answer("mintBySelf"),
     spend: answer("spend"),
+    runCode: answer("runCode"),
     deliver: answer("deliver"),
     deliverDefault: answer("deliverDefault"),
   };
@@ -231,19 +240,58 @@ describe("given a person whose account does not wait on review", () => {
     it("asks about the person once for the batch and again for the next request", async () => {
       const { mutate, reviewCheck, ran } = served({ userId: "sam", underReview: false });
 
-      await mutate("keys.mintForProject,keys.spend?batch=1", {
+      await mutate("keys.spend,keys.deliver?batch=1", {
         0: { projectId: "p1" },
-        1: { projectId: "p1" },
+        1: { projectId: "p1", url: "https://hooks.example.test" },
       });
       const batchAsks = reviewCheck.mock.calls.length;
-      await mutate("keys.mintForProject", { projectId: "p1" });
+      await mutate("keys.spend", { projectId: "p1" });
 
-      expect(ran).toEqual(["mintForProject", "spend", "mintForProject"]);
+      expect(ran).toEqual(["spend", "deliver", "spend"]);
       expect({ batchAsks, total: reviewCheck.mock.calls.length }).toEqual({
         batchAsks: 1,
         total: 2,
       });
       expect(reviewCheck).toHaveBeenCalledWith({ userId: "sam" });
+    });
+  });
+
+  describe("when one batch mints a credential twice and spends once", () => {
+    /** @scenario "A review read that fails holds a credential mint and lets spending and sending through" */
+    it("asks once to hold the mints should the review not be read, and once for the spend", async () => {
+      const { mutate, reviewCheck, ran } = served({ userId: "sam", underReview: false });
+
+      await mutate("keys.mintForProject,keys.mintForProject,keys.spend?batch=1", {
+        0: { projectId: "p1" },
+        1: { projectId: "p1" },
+        2: { projectId: "p1" },
+      });
+
+      expect(ran).toEqual(["mintForProject", "mintForProject", "spend"]);
+      expect(reviewCheck).toHaveBeenCalledTimes(2);
+      expect(reviewCheck).toHaveBeenCalledWith({ userId: "sam", failClosed: true });
+      expect(reviewCheck).toHaveBeenCalledWith({ userId: "sam" });
+    });
+  });
+});
+
+describe("given a procedure that reaches the workflow runner", () => {
+  describe("when one batch spends and runs code", () => {
+    /** @scenario "Every door that reaches the workflow runner carries the runsCode mark" */
+    it("asks about the person for the runner apart from the spend, and refuses when held", async () => {
+      const { mutate, reviewCheck, ran } = served({ userId: "sam", underReview: false });
+
+      await mutate("keys.spend,keys.runCode?batch=1", {
+        0: { projectId: "p1" },
+        1: { projectId: "p1" },
+      });
+
+      expect(ran).toEqual(["spend", "runCode"]);
+      expect(reviewCheck).toHaveBeenCalledTimes(2);
+      expect(reviewCheck).toHaveBeenCalledWith({ userId: "sam", runsCode: true });
+      expect(reviewCheck).toHaveBeenCalledWith({ userId: "sam" });
+      const held = served({ userId: "sam", underReview: true });
+      expect(refusalOf(await held.mutate("keys.runCode", { projectId: "p1" }))).toEqual(REFUSED);
     });
   });
 });

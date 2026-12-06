@@ -170,8 +170,13 @@ export type Credential =
 /** An authenticated caller, normalized with a stable identifier for every kind. */
 export type AccessActor = Actor & Readonly<{ id: string }>;
 
-/** Whose review a gated call waits on: a person's, or a keyholding organization's members'. */
-export type ReviewSubject = Readonly<{ userId: string }> | Readonly<{ organizationId: string }>;
+/**
+ * Whose review a gated call waits on: a person's, or a keyholding organization's members'.
+ * `failClosed` marks a declaration that mints a credential: a review that cannot be read holds it.
+ * `runsCode` marks one that reaches the workflow runner, where the runner gate asks too.
+ */
+export type ReviewSubject = (Readonly<{ userId: string }> | Readonly<{ organizationId: string }>) &
+  Readonly<{ failClosed?: true; runsCode?: true }>;
 
 export type Caller = Readonly<{
   actor: AccessActor | null;
@@ -714,20 +719,30 @@ export async function assertSecondFactor({
 }
 
 /**
- * ADR-223 decision 3: asked by both runtimes for a declaration that spends, mints a credential or
- * sends to a caller's URL. A person (a person's own key included) is asked by id; a key with no
- * person behind it by the organization of the scope it acts at. System and internal actors pass.
+ * ADR-223 decision 3: asked by both runtimes for a declaration that spends, mints a credential,
+ * sends to a caller's URL or runs code. A person is asked by id, a key with no person behind it by
+ * its organization; system and internal actors pass. A mint fails closed; runsCode asks the gate.
  */
 export async function assertReviewSettled({
   actor,
   scope,
   authorize,
+  mintsCredential,
+  runsCode,
 }: {
   actor: Actor | null;
   scope: AuthzDeclaredScopeId | null;
   authorize: Authorize;
+  mintsCredential: boolean;
+  runsCode: boolean;
 }): Promise<void> {
-  if (actor?.type === "user") return authorize.assertReviewSettled({ userId: actor.id });
+  const closed = {
+    ...(mintsCredential ? { failClosed: true as const } : {}),
+    ...(runsCode ? { runsCode: true as const } : {}),
+  };
+  if (actor?.type === "user") {
+    return authorize.assertReviewSettled({ userId: actor.id, ...closed });
+  }
   if (actor !== null && actor.type !== "api_key") return;
   if (scope === null) return;
 
@@ -737,7 +752,7 @@ export async function assertReviewSettled({
       : await authorize.organizationOf({ tier: scope.tier, id: scope.id });
   if (organizationId === null) return;
 
-  await authorize.assertReviewSettled({ organizationId });
+  await authorize.assertReviewSettled({ organizationId, ...closed });
 }
 
 /**

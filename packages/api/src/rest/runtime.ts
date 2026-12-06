@@ -1529,9 +1529,15 @@ async function assertRouteReviewSettled({
 }): Promise<void> {
   const fields = input as Readonly<Record<string, unknown>> | undefined;
   const sendsToUrl = route.sendsToUrl !== undefined && (!fields || route.sendsToUrl.when(fields));
-  if (!route.spends && !sendsToUrl && !route.mintsCredential) return;
+  if (!route.spends && !sendsToUrl && !route.mintsCredential && !route.runsCode) return;
 
-  await assertReviewSettled({ actor, scope, authorize });
+  await assertReviewSettled({
+    actor,
+    scope,
+    authorize,
+    mintsCredential: route.mintsCredential === true,
+    runsCode: route.runsCode === true,
+  });
 }
 
 /** Authenticate, decide, handle, check the answer, respond. */

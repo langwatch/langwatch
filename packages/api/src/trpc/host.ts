@@ -504,11 +504,13 @@ function decidingOnce(authz: Authorize): Required<Authorize> {
         () => authz.assertSecondFactor(input),
       ),
     projectKindOf: (projectId) => askOnce(kinds, projectId, () => authz.projectKindOf(projectId)),
-    // A batch asks about one person, or one organization's members, once, refusal included.
+    // A batch asks about one person, or one organization's members, once per way a failed read
+    // answers (a credential mint holds) and per gate (the runner's), refusal included.
     assertReviewSettled: (input) =>
       askOnce(
         reviews,
-        "userId" in input ? `user:${input.userId}` : `organization:${input.organizationId}`,
+        `${"userId" in input ? `user:${input.userId}` : `organization:${input.organizationId}`}` +
+          `:${input.failClosed ? "closed" : "open"}:${input.runsCode ? "runner" : "any"}`,
         () => authz.assertReviewSettled(input),
       ),
     // Each proof names its route, so one is minted per procedure, never shared.

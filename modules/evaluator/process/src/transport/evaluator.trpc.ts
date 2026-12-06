@@ -61,6 +61,7 @@ export const evaluatorTrpcTransport: TrpcRouterDeclaration<
 
   .procedure("create")
   .spends()
+  .runsCode()
   .withPermission("evaluations:manage")
   .handle(async ({ app, input, actor }) =>
     app.evaluators().create({
@@ -76,6 +77,7 @@ export const evaluatorTrpcTransport: TrpcRouterDeclaration<
 
   .procedure("update")
   .spends()
+  .runsCode()
   .withPermission("evaluations:manage")
   .handle(async ({ app, input, actor }) =>
     app.evaluators().update({
@@ -147,6 +149,7 @@ export const evaluatorTrpcTransport: TrpcRouterDeclaration<
 
   .procedure("copy")
   .spends()
+  .runsCode()
   .withPermission("evaluations:manage")
   .handle(async ({ app, actor, input }) =>
     app.evaluators().copy({
@@ -196,6 +199,7 @@ export const evaluatorTrpcTransport: TrpcRouterDeclaration<
 
   /** A workflow is an evaluator or a component, never both; the switch sets both flags. */
   .procedure("toggleSaveAsEvaluator")
+  .runsCode()
   .withPermission("workflows:update")
   .handle(async ({ app, input }) => {
     await app.toggleSaveAsEvaluator(input);

@@ -1114,4 +1114,66 @@ describe("the door's review hold (ADR-223 decision 3)", () => {
       expect(asked).toEqual(["org-held", "org-free"]);
     });
   });
+
+  describe("given a declaration that mints a credential", () => {
+    /** @scenario "A review read that fails holds a credential mint and lets spending and sending through" */
+    it("asks organization to hold the caller should the review not be read; spending asks not to", async () => {
+      const asked: unknown[] = [];
+      const unread = async (input: { failClosed?: boolean }) => {
+        asked.push(input);
+        return input.failClosed === true;
+      };
+      const { authz } = ApiDoorService.create({
+        ...peers,
+        organizations: {
+          ...peers.organizations,
+          isUnderReview: unread,
+          isOrganizationUnderReview: unread,
+        },
+      }).door();
+
+      await expect(
+        authz.assertReviewSettled({ userId: "user-1", failClosed: true }),
+      ).rejects.toMatchObject({ code: "account_under_review" });
+      await expect(authz.assertReviewSettled({ userId: "user-1" })).resolves.toBeUndefined();
+      await expect(
+        authz.assertReviewSettled({ organizationId: "org-1", failClosed: true }),
+      ).rejects.toMatchObject({ code: "account_under_review" });
+      expect(asked).toEqual([
+        { userId: "user-1", failClosed: true, runsCode: false },
+        { userId: "user-1", failClosed: false, runsCode: false },
+        { organizationId: "org-1", failClosed: true, runsCode: false },
+      ]);
+    });
+
+    /** @scenario "Every door that reaches the workflow runner carries the runsCode mark" */
+    it("asks organization with the runner gate for a declaration that runs code", async () => {
+      const asked: unknown[] = [];
+      const gated = async (input: { runsCode?: boolean }) => {
+        asked.push(input);
+        return input.runsCode === true;
+      };
+      const { authz } = ApiDoorService.create({
+        ...peers,
+        organizations: {
+          ...peers.organizations,
+          isUnderReview: gated,
+          isOrganizationUnderReview: gated,
+        },
+      }).door();
+
+      await expect(
+        authz.assertReviewSettled({ userId: "user-1", runsCode: true }),
+      ).rejects.toMatchObject({ code: "account_under_review" });
+      await expect(
+        authz.assertReviewSettled({ organizationId: "org-1", runsCode: true }),
+      ).rejects.toMatchObject({ code: "account_under_review" });
+      await expect(authz.assertReviewSettled({ userId: "user-1" })).resolves.toBeUndefined();
+      expect(asked).toEqual([
+        { userId: "user-1", failClosed: false, runsCode: true },
+        { organizationId: "org-1", failClosed: false, runsCode: true },
+        { userId: "user-1", failClosed: false, runsCode: false },
+      ]);
+    });
+  });
 });

@@ -19,6 +19,7 @@ export const workflowOptimizationTrpcTransport: TrpcRouterDeclaration<
    */
   .procedure("chat")
   .spends()
+  .runsCode()
   .withPermission("workflows:manage")
   .handle(({ app, input, actor }) =>
     app.runPublished({

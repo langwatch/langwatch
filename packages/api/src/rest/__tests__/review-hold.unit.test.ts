@@ -85,6 +85,15 @@ function mounted({
     .withPermission("workflows:manage", { at: "route", param: "projectId" })
     .withOutput(OK)
     .handle(answer("mint"))
+    .post("/api/things/:projectId/execute", "execute")
+    .keepsRecords()
+    .withoutAudit("a test stand-in")
+    .spends()
+    .runsCode()
+    .withParams(PROJECT)
+    .withPermission("workflows:manage", { at: "route", param: "projectId" })
+    .withOutput(OK)
+    .handle(answer("execute"))
     .post("/api/things/:projectId/hooks", "deliver")
     .keepsRecords()
     .withoutAudit("a test stand-in")
@@ -160,6 +169,64 @@ describe("given a person whose account does not wait on review", () => {
     expect((await post("/api/things/project_1/run")).status).toBe(200);
     expect(assertReviewSettled).toHaveBeenCalledExactlyOnceWith({ userId: "sam" });
     expect(ran).toEqual(["run"]);
+  });
+});
+
+describe("given a route that mints a credential", () => {
+  /** @scenario "A review read that fails holds a credential mint and lets spending and sending through" */
+  it("asks the door to hold a person whose review cannot be read; spending asks without", async () => {
+    const { post, assertReviewSettled } = mounted({ actor: SAM, underReview: false });
+
+    expect((await post("/api/things/project_1/keys")).status).toBe(200);
+    expect((await post("/api/things/project_1/run")).status).toBe(200);
+
+    expect(assertReviewSettled.mock.calls).toEqual([
+      [{ userId: "sam", failClosed: true }],
+      [{ userId: "sam" }],
+    ]);
+  });
+
+  /** @scenario "A review read that fails holds a credential mint and lets spending and sending through" */
+  it("asks the same for a key no person owns, by its organization", async () => {
+    const { post, assertReviewSettled } = mounted({
+      actor: null,
+      underReview: false,
+      credential: "project",
+    });
+
+    expect((await post("/api/things/project_1/keys")).status).toBe(200);
+
+    expect(assertReviewSettled).toHaveBeenCalledExactlyOnceWith({
+      organizationId: "org_acme",
+      failClosed: true,
+    });
+  });
+});
+
+describe("given a route that reaches the workflow runner", () => {
+  /** @scenario "Every door that reaches the workflow runner carries the runsCode mark" */
+  it("marks the route and asks the door about the caller for the runner", async () => {
+    const { post, assertReviewSettled, ran } = mounted({ actor: SAM, underReview: false });
+
+    expect((await post("/api/things/project_1/execute")).status).toBe(200);
+
+    expect(assertReviewSettled).toHaveBeenCalledExactlyOnceWith({ userId: "sam", runsCode: true });
+    expect(ran).toEqual(["execute"]);
+  });
+
+  /** @scenario "Every door that reaches the workflow runner carries the runsCode mark" */
+  it("asks for a key no person owns by its organization, for the runner", async () => {
+    const { post, assertReviewSettled } = mounted({
+      actor: null,
+      underReview: true,
+      credential: "project",
+    });
+
+    expect((await post("/api/things/project_1/execute")).status).toBe(403);
+    expect(assertReviewSettled).toHaveBeenCalledExactlyOnceWith({
+      organizationId: "org_acme",
+      runsCode: true,
+    });
   });
 });
 
@@ -245,7 +312,10 @@ describe("given a person's own key, acting as that person", () => {
     });
 
     expect((await post("/api/things/project_1/keys")).status).toBe(403);
-    expect(assertReviewSettled).toHaveBeenCalledExactlyOnceWith({ userId: "sam" });
+    expect(assertReviewSettled).toHaveBeenCalledExactlyOnceWith({
+      userId: "sam",
+      failClosed: true,
+    });
     expect(ran).toEqual([]);
   });
 });
