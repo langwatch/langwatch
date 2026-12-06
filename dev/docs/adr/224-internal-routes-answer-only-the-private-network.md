@@ -79,7 +79,7 @@
    an ephemeral X25519 agreement, HKDF-SHA256 and AES-256-GCM, with the key id and the virtual key
    id (or provider row id) as associated data, so an answer cannot be moved to another key. The
    ETag stays the revision and provider digest, so 304 revalidation and the gateway's cache are
-   untouched, and the gateway opens the answer once per fetch, never on the request path. The
+   untouched, and the gateway opens the answer once per fetch, never on the request path.
    Once strict is on (decision 9), the signing secret alone no longer yields a credential: whoever
    holds it reads only ciphertext. Before that, an ask that offers no key still gets the plain
    answer, which is what keeps older gateways working during the rollout.
@@ -101,7 +101,9 @@
    never joins the client's offline queue) admits the call with a warn line, so a replay can pass
    while the store is down: the signature and
    the window still hold, and Redis being down must not cut the gateway off. The claim costs one
-   Redis round trip on each resolve-key miss and each guardrail check.
+   Redis round trip on each resolve-key miss and each guardrail check. The query binding and the
+   replay refusal hold only once strict is on (decision 9): before that, the same call with the v2
+   and nonce headers removed is admitted on v1, which covers neither.
 9. **Expand, then contract** (revision 2). Every app and gateway version pair works: an older
    gateway sends v1 and no offer and gets today's answers; an older app ignores the new headers.
    Rollout: (1) deploy this release in any order; (2) give the gateways the private key and roll
