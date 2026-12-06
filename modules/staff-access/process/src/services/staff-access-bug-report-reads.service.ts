@@ -25,7 +25,7 @@ export class StaffAccessBugReportReadsService {
     return new StaffAccessBugReportReadsService(deps);
   }
 
-  /** Callers page with the input; title shapes answer the first page, most reports first. */
+  /** Callers page with the input; title shapes answer only the first page, so no cursor. */
   async bugReports({
     input,
     at,
@@ -55,11 +55,14 @@ export class StaffAccessBugReportReadsService {
         name: "platform.bug_reports.callers",
         ...pageInputOf(input),
       }),
-      titleShapes: pageOf({
-        rows: summary.titleShapes,
-        keyOf: (row) => mostFirstKey({ count: row.reports, id: row.titleFingerprint }),
-        name: "platform.bug_reports.titleShapes",
-      }),
+      titleShapes: {
+        ...pageOf({
+          rows: summary.titleShapes,
+          keyOf: (row) => mostFirstKey({ count: row.reports, id: row.titleFingerprint }),
+          name: "platform.bug_reports.titleShapes",
+        }),
+        nextCursor: null,
+      },
     };
   }
 }

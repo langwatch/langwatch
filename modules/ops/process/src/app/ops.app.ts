@@ -1,3 +1,5 @@
+import { randomBytes } from "node:crypto";
+
 import { AnalyticsApi } from "@langwatch/analytics-contract";
 import { AnnotationApi } from "@langwatch/annotation-contract";
 import { ApiKeyApi, type ApiKeyApi as ApiKeyApiContract } from "@langwatch/api-key-contract";
@@ -319,6 +321,7 @@ import { UpgradeDiagnosticsService } from "#features/upgrades/services/upgrade-d
 import { OpsExplainClickHouseRepository } from "#repositories/clickhouse/clickhouse.ops-explain.repository";
 import type { OpsExplainClients } from "#repositories/ops-explain.repository";
 import type { OpsRepositories } from "#repositories/ops.repositories";
+import { callerBucketKeyOf } from "#rules/bug-report-screening.rules";
 import { installationOf, installationPageOf } from "#rules/installation-name.rules";
 import { toCallerKey, toDoorStatus, toExplainDoorAnswer } from "#rules/ops-door.rules";
 import { OPS_OPERATOR_DOOR } from "#rules/ops-intake-refusal.rules";
@@ -1040,6 +1043,12 @@ export class OpsModule implements OpsApi {
       infrastructure,
       dependencies,
       repositories,
+      callerBucketKey: await setup.secrets.into(OpsModule.secrets.credentials, (credentials) =>
+        setup.secrets.into(OpsModule.secrets.credentialsFallback, (session) => {
+          const secret = (credentials ?? session)?.trim();
+          return secret ? callerBucketKeyOf({ secret }) : undefined;
+        }),
+      ),
       checkup,
       anomalies,
       storageStats,
@@ -1082,6 +1091,8 @@ export class OpsModule implements OpsApi {
     infrastructure: OpsAppInfrastructure;
     dependencies: OpsAppRuntimeDependencies;
     repositories: OpsRepositories;
+    /** Keys stored bug report caller buckets; without a deployment secret, one per process. */
+    callerBucketKey?: string;
     checkup?: OpsCheckupService;
     anomalies?: AnomalyDetectorService;
     storageStats?: StorageStatsCollectionService;
@@ -1098,6 +1109,11 @@ export class OpsModule implements OpsApi {
     const { infrastructure: members, dependencies, repositories } = setup;
 
     const inbox = BugReportInboxService.create({ reports: repositories.bugReports });
+    const screening = BugReportScreeningService.create({
+      reports: repositories.bugReports,
+      counters: repositories.bugReportRateLimit,
+      callerBucketKey: setup.callerBucketKey ?? randomBytes(32).toString("hex"),
+    });
     const systemMigrationPassRequests = SystemMigrationPassRequestsService.create();
     const systemMigrationRollbackFacts = SystemMigrationRollbackFactsService.create();
 
@@ -1109,11 +1125,9 @@ export class OpsModule implements OpsApi {
         reports: repositories.bugReports,
         rateLimiter: repositories.bugReportRateLimit,
         notifier: members.bugReportNotifier,
+        screening,
       }),
-      screening: BugReportScreeningService.create({
-        reports: repositories.bugReports,
-        counters: repositories.bugReportRateLimit,
-      }),
+      screening,
       apiKeys: dependencies.apiKeys,
       featureFlags: dependencies.featureFlags,
       projects: dependencies.projects,

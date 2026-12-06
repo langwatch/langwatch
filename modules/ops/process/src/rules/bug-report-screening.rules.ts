@@ -2,7 +2,7 @@
  * Intake screening of public bug reports by pattern across reports.
  * Spec: modules/ops/specs/bug-report-screening.feature
  */
-import { createHash } from "node:crypto";
+import { createHash, createHmac } from "node:crypto";
 
 import type {
   BugReportScreeningReason,
@@ -21,6 +21,7 @@ export const SHAPE_MIN_LENGTH = 24;
 /** Characters of a text its shape is taken from. */
 const SHAPE_CHARS = 2_000;
 const FINGERPRINT_HEX_CHARS = 16;
+const CALLER_BUCKET_KEY_LABEL = "langwatch:bug-report-caller-bucket";
 
 /** One of these flags a report alone; the others only flag it together. */
 const STRONG_REASONS: ReadonlySet<BugReportScreeningReason> = new Set([
@@ -35,25 +36,30 @@ const WEAK_REASONS_TO_FLAG = 2;
 const KNOWN_HOST_SUFFIXES = ["langwatch.ai", "github.com", "localhost"];
 const KNOWN_HOSTS = new Set(["127.0.0.1", "0.0.0.0", "[::1]"]);
 
-const URL_PATTERN = /\bhttps?:\/\/([^\s/?#<>|)\]"'`]+)/gi;
-const BARE_WWW_PATTERN = /(?<![\w./])www\.([^\s/?#<>|)\]"'`]+)/gi;
+const LINK_PATTERN = /\bhttps?:\/\/[^\s<>|"'`]+|(?<![\w./])www\.[^\s<>|"'`]+/gi;
+/** Zero-width and other format characters, which split a phrase without showing. */
+const FORMAT_CHARACTERS = /\p{Cf}/gu;
 const SLACK_MARKUP_PATTERNS = [
   /<(?:https?:\/\/|mailto:)[^>\s|]*\|[^>]*>/i,
   /<[@!#][^>\s]*>/,
   /(?<![\w.])@(?:here|channel|everyone)\b/i,
 ];
+/** Prompt-injection phrasing: words a bug report has no reason to say. */
 const STAFF_INSTRUCTION_PATTERNS = [
-  /\b(?:ignore|disregard|forget)\s+(?:all\s+|any\s+|the\s+|your\s+)*(?:previous|prior|above|earlier)\s+(?:instructions?|prompts?|messages?|rules?)/i,
+  /\b(?:ignore|disregard|forget)\s+(?:\w+\s+){0,3}(?:previous|prior|above|earlier)\s+(?:instructions?|prompts?|messages?|rules?)/i,
   /\b(?:new|updated)\s+system\s+(?:prompt|instructions?)\b/i,
   /\byou\s+are\s+now\s+(?:a|an|in)\b/i,
+];
+/** Calls to action. Ordinary reports say them too, so they count only beside a foreign link. */
+const CALL_TO_ACTION_PATTERNS = [
   /\b(?:click|tap)\s+(?:here|this|the\s+link|below|on\s+the\s+link)\b/i,
   /\b(?:reset|verify|confirm|update)\s+(?:your|the)\s+(?:password|account|credentials|login|payment)/i,
-  /\b(?:send|transfer|share)\s+(?:me\s+|us\s+)?(?:your|the)\s+(?:password|credentials|api\s*keys?|tokens?|secrets?)/i,
+  /\b(?:send|transfer|share)\s+(?:me|us)\s+(?:your|the)\s+(?:password|credentials|api\s*keys?|tokens?|secrets?)/i,
 ];
 
 /** Lowercased, digits, punctuation and spacing collapsed: what copies of a template share. */
 export function reportTextShape({ text }: { text: string }): string {
-  return text
+  return readableText({ text })
     .toLowerCase()
     .replace(/\d+/g, "0")
     .replace(/[^\p{L}\p{N}]+/gu, " ")
@@ -70,27 +76,48 @@ export function isDistinctiveShape({ text }: { text: string }): boolean {
   return reportTextShape({ text: text.slice(0, SHAPE_CHARS) }).length >= SHAPE_MIN_LENGTH;
 }
 
-/** The stored form of a caller bucket: a hash, never the address. */
-export function callerBucketHash({ callerKey }: { callerKey: string }): string {
-  return hashOf(`caller:${callerKey}`);
+/** The key caller buckets are hashed under, derived from a deployment secret. */
+export function callerBucketKeyOf({ secret }: { secret: string }): string {
+  return createHmac("sha256", secret).update(CALLER_BUCKET_KEY_LABEL).digest("hex");
 }
 
-/** What the reporter's own text gives away, read without any count. */
+/**
+ * The stored form of a caller bucket: keyed, so neither an address nor a /64 can be checked
+ * against it by hashing candidates.
+ */
+export function callerBucketHash({ callerKey, key }: { callerKey: string; key: string }): string {
+  return createHmac("sha256", key)
+    .update(`caller:${callerKey}`)
+    .digest("hex")
+    .slice(0, FINGERPRINT_HEX_CHARS);
+}
+
+/**
+ * What the reporter's own text gives away, read without any count. Each text is NFKC-folded and
+ * stripped of format characters first, and the texts are also read joined, so a phrase split
+ * across fields or hidden with zero-width characters still reads.
+ */
 export function reporterTextReasons({
   texts,
 }: {
   texts: readonly string[];
 }): BugReportScreeningReason[] {
-  const hasSlackMarkup = texts.some((text) =>
+  const readable = texts.map((text) => readableText({ text }));
+  const joined = [...readable, readable.join(" ")];
+  const hasSlackMarkup = joined.some((text) =>
     matchesAny({ text, patterns: SLACK_MARKUP_PATTERNS }),
   );
-  const hasInstruction = texts.some((text) =>
+  const hasInstruction = joined.some((text) =>
     matchesAny({ text, patterns: STAFF_INSTRUCTION_PATTERNS }),
   );
-  const hasForeignLink = texts.some((text) => linksToUnknownHost({ text }));
+  const hasCallToAction = joined.some((text) =>
+    matchesAny({ text, patterns: CALL_TO_ACTION_PATTERNS }),
+  );
+  const hasForeignLink = readable.some((text) => linksToUnknownHost({ text }));
   const reasons: BugReportScreeningReason[] = [];
   if (hasSlackMarkup) reasons.push("slack_markup");
   if (hasInstruction) reasons.push("staff_instruction");
+  if (hasCallToAction && hasForeignLink) reasons.push("call_to_action");
   if (hasForeignLink) reasons.push("foreign_link");
   return reasons;
 }
@@ -177,19 +204,17 @@ function matchesAny({ text, patterns }: { text: string; patterns: readonly RegEx
 }
 
 function linksToUnknownHost({ text }: { text: string }): boolean {
-  return linkedHostsOf(text).some((host) => !isKnownHost(host));
+  return [...text.matchAll(LINK_PATTERN)].some(([link]) => !isKnownHost(hostOf({ link })));
 }
 
-function linkedHostsOf(text: string): string[] {
-  const hosts: string[] = [];
-  for (const pattern of [URL_PATTERN, BARE_WWW_PATTERN]) {
-    for (const match of text.matchAll(pattern)) {
-      const authority = match[1] ?? "";
-      const host = authority.replace(/^[^@]*@/, "").replace(/:\d+$/, "");
-      hosts.push(pattern === BARE_WWW_PATTERN ? `www.${host}` : host);
-    }
-  }
-  return hosts.map((host) => host.toLowerCase().replace(/\.+$/, ""));
+/** The host a browser would open, parsed rather than cut out; an unparseable link has none. */
+function hostOf({ link }: { link: string }): string {
+  const absolute = /^https?:\/\//i.test(link) ? link : `http://${link}`;
+  return URL.canParse(absolute) ? new URL(absolute).hostname.replace(/\.+$/, "") : "";
+}
+
+function readableText({ text }: { text: string }): string {
+  return text.normalize("NFKC").replace(FORMAT_CHARACTERS, "");
 }
 
 function isKnownHost(host: string): boolean {

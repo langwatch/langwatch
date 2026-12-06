@@ -20,8 +20,10 @@ import {
   type CounterConnection,
   RedisBugReportRateLimitRepository,
 } from "../../repositories/redis/redis.bug-report-rate-limit.repository.ts";
+import { callerBucketKeyOf } from "../../rules/bug-report-screening.rules.ts";
 import { toCallerKey } from "../../rules/ops-door.rules.ts";
 import { BugReportIntakeService } from "../bug-report-intake.service.ts";
+import { BugReportScreeningService } from "../bug-report-screening.service.ts";
 
 const flooder = "203.0.113.7";
 
@@ -40,7 +42,16 @@ function intake({
   submit: (callerAddress: string) => Promise<{ id: string }>;
 } {
   const reports = MemoryBugReportRepository.create({ store: MemoryOpsStore.create() });
-  const service = BugReportIntakeService.create({ reports, rateLimiter, notifier });
+  const service = BugReportIntakeService.create({
+    reports,
+    rateLimiter,
+    notifier,
+    screening: BugReportScreeningService.create({
+      reports,
+      counters: rateLimiter,
+      callerBucketKey: callerBucketKeyOf({ secret: "test-deployment-secret" }),
+    }),
+  });
   const submit = (callerAddress: string): Promise<{ id: string }> =>
     service.submit({
       input: { source: "cli", kind: "summary", title: titleFor(callerAddress) },
@@ -149,6 +160,41 @@ describe("given the bug report intake", () => {
     });
   });
 
+  describe("when the count that crosses the alert cap answers late", () => {
+    /** @scenario "The cap notice is still sent when the count that crossed the cap answered late" */
+    it("sends the cap notice on a later report", async () => {
+      vi.useFakeTimers();
+      const notifier = MemoryBugReportNotifierChannel.create();
+      const counts = new Map<string, number>();
+      // Redis counts every INCR, but the one that crosses the alert cap answers too late.
+      const lateAtTheCap: CounterConnection = {
+        incr: (key: string) => {
+          const next = (counts.get(key) ?? 0) + 1;
+          counts.set(key, next);
+          return key.includes("bug-report-alert:all") && next === 31
+            ? new Promise<number>(() => void 0)
+            : Promise.resolve(next);
+        },
+        ttl: () => Promise.resolve(3600),
+        expire: () => Promise.resolve(1),
+        eval: () => Promise.resolve(1),
+      };
+      const { submit } = intake({
+        notifier,
+        rateLimiter: RedisBugReportRateLimitRepository.create({ connection: lateAtTheCap }),
+      });
+
+      for (let n = 0; n < 33; n++) {
+        const pending = submit(caller(n));
+        await vi.advanceTimersByTimeAsync(500);
+        await pending;
+      }
+
+      expect(notifier.reports).toHaveLength(30);
+      expect(notifier.capNotices).toBe(1);
+    });
+  });
+
   describe("when Redis cannot be reached for the shared alert count", () => {
     /** @scenario "The alert cap sends no alert when the shared count is unreachable" */
     it("stores the report and sends no alert", async () => {
@@ -160,8 +206,7 @@ describe("given the bug report intake", () => {
             incr: unreachable,
             ttl: unreachable,
             expire: unreachable,
-            sadd: unreachable,
-            scard: unreachable,
+            eval: unreachable,
           },
         }),
       });
@@ -185,8 +230,7 @@ describe("given the bug report intake", () => {
             : Promise.resolve(1),
         ttl: () => Promise.resolve(3600),
         expire: () => Promise.resolve(1),
-        sadd: () => Promise.resolve(1),
-        scard: () => Promise.resolve(1),
+        eval: () => Promise.resolve(1),
       };
       const { reports, submit } = intake({
         notifier,

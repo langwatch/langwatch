@@ -33,6 +33,7 @@ const screeningReasonLabel: Record<string, string> = {
   repeated_shape: "Same title or summary from several callers",
   slack_markup: "Slack links or mentions in the text",
   staff_instruction: "Instructions aimed at staff or agents",
+  call_to_action: "Asks the reader to click or hand over credentials",
   foreign_link: "Links to unknown sites",
   no_linked_project: "No linked project",
 };

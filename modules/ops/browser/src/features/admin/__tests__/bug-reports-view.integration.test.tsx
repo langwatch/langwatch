@@ -1,7 +1,7 @@
 /**
  * @vitest-environment jsdom
  */
-import { fireEvent, screen, waitFor } from "@testing-library/react";
+import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import "@testing-library/jest-dom/vitest";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -161,8 +161,11 @@ describe("BugReportsView", () => {
       };
       renderView();
 
-      const [rowBadge] = screen.getAllByText("Suspicious");
-      expect(rowBadge).toHaveStyle({ flexShrink: "0" });
+      const row = screen
+        .getAllByRole("row")
+        .find((candidate) => within(candidate).queryByText("evaluator wizard 404"));
+      expect(row).toBeDefined();
+      expect(within(row as HTMLElement).getByText("Suspicious")).toHaveStyle({ flexShrink: "0" });
       await waitFor(() => {
         expect(screen.getByText("Same title or summary from several callers")).toBeInTheDocument();
       });

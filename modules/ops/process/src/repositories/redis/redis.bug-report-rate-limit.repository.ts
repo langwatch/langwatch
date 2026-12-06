@@ -6,11 +6,23 @@ import type {
 } from "../bug-report.repository.ts";
 import { MemoryBugReportRateLimitRepository } from "../memory/memory.bug-report-rate-limit.repository.ts";
 
-/** The counter commands the intake uses; a set per shape counts distinct callers. */
+/** The counter commands the intake uses; a script over a set per shape counts distinct callers. */
 export type CounterConnection = Pick<RedisConnection, "incr" | "expire" | "ttl"> & {
-  sadd(key: string, member: string): Promise<number>;
-  scard(key: string): Promise<number>;
+  eval(
+    script: string,
+    keys: number,
+    key: string,
+    member: string,
+    windowSeconds: number,
+  ): Promise<unknown>;
 };
+
+/** Adds, opens the window and counts in one call on the key's primary, never a lagging replica. */
+export const COUNT_DISTINCT_SCRIPT = `
+redis.call("SADD", KEYS[1], ARGV[1])
+if redis.call("TTL", KEYS[1]) < 0 then redis.call("EXPIRE", KEYS[1], ARGV[2]) end
+return redis.call("SCARD", KEYS[1])
+`;
 
 /**
  * The intake's buckets in Redis under main's key, so every process spends one allowance. A
@@ -68,7 +80,7 @@ export class RedisBugReportRateLimitRepository implements BugReportRateLimitRepo
     return { allowed: count <= window.max, count };
   }
 
-  /** A set per key in Redis; a failed command counts in this process instead. */
+  /** A set per key in Redis; a failed script counts in this process instead. */
   async countDistinct(input: {
     key: string;
     member: string;
@@ -76,11 +88,14 @@ export class RedisBugReportRateLimitRepository implements BugReportRateLimitRepo
   }): Promise<Readonly<{ distinct: number }>> {
     const redisKey = `langwatch:distinct:${input.key}`;
     try {
-      await this.#connection.sadd(redisKey, input.member);
-      if ((await this.#connection.ttl(redisKey)) < 0) {
-        await this.#connection.expire(redisKey, input.windowSeconds);
-      }
-      return { distinct: await this.#connection.scard(redisKey) };
+      const distinct = await this.#connection.eval(
+        COUNT_DISTINCT_SCRIPT,
+        1,
+        redisKey,
+        input.member,
+        input.windowSeconds,
+      );
+      return { distinct: Number(distinct) };
     } catch {
       return this.#fallback.countDistinct(input);
     }

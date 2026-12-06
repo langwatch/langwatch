@@ -54,6 +54,7 @@ export const BUG_REPORT_SCREENING_REASONS = [
   "repeated_shape",
   "slack_markup",
   "staff_instruction",
+  "call_to_action",
   "foreign_link",
   "no_linked_project",
 ] as const;

@@ -26,6 +26,8 @@ const logger = createLogger("langwatch:bug-reports");
 
 /** Reports one summary reads at most; a range with more is answered truncated. */
 export const SCREENING_SUMMARY_MAX_REPORTS = 50_000;
+/** How long the intake waits on a screening count before leaving it out. */
+export const SCREENING_COUNT_DEADLINE_MS = 500;
 
 export type BugReportScreening = Readonly<{
   verdict: BugReportScreeningVerdict;
@@ -36,23 +38,27 @@ export type BugReportScreening = Readonly<{
 
 /**
  * Screens a public report by pattern across reports (spec: bug-report-screening.feature). The
- * counts live with the intake's counters; a failed count is left out and never fails intake.
+ * counts live with the intake's counters, which fall back to this process when Redis fails; a
+ * count that is late is left out, never holding intake. Buckets are keyed by `callerBucketKey`.
  */
 export class BugReportScreeningService {
   static create({
     reports,
     counters,
+    callerBucketKey,
   }: {
     reports: BugReportRepository;
     counters: BugReportRateLimitRepository;
+    callerBucketKey: string;
   }): BugReportScreeningService {
-    return new BugReportScreeningService({ reports, counters });
+    return new BugReportScreeningService({ reports, counters, callerBucketKey });
   }
 
   private constructor(
     private readonly deps: {
       reports: BugReportRepository;
       counters: BugReportRateLimitRepository;
+      callerBucketKey: string;
     },
   ) {}
 
@@ -70,7 +76,7 @@ export class BugReportScreeningService {
     /** Every reporter-written field screened for links, markup and instructions. */
     texts: readonly string[];
   }): Promise<BugReportScreening> {
-    const callerBucket = callerBucketHash({ callerKey });
+    const callerBucket = callerBucketHash({ callerKey, key: this.deps.callerBucketKey });
     const titleFingerprint = reportShapeFingerprint({ text: title });
     const shapes = [
       { kind: "title", text: title },
@@ -79,7 +85,7 @@ export class BugReportScreeningService {
     const [dailyVolume, repeated] = await Promise.all([
       this.#pastDailyVolume({ callerKey }),
       this.#repeatedShape({
-        callerBucket,
+        callerKey,
         shapeKeys: shapes.map(({ kind, text }) => `${kind}:${reportShapeFingerprint({ text })}`),
       }),
     ]);
@@ -115,42 +121,63 @@ export class BugReportScreeningService {
   }
 
   async #pastDailyVolume({ callerKey }: { callerKey: string }): Promise<boolean> {
-    try {
-      const day = await this.deps.counters.consume({
-        key: `bug-report-day:${callerKey}`,
-        windowSeconds: CALLER_DAY_WINDOW_SECONDS,
-        max: CALLER_DAILY_REPORTS_MAX,
-      });
-      return !day.allowed;
-    } catch (error) {
-      logger.warn({ error }, "bug report daily volume unreadable, left out of screening");
-      return false;
-    }
+    const day = await this.#countWithin({
+      what: "daily volume",
+      count: () =>
+        this.deps.counters.consume({
+          key: `bug-report-day:${callerKey}`,
+          windowSeconds: CALLER_DAY_WINDOW_SECONDS,
+          max: CALLER_DAILY_REPORTS_MAX,
+        }),
+    });
+    return day !== "left_out" && !day.allowed;
   }
 
+  /** Callers are told apart by their raw key here: the set expires within the hour. */
   async #repeatedShape({
-    callerBucket,
+    callerKey,
     shapeKeys,
   }: {
-    callerBucket: string;
+    callerKey: string;
     shapeKeys: readonly string[];
   }): Promise<boolean> {
     const counted = await Promise.all(
-      shapeKeys.map(async (shapeKey) => {
-        try {
-          const { distinct } = await this.deps.counters.countDistinct({
-            key: `bug-report-shape:${shapeKey}`,
-            member: callerBucket,
-            windowSeconds: REPEATED_SHAPE_WINDOW_SECONDS,
-          });
-          return distinct;
-        } catch (error) {
-          logger.warn({ error }, "bug report shape count unreadable, left out of screening");
-          return 0;
-        }
-      }),
+      shapeKeys.map((shapeKey) =>
+        this.#countWithin({
+          what: "shape count",
+          count: () =>
+            this.deps.counters.countDistinct({
+              key: `bug-report-shape:${shapeKey}`,
+              member: callerKey,
+              windowSeconds: REPEATED_SHAPE_WINDOW_SECONDS,
+            }),
+        }),
+      ),
     );
-    return counted.some((distinct) => distinct >= REPEATED_SHAPE_CALLERS);
+    return counted.some(
+      (shape) => shape !== "left_out" && shape.distinct >= REPEATED_SHAPE_CALLERS,
+    );
+  }
+
+  async #countWithin<Count>({
+    what,
+    count,
+  }: {
+    what: string;
+    count: () => Promise<Count>;
+  }): Promise<Count | "left_out"> {
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const late = new Promise<"left_out">((resolve) => {
+      timer = setTimeout(() => {
+        logger.warn({ what }, "bug report screening count late, left out of screening");
+        resolve("left_out");
+      }, SCREENING_COUNT_DEADLINE_MS);
+    });
+    try {
+      return await Promise.race([count(), late]);
+    } finally {
+      clearTimeout(timer);
+    }
   }
 }
 
@@ -159,6 +186,7 @@ const REASON_ORDER: readonly BugReportScreeningReason[] = [
   "repeated_shape",
   "slack_markup",
   "staff_instruction",
+  "call_to_action",
   "foreign_link",
   "no_linked_project",
 ];

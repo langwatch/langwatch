@@ -58,6 +58,13 @@ Feature: Report intake allowance per caller
     And no further notice is sent in that hour
 
   @unit
+  Scenario: The cap notice is still sent when the count that crossed the cap answered late
+    Given thirty reports were alerted on Slack within the hour
+    And the shared count for the next report answers only after the response
+    When more reports arrive within the same hour
+    Then one notice says further reports are only in the Cloud admin
+
+  @unit
   Scenario: A failing alert cap notice never fails the intake
     Given the hourly alert cap is reached and Slack is unavailable
     When another report arrives

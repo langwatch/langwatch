@@ -11,7 +11,7 @@ import type {
   BugReportRateLimitRepository,
   BugReportRepository,
 } from "../repositories/bug-report.repository.ts";
-import { BugReportScreeningService } from "./bug-report-screening.service.ts";
+import type { BugReportScreeningService } from "./bug-report-screening.service.ts";
 
 const logger = createLogger("langwatch:bug-reports");
 
@@ -26,6 +26,8 @@ const RATE_LIMIT_MAX_PER_WINDOW = 10;
 /** Slack alerts across every caller per window; past it reports are only stored. */
 const ALERT_CAP_PER_WINDOW = 30;
 const ALERT_CAP_KEY = "bug-report-alert:all";
+/** Claimed once per window by the first refused alert, so a late count never loses the notice. */
+const ALERT_CAP_NOTICE_KEY = "bug-report-alert-notice:all";
 /** How long the stored report's response waits on the shared alert count before skipping. */
 const ALERT_CAP_DEADLINE_MS = 500;
 
@@ -34,17 +36,14 @@ export class BugReportIntakeService {
     reports,
     rateLimiter,
     notifier,
+    screening,
   }: {
     reports: BugReportRepository;
     rateLimiter: BugReportRateLimitRepository;
     notifier: BugReportNotifier;
+    screening: BugReportScreeningService;
   }): BugReportIntakeService {
-    return new BugReportIntakeService({
-      reports,
-      rateLimiter,
-      notifier,
-      screening: BugReportScreeningService.create({ reports, counters: rateLimiter }),
-    });
+    return new BugReportIntakeService({ reports, rateLimiter, notifier, screening });
   }
 
   private constructor(
@@ -130,43 +129,55 @@ export class BugReportIntakeService {
 
   /**
    * Best-effort: the intake already succeeded, so nothing here may fail it. The cap reads only
-   * the shared count; when that is unreadable no alert goes out, since a local count would let
-   * every process alert up to the cap again.
+   * the shared counts; when one is unreadable or late nothing is sent, since a local count would
+   * let every process alert up to the cap again.
    */
   async #alert({ report }: { report: BugReport }): Promise<void> {
-    let alerts: Readonly<{ allowed: boolean; count: number }>;
-    let timer: ReturnType<typeof setTimeout> | undefined;
     try {
-      const deadline = new Promise<never>((_, reject) => {
-        timer = setTimeout(
-          () => reject(new Error("the shared alert count did not answer in time")),
-          ALERT_CAP_DEADLINE_MS,
-        );
-      });
-      const shared = this.deps.rateLimiter.consumeShared({
+      const alerts = await this.#sharedWithinDeadline({
         key: ALERT_CAP_KEY,
-        windowSeconds: RATE_LIMIT_WINDOW_SECONDS,
         max: ALERT_CAP_PER_WINDOW,
       });
-      shared.catch(() => void 0);
-      alerts = await Promise.race([shared, deadline]);
-    } catch (error) {
-      logger.warn({ error, reportId: report.id }, "bug report alert cap unreadable, alert skipped");
-      return;
-    } finally {
-      clearTimeout(timer);
-    }
-    try {
       if (alerts.allowed) {
         await this.deps.notifier.notify({ report });
-      } else if (alerts.count === ALERT_CAP_PER_WINDOW + 1) {
+        return;
+      }
+      const notice = await this.#sharedWithinDeadline({ key: ALERT_CAP_NOTICE_KEY, max: 1 });
+      if (notice.allowed) {
         await this.deps.notifier.notifyAlertCapReached({
           cap: ALERT_CAP_PER_WINDOW,
           windowSeconds: RATE_LIMIT_WINDOW_SECONDS,
         });
       }
     } catch (error) {
-      logger.warn({ error, reportId: report.id }, "bug report Slack alert failed");
+      logger.warn({ error, reportId: report.id }, "bug report Slack alert skipped");
+    }
+  }
+
+  async #sharedWithinDeadline({
+    key,
+    max,
+  }: {
+    key: string;
+    max: number;
+  }): Promise<Readonly<{ allowed: boolean; count: number }>> {
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const deadline = new Promise<never>((_, reject) => {
+      timer = setTimeout(
+        () => reject(new Error(`the shared count ${key} did not answer in time`)),
+        ALERT_CAP_DEADLINE_MS,
+      );
+    });
+    const shared = this.deps.rateLimiter.consumeShared({
+      key,
+      windowSeconds: RATE_LIMIT_WINDOW_SECONDS,
+      max,
+    });
+    shared.catch(() => void 0);
+    try {
+      return await Promise.race([shared, deadline]);
+    } finally {
+      clearTimeout(timer);
     }
   }
 }
@@ -184,6 +195,7 @@ function screenedTextsOf({
     redacted.summary ?? "",
     input.agent ?? "",
     input.cliVersion ?? "",
+    input.contactEmail ?? "",
     ...Object.values(redacted.metadata ?? {}).filter((value) => typeof value === "string"),
   ].filter((text) => text.length > 0);
 }

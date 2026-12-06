@@ -504,6 +504,27 @@ describe("the platform ops functions", () => {
       });
     });
 
+    it("answers the busiest title shapes without a cursor it could not take back", async () => {
+      const w = world();
+      w.state.platform.bugReportScreening = {
+        ...w.state.platform.bugReportScreening,
+        titleShapes: Array.from({ length: 51 }, (_, n) => ({
+          titleFingerprint: n.toString(16).padStart(16, "0"),
+          reports: 100 - n,
+          callers: 1,
+        })),
+      };
+      const call = await opsRead(w, ["platform.bug_reports"]);
+
+      const answered = await call("platform.bug_reports", { since: "2026-10-26T10:00:00Z" });
+
+      expect(answered.output).toMatchObject({
+        titleShapes: { total: 51, truncated: true, nextCursor: null },
+      });
+      const output = answered.output as { titleShapes: { items: unknown[] } };
+      expect(output.titleShapes.items).toHaveLength(50);
+    });
+
     /** @scenario "platform.bug_reports refuses a range over 31 days" */
     it("refuses a range of 40 days", async () => {
       const w = world();
