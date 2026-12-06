@@ -16,13 +16,14 @@ vi.mock("@langwatch/browser-host/navigation", async (importOriginal) => ({
 }));
 
 import type { UiAuthClient } from "@langwatch/auth-contract";
+import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 
 import { useUiSessionReading } from "../ui-session";
 
-const signedOut: UiAuthClient = {
-  $fetch: () => Promise.resolve({ data: null }),
-  signOut: () => Promise.resolve(),
-};
+const signedOut = createApiFixture<UiAuthClient>(
+  { $fetch: () => Promise.resolve({ data: null }) },
+  "UiAuthClient",
+);
 
 const GOOGLE = encodeURIComponent("https://www.google.com/");
 
