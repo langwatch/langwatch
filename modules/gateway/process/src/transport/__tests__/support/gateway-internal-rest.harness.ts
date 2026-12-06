@@ -83,13 +83,17 @@ export function mountGatewayInternalRest(
     secret?: string | undefined;
     audit?: RestAuditSink;
     modelsDoor?: LangwatchModelsDoorService;
+    sealing?: { publicKey: string; strict?: boolean };
   } = {},
 ) {
   const secret = options.secret ?? GATEWAY_INTERNAL_TEST_SECRET;
   const protocol = GatewayInternalProtocolService.create(suppliedMembers(members));
   const door = GatewayInternalDoorService.create({
     protocol,
-    sealing: GatewayInternalSealingService.create({ publicKey: undefined, strict: false }),
+    sealing: GatewayInternalSealingService.create({
+      publicKey: options.sealing?.publicKey,
+      strict: options.sealing?.strict ?? false,
+    }),
   });
   const modelsDoor = options.modelsDoor;
   const app = createApiFixture<GatewayInternalDoorApi>(

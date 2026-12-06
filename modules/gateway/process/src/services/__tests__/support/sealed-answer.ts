@@ -11,6 +11,11 @@ import {
   hkdfSync,
 } from "node:crypto";
 
+import type { VirtualKeyWithScopes } from "@langwatch/gateway-contract";
+import { Temporal } from "@langwatch/time";
+
+import type { GatewayConfigPayload } from "../../../rules/gateway-config-wire.rules.ts";
+
 const INFO = "langwatch-gateway-config-v1";
 
 /** A fresh X25519 pair as the deployment carries it: raw 32 bytes, base64. */
@@ -71,3 +76,83 @@ export function openSealedAnswer({
 
   return { keyId, plaintext: JSON.parse(plain.toString("utf8")) };
 }
+
+const AT = Temporal.Instant.from("2026-12-01T00:00:00.000Z");
+/** The key a sealed config answer is for; only its id and revision matter to these tests. */
+export const sealedKey: VirtualKeyWithScopes = {
+  id: "vk-sealed",
+  organizationId: "org-1",
+  name: "sealed key",
+  description: null,
+  status: "ACTIVE",
+  purpose: "USER",
+  externalId: null,
+  metadata: {},
+  disabledAt: null,
+  disabledReason: null,
+  expiresAt: null,
+  hashedSecret: "hashed",
+  displayPrefix: "vk-lw-",
+  principalUserId: null,
+  traceProjectId: null,
+  config: {},
+  revision: 4n,
+  previousHashedSecret: null,
+  previousSecretValidUntil: null,
+  revokedAt: null,
+  revokedById: null,
+  createdAt: AT,
+  updatedAt: AT,
+  createdById: "user-1",
+  lastUsedAt: null,
+  routingPolicyId: null,
+  routingMode: "FALLBACK_ALL",
+  scopes: [{ scopeType: "PROJECT", scopeId: "project-1" }],
+  principalUser: null,
+  routingPolicy: null,
+};
+
+const NO_RULE = { deny: [], allow: null };
+
+/** A complete config answer for `sealedKey`, with one provider credential to seal. */
+export const sealedConfigPayload: GatewayConfigPayload = {
+  revision: "4",
+  vk_id: "vk-sealed",
+  status: "active",
+  display_prefix: "vk-lw-",
+  organization_id: "org-1",
+  project_id: "project-1",
+  project_otlp_token: "lw-trace-token",
+  team_id: null,
+  principal_id: null,
+  providers: [
+    {
+      id: "mp_1",
+      slot: "primary",
+      type: "openai",
+      credentials: { api_key: "sk-test-provider" },
+      config: {},
+    },
+  ],
+  fallback: { chain: ["mp_1"], max_attempts: 1 },
+  model_aliases: {},
+  models_allowed: null,
+  providers_allowed: null,
+  routing_mode: "fallback_all",
+  routing_excluded_providers: [],
+  access_excluded_providers: [],
+  routing_policy_name: null,
+  cache: { mode: "respect", ttl_s: 0 },
+  guardrails: [],
+  guardrail_attachments: [],
+  policy_rules: { tools: NO_RULE, mcp: NO_RULE, urls: NO_RULE, models: NO_RULE },
+  rate_limits: { rpm: null, tpm: null, rpd: null },
+  budgets: [],
+  a2a_targets: [],
+  cache_rules: [],
+  langy_mirror_tier: "skip",
+  trace_content: "content",
+  metadata: {},
+  vk_tags: [],
+  expires_at: null,
+};

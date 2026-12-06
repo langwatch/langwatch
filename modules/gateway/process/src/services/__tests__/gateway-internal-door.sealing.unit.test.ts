@@ -2,14 +2,13 @@
  * The internal door seals the config and Codex refresh answers to the key the gateway offers
  * (ADR-224 decision 7; modules/gateway/specs/gateway-internal-sealing.feature).
  */
-import type { GatewayInternalProtocol, VirtualKeyWithScopes } from "@langwatch/gateway-contract";
+import type { GatewayInternalProtocol } from "@langwatch/gateway-contract";
 import { createApiFixture } from "@langwatch/test-harness/api-fixture";
-import { Temporal } from "@langwatch/time";
 import { describe, expect, it, vi } from "vitest";
 
 import { GatewayInternalDoorService } from "../gateway-internal-door.service.ts";
 import { GatewayInternalSealingService } from "../gateway-internal-sealing.service.ts";
-import { openSealedAnswer, testSealingKeyPair } from "./support/sealed-answer.ts";
+import { openSealedAnswer, sealedKey, testSealingKeyPair } from "./support/sealed-answer.ts";
 
 const VK_ID = "vk-sealed";
 const ETAG = "4.0123456789abcdef";
@@ -17,40 +16,6 @@ const PLAIN_CONFIG = {
   providers: [{ id: "mp_1", type: "openai", credentials: { api_key: "sk-test-provider" } }],
   project_otlp_token: "lw-trace-token",
   budgets: [],
-};
-
-const AT = Temporal.Instant.from("2026-12-01T00:00:00.000Z");
-const sealedKey: VirtualKeyWithScopes = {
-  id: VK_ID,
-  organizationId: "org-1",
-  name: "sealed key",
-  description: null,
-  status: "ACTIVE",
-  purpose: "USER",
-  externalId: null,
-  metadata: {},
-  disabledAt: null,
-  disabledReason: null,
-  expiresAt: null,
-  hashedSecret: "hashed",
-  displayPrefix: "vk-lw-",
-  principalUserId: null,
-  traceProjectId: null,
-  config: {},
-  revision: 4n,
-  previousHashedSecret: null,
-  previousSecretValidUntil: null,
-  revokedAt: null,
-  revokedById: null,
-  createdAt: AT,
-  updatedAt: AT,
-  createdById: "user-1",
-  lastUsedAt: null,
-  routingPolicyId: null,
-  routingMode: "FALLBACK_ALL",
-  scopes: [{ scopeType: "PROJECT", scopeId: "project-1" }],
-  principalUser: null,
-  routingPolicy: null,
 };
 
 const pair = testSealingKeyPair();

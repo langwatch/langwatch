@@ -53,6 +53,25 @@ Feature: The control plane seals secret-bearing answers and checks one-time sign
     When a Codex refresh ask offers no key id
     Then the answer is the plain access token and account id
 
+  @integration
+  Scenario: the internal routes carry the offered sealing key to the config and Codex refresh answers
+    Given the internal routes are mounted with a sealing public key
+    When a signed config ask and a signed Codex refresh ask offer that key's id over HTTP
+    Then each 200 body is only a sealed envelope that opens for its virtual key id or provider row id
+    And with strict on, the same asks offering no key are refused with status 403 as sealing_required
+
+  @unit
+  Scenario: every nonce store claims a nonce once
+    Given the memory nonce store or the Redis nonce store
+    When the same nonce is claimed twice
+    Then the first claim succeeds and the second is refused, while another nonce still succeeds
+
+  @unit
+  Scenario: a sealed answer from this control plane opens on the gateway
+    Given the sealed config answer committed for the gateway's test
+    When this side's opener reads it, and this side's sealer seals the same answer again
+    Then both open to the committed plain config
+
   @unit
   Scenario: a strict control plane needs a sealing key
     Given strict is on and no sealing public key is set
@@ -91,7 +110,7 @@ Feature: The control plane seals secret-bearing answers and checks one-time sign
 
   @unit
   Scenario: a nonce store that cannot answer admits the call
-    Given the nonce store is unavailable
+    Given the Redis nonce store is not connected, or its claim never answers
     When a POST signed with a valid v2 signature arrives
     Then the control plane admits it and logs nonce_store_unavailable at warn
 

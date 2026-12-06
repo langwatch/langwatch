@@ -9,10 +9,11 @@ import {
   gatewayInternalSignatureHeaders,
 } from "@langwatch/process/gateway-internal-signature";
 import { createTestLogger } from "@langwatch/test-harness";
+import { memoryRedisDouble, redisDouble } from "@langwatch/test-harness/client-doubles/redis";
 import { describe, expect, it } from "vitest";
 
-import { GatewayInternalNonceRepository } from "../../repositories/gateway-internal-nonce.repository.ts";
 import { MemoryGatewayInternalNonceRepository } from "../../repositories/memory/memory.gateway.repositories.ts";
+import { RedisGatewayInternalNonceRepository } from "../../repositories/redis/redis.gateway-internal-nonce.repository.ts";
 import { GatewayAuthDecisionService } from "../gateway-auth-decision.service.ts";
 import { GatewayInternalIdentityService } from "../gateway-internal-identity.service.ts";
 
@@ -298,11 +299,12 @@ describe("GatewayInternalIdentityService", () => {
     });
 
     /** @scenario "a nonce store that cannot answer admits the call" */
-    it("admits the call and logs nonce_store_unavailable when the store throws", async () => {
+    it("admits the call and logs nonce_store_unavailable while the Redis connection is not ready", async () => {
       const { logger, lines } = createTestLogger();
       const unreachable = GatewayInternalIdentityService.create({
         secret: SECRET,
-        nonces: new UnreachableNonceRepository(),
+        // A connection that is not ready, as during a Redis outage: the real repository refuses.
+        nonces: RedisGatewayInternalNonceRepository.create(redisDouble({ status: "reconnecting" })),
         decisions: GatewayAuthDecisionService.create({ logger }),
       });
 
@@ -321,7 +323,10 @@ describe("GatewayInternalIdentityService", () => {
       const { logger, lines } = createTestLogger();
       const hanging = GatewayInternalIdentityService.create({
         secret: SECRET,
-        nonces: new HangingNonceRepository(),
+        // A ready connection whose SET never settles: only the claim timeout ends the wait.
+        nonces: RedisGatewayInternalNonceRepository.create(
+          memoryRedisDouble({ script: { status: "ready", set: () => new Promise(() => {}) } }),
+        ),
         decisions: GatewayAuthDecisionService.create({ logger }),
       });
       const started = Date.now();
@@ -375,18 +380,4 @@ function v1Only({ request, rawBody }: { request: Request; rawBody: string }): {
   headers.delete(GATEWAY_SIGNATURE_V2_HEADER);
 
   return { request: new Request(request, { headers }), rawBody };
-}
-
-/** A store whose every claim fails, as Redis does when it cannot be reached. */
-class UnreachableNonceRepository extends GatewayInternalNonceRepository {
-  claimOnce(): Promise<boolean> {
-    return Promise.reject(new Error("connect ECONNREFUSED"));
-  }
-}
-
-/** A store whose claim never settles, as a Redis client queueing offline commands does. */
-class HangingNonceRepository extends GatewayInternalNonceRepository {
-  claimOnce(): Promise<boolean> {
-    return new Promise<boolean>(() => {});
-  }
 }
