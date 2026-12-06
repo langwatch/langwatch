@@ -32,6 +32,10 @@ class FlakyRepository extends GatewayTraceExportKeyRepository {
     inner: MemoryGatewayTraceExportKeyRepository,
     private readonly flaw: {
       failing?: "saveFirst" | "replaceIfUnchanged";
+      /** The failing write commits first, as a connection reset after commit would. */
+      commitFirst?: boolean;
+      /** The follow-up read of the stored key ids throws too. */
+      idsFail?: boolean;
       blindFirstRead?: boolean;
       vanishOnReplace?: boolean;
     },
@@ -50,12 +54,17 @@ class FlakyRepository extends GatewayTraceExportKeyRepository {
     return this.inner.findForProject(projectId);
   }
 
-  findApiKeyIds(projectId: string): Promise<string[]> {
+  async findApiKeyIds(projectId: string): Promise<string[]> {
+    if (this.flaw.idsFail) throw new Error("ids unavailable");
+
     return this.inner.findApiKeyIds(projectId);
   }
 
   async saveFirst(key: StoredGatewayTraceExportKey): Promise<FoundGatewayTraceExportKey> {
-    if (this.flaw.failing === "saveFirst") throw new Error("database unavailable");
+    if (this.flaw.failing === "saveFirst") {
+      if (this.flaw.commitFirst) await this.inner.saveFirst(key);
+      throw new Error("database unavailable");
+    }
 
     return this.inner.saveFirst(key);
   }
@@ -63,7 +72,10 @@ class FlakyRepository extends GatewayTraceExportKeyRepository {
   async replaceIfUnchanged(
     input: Parameters<GatewayTraceExportKeyRepository["replaceIfUnchanged"]>[0],
   ): Promise<boolean> {
-    if (this.flaw.failing === "replaceIfUnchanged") throw new Error("database unavailable");
+    if (this.flaw.failing === "replaceIfUnchanged") {
+      if (this.flaw.commitFirst) await this.inner.replaceIfUnchanged(input);
+      throw new Error("database unavailable");
+    }
     if (this.flaw.vanishOnReplace) {
       // The row is deleted after our read: the guard finds nothing to replace.
       this.inner = MemoryGatewayTraceExportKeyRepository.create();
@@ -76,9 +88,11 @@ class FlakyRepository extends GatewayTraceExportKeyRepository {
 
 function harness({
   revokeFails = false,
+  revokeRefused = false,
   flaw,
 }: {
   revokeFails?: boolean;
+  revokeRefused?: boolean;
   flaw?: ConstructorParameters<typeof FlakyRepository>[1];
 } = {}) {
   const minted: CreateApiKeyInput[] = [];
@@ -93,7 +107,7 @@ function harness({
     revokeSystemManagedKey: async ({ apiKeyId }) => {
       revoked.push(apiKeyId);
       if (revokeFails) throw new Error("api keys unavailable");
-      return true;
+      return !revokeRefused;
     },
   });
   const repository = MemoryGatewayTraceExportKeyRepository.create();
@@ -173,6 +187,30 @@ describe("the gateway trace export key", () => {
     expect(revoked).toEqual(["key-1"]);
   });
 
+  it("leaves the minted key live when the write committed and then threw", async () => {
+    const { minted, revoked, service } = harness({
+      flaw: { failing: "saveFirst", commitFirst: true },
+    });
+
+    await expect(service.tokenFor(project)).rejects.toThrow("database unavailable");
+    expect(revoked).toEqual([]);
+
+    expect(await service.tokenFor(project)).toBe("sk-lw-key-1");
+    expect(minted).toHaveLength(1);
+  });
+
+  it("leaves the key live and rethrows the write error when the ids re-read also throws", async () => {
+    const { revoked, service } = harness({ flaw: { failing: "saveFirst", idsFail: true } });
+
+    await expect(service.tokenFor(project)).rejects.toThrow("database unavailable");
+
+    expect(revoked).toEqual([]);
+    expect(warn).toHaveBeenCalledWith(
+      expect.objectContaining({ projectId: "proj-1", apiKeyId: "key-1" }),
+      "Could not tell whether a trace-export key was stored; leaving it live",
+    );
+  });
+
   it("replaces a row another pod kept when that row cannot be opened", async () => {
     const { revoked, repository, service } = harness({ flaw: { blindFirstRead: true } });
     await repository.saveFirst({ projectId: "proj-1", apiKeyId: "key-old", token: "sk-lw-old" });
@@ -184,7 +222,7 @@ describe("the gateway trace export key", () => {
   });
 
   describe("when the stored token cannot be opened under this deployment's key", () => {
-    async function sealedHarness(options?: { revokeFails?: boolean }) {
+    async function sealedHarness(options?: { revokeFails?: boolean; revokeRefused?: boolean }) {
       const fixture = harness(options);
       await fixture.service.tokenFor(project);
       fixture.repository.makeUnreadable("proj-1");
@@ -245,6 +283,20 @@ describe("the gateway trace export key", () => {
       expect(minted).toHaveLength(2);
     });
 
+    it("leaves the minted key live when the replace committed and then threw", async () => {
+      const { minted, revoked, repository, service } = harness({
+        flaw: { failing: "replaceIfUnchanged", commitFirst: true },
+      });
+      await repository.saveFirst({ projectId: "proj-1", apiKeyId: "key-old", token: "sk-lw-old" });
+      repository.makeUnreadable("proj-1");
+
+      await expect(service.tokenFor(project)).rejects.toThrow("database unavailable");
+      expect(revoked).toEqual([]);
+
+      expect(await service.tokenFor(project)).toBe("sk-lw-key-1");
+      expect(minted).toHaveLength(1);
+    });
+
     it("revokes the key it minted and rethrows when the replace throws", async () => {
       const { revoked, repository, service } = harness({ flaw: { failing: "replaceIfUnchanged" } });
       await repository.saveFirst({ projectId: "proj-1", apiKeyId: "key-old", token: "sk-lw-old" });
@@ -267,6 +319,17 @@ describe("the gateway trace export key", () => {
       const { service } = await sealedHarness({ revokeFails: true });
 
       expect(await service.tokenFor(project)).toBe("sk-lw-key-2");
+    });
+
+    it("warns when the api-key service refuses to revoke the stale key", async () => {
+      const { service } = await sealedHarness({ revokeRefused: true });
+
+      await service.tokenFor(project);
+
+      expect(warn).toHaveBeenCalledWith(
+        { projectId: "proj-1", apiKeyId: "key-1" },
+        "The api-key service refused to revoke a trace-export key",
+      );
     });
 
     it("warns with the stale key's id, never a token, when revoking it fails", async () => {

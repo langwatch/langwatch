@@ -100,7 +100,10 @@ export class GatewayTraceExportKeyService {
     return tokenOf(winner);
   }
 
-  /** A key whose store throws is unreachable, so it is revoked before the error leaves. */
+  /**
+   * A failed write may still have committed, so the minted key is revoked only when the row
+   * does not hold it. If that cannot be told, the key stays live: a stray beats a dead token.
+   */
   private async guardingMint<T>({
     input,
     minted,
@@ -113,8 +116,29 @@ export class GatewayTraceExportKeyService {
     try {
       return await write();
     } catch (error) {
-      await this.revokeQuietly({ input, apiKeyId: minted.apiKeyId });
+      if (!(await this.wasStored({ input, apiKeyId: minted.apiKeyId }))) {
+        await this.revokeQuietly({ input, apiKeyId: minted.apiKeyId });
+      }
       throw error;
+    }
+  }
+
+  /** True also when that cannot be told, so the caller leaves the key alone. */
+  private async wasStored({
+    input,
+    apiKeyId,
+  }: {
+    input: TraceProject;
+    apiKeyId: string;
+  }): Promise<boolean> {
+    try {
+      return (await this.options.repository.findApiKeyIds(input.projectId)).includes(apiKeyId);
+    } catch (error) {
+      logger.warn(
+        { projectId: input.projectId, apiKeyId, error },
+        "Could not tell whether a trace-export key was stored; leaving it live",
+      );
+      return true;
     }
   }
 
@@ -142,10 +166,16 @@ export class GatewayTraceExportKeyService {
     apiKeyId: string;
   }): Promise<void> {
     try {
-      await this.options.apiKeys.revokeSystemManagedKey({
+      const revoked = await this.options.apiKeys.revokeSystemManagedKey({
         apiKeyId,
         organizationId: input.organizationId,
       });
+      if (!revoked) {
+        logger.warn(
+          { projectId: input.projectId, apiKeyId },
+          "The api-key service refused to revoke a trace-export key",
+        );
+      }
     } catch (error) {
       logger.warn(
         { projectId: input.projectId, apiKeyId, error },
