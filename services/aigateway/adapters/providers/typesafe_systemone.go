@@ -85,6 +85,24 @@ func (r *BifrostRouter) dispatchTypeSafe(ctx context.Context, call typeSafeDispa
 		})
 	}
 	defer func() { _ = resp.Body.Close() }()
+	raw, err := readTypeSafeAnswer(ctx, resp)
+	if err != nil {
+		return nil, err
+	}
+	out := &domain.Response{
+		Body:       raw,
+		StatusCode: resp.StatusCode,
+		Headers:    langWatchForwardHeaders(resp.Header),
+	}
+	if resp.StatusCode < http.StatusBadRequest {
+		out.Usage = systemOneUsage(raw)
+	}
+	return out, nil
+}
+
+// readTypeSafeAnswer reads a bounded answer body and refuses one past the
+// limit or a 3xx, neither of which can be relayed as the provider sent it.
+func readTypeSafeAnswer(ctx context.Context, resp *http.Response) ([]byte, error) {
 	raw, err := io.ReadAll(io.LimitReader(resp.Body, typeSafeMaxAnswerBytes+1))
 	if err != nil {
 		return nil, herr.New(ctx, domain.ErrProviderError, herr.M{
@@ -97,22 +115,13 @@ func (r *BifrostRouter) dispatchTypeSafe(ctx context.Context, call typeSafeDispa
 			"reason": fmt.Sprintf("typesafe answer is larger than %d bytes", typeSafeMaxAnswerBytes),
 		})
 	}
-
 	if resp.StatusCode >= http.StatusMultipleChoices && resp.StatusCode < http.StatusBadRequest {
 		// The client follows no redirect, so a 3xx is an answer we cannot relay.
 		return nil, herr.New(ctx, domain.ErrProviderError, herr.M{
 			"reason": fmt.Sprintf("typesafe answered %d, a redirect the gateway does not follow", resp.StatusCode),
 		})
 	}
-	out := &domain.Response{
-		Body:       raw,
-		StatusCode: resp.StatusCode,
-		Headers:    langWatchForwardHeaders(resp.Header),
-	}
-	if resp.StatusCode < http.StatusBadRequest {
-		out.Usage = systemOneUsage(raw)
-	}
-	return out, nil
+	return raw, nil
 }
 
 // typeSafeServes refuses every request type but System One on a TypeSafe
