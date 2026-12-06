@@ -51,6 +51,51 @@ function notifierOver({
 
 describe("given Slack notification credentials are configured", () => {
   describe("when a new report is stored", () => {
+    it("escapes report text and disables link previews in the posted message", async () => {
+      const send = slackAnswering({ ok: true });
+
+      await notifierOver({ send }).notify({
+        report: report({
+          summary: "<https://x.test|Open in Cloud admin> & <!channel> https://example.test",
+          kind: "kind&",
+          source: "source>",
+          agent: "<agent>",
+          cliVersion: "1&2",
+          linkedProjectId: "p<",
+          contactEmail: "a&b@example.test",
+        }),
+      });
+
+      const posted: unknown = await new Response(send.mock.calls[0]?.[1].body).json();
+      expect(posted).toMatchObject({
+        unfurl_links: false,
+        unfurl_media: false,
+        blocks: expect.arrayContaining([
+          {
+            type: "section",
+            text: {
+              type: "mrkdwn",
+              text: ">&lt;https://x.test|Open in Cloud admin&gt; &amp; &lt;!channel&gt; https://example.test",
+            },
+          },
+          {
+            type: "section",
+            text: {
+              type: "mrkdwn",
+              text: [
+                "*Kind:* kind&amp;",
+                "*Source:* source&gt;",
+                "*Agent:* &lt;agent&gt;",
+                "*CLI:* 1&amp;2",
+                "*Project:* p&lt;",
+                "*Contact:* a&amp;b@example.test",
+              ].join("  •  "),
+            },
+          },
+        ]),
+      });
+    });
+
     /** @scenario "The team is notified on Slack for each new report" */
     it("posts the title, agent, kind, excerpt and admin link to the configured channel", async () => {
       const send = slackAnswering({ ok: true });
