@@ -193,7 +193,7 @@ const footerBlock = (origin: NoticeOrigin): KnownBlock => ({
 });
 
 /** Clips before escaping, so a cut never splits an entity; a mrkdwn part that won't fit drops. */
-function clipMrkdwn({ text, limit }: { text: NoticeText; limit: number }): string {
+export function clipMrkdwn({ text, limit }: { text: NoticeText; limit: number }): string {
   const whole = toMrkdwn(text);
   if (whole.length <= limit) return whole;
   let out = "";

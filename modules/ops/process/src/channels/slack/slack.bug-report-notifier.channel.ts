@@ -1,3 +1,4 @@
+import { clipMrkdwn, escapeMrkdwn } from "@langwatch/internal-slack";
 import type { BugReport } from "@langwatch/ops-contract";
 
 import type { BugReportNotifier } from "../../app/ops.app.ts";
@@ -10,7 +11,7 @@ export interface OpsSlackAlertTransport {
   post(input: {
     token: string;
     channel: string;
-    payload: { blocks: unknown[] };
+    payload: { blocks: unknown[]; unfurl_links: false; unfurl_media: false };
     triggerName: string;
   }): Promise<void>;
 }
@@ -53,14 +54,17 @@ export class SlackBugReportNotifierChannel implements BugReportNotifier {
     const base = (this.config.baseHost ?? DEFAULT_BASE_HOST).replace(/\/+$/, "");
     const adminUrl = `${base}/ops/cloud/bug-reports?report=${report.id}`;
 
-    const summaryExcerpt = (report.summary ?? "").trim().slice(0, 600);
+    const summaryExcerpt = clipMrkdwn({
+      text: (report.summary ?? "").trim().slice(0, 600),
+      limit: 2999,
+    });
     const facts = [
-      `*Kind:* ${report.kind}`,
-      `*Source:* ${report.source}`,
-      report.agent ? `*Agent:* ${report.agent}` : null,
-      report.cliVersion ? `*CLI:* ${report.cliVersion}` : null,
-      `*Project:* ${report.linkedProjectId ?? "not linked"}`,
-      report.contactEmail ? `*Contact:* ${report.contactEmail}` : null,
+      `*Kind:* ${escapeMrkdwn(report.kind)}`,
+      `*Source:* ${escapeMrkdwn(report.source)}`,
+      report.agent ? `*Agent:* ${escapeMrkdwn(report.agent)}` : null,
+      report.cliVersion ? `*CLI:* ${escapeMrkdwn(report.cliVersion)}` : null,
+      `*Project:* ${escapeMrkdwn(report.linkedProjectId ?? "not linked")}`,
+      report.contactEmail ? `*Contact:* ${escapeMrkdwn(report.contactEmail)}` : null,
     ]
       .filter(Boolean)
       .join("  \u2022  ");
@@ -69,6 +73,8 @@ export class SlackBugReportNotifierChannel implements BugReportNotifier {
       token,
       channel,
       payload: {
+        unfurl_links: false,
+        unfurl_media: false,
         blocks: [
           {
             type: "header",
