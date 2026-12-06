@@ -3,6 +3,7 @@
  * process: no framework credential, the family's own HMAC gate, the Go
  * plane's error envelope. Unsupplied members throw, naming what was asked.
  */
+import type { RestAuditRow, RestAuditSink } from "@langwatch/api/hosting";
 import { apiErrorBody, createRestRuntime } from "@langwatch/api/rest";
 import { HandledError } from "@langwatch/handled-error";
 import { gatewayInternalSignatureHeaders } from "@langwatch/process/gateway-internal-signature";
@@ -61,10 +62,21 @@ function suppliedMembers(
   });
 }
 
+/** An audit trail kept in memory, so a test reads the rows a route wrote. */
+export function memoryAuditTrail(): RestAuditSink & { rows: RestAuditRow[] } {
+  const rows: RestAuditRow[] = [];
+  return {
+    rows,
+    record: (row) => {
+      rows.push(row);
+    },
+  };
+}
+
 /** The family, mounted over the members a test supplies. */
 export function mountGatewayInternalRest(
   members: Partial<GatewayInternalProtocolMembers>,
-  options: { secret?: string | undefined } = {},
+  options: { secret?: string | undefined; audit?: RestAuditSink } = {},
 ) {
   const secret = options.secret ?? GATEWAY_INTERNAL_TEST_SECRET;
   const protocol = GatewayInternalProtocolService.create(suppliedMembers(members));
@@ -87,6 +99,7 @@ export function mountGatewayInternalRest(
   const runtime = createRestRuntime({
     authorization: restTestAuthorization(),
     identity: GatewayInternalIdentityService.create({ secret }),
+    audit: options.audit ?? memoryAuditTrail(),
   });
 
   return runtime.mount(gatewayInternalRest.router(), {

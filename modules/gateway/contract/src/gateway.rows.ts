@@ -164,6 +164,8 @@ export type GatewayRealtimeSession = {
   /** Everything recorded for the session: its reports plus what its own record confirmed. */
   reportedCostNanoUsd: number;
   reportCount: number;
+  /** Its trace was deleted forever; what is left is a tombstone (ADR-217 §10). */
+  erasurePending: boolean;
   createdAt: Instant;
   updatedAt: Instant;
 };
@@ -208,6 +210,9 @@ export type GatewayVirtualKeyRecord = {
   hashedSecret: string;
   displayPrefix: string;
   principalUserId: string | null;
+  /** The person and API key it descends from; absent or null on a key from before (ADR-210). */
+  lineageUserId?: string | null;
+  lineageApiKeyId?: string | null;
   traceProjectId: string | null;
   config: unknown;
   revision: bigint;

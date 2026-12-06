@@ -99,12 +99,9 @@ function sharedApp() {
           }) as never,
         findCachedPayload: async () => undefined,
         cachePayload: async () => {},
+        getPictureAddresses: async () => ({}),
       },
       "share",
-    ),
-    storedObjects: createApiFixture<TraceAppDependencies["storedObjects"]>(
-      { getImageProxyUrls: async () => ({}) },
-      "storedObjects",
     ),
     projects: createApiFixture<TraceAppDependencies["projects"]>(
       {

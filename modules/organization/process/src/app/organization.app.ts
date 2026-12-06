@@ -7,6 +7,7 @@ import {
   type AuthzGrantCaller,
 } from "@langwatch/authz-contract";
 import { BillingApi, type SeatPurchasePurpose } from "@langwatch/enterprise-billing-contract";
+import { LicensingApi } from "@langwatch/enterprise-licensing-contract";
 import { EntitlementApi } from "@langwatch/entitlement-contract";
 import type { EventingCommandSender, ProcessStore } from "@langwatch/eventing";
 import { IdentityApi } from "@langwatch/identity-contract";
@@ -36,6 +37,7 @@ import {
   type OrganizationInviteFact,
   type OrganizationUsageCount,
   type OrganizationApiCreateInvitationsInput,
+  type OrganizationHumanCheck,
   type OrganizationInviteCreated,
   type OrganizationApiInviteScope,
   type OrganizationInviteExtended,
@@ -127,9 +129,17 @@ import {
   type PricingModel,
   type OrganizationCurrency,
   type PendingInvitationForCaller,
+  type OrganizationOpenInviteRefs,
   type PendingInvitationsByEmail,
   type PendingInvitationsForCaller,
   type SignUpVerdict,
+  type BanEmailDomainsActor,
+  type BannedEmailDomainOnListed,
+  type BannedEmailDomain,
+  type PlusAddressChange,
+  type PlusAddressDomainsActor,
+  type PlusAddressDomainsChanged,
+  type PlusAddressDomainsOverview,
   type SignInSecurityPolicy,
   type DocsPlaygroundPolicy,
   type OrganizationApiSeatCheckoutInput,
@@ -153,8 +163,14 @@ import { PROJECT_KIND, projectKindsHiddenFrom } from "@langwatch/project-contrac
 import { RoleApi } from "@langwatch/role-contract";
 import { internalSlackSignupsWebhook } from "@langwatch/secrets";
 import { type Instant, nowInstant, toDate } from "@langwatch/time";
+import { UserApi } from "@langwatch/user-contract";
 
 import type { OrganizationChannels } from "../channels/organization.channels.ts";
+import type { RefuseInboxClaimCommandData } from "../eventing/inbox-claim.events.ts";
+import {
+  buildInboxClaimPipeline,
+  type InboxClaimDefinition,
+} from "../eventing/inbox-claim.pipeline.ts";
 import type { RecordAuditCommandData } from "../eventing/organization-audit.commands.ts";
 import type { OrganizationAuditSender } from "../eventing/organization-audit.intent.ts";
 import {
@@ -178,6 +194,7 @@ import { buildSeatPeakPipeline, type SeatPeakDefinition } from "../eventing/seat
 import { GroupIdentityService } from "../features/group/services/group-identity.service.ts";
 import type { GroupIdentity } from "../features/group/services/group-identity.service.ts";
 import { OrganizationGroupScopeService } from "../features/group/services/organization-group-scope.service.ts";
+import { InvitationHumanCheckGateService } from "../features/invite/services/invitation-human-check-gate.service.ts";
 import { InviteCreationThrottleService } from "../features/invite/services/invite-creation-throttle.service.ts";
 import { OrganizationInviteFactsService } from "../features/invite/services/invite-facts.service.ts";
 import { InviteSeatCensusService } from "../features/invite/services/invite-seat-census.service.ts";
@@ -200,6 +217,8 @@ import { grantCallerOf } from "../rules/grant-caller.rules.ts";
 import type { TeamRoleValue } from "../rules/member-role-constraints.rules.ts";
 import { isTeamRoleAllowedForOrganizationRole } from "../rules/member-role-constraints.rules.ts";
 import type { SeatPaymentRef } from "../rules/seat-role-change.rules.ts";
+import { BannedEmailDomainService } from "../services/banned-email-domain.service.ts";
+import { InboxClaimService } from "../services/inbox-claim.service.ts";
 import { LicenseLimitService } from "../services/license-limit.service.ts";
 import { MemberProvenanceService } from "../services/member-provenance.service.ts";
 import { MemberRoleSeatPurchaseService } from "../services/member-role-seat-purchase.service.ts";
@@ -234,6 +253,8 @@ import type { OrganizationSignals } from "../services/organization-signals.servi
 import { OrganizationVisibilityService } from "../services/organization-visibility.service.ts";
 import type { OrganizationDemoProject } from "../services/organization-visibility.service.ts";
 import { OrganizationService as OrganizationEntityService } from "../services/organization.service.ts";
+import { PlusAddressDomainService } from "../services/plus-address-domain.service.ts";
+import { PlusAddressPolicyService } from "../services/plus-address-policy.service.ts";
 import { PrivateDataplaneRecordService } from "../services/private-dataplane-record.service.ts";
 import { type SeatHoldCheckOutcome, SeatHoldService } from "../services/seat-hold.service.ts";
 import { SeatLimitNoticeService } from "../services/seat-limit-notice.service.ts";
@@ -315,6 +336,10 @@ type OrganizationInfrastructure = Readonly<{
   signals: OrganizationSignals;
   /** Where a reached seat limit is recorded as this module's event (§9). */
   seatLimits: SeatLimitNoticeService;
+  /** The plus-address rule sign-up, invitations and SCIM ask (ADR-221). */
+  plusAddresses: PlusAddressPolicyService;
+  /** The same rule after the fact: the newer of two accounts on one inbox goes (ADR-221 v11). */
+  inboxClaims: InboxClaimService;
   /** Where a sign-up, an invitation batch and an acceptance are recorded (§9). */
   lifecycle: OrganizationLifecycleNoticeService;
   directory: OrganizationDirectory;
@@ -356,6 +381,10 @@ export class OrganizationModule implements OrganizationApi, TeamManagementApi {
     notifications: NotificationService,
     /** The seat checkout the invite door opens after bounding its invitations (C2 A). */
     billing: BillingApi,
+    /** The operator emails beside each banned email domain; user owns the `User` table. */
+    users: UserApi,
+    /** The platform licence gate the plus-address rule applies behind (ADR-221). */
+    licensing: LicensingApi,
   };
   /** Sign-up policy settings (specs/auth/sign-up-restriction.feature) and the public origin. */
   static readonly config = organizationServerConfig;
@@ -450,6 +479,10 @@ export class OrganizationModule implements OrganizationApi, TeamManagementApi {
       getOldestTeamId: (input) => application.getOldestTeamId(input),
       ensurePersonalWorkspace: (input, by) => application.ensurePersonalWorkspace(input, by),
     });
+    application.#checkedInvitations = InvitationHumanCheckGateService.create({
+      humanCheck: setup.channels.humanCheck,
+      door: application.#invitationDoor,
+    });
     application.#joinRequests = infrastructure.joinRequests;
     application.#seatRoleChanges = MemberRoleSeatPurchaseService.create({
       changeMemberRole: (input, by) => application.changeMemberRole(input, by),
@@ -514,6 +547,8 @@ export class OrganizationModule implements OrganizationApi, TeamManagementApi {
         }),
       },
       repository: setup.repositories.signUpPolicy,
+      bannedDomains: setup.repositories.bannedEmailDomains,
+      plusAddresses: infrastructure.plusAddresses,
       authorization: setup.dependencies.permissions,
       // The addresses accepting an invitation takes; an account identity has not resolved yet
       // answers with none, and the caller's session address stands in.
@@ -521,6 +556,19 @@ export class OrganizationModule implements OrganizationApi, TeamManagementApi {
         const verified = await setup.dependencies.identity.verifiedEmailsOf({ userId });
         return verified.kind === "resolved" ? verified.emails.map((email) => email.value) : [];
       },
+    });
+
+    application.#bannedEmailDomains = BannedEmailDomainService.create({
+      repository: setup.repositories.bannedEmailDomains,
+      users: setup.dependencies.users,
+      now: nowInstant,
+    });
+    application.#plusAddressDomains = PlusAddressDomainService.create({
+      repository: setup.repositories.plusAddressDomains,
+      claims: setup.repositories.plusAddressDecisionClaims,
+      users: setup.dependencies.users,
+      rule: infrastructure.plusAddresses,
+      now: nowInstant,
     });
 
     application.#seatRequests = OrganizationModule.#composeSeatRequests({
@@ -565,8 +613,19 @@ export class OrganizationModule implements OrganizationApi, TeamManagementApi {
       baseHost,
       mail: setup.channels.inviteMail,
     });
+    const plusAddresses = PlusAddressPolicyService.create({
+      allowlist: setup.repositories.plusAddressDomains,
+      accounts: dependencies.users,
+      isSaas: setup.config.isSaas,
+      restrictEmailAliases: setup.config.signUp.restrictEmailAliases,
+      licensing: dependencies.licensing,
+      allowedDomains: setup.config.signUp.allowedDomains,
+      adminEmails: setup.config.signUp.adminEmails,
+    });
 
     return {
+      plusAddresses,
+      inboxClaims: InboxClaimService.create({ policy: plusAddresses, users: dependencies.users }),
       identities: PersonalWorkspaceIdentityService.create(),
       teamIdentities: TeamIdentityService.create(),
       groupIdentities: GroupIdentityService.create(),
@@ -734,6 +793,7 @@ export class OrganizationModule implements OrganizationApi, TeamManagementApi {
   #scopeGraph!: OrganizationScopeGraphService;
   #personalTeamScope!: PersonalTeamScopeService;
   #invitationDoor!: OrganizationInvitationDoorService;
+  #checkedInvitations!: InvitationHumanCheckGateService;
   #joinRequests!: OrganizationJoinRequests;
   #seatRoleChanges!: MemberRoleSeatPurchaseService;
   #initialization!: OrganizationInitializationService;
@@ -746,6 +806,8 @@ export class OrganizationModule implements OrganizationApi, TeamManagementApi {
   #seatPeakCorrections!: SeatPeakCorrectionService;
   /** Who may sign up and found an organization; absent only in a test's app, which is open. */
   #signUpPolicy: SignUpPolicyService | null = null;
+  #bannedEmailDomains!: BannedEmailDomainService;
+  #plusAddressDomains!: PlusAddressDomainService;
   /** organization_audit's sender, once registration answers with it. */
   #auditSender: OrganizationAuditSender | undefined;
 
@@ -802,6 +864,13 @@ export class OrganizationModule implements OrganizationApi, TeamManagementApi {
     input: Readonly<{ email: string }>,
   ): Promise<PendingInvitationsByEmail> {
     return this.#invitationDoor.findPendingByEmail(input);
+  }
+
+  /** Every open invitation on one address, in any organization: ids only. */
+  async findPendingInvitesForEmail(
+    input: Readonly<{ email: string }>,
+  ): Promise<OrganizationOpenInviteRefs> {
+    return this.#invitationDoor.findOpenByEmail(input);
   }
 
   /** The invitation waiting for a caller who belongs to no organization yet. */
@@ -1985,7 +2054,7 @@ export class OrganizationModule implements OrganizationApi, TeamManagementApi {
     input: OrganizationApiCreateInvitationsInput,
     by: OrganizationCaller,
   ): Promise<OrganizationInviteCreated[]> {
-    return this.#invitationDoor.create(input, by);
+    return this.#checkedInvitations.create(input, by);
   }
 
   async revokeInvitation(
@@ -2154,6 +2223,17 @@ export class OrganizationModule implements OrganizationApi, TeamManagementApi {
     this.#auditSender = commands.recordAudit;
   }
 
+  /** organization_inbox_claim: user's created fact settles a new account's inbox (ADR-221 v11). */
+  inboxClaimPipeline(): InboxClaimDefinition {
+    return buildInboxClaimPipeline({ claims: this.#infrastructure.inboxClaims });
+  }
+
+  connectInboxClaim(
+    commands: Readonly<{ refuseInboxClaim: EventingCommandSender<RefuseInboxClaimCommandData> }>,
+  ): void {
+    this.#infrastructure.inboxClaims.connect(commands.refuseInboxClaim);
+  }
+
   connectSeatLimit(
     commands: Readonly<{
       recordSeatLimitReached: EventingCommandSender<RecordSeatLimitReachedCommandData>;
@@ -2190,6 +2270,48 @@ export class OrganizationModule implements OrganizationApi, TeamManagementApi {
     "send" | "sendBatch"
   > {
     return this.#seatPeak.getChangeSender();
+  }
+
+  findBannedEmailDomains(): Promise<BannedEmailDomain[]> {
+    return this.#bannedEmailDomains.find();
+  }
+
+  findListedBannedEmailDomains(input: Readonly<{ domains: readonly string[] }>): Promise<string[]> {
+    return this.#bannedEmailDomains.findListed({ domains: input.domains });
+  }
+
+  banEmailDomains(
+    input: Readonly<{
+      domains: readonly string[];
+      reason: string | null;
+      by: BanEmailDomainsActor;
+      onListed?: BannedEmailDomainOnListed;
+    }>,
+  ): Promise<BannedEmailDomain[]> {
+    return this.#bannedEmailDomains.ban(input);
+  }
+
+  async unbanEmailDomain(input: Readonly<{ domain: string }>): Promise<void> {
+    await this.#bannedEmailDomains.unban({ domain: input.domain });
+  }
+
+  findPlusAddressDomains(): Promise<PlusAddressDomainsOverview> {
+    return this.#plusAddressDomains.find();
+  }
+
+  findListedPlusAddressDomains(input: Readonly<{ domains: readonly string[] }>): Promise<string[]> {
+    return this.#plusAddressDomains.findListed({ domains: input.domains });
+  }
+
+  changePlusAddressDomains(
+    input: Readonly<{
+      change: PlusAddressChange;
+      domains: readonly string[];
+      reason: string | null;
+      by: PlusAddressDomainsActor;
+    }>,
+  ): Promise<PlusAddressDomainsChanged> {
+    return this.#plusAddressDomains.change(input);
   }
 
   async getSeatPeak(input: Readonly<{ organizationId: string }>): Promise<OrganizationSeatPeak> {
@@ -2238,10 +2360,10 @@ export class OrganizationModule implements OrganizationApi, TeamManagementApi {
   }
 
   async acceptInvitation(
-    input: Readonly<{ inviteCode: string }>,
+    input: Readonly<{ inviteCode: string; humanCheck: OrganizationHumanCheck }>,
     by: OrganizationCaller,
   ): Promise<OrganizationInviteAccepted> {
-    return this.#invitationDoor.accept(input, by);
+    return this.#checkedInvitations.accept(input, by);
   }
 
   async getInviteLanding(input: Readonly<{ inviteCode: string }>): Promise<InviteLanding> {
@@ -2330,7 +2452,7 @@ export class OrganizationModule implements OrganizationApi, TeamManagementApi {
       this.listPendingInvitations({ organizationId }),
       this.#joinRequests.pendingForOrganization({ organizationId }),
       this.listGroups({ organizationId, page: 1, limit: 1 }),
-      this.listTeams({ organizationId, page: 1, limit: 1 }),
+      this.#dependencies.organizations.teamService.countTeams({ organizationId }),
     ]);
 
     return {
@@ -2340,7 +2462,8 @@ export class OrganizationModule implements OrganizationApi, TeamManagementApi {
       ).length,
       joinRequests: requests.length,
       groups: groups.pagination.total,
-      teams: teams.pagination.total,
+      teams: teams.shared,
+      personalWorkspaces: teams.personal,
     };
   }
 

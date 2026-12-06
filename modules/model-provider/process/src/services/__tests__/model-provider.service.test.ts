@@ -1,3 +1,4 @@
+import type { ApiKeyApi } from "@langwatch/api-key-contract";
 import type { AuthzApi } from "@langwatch/authz-contract";
 import {
   ModelCostNotFoundError,
@@ -33,7 +34,10 @@ import type {
   ModelDefaultConfigSaveInput,
   ModelDefaultRepository,
 } from "../../repositories/model-default.repository.ts";
-import type { ModelProviderRepository } from "../../repositories/model-provider.repository.ts";
+import type {
+  ModelProviderRepository,
+  ModelProviderWithKeyState,
+} from "../../repositories/model-provider.repository.ts";
 import { ModelProviderCredentialPolicy } from "../model-provider-keys.service.ts";
 import { ModelProviderService } from "../model-provider.service.ts";
 import { ModelProviderIdService } from "../prefixed-model-provider-id.service.ts";
@@ -116,6 +120,14 @@ class Providers implements ModelProviderRepository {
   }
   findForOrganization(): Promise<ModelProvider[]> {
     return Promise.resolve(this.rows);
+  }
+  findWithKeyStateForOrganization(): Promise<ModelProviderWithKeyState[]> {
+    return Promise.resolve(
+      this.rows.map((provider) => ({
+        provider,
+        keyState: provider.customKeys === null ? "absent" : "read",
+      })),
+    );
   }
   create(input: ModelProvider): Promise<ModelProvider> {
     this.rows.push(input);
@@ -567,8 +579,12 @@ function organizationApi(organizations = new Organizations()): OrganizationApi {
 function authorizationApi(authorization = new Authorization()): AuthzApi {
   return createApiFixture<AuthzApi>({
     getDecision: (input) => authorization.getDecision(input),
+    getStanding: async () => ({ person: true, organization: true }),
   });
 }
+
+/** No requesting key is known: these suites create rows as a signed-in person. */
+const noApiKeys = createApiFixture<ApiKeyApi>({ findById: async () => null });
 
 class Defaults implements ModelDefaultRepository {
   configs: ModelDefaultConfig[] = [];
@@ -875,6 +891,7 @@ function service(
     costs: new Costs(),
     catalog,
     authorization: authorizationApi(authorization),
+    apiKeys: noApiKeys,
     translation: new Translator(),
     connectionPing: MemoryModelProviderConnectionPingChannel.create(),
     codexGatewayPing: MemoryModelProviderCodexGatewayPingChannel.create(),
@@ -1424,6 +1441,7 @@ describe("ModelProviderService", () => {
       costs: new Costs(),
       catalog,
       authorization: authorizationApi(),
+      apiKeys: noApiKeys,
       translation,
       connectionPing: MemoryModelProviderConnectionPingChannel.create(),
       codexGatewayPing: MemoryModelProviderCodexGatewayPingChannel.create(),
@@ -1460,6 +1478,7 @@ describe("ModelProviderService", () => {
       costs: new Costs(),
       catalog: managed,
       authorization: authorizationApi(),
+      apiKeys: noApiKeys,
       translation: new Translator(),
       connectionPing: MemoryModelProviderConnectionPingChannel.create(),
       codexGatewayPing: MemoryModelProviderCodexGatewayPingChannel.create(),
@@ -1824,7 +1843,8 @@ describe("ModelProviderService", () => {
       region: "europe-west4",
     });
   });
-  it("uses injected configuration when preparing a Vertex execution", async () => {
+  /** @scenario "A Vertex AI provider that stores no service account is refused" */
+  it("sends the invalid sentinel for a Vertex row that stores no service account", async () => {
     const providers = new Providers();
     providers.rows = [
       provider({
@@ -1848,7 +1868,7 @@ describe("ModelProviderService", () => {
       }),
     ).resolves.toEqual({
       model: "vertex_ai/gemini-2.5-pro",
-      vertex_credentials: "vertex-credential",
+      vertex_credentials: "invalid",
       vertex_project: "vertex-project",
       vertex_location: "europe-west4",
     });
@@ -2030,6 +2050,7 @@ describe("ModelProviderService", () => {
       costs: new Costs(),
       catalog: new Catalog(),
       authorization: authorizationApi(),
+      apiKeys: noApiKeys,
       translation: new Translator(),
       connectionPing: MemoryModelProviderConnectionPingChannel.create(),
       codexGatewayPing: MemoryModelProviderCodexGatewayPingChannel.create(),
@@ -2082,6 +2103,7 @@ describe("ModelProviderService", () => {
       costs: new Costs(),
       catalog: new Catalog(),
       authorization: authorizationApi(),
+      apiKeys: noApiKeys,
       translation: new Translator(),
       connectionPing: MemoryModelProviderConnectionPingChannel.create(),
       codexGatewayPing: MemoryModelProviderCodexGatewayPingChannel.create(),

@@ -1,9 +1,9 @@
-import type { AuthzApi } from "@langwatch/authz-contract";
 /**
- * Who may create an account here, and who may found an organization, from
- * `SIGN_UP_MODE`, `SIGN_UP_ALLOWED_DOMAINS`, `SIGN_UP_DISPOSABLE_EMAILS` and `ADMIN_EMAILS`.
- * Specs: specs/auth/sign-up-restriction.feature, specs/auth/sign-up-disposable-email.feature
+ * Who may create an account here, and who may found an organization, from the sign-up settings,
+ * `ADMIN_EMAILS`, the banned domains (ADR-218) and one account per inbox (ADR-221). Specs:
+ * specs/auth/sign-up-{restriction,disposable-email,banned-domains,one-account-per-inbox}.feature
  */
+import type { AuthzApi } from "@langwatch/authz-contract";
 import {
   OrganizationCreationRestrictedError,
   type OrganizationCreationVerdict,
@@ -12,8 +12,11 @@ import {
   type SignUpVerdict,
 } from "@langwatch/organization-contract";
 
+import type { BannedEmailDomainRepository } from "../repositories/banned-email-domain.repository.ts";
 import type { SignUpPolicyRepository } from "../repositories/sign-up-policy.repository.ts";
+import { bannedDomainCandidates } from "../rules/banned-email-domain.rules.ts";
 import { isDisposableEmailDomain } from "../rules/disposable-email.rules.ts";
+import type { PlusAddressPolicyService } from "./plus-address-policy.service.ts";
 
 export interface SignUpPolicySettings {
   mode: SignUpMode;
@@ -28,6 +31,10 @@ export interface SignUpPolicySettings {
 interface SignUpPolicyDependencies {
   settings: SignUpPolicySettings;
   repository: SignUpPolicyRepository;
+  /** The domains platform operators banned (ADR-218), read once per sign-up. */
+  bannedDomains: Pick<BannedEmailDomainRepository, "findAnyOf">;
+  /** One account per inbox (ADR-221), asked before every other branch. */
+  plusAddresses: Pick<PlusAddressPolicyService, "check">;
   /** Whether an account holds the platform-operator grant: `ops:manage` on the platform. */
   authorization: Pick<AuthzApi, "can">;
   /** The addresses the caller has proven, read only on an invite-only installation. */
@@ -58,16 +65,38 @@ export class SignUpPolicyService {
     email: string;
     hasAnyAccount: boolean;
   }): Promise<SignUpVerdict> {
+    // First, before the open-mode answer; an exact `ADMIN_EMAILS` address passes it (ADR-221).
+    const ruled = await this.dependencies.plusAddresses.check({
+      email: email.trim().toLowerCase(),
+    });
+    if (ruled.allowed) return this.checkSettings({ email, hasAnyAccount });
+    // The settings answer first, so a taken and a free inbox get one refusal (ADR-117).
+    const settled = await this.checkSettings({ email, hasAnyAccount });
+    if (!settled.allowed) return settled;
+    return { allowed: false, reason: "inbox_taken", holderEmail: ruled.holderEmail };
+  }
+
+  private async checkSettings({
+    email,
+    hasAnyAccount,
+  }: {
+    email: string;
+    hasAnyAccount: boolean;
+  }): Promise<SignUpVerdict> {
     const { mode, allowedDomains, refuseDisposableEmails } = this.dependencies.settings;
     const address = email.trim().toLowerCase();
     const domain = domainOf(address);
     // A domain the operator lists in SIGN_UP_ALLOWED_DOMAINS is their decision, not a throwaway.
-    const disposable =
+    const floor =
       refuseDisposableEmails &&
       !allowedDomains.includes(domain) &&
       isDisposableEmailDomain({ domain });
+    // Past the code floor, an operator's ban applies whatever the throwaway setting (ADR-218).
+    // A failed read still lets the exemptions below answer, then fails as the store's own error.
+    const ban = allowedDomains.length === 0 ? await this.readBan({ domain }) : { banned: false };
+    const disposable = floor || ban.banned;
 
-    // The default configuration answers a permanent address without a database read.
+    // The default configuration answers a permanent address after the one banned-domain read.
     const inviteOnly = mode === "invite_only";
     if (!inviteOnly && allowedDomains.length === 0 && !disposable) {
       return { allowed: true, via: "open" };
@@ -83,6 +112,7 @@ export class SignUpPolicyService {
     if (allowedDomains.length > 0 && !allowedDomains.includes(domain)) {
       return { allowed: false, reason: "domain_not_allowed" };
     }
+    if ("failure" in ban && !floor) throw ban.failure;
     if (disposable) {
       return { allowed: false, reason: "disposable_email" };
     }
@@ -94,6 +124,21 @@ export class SignUpPolicyService {
       return { allowed: true, via: "first_account" };
     }
     return { allowed: false, reason: "invite_only" };
+  }
+
+  /** Whether an operator banned the domain or a parent; a failed read counts as banned, kept. */
+  private async readBan({
+    domain,
+  }: {
+    domain: string;
+  }): Promise<{ banned: boolean } | { banned: true; failure: unknown }> {
+    const domains = bannedDomainCandidates({ domain });
+    if (domains.length === 0) return { banned: false };
+    try {
+      return { banned: (await this.dependencies.bannedDomains.findAnyOf({ domains })).length > 0 };
+    } catch (failure) {
+      return { banned: true, failure };
+    }
   }
 
   /**

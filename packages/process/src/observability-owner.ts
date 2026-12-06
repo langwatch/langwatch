@@ -5,6 +5,7 @@
  */
 import {
   Config,
+  deploymentEnvironment,
   grafana,
   logSettings,
   otelResourceAttributes,
@@ -41,7 +42,7 @@ export const observabilityOwner = {
   name: "observability",
   config: Config.define((c) => ({
     otlpEndpoint: telemetryExporterEndpoint,
-    environment: c.env("ENVIRONMENT", z.string().min(1).default("local")),
+    environment: deploymentEnvironment,
     /** The shared release leaves, so a module reporting its version holds the same instances. */
     serviceVersion,
     resourceAttributes: otelResourceAttributes,

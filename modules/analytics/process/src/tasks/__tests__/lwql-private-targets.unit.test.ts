@@ -7,18 +7,22 @@ import { createHash } from "node:crypto";
 
 import type * as Observability from "@langwatch/observability";
 import { privateRouteNameOf } from "@langwatch/process-stores";
+import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import {
   LangWatchQLSelfProvisioningService,
   LwqlPrivateCollectionAbsentError,
 } from "../../features/provisioning/services/langwatch-ql-self-provisioning.service.ts";
+import type { LangWatchQLProvisioningRepository } from "../../repositories/langwatch-ql-provisioning.repository.ts";
+import { parsePrivateKeyMapModes } from "../../rules/lwql-private-key-map-mode.rules.ts";
 import {
   parsePrivateReaderPasswords,
   privateReaderOf,
 } from "../../rules/lwql-private-reader.rules.ts";
 import {
   LwqlPrivateDatabaseNotReplicatedError,
+  LwqlPrivateReplicasUnreachableError,
   LwqlPrivateStaleSqlReaderError,
   provisionLwqlPrivateTargets,
 } from "../lwql-private-targets.task.ts";
@@ -119,6 +123,7 @@ function run({
   endpoints,
   keyPepper = PEPPER,
   readerPasswords,
+  keyMapVariables = {},
   converge = async () => undefined,
   shared = SHARED_PLAN,
 }: {
@@ -126,6 +131,8 @@ function run({
   keyPepper?: string | null;
   /** The reader password variables; by default each organisation has its own. */
   readerPasswords?: Record<string, string>;
+  /** The `LWQL_PRIVATE_KEY_MAP__` variables; none by default, so every organisation is postgres. */
+  keyMapVariables?: Record<string, string>;
   converge?: (plan: LwqlConvergencePlan) => Promise<void>;
   shared?: LwqlConvergencePlan;
 }) {
@@ -145,6 +152,7 @@ function run({
       sharedUrl: SHARED_URL,
       keyPepper: keyPepper ?? undefined,
       readerPasswords: readerPasswordsOf(readerPasswords ?? ownPasswords),
+      keyMapModes: parsePrivateKeyMapModes({ source: keyMapVariables, nameOf: privateRouteNameOf }),
       shared,
       converge: converged,
     }),
@@ -201,8 +209,9 @@ describe("given a private ClickHouse whose admin user the route URL carries", ()
     });
     const users = statements.filter((statement) => /^(CREATE|ALTER) USER/.test(statement));
 
-    expect(users).toHaveLength(1);
-    expect(users[0]).toContain(plan.names.restrictedUser);
+    // Created when absent, then altered in place: both name the derived reader alone.
+    expect(users).toHaveLength(2);
+    for (const statement of users) expect(statement).toContain(plan.names.restrictedUser);
     const all = statements.join("\n");
     expect(all).not.toContain("route-admin");
     expect(all).not.toContain("route-admin-pw");
@@ -455,20 +464,35 @@ describe("given a private ClickHouse provisioned without error", () => {
   });
 });
 
-/** A private repository holding what `available` says, recording the statements it is given. */
-function repositoryHolding({ available }: { available: string[] }) {
+/**
+ * A private repository holding what `available` says, recording the statements it is given.
+ * A read through the collection fails unless the caller answers it; other methods throw.
+ */
+function repositoryHolding({
+  available,
+  queryRows = async () => [],
+}: {
+  available: string[];
+  queryRows?: LangWatchQLProvisioningRepository["queryRows"];
+}) {
   const statements: string[] = [];
-  const repository = {
-    readCollectionState: async () => ({ available, bound: {} }),
-    inventoryConfigStore: async () => [],
-    queryRows: async () => [],
-    runStatements: async (input: { statements: readonly string[] }) => {
-      statements.push(...input.statements);
-      return { skipped: [] };
+  const repository = createApiFixture<LangWatchQLProvisioningRepository>(
+    {
+      readCollectionState: async () => ({ available, bound: {} }),
+      probePostgresCollection: async () => {
+        throw new Error("Unknown named collection");
+      },
+      inventoryConfigStore: async () => [],
+      queryRows,
+      runStatements: async (input) => {
+        statements.push(...input.statements);
+        return { skipped: [] };
+      },
+      close: async () => undefined,
     },
-    close: async () => undefined,
-  };
-  return { repository: repository as never, statements };
+    "PrivateRepository",
+  );
+  return { repository, statements };
 }
 
 describe("given a private ClickHouse that mounts its own lwql_postgres collection", () => {
@@ -492,20 +516,31 @@ describe("given a private ClickHouse that mounts its own lwql_postgres collectio
 });
 
 describe("given a private ClickHouse without a lwql_postgres collection", () => {
-  /** @scenario "A private ClickHouse without lwql_postgres is left unprovisioned and warns" */
+  /**
+   * @scenario "A private ClickHouse without lwql_postgres is left unprovisioned and warns"
+   * @scenario "A failed read through the collection stops setup with the absent-collection error"
+   */
   it("warns once, naming the organisation and the missing collection, and still resolves", async () => {
+    const cause = Object.assign(new Error("boom"), { code: "ECONNREFUSED" });
     const { done } = run({
       endpoints: [{ organizationId: "org-acme", url: ADMIN_URL }],
       converge: async () => {
-        throw new LwqlPrivateCollectionAbsentError({ collection: "lwql_postgres" });
+        throw new LwqlPrivateCollectionAbsentError({ collection: "lwql_postgres", cause });
       },
     });
     await done;
 
     const warnings = logCalls.filter((call) => call.level === "warn");
     expect(warnings).toHaveLength(1);
-    expect(warnings[0]?.fields).toMatchObject({ organizationId: "org-acme" });
+    expect(warnings[0]?.fields).toMatchObject({
+      organizationId: "org-acme",
+      cause: expect.objectContaining({ systemCode: "ECONNREFUSED" }),
+    });
     expect(String(warnings[0]?.message)).toContain("lwql_postgres");
+    expect(String(warnings[0]?.message)).toMatch(
+      /absent.*Postgres unreachable or refusing the login/,
+    );
+    expect(JSON.stringify(warnings)).not.toContain("boom");
   });
 
   /** @scenario "A private ClickHouse without lwql_postgres is left unprovisioned and warns" */
@@ -517,10 +552,10 @@ describe("given a private ClickHouse without a lwql_postgres collection", () => 
       sourceDatabase: () => "acme_db",
     };
 
-    await expect(convergeLwqlPrivateRepository({ repository, plan })).rejects.toThrow(
-      "named collection absent",
-    );
+    const outcome = convergeLwqlPrivateRepository({ repository, plan });
 
+    await expect(outcome).rejects.toThrow("named collection absent");
+    await expect(outcome).rejects.toHaveProperty("cause.message", "Unknown named collection");
     expect(statements).toEqual([]);
     expect(logCalls.filter((call) => call.level === "warn")).toEqual([]);
   });
@@ -536,11 +571,10 @@ function serverAnswering({
   engine?: string;
   storages?: readonly string[];
 }) {
-  const held = repositoryHolding({ available: ["lwql_postgres"] });
   const queried: string[] = [];
-  const repository = {
-    ...(held.repository as object),
-    queryRows: async (sql: string) => {
+  const held = repositoryHolding({
+    available: ["lwql_postgres"],
+    queryRows: async (sql) => {
       queried.push(sql);
       if (sql.includes("system.clusters")) return [{ host_count: String(hosts) }];
       if (sql.includes("system.replicas")) return [{ max_total_replicas: String(hosts) }];
@@ -548,8 +582,8 @@ function serverAnswering({
       if (sql.includes("system.users")) return storages.map((storage) => ({ storage }));
       return [];
     },
-  };
-  return { repository: repository as never, statements: held.statements, queried };
+  });
+  return { ...held, queried };
 }
 
 const PRIVATE_PLAN = {
@@ -565,7 +599,8 @@ const PRIVATE_PLAN = {
   schema: "lwql_scoped",
 };
 
-const ACCESS_ENTITY = /^(CREATE (SETTINGS PROFILE|USER|ROLE|ROW POLICY|QUOTA)|ALTER USER|GRANT) /;
+const ACCESS_ENTITY =
+  /^(CREATE (SETTINGS PROFILE|USER|ROLE|ROW POLICY|QUOTA)|ALTER (SETTINGS PROFILE|USER)|GRANT|REVOKE) /;
 
 describe("given a rendered access model and a two-replica private ClickHouse", () => {
   /** @scenario "In rendered mode a private ClickHouse gets its views and engine tables but no access entity" */
@@ -623,6 +658,31 @@ describe("given a rendered access model and a two-host private ClickHouse whose 
       engine: "Atomic",
     });
     expect(String(warnings[0]?.message)).toContain("Replicated");
+    expect(policyChecks).toEqual([]);
+  });
+});
+
+describe("given a private ClickHouse whose replicas its widest cluster does not reach", () => {
+  /** @scenario "A private ClickHouse reporting more replicas than its widest cluster reaches is refused before any read" */
+  it("warns naming the organisation, the replica count and the hosts reached", async () => {
+    const { done } = run({
+      endpoints: [{ organizationId: "org-acme", url: ADMIN_URL }],
+      converge: async () => {
+        throw new LwqlPrivateReplicasUnreachableError({ replicaCount: 3, reached: 2 });
+      },
+    });
+    await done;
+
+    const warnings = logCalls.filter((call) => call.level === "warn");
+    expect(warnings).toHaveLength(1);
+    expect(warnings[0]?.fields).toEqual({
+      organizationId: "org-acme",
+      replicaCount: 3,
+      reached: 2,
+    });
+    expect(String(warnings[0]?.message)).toContain(
+      "system.replicas reports more replicas than any cluster holding this host reaches",
+    );
     expect(policyChecks).toEqual([]);
   });
 });
@@ -748,10 +808,13 @@ describe("given a sql access model and a private ClickHouse", () => {
     await convergeLwqlPrivateRepository({ repository, plan });
 
     const user = PRIVATE_PLAN.names.restrictedUser;
-    expect(statements.some((s) => s.startsWith(`CREATE USER OR REPLACE ${user} `))).toBe(true);
-    expect(statements.some((s) => s.startsWith("CREATE SETTINGS PROFILE OR REPLACE"))).toBe(true);
+    expect(statements.some((s) => s.startsWith(`CREATE USER IF NOT EXISTS ${user} `))).toBe(true);
+    expect(statements.some((s) => s.startsWith(`ALTER USER ${user} `))).toBe(true);
+    expect(statements.some((s) => s.startsWith("CREATE SETTINGS PROFILE IF NOT EXISTS"))).toBe(
+      true,
+    );
     expect(statements.some((s) => s.startsWith("CREATE ROW POLICY OR REPLACE"))).toBe(true);
-    expect(statements.some((s) => s.startsWith("GRANT SELECT"))).toBe(true);
+    expect(statements.some((s) => /^GRANT SELECT[\s\S]* WITH REPLACE OPTION$/.test(s))).toBe(true);
   });
 });
 
@@ -823,7 +886,7 @@ describe("given the plan for a private ClickHouse", () => {
     const hashes = sent.flatMap(
       (statement) => statement.match(/(?<![0-9a-f])[0-9a-f]{64}(?![0-9a-f])/gi) ?? [],
     );
-    expect(hashes).toEqual([readerHash]);
+    expect(new Set(hashes)).toEqual(new Set([readerHash]));
     const createUser = sent.find((statement) => statement.startsWith("CREATE USER")) ?? "";
     expect(createUser).toContain(`'${readerHash}'`);
     expect(sent.filter((statement) => /custom_lwql_key_hash\s*=\s*'[^']/.test(statement))).toEqual(
@@ -840,5 +903,106 @@ describe("given the plan for the shared ClickHouse", () => {
     expect(all).toContain("CREATE TABLE IF NOT EXISTS langwatch.lwql_api_key_tenant_map");
     expect(all).toContain("FROM langwatch.lwql_api_key_tenant_map");
     expect(all).not.toContain("lwql_project_keys");
+  });
+});
+
+const warnings = () => logCalls.filter((call) => call.level === "warn");
+
+describe("given a private route for a pushed and an unmarked organisation", () => {
+  /** @scenario "The key map mode is read from the organisation's own variable, case-sensitively" */
+  it("converges the pushed one in pushed mode and the other in postgres mode", async () => {
+    const { converged, done } = run({
+      endpoints: [
+        { organizationId: "org-acme", url: ADMIN_URL },
+        { organizationId: "org-other", url: OTHER_URL },
+      ],
+      keyMapVariables: { "LWQL_PRIVATE_KEY_MAP__label__org-acme": "pushed" },
+    });
+    await done;
+
+    const plans = converged.mock.calls.map(([plan]) => plan);
+    expect(plans.map((plan) => [plan.names.database, plan.keyMapMode])).toEqual([
+      ["acme_db", "pushed"],
+      ["other_db", "postgres"],
+    ]);
+    expect(plans.map((plan) => plan.names.keyMapTable)).toEqual([
+      "lwql_project_keys",
+      "lwql_project_keys",
+    ]);
+  });
+});
+
+describe("given a private route whose key map variable is not exactly pushed or postgres", () => {
+  /** @scenario "The key map mode is read from the organisation's own variable, case-sensitively" */
+  it("converges nothing for it, still converges the others, and warns naming only the variable", async () => {
+    const variable = "LWQL_PRIVATE_KEY_MAP__label__org-acme";
+    const { converged, done } = run({
+      endpoints: [
+        { organizationId: "org-acme", url: ADMIN_URL },
+        { organizationId: "org-other", url: OTHER_URL },
+      ],
+      keyMapVariables: { [variable]: "Pushed-typo-value" },
+    });
+    await done;
+
+    expect(converged.mock.calls.map(([plan]) => plan.names.database)).toEqual(["other_db"]);
+    expect(policyChecks.map((check) => check.url)).toEqual([OTHER_URL]);
+    const refusal = warnings().find((call) =>
+      String(call.message).includes("whose key map variable"),
+    );
+    expect(refusal?.fields).toEqual({ organizationId: "org-acme", variables: [variable] });
+    expect(JSON.stringify(logCalls)).not.toContain("Pushed-typo-value");
+  });
+});
+
+describe("given two key map variables naming one organisation", () => {
+  /** @scenario "Two key map variables naming one organisation refuse it everywhere" */
+  it("converges nothing for it, names both variables in one warning, and leaves the others", async () => {
+    const { converged, done } = run({
+      endpoints: [
+        { organizationId: "org-acme", url: ADMIN_URL },
+        { organizationId: "org-other", url: OTHER_URL },
+      ],
+      keyMapVariables: {
+        "LWQL_PRIVATE_KEY_MAP__a__org-acme": "pushed",
+        "LWQL_PRIVATE_KEY_MAP__b__org-acme": "pushed",
+      },
+    });
+    await done;
+
+    expect(converged.mock.calls.map(([plan]) => plan.names.database)).toEqual(["other_db"]);
+    const refusals = warnings().filter((call) =>
+      String(call.message).includes("whose key map variable"),
+    );
+    expect(refusals.map((call) => call.fields)).toEqual([
+      {
+        organizationId: "org-acme",
+        variables: ["LWQL_PRIVATE_KEY_MAP__a__org-acme", "LWQL_PRIVATE_KEY_MAP__b__org-acme"],
+      },
+    ]);
+  });
+});
+
+describe("given key map variables that name no organisation or one with no route", () => {
+  /** @scenario "A key map variable naming no organisation, or one with no route, is ignored with a warning" */
+  it("converges every routed organisation as if they were absent and warns naming each", async () => {
+    const { converged, done } = run({
+      endpoints: [{ organizationId: "org-acme", url: ADMIN_URL }],
+      keyMapVariables: {
+        LWQL_PRIVATE_KEY_MAP__label__: "pushed",
+        "LWQL_PRIVATE_KEY_MAP__label__org-unrouted": "pushed",
+      },
+    });
+    await done;
+
+    expect(converged.mock.calls.map(([plan]) => plan.keyMapMode)).toEqual(["postgres"]);
+    const ignored = warnings().filter((call) => String(call.message).includes("ignored"));
+    expect(ignored.map((call) => call.fields)).toEqual([
+      { variable: "LWQL_PRIVATE_KEY_MAP__label__" },
+      {
+        organizationId: "org-unrouted",
+        variable: "LWQL_PRIVATE_KEY_MAP__<label>__org-unrouted",
+      },
+    ]);
   });
 });

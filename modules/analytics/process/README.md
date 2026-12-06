@@ -6,7 +6,7 @@ The server half of [analytics](../README.md). Analytics reads: timeseries, feedb
 
 ## Installation
 
-`defineProcessModule("analytics").withRepositories(analyticsRepositories).withChannels(analyticsChannels).withApi(AnalyticsModule).withTransports(analyticsRest, analyticsLegacyRest, queryRest, analyticsTrpcTransport, analyticsLwqlTrpcTransport).provideMiddlewareContext(…).withEventing(lwqlReconvergenceEventing).withMigrations(…).withIdIndexes(ANALYTICS_ID_INDEXES, …)`, `src/analytics.module.ts:24`.
+`defineProcessModule("analytics").withRepositories(analyticsRepositories).withChannels(analyticsChannels).withApi(AnalyticsModule).withTransports(analyticsRest, analyticsLegacyRest, queryRest, analyticsTrpcTransport, analyticsLwqlTrpcTransport).provideMiddlewareContext(…).withEventing(lwqlReconvergenceEventing).withEventing(analyticsTraceErasureEventing).withEventing(analyticsTraceRemovalHoldsEventing).withTasks(…).withMigrations(…).withIdIndexes(ANALYTICS_ID_INDEXES, …)`, `src/analytics.module.ts:27`.
 
 Installed by api, worker, tasks, from each app's generated module list (`pnpm generate:modules`).
 
@@ -336,7 +336,7 @@ Authenticated: Any API key reaches the projects it holds analytics:view on: the 
 Answers at `/api/v1/query`.
 
 ```typescript
-type Body = z.infer<typeof lwqlKeyStatementSchema>; // ../contract/src/features/lwql/analytics-lwql.schemas.ts:279
+type Body = z.infer<typeof lwqlKeyStatementSchema>; // ../contract/src/features/lwql/analytics-lwql.schemas.ts:309
 type Response = z.infer<typeof lwqlResultSchema>; // ../contract/src/analytics.input-schemas.ts:205
 ```
 
@@ -344,7 +344,7 @@ type Response = z.infer<typeof lwqlResultSchema>; // ../contract/src/analytics.i
 
 Discover the queryable LangWatchQL schema
 
-Authenticated: Any API key reaches the projects it holds analytics:view on: the fan-out and the row policy enforce the scope, and a key that reads no project is answered with an empty scope rather than a refusal. Declared at `src/transport/query.rest.ts:159`.
+Authenticated: Any API key reaches the projects it holds analytics:view on: the fan-out and the row policy enforce the scope, and a key that reads no project is answered with an empty scope rather than a refusal. Declared at `src/transport/query.rest.ts:161`.
 
 Answers at `/api/v1/query/schema`.
 
@@ -356,7 +356,7 @@ type Response = z.infer<typeof lwqlSchemaSchema>; // ../contract/src/analytics.i
 
 Discover both query languages
 
-Authenticated: Any credential for the project may read the reference: half of what it describes is the traces family's own filter vocabulary, so a key without analytics:view is answered with the LangWatchQL half withheld rather than refused. Declared at `src/transport/query.rest.ts:183`.
+Authenticated: Any credential for the project may read the reference: half of what it describes is the traces family's own filter vocabulary, so a key without analytics:view is answered with the LangWatchQL half withheld rather than refused. Declared at `src/transport/query.rest.ts:185`.
 
 Answers at `/api/v1/query/reference`.
 
@@ -386,7 +386,7 @@ Contract `../contract/src/features/lwql/analytics-lwql.trpc.ts:153`, router `src
 interface Input {
   projectId: string;
 }
-// Output: langWatchQLAvailabilitySchema, ../contract/src/features/lwql/analytics.lwql.ts:530
+// Output: langWatchQLAvailabilitySchema, ../contract/src/features/lwql/analytics.lwql.ts:535
 interface Output {
   available: boolean;
   reason?: "disabled" | "unprovisioned";
@@ -407,6 +407,7 @@ interface Input {
     end: string | number | unknown;
   };
   granularitySeconds?: 1 | 60 | 3600 | 86400 | 604800;
+  timeZone?: string;
 }
 type Output = z.infer<typeof lwqlValidationResultSchema>; // ../contract/src/features/lwql/analytics-lwql.trpc.ts:100
 
@@ -510,23 +511,56 @@ None: this module declares no websocket, rawsocket or rawhttp door.
 
 ### Pipeline `lwql_reconvergence` (aggregate `global`)
 
-Declared at `src/eventing/analytics-lwql-reconvergence.pipeline.ts:57`.
+Declared at `src/eventing/analytics-lwql-reconvergence.pipeline.ts:83`.
 
-| Kind            | Name                | Handles                                                                                    | Declared at                                                |
-| --------------- | ------------------- | ------------------------------------------------------------------------------------------ | ---------------------------------------------------------- |
-| process manager | `lwqlReconvergence` | every 5 min (`LWQL_RECONVERGENCE_INTERVAL_MS = 5 * 60_000`); intents `reconverge` (outbox) | `src/eventing/analytics-lwql-reconvergence.pipeline.ts:67` |
-| peer subscriber | `syncLwqlKeyMapRow` | `lw.project.created` from [project](../../project/README.md)                               | `src/eventing/analytics-lwql-reconvergence.pipeline.ts:62` |
+| Kind            | Name                              | Handles                                                                                    | Declared at                                                 |
+| --------------- | --------------------------------- | ------------------------------------------------------------------------------------------ | ----------------------------------------------------------- |
+| process manager | `lwql_key_map_push`               | every 5 min (`LWQL_KEY_MAP_PUSH_INTERVAL_MS = 5 * 60_000`); intents `push` (outbox)        | `src/eventing/analytics-lwql-reconvergence.pipeline.ts:108` |
+| process manager | `lwqlReconvergence`               | every 5 min (`LWQL_RECONVERGENCE_INTERVAL_MS = 5 * 60_000`); intents `reconverge` (outbox) | `src/eventing/analytics-lwql-reconvergence.pipeline.ts:119` |
+| peer subscriber | `syncLwqlKeyMapRow`               | `lw.project.created` from [project](../../project/README.md)                               | `src/eventing/analytics-lwql-reconvergence.pipeline.ts:88`  |
+| peer subscriber | `pushLwqlKeyMapOnProjectCreated`  | `lw.project.created` from [project](../../project/README.md)                               | `src/eventing/analytics-lwql-reconvergence.pipeline.ts:93`  |
+| peer subscriber | `pushLwqlKeyMapOnProjectArchived` | `lw.project.archived` from [project](../../project/README.md)                              | `src/eventing/analytics-lwql-reconvergence.pipeline.ts:98`  |
+| peer subscriber | `pushLwqlKeyMapOnProjectRevived`  | `lw.project.revived` from [project](../../project/README.md)                               | `src/eventing/analytics-lwql-reconvergence.pipeline.ts:103` |
+
+### Pipeline `analytics_trace_erasure` (aggregate `analytics_trace_erasure`)
+
+Declared at `src/eventing/analytics-trace-erasure.pipeline.ts:168`. Events: `analyticsTraceRowsErasedEventSchema`, `analyticsTraceRowsEraseFailedEventSchema`.
+
+| Kind            | Name                         | Handles                                                              | Declared at                                            |
+| --------------- | ---------------------------- | -------------------------------------------------------------------- | ------------------------------------------------------ |
+| command         | `recordTraceRowsErased`      | –                                                                    | `src/eventing/analytics-trace-erasure.pipeline.ts:173` |
+| command         | `recordTraceRowsEraseFailed` | –                                                                    | `src/eventing/analytics-trace-erasure.pipeline.ts:174` |
+| peer subscriber | `eraseTraceRows`             | `lw.trace_erasure.traces_marked` from [trace](../../trace/README.md) | `src/eventing/analytics-trace-erasure.pipeline.ts:175` |
+
+### Pipeline `analytics_trace_removal_holds` (aggregate `global`)
+
+Declared at `src/eventing/analytics-trace-removal-holds.pipeline.ts:36`.
+
+| Kind            | Name                                | Handles                                                              | Declared at                                                 |
+| --------------- | ----------------------------------- | -------------------------------------------------------------------- | ----------------------------------------------------------- |
+| peer subscriber | `analyticsHoldArchivedTraceAnswers` | `lw.trace.archived` from [trace](../../trace/README.md)              | `src/eventing/analytics-trace-removal-holds.pipeline.ts:43` |
+| peer subscriber | `analyticsHoldRestoredTraceAnswers` | `lw.trace.restored` from [trace](../../trace/README.md)              | `src/eventing/analytics-trace-removal-holds.pipeline.ts:48` |
+| peer subscriber | `analyticsHoldErasedTraceAnswers`   | `lw.trace_erasure.traces_marked` from [trace](../../trace/README.md) | `src/eventing/analytics-trace-removal-holds.pipeline.ts:53` |
+
+### Tasks
+
+Run by the tasks process, before serve.
+
+| Task                          | Class                         | Declared at                                        |
+| ----------------------------- | ----------------------------- | -------------------------------------------------- |
+| `lwql-key-map-conflict-clear` | `LwqlKeyMapConflictClearTask` | `src/tasks/lwql-key-map-conflict-clear.task.ts:13` |
 
 ## Configuration
 
 | Kind   | Leaf                              | Environment variable                                       | Declared at                              |
 | ------ | --------------------------------- | ---------------------------------------------------------- | ---------------------------------------- |
-| secret | `lwqlClickHousePassword`          | `LWQL_CLICKHOUSE_PASSWORD`                                 | `src/app/analytics.app.ts:614`           |
-| secret | `lwqlPostgresReaderPassword`      | `LWQL_POSTGRES_READER_PASSWORD`                            | `src/app/analytics.app.ts:615`           |
-| secret | `queryHashKey`                    | `API_KEY_PEPPER`                                           | `src/app/analytics.app.ts:616`           |
-| secret | `queryHashKeyFallback`            | `CREDENTIALS_SECRET`                                       | `src/app/analytics.app.ts:617`           |
-| secret | `queryHashKeyLastFallback`        | `NEXTAUTH_SECRET`                                          | `src/app/analytics.app.ts:618`           |
-| secret | `lwqlPrivateReaderPasswords`      | ≈ `Secret.family(LWQL_PRIVATE_READER_PASSWORD_ENV_PREFIX)` | `src/app/analytics.app.ts:620`           |
+| secret | `lwqlClickHousePassword`          | `LWQL_CLICKHOUSE_PASSWORD`                                 | `src/app/analytics.app.ts:671`           |
+| secret | `lwqlPostgresReaderPassword`      | `LWQL_POSTGRES_READER_PASSWORD`                            | `src/app/analytics.app.ts:672`           |
+| secret | `queryHashKey`                    | `API_KEY_PEPPER`                                           | `src/app/analytics.app.ts:673`           |
+| secret | `queryHashKeyFallback`            | `CREDENTIALS_SECRET`                                       | `src/app/analytics.app.ts:674`           |
+| secret | `queryHashKeyLastFallback`        | `NEXTAUTH_SECRET`                                          | `src/app/analytics.app.ts:675`           |
+| secret | `lwqlPrivateReaderPasswords`      | ≈ `Secret.family(LWQL_PRIVATE_READER_PASSWORD_ENV_PREFIX)` | `src/app/analytics.app.ts:677`           |
+| secret | `lwqlPrivateKeyMap`               | ≈ `Secret.family(LWQL_PRIVATE_KEY_MAP_ENV_PREFIX)`         | `src/app/analytics.app.ts:679`           |
 | config | `langwatchQl.url`                 | `LWQL_CLICKHOUSE_URL`                                      | `../contract/src/analytics.config.ts:17` |
 | config | `langwatchQl.username`            | `LWQL_CLICKHOUSE_USER`                                     | `../contract/src/analytics.config.ts:18` |
 | config | `langwatchQl.database`            | `LWQL_DATABASE`                                            | `../contract/src/analytics.config.ts:19` |

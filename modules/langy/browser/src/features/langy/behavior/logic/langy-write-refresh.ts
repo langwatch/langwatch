@@ -232,6 +232,8 @@ export function settledWriteOf(part: unknown): LangySettledWrite | null {
 
 const PROJECT_DASHBOARDS = /^\/([^/]+)\/dashboards(?:\/|$)/;
 const ORGANIZATION_DASHBOARDS = /^\/dashboards(?:\/|$)/;
+const PROJECT_BOARD = /^\/[^/]+\/dashboards\/([^/?#]+)/;
+const ORGANIZATION_BOARD = /^\/dashboards\/([^/?#]+)/;
 
 /**
  * Where to take a reader who is on a dashboards page when Langy makes a new board: that board,
@@ -248,13 +250,30 @@ export function createdBoardDestination({
   origin: string;
 }): string | null {
   const project = PROJECT_DASHBOARDS.exec(pathname);
-  const atOrganization = ORGANIZATION_DASHBOARDS.test(pathname);
+  // A project slugged "dashboards" reads as that project, not the organization area.
+  const atOrganization = !project && ORGANIZATION_DASHBOARDS.test(pathname);
   if (!project && !atOrganization) return null;
-  const precise = board.platformUrl
-    ? toRelativeSameOriginHref({ url: board.platformUrl, origin })
-    : null;
+  // The server's address is project-scoped; the organization area keeps its own.
+  const precise =
+    board.platformUrl && !atOrganization
+      ? toRelativeSameOriginHref({ url: board.platformUrl, origin })
+      : null;
   if (precise) return precise;
-  if (!board.id) return null;
-  const id = encodeURIComponent(board.id);
+  const boardId = board.id ?? boardIdOf({ url: board.platformUrl, origin });
+  if (!boardId) return null;
+  const id = encodeURIComponent(boardId);
   return project ? `/${project[1]}/dashboards/${id}` : `/dashboards/${id}`;
+}
+
+/** The board id a same-origin board address ends with, for a reader who keeps their own area. */
+function boardIdOf({ url, origin }: { url: string | null; origin: string }): string | null {
+  const href = url ? toRelativeSameOriginHref({ url, origin }) : null;
+  // A project's board first, as the area check reads it, so a project slugged "dashboards" counts.
+  const match = href ? (PROJECT_BOARD.exec(href) ?? ORGANIZATION_BOARD.exec(href)) : null;
+  if (!match?.[1]) return null;
+  try {
+    return decodeURIComponent(match[1]);
+  } catch {
+    return null;
+  }
 }

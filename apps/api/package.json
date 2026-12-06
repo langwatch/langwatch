@@ -28,6 +28,7 @@
   },
   "dependencies": {
     "@clickhouse/client": "catalog:",
+    "@langwatch/account-suspension-process": "workspace:*",
     "@langwatch/agent-process": "workspace:*",
     "@langwatch/analytics-contract": "workspace:*",
     "@langwatch/analytics-process": "workspace:*",
@@ -139,6 +140,8 @@
     "@langwatch/secrets": "workspace:*",
     "@langwatch/share-contract": "workspace:*",
     "@langwatch/test-harness": "workspace:*",
+    "@langwatch/trace-contract": "workspace:*",
+    "@langwatch/user-contract": "workspace:*",
     "@langwatch/vitest-config": "workspace:*",
     "@types/node": "catalog:",
     "typescript": "catalog:",

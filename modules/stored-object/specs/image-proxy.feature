@@ -2,8 +2,9 @@ Feature: The image proxy shows a picture from an outside address
   Trace and dataset views show pictures that live on other sites through GET /api/image-proxy?url=,
   fetched behind the deployment's egress fence and answered with main's statuses and bodies.
   Only a signed-in browser reaches it; the app's own pictures send the session cookie.
-  A share page's anonymous viewer instead loads each picture at GET /api/image-proxy/signed?sig=,
-  a short-lived address sealed for that one outside address and that share; the seal is the credential.
+  A share page's anonymous viewer instead loads each picture from share's own picture route, which
+  serves it only while the link is live: stored-object seals each outside address to that one link,
+  opens the seal for share, and relays the picture behind the fence; the seal is the credential.
 
   @integration
   Scenario: the image proxy refuses a caller who is not signed in
@@ -15,9 +16,10 @@ Feature: The image proxy shows a picture from an outside address
   @integration
   Scenario: the image proxy serves a share's picture at its signed address to a browser with no session
     Given an outside address that answers with a PNG picture
-    And the signed address the share page was handed for it
-    When a browser with no session asks the image proxy for that signed address
-    Then it answers 200 with the picture and "private, max-age=31536000"
+    And the seal the share page was handed for it
+    When share's picture route asks stored-object to open and relay that seal
+    Then the seal names its link and project
+    And it answers 200 with the picture and "private, max-age=31536000"
 
   @integration
   Scenario: the image proxy refuses a signed address that was altered or has lapsed
@@ -27,11 +29,18 @@ Feature: The image proxy shows a picture from an outside address
     And the outside address is never fetched
 
   @unit
+  Scenario: a share's picture seal lapses no later than the share
+    Given a share link that expires in ten minutes
+    When stored-object seals its page's outside pictures
+    Then each seal opens until the link expires and is refused with 401 from then on
+    And a link that has already expired gets no seal at all
+
+  @unit
   Scenario: the image proxy limits how often signed addresses are relayed
     Given signed addresses a share page was handed
     When one network address asks for them more than 300 times in a minute
     Or the share's addresses are asked for more than 3000 times in a minute in all
-    Then the next ask answers 429 with a Retry-After header
+    Then opening the next seal is refused with 429 "image_proxy_rate_limited" and a wait to retry after
     And the outside address is not fetched for it
 
   @unit

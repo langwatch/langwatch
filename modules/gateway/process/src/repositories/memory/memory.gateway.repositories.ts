@@ -141,6 +141,8 @@ class MemoryGatewaySpendFoldCacheRepository implements GatewaySpendFoldCacheRepo
   cached<State>(store: FoldProjectionStore<State>): FoldProjectionStore<State> {
     return store;
   }
+
+  async evict(): Promise<void> {}
 }
 
 /** One unit of work over the shared memory rows: a throw leaves them as they were. */

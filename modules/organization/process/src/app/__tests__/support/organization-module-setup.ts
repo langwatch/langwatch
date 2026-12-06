@@ -1,5 +1,6 @@
 import type { AuthzApi } from "@langwatch/authz-contract";
 import type { BillingApi } from "@langwatch/enterprise-billing-contract";
+import type { LicensingApi } from "@langwatch/enterprise-licensing-contract";
 import type { EntitlementApi } from "@langwatch/entitlement-contract";
 import type { IdentityApi } from "@langwatch/identity-contract";
 import type { NotificationService } from "@langwatch/notification-contract";
@@ -8,6 +9,7 @@ import type { RoleApi } from "@langwatch/role-contract";
 import { ScopedSecrets } from "@langwatch/secrets";
 import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import { nowInstant, type Instant } from "@langwatch/time";
+import type { UserApi } from "@langwatch/user-contract";
 
 import { MemoryOrganizationChannels } from "../../../channels/memory/memory.organization.channels.ts";
 import { MemoryOrganizationDatabase } from "../../../repositories/memory/memory.organization.database.ts";
@@ -38,9 +40,17 @@ export function organizationModuleSetup(
       notifications:
         peers.notifications ?? createApiFixture<NotificationService>({}, "NotificationService"),
       billing: peers.billing ?? createApiFixture<BillingApi>({}, "BillingApi"),
+      users: peers.users ?? createApiFixture<UserApi>({}, "UserApi"),
+      licensing: peers.licensing ?? createApiFixture<LicensingApi>({}, "LicensingApi"),
     },
     config: {
-      signUp: { mode: "open", allowedDomains: [], adminEmails: [], disposableEmails: undefined },
+      signUp: {
+        mode: "open",
+        allowedDomains: [],
+        adminEmails: [],
+        disposableEmails: undefined,
+        restrictEmailAliases: false,
+      },
       publicBaseUrl: "https://app.langwatch.test",
       isSaas: false,
     },

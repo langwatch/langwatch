@@ -40,6 +40,7 @@ import type {
   StaffAccessRequestRepository,
   StaffAccessRequestRow,
 } from "../repositories/staff-access.repository.ts";
+import { customerAuditAddress } from "../rules/staff-access-audit-address.rules.ts";
 import {
   auditedPlan,
   COPY_SOURCE_SCOPES,
@@ -49,6 +50,7 @@ import {
 } from "../rules/staff-access-copy.rules.ts";
 import { hasPassed, parseToken, secretMatches } from "../rules/staff-access.rules.ts";
 import { StaffAccessCopyRunService } from "./staff-access-copy-run.service.ts";
+import type { StaffAccessRefusalTrailService } from "./staff-access-refusal-trail.service.ts";
 
 const logger = createLogger("langwatch:staff-access:copy");
 const STOP_AUDIT_ATTEMPTS = 3;
@@ -74,6 +76,7 @@ type CopyDeps = Readonly<{
   prompts: Pick<PromptApi, "getAllPrompts" | "getAllVersions" | "createPrompt" | "updatePrompt">;
   datasets: Pick<DatasetApi, "findDatasetSummaries" | "copyDataset">;
   auditLog: Pick<AuditLogApi, "record">;
+  refusals: Pick<StaffAccessRefusalTrailService, "markWritten">;
   now: () => Instant;
 }>;
 
@@ -169,6 +172,7 @@ export class StaffAccessCopyService {
     } catch (error) {
       const handled = HandledError.isHandled(error) ? error : null;
       await finish(handled?.httpStatus ?? 500, handled?.code ?? null);
+      this.deps.refusals.markWritten(error);
       throw error;
     }
   }
@@ -318,7 +322,7 @@ export class StaffAccessCopyService {
         action,
         targetKind: "staffAccess",
         targetId: side.row.id,
-        ...(bearer.ipAddress ? { ipAddress: bearer.ipAddress } : {}),
+        ...customerAuditAddress({ address: bearer.ipAddress }),
         ...(bearer.userAgent ? { userAgent: bearer.userAgent } : {}),
         metadata: {
           principal: STAFF_ACCESS_PRINCIPAL,

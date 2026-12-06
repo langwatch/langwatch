@@ -12,11 +12,15 @@ from ..models.list_agents_response_200_data_item_not_selectable_reason_type_0 im
 )
 from ..models.list_agents_response_200_data_item_status import ListAgentsResponse200DataItemStatus
 from ..models.list_agents_response_200_data_item_type import ListAgentsResponse200DataItemType
+from ..types import UNSET, Unset
 
 if TYPE_CHECKING:
     from ..models.list_agents_response_200_data_item_config_type_0 import ListAgentsResponse200DataItemConfigType0
     from ..models.list_agents_response_200_data_item_created_by_type_0 import (
         ListAgentsResponse200DataItemCreatedByType0,
+    )
+    from ..models.list_agents_response_200_data_item_fixture_types_item import (
+        ListAgentsResponse200DataItemFixtureTypesItem,
     )
     from ..models.list_agents_response_200_data_item_instances_item import ListAgentsResponse200DataItemInstancesItem
     from ..models.list_agents_response_200_data_item_labels_item import ListAgentsResponse200DataItemLabelsItem
@@ -47,8 +51,9 @@ class ListAgentsResponse200DataItem:
             when the agent is personal or shared.
         last_seen_at (datetime.datetime | None): When an instance of a connected agent was last connected. Null for
             every other kind.
-        parameters (list[ListAgentsResponse200DataItemParametersItem]): The run parameters a connected agent declares
-            from its function signature: name, type, options, default and description. Empty for every other kind.
+        parameters (list[ListAgentsResponse200DataItemParametersItem]): The run parameters the agent declares: a
+            connected agent from its function signature, any other kind except voice from runParameters in its config. Each
+            has a name, type, options, default and description. Empty when it declares none.
         owner (ListAgentsResponse200DataItemOwnerType0 | None): The person a personal development agent belongs to. Null
             when the agent is shared or host-scoped.
         status (ListAgentsResponse200DataItemStatus): online while at least one process running the connected agent is
@@ -71,6 +76,9 @@ class ListAgentsResponse200DataItem:
         created_at (datetime.datetime):
         updated_at (datetime.datetime):
         platform_url (str):
+        fixture_types (list[ListAgentsResponse200DataItemFixtureTypesItem] | Unset): The fixture entity types a Scenario
+            Connector declares, each with a JSON Schema whose defaults fill the fields a scenario leaves out. Empty for
+            every other kind.
     """
 
     id: str
@@ -94,6 +102,7 @@ class ListAgentsResponse200DataItem:
     created_at: datetime.datetime
     updated_at: datetime.datetime
     platform_url: str
+    fixture_types: list[ListAgentsResponse200DataItemFixtureTypesItem] | Unset = UNSET
 
     def to_dict(self) -> dict[str, Any]:
         from ..models.list_agents_response_200_data_item_config_type_0 import ListAgentsResponse200DataItemConfigType0
@@ -184,6 +193,13 @@ class ListAgentsResponse200DataItem:
 
         platform_url = self.platform_url
 
+        fixture_types: list[dict[str, Any]] | Unset = UNSET
+        if not isinstance(self.fixture_types, Unset):
+            fixture_types = []
+            for fixture_types_item_data in self.fixture_types:
+                fixture_types_item = fixture_types_item_data.to_dict()
+                fixture_types.append(fixture_types_item)
+
         field_dict: dict[str, Any] = {}
 
         field_dict.update(
@@ -211,6 +227,8 @@ class ListAgentsResponse200DataItem:
                 "platformUrl": platform_url,
             }
         )
+        if fixture_types is not UNSET:
+            field_dict["fixtureTypes"] = fixture_types
 
         return field_dict
 
@@ -219,6 +237,9 @@ class ListAgentsResponse200DataItem:
         from ..models.list_agents_response_200_data_item_config_type_0 import ListAgentsResponse200DataItemConfigType0
         from ..models.list_agents_response_200_data_item_created_by_type_0 import (
             ListAgentsResponse200DataItemCreatedByType0,
+        )
+        from ..models.list_agents_response_200_data_item_fixture_types_item import (
+            ListAgentsResponse200DataItemFixtureTypesItem,
         )
         from ..models.list_agents_response_200_data_item_instances_item import (
             ListAgentsResponse200DataItemInstancesItem,
@@ -388,6 +409,15 @@ class ListAgentsResponse200DataItem:
 
         platform_url = d.pop("platformUrl")
 
+        _fixture_types = d.pop("fixtureTypes", UNSET)
+        fixture_types: list[ListAgentsResponse200DataItemFixtureTypesItem] | Unset = UNSET
+        if _fixture_types is not UNSET:
+            fixture_types = []
+            for fixture_types_item_data in _fixture_types:
+                fixture_types_item = ListAgentsResponse200DataItemFixtureTypesItem.from_dict(fixture_types_item_data)
+
+                fixture_types.append(fixture_types_item)
+
         list_agents_response_200_data_item = cls(
             id=id,
             name=name,
@@ -410,6 +440,7 @@ class ListAgentsResponse200DataItem:
             created_at=created_at,
             updated_at=updated_at,
             platform_url=platform_url,
+            fixture_types=fixture_types,
         )
 
         return list_agents_response_200_data_item

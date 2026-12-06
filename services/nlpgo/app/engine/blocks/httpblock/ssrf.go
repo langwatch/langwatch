@@ -130,15 +130,23 @@ func checkURL(ctx context.Context, raw string, opts SSRFOptions) error {
 	return checkName(ctx, host, opts)
 }
 
-// checkName judges what a name resolves to. A failed lookup is left to fail
-// at the connection, so the caller sees the real network error.
+// checkName judges what a name resolves to. With local calls blocked, a name
+// that does not resolve is refused exactly as a private one is, so the answer
+// never says which it was; with them allowed the lookup is left to fail at
+// the connection, so the author sees the real network error.
 func checkName(ctx context.Context, host string, opts SSRFOptions) error {
 	ips, err := resolveHost(ctx, host, opts)
 	if errors.Is(err, ErrSSRFBlocked) {
 		return err
 	}
 	if err != nil {
-		return nil //nolint:nilerr // error is surfaced via the channel/result payload, not the function error return
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
+		if !allowsLocal(opts) && ssrf.NameNotFound(err) {
+			return refuseUnresolvable(opts, host, err)
+		}
+		return nil // a resolver outage is left to fail at the connection
 	}
 	for _, ip := range ips {
 		if ipBlocked(ip, opts, host) {
@@ -157,7 +165,7 @@ func checkName(ctx context.Context, host string, opts SSRFOptions) error {
 func SafeDialer(opts SSRFOptions) func(ctx context.Context, network, addr string) (net.Conn, error) {
 	pinned := ssrf.PinnedDialer{
 		Dialer: &net.Dialer{Timeout: 30 * time.Second, KeepAlive: 30 * time.Second},
-		Lookup: opts.lookup(),
+		Lookup: opts.dialLookup(),
 		Check: func(host string, addrs []netip.Addr) error {
 			return checkResolved(strings.ToLower(host), addrs, opts)
 		},
@@ -225,6 +233,35 @@ func (o SSRFOptions) lookup() ssrf.Lookup {
 		}
 		return judgeableAddrs(a.ips)
 	}
+}
+
+// dialLookup is the lookup a dial resolves through. With local calls blocked a
+// name that does not resolve is the same refusal a private address gets, as in
+// checkName; a cancelled request or a resolver outage keeps its own error.
+func (o SSRFOptions) dialLookup() ssrf.Lookup {
+	lookup := o.lookup()
+	if allowsLocal(o) {
+		return lookup
+	}
+	return func(ctx context.Context, host string) ([]netip.Addr, error) {
+		addrs, err := lookup(ctx, host)
+		if err == nil || errors.Is(err, ErrSSRFBlocked) || ctx.Err() != nil || !ssrf.NameNotFound(err) {
+			return addrs, err
+		}
+		return nil, refuseUnresolvable(o, host, err)
+	}
+}
+
+// refuseUnresolvable logs why a name was refused and answers the one refusal
+// every reason shares; the resolver's message stays in the log.
+func refuseUnresolvable(opts SSRFOptions, host string, cause error) error {
+	opts.logger().Warn("ssrf_refused",
+		zap.String("host", host),
+		zap.String("reason", "unresolvable_host"),
+		zap.Error(cause),
+		zap.String("hint", "this deployment blocks local destinations, so a name it cannot resolve is refused like a private one; check the URL, or add the host to ALLOWED_PROXY_HOSTS"),
+	)
+	return ErrSSRFBlocked
 }
 
 // judgeableAddrs converts a resolver's answer; one entry the policy cannot

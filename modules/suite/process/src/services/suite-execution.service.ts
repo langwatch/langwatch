@@ -4,6 +4,7 @@ import type {
   ResolvedRunModels,
   RunActor,
   RunEvaluators,
+  RunTargetDeclarations,
   ScenarioRunConfig,
   ScenarioApi,
 } from "@langwatch/scenario-contract";
@@ -26,6 +27,8 @@ type SuiteExecutionRequest = {
   scenarioVersions: Map<string, number>;
   scenarioConfigs: ScenarioRunConfig[];
   activeTargets: SuiteTarget[];
+  /** What each target's own agent declares, by reference id; absent declares none. */
+  targetDeclarations?: ReadonlyMap<string, RunTargetDeclarations>;
   repeatCount: number;
   skippedArchived: SuiteRunResult["skippedArchived"];
   idempotencyKey: string;
@@ -184,6 +187,7 @@ export class SuiteExecutionService implements SuiteExecution {
       const resolved = await this.scenarios.resolveRunParametersForScenarios({
         scenarios: input.scenarioConfigs,
         values: { ...input.parameters, ...target.runParameters },
+        ...input.targetDeclarations?.get(target.referenceId),
       });
 
       parameters.set(

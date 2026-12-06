@@ -8,6 +8,7 @@ import { createLogger } from "@langwatch/observability";
 import type { TraceApi } from "@langwatch/trace-contract";
 
 import type { EvaluationCommandDispatcherService } from "../../../services/evaluation-command-dispatcher.service.ts";
+import { EvaluationErasedTraceService } from "../../../services/evaluation-erased-trace.service.ts";
 import { EvaluationReportedEventService } from "../../../services/evaluation-reported-event.service.ts";
 import type { AzureSafetyCredentialsService } from "../../evaluators/services/azure-safety-credentials.service.ts";
 import type { MonitorErrorRateService } from "../../monitors/services/monitor-error-rate.service.ts";
@@ -15,6 +16,7 @@ import { EvaluationExecutionOutcomeService } from "./evaluation-execution-outcom
 import {
   EvaluationExecutionPreparationService,
   type EvaluationPreparationResult,
+  type ResolvedEvaluatorVersion,
 } from "./evaluation-execution-preparation.service.ts";
 import type { EvaluationExecutionReceiptService } from "./evaluation-execution-receipt.service.ts";
 import type { EvaluationInputsOffload } from "./evaluation-inputs-offload.service.ts";
@@ -25,25 +27,34 @@ const logger = createLogger("langwatch:evaluation-processing:execute-evaluation"
 /** Coordinates preparation, external evaluation, and the reported event. */
 export class EvaluationExecutionIntentService {
   static create(deps: ExecuteEvaluationCommandDeps): EvaluationExecutionIntentService {
-    const reportedEvents = EvaluationReportedEventService.create(deps.inputsOffload);
+    const erasedTraces = EvaluationErasedTraceService.create({ traces: deps.traces });
+    const reportedEvents = EvaluationReportedEventService.create({
+      inputsOffload: deps.inputsOffload,
+      erasedTraces,
+    });
 
-    return new EvaluationExecutionIntentService(
-      EvaluationExecutionPreparationService.create(deps),
-      EvaluationExecutionOutcomeService.create({
+    return new EvaluationExecutionIntentService({
+      preparation: EvaluationExecutionPreparationService.create(deps),
+      outcome: EvaluationExecutionOutcomeService.create({
         executionReceipt: deps.executionReceipt,
         reportedEvents,
+        erasedTraces,
         retries: deps.retries,
         retryWindowMs: deps.retryWindowMs,
         ...(deps.monitorErrorRates ? { monitorErrorRates: deps.monitorErrorRates } : {}),
       }),
       reportedEvents,
-    );
+      erasedTraces,
+    });
   }
 
   private constructor(
-    private readonly preparation: EvaluationExecutionPreparationService,
-    private readonly outcome: EvaluationExecutionOutcomeService,
-    private readonly reportedEvents: EvaluationReportedEventService,
+    private readonly parts: {
+      preparation: EvaluationExecutionPreparationService;
+      outcome: EvaluationExecutionOutcomeService;
+      reportedEvents: EvaluationReportedEventService;
+      erasedTraces: Pick<EvaluationErasedTraceService, "isErased">;
+    },
   ) {}
 
   async execute(data: ExecuteEvaluationCommandData): Promise<EvaluationProcessingEvent[]> {
@@ -57,7 +68,8 @@ export class EvaluationExecutionIntentService {
       "Handling execute evaluation command",
     );
 
-    const prepared = await this.preparation.prepare(data);
+    if (await this.parts.erasedTraces.isErased(data)) return [];
+    const prepared = await this.parts.preparation.prepare(data);
 
     return this.handlePreparation(data, prepared);
   }
@@ -72,28 +84,38 @@ export class EvaluationExecutionIntentService {
   ): Promise<EvaluationProcessingEvent[]> {
     if (prepared.kind === "drop") {
       // A retry that is dropped would leave the run retrying for ever, so it ends as skipped.
-      return (data.attempt ?? 1) > 1 ? this.reportSkip(data, prepared.reason) : Promise.resolve([]);
+      if ((data.attempt ?? 1) <= 1) return Promise.resolve([]);
+      return this.reportSkip({ data, details: prepared.reason, resolved: prepared.resolved });
     }
 
     if (prepared.kind === "reported-skip") {
-      return this.reportSkip(data, prepared.details);
+      return this.reportSkip({ data, details: prepared.details, resolved: prepared.resolved });
     }
 
-    return this.outcome.execute(data, prepared.value);
+    return this.parts.outcome.execute(data, prepared.value);
   }
 
-  private reportSkip(
-    data: ExecuteEvaluationCommandData,
-    details: string,
-  ): Promise<EvaluationProcessingEvent[]> {
-    return this.reportedEvents.emit(data, { status: "skipped", details });
+  /** A skip after the monitor was read names the engine and version it resolved. */
+  private reportSkip({
+    data,
+    details,
+    resolved,
+  }: {
+    data: ExecuteEvaluationCommandData;
+    details: string;
+    resolved: ResolvedEvaluatorVersion | undefined;
+  }): Promise<EvaluationProcessingEvent[]> {
+    return this.parts.reportedEvents.emit(
+      resolved ? { ...data, evaluatorType: resolved.evaluatorType } : data,
+      { status: "skipped", details, evaluatorVersion: resolved?.evaluatorVersion ?? null },
+    );
   }
 }
 
 export interface ExecuteEvaluationCommandDeps {
   /** Throws `MonitorNotFoundError` when the monitor was deleted after the command was queued. */
   monitors: Pick<MonitorApi, "getById">;
-  traces: Pick<TraceApi, "getEvaluationSpans" | "getEvaluationEvents">;
+  traces: Pick<TraceApi, "getEvaluationSpans" | "getEvaluationEvents" | "findErasedTraceIds">;
   executionReceipt: Pick<EvaluationExecutionReceiptService, "execute">;
   azureSafetyCredentials: Pick<AzureSafetyCredentialsService, "resolveForTenant">;
   settingsRecovery: Pick<EvaluationSettingsRecoverySwitchService, "isDisabled">;

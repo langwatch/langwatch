@@ -81,19 +81,22 @@
       "path": "../../../packages/handled-error/tsconfig.build.json"
     },
     {
+      "path": "../../auth/contract/tsconfig.build.json"
+    },
+    {
       "path": "../../../packages/eventing/tsconfig.build.json"
     },
     {
       "path": "../../entitlement/contract/tsconfig.build.json"
     },
     {
+      "path": "../../../enterprise/modules/scim/contract/tsconfig.build.json"
+    },
+    {
       "path": "../../../enterprise/modules/licensing/contract/tsconfig.build.json"
     },
     {
       "path": "../../../enterprise/modules/billing/contract/tsconfig.build.json"
-    },
-    {
-      "path": "../../../enterprise/modules/scim/contract/tsconfig.build.json"
     },
     {
       "path": "../../authz/contract/tsconfig.build.json"
@@ -103,6 +106,9 @@
     },
     {
       "path": "../../../packages/api/tsconfig.build.json"
+    },
+    {
+      "path": "../../user/process/tsconfig.build.json"
     }
   ],
   // Dependencies the build does not import get no reference; tsconfig.test.json holds test-only ones (tsconfig-shape-codemod).
@@ -110,6 +116,7 @@
     "sync": {
       "ignoredDependencies": [
         "@langwatch/clickhouse-client",
+        "@langwatch/entitlement-process",
         "@langwatch/process-stores",
         "@langwatch/test-harness",
         "@langwatch/vitest-config"

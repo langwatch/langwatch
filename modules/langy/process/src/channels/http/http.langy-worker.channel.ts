@@ -92,6 +92,7 @@ export class HttpLangyWorkerChannel extends LangyWorker {
     mirrorTier,
     harness,
     disabledSkillIds,
+    llmVirtualKeyHash,
   }: LangyWorkerProbeInput): Promise<boolean> {
     try {
       const response = await fetch(`${this.agentUrl}/worker/probe`, {
@@ -108,6 +109,7 @@ export class HttpLangyWorkerChannel extends LangyWorker {
           ...(mirrorTier ? { mirrorTier } : {}),
           ...(harness ? { harness } : {}),
           ...(disabledSkillIds?.length ? { disabledSkillIds } : {}),
+          ...(llmVirtualKeyHash ? { llmVirtualKeyHash } : {}),
         }),
         signal: AbortSignal.timeout(AGENT_PROBE_TIMEOUT_MS),
       });

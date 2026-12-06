@@ -9,6 +9,7 @@ import {
   entry,
   isoTime,
   pageInput,
+  SCAN_PAGES,
   staffAccessPageSchema,
   type StaffAccessFunctionEntry,
 } from "./staff-access-function-shapes.ts";
@@ -54,6 +55,7 @@ export const STAFF_ACCESS_PEOPLE_FUNCTIONS = {
     title: "The account behind one exact email, and the organizations it belongs to",
     scope: "lookup",
     personal: true,
+    lease: true,
     answers: "Whether an invitee already has an account, and which organizations it is in.",
     input: z.object({ email: z.email().max(320) }).strict(),
     output: staffAccessPageSchema(
@@ -94,7 +96,8 @@ export const STAFF_ACCESS_PEOPLE_FUNCTIONS = {
   "orgs.seat_overage": entry({
     title: "Organizations holding more full or Lite seats than their plan sells",
     scope: "platform",
-    answers: "Which organizations are over their seat cap, by how much, and on which plan.",
+    answers:
+      "Which organizations are over their seat cap, by how much, and on which plan. " + SCAN_PAGES,
     input: z.object({ ...pageInput }).strict(),
     output: staffAccessPageSchema(
       z

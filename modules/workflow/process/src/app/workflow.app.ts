@@ -13,6 +13,7 @@ import { AuthzApi } from "@langwatch/authz-contract";
  */
 import { DatasetApi } from "@langwatch/dataset-contract";
 import type { EventingCommands, StaticPipelineDefinition } from "@langwatch/eventing";
+import type { GatewayProviderUsage } from "@langwatch/gateway-contract";
 import { NotFoundError, ValidationError } from "@langwatch/handled-error";
 import { generate } from "@langwatch/ksuid";
 import { ModelProviderApi } from "@langwatch/model-provider-contract";
@@ -76,6 +77,8 @@ import {
   WorkflowOptimizationRemovedError,
   WorkflowStudioEventInvalidError,
   workflowStudioRestEventSchema,
+  workflowProjectRunnersInputSchema,
+  type WorkflowProjectRunnersInput,
 } from "@langwatch/workflow-contract";
 
 import { LambdaWorkflowStudioStreamChannel } from "../channels/aws.lambda-workflow-studio-stream.channel.ts";
@@ -98,6 +101,10 @@ import {
   type WorkflowLifecyclePipeline,
 } from "../eventing/workflow-lifecycle.pipeline.ts";
 import { buildNlpLambdaCleanupPipeline } from "../eventing/workflow-nlp-lambda-cleanup.pipeline.ts";
+import {
+  buildWorkflowProviderSpendPipeline,
+  type WorkflowProviderSpendPipeline,
+} from "../eventing/workflow-provider-spend.pipeline.ts";
 import type { WorkflowLineageRepository } from "../repositories/workflow-lineage.repository.ts";
 import {
   workflowRepositories,
@@ -114,6 +121,7 @@ import {
 } from "../rules/workflow-studio-event.rules.ts";
 import { NlpLambdaCleanupService } from "../services/nlp-lambda-cleanup.service.ts";
 import { NlpLambdaRuntimeService } from "../services/nlp-lambda-runtime.service.ts";
+import { NlpRunnerConcurrencyService } from "../services/nlp-runner-concurrency.service.ts";
 import { StudioEventPreparerService } from "../services/studio-event-preparer.service.ts";
 import { WorkflowAgentCopyService } from "../services/workflow-agent-copy.service.ts";
 import { WorkflowAgentMappingService } from "../services/workflow-agent-mapping.service.ts";
@@ -128,6 +136,7 @@ import { WorkflowLinkedRowsService } from "../services/workflow-linked-rows.serv
 import { WorkflowNlpExecutionService } from "../services/workflow-nlp-execution.service.ts";
 import { WorkflowPermissionService } from "../services/workflow-permission.service.ts";
 import { WorkflowProjectEnvironmentService } from "../services/workflow-project-environment.service.ts";
+import { WorkflowProviderSpendHandOffService } from "../services/workflow-provider-spend-hand-off.service.ts";
 import { WorkflowProviderSpendService } from "../services/workflow-provider-spend.service.ts";
 import { WorkflowPublicationService } from "../services/workflow-publication.service.ts";
 import { WorkflowSignalsService } from "../services/workflow-signals.service.ts";
@@ -250,6 +259,12 @@ export interface WorkflowSignals {
 /** One deployed NLP Lambda function, reduced to what the cleanup policy reads. */
 export type NlpLambdaFunction = Readonly<{ name: string }>;
 
+/** A runner's reserved concurrency: none set, a number (0 stops it), or no function at all. */
+export type NlpLambdaReservedConcurrency =
+  | Readonly<{ kind: "absent" }>
+  | Readonly<{ kind: "unreserved" }>
+  | Readonly<{ kind: "reserved"; reserved: number }>;
+
 /**
  * The account's per-project NLP Lambda functions and their log groups. A
  * technical need rather than a store: the cutoffs are this module's decision,
@@ -270,6 +285,11 @@ export interface NlpLambdaFleet {
   /** Every log group under the studio's engine prefix, by function name. */
   listLogGroups(input: { namePrefix: string }): Promise<readonly string[]>;
   deleteLogGroup(input: { functionName: string }): Promise<void>;
+  getReservedConcurrency(input: { functionName: string }): Promise<NlpLambdaReservedConcurrency>;
+  /** Reserves 0, which stops every new invocation; false when the function is gone. */
+  setReservedConcurrency(input: { functionName: string; reserved: 0 }): Promise<boolean>;
+  /** Removes the reservation so the function runs again; false when the function is gone. */
+  clearReservedConcurrency(input: { functionName: string }): Promise<boolean>;
 }
 
 /**
@@ -314,6 +334,10 @@ interface WorkflowInfrastructure {
   signals: WorkflowSignals;
   /** The workflow's own lifecycle pipeline, whose event nurturing reacts to (§9). */
   lifecycle: WorkflowLifecyclePipeline;
+  /** Retries a node's usage the ledger did not take on the run's own write (ADR-193). */
+  providerSpend: WorkflowProviderSpendPipeline;
+  /** The run's hand-off of that usage, bound to the pipeline's sender at registration. */
+  providerSpendHandOff: WorkflowProviderSpendHandOffService;
   /**
    * The account the studio's engines are deployed into, for the daily sweep.
    * Absent where the deployment fronts the engine with no Lambdas at all,
@@ -522,7 +546,11 @@ export class WorkflowModule implements WorkflowApi, WorkflowBrowserApi {
       dispatchKeyFloorMs: dispatchKeyFloorMs({ onLambda: engine.fleet !== undefined }),
     });
     const attachmentLimits = WorkflowEngineAttachmentLimitService.create({ datasets });
-    const spend = WorkflowProviderSpendService.create({ spend: setup.channels.spend });
+    const providerSpendHandOff = WorkflowProviderSpendHandOffService.create();
+    const spend = WorkflowProviderSpendService.create({
+      spend: setup.channels.spend,
+      handOff: providerSpendHandOff,
+    });
     const nlpRuntime = spend.meteredRuntime(attachmentLimits.limitedRuntime(engine.runtime));
     const ids = KsuidWorkflowId.create();
     const workflows = WorkflowService.create({
@@ -581,6 +609,8 @@ export class WorkflowModule implements WorkflowApi, WorkflowBrowserApi {
         turnCeilingMs: relayTurnCeilingMs({ configured: setup.config.relayTurnCeilingMs }),
       }),
       lifecycle: buildWorkflowLifecyclePipeline(),
+      providerSpend: buildWorkflowProviderSpendPipeline({ ledger: spend }),
+      providerSpendHandOff,
     });
   }
 
@@ -834,6 +864,21 @@ export class WorkflowModule implements WorkflowApi, WorkflowBrowserApi {
   /** Binds the built lifecycle pipeline's own senders. */
   connectLifecycleCommands(commands: EventingCommands<WorkflowLifecyclePipeline>): void {
     this.#lifecycleCommands = commands;
+  }
+
+  /** The provider-spend retry pipeline this module registers, built once by {@link create}. */
+  providerSpendPipeline(): WorkflowProviderSpendPipeline {
+    return this.#infrastructure.providerSpend;
+  }
+
+  /** Binds the provider-spend pipeline's sender to the runs' hand-off. */
+  connectProviderSpendCommands(commands: EventingCommands<WorkflowProviderSpendPipeline>): void {
+    this.#infrastructure.providerSpendHandOff.connect(commands);
+  }
+
+  /** An operator's re-entry of one usage that never reached the ledger: the same hand-off. */
+  requestProviderUsageWrite(input: { entry: GatewayProviderUsage }): Promise<void> {
+    return this.#infrastructure.providerSpendHandOff.requestWrite(input);
   }
 
   /** Records a live workflow's current version with its fields, for the backfill; false if none. */
@@ -1316,6 +1361,28 @@ export class WorkflowModule implements WorkflowApi, WorkflowBrowserApi {
       sweep: () => this.#sweepQuietNlpLambdas(),
       deleteDispatchedBefore: deps.deleteDispatchedBefore,
     });
+  }
+
+  listRunningRunners(
+    input: WorkflowProjectRunnersInput,
+  ): Promise<{ projectIds: string[]; configured: boolean }> {
+    return this.#runners().running(workflowProjectRunnersInputSchema.parse(input));
+  }
+
+  stopProjectRunners(
+    input: WorkflowProjectRunnersInput,
+  ): Promise<{ stopped: number; configured: boolean }> {
+    return this.#runners().stop(workflowProjectRunnersInputSchema.parse(input));
+  }
+
+  resumeProjectRunners(
+    input: WorkflowProjectRunnersInput,
+  ): Promise<{ resumed: number; configured: boolean }> {
+    return this.#runners().resume(workflowProjectRunnersInputSchema.parse(input));
+  }
+
+  #runners(): NlpRunnerConcurrencyService {
+    return NlpRunnerConcurrencyService.create({ fleet: this.#infrastructure.nlpLambdaFleet });
   }
 
   /** A deployment with no Lambda account has no engines of its own to sweep. */

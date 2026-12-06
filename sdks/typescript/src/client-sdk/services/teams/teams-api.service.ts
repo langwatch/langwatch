@@ -48,6 +48,8 @@ export class TeamsApiError extends Error {
     message: string,
     public readonly operation: string,
     public readonly originalError?: unknown,
+    /** The HTTP status the platform answered with; a body-less refusal is read by it. */
+    public readonly status?: number,
   ) {
     super(message);
     this.name = "TeamsApiError";
@@ -61,7 +63,8 @@ export class TeamsApiService {
     this.#request = createManagementRequest({
       endpoint: resolveEndpoint(config?.endpoint),
       token: resolveManagementToken({ apiKey: config?.apiKey }),
-      errorFactory: ({ message, operation, body }) => new TeamsApiError(message, operation, body),
+      errorFactory: ({ message, operation, body, status }) =>
+        new TeamsApiError(message, operation, body, status),
     });
   }
 

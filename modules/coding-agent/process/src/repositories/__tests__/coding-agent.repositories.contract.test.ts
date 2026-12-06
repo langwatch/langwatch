@@ -170,6 +170,35 @@ describe.each(backends)("given the $name coding-agent repositories", ({ create }
 
       expect(totals.map((total) => [total.inputTokens, total.outputTokens])).toEqual([[7, 3]]);
     });
+
+    it("sums model calls only, inside the asked range", async () => {
+      const repositories = create();
+      const call = { eventKind: "model_call", inputTokens: 7, outputTokens: 3 };
+
+      await repositories.sessionEvents.ensure(
+        [
+          sessionEventRecord({ recordId: "before", timeUnixMs: 500, ...call }),
+          sessionEventRecord({ recordId: "inside", timeUnixMs: 1_000, ...call }),
+          sessionEventRecord({
+            recordId: "tool",
+            timeUnixMs: 1_000,
+            ...call,
+            eventKind: "tool_result",
+          }),
+          sessionEventRecord({ recordId: "after", timeUnixMs: 3_000, ...call }),
+        ],
+        30,
+      );
+
+      const totals = await repositories.sessionEvents.sumTokensByModelPerSession({
+        tenantIds: ["project-1"],
+        sessionIds: ["session-1"],
+        fromMs: 1_000,
+        toMs: 2_000,
+      });
+
+      expect(totals.map((total) => [total.inputTokens, total.outputTokens])).toEqual([[7, 3]]);
+    });
   });
 
   describe("when a trace is mapped to its session", () => {

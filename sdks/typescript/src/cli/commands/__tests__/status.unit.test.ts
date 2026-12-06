@@ -416,6 +416,7 @@ describe("statusCommand", () => {
             status: 403,
             statusText: "Forbidden",
             json: async () => ({ error: "Forbidden" }),
+            text: async () => JSON.stringify({ error: "Forbidden" }),
           };
         }
         return baseFetch(input as Parameters<typeof fetch>[0]);
@@ -494,6 +495,7 @@ describe("statusCommand", () => {
             status: 403,
             statusText: "Forbidden",
             json: async () => ({ error: "Forbidden" }),
+            text: async () => JSON.stringify({ error: "Forbidden" }),
           };
         }
         return baseFetch(input as Parameters<typeof fetch>[0]);

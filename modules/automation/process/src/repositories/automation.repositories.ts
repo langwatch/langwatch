@@ -11,6 +11,7 @@ import type { EmailSuppressionRepository } from "./email-suppression.repository.
 import type { GraphTriggerSentRepository } from "./graph-trigger-sent.repository.ts";
 import type { TriggerFireHistoryRepository } from "./trigger-fire-history.repository.ts";
 import type { TriggerLatestEvaluationRepository } from "./trigger-latest-evaluation.repository.ts";
+import type { TriggerSentRetentionRepository } from "./trigger-sent-retention.repository.ts";
 import type { TriggerRepository } from "./trigger.repository.ts";
 
 /**
@@ -27,6 +28,8 @@ export interface AutomationRepositories {
   readonly names: EmailSuppressionNameRepository;
   readonly customGraphs: CustomGraphRepository;
   readonly graphTriggerSent: GraphTriggerSentRepository;
+  /** The daily prune of fire rows past retention, across every project. */
+  readonly triggerSentRetention: TriggerSentRetentionRepository;
   readonly persistCaps: AutomationPersistCapRepository;
   readonly callCounter: AutomationCallCounterRepository;
   readonly containmentClaims: AutomationContainmentClaimRepository;

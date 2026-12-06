@@ -132,4 +132,29 @@ describe.skipIf(!clickHouseUrl)("Instant Eval runs per day (real ClickHouse)", (
       },
     ]);
   });
+
+  it("reads two projects in one set statement, each row under its own project", async () => {
+    const days = await runs.findDailyRunCounts({
+      projectIds: [projectId, otherProjectId],
+      since,
+      until,
+    });
+    const own = await runs.findDailyRunCounts({ projectIds: [projectId], since, until });
+
+    const byDay = (rows: typeof days) => rows.toSorted((a, b) => a.day - b.day);
+    expect(byDay(days.filter((row) => row.projectId === projectId))).toEqual(byDay(own));
+    expect(days.filter((row) => row.projectId === otherProjectId)).toEqual([
+      {
+        projectId: otherProjectId,
+        day,
+        runs: 1,
+        judgedRows: 10,
+        largestRun: 10,
+        failedRuns: 0,
+        failedByCode: [],
+        priceUsd: 0.5,
+        lastRunAt: day + 3_600_000,
+      },
+    ]);
+  });
 });

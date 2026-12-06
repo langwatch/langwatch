@@ -14,7 +14,11 @@ import {
   Text,
   VStack,
 } from "@langwatch/design-system/primitives";
-import { isTerminalStatus, ScenarioRunStatus } from "@langwatch/scenario-contract";
+import {
+  isTerminalStatus,
+  parameterValueText,
+  ScenarioRunStatus,
+} from "@langwatch/scenario-contract";
 
 import { redTeamReportOf } from "../../../../model/red-team-report.ts";
 import { runHooksViewOf, type RunHooksView } from "../../../../model/run-hooks.ts";
@@ -284,7 +288,7 @@ function ParametersSection({ detail }: { detail: RunDetail }) {
     <RunDetailSection value="parameters" title="Parameters" count={total}>
       <VStack align="stretch" gap={1.5} data-testid="run-parameters">
         {detail.parameters.map(([name, value]) => (
-          <ParameterRow key={name} name={name} value={String(value)} />
+          <ParameterRow key={name} name={name} value={parameterValueText(value)} />
         ))}
         {detail.secretParameterNames.map((name) => (
           <ParameterRow key={name} name={name} value={SECRET_VALUE_MASK} muted />

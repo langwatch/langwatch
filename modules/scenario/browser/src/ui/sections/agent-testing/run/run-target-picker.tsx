@@ -49,7 +49,7 @@ export type RunDialogAgent = {
   isTeammateOwned?: boolean;
   /** True when a connected agent has no process holding it. */
   isOffline?: boolean;
-  /** The parameters a connected agent declares. */
+  /** The run parameters the agent declares: in code when connected, in its config otherwise. */
   parameters?: ScenarioParameterDefinition[];
 };
 

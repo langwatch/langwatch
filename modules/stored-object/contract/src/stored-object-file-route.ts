@@ -1,8 +1,6 @@
 import type { Named } from "@langwatch/module";
 import { z } from "zod";
 
-import { storedObjectUploadSignatureSchema } from "./uploads.ts";
-
 /**
  * The byte door's own params — looser than `storedObjectIdentitySchema` (`ids.ts`)
  * on purpose: tightening to the regex-validated id schemas would 400 URLs the door
@@ -116,30 +114,29 @@ export const imageProxyQuerySchema: ImageProxyQuerySchema = imageProxyQuerySchem
 
 export type ImageProxyRequest = z.infer<typeof imageProxyQuerySchema>;
 
-/** `GET /api/image-proxy/signed?sig=` - the sealed address a share page hands a viewer. */
-const signedImageProxyQuerySchemaDefinition = z.object({ sig: storedObjectUploadSignatureSchema });
-export interface SignedImageProxyQuerySchema extends Named<
-  typeof signedImageProxyQuerySchemaDefinition
-> {}
-export const signedImageProxyQuerySchema: SignedImageProxyQuerySchema =
-  signedImageProxyQuerySchemaDefinition;
-
-export type SignedImageProxyRequest = z.infer<typeof signedImageProxyQuerySchema>;
+/** A seal share's picture route was handed; its wire shape is share's own query schema. */
+export type SignedImageProxyRequest = Readonly<{ sig: string }>;
 
 /** The most outside addresses one share payload has signed; a peer asking for more is refused. */
 export const IMAGE_PROXY_MAX_URLS = 100;
 
-/** The outside addresses a share page shows, and the signed proxy address for each. */
-const imageProxyUrlsInputSchemaDefinition = z.object({
+/** The outside addresses a share page shows, for the link and project they are sealed to. */
+const imageProxySealsInputSchemaDefinition = z.object({
   shareId: z.string().min(1),
+  projectId: z.string().min(1),
+  /** The link's own expiry: no seal outlives it. */
+  notAfter: z.date().nullable(),
   urls: z.array(z.string()).max(IMAGE_PROXY_MAX_URLS),
 });
-export interface ImageProxyUrlsInputSchema extends Named<
-  typeof imageProxyUrlsInputSchemaDefinition
+export interface ImageProxySealsInputSchema extends Named<
+  typeof imageProxySealsInputSchemaDefinition
 > {}
-export const imageProxyUrlsInputSchema: ImageProxyUrlsInputSchema =
-  imageProxyUrlsInputSchemaDefinition;
-export type ImageProxyUrlsInput = z.infer<typeof imageProxyUrlsInputSchema>;
+export const imageProxySealsInputSchema: ImageProxySealsInputSchema =
+  imageProxySealsInputSchemaDefinition;
+export type ImageProxySealsInput = z.infer<typeof imageProxySealsInputSchema>;
+
+/** The link and project an image proxy seal names, once it opens. */
+export type ImageProxySealOwner = Readonly<{ shareId: string; projectId: string }>;
 
 const imageProxyUrlsSchemaDefinition = z.record(z.string(), z.string());
 export interface ImageProxyUrlsSchema extends Named<typeof imageProxyUrlsSchemaDefinition> {}

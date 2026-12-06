@@ -13,8 +13,9 @@ import {
   type LinkUnownedStoredObjectsInput,
   type LinkUnownedStoredObjectsResult,
   type ImageProxyRequest,
+  type ImageProxySealOwner,
+  type ImageProxySealsInput,
   type ImageProxyUrls,
-  type ImageProxyUrlsInput,
   type SignedImageProxyRequest,
   type ReadStoredObjectResult,
   type StoreStoredObjectFromBytesInput,
@@ -22,6 +23,7 @@ import {
   type StoredObjectFileViewPermission,
   type StoredObjectHead,
   type StoredObjectReadUrl,
+  type StoredObjectProjectId,
   type StoredObjectReadUrlInput,
   type StoredObjectMetadata,
   type StoredObjectOwnerResolver,
@@ -249,16 +251,21 @@ export class StoredObjectModule implements StoredObjectApi, StoredObjectFileApi 
     return this.#images.proxy(input);
   }
 
-  /** `GET /api/image-proxy/signed`: the outside picture a share page's seal names. */
-  proxySignedImage(
-    input: SignedImageProxyRequest & { callerAddress: string | null },
-  ): Promise<Response> {
+  /** The outside picture a share page's seal names; share's picture route asks it. */
+  proxySignedImage(input: SignedImageProxyRequest): Promise<Response> {
     return this.#images.proxySigned(input);
   }
 
-  /** A share page's signed proxy address for each outside address it shows. */
-  async getImageProxyUrls(input: ImageProxyUrlsInput): Promise<ImageProxyUrls> {
-    return this.#images.signedUrlsFor(input);
+  /** A seal for each outside address a share page shows. */
+  async sealImageProxyAddresses(input: ImageProxySealsInput): Promise<ImageProxyUrls> {
+    return this.#images.sealsFor(input);
+  }
+
+  /** The link and project a share picture's seal names, once its ask is counted. */
+  async openImageProxySeal(
+    input: SignedImageProxyRequest & { callerAddress: string | null },
+  ): Promise<ImageProxySealOwner> {
+    return this.#images.openSeal(input);
   }
 
   /** One fixed-window count of the caller's reads, on the module's rate-limit repository. */
@@ -383,6 +390,15 @@ export class StoredObjectModule implements StoredObjectApi, StoredObjectFileApi 
 
   deleteOwnedBy(input: { projectId: string }): Promise<DeleteProjectStoredObjectsResult> {
     return this.#storage.deleteOwnedBy(input);
+  }
+
+  deleteOwnerObjects(input: {
+    projectId: StoredObjectProjectId;
+    ownerKind: string;
+    ownerIds: readonly string[];
+  }): Promise<{ deletedObjects: number }> {
+    const { projectId, ...owners } = input;
+    return this.#retention.deleteOwnerObjects({ tenantId: projectId, ...owners });
   }
 
   linkUnownedObjects(

@@ -332,12 +332,101 @@ Feature: Code block — execute user Python with isolated subprocess and structu
       When I POST /go/studio/execute_sync
       Then the node returns successfully
 
+  Rule: Network traffic from user code follows the operator's egress settings: public destinations, private ones where local calls are allowed, the run's LangWatch endpoint and allow-listed hosts; never cloud metadata
+
+    # Enforced where the platform accepts a seccomp filter. Where it does not
+    # (AWS Lambda), the function's own network configuration applies and the
+    # engine logs codeblock_network_unconfined.
+
     @integration
-    Scenario: the bundled Python interpreter does not have network access by default
-      Given a code node whose body opens a TCP connection to "8.8.8.8:53"
+    Scenario: with local calls allowed, a code block reaches the operator's own network but never metadata
+      Given BLOCK_LOCAL_HTTP_CALLS is false, the default for a self-hosted install
+      When a code node opens a TCP connection to a private address and to "169.254.169.254:80"
+      Then the private address connects
+      And the metadata address is refused with a permission error
+
+    @integration
+    Scenario: a code block cannot open a socket to a loopback or private address
+      Given local calls are blocked (BLOCK_LOCAL_HTTP_CALLS is true)
+      And a code node whose body opens a TCP connection to a listener on 127.0.0.1
       When I POST /go/studio/execute_sync
-      Then the node's status is "success" (today's parity — no network restriction is added by the migration)
-      # Note: tightening egress is tracked as a follow-up hardening item, not blocking this PR.
+      Then the connection is refused
+      And the listener never sees a connection
+
+    @integration
+    Scenario Outline: a code block cannot open a socket to the instance metadata address
+      Given local calls are blocked (BLOCK_LOCAL_HTTP_CALLS is true)
+      And a code node whose body opens a TCP connection to "<target>"
+      When I POST /go/studio/execute_sync
+      Then the connection is refused with a permission error
+
+      Examples:
+        | target                      |
+        | 169.254.169.254:80          |
+        | 10.0.0.1:80                 |
+        | [fd00:ec2::254]:80          |
+        | metadata.google.internal:80 |
+
+    @integration
+    Scenario: a code block cannot create an IP socket by any API
+      Given a code node whose body calls socket(2) through ctypes for IPv4, IPv6, packet and netlink
+      When I POST /go/studio/execute_sync
+      Then every call fails with EPERM
+
+    @integration
+    Scenario: a process a code block starts is held to the same network rules
+      Given a code node whose body starts a Python child that creates an IP socket
+      When I POST /go/studio/execute_sync
+      Then the child's socket call fails
+
+    @integration
+    Scenario: a code block reaches a host the operator allow-listed
+      Given the operator allow-listed the host of a local upstream
+      And a code node whose body POSTs to that upstream with urllib
+      When I POST /go/studio/execute_sync
+      Then the node returns the upstream's response
+
+    @integration
+    Scenario: a platform that refuses seccomp filters still runs code blocks
+      Given a platform that refuses the seccomp filter
+      When a code node runs
+      Then it runs without the egress proxy and the engine logs codeblock_network_unconfined
+
+    @integration
+    Scenario: one code block cannot hold more than its share of the engine's connections
+      Given a code node whose body opens 400 connections to a host it may reach
+      When I POST /go/studio/execute_sync
+      Then the first 256 connect and the next one fails with EMFILE
+
+    @integration
+    Scenario: a code block reaches the LangWatch endpoint it was given
+      Given a code node whose body fetches the run's LangWatch endpoint with urllib
+      When I POST /go/studio/execute_sync
+      Then the node returns the response body
+
+  Rule: A standard-library HTTP call from user code is not refused for its User-Agent
+
+    # Cloudflare in front of app.langwatch.ai refuses urllib's default agent,
+    # "Python-urllib/3.x", with 403 error 1010, and blocks are told to call
+    # LangWatch. Every opener urllib builds names the code block instead.
+    @unit
+    Scenario: a block's urllib calls name the code block as their User-Agent
+      Given a code node whose body calls a server with urlopen on a URL and on a Request
+      And with urlopen given its own SSL context, with urlretrieve and with an opener it built
+      When the engine invokes the node
+      Then every request reaches the server with the User-Agent "langwatch-code-block/1.0"
+
+    @unit
+    Scenario: a block that sets its own User-Agent keeps it
+      Given a code node whose body calls a server with a Request carrying the User-Agent "mine/2.0"
+      When the engine invokes the node
+      Then the request reaches the server with the User-Agent "mine/2.0"
+
+    @unit
+    Scenario: a proxy a block sets before its first urllib call is still used
+      Given a code node whose body sets http_proxy in its environment and then calls urlopen
+      When the engine invokes the node
+      Then the request goes through that proxy
 
   Rule: Project secrets are exposed to user code as the `secrets` namespace
 

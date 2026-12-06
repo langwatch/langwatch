@@ -4,6 +4,7 @@ import type { RestCaller, RestIdentity } from "@langwatch/api/hosting";
 import {
   GatewayInternalAuthenticationError,
   GatewayInternalAuthenticationUnavailableError,
+  isUsablePreviousGatewaySecret,
 } from "@langwatch/gateway-contract";
 import {
   GATEWAY_SIGNATURE_HEADER,
@@ -22,26 +23,59 @@ import { GatewayAuthDecisionService } from "./gateway-auth-decision.service.ts";
  */
 export class GatewayInternalIdentityService implements RestIdentity {
   readonly #secret: string | undefined;
+  readonly #previousSecret: string | undefined;
   private constructor(
     secret: string | undefined,
+    previousSecret: string | undefined,
     private readonly decisions: GatewayAuthDecisionService,
   ) {
     this.#secret = secret;
+    this.#previousSecret = previousSecret;
   }
+  /**
+   * `previousSecret` is also admitted while the secret rotates; unset, blank or under the
+   * floor admits `secret` only.
+   */
   static create({
     secret,
+    previousSecret,
     decisions = GatewayAuthDecisionService.create(),
   }: {
     secret: string | undefined;
+    previousSecret?: string | undefined;
     decisions?: GatewayAuthDecisionService;
   }): GatewayInternalIdentityService {
-    return new GatewayInternalIdentityService(secret, decisions);
+    return new GatewayInternalIdentityService(
+      secret,
+      isUsablePreviousGatewaySecret(previousSecret) ? previousSecret : undefined,
+      decisions,
+    );
   }
   authenticate(): never {
     throw new GatewayInternalAuthenticationError(
       "invalid_signature",
       "A gateway request requires its signed internal door",
     );
+  }
+  /** Every candidate is checked, so the timing does not tell which one matched. */
+  #signedByAnySecret({
+    secret,
+    signed,
+    presentedSig,
+  }: {
+    secret: string;
+    signed: { method: string; path: string; timestamp: string; body: string };
+    presentedSig: string;
+  }): boolean {
+    const presented = Buffer.from(presentedSig);
+    const candidates = this.#previousSecret ? [secret, this.#previousSecret] : [secret];
+    let matched = false;
+    for (const candidate of candidates) {
+      const expected = Buffer.from(gatewayInternalSignature({ secret: candidate, ...signed }));
+      const equal = expected.length === presented.length && timingSafeEqual(expected, presented);
+      matched = matched || equal;
+    }
+    return matched;
   }
   identify({ request, rawBody }: { request: Request; rawBody?: string | Uint8Array }): RestCaller {
     const secret = this.#secret;
@@ -70,18 +104,13 @@ export class GatewayInternalIdentityService implements RestIdentity {
     }
 
     const body = typeof rawBody === "string" ? rawBody : new TextDecoder().decode(rawBody);
-    const url = new URL(request.url);
-    const expected = gatewayInternalSignature({
-      secret,
+    const signed = {
       method: request.method,
-      path: url.pathname,
+      path: new URL(request.url).pathname,
       timestamp: presentedTs,
       body,
-    });
-
-    const a = Buffer.from(expected);
-    const b = Buffer.from(presentedSig);
-    if (a.length !== b.length || !timingSafeEqual(a, b)) {
+    };
+    if (!this.#signedByAnySecret({ secret, signed, presentedSig })) {
       this.decisions.record({ request, code: "invalid_signature", status: 401 });
 
       throw new GatewayInternalAuthenticationError("invalid_signature", "signature mismatch");
@@ -117,10 +146,20 @@ export class GatewayInternalIdentityService implements RestIdentity {
       );
     }
 
+    return this.#admitted(request);
+  }
+  /** The gateway's caller, naming the node it declared; the admission leaves a log line. */
+  #admitted(request: Request): RestCaller {
+    this.decisions.admitted({ request });
+    const node = request.headers.get("X-LangWatch-Gateway-Node")?.trim();
     return {
       actor: null,
       scope: null,
-      internal: { type: "internalSecret", secretName: "gateway-internal" },
+      internal: {
+        type: "internalSecret",
+        secretName: "gateway-internal",
+        ...(node ? { callerNode: node } : {}),
+      },
     };
   }
 }

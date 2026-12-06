@@ -65,6 +65,19 @@ Feature: Using ops agent access
     Then it is refused 403 with "staff_content_not_approved"
 
   @integration
+  Scenario: A key without org:content cannot run LangWatchQL, sample an instant eval run or resolve a stored object
+    Given a redeemed "org:support" key on ACME approved without "org:content"
+    When the agent runs a LangWatchQL query, samples an instant eval run or resolves a stored object capability
+    Then each is refused 403 with "staff_content_not_approved" before its handler runs
+    And each refusal wrote a trail row with its status and error code
+
+  @unit
+  Scenario: Every read a metadata key reaches is classed as content or metadata
+    Given every installed REST read a staff key holding only the metadata bag is admitted to
+    Then the reads that declare servesContent are exactly the reviewed content reads
+    And every other read is in the reviewed metadata list, so a new read fails the check until it is classed
+
+  @integration
   Scenario: A support key creates an evaluator and a dataset as LangWatch Support
     Given a redeemed "org:support" key on ACME approved with the spend tick
     When the agent creates an evaluator and a dataset
@@ -132,6 +145,29 @@ Feature: Using ops agent access
     Given a redeemed "org:content" key on ACME
     When it is refused for its address, or by a route's permission before the gate
     Then each refusal wrote a trail row with its status and error code
+
+  @integration
+  Scenario: Every refused ops token call leaves exactly one trail row
+    Given a redeemed ops token on ACME approved for "org.snapshot" only
+    When it calls a function its approval did not name, an unknown or over-long name, or bad input
+    And it sends a body the route refuses, or calls an ops route its scopes do not reach
+    And it calls a requester-only route, or calls from another address
+    Then each call is refused as before
+    And each refusal wrote exactly one trail row with the status and error code it answered
+    And a call refused after its own trail row was written leaves that one row, not two
+
+  @integration
+  Scenario: A function read, a copy or a suspension refused after its trail row leaves that one row
+    Given a redeemed ops token for a function read, a copy or a suspension
+    When the call fails after its own trail row was written
+    Then the caller is answered with the failure's status, and its error code unless the answer masks a server error as "internal_error"
+    And each session it names holds exactly that one row, with that status and the failure's own error code
+
+  @integration
+  Scenario: A refused call whose trail row cannot be written is answered as before
+    Given a staff key or an ops token whose refusal is reported
+    When the trail write, the gate's report or the door's report fails
+    Then the caller still gets the refusal's own status and error code
 
   @integration
   Scenario: A support key cannot touch members, API keys or secrets

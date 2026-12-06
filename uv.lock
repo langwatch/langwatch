@@ -3171,7 +3171,7 @@ tests = [
 
 [[package]]
 name = "langwatch-ksuid"
-version = "1.0.1"
+version = "1.0.2"
 source = { editable = "packages/ksuid-python" }
 
 [package.optional-dependencies]

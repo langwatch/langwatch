@@ -299,6 +299,14 @@
     "needsOldWritersGone": true
   },
   {
+    "id": "identity:clear-stored-oauth-tokens",
+    "kind": "data",
+    "mode": "background",
+    "owner": "identity",
+    "description": "Removes the access, refresh and ID tokens older releases stored after each OAuth or SSO sign-in.",
+    "needsOldWritersGone": true
+  },
+  {
     "id": "instant-eval:copy-judge-spend",
     "kind": "data",
     "mode": "background",
@@ -556,6 +564,14 @@
     "mode": "background",
     "owner": "project",
     "description": "Gives a project whose address is exactly /dashboards the usual name-and-id address instead.",
+    "needsOldWritersGone": true
+  },
+  {
+    "id": "project:hash-legacy-api-keys",
+    "kind": "data",
+    "mode": "background",
+    "owner": "project",
+    "description": "Stores the SHA-256 digest of every live legacy project key, the value the key is looked up by, and clears digests of revoked keys.",
     "needsOldWritersGone": true
   },
   {

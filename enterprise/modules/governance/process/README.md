@@ -6,7 +6,7 @@ The server half of [governance](../README.md). AI governance: ingestion sources 
 
 ## Installation
 
-`defineProcessModule("governance").withRepositories(governanceRepositories).withApi(GovernanceModule).withTransports(governanceRest, agentRegistryRest, agentKillSwitchRest, ocsfSiemRest, governanceCliRest, governanceIngestRest, meUsageRest, departmentsTrpcTransport, ingestionTemplatesTrpcTransport, aiToolsTrpcTransport, ingestionSourcesTrpcTransport, governanceTrpcTransport, anomalyRulesTrpcTransport, activityMonitorTrpcTransport, governanceKillSwitchTrpcTransport, personalSessionsTrpcTransport, ingestionKeyTrpcTransport, sessionPolicyTrpcTransport, governancePeopleTrpcTransport, governanceAgentsTrpcTransport, governanceRegistryTrpcTransport, governanceCostTrpcTransport).provideMiddlewareBindings(…).provideMiddlewareContext(…).withEventing(pulledUsageEventing).withEventing(ingestionPullEventing).withEventing(ingestionPullReconcileEventing).withEventing(governanceActivityMonitorEventing).withEventing(codingAssistantBillingEventing).withEventing(ingestionSourceLifecycleEventing).withEventing(agentRegistryEventing).withEventing(agentStopEventing).withEventing(ocsfPushEventing).withMigrations(…)`, `src/governance.module.ts:79`.
+`defineProcessModule("governance").withRepositories(governanceRepositories).withApi(GovernanceModule).withTransports(governanceRest, agentRegistryRest, agentKillSwitchRest, ocsfSiemRest, governanceCliRest, governanceIngestRest, meUsageRest, departmentsTrpcTransport, ingestionTemplatesTrpcTransport, aiToolsTrpcTransport, ingestionSourcesTrpcTransport, governanceTrpcTransport, anomalyRulesTrpcTransport, activityMonitorTrpcTransport, governanceKillSwitchTrpcTransport, personalSessionsTrpcTransport, ingestionKeyTrpcTransport, sessionPolicyTrpcTransport, governancePeopleTrpcTransport, governanceAgentsTrpcTransport, governanceRegistryTrpcTransport, governanceCostTrpcTransport).provideMiddlewareBindings(…).provideMiddlewareContext(…).withEventing(pulledUsageEventing).withEventing(ingestionPullEventing).withEventing(ingestionPullReconcileEventing).withEventing(governanceActivityMonitorEventing).withEventing(codingAssistantBillingEventing).withEventing(ingestionSourceLifecycleEventing).withEventing(agentRegistryEventing).withEventing(agentStopEventing).withEventing(ocsfPushEventing).withEventing(governanceTraceErasureEventing).withMigrations(…)`, `src/governance.module.ts:80`.
 
 Installed by api, worker, tasks, from each app's generated module list (`pnpm generate:modules`).
 
@@ -2964,17 +2964,7 @@ Contract `../contract/src/features/personal/personal-sessions.trpc.ts:12`, route
 interface Input {
   organizationId: string;
 }
-// Output: inline, ../contract/src/features/personal/personal-sessions.trpc.ts:15
-type Output = {
-  sessionStartedAtMs: number;
-  deviceLabel: string;
-  hostname: string | null;
-  uname: string | null;
-  platform: string | null;
-  cliApiKeyId: string | null;
-  lastSeenMs: number;
-  expiresAtMs: number;
-}[];
+// Output: cliSessionCardSchema.array() (inline, ../contract/src/features/personal/personal-sessions.trpc.ts:15)
 
 // personalSessions.revoke
 // Input: inline, ../contract/src/features/personal/personal-sessions.trpc.ts:19
@@ -2982,7 +2972,7 @@ interface Input {
   organizationId: string;
   sessionStartedAtMs: number;
 }
-// Output: cliSessionRevocationSchema, ../contract/src/features/cli/cli-sessions.ts:72
+// Output: cliSessionRevocationSchema, ../contract/src/features/cli/cli-sessions.ts:81
 interface Output {
   ok: boolean;
   revokedTokens: number;
@@ -2991,7 +2981,7 @@ interface Output {
 
 // personalSessions.revokeAll
 type Input = z.infer<typeof organizationScope>; // ../contract/src/features/personal/personal-sessions.trpc.ts:9
-type Output = z.infer<typeof cliSessionRevocationSchema>; // ../contract/src/features/cli/cli-sessions.ts:72
+type Output = z.infer<typeof cliSessionRevocationSchema>; // ../contract/src/features/cli/cli-sessions.ts:81
 
 // personalSessions.listWebSessions
 // Input: inline, ../contract/src/features/personal/personal-sessions.trpc.ts:28
@@ -3086,6 +3076,16 @@ Declared at `src/eventing/governance-activity-monitor.pipeline.ts:164`.
 | peer subscriber | `reconcileAggregatesOnMemberEnabled`           | `lw.organization.member_enabled` from [organization](../../../../modules/organization/README.md)                                   | `src/eventing/governance-activity-monitor.pipeline.ts:310` |
 | peer subscriber | `auditAggregateRead`                           | `lw.authz.aggregate_read` from [authz](../../../../modules/authz/README.md)                                                        | `src/eventing/governance-activity-monitor.pipeline.ts:320` |
 | lane aliases    | `≈ MAIN_TRACE_GOVERNANCE_LANE_TOMBSTONES`      | –                                                                                                                                  | `src/eventing/governance-activity-monitor.pipeline.ts:345` |
+
+### Pipeline `governance_trace_erasure` (aggregate `governance_trace_erasure`)
+
+Declared at `src/eventing/governance-trace-erasure.pipeline.ts:169`. Events: `governanceTraceRowsErasedEventSchema`, `governanceTraceRowsEraseFailedEventSchema`.
+
+| Kind            | Name                         | Handles                                                                            | Declared at                                             |
+| --------------- | ---------------------------- | ---------------------------------------------------------------------------------- | ------------------------------------------------------- |
+| command         | `recordTraceRowsErased`      | –                                                                                  | `src/eventing/governance-trace-erasure.pipeline.ts:174` |
+| command         | `recordTraceRowsEraseFailed` | –                                                                                  | `src/eventing/governance-trace-erasure.pipeline.ts:175` |
+| peer subscriber | `eraseTraceRows`             | `lw.trace_erasure.traces_marked` from [trace](../../../../modules/trace/README.md) | `src/eventing/governance-trace-erasure.pipeline.ts:176` |
 
 ### Pipeline `ingestion_pull_reconcile` (aggregate `global`)
 
@@ -3182,7 +3182,7 @@ Declared at `src/features/registry/eventing/agent-registry.pipeline.ts:92`.
 
 | Kind   | Leaf                              | Environment variable                  | Declared at                               |
 | ------ | --------------------------------- | ------------------------------------- | ----------------------------------------- |
-| secret | `–`                               | `GOVERNANCE_ERASURE_PSEUDONYM_SECRET` | `src/app/governance.app.ts:611`           |
+| secret | `–`                               | `GOVERNANCE_ERASURE_PSEUDONYM_SECRET` | `src/app/governance.app.ts:616`           |
 | config | `gatewayPublicUrl`                | `LW_GATEWAY_PUBLIC_URL`               | `../contract/src/governance.config.ts:41` |
 | config | `gatewayInternalUrl`              | `LW_GATEWAY_INTERNAL_URL`             | `../contract/src/governance.config.ts:42` |
 | config | `gatewayLegacyUrl`                | `LW_GATEWAY_BASE_URL`                 | `../contract/src/governance.config.ts:43` |

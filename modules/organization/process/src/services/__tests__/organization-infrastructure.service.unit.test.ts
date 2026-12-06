@@ -317,6 +317,9 @@ class UnusedTeams extends TeamRepository {
   findActive(): Promise<OrganizationTeam[]> {
     throw new Error("not used by this test");
   }
+  countActive(): Promise<{ shared: number; personal: number }> {
+    throw new Error("not used by this test");
+  }
   fenceMembershipChange(): Promise<OrganizationTeam> {
     throw new Error("not used by this test");
   }
@@ -541,6 +544,9 @@ class MemoryTeams extends TeamRepository {
   }
   findActive(): Promise<OrganizationTeam[]> {
     return Promise.resolve([this.team]);
+  }
+  countActive(): Promise<{ shared: number; personal: number }> {
+    throw new Error("not used by this test");
   }
   async fenceMembershipChange(input: {
     name?: string;

@@ -33,6 +33,17 @@ Feature: lambdasim, a local stand-in for the per-project NLP Lambda fleet
     And UpdateFunctionCode and UpdateFunctionConfiguration change what GetFunction reads
     And ListFunctions lists it and DeleteFunction removes it
 
+  Scenario: A project's runner is stopped and started again by its reserved concurrency
+    Given lambdasim has a project's function
+    When the control plane asks GetFunctionConcurrency
+    Then lambdasim answers no reserved concurrency
+    When it reserves concurrency 0 with PutFunctionConcurrency
+    Then GetFunctionConcurrency answers 0 and an invoke answers 429 TooManyRequestsException
+    When it clears the reservation with DeleteFunctionConcurrency
+    Then GetFunctionConcurrency answers none again and an invoke runs
+    And each call on a function that does not exist answers 404 ResourceNotFoundException
+    # The account suspension stops a project's runner this way (ADR-209).
+
   Scenario: A synchronous invoke runs on nlpgo and answers in the adapter's framing
     Given a function and an nlpgo that answers a request with a status and a body
     When the control plane invokes the function with a function URL event

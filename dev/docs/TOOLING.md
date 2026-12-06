@@ -192,7 +192,6 @@ The generator needs TypeScript 6's compiler API, so pnpm `packageExtensions` giv
 pnpm --filter <pkg> typecheck  # one package
 pnpm test:affected           # same for tests
 pnpm test:changed            # only the test files the change reaches by imports (ADR-186)
-pnpm lint:types:affected     # same for type-aware lint
 pnpm lint                    # whole-tree oxlint, cached on the tree (workspace:lint:tree)
 pnpm lint:types              # every project's type-aware lint, cached per project
 pnpm lint:changed            # the same for what you changed and its dependents

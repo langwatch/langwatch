@@ -12,7 +12,10 @@ import {
   evaluationsCompletedEvent,
 } from "../rules/nurturing-posthog-activation.rules.ts";
 import { fireScenarioRunCapPostHog } from "../rules/nurturing-scenario-run-cap.rules.ts";
-import { fireOrganizationCreated } from "../rules/nurturing-signup-identification-service.rules.ts";
+import {
+  fireOrganizationCreated,
+  websiteVisitAlias,
+} from "../rules/nurturing-signup-identification-service.rules.ts";
 import { fireSubscriptionStarted } from "../rules/nurturing-subscription-sync-service.rules.ts";
 import { isoOf } from "../rules/nurturing-time.rules.ts";
 
@@ -71,6 +74,7 @@ export class NurturingPostHogDeliveryService {
           properties: { created_at: isoOf(signal.occurredAt) },
         });
       case "signed_up":
+        websiteVisitAlias(signal).forEach((alias) => posthog.alias(alias));
         return posthog.track(fireOrganizationCreated(signal));
       case "team_member_invited":
         return track({
