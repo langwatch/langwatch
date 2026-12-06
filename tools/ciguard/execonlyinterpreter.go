@@ -203,7 +203,7 @@ func chmodedInterpreterMode(args []string, current interpreterMode) (interpreter
 		return modeUnknown, strings.Contains(text, "python3")
 	}
 	segments := shellSegments(text)
-	decisive, plain := lastChain(segments), plainList(segments)
+	plain, decisive := plainList(segments), lastChain(segments)
 	mode, names := current, false
 	for at, segment := range segments {
 		changed, touched, followed := segmentMode(segment, mode)
@@ -213,13 +213,20 @@ func chmodedInterpreterMode(args []string, current interpreterMode) (interpreter
 		if !plain {
 			return modeUnknown, true
 		}
-		mode, names = changed, true
-		if !followed || at < decisive {
-			mode = modeUnknown
-		}
+		mode, names = decided(changed, followed && at >= decisive), true
 	}
 
 	return mode, names
+}
+
+// decided is the mode a command leaves: what it changed when that is certain
+// (followed, and in the last chain), else unknown.
+func decided(changed interpreterMode, certain bool) interpreterMode {
+	if !certain {
+		return modeUnknown
+	}
+
+	return changed
 }
 
 // lastChain is where the RUN's last command list starts, the one whose exit
