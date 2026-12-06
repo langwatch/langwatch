@@ -11,7 +11,7 @@ import { parseAttributeArguments } from "@/cli/utils/governance/session-attribut
 import { sessionContextAgentFor } from "@/cli/utils/governance/session-context-agents";
 import { langwatchFetch } from "@/internal/http/langwatchFetch";
 
-import { declareSessionAttributes } from "./attribute-declaration";
+import { declarationDestination, declareSessionAttributes } from "./attribute-declaration";
 import { resolveSession } from "./context-session";
 import { endProcessWhenDone } from "./end-process";
 import { type CliTelemetryConfig, postSessionContext, resolveTarget } from "./hook";
@@ -54,7 +54,7 @@ export async function attributesCommand({
     const { attributes, rejected } = parseAttributeArguments(pairs);
     if (rejected.length > 0) {
       writeLine(
-        `Left out ${rejected.join(", ")}: keys are <namespace>.<name> in lowercase, outside langwatch, session, vcs, gen_ai and user, and values must not look like secrets.`,
+        `Left out ${rejected.join(", ")}: keys are <namespace>.<name> in lowercase, outside reserved namespaces such as langwatch, session and gen_ai, and values must not look like secrets.`,
       );
     }
     if (!clear && Object.keys(attributes).length === 0) {
@@ -93,6 +93,8 @@ export async function attributesCommand({
       agent: session.agent,
       attributes: declared,
       atMs,
+      destination: declarationDestination(target),
+      clearWhenUnknown: clear,
       env,
       stateDir,
       now,

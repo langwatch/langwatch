@@ -98,9 +98,12 @@ export const runProviderProcess: ProviderRunner = ({ file, input, timeoutMs, env
       finish("");
     }, timeoutMs);
     timer.unref();
-    child.stdout?.on("data", (chunk: Buffer) => {
-      output += chunk.toString("utf8");
-      if (output.length > PROVIDER_MAX_OUTPUT_BYTES) {
+    let bytes = 0;
+    child.stdout?.setEncoding("utf8");
+    child.stdout?.on("data", (chunk: string) => {
+      output += chunk;
+      bytes += Buffer.byteLength(chunk);
+      if (bytes > PROVIDER_MAX_OUTPUT_BYTES) {
         child.kill("SIGKILL");
         finish("");
       }

@@ -150,11 +150,24 @@ function hasAttributeProviders() {
   const dir =
     (process.env[ATTRIBUTE_PROVIDERS.envVar] ?? "").trim() ||
     join(dirname(configPath()), ...ATTRIBUTE_PROVIDERS.dir);
+  let names;
   try {
-    return readdirSync(dir).some((name) => !name.startsWith("."));
+    names = readdirSync(dir);
   } catch {
     return false;
   }
+  // The CLI's own test: an executable regular file named by a namespace.
+  return names.some((name) => {
+    if (!/^[a-z][a-z0-9_]*$/.test(name.replace(/\.[^.]*$/, ""))) return false;
+    try {
+      const file = join(dir, name);
+      if (!statSync(file).isFile()) return false;
+      accessSync(file, constants.X_OK);
+      return true;
+    } catch {
+      return false;
+    }
+  });
 }
 
 async function main() {

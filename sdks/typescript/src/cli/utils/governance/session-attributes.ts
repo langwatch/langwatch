@@ -135,7 +135,8 @@ export function parseAttributeArguments(args: readonly string[]): {
     const separator = arg.indexOf("=");
     const key = separator > 0 ? arg.slice(0, separator).trim() : "";
     if (!isAttributeKey(key)) {
-      rejected.push(arg);
+      // Only the key: the value of a malformed pair may be a token.
+      rejected.push(separator > 0 ? key : `argument ${args.indexOf(arg) + 1}`);
       continue;
     }
     raw[key] = arg.slice(separator + 1);

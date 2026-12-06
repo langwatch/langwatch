@@ -363,6 +363,21 @@ describe("the launcher on a prompt", () => {
     });
   });
 
+  describe("given only files the CLI would not run in the providers folder", () => {
+    it("runs no CLI", async () => {
+      const providers = join(home, ".langwatch", "attribute-providers");
+      mkdirSync(join(providers, "kanban.d"), { recursive: true });
+      writeFileSync(join(providers, "README.md"), "notes\n", { mode: 0o644 });
+      writeFileSync(join(providers, "laze"), "#!/bin/sh\n", { mode: 0o644 });
+      writeCliConfig({ node: process.execPath, entry: fakeRecordedEntry() });
+
+      const run = await runLauncher({ hook: "session-attributes", payload: prompt });
+
+      expect(run.exitCode).toBe(0);
+      expect(readProbe()).toBeNull();
+    });
+  });
+
   describe("given a provider in the folder beside the CLI config", () => {
     it("runs the CLI's hook command with the prompt payload", async () => {
       const providers = join(home, ".langwatch", "attribute-providers");

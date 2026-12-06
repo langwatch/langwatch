@@ -5,6 +5,7 @@ import {
   isStampableContext,
   SPAN_FACTS_CONTRIBUTED_EVENT_TYPE,
   SPAN_FACTS_CONTRIBUTED_EVENT_VERSION_LATEST,
+  type SessionAttributes,
   type SessionWorkingContext,
   type SpanFactsContributedEvent,
 } from "@langwatch/coding-agent-contract";
@@ -72,16 +73,37 @@ export class EventingContributeSpanFactsService implements CommandHandler<
   ): Promise<ContributeSpanFactsCommandData> {
     if (!isFoldedModelCall({ name: data.name, agent: data.agent })) return data;
 
-    const context = await this.stampableContext(data);
-    if (context === null) return data;
-
+    const [context, attributes] = await Promise.all([
+      this.stampableContext(data),
+      this.attributesInEffect(data),
+    ]);
     return {
       ...data,
-      repositoryHost: context.repositoryHost,
-      repositoryOwner: context.repositoryOwner,
-      repositoryName: context.repositoryName,
-      branch: context.branch,
+      ...(context === null
+        ? {}
+        : {
+            repositoryHost: context.repositoryHost,
+            repositoryOwner: context.repositoryOwner,
+            repositoryName: context.repositoryName,
+            branch: context.branch,
+          }),
+      ...(Object.keys(attributes).length === 0 ? {} : { attributes }),
     };
+  }
+
+  /** The custom attributes in effect when the call started; empty when none or unreadable. */
+  private async attributesInEffect(
+    data: ContributeSpanFactsCommandData,
+  ): Promise<SessionAttributes> {
+    try {
+      return await this.deps.contextMemo.attributesAt({
+        tenantId: data.tenantId,
+        sessionId: data.sessionId,
+        atMs: data.startTimeUnixMs,
+      });
+    } catch {
+      return {};
+    }
   }
 
   private async stampableContext(

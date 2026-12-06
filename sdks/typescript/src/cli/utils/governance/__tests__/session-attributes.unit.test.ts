@@ -80,10 +80,13 @@ describe("custom session attributes", () => {
       "nonamespace=x",
       "langwatch.x=y",
       "laze.key=sk-ant-api03-abcdefghijklmnopqrstuvwxyz",
+      "token=sk-ant-api03-abcdefghijklmnopqrstuvwxyz",
+      "sk-ant-api03-abcdefghijklmnopqrstuvwxyz",
     ]);
 
     expect(attributes).toEqual({ "laze.channel": "general", "laze.thread": "msg_1=2" });
-    expect(rejected).toEqual(["nonamespace=x", "langwatch.x=y", "laze.key"]);
+    expect(rejected).toEqual(["nonamespace", "langwatch.x", "token", "argument 7", "laze.key"]);
+    expect(rejected.join(" ")).not.toContain("sk-ant");
   });
 });
 
@@ -105,6 +108,29 @@ describe("attribute providers", () => {
       });
 
       expect(attributes).toEqual({ "kanban.conversation": "swift-otter" });
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it("reads a character split across two writes as one", async () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "lw-providers-"));
+    try {
+      const file = path.join(dir, "kanban");
+      fs.writeFileSync(
+        file,
+        "#!/bin/sh\nprintf '{\"kanban.title\":\"caf\\303'\nsleep 0.2\nprintf '\\251\"}'\n",
+      );
+      fs.chmodSync(file, 0o755);
+
+      const printed = await runProviderProcess({
+        file,
+        input: "{}",
+        timeoutMs: 2_000,
+        env: { PATH: process.env.PATH },
+      });
+
+      expect(JSON.parse(printed)).toEqual({ "kanban.title": "café" });
     } finally {
       fs.rmSync(dir, { recursive: true, force: true });
     }

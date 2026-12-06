@@ -10,8 +10,11 @@ export const SESSION_ATTRIBUTES_ATTR = "langwatch.session.attributes";
 export const MAX_SESSION_ATTRIBUTES = 16;
 const MAX_KEY_CHARS = 64;
 const MAX_VALUE_CHARS = 200;
-/** The most raw JSON read off a record; a longer string is no declaration. */
-const MAX_RAW_CHARS = 8 * 1024;
+/**
+ * The most raw JSON read off a record; a longer string is no declaration. Room
+ * for the largest set the CLI sends, every character escaped as `\uXXXX`.
+ */
+const MAX_RAW_CHARS = MAX_SESSION_ATTRIBUTES * (MAX_KEY_CHARS + MAX_VALUE_CHARS) * 6 + 1024;
 
 const KEY_PATTERN = /^[a-z][a-z0-9_]*(\.[a-z0-9_]+)+$/;
 

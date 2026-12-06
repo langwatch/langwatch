@@ -107,11 +107,44 @@ describe("langwatch ingest attributes", () => {
     expect(attributesOf(posted[1]!)["langwatch.session.attributes"]).toBe("{}");
   });
 
+  it("sends --clear even when this machine has no record of the session", async () => {
+    await run({ clear: true });
+
+    expect(posted).toHaveLength(1);
+    expect(attributesOf(posted[0]!)["langwatch.session.attributes"]).toBe("{}");
+  });
+
+  it("skips a repeated set, and declares it again to another project", async () => {
+    await run({ pairs: ["laze.channel=general"] });
+    await run({ pairs: ["laze.channel=general"] });
+    expect(posted).toHaveLength(1);
+    expect(lines.at(-1)).toMatch(/^Already declared /);
+
+    await run({
+      pairs: ["laze.channel=general"],
+      env: {
+        OTEL_EXPORTER_OTLP_ENDPOINT: ENDPOINT,
+        OTEL_EXPORTER_OTLP_HEADERS: "Authorization=Bearer other-project-key",
+        CLAUDECODE: "1",
+        CLAUDE_CODE_SESSION_ID: "claude-session",
+      },
+    });
+    expect(posted).toHaveLength(2);
+  });
+
+  it("does not let an older declaration replace a newer record", async () => {
+    await run({ pairs: ["laze.channel=general"], now: () => NOW + 10 });
+    await run({ pairs: ["laze.channel=deploys"], now: () => NOW });
+    await run({ pairs: ["laze.channel=general"], now: () => NOW + 20 });
+
+    expect(posted).toHaveLength(2);
+  });
+
   it("says what it left out and posts nothing when nothing is left", async () => {
     await run({ pairs: ["channel=general", "langwatch.session.name=x"] });
 
     expect(posted).toEqual([]);
-    expect(lines.join("\n")).toContain("Left out channel=general, langwatch.session.name=x");
+    expect(lines.join("\n")).toContain("Left out channel, langwatch.session.name");
     expect(lines.at(-1)).toBe("Nothing to declare. Pass key=value pairs, or --clear.");
   });
 

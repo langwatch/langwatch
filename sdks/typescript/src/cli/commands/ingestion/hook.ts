@@ -36,6 +36,7 @@ import {
 import { type HealOutcome, healRevokedIngestKey } from "@/cli/utils/governance/ingest-key-heal";
 import { TOOL_BY_SOURCE_TYPE } from "@/cli/utils/governance/otel-env-block";
 import { readRushSession } from "@/cli/utils/governance/rush-session";
+import type { SessionAttributes } from "@/cli/utils/governance/session-attributes";
 import {
   buildSessionContextLogPayload,
   normalizeSessionName,
@@ -54,7 +55,7 @@ import { LANGWATCH_SDK_VERSION } from "@/internal/constants";
 import { resolveLogsEndpoint } from "@/internal/endpoint";
 import { langwatchFetch } from "@/internal/http/langwatchFetch";
 
-import { declareSessionAttributes } from "./attribute-declaration";
+import { declarationDestination, declareSessionAttributes } from "./attribute-declaration";
 import { endProcessWhenDone } from "./end-process";
 import { type GitRunner, readSessionContext, runGitCommand } from "./git-context";
 import { parseHookInput, readStdin } from "./hook-input";
@@ -272,6 +273,7 @@ async function runHook({
       atMs: startedAtMs,
       providersDir,
       runProvider,
+      destination: declarationDestination(target),
       post: (payload) => postSessionContext({ target, env, payload, fetchImpl }),
     });
     return;
@@ -594,10 +596,12 @@ async function declareTurnAttributes({
   atMs,
   providersDir,
   runProvider,
+  destination,
   post,
 }: {
   sessionId: string;
   agent: string;
+  destination: string;
   /** The hook payload exactly as it arrived; each provider reads it on stdin. */
   raw: string;
   env: NodeJS.ProcessEnv;
@@ -613,17 +617,21 @@ async function declareTurnAttributes({
     debug({ message: `no attribute providers in ${providersDir}`, env });
     return;
   }
-  const attributes = await collectProviderAttributes({
-    providers,
-    input: raw,
-    env,
-    ...(runProvider ? { run: runProvider } : {}),
-  });
+  let attributes: SessionAttributes = {};
   const outcome = await declareSessionAttributes({
     sessionId,
     agent,
-    attributes,
+    attributes: async () => {
+      attributes = await collectProviderAttributes({
+        providers,
+        input: raw,
+        env,
+        ...(runProvider ? { run: runProvider } : {}),
+      });
+      return attributes;
+    },
     atMs,
+    destination,
     env,
     stateDir,
     now,

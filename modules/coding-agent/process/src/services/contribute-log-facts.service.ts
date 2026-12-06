@@ -97,22 +97,18 @@ export class EventingContributeLogFactsService implements CommandHandler<
   }
 
   /**
-   * Keep a declaration's custom attributes, at the time the declaration names:
-   * a row is stamped by its own time, so a call exported after the next
-   * declaration arrived still lands on the turn it belongs to.
+   * Keep a declaration's custom attributes at the time it names, so a call
+   * exported after the next declaration still lands on its own turn. A failed
+   * write fails the command for a retry: a lost clear would keep the old set.
    */
   private async rememberAttributes(data: ContributeLogFactsCommandData): Promise<void> {
     const attributes = extractSessionAttributes(data.facts);
     if (attributes === null) return;
-    try {
-      await this.deps.contextMemo.addAttributes({
-        tenantId: data.tenantId,
-        sessionId: data.sessionId,
-        declaration: { atMs: data.timeUnixMs, attributes },
-      });
-    } catch {
-      return;
-    }
+    await this.deps.contextMemo.addAttributes({
+      tenantId: data.tenantId,
+      sessionId: data.sessionId,
+      declaration: { atMs: data.timeUnixMs, attributes },
+    });
   }
 
   /** The custom attributes in effect when this record happened; empty when none or unreadable. */
