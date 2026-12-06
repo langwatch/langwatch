@@ -202,6 +202,25 @@ describe("sendHttpDestination", () => {
       expect(error.message).toContain("test");
     });
 
+    /** @scenario "A slow receiver is abandoned at the timeout, retryably" */
+    it("keeps a connection failure retryable when the host's own name reads like a refusal", async () => {
+      mockedFetch.mockRejectedValue(
+        new Error(
+          "Connection refused - is the server running at private-metadata.example.com:443?",
+        ),
+      );
+
+      const error = (await sendHttpDestination({
+        url: "https://private-metadata.example.com/hook",
+        body: "{}",
+        contextLabel: "test",
+        validateUrl,
+        tls: { rejectUnauthorized: true },
+      }).catch((err: unknown) => err)) as DispatchError;
+
+      expect(error.retryable).toBe(true);
+    });
+
     /** @scenario "A send refuses a fenced address before it opens a connection" */
     it.each([
       "URL blocked: resolves to a private IP",
@@ -228,25 +247,28 @@ describe("the live HTTP channel over the packaged fence", () => {
     afterEach(() => vi.restoreAllMocks());
 
     /** @scenario "A resolver that fails to answer is not a refusal" */
-    it("fails retryably, so the delivery is tried again", async () => {
-      mockedFetch.mockClear();
-      vi.spyOn(dns, "resolve").mockRejectedValue(
-        Object.assign(new Error("queryA ETIMEOUT hooks.example.com"), { code: "ETIMEOUT" }),
-      );
+    it.each(["hooks.example.com", "private-hooks.example.com"])(
+      "fails retryably for %s, so the delivery is tried again",
+      async (host) => {
+        mockedFetch.mockClear();
+        vi.spyOn(dns, "resolve").mockRejectedValue(
+          Object.assign(new Error(`queryA ETIMEOUT ${host}`), { code: "ETIMEOUT" }),
+        );
 
-      const error = (await HttpDestinationChannel.create({ permitsSelfSignedOptIn: false })
-        .send({
-          url: "https://hooks.example.com/spend",
-          body: "{}",
-          contextLabel: "test",
-          validateUrl: createSsrfUrlValidator({ blockLocal: true, allowedHosts: [] }),
-        })
-        .catch((err: unknown) => err)) as DispatchError;
+        const error = (await HttpDestinationChannel.create({ permitsSelfSignedOptIn: false })
+          .send({
+            url: `https://${host}/spend`,
+            body: "{}",
+            contextLabel: "test",
+            validateUrl: createSsrfUrlValidator({ blockLocal: true, allowedHosts: [] }),
+          })
+          .catch((err: unknown) => err)) as DispatchError;
 
-      expect(error).toBeInstanceOf(DispatchError);
-      expect(error.retryable).toBe(true);
-      expect(mockedFetch).not.toHaveBeenCalled();
-    });
+        expect(error).toBeInstanceOf(DispatchError);
+        expect(error.retryable).toBe(true);
+        expect(mockedFetch).not.toHaveBeenCalled();
+      },
+    );
   });
 
   describe("when asked to send to a private address", () => {

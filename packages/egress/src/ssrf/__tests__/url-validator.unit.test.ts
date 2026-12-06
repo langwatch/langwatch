@@ -17,6 +17,14 @@ function resolvesTo(records: { a?: string[]; aaaa?: string[] }) {
     recordType === "A" ? (records.a ?? []) : (records.aaaa ?? [])) as never);
 }
 
+/** A answers with `a`; AAAA times out. */
+function oneFamilyTimesOut({ a }: { a: string[] }) {
+  vi.spyOn(dns, "resolve").mockImplementation((async (_hostname: string, recordType: string) => {
+    if (recordType === "A") return a;
+    throw Object.assign(new Error("queryAaaa ETIMEOUT"), { code: "ETIMEOUT" });
+  }) as never);
+}
+
 afterEach(() => vi.restoreAllMocks());
 
 describe("the SSRF address policy", () => {
@@ -67,6 +75,20 @@ describe("the SSRF address policy", () => {
         expect(egressRefusalReason(error)).toBeUndefined();
       },
     );
+
+    /** @scenario "A resolver that fails to answer is not a refusal" */
+    it("judges the family that answered when the other one fails to", async () => {
+      oneFamilyTimesOut({ a: ["10.0.5.3"] });
+      await expect(strict("https://internal.example.com/hook")).rejects.toMatchObject({
+        reason: "private_address",
+      });
+
+      oneFamilyTimesOut({ a: ["93.184.216.34"] });
+      await expect(strict("https://example.com/hook")).resolves.toMatchObject({
+        type: "resolved",
+        resolvedIp: "93.184.216.34",
+      });
+    });
 
     /** @scenario "A resolver that fails to answer is not a refusal" */
     it("still refuses a name the resolver says does not exist", async () => {
@@ -214,6 +236,19 @@ describe("the SSRF address policy", () => {
       });
 
       await expect(validator("http://169.254.169.254/latest/meta-data/")).rejects.toMatchObject({
+        reason: "metadata_endpoint",
+      });
+    });
+
+    /** @scenario "An allowlisted host never bypasses the metadata refusal" */
+    it("still refuses a metadata answer when the other address family fails to answer", async () => {
+      const validator = createSsrfUrlValidator({
+        blockLocal: true,
+        allowedHosts: ["imds.example.com"],
+      });
+      oneFamilyTimesOut({ a: ["169.254.169.254"] });
+
+      await expect(validator("http://imds.example.com/")).rejects.toMatchObject({
         reason: "metadata_endpoint",
       });
     });

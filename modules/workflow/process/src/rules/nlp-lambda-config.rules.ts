@@ -187,7 +187,11 @@ export function withoutRemovedEnvironment(
 }
 
 /** The fence settings this code owns on a function: one the deployment stops naming is removed. */
-const STUDIO_LAMBDA_FENCE_ENVIRONMENT = ["BLOCK_LOCAL_HTTP_CALLS", "ALLOWED_PROXY_HOSTS"] as const;
+const STUDIO_LAMBDA_FENCE_ENVIRONMENT = [
+  "BLOCK_LOCAL_HTTP_CALLS",
+  "ALLOWED_PROXY_HOSTS",
+  "ENVIRONMENT",
+] as const;
 
 /** A function's variables without the fence settings `desired` no longer names. */
 export function withoutUndesiredFence(input: {

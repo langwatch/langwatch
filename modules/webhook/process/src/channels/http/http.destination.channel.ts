@@ -1,4 +1,6 @@
 import {
+  EgressDestinationRefusedError,
+  EgressResolutionUnavailableError,
   fetchValidatedDestination,
   type EgressTlsPolicy,
   type SsrfUrlValidator,
@@ -142,6 +144,21 @@ async function readCappedBody({
 const FENCE_REFUSAL =
   /ssrf|blocked|not allowed|private|loopback|metadata|link-local|disallowed|redirects are not followed|too many redirects/i;
 
+/**
+ * A typed refusal or resolver outage decides by its type. Any other failure is read by its text
+ * with the destination's own host taken out, so a host named `private-hooks` stays retryable.
+ */
+function isRetryableSendFailure(input: { err: unknown; message: string; url: string }): boolean {
+  if (input.err instanceof EgressDestinationRefusedError) return false;
+  if (input.err instanceof EgressResolutionUnavailableError) return true;
+  return !FENCE_REFUSAL.test(withoutHost({ text: input.message, url: input.url }));
+}
+
+function withoutHost({ text, url }: { text: string; url: string }): string {
+  const host = URL.canParse(url) ? new URL(url).hostname : "";
+  return host ? text.split(host).join("") : text;
+}
+
 export async function sendHttpDestination({
   url,
   method = "POST",
@@ -175,7 +192,7 @@ export async function sendHttpDestination({
     const message = err instanceof Error ? err.message : String(err);
     throw new DispatchError({
       message: `${contextLabel}: HTTP request failed — ${message}`,
-      retryable: !FENCE_REFUSAL.test(message),
+      retryable: isRetryableSendFailure({ err, message, url }),
       cause: err,
     });
   }

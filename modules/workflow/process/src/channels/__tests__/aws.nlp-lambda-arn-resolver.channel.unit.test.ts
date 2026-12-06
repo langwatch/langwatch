@@ -233,6 +233,7 @@ describe("given a project whose studio engine needs a function", () => {
             ...desired,
             BLOCK_LOCAL_HTTP_CALLS: "true",
             ALLOWED_PROXY_HOSTS: "old.corp.test",
+            ENVIRONMENT: "production",
             UNMANAGED: "keep-me",
           },
         },

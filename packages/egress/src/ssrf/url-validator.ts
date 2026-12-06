@@ -277,21 +277,29 @@ function validateResolvedAddresses(
 /** The resolver's answers that say the name has no address, as opposed to failing to answer. */
 const NAME_NOT_FOUND_CODES = new Set(["ENOTFOUND", "ENODATA", "NXDOMAIN"]);
 
-function noRecordsUnlessTransient(error: unknown): string[] {
+function isNameNotFound(error: unknown): boolean {
   const code = (error as { code?: unknown } | null)?.code;
-  if (typeof code === "string" && NAME_NOT_FOUND_CODES.has(code)) return [];
-  throw error;
+  return typeof code === "string" && NAME_NOT_FOUND_CODES.has(code);
 }
 
-/** Every address the name has; a resolver that fails to answer for either family throws. */
+/**
+ * Every address either family answered with, each judged by the caller. It throws only when no
+ * address came back and the resolver failed to answer: the request is pinned to a judged address.
+ */
 async function resolveHostname(hostname: string): Promise<string[]> {
-  const promises = [
-    dns.resolve(hostname, "A").catch(noRecordsUnlessTransient),
-    dns.resolve(hostname, "AAAA").catch(noRecordsUnlessTransient),
-  ];
+  const answers = await Promise.allSettled([
+    dns.resolve(hostname, "A"),
+    dns.resolve(hostname, "AAAA"),
+  ]);
+  const addresses = answers.flatMap((answer) =>
+    answer.status === "fulfilled" ? answer.value : [],
+  );
+  const outage = answers.find(
+    (answer) => answer.status === "rejected" && !isNameNotFound(answer.reason),
+  );
+  if (addresses.length === 0 && outage?.status === "rejected") throw outage.reason;
 
-  const [ipv4Addresses = [], ipv6Addresses = []] = await Promise.all(promises);
-  return [...ipv4Addresses, ...ipv6Addresses];
+  return addresses;
 }
 
 function buildResultBase(ctx: ValidationContext): SsrfResultBase {
