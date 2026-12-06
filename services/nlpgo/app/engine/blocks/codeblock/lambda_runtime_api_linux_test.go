@@ -149,7 +149,7 @@ func runRuntimeAPIFence(t *testing.T, apiHost string) {
 	assert.Equal(t, "ImportError", outcomes["native"], "ctypes is withheld: %v", outcomes)
 	assert.Equal(t, "LookupError: ctypes was never loaded", outcomes["pointer"], "ctypes' types must never be loaded where user code runs: %v", outcomes)
 	assert.Equal(t, "reached", outcomes["other_thread"], "a judgement on another thread must not refuse this one: %v", outcomes)
-	for _, route := range []string{"guard_defaults", "make_from_traceback", "judge_from_traceback", "gc_walk", "trace"} {
+	for _, route := range []string{"guard_defaults", "signal_defaults", "make_from_traceback", "judge_from_traceback", "gc_walk", "trace"} {
 		assert.Contains(t, outcomes[route], "PermissionError: "+introspectionRefusal, "route %s: %v", route, outcomes)
 	}
 	assertGuardStateRefused(t, outcomes["guard_state"])
@@ -163,7 +163,7 @@ func runRuntimeAPIFence(t *testing.T, apiHost string) {
 	assert.Equal(t, "ignored", outcomes["frozen_with_data"], "frozen code comes from the interpreter's own table: %v", outcomes)
 	assert.Equal(t, "PermissionError: code blocks on AWS Lambda cannot load code with marshal", outcomes["marshal_load_file"], "%v", outcomes)
 	for _, route := range []string{"unmarshal_by_signal", "unmarshal_by_finaliser"} {
-		assert.Regexp(t, `^refused [1-9]`, outcomes[route], "code that runs while a library loads must not unmarshal: route %s: %v", route, outcomes)
+		assert.Regexp(t, `^refused [1-9][0-9]* during a load$`, outcomes[route], "code that runs while a library loads must not unmarshal: route %s: %v", route, outcomes)
 	}
 	for _, route := range []string{"forked", "forked_child"} {
 		assert.Equal(t, "PermissionError", outcomes[route], "a forked child keeps the hook: route %s: %v", route, outcomes)

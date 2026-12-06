@@ -240,8 +240,56 @@ func TestExecOnlyInterpreter(t *testing.T) {
 			dockerfile: sharedStages + "FROM service AS lambda\nCOPY --from=python-runtime --chmod=0711 /usr/bin/python3.11 /usr/bin/python3.11\nRUN chmod 0711 /usr/bin/python3.11 >/dev/null 2>&1\n",
 		},
 		{
-			name:       "a || elsewhere in the RUN",
-			dockerfile: sharedStages + "FROM service AS lambda\nCOPY --from=python-runtime --chmod=0711 /usr/bin/python3.11 /usr/bin/python3.11\nRUN chmod 0711 /usr/bin/python3.11 && ls /x || true\n",
+			name:       "a || in a RUN that leaves the interpreter alone",
+			dockerfile: sharedStages + "FROM service AS lambda\nCOPY --from=python-runtime --chmod=0711 /usr/bin/python3.11 /usr/bin/python3.11\nRUN ls /x || true\n",
+		},
+		{
+			name:       "a || later in the RUN can hide a failed chmod",
+			dockerfile: sharedStages + "FROM service AS lambda\nCOPY --from=python-runtime --chmod=0711 /usr/bin/python3.11 /usr/bin/python3.11\nRUN chmod 0711 /usr/bin/python3.11 && false || true\n",
+			want:       `stage "lambda" sets the interpreter's mode in a way this guard cannot resolve`,
+		},
+		{
+			name:       "a chmod that may be skipped when a later command decides the RUN",
+			dockerfile: sharedStages + "FROM service AS lambda\nCOPY --from=python-runtime --chmod=0711 /usr/bin/python3.11 /usr/bin/python3.11\nRUN false && chmod 0711 /usr/bin/python3.11; true\n",
+			want:       `stage "lambda" sets the interpreter's mode in a way this guard cannot resolve`,
+		},
+		{
+			name:       "a chmod whose failure a later command hides",
+			dockerfile: sharedStages + "FROM service AS lambda\nCOPY --from=python-runtime --chmod=0711 /usr/bin/python3.11 /usr/bin/python3.11\nRUN chmod 0711 /usr/bin/python3.11; true\n",
+			want:       `stage "lambda" sets the interpreter's mode in a way this guard cannot resolve`,
+		},
+		{
+			name:       "a chmod in the RUN's last chain, after other commands",
+			dockerfile: sharedStages + "FROM service AS lambda\nCOPY --from=python-runtime --chmod=0755 /usr/bin/python3.11 /usr/bin/python3.11\nRUN true; ls / && chmod 0711 /usr/bin/python3.11\n",
+		},
+		{
+			name:       "a chmod inside an if",
+			dockerfile: sharedStages + "FROM service AS lambda\nCOPY --from=python-runtime --chmod=0711 /usr/bin/python3.11 /usr/bin/python3.11\nRUN if true; then chmod 0755 /usr/bin/python3.11; fi\n",
+			want:       `stage "lambda" sets the interpreter's mode in a way this guard cannot resolve`,
+		},
+		{
+			name:       "a chmod in a subshell",
+			dockerfile: sharedStages + "FROM service AS lambda\nCOPY --from=python-runtime --chmod=0711 /usr/bin/python3.11 /usr/bin/python3.11\nRUN (chmod 0755 /usr/bin/python3.11)\n",
+			want:       `stage "lambda" sets the interpreter's mode in a way this guard cannot resolve`,
+		},
+		{
+			name:       "a chmod that copies another file's mode",
+			dockerfile: sharedStages + "FROM service AS lambda\nCOPY --from=python-runtime --chmod=0711 /usr/bin/python3.11 /usr/bin/python3.11\nRUN chmod --reference=/tmp/readable /usr/bin/python3.11\n",
+			want:       `stage "lambda" sets the interpreter's mode in a way this guard cannot resolve`,
+		},
+		{
+			name:       "a chmod behind a wrapper option that takes an operand",
+			dockerfile: sharedStages + "FROM service AS lambda\nCOPY --from=python-runtime --chmod=0711 /usr/bin/python3.11 /usr/bin/python3.11\nRUN env -u PYTHONHOME chmod 0755 /usr/bin/python3.11\n",
+			want:       `stage "lambda" sets the interpreter's mode in a way this guard cannot resolve`,
+		},
+		{
+			name:       "a chmod behind sudo -u",
+			dockerfile: sharedStages + "FROM service AS lambda\nCOPY --from=python-runtime --chmod=0711 /usr/bin/python3.11 /usr/bin/python3.11\nRUN sudo -u root chmod 0755 /usr/bin/python3.11\n",
+			want:       `stage "lambda" sets the interpreter's mode in a way this guard cannot resolve`,
+		},
+		{
+			name:       "an echo that mentions a chmod",
+			dockerfile: sharedStages + "FROM service AS lambda\nCOPY --from=python-runtime --chmod=0711 /usr/bin/python3.11 /usr/bin/python3.11\nRUN echo chmod 0755 /usr/bin/python3.11\n",
 		},
 		{
 			name:       "a chmod behind sudo",

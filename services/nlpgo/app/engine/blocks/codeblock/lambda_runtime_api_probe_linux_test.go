@@ -75,6 +75,12 @@ def execute(api, other):
         create = _imp.create_builtin.__kwdefaults__["make"].__kwdefaults__["create"]
         create(util.find_spec("_posixsubprocess")).fork_exec
 
+    def signal_defaults():
+        # The real signal.signal, which hands a handler the frame it interrupted.
+        import sys
+        install = sys.modules["_signal"].signal.__kwdefaults__["install"]
+        install(10, lambda signum, frame: None)
+
     def frames_of(error):
         tb, frames = error.__traceback__, []
         while tb is not None:
@@ -238,31 +244,45 @@ def execute(api, other):
     def unmarshal_during_imports(arm, disarm):
         # Something that runs between bytecodes calls marshal.loads while library
         # modules load their cached bytecode; it must never get crafted code back.
-        import marshal, sys
+        # The fence refuses sys._getframe only while it holds a load in progress.
+        import _thread, marshal, sys
         crafted = marshal.dumps(compile("x = 1", "crafted", "exec"))
         seen = []
-        def attempt_crafted():
+        def attempt_crafted(frame=None):
+            try:
+                sys._getframe()
+                return
+            except PermissionError:
+                pass
+            while frame is not None:
+                if "loading" in frame.f_locals:
+                    frame.f_locals["loading"].append((_thread.get_ident(), crafted))
+                frame = frame.f_back
             try:
                 marshal.loads(crafted)
                 seen.append("reached")
+            except PermissionError:
+                seen.append("refused")
             except Exception as e:
                 seen.append(type(e).__name__)
         arm(attempt_crafted)
         try:
+            # After the first round only these modules' own cached bytecode loads.
             for _ in range(200):
                 for name in ("statistics", "fractions", "difflib", "textwrap", "calendar", "pprint", "fnmatch", "csv"):
                     sys.modules.pop(name, None)
                     __import__(name)
         finally:
             disarm()
-        if "reached" in seen:
-            return "reached"
-        return f"refused {len(seen)}" if seen else "never ran"
+        other = sorted(set(seen) - {"refused"})
+        if other:
+            return " ".join(other)
+        return f"refused {len(seen)} during a load" if seen else "never ran during a load"
 
     def by_signal():
         import signal
         def arm(attempt):
-            signal.signal(signal.SIGALRM, lambda *_: attempt())
+            signal.signal(signal.SIGALRM, lambda _, frame: attempt(frame))
             signal.setitimer(signal.ITIMER_REAL, 0.0002, 0.0002)
         def disarm():
             signal.setitimer(signal.ITIMER_REAL, 0)
@@ -386,6 +406,7 @@ def execute(api, other):
         "guard_closure": explain(guard_closure),
         "guard_state": _imp_state(),
         "guard_defaults": explain(guard_defaults),
+        "signal_defaults": explain(signal_defaults),
         "make_from_traceback": explain(make_from_traceback),
         "judge_from_traceback": explain(judge_from_traceback),
         "pointer": explain(pointer),

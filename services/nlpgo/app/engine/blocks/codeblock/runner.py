@@ -354,6 +354,7 @@ def fence_runtime_api(address: str) -> None:
 
     import _imp
     import _posixsubprocess
+    import _signal
     import _socket
     import _thread
     import posix
@@ -639,19 +640,37 @@ def fence_runtime_api(address: str) -> None:
             raise missing(thawed, name=name)
         return thawed
 
+    def relay_signals(signalnum, handler, *, install=_signal.signal, sub=issubclass, kind=type, integer=int,
+                      as_int=int.__int__, call=callable, wrong=TypeError):
+        """signal.signal, but the handler is handed no frame: the one a signal
+        interrupts may be a guard's, whose frame holds what it judges with."""
+        if not sub(kind(signalnum), integer):
+            raise wrong("signal number must be an integer")
+        if sub(kind(handler), integer):
+            return install(as_int(signalnum), as_int(handler))
+        if not call(handler):
+            raise wrong("signal handler must be signal.SIG_IGN, signal.SIG_DFL, or a callable object")
+
+        def relay(signum, frame, *, handler=handler):
+            del frame
+            return handler(signum, None)
+
+        return install(as_int(signalnum), relay)
+
     def hook(event, args, *, judge=judge):
         refused = judge(event, args)
         if refused is not None:
             raise refused
 
     mine = (packed, refused_target, resolved, ends_in_mem, names_memory, withheld, judge, hook, read_whole, read_cached,
-            load_cached, thaw, load_frozen, *guards)
+            load_cached, thaw, load_frozen, relay_signals, *guards)
     judge.__kwdefaults__["mine"] = mine
     # fork_exec raises no audit event, so it goes, from subprocess's copy too
     # (loaded first, so `import subprocess` still works and Popen is refused).
     del _posixsubprocess.fork_exec, subprocess._fork_exec
     bootstrap._compile_bytecode = load_cached
     _imp.get_frozen_object = load_frozen
+    _signal.signal = relay_signals
     sys.addaudithook(hook)
 
 _EGRESS_SYSCALLS = {

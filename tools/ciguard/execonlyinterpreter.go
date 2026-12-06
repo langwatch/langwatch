@@ -192,29 +192,62 @@ func holdsInterpreter(dir string) bool {
 }
 
 // chmodedInterpreterMode reads a RUN for what it does to the interpreter,
-// starting from the mode it has: each chmod of it in turn, behind any wrapper
-// such as sudo or env. A chmod that may not run or may finish last (beside ||
-// or a background &), and a RUN that touches the interpreter in a form this
-// does not follow (exec form, heredoc, install, cp, a shell's -c), is unknown.
+// starting from the mode it has: each chmod of it in turn, behind a wrapper
+// such as sudo or env. Only a chmod in the RUN's last &&-chain, whose failure
+// fails the RUN, is known to apply; an earlier one leaves the mode unknown. A
+// ||, &, |, subshell or shell keyword makes the whole RUN unknown.
 func chmodedInterpreterMode(args []string, current interpreterMode) (interpreterMode, bool) {
 	words := runWords(args)
 	text := strings.Join(words, " ")
 	if len(words) > 0 && (strings.HasPrefix(words[0], "[") || strings.Contains(text, "<<")) {
 		return modeUnknown, strings.Contains(text, "python3")
 	}
+	segments := shellSegments(text)
+	decisive, plain := lastChain(segments), plainList(segments)
 	mode, names := current, false
-	for _, segment := range shellSegments(text) {
+	for at, segment := range segments {
 		changed, touched, followed := segmentMode(segment, mode)
 		if !touched {
 			continue
 		}
-		if !followed {
+		if !plain {
 			return modeUnknown, true
 		}
 		mode, names = changed, true
+		if !followed || at < decisive {
+			mode = modeUnknown
+		}
 	}
 
 	return mode, names
+}
+
+// lastChain is where the RUN's last command list starts, the one whose exit
+// status is the RUN's.
+func lastChain(segments []shellSegment) int {
+	start := 0
+	for at, segment := range segments {
+		if segment.after == ";" {
+			start = at + 1
+		}
+	}
+
+	return start
+}
+
+// plainList reports a RUN of commands joined only by && and ;, with no
+// subshell, substitution or shell keyword such as if or while.
+func plainList(segments []shellSegment) bool {
+	for _, segment := range segments {
+		if !slices.Contains([]string{"", ";", "&&"}, segment.after) {
+			return false
+		}
+		if len(segment.words) > 0 && slices.Contains(shellKeywords, segment.words[0]) {
+			return false
+		}
+	}
+
+	return true
 }
 
 // runWords drops a RUN's own --flags (--mount=...), which come first.
@@ -227,27 +260,27 @@ func runWords(args []string) []string {
 	return args[at:]
 }
 
-// shellSegment is one command of a RUN and the operators either side of it.
+// shellSegment is one command of a RUN and the operator after it.
 type shellSegment struct {
-	words         []string
-	before, after string
+	words []string
+	after string
 }
 
-// shellSegments splits a RUN at &&, ||, |, & and ;, with or without spaces,
-// once redirections such as 2>&1 are out of the way.
+// shellSegments splits a RUN at &&, ||, |, &, ;, parentheses and backquotes,
+// with or without spaces, once redirections such as 2>&1 are out of the way.
 func shellSegments(text string) []shellSegment {
 	text = shellRedirection.ReplaceAllString(text, " ")
 	bounds := shellOperator.FindAllStringIndex(text, -1)
 	var segments []shellSegment
-	start, before := 0, ""
+	start := 0
 	for _, bound := range append(bounds, []int{len(text), len(text)}) {
 		after := text[bound[0]:bound[1]]
 		var words []string
 		for _, word := range strings.Fields(text[start:bound[0]]) {
 			words = append(words, shellQuotes.Replace(word))
 		}
-		segments = append(segments, shellSegment{words: words, before: before, after: after})
-		start, before = bound[1], after
+		segments = append(segments, shellSegment{words: words, after: after})
+		start = bound[1]
 	}
 
 	return segments
@@ -256,7 +289,10 @@ func shellSegments(text string) []shellSegment {
 // segmentMode is what one command does to the interpreter: the mode it
 // leaves, whether it touches the interpreter, and whether this follows it.
 func segmentMode(segment shellSegment, current interpreterMode) (interpreterMode, bool, bool) {
-	command := unwrapped(segment.words)
+	command, opaque := unwrapped(segment.words)
+	if opaque {
+		return modeUnknown, slices.ContainsFunc(segment.words, mentionsChmodOrInterpreter), false
+	}
 	if len(command) == 0 {
 		return current, false, true
 	}
@@ -266,12 +302,27 @@ func segmentMode(segment shellSegment, current interpreterMode) (interpreterMode
 		return modeUnknown, mentions && slices.Contains(fileWriters, name), false
 	}
 	operands := slices.DeleteFunc(slices.Clone(command[1:]), chmodFlag)
+	if slices.ContainsFunc(command[1:], unfollowedChmodOption) {
+		return modeUnknown, chmodReaches(command[1:], operands), false
+	}
 	if len(operands) < 2 || !chmodReaches(command[1:], operands[1:]) {
 		return current, false, true
 	}
-	maybe := slices.Contains([]string{"||", "&"}, segment.before) || slices.Contains([]string{"||", "&"}, segment.after)
 
-	return octalOrSymbolicMode(operands[0], current), true, !maybe
+	return octalOrSymbolicMode(operands[0], current), true, true
+}
+
+// mentionsChmodOrInterpreter is a word that is chmod or names python3.
+func mentionsChmodOrInterpreter(word string) bool {
+	return filepath.Base(word) == "chmod" || strings.Contains(word, "python3")
+}
+
+// unfollowedChmodOption is a long option that may set the mode itself, such
+// as --reference=FILE; only those that do not are followed.
+func unfollowedChmodOption(arg string) bool {
+	followed := []string{"--recursive", "--verbose", "--changes", "--silent", "--quiet", "--preserve-root", "--no-preserve-root"}
+
+	return strings.HasPrefix(arg, "--") && !slices.Contains(followed, arg)
 }
 
 // chmodReaches reports whether a chmod's targets include the interpreter: by
@@ -287,26 +338,30 @@ func chmodReaches(args, targets []string) bool {
 	return recursive && slices.ContainsFunc(targets, holdsInterpreter)
 }
 
-// unwrapped drops NAME=value words and the wrappers that run the command
-// after them (sudo, env and its options, command, exec, nice, busybox...).
-func unwrapped(words []string) []string {
+// unwrapped drops NAME=value words, shell keywords and the wrappers that run
+// the command after them (sudo, env, command, exec, nice, busybox...). A
+// wrapper with an option is opaque: the option may take the next word.
+func unwrapped(words []string) ([]string, bool) {
 	for len(words) > 0 {
-		word := filepath.Base(words[0])
 		switch {
-		case envAssignment(words[0]):
+		case envAssignment(words[0]) || slices.Contains(shellKeywords, words[0]):
 			words = words[1:]
-		case slices.Contains(commandWrappers, word):
+		case slices.Contains(commandWrappers, filepath.Base(words[0])):
 			words = words[1:]
-			for len(words) > 0 && (strings.HasPrefix(words[0], "-") || envAssignment(words[0])) {
-				words = words[1:]
+			if len(words) > 0 && strings.HasPrefix(words[0], "-") {
+				return nil, true
 			}
 		default:
-			return words
+			return words, false
 		}
 	}
 
-	return words
+	return words, false
 }
+
+// shellKeywords open or continue a compound command, after which a command
+// may or may not run.
+var shellKeywords = []string{"if", "then", "elif", "else", "fi", "for", "while", "until", "do", "done", "case", "esac", "{", "}", "!"}
 
 // commandWrappers run the command that follows them.
 var commandWrappers = []string{"sudo", "doas", "env", "command", "exec", "nice", "nohup", "time", "busybox"}
@@ -321,7 +376,7 @@ var envAssignment = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*=`).MatchString
 // shellQuotes removes the quoting a word may carry anywhere in it.
 var shellQuotes = strings.NewReplacer(`"`, "", `'`, "", `\`, "")
 
-var shellOperator = regexp.MustCompile(`&&|\|\||;|\||&`)
+var shellOperator = regexp.MustCompile("&&|\\|\\||;|\\||&|\\(|\\)|`")
 
 // shellRedirection is a redirection that carries a & or |, such as 2>&1, &>
 // or >|, which is not an operator.
