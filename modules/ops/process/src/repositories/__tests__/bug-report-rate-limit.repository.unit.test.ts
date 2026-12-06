@@ -77,5 +77,26 @@ describe("given the Redis bug report rate limit repository", () => {
 
       expect(answers).toEqual([true, true, false]);
     });
+
+    it("rejects a shared-only count instead of counting in this process", async () => {
+      const limits = RedisBugReportRateLimitRepository.create({
+        connection: { incr: unreachable, ttl: unreachable, expire: unreachable },
+      });
+
+      await expect(limits.consumeShared(window)).rejects.toThrow(/connection refused/);
+    });
+  });
+
+  describe("when the shared count is raised but its expiry cannot be set", () => {
+    /** @scenario "The alert cap keeps the shared count when only its window cannot be set" */
+    it("answers with the count Redis returned", async () => {
+      const { counts, connection } = counterConnection();
+      counts.set(redisKey, 2);
+      const limits = RedisBugReportRateLimitRepository.create({
+        connection: { incr: connection.incr, ttl: unreachable, expire: unreachable },
+      });
+
+      await expect(limits.consumeShared(window)).resolves.toEqual({ allowed: false, count: 3 });
+    });
   });
 });

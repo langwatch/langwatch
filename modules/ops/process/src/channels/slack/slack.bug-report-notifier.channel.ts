@@ -119,9 +119,43 @@ export class SlackBugReportNotifierChannel implements BugReportNotifier {
             type: "section",
             text: { type: "mrkdwn", text: `<${adminUrl}|Open in Cloud admin>` },
           },
+          ...(report.agent || report.cliVersion || report.contactEmail
+            ? [{ type: "context", elements: [{ type: "mrkdwn", text: UNVERIFIED_NOTE }] }]
+            : []),
         ],
       },
       triggerName: "agent-report",
     });
   }
+
+  async notifyAlertCapReached({
+    cap,
+    windowSeconds,
+  }: {
+    cap: number;
+    windowSeconds: number;
+  }): Promise<void> {
+    const token = this.config.botToken;
+    if (!token) return;
+    const base = (this.config.baseHost ?? DEFAULT_BASE_HOST).replace(/\/+$/, "");
+    const minutes = Math.round(windowSeconds / 60);
+    const text =
+      `${cap} bug reports were alerted in the last ${minutes} minutes. ` +
+      `Further reports in this window are stored without an alert: ` +
+      `<${base}/ops/cloud/bug-reports|see Cloud admin>`;
+
+    await this.transport.post({
+      token,
+      channel: this.config.channel ?? DEFAULT_CHANNEL,
+      payload: {
+        unfurl_links: false,
+        unfurl_media: false,
+        blocks: [{ type: "section", text: { type: "mrkdwn", text } }],
+      },
+      triggerName: "agent-report-cap",
+    });
+  }
 }
+
+/** Shown under an alert whose reporter supplied any of these: the intake verifies none of them. */
+const UNVERIFIED_NOTE = "Contact, agent and CLI are as reported, not verified.";

@@ -1,5 +1,9 @@
 import { createLogger } from "@langwatch/observability";
-import { BugReportRateLimitedError, type SubmitBugReport } from "@langwatch/ops-contract";
+import {
+  type BugReport,
+  BugReportRateLimitedError,
+  type SubmitBugReport,
+} from "@langwatch/ops-contract";
 import { redactReportText, redactSessionJsonl } from "@langwatch/redaction";
 
 import type { BugReportNotifier } from "../app/ops.app.ts";
@@ -18,6 +22,9 @@ const logger = createLogger("langwatch:bug-reports");
 
 const RATE_LIMIT_WINDOW_SECONDS = 3600;
 const RATE_LIMIT_MAX_PER_WINDOW = 10;
+/** Slack alerts across every caller per window; past it reports are only stored. */
+const ALERT_CAP_PER_WINDOW = 30;
+const ALERT_CAP_KEY = "bug-report-alert:all";
 
 export class BugReportIntakeService {
   static create({
@@ -93,14 +100,40 @@ export class BugReportIntakeService {
       "bug report received",
     );
 
-    try {
-      await this.deps.notifier.notify({ report });
-    } catch (error) {
-      // The alert is best-effort; intake already succeeded.
-      logger.warn({ error, reportId: report.id }, "bug report Slack alert failed");
-    }
+    await this.#alert({ report });
 
     return { id: report.id };
+  }
+
+  /**
+   * Best-effort: the intake already succeeded, so nothing here may fail it. The cap reads only
+   * the shared count; when that is unreadable no alert goes out, since a local count would let
+   * every process alert up to the cap again.
+   */
+  async #alert({ report }: { report: BugReport }): Promise<void> {
+    let alerts: Readonly<{ allowed: boolean; count: number }>;
+    try {
+      alerts = await this.deps.rateLimiter.consumeShared({
+        key: ALERT_CAP_KEY,
+        windowSeconds: RATE_LIMIT_WINDOW_SECONDS,
+        max: ALERT_CAP_PER_WINDOW,
+      });
+    } catch (error) {
+      logger.warn({ error, reportId: report.id }, "bug report alert cap unreadable, alert skipped");
+      return;
+    }
+    try {
+      if (alerts.allowed) {
+        await this.deps.notifier.notify({ report });
+      } else if (alerts.count === ALERT_CAP_PER_WINDOW + 1) {
+        await this.deps.notifier.notifyAlertCapReached({
+          cap: ALERT_CAP_PER_WINDOW,
+          windowSeconds: RATE_LIMIT_WINDOW_SECONDS,
+        });
+      }
+    } catch (error) {
+      logger.warn({ error, reportId: report.id }, "bug report Slack alert failed");
+    }
   }
 }
 
