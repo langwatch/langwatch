@@ -121,6 +121,8 @@ describe("given a project whose studio engine needs a function", () => {
         LANGWATCH_ENDPOINT: "https://app.test",
         AWS_LWA_INVOKE_MODE: "RESPONSE_STREAM",
         CACHE_BUCKET: "langwatch-nlp-cache",
+        BLOCK_LOCAL_HTTP_CALLS: "true",
+        REQUIRE_HTTPS_CUSTOM_ENDPOINTS: "true",
       });
     });
   });
@@ -163,6 +165,60 @@ describe("given a project whose studio engine needs a function", () => {
     });
     const updates = (sent: Sent[]) =>
       sent.filter((call) => call.name === "UpdateFunctionConfigurationCommand");
+
+    it("adds the egress settings to a function created before they existed", async () => {
+      const {
+        BLOCK_LOCAL_HTTP_CALLS: _blockLocal,
+        REQUIRE_HTTPS_CUSTOM_ENDPOINTS: _requireHttps,
+        ...previous
+      } = desired;
+      const older = deployed({ Environment: { Variables: { ...previous, UNMANAGED: "keep-me" } } });
+      const { sent, subject } = resolver({
+        reads: [
+          { Configuration: older },
+          { Code: { ImageUri: CONFIG.imageUri }, Configuration: older },
+          { Configuration: READY },
+        ],
+      });
+
+      await subject.resolve({ projectId: "project-1" });
+
+      expect(updates(sent)).toHaveLength(1);
+      expect(
+        (updates(sent)[0]!.input.Environment as { Variables: Record<string, string> }).Variables,
+      ).toEqual({
+        ...previous,
+        UNMANAGED: "keep-me",
+        BLOCK_LOCAL_HTTP_CALLS: "true",
+        REQUIRE_HTTPS_CUSTOM_ENDPOINTS: "true",
+      });
+    });
+
+    it("turns the egress settings back on where they were switched off by hand", async () => {
+      const loosened = deployed({
+        Environment: {
+          Variables: {
+            ...desired,
+            BLOCK_LOCAL_HTTP_CALLS: "false",
+            REQUIRE_HTTPS_CUSTOM_ENDPOINTS: "false",
+          },
+        },
+      });
+      const { sent, subject } = resolver({
+        reads: [
+          { Configuration: loosened },
+          { Code: { ImageUri: CONFIG.imageUri }, Configuration: loosened },
+          { Configuration: READY },
+        ],
+      });
+
+      await subject.resolve({ projectId: "project-1" });
+
+      expect(updates(sent)).toHaveLength(1);
+      expect(
+        (updates(sent)[0]!.input.Environment as { Variables: Record<string, string> }).Variables,
+      ).toMatchObject({ BLOCK_LOCAL_HTTP_CALLS: "true", REQUIRE_HTTPS_CUSTOM_ENDPOINTS: "true" });
+    });
 
     /** @scenario "A pre-existing Lambda carrying a stale env var is reconciled without clobbering unmanaged vars" */
     it("issues one update that fixes the stale variable and keeps the unmanaged one", async () => {

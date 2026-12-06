@@ -71,7 +71,50 @@ describe("given a deployment that fronts the studio engine with a Lambda fleet",
         AWS_LWA_INVOKE_MODE: "RESPONSE_STREAM",
         CACHE_BUCKET: "langwatch-nlp-cache",
         NLPGO_ENGINE_CODE_BLOCK_TIMEOUT_SECONDS: "600",
+        BLOCK_LOCAL_HTTP_CALLS: "true",
+        REQUIRE_HTTPS_CUSTOM_ENDPOINTS: "true",
       });
+    });
+  });
+
+  describe("when the egress settings are built", () => {
+    const config = buildStudioLambdaConfig({
+      fields: FIELDS,
+      langwatchEndpoint: "https://app.langwatch.test",
+      codeBlockTimeoutRawValue: undefined,
+      stagingThresholdBytesRawValue: undefined,
+      stagingTtlSecondsRawValue: undefined,
+    });
+
+    it("carries the template runner's private-address and plain-HTTP refusals", () => {
+      expect(buildStudioLambdaEnvironment(config)).toMatchObject({
+        BLOCK_LOCAL_HTTP_CALLS: "true",
+        REQUIRE_HTTPS_CUSTOM_ENDPOINTS: "true",
+      });
+    });
+
+    it("names no allow-list, as the template runner names none", () => {
+      expect(buildStudioLambdaEnvironment(config)).not.toHaveProperty("ALLOWED_PROXY_HOSTS");
+    });
+
+    it("digests differently from a release whose functions lacked them", () => {
+      const {
+        BLOCK_LOCAL_HTTP_CALLS: _blockLocal,
+        REQUIRE_HTTPS_CUSTOM_ENDPOINTS: _requireHttps,
+        ...previous
+      } = buildStudioLambdaEnvironment(config);
+      const previousDigest = createHash("sha256")
+        .update(
+          JSON.stringify({
+            environment: Object.entries(previous).toSorted(([a], [b]) => a.localeCompare(b)),
+            removedEnvironment: [NLP_INTERNAL_SECRET_ENV],
+            memorySizeMb: NLP_LAMBDA_MEMORY_SIZE_MB,
+            timeoutSeconds: LAMBDA_INVOCATION_TIMEOUT_SECONDS,
+          }),
+        )
+        .digest("hex");
+
+      expect(studioLambdaConfigFingerprint(config)).not.toBe(previousDigest);
     });
   });
 

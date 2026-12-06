@@ -114,6 +114,15 @@ export function studioLambdaRolloutStanding(input: {
 }
 
 /**
+ * The template runner's egress settings: no private addresses and no plain-HTTP
+ * custom endpoints. Fixed rather than configured, so no deployment runs looser.
+ */
+const STUDIO_LAMBDA_EGRESS_ENVIRONMENT = {
+  BLOCK_LOCAL_HTTP_CALLS: "true",
+  REQUIRE_HTTPS_CUSTOM_ENDPOINTS: "true",
+} as const;
+
+/**
  * The environment every per-project function must carry. One source for both
  * creation and reconciliation, so the two cannot drift apart.
  */
@@ -124,6 +133,7 @@ export function buildStudioLambdaEnvironment(config: StudioLambdaConfig): Record
     AWS_LWA_INVOKE_MODE: "RESPONSE_STREAM",
     CACHE_BUCKET: config.cacheBucket,
     NLPGO_ENGINE_CODE_BLOCK_TIMEOUT_SECONDS: String(config.codeBlockTimeoutSeconds),
+    ...STUDIO_LAMBDA_EGRESS_ENVIRONMENT,
   };
 }
 
