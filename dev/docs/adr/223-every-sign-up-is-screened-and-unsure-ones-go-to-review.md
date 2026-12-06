@@ -179,7 +179,7 @@ providerFacts? })` runs the score and the model, and is called **once, at the la
 | model bands             | allow below 0.40, refuse at 0.75 or above, unsure between (v11)      | staff decide what the model doubts   |
 | question words          | prompt `screening/account-question`, tag `production` (v13)          | changed without a deploy, versioned  |
 | question project        | `SIGN_UP_SCREENING_PROMPT_PROJECT`; cloud its own, self-hosted none  | no project, no model                 |
-| prompt cache            | read at most once a minute; the last good copy is kept               | none good: no answer, `unsure`       |
+| prompt cache            | read at most once a minute; the last good copy is served and kept    | none good: no answer, `unsure`       |
 | rate key                | `platform:signup.screening`, outside the breaker                     | a flood spends only its own share    |
 | input cap to model      | 200 characters per field, one line each                              | limits what a crafted name can carry |
 | digest                  | 1 Slack summary per 15 min above 10 refusals                         | a flood does not bury real people    |
@@ -441,3 +441,8 @@ userId, operatorId }` and `SignUpScreeningSwitchedOff { screeningId, userId }`, 
 - v16 (2026-12-06, builder, review): a review that cannot be read holds a credential mint in `enforce`
   (a key, a CLI login), as a minted key outlives the outage; spending, sending to a URL and the
   runner doors still let the caller through, as decision 3 (5) says. Amends (5) for mints only.
+- v17 (2026-12-06, builder, review): while the prompt is read again, sign-ups are asked in the last
+  good copy and share one read; only a sign-up with no copy waits, 300 ms at most, then has no good
+  copy (`prompt_unavailable`), leaving the classifier most of its 2 seconds. A read past 5 seconds is
+  a failed read, its late answer discarded, and no other read starts until it settles. Amends
+  decision 6's prompt cache.

@@ -1,7 +1,7 @@
 /**
  * The decision model's question in the words of the tagged versioned prompt in our project
- * (ADR-223 decision 6): read at most once a minute, the last good copy kept when a later read
- * fails, and unavailable when there is none, so the sign-up is unsure and never allowed.
+ * (ADR-223 decision 6): read at most once a minute, the last good copy served while it is read
+ * again and kept when that read fails, and unavailable when there is none.
  */
 import {
   parseSignUpDecisionPrompt,
@@ -19,6 +19,15 @@ import type { OrganizationSignals } from "./organization-signals.service.ts";
 /** How long one read of the prompt is used before it is read again. */
 export const SIGN_UP_DECISION_PROMPT_TTL_MS = 60_000;
 
+/**
+ * How long a sign-up with no copy waits for the read: one in-process lookup, normally tens of
+ * milliseconds, so 300 ms covers a slow one and leaves the classifier 1.7 of its 2 seconds.
+ */
+export const SIGN_UP_DECISION_PROMPT_COLD_WAIT_MS = 300;
+
+/** A read still on its way after this has failed, so a hung read never holds the next one off. */
+export const SIGN_UP_DECISION_PROMPT_READ_TIMEOUT_MS = 5_000;
+
 /** The question to ask and the prompt version it came from (ids only), or that there is none. */
 export type SignUpDecisionPromptState =
   | Readonly<{
@@ -31,7 +40,14 @@ export type SignUpDecisionPromptState =
 
 type Ready = Extract<SignUpDecisionPromptState, { kind: "ready" }>;
 
+/** Why a read gave no good copy, sent as the reported failure's `reason` tag. */
+type FailureReason = "read_failed" | "read_timed_out" | "missing" | "invalid" | "first_read_slow";
+
+type Failed = Readonly<{ kind: "failed"; failure: Error; reason: FailureReason }>;
+
 const UNAVAILABLE: SignUpDecisionPromptState = { kind: "unavailable" };
+
+const PART = "sign-up-decision-prompt";
 
 export class SignUpDecisionPromptService {
   static create(dependencies: {
@@ -47,12 +63,15 @@ export class SignUpDecisionPromptService {
   #good: Ready | undefined;
   #readAt: Instant | undefined;
   #reading: Promise<SignUpDecisionPromptState> | undefined;
+  #slowReported: Promise<SignUpDecisionPromptState> | undefined;
+  /** A read given up at 5 s may still hold a connection: no other read starts until it settles. */
+  #unsettled: Promise<unknown> | undefined;
 
   private constructor(
     private readonly dependencies: Parameters<typeof SignUpDecisionPromptService.create>[0],
   ) {}
 
-  /** One read per minute however many sign-ups ask; concurrent askers share it. */
+  /** One read per minute however many sign-ups ask; only one with no good copy waits on it. */
   current(): Promise<SignUpDecisionPromptState> {
     const { source, now } = this.dependencies;
     if (!source) return Promise.resolve(UNAVAILABLE);
@@ -60,12 +79,16 @@ export class SignUpDecisionPromptService {
     const fresh =
       this.#readAt !== undefined &&
       at.epochMilliseconds - this.#readAt.epochMilliseconds < SIGN_UP_DECISION_PROMPT_TTL_MS;
-    if (this.#reading) return this.#reading;
-    if (fresh) return Promise.resolve(this.#good ?? UNAVAILABLE);
-    this.#reading ??= this.#refresh({ source, at }).finally(() => {
-      this.#reading = undefined;
-    });
-    return this.#reading;
+    if (!fresh && !this.#reading && !this.#unsettled) {
+      this.#reading = this.#refresh({ source, at })
+        .catch(() => this.#good ?? UNAVAILABLE)
+        .finally(() => {
+          this.#reading = undefined;
+        });
+    }
+    if (this.#good) return Promise.resolve(this.#good);
+    if (this.#reading) return this.#waitBriefly({ reading: this.#reading, source });
+    return Promise.resolve(UNAVAILABLE);
   }
 
   async #refresh({
@@ -76,40 +99,93 @@ export class SignUpDecisionPromptService {
     at: Instant;
   }): Promise<SignUpDecisionPromptState> {
     this.#readAt = at;
-    const read = await this.#read(source);
+    const read = await this.#readWithin(source);
     if (read.kind === "ready") {
       this.#good = read;
       return read;
     }
-    this.dependencies.signals.reportError(read.failure, {
-      tags: { part: "sign-up-decision-prompt" },
-    });
+    this.#reportFailure({ failure: read.failure, reason: read.reason });
     return this.#good ?? UNAVAILABLE;
   }
 
+  /** With no good copy the sign-up waits a moment; the read carries on for the ones after it. */
+  async #waitBriefly({
+    reading,
+    source,
+  }: {
+    reading: Promise<SignUpDecisionPromptState>;
+    source: SignUpDecisionPromptSource;
+  }): Promise<SignUpDecisionPromptState> {
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const waited = new Promise<"waited">((resolve) => {
+      timer = setTimeout(() => resolve("waited"), SIGN_UP_DECISION_PROMPT_COLD_WAIT_MS);
+    });
+    try {
+      const state = await Promise.race([reading, waited]);
+      if (state !== "waited") return state;
+      if (this.#slowReported !== reading) {
+        this.#slowReported = reading;
+        const failure = new Error(
+          `sign-up decision prompt ${source.handle} was not read within ${SIGN_UP_DECISION_PROMPT_COLD_WAIT_MS} ms`,
+        );
+        this.#reportFailure({ failure, reason: "first_read_slow" });
+      }
+      return UNAVAILABLE;
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+
+  async #readWithin(source: SignUpDecisionPromptSource): Promise<Ready | Failed> {
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const timedOut = new Promise<Failed>((resolve) => {
+      timer = setTimeout(() => {
+        const failure = new Error(
+          `sign-up decision prompt ${source.handle} was not read within ${SIGN_UP_DECISION_PROMPT_READ_TIMEOUT_MS} ms`,
+        );
+        resolve({ kind: "failed", failure, reason: "read_timed_out" });
+      }, SIGN_UP_DECISION_PROMPT_READ_TIMEOUT_MS);
+    });
+    try {
+      return await Promise.race([this.#read(source), timedOut]);
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+
+  #reportFailure({ failure, reason }: { failure: Error; reason: FailureReason }): void {
+    this.dependencies.signals.reportError(failure, { tags: { part: PART, reason } });
+  }
+
   /** The failure names the handle, version and why; never the prompt's text. */
-  async #read(
-    source: SignUpDecisionPromptSource,
-  ): Promise<Ready | Readonly<{ kind: "failed"; failure: Error }>> {
+  async #read(source: SignUpDecisionPromptSource): Promise<Ready | Failed> {
     const named = `sign-up decision prompt ${source.handle}`;
     let text;
     try {
-      text = await this.dependencies.channel.read(source);
+      const reading = this.dependencies.channel.read(source);
+      this.#unsettled = reading;
+      const settle = () => {
+        if (this.#unsettled === reading) this.#unsettled = undefined;
+      };
+      void reading.then(settle, settle);
+      text = await reading;
     } catch (failure) {
       return {
         kind: "failed",
         failure: new Error(`${named} could not be read`, { cause: failure }),
+        reason: "read_failed",
       };
     }
     if (text.kind === "missing") {
-      return { kind: "failed", failure: new Error(`${named} has no version tagged ${source.tag}`) };
+      const failure = new Error(`${named} has no version tagged ${source.tag}`);
+      return { kind: "failed", failure, reason: "missing" };
     }
     const parsed = parseSignUpDecisionPrompt({ text: text.text });
     if (parsed.kind === "invalid") {
       const failure = new Error(
         `${named} v${text.version} is not the question's shape: ${parsed.reason}`,
       );
-      return { kind: "failed", failure };
+      return { kind: "failed", failure, reason: "invalid" };
     }
     return {
       kind: "ready",

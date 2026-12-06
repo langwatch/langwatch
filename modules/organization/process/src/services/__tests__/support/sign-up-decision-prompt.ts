@@ -22,14 +22,20 @@ export const PROMPT_WORDS = {
 /** A prompt service over a channel holding version 2 of the test prompt under its tag. */
 export function screeningPrompt({
   reported = [],
+  reportedTags = [],
   now = () => Temporal.Instant.from("2026-12-05T12:00:00Z"),
-}: { reported?: unknown[]; now?: () => Instant } = {}) {
+}: { reported?: unknown[]; reportedTags?: unknown[]; now?: () => Instant } = {}) {
   const channel = MemorySignUpDecisionPromptChannel.create();
   channel.publish({ ...PROMPT_SOURCE, text: JSON.stringify(PROMPT_WORDS), version: 2 });
   const service = SignUpDecisionPromptService.create({
     channel,
     source: PROMPT_SOURCE,
-    signals: { reportError: (failure) => reported.push(failure) },
+    signals: {
+      reportError: (failure, context) => {
+        reported.push(failure);
+        reportedTags.push(context?.tags);
+      },
+    },
     now,
   });
   return { channel, service };
