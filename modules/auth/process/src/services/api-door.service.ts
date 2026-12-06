@@ -1,3 +1,4 @@
+import { ProjectInvalidCredentialsError } from "@langwatch/api";
 import { LEGACY_PROJECT_KEY_SCOPE_FLAGS } from "@langwatch/api-key-contract";
 import type { Entitlements, ReviewSubject } from "@langwatch/api/access";
 import type { ApiDoor, RestCaller, RestIdentity } from "@langwatch/api/hosting";
@@ -13,6 +14,7 @@ import type { AuditLogApi } from "@langwatch/audit-log-contract";
 import { AccountUnderReviewError, type AuthApi } from "@langwatch/auth-contract";
 import {
   PermissionDeniedError,
+  ProjectNotFoundError,
   type Actor,
   type Authorization,
   type AuthzDeclaredScopeId,
@@ -189,7 +191,13 @@ export class ApiDoorService {
   }: Parameters<NonNullable<ApiDoor["authz"]["authorization"]>>[0]): Promise<Authorization> {
     const { authz } = this.#peers;
     if (actor.type === "internal" && actor.codePath === OWNERLESS_PROJECT_KEY_PROOF_CODE_PATH) {
-      return authz.authorizeInternal({ actor, projectId, permission, purpose });
+      // A key can still resolve a project authz holds archived; it names nothing live, so 401.
+      return authz
+        .authorizeInternal({ actor, projectId, permission, purpose })
+        .catch((error: unknown) => {
+          if (error instanceof ProjectNotFoundError) throw new ProjectInvalidCredentialsError();
+          throw error;
+        });
     }
     const scope = await authz.getScope({ projectId });
     if (scope.type !== "project") throw new Error(`${projectId} resolved to no project`);
