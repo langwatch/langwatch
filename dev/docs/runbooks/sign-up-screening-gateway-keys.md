@@ -45,9 +45,12 @@ On LangWatch Cloud the project is `project_000000DSIVAmxwH8cIecM6wy2MRk0`
      --scope project:<screening project id> \
      --routing-mode policy --routing-policy <policy id> \
      --providers-allowed <TypeSafe provider id> \
-     --budget-limit <usd> --budget-window month --budget-breach block \
-     --reveal-once
+     --budget-limit <usd> --budget-window month --budget-breach block
    ```
+
+   The command prints the key's secret once; it is never shown again. Run it
+   in a terminal that records nothing, and keep the secret only until step 6
+   puts it in the secret store.
 
    Then set the rest of its config with
    `PATCH /api/gateway/v1/virtual-keys/<id>` and the body:
@@ -71,13 +74,13 @@ On LangWatch Cloud the project is `project_000000DSIVAmxwH8cIecM6wy2MRk0`
    (`--scope project:<screening project id>`), named
    `sign-up-company-screening`, with its own budget and limit, and the same
    `PATCH` body: `traceContent: "structural"` on this key too.
-5. **Confirm `traceContent` on both keys** before either secret leaves the
-   reveal link: `GET /api/gateway/v1/virtual-keys/<id>` for each key reads
+5. **Confirm `traceContent` on both keys** before either secret goes into the
+   secret store: `GET /api/gateway/v1/virtual-keys/<id>` for each key reads
    `"traceContent": "structural"` in its `config`. A key used while it reads
    `content` can keep sign-up text in its traces.
 6. **Set the secrets** `SIGN_UP_SCREENING_GATEWAY_KEY` and
    `SIGN_UP_COMPANY_SCREENING_GATEWAY_KEY` on the api and worker, from the
-   reveal links, through the deployment's secret store. Never paste them in a
+   secrets steps 3 and 4 printed, through the deployment's secret store. Never paste them in a
    chat, a ticket or a log. Restart.
 7. **Check.** On a deployment that runs the Ops checkup, run the connection
    checks: the "Sign-up screening keys" row passes when both keys are set and allow the

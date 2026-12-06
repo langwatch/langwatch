@@ -1001,6 +1001,16 @@ describe("the sign-up screening keys row", () => {
   });
 
   /** @scenario "The sign-up screening keys row says whether both gateway keys are set and valid" */
+  it("fails on a refused key even when the gateway did not answer for the other", async () => {
+    const verdict = await rowFor({
+      modelRequested: true,
+      keys: { signUps: "invalid", companies: "unreachable" },
+    });
+
+    expect(verdict).toMatchObject({ outcome: "refused", code: "checkup_sign_up_screening_keys" });
+  });
+
+  /** @scenario "The sign-up screening keys row says whether both gateway keys are set and valid" */
   it("reads not checked when the gateway did not answer", async () => {
     const verdict = await rowFor({
       modelRequested: true,

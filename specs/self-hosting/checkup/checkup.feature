@@ -234,9 +234,10 @@ Feature: The checkup page of a self-hosted install
     Given organization reports its two sign-up screening gateway keys
     When an administrator runs the connection checks
     Then the "Sign-up screening keys" row passes when both keys are valid
-    And it fails naming each key that is refused by the gateway or missing the "sign-up-screening" model, or a sign-up key that is not set, with the minting steps as the fix and the public environment variables page as its docs
-    And it passes with a warning that company names get no model answer when only the company key is not set, as the running app only warns of it
-    And it reads not checked when the gateway did not answer, or when neither key is set and the screening model is off
+    And it reads not checked when neither key is set and the screening model is off
+    But otherwise it fails naming each key that is refused by the gateway or missing the "sign-up-screening" model, or a sign-up key that is not set, with the minting steps as the fix and the public environment variables page as its docs, even when the other key could not be checked
+    And with no such failure, it reads not checked when the gateway did not answer for a key
+    And with neither, it passes, with a warning that company names get no model answer when only the company key is not set, as the running app only warns of it
     And on page load it reads not checked, as it asks the gateway
 
   @unit
