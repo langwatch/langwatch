@@ -40,7 +40,7 @@ export class RequestTargetScope {
     connectHost: string | undefined;
     logger: ScopeLogger;
   }): RequestTargetScope {
-    return new RequestTargetScope(hostnameOf(connectHost), logger);
+    return new RequestTargetScope(hostnameOf(connectHost) ?? undefined, logger);
   }
 
   private constructor(
@@ -61,7 +61,8 @@ export class RequestTargetScope {
 
     if (this.connectHost === undefined) return null;
     const hosts = [hostnameOf(host), hostnameOf(absolute?.[1])];
-    if (!hosts.includes(this.connectHost)) return null;
+    // A host the URL parser refuses reaches no route either; scoping it fails closed.
+    if (!hosts.includes(this.connectHost) && !hosts.includes(null)) return null;
     if (path?.startsWith(CONNECT_ROUTE_PREFIX)) return null;
     return { status: 404, reason: "outside_connect_routes" };
   }
@@ -147,13 +148,13 @@ function fullyDecoded(path: string): string | undefined {
 
 /**
  * A Host header or authority as the URL parser resolves it (userinfo, port and escapes gone, case
- * folded), without a final dot; the router reads the same host, so no spelling of it differs here.
+ * folded), without a final dot; `null` when it does not parse, so no raw text is ever kept.
  */
-function hostnameOf(authority: string | undefined): string | undefined {
+function hostnameOf(authority: string | undefined): string | null | undefined {
   if (!authority) return undefined;
   try {
-    return new URL(`http://${authority.trim()}`).hostname.replace(/\.+$/, "") || undefined;
+    return new URL(`http://${authority.trim()}`).hostname.replace(/\.+$/, "") || null;
   } catch {
-    return authority.trim().toLowerCase() || undefined;
+    return null;
   }
 }

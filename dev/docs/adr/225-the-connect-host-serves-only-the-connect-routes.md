@@ -35,7 +35,8 @@
 3. **The connect host reaches only `/api/connect/v1/*`.** A request whose `Host` header, or
    absolute-form target, names the connect host gets 404 with an empty body unless its raw path
    starts with that prefix. The host is read as the URL parser reads it (escapes, userinfo, port
-   and case folded away), without a final dot.
+   and case folded away), without a final dot. While a connect host is set, a host that does not
+   parse is refused the same way, since no route could serve it.
 4. **Configured, never hard-coded.** `LANGWATCH_CONNECT_PUBLIC_URL` (owner `http`) names the
    connect host on the deployment that serves it. Self-hosted installs leave it unset and only
    the dot-segment refusal applies. `LANGWATCH_CONNECT_LICENSE_ENDPOINT` stays the install's
