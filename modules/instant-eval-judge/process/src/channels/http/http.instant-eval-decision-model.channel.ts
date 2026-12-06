@@ -82,6 +82,7 @@ export class HttpInstantEvalDecisionModelChannel implements InstantEvalDecisionM
       const sent = await this.send({
         endpoint: decisionModel.endpoint,
         authorization: authorizationHeaderOf(decisionModel),
+        traceHeaders: gatewayTraceHeadersOf(decisionModel),
         body,
         isOwnModel: !isBilledToLangWatch,
         isGatewayMetered: decisionModel.meteredBy === "gateway",
@@ -118,6 +119,7 @@ export class HttpInstantEvalDecisionModelChannel implements InstantEvalDecisionM
   private async send({
     endpoint,
     authorization,
+    traceHeaders,
     body,
     isOwnModel,
     isGatewayMetered,
@@ -125,6 +127,7 @@ export class HttpInstantEvalDecisionModelChannel implements InstantEvalDecisionM
   }: {
     endpoint: string;
     authorization: Readonly<Record<string, string>>;
+    traceHeaders: Readonly<Record<string, string>>;
     body: string;
     isOwnModel: boolean;
     isGatewayMetered: boolean;
@@ -144,7 +147,7 @@ export class HttpInstantEvalDecisionModelChannel implements InstantEvalDecisionM
         method: "POST",
         // A redirect would carry the key to another host; undici keeps `api-key` cross-origin.
         redirect: "error",
-        headers: { ...authorization, "content-type": "application/json" },
+        headers: { ...authorization, ...traceHeaders, "content-type": "application/json" },
         body,
         signal: requestSignal(signal),
         ...(this.dispatcher ? { dispatcher: this.dispatcher } : {}),
@@ -206,6 +209,18 @@ function authorizationHeaderOf({
   if (authHeader === "api_key") return { "api-key": apiKey };
   if (authHeader === "goog_api_key") return { "x-goog-api-key": apiKey };
   return { authorization: `Bearer ${apiKey}` };
+}
+
+/** Only our own AI gateway is told the caller's trace; a customer's provider never is. */
+function gatewayTraceHeadersOf({
+  meteredBy,
+  gatewayTrace,
+}: InstantEvalDecisionModelRequest["decisionModel"]): Readonly<Record<string, string>> {
+  if (meteredBy !== "gateway" || !gatewayTrace) return {};
+  return {
+    traceparent: gatewayTrace.traceparent,
+    "x-langwatch-metadata": JSON.stringify(gatewayTrace.metadata),
+  };
 }
 
 /**

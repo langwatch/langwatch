@@ -372,6 +372,42 @@ Feature: Every sign-up is screened once, and watch mode records the verdict with
     Then the call is stopped and the decision model gives no answer with reason "model_timed_out"
     And the score's bands decide, as on every no-answer
 
+  # Each check through the gateway is a trace in the screening prompt project, the project both
+  # keys live in, with structural content. The check's outcome joins that trace as its parent
+  # span. Neither the call nor the outcome carries personal data (ADR-223, the gateway revision).
+
+  @unit
+  Scenario: The gateway call joins the screening's own trace and names only the door and the prompt version
+    Given SIGN_UP_SCREENING_GATEWAY_KEY is set
+    When "Sam Jones" signs up as "sam.jones@acme.io" and the decision model is asked
+    Then the gateway call carries a traceparent whose trace and parent span are derived from the screening id
+    And its X-LangWatch-Metadata names only the door and the prompt's handle and version
+    But neither header holds the address, the name, the domain or the text shown to the model
+
+  @unit
+  Scenario: The screening's outcome is recorded on its gateway trace in the screening prompt project
+    Given the screening prompt project is set
+    And a sign-up was screened through the gateway and the model answered "unsure" with a refuse probability of 0.55
+    When its screened fact is recorded
+    Then one span is recorded in the screening prompt project, on the trace the gateway call joined, as the gateway span's parent
+    And its metadata holds the verdict, the layer that decided, the model's answer and refuse probability, and the prompt's handle and version
+    And a screening the model gave no answer holds the no-answer reason in place of the answer and probability
+    And the same fact recorded twice records the same span
+
+  @unit
+  Scenario: The outcome on the gateway trace holds no personal data
+    Given "Sam Jones" signs up through Google as "sam.jones@acme.io", hosted domain "acme.io", and creates the company "Acme Robotics"
+    When each screening's outcome is recorded on its gateway trace
+    Then neither the outcome spans nor the gateway calls' headers hold the address, the name, the domain, the company name or the text shown to the model
+    And they hold no IP, as the screening is never given one
+
+  @unit
+  Scenario: A screening that sent nothing to the gateway records no outcome span
+    Given the screening prompt project is set
+    When a screening is decided by a hard rule, gives no answer as "model_unavailable" or "prompt_unavailable", or the model is off
+    Then no span is recorded
+    And a deployment with no screening prompt project records none either
+
   @unit
   Scenario: The sign-up screening reports whether both gateway keys are set and valid
     Given SIGN_UP_SCREENING_GATEWAY_KEY is set and the gateway accepts it and lists the model "sign-up-screening" for it

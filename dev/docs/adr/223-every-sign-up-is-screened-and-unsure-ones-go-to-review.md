@@ -183,6 +183,7 @@ providerFacts? })` runs the score and the model, and is called **once, at the la
 | prompt cache            | read at most once a minute; the last good copy is served and kept    | none good: no answer, score decides  |
 | gateway keys            | two virtual keys, sign-ups and company names, held as secrets (v19)  | a flood spends only its own key      |
 | gateway model           | alias `sign-up-screening`, each key allows one Jev version (v19)     | a Jev release never changes answers  |
+| gateway trace           | each check's outcome on its gateway trace, ids and enums only (v19)  | staff see why, never who             |
 | input cap to model      | 200 characters per field, one line each                              | limits what a crafted name can carry |
 | digest                  | 1 Slack summary per 15 min above 10 refusals                         | a flood does not bury real people    |
 | attempt store retention | 90 days                                                              | personal data is not kept longer     |
@@ -496,5 +497,9 @@ userId, operatorId }` and `SignUpScreeningSwitchedOff { screeningId, userId }`, 
   The decision model is marked metered by the gateway, so instant-eval-judge sends it once and writes no spend row of its own. The
   Ops checkup gains a row naming each key that is refused or missing the alias, and the sign-up key
   when it is not set; a missing company key passes with a warning, as the app only warns of it; the cloud,
-  which runs no checkup page, checks the key's model list as the runbook says. Amends decision 6, its
-  rate key and the decision model constant.
+  which runs no checkup page, checks the key's model list as the runbook says. Each check is a trace in
+  the screening prompt project: the call sends a `traceparent` derived from the screening id and an
+  `X-LangWatch-Metadata` naming only the door and the prompt version, and a worker subscriber on the
+  screened fact records the outcome as that trace's parent span there: the verdict, the layer that
+  decided, the model's answer and probability or its no-answer reason, and the prompt version, never an
+  address, name, domain, IP or text. Amends decision 6, its rate key and the decision model constant.

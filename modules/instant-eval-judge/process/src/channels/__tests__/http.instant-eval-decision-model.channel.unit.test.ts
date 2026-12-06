@@ -297,6 +297,52 @@ describe("HttpInstantEvalDecisionModelChannel", () => {
     });
   });
 
+  describe("when the caller passes its trace context", () => {
+    const TRACE = {
+      traceparent: "00-0af7651916cd43dd8448eb211c80319c-b7ad6b7169203331-01",
+      metadata: { screening_door: "email" },
+    };
+
+    function headersOfEveryCall(decisionModel: InstantEvalOwnDecisionModel) {
+      const seen: Record<string, string>[] = [];
+      agent
+        .get(ORIGIN)
+        .intercept({ path: PATH, method: "POST" })
+        .reply((request) => {
+          seen.push(Object.fromEntries(Object.entries(request.headers as Record<string, string>)));
+          return { statusCode: 429, data: {} };
+        })
+        .persist();
+      return channel()
+        .classify({ text: "I am fed up", questions: [QUESTION], decisionModel })
+        .then(() => seen);
+    }
+
+    /** @scenario "A gateway-metered decision model sends its caller's trace context to the gateway" */
+    it("sends the traceparent and the metadata to a gateway-metered model, once", async () => {
+      const seen = await headersOfEveryCall({
+        ...MODEL,
+        meteredBy: "gateway",
+        gatewayTrace: TRACE,
+      });
+
+      expect(seen).toHaveLength(1);
+      expect(seen[0]?.traceparent).toBe(TRACE.traceparent);
+      expect(JSON.parse(seen[0]?.["x-langwatch-metadata"] ?? "null")).toEqual(TRACE.metadata);
+    });
+
+    /** @scenario "A gateway-metered decision model sends its caller's trace context to the gateway" */
+    it("never sends either header to a customer's own model", async () => {
+      const seen = await headersOfEveryCall({ ...MODEL, gatewayTrace: TRACE });
+
+      expect(seen.length).toBeGreaterThan(0);
+      for (const headers of seen) {
+        expect(headers).not.toHaveProperty("traceparent");
+        expect(headers).not.toHaveProperty("x-langwatch-metadata");
+      }
+    });
+  });
+
   describe("when the AI gateway meters the model and answers 404", () => {
     /** @scenario "A gateway-metered decision model's 404 is a failure, not a model the account lacks" */
     it("skips as classifier_failed, not as classifier_not_configured", async () => {

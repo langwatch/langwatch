@@ -292,6 +292,7 @@ import { SignUpPolicyService } from "../services/sign-up-policy.service.ts";
 import { SignUpReviewHoldService } from "../services/sign-up-review-hold.service.ts";
 import { SignUpReviewService } from "../services/sign-up-review.service.ts";
 import { SignUpScreeningAnnouncementService } from "../services/sign-up-screening-announcement.service.ts";
+import { SignUpScreeningTraceService } from "../services/sign-up-screening-trace.service.ts";
 import { SignUpScreeningService } from "../services/sign-up-screening.service.ts";
 import { SignupAnnouncementService } from "../services/signup-announcement.service.ts";
 import { TeamIdentityService } from "../services/team-identity.service.ts";
@@ -659,6 +660,10 @@ export class OrganizationModule implements OrganizationApi, TeamManagementApi {
     });
     application.#signUpDecisionModel = signUpDecisionModel;
     application.#signUpScreeningModelRequested = modelRequested;
+    application.#signUpScreeningTraces = SignUpScreeningTraceService.create({
+      channel: setup.channels.signUpScreeningTraces,
+      projectId: promptProject.kind === "project" ? promptProject.projectId : undefined,
+    });
     const signUpScreening = SignUpScreeningService.create({
       mode: screeningMode,
       modelMode: screeningModelMode,
@@ -959,6 +964,8 @@ export class OrganizationModule implements OrganizationApi, TeamManagementApi {
   #signUpAnnouncements: SignUpScreeningAnnouncementService | null = null;
   /** Staff accept and switch-off of screened sign-ups; absent only in a test's app. */
   #signUpReviews: SignUpReviewService | null = null;
+  /** Each screening's outcome on its gateway trace; absent only in a test's app. */
+  #signUpScreeningTraces: SignUpScreeningTraceService | null = null;
   #bannedEmailDomains!: BannedEmailDomainService;
   #plusAddressDomains!: PlusAddressDomainService;
   /** organization_audit's sender, once registration answers with it. */
@@ -2459,7 +2466,7 @@ export class OrganizationModule implements OrganizationApi, TeamManagementApi {
     this.#auditSender = commands.recordAudit;
   }
 
-  /** signup_screening: the screened fact, the attempt sweep and erasure (ADR-223). */
+  /** signup_screening: the screened fact, its card and trace, the attempt sweep and erasure. */
   signUpScreeningPipeline({
     processStore,
   }: {
@@ -2483,6 +2490,11 @@ export class OrganizationModule implements OrganizationApi, TeamManagementApi {
       reviews: {
         switchedOff: async (input) => {
           await this.#signUpReviews?.switchedOff(input);
+        },
+      },
+      traces: {
+        recordOutcome: async (input) => {
+          await this.#signUpScreeningTraces?.recordOutcome(input);
         },
       },
       retention: processStore,

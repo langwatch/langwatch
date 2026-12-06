@@ -175,6 +175,25 @@ describe("organization's signup_screening pipeline", () => {
     expect((await attempts.findState({ screeningId: "screening_1" }))?.announcement).toBe("card");
   });
 
+  /** @scenario "The screening's outcome is recorded on its gateway trace in the screening prompt project" */
+  it("records the outcome on the gateway trace from a worker subscriber on the screened fact", async () => {
+    const { traceChannel, definition } = built();
+    const subscriber = definition.eventSubscribers.get("signUpScreenedTrace");
+
+    expect(subscriber?.eventTypes).toEqual([SIGN_UP_SCREENED_EVENT_TYPE]);
+    const [event] = new RecordSignUpScreenedCommand().handle({
+      tenantId: createTenantId("platform"),
+      aggregateId: "screening_1",
+      type: RecordSignUpScreenedCommand.schema.type,
+      data: { ...SCREENED, modelAnswer: "unsure", modelRefuseProbability: 0.55, promptVersion: 3 },
+    });
+    await subscriber?.handle(event as never, { tenantId: "platform", aggregateId: "screening_1" });
+
+    expect(traceChannel.recorded.map((recorded) => recorded.tenantId)).toEqual([
+      "project_screening",
+    ]);
+  });
+
   /** @scenario "Past 10 refusals in 15 minutes the rest wait for one digest" */
   it("wakes the refusal digest every 15 minutes", async () => {
     const { attempts, channel, definition } = built();
