@@ -57,7 +57,7 @@ export interface LangWatchQLDiagnosticsInput {
   readonly now: Instant;
   /** What hydration did, when the statement called an app function; absent otherwise. */
   readonly appFunctions?: LangWatchQLAppFunctionDiagnosticsInput;
-  /** What the run cost, hydration included; absent when the statement did not run. */
+  /** What ClickHouse reported, without hydration or judging; absent if it did not run. */
   readonly statistics?: LangWatchQLStatistics;
 }
 

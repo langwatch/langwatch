@@ -21,7 +21,7 @@ pytestmark = pytest.mark.unit
 class TestQueryDiagnosticCode:
     def test_reads_a_known_code_as_the_enum(self) -> None:
         parsed = PostApiV1QueryResponse200DiagnosticsItem.from_dict(
-            {"code": "SLOW_QUERY", "message": "Slow query: it took 12.4 s."}
+            {"code": "SLOW_QUERY", "message": "Slow query: the database spent 12.4 s on it."}
         )
         assert parsed.code is PostApiV1QueryResponse200DiagnosticsItemCode.SLOW_QUERY
 

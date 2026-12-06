@@ -4,7 +4,7 @@ Feature: A slow LangWatchQL query gets a minute, spills to disk, and says it is 
   disk instead of failing at the memory cap, and a widget says when its query is slow or ran out
   of time.
   A query whose database time was long, or that read a large share of a ceiling, answers with a
-  SLOW_QUERY note in its diagnostics: how long it took, what it read, the likely heavy part of the
+  SLOW_QUERY note in its diagnostics: how long the database spent on it, what it read, the likely heavy part of the
   statement and the changes that make it cheaper. The note is made where every run is answered, so the editor,
   Langy, the REST API and the CLI read the same words.
 
@@ -36,13 +36,13 @@ Feature: A slow LangWatchQL query gets a minute, spills to disk, and says it is 
     Given a statement over spans that reads the captured input
     When it runs through POST /api/v1/query and takes 12.4 seconds
     Then the answer's diagnostics hold a "SLOW_QUERY" note
-    And the note says "Slow query: it took 12.4 s and read 4.2 GB"
+    And the note says "Slow query: the database spent 12.4 s on it and read 4.2 GB"
     And it names spans.CapturedInput as the heavy part
 
   @integration
   Scenario: Time spent judging eval columns does not make a query slow
-    Given a statement that ClickHouse answered in 200 ms and whose judging took 8 seconds
-    When it runs through POST /api/v1/query
+    Given a statement ClickHouse answers well under 5 seconds, after which hydration and judging take 8 seconds
+    When it runs over real ClickHouse through POST /api/v1/query with the shipped thresholds
     Then the answer's diagnostics hold no "SLOW_QUERY" note
     And the answer's elapsed time still counts the judging
 
@@ -51,11 +51,12 @@ Feature: A slow LangWatchQL query gets a minute, spills to disk, and says it is 
     Given the slow-query thresholds lowered so any run qualifies
     When a statement runs over real ClickHouse through POST /api/v1/query
     Then the note's rows and bytes read are the ones the answer's statistics carry
+    And the note says how long the database spent on it, in the elapsed time its meta carries
 
   @unit
   Scenario: The SLOW_QUERY note says how long the query took, what it read and where LangWatch stops a query
     Given a run that took 12.4 seconds and read 4.2 GB in 310,000,000 rows
-    Then the note says "Slow query: it took 12.4 s and read 4.2 GB in 310,000,000 rows."
+    Then the note says "Slow query: the database spent 12.4 s on it and read 4.2 GB in 310,000,000 rows."
     And it says LangWatch stops a query at 60 s, 30.0 GB or 1,000,000,000 rows read
     And its meta carries the elapsed time, bytes and rows read
 
@@ -76,6 +77,13 @@ Feature: A slow LangWatchQL query gets a minute, spills to disk, and says it is 
     Then no fix points at span_metrics
 
   @unit
+  Scenario: A slow read of every column of a view is not pointed at its narrower twin
+    Given a slow run that reads spans through "*", "s.*" or "COLUMNS('…')"
+    Then no fix points at span_metrics
+    And the note names the attribute maps the star reads as the heavy part
+    And a bare count(*) still counts as reading no column
+
+  @unit
   Scenario: A quick query that read over a third of a ceiling still gets the SLOW_QUERY note
     Given a run that finished in under a second but read half the byte ceiling
     Then the answer's diagnostics hold a "SLOW_QUERY" note
@@ -90,6 +98,11 @@ Feature: A slow LangWatchQL query gets a minute, spills to disk, and says it is 
     Given a query in the widget editor whose run answered with a SLOW_QUERY note
     Then a "Slow query" warning above the rows shows the note's message, fixes included
     And a run without the note shows no warning
+
+  @unit
+  Scenario: A keyset walk prints the notes of every page once
+    Given "langwatch query run --page-by keyset" walks pages whose notes overlap, where a later page and the empty last page are each slow
+    Then stderr carries each distinct note once, the later pages' notes included
 
   @unit
   Scenario: The CLI prints the SLOW_QUERY note verbatim

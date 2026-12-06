@@ -13,7 +13,7 @@ import type { QueryLastRun } from "../../../behavior/use-dashboard-widget-execut
 import { DashboardWidgetQueryResultView } from "../dashboard-widget-query-result-view.tsx";
 
 const NOTE =
-  "Slow query: it took 12.4 s and read 4.2 GB in 310,000,000 rows. To make it faster: 1) Leave spans.CapturedInput out until other filters have narrowed the rows.";
+  "Slow query: the database spent 12.4 s on it and read 4.2 GB in 310,000,000 rows. To make it faster: 1) Leave spans.CapturedInput out until other filters have narrowed the rows.";
 
 function runWith(diagnostics: readonly Record<string, unknown>[]): QueryLastRun {
   return {

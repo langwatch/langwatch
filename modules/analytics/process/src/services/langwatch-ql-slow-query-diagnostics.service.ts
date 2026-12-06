@@ -72,20 +72,27 @@ interface ReadTally {
   readonly twinless: Set<string>;
 }
 
-/** Records one view a block reads: its heavy columns, and a narrower twin that has its columns. */
+/**
+ * Records one view a block reads: its heavy columns, and a narrower twin that has its columns.
+ * A view read through a star or a `COLUMNS('…')` matcher reads every column it has.
+ */
 function tallyView({
   view,
   referenced,
+  readsEveryColumn,
   views,
   tally,
 }: {
   view: LangWatchQLViewDefinition;
   referenced: ReadonlySet<string>;
+  readsEveryColumn: boolean;
   views: readonly LangWatchQLViewDefinition[];
   tally: ReadTally;
 }): void {
   tally.read.add(view.name);
-  const read = view.columns.filter((column) => referenced.has(column.name.toLowerCase()));
+  const read = readsEveryColumn
+    ? view.columns
+    : view.columns.filter((column) => referenced.has(column.name.toLowerCase()));
   const wide = read.filter(isWideColumn);
   for (const column of wide) {
     tally.heavy.set(`${view.name}.${column.name}`, { view: view.name, column: column.name });
@@ -114,7 +121,11 @@ function readShape({ validation, database, views }: LangWatchQLDiagnosticsInput)
     const referenced = new Set(block.referencedColumns);
     const references = resolveTableReferences({ block, database, views });
     if (references.length > 0 && !block.isAggregated) returnsRawRows = true;
-    for (const { view } of references) tallyView({ view, referenced, views, tally });
+    const columnSets = new Set(block.columnSetQualifiers);
+    for (const { view, qualifier } of references) {
+      const readsEveryColumn = columnSets.has("*") || columnSets.has(qualifier.toLowerCase());
+      tallyView({ view, referenced, readsEveryColumn, views, tally });
+    }
   }
 
   return {
@@ -218,7 +229,7 @@ export class LangWatchQLSlowQueryDiagnosticsService {
     const shape = readShape(input);
     const tips = tipsFor(shape);
     const message =
-      `Slow query: it took ${seconds(statistics.elapsedMs)} and read ${bytes(statistics.bytesRead)} ` +
+      `Slow query: the database spent ${seconds(statistics.elapsedMs)} on it and read ${bytes(statistics.bytesRead)} ` +
       `in ${count(statistics.rowsRead)} rows. LangWatch stops a query at ${maxExecutionTimeSeconds} s, ` +
       `${bytes(maxBytesToRead)} or ${count(maxRowsToRead)} rows read, so the same query over a busier ` +
       `period will be refused. The likely heavy part: ${heavyPart(shape)}. To make it faster: ` +

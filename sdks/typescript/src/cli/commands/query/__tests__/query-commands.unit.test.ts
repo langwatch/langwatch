@@ -71,7 +71,7 @@ const RESULT = {
 const SLOW_QUERY_NOTE = {
   code: "SLOW_QUERY",
   message:
-    "Slow query: it took 12.4 s and read 4.2 GB in 310,000,000 rows. The likely heavy part: it reads spans.CapturedInput. To make it faster: 1) Leave spans.CapturedInput out until other filters have narrowed the rows.",
+    "Slow query: the database spent 12.4 s on it and read 4.2 GB in 310,000,000 rows. The likely heavy part: it reads spans.CapturedInput. To make it faster: 1) Leave spans.CapturedInput out until other filters have narrowed the rows.",
 };
 
 /**

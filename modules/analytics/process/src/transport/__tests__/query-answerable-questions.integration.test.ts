@@ -1382,6 +1382,39 @@ describe("given the /api/v1/query REST door and a seed with known answers", () =
           bytesRead: result.statistics.bytesRead,
         });
         expect(note.meta.elapsedMs).toBeLessThanOrEqual(result.statistics.elapsedMs);
+        expect(note.message).toContain(
+          `Slow query: the database spent ${(note.meta.elapsedMs / 1000).toFixed(1)} s on it`,
+        );
+      } finally {
+        service = shippedService();
+      }
+    });
+  });
+
+  describe("when ClickHouse answers quickly and hydration and judging take 8 seconds", () => {
+    /** @scenario "Time spent judging eval columns does not make a query slow" */
+    it("answers without the SLOW_QUERY note, its elapsed time still counting that step", async () => {
+      // Every read of this clock moves it 8 s, so the step after the read (hydration and
+      // judging) takes 8 s. The thresholds are the shipped ones, which this seed stays under.
+      let clock = 0;
+      service = LangWatchQLService.create({
+        runTelemetry: TEST_RUN_TELEMETRY,
+        placement: ADMIT_EVERY_PLACEMENT,
+        executor: ClickHouseLangWatchQLExecutorRepository.create({
+          connection: {
+            ...harness.restrictedConnection(),
+            database,
+            tenantSetting: harness.names.tenantSetting,
+          },
+        }),
+        database,
+        stopwatch: () => (clock += 8_000),
+      });
+      try {
+        const result = await ask(`SELECT uniqExact(TraceId) AS value FROM ${database}.traces`);
+
+        expect(codes(result)).not.toContain("SLOW_QUERY");
+        expect(result.statistics.elapsedMs).toBeGreaterThanOrEqual(8_000);
       } finally {
         service = shippedService();
       }

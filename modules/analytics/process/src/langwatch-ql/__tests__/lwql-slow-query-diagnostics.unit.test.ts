@@ -71,7 +71,7 @@ describe("given a LangWatchQL run that finished", () => {
     /** @scenario "The SLOW_QUERY note says how long the query took, what it read and where LangWatch stops a query" */
     it("says how long it took, what it read and where LangWatch stops a query", () => {
       expect(note?.message).toContain(
-        "Slow query: it took 12.4 s and read 4.2 GB in 310,000,000 rows.",
+        "Slow query: the database spent 12.4 s on it and read 4.2 GB in 310,000,000 rows.",
       );
       expect(note?.message).toContain(
         "LangWatch stops a query at 60 s, 30.0 GB or 1,000,000,000 rows read",
@@ -130,6 +130,57 @@ describe("given a LangWatchQL run that finished", () => {
       });
       const tips = note?.meta?.tips as string[];
       expect(tips.some((tip) => tip.includes("trace_metrics"))).toBe(false);
+    });
+  });
+
+  describe("when it was slow over every column of spans", () => {
+    const SLOW = { ...QUICK, elapsedMs: 6_000 };
+    const RANGE = "WHERE StartTime >= {dashboard_context_period_start:DateTime}";
+
+    /** @scenario "A slow read of every column of a view is not pointed at its narrower twin" */
+    it.each([
+      ["an unqualified star", `SELECT * FROM spans ${RANGE} LIMIT 10`],
+      ["a qualified star", `SELECT s.* FROM spans AS s ${RANGE} LIMIT 10`],
+      ["a COLUMNS matcher", `SELECT COLUMNS('Span') FROM spans ${RANGE} LIMIT 10`],
+      [
+        "a COLUMNS list of strings",
+        `SELECT COLUMNS('SpanName', 'ServiceName') FROM spans ${RANGE} LIMIT 10`,
+      ],
+    ])("does not suggest span_metrics for %s", (_shape, sql) => {
+      const tips = slowQueryNote({ sql, statistics: SLOW })?.meta?.tips as string[];
+      expect(tips.some((tip) => tip.includes("span_metrics"))).toBe(false);
+    });
+
+    it("names the attribute maps an unqualified star reads as the heavy part", () => {
+      const note = slowQueryNote({
+        sql: `SELECT * FROM spans ${RANGE} LIMIT 10`,
+        statistics: SLOW,
+      });
+      expect(note?.meta?.heavyColumns).toContainEqual({ view: "spans", column: "SpanAttributes" });
+      expect(note?.message).toContain("The likely heavy part: it reads spans.");
+    });
+
+    it("still suggests span_metrics for a bare count(*), which reads no column", () => {
+      const note = slowQueryNote({
+        sql: `SELECT SpanName, count(*) AS n FROM spans ${RANGE} GROUP BY SpanName`,
+        statistics: SLOW,
+      });
+      expect(note?.meta?.tips).toContainEqual(
+        expect.stringContaining("Read span_metrics instead of spans"),
+      );
+    });
+
+    it("keeps the twin tip for the view a qualified star does not cover", () => {
+      const note = slowQueryNote({
+        sql:
+          "SELECT t.*, s.SpanName FROM traces AS t JOIN spans AS s ON s.TraceId = t.TraceId " +
+          "WHERE t.OccurredAt >= {dashboard_context_period_start:DateTime} " +
+          "AND s.StartTime >= {dashboard_context_period_start:DateTime} LIMIT 10",
+        statistics: SLOW,
+      });
+      const tips = note?.meta?.tips as string[];
+      expect(tips.some((tip) => tip.includes("trace_metrics"))).toBe(false);
+      expect(tips).toContainEqual(expect.stringContaining("Read span_metrics instead of spans"));
     });
   });
 

@@ -230,7 +230,7 @@ describe("runChartCommand()", () => {
     /** @scenario "The CLI prints the SLOW_QUERY note verbatim" */
     it("prints the note's code and message, fixes included", async () => {
       const message =
-        "Slow query: it took 6.0 s and read 1.2 GB in 40,000,000 rows. To make it faster: 1) Read span_metrics instead of spans.";
+        "Slow query: the database spent 6.0 s on it and read 1.2 GB in 40,000,000 rows. To make it faster: 1) Read span_metrics instead of spans.";
       mocks.get.mockResolvedValue(CHART);
       mocks.runQuery.mockResolvedValue({
         columns: [{ name: "value", type: "UInt64" }],

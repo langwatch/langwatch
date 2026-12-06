@@ -262,7 +262,11 @@ async function walkKeyset({
       ...reach,
     });
     pages += 1;
-    if (page.rows.length === 0) break;
+    if (page.rows.length === 0) {
+      // An empty page is still a run: its notes (a slow scan past the last row, say) count.
+      onPage(page, []);
+      break;
+    }
     if (pages === 1) requireCursorColumns(page.columns);
 
     // `--limit` is a budget for the whole walk, not for each page: slicing to
