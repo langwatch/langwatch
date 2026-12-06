@@ -10002,6 +10002,9 @@ importers:
       '@langwatch/process':
         specifier: workspace:*
         version: link:../../../packages/process
+      '@langwatch/process-stores':
+        specifier: workspace:*
+        version: link:../../../packages/process-stores
       '@langwatch/project-contract':
         specifier: workspace:*
         version: link:../../project/contract
@@ -10066,9 +10069,6 @@ importers:
       '@langwatch/instant-eval-process':
         specifier: workspace:*
         version: link:../../instant-eval/process
-      '@langwatch/process-stores':
-        specifier: workspace:*
-        version: link:../../../packages/process-stores
       '@langwatch/test-harness':
         specifier: workspace:*
         version: link:../../../packages/test-harness
@@ -15350,6 +15350,9 @@ importers:
       '@langwatch/process':
         specifier: workspace:*
         version: link:../../../packages/process
+      '@langwatch/process-stores':
+        specifier: workspace:*
+        version: link:../../../packages/process-stores
       '@langwatch/redis-client':
         specifier: workspace:*
         version: link:../../../packages/redis-client
@@ -15366,9 +15369,6 @@ importers:
         specifier: 'catalog:'
         version: 4.6.7
     devDependencies:
-      '@langwatch/process-stores':
-        specifier: workspace:*
-        version: link:../../../packages/process-stores
       '@langwatch/secrets':
         specifier: workspace:*
         version: link:../../../packages/secrets
