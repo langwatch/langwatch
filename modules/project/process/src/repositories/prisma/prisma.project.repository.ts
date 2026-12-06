@@ -4,6 +4,7 @@ import type { PersonalFeatures } from "@langwatch/organization-contract";
 import { PrismaRepository } from "@langwatch/prisma-client";
 import { Prisma, type Project as PrismaProject } from "@langwatch/prisma-client/generated";
 import {
+  type FindIdentityOptions,
   NEVER_LANDED_ON_PROJECT_KINDS,
   NON_DESTINATION_PROJECT_KINDS,
   PROJECT_KIND,
@@ -739,9 +740,12 @@ export class PrismaProjectRepository
     return rows.map((row) => this.mapProjectRequired(row));
   }
 
-  async findIdentity(id: string): Promise<ProjectIdentity | null> {
+  async findIdentity(
+    id: string,
+    options: FindIdentityOptions = {},
+  ): Promise<ProjectIdentity | null> {
     const project = await this.prisma.project.findUnique({
-      where: { id },
+      where: options.activeOnly ? { id, archivedAt: null } : { id },
       select: PROJECT_IDENTITY_SELECT,
     });
 
