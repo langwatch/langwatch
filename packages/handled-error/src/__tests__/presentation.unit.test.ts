@@ -1390,14 +1390,14 @@ describe("model_provider_credentials_required", () => {
 });
 
 describe("provider_endpoint_refused", () => {
-  const explain = (refusal: string) =>
+  const explain = (meta: Record<string, string>) =>
     explainHandledError(
-      shape({ code: "provider_endpoint_refused", meta: { provider: "openai", refusal } }),
+      shape({ code: "provider_endpoint_refused", meta: { provider: "openai", ...meta } }),
     );
 
   /** @scenario "A base URL refused by the outbound policy is reported as refused, not as unreachable" */
-  it("says the outbound policy refused a cloud domain and that a DNS name of your own works", () => {
-    const { title, description } = explain("cloud_internal_domain");
+  it("says the outbound policy refused it and that a DNS name of your own works", () => {
+    const { title, description } = explain({});
 
     expect(title).toBe("This instance doesn't send requests to that base URL");
     expect(description).toContain("outbound policy");
@@ -1407,18 +1407,16 @@ describe("provider_endpoint_refused", () => {
     );
   });
 
-  /** @scenario "A private base URL refused by the outbound policy names the setting that allows it" */
-  it.each(["private_address", "on_premise_domain"])(
-    "names ALLOWED_PROXY_HOSTS for a %s refusal",
-    (refusal) => {
-      expect(explain(refusal).description).toContain("ALLOWED_PROXY_HOSTS");
-    },
-  );
+  /** @scenario "A refused base URL reads the same whatever the policy's reason" */
+  /** @scenario "A provider base URL refusal does not say why" */
+  it("names ALLOWED_PROXY_HOSTS and says the same thing whatever reason a caller sends", () => {
+    const copies = ["private_address", "unresolvable_host", "cloud_internal_domain"].map(
+      (refusal) => explain({ refusal }),
+    );
 
-  /** @scenario "A private base URL refused by the outbound policy names the setting that allows it" */
-  it("never offers ALLOWED_PROXY_HOSTS for a refusal it cannot lift", () => {
-    expect(explain("cloud_internal_domain").description).not.toContain("ALLOWED_PROXY_HOSTS");
-    expect(explain("metadata_endpoint").description).not.toContain("ALLOWED_PROXY_HOSTS");
+    expect(copies[0]!.description).toContain("ALLOWED_PROXY_HOSTS");
+    expect(new Set(copies.map((copy) => `${copy.title} ${copy.description}`)).size).toBe(1);
+    expect(copies[0]!.description).not.toMatch(/resolve|spelled/i);
   });
 });
 
@@ -1426,14 +1424,50 @@ describe("model_provider_invalid with a policy refusal", () => {
   /** @scenario "A save refused for its base URL says why in the form" */
   it("explains the refusal the same way the probe does, and that nothing was saved", () => {
     const { description } = explainHandledError(
-      shape({
-        code: "model_provider_invalid",
-        meta: { reason: "endpoint_not_allowed", refusal: "cloud_internal_domain" },
-      }),
+      shape({ code: "model_provider_invalid", meta: { reason: "endpoint_not_allowed" } }),
     );
 
     expect(description).toContain("nothing was saved");
     expect(description).toContain("DNS name of your own");
+  });
+});
+
+describe("a base URL that is not an http or https address", () => {
+  /** @scenario "A base URL that is not an http or https address says so" */
+  it("asks for a full http or https address on the probe and on save, without blaming the policy", () => {
+    const probe = explainHandledError(
+      shape({
+        code: "provider_endpoint_refused",
+        meta: { provider: "openai", refusal: "invalid_url" },
+      }),
+    );
+    const save = explainHandledError(
+      shape({ code: "model_provider_invalid", meta: { reason: "endpoint_invalid_url" } }),
+    );
+
+    expect(probe.title).toBe("That base URL can't be used");
+    for (const { description } of [probe, save]) {
+      expect(description).toContain("full http or https address");
+      expect(description).not.toContain("outbound policy");
+    }
+    expect(save.description).toContain("nothing was saved");
+  });
+});
+
+describe("gateway_a2a_target_destination_refused", () => {
+  /** @scenario "An A2A target URL refusal does not say why" */
+  it("says the same thing whatever reason a caller sends", () => {
+    const copies = ["private_address", "unresolvable_host", "metadata_endpoint"].map((refusal) =>
+      explainHandledError(
+        shape({
+          code: "gateway_a2a_target_destination_refused",
+          meta: { field: "upstreamUrl", refusal },
+        }),
+      ),
+    );
+
+    expect(new Set(copies.map((copy) => copy.description)).size).toBe(1);
+    expect(copies[0]!.description).toContain("ALLOWED_PROXY_HOSTS");
   });
 });
 

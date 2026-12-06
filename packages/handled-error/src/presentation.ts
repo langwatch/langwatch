@@ -236,53 +236,16 @@ const reachableSentence = (error: HandledErrorShape): string => {
 const strEq = (error: HandledErrorShape, key: string, expected: string): boolean =>
   str(error, key, "") === expected;
 
-/** Why the outbound policy refused a base URL, and what lifts it, keyed by `meta.refusal`. */
-const ENDPOINT_REFUSAL_COPY: Readonly<Record<string, { title: string; remedy: string }>> = {
-  cloud_internal_domain: {
-    title: "This instance doesn't send requests to that base URL",
-    remedy:
-      "Its outbound policy refuses cloud provider internal domains such as amazonaws.com, and no setting allows them. Point a DNS name of your own at the endpoint, such as a CNAME to the load balancer, and use that as the base URL.",
-  },
-  on_premise_domain: {
-    title: "This instance doesn't send requests to that base URL",
-    remedy:
-      "Its outbound policy refuses .local and .localhost names unless each is allowed by name. On a self-hosted instance, an administrator can add this exact host to ALLOWED_PROXY_HOSTS.",
-  },
-  private_address: {
-    title: "This instance doesn't send requests to that base URL",
-    remedy:
-      "Its outbound policy refuses private and local addresses. On a self-hosted instance, an administrator can add this exact host to ALLOWED_PROXY_HOSTS.",
-  },
-  metadata_endpoint: {
-    title: "This instance doesn't send requests to that base URL",
-    remedy:
-      "It points at a cloud metadata endpoint, which is always refused. Use the address the provider serves.",
-  },
-  unresolvable_host: {
-    title: "That base URL's host wasn't found",
-    remedy: "Its hostname doesn't resolve. Check the base URL is spelled correctly.",
-  },
-  invalid_url: {
-    title: "That base URL can't be used",
-    remedy: "Use a full http or https address, such as https://inference.acme.internal/v1.",
-  },
-};
+/**
+ * What lifts an outbound-policy refusal. One sentence whatever the reason: whether the name did not
+ * resolve, resolved privately or is an internal domain is logged, never told to the caller.
+ */
+const OUTBOUND_REFUSAL_REMEDY =
+  "This instance's outbound policy refuses that address. Use the public address the service answers on, or a DNS name of your own that points at it. On a self-hosted instance, an administrator can allow an internal host by adding it to ALLOWED_PROXY_HOSTS; cloud metadata endpoints and cloud provider internal domains are never allowed.";
 
-const endpointRefusal = (error: HandledErrorShape) =>
-  ENDPOINT_REFUSAL_COPY[str(error, "refusal", "")];
-
-/** What lifts an A2A target URL refusal, keyed by `meta.refusal`. */
-const A2A_TARGET_REFUSAL_REMEDY: Readonly<Record<string, string>> = {
-  metadata_endpoint: "It points at a cloud metadata endpoint, which is always refused.",
-  cloud_internal_domain:
-    "Cloud provider internal domains are always refused. Use a DNS name of your own that points at the agent.",
-  on_premise_domain:
-    ".local and .localhost names are refused unless allowed by name. On a self-hosted instance, an administrator can add this exact host to ALLOWED_PROXY_HOSTS.",
-  private_address:
-    "Private and local addresses are refused. On a self-hosted instance, an administrator can add this exact host to ALLOWED_PROXY_HOSTS.",
-  unresolvable_host: "Its hostname does not resolve. Check the URL is spelled correctly.",
-  invalid_url: "Use a full http or https address.",
-};
+/** What fixes a base URL that does not parse or is not http or https: it is about what was typed. */
+const INVALID_BASE_URL_REMEDY =
+  "Use a full http or https address, such as https://inference.acme.internal/v1.";
 
 const describeMissingModel = (error: HandledErrorShape): string =>
   (missingModelDescriptions as Record<string, string>)[str(error, "request_type", "")] ??
@@ -1816,14 +1779,15 @@ const presentations = {
       "Saving this would remove the credentials already stored for this provider. Leave the credential fields as they are to keep them, or empty them yourself if removing them is what you want.",
   },
   model_provider_invalid: {
-    // `meta.refusal` names why the outbound policy refused the base URL, the same reason the
-    // credential probe reports as `provider_endpoint_refused`, so both say the same thing.
+    // `endpoint_not_allowed` is the outbound policy refusing the base URL, worded as the
+    // credential probe's `provider_endpoint_refused` is, and as silent about why.
     title: "That provider can't be saved",
     describe: (error) => {
-      const refusal = endpointRefusal(error);
-      if (refusal) return `${refusal.title}, so nothing was saved. ${refusal.remedy}`;
+      if (strEq(error, "reason", "endpoint_invalid_url")) {
+        return `That base URL can't be used, so nothing was saved. ${INVALID_BASE_URL_REMEDY}`;
+      }
       return strEq(error, "reason", "endpoint_not_allowed")
-        ? "The base URL can't be used. Check it is a full address such as https://inference.acme.internal/v1 that resolves to a public host, then save again."
+        ? `This instance doesn't send requests to that base URL, so nothing was saved. ${OUTBOUND_REFUSAL_REMEDY}`
         : "Check the provider's fields, then save again.";
     },
   },
@@ -1977,17 +1941,15 @@ const presentations = {
       "We don't follow redirects when sending a credential. Point the base URL at the address the provider actually serves — an http:// URL redirecting to https:// is the usual cause.",
   },
   provider_endpoint_refused: {
-    // Not "we couldn't reach it": nothing was sent. The instance's outbound policy refused the
-    // base URL, and `meta.refusal` says which part of the policy, so the copy names what lifts
-    // it instead of sending an operator to debug a network that works.
+    // Not "we couldn't reach it": nothing was sent. The copy names what can lift the refusal, the
+    // same whatever the policy's reason; only a malformed URL (`invalid_url`) is named as such.
     title: "This instance doesn't send requests to that base URL",
-    titleFor: (error) => endpointRefusal(error)?.title,
-    describe: (error) => {
-      const refusal = endpointRefusal(error);
-      return refusal
-        ? `Nothing was sent, so this API key was not checked. ${refusal.remedy}`
-        : "Its outbound policy refused the base URL, so nothing was sent and this API key was not checked.";
-    },
+    titleFor: (error) =>
+      strEq(error, "refusal", "invalid_url") ? "That base URL can't be used" : undefined,
+    describe: (error) =>
+      `Nothing was sent, so this API key was not checked. ${
+        strEq(error, "refusal", "invalid_url") ? INVALID_BASE_URL_REMEDY : OUTBOUND_REFUSAL_REMEDY
+      }`,
   },
   provider_key_missing: {
     title: "No API key to check",
@@ -6877,9 +6839,7 @@ const presentations = {
   },
   gateway_a2a_target_destination_refused: {
     title: "The gateway does not call that address",
-    describe: (error) =>
-      A2A_TARGET_REFUSAL_REMEDY[str(error, "refusal", "")] ??
-      "This instance's outbound policy refuses that URL. Use the public address the agent serves.",
+    describe: () => OUTBOUND_REFUSAL_REMEDY,
   },
   gateway_a2a_target_headers_need_replacing: {
     title: "Upstream headers need replacing",

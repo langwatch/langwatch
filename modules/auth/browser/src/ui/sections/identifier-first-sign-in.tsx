@@ -20,6 +20,7 @@ import { usePublicEnv } from "../../behavior/use-public-env.ts";
 import { useSearchParams } from "../../behavior/use-route.ts";
 import { useSignInRouting } from "../../behavior/use-sign-in-routing.ts";
 import { useSignUpChallenge } from "../../behavior/use-sign-up-challenge.ts";
+import { useSignUpFirstTouch } from "../../behavior/use-sign-up-first-touch.ts";
 import { useUnfinishedSignIn } from "../../behavior/use-unfinished-sign-in.ts";
 import { watchHandOff } from "../../behavior/watch-hand-off.ts";
 import { signUpHref } from "../../model/carried-email.ts";
@@ -95,6 +96,10 @@ function passwordMethodRenderer({
 export function IdentifierFirstSignIn() {
   const query = useSearchParams();
   const callbackUrl = query?.get("callbackUrl") ?? undefined;
+  // A provider sign-in and the way to sign-up are full navigations: the first touch rides on them.
+  const firstTouch = useSignUpFirstTouch();
+  const providerLanding = firstTouch.destination({ callbackUrl, fallback: "/" });
+  const signUpLanding = firstTouch.destination({ callbackUrl, fallback: JOIN_BEFORE_CREATE_PATH });
   const breakGlass = query?.get("local") === "1";
   const error = normalizeSignInErrorCode(query?.get("error"));
 
@@ -155,7 +160,10 @@ export function IdentifierFirstSignIn() {
     rememberPendingMethod(method);
     // The typed address rides along as the OIDC login hint, trimmed, so the
     // provider's own screen arrives prefilled.
-    return signIn(method.id, { callbackUrl, loginHint: routing.identifier?.trim() || undefined });
+    return signIn(method.id, {
+      callbackUrl: providerLanding,
+      loginHint: routing.identifier?.trim() || undefined,
+    });
   };
 
   const decision = routing.decision;
@@ -230,8 +238,9 @@ export function IdentifierFirstSignIn() {
       <RoutedToConnection
         decision={decision}
         onContinue={dialFederated}
-        callbackUrl={callbackUrl}
+        callbackUrl={providerLanding}
         loginHint={submittedIdentifier?.trim() || undefined}
+        footer={<SignUpLink callbackUrl={signUpLanding} label="Or create an account instead" />}
         {...routedHandOff({ decision, submittedIdentifier, soleAutoDialAllowed })}
       />
     );
@@ -296,7 +305,7 @@ export function IdentifierFirstSignIn() {
             somebody who submits a password for an address with no account is
             already carried into sign-up by the form above. */}
         <SignUpLink
-          callbackUrl={callbackUrl}
+          callbackUrl={signUpLanding}
           email={submittedIdentifier}
           label="Or create an account instead"
         />
@@ -317,7 +326,7 @@ export function IdentifierFirstSignIn() {
         submitLabel="Continue"
         isSubmitting={routing.isDeciding}
         onSubmit={({ email }) => decide({ identifier: email, breakGlass })}
-        footer={<SignUpLink callbackUrl={callbackUrl} label="Or create an account instead" />}
+        footer={<SignUpLink callbackUrl={signUpLanding} label="Or create an account instead" />}
         alternatives={
           hasAlternativeMethods({ methodSet: instanceMethods }) ? (
             <AlternativeMethods
@@ -500,6 +509,7 @@ function NoAccountYet({
 }) {
   const guidance = reasonCode ? signInRoutingReasonCopy(reasonCode) : null;
   const requestVerification = api.auth.requestSignUpVerification.useMutation();
+  const firstTouch = useSignUpFirstTouch();
   const sendsEmail = usePublicEnv().data.HAS_EMAIL_PROVIDER_KEY;
   // This card asks for a new account's link, so it carries sign-up's human check (ADR-211).
   const challenge = useSignUpChallenge();
@@ -526,9 +536,11 @@ function NoAccountYet({
   const beginSignUp = async () => {
     try {
       // Rides on the emailed link, so the sign-up it finishes lands where this log-in was going.
+      const carried = firstTouch.read();
       await requestVerification.mutateAsync({
         email,
         ...(callbackUrl ? { callbackUrl } : {}),
+        ...(carried ? { firstTouch: carried } : {}),
         ...challenge.tokenInput,
       });
       onAwaitingConfirmation(email);
@@ -569,7 +581,10 @@ function NoAccountYet({
           Use a different email
         </Button>
         <SignUpLink
-          callbackUrl={callbackUrl ?? JOIN_BEFORE_CREATE_PATH}
+          callbackUrl={
+            firstTouch.destination({ callbackUrl, fallback: JOIN_BEFORE_CREATE_PATH }) ??
+            JOIN_BEFORE_CREATE_PATH
+          }
           email={email}
           label="Rather use the sign-up page? Go there instead"
         />

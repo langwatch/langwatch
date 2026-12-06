@@ -50,6 +50,7 @@ function gatewayApp({
       baseUrl,
       publicUrl,
       isSaas: false,
+      nodeEnvironment: void 0,
       allowLoopbackVoiceProviders: false,
       blockLocalHttpCalls: false,
       allowedProxyHosts: [],

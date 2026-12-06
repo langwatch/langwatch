@@ -1,6 +1,7 @@
 package nlpgo
 
 import (
+	"strings"
 	"testing"
 )
 
@@ -122,5 +123,48 @@ func TestBlockTimeoutDefaultsMatchTodaysHardcodedValues(t *testing.T) {
 			t.Errorf("Engine.%s = %d; want %d (12min — the value the executor hardcoded before the knob existed)",
 				tc.name, tc.got, twelveMinutes)
 		}
+	}
+}
+
+// @scenario "The NLP service refuses to start on a deployed environment without BLOCK_LOCAL_HTTP_CALLS"
+func TestLoadConfigRefusesADeployedEnvironmentWithoutTheEgressFence(t *testing.T) {
+	for _, block := range []string{"", "false"} {
+		t.Run("BLOCK_LOCAL_HTTP_CALLS="+block, func(t *testing.T) {
+			t.Setenv("ENVIRONMENT", "production")
+			t.Setenv("BLOCK_LOCAL_HTTP_CALLS", block)
+
+			_, err := LoadConfig(t.Context())
+			if err == nil || !strings.Contains(err.Error(), "BLOCK_LOCAL_HTTP_CALLS=true") {
+				t.Fatalf("LoadConfig error = %v, want a refusal naming BLOCK_LOCAL_HTTP_CALLS=true", err)
+			}
+		})
+	}
+}
+
+// @scenario "The NLP service refuses to start on a deployed environment without BLOCK_LOCAL_HTTP_CALLS"
+func TestLoadConfigStartsADeployedEnvironmentWithTheEgressFence(t *testing.T) {
+	t.Setenv("ENVIRONMENT", "production")
+	t.Setenv("BLOCK_LOCAL_HTTP_CALLS", "true")
+
+	if _, err := LoadConfig(t.Context()); err != nil {
+		t.Fatalf("LoadConfig: %v", err)
+	}
+}
+
+// @scenario "The NLP service refuses to start on a deployed environment without BLOCK_LOCAL_HTTP_CALLS"
+func TestLoadConfigKeepsTheLocalDefaultWithTheEgressFenceUnset(t *testing.T) {
+	for _, environment := range []string{"", "local", "development", "test"} {
+		t.Run("ENVIRONMENT="+environment, func(t *testing.T) {
+			t.Setenv("ENVIRONMENT", environment)
+			t.Setenv("BLOCK_LOCAL_HTTP_CALLS", "")
+
+			cfg, err := LoadConfig(t.Context())
+			if err != nil {
+				t.Fatalf("LoadConfig: %v", err)
+			}
+			if cfg.BlockLocalHTTPCalls {
+				t.Error("BlockLocalHTTPCalls = true, want the permissive local default")
+			}
+		})
 	}
 }

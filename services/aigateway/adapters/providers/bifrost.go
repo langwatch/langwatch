@@ -227,6 +227,10 @@ func (r *BifrostRouter) validateCredentialEndpoints(ctx context.Context, cred do
 		if isRetryableEndpointResolutionError(err) {
 			code = domain.ErrProviderError
 		}
+		if refused := egress.RefusalReason(err); refused != "" && r.logger != nil {
+			r.logger.Warn("customer_endpoint_refused",
+				zap.String("provider", string(cred.ProviderID)), zap.String("reason", refused))
+		}
 		return herr.NewLight(ctx, code, herr.M{"reason": err.Error()})
 	}
 	return nil

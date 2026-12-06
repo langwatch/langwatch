@@ -15,6 +15,7 @@ import {
   normalizeIdentifierValue,
   type RoutingDecision,
 } from "@langwatch/identity-contract";
+import type { FirstTouch } from "@langwatch/onboarding-contract";
 import { signUpRefusalFor, type SignUpVerdict } from "@langwatch/organization-contract";
 import { nowInstant, type Instant } from "@langwatch/time";
 import { EmailAlreadyRegisteredError, type UserApi } from "@langwatch/user-contract";
@@ -33,6 +34,9 @@ import { budgetAddressOf } from "../rules/signup-verification-link.rules.ts";
 /** What an address already is to us: no account, an unconfirmed one, or a confirmed one. */
 type SignUpAddressState = "unknown" | "awaiting_confirmation" | "confirmed";
 
+/** What rides on the link: where a fresh tab lands, and the sign-up's campaign on any device. */
+type LinkCarry = { callbackUrl?: string; firstTouch?: FirstTouch };
+
 export interface SignUpVerificationDeps {
   tokens: SignUpVerificationTokenRepository;
   mailer: SignUpVerificationMailChannel;
@@ -47,7 +51,7 @@ export interface SignUpVerificationDeps {
   /** Whether the installation admits a new account for this address. */
   checkSignUp(input: Readonly<{ email: string }>): Promise<SignUpVerdict>;
   /** Builds the link the email carries, from a minted token. */
-  buildVerificationUrl(input: { token: string; callbackUrl?: string }): string;
+  buildVerificationUrl(input: { token: string } & LinkCarry): string;
   /** The sign-in and password-reset pages an account-exists notice links to. */
   accountExistsLinks(): Readonly<{ signInUrl: string; resetPasswordUrl: string }>;
   /** No email configured at all; a named but unusable provider is a misconfiguration, not this. */
@@ -141,15 +145,8 @@ export class SignUpVerificationService {
   }
 
   /** Sends a fresh confirmation link; asking twice sends twice and both links work. */
-  async requestVerification({
-    email,
-    callbackUrl,
-  }: {
-    email: string;
-    /** Rides on the link, so a fresh tab lands where the first one was headed. */
-    callbackUrl?: string;
-  }): Promise<void> {
-    await this.issueLink({ email, passwordHash: null, callbackUrl });
+  async requestVerification({ email, ...carry }: { email: string } & LinkCarry): Promise<void> {
+    await this.issueLink({ email, passwordHash: null, ...carry });
   }
 
   /**
@@ -160,11 +157,13 @@ export class SignUpVerificationService {
   async requestNewAccountVerification({
     email,
     callbackUrl,
+    firstTouch,
     captchaToken,
     callerCountry = null,
   }: {
     email: string;
     callbackUrl?: string;
+    firstTouch?: FirstTouch;
     /** The Turnstile token every request carries where a challenge is set up. */
     captchaToken?: string;
     /** Cloudflare's country for the caller, named on the card a refusal as abuse posts. */
@@ -203,7 +202,7 @@ export class SignUpVerificationService {
       });
       return { sent: true };
     }
-    await this.requestVerification({ email, callbackUrl });
+    await this.requestVerification({ email, callbackUrl, firstTouch });
     return { sent: true };
   }
 
@@ -429,12 +428,8 @@ export class SignUpVerificationService {
   private async issueLink({
     email,
     passwordHash,
-    callbackUrl,
-  }: {
-    email: string;
-    passwordHash: string | null;
-    callbackUrl?: string;
-  }): Promise<void> {
+    ...carry
+  }: { email: string; passwordHash: string | null } & LinkCarry): Promise<void> {
     const normalized = normalizeIdentifierValue(email);
     const token = this.mintToken();
 
@@ -446,7 +441,7 @@ export class SignUpVerificationService {
 
     await this.deps.mailer.sendVerificationLink({
       email: normalized,
-      verificationUrl: this.deps.buildVerificationUrl({ token, callbackUrl }),
+      verificationUrl: this.deps.buildVerificationUrl({ token, ...carry }),
     });
   }
 

@@ -159,6 +159,7 @@ import {
   type GatewayPrincipalSpendWindow,
   VirtualKeyNotFoundError,
   assertPreviousGatewaySecretsUsable,
+  assertHostedEgressFence,
 } from "@langwatch/gateway-contract";
 import { ValidationError } from "@langwatch/handled-error";
 import { ModelProviderApi } from "@langwatch/model-provider-contract";
@@ -1221,6 +1222,7 @@ export class GatewayModule implements GatewayApi, GatewayInternalDoorApi, Gatewa
     virtualKeyPepper,
   } as const;
   static async create(setup: GatewaySetup): Promise<GatewayModule> {
+    if (setup.config) assertHostedEgressFence(setup.config);
     return setup.secrets.into(GatewayModule.secrets.internalSecret, (internalSecret) =>
       setup.secrets.into(GatewayModule.secrets.internalSecretPrevious, (internalSecretPrevious) => {
         assertPreviousGatewaySecretsUsable({
