@@ -66,6 +66,15 @@ export type ExistingAccountScreening =
   | Readonly<{ kind: "reviewed"; review: SignUpReviewRow }>
   | Readonly<{ kind: "no_address" }>;
 
+/** What a screening is reused by: a sign-up's address, or a founder's company name. */
+type ReuseKey = Readonly<{
+  door: SignUpDoor;
+  email: string;
+  userId: string | null;
+  foldedName: string;
+  now: Instant;
+}>;
+
 /** A verdict, and whether its account was exempt when it was written. */
 /** `reused`: a recent attempt answered, perhaps written in watch (never a hold then). */
 type Screened = Readonly<{ verdict: SignUpScreening; exempt: boolean; reused: boolean }>;
@@ -320,16 +329,16 @@ export class SignUpScreeningService {
     const companyName = request.companyName?.trim().slice(0, SIGN_UP_DECISION_INPUT_CAP) || null;
     const foldedName = companyName ? foldedCompanyNameOf({ companyName }) : "";
     const userId = request.userId ?? null;
-    const recent = await this.#reusable({ door: request.door, email, userId, foldedName, now });
-    const read = () => this.dependencies.facts.readScreeningFacts({ email });
-    // A sign-up refusal whose address was invited since is screened again, as "unsure".
-    const recheck = recent && recent.decision === "refuse" && recent.door !== "company";
-    const known = recheck ? await read() : null;
-    if (recent && !known?.invited) {
-      return { verdict: this.#verdictOf(recent), exempt: request.exempt === true, reused: true };
+    const found = await this.#reuseOrFacts({ door: request.door, email, userId, foldedName, now });
+    if ("recent" in found) {
+      return {
+        verdict: this.#verdictOf(found.recent),
+        exempt: request.exempt === true,
+        reused: true,
+      };
     }
 
-    const facts = known ?? (await read());
+    const { facts } = found;
     const { mode } = this.dependencies;
     const name = request.name?.trim() || null;
     const keyed = companyName ? companySeriesKeyOf({ companyName }) : undefined;
@@ -372,6 +381,21 @@ export class SignUpScreeningService {
   }
 
   /**
+   * The attempt to answer again with, or the facts to screen afresh with: a sign-up refusal whose
+   * address was invited since is screened again, so everything records the invitation's "unsure".
+   */
+  async #reuseOrFacts(
+    input: ReuseKey,
+  ): Promise<{ recent: SignUpAttemptRow } | { facts: SignUpScreeningFacts }> {
+    const recent = await this.#reusable(input);
+    const read = () => this.dependencies.facts.readScreeningFacts({ email: input.email });
+    const recheck = recent?.decision === "refuse" && recent.door !== "company";
+    const facts = !recent || recheck ? await read() : null;
+    if (recent && !facts?.invited) return { recent };
+    return { facts: facts ?? (await read()) };
+  }
+
+  /**
    * Inside the reuse window a sign-up answers again for its address, and a company for its
    * founder and folded name, so renaming back and forth adds no attempt, fact or model call.
    */
@@ -381,13 +405,7 @@ export class SignUpScreeningService {
     userId,
     foldedName,
     now,
-  }: {
-    door: SignUpDoor;
-    email: string;
-    userId: string | null;
-    foldedName: string;
-    now: Instant;
-  }): Promise<SignUpAttemptRow | undefined> {
+  }: ReuseKey): Promise<SignUpAttemptRow | undefined> {
     const since = now.subtract({ milliseconds: SIGN_UP_SCREENING_REUSE_MS });
     if (door !== "company") {
       return (await this.dependencies.attempts.findLatestSince({ email, since })) ?? undefined;
