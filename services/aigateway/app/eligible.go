@@ -38,7 +38,7 @@ func routableChain(ctx context.Context, bundle *domain.Bundle, req *domain.Reque
 		creds:        creds,
 		resolved:     req.Resolved,
 		cfg:          bundle.Config,
-		reachable:    bundle.Credentials,
+		reachable:    reachableOnRoute(bundle.Credentials, req.InboundSurface()),
 		declaredOnly: relayedToSurfaceOnlyProvider(req.InboundSurface()) && !resolvedByAlias(req.Resolved),
 	})
 	if err != nil {
@@ -85,9 +85,7 @@ func surfaceCredentials(ctx context.Context, creds []domain.Credential, req *dom
 	}
 	if len(surface.Providers) == 0 {
 		// A translated route never reaches a provider that answers only its own route.
-		kept := filterCredentials(creds, func(c domain.Credential) bool {
-			return !domain.IsSurfaceOnlyProvider(c.ProviderID)
-		})
+		kept := translatedRouteCredentials(creds)
 		if len(kept) == 0 {
 			return nil, surfaceOnlyChain(ctx, creds)
 		}
@@ -218,6 +216,23 @@ type credentialChoice struct {
 	// a surface-only route relays the body unread, so a mistyped alias must be
 	// refused here rather than forwarded under a name the vendor never served.
 	declaredOnly bool
+}
+
+// translatedRouteCredentials drops the providers that answer only their own
+// route, which no translated route, model list or chat discovery reaches.
+func translatedRouteCredentials(creds []domain.Credential) []domain.Credential {
+	return filterCredentials(creds, func(c domain.Credential) bool {
+		return !domain.IsSurfaceOnlyProvider(c.ProviderID)
+	})
+}
+
+// reachableOnRoute is the chain a refusal may offer: on a translated route,
+// never a provider that serves only its own route.
+func reachableOnRoute(creds []domain.Credential, surface domain.Surface) []domain.Credential {
+	if len(surface.Providers) > 0 {
+		return creds
+	}
+	return translatedRouteCredentials(creds)
 }
 
 // resolvedByAlias reports a model the key's own alias named, whose target the

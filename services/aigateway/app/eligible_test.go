@@ -646,3 +646,18 @@ func TestRoutableChain_EmptyChainNoExclusionStaysUnconfigured(t *testing.T) {
 		t.Errorf("expected an empty chain, got %v", creds)
 	}
 }
+
+// @scenario "A key holding TypeSafe beside a chat provider lists and offers only the chat provider"
+func TestRoutableChain_ChatRefusalNeverOffersTheSurfaceOnlyProvider(t *testing.T) {
+	bundle := &domain.Bundle{Credentials: []domain.Credential{
+		{ID: "openai_1", ProviderID: domain.ProviderOpenAI},
+		{ID: "typesafe_1", ProviderID: domain.ProviderTypeSafe},
+	}}
+	_, err := routableChain(context.Background(), bundle, translatedChat(domain.ProviderAnthropic))
+	if !herr.IsCode(err, domain.ErrProviderNotBound) {
+		t.Fatalf("got err %v, want code %s", err, domain.ErrProviderNotBound)
+	}
+	if msg := herrMessage(t, err); strings.Contains(msg, "typesafe") || !strings.Contains(msg, `"openai"`) {
+		t.Errorf("a chat refusal must offer openai and never typesafe: %q", msg)
+	}
+}

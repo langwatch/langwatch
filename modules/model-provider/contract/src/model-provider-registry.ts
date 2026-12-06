@@ -30,7 +30,7 @@ export type ModelProviderDefinition = {
   name: string;
   /** `decision`: holds a key for an Instant Evals decision model only (ADR-182). */
   type: "llm" | "safety" | "decision";
-  /** A decision provider the AI gateway relays on this one route, so its keys reach the gateway. */
+  /** Set on a decision provider the AI gateway relays on this one route (ADR-182 decision 3). */
   gatewayRoute?: "POST /v1/systemone";
   apiKey: string;
   endpointKey?: string;
@@ -527,8 +527,16 @@ export function findModelProviderDefinition(provider: string): ModelProviderDefi
 }
 
 export function isDispatchableProvider(providerId: string): boolean {
+  return (
+    isChatProvider(providerId) ||
+    findModelProviderDefinition(providerId)?.gatewayRoute !== undefined
+  );
+}
+
+/** A provider that serves chat models: what a model picker or a snippet may name. */
+export function isChatProvider(providerId: string): boolean {
   const definition = findModelProviderDefinition(providerId);
-  return !definition || definition.type === "llm" || definition.gatewayRoute !== undefined;
+  return !definition || definition.type === "llm";
 }
 
 export function findProviderDeprecation(provider: string): { replacedBy: string }[] {

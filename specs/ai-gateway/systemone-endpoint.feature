@@ -84,6 +84,13 @@ Feature: Gateway System One endpoint, TypeSafe Jev through a virtual key
     Then the OpenAI provider serves it and TypeSafe is never called
 
   @unit
+  Scenario: A key holding TypeSafe beside a chat provider lists and offers only the chat provider
+    Given the virtual key holds a TypeSafe provider and an OpenAI provider
+    When the client asks GET /v1/models, or a chat route refuses a provider the key lacks
+    Then a bare allowed model is attributed to OpenAI and discovery never asks TypeSafe
+    And the refusal offers "openai" and never "typesafe"
+
+  @unit
   Scenario: A key's model list offers the alias that pins its Jev version
     Given the virtual key holds only a TypeSafe provider
     And it aliases "sign-up-screening" to "typesafe/jev-1.14.0" and allows only that model
