@@ -18,7 +18,7 @@ Project secrets: storing, listing, updating and reading their values by id or na
 
 | Kind            | Name                      | Declared at                                                      |
 | --------------- | ------------------------- | ---------------------------------------------------------------- |
-| Postgres table  | `ProjectSecret`           | `process/src/repositories/prisma/prisma.secret.repository.ts:47` |
+| Postgres table  | `ProjectSecret`           | `process/src/repositories/prisma/prisma.secret.repository.ts:51` |
 | Stores required | prisma, encryption, redis | `process/src/repositories/live/live.secret.repositories.ts:13`   |
 
 Anything else secret needs belongs to another module and is reached through its `*Api`.
