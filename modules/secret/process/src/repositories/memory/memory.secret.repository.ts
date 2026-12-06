@@ -34,6 +34,7 @@ type StoredRow = Readonly<{ secret: Secret; value: string }>;
 export class MemorySecretRepository implements SecretRepository {
   #rows = new Map<string, StoredRow>();
   #unreadable = new Set<string>();
+  #interleave: (() => Promise<void>) | undefined;
 
   private constructor(private readonly userNames: Readonly<Record<string, string>>) {}
 
@@ -56,6 +57,11 @@ export class MemorySecretRepository implements SecretRepository {
       (candidate) => candidate.secret.name === input.name,
     );
     if (row) this.#unreadable.add(row.secret.id);
+  }
+
+  /** Runs `racer` once, before the next guarded write checks its stamp: another writer's turn. */
+  interleaveNextGuardedWrite(racer: () => Promise<void>): void {
+    this.#interleave = racer;
   }
 
   async findAllValues(input: SecretProjectScope): Promise<OpenedSecretValue[]> {
@@ -124,6 +130,9 @@ export class MemorySecretRepository implements SecretRepository {
   }
 
   async updateIfUnchanged(input: UpdateStoredSecretIfUnchangedInput): Promise<boolean> {
+    const racer = this.#interleave;
+    this.#interleave = undefined;
+    await racer?.();
     const row = this.#rows.get(input.id);
     if (!row || row.secret.projectId !== input.projectId) return false;
     if (!fromDate(row.secret.updatedAt).equals(input.expectedUpdatedAt)) return false;

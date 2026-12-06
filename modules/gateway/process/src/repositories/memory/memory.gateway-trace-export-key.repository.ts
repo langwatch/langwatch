@@ -50,7 +50,7 @@ export class MemoryGatewayTraceExportKeyRepository extends GatewayTraceExportKey
 
   /**
    * The next write to `method` throws; `commitFirst` stores it first, as a reset after
-   * commit would.
+   * commit would. The fault stays armed until that method runs.
    */
   failNextWrite({
     method,

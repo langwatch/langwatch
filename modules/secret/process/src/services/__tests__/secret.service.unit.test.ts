@@ -728,13 +728,12 @@ describe("SecretService", () => {
       const { repository, replace } = replaceReservedService();
       const reserved = { projectId: "project-1", name: "LANGY_KEY" };
       await repository.create({ ...reserved, value: "vk-revoked", actorId: "u" });
-      const original = repository.updateIfUnchanged.bind(repository);
       // The racer's write lands between this call's read and its guarded write, then seals.
-      vi.spyOn(repository, "updateIfUnchanged").mockImplementationOnce(async (input) => {
-        await repository.update({ ...input, value: "vk-racer" });
+      repository.interleaveNextGuardedWrite(async () => {
+        const [row] = await repository.findAll(reserved);
+        if (!row) return;
+        await repository.update({ ...reserved, id: row.id, value: "vk-racer", actorId: "u" });
         repository.makeUnreadable(reserved);
-
-        return original(input);
       });
 
       await expect(replace("vk-fresh")).rejects.toBeInstanceOf(SecretUnreadableError);
