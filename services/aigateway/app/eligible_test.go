@@ -421,6 +421,29 @@ func TestRoutableChain_BlockedByProviderAccess(t *testing.T) {
 	}
 }
 
+// A key whose only surviving credential is a surface-only one still names the
+// routing-policy or provider-access reason on a translated route, rather than
+// pointing the caller at the surface-only provider's route.
+func TestRoutableChain_SurfaceOnlyKeyKeepsTheBlockReason(t *testing.T) {
+	typeSafe := []domain.Credential{{ID: "typesafe_1", ProviderID: domain.ProviderTypeSafe}}
+	excluded := []domain.ExcludedModelProvider{{ID: "anthropic_1", ProviderID: domain.ProviderAnthropic}}
+	for name, cfg := range map[string]domain.BundleConfig{
+		"routing policy":  {RoutingExcludedProviders: excluded, RoutingPolicyName: "Cheap models"},
+		"provider access": {AccessExcludedProviders: excluded},
+	} {
+		t.Run(name, func(t *testing.T) {
+			bundle := &domain.Bundle{Credentials: typeSafe, Config: cfg}
+			_, err := routableChain(context.Background(), bundle, translatedChat(domain.ProviderAnthropic))
+			if !herr.IsCode(err, domain.ErrModelNotAllowed) {
+				t.Fatalf("got err %v, want code %s", err, domain.ErrModelNotAllowed)
+			}
+			if msg := herrMessage(t, err); !strings.Contains(msg, name) {
+				t.Errorf("message must name the %s: %q", name, msg)
+			}
+		})
+	}
+}
+
 func TestRoutableChain_NotReachableFromScope(t *testing.T) {
 	bundle := &domain.Bundle{
 		Credentials: []domain.Credential{{ID: "openai_1", ProviderID: domain.ProviderOpenAI}},

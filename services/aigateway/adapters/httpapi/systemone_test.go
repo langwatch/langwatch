@@ -285,6 +285,22 @@ func TestSystemOne_UnresolvedModelIsRefused(t *testing.T) {
 	}
 }
 
+// @scenario "An alias whose target carries no provider prefix is relayed"
+func TestSystemOne_AliasToABareTargetIsRelayed(t *testing.T) {
+	vendor := newSystemOneVendor(t, http.StatusOK, systemOneAnswer)
+	gw := newSystemOneGateway(t, systemOneSetup{
+		creds:   []domain.Credential{typeSafeCred(vendor.server.URL)},
+		aliases: map[string]domain.ModelAlias{"sign-up-screening": {Model: "jev-1.14.0"}},
+	})
+
+	rec := postSystemOne(t, gw, "/v1/systemone", strings.Replace(systemOneRequest, "typesafe/jev-1.14.0", "sign-up-screening", 1))
+
+	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+	_, _, body, hits := vendor.snapshot()
+	assert.Equal(t, 1, hits)
+	assert.Equal(t, "jev-1.14.0", gjson.Get(body, "model").String())
+}
+
 // @scenario "A bare model the TypeSafe provider declares is relayed"
 func TestSystemOne_DeclaredBareModelIsRelayed(t *testing.T) {
 	vendor := newSystemOneVendor(t, http.StatusOK, systemOneAnswer)

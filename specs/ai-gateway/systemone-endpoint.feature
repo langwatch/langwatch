@@ -117,6 +117,13 @@ Feature: Gateway System One endpoint, TypeSafe Jev through a virtual key
     And the provider is never called
 
   @unit
+  Scenario: An alias whose target carries no provider prefix is relayed
+    Given the virtual key aliases "sign-up-screening" to the bare "jev-1.14.0"
+    And its TypeSafe provider declares no models
+    When the client POSTs /v1/systemone with model "sign-up-screening"
+    Then the provider receives the body with the model "jev-1.14.0"
+
+  @unit
   Scenario: A bare model the TypeSafe provider declares is relayed
     Given the TypeSafe provider declares the model "jev-1.14.0"
     When the client POSTs /v1/systemone with model "jev-1.14.0"

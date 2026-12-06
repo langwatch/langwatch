@@ -30,7 +30,7 @@ func routableChain(ctx context.Context, bundle *domain.Bundle, req *domain.Reque
 		// speaks was dropped from dispatch, so none of its credentials remain.
 		// Give that reason when the resolved provider is one the route speaks;
 		// otherwise the surface's own not-reachable message stands.
-		if reason := reasonForBlockedSurface(ctx, req, bundle.Config); reason != nil {
+		if reason := reasonForEmptyChain(ctx, req, bundle.Config); reason != nil {
 			return nil, reason
 		}
 		return nil, err
@@ -40,7 +40,7 @@ func routableChain(ctx context.Context, bundle *domain.Bundle, req *domain.Reque
 		resolved:     req.Resolved,
 		cfg:          bundle.Config,
 		reachable:    bundle.Credentials,
-		declaredOnly: surfaceOnlyRoute(req.InboundSurface()),
+		declaredOnly: surfaceOnlyRoute(req.InboundSurface()) && !resolvedByAlias(req.Resolved),
 	})
 	if err != nil {
 		// eligibleCredentials refused an explicitly named provider that has no
@@ -119,15 +119,20 @@ func surfaceCredentials(ctx context.Context, creds []domain.Credential, req *dom
 // no provider configured when it has one that serves a different route.
 func surfaceOnlyChain(ctx context.Context, creds []domain.Credential) error {
 	held := make([]domain.ProviderID, 0, len(creds))
+	routes := make([]string, 0, len(creds))
 	for _, c := range creds {
-		if !slices.Contains(held, c.ProviderID) {
-			held = append(held, c.ProviderID)
+		if slices.Contains(held, c.ProviderID) {
+			continue
+		}
+		held = append(held, c.ProviderID)
+		if route := "POST " + domain.SurfaceOnlyRoute(c.ProviderID).Name; !slices.Contains(routes, route) {
+			routes = append(routes, route)
 		}
 	}
-	names := providerNames(held)
+	served := strings.Join(routes, " or ")
 	return herr.New(ctx, domain.ErrProviderNotBound, herr.M{
-		"message": fmt.Sprintf("this key holds only %s, which serves only POST /v1/systemone, so no provider on it can serve this route", names),
-		"hint":    "send the request to POST /v1/systemone, or bind a provider that serves this route to the virtual key",
+		"message": fmt.Sprintf("this key holds only %s, which serves only %s, so no provider on it can serve this route", providerNames(held), served),
+		"hint":    fmt.Sprintf("send the request to %s, or bind a provider that serves this route to the virtual key", served),
 		"fault":   "customer",
 	})
 }
@@ -214,6 +219,12 @@ type credentialChoice struct {
 	// a surface-only route relays the body unread, so a mistyped alias must be
 	// refused here rather than forwarded under a name the vendor never served.
 	declaredOnly bool
+}
+
+// resolvedByAlias reports a model the key's own alias named, whose target the
+// key's owner chose, so it is relayed even when it carries no provider prefix.
+func resolvedByAlias(resolved *domain.ResolvedModel) bool {
+	return resolved != nil && resolved.Source == domain.ModelSourceAlias
 }
 
 // surfaceOnlyRoute reports a raw-forward route that only surface-only
