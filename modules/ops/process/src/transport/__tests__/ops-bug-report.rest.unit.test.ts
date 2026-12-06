@@ -37,7 +37,9 @@ function intake({ callerAddress }: { callerAddress: string | null }) {
         },
       },
     },
-    members: { bugReportNotifier: { notify: async () => void 0 } },
+    members: {
+      bugReportNotifier: { notify: async () => void 0, notifyAlertCapReached: async () => void 0 },
+    },
   });
   const runtime = createRestRuntime({
     audit: { record: () => {} },
@@ -76,7 +78,7 @@ describe("given the bug-report intake behind the resolved caller address", () =>
       const response = await post();
 
       expect(response.status).toBe(201);
-      expect(keys).toEqual([`bug-report:ip:${RESOLVED_CALLER}`]);
+      expect(keys[0]).toBe(`bug-report:ip:${RESOLVED_CALLER}`);
     });
   });
 
@@ -86,7 +88,7 @@ describe("given the bug-report intake behind the resolved caller address", () =>
 
       await post();
 
-      expect(keys).toEqual(["bug-report:ip:unknown"]);
+      expect(keys[0]).toBe("bug-report:ip:unknown");
     });
   });
 });

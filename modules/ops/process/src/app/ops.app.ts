@@ -703,6 +703,8 @@ export interface QueueAuditSink {
 
 export interface BugReportNotifier {
   notify(input: { report: BugReport }): Promise<void>;
+  /** One notice that further reports this window are stored without an alert. */
+  notifyAlertCapReached(input: { cap: number; windowSeconds: number }): Promise<void>;
 }
 
 /** The registered projections and event subscribers, as the process knows them. */
