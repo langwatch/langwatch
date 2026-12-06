@@ -39,7 +39,11 @@ const screeningReasonLabel: Record<string, string> = {
 
 function SuspiciousBadge({ verdict }: { verdict: string | null }) {
   if (verdict !== "suspicious") return null;
-  return <Badge colorPalette="red">Suspicious</Badge>;
+  return (
+    <Badge colorPalette="red" flexShrink={0}>
+      Suspicious
+    </Badge>
+  );
 }
 
 /**
@@ -236,7 +240,7 @@ function BugReportDrawer({ reportId, onClose }: { reportId: string | null; onClo
             <Fact label="Transcript">{describeTranscript(report.data)}</Fact>
           </SimpleGrid>
 
-          {report.data.screeningReasons.length > 0 && (
+          {report.data.screeningVerdict === "suspicious" && (
             <Box>
               <HStack marginBottom={2}>
                 <Text fontWeight="semibold">Screening</Text>

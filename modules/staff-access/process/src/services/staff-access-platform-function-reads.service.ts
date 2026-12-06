@@ -32,7 +32,6 @@ import {
 } from "../rules/staff-access-function.rules.ts";
 import {
   foldFallbacks,
-  mostFirstKey,
   imageTagOf,
   countsByPlainWord,
   plainWordOf,
@@ -41,6 +40,7 @@ import {
   utcMonthsUntil,
 } from "../rules/staff-access-platform-function.rules.ts";
 import { isoText } from "../rules/staff-access.rules.ts";
+import { StaffAccessBugReportReadsService } from "./staff-access-bug-report-reads.service.ts";
 import { StaffAccessEvaluatorProjectReadsService } from "./staff-access-evaluator-project-reads.service.ts";
 import type { StaffAccessLeaseService } from "./staff-access-lease.service.ts";
 
@@ -83,6 +83,7 @@ export class StaffAccessPlatformFunctionReadsService {
   private constructor(
     private readonly deps: PlatformReadsDeps,
     private readonly evaluatorProjects: StaffAccessEvaluatorProjectReadsService,
+    private readonly bugReportReads: StaffAccessBugReportReadsService,
   ) {
     this.reads = {
       "releases.state": (call) => this.releasesState(call),
@@ -91,7 +92,7 @@ export class StaffAccessPlatformFunctionReadsService {
       "evaluators.platform_usage": (call) => this.evaluatorUsage(call),
       "evaluators.projects_by_type": (call) => this.evaluatorProjects.projectsByType(call),
       "pii.redaction_fallbacks": (call) => this.piiFallbacks(call),
-      "platform.bug_reports": (call) => this.bugReports(call),
+      "platform.bug_reports": (call) => this.bugReportReads.bugReports(call),
       "signup.banned_domains": (call) => this.bannedDomains(call),
       "signup.plus_address_domains": (call) => this.plusAddressDomains(call),
       "signups.recent": (call) => this.deps.lease.recentSignups(call),
@@ -102,6 +103,7 @@ export class StaffAccessPlatformFunctionReadsService {
     return new StaffAccessPlatformFunctionReadsService(
       deps,
       StaffAccessEvaluatorProjectReadsService.create(deps),
+      StaffAccessBugReportReadsService.create(deps),
     );
   }
 
@@ -360,44 +362,6 @@ export class StaffAccessPlatformFunctionReadsService {
         keyOf: (row) => row.organizationId,
         name: "pii.redaction_fallbacks.organizations",
         ...pageInputOf(input),
-      }),
-    };
-  }
-
-  /** Ops' screening counts over the range; callers and title shapes page most reports first. */
-  private async bugReports({
-    input,
-    at,
-  }: {
-    input: StaffAccessFunctionInput<"platform.bug_reports">;
-    at: Instant;
-  }): Promise<StaffAccessFunctionOutput<"platform.bug_reports">> {
-    const range = rangeOf({
-      since: input.since,
-      ...(input.until ? { until: input.until } : {}),
-      at,
-    });
-    const summary = await this.deps.ops.summarizeBugReportScreening({
-      since: range.since.epochMilliseconds,
-      until: range.until.epochMilliseconds,
-    });
-    return {
-      reports: summary.reports,
-      truncated: summary.truncated,
-      byVerdict: summary.byVerdict,
-      byReason: summary.byReason,
-      linked: summary.linked,
-      unlinked: summary.unlinked,
-      callers: pageOf({
-        rows: summary.callers,
-        keyOf: (row) => mostFirstKey({ count: row.reports, id: row.callerBucket }),
-        name: "platform.bug_reports.callers",
-        ...pageInputOf(input),
-      }),
-      titleShapes: pageOf({
-        rows: summary.titleShapes,
-        keyOf: (row) => mostFirstKey({ count: row.reports, id: row.titleFingerprint }),
-        name: "platform.bug_reports.titleShapes",
       }),
     };
   }

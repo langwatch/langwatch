@@ -161,11 +161,32 @@ describe("BugReportsView", () => {
       };
       renderView();
 
-      expect(screen.getAllByText("Suspicious").length).toBeGreaterThanOrEqual(1);
+      const [rowBadge] = screen.getAllByText("Suspicious");
+      expect(rowBadge).toHaveStyle({ flexShrink: "0" });
       await waitFor(() => {
         expect(screen.getByText("Same title or summary from several callers")).toBeInTheDocument();
       });
       expect(screen.getByText("No linked project")).toBeInTheDocument();
+    });
+
+    it("leaves an ok report's drawer without a screening section", async () => {
+      routerState.query = { report: "rep-1" };
+      byIdState.current = {
+        data: {
+          ...sampleReports[0],
+          linkedProjectId: null,
+          screeningReasons: ["no_linked_project"],
+          sessionData: null,
+        },
+        error: null,
+      };
+      renderView();
+
+      await waitFor(() => {
+        expect(screen.getByText("the docs pointed to a removed endpoint")).toBeInTheDocument();
+      });
+      expect(screen.queryByText("Screening")).not.toBeInTheDocument();
+      expect(screen.queryByText("No linked project")).not.toBeInTheDocument();
     });
 
     it("leaves a report screened ok without the badge", () => {
