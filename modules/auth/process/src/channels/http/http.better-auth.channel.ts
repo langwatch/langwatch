@@ -66,7 +66,7 @@ import {
   createBeforeAccountCreateHook,
   createBeforeSessionCreateHook,
   createBeforeUserCreateHook,
-  isUserDeactivated,
+  cannotResetPassword,
   type BetterAuthHookCollaborators,
   type FindGoverningConnections,
   linkCreatedUserScreening,
@@ -88,6 +88,7 @@ import {
   PasswordResetSessionChannel,
   refuseDeactivatedAccountReset,
   beforeResetLinkCreate,
+  findResetLink,
 } from "./http.password-reset-session.channel.ts";
 import { resilientGenericOAuth } from "./http.resilient-generic-oauth.channel.ts";
 import { samlOwnOriginRepost } from "./http.saml-own-origin-repost.channel.ts";
@@ -1267,7 +1268,7 @@ const transportOptions = ({
       ...authOptions.emailAndPassword,
       sendResetPassword: async ({ user, token }) => {
         // A deactivated account is sent nothing; the endpoint answers as for an unknown address.
-        if (await isUserDeactivated({ repo: database, userId: user.id })) return;
+        if (await cannotResetPassword({ repo: database, userId: user.id })) return;
         await sendResetPassword({ email: user.email, token });
       },
       onPasswordReset: async ({ user }, request) => {
@@ -1287,7 +1288,19 @@ export const createBetterAuthTransport = (
   options: BetterAuthTransportOptions,
 ): BetterAuthTransport => {
   const callbackEvidence = SessionCallbackEvidenceChannel.create();
-  const instance = betterAuth(transportOptions({ ...options, callbackEvidence }));
+  const instance: BetterAuthTransport = betterAuth(
+    transportOptions({
+      ...options,
+      callbackEvidence,
+      sendResetPassword: async (mail) => {
+        // Better Auth calls the sender even when the verification create hook refused the write.
+        const { internalAdapter } = await instance.$context;
+        if (await findResetLink({ adapter: internalAdapter, token: mail.token })) {
+          await options.sendResetPassword(mail);
+        }
+      },
+    }),
+  );
   return {
     ...instance,
     handler: (request: Request) =>
