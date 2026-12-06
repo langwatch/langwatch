@@ -460,8 +460,10 @@ func decisionsHandler(deps RouterDeps) http.HandlerFunc {
 }
 
 // systemOneHandler terminates POST /v1/systemone (TypeSafe Jev's System One
-// wire), the same way decisionsHandler does.
+// wire), the same way decisionsHandler does but with no heartbeat: callers
+// wait seconds at most and must read a 429 or 401 as the provider sent it.
 func systemOneHandler(deps RouterDeps) http.HandlerFunc {
+	deps.HeartbeatInterval = -1
 	return relayedJSONHandler(deps, deps.App.HandleSystemOne)
 }
 

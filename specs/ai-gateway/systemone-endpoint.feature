@@ -8,7 +8,7 @@ Feature: Gateway System One endpoint, TypeSafe Jev through a virtual key
   # questions, answered with probabilities. The gateway relays it as a plain
   # passthrough: it reads only the model, swaps the virtual key for the
   # provider key and reads usage off the answer. It judges nothing itself.
-  # Non-streaming only. ADR-223 v17 is the first caller (the sign-up judge).
+  # Non-streaming only. ADR-223 v19 is the first caller (the sign-up judge).
 
   Background:
     Given the gateway is running with a control plane
@@ -74,6 +74,13 @@ Feature: Gateway System One endpoint, TypeSafe Jev through a virtual key
     Given the virtual key holds a TypeSafe provider and an OpenAI provider
     When the client POSTs /v1/chat/completions naming a model with no provider prefix
     Then the OpenAI provider serves it and TypeSafe is never called
+
+  @unit
+  Scenario: A key's model list offers the alias that pins its Jev version
+    Given the virtual key holds only a TypeSafe provider
+    And it aliases "sign-up-screening" to "typesafe/jev-1.14.0" and allows only that model
+    When the client asks GET /v1/models
+    Then the list holds "sign-up-screening"
 
   @unit
   Scenario: A System One call never follows a redirect

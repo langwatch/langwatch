@@ -382,3 +382,23 @@ func TestListModels_DropsAnAliasPinnedToAnExcludedInstance(t *testing.T) {
 	require.NoError(t, err)
 	assert.NotContains(t, modelIDs(models), "fast")
 }
+
+// @scenario "A key's model list offers the alias that pins its Jev version"
+// The sign-up screening's checkup reads this list to tell a key that allows
+// its pinned model from one that does not. Spec: specs/ai-gateway/systemone-endpoint.feature
+func TestListModels_OffersTheJevAliasOnATypeSafeKey(t *testing.T) {
+	application := New(WithLogger(zap.NewNop()), WithProviders(&mockProvider{}))
+
+	models, _, err := application.ListModels(context.Background(), &domain.Bundle{
+		Credentials: []domain.Credential{{ID: "cred-typesafe", ProviderID: domain.ProviderTypeSafe}},
+		Config: domain.BundleConfig{
+			ModelAliases: map[string]domain.ModelAlias{
+				"sign-up-screening": {ProviderID: domain.ProviderTypeSafe, Model: "jev-1.14.0"},
+			},
+			AllowedModels: []string{"typesafe/jev-1.14.0"},
+		},
+	})
+	require.NoError(t, err)
+
+	assert.Contains(t, modelIDs(models), "sign-up-screening")
+}

@@ -14,12 +14,14 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"github.com/tidwall/gjson"
 	"go.uber.org/zap"
 
+	"github.com/langwatch/langwatch/pkg/health"
 	"github.com/langwatch/langwatch/services/aigateway/adapters/modelresolver"
 	"github.com/langwatch/langwatch/services/aigateway/adapters/providers"
 	"github.com/langwatch/langwatch/services/aigateway/app"
@@ -351,4 +353,67 @@ func TestSystemOne_RateLimitedAnswerKeepsRetryAfter(t *testing.T) {
 
 	assert.Equal(t, http.StatusTooManyRequests, rec.Code, rec.Body.String())
 	assert.Equal(t, "7", rec.Header().Get("Retry-After"))
+}
+
+// @scenario "A rate-limited TypeSafe answer keeps its status and Retry-After"
+// A heartbeat would commit 200 before a slow refusal arrives, so this route
+// never heartbeats: the caller always reads the provider's own status.
+func TestSystemOne_SlowRefusalKeepsItsStatusPastTheHeartbeat(t *testing.T) {
+	slow := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		time.Sleep(60 * time.Millisecond)
+		w.Header().Set("Retry-After", "3")
+		w.WriteHeader(http.StatusTooManyRequests)
+		_, _ = w.Write([]byte(`{"error":"slow down"}`))
+	}))
+	t.Cleanup(slow.Close)
+	bf, err := providers.NewBifrostRouter(context.Background(), providers.BifrostOptions{Logger: zap.NewNop()})
+	require.NoError(t, err)
+	t.Cleanup(bf.Close)
+	reg := health.New("test")
+	reg.MarkStarted()
+	router := NewRouter(RouterDeps{
+		App: app.New(
+			app.WithAuth(&mockAuth{resolveFn: func(context.Context, string) (*domain.Bundle, error) {
+				b := testBundle()
+				b.Credentials = []domain.Credential{typeSafeCred(slow.URL)}
+				return b, nil
+			}}),
+			app.WithProviders(bf),
+			app.WithModels(modelresolver.New()),
+			app.WithLogger(zap.NewNop()),
+		),
+		Logger:            zap.NewNop(),
+		Health:            reg,
+		HeartbeatInterval: 5 * time.Millisecond,
+	})
+
+	req := httptest.NewRequest(http.MethodPost, "/v1/systemone", strings.NewReader(systemOneRequest))
+	req.Header.Set("Authorization", "Bearer vk-lw-test")
+	req.Header.Set("Content-Type", "application/json")
+	rec := httptest.NewRecorder()
+	router.ServeHTTP(rec, req)
+
+	assert.Equal(t, http.StatusTooManyRequests, rec.Code, rec.Body.String())
+	assert.Equal(t, "3", rec.Header().Get("Retry-After"))
+	assert.Empty(t, rec.Header().Get("X-LangWatch-Heartbeat-Active"))
+}
+
+// @scenario "A provider error on a System One call keeps its status"
+// An answer past the read limit is refused rather than relayed cut short as
+// a 200 with broken JSON and no usage.
+func TestSystemOne_OversizedAnswerIsAnErrorNotACutSuccess(t *testing.T) {
+	huge := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusOK)
+		_, _ = w.Write([]byte(`{"pad":"` + strings.Repeat("x", 4<<20) + `","usage":{"input_tokens":1}}`))
+	}))
+	t.Cleanup(huge.Close)
+	gw := newSystemOneGateway(t, systemOneSetup{creds: []domain.Credential{typeSafeCred(huge.URL)}})
+
+	rec := postSystemOne(t, gw, "/v1/systemone", systemOneRequest)
+
+	assert.NotEqual(t, http.StatusOK, rec.Code)
+	assert.Less(t, rec.Body.Len(), 4096, "the cut answer is never relayed")
+	confirms, _ := gw.spend.settled(t)
+	assert.Empty(t, confirms, "no usage is recorded from a cut answer")
 }

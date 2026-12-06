@@ -6,7 +6,7 @@ Feature: Per-key trace content, so a key's traces can leave out message bodies
   # Today every key exports the prompt and completion bodies into its trace
   # project. A "structural" key keeps the span and drops only the two message
   # attributes, the same cut the Langy mirror's structural tier makes. The
-  # default stays "content", so no existing key changes. ADR-223 v17 sets it on
+  # default stays "content", so no existing key changes. ADR-223 v19 sets it on
   # both sign-up screening keys.
 
   @unit

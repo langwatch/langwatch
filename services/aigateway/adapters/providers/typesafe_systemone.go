@@ -85,10 +85,16 @@ func (r *BifrostRouter) dispatchTypeSafe(ctx context.Context, call typeSafeDispa
 		})
 	}
 	defer func() { _ = resp.Body.Close() }()
-	raw, err := io.ReadAll(io.LimitReader(resp.Body, typeSafeMaxAnswerBytes))
+	raw, err := io.ReadAll(io.LimitReader(resp.Body, typeSafeMaxAnswerBytes+1))
 	if err != nil {
 		return nil, herr.New(ctx, domain.ErrProviderError, herr.M{
 			"reason": fmt.Sprintf("typesafe read body: %v", err),
+		})
+	}
+	if len(raw) > typeSafeMaxAnswerBytes {
+		// A cut answer would relay broken JSON as a 200 and lose its usage.
+		return nil, herr.New(ctx, domain.ErrProviderError, herr.M{
+			"reason": fmt.Sprintf("typesafe answer is larger than %d bytes", typeSafeMaxAnswerBytes),
 		})
 	}
 

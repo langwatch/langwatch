@@ -189,7 +189,7 @@ export type DecisionModelEntry = Readonly<{
   authHeader?: DecisionModelAuthHeader;
   /**
    * What the provider bills per million tokens, for spend rating where the AI gateway relays the
-   * call (ADR-223 v17): the registry has no decision models, so it would rate them at zero.
+   * call (ADR-223 v19): the registry has no decision models, so it would rate them at zero.
    */
   gatewayPrice?: Readonly<{ usdPerMillionInputTokens: number; usdPerMillionOutputTokens: number }>;
 }>;
