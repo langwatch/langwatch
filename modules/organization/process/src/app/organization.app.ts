@@ -599,13 +599,35 @@ export class OrganizationModule implements OrganizationApi, TeamManagementApi {
       setting: setup.config.signUp.screening,
       isSaas: setup.config.isSaas,
     });
+    const screeningModelMode = screeningModelModeOf({
+      setting: setup.config.signUp.screeningModel,
+      isSaas: setup.config.isSaas,
+      promptProject,
+    });
+    const signUpDecisionPrompt = SignUpDecisionPromptService.create({
+      channel: setup.channels.signUpDecisionPrompt,
+      source:
+        promptProject.kind === "none"
+          ? undefined
+          : {
+              projectId: promptProject.projectId,
+              handle: SIGN_UP_DECISION_PROMPT_HANDLE,
+              tag: SIGN_UP_DECISION_PROMPT_TAG,
+            },
+      signals: infrastructure.signals,
+      now: nowInstant,
+    });
+    if (setup.role === "api" && screeningMode !== "off" && screeningModelMode !== "off") {
+      // The first sign-up on a new api process finds a copy; start never waits on the read.
+      setup.resources.ownService({
+        name: "sign-up decision prompt warm-up",
+        start: () => signUpDecisionPrompt.warm(),
+        stop: () => undefined,
+      });
+    }
     const signUpScreening = SignUpScreeningService.create({
       mode: screeningMode,
-      modelMode: screeningModelModeOf({
-        setting: setup.config.signUp.screeningModel,
-        isSaas: setup.config.isSaas,
-        promptProject,
-      }),
+      modelMode: screeningModelMode,
       facts: signUpPolicy,
       attempts: setup.repositories.signUpAttempts,
       reviews: setup.repositories.signUpReviews,
@@ -614,19 +636,7 @@ export class OrganizationModule implements OrganizationApi, TeamManagementApi {
       plans: setup.dependencies.entitlement,
       model: SignUpDecisionModelService.create({
         channel: setup.channels.signUpDecisionModel,
-        prompt: SignUpDecisionPromptService.create({
-          channel: setup.channels.signUpDecisionPrompt,
-          source:
-            promptProject.kind === "none"
-              ? undefined
-              : {
-                  projectId: promptProject.projectId,
-                  handle: SIGN_UP_DECISION_PROMPT_HANDLE,
-                  tag: SIGN_UP_DECISION_PROMPT_TAG,
-                },
-          signals: infrastructure.signals,
-          now: nowInstant,
-        }),
+        prompt: signUpDecisionPrompt,
         signals: infrastructure.signals,
       }),
       companySeries: {

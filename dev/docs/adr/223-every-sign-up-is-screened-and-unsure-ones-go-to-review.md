@@ -64,7 +64,7 @@ providerFacts? })` runs the score and the model, and is called **once, at the la
       bypass**. Score ≥ refuse band → refuse; ≤ allow band → allow.
    4. Past the hard rules, every sign-up: the **decision model** answers `refuse` or `allow` with a
       probability (v7). With its switch off the score's bands decide as before; in `watch` it is asked and
-      recorded while the bands decide; in `enforce` its answer decides and no answer is `unsure`. It never
+      recorded while the bands decide; in `enforce` its answer decides and with no answer the bands do (v18). It never
       reverses a hard-rule refusal. The address-tag rule (one account per inbox, ADR-221) is the first
       branch of `checkSignUp`, so a taken inbox is refused at the door before any screening.
       Rejected: rules only (brittle), let-in-then-check-later for everyone (an abuser gets an account first).
@@ -117,11 +117,11 @@ providerFacts? })` runs the score and the model, and is called **once, at the la
    below 0.40 it is allow, at 0.75 or above refuse, and between them unsure, which in `enforce` lets the
    person in, holds them and posts to Slack for staff to decide. instant-eval-judge owns
    `JEV_API_KEY`; with no key, a timeout (2 s, and the classifier is told to stop), a rate limit, a skip or an
-   error, the model gives no answer. In `enforce` the address is then `unsure`: let in, held, posted to
-   Slack. In `watch` the score's verdict stands and the missing answer is recorded on the fact. Sign-ups draw on their own rate key (`platform:signup.screening`), so a flood cannot spend a
+   error, the model gives no answer. Then the score's verdict stands, in `enforce` as in `watch` (v18),
+   and the missing answer is recorded on the fact. Sign-ups draw on their own rate key (`platform:signup.screening`), so a flood cannot spend a
    customer project's share, and their sends never count toward the classifier's breaker, so a flood cannot
    switch off customers' Instant Evals; while the breaker is open for other reasons a sign-up waits like any
-   other text and becomes `unsure` at its deadline.
+   other text and the score decides at its deadline.
    Rejected: Haiku through a model-provider platform operation (v5): an LLM chat call costs far more per
    sign-up than a classification, and at an attacker's volume that cost is the attacker's lever; it also
    needed its own hourly cap. Rejected: the gateway's `/v1/decisions` for production (OpenAI's wire only, a
@@ -179,14 +179,14 @@ providerFacts? })` runs the score and the model, and is called **once, at the la
 | model bands             | allow below 0.40, refuse at 0.75 or above, unsure between (v11)      | staff decide what the model doubts   |
 | question words          | prompt `screening/account-question`, tag `production` (v13)          | changed without a deploy, versioned  |
 | question project        | `SIGN_UP_SCREENING_PROMPT_PROJECT`; cloud its own, self-hosted none  | no project, no model                 |
-| prompt cache            | read at most once a minute; the last good copy is served and kept    | none good: no answer, `unsure`       |
+| prompt cache            | read at most once a minute; the last good copy is served and kept    | none good: no answer, score decides  |
 | rate key                | `platform:signup.screening`, outside the breaker                     | a flood spends only its own share    |
 | input cap to model      | 200 characters per field, one line each                              | limits what a crafted name can carry |
 | digest                  | 1 Slack summary per 15 min above 10 refusals                         | a flood does not bury real people    |
 | attempt store retention | 90 days                                                              | personal data is not kept longer     |
 | config                  | `SIGN_UP_SCREENING` off · watch · enforce                            | cloud `watch`, self-hosted `off`     |
 | decision model switch   | `SIGN_UP_SCREENING_MODEL` off · watch · enforce                      | cloud `watch`, self-hosted `off`     |
-| decision model limit    | 2 seconds, then no answer (`model_timed_out`), `unsure` in `enforce` | nobody waits longer than this        |
+| decision model limit    | 2 seconds, then no answer (`model_timed_out`), the score decides     | nobody waits longer than this        |
 | company series window   | `SIGN_UP_COMPANY_SERIES_WINDOW_HOURS`, default 48                    | how far back look-alikes count       |
 | company series count    | `SIGN_UP_COMPANY_SERIES_MIN_MATCHES`, default 2                      | look-alikes that make a series       |
 | eval pass marks         | 0% banned allowed, at most 1% real refused, no injection row allowed | before the model may decide          |
@@ -446,3 +446,21 @@ userId, operatorId }` and `SignUpScreeningSwitchedOff { screeningId, userId }`, 
   copy (`prompt_unavailable`), leaving the classifier most of its 2 seconds. A read past 5 seconds is
   a failed read, its late answer discarded, and no other read starts until it settles. Amends
   decision 6's prompt cache.
+- v18 (2026-12-06, captain: Sergio Cardenas, review): when the decision model gives no answer (a
+  timeout, a failure, a spent rate, no key, no good prompt), the score's bands decide in `enforce` as
+  in `watch`, and the missing answer is still recorded on the fact. v15 enforced with no answer read
+  as `unsure`, so that a model outage could not let bulk accounts past the model. It held instead
+  every real sign-up in the window: staff release one account at a time and a held account is never
+  screened again, so an outage became a backlog that outlived it. The bands were the verdict before
+  the model and still catch what they caught: the hard rules, the score past its refuse band and the
+  company series run first, the model only ever made a verdict stricter, and the runner gate already
+  read the score in this case (v14), so code runs are unchanged. The cost: while the model gives no
+  answer, an address the score allows is let in and not held. A flood that spends the sign-up rate
+  key buys that window, and so do renames that spend the company rate key, which needs no new
+  account: a company name the model would doubt but that is in no series then passes on its
+  founder's score. The screened facts record `model_capped` for each, and no alert reads them yet.
+  The company-name check takes the same rule. `runnerDecision` is no longer written; attempts written before keep it and the gate
+  still reads it. With this, each api process reads the prompt once as it starts without waiting, and
+  a read unsettled for 2 minutes no longer holds the next one off, so a truly hung read may leave one
+  held connection per process every 2 minutes rather than no copy for the life of the process.
+  Amends decisions 4 and 6, v11, v13, v14 and v17.

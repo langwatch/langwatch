@@ -44,7 +44,7 @@ describe("parseSignUpDecisionPrompt", () => {
     });
   });
 
-  /** @scenario "A prompt that is not the question's shape leaves the sign-up unsure" */
+  /** @scenario "A prompt that is not the question's shape gives the decision model no answer" */
   it.each([
     ["text that is not JSON", "Decide whether this sign-up is real."],
     [

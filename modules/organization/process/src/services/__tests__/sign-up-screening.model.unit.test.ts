@@ -161,14 +161,16 @@ describe("SignUpScreeningService score and decision model", () => {
       expect(JSON.stringify(w.sent[0])).not.toContain("real person");
     });
 
-    /** @scenario "A missing prompt leaves the sign-up unsure" */
-    it("leaves the sign-up unsure and held when no good copy of the prompt can be read", async () => {
+    /** @scenario "A missing prompt leaves the score's bands to decide" */
+    it("lets the score's bands decide when no good copy of the prompt can be read", async () => {
       w.prompts.channel.unpublish(PROMPT_SOURCE);
 
-      const verdict = await w.screen({ email: "sam.jones@acme.io" }, { modelMode: "enforce" });
+      const allowed = await w.screen({ email: "sam.jones@acme.io" }, { modelMode: "enforce" });
+      const unsure = await w.screen({ email: "xkqzvbtw@gmail.com" }, { modelMode: "enforce" });
 
       expect(w.modelAsked()).toBe(0);
-      expect(verdict).toMatchObject({ decision: "unsure", decidedBy: "model", underReview: true });
+      expect(allowed).toMatchObject({ decision: "allow", decidedBy: "score", underReview: false });
+      expect(unsure).toMatchObject({ decision: "unsure", decidedBy: "score", underReview: true });
       expect(w.sent[0]).toMatchObject({ modelReason: "prompt_unavailable" });
       expect(w.sent[0]).not.toHaveProperty("promptVersion");
       expect(w.reported).toHaveLength(1);
@@ -219,45 +221,49 @@ describe("SignUpScreeningService score and decision model", () => {
       expect(w.sent[0]).toMatchObject({ modelAnswer: "refuse", modelRefuseProbability: 0.9 });
     });
 
-    /** @scenario "A decision model that does not answer within 2 seconds leaves the address unsure" */
-    it("leaves the address unsure when the model gave up on time", async () => {
+    /** @scenario "A decision model that does not answer within 2 seconds leaves the score's bands to decide" */
+    it("lets the score's bands decide when the model gave up on time", async () => {
       w.channel.reply = async () => {
         throw Object.assign(new Error("The operation timed out"), { name: "TimeoutError" });
       };
 
-      const verdict = await w.screen({ email: "xkqzvbtw@gmail.com" }, { modelMode: "enforce" });
+      const unsure = await w.screen({ email: "xkqzvbtw@gmail.com" }, { modelMode: "enforce" });
+      const allowed = await w.screen({ email: "sam.jones@acme.io" }, { modelMode: "enforce" });
 
-      expect(verdict).toMatchObject({ allowed: true, decision: "unsure", decidedBy: "model" });
+      expect(unsure).toMatchObject({ allowed: true, decision: "unsure", decidedBy: "score" });
+      expect(allowed).toMatchObject({ decision: "allow", decidedBy: "score", underReview: false });
       expect(w.sent[0]).toMatchObject({ decision: "unsure", modelReason: "model_timed_out" });
       expect(w.sent[0]).not.toHaveProperty("modelAnswer");
     });
 
-    /** @scenario "A decision model that fails answers unsure and never refuses" */
-    it("answers unsure when the classifier fails, and reports it", async () => {
+    /** @scenario "A decision model that fails leaves the score's bands to decide and is reported" */
+    it("lets the score's bands decide when the classifier fails, and reports it", async () => {
       w.channel.reply = async () => instantEvalSkipped("classifier_failed");
 
-      const verdict = await w.screen({ email: "xkqzvbtw@gmail.com" }, { modelMode: "enforce" });
+      const unsure = await w.screen({ email: "xkqzvbtw@gmail.com" }, { modelMode: "enforce" });
+      const refused = await w.screen({ email: "xkqzvbt4471@gmail.com" }, { modelMode: "enforce" });
 
-      expect(verdict).toMatchObject({ allowed: true, decision: "unsure", decidedBy: "model" });
+      expect(unsure).toMatchObject({ allowed: true, decision: "unsure", decidedBy: "score" });
+      expect(refused).toMatchObject({ allowed: true, decision: "refuse", decidedBy: "score" });
       expect(w.sent[0]).toMatchObject({ modelReason: "model_failed" });
-      expect(w.reported).toHaveLength(1);
+      expect(w.reported).toHaveLength(2);
     });
 
-    /** @scenario "A rate-limited classifier leaves the address unsure" */
-    it("leaves the address unsure when the classifier's rate is spent", async () => {
+    /** @scenario "A rate-limited classifier leaves the score's bands to decide" */
+    it("lets the score's bands decide when the classifier's rate is spent", async () => {
       w.channel.reply = async () => instantEvalSkipped("classifier_rate_limited");
 
       const verdict = await w.screen({ email: "xkqzvbtw@gmail.com" }, { modelMode: "enforce" });
 
-      expect(verdict).toMatchObject({ decision: "unsure", decidedBy: "model", underReview: true });
+      expect(verdict).toMatchObject({ decision: "unsure", decidedBy: "score", underReview: true });
       expect(w.sent[0]).toMatchObject({ modelReason: "model_capped" });
     });
 
     /** @scenario "Without the classifier key the decision model is unavailable" */
-    it("leaves the address unsure when the deployment holds no classifier key", async () => {
+    it("lets the score's bands decide when the deployment holds no classifier key", async () => {
       const verdict = await w.screen({ email: "xkqzvbtw@gmail.com" }, { modelMode: "enforce" });
 
-      expect(verdict).toMatchObject({ decision: "unsure", decidedBy: "model" });
+      expect(verdict).toMatchObject({ decision: "unsure", decidedBy: "score" });
       expect(w.sent[0]).toMatchObject({ modelReason: "model_unavailable" });
     });
 

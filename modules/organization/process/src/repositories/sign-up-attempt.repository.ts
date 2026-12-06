@@ -29,7 +29,7 @@ export type SignUpAttemptRow = Readonly<{
   companySeriesKey?: string | null;
   /** The whole name folded the same way, number kept: the same name is no look-alike of itself. */
   companyFoldedName?: string | null;
-  /** The other layers' verdict where an enforcing model gave none: the runner gate reads it. */
+  /** Written before ADR-223 v18 only: the score's verdict where an enforcing model gave none. */
   runnerDecision?: SignUpScreeningDecision | null;
   createdAt: Instant;
 }>;

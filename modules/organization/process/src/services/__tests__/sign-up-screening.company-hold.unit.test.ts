@@ -246,4 +246,23 @@ describe("SignUpScreeningService for a company created or renamed", () => {
       expect(w.sent).toHaveLength(3);
     });
   });
+
+  describe("when the decision model gives no answer about a company with no series", () => {
+    /** @scenario "With no answer from the decision model, a company name is decided by the score's bands" */
+    it("records the score's allow on the company door and does not hold the founder in enforce", async () => {
+      await w.allowedAt();
+      const service = w.screening({ mode: "enforce", modelMode: "enforce" });
+
+      await service.screenCompany({ userId: "user_sam", companyName: "Northwind Traders" });
+
+      expect(w.companyAttempt()).toMatchObject({
+        door: "company",
+        decision: "allow",
+        decidedBy: "score",
+        underReview: false,
+      });
+      expect(w.companyFact()).toMatchObject({ modelReason: "model_unavailable" });
+      await expect(w.heldBy(service).isUnderReview({ userId: "user_sam" })).resolves.toBe(false);
+    });
+  });
 });

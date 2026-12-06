@@ -65,7 +65,7 @@ describe.each([
     });
   });
 
-  /** @scenario "A missing prompt leaves the sign-up unsure" */
+  /** @scenario "A missing prompt leaves the score's bands to decide" */
   it("answers missing when the tag names no version of the prompt", async () => {
     await expect(lane.channel(false).read(SOURCE)).resolves.toEqual({ kind: "missing" });
   });
