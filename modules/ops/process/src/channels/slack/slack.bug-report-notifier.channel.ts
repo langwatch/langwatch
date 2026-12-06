@@ -1,4 +1,4 @@
-import { clipMrkdwn, escapeMrkdwn } from "@langwatch/internal-slack";
+import { clipMrkdwn } from "@langwatch/internal-slack";
 import type { BugReport } from "@langwatch/ops-contract";
 
 import type { BugReportNotifier } from "../../app/ops.app.ts";
@@ -27,6 +27,23 @@ interface SlackBugReportNotifierConfig {
 
 const DEFAULT_CHANNEL = "#dev";
 const DEFAULT_BASE_HOST = "https://app.langwatch.ai";
+const FIELD_LIMIT = 200;
+const TITLE_LIMIT = 150;
+const SUMMARY_LIMIT = 600;
+
+/**
+ * Reporter text goes out as inline code: Slack neither links nor auto-links
+ * inside code, so a hostile URL or bare domain can't be clicked. Slack has no
+ * backtick escape, so backticks become apostrophes to keep the span closed.
+ */
+function inlineCode({ text, limit }: { text: string; limit: number }): string {
+  const flat = text.replaceAll("`", "'").replace(/\s+/g, " ").trim();
+  return "`" + clipMrkdwn({ text: flat, limit }) + "`";
+}
+
+function codeBlock({ text, limit }: { text: string; limit: number }): string {
+  return "```\n" + clipMrkdwn({ text: text.replaceAll("`", "'"), limit }) + "\n```";
+}
 
 /**
  * Team alert for a new bug report. Active only where the bot token is
@@ -54,17 +71,15 @@ export class SlackBugReportNotifierChannel implements BugReportNotifier {
     const base = (this.config.baseHost ?? DEFAULT_BASE_HOST).replace(/\/+$/, "");
     const adminUrl = `${base}/ops/cloud/bug-reports?report=${report.id}`;
 
-    const summaryExcerpt = clipMrkdwn({
-      text: (report.summary ?? "").trim().slice(0, 600),
-      limit: 2999,
-    });
+    const summary = (report.summary ?? "").trim().slice(0, SUMMARY_LIMIT);
+    const field = (value: string) => inlineCode({ text: value, limit: FIELD_LIMIT });
     const facts = [
-      `*Kind:* ${escapeMrkdwn(report.kind)}`,
-      `*Source:* ${escapeMrkdwn(report.source)}`,
-      report.agent ? `*Agent:* ${escapeMrkdwn(report.agent)}` : null,
-      report.cliVersion ? `*CLI:* ${escapeMrkdwn(report.cliVersion)}` : null,
-      `*Project:* ${escapeMrkdwn(report.linkedProjectId ?? "not linked")}`,
-      report.contactEmail ? `*Contact:* ${escapeMrkdwn(report.contactEmail)}` : null,
+      `*Kind:* ${field(report.kind)}`,
+      `*Source:* ${field(report.source)}`,
+      report.agent ? `*Agent:* ${field(report.agent)}` : null,
+      report.cliVersion ? `*CLI:* ${field(report.cliVersion)}` : null,
+      `*Project:* ${field(report.linkedProjectId ?? "not linked")}`,
+      report.contactEmail ? `*Contact:* ${field(report.contactEmail)}` : null,
     ]
       .filter(Boolean)
       .join("  \u2022  ");
@@ -80,19 +95,23 @@ export class SlackBugReportNotifierChannel implements BugReportNotifier {
             type: "header",
             text: {
               type: "plain_text",
-              text: `\ud83d\udcee New bug report: ${report.title}`.slice(0, 150),
+              text: "\ud83d\udcee New bug report",
               emoji: true,
             },
           },
+          {
+            type: "section",
+            text: {
+              type: "mrkdwn",
+              text: `*Title:* ${inlineCode({ text: report.title, limit: TITLE_LIMIT })}`,
+            },
+          },
           { type: "section", text: { type: "mrkdwn", text: facts } },
-          ...(summaryExcerpt.length > 0
+          ...(summary.length > 0
             ? [
                 {
                   type: "section",
-                  text: {
-                    type: "mrkdwn",
-                    text: `>${summaryExcerpt.replaceAll("\n", "\n>")}`,
-                  },
+                  text: { type: "mrkdwn", text: codeBlock({ text: summary, limit: 2900 }) },
                 },
               ]
             : []),
