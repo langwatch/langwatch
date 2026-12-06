@@ -443,4 +443,76 @@ describe("the platform ops functions", () => {
       expect(w.state.platform.piiOutcomeAsks).toEqual([]);
     });
   });
+
+  describe("given a redeemed ops:read session naming platform.bug_reports", () => {
+    /** @scenario "platform.bug_reports answers screening counts, busiest callers and repeated titles" */
+    it("answers the counts with callers and title shapes most reports first", async () => {
+      const w = world();
+      const call = await opsRead(w, ["platform.bug_reports"]);
+
+      const answered = await call("platform.bug_reports", { since: "2026-10-26T10:00:00Z" });
+
+      expect(answered.output).toEqual({
+        reports: 14,
+        truncated: false,
+        byVerdict: { ok: 2, suspicious: 12 },
+        byReason: { repeated_shape: 10, caller_daily_volume: 2, no_linked_project: 13 },
+        linked: 1,
+        unlinked: 13,
+        callers: {
+          items: [
+            { callerBucket: "ffff000011112222", reports: 12, suspicious: 12 },
+            { callerBucket: "aaaa000011112222", reports: 1, suspicious: 0 },
+            { callerBucket: "bbbb000011112222", reports: 1, suspicious: 0 },
+          ],
+          total: 3,
+          truncated: false,
+          nextCursor: null,
+        },
+        titleShapes: {
+          items: [
+            { titleFingerprint: "1234abcd1234abcd", reports: 12, callers: 4 },
+            { titleFingerprint: "9876fedc9876fedc", reports: 2, callers: 2 },
+          ],
+          total: 2,
+          truncated: false,
+          nextCursor: null,
+        },
+      });
+      expect(w.state.platform.bugReportScreeningAsks).toEqual([
+        { since: Date.parse("2026-10-26T10:00:00Z"), until: Date.parse("2026-11-02T10:00:00Z") },
+      ]);
+    });
+
+    it("pages the callers on with a cursor", async () => {
+      const w = world();
+      const call = await opsRead(w, ["platform.bug_reports"]);
+
+      const first = await call("platform.bug_reports", {
+        since: "2026-10-26T10:00:00Z",
+        limit: 1,
+      });
+      const firstOutput = first.output as { callers: { nextCursor: string | null } };
+      const second = await call("platform.bug_reports", {
+        since: "2026-10-26T10:00:00Z",
+        limit: 1,
+        cursor: firstOutput.callers.nextCursor ?? "",
+      });
+
+      expect(second.output).toMatchObject({
+        callers: { items: [{ callerBucket: "aaaa000011112222" }], truncated: true },
+      });
+    });
+
+    /** @scenario "platform.bug_reports refuses a range over 31 days" */
+    it("refuses a range of 40 days", async () => {
+      const w = world();
+      const call = await opsRead(w, ["platform.bug_reports"]);
+
+      await expect(
+        codeOf(call("platform.bug_reports", { since: "2026-09-23T10:00:00Z" })),
+      ).resolves.toBe("staff_function_bad_input");
+      expect(w.state.platform.bugReportScreeningAsks).toEqual([]);
+    });
+  });
 });

@@ -6,7 +6,11 @@ import type {
 } from "../bug-report.repository.ts";
 import { MemoryBugReportRateLimitRepository } from "../memory/memory.bug-report-rate-limit.repository.ts";
 
-type CounterConnection = Pick<RedisConnection, "incr" | "expire" | "ttl">;
+/** The counter commands the intake uses; a set per shape counts distinct callers. */
+export type CounterConnection = Pick<RedisConnection, "incr" | "expire" | "ttl"> & {
+  sadd(key: string, member: string): Promise<number>;
+  scard(key: string): Promise<number>;
+};
 
 /**
  * The intake's buckets in Redis under main's key, so every process spends one allowance. A
@@ -62,5 +66,23 @@ export class RedisBugReportRateLimitRepository implements BugReportRateLimitRepo
       // The count is still right; only its window is unset until the next call.
     }
     return { allowed: count <= window.max, count };
+  }
+
+  /** A set per key in Redis; a failed command counts in this process instead. */
+  async countDistinct(input: {
+    key: string;
+    member: string;
+    windowSeconds: number;
+  }): Promise<Readonly<{ distinct: number }>> {
+    const redisKey = `langwatch:distinct:${input.key}`;
+    try {
+      await this.#connection.sadd(redisKey, input.member);
+      if ((await this.#connection.ttl(redisKey)) < 0) {
+        await this.#connection.expire(redisKey, input.windowSeconds);
+      }
+      return { distinct: await this.#connection.scard(redisKey) };
+    } catch {
+      return this.#fallback.countDistinct(input);
+    }
   }
 }

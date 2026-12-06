@@ -14,6 +14,13 @@ import { BugReportIntakeService } from "../bug-report-intake.service.ts";
 
 const flooder = "203.0.113.7";
 
+/**
+ * A title in the caller's own words, so screening never reads callers as one repeated shape:
+ * digits collapse in a shape, so the address is spelled in letters.
+ */
+const titleFor = (callerAddress: string): string =>
+  `The CLI could not reach the API from ${callerAddress.replace(/\d/g, (d) => "abcdefghij"[Number(d)] ?? "")}`;
+
 function intake({ notifier }: { notifier?: BugReportNotifier } = {}): {
   reports: MemoryBugReportRepository;
   submit: (callerAddress: string) => Promise<{ id: string }>;
@@ -29,7 +36,7 @@ function intake({ notifier }: { notifier?: BugReportNotifier } = {}): {
   });
   const submit = (callerAddress: string): Promise<{ id: string }> =>
     service.submit({
-      input: { source: "cli", kind: "summary", title: "The CLI could not reach the API" },
+      input: { source: "cli", kind: "summary", title: titleFor(callerAddress) },
       callerKey: toCallerKey(callerAddress),
       linkedProjectId: null,
     });
@@ -136,6 +143,7 @@ describe("given the bug report intake", () => {
         rateLimiter: {
           consume: (window) => perCaller.consume(window),
           consumeShared: () => Promise.reject(new Error("connection refused")),
+          countDistinct: (input) => perCaller.countDistinct(input),
         },
         notifier,
       });

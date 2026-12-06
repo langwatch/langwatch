@@ -11,6 +11,7 @@ const SWEEP_THRESHOLD = 1_000;
 /** The intake's buckets, counted by this process alone. */
 export class MemoryBugReportRateLimitRepository implements BugReportRateLimitRepository {
   readonly #windows = new Map<string, { count: number; expiresAt: number }>();
+  readonly #sets = new Map<string, { members: Set<string>; expiresAt: number }>();
 
   private constructor() {}
 
@@ -42,10 +43,33 @@ export class MemoryBugReportRateLimitRepository implements BugReportRateLimitRep
     return this.consume(window);
   }
 
+  countDistinct({
+    key,
+    member,
+    windowSeconds,
+  }: {
+    key: string;
+    member: string;
+    windowSeconds: number;
+  }): Promise<Readonly<{ distinct: number }>> {
+    const now = nowInstant().epochMilliseconds;
+    this.#sweep(now);
+    const open = this.#sets.get(key);
+    const set =
+      open !== undefined && open.expiresAt > now
+        ? open
+        : { members: new Set<string>(), expiresAt: now + windowSeconds * 1000 };
+    set.members.add(member);
+    this.#sets.set(key, set);
+    return Promise.resolve({ distinct: set.members.size });
+  }
+
   #sweep(now: number): void {
-    if (this.#windows.size < SWEEP_THRESHOLD) return;
-    for (const [key, window] of this.#windows) {
-      if (window.expiresAt <= now) this.#windows.delete(key);
+    for (const windows of [this.#windows, this.#sets]) {
+      if (windows.size < SWEEP_THRESHOLD) continue;
+      for (const [key, window] of windows) {
+        if (window.expiresAt <= now) windows.delete(key);
+      }
     }
   }
 }

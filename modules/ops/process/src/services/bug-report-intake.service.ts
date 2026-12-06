@@ -11,6 +11,7 @@ import type {
   BugReportRateLimitRepository,
   BugReportRepository,
 } from "../repositories/bug-report.repository.ts";
+import { BugReportScreeningService } from "./bug-report-screening.service.ts";
 
 const logger = createLogger("langwatch:bug-reports");
 
@@ -36,7 +37,12 @@ export class BugReportIntakeService {
     rateLimiter: BugReportRateLimitRepository;
     notifier: BugReportNotifier;
   }): BugReportIntakeService {
-    return new BugReportIntakeService({ reports, rateLimiter, notifier });
+    return new BugReportIntakeService({
+      reports,
+      rateLimiter,
+      notifier,
+      screening: BugReportScreeningService.create({ reports, counters: rateLimiter }),
+    });
   }
 
   private constructor(
@@ -44,6 +50,7 @@ export class BugReportIntakeService {
       reports: BugReportRepository;
       rateLimiter: BugReportRateLimitRepository;
       notifier: BugReportNotifier;
+      screening: BugReportScreeningService;
     },
   ) {}
 
@@ -72,6 +79,13 @@ export class BugReportIntakeService {
     // admin-visible inbox. Pattern redaction re-runs here before persisting
     // (no env pass: environment literals are a client-side concern).
     const redacted = redactSubmission(input);
+    const screening = await this.deps.screening.screen({
+      callerKey,
+      linked: linkedProjectId !== null,
+      title: redacted.title,
+      summary: redacted.summary,
+      texts: screenedTextsOf({ input, redacted }),
+    });
 
     const report = await this.deps.reports.create({
       data: {
@@ -86,6 +100,10 @@ export class BugReportIntakeService {
         cliVersion: input.cliVersion,
         linkedProjectId,
         metadata: redacted.metadata,
+        screeningVerdict: screening.verdict,
+        screeningReasons: screening.reasons,
+        callerBucket: screening.callerBucket,
+        titleFingerprint: screening.titleFingerprint,
       },
     });
 
@@ -96,11 +114,14 @@ export class BugReportIntakeService {
         kind: report.kind,
         agent: report.agent,
         linkedProjectId,
+        screeningVerdict: screening.verdict,
+        screeningReasons: screening.reasons,
       },
       "bug report received",
     );
 
-    await this.#alert({ report });
+    // A suspicious report is stored and answered like any other, but reaches no one.
+    if (screening.verdict === "ok") await this.#alert({ report });
 
     return { id: report.id };
   }
@@ -135,6 +156,23 @@ export class BugReportIntakeService {
       logger.warn({ error, reportId: report.id }, "bug report Slack alert failed");
     }
   }
+}
+
+/** Reporter-written fields; the transcript is left out, where links and markup are ordinary. */
+function screenedTextsOf({
+  input,
+  redacted,
+}: {
+  input: SubmitBugReport;
+  redacted: ReturnType<typeof redactSubmission>;
+}): string[] {
+  return [
+    redacted.title,
+    redacted.summary ?? "",
+    input.agent ?? "",
+    input.cliVersion ?? "",
+    ...Object.values(redacted.metadata ?? {}).filter((value) => typeof value === "string"),
+  ].filter((text) => text.length > 0);
 }
 
 function redactSubmission(input: SubmitBugReport): {

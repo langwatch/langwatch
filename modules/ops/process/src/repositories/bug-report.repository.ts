@@ -1,5 +1,7 @@
 import type { BugReport, BugReportCreateInput } from "@langwatch/ops-contract";
 
+import type { BugReportScreeningFact } from "../rules/bug-report-screening.rules.ts";
+
 /**
  * Storage for the reports customers' coding agents file. A global support
  * inbox: the table carries no organization, team or project column, so
@@ -22,6 +24,13 @@ export interface BugReportRepository {
   findById(input: { id: string }): Promise<BugReport | null>;
 
   count(input?: { search?: string | undefined }): Promise<number>;
+
+  /** The screening facts of reports filed in [since, until), newest first, at most `limit`. */
+  findScreeningFacts(input: {
+    since: number;
+    until: number;
+    limit: number;
+  }): Promise<BugReportScreeningFact[]>;
 }
 
 export type BugReportRateLimitWindow = Readonly<{
@@ -38,4 +47,10 @@ export interface BugReportRateLimitRepository {
   consumeShared(
     window: BugReportRateLimitWindow,
   ): Promise<Readonly<{ allowed: boolean; count: number }>>;
+  /** Adds `member` to the key's set for the window; answers how many distinct members it holds. */
+  countDistinct(input: {
+    key: string;
+    member: string;
+    windowSeconds: number;
+  }): Promise<Readonly<{ distinct: number }>>;
 }

@@ -64,6 +64,10 @@ const sampleReports = [
     cliVersion: "0.36.0",
     linkedProjectId: "proj-1",
     metadata: null,
+    screeningVerdict: "ok",
+    screeningReasons: [],
+    callerBucket: "a1b2c3d4e5f60718",
+    titleFingerprint: null,
   },
   {
     id: "rep-2",
@@ -78,6 +82,10 @@ const sampleReports = [
     cliVersion: null,
     linkedProjectId: null,
     metadata: null,
+    screeningVerdict: "suspicious",
+    screeningReasons: ["repeated_shape", "no_linked_project"],
+    callerBucket: "0f1e2d3c4b5a6978",
+    titleFingerprint: "9a8b7c6d5e4f3a2b",
   },
 ];
 
@@ -140,6 +148,36 @@ describe("BugReportsView", () => {
       });
       expect(screen.getByText(/my key \[SECRET\] failed/)).toBeInTheDocument();
       expect(screen.getByText("Download .jsonl")).toBeInTheDocument();
+    });
+  });
+
+  describe("given a report screened suspicious", () => {
+    /** @scenario "Admins see which reports were screened suspicious and why" */
+    it("badges its row and lists the reasons in its drawer", async () => {
+      routerState.query = { report: "rep-2" };
+      byIdState.current = {
+        data: { ...sampleReports[1], sessionData: null },
+        error: null,
+      };
+      renderView();
+
+      expect(screen.getAllByText("Suspicious").length).toBeGreaterThanOrEqual(1);
+      await waitFor(() => {
+        expect(screen.getByText("Same title or summary from several callers")).toBeInTheDocument();
+      });
+      expect(screen.getByText("No linked project")).toBeInTheDocument();
+    });
+
+    it("leaves a report screened ok without the badge", () => {
+      listState.current = {
+        data: { reports: [sampleReports[0]], total: 1 },
+        isLoading: false,
+        isFetching: false,
+        error: null,
+      };
+      renderView();
+
+      expect(screen.queryByText("Suspicious")).not.toBeInTheDocument();
     });
   });
 

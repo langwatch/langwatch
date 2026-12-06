@@ -32,6 +32,7 @@ import {
 } from "../rules/staff-access-function.rules.ts";
 import {
   foldFallbacks,
+  mostFirstKey,
   imageTagOf,
   countsByPlainWord,
   plainWordOf,
@@ -46,7 +47,11 @@ import type { StaffAccessLeaseService } from "./staff-access-lease.service.ts";
 type PlatformReadsDeps = Readonly<{
   ops: Pick<
     OpsApi,
-    "getUpgradeStatus" | "findServingProcesses" | "listUpgradeSteps" | "listUpgradeTenants"
+    | "getUpgradeStatus"
+    | "findServingProcesses"
+    | "listUpgradeSteps"
+    | "listUpgradeTenants"
+    | "summarizeBugReportScreening"
   >;
   langy: Pick<LangyApi, "getMirrorSettings">;
   projects: Pick<ProjectApi, "listIdsByOrganization" | "listNamesByIds">;
@@ -86,6 +91,7 @@ export class StaffAccessPlatformFunctionReadsService {
       "evaluators.platform_usage": (call) => this.evaluatorUsage(call),
       "evaluators.projects_by_type": (call) => this.evaluatorProjects.projectsByType(call),
       "pii.redaction_fallbacks": (call) => this.piiFallbacks(call),
+      "platform.bug_reports": (call) => this.bugReports(call),
       "signup.banned_domains": (call) => this.bannedDomains(call),
       "signup.plus_address_domains": (call) => this.plusAddressDomains(call),
       "signups.recent": (call) => this.deps.lease.recentSignups(call),
@@ -354,6 +360,44 @@ export class StaffAccessPlatformFunctionReadsService {
         keyOf: (row) => row.organizationId,
         name: "pii.redaction_fallbacks.organizations",
         ...pageInputOf(input),
+      }),
+    };
+  }
+
+  /** Ops' screening counts over the range; callers and title shapes page most reports first. */
+  private async bugReports({
+    input,
+    at,
+  }: {
+    input: StaffAccessFunctionInput<"platform.bug_reports">;
+    at: Instant;
+  }): Promise<StaffAccessFunctionOutput<"platform.bug_reports">> {
+    const range = rangeOf({
+      since: input.since,
+      ...(input.until ? { until: input.until } : {}),
+      at,
+    });
+    const summary = await this.deps.ops.summarizeBugReportScreening({
+      since: range.since.epochMilliseconds,
+      until: range.until.epochMilliseconds,
+    });
+    return {
+      reports: summary.reports,
+      truncated: summary.truncated,
+      byVerdict: summary.byVerdict,
+      byReason: summary.byReason,
+      linked: summary.linked,
+      unlinked: summary.unlinked,
+      callers: pageOf({
+        rows: summary.callers,
+        keyOf: (row) => mostFirstKey({ count: row.reports, id: row.callerBucket }),
+        name: "platform.bug_reports.callers",
+        ...pageInputOf(input),
+      }),
+      titleShapes: pageOf({
+        rows: summary.titleShapes,
+        keyOf: (row) => mostFirstKey({ count: row.reports, id: row.titleFingerprint }),
+        name: "platform.bug_reports.titleShapes",
       }),
     };
   }

@@ -87,6 +87,7 @@ import {
   type AnomalyKind,
   type BugReport,
   type BugReportListing,
+  type BugReportScreeningSummary,
   type DashboardData,
   type DeadLetterCount,
   type DeadOutboxMessageView,
@@ -323,6 +324,7 @@ import { toCallerKey, toDoorStatus, toExplainDoorAnswer } from "#rules/ops-door.
 import { OPS_OPERATOR_DOOR } from "#rules/ops-intake-refusal.rules";
 import { BugReportInboxService } from "#services/bug-report-inbox.service";
 import { BugReportIntakeService } from "#services/bug-report-intake.service";
+import { BugReportScreeningService } from "#services/bug-report-screening.service";
 import { ClickHouseServerReadService } from "#services/clickhouse-server-read.service";
 import { OpsExplainService } from "#services/ops-clickhouse-explain.service";
 
@@ -772,6 +774,8 @@ type OpsRuntimeDependencies = Readonly<{
   systemMigrationRollbackFacts: SystemMigrationRollbackFactsService;
   inbox: BugReportInboxService;
   intake: BugReportIntakeService;
+  /** The intake screening's summary read, for the staff ops function. */
+  screening: BugReportScreeningService;
   explain: OpsExplainService;
   /** The shared ClickHouse's query log and health, for ops functions. */
   clickhouseServer: ClickHouseServerReadService;
@@ -1105,6 +1109,10 @@ export class OpsModule implements OpsApi {
         reports: repositories.bugReports,
         rateLimiter: repositories.bugReportRateLimit,
         notifier: members.bugReportNotifier,
+      }),
+      screening: BugReportScreeningService.create({
+        reports: repositories.bugReports,
+        counters: repositories.bugReportRateLimit,
       }),
       apiKeys: dependencies.apiKeys,
       featureFlags: dependencies.featureFlags,
@@ -2073,6 +2081,14 @@ export class OpsModule implements OpsApi {
         body: { error: error.message, code: error.code },
       };
     }
+  }
+
+  /** Screening counts only: callers as hashes, title shapes as fingerprints, no reporter text. */
+  summarizeBugReportScreening(input: {
+    since: number;
+    until: number;
+  }): Promise<BugReportScreeningSummary> {
+    return this.#dependencies.screening.summarize(input);
   }
 
   /**

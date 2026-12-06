@@ -12,7 +12,7 @@ Installed by api, worker, tasks, from each app's generated module list (`pnpm ge
 
 ## Module API (`OpsApi`)
 
-Peers call these through the token, declared at `../contract/src/ops.api.ts:462`; nothing else in this package is public.
+Peers call these through the token, declared at `../contract/src/ops.api.ts:463`; nothing else in this package is public.
 
 #### `startAdminImpersonation`
 
@@ -556,6 +556,14 @@ One report as the intake door received it, answered in the bodies released build
 
 ```typescript
 receiveBugReport(input: { report: SubmitBugReport; /** The address the door resolved for the caller; null shares the one unknown bucket. */ callerAddress: string | null; linkedProjectId: string | null; }): Promise<OpsDoorAnswer>;
+```
+
+#### `summarizeBugReportScreening`
+
+The intake screening facts of the reports filed in [since, until), epoch milliseconds: counts by verdict and reason, callers as hashes and title shapes. Never any reporter text or contact.
+
+```typescript
+summarizeBugReportScreening(input: { since: number; until: number; }): Promise<BugReportScreeningSummary>;
 ```
 
 #### `findDashboardData`
@@ -1141,7 +1149,7 @@ Optional credential: the reporter may be struggling precisely because setup fail
 Answers at `/api/bug-reports`, `/api/v1/bug-reports`.
 
 ```typescript
-// Body: submitBugReportSchema, ../contract/src/ops-bug-report.ts:142
+// Body: submitBugReportSchema, ../contract/src/ops-bug-report.ts:190
 interface Body {
   source: "cli" | "mcp";
   kind: "summary" | "full_session";
@@ -1257,20 +1265,20 @@ Contract `../contract/src/ops-bug-report.trpc.ts:15`, router `src/transport/ops-
 
 ```typescript
 // bugReports.getAll
-// Input: listBugReportsInputSchema, ../contract/src/ops-bug-report.ts:109
+// Input: listBugReportsInputSchema, ../contract/src/ops-bug-report.ts:157
 interface Input {
   page?: number;
   pageSize?: number;
   search?: string;
 }
-type Output = z.infer<typeof bugReportListingSchema>; // ../contract/src/ops-bug-report.ts:96
+type Output = z.infer<typeof bugReportListingSchema>; // ../contract/src/ops-bug-report.ts:144
 
 // bugReports.getById
-// Input: bugReportIdInputSchema, ../contract/src/ops-bug-report.ts:114
+// Input: bugReportIdInputSchema, ../contract/src/ops-bug-report.ts:162
 interface Input {
   id: string;
 }
-type Output = z.infer<typeof bugReportSchema>; // ../contract/src/ops-bug-report.ts:88
+type Output = z.infer<typeof bugReportSchema>; // ../contract/src/ops-bug-report.ts:136
 ```
 
 ### `ops`
@@ -2782,12 +2790,12 @@ Run by the tasks process, before serve.
 
 | Kind   | Leaf                                 | Environment variable                    | Declared at                        |
 | ------ | ------------------------------------ | --------------------------------------- | ---------------------------------- |
-| secret | `licensePrivateKey`                  | `LANGWATCH_LICENSE_PRIVATE_KEY`         | `src/app/ops.app.ts:878`           |
-| secret | `slackBugReportsBotToken`            | `SLACK_BUG_REPORTS_BOT_TOKEN`           | `src/app/ops.app.ts:879`           |
-| secret | `credentials`                        | `CREDENTIALS_SECRET`                    | `src/app/ops.app.ts:881`           |
-| secret | `credentialsFallback`                | `NEXTAUTH_SECRET`                       | `src/app/ops.app.ts:882`           |
-| secret | `credentialsPrevious`                | `CREDENTIALS_SECRET_PREVIOUS`           | `src/app/ops.app.ts:883`           |
-| secret | `gatewayInternal`                    | `LW_GATEWAY_INTERNAL_SECRET`            | `src/app/ops.app.ts:885`           |
+| secret | `licensePrivateKey`                  | `LANGWATCH_LICENSE_PRIVATE_KEY`         | `src/app/ops.app.ts:882`           |
+| secret | `slackBugReportsBotToken`            | `SLACK_BUG_REPORTS_BOT_TOKEN`           | `src/app/ops.app.ts:883`           |
+| secret | `credentials`                        | `CREDENTIALS_SECRET`                    | `src/app/ops.app.ts:885`           |
+| secret | `credentialsFallback`                | `NEXTAUTH_SECRET`                       | `src/app/ops.app.ts:886`           |
+| secret | `credentialsPrevious`                | `CREDENTIALS_SECRET_PREVIOUS`           | `src/app/ops.app.ts:887`           |
+| secret | `gatewayInternal`                    | `LW_GATEWAY_INTERNAL_SECRET`            | `src/app/ops.app.ts:889`           |
 | config | `apiKey`                             | `LANGWATCH_OPS_API_KEY`                 | `../contract/src/ops.config.ts:32` |
 | config | `clickhouseOpsUrl`                   | `CLICKHOUSE_OPS_URL`                    | `../contract/src/ops.config.ts:34` |
 | config | `clickhouseOpsPasswordFile`          | `CLICKHOUSE_OPS_PASSWORD_FILE`          | `../contract/src/ops.config.ts:36` |
