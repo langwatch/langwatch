@@ -322,9 +322,8 @@ export class SignUpScreeningService {
     const foldedName = companyName ? foldedCompanyNameOf({ companyName }) : "";
     const userId = request.userId ?? null;
     const recent = await this.#reusable({ door: request.door, email, userId, foldedName, now });
-    if (recent) {
-      const verdict = await this.#reusedVerdictOf({ row: recent, email });
-      return { verdict, exempt: request.exempt === true, reused: true };
+    if (recent && !(await this.#invitedSinceRefusal({ row: recent, email }))) {
+      return { verdict: this.#verdictOf(recent), exempt: request.exempt === true, reused: true };
     }
 
     const facts = await this.dependencies.facts.readScreeningFacts({ email });
@@ -439,19 +438,13 @@ export class SignUpScreeningService {
     }
   }
 
-  /** A reused sign-up refusal of an address invited since is let in under review, as a new one. */
-  async #reusedVerdictOf({
-    row,
-    email,
-  }: {
-    row: SignUpAttemptRow;
-    email: string;
-  }): Promise<SignUpScreening> {
-    const verdict = this.#verdictOf(row);
-    if (verdict.allowed || row.door === "company") return verdict;
-    const { invited } = await this.dependencies.facts.readScreeningFacts({ email });
-    if (!invited) return verdict;
-    return { ...verdict, decision: "unsure", underReview: true, allowed: true };
+  /**
+   * A sign-up refusal whose address was invited since is screened again, so the attempt, the
+   * fact, the card and the review all record the invitation's "unsure".
+   */
+  async #invitedSinceRefusal({ row, email }: { row: SignUpAttemptRow; email: string }) {
+    if (row.decision !== "refuse" || row.door === "company") return false;
+    return (await this.dependencies.facts.readScreeningFacts({ email })).invited;
   }
 
   /** Watch and off let everyone in; enforce refuses a refusal (ADR-223 decision 4). */

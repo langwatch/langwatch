@@ -61,12 +61,21 @@ describe("SignUpScreeningService in enforce mode", () => {
       });
       w.clock = w.clock.add({ minutes: 10 });
 
-      const again = await screenIn({ email: "xkqzvbtw@gmail.com" });
+      w.accounts.set("user_new", { email: "xkqzvbtw@gmail.com", name: null });
+      const service = w.screening({ mode: "enforce", modelMode: "enforce" });
+      const again = await service.screen({ email: "xkqzvbtw@gmail.com", door: "email" });
+      if (again.outcome !== "screened") throw new Error("expected a screening");
+      await service.link({ screeningId: again.screening.screeningId, userId: "user_new" });
 
       expect(again).toMatchObject({
         outcome: "screened",
         screening: { decision: "unsure", underReview: true, allowed: true },
       });
+      await expect(w.reviews.find({ userId: "user_new" })).resolves.toMatchObject({
+        decision: "unsure",
+        underReview: true,
+      });
+      expect(w.sent.at(-1)).toMatchObject({ decision: "unsure" });
     });
 
     /** @scenario "Only enforce refuses, so switching back to watch lets a refused sign-up in again" */
