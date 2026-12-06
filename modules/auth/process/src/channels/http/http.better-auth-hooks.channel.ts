@@ -565,7 +565,7 @@ export function createBeforeAccountCreateHook({
       .catch(skipOn("user_not_found"));
     if (!user?.email) return;
 
-    if (user.deactivatedAt) {
+    if (hasDeactivation(user)) {
       // signIn hook will also block this via session.create.before, but fail
       // fast to avoid leaving a stray Account row. Throw APIError so BetterAuth
       // preserves the error code in the OAuth callback redirect URL.
@@ -872,6 +872,21 @@ const PASSWORD_SIGN_IN_PATH = "/sign-in/email";
 /** better-auth's code for a correct password whose user must choose a new one first. */
 export const PASSWORD_RESET_REQUIRED_CODE = "PASSWORD_RESET_REQUIRED";
 
+function hasDeactivation(user: BetterAuthHookUser | undefined): boolean {
+  return user?.deactivatedAt != null;
+}
+
+export async function cannotResetPassword({
+  repo,
+  userId,
+}: {
+  repo: BetterAuthHooksRepository;
+  userId: string;
+}): Promise<boolean> {
+  const user = await repo.getUserForHooks({ userId }).catch(skipOn("user_not_found"));
+  return !user || hasDeactivation(user);
+}
+
 /**
  * Blocks deactivated users at this last layer, and refuses a way in the
  * cutover retired: a member linked before it started creates no account row,
@@ -896,7 +911,7 @@ export function createBeforeSessionCreateHook({
     const user = await repo
       .getUserForHooks({ userId: session.userId })
       .catch(skipOn("user_not_found"));
-    if (user?.deactivatedAt) {
+    if (hasDeactivation(user)) {
       logger.warn({ userId: session.userId }, "Blocked session create: user deactivated");
       return false;
     }
