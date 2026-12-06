@@ -4,6 +4,12 @@
  * Kept separate from its two callers (hook, codex harvest) for testability.
  */
 
+import {
+  SESSION_ATTRIBUTES_ATTR,
+  type SessionAttributes,
+  serializeSessionAttributes,
+} from "./session-attributes";
+
 /** The event every session-context record carries, on the record and as an attribute. */
 export const SESSION_CONTEXT_EVENT_NAME = "langwatch.session_context";
 
@@ -257,6 +263,7 @@ export function buildSessionContextLogPayload({
   parentSessionId,
   auxiliary,
   placeholderName,
+  attributes: customAttributes,
 }: {
   sessionId: string;
   agent: string;
@@ -274,6 +281,11 @@ export function buildSessionContextLogPayload({
   auxiliary?: boolean;
   /** Claude's made-up placeholder for an unnamed session, so the platform can drop it. */
   placeholderName?: string | null;
+  /**
+   * The custom attributes in effect from this record on, replacing the set
+   * before it. `{}` clears; absent leaves the set as it was.
+   */
+  attributes?: SessionAttributes | null;
 }): OtlpLogsPayload {
   const attributes: OtlpKeyValue[] = [
     attribute({ key: "event.name", value: SESSION_CONTEXT_EVENT_NAME }),
@@ -310,6 +322,14 @@ export function buildSessionContextLogPayload({
   }
   if (placeholderName) {
     attributes.push(attribute({ key: SESSION_PLACEHOLDER_NAME_ATTR, value: placeholderName }));
+  }
+  if (customAttributes) {
+    attributes.push(
+      attribute({
+        key: SESSION_ATTRIBUTES_ATTR,
+        value: serializeSessionAttributes(customAttributes),
+      }),
+    );
   }
 
   return {

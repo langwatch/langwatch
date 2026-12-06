@@ -347,3 +347,35 @@ describe("the launcher's exit-zero guarantee", () => {
     });
   });
 });
+
+describe("the launcher on a prompt", () => {
+  const prompt = { session_id: "session-1", hook_event_name: "UserPromptSubmit", prompt: "hi" };
+
+  describe("given no attribute providers installed", () => {
+    /** @scenario "No providers, no cost" */
+    it("runs no CLI", async () => {
+      const bin = fakePathCli();
+
+      const run = await runLauncher({ hook: "session-attributes", path: [bin], payload: prompt });
+
+      expect(run.exitCode).toBe(0);
+      expect(readProbe()).toBeNull();
+    });
+  });
+
+  describe("given a provider in the folder beside the CLI config", () => {
+    it("runs the CLI's hook command with the prompt payload", async () => {
+      const providers = join(home, ".langwatch", "attribute-providers");
+      mkdirSync(providers, { recursive: true });
+      writeFileSync(join(providers, "kanban"), "#!/bin/sh\n", { mode: 0o755 });
+      writeCliConfig({ node: process.execPath, entry: fakeRecordedEntry() });
+
+      const run = await runLauncher({ hook: "session-attributes", payload: prompt });
+
+      expect(run.exitCode).toBe(0);
+      const ran = readProbe();
+      expect(ran?.argv).toEqual(["ingest", "hook", "claude-code"]);
+      expect(JSON.parse(ran?.stdin ?? "{}")).toMatchObject({ prompt: "hi" });
+    });
+  });
+});

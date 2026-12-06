@@ -388,6 +388,11 @@
           "name": "AccountLimitedUntil",
           "type": "Nullable(DateTime64(3))",
           "comment": ""
+        },
+        {
+          "name": "Attributes",
+          "type": "Map(LowCardinality(String), String)",
+          "comment": ""
         }
       ]
     },

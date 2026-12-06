@@ -261,15 +261,17 @@ export const NO_ACCOUNT_COLUMNS: CodingAgentAccountColumns = Object.freeze({
 });
 
 /**
- * One durable row in the ordered coding-agent session-event read model. `aiUnits` (00123) and
- * the account columns (00136) are written for the pull-request read and LWQL queries, not part
- * of the events answer.
+ * One durable row in the ordered coding-agent session-event read model. `aiUnits` (00123), the
+ * account columns (00136) and the custom attributes (00140) are written for the pull-request read
+ * and LWQL queries, not part of the events answer.
  */
 const codingAgentSessionEventRecordSchemaDefinition = codingAgentSessionEventSchema
   .safeExtend({
     tenantId: z.string(),
     aiUnits: z.number(),
     ...codingAgentAccountColumnsSchema.shape,
+    /** The custom attributes a tool declared for the turn the row belongs to; `{}` when none. */
+    attributes: z.record(z.string(), z.string()),
   })
   .strict();
 export interface CodingAgentSessionEventRecordSchema extends Named<

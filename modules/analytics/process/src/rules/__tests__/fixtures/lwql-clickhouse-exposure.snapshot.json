@@ -405,7 +405,8 @@
     "AccountUsageWindow <- AccountUsageWindow",
     "AccountUsageResetsAt <- AccountUsageResetsAt",
     "AccountUsageReadAt <- AccountUsageReadAt",
-    "AccountLimitedUntil <- AccountLimitedUntil"
+    "AccountLimitedUntil <- AccountLimitedUntil",
+    "Attributes <- Attributes"
   ],
   "coding_tool_results <- stored_spans": [
     "TenantId <- TenantId",

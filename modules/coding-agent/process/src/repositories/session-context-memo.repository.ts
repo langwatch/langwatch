@@ -1,4 +1,8 @@
-import type { SessionWorkingContext } from "@langwatch/coding-agent-contract";
+import type {
+  SessionAttributes,
+  SessionAttributesDeclaration,
+  SessionWorkingContext,
+} from "@langwatch/coding-agent-contract";
 
 /**
  * The durable "context the session last declared" the contribute command stamps fact rows
@@ -10,6 +14,11 @@ export abstract class CodingAgentSessionContextMemoRepository {
     return `coding-agent:session-context:${tenantId}:${sessionId}`;
   }
 
+  /** Where both adapters keep a session's recent attribute declarations. */
+  static attributesKey({ tenantId, sessionId }: { tenantId: string; sessionId: string }): string {
+    return `coding-agent:session-attributes:${tenantId}:${sessionId}`;
+  }
+
   abstract find(params: {
     tenantId: string;
     sessionId: string;
@@ -19,6 +28,19 @@ export abstract class CodingAgentSessionContextMemoRepository {
     sessionId: string;
     context: SessionWorkingContext;
   }): Promise<void>;
+
+  /** Keep one more attribute declaration of the session. */
+  abstract addAttributes(params: {
+    tenantId: string;
+    sessionId: string;
+    declaration: SessionAttributesDeclaration;
+  }): Promise<void>;
+  /** The attribute set in effect at `atMs`; empty when none was declared by then. */
+  abstract attributesAt(params: {
+    tenantId: string;
+    sessionId: string;
+    atMs: number;
+  }): Promise<SessionAttributes>;
 }
 
 /**

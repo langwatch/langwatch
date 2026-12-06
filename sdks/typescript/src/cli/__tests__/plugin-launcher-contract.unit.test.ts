@@ -11,6 +11,10 @@ import * as vm from "node:vm";
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import {
+  ATTRIBUTE_PROVIDERS_DIR_VAR,
+  attributeProvidersDir,
+} from "../utils/governance/attribute-providers";
 import { recordCliLocation } from "../utils/governance/cli-location";
 import { configPath, loadConfig } from "../utils/governance/config";
 import { defaultStateDir } from "../utils/governance/hook-state";
@@ -92,6 +96,18 @@ describe("the launcher's config contract", () => {
   });
 });
 
+describe("the launcher's attribute providers folder", () => {
+  it("is the folder the CLI reads providers from", () => {
+    const providers = launcherConstant<{ envVar: string; dir: string[] }>("ATTRIBUTE_PROVIDERS");
+    delete process.env.LANGWATCH_CLI_CONFIG;
+
+    expect(providers.envVar).toBe(ATTRIBUTE_PROVIDERS_DIR_VAR);
+    expect(path.join(path.dirname(configPath()), ...providers.dir)).toBe(
+      attributeProvidersDir({}),
+    );
+  });
+});
+
 describe("the launcher's command contract", () => {
   const commands = launcherConstant<Record<string, string[]>>("CLI_COMMANDS");
 
@@ -107,11 +123,13 @@ describe("the launcher's command contract", () => {
       );
 
       expect(Object.keys(commands).toSorted()).toEqual([
+        "session-attributes",
         "session-context",
         "session-end",
         "session-guidance",
       ]);
       expect(commands["session-end"]).toEqual(commands["session-context"]);
+      expect(commands["session-attributes"]).toEqual(commands["session-context"]);
       expect(rawCommands.toSorted()).toEqual(
         [commands["session-context"]!, commands["session-guidance"]!]
           .map((argv) => `langwatch ${argv.join(" ")}`)

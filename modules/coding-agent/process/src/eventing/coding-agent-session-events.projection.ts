@@ -88,6 +88,8 @@ export interface CodingAgentSessionEventRecord extends CodingAgentAccountColumns
   repositoryOwner: string;
   repositoryName: string;
   branch: string;
+  /** The custom attributes in effect for the turn the row belongs to; `{}` when none. */
+  attributes: Record<string, string>;
 }
 
 /** Wire event names that become rows; single declaration powers both row and gate. */
@@ -183,6 +185,7 @@ export class CodingAgentSessionEventsMapProjection
       repositoryOwner: span.repositoryOwner ?? "",
       repositoryName: span.repositoryName ?? "",
       branch: span.branch ?? "",
+      attributes: span.attributes ?? {},
       ...accountColumnsOf(span.facts),
     };
   }
@@ -255,6 +258,7 @@ export class CodingAgentSessionEventsMapProjection
       repositoryOwner: event.data.repositoryOwner ?? "",
       repositoryName: event.data.repositoryName ?? "",
       branch: event.data.branch ?? "",
+      attributes: event.data.attributes ?? {},
       // The account a call or rate limit ran on, and the usage it reported with it.
       ...(ACCOUNT_STAMPED_KINDS.has(eventKind) ? accountColumnsOf(facts) : NO_ACCOUNT_COLUMNS),
     };
@@ -312,6 +316,7 @@ export class CodingAgentSessionEventsMapProjection
       repositoryOwner: "",
       repositoryName: "",
       branch: "",
+      attributes: {},
       ...NO_ACCOUNT_COLUMNS,
     };
   }

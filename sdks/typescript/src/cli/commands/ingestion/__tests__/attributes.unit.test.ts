@@ -1,0 +1,119 @@
+/**
+ * `langwatch ingest attributes`: a tool declares the attributes of the turns
+ * that follow, for a hand-over that is not a prompt.
+ * Feature: specs/ai-governance/cli-wrappers/session-attributes.feature
+ */
+
+import * as fs from "node:fs";
+import * as os from "node:os";
+import * as path from "node:path";
+
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+
+import { attributesCommand } from "../attributes";
+
+const ENDPOINT = "http://app.example.com/api/otel";
+const NOW = 1_700_000_000_000;
+
+interface Posted {
+  url: string;
+  body: {
+    resourceLogs: {
+      scopeLogs: {
+        logRecords: {
+          timeUnixNano: string;
+          attributes: { key: string; value: { stringValue: string } }[];
+        }[];
+      }[];
+    }[];
+  };
+}
+
+let stateDir = "";
+let posted: Posted[] = [];
+let lines: string[] = [];
+
+const collector = (status = 200): typeof fetch =>
+  ((url: string, init: { body: string }) => {
+    posted.push({ url, body: JSON.parse(init.body) as Posted["body"] });
+    return Promise.resolve(new Response("{}", { status }));
+  }) as unknown as typeof fetch;
+
+const attributesOf = (request: Posted) =>
+  Object.fromEntries(
+    request.body.resourceLogs[0]!.scopeLogs[0]!.logRecords[0]!.attributes.map((a) => [
+      a.key,
+      a.value.stringValue,
+    ]),
+  );
+
+const run = (options: Parameters<typeof attributesCommand>[0] = {}) =>
+  attributesCommand({
+    env: {
+      OTEL_EXPORTER_OTLP_ENDPOINT: ENDPOINT,
+      CLAUDECODE: "1",
+      CLAUDE_CODE_SESSION_ID: "claude-session",
+    },
+    fetchImpl: collector(),
+    now: () => NOW,
+    stateDir,
+    readCliConfig: () => ({}),
+    writeLine: (line) => lines.push(line),
+    ...options,
+  });
+
+beforeEach(() => {
+  stateDir = fs.mkdtempSync(path.join(os.tmpdir(), "lw-attributes-"));
+  posted = [];
+  lines = [];
+});
+
+afterEach(() => {
+  fs.rmSync(stateDir, { recursive: true, force: true });
+});
+
+describe("langwatch ingest attributes", () => {
+  /** @scenario "A tool declares attributes for a hand-over that is not a prompt" */
+  it("posts the set for the claude session it runs in", async () => {
+    await run({ pairs: ["laze.channel=general", "laze.thread=msg_1"] });
+
+    expect(posted).toHaveLength(1);
+    expect(posted[0]!.url).toBe(`${ENDPOINT}/v1/logs`);
+    const attributes = attributesOf(posted[0]!);
+    expect(attributes["session.id"]).toBe("claude-session");
+    expect(attributes["coding_agent.name"]).toBe("claude_code");
+    expect(JSON.parse(attributes["langwatch.session.attributes"]!)).toEqual({
+      "laze.channel": "general",
+      "laze.thread": "msg_1",
+    });
+    expect(lines[0]).toMatch(/^Declared /);
+  });
+
+  it("declares for an explicit session id as a claude session", async () => {
+    await run({ pairs: ["laze.channel=general"], sessionId: "other-session", env: { OTEL_EXPORTER_OTLP_ENDPOINT: ENDPOINT } });
+
+    expect(attributesOf(posted[0]!)["session.id"]).toBe("other-session");
+  });
+
+  it("clears the set with --clear once something was declared", async () => {
+    await run({ pairs: ["laze.channel=general"] });
+    await run({ clear: true });
+
+    expect(posted).toHaveLength(2);
+    expect(attributesOf(posted[1]!)["langwatch.session.attributes"]).toBe("{}");
+  });
+
+  it("says what it left out and posts nothing when nothing is left", async () => {
+    await run({ pairs: ["channel=general", "langwatch.session.name=x"] });
+
+    expect(posted).toEqual([]);
+    expect(lines.join("\n")).toContain("Left out channel=general, langwatch.session.name=x");
+    expect(lines.at(-1)).toBe("Nothing to declare. Pass key=value pairs, or --clear.");
+  });
+
+  it("reports a collector that refused the declaration", async () => {
+    await run({ pairs: ["laze.channel=general"], fetchImpl: collector(500) });
+
+    expect(lines.at(-1)).toMatch(/^LangWatch did not accept /);
+  });
+});

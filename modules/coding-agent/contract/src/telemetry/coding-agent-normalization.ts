@@ -249,6 +249,10 @@ export const CODING_AGENT_CONTRIBUTION_KEYS: readonly string[] = [
   // that keeps no transcript): its row and cost stay, the Sessions list
   // leaves it out. Codex's helper threads derive it; the capture hooks send it.
   "langwatch.session.auxiliary",
+  // The custom attributes a tool declared for the turns that follow (the
+  // conversation or channel a prompt came from), one JSON object string. The
+  // contribute command validates it again and stamps it on the fact rows.
+  "langwatch.session.attributes",
   "user.id",
   "user.email",
   "user.account_uuid",

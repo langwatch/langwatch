@@ -7,6 +7,7 @@ import {
   constants,
   existsSync,
   mkdirSync,
+  readdirSync,
   readFileSync,
   statSync,
   writeFileSync,
@@ -28,6 +29,14 @@ const CLI_COMMANDS = {
   "session-context": ["ingest", "hook", "claude-code"],
   "session-guidance": ["ingest", "guidance", "claude-code"],
   "session-end": ["ingest", "hook", "claude-code"],
+  "session-attributes": ["ingest", "hook", "claude-code"],
+};
+
+// Executables other tools install so each prompt carries their attributes
+// (relative to the config directory, moved by the variable).
+const ATTRIBUTE_PROVIDERS = {
+  envVar: "LANGWATCH_ATTRIBUTE_PROVIDERS_DIR",
+  dir: ["attribute-providers"],
 };
 
 // Claude Code exports these into every hook it runs. Another Agent Plugins
@@ -135,10 +144,24 @@ async function reportSessionEnd(cli, command) {
   child.unref();
 }
 
+// Every prompt runs this hook, so with no provider installed it ends here,
+// before the CLI is looked up or started.
+function hasAttributeProviders() {
+  const dir =
+    (process.env[ATTRIBUTE_PROVIDERS.envVar] ?? "").trim() ||
+    join(dirname(configPath()), ...ATTRIBUTE_PROVIDERS.dir);
+  try {
+    return readdirSync(dir).some((name) => !name.startsWith("."));
+  } catch {
+    return false;
+  }
+}
+
 async function main() {
   const hook = process.argv[2];
   const command = CLI_COMMANDS[hook];
   if (!command || !CLAUDE_MARKERS.some((name) => (process.env[name] ?? "").trim())) return;
+  if (hook === "session-attributes" && !hasAttributeProviders()) return;
   // Grok runs Claude Code's plugin hooks with Claude's markers set; its own hook reports.
   if ((process.env.GROK_HOOK_EVENT ?? "").trim()) return;
   const cli = recordedCli() ?? cliOnPath();

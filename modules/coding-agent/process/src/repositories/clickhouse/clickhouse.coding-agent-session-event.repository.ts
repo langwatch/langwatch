@@ -107,6 +107,7 @@ interface ClickHouseWriteRecord {
   AccountUsageResetsAt: ClickHouseMoment | null;
   AccountUsageReadAt: ClickHouseMoment | null;
   AccountLimitedUntil: ClickHouseMoment | null;
+  Attributes: Record<string, string>;
   UpdatedAt: ClickHouseMoment;
   _retention_days: number;
 }
@@ -522,6 +523,7 @@ export class CodingAgentSessionEventsClickHouseRepository implements SessionEven
         record.accountLimitedUntilMs === null
           ? null
           : clickHouseMomentOf(record.accountLimitedUntilMs),
+      Attributes: record.attributes,
       UpdatedAt: writtenAt,
       _retention_days: retentionDays,
     };
