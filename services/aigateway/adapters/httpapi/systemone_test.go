@@ -417,3 +417,23 @@ func TestSystemOne_OversizedAnswerIsAnErrorNotACutSuccess(t *testing.T) {
 	confirms, _ := gw.spend.settled(t)
 	assert.Empty(t, confirms, "no usage is recorded from a cut answer")
 }
+
+// @scenario "A rate-limited TypeSafe answer keeps its status and Retry-After"
+// An oversized refusal still reaches the caller with its status and
+// Retry-After; only the body it could not hold is replaced.
+func TestSystemOne_OversizedRefusalKeepsItsStatus(t *testing.T) {
+	huge := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Retry-After", "9")
+		w.WriteHeader(http.StatusTooManyRequests)
+		_, _ = w.Write([]byte(strings.Repeat("x", 4<<20+10)))
+	}))
+	t.Cleanup(huge.Close)
+	gw := newSystemOneGateway(t, systemOneSetup{creds: []domain.Credential{typeSafeCred(huge.URL)}})
+
+	rec := postSystemOne(t, gw, "/v1/systemone", systemOneRequest)
+
+	assert.Equal(t, http.StatusTooManyRequests, rec.Code)
+	assert.Equal(t, "9", rec.Header().Get("Retry-After"))
+	confirms, _ := gw.spend.settled(t)
+	assert.Empty(t, confirms)
+}

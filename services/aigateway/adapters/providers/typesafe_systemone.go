@@ -110,6 +110,10 @@ func readTypeSafeAnswer(ctx context.Context, resp *http.Response) ([]byte, error
 		})
 	}
 	if len(raw) > typeSafeMaxAnswerBytes {
+		if resp.StatusCode >= http.StatusBadRequest {
+			// A refusal keeps its status and Retry-After; only its body is dropped.
+			return []byte(`{"error":{"message":"typesafe error body too large to relay"}}`), nil
+		}
 		// A cut answer would relay broken JSON as a 200 and lose its usage.
 		return nil, herr.New(ctx, domain.ErrProviderError, herr.M{
 			"reason": fmt.Sprintf("typesafe answer is larger than %d bytes", typeSafeMaxAnswerBytes),
