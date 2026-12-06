@@ -29,11 +29,13 @@
    policies see a parsed `Request`, whose dot segments are already gone, so it cannot sit there.
    The health probes stay ahead of it.
 2. **Dot segments are refused on every host.** 400 with an empty body when any segment is `.` or
-   `..`, reading `%2e` (with `%25` decoded to any depth), `\`, `%2f` and `%5c` as a parser or proxy
-   might. Browsers, the SDKs and the CLI normalise before sending, so no real client sends one.
+   `..` once every percent-escape is decoded again and again, with `\` read as `/`. A path still
+   changing after 16 linear passes is refused too. Browsers, the SDKs and the CLI normalise before
+   sending, so no real client sends one.
 3. **The connect host reaches only `/api/connect/v1/*`.** A request whose `Host` header, or
    absolute-form target, names the connect host gets 404 with an empty body unless its raw path
-   starts with that prefix. The host is matched case-insensitively, without port or final dot.
+   starts with that prefix. The host is read as the URL parser reads it (escapes, userinfo, port
+   and case folded away), without a final dot.
 4. **Configured, never hard-coded.** `LANGWATCH_CONNECT_PUBLIC_URL` (owner `http`) names the
    connect host on the deployment that serves it. Self-hosted installs leave it unset and only
    the dot-segment refusal applies. `LANGWATCH_CONNECT_LICENSE_ENDPOINT` stays the install's

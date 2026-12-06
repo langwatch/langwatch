@@ -44,16 +44,17 @@ Feature: The connect host serves only the connect routes
       Then it is answered 404
 
       Examples:
-        | target                                   | host                     |
-        | /api/auth/get-session                    | connect.example.test     |
-        | //api/auth/session                       | connect.example.test     |
-        | /API/connect/v1/license/sync             | connect.example.test     |
-        | /api/connect/v1                          | connect.example.test     |
-        | /v1/traces                               | connect.example.test     |
-        | /api/auth/session                        | CONNECT.example.test:443 |
-        | /api/auth/session                        | connect.example.test.    |
-        | http://app.example.test/api/auth/session | connect.example.test     |
-        | http://connect.example.test/api/auth/me  | app.example.test         |
+        | target                                         | host                     |
+        | /api/auth/get-session                          | connect.example.test     |
+        | //api/auth/session                             | connect.example.test     |
+        | /API/connect/v1/license/sync                   | connect.example.test     |
+        | /api/connect/v1                                | connect.example.test     |
+        | /v1/traces                                     | connect.example.test     |
+        | /api/auth/session                              | CONNECT.example.test:443 |
+        | /api/auth/session                              | connect.example.test.    |
+        | http://app.example.test/api/auth/session       | connect.example.test     |
+        | http://connect.example.test/api/auth/me        | app.example.test         |
+        | http://%63onnect.example.test/api/auth/session | app.example.test         |
 
   Rule: Every other host is unaffected
 
@@ -101,6 +102,7 @@ Feature: The connect host serves only the connect routes
         | /v1/..\api/auth/session                   |
         | /v1/%252e%252e/api/auth/session           |
         | /v1/%25252525252e/api/auth/session        |
+        | /v1/%25%32%65%25%32%65/api/auth/session   |
         | /api/connect/v1/license/..                |
         | http://app.example.test/v1/../api/auth/me |
 
