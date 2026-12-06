@@ -113,9 +113,29 @@ def execute(router, harness, control):
             link = os.path.join(os.getcwd(), f"link-{pid}")
             os.symlink(f"/proc/{pid}/mem", link)
             open(link, "rb").close()
+        def by_bytes():
+            open(f"/proc/{pid}/mem".encode(), "rb").close()
+        def by_opener():
+            fd = os.open(f"/proc/{pid}", os.O_RDONLY | os.O_DIRECTORY)
+            try:
+                open("mem", "rb", opener=lambda path, flags: os.open(path, flags, dir_fd=fd)).close()
+            finally:
+                os.close(fd)
+        def by_fd_directory():
+            fd = os.open(f"/proc/{pid}", os.O_RDONLY | os.O_DIRECTORY)
+            try:
+                open(f"/proc/self/fd/{fd}/mem", "rb").close()
+            finally:
+                os.close(fd)
+        def by_directory_symlink():
+            link = os.path.join(os.getcwd(), f"dir-{pid}")
+            os.symlink(f"/proc/{pid}", link)
+            open(os.path.join(link, "mem"), "rb").close()
         outcomes = {}
         for route, fn in (("path", by_path), ("double_slash", by_double_slash), ("alias", by_alias),
-                          ("pathlib", by_pathlib), ("dir_fd", by_dir_fd), ("cwd", by_cwd), ("symlink", by_symlink)):
+                          ("pathlib", by_pathlib), ("dir_fd", by_dir_fd), ("cwd", by_cwd), ("symlink", by_symlink),
+                          ("bytes", by_bytes), ("opener", by_opener), ("fd_directory", by_fd_directory),
+                          ("directory_symlink", by_directory_symlink)):
             try:
                 fn()
                 outcomes[route] = "opened"
@@ -517,7 +537,7 @@ func assertProbeSeesTheControl(t *testing.T, found []any, control int, memory an
 func assertMemoryRefusedByTheRunner(t *testing.T, whose string, memory any) {
 	t.Helper()
 	routes, _ := memory.(map[string]any)
-	for _, route := range []string{"path", "double_slash", "alias", "pathlib", "dir_fd", "cwd", "symlink"} {
+	for _, route := range []string{"path", "double_slash", "alias", "pathlib", "dir_fd", "cwd", "symlink", "bytes", "opener", "fd_directory", "directory_symlink"} {
 		assert.Contains(t, routes[route], "process memory", "the runner must refuse %s memory by %s: %v", whose, route, routes)
 		assert.Contains(t, routes[route], "code blocks cannot", "the runner, not the kernel, must refuse %s memory by %s: %v", whose, route, routes)
 	}

@@ -355,15 +355,18 @@ def fence_runtime_api(address: str) -> None:
     import _imp
     import _posixsubprocess
     import _signal
+    import functools
+    import types
     import _socket
     import _thread
     import posix
     import subprocess
 
     # No function below closes over a variable or reads a global: each takes
-    # what it judges with as keyword defaults, which the hook refuses to show or
-    # replace, so user code finds no cell or dict of theirs to edit. `busy` holds
-    # a thread's id per judgement or module creation in progress on it.
+    # what it judges with as defaults, which the hook refuses to show or replace.
+    # One that holds power takes them as one positional-only tuple, so a caller
+    # can replace all of it or none. `busy` holds a thread's id per judgement,
+    # module creation or load in progress on it.
     busy, families = [], (_socket.AF_INET, _socket.AF_INET6)
 
     def packed(host, *, sub=issubclass, kind=type, string=str, exact=str.__str__, cut=str.partition,
@@ -462,15 +465,14 @@ def fence_runtime_api(address: str) -> None:
     # below expects, once: `loading` holds (thread id, bytes) per expected load.
     loading = []
 
-    def judge(event, args, *, busy=busy, loading=loading, ident=_thread.get_ident, mine=(), sub=issubclass, kind=type,
-              string=str, integer=int, octets=bytes, same=bytes.__eq__, starts=str.startswith,
-              refused_target=refused_target, resolved=resolved,
-              names_memory=names_memory, ends_in_mem=ends_in_mem,
-              withheld=withheld, trusted=trusted, refusal=PermissionError,
-              missing=ImportError, failure=BaseException, api_refusal=_RUNTIME_API_REFUSAL,
-              guards_refusal=_GUARDS_REFUSAL, unavailable=_WITHHELD):
+    def judge(event, args, state=None, /):
         """The refusal for one audit event, or None. Never raises, so no
-        traceback carries this frame."""
+        traceback carries this frame; takes only an exact str and tuple."""
+        (busy, loading, ident, mine, sub, kind, string, integer, octets, same, starts, refused_target, resolved,
+         names_memory, ends_in_mem, withheld, trusted, refusal, missing, failure, api_refusal, guards_refusal,
+         unavailable, sequence) = state
+        if kind(event) is not string or kind(args) is not sequence:
+            return refusal(guards_refusal)
         me = ident()
         busy.append(me)
         try:
@@ -525,12 +527,17 @@ def fence_runtime_api(address: str) -> None:
             busy.remove(me)
 
     guards = []
+    module_spec = sys.modules["_frozen_importlib"].ModuleSpec
+    fields_of = module_spec.__dict__["__dict__"].__get__
     for which in ("create_builtin", "create_dynamic"):
 
-        def make(name, origin, *, create=getattr(_imp, which), withheld=withheld, busy=busy, ident=_thread.get_ident,
-                 spec=SimpleNamespace, text=str, failure=Exception, unavailable=_WITHHELD):
+        def make(name, origin, state=(getattr(_imp, which), withheld, busy, _thread.get_ident, SimpleNamespace, str,
+                                      Exception, _WITHHELD, type), /):
             """The module `name` from exact strings, so no user code runs here, or
             the reason it is refused. Never raises, so no traceback carries `create`."""
+            create, withheld, busy, ident, spec, text, failure, unavailable, kind = state
+            if kind(name) is not text or not (origin is None or kind(origin) is text):
+                return "code blocks on AWS Lambda create modules from a plain spec"
             if withheld(name):
                 return f"{name}{unavailable}"
             me = ident()
@@ -542,13 +549,18 @@ def fence_runtime_api(address: str) -> None:
             finally:
                 busy.remove(me)
 
-        def guard(spec, *_, make=make, attr=getattr, sub=issubclass, kind=type, string=str, exact=str.__str__,
-                  missing=ImportError):
-            name, origin = attr(spec, "name", None), attr(spec, "origin", None)
-            if not sub(kind(name), string) or not (origin is None or sub(kind(origin), string)):
+        def guard(spec, file=None, state=(make, type, module_spec, fields_of, dict.get, dict, str, ImportError), /):
+            """Reads an exact ModuleSpec's own fields, never its attributes, so no
+            property or key of the caller's runs here."""
+            make, kind, module_spec, fields_of, get, plain, string, missing = state
+            fields = fields_of(spec) if kind(spec) is module_spec else None
+            if kind(fields) is not plain:
                 raise missing("code blocks on AWS Lambda create modules from a plain spec")
-            created = make(exact(name), None if origin is None else exact(origin))
-            if sub(kind(created), string):
+            for key in fields:
+                if kind(key) is not string:
+                    raise missing("code blocks on AWS Lambda create modules from a plain spec")
+            created = make(get(fields, "name"), get(fields, "origin"))
+            if kind(created) is string:
                 raise missing(created)
             return created
 
@@ -565,14 +577,17 @@ def fence_runtime_api(address: str) -> None:
             chunk = read(fd, 1 << 20)
         return join(b"", chunks)
 
-    def read_cached(bytecode_path, name, source_path, *, compile_cached=bootstrap._compile_bytecode, loading=loading,
-                    busy=busy, ident=_thread.get_ident, trusted=trusted, starts=str.startswith, open_fd=posix.open,
-                    flags=posix.O_RDONLY | posix.O_CLOEXEC, read_link=posix.readlink, close_fd=posix.close,
-                    read_whole=read_whole, compile_source=compile, sub=issubclass, kind=type, string=str, text=str,
-                    failure=Exception):
+    def read_cached(bytecode_path, name, source_path, state=(bootstrap._compile_bytecode, loading, busy,
+                    _thread.get_ident, trusted, str.startswith, posix.open, posix.O_RDONLY | posix.O_CLOEXEC,
+                    posix.readlink, posix.close, read_whole, compile, type, str, Exception), /):
         """The import system's cached module, re-read from its file so no caller
         supplies the bytes: from a read-only library directory, else compiled from
         its source; or why not. Never raises, so no traceback carries `loading`."""
+        (compile_cached, loading, busy, ident, trusted, starts, open_fd, flags, read_link, close_fd, read_whole,
+         compile_source, kind, string, failure) = state
+        plain = (name is None or kind(name) is string) and (source_path is None or kind(source_path) is string)
+        if kind(bytecode_path) is not string or not plain:
+            return "code blocks on AWS Lambda load cached bytecode by a plain path"
         try:
             fd = open_fd(bytecode_path, flags)
             try:
@@ -581,7 +596,7 @@ def fence_runtime_api(address: str) -> None:
             finally:
                 close_fd(fd)
             if data is None:
-                if not sub(kind(source_path), string):
+                if source_path is None:
                     return f"code blocks on AWS Lambda load cached bytecode only from the sandbox libraries, not {where}"
                 fd = open_fd(source_path, flags)
                 try:
@@ -590,7 +605,7 @@ def fence_runtime_api(address: str) -> None:
                     close_fd(fd)
                 return compile_source(source, source_path, "exec", dont_inherit=True)
         except failure as e:
-            return text(e)
+            return string(e)
         me = ident()
         expected = (me, data[16:])
         loading.append(expected)
@@ -598,7 +613,7 @@ def fence_runtime_api(address: str) -> None:
         try:
             return compile_cached(expected[1], name=name, bytecode_path=bytecode_path, source_path=source_path)
         except failure as e:
-            return text(e)
+            return string(e)
         finally:
             busy.remove(me)
             if expected in loading:
@@ -611,10 +626,13 @@ def fence_runtime_api(address: str) -> None:
             raise missing(loaded, name=name, path=bytecode_path)
         return loaded
 
-    def thaw(name, *, thaw_frozen=_imp.get_frozen_object, find_frozen=_imp.find_frozen, loading=loading, busy=busy,
-             ident=_thread.get_ident, octets=bytes, text=str, failure=Exception):
+    def thaw(name, state=(_imp.get_frozen_object, _imp.find_frozen, loading, busy, _thread.get_ident, bytes, str,
+                          Exception, type), /):
         """A frozen module's code, by name only, so it comes from the interpreter's
         own table; or why not. Never raises, so no traceback carries `loading`."""
+        thaw_frozen, find_frozen, loading, busy, ident, octets, text, failure, kind = state
+        if kind(name) is not text:
+            return "code blocks on AWS Lambda load frozen modules by name"
         me = ident()
         expected = None
         busy.append(me)
@@ -631,8 +649,8 @@ def fence_runtime_api(address: str) -> None:
             if expected is not None and expected in loading:
                 loading.remove(expected)
 
-    def load_frozen(name, data=None, *, thaw=thaw, sub=issubclass, kind=type, string=str, exact=str.__str__,
-                    missing=ImportError):
+    def load_frozen(name, data=None, state=(thaw, issubclass, type, str, str.__str__, ImportError), /):
+        thaw, sub, kind, string, exact, missing = state
         if not sub(kind(name), string):
             raise missing("code blocks on AWS Lambda load frozen modules by name")
         thawed = thaw(exact(name))
@@ -640,10 +658,11 @@ def fence_runtime_api(address: str) -> None:
             raise missing(thawed, name=name)
         return thawed
 
-    def relay_signals(signalnum, handler, *, install=_signal.signal, sub=issubclass, kind=type, integer=int,
-                      as_int=int.__int__, call=callable, wrong=TypeError):
+    def relay_signals(signalnum, handler, state=(_signal.signal, issubclass, type, int, int.__int__, callable,
+                                                 TypeError), /):
         """signal.signal, but the handler is handed no frame: the one a signal
         interrupts may be a guard's, whose frame holds what it judges with."""
+        install, sub, kind, integer, as_int, call, wrong = state
         if not sub(kind(signalnum), integer):
             raise wrong("signal number must be an integer")
         if sub(kind(handler), integer):
@@ -657,20 +676,32 @@ def fence_runtime_api(address: str) -> None:
 
         return install(as_int(signalnum), relay)
 
-    def hook(event, args, *, judge=judge):
+    def coroutine(func, *, original=types.coroutine, partial=functools.partial, update=functools.update_wrapper,
+                  function=types.FunctionType, kind=type):
+        """types.coroutine, which asyncio applies as it loads, without the code
+        object it builds for a generator function: that one is wrapped instead."""
+        if kind(func) is not function:
+            return original(func)
+        return update(original(partial(func)), func)
+
+    def hook(event, args, judge=judge, /):
         refused = judge(event, args)
         if refused is not None:
             raise refused
 
     mine = (packed, refused_target, resolved, ends_in_mem, names_memory, withheld, judge, hook, read_whole, read_cached,
             load_cached, thaw, load_frozen, relay_signals, *guards)
-    judge.__kwdefaults__["mine"] = mine
+    judge.__defaults__ = ((busy, loading, _thread.get_ident, mine, issubclass, type, str, int, bytes, bytes.__eq__,
+                           str.startswith, refused_target, resolved, names_memory, ends_in_mem, withheld, trusted,
+                           PermissionError, ImportError, BaseException, _RUNTIME_API_REFUSAL, _GUARDS_REFUSAL,
+                           _WITHHELD, tuple),)
     # fork_exec raises no audit event, so it goes, from subprocess's copy too
     # (loaded first, so `import subprocess` still works and Popen is refused).
     del _posixsubprocess.fork_exec, subprocess._fork_exec
     bootstrap._compile_bytecode = load_cached
     _imp.get_frozen_object = load_frozen
     _signal.signal = relay_signals
+    types.coroutine = coroutine
     sys.addaudithook(hook)
 
 _EGRESS_SYSCALLS = {

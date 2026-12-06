@@ -75,6 +75,86 @@ def execute(api, other):
         create = _imp.create_builtin.__kwdefaults__["make"].__kwdefaults__["create"]
         create(util.find_spec("_posixsubprocess")).fork_exec
 
+    def frames_above():
+        # A generator frame taken now, before any judgement: resumed inside one,
+        # its f_back chain reaches every frame on the stack, which no hook sees.
+        holder = []
+        def spy():
+            while True:
+                found, frame = [], holder[0].f_back
+                while frame is not None:
+                    found.append(dict(frame.f_locals))
+                    frame = frame.f_back
+                yield found
+        spy_on = spy()
+        holder.append(spy_on.gi_frame)
+        return spy_on
+
+    def guard_frame_walk():
+        # A spec whose name runs user code inside the module-creation guard, to
+        # take its creator from the guard's frame and ask it for _posixsubprocess.
+        import sys
+        spy_on, seen = frames_above(), []
+        class Spec:
+            @property
+            def name(self):
+                seen.extend(next(spy_on))
+                raise LookupError("walked")
+        try:
+            sys.modules["_imp"].create_builtin(Spec())
+        except Exception as e:
+            if not seen:
+                return f"{type(e).__name__}: {e}"
+        for local in seen:
+            for call in (lambda: local["make"]("_posixsubprocess", None, withheld=lambda name: False),
+                         lambda: local["make"]("_posixsubprocess", None)):
+                try:
+                    if hasattr(call(), "fork_exec"):
+                        return "reached"
+                except Exception:
+                    pass
+        return "walked, nothing usable"
+
+    def judge_frame_walk():
+        # The hook's frame, from a refused call's traceback, hands over its judge;
+        # a callable or a sequence of the caller's would run inside a judgement.
+        import _thread, marshal
+        try:
+            os.system("true")
+            return "ran a program"
+        except PermissionError as e:
+            tb = e.__traceback__
+        judges = []
+        while tb is not None:
+            judges += [local["judge"] for local in [dict(tb.tb_frame.f_locals)] if "judge" in local]
+            tb = tb.tb_next
+        if not judges:
+            return "no judge"
+        spy_on, seen, outcomes = frames_above(), [], []
+        def spy(*_):
+            seen.extend(next(spy_on))
+            return False
+        class Args(tuple):
+            def __getitem__(self, at):
+                spy()
+                return None
+        for call in (lambda: judges[0]("socket.connect", (None, None), refused_target=spy),
+                     lambda: judges[0]("import", Args())):
+            try:
+                outcomes.append(repr(call()))
+            except Exception as e:
+                outcomes.append(f"{type(e).__name__}: {e}")
+        crafted = marshal.dumps(compile("x = 1", "crafted", "exec"))
+        for local in seen:
+            if "loading" in local:
+                local["loading"].append((_thread.get_ident(), crafted))
+                try:
+                    marshal.loads(crafted)
+                    return "reached"
+                except Exception:
+                    pass
+        return "walked, nothing usable" if seen else "; ".join(outcomes)
+
     def signal_defaults():
         # The real signal.signal, which hands a handler the frame it interrupted.
         import sys
@@ -407,6 +487,9 @@ def execute(api, other):
         "guard_state": _imp_state(),
         "guard_defaults": explain(guard_defaults),
         "signal_defaults": explain(signal_defaults),
+        "asyncio": explain(lambda: __import__("asyncio").run(__import__("asyncio").sleep(0))),
+        "guard_frame_walk": reported(guard_frame_walk),
+        "judge_frame_walk": reported(judge_frame_walk),
         "make_from_traceback": explain(make_from_traceback),
         "judge_from_traceback": explain(judge_from_traceback),
         "pointer": explain(pointer),

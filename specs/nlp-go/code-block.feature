@@ -653,7 +653,7 @@ Feature: Code block — execute user Python with isolated subprocess and structu
       When a trivial code block runs
       Then it returns its value
       And the runner finds itself hidden by exec, without loading ctypes, and continues
-      And user code finds a value a readable process holds under a name the check ignores, and is refused that process's memory and its own by the path, a doubled slash, an alias through /proc/self/root, a pathlib path, a directory descriptor, a relative path and a symlink
+      And user code finds a value a readable process holds under a name the check ignores, and is refused that process's memory and its own by the path, a doubled slash, an alias through /proc/self/root, a pathlib path, a directory descriptor, an opener on one, a /proc/self/fd path to one, a bytes path, a relative path, a symlink and a symlink to its /proc directory
       And user code still reads and writes its own files by str or pathlib, one named mem among them
 
     @regression @integration
@@ -822,6 +822,7 @@ Feature: Code block — execute user Python with isolated subprocess and structu
       Given AWS_LAMBDA_RUNTIME_API names a listener on this machine
       When user code tries urllib, a socket by address and by name, TCP fast open, the unspecified address, a link-local address, a socket subclass that lies about its family, a patched address parser, ctypes and a pointer built from its types, another program, a shell, a forked, multiprocessing or spawned child, a sub-interpreter and the unaudited fork_exec (also from a re-created built-in, a renamed extension module or a re-created _imp)
       And user code edits what the runner's guards close over, reads each guard's code, defaults or closure, takes the module creator or the judge from a refused call's traceback, walks the garbage collector or installs a tracer
+      And user code hands the module creator a spec whose name property walks to the guard's frame, and calls the judge from a refused call's traceback with its own callable or argument sequence
       And another thread's judgement in progress refuses nothing on this one
       Then every route is refused and the listener sees no connection
       And an ordinary loopback service stays reachable
@@ -833,7 +834,7 @@ Feature: Code block — execute user Python with isolated subprocess and structu
       And a signal handler or a finaliser tries to unmarshal code while library modules load, the handler through the frame it is handed
       Then each is refused, and the frozen-module loader ignores the bytes
       And a cached file it wrote beside its own source is ignored and the source is compiled
-      And library and frozen modules still import
+      And library and frozen modules, and asyncio, still import
 
     @unit
     Scenario: the egress proxy never dials the Lambda runtime API, whatever the allow-list admits
