@@ -1,11 +1,9 @@
 import { isIP } from "node:net";
 
-const IPV4_MAPPED = /^::ffff:(\d{1,3}(?:\.\d{1,3}){3})$/i;
-
 /**
  * The rate-limit bucket an address counts in. IPv4 counts per address; IPv6 counts per /64,
- * since one host is routinely handed a whole /64 and could rotate addresses inside it. An
- * IPv4-mapped IPv6 address counts as its IPv4 address. Anything unparsable is kept as given.
+ * since one host can rotate addresses inside its /64. IPv4-mapped IPv6 (::ffff:0:0/96, dotted
+ * or hex) counts as its IPv4 address; anything unparsable is kept as given.
  */
 export function callerAddressBucket(address: string): string {
   const bare = address
@@ -13,15 +11,19 @@ export function callerAddressBucket(address: string): string {
     .replace(/^\[|\]$/g, "")
     .replace(/%.*$/, "")
     .toLowerCase();
-  const mapped = IPV4_MAPPED.exec(bare);
-  if (mapped?.[1] !== undefined && isIP(mapped[1]) === 4) return mapped[1];
-  if (isIP(bare) !== 6) return isIP(bare) === 4 ? bare : address;
+  const version = isIP(bare);
+  if (version === 4) return bare;
+  if (version !== 6) return address;
 
-  const hextets = ipv6Groups(bare);
-  if (hextets.length !== 8) return address;
-  return `${hextets
+  const groups = ipv6Groups(bare);
+  if (groups.length !== 8) return address;
+  if (groups.slice(0, 5).every((group) => group === 0) && groups[5] === 0xffff) {
+    const [high = 0, low = 0] = groups.slice(6);
+    return [high >> 8, high & 0xff, low >> 8, low & 0xff].join(".");
+  }
+  return `${groups
     .slice(0, 4)
-    .map((part) => part.toString(16))
+    .map((group) => group.toString(16))
     .join(":")}::/64`;
 }
 

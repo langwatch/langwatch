@@ -64,6 +64,19 @@ Feature: Report intake allowance per caller
     Then the report is stored and the response is successful
 
   @unit
+  Scenario: The alert cap sends no alert when the shared count is unreachable
+    Given the shared alert count cannot be reached
+    When a report arrives
+    Then it is stored
+    And no Slack alert is sent for it
+
+  @unit
+  Scenario: The alert cap keeps the shared count when only its window cannot be set
+    Given the shared alert count is raised but its expiry cannot be set
+    When a report arrives
+    Then the count Redis returned decides whether it is alerted
+
+  @unit
   Scenario: The Slack alert marks reporter-supplied fields as unverified
     Given Slack notification credentials are configured
     When a report with a contact, an agent and a CLI version is stored

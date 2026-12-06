@@ -125,6 +125,33 @@ describe("given the bug report intake", () => {
     });
   });
 
+  describe("when the shared alert count cannot be reached", () => {
+    /** @scenario "The alert cap sends no alert when the shared count is unreachable" */
+    it("stores the report and sends no alert", async () => {
+      const { sent, notifier } = countingNotifier();
+      const reports = MemoryBugReportRepository.create({ store: MemoryOpsStore.create() });
+      const perCaller = MemoryBugReportRateLimitRepository.create();
+      const service = BugReportIntakeService.create({
+        reports,
+        rateLimiter: {
+          consume: (window) => perCaller.consume(window),
+          consumeShared: () => Promise.reject(new Error("connection refused")),
+        },
+        notifier,
+      });
+
+      await expect(
+        service.submit({
+          input: { source: "cli", kind: "summary", title: "Redis is down" },
+          callerKey: toCallerKey(flooder),
+          linkedProjectId: null,
+        }),
+      ).resolves.toMatchObject({ id: expect.any(String) });
+      expect(await reports.count()).toBe(1);
+      expect(sent).toEqual({ alerts: 0, capNotices: 0 });
+    });
+  });
+
   describe("when the cap notice cannot reach Slack", () => {
     /** @scenario "A failing alert cap notice never fails the intake" */
     it("still stores the report and answers with its id", async () => {

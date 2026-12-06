@@ -14,6 +14,12 @@ describe("callerAddressBucket", () => {
       expect(callerAddressBucket("::ffff:203.0.113.7")).toBe("203.0.113.7");
       expect(callerAddressBucket("::FFFF:203.0.113.7")).toBe("203.0.113.7");
     });
+
+    it("counts the hex form as the IPv4 address too", () => {
+      expect(callerAddressBucket("::ffff:cb00:7107")).toBe("203.0.113.7");
+      expect(callerAddressBucket("0:0:0:0:0:ffff:cb00:7107")).toBe("203.0.113.7");
+      expect(callerAddressBucket("::ffff:c633:6404")).toBe("198.51.100.4");
+    });
   });
 
   describe("when the caller is on IPv6", () => {

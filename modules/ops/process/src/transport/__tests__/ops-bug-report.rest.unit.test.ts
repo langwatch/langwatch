@@ -35,6 +35,10 @@ function intake({ callerAddress }: { callerAddress: string | null }) {
           keys.push(window.key);
           return repositories.bugReportRateLimit.consume(window);
         },
+        consumeShared: (window) => {
+          keys.push(window.key);
+          return repositories.bugReportRateLimit.consumeShared(window);
+        },
       },
     },
     members: {

@@ -34,4 +34,8 @@ export type BugReportRateLimitWindow = Readonly<{
 export interface BugReportRateLimitRepository {
   /** Counts one more in the window; `count` includes this one. */
   consume(window: BugReportRateLimitWindow): Promise<Readonly<{ allowed: boolean; count: number }>>;
+  /** As `consume`, but only on the shared count: rejects when it cannot be read, never local. */
+  consumeShared(
+    window: BugReportRateLimitWindow,
+  ): Promise<Readonly<{ allowed: boolean; count: number }>>;
 }

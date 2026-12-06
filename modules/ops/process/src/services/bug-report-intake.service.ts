@@ -105,14 +105,24 @@ export class BugReportIntakeService {
     return { id: report.id };
   }
 
-  /** Best-effort: the intake already succeeded, so nothing here may fail it. */
+  /**
+   * Best-effort: the intake already succeeded, so nothing here may fail it. The cap reads only
+   * the shared count; when that is unreadable no alert goes out, since a local count would let
+   * every process alert up to the cap again.
+   */
   async #alert({ report }: { report: BugReport }): Promise<void> {
+    let alerts: Readonly<{ allowed: boolean; count: number }>;
     try {
-      const alerts = await this.deps.rateLimiter.consume({
+      alerts = await this.deps.rateLimiter.consumeShared({
         key: ALERT_CAP_KEY,
         windowSeconds: RATE_LIMIT_WINDOW_SECONDS,
         max: ALERT_CAP_PER_WINDOW,
       });
+    } catch (error) {
+      logger.warn({ error, reportId: report.id }, "bug report alert cap unreadable, alert skipped");
+      return;
+    }
+    try {
       if (alerts.allowed) {
         await this.deps.notifier.notify({ report });
       } else if (alerts.count === ALERT_CAP_PER_WINDOW + 1) {

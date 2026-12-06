@@ -35,6 +35,13 @@ export class MemoryBugReportRateLimitRepository implements BugReportRateLimitRep
     return Promise.resolve({ allowed: window.count <= max, count: window.count });
   }
 
+  /** In memory the process's own count is the shared one. */
+  consumeShared(
+    window: BugReportRateLimitWindow,
+  ): Promise<Readonly<{ allowed: boolean; count: number }>> {
+    return this.consume(window);
+  }
+
   #sweep(now: number): void {
     if (this.#windows.size < SWEEP_THRESHOLD) return;
     for (const [key, window] of this.#windows) {
