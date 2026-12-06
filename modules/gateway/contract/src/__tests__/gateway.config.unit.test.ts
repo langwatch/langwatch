@@ -21,6 +21,7 @@ describe("gateway server configuration", () => {
         publicUrl: undefined,
         publicBaseUrl: undefined,
         isSaas: false,
+        nodeEnvironment: void 0,
         allowLoopbackVoiceProviders: false,
         foldCacheTtlSeconds: 300,
         blockLocalHttpCalls: false,

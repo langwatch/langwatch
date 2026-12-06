@@ -9,6 +9,7 @@ import {
   gatewayLegacyUrl,
   gatewayPublicUrl,
   isSaas,
+  nodeEnvironment,
   publicBaseUrl,
   type ConfigOf,
 } from "@langwatch/config";
@@ -37,8 +38,10 @@ export const gatewayConfig = Config.define((c) => ({
   baseUrl: gatewayLegacyUrl,
   /** Where apps outside the deployment reach the gateway. */
   publicUrl: gatewayPublicUrl,
-  /** The process's own leaf, read here only to pick the browser's default address. */
+  /** The process's own leaf: picks the browser's default address, and gates the fence check. */
   isSaas,
+  /** `production` with `isSaas` is a hosted deployment, which refuses to boot without the fence. */
+  nodeEnvironment,
   /** Dev only: an ElevenLabs row may name a loopback stand-in. */
   allowLoopbackVoiceProviders,
   foldCacheTtlSeconds,
@@ -143,6 +146,29 @@ export function assertPreviousGatewaySecretsUsable(
     `${short.join(", ")} ${short.length === 1 ? "is" : "are"} shorter than the minimum of ` +
       `${GATEWAY_SECRET_MIN_LENGTH} characters. Unset it, or set it to the old secret it replaces.`,
     short,
+  );
+}
+
+/** The refusal a hosted control plane gives when the outbound address fence is not on. */
+export class GatewayEgressConfigurationError extends Error {
+  override readonly name = "GatewayEgressConfigurationError";
+  readonly env = "BLOCK_LOCAL_HTTP_CALLS";
+}
+
+/**
+ * A hosted production deployment refuses to boot with BLOCK_LOCAL_HTTP_CALLS unset or false, as
+ * the Go gateway does off a local ENVIRONMENT, so a missing variable cannot open the private
+ * network. Self-hosted and development keep today's default (specs/security/ssrf-blocking.feature).
+ */
+export function assertHostedEgressFence({
+  isSaas,
+  nodeEnvironment,
+  blockLocalHttpCalls,
+}: Pick<GatewayServerConfig, "isSaas" | "nodeEnvironment" | "blockLocalHttpCalls">): void {
+  if (!isSaas || nodeEnvironment !== "production" || blockLocalHttpCalls) return;
+  throw new GatewayEgressConfigurationError(
+    "A hosted deployment (IS_SAAS, NODE_ENV=production) requires BLOCK_LOCAL_HTTP_CALLS=true: " +
+      "without it, customer-supplied URLs could reach private and loopback addresses.",
   );
 }
 
