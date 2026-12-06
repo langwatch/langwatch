@@ -184,13 +184,15 @@ Feature: Every sign-up is screened once, and watch mode records the verdict with
   # waits 300 ms at most for it, which leaves the classifier 1.7 of its 2 seconds.
   @unit
   Scenario: A slow read of the prompt never holds a sign-up that has a good copy
-    Given the prompt "screening/account-question" version 2 was read more than a minute ago
+    Given SIGN_UP_SCREENING_MODEL is "watch"
+    And the prompt "screening/account-question" version 2 was read more than a minute ago
     And the next read of the prompt is slow
     When "sam.jones@acme.io" signs up
     Then the decision model is asked in version 2 at once, without waiting for the read
     And the sign-ups that ask while it is on its way share that one read
-    And a read that fails or takes more than 5 seconds keeps version 2 and is reported
-    And once the read lands, later sign-ups are asked in the version it read
+    And once a read lands within 5 seconds, later sign-ups are asked in the version it read
+    But a read that fails or takes more than 5 seconds keeps version 2 and is reported
+    And a read given up after 5 seconds is discarded, and no other read starts until it settles
 
   @unit
   Scenario: A sign-up with no copy of the prompt waits at most 300 milliseconds for it

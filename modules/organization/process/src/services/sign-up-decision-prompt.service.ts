@@ -64,6 +64,8 @@ export class SignUpDecisionPromptService {
   #readAt: Instant | undefined;
   #reading: Promise<SignUpDecisionPromptState> | undefined;
   #slowReported: Promise<SignUpDecisionPromptState> | undefined;
+  /** A read given up at 5 s may still hold a connection: no other read starts until it settles. */
+  #unsettled: Promise<unknown> | undefined;
 
   private constructor(
     private readonly dependencies: Parameters<typeof SignUpDecisionPromptService.create>[0],
@@ -77,7 +79,7 @@ export class SignUpDecisionPromptService {
     const fresh =
       this.#readAt !== undefined &&
       at.epochMilliseconds - this.#readAt.epochMilliseconds < SIGN_UP_DECISION_PROMPT_TTL_MS;
-    if (!fresh && !this.#reading) {
+    if (!fresh && !this.#reading && !this.#unsettled) {
       this.#reading = this.#refresh({ source, at })
         .catch(() => this.#good ?? UNAVAILABLE)
         .finally(() => {
@@ -160,7 +162,13 @@ export class SignUpDecisionPromptService {
     const named = `sign-up decision prompt ${source.handle}`;
     let text;
     try {
-      text = await this.dependencies.channel.read(source);
+      const reading = this.dependencies.channel.read(source);
+      this.#unsettled = reading;
+      const settle = () => {
+        if (this.#unsettled === reading) this.#unsettled = undefined;
+      };
+      void reading.then(settle, settle);
+      text = await reading;
     } catch (failure) {
       return {
         kind: "failed",

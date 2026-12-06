@@ -444,4 +444,5 @@ userId, operatorId }` and `SignUpScreeningSwitchedOff { screeningId, userId }`, 
 - v17 (2026-12-06, builder, review): while the prompt is read again, sign-ups are asked in the last
   good copy and share one read; only a sign-up with no copy waits, 300 ms at most, then has no good
   copy (`prompt_unavailable`), leaving the classifier most of its 2 seconds. A read past 5 seconds is
-  a failed read. Amends decision 6's prompt cache.
+  a failed read, its late answer discarded, and no other read starts until it settles. Amends
+  decision 6's prompt cache.

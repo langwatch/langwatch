@@ -130,8 +130,8 @@ describe("SignUpDecisionPromptService", () => {
     });
 
     /** @scenario "A slow read of the prompt never holds a sign-up that has a good copy" */
-    it("gives up a read past 5 seconds, keeps the cached copy, reports it, and reads again after the minute", async () => {
-      channel.stall();
+    it("gives up a read past 5 seconds, keeps the cached copy, reports it, and reads again once it settles", async () => {
+      const release = channel.stall();
 
       await expect(service.current()).resolves.toMatchObject({ kind: "ready", version: 2 });
       await vi.advanceTimersByTimeAsync(SIGN_UP_DECISION_PROMPT_READ_TIMEOUT_MS - 1);
@@ -142,7 +142,15 @@ describe("SignUpDecisionPromptService", () => {
       expect(reportedTags).toEqual([{ part: PART, reason: "read_timed_out" }]);
       await expect(service.current()).resolves.toMatchObject({ kind: "ready", version: 2 });
       clock = START.add({ milliseconds: 2 * SIGN_UP_DECISION_PROMPT_TTL_MS });
-      await service.current();
+      await expect(service.current()).resolves.toMatchObject({ kind: "ready", version: 2 });
+      expect(channel.asked).toHaveLength(2);
+
+      channel.publish({ ...PROMPT_SOURCE, text: JSON.stringify(PROMPT_WORDS), version: 3 });
+      release();
+      await vi.advanceTimersByTimeAsync(0);
+      expect(versionOf(await service.current())).toBe(2);
+      await vi.advanceTimersByTimeAsync(0);
+      expect(versionOf(await service.current())).toBe(3);
       expect(channel.asked).toHaveLength(3);
     });
   });
