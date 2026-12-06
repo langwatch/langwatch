@@ -78,12 +78,15 @@ describe.skipIf(!DB_URL)("PrismaOrganizationMembershipRepository.findEnabledMemb
   const userIds: string[] = [];
 
   afterAll(async () => {
-    await prisma.organizationUser.deleteMany({
-      where: { organizationId: { in: organizationIds } },
-    });
-    await prisma.organization.deleteMany({ where: { id: { in: organizationIds } } });
-    await prisma.user.deleteMany({ where: { id: { in: userIds } } });
-    await prisma.$disconnect();
+    try {
+      await prisma.organizationUser.deleteMany({
+        where: { organizationId: { in: organizationIds } },
+      });
+      await prisma.organization.deleteMany({ where: { id: { in: organizationIds } } });
+      await prisma.user.deleteMany({ where: { id: { in: userIds } } });
+    } finally {
+      await connection.closeOnce();
+    }
   });
 
   /** @scenario "A key with no person behind it is not held by a disabled member of its organization" */
