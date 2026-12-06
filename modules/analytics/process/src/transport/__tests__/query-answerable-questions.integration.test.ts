@@ -1353,6 +1353,41 @@ describe("given the /api/v1/query REST door and a seed with known answers", () =
     });
   });
 
+  describe("when a run earns the SLOW_QUERY note", () => {
+    /** @scenario "The SLOW_QUERY note carries the statistics ClickHouse reported for the run" */
+    it("carries the rows and bytes ClickHouse reported for the run", async () => {
+      // Lowered so this small seed qualifies: the claim is that ClickHouse's own statistics
+      // reach the note, which a 5 s fixture run could only prove by sleeping.
+      service = LangWatchQLService.create({
+        runTelemetry: TEST_RUN_TELEMETRY,
+        placement: ADMIT_EVERY_PLACEMENT,
+        executor: ClickHouseLangWatchQLExecutorRepository.create({
+          connection: {
+            ...harness.restrictedConnection(),
+            database,
+            tenantSetting: harness.names.tenantSetting,
+          },
+        }),
+        database,
+        slowQueryThresholds: { slowQueryMs: 0, heavyReadShare: 1 },
+      });
+      try {
+        const result = await ask(`SELECT uniqExact(TraceId) AS value FROM ${database}.traces`);
+        const note = diagnostic(result, "SLOW_QUERY");
+
+        expect(result.statistics.rowsRead).toBeGreaterThan(0);
+        expect(result.statistics.bytesRead).toBeGreaterThan(0);
+        expect(note.meta).toMatchObject({
+          rowsRead: result.statistics.rowsRead,
+          bytesRead: result.statistics.bytesRead,
+        });
+        expect(note.meta.elapsedMs).toBeLessThanOrEqual(result.statistics.elapsedMs);
+      } finally {
+        service = shippedService();
+      }
+    });
+  });
+
   describe("when a dataset is read with no condition on its time column", () => {
     /** @scenario "An unbounded read is reported as covering the whole history" */
     it("answers, says the read covered the whole history, and stays quiet once it is bounded", async () => {

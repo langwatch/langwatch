@@ -71,7 +71,7 @@ const RESULT = {
 const SLOW_QUERY_NOTE = {
   code: "SLOW_QUERY",
   message:
-    "Slow query: it took 12.4 s and read 4.2 GB in 310,000,000 rows. The heavy part: it reads spans.CapturedInput. To make it faster: 1) Leave spans.CapturedInput out until other filters have narrowed the rows.",
+    "Slow query: it took 12.4 s and read 4.2 GB in 310,000,000 rows. The likely heavy part: it reads spans.CapturedInput. To make it faster: 1) Leave spans.CapturedInput out until other filters have narrowed the rows.",
 };
 
 /**
@@ -288,6 +288,24 @@ describe("runQueryCommand", () => {
         after_ts: "2026-09-02 00:00:00.000",
         after_id: "t2",
       });
+    });
+
+    it("keeps the diagnostics of every page, the later ones included", async () => {
+      mockQuery
+        .mockResolvedValueOnce(KEYSET_RESULT)
+        .mockResolvedValueOnce({
+          ...KEYSET_RESULT,
+          rows: [KEYSET_RESULT.rows[0]],
+          diagnostics: [SLOW_QUERY_NOTE],
+        })
+        .mockResolvedValue({ ...KEYSET_RESULT, rows: [] });
+      const stderr = vi.spyOn(process.stderr, "write").mockImplementation(() => true);
+
+      await runQueryCommand(KEYSET_SQL, { pageBy: "keyset", format: "jsonl" });
+
+      expect(stderr).toHaveBeenCalledWith(
+        `${JSON.stringify({ diagnostics: [SLOW_QUERY_NOTE] })}\n`,
+      );
     });
 
     it("sends the identical statement on every page", async () => {

@@ -12,6 +12,7 @@ import {
   type LangWatchQLRunTelemetry,
   type LangWatchQLTimeWindow,
 } from "@langwatch/analytics-contract";
+import type { LangWatchQLSlowQueryThresholds } from "@langwatch/analytics-contract/langwatch-ql-limits";
 import { createLogger } from "@langwatch/observability";
 import type { Instant } from "@langwatch/time";
 
@@ -33,7 +34,6 @@ import { LangWatchQLFlooredReadService } from "./langwatch-ql-floored-read.servi
 import type { LangWatchQLRunTelemetryService } from "./langwatch-ql-run-telemetry.service.ts";
 import type { LangWatchQLGranularityResolution } from "./langwatch-ql-time-window.service.ts";
 
-const lwqlDiagnostics = LangWatchQLDiagnosticsService.create();
 const flooredRead = LangWatchQLFlooredReadService.create();
 
 const logger = createLogger("langwatch:analytics:lwql");
@@ -48,6 +48,8 @@ type LangWatchQLExecutionDependencies = {
   readonly extraction: Pick<LangWatchQLExtractionService, "hydrate">;
   /** Counts each answered run; the app's one instance, which counts its doors' refusals too. */
   readonly runTelemetry: Pick<LangWatchQLRunTelemetryService, "recordAnswered" | "fieldsFor">;
+  /** When a run earns the `SLOW_QUERY` note; the shipped thresholds unless a test lowers them. */
+  readonly slowQueryThresholds?: LangWatchQLSlowQueryThresholds;
 };
 
 type LangWatchQLExecutionInput = {
@@ -75,7 +77,13 @@ export class LangWatchQLExecutionService {
     return new LangWatchQLExecutionService(deps);
   }
 
-  private constructor(private readonly deps: LangWatchQLExecutionDependencies) {}
+  private readonly diagnostics: LangWatchQLDiagnosticsService;
+
+  private constructor(private readonly deps: LangWatchQLExecutionDependencies) {
+    this.diagnostics = LangWatchQLDiagnosticsService.create(
+      deps.slowQueryThresholds ? { slowQueryThresholds: deps.slowQueryThresholds } : {},
+    );
+  }
 
   /**
    * Runs a statement that passed every gate as the restricted identity, and
@@ -110,7 +118,7 @@ export class LangWatchQLExecutionService {
     // The facts the walk recorded, plus what actually came back. Both halves
     // are needed and neither is re-derived: a rule about the query's shape
     // reads `validation`, a rule about the answer reads the rows.
-    const diagnostics = lwqlDiagnostics.diagnose({
+    const diagnostics = this.diagnostics.diagnose({
       validation,
       database,
       views,
@@ -118,7 +126,9 @@ export class LangWatchQLExecutionService {
       rows: answer.rows,
       now: this.deps.now(),
       ...(answer.appFunctions ? { appFunctions: answer.appFunctions } : {}),
-      statistics: { ...execution.statistics, elapsedMs, rowsReturned: answer.rows.length },
+      // The database's own time: the 60 s refusal the note warns of counts only that, and the
+      // read is what its fixes change. Judging time is not the read's.
+      statistics: { ...execution.statistics, rowsReturned: answer.rows.length },
     });
 
     const outcome = this.deps.runTelemetry.recordAnswered({

@@ -301,6 +301,8 @@ async function runKeysetWalk({
 }): Promise<void> {
   const spinner = createSpinner("Running statement...").start();
   const collected: QueryRow[] = [];
+  // Every page's notes, once each: a later page can be the slow one.
+  const diagnostics = new Map<string, QueryRunResult["diagnostics"][number]>();
   let first: QueryRunResult | undefined;
   try {
     const walked = await walkKeyset({
@@ -313,6 +315,9 @@ async function runKeysetWalk({
       onPage: (page, rows) => {
         first ??= page;
         collected.push(...rows);
+        for (const diagnostic of page.diagnostics) {
+          diagnostics.set(JSON.stringify(diagnostic), diagnostic);
+        }
       },
     });
     spinner.succeed(
@@ -330,7 +335,7 @@ async function runKeysetWalk({
       format: format === "table" ? "jsonl" : format,
       columns: first.columns,
       rows: collected,
-      result: first,
+      result: { params: first.params, diagnostics: [...diagnostics.values()] },
     }),
     output,
     columns: first.columns,

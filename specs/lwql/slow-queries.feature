@@ -3,9 +3,9 @@ Feature: A slow LangWatchQL query gets a minute, spills to disk, and says it is 
   the time cap to 60 s (2026-11-11), the settings profile spills a big GROUP BY, sort or join to
   disk instead of failing at the memory cap, and a widget says when its query is slow or ran out
   of time.
-  A query that finished slow, or read a large share of a ceiling, answers with a SLOW_QUERY note
-  in its diagnostics: how long it took, what it read, the heavy part of the statement and the
-  changes that make it cheaper. The note is made where every run is answered, so the editor,
+  A query whose database time was long, or that read a large share of a ceiling, answers with a
+  SLOW_QUERY note in its diagnostics: how long it took, what it read, the likely heavy part of the
+  statement and the changes that make it cheaper. The note is made where every run is answered, so the editor,
   Langy, the REST API and the CLI read the same words.
 
   @unit
@@ -39,6 +39,19 @@ Feature: A slow LangWatchQL query gets a minute, spills to disk, and says it is 
     And the note says "Slow query: it took 12.4 s and read 4.2 GB"
     And it names spans.CapturedInput as the heavy part
 
+  @integration
+  Scenario: Time spent judging eval columns does not make a query slow
+    Given a statement that ClickHouse answered in 200 ms and whose judging took 8 seconds
+    When it runs through POST /api/v1/query
+    Then the answer's diagnostics hold no "SLOW_QUERY" note
+    And the answer's elapsed time still counts the judging
+
+  @integration
+  Scenario: The SLOW_QUERY note carries the statistics ClickHouse reported for the run
+    Given the slow-query thresholds lowered so any run qualifies
+    When a statement runs over real ClickHouse through POST /api/v1/query
+    Then the note's rows and bytes read are the ones the answer's statistics carry
+
   @unit
   Scenario: The SLOW_QUERY note says how long the query took, what it read and where LangWatch stops a query
     Given a run that took 12.4 seconds and read 4.2 GB in 310,000,000 rows
@@ -55,7 +68,12 @@ Feature: A slow LangWatchQL query gets a minute, spills to disk, and says it is 
   @unit
   Scenario: A slow read of spans that touches no attribute map is pointed at span_metrics
     Given a slow run over spans that reads no attribute map or captured text
-    Then a fix says "Read span_metrics instead of spans: the same rows without the attribute maps"
+    Then a fix says "Read span_metrics instead of spans once you have checked it covers the period you ask for"
+
+  @unit
+  Scenario: A slow read of a column the narrower view lacks is not pointed at that view
+    Given a slow run over spans that reads spans.ServiceName, which span_metrics does not have
+    Then no fix points at span_metrics
 
   @unit
   Scenario: A quick query that read over a third of a ceiling still gets the SLOW_QUERY note

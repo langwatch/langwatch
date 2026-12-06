@@ -157,9 +157,9 @@ def sync_detailed(
     the projects read. The answer's `params` lists every placeholder the statement declares by its SQL
     name with the value it ran with, plus the `period` it followed. A `SOURCES_IGNORED` diagnostic says
     `sources` changed nothing; `GRANULARITY_COARSENED` says the step ran coarser than asked. A
-    `SLOW_QUERY` diagnostic says the run took 5 s or more, or read a third of a row or byte limit; its
-    message names what it read, the heavy part of the statement and the fixes, and its `meta` carries
-    the numbers and the `tips`.
+    `SLOW_QUERY` diagnostic says the database spent 5 s or more on the run, or it read a third of a row
+    or byte limit; its message names what it read, the likely heavy part of the statement and the fixes,
+    and its `meta` carries the numbers and the `tips`.
 
     A statement that names no `LIMIT` is capped at 10,000 rows: that `LIMIT` is appended before the
     query runs. A statement whose own `LIMIT` asks for more is refused with `LIMIT_TOO_HIGH` — lower it
@@ -242,9 +242,9 @@ def sync(
     the projects read. The answer's `params` lists every placeholder the statement declares by its SQL
     name with the value it ran with, plus the `period` it followed. A `SOURCES_IGNORED` diagnostic says
     `sources` changed nothing; `GRANULARITY_COARSENED` says the step ran coarser than asked. A
-    `SLOW_QUERY` diagnostic says the run took 5 s or more, or read a third of a row or byte limit; its
-    message names what it read, the heavy part of the statement and the fixes, and its `meta` carries
-    the numbers and the `tips`.
+    `SLOW_QUERY` diagnostic says the database spent 5 s or more on the run, or it read a third of a row
+    or byte limit; its message names what it read, the likely heavy part of the statement and the fixes,
+    and its `meta` carries the numbers and the `tips`.
 
     A statement that names no `LIMIT` is capped at 10,000 rows: that `LIMIT` is appended before the
     query runs. A statement whose own `LIMIT` asks for more is refused with `LIMIT_TOO_HIGH` — lower it
@@ -321,9 +321,9 @@ async def asyncio_detailed(
     the projects read. The answer's `params` lists every placeholder the statement declares by its SQL
     name with the value it ran with, plus the `period` it followed. A `SOURCES_IGNORED` diagnostic says
     `sources` changed nothing; `GRANULARITY_COARSENED` says the step ran coarser than asked. A
-    `SLOW_QUERY` diagnostic says the run took 5 s or more, or read a third of a row or byte limit; its
-    message names what it read, the heavy part of the statement and the fixes, and its `meta` carries
-    the numbers and the `tips`.
+    `SLOW_QUERY` diagnostic says the database spent 5 s or more on the run, or it read a third of a row
+    or byte limit; its message names what it read, the likely heavy part of the statement and the fixes,
+    and its `meta` carries the numbers and the `tips`.
 
     A statement that names no `LIMIT` is capped at 10,000 rows: that `LIMIT` is appended before the
     query runs. A statement whose own `LIMIT` asks for more is refused with `LIMIT_TOO_HIGH` — lower it
@@ -404,9 +404,9 @@ async def asyncio(
     the projects read. The answer's `params` lists every placeholder the statement declares by its SQL
     name with the value it ran with, plus the `period` it followed. A `SOURCES_IGNORED` diagnostic says
     `sources` changed nothing; `GRANULARITY_COARSENED` says the step ran coarser than asked. A
-    `SLOW_QUERY` diagnostic says the run took 5 s or more, or read a third of a row or byte limit; its
-    message names what it read, the heavy part of the statement and the fixes, and its `meta` carries
-    the numbers and the `tips`.
+    `SLOW_QUERY` diagnostic says the database spent 5 s or more on the run, or it read a third of a row
+    or byte limit; its message names what it read, the likely heavy part of the statement and the fixes,
+    and its `meta` carries the numbers and the `tips`.
 
     A statement that names no `LIMIT` is capped at 10,000 rows: that `LIMIT` is appended before the
     query runs. A statement whose own `LIMIT` asks for more is refused with `LIMIT_TOO_HIGH` — lower it

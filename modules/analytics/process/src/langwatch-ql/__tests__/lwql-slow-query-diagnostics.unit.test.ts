@@ -85,7 +85,7 @@ describe("given a LangWatchQL run that finished", () => {
 
     /** @scenario "The SLOW_QUERY note names captured content as the heavy part and says to leave it out" */
     it("names spans.CapturedInput as the heavy part and leads its fixes with leaving it out", () => {
-      expect(note?.message).toContain("The heavy part: it reads spans.CapturedInput");
+      expect(note?.message).toContain("The likely heavy part: it reads spans.CapturedInput");
       const tips = note?.meta?.tips as string[];
       expect(tips[0]).toContain(
         "Leave spans.CapturedInput out until other filters have narrowed the rows",
@@ -97,14 +97,39 @@ describe("given a LangWatchQL run that finished", () => {
 
   describe("when it was slow over spans without reading a map", () => {
     /** @scenario "A slow read of spans that touches no attribute map is pointed at span_metrics" */
-    it("suggests span_metrics, the same rows without the attribute maps", () => {
+    it("suggests span_metrics, once its period is checked", () => {
       const note = slowQueryNote({
         sql: SPAN_NAMES_OVER_SPANS,
         statistics: { ...QUICK, elapsedMs: 6_000 },
       });
       expect(note?.meta?.tips).toContain(
-        "Read span_metrics instead of spans: the same rows without the attribute maps",
+        "Read span_metrics instead of spans once you have checked it covers the period you ask for: it has the columns this query reads, without the attribute maps",
       );
+    });
+  });
+
+  describe("when it was slow over a column the narrower twin does not have", () => {
+    /** @scenario "A slow read of a column the narrower view lacks is not pointed at that view" */
+    it("does not suggest span_metrics for spans.ServiceName", () => {
+      const note = slowQueryNote({
+        sql:
+          "SELECT ServiceName, count() AS n FROM spans " +
+          "WHERE StartTime >= {dashboard_context_period_start:DateTime} GROUP BY ServiceName",
+        statistics: { ...QUICK, elapsedMs: 6_000 },
+      });
+      const tips = note?.meta?.tips as string[];
+      expect(tips.some((tip) => tip.includes("span_metrics"))).toBe(false);
+    });
+
+    it("does not suggest trace_metrics for traces.TotalPromptTokenCount", () => {
+      const note = slowQueryNote({
+        sql:
+          "SELECT sum(TotalPromptTokenCount) AS tokens FROM traces " +
+          "WHERE OccurredAt >= {dashboard_context_period_start:DateTime}",
+        statistics: { ...QUICK, elapsedMs: 6_000 },
+      });
+      const tips = note?.meta?.tips as string[];
+      expect(tips.some((tip) => tip.includes("trace_metrics"))).toBe(false);
     });
   });
 

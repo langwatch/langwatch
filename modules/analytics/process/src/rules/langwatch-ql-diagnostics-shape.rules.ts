@@ -116,3 +116,31 @@ export function resolveTableReferences({
 
   return resolved;
 }
+/** A view a statement read with no condition on its time column. */
+export interface UnboundedTimeRead {
+  readonly viewName: string;
+  readonly view: LangWatchQLViewDefinition;
+  readonly timeColumn: string;
+}
+
+/**
+ * Every view the statement read with no condition on its time column, once each. A view with
+ * no time column has nothing to bound a scan on, so it is never reported.
+ */
+export function unboundedTimeReads({
+  validation,
+  database,
+  views,
+}: Pick<LangWatchQLDiagnosticsInput, "validation" | "database" | "views">): UnboundedTimeRead[] {
+  const reads = new Map<string, UnboundedTimeRead>();
+  for (const block of validation.blocks) {
+    const filtered = new Set(block.filteredColumns);
+    for (const { viewName, view } of resolveTableReferences({ block, database, views })) {
+      const { timeColumn } = view;
+      if (!timeColumn || reads.has(viewName)) continue;
+      const bounded = filtered.has(timeColumn.toLowerCase());
+      if (!bounded) reads.set(viewName, { viewName, view, timeColumn });
+    }
+  }
+  return [...reads.values()];
+}

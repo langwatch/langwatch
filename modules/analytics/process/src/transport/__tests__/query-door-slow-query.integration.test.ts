@@ -25,17 +25,32 @@ const PERMITTED: LangWatchQLProtections = {
   canSeeCapturedOutput: true,
 };
 
-function mountDoor({ elapsedMs }: { elapsedMs: number }) {
+const HEAVY_READ = { rowsRead: 310_000_000, bytesRead: 4_200_000_000, rowsReturned: 1 };
+const LIGHT_READ = { rowsRead: 20_000, bytesRead: 4_000_000, rowsReturned: 1 };
+
+/** A monotonic clock that moves `stepMs` on every read: hydration and judging take that long. */
+function steppingStopwatch(stepMs: number): () => number {
+  let now = 0;
+  return () => (now += stepMs);
+}
+
+function mountDoor({
+  elapsedMs,
+  read = HEAVY_READ,
+  stopwatch = () => 0,
+}: {
+  elapsedMs: number;
+  read?: typeof HEAVY_READ;
+  stopwatch?: () => number;
+}) {
   const service = LangWatchQLService.create({
     runTelemetry: TEST_RUN_TELEMETRY,
     placement: ADMIT_EVERY_PLACEMENT,
-    executor: recordingExecutor({
-      statistics: { elapsedMs, rowsRead: 310_000_000, bytesRead: 4_200_000_000, rowsReturned: 1 },
-    }),
+    executor: recordingExecutor({ statistics: { elapsedMs, ...read } }),
     database: "analytics",
     views: LWQL_VIEW_CATALOG,
     catalog: LWQL_CATALOG,
-    stopwatch: () => 0,
+    stopwatch,
   });
   return mountQueryDoor({
     tenant: () => ({ id: "project-a", lwqlKey: "lwql-key-a" }),
@@ -49,8 +64,8 @@ const SQL =
   "WHERE StartTime >= toDateTime64('2026-02-16 00:00:00', 3) " +
   "AND match(CapturedInput, 'refund') GROUP BY SpanName";
 
-async function run({ elapsedMs }: { elapsedMs: number }) {
-  const response = await mountDoor({ elapsedMs }).fetch("/api/v1/query", {
+async function run(door: Parameters<typeof mountDoor>[0]) {
+  const response = await mountDoor(door).fetch("/api/v1/query", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ sql: SQL }),
@@ -67,11 +82,25 @@ describe("given the query door over the real service", () => {
       const note = result.diagnostics.find((diagnostic) => diagnostic.code === "SLOW_QUERY");
 
       expect(note?.message).toContain("Slow query: it took 12.4 s and read 4.2 GB");
-      expect(note?.message).toContain("The heavy part: it reads spans.CapturedInput");
+      expect(note?.message).toContain("The likely heavy part: it reads spans.CapturedInput");
       expect(note?.meta).toMatchObject({
         elapsedMs: 12_400,
         heavyColumns: [{ view: "spans", column: "CapturedInput" }],
       });
+    });
+  });
+
+  describe("when ClickHouse answered in 200 ms and judging took 8 seconds", () => {
+    /** @scenario "Time spent judging eval columns does not make a query slow" */
+    it("answers without the SLOW_QUERY note, its elapsed time still counting the judging", async () => {
+      const result = await run({
+        elapsedMs: 200,
+        read: LIGHT_READ,
+        stopwatch: steppingStopwatch(8_000),
+      });
+
+      expect(result.diagnostics.map((diagnostic) => diagnostic.code)).not.toContain("SLOW_QUERY");
+      expect(result.statistics.elapsedMs).toBeGreaterThanOrEqual(8_200);
     });
   });
 });

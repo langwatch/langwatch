@@ -1,19 +1,20 @@
 /**
  * The slow-query rule: a run that took long, or read a large share of a ceiling, answers with
- * what it cost, which part of the statement is heavy, and the changes that make it cheaper.
+ * what it cost, which part of the statement is likely heavy, and the changes that make it cheaper.
  * Every caller (editor, Langy, REST, CLI) reads the same note. Reasoning: ADR-008.
  */
 import type { LangWatchQLDiagnostic, LangWatchQLStatistics } from "@langwatch/analytics-contract";
 import {
   DEFAULT_LWQL_RESOURCE_LIMITS,
-  LWQL_HEAVY_READ_SHARE,
-  LWQL_SLOW_QUERY_MS,
+  DEFAULT_LWQL_SLOW_QUERY_THRESHOLDS,
   type LangWatchQLResourceLimits,
+  type LangWatchQLSlowQueryThresholds,
 } from "@langwatch/analytics-contract/langwatch-ql-limits";
 
 import {
   type LangWatchQLDiagnosticsInput,
   resolveTableReferences,
+  unboundedTimeReads,
 } from "../rules/langwatch-ql-diagnostics-shape.rules.ts";
 import type {
   LangWatchQLViewColumn,
@@ -32,7 +33,7 @@ const WIDE_SOURCE_COLUMNS: ReadonlySet<string> = new Set([
   "ComputedOutput",
 ]);
 
-/** A view with a narrower twin holding the same rows without the maps. */
+/** A view with a narrower twin: its columns without the maps, over the period its replay covers. */
 const NARROWER_VIEW: Readonly<Record<string, string>> = {
   spans: "span_metrics",
   traces: "trace_metrics",
@@ -57,7 +58,7 @@ interface ReadShape {
   readonly heavyColumns: readonly HeavyColumn[];
   /** Views read with no condition on their time column. */
   readonly unboundedTime: readonly { view: string; timeColumn: string }[];
-  /** Views read wholly through a narrower twin's columns, and that twin. */
+  /** Views whose every column read the narrower twin also has, and that twin. */
   readonly narrower: readonly { view: string; twin: string }[];
   readonly returnsRawRows: boolean;
 }
@@ -66,61 +67,62 @@ interface ReadShape {
 interface ReadTally {
   readonly read: Set<string>;
   readonly heavy: Map<string, HeavyColumn>;
-  readonly unbounded: Map<string, { view: string; timeColumn: string }>;
   readonly narrower: Map<string, { view: string; twin: string }>;
+  /** Views a block read that its twin cannot answer for: they never get the twin tip. */
+  readonly twinless: Set<string>;
 }
 
-/** Records one view a block reads: its heavy columns, an unbounded time range, a narrower twin. */
+/** Records one view a block reads: its heavy columns, and a narrower twin that has its columns. */
 function tallyView({
   view,
   referenced,
-  filtered,
   views,
   tally,
 }: {
   view: LangWatchQLViewDefinition;
   referenced: ReadonlySet<string>;
-  filtered: ReadonlySet<string>;
   views: readonly LangWatchQLViewDefinition[];
   tally: ReadTally;
 }): void {
   tally.read.add(view.name);
-  const wide = view.columns.filter(
-    (column) => isWideColumn(column) && referenced.has(column.name.toLowerCase()),
-  );
+  const read = view.columns.filter((column) => referenced.has(column.name.toLowerCase()));
+  const wide = read.filter(isWideColumn);
   for (const column of wide) {
     tally.heavy.set(`${view.name}.${column.name}`, { view: view.name, column: column.name });
   }
-  const { timeColumn } = view;
-  if (timeColumn && !filtered.has(timeColumn.toLowerCase())) {
-    tally.unbounded.set(view.name, { view: view.name, timeColumn });
+  const twin = views.find((candidate) => candidate.name === NARROWER_VIEW[view.name]);
+  const twinColumns = new Set(twin?.columns.map((column) => column.name.toLowerCase()));
+  const covered = read.every((column) => twinColumns.has(column.name.toLowerCase()));
+  if (!twin || wide.length > 0 || !covered) {
+    tally.twinless.add(view.name);
+    tally.narrower.delete(view.name);
+  } else if (!tally.twinless.has(view.name)) {
+    tally.narrower.set(view.name, { view: view.name, twin: twin.name });
   }
-  const twin = NARROWER_VIEW[view.name];
-  const twinExists = twin !== undefined && views.some((candidate) => candidate.name === twin);
-  if (twinExists && wide.length === 0) tally.narrower.set(view.name, { view: view.name, twin });
 }
 
 function readShape({ validation, database, views }: LangWatchQLDiagnosticsInput): ReadShape {
   const tally: ReadTally = {
     read: new Set(),
     heavy: new Map(),
-    unbounded: new Map(),
     narrower: new Map(),
+    twinless: new Set(),
   };
   let returnsRawRows = false;
 
   for (const block of validation.blocks) {
     const referenced = new Set(block.referencedColumns);
-    const filtered = new Set(block.filteredColumns);
     const references = resolveTableReferences({ block, database, views });
     if (references.length > 0 && !block.isAggregated) returnsRawRows = true;
-    for (const { view } of references) tallyView({ view, referenced, filtered, views, tally });
+    for (const { view } of references) tallyView({ view, referenced, views, tally });
   }
 
   return {
     views: [...tally.read],
     heavyColumns: [...tally.heavy.values()],
-    unboundedTime: [...tally.unbounded.values()],
+    unboundedTime: unboundedTimeReads({ validation, database, views }).map(
+      ({ view, timeColumn }) => ({ view: view.name, timeColumn }),
+    ),
     narrower: [...tally.narrower.values()],
     returnsRawRows,
   };
@@ -146,7 +148,9 @@ function tipsFor(shape: ReadShape): string[] {
     );
   }
   for (const { view, twin } of shape.narrower) {
-    tips.push(`Read ${twin} instead of ${view}: the same rows without the attribute maps`);
+    tips.push(
+      `Read ${twin} instead of ${view} once you have checked it covers the period you ask for: it has the columns this query reads, without the attribute maps`,
+    );
   }
   for (const { view, timeColumn } of shape.unboundedTime) {
     tips.push(
@@ -176,14 +180,16 @@ function heavyPart(shape: ReadShape): string {
 function isSlow({
   statistics,
   limits,
+  thresholds,
 }: {
   statistics: LangWatchQLStatistics;
   limits: LangWatchQLResourceLimits;
+  thresholds: LangWatchQLSlowQueryThresholds;
 }): boolean {
   return (
-    statistics.elapsedMs >= LWQL_SLOW_QUERY_MS ||
-    statistics.bytesRead >= limits.maxBytesToRead * LWQL_HEAVY_READ_SHARE ||
-    statistics.rowsRead >= limits.maxRowsToRead * LWQL_HEAVY_READ_SHARE
+    statistics.elapsedMs >= thresholds.slowQueryMs ||
+    statistics.bytesRead >= limits.maxBytesToRead * thresholds.heavyReadShare ||
+    statistics.rowsRead >= limits.maxRowsToRead * thresholds.heavyReadShare
   );
 }
 
@@ -191,15 +197,23 @@ function isSlow({
 export class LangWatchQLSlowQueryDiagnosticsService {
   static create({
     limits = DEFAULT_LWQL_RESOURCE_LIMITS,
-  }: { limits?: LangWatchQLResourceLimits } = {}): LangWatchQLSlowQueryDiagnosticsService {
-    return new LangWatchQLSlowQueryDiagnosticsService(limits);
+    thresholds = DEFAULT_LWQL_SLOW_QUERY_THRESHOLDS,
+  }: {
+    limits?: LangWatchQLResourceLimits;
+    thresholds?: LangWatchQLSlowQueryThresholds;
+  } = {}): LangWatchQLSlowQueryDiagnosticsService {
+    return new LangWatchQLSlowQueryDiagnosticsService(limits, thresholds);
   }
 
-  private constructor(private readonly limits: LangWatchQLResourceLimits) {}
+  private constructor(
+    private readonly limits: LangWatchQLResourceLimits,
+    private readonly thresholds: LangWatchQLSlowQueryThresholds,
+  ) {}
 
   diagnose(input: LangWatchQLDiagnosticsInput): LangWatchQLDiagnostic[] {
     const { statistics } = input;
-    if (!statistics || !isSlow({ statistics, limits: this.limits })) return [];
+    if (!statistics) return [];
+    if (!isSlow({ statistics, limits: this.limits, thresholds: this.thresholds })) return [];
     const { maxExecutionTimeSeconds, maxBytesToRead, maxRowsToRead } = this.limits;
     const shape = readShape(input);
     const tips = tipsFor(shape);
@@ -207,7 +221,7 @@ export class LangWatchQLSlowQueryDiagnosticsService {
       `Slow query: it took ${seconds(statistics.elapsedMs)} and read ${bytes(statistics.bytesRead)} ` +
       `in ${count(statistics.rowsRead)} rows. LangWatch stops a query at ${maxExecutionTimeSeconds} s, ` +
       `${bytes(maxBytesToRead)} or ${count(maxRowsToRead)} rows read, so the same query over a busier ` +
-      `period will be refused. The heavy part: ${heavyPart(shape)}. To make it faster: ` +
+      `period will be refused. The likely heavy part: ${heavyPart(shape)}. To make it faster: ` +
       `${tips.map((tip, index) => `${index + 1}) ${tip}`).join("; ")}.`;
 
     return [
@@ -222,7 +236,7 @@ export class LangWatchQLSlowQueryDiagnosticsService {
             maxExecutionTimeSeconds,
             maxBytesToRead,
             maxRowsToRead,
-            slowQueryMs: LWQL_SLOW_QUERY_MS,
+            slowQueryMs: this.thresholds.slowQueryMs,
           },
           views: shape.views,
           heavyColumns: shape.heavyColumns,
