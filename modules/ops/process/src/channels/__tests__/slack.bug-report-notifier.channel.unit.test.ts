@@ -197,7 +197,7 @@ describe("given Slack notification credentials are configured", () => {
       const posted = JSON.parse(send.mock.calls[0]?.[1].body as string) as { channel: string };
       expect(posted.channel).toBe("#bugs");
       const text = JSON.stringify(posted);
-      expect(text).toContain("30 bug reports were alerted in the last 60 minutes");
+      expect(text).toContain("The alert budget of 30 bug reports per 60 minutes is used up");
       expect(text).toContain("https://app.example.test/ops/cloud/bug-reports|see Cloud admin");
     });
   });
