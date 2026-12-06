@@ -137,6 +137,7 @@ function asEvent(record: CodingAgentSessionEventRecord): CodingAgentSessionEvent
     accountUsageResetsAtMs: _accountUsageResetsAtMs,
     accountUsageReadAtMs: _accountUsageReadAtMs,
     accountLimitedUntilMs: _accountLimitedUntilMs,
+    attributes: _attributes,
     ...event
   } = record;
   return event;

@@ -6773,6 +6773,19 @@ function registerPromptSyncCommands(promptCmd: Command): void {
     });
 }
 
+/** `langwatch ingest attributes`, which never breaks the session or the tool that runs it. */
+async function runIngestAttributes(
+  pairs: string[],
+  options: { clear?: boolean; sessionId?: string; agent?: string },
+): Promise<void> {
+  try {
+    const { runAttributesProcess } = await import("./commands/ingestion/attributes.js");
+    await runAttributesProcess({ pairs, ...options });
+  } catch {
+    void 0;
+  }
+}
+
 function registerIngestCaptureCommands(ingestCmd: Command): void {
   // `langwatch ingest codex` — recover codex conversation content. Codex
   // itself runs this after every completed turn (via its `notify` setting,
@@ -6887,6 +6900,23 @@ function registerIngestCaptureCommands(ingestCmd: Command): void {
       void 0;
     }
   });
+
+  // `langwatch ingest attributes`: a tool declares the custom attributes of the
+  // turns that follow (the conversation or channel a message came from), for a
+  // hand-over that is not a prompt. Prompts get theirs from attribute providers.
+  rendersOwnResult(
+    ingestCmd
+      .command("attributes [pairs...]")
+      .description(
+        "Declare custom attributes (key=value, keys as <namespace>.<name>) for the turns that follow in this coding-agent session. Each declaration replaces the one before it.",
+      )
+      .option("--clear", "declare an empty set")
+      .option("--session-id <id>", "declare for this session instead of resolving the live one")
+      .option(
+        "--agent <tool>",
+        `the agent the session belongs to: ${sessionContextHookArguments().join(", ")}`,
+      ),
+  ).action(runIngestAttributes);
 
   // `langwatch ingest guidance <tool>` prints declare-your-context guidance
   // as SessionStart JSON. Hidden: only session-hooks install and the Claude

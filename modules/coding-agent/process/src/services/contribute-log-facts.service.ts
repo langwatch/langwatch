@@ -9,7 +9,10 @@ import {
   SESSION_CONTEXT_EVENT,
   type SessionWorkingContext,
   extractWorkingContext,
+  extractSessionAttributes,
+  isPromptDeclaration,
   type LogFactsContributedEvent,
+  type SessionAttributes,
 } from "@langwatch/coding-agent-contract";
 import type { Command, CommandHandler } from "@langwatch/eventing";
 import { createTenantId, defineCommandSchema, EventUtils } from "@langwatch/eventing";
@@ -70,21 +73,82 @@ export class EventingContributeLogFactsService implements CommandHandler<
 
     if (normalizeEventName(rawName) === SESSION_CONTEXT_EVENT) {
       await this.remember(data);
+      await this.rememberAttributes(data);
       return data;
     }
 
     if (!CodingAgentSessionEventsMapProjection.accepts({ data })) return data;
+    if (CodingAgentSessionEventsMapProjection.isUserPrompt({ data })) {
+      await this.rememberPrompt(data);
+    }
 
-    const context = await this.stampableContext(data);
-    if (context === null) return data;
-
+    const [context, attributes] = await Promise.all([
+      this.stampableContext(data),
+      this.attributesInEffect(data),
+    ]);
     return {
       ...data,
-      repositoryHost: context.repositoryHost,
-      repositoryOwner: context.repositoryOwner,
-      repositoryName: context.repositoryName,
-      branch: context.branch,
+      ...(context === null
+        ? {}
+        : {
+            repositoryHost: context.repositoryHost,
+            repositoryOwner: context.repositoryOwner,
+            repositoryName: context.repositoryName,
+            branch: context.branch,
+          }),
+      ...(Object.keys(attributes).length === 0 ? {} : { attributes }),
     };
+  }
+
+  /**
+   * Keep a declaration's custom attributes at the time it names, so a call
+   * exported after the next declaration still lands on its own turn. A failed
+   * write fails the command for a retry: a lost clear would keep the old set.
+   */
+  private async rememberAttributes(data: ContributeLogFactsCommandData): Promise<void> {
+    const attributes = extractSessionAttributes(data.facts);
+    if (attributes === null) return;
+    await this.deps.contextMemo.addAttributes({
+      tenantId: data.tenantId,
+      sessionId: data.sessionId,
+      declaration: {
+        atMs: data.timeUnixMs,
+        attributes,
+        ...(isPromptDeclaration(data.facts) ? { fromPrompt: true } : {}),
+      },
+    });
+  }
+
+  /**
+   * Keep a prompt's time: the prompt hook declares only after its prompt was
+   * submitted, so that turn's set starts here. A failed write leaves the set
+   * starting at the declaration.
+   */
+  private async rememberPrompt(data: ContributeLogFactsCommandData): Promise<void> {
+    try {
+      await this.deps.contextMemo.addPrompt({
+        tenantId: data.tenantId,
+        sessionId: data.sessionId,
+        atMs: data.timeUnixMs,
+      });
+    } catch {
+      return;
+    }
+  }
+
+  /** The custom attributes in effect when this record happened; empty when none or unreadable. */
+  private async attributesInEffect(
+    data: ContributeLogFactsCommandData,
+  ): Promise<SessionAttributes> {
+    try {
+      return await this.deps.contextMemo.attributesAt({
+        tenantId: data.tenantId,
+        sessionId: data.sessionId,
+        atMs: data.timeUnixMs,
+      });
+    } catch {
+      return {};
+    }
   }
 
   /**

@@ -2866,6 +2866,16 @@ const CODING_AGENT_SESSION_EVENTS: UngatedViewDefinition = {
         "While the account is out of usage, when it can run again. Set on model_call and rate_limit rows only; NULL otherwise.",
       sourceColumns: ["AccountLimitedUntil"],
     },
+    {
+      name: "Attributes",
+      // Not the source's `Map(LowCardinality(String), String)`: the view casts to
+      // one type every server version returns (plainStringMapSql).
+      type: "Map(String, String)",
+      description:
+        "Custom attributes of the turn the event belongs to, as a tool declared them for the session (for example Attributes['kanban.conversation'] or Attributes['laze.channel']). Keys are <namespace>.<name>; empty when nothing was declared.",
+      sourceColumns: ["Attributes"],
+      expression: (source) => plainStringMapSql(contentFilteredMapSql(source("Attributes"))),
+    },
   ],
 };
 
@@ -3540,6 +3550,7 @@ export const LWQL_CLICKHOUSE_CATALOGUE = defineLwqlCatalog({
       AccountUsageResetsAt: "inherit",
       AccountUsageReadAt: "inherit",
       AccountLimitedUntil: "inherit",
+      Attributes: "inherit",
     },
   }),
   coding_tool_results: defineTableCatalogue({

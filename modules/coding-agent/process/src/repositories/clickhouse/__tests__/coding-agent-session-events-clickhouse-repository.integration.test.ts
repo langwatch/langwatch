@@ -85,6 +85,7 @@ function eventRecord(
     repositoryOwner: "",
     repositoryName: "",
     branch: "",
+    attributes: {},
     ...NO_ACCOUNT_COLUMNS,
     ...over,
   };
@@ -507,6 +508,49 @@ describe.skipIf(clickHouseUrl === null)("CodingAgentSessionEventsClickHouseRepos
         AccountUsageReadAt: null,
         AccountLimitedUntil: null,
       });
+    });
+  });
+
+  describe("given calls of turns with custom attributes", () => {
+    const attributesSession = `${tag}-attributes`;
+
+    /** @scenario A dashboard groups a session's cost by an attribute */
+    it("stores the attributes as a map a query can group cost by", async () => {
+      await repository.ensure([
+        eventRecord({
+          sessionId: attributesSession,
+          recordId: "7".repeat(64),
+          costUsd: 0.25,
+          attributes: { "kanban.conversation": "swift-otter", "kanban.card": "card_1" },
+        }),
+        eventRecord({
+          sessionId: attributesSession,
+          recordId: "6".repeat(64),
+          costUsd: 0.5,
+          attributes: { "laze.channel": "general" },
+        }),
+        eventRecord({ sessionId: attributesSession, recordId: "5".repeat(64), costUsd: 1 }),
+      ]);
+
+      const result = await ch.query({
+        query: `
+          SELECT Attributes['laze.channel'] AS Channel,
+            Attributes['kanban.conversation'] AS Conversation,
+            round(sum(CostUsd), 4) AS Cost
+          FROM coding_agent_session_events
+          WHERE TenantId = {tenantId:String} AND SessionId = {sessionId:String}
+          GROUP BY Channel, Conversation
+          ORDER BY Cost
+        `,
+        query_params: { tenantId, sessionId: attributesSession },
+        format: "JSONEachRow",
+      });
+
+      expect(await result.json<Record<string, unknown>>()).toEqual([
+        { Channel: "", Conversation: "swift-otter", Cost: 0.25 },
+        { Channel: "general", Conversation: "", Cost: 0.5 },
+        { Channel: "", Conversation: "", Cost: 1 },
+      ]);
     });
   });
 });

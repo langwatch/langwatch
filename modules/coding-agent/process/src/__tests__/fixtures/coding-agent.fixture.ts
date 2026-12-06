@@ -312,6 +312,7 @@ export function sessionEventRecord(
     repositoryName: "",
     branch: "",
     ...NO_ACCOUNT_COLUMNS,
+    attributes: {},
     ...overrides,
   });
 }

@@ -52,6 +52,11 @@ const workingContextStampSchema = {
   repositoryOwner: z.string().optional(),
   repositoryName: z.string().optional(),
   branch: z.string().optional(),
+  /**
+   * The custom attributes in effect when the record happened, from the
+   * session's declarations. Absent when none was in effect.
+   */
+  attributes: z.record(z.string(), z.string()).optional(),
 };
 
 /**

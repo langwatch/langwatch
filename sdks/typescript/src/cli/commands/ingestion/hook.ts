@@ -8,6 +8,12 @@ import * as fs from "node:fs";
 import * as path from "node:path";
 
 import {
+  attributeProvidersDir,
+  collectProviderAttributes,
+  listAttributeProviders,
+  type ProviderRunner,
+} from "@/cli/utils/governance/attribute-providers";
+import {
   type ProcessArgsReader,
   readClaudeLaunch,
   readProcessArgs,
@@ -49,6 +55,7 @@ import { LANGWATCH_SDK_VERSION } from "@/internal/constants";
 import { resolveLogsEndpoint } from "@/internal/endpoint";
 import { langwatchFetch } from "@/internal/http/langwatchFetch";
 
+import { declareSessionAttributes } from "./attribute-declaration";
 import { endProcessWhenDone } from "./end-process";
 import { type GitRunner, readSessionContext, runGitCommand } from "./git-context";
 import { parseHookInput, readStdin } from "./hook-input";
@@ -92,6 +99,10 @@ export interface HookCommandOptions {
     sourceType: string;
     rejectedToken: string | undefined;
   }) => Promise<HealOutcome>;
+  /** Where the attribute providers live. Defaults next to the CLI config. */
+  providersDir?: string;
+  /** Runs one attribute provider. Defaults to a child process. */
+  runProvider?: ProviderRunner;
 }
 
 /**
@@ -130,9 +141,13 @@ export async function hookCommand({
   readProcessArgs: readArgs = readProcessArgs,
   readCliConfig = loadConfig,
   healRevokedKey = healRevokedIngestKey,
+  providersDir,
+  runProvider,
 }: HookCommandOptions): Promise<void> {
   try {
     await runHook({
+      providersDir: providersDir ?? attributeProvidersDir(env),
+      runProvider,
       tool,
       env,
       readInput,
@@ -177,7 +192,11 @@ async function runHook({
   readArgs,
   readCliConfig,
   healRevokedKey,
+  providersDir,
+  runProvider,
 }: {
+  providersDir: string;
+  runProvider?: ProviderRunner;
   tool: string;
   env: NodeJS.ProcessEnv;
   readInput: () => Promise<string>;
@@ -190,6 +209,8 @@ async function runHook({
   readCliConfig: () => CliTelemetryConfig;
   healRevokedKey: NonNullable<HookCommandOptions["healRevokedKey"]>;
 }): Promise<void> {
+  // A turn's attributes apply from the moment its prompt was submitted.
+  const startedAtMs = now();
   const spec = sessionContextAgentFor(tool);
   if (!spec) {
     debug({ message: `no hook for tool '${tool}'`, env });
@@ -219,7 +240,8 @@ async function runHook({
     return;
   }
 
-  const input = parseHookInput(await readInput());
+  const raw = await readInput();
+  const input = parseHookInput(raw);
   const ownSessionId = firstNonEmpty(
     input.sessionId,
     spec.sessionIdVar ? env[spec.sessionIdVar] : undefined,
@@ -237,6 +259,22 @@ async function runHook({
     message: `${input.hookEventName ?? "hook"} for session ${sessionId}`,
     env,
   });
+
+  // A new prompt: the providers say where it came from, and that set holds
+  // for every call until the next declaration. Nothing else is posted here.
+  if (input.hookEventName === "UserPromptSubmit") {
+    await declareTurnAttributes({
+      sessionId,
+      agent,
+      raw,
+      env,
+      atMs: startedAtMs,
+      providersDir,
+      runProvider,
+      post: (payload) => postSessionContext({ target, env, payload, fetchImpl }),
+    });
+    return;
+  }
 
   // The end of a session that kept its transcript: its last Stop said everything.
   if (agent === "claude_code" && input.hookEventName === "SessionEnd" && !keptNoTranscript(input)) {
@@ -538,6 +576,57 @@ function bearerOf(headers: Record<string, string>): string | undefined {
  */
 function notifyClaude(message: string): void {
   process.stdout.write(`${JSON.stringify({ systemMessage: message })}\n`);
+}
+
+/**
+ * Ask the installed providers where this prompt came from and declare their
+ * merged answer for the turn. No providers installed is the common case and
+ * costs one directory read.
+ */
+async function declareTurnAttributes({
+  sessionId,
+  agent,
+  raw,
+  env,
+  atMs,
+  providersDir,
+  runProvider,
+  post,
+}: {
+  sessionId: string;
+  agent: string;
+  /** The hook payload exactly as it arrived; each provider reads it on stdin. */
+  raw: string;
+  env: NodeJS.ProcessEnv;
+  atMs: number;
+  providersDir: string;
+  runProvider?: ProviderRunner;
+  post: Parameters<typeof declareSessionAttributes>[0]["post"];
+}): Promise<void> {
+  const providers = listAttributeProviders(providersDir);
+  if (providers.length === 0) {
+    debug({ message: `no attribute providers in ${providersDir}`, env });
+    return;
+  }
+  const attributes = await collectProviderAttributes({
+    providers,
+    input: raw,
+    env,
+    ...(runProvider ? { run: runProvider } : {}),
+  });
+  const ok = await declareSessionAttributes({
+    sessionId,
+    agent,
+    attributes,
+    atMs,
+    fromPrompt: true,
+    env,
+    post,
+  });
+  debug({
+    message: `turn attributes ${ok ? "posted" : "refused"}: ${JSON.stringify(attributes)}`,
+    env,
+  });
 }
 
 /** The claude events by which every session that keeps a transcript has written it. */

@@ -81,6 +81,7 @@ export interface LwqlClickHouseRows {
     readonly AccountUsageResetsAt: "Nullable(DateTime64(3))";
     readonly AccountUsageReadAt: "Nullable(DateTime64(3))";
     readonly AccountLimitedUntil: "Nullable(DateTime64(3))";
+    readonly Attributes: "Map(LowCardinality(String), String)";
   };
   readonly coding_agent_session_events_id_index: {
     readonly TenantId: "String";
