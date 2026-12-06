@@ -69,6 +69,12 @@ async function organizationsOn({ stores }: { stores: StoresMemberSource }) {
           allowedDomains: [],
           adminEmails: [],
           disposableEmails: undefined,
+          screening: undefined,
+          screeningModel: undefined,
+          screeningPromptProject: undefined,
+          companySeriesWindowHours: 48,
+          companySeriesMinMatches: 2,
+          runnerGate: true,
           restrictEmailAliases: false,
         },
         publicBaseUrl: undefined,
@@ -90,6 +96,10 @@ async function organizationsOn({ stores }: { stores: StoresMemberSource }) {
       role: createApiFixture(),
       auth: createApiFixture(),
       "stored-object": createApiFixture(),
+      // The sign-up decision model's channel binds here; no scan asks it.
+      "instant-eval-judge": createApiFixture({}, "InstantEvalJudgeApi"),
+      // The sign-up decision prompt's channel binds here; no scan asks it.
+      prompt: createApiFixture({}, "PromptApi"),
       licensing: createApiFixture({
         isPlatformSsoLicensed: async () => true,
         getPlatformSsoLicence: async () => "licensed",

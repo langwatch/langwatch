@@ -8681,6 +8681,61 @@ model BannedEmailDomain {
   @@index([createdAt])
 }
 
+/// One sign-up screening's personal details and verdict (ADR-223), by the screening id the
+/// SignUpScreened fact carries; the fact holds ids and enums only. Platform-wide: written before
+/// any tenant exists. Owned by the organization module.
+model SignUpAttempt {
+  screeningId String   @id
+  /// Trimmed and lowercased.
+  email       String
+  name        String?
+  /// `social`, `passkey`, `email`, `existing` or `company`.
+  door        String
+  /// `allow`, `refuse` or `unsure`: what the screening decided, refused or not.
+  decision    String
+  /// `let_in`, `hard_rule`, `series`, `score` or `model`.
+  decidedBy   String
+  signalIds   String[]
+  underReview Boolean  @default(false)
+  /// The account the door wrote after this screening; null until it is written.
+  userId      String?
+  /// How #new-signups heard of it: `card`, `held` for the flood digest, or `digest`; null until then.
+  announcement String?
+  /// How staff settled it: `accepted` or `switched_off`; null while open.
+  review      String?
+  /// The company created or renamed, on the `company` door only (ADR-223 decision 8).
+  companyName String?
+  /// The company name folded with each run of digits read as `#`: what a series check matches on.
+  companySeriesKey String?
+  /// The company name folded the same way, digits kept: the same name is no look-alike of itself.
+  companyFoldedName String?
+  /// `allow`, `refuse` or `unsure`: the other layers' verdict where an enforcing decision model gave
+  /// none, which the runner gate reads; null otherwise (ADR-223).
+  runnerDecision String?
+  createdAt   DateTime @default(now())
+
+  @@index([email, createdAt])
+  @@index([userId])
+  @@index([createdAt])
+  @@index([announcement, createdAt])
+  @@index([companySeriesKey, createdAt])
+}
+
+/// Whether one account waits on sign-up review (ADR-223 decision 3): held from the doors that
+/// spend, mint a credential or send to a URL until accepted. Ids only, so it outlives the attempt
+/// sweep; deleted when the account is erased. Platform-wide. Owned by the organization module.
+model SignUpReview {
+  userId      String    @id
+  /// The screening that decided it: at sign-up, or at the account's first gated door.
+  screeningId String
+  /// That screening's verdict: allow, unsure or refuse.
+  decision    String
+  underReview Boolean
+  /// When an operator or an agent accepted it; null while it waits or when it never waited.
+  settledAt   DateTime?
+  createdAt   DateTime  @default(now())
+}
+
 /// The email domains that allow plus-addressed sign-ups (ADR-221); organization owns it.
 model PlusAddressDomain {
   id                   String   @id
