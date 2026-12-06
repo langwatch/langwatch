@@ -208,7 +208,10 @@ export class SignUpScreeningService {
           });
         }
         // Held above at once; the worker then switches the account off (ADR-223, ADR-209).
-        if (holds && refusalIsEnforced({ mode: this.dependencies.mode, ...verdict })) {
+        if (
+          holds &&
+          refusalIsEnforced({ mode: this.dependencies.mode, decision: verdict.decision })
+        ) {
           await this.#switchOff({ userId, screeningId: verdict.screeningId });
         }
       } finally {

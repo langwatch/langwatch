@@ -133748,6 +133748,24 @@
                                             "properties": {
                                               "kind": {
                                                 "type": "string",
+                                                "const": "screening"
+                                              },
+                                              "screeningId": {
+                                                "type": "string",
+                                                "minLength": 1
+                                              }
+                                            },
+                                            "required": [
+                                              "kind",
+                                              "screeningId"
+                                            ],
+                                            "additionalProperties": false
+                                          },
+                                          {
+                                            "type": "object",
+                                            "properties": {
+                                              "kind": {
+                                                "type": "string",
                                                 "const": "agent"
                                               },
                                               "operatorUserId": {
