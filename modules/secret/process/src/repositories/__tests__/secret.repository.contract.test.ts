@@ -230,7 +230,7 @@ describe("given the memory secret repository", () => {
 });
 
 /** Refuses the one sealed value the Postgres hook writes, as a cipher does a foreign key's. */
-class RefusingTestSecretEncryption extends ReversibleTestSecretEncryption {
+class ForeignKeyTestSecretEncryption extends ReversibleTestSecretEncryption {
   decrypt(value: string): string {
     if (value === SEALED_UNDER_ANOTHER_KEY) throw new SealedUnderAnotherKeyError();
     if (value === NOT_SEALED) throw new Error("malformed value");
@@ -261,7 +261,7 @@ describe.skipIf(connection === null)("given the Postgres secret repository", () 
   const prisma = connection?.client as PrismaClient;
   const repository = PrismaSecretRepository.create({
     prisma,
-    cipher: new RefusingTestSecretEncryption(),
+    cipher: new ForeignKeyTestSecretEncryption(),
   });
   const organizationIds: string[] = [];
   const userIds: string[] = [];
@@ -361,7 +361,7 @@ describe.skipIf(connection === null)("given the Postgres secret repository", () 
     try {
       const inZone = PrismaSecretRepository.create({
         prisma: zoned.client as PrismaClient,
-        cipher: new RefusingTestSecretEncryption(),
+        cipher: new ForeignKeyTestSecretEncryption(),
       });
       const sessionZone = await (zoned.client as PrismaClient).$queryRaw<
         { tz: string }[]
