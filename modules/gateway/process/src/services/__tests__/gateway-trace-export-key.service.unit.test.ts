@@ -10,6 +10,11 @@ import {
 import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import { describe, expect, it, vi } from "vitest";
 
+import {
+  GatewayTraceExportKeyRepository,
+  type FoundGatewayTraceExportKey,
+  type StoredGatewayTraceExportKey,
+} from "../../repositories/gateway-trace-export-key.repository.ts";
 import { MemoryGatewayTraceExportKeyRepository } from "../../repositories/memory/memory.gateway-trace-export-key.repository.ts";
 import { GatewayTraceExportKeyService } from "../gateway-trace-export-key.service.ts";
 
@@ -18,7 +23,56 @@ vi.mock("@langwatch/observability", () => ({
   createLogger: () => ({ debug: vi.fn(), info: vi.fn(), warn, error: vi.fn() }),
 }));
 
-function harness({ revokeFails = false }: { revokeFails?: boolean } = {}) {
+/** The memory repository with one write that throws, or a first read that sees no row. */
+class FlakyRepository extends GatewayTraceExportKeyRepository {
+  #blindRead: boolean;
+
+  constructor(
+    readonly inner: MemoryGatewayTraceExportKeyRepository,
+    private readonly flaw: {
+      failing?: "saveFirst" | "replaceIfUnchanged";
+      blindFirstRead?: boolean;
+    },
+  ) {
+    super();
+    this.#blindRead = flaw.blindFirstRead ?? false;
+  }
+
+  async findForProject(projectId: string): Promise<FoundGatewayTraceExportKey[]> {
+    if (this.#blindRead) {
+      this.#blindRead = false;
+      return [];
+    }
+
+    return this.inner.findForProject(projectId);
+  }
+
+  findApiKeyIds(projectId: string): Promise<string[]> {
+    return this.inner.findApiKeyIds(projectId);
+  }
+
+  async saveFirst(key: StoredGatewayTraceExportKey): Promise<FoundGatewayTraceExportKey> {
+    if (this.flaw.failing === "saveFirst") throw new Error("database unavailable");
+
+    return this.inner.saveFirst(key);
+  }
+
+  async replaceIfUnchanged(
+    input: Parameters<GatewayTraceExportKeyRepository["replaceIfUnchanged"]>[0],
+  ): Promise<boolean> {
+    if (this.flaw.failing === "replaceIfUnchanged") throw new Error("database unavailable");
+
+    return this.inner.replaceIfUnchanged(input);
+  }
+}
+
+function harness({
+  revokeFails = false,
+  flaw,
+}: {
+  revokeFails?: boolean;
+  flaw?: ConstructorParameters<typeof FlakyRepository>[1];
+} = {}) {
   const minted: CreateApiKeyInput[] = [];
   const revoked: string[] = [];
   const create = vi.fn();
@@ -35,7 +89,10 @@ function harness({ revokeFails = false }: { revokeFails?: boolean } = {}) {
     },
   });
   const repository = MemoryGatewayTraceExportKeyRepository.create();
-  const service = GatewayTraceExportKeyService.create({ repository, apiKeys });
+  const service = GatewayTraceExportKeyService.create({
+    repository: flaw ? new FlakyRepository(repository, flaw) : repository,
+    apiKeys,
+  });
   return { minted, revoked, repository, service };
 }
 
@@ -100,6 +157,24 @@ describe("the gateway trace export key", () => {
     expect(revoked).not.toContain(stored?.apiKeyId);
   });
 
+  it("revokes the key it minted and rethrows when the first store throws", async () => {
+    const { revoked, service } = harness({ flaw: { failing: "saveFirst" } });
+
+    await expect(service.tokenFor(project)).rejects.toThrow("database unavailable");
+
+    expect(revoked).toEqual(["key-1"]);
+  });
+
+  it("replaces a row another pod kept when that row cannot be opened", async () => {
+    const { revoked, repository, service } = harness({ flaw: { blindFirstRead: true } });
+    await repository.saveFirst({ projectId: "proj-1", apiKeyId: "key-old", token: "sk-lw-old" });
+    repository.makeUnreadable("proj-1");
+
+    expect(await service.tokenFor(project)).toBe("sk-lw-key-2");
+
+    expect(revoked).toEqual(["key-1", "key-old"]);
+  });
+
   describe("when the stored token cannot be opened under this deployment's key", () => {
     async function sealedHarness(options?: { revokeFails?: boolean }) {
       const fixture = harness(options);
@@ -122,7 +197,7 @@ describe("the gateway trace export key", () => {
         { projectId: "proj-1", apiKeyId: "key-2", token: "sk-lw-key-2" },
       ]);
       expect(warn).toHaveBeenCalledWith(
-        { projectId: "proj-1" },
+        { projectId: "proj-1", reason: expect.any(String) },
         expect.stringContaining("encryption key cannot open"),
       );
     });
@@ -148,6 +223,16 @@ describe("the gateway trace export key", () => {
       expect(stored).toMatchObject({ token: answers[0] });
       const loser = stored && stored.apiKeyId === "key-2" ? "key-3" : "key-2";
       expect(revoked.toSorted()).toEqual(["key-1", loser]);
+    });
+
+    it("revokes the key it minted and rethrows when the replace throws", async () => {
+      const { revoked, repository, service } = harness({ flaw: { failing: "replaceIfUnchanged" } });
+      await repository.saveFirst({ projectId: "proj-1", apiKeyId: "key-old", token: "sk-lw-old" });
+      repository.makeUnreadable("proj-1");
+
+      await expect(service.tokenFor(project)).rejects.toThrow("database unavailable");
+
+      expect(revoked).toEqual(["key-1"]);
     });
 
     /** @scenario "The trace-export key is replaced when its token cannot be opened" */

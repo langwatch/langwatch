@@ -50,7 +50,12 @@ export class MemoryGatewayTraceExportKeyRepository extends GatewayTraceExportKey
 
   #found(key: StoredGatewayTraceExportKey): FoundGatewayTraceExportKey {
     return this.#unreadable.has(key.projectId)
-      ? { projectId: key.projectId, apiKeyId: key.apiKeyId, unreadable: true }
+      ? {
+          projectId: key.projectId,
+          apiKeyId: key.apiKeyId,
+          unreadable: true,
+          reason: "sealed under another key",
+        }
       : key;
   }
 }

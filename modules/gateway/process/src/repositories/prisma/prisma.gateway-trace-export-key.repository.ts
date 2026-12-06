@@ -84,8 +84,9 @@ export class PrismaGatewayTraceExportKeyRepository extends GatewayTraceExportKey
         apiKeyId: row.apiKeyId,
         token: this.cipher.decrypt(row.encryptedToken),
       };
-    } catch {
-      return { projectId: row.projectId, apiKeyId: row.apiKeyId, unreadable: true };
+    } catch (error) {
+      const reason = error instanceof Error ? error.message : String(error);
+      return { projectId: row.projectId, apiKeyId: row.apiKeyId, unreadable: true, reason };
     }
   }
 }

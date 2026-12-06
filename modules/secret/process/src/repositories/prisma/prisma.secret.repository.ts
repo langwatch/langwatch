@@ -145,15 +145,17 @@ export class PrismaSecretRepository
 
   async updateIfUnchanged(input: UpdateStoredSecretIfUnchangedInput): Promise<boolean> {
     const stamp = toDate(laterThan({ now: nowInstant(), previous: input.expectedUpdatedAt }));
+    const expected = toDate(input.expectedUpdatedAt);
     // Raw so the UPDATE itself evaluates the version guard; two writers cannot both pass it.
+    // The stamps are read as UTC, so the session's TimeZone cannot shift the guard.
     const updated = await this.#database.$executeRaw`
       UPDATE "ProjectSecret"
          SET "encryptedValue" = ${this.#cipher.encrypt(input.value)},
              "updatedById" = ${input.actorId},
-             "updatedAt" = ${stamp}
+             "updatedAt" = (${stamp}::timestamptz AT TIME ZONE 'UTC')::timestamp(3)
        WHERE "id" = ${input.id}
          AND "projectId" = ${input.projectId}
-         AND "updatedAt" = ${toDate(input.expectedUpdatedAt)}
+         AND "updatedAt" = (${expected}::timestamptz AT TIME ZONE 'UTC')::timestamp(3)
     `;
 
     return updated === 1;

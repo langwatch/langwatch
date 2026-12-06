@@ -8,11 +8,12 @@ export type StoredGatewayTraceExportKey = Readonly<{
   token: string;
 }>;
 
-/** A stored key whose token the cipher refuses (sealed under another key) carries no token. */
+/** A stored key whose token the cipher refuses carries the refusal's reason, never a token. */
 export type UnreadableGatewayTraceExportKey = Readonly<{
   projectId: string;
   apiKeyId: string;
   unreadable: true;
+  reason: string;
 }>;
 
 export type FoundGatewayTraceExportKey =

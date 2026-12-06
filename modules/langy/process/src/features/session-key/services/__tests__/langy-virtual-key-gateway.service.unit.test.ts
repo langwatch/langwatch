@@ -30,7 +30,7 @@ vi.mock("@langwatch/observability", () => ({
 }));
 
 /** A key the gateway lists for the project; unless told otherwise it fills Langy's own slot. */
-type ProjectKey = Partial<GatewayVirtualKeyOpsFacts> & { id: string };
+type ProjectKey = Partial<GatewayVirtualKeyOpsFacts> & { id: string; createdAt?: number };
 
 const OWN_SLOT = {
   organizationId: "org_1",
@@ -117,9 +117,13 @@ function setup(input: {
     findVirtualKeysForProject: async () => {
       listings.push(1);
       if (input.sweepFails) throw new Error("gateway unavailable");
-      const minted = [...statuses.keys()].map((id) => ({ id, createdAt: 0 }));
+      const minted = [...statuses.keys()].map((id) => ({ id, createdAt: 1000 }));
+      const listed = (input.projectKeys ?? []).map(({ id, createdAt }) => ({
+        id,
+        createdAt: createdAt ?? 0,
+      }));
 
-      return [...(input.projectKeys ?? []).map(({ id }) => ({ id, createdAt: 0 })), ...minted];
+      return [...listed, ...minted];
     },
     findVirtualKeyOpsFacts: async ({ ids }) => {
       const listed = new Map((input.projectKeys ?? []).map((key) => [key.id, key]));
@@ -473,6 +477,21 @@ describe("LangyVirtualKeyGatewayService", () => {
       expect(answers[0]).toBe(answers[1]);
       expect([...statuses.values()].filter((status) => status === "ACTIVE")).toHaveLength(1);
       expect(listings).toHaveLength(1);
+    });
+
+    /** @scenario "A Langy key sealed under another encryption key is replaced and its strays revoked" */
+    it("leaves a newer key in the slot alone, as a later turn may have stored it", async () => {
+      const { service, revokes } = setup({
+        unreadable: true,
+        projectKeys: [
+          { id: "vk_older", createdAt: 10 },
+          { id: "vk_newer", createdAt: 2000 },
+        ],
+      });
+
+      await service.provision(PROVISION);
+
+      expect(revokes).toEqual(["vk_older"]);
     });
 
     /** @scenario "A Langy key sealed under another encryption key is replaced and its strays revoked" */

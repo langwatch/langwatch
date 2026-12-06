@@ -57,7 +57,7 @@ function contractCases(backend: () => TraceExportBackend): void {
       const { repository, projectId } = await unreadableKey();
 
       await expect(repository.findForProject(projectId)).resolves.toEqual([
-        { projectId, apiKeyId: OLD_KEY.apiKeyId, unreadable: true },
+        { projectId, apiKeyId: OLD_KEY.apiKeyId, unreadable: true, reason: expect.any(String) },
       ]);
     });
 

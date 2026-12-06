@@ -278,7 +278,7 @@ describe.skipIf(connection === null)("given the Postgres secret repository", () 
     return { id, name: id };
   }
 
-  contractCases(() => ({
+  const postgresBackend = (): SecretBackend => ({
     repository,
     makeUnreadable: async ({ id }) => {
       await prisma.projectSecret.update({
@@ -308,5 +308,40 @@ describe.skipIf(connection === null)("given the Postgres secret repository", () 
       });
       return { projectId: project.id, first: await actor(), second: await actor() };
     },
-  }));
+  });
+  contractCases(postgresBackend);
+
+  it("guards the replace the same under a session time zone that is not UTC", async () => {
+    const joiner = DB_URL?.includes("?") ? "&" : "?";
+    const kolkata = `${DB_URL}${joiner}options=-c%20TimeZone%3DAsia%2FKolkata`;
+    const zoned = PrismaConnectionService.create({
+      guard: new AllowTestQueries(),
+      logger: createTestLogger().logger,
+    }).connect(PrismaConfigService.create().resolve({ databaseUrl: kolkata, log: ["error"] }));
+    try {
+      const inZone = PrismaSecretRepository.create({
+        prisma: zoned.client as PrismaClient,
+        cipher: new RefusingTestSecretEncryption(),
+      });
+      const { projectId, first, second } = await postgresBackend().world();
+      const created = await inZone.create({
+        projectId,
+        name: "LANGY_KEY",
+        value: "vk-first",
+        actorId: first.id,
+      });
+
+      const won = await inZone.updateIfUnchanged({
+        projectId,
+        id: created.id,
+        value: "vk-second",
+        actorId: second.id,
+        expectedUpdatedAt: fromDate(created.updatedAt),
+      });
+
+      expect(won).toBe(true);
+    } finally {
+      await PrismaShutdownService.create().shutdown(zoned);
+    }
+  });
 });

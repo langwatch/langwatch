@@ -88,7 +88,12 @@ describe("PrismaGatewayTraceExportKeyRepository", () => {
       });
 
       expect(await repository.findForProject("proj-1")).toEqual([
-        { projectId: "proj-1", apiKeyId: "key-1", unreadable: true },
+        {
+          projectId: "proj-1",
+          apiKeyId: "key-1",
+          unreadable: true,
+          reason: "unable to authenticate data",
+        },
       ]);
       expect(await repository.findApiKeyIds("proj-1")).toEqual(["key-1"]);
     });

@@ -60,7 +60,7 @@ export class GatewayTraceExportKeyUnreadableError extends HandledError {
 
   constructor(projectId: string) {
     super("service_unavailable", "The project's trace-export key cannot be opened", {
-      httpStatus: 500,
+      httpStatus: 503,
       fault: "platform",
       meta: { projectId },
     });

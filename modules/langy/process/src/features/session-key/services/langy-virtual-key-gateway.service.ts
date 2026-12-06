@@ -98,7 +98,7 @@ export class LangyVirtualKeyGatewayService implements LangyVirtualKeyService {
     return replacement.secret;
   }
 
-  /** Revokes every live Langy key of the project except the stored one. Never fails the turn. */
+  /** Revokes the live Langy keys older than the stored one. Never fails the turn. */
   private async revokeOrphans({
     input,
     keptSecret,
@@ -117,13 +117,20 @@ export class LangyVirtualKeyGatewayService implements LangyVirtualKeyService {
         organizationId: input.organizationId,
         projectId: input.projectId,
       });
-      const facts = await gateway.findVirtualKeyOpsFacts({ ids: refs.map((ref) => ref.id) });
+      const keptRef = refs.find((ref) => ref.id === kept.id);
+      if (!keptRef) {
+        logger.warn({ projectId: input.projectId }, "Could not find the stored Langy key to sweep");
+        return;
+      }
+      // A key newer than the stored one was minted by a later turn that may have stored it.
+      const older = new Set(
+        refs.filter((ref) => ref.createdAt < keptRef.createdAt).map(({ id }) => id),
+      );
+      const facts = await gateway.findVirtualKeyOpsFacts({ ids: [...older] });
       const { organizationId, projectId } = input;
       const orphans = facts.filter(
         (key) =>
-          isThisProjectsLangyKey({ key, organizationId, projectId }) &&
-          key.status !== "REVOKED" &&
-          key.id !== kept.id,
+          isThisProjectsLangyKey({ key, organizationId, projectId }) && key.status !== "REVOKED",
       );
       for (const orphan of orphans) {
         await this.revokeQuietly({
@@ -132,8 +139,11 @@ export class LangyVirtualKeyGatewayService implements LangyVirtualKeyService {
           because: "Could not revoke a Langy key the unreadable row left behind",
         });
       }
-    } catch {
-      logger.warn({ projectId: input.projectId }, "Could not sweep the project's old Langy keys");
+    } catch (error) {
+      logger.warn(
+        { projectId: input.projectId, error },
+        "Could not sweep the project's old Langy keys",
+      );
     }
   }
 

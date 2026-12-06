@@ -52,12 +52,17 @@ export class GatewayTraceExportKeyService {
 
   private async mintFirst(input: TraceProject): Promise<string> {
     const minted = await this.mint(input);
-    const kept = await this.options.repository.saveFirst(minted);
-    if (kept.apiKeyId !== minted.apiKeyId) {
-      await this.revokeQuietly({ input, apiKeyId: minted.apiKeyId });
-    }
+    const kept = await this.guardingMint({
+      input,
+      minted,
+      write: () => this.options.repository.saveFirst(minted),
+    });
+    if (kept.apiKeyId === minted.apiKeyId) return minted.token;
 
-    return tokenOf(kept);
+    await this.revokeQuietly({ input, apiKeyId: minted.apiKeyId });
+    if ("token" in kept) return kept.token;
+
+    return this.replaceUnreadable({ input, stale: kept });
   }
 
   /** Swaps only while the row still holds the key seen unreadable, so one racing pod wins. */
@@ -69,13 +74,18 @@ export class GatewayTraceExportKeyService {
     stale: UnreadableGatewayTraceExportKey;
   }): Promise<string> {
     logger.warn(
-      { projectId: input.projectId },
+      { projectId: input.projectId, reason: stale.reason },
       "Our encryption key cannot open the stored trace-export token; minting a replacement",
     );
     const minted = await this.mint(input);
-    const won = await this.options.repository.replaceIfUnchanged({
-      key: minted,
-      replacingApiKeyId: stale.apiKeyId,
+    const won = await this.guardingMint({
+      input,
+      minted,
+      write: () =>
+        this.options.repository.replaceIfUnchanged({
+          key: minted,
+          replacingApiKeyId: stale.apiKeyId,
+        }),
     });
     if (won) {
       await this.revokeQuietly({ input, apiKeyId: stale.apiKeyId });
@@ -87,6 +97,24 @@ export class GatewayTraceExportKeyService {
     if (!winner) throw new GatewayTraceExportKeyUnreadableError(input.projectId);
 
     return tokenOf(winner);
+  }
+
+  /** A key whose store throws is unreachable, so it is revoked before the error leaves. */
+  private async guardingMint<T>({
+    input,
+    minted,
+    write,
+  }: {
+    input: TraceProject;
+    minted: StoredGatewayTraceExportKey;
+    write: () => Promise<T>;
+  }): Promise<T> {
+    try {
+      return await write();
+    } catch (error) {
+      await this.revokeQuietly({ input, apiKeyId: minted.apiKeyId });
+      throw error;
+    }
   }
 
   private async mint(input: TraceProject): Promise<StoredGatewayTraceExportKey> {
