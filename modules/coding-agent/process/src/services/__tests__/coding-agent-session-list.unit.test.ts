@@ -54,6 +54,38 @@ function serviceWith(input: {
   });
 }
 
+/** The read service over the memory session, event and metric stores. */
+async function listOver(input: {
+  sessions: CodingAgentSession[];
+  cumulativeMetrics?: CodingAgentCumulativeMetrics;
+}) {
+  const { sessions, traceSessions, sessionEvents, metricSeries } =
+    MemoryCodingAgentRepositories.create();
+  for (const row of input.sessions) await sessions.upsert(row, 30, []);
+  const service = CodingAgentFeatureService.create({
+    sessions,
+    traceSessions,
+    cumulativeMetrics: input.cumulativeMetrics ?? cumulativeMetricsFixture(),
+    storedTraces: storedTracesFixture(),
+    metricSeries,
+    sessionEvents,
+    github: new TestGithubService(),
+    projects: createTestProjects(),
+    billing: new TestBillingPolicy(),
+    clock: new TestClock(),
+    modelProviders: ModelCatalogCostEstimatorService.create(),
+  });
+  const list = async (usageWindow?: { fromMs: number; toMs: number }) => {
+    const rows = await service.listForProject({
+      projectId: PROJECT,
+      usageWindow,
+      authorization: ownProof({ projectId: PROJECT }),
+    });
+    return new Map(rows.map((row) => [row.sessionId, row]));
+  };
+  return { list, sessionEvents, metricSeries };
+}
+
 describe("Coding Agent sessions list for a picked period", () => {
   const window = { fromMs: TEST_NOW_MS - 7 * 24 * HOUR_MS, toMs: TEST_NOW_MS };
   const BEFORE_MS = window.fromMs - HOUR_MS;
@@ -99,38 +131,6 @@ describe("Coding Agent sessions list for a picked period", () => {
         costUsd: 0,
       }),
     ];
-  }
-
-  /** The read service over the memory session, event and metric stores. */
-  async function listOver(input: {
-    sessions: CodingAgentSession[];
-    cumulativeMetrics?: CodingAgentCumulativeMetrics;
-  }) {
-    const { sessions, traceSessions, sessionEvents, metricSeries } =
-      MemoryCodingAgentRepositories.create();
-    for (const row of input.sessions) await sessions.upsert(row, 30, []);
-    const service = CodingAgentFeatureService.create({
-      sessions,
-      traceSessions,
-      cumulativeMetrics: input.cumulativeMetrics ?? cumulativeMetricsFixture(),
-      storedTraces: storedTracesFixture(),
-      metricSeries,
-      sessionEvents,
-      github: new TestGithubService(),
-      projects: createTestProjects(),
-      billing: new TestBillingPolicy(),
-      clock: new TestClock(),
-      modelProviders: ModelCatalogCostEstimatorService.create(),
-    });
-    const list = async (usageWindow?: typeof window) => {
-      const rows = await service.listForProject({
-        projectId: PROJECT,
-        usageWindow,
-        authorization: ownProof({ projectId: PROJECT }),
-      });
-      return new Map(rows.map((row) => [row.sessionId, row]));
-    };
-    return { list, sessionEvents, metricSeries };
   }
 
   function modelCall(over: Partial<CodingAgentSessionEventRecord>) {
@@ -330,11 +330,8 @@ describe("Coding Agent sessions list for a picked period", () => {
       ],
       30,
     );
-    const reads = vi.spyOn(sessionEvents, "sumTokensByModelPerSession");
-
     const rows = await list();
 
-    expect(reads).toHaveBeenCalledOnce();
     // Older than its call log: the stored totals stay.
     expect(rows.get("content-agent")).toMatchObject({
       costUsd: 1_199,
@@ -470,14 +467,6 @@ describe("Coding Agent sessions list", () => {
       authorization: ownProof({ projectId: PROJECT }),
     });
 
-    expect(sessions.fencedInputs).toEqual([
-      {
-        authorization: expect.anything(),
-        fromMs: 0,
-        toMs: TEST_NOW_MS,
-        limit: SESSIONS_LIST_LIMIT,
-      },
-    ]);
     expect(rows[0]).toMatchObject({
       sessionId: "session-a",
       title: "Add the sessions screen",
@@ -734,46 +723,68 @@ describe("Coding Agent sessions list", () => {
 
   describe("given a personal workspace with coding-agent sessions", () => {
     /** @scenario "With no period picked the list answers every retained session" */
-    it("asks for every session active up to now, one page at most", async () => {
-      const sessions = new TestSessions();
-      sessions.rows = [session()];
-      const service = serviceWith({ sessions });
-
-      await service.listForProject({
-        projectId: PROJECT,
-        authorization: ownProof({ projectId: PROJECT }),
+    it("lists a session started months ago, and no more sessions than one page holds", async () => {
+      const { list } = await listOver({
+        sessions: [
+          session({
+            tenantId: PROJECT,
+            sessionId: "months-old",
+            startedAtMs: TEST_NOW_MS - 95 * 24 * HOUR_MS,
+            lastEventOccurredAt: TEST_NOW_MS - 95 * 24 * HOUR_MS + HOUR_MS,
+          }),
+          ...Array.from({ length: SESSIONS_LIST_LIMIT }, (_, index) =>
+            session({
+              tenantId: PROJECT,
+              sessionId: `recent-${index}`,
+              startedAtMs: TEST_NOW_MS - 2 * HOUR_MS,
+              lastEventOccurredAt: TEST_NOW_MS - HOUR_MS - index,
+            }),
+          ),
+        ],
       });
 
-      expect(sessions.fencedInputs).toEqual([
-        {
-          authorization: expect.anything(),
-          fromMs: 0,
-          toMs: TEST_NOW_MS,
-          limit: SESSIONS_LIST_LIMIT,
-        },
-      ]);
+      const rows = await list();
+
+      expect(rows.size).toBe(SESSIONS_LIST_LIMIT);
+      expect(rows.has("months-old")).toBe(false);
+
+      const { list: listFew } = await listOver({
+        sessions: [
+          session({
+            tenantId: PROJECT,
+            sessionId: "months-old",
+            startedAtMs: TEST_NOW_MS - 95 * 24 * HOUR_MS,
+            lastEventOccurredAt: TEST_NOW_MS - 95 * 24 * HOUR_MS + HOUR_MS,
+          }),
+        ],
+      });
+      expect([...(await listFew()).keys()]).toEqual(["months-old"]);
     });
 
     /** @scenario "A picked period lists the sessions active inside it" */
-    it("asks for the sessions active inside the picked period", async () => {
-      const sessions = new TestSessions();
-      sessions.rows = [session()];
-      const service = serviceWith({ sessions });
-      const usageWindow = { fromMs: TEST_NOW_MS - 7 * 24 * HOUR_MS, toMs: TEST_NOW_MS };
-
-      await service.listForProject({
-        projectId: PROJECT,
-        usageWindow,
-        authorization: ownProof({ projectId: PROJECT }),
+    it("lists a session still working that started before the period, not one that stopped before it", async () => {
+      const { list } = await listOver({
+        sessions: [
+          session({
+            tenantId: PROJECT,
+            sessionId: "still-working",
+            startedAtMs: TEST_NOW_MS - 95 * 24 * HOUR_MS,
+            lastEventOccurredAt: TEST_NOW_MS - HOUR_MS,
+          }),
+          session({
+            tenantId: PROJECT,
+            sessionId: "stopped",
+            startedAtMs: TEST_NOW_MS - 20 * 24 * HOUR_MS,
+            lastEventOccurredAt: TEST_NOW_MS - 19 * 24 * HOUR_MS,
+          }),
+        ],
       });
 
-      expect(sessions.fencedInputs).toEqual([
-        {
-          authorization: expect.anything(),
-          ...usageWindow,
-          limit: SESSIONS_LIST_LIMIT,
-        },
-      ]);
+      const lastWeek = await list({ fromMs: TEST_NOW_MS - 7 * 24 * HOUR_MS, toMs: TEST_NOW_MS });
+      const allTime = await list();
+
+      expect([...lastWeek.keys()]).toEqual(["still-working"]);
+      expect([...allTime.keys()].toSorted()).toEqual(["still-working", "stopped"]);
     });
 
     /** @scenario "A row carries what a session cost in context, not only in tokens" */

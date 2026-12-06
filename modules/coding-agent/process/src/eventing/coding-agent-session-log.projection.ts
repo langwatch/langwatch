@@ -144,7 +144,7 @@ export class CodingAgentSessionLogProjection {
         });
 
       case LANGWATCH.EVENT.SESSION_CONTEXT:
-        return this.foldSessionContext({ base, attrs });
+        return this.foldSessionContext({ base, attrs, agent });
 
       case CLAUDE.EVENT.TOOL_RESULT:
         return this.foldToolResult({ base, attrs, agent, occurredAtMs });
@@ -295,7 +295,7 @@ export class CodingAgentSessionLogProjection {
     return { ...base, title: null, titleSource: null };
   }
 
-  private foldSessionContext({ base, attrs }: LogFoldStep): CodingAgentSessionData {
+  private foldSessionContext({ base, attrs, agent }: LogFoldStep): CodingAgentSessionData {
     // Everything here is present tense, last write wins: the row answers
     // where a resumed session is NOW, even across branches, worktrees and
     // repositories. Per-branch history lives on the fact rows instead, so
@@ -304,6 +304,7 @@ export class CodingAgentSessionLogProjection {
     const branch = this.stateProjection.coerceString(attrs[LANGWATCH.ATTR.BRANCH]);
     const placed: CodingAgentSessionData = {
       ...base,
+      agent: base.agent ?? agent ?? null,
       repositoryHost:
         this.stateProjection.coerceString(attrs[LANGWATCH.ATTR.REPOSITORY_HOST]) ??
         base.repositoryHost,

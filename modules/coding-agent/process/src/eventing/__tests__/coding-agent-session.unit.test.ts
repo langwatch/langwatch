@@ -1132,6 +1132,26 @@ describe("CodingAgentSessionFoldProjection", () => {
         expect(state.title).toBe("deploy-ab");
         expect(state.titleSource).toBe("name");
       });
+
+      /** @scenario "A placeholder-shaped name gives way to any later name or title" */
+      it("keeps another agent's name of that shape, since only claude makes placeholders up", () => {
+        const projection = makeProjection();
+        const state = projection.handleCodingAgentSessionLogFactsContributed(
+          logFactsEvent({
+            agent: "codex",
+            facts: {
+              "event.name": "langwatch.session_context",
+              "coding_agent.name": "codex",
+              "vcs.repository.name": "langwatch",
+              "langwatch.session.name": "langwatch-ee",
+            },
+          }),
+          projection.init(),
+        );
+
+        expect(state.title).toBe("langwatch-ee");
+        expect(state.titleSource).toBe("name");
+      });
     });
 
     /** @scenario "A claude run a tool started for its own job stays off the list" */

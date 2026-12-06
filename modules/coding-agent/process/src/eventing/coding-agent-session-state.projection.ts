@@ -170,6 +170,7 @@ const TITLE_RANK: Record<SessionTitleSource, number> = {
 };
 /** Claude's made-up name for an unnamed session: its folder, a dash, two hex characters. */
 const PLACEHOLDER_NAME = /^(.+)-[0-9a-f]{2}$/;
+const CLAUDE_CODE_AGENT = "claude_code";
 const TRUNCATING_STOP_REASONS = new Set(["max_tokens", "refusal"]);
 const CACHE_REBUILD_RATIO_THRESHOLD = 0.5;
 const CACHE_REBUILD_MIN_TOKENS = 1_000;
@@ -395,18 +396,18 @@ export class CodingAgentSessionStateProjection {
   }
 
   /**
-   * Whether a name is the placeholder claude makes up for an unnamed session: the folder it
+   * Whether a claude session's name is the placeholder claude makes up for it: the folder it
    * runs in and two hex characters (`langwatch-1c`). Older hooks posted it as the session's
-   * name; claude draws a new suffix on every restart, so it never names a session.
+   * name. Other agents' names are never read this way.
    */
   isPlaceholderName({
     state,
     name,
   }: {
-    state: Pick<CodingAgentSessionData, "repositoryName" | "gitWorktree">;
+    state: Pick<CodingAgentSessionData, "agent" | "repositoryName" | "gitWorktree">;
     name: string | null;
   }): boolean {
-    if (name === null) return false;
+    if (name === null || state.agent !== CLAUDE_CODE_AGENT) return false;
     const match = PLACEHOLDER_NAME.exec(name.trim());
     if (match === null) return false;
     const folder = match[1]?.toLowerCase();

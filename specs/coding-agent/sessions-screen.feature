@@ -54,6 +54,14 @@ Rule: The page lists my sessions with their context economics
     Then it asks for the sessions active inside those seven days
 
   @integration
+  Scenario: A period keeps the sessions that worked inside it
+    Given a session that started before a past period and is still running
+    And a session that stopped before that period began
+    When that period is picked
+    Then the running session is listed
+    And the stopped one is not
+
+  @integration
   Scenario: A picked period with no sessions keeps the toolbar to change it back
     Given a personal workspace with coding-agent sessions
     And a picked period no session was active in
@@ -391,6 +399,7 @@ Rule: The session's own name outranks every derived title
     When a later record names the session "laze"
     Then the row wears "laze"
     And with no later name, the first typed prompt or a generated title replaces "langwatch-1c"
+    And a codex session named "langwatch-ee" in that folder keeps its name
 
   @unit @integration
   Scenario: A placeholder name an older hook posted is taken back

@@ -352,12 +352,6 @@ export class TestSessions extends CodingAgentSessionRepository {
     toMs: number;
     limit: number;
   }[] = [];
-  fencedInputs: {
-    authorization: Authorization;
-    fromMs: number;
-    toMs: number;
-    limit: number;
-  }[] = [];
   branchInputs: {
     tenantIds: string[];
     repositoryHost: string;
@@ -446,7 +440,6 @@ export class TestSessions extends CodingAgentSessionRepository {
     toMs: number;
     limit: number;
   }): Promise<CodingAgentSession[]> {
-    this.fencedInputs.push(input);
     const fence = fenceFor({ authorization: input.authorization, reads: "traces" });
     const rowsOf = (tenantId: string) => this.recentRowsByTenant.get(tenantId) ?? this.rows;
     const own = fence.own.flatMap((tenantId) =>
