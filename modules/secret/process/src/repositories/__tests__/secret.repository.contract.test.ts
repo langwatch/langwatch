@@ -340,6 +340,20 @@ describe.skipIf(connection === null)("given the Postgres secret repository", () 
       });
 
       expect(won).toBe(true);
+      const [row] = await inZone.findAll({ projectId });
+      const moved = (row?.updatedAt.getTime() ?? 0) - created.updatedAt.getTime();
+      // A time zone shift would move the stamp by hours, not by the length of a write.
+      expect(moved).toBeGreaterThan(0);
+      expect(moved).toBeLessThan(60_000);
+      await expect(
+        inZone.updateIfUnchanged({
+          projectId,
+          id: created.id,
+          value: "vk-third",
+          actorId: second.id,
+          expectedUpdatedAt: fromDate(row?.updatedAt ?? created.updatedAt),
+        }),
+      ).resolves.toBe(true);
     } finally {
       await PrismaShutdownService.create().shutdown(zoned);
     }

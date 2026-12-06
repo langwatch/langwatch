@@ -495,6 +495,18 @@ describe("LangyVirtualKeyGatewayService", () => {
     });
 
     /** @scenario "A Langy key sealed under another encryption key is replaced and its strays revoked" */
+    it("revokes a stray made in the same millisecond as the kept key, never the kept key", async () => {
+      const { service, revokes } = setup({
+        unreadable: true,
+        projectKeys: [{ id: "vk_same_instant", createdAt: 1000 }],
+      });
+
+      await service.provision(PROVISION);
+
+      expect(revokes).toEqual(["vk_same_instant"]);
+    });
+
+    /** @scenario "A Langy key sealed under another encryption key is replaced and its strays revoked" */
     it("sweeps nothing when another turn already replaced the row", async () => {
       const { service, listings } = setup({ unreadable: true, racer: "vk-racer" });
 

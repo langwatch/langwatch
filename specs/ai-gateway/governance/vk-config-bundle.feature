@@ -216,7 +216,7 @@ Feature: AI Gateway — Virtual Key /config bundle materialisation
     Given a trace project whose stored export token was sealed under another encryption key
     When the /config bundle is materialised
     Then a new export key is minted and stored over the unreadable one, and the old key is revoked
-    And the warning names only the project and says our encryption key cannot open the token
+    And the warning names the project and the cipher's reason, never the token, and says our encryption key cannot open the token
     And two bundles materialised at once leave one stored key, the loser's key revoked
     And the version token still names the stored key without opening its token
     And a pod that loses the first mint of a project's key revokes the key it minted

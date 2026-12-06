@@ -94,7 +94,8 @@ export class GatewayTraceExportKeyService {
 
     await this.revokeQuietly({ input, apiKeyId: minted.apiKeyId });
     const [winner] = await this.options.repository.findForProject(input.projectId);
-    if (!winner) throw new GatewayTraceExportKeyUnreadableError(input.projectId);
+    // The row vanished between our read and the guarded replace: store a fresh first key.
+    if (!winner) return this.mintFirst(input);
 
     return tokenOf(winner);
   }
@@ -146,7 +147,10 @@ export class GatewayTraceExportKeyService {
         organizationId: input.organizationId,
       });
     } catch (error) {
-      logger.warn({ projectId: input.projectId, error }, "Could not revoke a trace-export key");
+      logger.warn(
+        { projectId: input.projectId, apiKeyId, error },
+        "Could not revoke a trace-export key",
+      );
     }
   }
 }

@@ -122,9 +122,11 @@ export class LangyVirtualKeyGatewayService implements LangyVirtualKeyService {
         logger.warn({ projectId: input.projectId }, "Could not find the stored Langy key to sweep");
         return;
       }
-      // A key newer than the stored one was minted by a later turn that may have stored it.
+      // A key newer than the stored one may have been stored by a later turn; ties are swept.
       const older = new Set(
-        refs.filter((ref) => ref.createdAt < keptRef.createdAt).map(({ id }) => id),
+        refs
+          .filter((ref) => ref.id !== kept.id && ref.createdAt <= keptRef.createdAt)
+          .map(({ id }) => id),
       );
       const facts = await gateway.findVirtualKeyOpsFacts({ ids: [...older] });
       const { organizationId, projectId } = input;
