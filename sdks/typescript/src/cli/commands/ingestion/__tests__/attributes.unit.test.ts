@@ -134,8 +134,9 @@ describe("langwatch ingest attributes", () => {
 
   it("puts a later turn's set back after an older turn declares late", async () => {
     await run({ pairs: ["laze.channel=general"], now: () => NOW });
-    // A later turn finds the same set and skips it.
+    // Two later turns find the same set and skip it.
     await run({ pairs: ["laze.channel=general"], now: () => NOW + 20 });
+    await run({ pairs: ["laze.channel=general"], now: () => NOW + 30 });
     // An older turn, started in between, declares last.
     await run({ pairs: ["laze.channel=deploys"], now: () => NOW + 10 });
 
@@ -145,26 +146,58 @@ describe("langwatch ingest attributes", () => {
       set: attributesOf(request)["langwatch.session.attributes"],
     }));
     expect(late).toEqual({ at: `${NOW + 10}000000`, set: '{"laze.channel":"deploys"}' });
+    // From the first turn that held it, not the last.
     expect(restored).toEqual({ at: `${NOW + 20}000000`, set: '{"laze.channel":"general"}' });
   });
 
-  it("declares even when another run holds the session's lock too long", async () => {
-    await run({ pairs: ["laze.channel=general"] });
-    const lock = fs
-      .readdirSync(stateDir, { recursive: true })
-      .map(String)
-      .find((name) => name.endsWith(".json"))!;
-    fs.writeFileSync(path.join(stateDir, `${lock}.lock`), "");
-    vi.useFakeTimers({ toFake: ["setTimeout", "Date"], shouldAdvanceTime: true });
-    try {
-      const declared = run({ pairs: ["laze.channel=deploys"] });
-      await vi.advanceTimersByTimeAsync(6_000);
-      await declared;
-    } finally {
-      vi.useRealTimers();
-    }
+  describe("given another run holding the session's lock past the wait", () => {
+    const holdLock = () => {
+      const state = fs
+        .readdirSync(stateDir, { recursive: true })
+        .map(String)
+        .find((name) => name.endsWith(".json"))!;
+      fs.writeFileSync(path.join(stateDir, `${state}.lock`), "");
+    };
+    const waitOut = async (work: Promise<void>) => {
+      vi.useFakeTimers({ toFake: ["setTimeout", "Date"], shouldAdvanceTime: true });
+      try {
+        await vi.advanceTimersByTimeAsync(6_000);
+        await work;
+      } finally {
+        vi.useRealTimers();
+      }
+    };
 
-    expect(posted).toHaveLength(2);
+    it("posts an unchanged set too, since the record may be mid-update", async () => {
+      await run({ pairs: ["laze.channel=general"] });
+      holdLock();
+
+      await waitOut(run({ pairs: ["laze.channel=general"], now: () => NOW + 20 }));
+
+      expect(posted).toHaveLength(2);
+      expect(attributesOf(posted[1]!)["langwatch.session.attributes"]).toBe(
+        '{"laze.channel":"general"}',
+      );
+    });
+
+    it("leaves the record to the run that holds the lock", async () => {
+      await run({ pairs: ["laze.channel=general"] });
+      holdLock();
+
+      await waitOut(run({ pairs: ["laze.channel=deploys"], now: () => NOW + 20 }));
+      fs.rmSync(
+        path.join(
+          stateDir,
+          fs
+            .readdirSync(stateDir, { recursive: true })
+            .map(String)
+            .find((name) => name.endsWith(".lock"))!,
+        ),
+      );
+      await run({ pairs: ["laze.channel=general"], now: () => NOW + 30 });
+
+      expect(posted).toHaveLength(2);
+    });
   });
 
   it("says what it left out and posts nothing when nothing is left", async () => {

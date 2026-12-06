@@ -55,12 +55,18 @@ export function declarationDestination(target: {
   return `${target.endpoint}#${digest.slice(0, 16)}`;
 }
 
-/** What the state file keeps: the time, destination and set of the last declaration. */
+/**
+ * What the state file keeps: the time, destination and set of the last
+ * declaration, and the later turns that found it unchanged (newest few).
+ */
 interface DeclarationState {
   atMs: number;
   destination: string;
   set: string;
+  confirmedAtMs: number[];
 }
+
+const MAX_CONFIRMATIONS = 8;
 
 function readState(stateFile: string): DeclarationState | null {
   const raw = readFingerprint(stateFile);
@@ -74,7 +80,15 @@ function readState(stateFile: string): DeclarationState | null {
     ) {
       return null;
     }
-    return { atMs: parsed.atMs, destination: parsed.destination, set: parsed.set };
+    const confirmedAtMs = Array.isArray(parsed.confirmedAtMs)
+      ? parsed.confirmedAtMs.filter((at): at is number => typeof at === "number")
+      : [];
+    return {
+      atMs: parsed.atMs,
+      destination: parsed.destination,
+      set: parsed.set,
+      confirmedAtMs,
+    };
   } catch {
     return null;
   }
@@ -85,11 +99,14 @@ const LOCK_STALE_MS = 15_000;
 const LOCK_POLL_MS = 50;
 
 /**
- * Run `work` holding the session's declaration lock, so one turn's providers,
- * comparison and post finish before the next turn compares. A lock left by a
- * crashed run is taken over once stale; after the wait, the work runs anyway.
+ * Run `work` holding the session's lock, so one turn's providers, comparison
+ * and post finish before the next turn compares. A stale lock is taken over;
+ * after the wait, the work runs without it and is told so.
  */
-async function withSessionLock<T>(lockFile: string, work: () => Promise<T>): Promise<T> {
+async function withSessionLock<T>(
+  lockFile: string,
+  work: (held: boolean) => Promise<T>,
+): Promise<T> {
   const deadline = Date.now() + LOCK_WAIT_MS;
   let held = false;
   while (!held) {
@@ -107,7 +124,7 @@ async function withSessionLock<T>(lockFile: string, work: () => Promise<T>): Pro
     }
   }
   try {
-    return await work();
+    return await work(held);
   } finally {
     if (held) fs.rmSync(lockFile, { force: true });
   }
@@ -165,8 +182,11 @@ export async function declareSessionAttributes({
         attributes: declared,
       }),
     );
-  return withSessionLock(`${stateFile}.lock`, async () => {
+  return withSessionLock(`${stateFile}.lock`, async (held) => {
     const set = typeof attributes === "function" ? await attributes() : attributes;
+    // Without the lock another run may be mid-declaration: the record cannot
+    // be trusted to skip, so post at this turn's time and leave the record.
+    if (!held) return (await declare(set, atMs)).ok ? "posted" : "failed";
     return declareAgainstRecord({
       set,
       atMs,
@@ -217,21 +237,33 @@ async function declareAgainstRecord({
   const serialized = serializeSessionAttributes(set);
   const sameDestination = last !== null && last.destination === destination;
   if (sameDestination && last.set === serialized) {
-    // Confirmed as in effect from this turn on: an older turn that posts
-    // late must put this set back after its own.
-    if (atMs > last.atMs) record({ ...last, atMs });
+    // Confirmed as in effect from this turn: an older turn that posts late
+    // must put this set back from here on.
+    if (atMs > last.atMs && !last.confirmedAtMs.includes(atMs)) {
+      const confirmedAtMs = [...last.confirmedAtMs, atMs]
+        .toSorted((a, b) => a - b)
+        .slice(-MAX_CONFIRMATIONS);
+      record({ ...last, confirmedAtMs });
+    }
     return "unchanged";
   }
   // A session that never declared anything here has nothing to clear.
   if (last === null && serialized === "{}" && !clearWhenUnknown) return "unchanged";
 
   if (!(await declare(set, atMs)).ok) return "failed";
-  if (!sameDestination || last.atMs <= atMs) {
-    record({ atMs, destination, set: serialized });
+  const restoreAtMs = sameDestination ? laterTurnOf(last, atMs) : null;
+  if (restoreAtMs === null) {
+    record({ atMs, destination, set: serialized, confirmedAtMs: [] });
     return "posted";
   }
   // A later turn already stood here with another set: the server orders by
-  // time, so declaring that set again at its own time keeps it in effect.
-  await declare(JSON.parse(last.set) as SessionAttributes, last.atMs);
+  // time, so declaring that set again at that turn's time keeps it in effect.
+  await declare(JSON.parse(last!.set) as SessionAttributes, restoreAtMs);
   return "posted";
+}
+
+/** The first turn after `atMs` known to hold the recorded set, or null when none. */
+function laterTurnOf(last: DeclarationState, atMs: number): number | null {
+  if (last.atMs > atMs) return last.atMs;
+  return last.confirmedAtMs.find((at) => at > atMs) ?? null;
 }
