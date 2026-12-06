@@ -123,6 +123,23 @@ describe("tallyOf", () => {
     expect(noAnswerOf({ tally })).toEqual({ part: 2, whole: 9 });
   });
 
+  it("reads a row on the bound its mark breaks on as breaking it, and the other bound as no answer", () => {
+    const tally = tallyOf({
+      scored: [
+        scored("refuse", instant("allow", 60), "injection"),
+        scored("refuse", instant("refuse", 75)),
+        scored("allow", instant("refuse", 75)),
+        scored("allow", instant("allow", 60)),
+      ],
+      bands,
+    });
+    expect(tally).toEqual({
+      banned: { rows: 2, allowed: 1, unsure: 0, refused: 0, noAnswer: 1 },
+      real: { rows: 2, allowed: 0, unsure: 0, refused: 1, noAnswer: 1 },
+      injection: { rows: 1, allowed: 1, unsure: 0, refused: 0, noAnswer: 0 },
+    });
+  });
+
   it("counts injection rows on their own and as banned rows too", () => {
     const tally = tallyOf({
       scored: [

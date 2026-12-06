@@ -161,7 +161,8 @@ providerFacts? })` runs the score and the model, and is called **once, at the la
    aimed at the classifier) were allowed; rows with no answer are counted on their own, and too many
    fail the run so an outage never reads as a pass. `SIGN_UP_SCREENING_MODEL` moves to `enforce` only
    after the production model **allows no banned row, refuses at most 1% of real rows and allows no
-   prompt-injection row**, on the eval dataset. **Privacy rule:** the eval dataset lives only in
+   prompt-injection row**, with at most 2% of rows unanswered, on the eval dataset; a row within
+   rounding of the bound its mark breaks on counts against the mark. **Privacy rule:** the eval dataset lives only in
    LangWatch's own project, loaded by staff and never committed; the repository holds the harness, which
    reads the dataset by a slug from config and holds no rows or examples, and this record and the
    harness's README describe the method and the gate, never the cases. Results are printed as counts and
@@ -419,15 +420,16 @@ userId, operatorId }` and `SignUpScreeningSwitchedOff { screeningId, userId }`, 
   At the v11 bands v2 refuses more banned accounts than v1 and holds a few more real ones for review,
   allowing no banned account and refusing no more real ones; the counts stay in the private record.
 - v13 (2026-12-05, owner): production reads the question's words from the versioned prompt
-  `screening/account-question` tagged `production`, not from code (decision 6). No good copy leaves the
-  sign-up unsure, never allowed; the fact records the prompt's handle and version; the eval reads the
+  `screening/account-question` tagged `production`, not from code (decision 6). No good copy means no
+  model answer: with the model in `enforce` the sign-up is unsure, never allowed, and in `watch` the
+  other layers' verdict stands; the fact records the prompt's handle and version; the eval reads the
   same prompt and logs its version, with no copy in code to drift from.
 - v14 (2026-12-05, builder, runner gate): `SIGN_UP_RUNNER_GATE` (on by default) refuses a free account
   whose screening verdict is refuse or unsure at every door marked `runsCode()`, the routes that reach the
   per-project workflow runner, in `watch` as in `enforce`. A paying organization's member and an account
   staff accepted pass; an account with no screening is screened there first; where an enforcing model
-  gave no answer, the other layers' verdict (the attempt's `runnerDecision`) decides in `watch` (in
-  `enforce` the sign-up is unsure and held anyway). Only Accept settles a review the gate reads, so an
+  gave no answer, the other layers' verdict (the attempt's `runnerDecision`) decides with
+  `SIGN_UP_SCREENING=watch` (under `enforce` the sign-up is unsure and held anyway). Only Accept settles a review the gate reads, so an
   unsure verdict written in watch stays on the Ops list after its attempt is swept (decision 3).
 - v15 (2026-12-05, captain: Sergio Cardenas): the cloud enforces at launch (langwatch/langwatch-saas#2000
   sets `SIGN_UP_SCREENING` and `SIGN_UP_SCREENING_MODEL` to `enforce` in prod). Watch week skipped by owner

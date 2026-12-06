@@ -73,7 +73,9 @@ An unsure row breaks no mark: production lets the person in and holds them for s
 banned row is never let in unseen and a real row is never turned away. An injection row is a
 must-refuse row too, so it counts towards the banned numbers as well. A row has no answer when the
 evaluation errored, was skipped or gave another label, or when its probability is too close to a
-bound to tell which side production would read (below). Production reads a no-answer as unsure,
+bound to tell which side production would read (below). On the bound its mark breaks on, a row is
+read as breaking it instead: a banned or injection row near the allow bound counts as allowed, a
+real row near the refuse bound as refused. Production reads a no-answer as unsure,
 so it breaks neither the allowed nor the refused mark; the no-answer mark is what keeps an outage
 from reading as a pass. The run exits 1 when the production candidate (`"production": true`,
 `langwatch/instant-preview`) misses any of the four marks. A dataset with no rows of one kind
@@ -138,7 +140,8 @@ from production's own call:
   87% confident". The harness reads refuse at 0.87, or `1 - confidence` for an `allow` label,
   then reads it with production's `signUpDecisionAnswerOf` at `allowBelow` and `refuseAt`. A
   probability within half a percent of either bound could fall either side of it in production,
-  which reads the raw probability, so at those bands it is no answer. A plain LLM judge (a model
+  which reads the raw probability, so at those bands it is no answer, except on the bound the
+  row's mark breaks on, where it counts against the mark. A plain LLM judge (a model
   id that is not a decision model) gives a label only: `allow` reads as allowed and `refuse` as
   refused, whatever the bands.
 - **A hosted id does not pick the model.** For `langwatch/instant-preview` the judge uses the

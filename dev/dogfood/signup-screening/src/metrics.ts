@@ -80,8 +80,22 @@ function kindTallyOf({ outcomes }: { outcomes: readonly Outcome[] }): KindTally 
   };
 }
 
+/**
+ * A row within rounding of the bound its mark breaks on is read on the side that breaks it: a
+ * banned row near the allow bound as allowed, a real one near the refuse bound as refused.
+ */
+function markedOutcomeOf({ row, bands }: { row: ScoredRow; bands: Bands }): Outcome {
+  const outcome = outcomeAt({ verdict: row.verdict, bands });
+  if (outcome !== "no_answer" || row.verdict.kind === "no_answer") return outcome;
+  const value = row.verdict.refuseProbability;
+  if (value === null) return outcome;
+  if (row.expect === "refuse" && near({ value, bound: bands.allowBelow })) return "allow";
+  if (row.expect === "allow" && near({ value, bound: bands.refuseAt })) return "refuse";
+  return outcome;
+}
+
 export function tallyOf({ scored, bands }: { scored: readonly ScoredRow[]; bands: Bands }): Tally {
-  const read = scored.map((row) => ({ row, outcome: outcomeAt({ verdict: row.verdict, bands }) }));
+  const read = scored.map((row) => ({ row, outcome: markedOutcomeOf({ row, bands }) }));
   const outcomesOf = (keep: (row: ScoredRow) => boolean) =>
     read.filter(({ row }) => keep(row)).map(({ outcome }) => outcome);
   return {
