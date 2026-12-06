@@ -8,6 +8,7 @@ import { randomUUID } from "node:crypto";
 
 import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import { nowInstant, type Instant } from "@langwatch/time";
+import { UserNotFoundError } from "@langwatch/user-contract";
 import { hash } from "bcrypt";
 import { memoryAdapter } from "better-auth/adapters/memory";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -213,6 +214,42 @@ describe("a deactivated account", () => {
       expect(sent).toEqual([]);
       expect(db.VerificationToken).toEqual([]);
     });
+  });
+
+  it("sends no unusable link when the account reopens before mail delivery", async () => {
+    const { db } = await seededHolder();
+    let current: Instant | null = nowInstant();
+    const standing = {
+      get deactivatedAt() {
+        const previous = current;
+        current = null;
+        return previous;
+      },
+    };
+    const { post, sent } = transportOver({ db, standing });
+
+    expect((await post("/request-password-reset", { email: EMAIL })).status).toBe(200);
+    expect(db.VerificationToken).toEqual([]);
+    expect(sent).toEqual([]);
+  });
+
+  it("refuses an outstanding link as invalid after the account is erased", async () => {
+    const { db, userId } = await seededHolder();
+    let erased = false;
+    const standing = {
+      get deactivatedAt() {
+        if (erased) throw new UserNotFoundError(userId);
+        return null;
+      },
+    };
+    const { post, requestToken } = transportOver({ db, standing });
+    const token = await requestToken();
+    erased = true;
+    db.User = [];
+
+    const refusal = await refusalOf(post("/reset-password", { token, newPassword: OLD_PASSWORD }));
+    expect(refusal).toMatchObject({ code: "identity_reset_link_invalid", httpStatus: 400 });
+    expect(db.Session).toEqual([]);
   });
 
   describe("when it spends a reset link issued before it was deactivated", () => {

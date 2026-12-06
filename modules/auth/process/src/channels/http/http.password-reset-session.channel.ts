@@ -5,7 +5,7 @@ import { setSessionCookie } from "better-auth/cookies";
 import { z } from "zod";
 
 import type { BetterAuthHooksRepository } from "../../repositories/better-auth-hooks.repository.ts";
-import { isUserDeactivated } from "./http.better-auth-hooks.channel.ts";
+import { cannotResetPassword } from "./http.better-auth-hooks.channel.ts";
 
 const logger = createLogger("langwatch:better-auth:password-reset-session");
 
@@ -54,7 +54,7 @@ export async function beforeResetLinkCreate({
   storage: ResetLinkStorage | undefined;
 }): Promise<false | void> {
   if (!verification.identifier.startsWith(RESET_LINK_PREFIX)) return;
-  if (await isUserDeactivated({ repo, userId: verification.value })) return false;
+  if (await cannotResetPassword({ repo, userId: verification.value })) return false;
   await replaceLiveResetLink({ verification, storage });
 }
 
@@ -69,6 +69,16 @@ type ResetRequestContext = {
     };
   };
 };
+
+export function findResetLink({
+  adapter,
+  token,
+}: {
+  adapter: ResetRequestContext["context"]["internalAdapter"];
+  token: string;
+}): Promise<{ value: string } | null> {
+  return adapter.findVerificationValue(`${RESET_LINK_PREFIX}${token}`);
+}
 
 /**
  * A deactivated account's reset link spends like an invalid one, so a link mailed before the
@@ -85,11 +95,9 @@ export async function refuseDeactivatedAccountReset({
   const token =
     resetToken.safeParse(ctx.body).data?.token || resetToken.safeParse(ctx.query).data?.token;
   if (!token) return;
-  const link = await ctx.context.internalAdapter.findVerificationValue(
-    `${RESET_LINK_PREFIX}${token}`,
-  );
-  if (!link || !(await isUserDeactivated({ repo, userId: link.value }))) return;
-  logger.warn({ userId: link.value }, "Refused a password reset: the account is deactivated");
+  const link = await findResetLink({ adapter: ctx.context.internalAdapter, token });
+  if (!link || !(await cannotResetPassword({ repo, userId: link.value }))) return;
+  logger.warn({ userId: link.value }, "Refused a password reset for an unavailable account");
   throw new IdentityResetLinkInvalidError("Invalid reset token");
 }
 

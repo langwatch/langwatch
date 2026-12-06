@@ -876,15 +876,15 @@ function hasDeactivation(user: BetterAuthHookUser | undefined): boolean {
   return user?.deactivatedAt != null;
 }
 
-export async function isUserDeactivated({
+export async function cannotResetPassword({
   repo,
   userId,
 }: {
   repo: BetterAuthHooksRepository;
   userId: string;
 }): Promise<boolean> {
-  const user = await repo.getUserForHooks({ userId });
-  return hasDeactivation(user);
+  const user = await repo.getUserForHooks({ userId }).catch(skipOn("user_not_found"));
+  return !user || hasDeactivation(user);
 }
 
 /**
