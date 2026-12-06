@@ -98,6 +98,8 @@ async function organizationsOn({ stores }: { stores: StoresMemberSource }) {
       "stored-object": createApiFixture(),
       // The sign-up decision model's channel binds here; no scan asks it.
       "instant-eval-judge": createApiFixture({}, "InstantEvalJudgeApi"),
+      // The sign-up decision prompt's channel binds here; no scan asks it.
+      prompt: createApiFixture({}, "PromptApi"),
       licensing: createApiFixture({
         isPlatformSsoLicensed: async () => true,
         getPlatformSsoLicence: async () => "licensed",

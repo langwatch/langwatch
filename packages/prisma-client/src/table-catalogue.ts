@@ -3894,6 +3894,7 @@ export const prismaModelFieldCatalogue = {
     "companyName",
     "companySeriesKey",
     "companyFoldedName",
+    "runnerDecision",
     "createdAt"
   ],
   "SignUpReview": [
