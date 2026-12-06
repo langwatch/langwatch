@@ -215,10 +215,24 @@ Feature: Canonical user lifecycle
 
   @unit
   Scenario: The fact outbox records each committed fact on user's pipeline
-    Given created, registered or erased intents committed to user's fact outbox
+    Given created, registered, email verified or erased intents committed to user's fact outbox
     When the worker's outbox delivers them, however often the write appended them
     Then each is recorded once on user_lifecycle with the data its write committed
     And a delivery while the bus is down throws, so the outbox retries it
+
+  # Nurturing tells Customer.io the address is confirmed from this fact (CLAUDE.md rule 7).
+  @unit
+  Scenario: Confirming an unfinished account's address records user's email verified fact
+    Given an email-and-password account awaiting confirmation of its address
+    When an address proof adopts it
+    Then exactly one "lw.user.email_verified" intent is committed to user's fact outbox with the confirmation
+    And it is keyed by the user alone, so a redelivery records nothing new
+
+  @unit
+  Scenario: A refused adoption records no email verified fact
+    Given an account that was signed into, or whose address is already confirmed
+    When an address proof tries to adopt it
+    Then no "lw.user.email_verified" intent is committed
 
   # One pass over accounts in id order; each page is read once, its history read once, and its
   # commands sent as batches, created before standing. ARCHITECTURE.md, "Platform operators are a grant".

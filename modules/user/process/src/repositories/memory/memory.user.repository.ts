@@ -386,6 +386,16 @@ export class MemoryUserRepository implements UserRepository {
     }
     this.#database.deletePasskeysOf(input.id);
     this.#database.writeUser({ ...row, emailVerified: true });
+    const occurredAt = nowInstant().epochMilliseconds;
+    await this.#database.appendFacts({
+      userId: input.id,
+      intents: [
+        {
+          type: "recordEmailVerified",
+          data: { tenantId: input.id, userId: input.id, occurredAt },
+        },
+      ],
+    });
 
     return "adopted";
   }

@@ -717,16 +717,17 @@ None: this module declares no websocket, rawsocket or rawhttp door.
 
 ### Pipeline `user_lifecycle` (aggregate `user_account`)
 
-Declared at `src/eventing/user-lifecycle.pipeline.ts:57`. Events: `userDeactivatedEventSchema`, `userReactivatedEventSchema`, `userRegisteredEventSchema`, `userCreatedEventSchema`, `userErasedEventSchema`.
+Declared at `src/eventing/user-lifecycle.pipeline.ts:60`. Events: `userDeactivatedEventSchema`, `userReactivatedEventSchema`, `userRegisteredEventSchema`, `userCreatedEventSchema`, `userErasedEventSchema`, `userEmailVerifiedEventSchema`.
 
-| Kind            | Name                    | Handles                                                                                                                                              | Declared at                                  |
-| --------------- | ----------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------- |
-| command         | `recordUserDeactivated` | –                                                                                                                                                    | `src/eventing/user-lifecycle.pipeline.ts:68` |
-| command         | `recordUserReactivated` | –                                                                                                                                                    | `src/eventing/user-lifecycle.pipeline.ts:69` |
-| command         | `recordUserRegistered`  | –                                                                                                                                                    | `src/eventing/user-lifecycle.pipeline.ts:70` |
-| command         | `recordUserCreated`     | –                                                                                                                                                    | `src/eventing/user-lifecycle.pipeline.ts:71` |
-| command         | `recordUserErased`      | –                                                                                                                                                    | `src/eventing/user-lifecycle.pipeline.ts:72` |
-| process manager | `userLifecycleFacts`    | every 1 d (`USER_FACTS_PRUNE_INTERVAL_MS = 24 * 60 * 60 * 1000`); intents `pruneFacts`, `recordErased`, `recordRegistered`, `recordCreated` (outbox) | `src/eventing/user-lifecycle.pipeline.ts:73` |
+| Kind            | Name                      | Handles                                                                                                                                                                     | Declared at                                  |
+| --------------- | ------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------- |
+| command         | `recordUserDeactivated`   | –                                                                                                                                                                           | `src/eventing/user-lifecycle.pipeline.ts:72` |
+| command         | `recordUserReactivated`   | –                                                                                                                                                                           | `src/eventing/user-lifecycle.pipeline.ts:73` |
+| command         | `recordUserRegistered`    | –                                                                                                                                                                           | `src/eventing/user-lifecycle.pipeline.ts:74` |
+| command         | `recordUserCreated`       | –                                                                                                                                                                           | `src/eventing/user-lifecycle.pipeline.ts:75` |
+| command         | `recordUserErased`        | –                                                                                                                                                                           | `src/eventing/user-lifecycle.pipeline.ts:76` |
+| command         | `recordUserEmailVerified` | –                                                                                                                                                                           | `src/eventing/user-lifecycle.pipeline.ts:77` |
+| process manager | `userLifecycleFacts`      | every 1 d (`USER_FACTS_PRUNE_INTERVAL_MS = 24 * 60 * 60 * 1000`); intents `pruneFacts`, `recordErased`, `recordEmailVerified`, `recordRegistered`, `recordCreated` (outbox) | `src/eventing/user-lifecycle.pipeline.ts:78` |
 
 ## Configuration
 

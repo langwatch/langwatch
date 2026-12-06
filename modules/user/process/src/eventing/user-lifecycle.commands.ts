@@ -4,6 +4,7 @@ import {
   USER_AGGREGATE_TYPE,
   USER_CREATED_EVENT_TYPE,
   USER_DEACTIVATED_EVENT_TYPE,
+  USER_EMAIL_VERIFIED_EVENT_TYPE,
   USER_ERASED_EVENT_TYPE,
   USER_LIFECYCLE_EVENT_VERSION,
   USER_REACTIVATED_EVENT_TYPE,
@@ -13,6 +14,7 @@ import {
 import {
   RECORD_USER_CREATED_COMMAND_TYPE,
   RECORD_USER_DEACTIVATED_COMMAND_TYPE,
+  RECORD_USER_EMAIL_VERIFIED_COMMAND_TYPE,
   RECORD_USER_ERASED_COMMAND_TYPE,
   RECORD_USER_REACTIVATED_COMMAND_TYPE,
   RECORD_USER_REGISTERED_COMMAND_TYPE,
@@ -26,6 +28,7 @@ import {
   recordUserRegisteredCommandDataSchema,
   type UserCreatedEvent,
   type UserDeactivatedEvent,
+  type UserEmailVerifiedEvent,
   type UserErasedEvent,
   type UserReactivatedEvent,
   type UserRegisteredEvent,
@@ -212,6 +215,43 @@ export class RecordUserErasedCommand implements CommandHandler<
   }
 
   static getAggregateId(payload: RecordUserErasedCommandData): string {
+    return payload.userId;
+  }
+
+  static getSpanAttributes = spanAttributes;
+}
+
+/** Records that an account's address was confirmed; once per user, however redelivered. */
+export class RecordUserEmailVerifiedCommand implements CommandHandler<
+  Command<RecordUserLifecycleCommandData>,
+  UserEmailVerifiedEvent
+> {
+  static readonly schema = defineCommandSchema(
+    RECORD_USER_EMAIL_VERIFIED_COMMAND_TYPE,
+    recordUserLifecycleCommandDataSchema,
+    "Record that a user confirmed their email address",
+  );
+
+  async handle(
+    command: Command<RecordUserLifecycleCommandData>,
+  ): Promise<UserEmailVerifiedEvent[]> {
+    const data = command.data;
+    return [
+      EventUtils.createEvent<UserEmailVerifiedEvent>({
+        aggregateType: USER_AGGREGATE_TYPE,
+        aggregateId: data.userId,
+        tenantId: createTenantId(command.tenantId),
+        type: USER_EMAIL_VERIFIED_EVENT_TYPE,
+        version: USER_LIFECYCLE_EVENT_VERSION,
+        data,
+        metadata: {},
+        occurredAt: data.occurredAt,
+        idempotencyKey: `${data.userId}:email_verified`,
+      }),
+    ];
+  }
+
+  static getAggregateId(payload: RecordUserLifecycleCommandData): string {
     return payload.userId;
   }
 

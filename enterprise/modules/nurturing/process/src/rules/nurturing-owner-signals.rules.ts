@@ -300,6 +300,21 @@ export function userCreatedSignal({
   };
 }
 
+/** A confirmed address, from user's email verified fact. Keyed by the person alone: once each. */
+export function emailVerifiedSignal({
+  data,
+}: {
+  data: Pick<UserLifecycleEventData, "tenantId" | "userId" | "occurredAt">;
+}): NurturingSignal {
+  return {
+    kind: "email_verified",
+    sourceEventId: data.userId,
+    tenantId: data.tenantId,
+    occurredAt: data.occurredAt,
+    userId: data.userId,
+  };
+}
+
 /** A domain auto-join, once per person and organization. */
 export function ssoAutoAddedSignal({
   data,

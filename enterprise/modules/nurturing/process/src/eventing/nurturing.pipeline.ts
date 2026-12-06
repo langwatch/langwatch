@@ -127,6 +127,7 @@ import {
 } from "@langwatch/trace-contract";
 import {
   USER_CREATED_EVENT_TYPE,
+  USER_EMAIL_VERIFIED_EVENT_TYPE,
   USER_ERASED_EVENT_TYPE,
   USER_REGISTERED_EVENT_TYPE,
   userCreatedEventDataSchema,
@@ -150,6 +151,7 @@ import {
 } from "../rules/nurturing-insight-signals.rules.ts";
 import {
   checkoutCompletedSignal,
+  emailVerifiedSignal,
   evaluationRanSignal,
   experimentRanSignal,
   firstTraceRecordedSignal,
@@ -480,6 +482,15 @@ export function buildNurturingPipeline(deps: {
           if (data.backfilled) return;
           const signal = userCreatedSignal({ data });
           await deliverSignal(signal);
+        },
+      })
+      // Each identify is claimed, so a refused one fails this lane's job and its retry sends it.
+      .withPeerSubscriber("userEmailVerified", {
+        eventType: USER_EMAIL_VERIFIED_EVENT_TYPE,
+        data: userLifecycleEventDataSchema,
+        handle: (data) => {
+          const signal = emailVerifiedSignal({ data });
+          return deliverSignal(signal);
         },
       })
       .withPeerSubscriber("authSignedUp", {

@@ -605,13 +605,26 @@ export class PrismaUserRepository
 
       await transaction.account.deleteMany({ where: { userId: input.id } });
       await transaction.passkey.deleteMany({ where: { userId: input.id } });
-      await transaction.user.update({
+      const { updatedAt } = await transaction.user.update({
         where: { id: input.id },
         data: {
           emailVerified: true,
           signupConfirmationPending: false,
           passkeySignupClaimHash: null,
         },
+        select: { updatedAt: true },
+      });
+      const occurredAt = updatedAt.getTime();
+      await this.#facts.append({
+        userId: input.id,
+        transaction,
+        now: occurredAt,
+        intents: [
+          {
+            type: "recordEmailVerified",
+            data: { tenantId: input.id, userId: input.id, occurredAt },
+          },
+        ],
       });
 
       return "adopted";

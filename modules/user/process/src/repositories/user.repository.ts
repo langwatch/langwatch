@@ -105,8 +105,9 @@ export interface UserRepository {
   markPasswordResetRequired(input: { ids: readonly string[]; at: Instant }): Promise<number>;
   setFirstPassword(input: SetFirstUserPasswordRow): Promise<SetFirstUserPasswordResult>;
   /**
-   * Confirms an unfinished account and drops every account row and passkey it holds, as ONE
-   * serializable transaction; refuses, changing nothing, once it is confirmed or signed into.
+   * Confirms an unfinished account and drops every account row and passkey it holds, committing
+   * its email verified fact, as ONE serializable transaction; refuses, changing nothing, once it
+   * is confirmed or signed into.
    */
   adoptUnconfirmed(input: { id: string }): Promise<AdoptUnconfirmedAccountOutcome>;
   findPasskeyNudgeStatus(id: string): Promise<UserPasskeyNudgeStatus>;

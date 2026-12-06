@@ -167,3 +167,8 @@ export function fireOrganizationCreated({
     },
   };
 }
+
+/** A confirmed address, only set true; sent for a planned Customer.io filter (not in place yet). */
+export function fireEmailVerified({ userId }: { userId: string }): CioBatchCall[] {
+  return [{ type: "identify", userId, traits: { email_verified: true } }];
+}
