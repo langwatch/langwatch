@@ -91,6 +91,14 @@ Feature: Gateway System One endpoint, TypeSafe Jev through a virtual key
     And the refusal offers "openai" and never "typesafe"
 
   @unit
+  Scenario: A chat call naming the TypeSafe provider is pointed at its own route
+    Given the virtual key holds a TypeSafe provider and an OpenAI provider
+    When the client POSTs /v1/chat/completions naming "typesafe/jev-1.14.0" or a TypeSafe routing handle
+    Then it is refused with "model_provider_not_bound", naming "POST /v1/systemone" as TypeSafe's only route
+    And the refusal never says the key has no TypeSafe credential, and still offers "openai"
+    But a key with no TypeSafe provider is told TypeSafe is not reachable, never sent to "/v1/systemone"
+
+  @unit
   Scenario: A key's model list offers the alias that pins its Jev version
     Given the virtual key holds only a TypeSafe provider
     And it aliases "sign-up-screening" to "typesafe/jev-1.14.0" and allows only that model
