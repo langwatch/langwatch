@@ -17,6 +17,7 @@ import {
   runPlanFileOf,
 } from "./src/config.ts";
 import { askDecisionModel } from "./src/decision.ts";
+import { askThroughGateway, gatewayConfigOf } from "./src/gateway.ts";
 import { gateOf, sweepOf, sweepPointOf, tallyOf, type ScoredRow } from "./src/metrics.ts";
 import { productionCandidateOf, readRunPlan } from "./src/plan.ts";
 import {
@@ -51,7 +52,10 @@ if (dryRun) {
   console.log(`  prompt: ${formatPromptRequest({ selector })}, not read in a dry run`);
   console.log(`  pass marks: ${JSON.stringify(plan.passMarks)}`);
   for (const candidate of plan.candidates) {
-    console.log(`  ${candidate.production ? "*" : " "} ${candidate.name}: ${candidate.model}`);
+    const route = candidate.via === "gateway" ? " (AI gateway)" : "";
+    console.log(
+      `  ${candidate.production ? "*" : " "} ${candidate.name}: ${candidate.model}${route}`,
+    );
   }
   console.log("  settings: the candidate's model; the prompt's instructions and options");
   process.exit(0);
@@ -59,6 +63,10 @@ if (dryRun) {
 
 const config = readConfig({ env: process.env });
 const slug = requireDatasetSlug({ env: process.env, plan });
+const gateway = gatewayConfigOf({
+  env: process.env,
+  needed: plan.candidates.some((candidate) => candidate.via === "gateway"),
+});
 const langwatch = new LangWatch({ apiKey: config.apiKey, endpoint: config.endpoint });
 
 // Read before any row: a prompt that is not the question's shape stops here, never quoted.
@@ -106,12 +114,21 @@ await experiment.run(
           candidate.name,
           targetMetadataOf({ model: candidate.model, prompt }),
           async () => {
-            const verdict = await askDecisionModel({
-              evaluate: langwatch.evaluations.evaluate,
-              row,
-              model: candidate.model,
-              prompt: prompt.words,
-            });
+            const verdict =
+              candidate.via === "gateway" && gateway
+                ? await askThroughGateway({
+                    fetch: globalThis.fetch,
+                    config: gateway,
+                    row,
+                    model: candidate.model,
+                    prompt: prompt.words,
+                  })
+                : await askDecisionModel({
+                    evaluate: langwatch.evaluations.evaluate,
+                    row,
+                    model: candidate.model,
+                    prompt: prompt.words,
+                  });
             const result: ScoredRow = {
               rowId: row.rowId,
               expect: row.expect,

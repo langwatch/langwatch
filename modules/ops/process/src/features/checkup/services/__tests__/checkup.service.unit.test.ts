@@ -124,6 +124,10 @@ function healthyDeps(overrides: Partial<CheckupFacts> = {}): CheckupFacts {
     modelProviderBudget: async () => undefined,
     testModelProvider: async () => ({ outcome: "verified" }),
     canary: async () => ({ status: 200, body: { status: 200 } }),
+    signUpScreeningKeys: async () => ({
+      modelRequested: true,
+      keys: { signUps: "valid", companies: "valid" },
+    }),
     ...overrides,
   };
 }
@@ -909,5 +913,68 @@ describe("CheckupService", () => {
       expect(verdict.outcome).toBe("unchecked");
       expect(verdict.detail).toContain("openai (no key stored)");
     });
+  });
+});
+
+describe("the sign-up screening keys row", () => {
+  const rowFor = async (check: Awaited<ReturnType<CheckupFacts["signUpScreeningKeys"]>>) => {
+    const { rows } = await CheckupService.create(
+      healthyDeps({ signUpScreeningKeys: async () => check }),
+    ).cheap();
+    return rowOf(rows, "sign_up_screening_keys");
+  };
+
+  /** @scenario "The sign-up screening keys row says whether both gateway keys are set and valid" */
+  it("passes when both keys are valid", async () => {
+    const verdict = await rowFor({
+      modelRequested: true,
+      keys: { signUps: "valid", companies: "valid" },
+    });
+
+    expect(verdict.outcome).toBe("verified");
+  });
+
+  /** @scenario "The sign-up screening keys row says whether both gateway keys are set and valid" */
+  it("fails naming each key that is not set, refused or missing the model, with the runbook as the fix", async () => {
+    const verdict = await rowFor({
+      modelRequested: true,
+      keys: { signUps: "no_model", companies: "not_set" },
+    });
+
+    expect(verdict).toMatchObject({ outcome: "refused", code: "checkup_sign_up_screening_keys" });
+    expect(verdict.detail).toContain("SIGN_UP_SCREENING_GATEWAY_KEY");
+    expect(verdict.detail).toContain("SIGN_UP_COMPANY_SCREENING_GATEWAY_KEY");
+    expect(verdict.detail).toContain("sign-up-screening");
+    expect(verdict.outcome === "refused" && verdict.fix).toContain("runbook");
+  });
+
+  /** @scenario "The sign-up screening keys row says whether both gateway keys are set and valid" */
+  it("fails on a key the gateway refused even when the model is not asked for", async () => {
+    const verdict = await rowFor({
+      modelRequested: false,
+      keys: { signUps: "invalid", companies: "valid" },
+    });
+
+    expect(verdict.outcome).toBe("refused");
+  });
+
+  /** @scenario "The sign-up screening keys row says whether both gateway keys are set and valid" */
+  it("reads not checked when the gateway did not answer", async () => {
+    const verdict = await rowFor({
+      modelRequested: true,
+      keys: { signUps: "unreachable", companies: "valid" },
+    });
+
+    expect(verdict.outcome).toBe("unchecked");
+  });
+
+  /** @scenario "The sign-up screening keys row says whether both gateway keys are set and valid" */
+  it("reads not checked when neither key is set and the screening model is not asked for", async () => {
+    const verdict = await rowFor({
+      modelRequested: false,
+      keys: { signUps: "not_set", companies: "not_set" },
+    });
+
+    expect(verdict.outcome).toBe("unchecked");
   });
 });

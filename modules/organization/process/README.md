@@ -12,7 +12,7 @@ Installed by api, worker, tasks, from each app's generated module list (`pnpm ge
 
 ## Module API (`OrganizationApi`)
 
-Peers call these through the token, declared at `../contract/src/organization.api.ts:314`; nothing else in this package is public.
+Peers call these through the token, declared at `../contract/src/organization.api.ts:315`; nothing else in this package is public.
 
 #### `createAndAssign`
 
@@ -74,6 +74,14 @@ Whether a key with no person behind it is held in this organization: while any m
 
 ```typescript
 isOrganizationUnderReview(input: Readonly<{ organizationId: string; failClosed?: boolean; runsCode?: boolean }>): Promise<boolean>;
+```
+
+#### `checkSignUpScreeningGatewayKeys`
+
+Whether the sign-up screening's two AI gateway keys are set and accepted by the gateway, for the Ops checkup (ADR-223). Answers states only, never a key.
+
+```typescript
+checkSignUpScreeningGatewayKeys(): Promise<SignUpScreeningGatewayKeysCheck>;
 ```
 
 #### `getPendingInvitation`
@@ -3039,21 +3047,26 @@ Declared at `src/eventing/sign-up-screening.pipeline.ts:90`. Events: `signUpScre
 
 ## Configuration
 
-| Kind   | Leaf                              | Environment variable                  | Declared at                                 |
-| ------ | --------------------------------- | ------------------------------------- | ------------------------------------------- |
-| secret | `internalSlackSignupsWebhook`     | `SLACK_CHANNEL_SIGNUPS`               | `src/app/organization.app.ts:418`           |
-| config | `signUp.mode`                     | `SIGN_UP_MODE`                        | `../contract/src/organization.config.ts:26` |
-| config | `signUp.allowedDomains`           | `SIGN_UP_ALLOWED_DOMAINS`             | `../contract/src/organization.config.ts:27` |
-| config | `signUp.adminEmails`              | `ADMIN_EMAILS`                        | `../contract/src/organization.config.ts:28` |
-| config | `signUp.disposableEmails`         | `SIGN_UP_DISPOSABLE_EMAILS`           | `../contract/src/organization.config.ts:30` |
-| config | `signUp.screening`                | `SIGN_UP_SCREENING`                   | `../contract/src/organization.config.ts:38` |
-| config | `signUp.screeningModel`           | `SIGN_UP_SCREENING_MODEL`             | `../contract/src/organization.config.ts:49` |
-| config | `signUp.screeningPromptProject`   | `SIGN_UP_SCREENING_PROMPT_PROJECT`    | `../contract/src/organization.config.ts:60` |
-| config | `signUp.runnerGate`               | `SIGN_UP_RUNNER_GATE`                 | `../contract/src/organization.config.ts:69` |
-| config | `signUp.companySeriesWindowHours` | `SIGN_UP_COMPANY_SERIES_WINDOW_HOURS` | `../contract/src/organization.config.ts:74` |
-| config | `signUp.companySeriesMinMatches`  | `SIGN_UP_COMPANY_SERIES_MIN_MATCHES`  | `../contract/src/organization.config.ts:79` |
-| config | `signUp.restrictEmailAliases`     | `SIGN_UP_RESTRICT_EMAIL_ALIASES`      | `../contract/src/organization.config.ts:84` |
-| config | `publicBaseUrl`                   | `BASE_HOST`                           | `../contract/src/organization.config.ts:86` |
-| config | `isSaas`                          | `IS_SAAS`                             | `../contract/src/organization.config.ts:88` |
+| Kind   | Leaf                               | Environment variable                    | Declared at                                 |
+| ------ | ---------------------------------- | --------------------------------------- | ------------------------------------------- |
+| secret | `internalSlackSignupsWebhook`      | `SLACK_CHANNEL_SIGNUPS`                 | `src/app/organization.app.ts:424`           |
+| secret | `signUpScreeningGatewayKey`        | `SIGN_UP_SCREENING_GATEWAY_KEY`         | `src/app/organization.app.ts:425`           |
+| secret | `signUpCompanyScreeningGatewayKey` | `SIGN_UP_COMPANY_SCREENING_GATEWAY_KEY` | `src/app/organization.app.ts:426`           |
+| config | `signUp.mode`                      | `SIGN_UP_MODE`                          | `../contract/src/organization.config.ts:29` |
+| config | `signUp.allowedDomains`            | `SIGN_UP_ALLOWED_DOMAINS`               | `../contract/src/organization.config.ts:30` |
+| config | `signUp.adminEmails`               | `ADMIN_EMAILS`                          | `../contract/src/organization.config.ts:31` |
+| config | `signUp.disposableEmails`          | `SIGN_UP_DISPOSABLE_EMAILS`             | `../contract/src/organization.config.ts:33` |
+| config | `signUp.screening`                 | `SIGN_UP_SCREENING`                     | `../contract/src/organization.config.ts:41` |
+| config | `signUp.screeningModel`            | `SIGN_UP_SCREENING_MODEL`               | `../contract/src/organization.config.ts:52` |
+| config | `signUp.screeningPromptProject`    | `SIGN_UP_SCREENING_PROMPT_PROJECT`      | `../contract/src/organization.config.ts:63` |
+| config | `signUp.runnerGate`                | `SIGN_UP_RUNNER_GATE`                   | `../contract/src/organization.config.ts:72` |
+| config | `signUp.companySeriesWindowHours`  | `SIGN_UP_COMPANY_SERIES_WINDOW_HOURS`   | `../contract/src/organization.config.ts:77` |
+| config | `signUp.companySeriesMinMatches`   | `SIGN_UP_COMPANY_SERIES_MIN_MATCHES`    | `../contract/src/organization.config.ts:82` |
+| config | `signUp.restrictEmailAliases`      | `SIGN_UP_RESTRICT_EMAIL_ALIASES`        | `../contract/src/organization.config.ts:87` |
+| config | `publicBaseUrl`                    | `BASE_HOST`                             | `../contract/src/organization.config.ts:89` |
+| config | `gateway.internalUrl`              | `LW_GATEWAY_INTERNAL_URL`               | `../contract/src/organization.config.ts:92` |
+| config | `gateway.publicUrl`                | `LW_GATEWAY_PUBLIC_URL`                 | `../contract/src/organization.config.ts:93` |
+| config | `gateway.legacyUrl`                | `LW_GATEWAY_BASE_URL`                   | `../contract/src/organization.config.ts:94` |
+| config | `isSaas`                           | `IS_SAAS`                               | `../contract/src/organization.config.ts:97` |
 
 <!-- readme:generated:end -->

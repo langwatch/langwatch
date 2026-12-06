@@ -99,7 +99,7 @@ providerFacts? })` runs the score and the model, and is called **once, at the la
    event never fires on the email door and carries no join key). Process managers: a 15-minute digest when refusals flood; a daily sweep that deletes attempt
    rows older than 90 days. Rejected: plain tables written by the service (the record wants events), personal
    data in events (§9).
-6. **The decision model is LangWatch's hosted Jev classifier, through instant-eval-judge (v7).**
+6. **The decision model is Jev, through instant-eval-judge and our own AI gateway (v7, v19).**
    organization's decision-model channel is **bound** to `InstantEvalJudgeApi` (not a peer: no edge on a hub
    module) and calls `classify` with one category question, `allow` or `refuse`, about a text holding the
    door, the address, the name and, at company creation, the company name, each capped at 200 characters
@@ -115,17 +115,18 @@ providerFacts? })` runs the score and the model, and is called **once, at the la
    and the eval suite both read; the eval asks in the same prompt and tag, or a named version, and logs
    the version on each run. The answer is the probability of `refuse`, read through **two bands (v11)**:
    below 0.40 it is allow, at 0.75 or above refuse, and between them unsure, which in `enforce` lets the
-   person in, holds them and posts to Slack for staff to decide. instant-eval-judge owns
-   `JEV_API_KEY`; with no key, a timeout (2 s, and the classifier is told to stop), a rate limit, a skip or an
+   person in, holds them and posts to Slack for staff to decide. The call goes to the gateway's
+   `/v1/systemone` on a LangWatch-owned virtual key, never on `JEV_API_KEY` (v19); with no key, a timeout (2 s, and the classifier is told to stop), a rate limit, a skip or an
    error, the model gives no answer. Then the score's verdict stands, in `enforce` as in `watch` (v18),
-   and the missing answer is recorded on the fact. Sign-ups draw on their own rate key (`platform:signup.screening`), so a flood cannot spend a
-   customer project's share, and their sends never count toward the classifier's breaker, so a flood cannot
-   switch off customers' Instant Evals; while the breaker is open for other reasons a sign-up waits like any
-   other text and the score decides at its deadline.
+   and the missing answer is recorded on the fact. Sign-ups
+   and company names each ask on their own gateway key, with its own per-minute limit and budget (v19), so
+   a flood spends only that key, never a customer project's share, and never touches the hosted
+   classifier's breaker, so it cannot switch off customers' Instant Evals.
    Rejected: Haiku through a model-provider platform operation (v5): an LLM chat call costs far more per
    sign-up than a classification, and at an attacker's volume that cost is the attacker's lever; it also
-   needed its own hourly cap. Rejected: the gateway's `/v1/decisions` for production (OpenAI's wire only, a
-   virtual key held as a secret, every call traced into a project past the 90-day attempt sweep).
+   needed its own hourly cap. The gateway was first rejected (OpenAI's wire only, a virtual key held as a
+   secret, every call traced into a project past the 90-day attempt sweep); v19 answers each reason and
+   takes it.
 7. **Watch first, superseded for the cloud by v15.** `SIGN_UP_SCREENING = off | watch | enforce`;
    self-hosted defaults to `off`. The cloud was to start at `watch` (posts "would refuse" and "unsure",
    refuses nobody) and wait for the let-in list and a week of watch data before `enforce`; it enforces at
@@ -174,13 +175,14 @@ providerFacts? })` runs the score and the model, and is called **once, at the la
 | ----------------------- | -------------------------------------------------------------------- | ------------------------------------ |
 | refusal copy            | "Sign-ups are closed for now."                                       | every door, every refusal            |
 | refusal code            | `auth_sign_up_closed` (403)                                          | one code, no reason given            |
-| decision model          | LangWatch's hosted Jev, `InstantEvalJudgeApi.classify`               | one category question, two options   |
+| decision model          | Jev, `InstantEvalJudgeApi.classify` through the AI gateway (v19)     | one category question, two options   |
 | model answers           | `allow` · `unsure` · `refuse`, with the probability of refuse        | nothing else is accepted             |
 | model bands             | allow below 0.40, refuse at 0.75 or above, unsure between (v11)      | staff decide what the model doubts   |
 | question words          | prompt `screening/account-question`, tag `production` (v13)          | changed without a deploy, versioned  |
 | question project        | `SIGN_UP_SCREENING_PROMPT_PROJECT`; cloud its own, self-hosted none  | no project, no model                 |
 | prompt cache            | read at most once a minute; the last good copy is served and kept    | none good: no answer, score decides  |
-| rate key                | `platform:signup.screening`, outside the breaker                     | a flood spends only its own share    |
+| gateway keys            | two virtual keys, sign-ups and company names, held as secrets (v19)  | a flood spends only its own key      |
+| gateway model           | alias `sign-up-screening`, each key allows one Jev version (v19)     | a Jev release never changes answers  |
 | input cap to model      | 200 characters per field, one line each                              | limits what a crafted name can carry |
 | digest                  | 1 Slack summary per 15 min above 10 refusals                         | a flood does not bury real people    |
 | attempt store retention | 90 days                                                              | personal data is not kept longer     |
@@ -291,6 +293,8 @@ fact carries ids only, so that table is the let-in list's source and is never re
 - Negative: a patient abuser with bought, ordinary-looking accounts scores as a real person and gets in; with
   no card step, only review, the organisation check and the free-credit limits stand between them and credits.
 - Neutral: Slack gets more posts during a wave of bulk sign-ups; the digest bounds it.
+- Negative (v19): the AI gateway sits in the sign-up path; while it is down, slow or over its key's
+  limits, sign-ups get no model answer.
 
 ## Open questions
 
@@ -299,6 +303,8 @@ fact carries ids only, so that table is the let-in list's source and is never re
 - Other decision models (own keys) in the eval: each own-key candidate passes its model id as an explicit
   override, and the eval project's Instant Evals default stays on LangWatch Instant (preview) for every run,
   so the production row always measures the hosted model and no comparison switches it (v8).
+- Step two (v19): instant-eval-judge's own hosted classifier, which serves customers' Instant Evals on
+  `JEV_API_KEY`, moves onto the gateway the same way. Not decided here.
 
 ## Revisions
 
@@ -469,3 +475,24 @@ userId, operatorId }` and `SignUpScreeningSwitchedOff { screeningId, userId }`, 
   unsettled for 2 minutes no longer holds the next one off, so a truly hung read may leave one held
   connection per process every 2 minutes rather than no copy for the life of the process. Amends
   decisions 4 and 6, v11, v13, v14 and v17.
+- v19 (2026-12-06, captain: Sergio Cardenas): the decision model asks Jev through our own AI gateway,
+  answering the three reasons decision 6 gave against it. (1) OpenAI's wire only: the gateway gains
+  `POST /v1/systemone`, a pass-through of Jev's own wire on the project's TypeSafe model provider, with
+  the key's limits, budget, spend and trace (specs/ai-gateway/systemone-endpoint.feature). (2) A virtual
+  key held as a secret: two keys, one for sign-ups and one for company names, live in the screening
+  prompt project beside the TypeSafe provider, minted by an operator (runbook:
+  dev/docs/runbooks/sign-up-screening-gateway-keys.md), never in code; organization holds them as
+  optional secrets and reads the gateway's address from shared config. (3) Traced past the 90-day sweep:
+  both keys set trace content `structural`, so their spans keep timings, tokens, cost and status but
+  never the text or the answer (specs/ai-gateway/trace-content.feature). A routing policy maps the alias
+  `sign-up-screening` to one Jev version and each key's `models_allowed` names only that version; the
+  pinned version is priced so the budget counts it.
+  No fallback to `JEV_API_KEY`: a gateway that is down, slower than the 2-second limit, or answers with
+  an error gives no answer, and the score's bands decide (v18). A 429 or a 402 (the key's limit or budget
+  spent) records the quiet `model_capped`; a 401, a 404 or any other error records `model_failed` and is
+  reported, since only a broken key or route answers those. No sign-up key, no model; no company key, no
+  answer for company names. Each key sets trace content `structural` before its secret is handed over.
+  The decision model is marked metered by the gateway, so instant-eval-judge sends it once and writes no spend row of its own. The
+  Ops checkup gains a row naming each key that is not set, refused, or missing the alias; the cloud,
+  which runs no checkup page, checks the key's model list as the runbook says. Amends decision 6, its
+  rate key and the decision model constant.

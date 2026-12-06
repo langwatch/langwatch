@@ -136,6 +136,7 @@ import {
   type PendingInvitationsForCaller,
   type SignUpReview,
   type SignUpScreeningRequest,
+  type SignUpScreeningGatewayKeysCheck,
   type SignUpScreeningResult,
   type SignUpVerdict,
   type BanEmailDomainsActor,
@@ -171,6 +172,10 @@ import { type Instant, nowInstant, toDate } from "@langwatch/time";
 import { UserApi } from "@langwatch/user-contract";
 
 import type { OrganizationChannels } from "../channels/organization.channels.ts";
+import {
+  signUpCompanyScreeningGatewayKey,
+  signUpScreeningGatewayKey,
+} from "../channels/sign-up-decision-model.channel.ts";
 import type { RefuseInboxClaimCommandData } from "../eventing/inbox-claim.events.ts";
 import {
   buildInboxClaimPipeline,
@@ -414,8 +419,12 @@ export class OrganizationModule implements OrganizationApi, TeamManagementApi {
   };
   /** Sign-up policy settings (specs/auth/sign-up-restriction.feature) and the public origin. */
   static readonly config = organizationServerConfig;
-  /** LangWatch's own sign-ups Slack webhook, shared with billing, auth and identity (ADR-132). */
-  static readonly secrets = { internalSlackSignupsWebhook } as const;
+  /** The sign-ups Slack webhook (shared, ADR-132) and the screening's two AI gateway keys. */
+  static readonly secrets = {
+    internalSlackSignupsWebhook,
+    signUpScreeningGatewayKey,
+    signUpCompanyScreeningGatewayKey,
+  } as const;
   #dependencies: ServerOrganizationAppDependencies;
 
   static async create(setup: OrganizationSetup): Promise<OrganizationModule> {
@@ -599,10 +608,28 @@ export class OrganizationModule implements OrganizationApi, TeamManagementApi {
       setting: setup.config.signUp.screening,
       isSaas: setup.config.isSaas,
     });
+    const modelRequested =
+      screeningModelModeOf({
+        setting: setup.config.signUp.screeningModel,
+        isSaas: setup.config.isSaas,
+        promptProject,
+        hasSignUpKey: true,
+      }) !== "off";
+    const hasSignUpKey = setup.channels.signUpDecisionModel.hasKeyFor("sign_ups");
+    if (modelRequested && !hasSignUpKey) {
+      logger.warn(
+        "sign-up decision model is off: SIGN_UP_SCREENING_GATEWAY_KEY is not set (ADR-223)",
+      );
+    } else if (modelRequested && !setup.channels.signUpDecisionModel.hasKeyFor("companies")) {
+      logger.warn(
+        "company names get no model answer: SIGN_UP_COMPANY_SCREENING_GATEWAY_KEY is not set",
+      );
+    }
     const screeningModelMode = screeningModelModeOf({
       setting: setup.config.signUp.screeningModel,
       isSaas: setup.config.isSaas,
       promptProject,
+      hasSignUpKey,
     });
     const signUpDecisionPrompt = SignUpDecisionPromptService.create({
       channel: setup.channels.signUpDecisionPrompt,
@@ -625,6 +652,13 @@ export class OrganizationModule implements OrganizationApi, TeamManagementApi {
         stop: () => undefined,
       });
     }
+    const signUpDecisionModel = SignUpDecisionModelService.create({
+      channel: setup.channels.signUpDecisionModel,
+      prompt: signUpDecisionPrompt,
+      signals: infrastructure.signals,
+    });
+    application.#signUpDecisionModel = signUpDecisionModel;
+    application.#signUpScreeningModelRequested = modelRequested;
     const signUpScreening = SignUpScreeningService.create({
       mode: screeningMode,
       modelMode: screeningModelMode,
@@ -634,11 +668,7 @@ export class OrganizationModule implements OrganizationApi, TeamManagementApi {
       users: setup.dependencies.users,
       memberships: membershipRepository,
       plans: setup.dependencies.entitlement,
-      model: SignUpDecisionModelService.create({
-        channel: setup.channels.signUpDecisionModel,
-        prompt: signUpDecisionPrompt,
-        signals: infrastructure.signals,
-      }),
+      model: signUpDecisionModel,
       companySeries: {
         windowHours: setup.config.signUp.companySeriesWindowHours,
         minMatches: setup.config.signUp.companySeriesMinMatches,
@@ -921,6 +951,8 @@ export class OrganizationModule implements OrganizationApi, TeamManagementApi {
   #signUpPolicy: SignUpPolicyService | null = null;
   /** One screening per sign-up (ADR-223); absent only in a test's app, which screens nobody. */
   #signUpScreening: SignUpScreeningService | null = null;
+  #signUpDecisionModel: SignUpDecisionModelService | null = null;
+  #signUpScreeningModelRequested = false;
   /** The review hold the gated doors ask (ADR-223 decision 3); absent only in a test's app. */
   #signUpReviewHold: SignUpReviewHoldService | null = null;
   /** The #new-signups card per screening and the flood digest; absent only in a test's app. */
@@ -976,6 +1008,14 @@ export class OrganizationModule implements OrganizationApi, TeamManagementApi {
   /** One screening per sign-up; never a refusal in watch mode. */
   async screenSignUp(input: SignUpScreeningRequest): Promise<SignUpScreeningResult> {
     return (await this.#signUpScreening?.screen(input)) ?? { outcome: "off" };
+  }
+
+  async checkSignUpScreeningGatewayKeys(): Promise<SignUpScreeningGatewayKeysCheck> {
+    const modelRequested = this.#signUpScreeningModelRequested;
+    if (!this.#signUpDecisionModel) {
+      return { modelRequested, keys: { signUps: "not_set", companies: "not_set" } };
+    }
+    return this.#signUpDecisionModel.checkGatewayKeys({ modelRequested });
   }
 
   /** The account a door wrote after its screening, recorded in the same step. */

@@ -331,4 +331,46 @@ describe("SignUpDecisionModelService", () => {
     expect(recorded).not.toContain("xkqzvbtw");
     expect(recorded).not.toContain("Sam Jones");
   });
+
+  describe("when the AI gateway refuses or cannot answer", () => {
+    /** @scenario "A gateway that refuses or cannot answer gives no model answer" */
+    it.each([
+      ["is down or unreachable", "classifier_provider_unavailable", "model_failed", 1],
+      ["answers 429, the key past its rate limit", "classifier_rate_limited", "model_capped", 0],
+      ["answers 402, the key over its budget", "classifier_key_invalid", "model_failed", 1],
+      ["answers 401, the key unknown or revoked", "classifier_key_invalid", "model_failed", 1],
+    ] as const)("gives no answer when the gateway %s", async (_fails, skip, reason, reports) => {
+      channel.reply = async () => instantEvalSkipped(skip);
+
+      await expect(model().decide(QUESTION)).resolves.toEqual({
+        outcome: "no_answer",
+        reason,
+        prompt: PROMPTED,
+      });
+      expect(reported).toHaveLength(reports);
+      for (const failure of reported) {
+        expect(String(failure)).not.toContain(QUESTION.email);
+        expect(String(failure)).not.toContain(QUESTION.name);
+      }
+    });
+
+    /** @scenario "A gateway slower than the 2-second limit gives no model answer" */
+    it("stops a gateway call slower than 2 seconds and gives no answer", async () => {
+      vi.useFakeTimers();
+      channel.reply = () => new Promise(() => undefined);
+      let settled: unknown;
+      void model()
+        .decide(QUESTION)
+        .then((answer) => (settled = answer));
+
+      await vi.advanceTimersByTimeAsync(SIGN_UP_MODEL_TIMEOUT_MS);
+
+      expect(settled).toEqual({
+        outcome: "no_answer",
+        reason: "model_timed_out",
+        prompt: PROMPTED,
+      });
+      expect(channel.asked[0]?.signal.aborted).toBe(true);
+    });
+  });
 });

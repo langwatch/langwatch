@@ -41,10 +41,15 @@ const PROMPT_TEXT = JSON.stringify({
 async function application({
   isSaas = false,
   signUp = {},
+  keys = { sign_ups: true, companies: true },
 }: {
   isSaas?: boolean;
+  /** Which screening gateway keys the deployment holds; both unless a test says otherwise. */
+  keys?: Readonly<{ sign_ups: boolean; companies: boolean }>;
   /** Overrides of the sign-up settings; an explicit undefined leaves a setting unset. */
-  signUp?: Partial<Record<"screening" | "screeningModel", "watch" | "off" | undefined>> & {
+  signUp?: Partial<
+    Record<"screening" | "screeningModel", "watch" | "enforce" | "off" | undefined>
+  > & {
     screeningPromptProject?: string;
   };
 } = {}) {
@@ -68,6 +73,7 @@ async function application({
     ),
   });
   const channel = MemorySignUpDecisionModelChannel.create();
+  channel.keys = keys;
   const prompts = MemorySignUpDecisionPromptChannel.create();
   for (const projectId of [SIGN_UP_DECISION_CLOUD_PROMPT_PROJECT, OWN_PROMPT_PROJECT]) {
     const source = { projectId, handle: SIGN_UP_DECISION_PROMPT_HANDLE };
@@ -257,5 +263,50 @@ describe("given a self-hosted installation that turns the decision model on", ()
 
     expect(prompts.asked.map((source) => source.projectId)).toEqual([OWN_PROMPT_PROJECT]);
     expect(channel.asked).toHaveLength(1);
+  });
+});
+
+describe("given LangWatch Cloud enforcing the decision model without the sign-up gateway key", () => {
+  /** @scenario "Without the sign-up screening gateway key the decision model is off" */
+  it("never asks the model, so the score's bands decide", async () => {
+    const { app, channel, prompts } = await application({
+      isSaas: true,
+      signUp: { screeningModel: "enforce" },
+      keys: { sign_ups: false, companies: true },
+    });
+
+    const result = await app.screenSignUp({ email: "kim.lee@acme.io", door: "email" });
+
+    expect(result.outcome).toBe("screened");
+    expect(channel.asked).toHaveLength(0);
+    expect(prompts.asked).toHaveLength(0);
+  });
+});
+
+describe("given the screening gateway keys are checked", () => {
+  /** @scenario "The sign-up screening reports whether both gateway keys are set and valid" */
+  it("answers each key's state and whether the model is asked for, never a key", async () => {
+    const { app, channel } = await application({
+      isSaas: true,
+      signUp: { screeningModel: "enforce" },
+    });
+    channel.keyStates = { sign_ups: "valid", companies: "invalid" };
+
+    const check = await app.checkSignUpScreeningGatewayKeys();
+
+    expect(check).toEqual({
+      modelRequested: true,
+      keys: { signUps: "valid", companies: "invalid" },
+    });
+  });
+
+  it("says the model is not asked for on a self-hosted installation that never turns it on", async () => {
+    const { app, channel } = await application({ keys: { sign_ups: false, companies: false } });
+    channel.keyStates = { sign_ups: "not_set", companies: "not_set" };
+
+    await expect(app.checkSignUpScreeningGatewayKeys()).resolves.toEqual({
+      modelRequested: false,
+      keys: { signUps: "not_set", companies: "not_set" },
+    });
   });
 });

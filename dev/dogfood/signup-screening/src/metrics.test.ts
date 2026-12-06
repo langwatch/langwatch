@@ -88,6 +88,19 @@ describe("outcomeAt", () => {
     expect(outcomeAt({ verdict: instant("refuse", 76), bands })).toBe("refuse");
   });
 
+  it("reads a probability the gateway answered exactly by the bands, even beside a bound", () => {
+    const exact = (refuseProbability: number): Verdict => ({
+      kind: "answered",
+      label: refuseProbability >= 0.5 ? "refuse" : "allow",
+      refuseProbability,
+      exact: true,
+    });
+    expect(outcomeAt({ verdict: exact(0.398), bands })).toBe("allow");
+    expect(outcomeAt({ verdict: exact(0.4), bands })).toBe("unsure");
+    expect(outcomeAt({ verdict: exact(0.7499), bands })).toBe("unsure");
+    expect(outcomeAt({ verdict: exact(0.75), bands })).toBe("refuse");
+  });
+
   it("reads a plain judge's label as allowed or refused, whatever the bands", () => {
     const wide = { allowBelow: 0.05, refuseAt: 0.95 };
     expect(outcomeAt({ verdict: answered(null, "refuse"), bands: wide })).toBe("refuse");

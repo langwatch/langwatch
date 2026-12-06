@@ -1107,7 +1107,7 @@ Permission `organization:view`. Declared at `src/transport/checkup.rest.ts:19`.
 Answers at `/api/checkup`, `/api/v1/checkup`.
 
 ```typescript
-type Response = z.infer<typeof projectCheckupReportSchema>; // ../contract/src/features/checkup/checkup.ts:201
+type Response = z.infer<typeof projectCheckupReportSchema>; // ../contract/src/features/checkup/checkup.ts:209
 ```
 
 #### `POST /api/checkup/run` · `runCheckup`
@@ -1119,8 +1119,8 @@ Permission `organization:manage`. Declared at `src/transport/checkup.rest.ts:30`
 Answers at `/api/checkup/run`, `/api/v1/checkup/run`.
 
 ```typescript
-type Body = z.infer<typeof explicitCheckInputSchema>; // ../contract/src/features/checkup/checkup.ts:189
-type Response = z.infer<typeof checkupResultSchema>; // ../contract/src/features/checkup/checkup.ts:177
+type Body = z.infer<typeof explicitCheckInputSchema>; // ../contract/src/features/checkup/checkup.ts:197
+type Response = z.infer<typeof checkupResultSchema>; // ../contract/src/features/checkup/checkup.ts:185
 ```
 
 ### `opsBugReportRest`

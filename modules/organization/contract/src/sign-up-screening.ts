@@ -214,3 +214,26 @@ export const organizationSignUpScreeningTrpc = defineTrpcContract("signUpScreeni
   .withInput(acceptSignUpReviewInputSchema)
   .withOutput(z.object({ accepted: z.number().int().nonnegative() }))
   .build();
+
+/**
+ * One screening gateway key as the gateway sees it: not set here, accepted and serving the
+ * screening model, accepted without it, refused, or not answered for (ADR-223).
+ */
+export const signUpScreeningGatewayKeyStateSchema = z.enum([
+  "not_set",
+  "valid",
+  "no_model",
+  "invalid",
+  "unreachable",
+]);
+export type SignUpScreeningGatewayKeyState = z.infer<typeof signUpScreeningGatewayKeyStateSchema>;
+
+/** Both screening gateway keys, and whether this deployment asks the decision model at all. */
+export type SignUpScreeningGatewayKeysCheck = Readonly<{
+  /** SIGN_UP_SCREENING_MODEL, with its defaults, asks the model and a prompt project is named. */
+  modelRequested: boolean;
+  keys: Readonly<{
+    signUps: SignUpScreeningGatewayKeyState;
+    companies: SignUpScreeningGatewayKeyState;
+  }>;
+}>;

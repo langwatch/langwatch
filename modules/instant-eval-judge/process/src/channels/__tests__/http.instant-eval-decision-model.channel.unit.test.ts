@@ -241,6 +241,25 @@ describe("HttpInstantEvalDecisionModelChannel", () => {
     });
   });
 
+  describe("when the AI gateway meters the model and answers 429", () => {
+    /** @scenario "A decision model the AI gateway meters is sent once and writes no spend row of its own" */
+    it("sends once and skips as classifier_rate_limited", async () => {
+      agent
+        .get(ORIGIN)
+        .intercept({ path: PATH, method: "POST" })
+        .reply(429, {}, { headers: { "retry-after": "1" } });
+
+      const judgement = await channel().classify({
+        text: "I am fed up",
+        questions: [QUESTION],
+        decisionModel: { ...MODEL, meteredBy: "gateway" },
+      });
+
+      expect(judgement.skippedReason).toBe("classifier_rate_limited");
+      expect(waits).toEqual([]);
+    });
+  });
+
   describe("when the provider is down on every attempt", () => {
     /** @scenario "A provider outage is retried, then named as unavailable" */
     it("retries, then skips as classifier_provider_unavailable", async () => {

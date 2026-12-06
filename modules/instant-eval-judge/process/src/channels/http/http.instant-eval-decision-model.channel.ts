@@ -76,7 +76,9 @@ export class HttpInstantEvalDecisionModelChannel implements InstantEvalDecisionM
     );
 
     let lastReason: InstantEvalSkipReason = "classifier_provider_unavailable";
-    for (let attempt = 1; attempt <= this.maxAttempts; attempt++) {
+    // The AI gateway applies its key's limits and fallback itself; a retry here only spends them.
+    const maxAttempts = decisionModel.meteredBy === "gateway" ? 1 : this.maxAttempts;
+    for (let attempt = 1; attempt <= maxAttempts; attempt++) {
       const sent = await this.send({
         endpoint: decisionModel.endpoint,
         authorization: authorizationHeaderOf(decisionModel),
@@ -106,7 +108,7 @@ export class HttpInstantEvalDecisionModelChannel implements InstantEvalDecisionM
         });
       }
       lastReason = sent.kind === "failed" ? sent.failure.reason : "classifier_provider_unavailable";
-      if (attempt < this.maxAttempts)
+      if (attempt < maxAttempts)
         await this.sleep(waitMs({ attempt, retryAfter: sent.retryAfter }), signal);
     }
     return this.skip({ reason: lastReason, model: decisionModel.model });

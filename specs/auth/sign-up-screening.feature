@@ -12,8 +12,9 @@ Feature: Every sign-up is screened once, and watch mode records the verdict with
   # score from one signal table; then the decision model. SIGN_UP_SCREENING=watch records each
   # verdict as a SignUpScreened fact and the address and name in the attempt store, and refuses
   # nobody. Unset, LangWatch Cloud watches and a self-hosted installation is off. The decision
-  # model is LangWatch's hosted Jev classifier, asked one category question ("allow" or
-  # "refuse") through instant-eval-judge's classify on JEV_API_KEY, within 2 seconds, in the words
+  # model is Jev, asked one category question ("allow" or "refuse") through instant-eval-judge's
+  # classify, sent through our own AI gateway on a LangWatch-owned virtual key (ADR-223, the
+  # gateway revision), never on JEV_API_KEY, within 2 seconds, in the words
   # of the versioned prompt "screening/account-question" tagged "production" in the project
   # SIGN_UP_SCREENING_PROMPT_PROJECT names. Its probability of refuse reads through two bands:
   # below 0.40 allow, 0.75 or more refuse, unsure between. SIGN_UP_SCREENING_MODEL switches it:
@@ -302,12 +303,81 @@ Feature: Every sign-up is screened once, and watch mode records the verdict with
     Then a span records the door, the outcome, the answer and the refuse probability
     And the span holds neither the address nor the name
 
+  # The decision model goes through our own AI gateway (ADR-223, the gateway revision). The Jev
+  # provider key lives once, as a model provider in the screening prompt's project; organization
+  # holds two virtual keys minted there by an operator: SIGN_UP_SCREENING_GATEWAY_KEY for
+  # sign-ups and SIGN_UP_COMPANY_SCREENING_GATEWAY_KEY for companies, each with its own rate
+  # limit, budget and pinned Jev version behind the alias "sign-up-screening". There is no
+  # fallback to JEV_API_KEY. A call the gateway refuses or cannot answer is no answer, and the
+  # no-answer path falls back to the score bands.
+
   @unit
-  Scenario: The decision model asks the hosted classifier on its own rate share, outside the customers' breaker
+  Scenario: The decision model asks Jev through the AI gateway on the sign-up screening key
+    Given SIGN_UP_SCREENING_GATEWAY_KEY and SIGN_UP_COMPANY_SCREENING_GATEWAY_KEY are set
     When the sign-up screening asks the decision model
-    Then instant-eval-judge's classify is called with the rate key "platform:signup.screening" and the one category question, in the prompt's words, with options "allow" and "refuse"
-    And with a 2-second stop signal and sends that do not count toward the classifier's breaker
-    And a company created or renamed is asked on the rate key "platform:signup.company_screening", so renames cannot spend the sign-ups' share
+    Then instant-eval-judge's classify is called with the one category question, in the prompt's words, with options "allow" and "refuse", and a 2-second stop signal
+    And with a decision model on the gateway's "/v1/systemone", on the System One wire, naming the model "sign-up-screening" and carrying the sign-up screening key
+    And marked as metered by the gateway, so the judge writes no spend row of its own
+    And a company created or renamed is asked on the company screening key, so renames cannot spend the sign-ups' rate limit or budget
+
+  @unit
+  Scenario: The gateway is reached at the control plane's own address for it
+    Given LW_GATEWAY_INTERNAL_URL, LW_GATEWAY_PUBLIC_URL and LW_GATEWAY_BASE_URL are set
+    When the sign-up screening asks the decision model
+    Then it calls the gateway at LW_GATEWAY_INTERNAL_URL, else LW_GATEWAY_PUBLIC_URL, else LW_GATEWAY_BASE_URL
+
+  @unit
+  Scenario: Without the sign-up screening gateway key the decision model is off
+    Given SIGN_UP_SCREENING_MODEL is "enforce" on LangWatch Cloud
+    And SIGN_UP_SCREENING_GATEWAY_KEY is not set
+    When the process boots
+    Then the decision model is off and is never asked, so the score's bands decide
+
+  @unit
+  Scenario: A company with no company screening gateway key gets no model answer
+    Given SIGN_UP_SCREENING_GATEWAY_KEY is set and SIGN_UP_COMPANY_SCREENING_GATEWAY_KEY is not
+    When a company is screened
+    Then instant-eval-judge is not called
+    And the decision model gives no answer with reason "model_unavailable", and the no-answer path falls back to the score bands
+
+  @unit
+  Scenario: The decision model never falls back to the direct classifier key
+    Given the gateway gives no answer for a sign-up
+    When the sign-up screening asks the decision model
+    Then instant-eval-judge is asked once, through the gateway, and never on LangWatch's own classifier key
+
+  @unit
+  Scenario Outline: A gateway that refuses or cannot answer gives no model answer
+    Given SIGN_UP_SCREENING_MODEL is "enforce"
+    And the gateway <fails>, which the judge reports as "<skip>"
+    When "xkqzvbtw@gmail.com" signs up
+    Then the decision model gives no answer with reason "<reason>"
+    And the sign-up takes the no-answer path, which falls back to the score bands
+    And the address and the name are in no report of the failure
+
+    Examples:
+      | fails                                                  | skip                            | reason        |
+      | is down or unreachable                                 | classifier_provider_unavailable | model_failed  |
+      | answers 429, the key past its rate limit               | classifier_rate_limited         | model_capped  |
+      | answers 402, the key over its budget                   | classifier_key_invalid          | model_failed  |
+      | answers 401, the key unknown or revoked                | classifier_key_invalid          | model_failed  |
+
+  @unit
+  Scenario: A gateway slower than the 2-second limit gives no model answer
+    Given SIGN_UP_SCREENING_MODEL is "enforce"
+    And the gateway does not answer within 2 seconds
+    When "xkqzvbtw@gmail.com" signs up
+    Then the call is stopped and the decision model gives no answer with reason "model_timed_out"
+    And the sign-up takes the no-answer path, which falls back to the score bands
+
+  @unit
+  Scenario: The sign-up screening reports whether both gateway keys are set and valid
+    Given SIGN_UP_SCREENING_GATEWAY_KEY is set and the gateway accepts it and lists the model "sign-up-screening" for it
+    And SIGN_UP_COMPANY_SCREENING_GATEWAY_KEY is set and the gateway refuses it
+    When the screening gateway keys are checked
+    Then the sign-up key reads "valid" and the company key reads "invalid"
+    And a key that is not set reads "not_set", one whose key list lacks "sign-up-screening" reads "no_model", and one the gateway did not answer for reads "unreachable"
+    And neither key's value appears in the answer
 
   @unit
   Scenario: The sign-up question goes to the hosted classifier in its own wire shape and its answer is read back
