@@ -920,9 +920,36 @@ describe("the sign-up screening keys row", () => {
   const rowFor = async (check: Awaited<ReturnType<CheckupFacts["signUpScreeningKeys"]>>) => {
     const { rows } = await CheckupService.create(
       healthyDeps({ signUpScreeningKeys: async () => check }),
-    ).cheap();
+    ).explicit({ checks: ["sign_up_screening_keys"] });
     return rowOf(rows, "sign_up_screening_keys");
   };
+
+  /** @scenario "The sign-up screening keys row says whether both gateway keys are set and valid" */
+  it("asks the gateway only when an administrator runs the connection checks", async () => {
+    let asked = 0;
+    const { rows } = await CheckupService.create(
+      healthyDeps({
+        signUpScreeningKeys: async () => {
+          asked++;
+          return { modelRequested: true, keys: { signUps: "valid", companies: "valid" } };
+        },
+      }),
+    ).cheap();
+
+    expect(rowOf(rows, "sign_up_screening_keys").outcome).toBe("unchecked");
+    expect(asked).toBe(0);
+  });
+
+  /** @scenario "The sign-up screening keys row says whether both gateway keys are set and valid" */
+  it("fails on one unset key even while the model is off, once the other is set", async () => {
+    const verdict = await rowFor({
+      modelRequested: false,
+      keys: { signUps: "valid", companies: "not_set" },
+    });
+
+    expect(verdict).toMatchObject({ outcome: "refused", code: "checkup_sign_up_screening_keys" });
+    expect(verdict.detail).toContain("SIGN_UP_COMPANY_SCREENING_GATEWAY_KEY");
+  });
 
   /** @scenario "The sign-up screening keys row says whether both gateway keys are set and valid" */
   it("passes when both keys are valid", async () => {

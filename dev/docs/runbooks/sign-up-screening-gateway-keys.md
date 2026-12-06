@@ -42,6 +42,7 @@ On LangWatch Cloud the project is `project_000000DSIVAmxwH8cIecM6wy2MRk0`
 
    ```bash
    langwatch virtual-keys create --name sign-up-screening \
+     --scope project:<screening project id> \
      --routing-mode policy --routing-policy <policy id> \
      --providers-allowed <TypeSafe provider id> \
      --budget-limit <usd> --budget-window month --budget-breach block \
@@ -66,14 +67,15 @@ On LangWatch Cloud the project is `project_000000DSIVAmxwH8cIecM6wy2MRk0`
    the key's traces but never the sign-up text or the answer, so no personal
    data outlives the attempt store's 90 days. Never leave it out.
 
-4. **Mint the company key** the same way, named `sign-up-company-screening`,
-   with its own budget and limit.
+4. **Mint the company key** the same way, in the same project
+   (`--scope project:<screening project id>`), named
+   `sign-up-company-screening`, with its own budget and limit.
 5. **Set the secrets** `SIGN_UP_SCREENING_GATEWAY_KEY` and
    `SIGN_UP_COMPANY_SCREENING_GATEWAY_KEY` on the api and worker, from the
    reveal links, through the deployment's secret store. Never paste them in a
    chat, a ticket or a log. Restart.
-6. **Check.** On a deployment that runs the Ops checkup, the
-   "Sign-up screening keys" row passes when both keys are set and allow the
+6. **Check.** On a deployment that runs the Ops checkup, run the connection
+   checks: the "Sign-up screening keys" row passes when both keys are set and allow the
    `sign-up-screening` model; it names each key that is not set, refused, or
    missing the alias. LangWatch Cloud runs no checkup page: ask the gateway
    instead, with the key read from the secret store into the shell and never
@@ -103,10 +105,10 @@ No answer takes the no-answer path ADR-223 sets. There is no fallback to
 
 ## Rotate a key
 
-Rotate it on the key's page (or `POST /api/gateway/v1/virtual-keys/<id>/rotate`),
-put the new secret in the secret store and restart. Between the rotation and
-the restart the old secret is refused and those sign-ups get no model answer;
-rotate at a quiet hour.
+Rotate it on the key's page (or `POST /api/gateway/v1/virtual-keys/<id>/rotate`).
+The old secret keeps working for 24 hours after a rotation; put the new secret
+in the secret store and restart within that time, or those sign-ups get no
+model answer once the old one stops.
 
 ## The eval's own key
 

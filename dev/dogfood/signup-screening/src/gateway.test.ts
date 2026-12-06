@@ -102,6 +102,30 @@ describe("what the gateway's answer says", () => {
     expect(verdict.kind === "answered" && verdict.refuseProbability).toBeCloseTo(0.1);
   });
 
+  it("is no answer when any probability is out of range, as production refuses the whole answer", () => {
+    expect(gatewayVerdictOf({ status: 200, body: answerOf({ allow: 0.9, refuse: 1.2 }) })).toEqual({
+      kind: "no_answer",
+      reason: "unknown_label",
+      details: "no answer to the sign-up question",
+    });
+  });
+
+  it("reads a choice with no probabilities as production does: refuse at 1, allow at 0", () => {
+    const choiceOnly = (choice: string) => ({
+      answers: { [SIGN_UP_DECISION_QUESTION_ID]: { type: "choice", choice } },
+    });
+    expect(gatewayVerdictOf({ status: 200, body: choiceOnly("refuse") })).toEqual({
+      kind: "answered",
+      label: "refuse",
+      refuseProbability: 1,
+      exact: true,
+    });
+    expect(gatewayVerdictOf({ status: 200, body: choiceOnly("allow") })).toMatchObject({
+      label: "allow",
+      refuseProbability: 0,
+    });
+  });
+
   it("is no answer on a refusal, naming the status and never the body", () => {
     for (const status of [401, 402, 429, 503]) {
       expect(

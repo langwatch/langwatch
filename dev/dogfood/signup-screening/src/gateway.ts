@@ -72,27 +72,37 @@ function recordOf(value: unknown): Record<string, unknown> | undefined {
     : undefined;
 }
 
-function probabilityOf(value: unknown): number | undefined {
-  return typeof value === "number" && value >= 0 && value <= 1 ? value : undefined;
+function isProbability(value: unknown): value is number {
+  return typeof value === "number" && value >= 0 && value <= 1;
 }
 
-/** The answer's probability of refuse, or why there is none; a refusal names its status only. */
+const NO_ANSWER: Verdict = {
+  kind: "no_answer",
+  reason: "unknown_label",
+  details: "no answer to the sign-up question",
+};
+
+/**
+ * The answer's probability of refuse, read as production reads it: an answer with any probability
+ * outside 0 to 1 is no answer; refuse, else one minus allow, else the choice; a refusal names
+ * its status only.
+ */
 export function gatewayVerdictOf({ status, body }: { status: number; body: unknown }): Verdict {
   if (status < 200 || status >= 300) {
     return { kind: "no_answer", reason: "error", details: `gateway answered ${status}` };
   }
   const answer = recordOf(recordOf(recordOf(body)?.answers)?.[SIGN_UP_DECISION_QUESTION_ID]);
-  const probabilities = recordOf(answer?.probabilities);
-  const refuse = probabilityOf(probabilities?.refuse);
-  const allow = probabilityOf(probabilities?.allow);
-  const refuseProbability = refuse ?? (allow === undefined ? undefined : 1 - allow);
-  if (refuseProbability === undefined) {
-    return {
-      kind: "no_answer",
-      reason: "unknown_label",
-      details: "no answer to the sign-up question",
-    };
+  if (!answer) return NO_ANSWER;
+  const probabilities = recordOf(answer.probabilities);
+  if (probabilities && !Object.values(probabilities).every(isProbability)) return NO_ANSWER;
+  const { refuse, allow } = probabilities ?? {};
+  let refuseProbability: number | undefined;
+  if (isProbability(refuse)) refuseProbability = refuse;
+  else if (isProbability(allow)) refuseProbability = 1 - allow;
+  else if (answer.choice === "refuse" || answer.choice === "allow") {
+    refuseProbability = answer.choice === "refuse" ? 1 : 0;
   }
+  if (refuseProbability === undefined) return NO_ANSWER;
   const label = refuseProbability >= 0.5 ? "refuse" : "allow";
   return { kind: "answered", label, refuseProbability, exact: true };
 }

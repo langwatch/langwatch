@@ -77822,6 +77822,7 @@ The last section shows the exact usage report the install sends to LangWatch onc
 | Postgres migrations, ClickHouse migrations | Fail | A migration is pending or failed. Run `pnpm task upgrade` from the app image, then restart; the failed row names the step. Follow it on **Ops > Upgrades** (`/ops/upgrades`). See [Run the upgrade](/self-hosting/upgrade#run-the-upgrade). |
 | Postgres migrations, ClickHouse migrations | Not checked | No upgrade is recorded yet, or the upgrade ledger could not be read. Run `pnpm task upgrade` (or `pnpm task upgrade status` to read the ledger). The ClickHouse row is also Not checked when ClickHouse is not configured. |
 | Scenarios | Not checked | Enter a run plan id or slug and run the canaries again. |
+| Sign-up screening keys | Fail | The sign-up screening model asks Jev through the AI Gateway on two virtual keys, `SIGN_UP_SCREENING_GATEWAY_KEY` and `SIGN_UP_COMPANY_SCREENING_GATEWAY_KEY`. The row names each key that is not set, that the gateway refuses, or that does not allow the `sign-up-screening` model. Mint the key in the screening prompt project, set the secret and restart. Not checked when the screening model is off and neither key is set. |
 
 For errors outside the checkup, see [Troubleshooting](/self-hosting/troubleshooting).
 

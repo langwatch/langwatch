@@ -232,10 +232,11 @@ Feature: The checkup page of a self-hosted install
   @unit
   Scenario: The sign-up screening keys row says whether both gateway keys are set and valid
     Given organization reports its two sign-up screening gateway keys
-    When the checkup's free checks run
+    When an administrator runs the connection checks
     Then the "Sign-up screening keys" row passes when both keys are valid
     And it fails naming each key that is not set, refused by the gateway or missing the "sign-up-screening" model, with the operator runbook as the fix
     And it reads not checked when the gateway did not answer, or when neither key is set and the screening model is off
+    And on page load it reads not checked, as it asks the gateway
 
   @unit
   Scenario: A gateway that reaches this app by its in-cluster address passes the control plane check

@@ -13,7 +13,6 @@ import {
 import { Temporal } from "@langwatch/time";
 
 import type { CheckupFacts } from "../../../rules/checkup-facts.rules.ts";
-import { signUpScreeningKeysVerdict } from "../../../rules/checkup-sign-up-screening-keys.rules.ts";
 import {
   NOT_ASKED_FOR,
   hostOf,
@@ -117,8 +116,6 @@ export class CheckupService {
         return this.email();
       case "model_providers":
         return this.modelProviders();
-      case "sign_up_screening_keys":
-        return this.signUpScreeningKeys();
       default:
         return NOT_ASKED_FOR;
     }
@@ -426,11 +423,6 @@ export class CheckupService {
       };
     }
     return { outcome: "verified", detail: `Email goes through ${provider}.` };
-  }
-
-  /** Both keys the screening asks the gateway on (ADR-223); a key itself never reaches here. */
-  private async signUpScreeningKeys(): Promise<CheckVerdict> {
-    return signUpScreeningKeysVerdict(await this.facts.signUpScreeningKeys());
   }
 
   private async modelProviders(): Promise<CheckVerdict> {

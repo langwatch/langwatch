@@ -21,7 +21,7 @@ const KEY_STATE_WORDS: Readonly<Record<SignUpScreeningGatewayKeyState, string>> 
   unreachable: "could not be checked",
 };
 
-/** Refused for a refused key, a missing alias, or a missing key the model needs; else as found. */
+/** Off with no key: not checked. Otherwise any key unset, refused or without the alias fails. */
 export function signUpScreeningKeysVerdict({
   modelRequested,
   keys,
@@ -30,9 +30,15 @@ export function signUpScreeningKeysVerdict({
     { name: SIGN_UP_KEY_NAMES.signUps, state: keys.signUps },
     { name: SIGN_UP_KEY_NAMES.companies, state: keys.companies },
   ];
+  const neitherSet = named.every(({ state }) => state === "not_set");
+  if (!modelRequested && neitherSet) {
+    return {
+      outcome: "unchecked",
+      detail: "The sign-up screening model is off here, so no gateway key is needed.",
+    };
+  }
   const problems = named.filter(
-    ({ state }) =>
-      state === "invalid" || state === "no_model" || (modelRequested && state === "not_set"),
+    ({ state }) => state === "invalid" || state === "no_model" || state === "not_set",
   );
   if (problems.length > 0) {
     return {
@@ -48,12 +54,6 @@ export function signUpScreeningKeysVerdict({
     return {
       outcome: "unchecked",
       detail: `The AI gateway did not answer for ${unreachable.map(({ name }) => name).join(" and ")}.`,
-    };
-  }
-  if (!modelRequested && named.every(({ state }) => state === "not_set")) {
-    return {
-      outcome: "unchecked",
-      detail: "The sign-up screening model is off here, so no gateway key is needed.",
     };
   }
   return {
