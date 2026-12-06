@@ -32,6 +32,7 @@ describe("given a process whose installed modules bind no API door", () => {
         trustCloudflare: false,
         internalRoutesPrivateNetworkOnly: true,
         internalRoutesExtraNetworks: [],
+        connectHost: void 0,
         executionProxyBaseUrl: void 0,
         publicBaseUrl: void 0,
         docsOrigins: [],

@@ -1900,6 +1900,10 @@ office deactivates only through user, so it keeps no picked date (Alex, 2026-10-
   access and api-door types.
 - The exception is a hidden family, whose 404 comes before the credential or the body: `instance_admin` with no key
   set or on SaaS, and `/api/admin/*` for a caller who is not an admin (as main, 2026-09-30).
+- **The raw request target is checked before any door** (ADR-225): a path with a `.` or `..` segment, in any
+  spelling, is refused 400 on every host, and a request naming the connect host (`LANGWATCH_CONNECT_PUBLIC_URL`)
+  reaches only `/api/connect/v1/*`, else 404 with an empty body. `RequestTargetScope` runs ahead of the raw HTTP
+  doors, the mux and every socket upgrade (spec: `specs/security/connect-host-route-scope.feature`).
 - REST runs in three steps: the credential and identity checks that read no body (the door, and a public route's
   middleware context read off the credential), then the body is parsed and validated, then any authorisation that
   reads the parsed input. Context that reads the input is declared `source: "input"` and resolves after the
