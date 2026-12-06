@@ -67,7 +67,8 @@ export type ExistingAccountScreening =
   | Readonly<{ kind: "no_address" }>;
 
 /** A verdict, and whether its account was exempt when it was written. */
-type Screened = Readonly<{ verdict: SignUpScreening; exempt: boolean }>;
+/** `reused`: an attempt from the last 30 minutes answered, perhaps written in another mode. */
+type Screened = Readonly<{ verdict: SignUpScreening; exempt: boolean; reused: boolean }>;
 
 type SignUpScreeningDependencies = Readonly<{
   mode: SignUpScreeningMode;
@@ -178,7 +179,11 @@ export class SignUpScreeningService {
       // before writing, so the attempt, the fact, the card and the hold all agree.
       const exempt =
         (await this.#wasAccepted({ userId })) || (await this.holdsPaidMembership({ userId }));
-      const { verdict, exempt: exemptAtWrite } = await this.#screen({
+      const {
+        verdict,
+        exempt: exemptAtWrite,
+        reused,
+      } = await this.#screen({
         email: account.email,
         name: account.name,
         door: "company",
@@ -193,7 +198,9 @@ export class SignUpScreeningService {
           screening: verdict,
           exempt: exemptAtWrite,
         });
-        if (this.dependencies.mode === "enforce" && verdict.underReview && !review.underReview) {
+        // A reused attempt may be a watch verdict, which never holds once enforce is on.
+        const holds = this.dependencies.mode === "enforce" && !reused && verdict.underReview;
+        if (holds && !review.underReview) {
           await this.dependencies.reviews.holdForReview({
             userId,
             screeningId: verdict.screeningId,
@@ -323,7 +330,9 @@ export class SignUpScreeningService {
     const foldedName = companyName ? foldedCompanyNameOf({ companyName }) : "";
     const userId = request.userId ?? null;
     const recent = await this.#reusable({ door: request.door, email, userId, foldedName, now });
-    if (recent) return { verdict: this.#verdictOf(recent), exempt: request.exempt === true };
+    if (recent) {
+      return { verdict: this.#verdictOf(recent), exempt: request.exempt === true, reused: true };
+    }
 
     const facts = await this.dependencies.facts.readScreeningFacts({ email });
     const name = request.name?.trim() || null;
@@ -356,7 +365,7 @@ export class SignUpScreeningService {
     });
     await this.dependencies.attempts.create({ row });
     await this.#sendOrDrop({ sender, row, model: answered.model });
-    return { verdict: this.#verdictOf(row), exempt };
+    return { verdict: this.#verdictOf(row), exempt, reused: false };
   }
 
   /**

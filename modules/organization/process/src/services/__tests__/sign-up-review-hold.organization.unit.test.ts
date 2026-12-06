@@ -63,10 +63,14 @@ describe("SignUpReviewHoldService", () => {
       await w.signUp({ email: "xkqzvbtw@gmail.com", userId: "user_unsure" });
       await w.signUp({ email: "sam.jones@acme.io", userId: "user_allowed" });
       w.member({ userId: "user_allowed", organizationId: "org_acme" });
-      w.member({ userId: "user_unsure", organizationId: "org_acme", disabled: true });
+      w.member({ userId: "user_unsure", organizationId: "org_acme", state: "disabled" });
+      w.member({ userId: "user_unsure", organizationId: "org_seats", state: "waiting" });
 
       await expect(
         w.hold().isOrganizationUnderReview({ organizationId: "org_acme" }),
+      ).resolves.toBe(false);
+      await expect(
+        w.hold().isOrganizationUnderReview({ organizationId: "org_seats" }),
       ).resolves.toBe(false);
     });
 

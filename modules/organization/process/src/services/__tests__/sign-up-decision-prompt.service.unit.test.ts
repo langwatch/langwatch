@@ -53,6 +53,18 @@ describe("SignUpDecisionPromptService", () => {
       expect(channel.asked).toHaveLength(2);
     });
 
+    /** @scenario "The decision model asks in the words of the tagged versioned prompt" */
+    it("shares a first read still on its way with every sign-up that asks meanwhile", async () => {
+      const { channel, service } = prompt();
+      const release = channel.stall();
+
+      const asks = [service.current(), service.current()];
+      release();
+
+      expect((await Promise.all(asks)).map((state) => state.kind)).toEqual(["ready", "ready"]);
+      expect(channel.asked).toHaveLength(1);
+    });
+
     /** @scenario "A missing prompt leaves the sign-up unsure" */
     it("keeps the last good copy when a later read fails, and reports the failure", async () => {
       const { channel, service } = prompt();

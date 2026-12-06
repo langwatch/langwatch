@@ -12,7 +12,7 @@ import { describe, expect, it, vi } from "vitest";
 import { z } from "zod";
 
 import { authorizeDefaults } from "../../__tests__/api-double.ts";
-import type { Authorize } from "../../access/access.ts";
+import { optionalCredential, type Authorize } from "../../access/access.ts";
 import { createErrorHandler } from "../../errors.ts";
 import { defineRestRouter } from "../declaration.ts";
 import { createRestRuntime } from "../runtime.ts";
@@ -227,6 +227,27 @@ describe("given a route that reaches the workflow runner", () => {
       organizationId: "org_acme",
       runsCode: true,
     });
+  });
+});
+
+describe("given a route that reaches the workflow runner and answers with no caller", () => {
+  /** @scenario "Every door that reaches the workflow runner carries the runsCode mark" */
+  it("refuses it at declaration, so the runner never runs for nobody", () => {
+    expect(() =>
+      defineRestRouter(ThingsApi)
+        .withNamespace("things")
+        .withVersion("2026-12-04")
+        .withCredential("browser")
+        .withAddressing("literal", { v1Twin: false })
+        .post("/api/things/execute", "execute")
+        .keepsRecords()
+        .withoutAudit("a test stand-in")
+        .spends()
+        .runsCode()
+        .withAccess(optionalCredential({ reason: "a test stand-in" }))
+        .withOutput(OK)
+        .handle(async () => ({ ok: true })),
+    ).toThrow(/reaches the workflow runner, so it cannot answer with no caller/);
   });
 });
 

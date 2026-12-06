@@ -25,6 +25,7 @@ describe("SignUpScreeningService company series", () => {
 
       await w.screening().screenCompany({ userId: "user_sam", companyName });
 
+      expect(w.companyAttempt()).toMatchObject({ companyName });
       expect(w.companyAttempt()?.decidedBy).not.toBe("series");
     });
   });
@@ -104,6 +105,7 @@ describe("SignUpScreeningService company series", () => {
 
       await w.screening().screenCompany({ userId: "user_sam", companyName: "acme1002" });
 
+      expect(w.companyAttempt()).toMatchObject({ companyName: "acme1002" });
       expect(w.companyAttempt()?.decidedBy).not.toBe("series");
       expect(w.companyAttempt()?.signalIds).not.toContain("company_name_series");
     });

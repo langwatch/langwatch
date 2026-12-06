@@ -204,6 +204,21 @@ describe("SignUpDecisionModelService", () => {
     });
 
     /** @scenario "A decision model that does not answer within 2 seconds leaves the address unsure" */
+    it("counts a stalled prompt read inside the 2 seconds and never asks the classifier", async () => {
+      vi.useFakeTimers();
+      prompts.channel.stall();
+      let settled: unknown;
+      void model()
+        .decide(QUESTION)
+        .then((answer) => (settled = answer));
+
+      await vi.advanceTimersByTimeAsync(SIGN_UP_MODEL_TIMEOUT_MS);
+
+      expect(settled).toEqual({ outcome: "no_answer", reason: "model_timed_out", prompt: null });
+      expect(channel.asked).toHaveLength(0);
+    });
+
+    /** @scenario "A decision model that does not answer within 2 seconds leaves the address unsure" */
     it("reads a timeout the call raised itself as timed out", async () => {
       channel.reply = async () => {
         throw new DOMException("The operation timed out.", "TimeoutError");

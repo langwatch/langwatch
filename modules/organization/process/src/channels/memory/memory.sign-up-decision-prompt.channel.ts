@@ -11,6 +11,7 @@ export class MemorySignUpDecisionPromptChannel extends SignUpDecisionPromptChann
   readonly asked: SignUpDecisionPromptSource[] = [];
   readonly #published = new Map<string, Published>();
   #failure: Error | null = null;
+  #stalled: Promise<void> | null = null;
 
   private constructor() {
     super();
@@ -33,8 +34,21 @@ export class MemorySignUpDecisionPromptChannel extends SignUpDecisionPromptChann
     this.#failure = failure;
   }
 
+  /** Holds every read until the returned release is called, as a slow prompt module would. */
+  stall(): () => void {
+    let release = () => {};
+    this.#stalled = new Promise((resolve) => {
+      release = resolve;
+    });
+    return () => {
+      this.#stalled = null;
+      release();
+    };
+  }
+
   async read(source: SignUpDecisionPromptSource): Promise<SignUpDecisionPromptText> {
     this.asked.push(source);
+    if (this.#stalled) await this.#stalled;
     if (this.#failure) throw this.#failure;
     const published = this.#published.get(keyOf(source));
     return published ? { kind: "found", ...published } : { kind: "missing" };

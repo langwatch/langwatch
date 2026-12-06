@@ -287,6 +287,35 @@ describe("SignUpReviewService", () => {
         expect.objectContaining({ underReview: true, review: null }),
       ]);
     });
+
+    it("settles the account's review on a second Accept when the first failed to settle it", async () => {
+      await screened({ screeningId: "s_1", userId: "user_sam", decision: "unsure" });
+      await holds.recordIfAbsent({
+        row: {
+          userId: "user_sam",
+          screeningId: "s_1",
+          decision: "unsure",
+          underReview: false,
+          settledAt: null,
+          createdAt: START,
+        },
+      });
+      const settle = holds.settle.bind(holds);
+      holds.settle = async () => {
+        holds.settle = settle;
+        throw new Error("the review store is unreachable");
+      };
+
+      await expect(service.accept({ userId: "user_sam", operatorId: "user_ops" })).rejects.toThrow(
+        "the review store is unreachable",
+      );
+      await service.accept({ userId: "user_sam", operatorId: "user_ops" });
+
+      expect((await holds.find({ userId: "user_sam" }))?.settledAt).not.toBeNull();
+      expect(await service.reviews({ userIds: ["user_sam"] })).toEqual([
+        expect.objectContaining({ underReview: false, review: "accepted" }),
+      ]);
+    });
   });
 
   describe("switchedOff()", () => {

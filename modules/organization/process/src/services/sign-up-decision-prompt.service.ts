@@ -60,6 +60,7 @@ export class SignUpDecisionPromptService {
     const fresh =
       this.#readAt !== undefined &&
       at.epochMilliseconds - this.#readAt.epochMilliseconds < SIGN_UP_DECISION_PROMPT_TTL_MS;
+    if (this.#reading) return this.#reading;
     if (fresh) return Promise.resolve(this.#good ?? UNAVAILABLE);
     this.#reading ??= this.#refresh({ source, at }).finally(() => {
       this.#reading = undefined;

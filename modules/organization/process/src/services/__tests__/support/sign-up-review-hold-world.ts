@@ -71,17 +71,19 @@ export function holdWorld() {
   const member = ({
     userId,
     organizationId,
-    disabled = false,
+    state = "enabled",
   }: {
     userId: string;
     organizationId: string;
-    disabled?: boolean;
+    /** `waiting`: admitted disabled, waiting for a seat, as a pending admission writes it. */
+    state?: "enabled" | "disabled" | "waiting";
   }) =>
     world.organizations.organizationUsers.push({
       userId,
       organizationId,
       role: OrganizationUserRole.MEMBER,
-      disabledAt: disabled ? START : null,
+      disabledAt: state === "enabled" ? null : START,
+      ...(state === "waiting" ? { seatPendingSince: START } : {}),
       createdAt: START,
       updatedAt: START,
     });

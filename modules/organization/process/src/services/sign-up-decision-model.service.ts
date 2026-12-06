@@ -89,11 +89,8 @@ export class SignUpDecisionModelService {
     );
   }
 
+  /** One deadline covers the prompt read and the call, so a stalled read never overruns it. */
   async #ask(question: SignUpModelQuestion): Promise<SignUpModelAnswer> {
-    const current = await this.dependencies.prompt.current();
-    if (current.kind === "unavailable")
-      return noAnswer({ reason: "prompt_unavailable", prompt: null });
-    const prompt = { handle: current.handle, version: current.version };
     const stop = new AbortController();
     let timer: ReturnType<typeof setTimeout> | undefined;
     const limit = new Promise<never>((_, reject) => {
@@ -103,7 +100,14 @@ export class SignUpDecisionModelService {
         reject(timedOut);
       }, SIGN_UP_MODEL_TIMEOUT_MS);
     });
+    limit.catch(() => {});
+    let prompt: SignUpModelPrompt | null = null;
     try {
+      const current = await Promise.race([this.dependencies.prompt.current(), limit]);
+      if (current.kind === "unavailable") {
+        return noAnswer({ reason: "prompt_unavailable", prompt: null });
+      }
+      prompt = { handle: current.handle, version: current.version };
       const call = this.dependencies.channel.ask({
         door: question.door,
         text: signUpDecisionTextOf(question),

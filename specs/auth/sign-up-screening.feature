@@ -519,9 +519,9 @@ Feature: Every sign-up is screened once, and watch mode records the verdict with
 
   # The runner gate (ADR-223). With SIGN_UP_RUNNER_GATE on, the default, a free account whose
   # screening verdict is refuse or unsure is refused at every door that reaches the per-project
-  # workflow runner, in watch as in enforce. The hold's exemptions apply, and in watch, where the
-  # decision model gave no answer, the other layers' verdict stands; in enforce that sign-up is
-  # unsure and held. Sign-up and every other door stay as SIGN_UP_SCREENING says.
+  # workflow runner, in watch as in enforce. The hold's exemptions apply, and where an enforcing
+  # decision model gave no answer the other layers' verdict stands; with SIGN_UP_SCREENING enforce
+  # that sign-up is still unsure and held. Other doors stay as SIGN_UP_SCREENING says.
   @unit
   Scenario: In watch, an account the screening would refuse is refused at the doors that reach the workflow runner
     Given SIGN_UP_SCREENING is "watch"

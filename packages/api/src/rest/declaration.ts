@@ -2792,6 +2792,11 @@ function assertRouteReady({
   }
 
   assertPublicRouteConstraints({ operation, state });
+  if (state.runsCode && state.access?.kind === "optional") {
+    throw new Error(
+      `REST ${operation} reaches the workflow runner, so it cannot answer with no caller`,
+    );
+  }
   assertAuditDeclared({ method, operation, state });
   assertConfirmationDeclared({ method, operation, state });
   assertSpendDeclared({ operation, state });

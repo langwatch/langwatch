@@ -147,6 +147,25 @@ describe("SignUpScreeningService for a company created or renamed", () => {
       ).resolves.toBe(false);
     });
 
+    /** @scenario "A verdict recorded in watch does not hold the account once enforce is turned on" */
+    it("holds nobody when enforce reuses the company verdict watch recorded minutes before", async () => {
+      await w.allowedAt();
+      await w.screening({ mode: "watch" }).screenCompany({
+        userId: "user_sam",
+        companyName: "acme1003",
+      });
+
+      await w.screening({ mode: "enforce" }).screenCompany({
+        userId: "user_sam",
+        companyName: "ACME-1003",
+      });
+
+      expect(w.reviews.rows.get("user_sam")?.underReview).toBe(false);
+      await expect(
+        w.heldBy(w.screening({ mode: "enforce" })).isUnderReview({ userId: "user_sam" }),
+      ).resolves.toBe(false);
+    });
+
     /** @scenario "An account staff accepted is not put back under review by a later company" */
     it("leaves an accepted account's review closed, and records the company as not waiting", async () => {
       await w.acceptedAt();
