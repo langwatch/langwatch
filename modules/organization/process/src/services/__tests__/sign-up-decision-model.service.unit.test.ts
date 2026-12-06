@@ -170,7 +170,7 @@ describe("SignUpDecisionModelService", () => {
   });
 
   describe("when no good copy of the prompt can be read", () => {
-    /** @scenario "A missing prompt leaves the sign-up unsure" */
+    /** @scenario "A missing prompt leaves the score's bands to decide" */
     it("gives no answer for that reason and never asks the classifier", async () => {
       prompts.channel.unpublish(PROMPT_SOURCE);
 
@@ -184,7 +184,7 @@ describe("SignUpDecisionModelService", () => {
   });
 
   describe("when the classifier does not answer", () => {
-    /** @scenario "A decision model that does not answer within 2 seconds leaves the address unsure" */
+    /** @scenario "A decision model that does not answer within 2 seconds leaves the score's bands to decide" */
     it("gives up after 2 seconds and tells the classifier to stop", async () => {
       vi.useFakeTimers();
       channel.reply = () => new Promise(() => undefined);
@@ -247,7 +247,7 @@ describe("SignUpDecisionModelService", () => {
       });
     });
 
-    /** @scenario "A decision model that does not answer within 2 seconds leaves the address unsure" */
+    /** @scenario "A decision model that does not answer within 2 seconds leaves the score's bands to decide" */
     it("reads a timeout the call raised itself as timed out", async () => {
       channel.reply = async () => {
         throw new DOMException("The operation timed out.", "TimeoutError");
@@ -260,7 +260,7 @@ describe("SignUpDecisionModelService", () => {
       });
     });
 
-    /** @scenario "A decision model that fails answers unsure and never refuses" */
+    /** @scenario "A decision model that fails leaves the score's bands to decide and is reported" */
     it("gives no answer when the classifier failed every send, and reports it", async () => {
       channel.reply = async () => instantEvalSkipped("classifier_failed");
 
@@ -272,7 +272,7 @@ describe("SignUpDecisionModelService", () => {
       expect(reported).toHaveLength(1);
     });
 
-    /** @scenario "A decision model that fails answers unsure and never refuses" */
+    /** @scenario "A decision model that fails leaves the score's bands to decide and is reported" */
     it("reports a thrown failure without the text it carries", async () => {
       channel.reply = async (request) => {
         throw Object.assign(new Error(`upstream refused: ${request.text}`), { statusCode: 500 });
@@ -289,7 +289,7 @@ describe("SignUpDecisionModelService", () => {
       expect(report).not.toContain("Sam Jones");
     });
 
-    /** @scenario "A rate-limited classifier leaves the address unsure" */
+    /** @scenario "A rate-limited classifier leaves the score's bands to decide" */
     it("gives no answer, quietly, when the classifier's rate is spent", async () => {
       channel.reply = async () => instantEvalSkipped("classifier_rate_limited");
 

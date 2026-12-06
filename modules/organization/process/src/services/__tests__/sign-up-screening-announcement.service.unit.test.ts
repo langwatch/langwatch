@@ -369,7 +369,7 @@ describe("SignUpScreeningAnnouncementService", () => {
         modelReason: "model_timed_out",
         row: (index) => ({
           decision: "unsure",
-          decidedBy: "model",
+          decidedBy: "score",
           signalIds: index % 2 === 0 ? ["random_address"] : [],
           at: START.add({ seconds: index * 30 }),
         }),
@@ -396,7 +396,7 @@ describe("SignUpScreeningAnnouncementService", () => {
     });
 
     /** @scenario "When the decision model gives no answer, unsure cards past 10 in 15 minutes wait for the digest" */
-    it("still posts an unsure the model answered, or the score decided, on its own", async () => {
+    it("still posts an unsure the model answered, or one decided with no model asked, on its own", async () => {
       await outage(11);
       const answered = await stored({
         decision: "unsure",
@@ -406,7 +406,7 @@ describe("SignUpScreeningAnnouncementService", () => {
       const scored = await stored({ decision: "unsure", at: START.add({ minutes: 6 }) });
 
       await service.announce({ screeningId: answered.screeningId });
-      await service.announce({ screeningId: scored.screeningId, modelReason: "model_failed" });
+      await service.announce({ screeningId: scored.screeningId });
 
       expect(channel.posted).toHaveLength(12);
       expect((await attempts.findState(answered))?.announcement).toBe("card");

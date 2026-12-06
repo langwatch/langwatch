@@ -11,6 +11,7 @@ import {
   SIGN_UP_DECISION_PROMPT_COLD_WAIT_MS,
   SIGN_UP_DECISION_PROMPT_READ_TIMEOUT_MS,
   SIGN_UP_DECISION_PROMPT_TTL_MS,
+  SIGN_UP_DECISION_PROMPT_UNSETTLED_CAP_MS,
   type SignUpDecisionPromptState,
 } from "../sign-up-decision-prompt.service.ts";
 import { PROMPT_SOURCE, PROMPT_WORDS, screeningPrompt } from "./support/sign-up-decision-prompt.ts";
@@ -81,7 +82,7 @@ describe("SignUpDecisionPromptService", () => {
       expect(channel.asked).toHaveLength(1);
     });
 
-    /** @scenario "A missing prompt leaves the sign-up unsure" */
+    /** @scenario "A missing prompt leaves the score's bands to decide" */
     /** @scenario "A slow read of the prompt never holds a sign-up that has a good copy" */
     it("keeps the last good copy when a later read fails, and reports the failure", async () => {
       vi.useFakeTimers();
@@ -182,7 +183,7 @@ describe("SignUpDecisionPromptService", () => {
   });
 
   describe("when no good copy can be read", () => {
-    /** @scenario "A missing prompt leaves the sign-up unsure" */
+    /** @scenario "A missing prompt leaves the score's bands to decide" */
     it("answers unavailable for a prompt the tag does not name, and reports it", async () => {
       const { channel, service } = prompt();
       channel.unpublish(PROMPT_SOURCE);
@@ -191,7 +192,7 @@ describe("SignUpDecisionPromptService", () => {
       expect(reported).toHaveLength(1);
     });
 
-    /** @scenario "A missing prompt leaves the sign-up unsure" */
+    /** @scenario "A missing prompt leaves the score's bands to decide" */
     it("answers unavailable when the prompt module fails", async () => {
       const { channel, service } = prompt();
       channel.failWith(new Error("prompt store unavailable"));
@@ -200,7 +201,7 @@ describe("SignUpDecisionPromptService", () => {
       expect(reported).toHaveLength(1);
     });
 
-    /** @scenario "A prompt that is not the question's shape leaves the sign-up unsure" */
+    /** @scenario "A prompt that is not the question's shape gives the decision model no answer" */
     it("answers unavailable for a prompt that is not the question's shape, reporting why but not its text", async () => {
       const { channel, service } = prompt();
       const options = [...PROMPT_WORDS.options, { name: "maybe", description: "Opened in bulk?" }];
@@ -213,6 +214,95 @@ describe("SignUpDecisionPromptService", () => {
       await expect(service.current()).resolves.toEqual({ kind: "unavailable" });
       expect(reported).toHaveLength(1);
       expect(String(reported[0])).not.toContain("real person");
+    });
+  });
+
+  describe("when a read never settles", () => {
+    const after = (milliseconds: number) => START.add({ milliseconds });
+
+    /** @scenario "A read of the prompt that never settles holds off the next read for 2 minutes at most" */
+    it("holds off the next read for 2 minutes after it started, then reads again and reports it", async () => {
+      vi.useFakeTimers();
+      const { channel, service } = prompt();
+      await service.current();
+      channel.publish({ ...PROMPT_SOURCE, text: JSON.stringify(PROMPT_WORDS), version: 3 });
+      clock = after(SIGN_UP_DECISION_PROMPT_TTL_MS);
+      channel.hangNext();
+      await service.current();
+      await vi.advanceTimersByTimeAsync(SIGN_UP_DECISION_PROMPT_READ_TIMEOUT_MS);
+
+      clock = after(SIGN_UP_DECISION_PROMPT_TTL_MS + SIGN_UP_DECISION_PROMPT_UNSETTLED_CAP_MS - 1);
+      expect(versionOf(await service.current())).toBe(2);
+      expect(channel.asked).toHaveLength(2);
+
+      clock = after(SIGN_UP_DECISION_PROMPT_TTL_MS + SIGN_UP_DECISION_PROMPT_UNSETTLED_CAP_MS);
+      expect(versionOf(await service.current())).toBe(2);
+      await vi.advanceTimersByTimeAsync(0);
+
+      expect(SIGN_UP_DECISION_PROMPT_UNSETTLED_CAP_MS).toBe(120_000);
+      expect(versionOf(await service.current())).toBe(3);
+      expect(channel.asked).toHaveLength(3);
+      expect(reportedTags).toEqual([
+        { part: PART, reason: "read_timed_out" },
+        { part: PART, reason: "read_unsettled" },
+      ]);
+    });
+
+    /** @scenario "A read of the prompt that never settles holds off the next read for 2 minutes at most" */
+    it("never leaves a process with no copy for good when its first read never settles", async () => {
+      vi.useFakeTimers();
+      const { channel, service } = prompt();
+      channel.hangNext();
+      const first = service.current();
+      await vi.advanceTimersByTimeAsync(SIGN_UP_DECISION_PROMPT_READ_TIMEOUT_MS);
+      await expect(first).resolves.toEqual({ kind: "unavailable" });
+
+      clock = after(SIGN_UP_DECISION_PROMPT_UNSETTLED_CAP_MS - 1);
+      await expect(service.current()).resolves.toEqual({ kind: "unavailable" });
+      clock = after(SIGN_UP_DECISION_PROMPT_UNSETTLED_CAP_MS);
+
+      expect(versionOf(await service.current())).toBe(2);
+      expect(channel.asked).toHaveLength(2);
+      expect(reportedTags).toEqual([
+        { part: PART, reason: "first_read_slow" },
+        { part: PART, reason: "read_timed_out" },
+        { part: PART, reason: "read_unsettled" },
+      ]);
+    });
+  });
+
+  describe("when warmed as the process starts", () => {
+    /** @scenario "Each api process reads the prompt once as it starts, without waiting on it" */
+    it("starts one read without waiting on it, and the first sign-up after it lands uses that copy", async () => {
+      vi.useFakeTimers();
+      const { channel, service } = prompt();
+      const release = channel.stall();
+
+      expect(service.warm()).toBeUndefined();
+      expect(channel.asked).toHaveLength(1);
+      release();
+      await vi.advanceTimersByTimeAsync(0);
+
+      expect(versionOf(await service.current())).toBe(2);
+      expect(channel.asked).toHaveLength(1);
+    });
+
+    /** @scenario "Each api process reads the prompt once as it starts, without waiting on it" */
+    it("reports a failed read at start, throws nothing, and reads again a minute later", async () => {
+      vi.useFakeTimers();
+      const { channel, service } = prompt();
+      channel.failWith(new Error("prompt store unavailable"));
+
+      expect(() => service.warm()).not.toThrow();
+      await vi.advanceTimersByTimeAsync(SIGN_UP_DECISION_PROMPT_COLD_WAIT_MS);
+      expect(reportedTags).toEqual([{ part: PART, reason: "read_failed" }]);
+
+      channel.failWith(null);
+      clock = START.add({ milliseconds: SIGN_UP_DECISION_PROMPT_TTL_MS - 1 });
+      await expect(service.current()).resolves.toEqual({ kind: "unavailable" });
+      clock = START.add({ milliseconds: SIGN_UP_DECISION_PROMPT_TTL_MS });
+      expect(versionOf(await service.current())).toBe(2);
+      expect(channel.asked).toHaveLength(2);
     });
   });
 });

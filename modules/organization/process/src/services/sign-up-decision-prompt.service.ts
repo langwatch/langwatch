@@ -28,6 +28,9 @@ export const SIGN_UP_DECISION_PROMPT_COLD_WAIT_MS = 300;
 /** A read still on its way after this has failed, so a hung read never holds the next one off. */
 export const SIGN_UP_DECISION_PROMPT_READ_TIMEOUT_MS = 5_000;
 
+/** A given-up read still unsettled this long after it started no longer holds the next one off. */
+export const SIGN_UP_DECISION_PROMPT_UNSETTLED_CAP_MS = 120_000;
+
 /** The question to ask and the prompt version it came from (ids only), or that there is none. */
 export type SignUpDecisionPromptState =
   | Readonly<{
@@ -41,7 +44,13 @@ export type SignUpDecisionPromptState =
 type Ready = Extract<SignUpDecisionPromptState, { kind: "ready" }>;
 
 /** Why a read gave no good copy, sent as the reported failure's `reason` tag. */
-type FailureReason = "read_failed" | "read_timed_out" | "missing" | "invalid" | "first_read_slow";
+type FailureReason =
+  | "read_failed"
+  | "read_timed_out"
+  | "read_unsettled"
+  | "missing"
+  | "invalid"
+  | "first_read_slow";
 
 type Failed = Readonly<{ kind: "failed"; failure: Error; reason: FailureReason }>;
 
@@ -64,8 +73,8 @@ export class SignUpDecisionPromptService {
   #readAt: Instant | undefined;
   #reading: Promise<SignUpDecisionPromptState> | undefined;
   #slowReported: Promise<SignUpDecisionPromptState> | undefined;
-  /** A read given up at 5 s may still hold a connection: no other read starts until it settles. */
-  #unsettled: Promise<unknown> | undefined;
+  /** A read given up at 5 s may hold a connection: the next waits on it, 2 minutes at most. */
+  #unsettled: Readonly<{ read: Promise<unknown>; since: Instant }> | undefined;
 
   private constructor(
     private readonly dependencies: Parameters<typeof SignUpDecisionPromptService.create>[0],
@@ -73,22 +82,45 @@ export class SignUpDecisionPromptService {
 
   /** One read per minute however many sign-ups ask; only one with no good copy waits on it. */
   current(): Promise<SignUpDecisionPromptState> {
-    const { source, now } = this.dependencies;
+    const { source } = this.dependencies;
     if (!source) return Promise.resolve(UNAVAILABLE);
-    const at = now();
-    const fresh =
-      this.#readAt !== undefined &&
-      at.epochMilliseconds - this.#readAt.epochMilliseconds < SIGN_UP_DECISION_PROMPT_TTL_MS;
-    if (!fresh && !this.#reading && !this.#unsettled) {
-      this.#reading = this.#refresh({ source, at })
-        .catch(() => this.#good ?? UNAVAILABLE)
-        .finally(() => {
-          this.#reading = undefined;
-        });
-    }
+    this.#refreshIfDue({ source });
     if (this.#good) return Promise.resolve(this.#good);
     if (this.#reading) return this.#waitBriefly({ reading: this.#reading, source });
     return Promise.resolve(UNAVAILABLE);
+  }
+
+  /** Starts the first read as the process starts, without waiting on it; it never throws. */
+  warm(): void {
+    const { source } = this.dependencies;
+    if (source) this.#refreshIfDue({ source });
+  }
+
+  #refreshIfDue({ source }: { source: SignUpDecisionPromptSource }): void {
+    const at = this.dependencies.now();
+    const fresh =
+      this.#readAt !== undefined &&
+      at.epochMilliseconds - this.#readAt.epochMilliseconds < SIGN_UP_DECISION_PROMPT_TTL_MS;
+    if (fresh || this.#reading || this.#heldOff({ source, at })) return;
+    this.#reading = this.#refresh({ source, at })
+      .catch(() => this.#good ?? UNAVAILABLE)
+      .finally(() => {
+        this.#reading = undefined;
+      });
+  }
+
+  /** Whether a given-up read holds the next one off; past the cap it is reported and let go. */
+  #heldOff({ source, at }: { source: SignUpDecisionPromptSource; at: Instant }): boolean {
+    const unsettled = this.#unsettled;
+    if (!unsettled) return false;
+    const age = at.epochMilliseconds - unsettled.since.epochMilliseconds;
+    if (age < SIGN_UP_DECISION_PROMPT_UNSETTLED_CAP_MS) return true;
+    this.#unsettled = undefined;
+    const failure = new Error(
+      `sign-up decision prompt ${source.handle} read has not settled in ${age} ms; reading again`,
+    );
+    this.#reportFailure({ failure, reason: "read_unsettled" });
+    return false;
   }
 
   async #refresh({
@@ -163,9 +195,9 @@ export class SignUpDecisionPromptService {
     let text;
     try {
       const reading = this.dependencies.channel.read(source);
-      this.#unsettled = reading;
+      this.#unsettled = { read: reading, since: this.dependencies.now() };
       const settle = () => {
-        if (this.#unsettled === reading) this.#unsettled = undefined;
+        if (this.#unsettled?.read === reading) this.#unsettled = undefined;
       };
       void reading.then(settle, settle);
       text = await reading;

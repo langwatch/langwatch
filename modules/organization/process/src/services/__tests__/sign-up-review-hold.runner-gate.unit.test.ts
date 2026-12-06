@@ -172,9 +172,31 @@ describe("SignUpReviewHoldService runner gate", () => {
       });
 
       expect(w.screened.map(({ decision, decidedBy }) => ({ decision, decidedBy }))).toEqual([
-        { decision: "unsure", decidedBy: "model" },
-        { decision: "unsure", decidedBy: "model" },
+        { decision: "allow", decidedBy: "score" },
+        { decision: "unsure", decidedBy: "score" },
       ]);
+      await expect(runner({ userId: "user_allowed" })).resolves.toBe(false);
+      await expect(runner({ userId: "user_unsure" })).resolves.toBe(true);
+    });
+
+    /** @scenario "Where the decision model gave no answer, the other layers decide at the runner doors" */
+    it("still reads an unsure recorded for a missing answer before the fallback by its score", async () => {
+      for (const [userId, email] of [
+        ["user_allowed", "sam.jones@acme.io"],
+        ["user_unsure", "xkqzvbtw@gmail.com"],
+      ] as const) {
+        const screened = await w.signUp({ email, userId, mode: "watch", modelMode: "enforce" });
+        const index = w.attempts.rows.findIndex((row) => row.screeningId === screened.screeningId);
+        const row = w.attempts.rows[index]!;
+        w.attempts.rows[index] = {
+          ...row,
+          decision: "unsure",
+          decidedBy: "model",
+          underReview: true,
+          runnerDecision: row.decision,
+        };
+      }
+
       await expect(runner({ userId: "user_allowed" })).resolves.toBe(false);
       await expect(runner({ userId: "user_unsure" })).resolves.toBe(true);
     });

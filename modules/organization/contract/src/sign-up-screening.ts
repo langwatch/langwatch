@@ -49,7 +49,7 @@ export type SignUpSignalId = z.infer<typeof signUpSignalIdSchema>;
 export const signUpModelAnswerSchema = z.enum(["allow", "unsure", "refuse"]);
 export type SignUpModelAnswerValue = z.infer<typeof signUpModelAnswerSchema>;
 
-/** Why the decision model gave no answer: each leaves the address `unsure`, never refused. */
+/** Why the decision model gave no answer: each leaves the score's bands to decide (ADR-223 v18). */
 export const signUpModelNoAnswerReasonSchema = z.enum([
   "model_timed_out",
   "model_failed",

@@ -126,8 +126,8 @@ export class SignUpReviewHoldService {
   }
 
   /**
-   * The verdicts staff have not settled decide, each by the other layers' verdict where the model
-   * gave none; with none open (allowed, or swept after 90 days), the review's own verdict does.
+   * The verdicts staff have not settled decide, an attempt from before ADR-223 v18 by its stored
+   * score where the model gave none; with none open (allowed, or swept), the review's own does.
    */
   async #failsRunnerGate({ review }: { review: SignUpReviewRow }): Promise<boolean> {
     const open = await this.dependencies.attempts.findOpenReviewsForUser({ userId: review.userId });

@@ -18,8 +18,9 @@ Feature: Every sign-up is screened once, and watch mode records the verdict with
   # SIGN_UP_SCREENING_PROMPT_PROJECT names. Its probability of refuse reads through two bands:
   # below 0.40 allow, 0.75 or more refuse, unsure between. SIGN_UP_SCREENING_MODEL switches it:
   # off never asks and the score's bands decide; watch asks for every sign-up past the hard rules
-  # and records the answer while the bands decide; enforce lets the answer decide, and no answer
-  # is unsure.
+  # and records the answer while the bands decide; enforce lets the answer decide, and with no
+  # answer (a timeout, a failure, a spent rate, no key, no prompt) the score's bands decide, in
+  # enforce as in watch, and the missing answer is recorded on the fact (ADR-223 v18).
   # Unless a scenario says otherwise, SIGN_UP_SCREENING is "watch" and SIGN_UP_SCREENING_MODEL
   # is "off".
 
@@ -170,14 +171,15 @@ Feature: Every sign-up is screened once, and watch mode records the verdict with
     And it holds none of the prompt's words
 
   @unit
-  Scenario: A missing prompt leaves the sign-up unsure
+  Scenario: A missing prompt leaves the score's bands to decide
     Given SIGN_UP_SCREENING_MODEL is "enforce"
     And no version of the prompt is tagged "production", or the prompt module fails
     When "sam.jones@acme.io" signs up
     Then the classifier is not asked
-    And the screening records "unsure" decided by "model" with reason "prompt_unavailable"
-    And the screening is under review
-    And the failure is reported once a minute at most
+    And the screening records "allow" decided by "score" with reason "prompt_unavailable"
+    And the screening is not under review
+    But "xkqzvbtw@gmail.com", whose score is between the bands, is recorded "unsure" and is under review
+    And each read's failure is reported once, and a read starts once a minute at most
     But a good copy read earlier is still asked in when a later read fails
 
   # The prompt read is one in-process lookup, normally tens of milliseconds. A sign-up with no copy
@@ -192,7 +194,26 @@ Feature: Every sign-up is screened once, and watch mode records the verdict with
     And the sign-ups that ask while it is on its way share that one read
     And once a read lands within 5 seconds, later sign-ups are asked in the version it read
     But a read that fails or takes more than 5 seconds keeps version 2 and is reported
-    And a read given up after 5 seconds is discarded, and no other read starts until it settles
+    And a read given up after 5 seconds is discarded, and no other read starts until it settles or 2 minutes pass
+
+  @unit
+  Scenario: A read of the prompt that never settles holds off the next read for 2 minutes at most
+    Given SIGN_UP_SCREENING_MODEL is "enforce"
+    And a read of the prompt never settles
+    When sign-ups keep arriving
+    Then no other read starts for 2 minutes after the stuck one started
+    And after that a new read starts, and the stuck one is reported
+    And once the new read lands, sign-ups are asked in the version it read, with or without an earlier copy
+
+  @unit
+  Scenario: Each api process reads the prompt once as it starts, without waiting on it
+    Given SIGN_UP_SCREENING_MODEL is "enforce"
+    When an api process starts
+    Then the prompt is read once in the background, and the process starts without waiting on it
+    And the first sign-up after that read lands is asked in the copy it read
+    And a read at start that fails or is slow is reported and holds nothing back
+    And a read at start that failed is tried again a minute later, as any failed read is
+    And a worker process reads nothing at start
 
   @unit
   Scenario: A sign-up with no copy of the prompt waits at most 300 milliseconds for it
@@ -200,14 +221,14 @@ Feature: Every sign-up is screened once, and watch mode records the verdict with
     And no copy of the prompt has been read yet and its first read is slow
     When "sam.jones@acme.io" signs up
     Then the sign-up waits 300 milliseconds for the read, then the classifier is not asked
-    And the screening records "unsure" decided by "model" with reason "prompt_unavailable"
+    And the screening records the score's verdict, decided by "score", with reason "prompt_unavailable"
     And the wait is reported once for that read, which carries on for the sign-ups after it
 
   @unit
-  Scenario: A prompt that is not the question's shape leaves the sign-up unsure
+  Scenario: A prompt that is not the question's shape gives the decision model no answer
     Given the tagged version's text is not JSON holding instructions and exactly the options "allow" and "refuse"
     When the sign-up screening asks the decision model
-    Then the classifier is not asked and the sign-up is unsure
+    Then the classifier is not asked and the model gives no answer, so the score's bands decide
     And the failure names why the prompt was refused without quoting its text
 
   @unit
@@ -235,36 +256,38 @@ Feature: Every sign-up is screened once, and watch mode records the verdict with
     And the screening is under review
 
   @unit
-  Scenario: A decision model that does not answer within 2 seconds leaves the address unsure
+  Scenario: A decision model that does not answer within 2 seconds leaves the score's bands to decide
     Given SIGN_UP_SCREENING_MODEL is "enforce"
     And the decision model never answers
     When "xkqzvbtw@gmail.com" signs up
     Then the decision model's answer is given up after 2 seconds and the classifier is told to stop
     And the sign-up is allowed
-    And the screening records "unsure" decided by "model" with reason "model_timed_out"
+    And the screening records "unsure" decided by "score" with reason "model_timed_out"
+    But "sam.jones@acme.io", whose score allows it, is recorded "allow" and is not under review
 
   @unit
-  Scenario: A decision model that fails answers unsure and never refuses
+  Scenario: A decision model that fails leaves the score's bands to decide and is reported
     Given SIGN_UP_SCREENING_MODEL is "enforce"
     And the decision model fails, as on a 500 from the classifier
     When "xkqzvbtw@gmail.com" signs up
     Then the sign-up is allowed
-    And the screening records "unsure" decided by "model" with reason "model_failed"
+    And the screening records "unsure" decided by "score" with reason "model_failed"
+    And "xkqzvbt4471@gmail.com", past the score's refuse band, is recorded "refuse" decided by "score"
     And the failure is reported without the address or the name
 
   @unit
-  Scenario: A rate-limited classifier leaves the address unsure
+  Scenario: A rate-limited classifier leaves the score's bands to decide
     Given SIGN_UP_SCREENING_MODEL is "enforce"
     And the classifier skips the sign-up as rate limited
     When "xkqzvbtw@gmail.com" signs up
-    Then the screening records "unsure" decided by "model" with reason "model_capped"
+    Then the screening records "unsure" decided by "score" with reason "model_capped"
 
   @unit
   Scenario: Without the classifier key the decision model is unavailable
     Given SIGN_UP_SCREENING_MODEL is "enforce"
     And the deployment holds no JEV_API_KEY
     When "xkqzvbtw@gmail.com" signs up
-    Then the screening records "unsure" decided by "model" with reason "model_unavailable"
+    Then the screening records "unsure" decided by "score" with reason "model_unavailable"
 
   @unit
   Scenario: The decision model is shown the door, the address, the name and the company name, each capped at 200 characters
@@ -437,11 +460,12 @@ Feature: Every sign-up is screened once, and watch mode records the verdict with
   @unit
   Scenario: When the decision model gives no answer, unsure cards past 10 in 15 minutes wait for the digest
     Given SIGN_UP_SCREENING_MODEL is "enforce" and the decision model gives no answer
-    When 13 sign-ups are screened "unsure" within 15 minutes
+    When 13 sign-ups are screened "unsure" by the score within 15 minutes
     Then the first 10 are posted on their own
     And the other 3 are held back
     And the next 15-minute digest posts one amber summary counting 3 sign-ups under review, with no address
-    And an unsure the decision model answered, or the score decided, is still posted on its own
+    And an unsure the decision model answered, or one decided with no model asked, is still posted on its own
+    And with SIGN_UP_SCREENING_MODEL "watch" the same unsure cards wait for the digest
 
   @unit
   Scenario: Slack down never touches the sign-up, and the card is posted once it is back
@@ -542,9 +566,9 @@ Feature: Every sign-up is screened once, and watch mode records the verdict with
 
   # The runner gate (ADR-223). With SIGN_UP_RUNNER_GATE on, the default, a free account whose
   # screening verdict is refuse or unsure is refused at every door that reaches the per-project
-  # workflow runner, in watch as in enforce. The hold's exemptions apply, and where an enforcing
-  # decision model gave no answer the other layers' verdict stands; with SIGN_UP_SCREENING enforce
-  # that sign-up is still unsure and held. Other doors stay as SIGN_UP_SCREENING says.
+  # workflow runner, in watch as in enforce. The hold's exemptions apply, and where the decision
+  # model gave no answer the score's verdict stands, as it does everywhere else (ADR-223 v18).
+  # Other doors stay as SIGN_UP_SCREENING says.
   @unit
   Scenario: In watch, an account the screening would refuse is refused at the doors that reach the workflow runner
     Given SIGN_UP_SCREENING is "watch"
@@ -586,9 +610,10 @@ Feature: Every sign-up is screened once, and watch mode records the verdict with
   @unit
   Scenario: Where the decision model gave no answer, the other layers decide at the runner doors
     Given SIGN_UP_SCREENING_MODEL is "enforce" and the decision model gives no answer
-    When "sam.jones@acme.io" signs up and is recorded "unsure" for the missing answer
+    When "sam.jones@acme.io" signs up and is recorded "allow" decided by "score"
     Then the doors that reach the workflow runner let it through, as the score allowed it
     But "xkqzvbtw@gmail.com", whose score is unsure, is refused there
+    And an account recorded "unsure" for a missing answer before this rule is still read by its score there
 
   @unit
   Scenario: Every door that reaches the workflow runner carries the runsCode mark
@@ -844,6 +869,16 @@ Feature: Every sign-up is screened once, and watch mode records the verdict with
     When a person creates the company "Northwind Traders"
     Then the classifier's text holds the company name
     And the screening records "refuse" decided by "model" on the "company" door
+
+  @unit
+  Scenario: With no answer from the decision model, a company name is decided by the score's bands
+    Given SIGN_UP_SCREENING is "enforce" and SIGN_UP_SCREENING_MODEL is "enforce"
+    And "sam.jones@acme.io" signed up and the screening allowed it
+    And the decision model gives no answer
+    When the founder creates the company "Northwind Traders"
+    Then the screening records "allow" decided by "score" on the "company" door with the missing answer's reason
+    And the account is not under review
+    And so renames that spend the company rate key let a later doubtful name pass on the founder's score
 
   @unit
   Scenario: In enforce, a flagged company holds its founder's account and posts to #new-signups

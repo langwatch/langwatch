@@ -469,8 +469,6 @@ function attemptOf({
   now: Instant;
 }): SignUpAttemptRow {
   const decision = answerForInvitation({ decision: answered.decision, invited });
-  const runnerDecision =
-    answered.runnerDecision && answerForInvitation({ decision: answered.runnerDecision, invited });
   const accountExists = door === "existing" || door === "company";
   return {
     screeningId,
@@ -485,7 +483,6 @@ function attemptOf({
     ...(company.companyName ? { companyName: company.companyName } : {}),
     ...(company.seriesKey ? { companySeriesKey: company.seriesKey } : {}),
     ...(company.foldedName ? { companyFoldedName: company.foldedName } : {}),
-    ...(runnerDecision ? { runnerDecision } : {}),
     createdAt: now,
   };
 }

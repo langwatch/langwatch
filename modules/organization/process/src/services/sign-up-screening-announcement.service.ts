@@ -124,8 +124,8 @@ export class SignUpScreeningAnnouncementService {
   }
 
   /**
-   * A refusal may wait for the digest, and an unsure only when the model's missing answer made
-   * it unsure; an unsure the model answered, or another layer decided, always gets its card.
+   * A refusal may wait for the digest, and an unsure only while the model gave no answer, as in
+   * an outage; an unsure the model answered, or decided with no model asked, gets its card.
    */
   #digestible({
     row,
@@ -135,7 +135,7 @@ export class SignUpScreeningAnnouncementService {
     modelReason: SignUpModelNoAnswerReason | undefined;
   }): boolean {
     if (row.decision === "refuse") return true;
-    return row.decision === "unsure" && row.decidedBy === "model" && modelReason !== undefined;
+    return row.decision === "unsure" && modelReason !== undefined;
   }
 
   /** Counted up to the attempt's own moment, so a retry counts what the first try did. */

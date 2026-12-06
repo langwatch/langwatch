@@ -22,16 +22,11 @@ import type {
 /** Asked past the hard rules when its switch is on; it never throws, and a failure is no answer. */
 export type SignUpDecisionModel = Pick<SignUpDecisionModelService, "decide">;
 
-/**
- * What the score or the model answered, and the model's own answer when it was asked.
- * `runnerDecision` is present exactly when an enforcing model gave no answer: the score's verdict,
- * which the runner gate reads, so a model outage does not refuse everyone there (ADR-223).
- */
+/** What the score or the model answered, and the model's own answer when it was asked. */
 type Decided = Readonly<{
   decision: SignUpScreeningDecision;
   decidedBy: SignUpScreeningDecider;
   model: SignUpModelAnswer | null;
-  runnerDecision?: SignUpScreeningDecision;
 }>;
 
 /** What the layers answered, with the signals that led there. */
@@ -118,8 +113,8 @@ export class SignUpScreeningLayersService {
 
   /**
    * Past the hard rules: off (or exempt), the score's bands decide; watch asks the model and
-   * records its answer while the bands decide; enforce lets the answer decide, no answer is
-   * unsure, and its allow over a score refusal is unsure: the model only makes a verdict stricter.
+   * records its answer while the bands decide; enforce lets the answer decide, with no answer the
+   * bands do (ADR-223 v18), and its allow over a score refusal is unsure: never less strict.
    */
   async #decide({
     scored,
@@ -133,9 +128,8 @@ export class SignUpScreeningLayersService {
     const { modelMode } = this.dependencies;
     if (modelMode === "off" || exempt) return { decision: scored, decidedBy: "score", model: null };
     const model = await this.dependencies.model.decide(question);
-    if (modelMode === "watch") return { decision: scored, decidedBy: "score", model };
-    if (model.outcome !== "answered") {
-      return { decision: "unsure", decidedBy: "model", model, runnerDecision: scored };
+    if (modelMode === "watch" || model.outcome !== "answered") {
+      return { decision: scored, decidedBy: "score", model };
     }
     const decision = model.answer === "allow" && scored === "refuse" ? "unsure" : model.answer;
     return { decision, decidedBy: "model", model };

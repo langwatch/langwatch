@@ -12,6 +12,7 @@ export class MemorySignUpDecisionPromptChannel extends SignUpDecisionPromptChann
   readonly #published = new Map<string, Published>();
   #failure: Error | null = null;
   #stalled: Promise<void> | null = null;
+  #hangs = 0;
 
   private constructor() {
     super();
@@ -46,8 +47,17 @@ export class MemorySignUpDecisionPromptChannel extends SignUpDecisionPromptChann
     };
   }
 
+  /** The next read never settles, as a lookup on a stuck connection; later reads answer. */
+  hangNext(): void {
+    this.#hangs += 1;
+  }
+
   async read(source: SignUpDecisionPromptSource): Promise<SignUpDecisionPromptText> {
     this.asked.push(source);
+    if (this.#hangs > 0) {
+      this.#hangs -= 1;
+      return new Promise<never>(() => undefined);
+    }
     if (this.#stalled) await this.#stalled;
     if (this.#failure) throw this.#failure;
     const published = this.#published.get(keyOf(source));
