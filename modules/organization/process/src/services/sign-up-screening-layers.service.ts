@@ -50,6 +50,7 @@ export class SignUpScreeningLayersService {
 
   /** One sign-up or company, past the reuse window, answered by the first layer that decides. */
   async answer({
+    screeningId,
     door,
     email,
     name,
@@ -61,6 +62,8 @@ export class SignUpScreeningLayersService {
     now,
     exempt,
   }: {
+    /** Names the trace the model's gateway call joins (ADR-223). */
+    screeningId: string;
     door: SignUpDoor;
     email: string;
     name: string | null;
@@ -83,7 +86,7 @@ export class SignUpScreeningLayersService {
     }
     const decided = await this.#decide({
       scored: ruled.decision,
-      question: { door, email, name, companyName },
+      question: { screeningId, door, email, name, companyName },
       exempt,
     });
     return { ...decided, signalIds: ruled.signalIds };

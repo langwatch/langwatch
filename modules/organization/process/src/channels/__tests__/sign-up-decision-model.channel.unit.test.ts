@@ -58,12 +58,19 @@ const GATEWAY: SignUpScreeningGateway = {
   companyKey: "vk-lw-companies-test",
 };
 
+/** The screening's trace on the gateway, as the decision model service builds it. */
+const GATEWAY_TRACE = {
+  traceparent: "00-0af7651916cd43dd8448eb211c80319c-b7ad6b7169203331-01",
+  metadata: { screening_door: "email" },
+};
+
 function request(door: SignUpDecisionModelRequest["door"] = "email"): SignUpDecisionModelRequest {
   return {
     door,
     text: "A new LangWatch sign-up, as typed:\ndoor: email",
     question: QUESTION,
     signal: new AbortController().signal,
+    gatewayTrace: GATEWAY_TRACE,
   };
 }
 
@@ -115,6 +122,7 @@ describe.each([
 describe("the http sign-up decision model channel", () => {
   describe("when both gateway keys are set", () => {
     /** @scenario "The decision model asks Jev through the AI gateway on the sign-up screening key" */
+    /** @scenario "The gateway call joins the screening's own trace and names only the door and the prompt version" */
     it("sends the one question to the gateway's System One route on the sign-up key, metered by the gateway", async () => {
       const { channel, asked } = httpLane();
 
@@ -129,6 +137,7 @@ describe("the http sign-up decision model channel", () => {
         endpoint: "http://gateway.internal:5563/v1/systemone",
         apiKey: "vk-lw-signups-test",
         meteredBy: "gateway",
+        gatewayTrace: GATEWAY_TRACE,
       });
       expect(asked[0]).not.toHaveProperty("countsTowardBreaker");
       expect(asked[0]).not.toHaveProperty("route");

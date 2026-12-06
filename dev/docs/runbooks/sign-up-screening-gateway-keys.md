@@ -99,6 +99,14 @@ On LangWatch Cloud the project is `project_000000DSIVAmxwH8cIecM6wy2MRk0`
    model answer rather than `model_unavailable`, and the key's spend move on
    its page.
 
+8. **Read the traces.** Each check through the gateway is a trace in the
+   screening prompt project. Its root span, "sign-up screening", holds the
+   outcome as metadata: `screening_verdict`, `screening_decided_by`,
+   `screening_model_answer` and `screening_refuse_probability` (or
+   `screening_no_answer_reason`), `screening_prompt_handle` and
+   `screening_prompt_version`. The gateway's span sits under it with timings,
+   tokens, cost and status. Neither holds the address, the name or the text.
+
 ## What happens when something is wrong
 
 | Situation                                   | Sign-ups                                              |

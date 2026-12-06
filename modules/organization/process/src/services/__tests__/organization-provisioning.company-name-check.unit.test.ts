@@ -14,6 +14,7 @@ import { describe, expect, it } from "vitest";
 
 import { MemorySignupAnnouncementChannel } from "../../channels/memory/memory.organization.channels.ts";
 import { MemorySignUpDecisionModelChannel } from "../../channels/memory/memory.sign-up-decision-model.channel.ts";
+import { MemorySignUpScreeningTraceChannel } from "../../channels/memory/memory.sign-up-screening-trace.channel.ts";
 import { buildSignUpScreeningPipeline } from "../../eventing/sign-up-screening.pipeline.ts";
 import { MemoryBannedEmailDomainRepository } from "../../repositories/memory/memory.banned-email-domain.repository.ts";
 import { MemoryOrganizationMembershipRepository } from "../../repositories/memory/memory.organization-membership.repository.ts";
@@ -28,6 +29,7 @@ import { SignUpDecisionModelService } from "../sign-up-decision-model.service.ts
 import { SignUpPolicyService } from "../sign-up-policy.service.ts";
 import { SignUpReviewService } from "../sign-up-review.service.ts";
 import { SignUpScreeningAnnouncementService } from "../sign-up-screening-announcement.service.ts";
+import { SignUpScreeningTraceService } from "../sign-up-screening-trace.service.ts";
 import { SignUpScreeningService } from "../sign-up-screening.service.ts";
 import { SignupAnnouncementService } from "../signup-announcement.service.ts";
 import { screeningPrompt } from "./support/sign-up-decision-prompt.ts";
@@ -93,6 +95,10 @@ function founding({ store }: { store?: SignUpAttemptRepository } = {}) {
         companySeries: { windowHours: 48 },
       }),
       reviews: SignUpReviewService.create({ attempts, holds: reviews, now: nowInstant }),
+      traces: SignUpScreeningTraceService.create({
+        channel: MemorySignUpScreeningTraceChannel.create(),
+        projectId: undefined,
+      }),
       retention: processStore,
     }),
   );

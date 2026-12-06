@@ -1,5 +1,6 @@
 import type {
   InstantEvalCategoryQuestion,
+  InstantEvalGatewayTrace,
   InstantEvalJudgement,
 } from "@langwatch/instant-eval-judge-contract";
 import type { SignUpDoor, SignUpScreeningGatewayKeyState } from "@langwatch/organization-contract";
@@ -24,6 +25,8 @@ export type SignUpDecisionModelRequest = Readonly<{
   text: string;
   question: InstantEvalCategoryQuestion;
   signal: AbortSignal;
+  /** The screening's trace for the gateway to join, and its ids-only metadata. */
+  gatewayTrace: InstantEvalGatewayTrace;
 }>;
 
 /**
