@@ -6,6 +6,7 @@
  * @vitest-environment node
  */
 import type { ClickHouseClient } from "@clickhouse/client";
+import { buildSeriesName } from "@langwatch/analytics-contract";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import {
@@ -14,6 +15,7 @@ import {
 } from "../../../__tests__/migrated-clickhouse.harness.ts";
 import { buildTimeseriesQuery } from "../clickhouse.aggregation-builder.mapper.ts";
 import { resetParamCounter } from "../clickhouse.filter-translator.mapper.ts";
+import { parseTimeseriesRows } from "../clickhouse.timeseries-row-parser.mapper.ts";
 import {
   EMPTY_WINDOW,
   ERROR_TRACES_MIN_DURATION_MS,
@@ -116,6 +118,58 @@ describe("per-series filters and percentage mode", () => {
 
         expect(numberAt(rows[0], series.alias)).toBe(TRACES_WITH_ERROR);
       });
+    });
+  });
+
+  /** @scenario "Later pipeline series keep their bucket when the first series has no data" */
+  it("keeps the date and all later series when the first pipeline has no matching traces", async () => {
+    const perTrace = { field: "trace_id", aggregation: "sum" } as const;
+    const rows = await runCurrent({
+      ...WINDOW,
+      timeScale: 60,
+      series: [
+        { ...traceCount(0), pipeline: { field: "user_id", aggregation: "sum" } },
+        { ...traceCount(1), pipeline: perTrace, filters: { "traces.error": ["true"] } },
+        { ...traceCount(2), pipeline: perTrace, filters: { "traces.error": ["false"] } },
+        { ...traceCount(3), pipeline: perTrace },
+      ],
+    });
+
+    expect(rows).toHaveLength(1);
+    expect(rows[0]?.date).toBeTruthy();
+    expect(numberAt(rows[0], traceCount(1).alias)).toBe(TRACES_WITH_ERROR);
+    expect(numberAt(rows[0], traceCount(2).alias)).toBe(TRACES_TOTAL - TRACES_WITH_ERROR);
+    expect(numberAt(rows[0], traceCount(3).alias)).toBe(TRACES_TOTAL);
+  });
+
+  /** @scenario "A pipeline bucket distinguishes missing measurements from measured zero" */
+  it("omits averages and extrema without users and keeps a measured zero", async () => {
+    const missing = (["avg", "min", "max"] as const).map((aggregation, index) => ({
+      ...traceCount(index),
+      pipeline: { field: "user_id" as const, aggregation },
+    }));
+    const threadsPerTrace = {
+      metric: "metadata.thread_id",
+      aggregation: "cardinality",
+      pipeline: { field: "trace_id", aggregation: "avg" },
+    } as const;
+    const sum = { ...traceCount(4), pipeline: { field: "user_id", aggregation: "sum" } } as const;
+    const series = [...missing, threadsPerTrace, sum];
+    const rows = await runCurrent({ ...WINDOW, timeScale: 60, series });
+    const { currentPeriod } = parseTimeseriesRows({
+      rows,
+      series,
+      timeScale: 60,
+      groupBy: undefined,
+    });
+
+    expect(currentPeriod).toHaveLength(1);
+    for (const [index, series] of missing.entries()) {
+      expect(currentPeriod[0]).not.toHaveProperty([buildSeriesName(series, index)]);
+    }
+    expect(currentPeriod[0]).toMatchObject({
+      [buildSeriesName(threadsPerTrace, 3)]: 0,
+      [buildSeriesName(sum, 4)]: 0,
     });
   });
 
