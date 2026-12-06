@@ -157,7 +157,7 @@ Feature: Optimization studio execution on a per-project Lambda
     Given a function carrying NLPGO_TEST_ONLY_STAGED_PAYLOAD_ORIGIN
     When it is reconciled
     Then that variable is removed, as the engine hop's shared secret is
-    And every other variable on the function is kept
+    And every variable this code does not manage is kept as it was
 
   @unit
   Scenario: A resolved function is shared across every pod through Redis

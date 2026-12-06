@@ -276,6 +276,33 @@ describe("given a project whose studio engine needs a function", () => {
       ).toEqual({ ...desired, UNMANAGED: "keep-me" });
     });
 
+    /** @scenario "A function never carries the NLP service's test-only staged-payload origin" */
+    it("drops the NLP service's test-only staged-payload origin a function carries", async () => {
+      const carrying = deployed({
+        Environment: {
+          Variables: {
+            ...desired,
+            NLPGO_TEST_ONLY_STAGED_PAYLOAD_ORIGIN: "http://127.0.0.1:9000",
+            UNMANAGED: "keep-me",
+          },
+        },
+      });
+      const { sent, subject } = resolver({
+        reads: [
+          { Configuration: carrying },
+          { Code: { ImageUri: CONFIG.imageUri }, Configuration: carrying },
+          { Configuration: READY },
+        ],
+      });
+
+      await subject.resolve({ projectId: "project-1" });
+
+      expect(updates(sent)).toHaveLength(1);
+      expect(
+        (updates(sent)[0]!.input.Environment as { Variables: Record<string, string> }).Variables,
+      ).toEqual({ ...desired, UNMANAGED: "keep-me" });
+    });
+
     it("writes the drift against the revision it read", async () => {
       const carrying = deployed({
         RevisionId: "rev-3",
