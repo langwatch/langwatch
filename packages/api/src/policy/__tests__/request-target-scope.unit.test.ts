@@ -98,6 +98,7 @@ describe("RequestTargetScope", () => {
       "/v1/..%5capi/auth/session",
       "/v1/..\\api/auth/session",
       "/v1/%252e%252e/api/auth/session",
+      "/v1/%25252525252e%25252525252e/api/auth/session",
       "/api/connect/v1/license/..",
       "http://app.example.test/v1/../api/auth/me",
     ])("refuses %s with 400 on every host", (target) => {
@@ -170,6 +171,20 @@ describe("RequestTargetScope", () => {
           message: "request target refused: outside_connect_routes",
         },
       ]);
+    });
+
+    it("logs an absolute-form target's path without its authority", () => {
+      answering.refuses({
+        request: {
+          method: "GET",
+          url: "http://user:pass@connect.example.test/api/auth/session?x=1",
+          headers: { host: CONNECT },
+        },
+        response: recorder.response,
+      });
+
+      expect(logger.lines[0]?.context.path).toBe("/api/auth/session");
+      expect(JSON.stringify(logger.lines)).not.toContain("pass");
     });
 
     it("leaves an allowed request alone", () => {

@@ -29,7 +29,7 @@
    policies see a parsed `Request`, whose dot segments are already gone, so it cannot sit there.
    The health probes stay ahead of it.
 2. **Dot segments are refused on every host.** 400 with an empty body when any segment is `.` or
-   `..`, reading `%2e` (repeatedly decoded `%25`), `\`, `%2f` and `%5c` as a parser or proxy
+   `..`, reading `%2e` (with `%25` decoded to any depth), `\`, `%2f` and `%5c` as a parser or proxy
    might. Browsers, the SDKs and the CLI normalise before sending, so no real client sends one.
 3. **The connect host reaches only `/api/connect/v1/*`.** A request whose `Host` header, or
    absolute-form target, names the connect host gets 404 with an empty body unless its raw path
@@ -44,6 +44,6 @@
 
 - The connect host stays scoped when the edge rule is absent or reads a path differently.
 - A route added under `/api/connect/v1/` is reachable on the connect host with no further change;
-  any other route never is.
+  any other route is refused there, except the health probes, which are answered ahead of it.
 - The deployment serving the connect host must set `LANGWATCH_CONNECT_PUBLIC_URL`, and its edge
   must forward the connect host's `Host` header.
