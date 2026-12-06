@@ -92,7 +92,8 @@ Feature: Langy's gateway virtual key
     When Langy needs its credentials for that project
     Then the gateway mints a replacement stored over that row by the version it was seen at
     And the warning names only the project and says our encryption key cannot open the stored key
-    And only the turn whose key was stored then revokes the project's other live Langy keys
+    And only the turn whose key was stored then revokes the project's other live Langy keys created at or before the stored one
+    And a Langy key created after the stored one is left alone
     And a key is swept only when it is this organisation's, owned by no user and scoped to exactly this project
     And the stored key, user keys and other projects' keys are left alone
     And two turns starting at once leave exactly one live Langy key

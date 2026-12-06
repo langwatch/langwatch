@@ -44,13 +44,20 @@ export class GatewayTraceExportKeyService {
   /** The project's export token, minted on first use and again when the stored one is sealed. */
   async tokenFor(input: TraceProject): Promise<string> {
     const [stored] = await this.options.repository.findForProject(input.projectId);
-    if (!stored) return this.mintFirst(input);
+    if (!stored) return this.mintFirst({ input });
     if ("token" in stored) return stored.token;
 
     return this.replaceUnreadable({ input, stale: stored });
   }
 
-  private async mintFirst(input: TraceProject): Promise<string> {
+  /** `handedOff` marks the one allowed swap between the two paths, so they cannot loop. */
+  private async mintFirst({
+    input,
+    handedOff = false,
+  }: {
+    input: TraceProject;
+    handedOff?: boolean;
+  }): Promise<string> {
     const minted = await this.mint(input);
     const stored = await this.guardingMint({
       input,
@@ -65,16 +72,20 @@ export class GatewayTraceExportKeyService {
     await this.revokeQuietly({ input, apiKeyId: minted.apiKeyId });
     if ("token" in kept) return kept.token;
 
-    return this.replaceUnreadable({ input, stale: kept });
+    if (handedOff) throw new GatewayTraceExportKeyUnreadableError(input.projectId);
+
+    return this.replaceUnreadable({ input, stale: kept, handedOff: true });
   }
 
   /** Swaps only while the row still holds the key seen unreadable, so one racing pod wins. */
   private async replaceUnreadable({
     input,
     stale,
+    handedOff = false,
   }: {
     input: TraceProject;
     stale: UnreadableGatewayTraceExportKey;
+    handedOff?: boolean;
   }): Promise<string> {
     logger.warn(
       { projectId: input.projectId, reason: stale.reason },
@@ -98,7 +109,11 @@ export class GatewayTraceExportKeyService {
     await this.revokeQuietly({ input, apiKeyId: minted.apiKeyId });
     const [winner] = await this.options.repository.findForProject(input.projectId);
     // The row vanished between our read and the guarded replace: store a fresh first key.
-    if (!winner) return this.mintFirst(input);
+    if (!winner) {
+      if (handedOff) throw new GatewayTraceExportKeyUnreadableError(input.projectId);
+
+      return this.mintFirst({ input, handedOff: true });
+    }
 
     return tokenOf(winner);
   }

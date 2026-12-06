@@ -3,6 +3,7 @@ import {
   type CreateApiKeyInput,
   TRACE_EXPORT_API_KEY_NAME,
 } from "@langwatch/api-key-contract";
+import { GatewayTraceExportKeyUnreadableError } from "@langwatch/gateway-contract";
 /**
  * The key a gateway trace project's spans are exported with.
  * Spec: specs/ai-gateway/governance/vk-config-bundle.feature
@@ -38,6 +39,8 @@ class FlakyRepository extends GatewayTraceExportKeyRepository {
       idsFail?: boolean;
       blindFirstRead?: boolean;
       vanishOnReplace?: boolean;
+      /** Every first store finds another writer's row, which this deployment cannot open. */
+      sealedOnSave?: boolean;
     },
   ) {
     super();
@@ -61,6 +64,14 @@ class FlakyRepository extends GatewayTraceExportKeyRepository {
   }
 
   async saveFirst(key: StoredGatewayTraceExportKey): Promise<FoundGatewayTraceExportKey> {
+    if (this.flaw.sealedOnSave) {
+      return {
+        projectId: key.projectId,
+        apiKeyId: "key-elsewhere",
+        unreadable: true,
+        reason: "sealed under another key",
+      };
+    }
     if (this.flaw.failing === "saveFirst") {
       if (this.flaw.commitFirst) await this.inner.saveFirst(key);
       throw new Error("database unavailable");
@@ -295,6 +306,21 @@ describe("the gateway trace export key", () => {
 
       expect(await service.tokenFor(project)).toBe("sk-lw-key-1");
       expect(minted).toHaveLength(1);
+    });
+
+    it("stops after one hand-off between the paths and revokes every key it minted", async () => {
+      const { minted, revoked, repository, service } = harness({
+        flaw: { vanishOnReplace: true, sealedOnSave: true },
+      });
+      await repository.saveFirst({ projectId: "proj-1", apiKeyId: "key-old", token: "sk-lw-old" });
+      repository.makeUnreadable("proj-1");
+
+      await expect(service.tokenFor(project)).rejects.toBeInstanceOf(
+        GatewayTraceExportKeyUnreadableError,
+      );
+
+      expect(minted.length).toBeLessThanOrEqual(3);
+      expect(revoked).toEqual(minted.map((_, index) => `key-${index + 1}`));
     });
 
     it("revokes the key it minted and rethrows when the replace throws", async () => {
