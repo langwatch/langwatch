@@ -67,6 +67,12 @@ Feature: A slow LangWatchQL query gets a minute, spills to disk, and says it is 
     Given a run that finished in 300 ms and read 4 MB
     Then the answer's diagnostics hold no "SLOW_QUERY" note
 
+  @integration
+  Scenario: The widget editor shows the SLOW_QUERY note above the query's rows
+    Given a query in the widget editor whose run answered with a SLOW_QUERY note
+    Then a "Slow query" warning above the rows shows the note's message, fixes included
+    And a run without the note shows no warning
+
   @unit
   Scenario: The CLI prints the SLOW_QUERY note verbatim
     Given "langwatch query run" or "langwatch chart run" gets an answer carrying a SLOW_QUERY note
