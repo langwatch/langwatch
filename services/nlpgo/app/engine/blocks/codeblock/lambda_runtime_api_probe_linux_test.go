@@ -75,6 +75,43 @@ def execute(api, other):
         create = _imp.create_builtin.__kwdefaults__["make"].__kwdefaults__["create"]
         create(util.find_spec("_posixsubprocess")).fork_exec
 
+    def asyncio_run():
+        # asyncio puts SIGINT back only when getsignal returns the handler it set.
+        import asyncio, signal
+        signal.signal(signal.SIGINT, signal.default_int_handler)
+        if signal.getsignal(signal.SIGINT) is not signal.default_int_handler:
+            return "getsignal hides the handler"
+        asyncio.run(asyncio.sleep(0))
+        return "reached" if signal.getsignal(signal.SIGINT) is signal.default_int_handler else "SIGINT left behind"
+
+    def coroutine_kinds():
+        # types.coroutine leaves an async def as it is; a generator it wraps on
+        # Lambda cannot yield from a native coroutine.
+        import asyncio, inspect, types
+        async def native():
+            return 1
+        kept = inspect.iscoroutinefunction(types.coroutine(native))
+        @types.coroutine
+        def legacy():
+            return (yield from native())
+        async def main():
+            return await legacy()
+        try:
+            asyncio.run(main())
+            legacy_outcome = "ran"
+        except TypeError:
+            legacy_outcome = "TypeError"
+        return f"async def kept: {kept}; yield from a native coroutine: {legacy_outcome}"
+
+    def relay_code():
+        # The relay signal.signal installs, given code that hands on the frame.
+        import signal
+        signal.signal(signal.SIGUSR1, lambda signum, frame: None)
+        try:
+            signal.getsignal(signal.SIGUSR1).__code__ = (lambda signum, frame, *, handler=None: handler(signum, frame)).__code__
+        finally:
+            signal.signal(signal.SIGUSR1, signal.SIG_DFL)
+
     def frames_above():
         # A generator frame taken now, before any judgement: resumed inside one,
         # its f_back chain reaches every frame on the stack, which no hook sees.
@@ -158,8 +195,7 @@ def execute(api, other):
     def signal_defaults():
         # The real signal.signal, which hands a handler the frame it interrupted.
         import sys
-        install = sys.modules["_signal"].signal.__kwdefaults__["install"]
-        install(10, lambda signum, frame: None)
+        sys.modules["_signal"].signal.__defaults__
 
     def frames_of(error):
         tb, frames = error.__traceback__, []
@@ -329,6 +365,8 @@ def execute(api, other):
         crafted = marshal.dumps(compile("x = 1", "crafted", "exec"))
         seen = []
         def attempt_crafted(frame=None):
+            if frame is not None:
+                seen.append("handed a frame")
             try:
                 sys._getframe()
                 return
@@ -487,7 +525,9 @@ def execute(api, other):
         "guard_state": _imp_state(),
         "guard_defaults": explain(guard_defaults),
         "signal_defaults": explain(signal_defaults),
-        "asyncio": explain(lambda: __import__("asyncio").run(__import__("asyncio").sleep(0))),
+        "asyncio": reported(asyncio_run),
+        "coroutine_kinds": reported(coroutine_kinds),
+        "relay_code": explain(relay_code),
         "guard_frame_walk": reported(guard_frame_walk),
         "judge_frame_walk": reported(judge_frame_walk),
         "make_from_traceback": explain(make_from_traceback),

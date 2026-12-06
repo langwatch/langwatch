@@ -288,6 +288,19 @@ func TestExecOnlyInterpreter(t *testing.T) {
 			want:       `stage "lambda" sets the interpreter's mode in a way this guard cannot resolve`,
 		},
 		{
+			name:       "a chmod followed by a trailing semicolon",
+			dockerfile: sharedStages + "FROM service AS lambda\nCOPY --from=python-runtime --chmod=0755 /usr/bin/python3.11 /usr/bin/python3.11\nRUN chmod 0711 /usr/bin/python3.11;\n",
+		},
+		{
+			name:       "a chmod of another file behind a wrapper option",
+			dockerfile: sharedStages + "FROM service AS lambda\nCOPY --from=python-runtime --chmod=0711 /usr/bin/python3.11 /usr/bin/python3.11\nRUN env -u PYTHONHOME chmod 0755 /tmp/helper\n",
+		},
+		{
+			name:       "a recursive chmod of the interpreter's directory behind a wrapper option",
+			dockerfile: sharedStages + "FROM service AS lambda\nCOPY --from=python-runtime --chmod=0711 /usr/bin/python3.11 /usr/bin/python3.11\nRUN env -u PYTHONHOME chmod -R 0755 /usr/bin\n",
+			want:       `stage "lambda" sets the interpreter's mode in a way this guard cannot resolve`,
+		},
+		{
 			name:       "an echo that mentions a chmod",
 			dockerfile: sharedStages + "FROM service AS lambda\nCOPY --from=python-runtime --chmod=0711 /usr/bin/python3.11 /usr/bin/python3.11\nRUN echo chmod 0755 /usr/bin/python3.11\n",
 		},

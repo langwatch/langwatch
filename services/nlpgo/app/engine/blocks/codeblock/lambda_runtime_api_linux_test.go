@@ -163,6 +163,8 @@ func runRuntimeAPIFence(t *testing.T, apiHost string) {
 	assert.Equal(t, "ignored", outcomes["frozen_with_data"], "frozen code comes from the interpreter's own table: %v", outcomes)
 	assert.Equal(t, "PermissionError: code blocks on AWS Lambda cannot load code with marshal", outcomes["marshal_load_file"], "%v", outcomes)
 	assert.Equal(t, "reached", outcomes["asyncio"], "asyncio builds a code object as it loads, and must still import: %v", outcomes)
+	assert.Equal(t, "async def kept: True; yield from a native coroutine: TypeError", outcomes["coroutine_kinds"], "types.coroutine without a new code object: %v", outcomes)
+	assert.Equal(t, "PermissionError: code blocks on AWS Lambda cannot replace a function's code", outcomes["relay_code"], "a signal relay must keep the code that drops the frame: %v", outcomes)
 	assert.Regexp(t, `^ImportError: `, outcomes["guard_frame_walk"], "the module-creation guard must run no user code: %v", outcomes)
 	assert.Regexp(t, `^TypeError: .*; PermissionError\(`, outcomes["judge_frame_walk"], "the judge takes no override and no sequence of the caller's: %v", outcomes)
 	for _, route := range []string{"unmarshal_by_signal", "unmarshal_by_finaliser"} {

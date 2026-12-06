@@ -823,6 +823,7 @@ Feature: Code block — execute user Python with isolated subprocess and structu
       When user code tries urllib, a socket by address and by name, TCP fast open, the unspecified address, a link-local address, a socket subclass that lies about its family, a patched address parser, ctypes and a pointer built from its types, another program, a shell, a forked, multiprocessing or spawned child, a sub-interpreter and the unaudited fork_exec (also from a re-created built-in, a renamed extension module or a re-created _imp)
       And user code edits what the runner's guards close over, reads each guard's code, defaults or closure, takes the module creator or the judge from a refused call's traceback, walks the garbage collector or installs a tracer
       And user code hands the module creator a spec whose name property walks to the guard's frame, and calls the judge from a refused call's traceback with its own callable or argument sequence
+      And user code gives the signal relay code that would hand its handler the frame
       And another thread's judgement in progress refuses nothing on this one
       Then every route is refused and the listener sees no connection
       And an ordinary loopback service stays reachable
@@ -831,10 +832,11 @@ Feature: Code block — execute user Python with isolated subprocess and structu
     Scenario: on AWS Lambda, user code cannot run bytecode it supplies
       Given AWS_LAMBDA_RUNTIME_API names a listener on this machine
       When user code builds or replaces a code object, unmarshals one from bytes or a file, imports a cached module file it wrote, or hands crafted bytes to the frozen-module loader
-      And a signal handler or a finaliser tries to unmarshal code while library modules load, the handler through the frame it is handed
-      Then each is refused, and the frozen-module loader ignores the bytes
+      And a signal handler or a finaliser tries to unmarshal code while library modules load
+      Then each is refused, the signal handler is handed no frame, and the frozen-module loader ignores the bytes
       And a cached file it wrote beside its own source is ignored and the source is compiled
-      And library and frozen modules, and asyncio, still import
+      And library and frozen modules still import, and asyncio runs and puts its SIGINT handler back
+      And types.coroutine leaves an async def as it is, and wraps a generator function, which then cannot yield from a native coroutine
 
     @unit
     Scenario: the egress proxy never dials the Lambda runtime API, whatever the allow-list admits

@@ -230,10 +230,14 @@ func decided(changed interpreterMode, certain bool) interpreterMode {
 }
 
 // lastChain is where the RUN's last command list starts, the one whose exit
-// status is the RUN's.
+// status is the RUN's; an empty one after a trailing ; does not count.
 func lastChain(segments []shellSegment) int {
+	last := len(segments) - 1
+	for last > 0 && len(segments[last].words) == 0 {
+		last--
+	}
 	start := 0
-	for at, segment := range segments {
+	for at, segment := range segments[:last] {
 		if segment.after == ";" {
 			start = at + 1
 		}
@@ -298,7 +302,7 @@ func shellSegments(text string) []shellSegment {
 func segmentMode(segment shellSegment, current interpreterMode) (interpreterMode, bool, bool) {
 	command, opaque := unwrapped(segment.words)
 	if opaque {
-		return modeUnknown, slices.ContainsFunc(segment.words, mentionsChmodOrInterpreter), false
+		return modeUnknown, opaqueMayTouch(segment.words), false
 	}
 	if len(command) == 0 {
 		return current, false, true
@@ -319,9 +323,18 @@ func segmentMode(segment shellSegment, current interpreterMode) (interpreterMode
 	return octalOrSymbolicMode(operands[0], current), true, true
 }
 
-// mentionsChmodOrInterpreter is a word that is chmod or names python3.
-func mentionsChmodOrInterpreter(word string) bool {
-	return filepath.Base(word) == "chmod" || strings.Contains(word, "python3")
+// opaqueMayTouch reports whether a command behind an opaque wrapper may touch
+// the interpreter: it names python3, or it is a chmod with a target that may
+// reach it (a directory holding it, a glob or a variable).
+func opaqueMayTouch(words []string) bool {
+	if slices.ContainsFunc(words, func(word string) bool { return strings.Contains(word, "python3") }) {
+		return true
+	}
+	chmod := slices.ContainsFunc(words, func(word string) bool { return filepath.Base(word) == "chmod" })
+
+	return chmod && slices.ContainsFunc(words, func(word string) bool {
+		return holdsInterpreter(word) || strings.ContainsAny(word, "$*?[")
+	})
 }
 
 // unfollowedChmodOption is a long option that may set the mode itself, such

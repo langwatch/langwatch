@@ -470,7 +470,7 @@ def fence_runtime_api(address: str) -> None:
         traceback carries this frame; takes only an exact str and tuple."""
         (busy, loading, ident, mine, sub, kind, string, integer, octets, same, starts, refused_target, resolved,
          names_memory, ends_in_mem, withheld, trusted, refusal, missing, failure, api_refusal, guards_refusal,
-         unavailable, sequence) = state
+         unavailable, sequence, same_text) = state
         if kind(event) is not string or kind(args) is not sequence:
             return refusal(guards_refusal)
         me = ident()
@@ -508,6 +508,9 @@ def fence_runtime_api(address: str) -> None:
                 if ends_in_mem(args[0]):
                     return refusal("code blocks cannot link to process memory")
             elif event in ("object.__getattr__", "object.__setattr__", "object.__delattr__"):
+                # A function's new code could undo what a guard or relay does.
+                if event == "object.__setattr__" and sub(kind(args[1]), string) and same_text(args[1], "__code__"):
+                    return refusal("code blocks on AWS Lambda cannot replace a function's code")
                 for fn in mine:
                     if fn is args[0]:
                         return refusal(guards_refusal)
@@ -658,15 +661,14 @@ def fence_runtime_api(address: str) -> None:
             raise missing(thawed, name=name)
         return thawed
 
-    def relay_signals(signalnum, handler, state=(_signal.signal, issubclass, type, int, int.__int__, callable,
-                                                 TypeError), /):
+    def relay_signals(signalnum, handler, state=None, /):
         """signal.signal, but the handler is handed no frame: the one a signal
         interrupts may be a guard's, whose frame holds what it judges with."""
-        install, sub, kind, integer, as_int, call, wrong = state
+        install, sub, kind, integer, as_int, call, wrong, unrelayed = state
         if not sub(kind(signalnum), integer):
             raise wrong("signal number must be an integer")
         if sub(kind(handler), integer):
-            return install(as_int(signalnum), as_int(handler))
+            return unrelayed(install(as_int(signalnum), as_int(handler)))
         if not call(handler):
             raise wrong("signal handler must be signal.SIG_IGN, signal.SIG_DFL, or a callable object")
 
@@ -674,13 +676,33 @@ def fence_runtime_api(address: str) -> None:
             del frame
             return handler(signum, None)
 
-        return install(as_int(signalnum), relay)
+        return unrelayed(install(as_int(signalnum), relay))
+
+    for relay_code in relay_signals.__code__.co_consts:
+        if type(relay_code) is types.CodeType:
+            break
+
+    def unrelayed(handler, state=(type, types.FunctionType, relay_code), /):
+        """The handler a relay forwards to, so getsignal and signal.signal
+        report what the caller installed; any other handler as it is."""
+        kind, function, relay_code = state
+        if kind(handler) is function and handler.__code__ is relay_code:
+            return handler.__kwdefaults__["handler"]
+        return handler
+
+    def read_handler(signalnum, state=(_signal.getsignal, unrelayed), /):
+        read, unrelayed = state
+        return unrelayed(read(signalnum))
+
+    relay_signals.__defaults__ = ((_signal.signal, issubclass, type, int, int.__int__, callable, TypeError, unrelayed),)
 
     def coroutine(func, *, original=types.coroutine, partial=functools.partial, update=functools.update_wrapper,
                   function=types.FunctionType, kind=type):
         """types.coroutine, which asyncio applies as it loads, without the code
-        object it builds for a generator function: that one is wrapped instead."""
-        if kind(func) is not function:
+        object it builds for a generator function: that one is wrapped instead,
+        so it cannot yield from a native coroutine. Any other is as before."""
+        # CO_GENERATOR (0x20) and not CO_COROUTINE | CO_ITERABLE_COROUTINE (0x180).
+        if kind(func) is not function or func.__code__.co_flags & 0x1A0 != 0x20:
             return original(func)
         return update(original(partial(func)), func)
 
@@ -694,13 +716,14 @@ def fence_runtime_api(address: str) -> None:
     judge.__defaults__ = ((busy, loading, _thread.get_ident, mine, issubclass, type, str, int, bytes, bytes.__eq__,
                            str.startswith, refused_target, resolved, names_memory, ends_in_mem, withheld, trusted,
                            PermissionError, ImportError, BaseException, _RUNTIME_API_REFUSAL, _GUARDS_REFUSAL,
-                           _WITHHELD, tuple),)
+                           _WITHHELD, tuple, str.__eq__),)
     # fork_exec raises no audit event, so it goes, from subprocess's copy too
     # (loaded first, so `import subprocess` still works and Popen is refused).
     del _posixsubprocess.fork_exec, subprocess._fork_exec
     bootstrap._compile_bytecode = load_cached
     _imp.get_frozen_object = load_frozen
     _signal.signal = relay_signals
+    _signal.getsignal = read_handler
     types.coroutine = coroutine
     sys.addaudithook(hook)
 
