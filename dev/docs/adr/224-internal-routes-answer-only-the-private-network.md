@@ -91,7 +91,8 @@
 8. **Internal calls are signed with their query and a one-time value** (revision 2). Beside the v1
    headers the gateway sends `X-LangWatch-Gateway-Nonce` (128 random bits) and
    `X-LangWatch-Gateway-Signature-V2`, an HMAC over `v2`, method, path, raw query, timestamp, nonce
-   and the body hash. The app checks v2 whenever it is present and then ignores v1. A v2 call with
+   and the body hash. The app checks v2 whenever both the v2 signature and the nonce are present and then ignores v1;
+   a call missing either is checked as v1. A v2 call with
    any method but GET or HEAD claims its nonce once in Redis for twice the signature window, and a
    second use is refused as `replayed_nonce`; the record lives 660 s, past every timestamp the
    window admits. GET is exempt because Go's transport resends an
@@ -103,7 +104,8 @@
    the window still hold, and Redis being down must not cut the gateway off. The claim costs one
    Redis round trip on each resolve-key miss and each guardrail check. The query binding and the
    replay refusal hold only once strict is on (decision 9): before that, the same call with the v2
-   and nonce headers removed is admitted on v1, which covers neither.
+   and nonce headers removed is admitted on v1, which covers neither. Under strict the GET and HEAD
+   exemption and the store-down admission above still apply.
 9. **Expand, then contract** (revision 2). Every app and gateway version pair works: an older
    gateway sends v1 and no offer and gets today's answers; an older app ignores the new headers.
    Rollout: (1) deploy this release in any order; (2) give the gateways the private key and roll

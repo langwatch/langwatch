@@ -192,7 +192,7 @@ The config and Codex refresh answers carry provider credentials. With a sealing 
 
 2. Put the private key in its own Secret under `LW_GATEWAY_CONFIG_SEALING_PRIVATE_KEY`, set `gateway.configSealing.existingSecretName` to that Secret and run `helm upgrade`. Wait for the gateway rollout. Gateways now offer the key; the app still answers in plain.
 3. Set `LW_GATEWAY_CONFIG_SEALING_PUBLIC_KEY` to the public key on the app and workers (`app.extraEnvs`) and run `helm upgrade`. The app now seals both answers to every gateway that offers the key.
-4. Once every gateway runs this release with the key, set `LW_GATEWAY_INTERNAL_STRICT=true` on the app. The app then refuses an internal call without the v2 signature and a config or Codex refresh ask that offers no matching key. Until then a call can drop its v2 signature and be admitted on v1, so the query binding and the one-time nonce only protect calls from this step on. Set it back to `false` before rolling a gateway back to an older release.
+4. Once every gateway runs this release with the key, set `LW_GATEWAY_INTERNAL_STRICT=true` on the app. The app then refuses an internal call without the v2 signature and a config or Codex refresh ask that offers no matching key. Until then a call can drop its v2 signature and be admitted on v1, so the query binding and the one-time nonce only protect calls from this step on. Even then, a GET or HEAD carries no one-time check (Go resends those unchanged on a dropped connection), and a call is admitted with a `nonce_store_unavailable` warning while Redis does not answer. Set it back to `false` before rolling a gateway back to an older release.
 
 To rotate the key, keep every gateway offering the key each app pod seals to at every step:
 
