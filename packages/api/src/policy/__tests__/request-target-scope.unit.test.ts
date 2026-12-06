@@ -38,6 +38,7 @@ describe("RequestTargetScope", () => {
       ["http://%63onnect.example.test/api/auth/session", "app.example.test"],
       ["http://user@CONNECT.example.test:80/api/auth/session", "app.example.test"],
       ["/api/auth/session", "%63onnect.example.test"],
+      ["/api/auth/session", "connect.example.test:bad"],
       ["*", CONNECT],
     ])("answers %s with Host %s 404", (target, host) => {
       expect(scope.refusalOf({ target, host })).toEqual({
