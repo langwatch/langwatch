@@ -258,6 +258,7 @@ export class GatewayConfigMaterialiserService {
               { LANGY_MIRROR_PROJECT_ID: this.langyMirrorProjectId },
             )
           : "skip",
+      trace_content: config.traceContent,
       providers: slots,
       fallback: {
         chain: slots.map((slot) => slot.id),

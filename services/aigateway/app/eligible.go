@@ -25,21 +25,21 @@ import (
 func routableChain(ctx context.Context, bundle *domain.Bundle, req *domain.Request) ([]domain.Credential, error) {
 	creds, err := surfaceCredentials(ctx, bundle.Credentials, req)
 	if err != nil {
-		// A raw-forward surface with no credential left can be a routing-policy
-		// or provider-access exclusion in disguise: the provider the route
-		// speaks was dropped from dispatch, so none of its credentials remain.
-		// Give that reason when the resolved provider is one the route speaks;
-		// otherwise the surface's own not-reachable message stands.
-		if reason := reasonForBlockedSurface(ctx, req, bundle.Config); reason != nil {
+		// A surface trim that leaves no credential can hide a routing-policy or
+		// provider-access exclusion: on a raw-forward route, of the provider it
+		// speaks; on a translated one, of the provider the model resolved to.
+		// Name it when the control plane reported one, else keep the trim's own.
+		if reason := reasonForEmptyChain(ctx, req, bundle.Config); reason != nil {
 			return nil, reason
 		}
 		return nil, err
 	}
 	creds, err = eligibleCredentials(ctx, credentialChoice{
-		creds:     creds,
-		resolved:  req.Resolved,
-		cfg:       bundle.Config,
-		reachable: bundle.Credentials,
+		creds:        creds,
+		resolved:     req.Resolved,
+		cfg:          bundle.Config,
+		reachable:    bundle.Credentials,
+		declaredOnly: relayedToSurfaceOnlyProvider(req.InboundSurface()) && !resolvedByAlias(req.Resolved),
 	})
 	if err != nil {
 		// eligibleCredentials refused an explicitly named provider that has no
@@ -80,8 +80,18 @@ func routableChain(ctx context.Context, bundle *domain.Bundle, req *domain.Reque
 // can serve the request and eligibleCredentials makes the choice.
 func surfaceCredentials(ctx context.Context, creds []domain.Credential, req *domain.Request) ([]domain.Credential, error) {
 	surface := req.InboundSurface()
-	if len(creds) == 0 || len(surface.Providers) == 0 {
+	if len(creds) == 0 {
 		return creds, nil
+	}
+	if len(surface.Providers) == 0 {
+		// A translated route never reaches a provider that answers only its own route.
+		kept := filterCredentials(creds, func(c domain.Credential) bool {
+			return !domain.IsSurfaceOnlyProvider(c.ProviderID)
+		})
+		if len(kept) == 0 {
+			return nil, surfaceOnlyChain(ctx, creds)
+		}
+		return kept, nil
 	}
 
 	out := make([]domain.Credential, 0, len(creds))
@@ -101,6 +111,29 @@ func surfaceCredentials(ctx context.Context, creds []domain.Credential, req *dom
 		})
 	}
 	return out, nil
+}
+
+// surfaceOnlyChain refuses a translated route on a key whose every provider
+// answers only its own route, so the caller is not told the organization has
+// no provider configured when it has one that serves a different route.
+func surfaceOnlyChain(ctx context.Context, creds []domain.Credential) error {
+	held := make([]domain.ProviderID, 0, len(creds))
+	routes := make([]string, 0, len(creds))
+	for _, c := range creds {
+		if slices.Contains(held, c.ProviderID) {
+			continue
+		}
+		held = append(held, c.ProviderID)
+		if route := "POST " + domain.SurfaceOnlyRoute(c.ProviderID).Name; !slices.Contains(routes, route) {
+			routes = append(routes, route)
+		}
+	}
+	served := strings.Join(routes, " or ")
+	return herr.New(ctx, domain.ErrProviderNotBound, herr.M{
+		"message": fmt.Sprintf("this key holds only %s, which serves only %s, so no provider on it can serve this route", providerNames(held), served),
+		"hint":    fmt.Sprintf("send the request to %s, or bind a provider that serves this route to the virtual key", served),
+		"fault":   "customer",
+	})
 }
 
 // providerNames renders a provider list for an error message, as
@@ -181,6 +214,24 @@ type credentialChoice struct {
 	// trim, which is a different and smaller answer than the one the caller
 	// needs.
 	reachable []domain.Credential
+	// declaredOnly places a bare model only on a credential that declares it:
+	// a surface-only route relays the body unread, so a mistyped alias must be
+	// refused here rather than forwarded under a name the vendor never served.
+	declaredOnly bool
+}
+
+// resolvedByAlias reports a model the key's own alias named, whose target the
+// key's owner chose, so it is relayed even when it carries no provider prefix.
+func resolvedByAlias(resolved *domain.ResolvedModel) bool {
+	return resolved != nil && resolved.Source == domain.ModelSourceAlias
+}
+
+// relayedToSurfaceOnlyProvider reports a raw-forward route that only surface-only
+// providers serve (POST /v1/systemone).
+func relayedToSurfaceOnlyProvider(surface domain.Surface) bool {
+	return len(surface.Providers) > 0 && !slices.ContainsFunc(surface.Providers, func(p domain.ProviderID) bool {
+		return !domain.IsSurfaceOnlyProvider(p)
+	})
 }
 
 // pinnedInstance answers a request that named a routing handle. A handle names
@@ -256,6 +307,11 @@ func (choice credentialChoice) options() reachable {
 func (choice credentialChoice) forBareModel(ctx context.Context) ([]domain.Credential, error) {
 	model := choice.resolved.ModelID
 	choice.creds = filterCredentials(choice.creds, domain.Credential.ServesBareModels)
+	if choice.declaredOnly {
+		choice.creds = filterCredentials(choice.creds, func(c domain.Credential) bool {
+			return c.ServesModel(model)
+		})
+	}
 	if out := choice.narrowToBareModel(model); len(out) > 0 {
 		return out, nil
 	}

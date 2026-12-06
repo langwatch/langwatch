@@ -54,6 +54,10 @@ type configWire struct {
 	// | "skip"). Present and non-skip only for Langy virtual keys, so ordinary
 	// customer traffic is never mirrored. Empty/absent ⇒ no mirror.
 	LangyMirrorTier string `json:"langy_mirror_tier"`
+	// TraceContent is the key's trace content setting ("content" |
+	// "structural"). Absent from a control plane older than the field, which
+	// reads as content: the bodies stay on the span, as before.
+	TraceContent string `json:"trace_content"`
 	// ExpiresAt is the key's own expiration date in unix seconds, or null when
 	// the key has no date. Held raw so decode can tell an explicit null from a
 	// field a control plane older than it never sent, which are different
@@ -232,6 +236,7 @@ func (w *configWire) toDomain() domain.BundleConfig {
 		TraceProjectID:           w.ProjectID,
 		ProjectOTLPToken:         w.ProjectOTLPToken,
 		MirrorTier:               w.LangyMirrorTier,
+		TraceContent:             w.TraceContent,
 		VKDisplayPrefix:          w.DisplayPrefix,
 		VKTags:                   w.VKTags,
 		AllowedModels:            w.ModelsAllowed,

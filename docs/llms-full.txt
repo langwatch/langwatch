@@ -16252,7 +16252,11 @@ Open the key from the list and click **Edit**. Ownership is read-only after crea
 
 The drawer also shows a **Cache control** section. The gateway does not read it: caching is set by [cache rules](/ai-gateway/cache-control), which match on model, key or tag.
 
-The same settings are the `config` object on the API (`PATCH /api/gateway/v1/virtual-keys/:id`) and in `vk update <id> --config-json`: `modelsAllowed`, `providersAllowed`, `rateLimits`, `fallback`, `realtime` and `guardrailAttachments`. Model aliases are set on the routing policy, not on the key. See [Model aliases](/ai-gateway/model-aliases).
+The same settings are the `config` object on the API (`PATCH /api/gateway/v1/virtual-keys/:id`) and in `vk update <id> --config-json`: `modelsAllowed`, `providersAllowed`, `rateLimits`, `fallback`, `realtime`, `guardrailAttachments` and `traceContent`. Model aliases are set on the routing policy, not on the key.
+
+`traceContent` decides whether the key's traces keep message bodies. `content`, the default, keeps the prompt and the answer. `structural` keeps timings, token usage, cost, status and model, but never a prompt or an answer: use it for a key whose calls carry personal data. It does not remove the end-user id, the session id (read from a session header or a Responses request's `prompt_cache_key`) or the `X-LangWatch-Metadata` values a client sends, so keep personal data out of those.
+
+System One calls (`POST /v1/systemone`) never carry their state or answers in a message body in a trace, whatever the setting. The `X-LangWatch-Metadata` header is still recorded, so never send state or answers in it. Set it in the `config` object on the API or with `vk update <id> --config-json`; the drawer does not show it. See [Model aliases](/ai-gateway/model-aliases).
 
 Guardrails and cache rules attach to keys from their own pages. See [Guardrails](/ai-gateway/guardrails) and [Cache control](/ai-gateway/cache-control).
 
