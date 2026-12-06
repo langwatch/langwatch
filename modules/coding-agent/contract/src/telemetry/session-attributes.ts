@@ -50,20 +50,12 @@ const OPAQUE_RUN = /[A-Za-z0-9+/=]{40,}/g;
 export type SessionAttributes = Record<string, string>;
 
 /**
- * One declaration: the set in effect from `atMs` on. A prompt hook declares
- * after its prompt was submitted, so its set starts at that prompt instead.
+ * The row kinds a declaration is kept as in `coding_agent_session_events`. A
+ * prompt hook declares after its prompt was submitted, so its set starts at that
+ * prompt, which the `coding_session_events` view finds when it is read.
  */
-export interface SessionAttributesDeclaration {
-  atMs: number;
-  attributes: SessionAttributes;
-  fromPrompt?: boolean;
-}
-
-/** How many declarations, and prompt times, a session's memo keeps, newest last. */
-export const SESSION_ATTRIBUTES_MEMO_DEPTH = 20;
-
-/** How far back a prompt hook's declaration reaches for the prompt that started its turn. */
-export const PROMPT_DECLARATION_WINDOW_MS = 30_000;
+export const ATTRIBUTES_DECLARED_EVENT_KIND = "attributes_declared";
+export const PROMPT_ATTRIBUTES_DECLARED_EVENT_KIND = "prompt_attributes_declared";
 
 function looksLikeSecret(value: string): boolean {
   if (SECRET_PATTERNS.some((pattern) => pattern.test(value))) return true;
@@ -115,64 +107,4 @@ export function extractSessionAttributes(facts: ContributionFacts): SessionAttri
 /** Whether a `session_context` record was declared by the prompt hook for its turn. */
 export function isPromptDeclaration(facts: ContributionFacts): boolean {
   return facts[SESSION_ATTRIBUTES_FROM_PROMPT_ATTR] === "true";
-}
-
-/** The prompt times after one more: time ordered, unique, only the newest kept. */
-export function withPromptTime(prompts: readonly number[], atMs: number): number[] {
-  return [...new Set([...prompts, atMs])]
-    .toSorted((a, b) => a - b)
-    .slice(-SESSION_ATTRIBUTES_MEMO_DEPTH);
-}
-
-/**
- * The memo after one more declaration: time ordered, a repeat of a time
- * replaced, only the newest `SESSION_ATTRIBUTES_MEMO_DEPTH` kept.
- */
-export function withDeclaration(
-  declarations: readonly SessionAttributesDeclaration[],
-  declaration: SessionAttributesDeclaration,
-): SessionAttributesDeclaration[] {
-  return [...declarations.filter((held) => held.atMs !== declaration.atMs), declaration]
-    .toSorted((a, b) => a.atMs - b.atMs)
-    .slice(-SESSION_ATTRIBUTES_MEMO_DEPTH);
-}
-
-/**
- * When a declaration starts: a prompt hook's at the newest prompt shortly before
- * it, never one an earlier declaration followed (a turn's hook declares before
- * the next prompt is submitted).
- */
-function startOf(
-  declaration: SessionAttributesDeclaration,
-  previousAtMs: number,
-  prompts: readonly number[],
-): number {
-  if (declaration.fromPrompt !== true) return declaration.atMs;
-  const earliest = Math.max(declaration.atMs - PROMPT_DECLARATION_WINDOW_MS, previousAtMs + 1);
-  const prompt = prompts.findLast((at) => at <= declaration.atMs && at >= earliest);
-  return prompt ?? declaration.atMs;
-}
-
-/**
- * The set in effect at `atMs`: the declaration that started last at or before
- * it. A row from before every declaration carries an empty set. Declarations
- * come time ordered, as the memo keeps them.
- */
-export function attributesInEffectAt(
-  declarations: readonly SessionAttributesDeclaration[],
-  atMs: number,
-  prompts: readonly number[] = [],
-): SessionAttributes {
-  let found: SessionAttributes = {};
-  let foundStart = Number.NEGATIVE_INFINITY;
-  let previousAtMs = Number.NEGATIVE_INFINITY;
-  for (const declaration of declarations) {
-    const start = startOf(declaration, previousAtMs, prompts);
-    previousAtMs = declaration.atMs;
-    if (start <= atMs && start >= foundStart) {
-      found = declaration.attributes;
-      foundStart = start;
-    }
-  }
-  return found;
 }

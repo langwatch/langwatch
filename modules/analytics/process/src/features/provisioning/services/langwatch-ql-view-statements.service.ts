@@ -245,7 +245,8 @@ function joinRelationClause(view: LangWatchQLViewDefinition, sourceDatabase: str
     return "";
   }
 
-  const relation = `${sqlText.assertIdentifier(sourceDatabase, "sourceDatabase")}.${sqlText.assertIdentifier(join.table, "join table")}`;
+  const table = `${sqlText.assertIdentifier(sourceDatabase, "sourceDatabase")}.${sqlText.assertIdentifier(join.table, "join table")}`;
+  const relation = join.select ? `(\n${join.select(table)}\n)` : table;
 
   return (
     `\n${join.kind ?? "INNER"} JOIN ${relation} ` +

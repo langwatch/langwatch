@@ -63,14 +63,14 @@ For a burndown per day, add `toDate(TimeUnixMs) AS Day` to the select and to `GR
 
 ## Split a session's cost by where its turns came from
 
-One session can take messages from several places, such as a few Kanban Code conversations and some Laze channels. Tools that hand the session those messages can tag each turn with custom attributes, such as `kanban.conversation` or `laze.channel`. LangWatch stamps them on every model call, tool run and subagent call of that turn, until the next declaration.
+One session can take messages from several places, such as a few Kanban Code conversations and some Laze channels. Tools that hand the session those messages can tag each turn with custom attributes, such as `kanban.conversation` or `laze.channel`. Every event of the session, such as a model call, tool run or prompt, then carries the set of the turn it belongs to, until the next declaration.
 
 There are two ways to declare them, both with the Claude Code plugin and the `langwatch` CLI on the machine where the session runs:
 
 - **Attribute providers.** On every prompt, the plugin runs each executable in `~/.langwatch/attribute-providers/` (set `LANGWATCH_ATTRIBUTE_PROVIDERS_DIR` to use another folder). The file name is the namespace: a provider named `kanban` can only set `kanban.*` keys. It reads the hook payload, including the prompt text, on stdin, has 2 seconds, and prints a JSON object such as `{"kanban.conversation": "swift-otter"}`. The answers of all providers are merged. A prompt no provider recognises clears the set. With no providers installed, the plugin skips the step.
 - **`langwatch ingest attributes`.** For a message handed over without a new prompt, such as through a Stop hook, run `langwatch ingest attributes laze.channel=deploys laze.thread=msg_123` from inside the session. `--clear` declares an empty set, and `--session-id <id>` names another session.
 
-The hook runs after the prompt was submitted, so LangWatch starts a provider's set at that prompt: the prompt's own row and the turn's first model calls carry it.
+The hook runs a moment after the prompt was submitted, so a provider's set starts at that prompt. LangWatch keeps each declaration as an event of its own and works out which set each event carries when you query, so the prompt's own event and the turn's first model calls carry the set even when they reach LangWatch before the declaration does.
 
 Each declaration replaces the set before it. Keys are `<namespace>.<name>` in lowercase, up to 64 characters and 16 keys, and cannot use the `langwatch`, `session`, `vcs`, `gen_ai`, `user`, `claude_code`, `codex`, `otel`, `service`, `telemetry`, `event` or `prompt` namespaces. Values are strings of up to 200 characters. Values that look like keys or tokens are dropped.
 

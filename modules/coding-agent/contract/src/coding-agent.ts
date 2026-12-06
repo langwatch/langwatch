@@ -270,7 +270,7 @@ const codingAgentSessionEventRecordSchemaDefinition = codingAgentSessionEventSch
     tenantId: z.string(),
     aiUnits: z.number(),
     ...codingAgentAccountColumnsSchema.shape,
-    /** The custom attributes a tool declared for the turn the row belongs to; `{}` when none. */
+    /** The set a declaration row declares; `{}` on every other row. */
     attributes: z.record(z.string(), z.string()),
   })
   .strict();

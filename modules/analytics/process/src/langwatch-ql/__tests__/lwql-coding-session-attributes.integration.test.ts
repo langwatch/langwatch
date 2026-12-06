@@ -42,11 +42,31 @@ const costBySourceQuery = (database: string) => `
   ORDER BY Cost DESC
 `;
 
-const SEEDS: { record: string; cost: number; attributes: Record<string, string> }[] = [
-  { record: "a", cost: 1.5, attributes: { "kanban.conversation": "swift-otter" } },
-  { record: "b", cost: 0.5, attributes: { "kanban.conversation": "swift-otter" } },
-  { record: "c", cost: 0.75, attributes: { "laze.channel": "deploys", "laze.thread": "msg_1" } },
-  { record: "d", cost: 0.25, attributes: {} },
+const T0 = NOW - 10 * 60_000;
+const OTTER = { "kanban.conversation": "swift-otter" };
+const DEPLOYS = { "laze.channel": "deploys", "laze.thread": "msg_1" };
+
+/**
+ * Three turns. Each prompt hook declares a moment after its prompt, and the
+ * turn's prompt and first model call are written before the declaration.
+ */
+const EVENTS: { record: string; at: number; kind: string; cost: number }[] = [
+  { record: "prompt-a", at: T0, kind: "user_prompt", cost: 0 },
+  { record: "call-a1", at: T0 + 300, kind: "model_call", cost: 1.5 },
+  { record: "call-a2", at: T0 + 5_000, kind: "model_call", cost: 0.5 },
+  { record: "prompt-b", at: T0 + 60_000, kind: "user_prompt", cost: 0 },
+  { record: "call-b1", at: T0 + 60_300, kind: "model_call", cost: 0.75 },
+  { record: "prompt-c", at: T0 + 120_000, kind: "user_prompt", cost: 0 },
+  { record: "call-c1", at: T0 + 120_300, kind: "model_call", cost: 0.25 },
+  // Turn d's prompt row has not arrived: its declaration starts at its own time.
+  { record: "call-c2", at: T0 + 123_000, kind: "model_call", cost: 0 },
+  { record: "call-d1", at: T0 + 126_000, kind: "model_call", cost: 0.125 },
+];
+const DECLARATIONS: { record: string; at: number; attributes: Record<string, string> }[] = [
+  { record: "declare-a", at: T0 + 800, attributes: OTTER },
+  { record: "declare-b", at: T0 + 60_800, attributes: DEPLOYS },
+  { record: "declare-c", at: T0 + 120_800, attributes: {} },
+  { record: "declare-d", at: T0 + 125_800, attributes: { "laze.channel": "late" } },
 ];
 
 describe("given one session that talks in a Kanban conversation and a Laze channel", () => {
@@ -63,31 +83,42 @@ describe("given one session that talks in a Kanban conversation and a Laze chann
     });
     database = harness.names.database;
     const facts = harness.factDatabase;
-    const row = (tenantId: string, index: number, seed: (typeof SEEDS)[number]) => ({
+    const row = (
+      tenantId: string,
+      record: string,
+      atMs: number,
+      kind: string,
+      fields: { cost?: number; attributes?: Record<string, string> },
+    ) => ({
       TenantId: tenantId,
       SessionId: SESSION_ID,
-      TimeUnixMs: at(NOW - (SEEDS.length - index) * 60_000),
-      RecordId: `${tenantId}-${seed.record}`.padEnd(64, "0"),
-      EventKind: "model_call",
+      TimeUnixMs: at(atMs),
+      RecordId: `${tenantId}-${record}`.padEnd(64, "0"),
+      EventKind: kind,
       Agent: "claude_code",
-      Model: "claude-opus-5-5",
-      CostUsd: seed.cost,
+      Model: kind === "model_call" ? "claude-opus-5-5" : "",
+      CostUsd: fields.cost ?? 0,
       UpdatedAt: at(NOW),
-      Attributes: seed.attributes,
+      Attributes: fields.attributes ?? {},
     });
+    const a = harness.tenantA.tenantId;
+    const insert = (values: ReturnType<typeof row>[]) =>
+      harness.admin.insert({
+        table: `${facts}.coding_agent_session_events`,
+        format: "JSONEachRow",
+        values,
+      });
 
-    await harness.admin.insert({
-      table: `${facts}.coding_agent_session_events`,
-      format: "JSONEachRow",
-      values: [
-        ...SEEDS.map((seed, index) => row(harness.tenantA.tenantId, index, seed)),
-        row(harness.tenantB.tenantId, 0, {
-          record: "other",
-          cost: 9,
-          attributes: { "kanban.conversation": "swift-otter" },
-        }),
-      ],
-    });
+    // The rows first, the declarations after: arrival order must not matter.
+    await insert(EVENTS.map((event) => row(a, event.record, event.at, event.kind, event)));
+    await insert([
+      ...DECLARATIONS.map((declared) =>
+        row(a, declared.record, declared.at, "prompt_attributes_declared", declared),
+      ),
+      row(harness.tenantB.tenantId, "declare-other", T0 - 1_000, "attributes_declared", {
+        attributes: { "kanban.conversation": "other-tenant" },
+      }),
+    ]);
 
     await mapPostgresIntoClickHouse({ harness, postgres });
     await harness.applyAsAdmin(
@@ -106,6 +137,29 @@ describe("given one session that talks in a Kanban conversation and a Laze chann
     await postgres?.stop();
   });
 
+  /** @scenario A turn's first rows carry the set its prompt hook declared */
+  it("gives each turn's prompt and first model call the set its prompt hook declared", async () => {
+    const rows = await selectRows<{ RecordId: string; Attributes: Record<string, string> }>(
+      tenantA,
+      `SELECT trimRight(RecordId, '0') AS RecordId, Attributes FROM ${database}.coding_session_events ` +
+        `WHERE SessionId = '${SESSION_ID}' AND EventKind IN ('user_prompt', 'model_call') ` +
+        `ORDER BY TimeUnixMs`,
+    );
+
+    const a = harness.tenantA.tenantId;
+    expect(rows).toEqual([
+      { RecordId: `${a}-prompt-a`, Attributes: OTTER },
+      { RecordId: `${a}-call-a1`, Attributes: OTTER },
+      { RecordId: `${a}-call-a2`, Attributes: OTTER },
+      { RecordId: `${a}-prompt-b`, Attributes: DEPLOYS },
+      { RecordId: `${a}-call-b1`, Attributes: DEPLOYS },
+      { RecordId: `${a}-prompt-c`, Attributes: {} },
+      { RecordId: `${a}-call-c1`, Attributes: {} },
+      { RecordId: `${a}-call-c2`, Attributes: {} },
+      { RecordId: `${a}-call-d1`, Attributes: { "laze.channel": "late" } },
+    ]);
+  });
+
   /** @scenario "A dashboard groups a session's cost by an attribute" */
   it("splits the session's cost by where each turn came from", async () => {
     const rows = await selectRows<Record<string, unknown>>(tenantA, costBySourceQuery(database));
@@ -119,7 +173,8 @@ describe("given one session that talks in a Kanban conversation and a Laze chann
     ).toEqual([
       { source: "kanban: swift-otter", cost: 2, calls: 2 },
       { source: "laze: deploys", cost: 0.75, calls: 1 },
-      { source: "other", cost: 0.25, calls: 1 },
+      { source: "other", cost: 0.25, calls: 2 },
+      { source: "laze: late", cost: 0.125, calls: 1 },
     ]);
   });
 });

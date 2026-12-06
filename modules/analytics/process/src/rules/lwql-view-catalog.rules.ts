@@ -13,6 +13,7 @@ import {
   LWQL_POSTGRES_CATALOG,
   LWQL_POSTGRES_CATALOGUE,
 } from "../features/lwql-catalogue/rules/lwql-postgres-view-catalog.rules.ts";
+import { LWQL_SOURCE_ALIAS } from "../features/lwql-catalogue/rules/lwql-source-alias.rules.ts";
 import type { LangWatchQLViewDefinition } from "../services/langwatch-ql-catalog-shapes.service.ts";
 import {
   defineLwqlCatalog,
@@ -2510,6 +2511,40 @@ const CODING_AGENT_SESSIONS: UngatedViewDefinition = {
 };
 
 /**
+ * Attribute declarations with the time each takes effect, worked out when read. A prompt hook's
+ * set starts at the session's newest prompt in the 30 seconds before it, never one an earlier
+ * declaration already followed. Spec: specs/coding-agent/session-attributes.feature
+ */
+function attributeDeclarationsSql(table: string): string {
+  return `SELECT TenantId, SessionId, Attributes,
+  if(EventKind = 'prompt_attributes_declared'
+       AND PromptAt >= DeclaredAt - toIntervalSecond(30)
+       AND PromptAt > PreviousAt,
+     PromptAt, DeclaredAt) AS EffectiveAt
+FROM (
+  SELECT d.TenantId AS TenantId, d.SessionId AS SessionId, d.EventKind AS EventKind,
+    d.Attributes AS Attributes, d.TimeUnixMs AS DeclaredAt, d.PreviousAt AS PreviousAt,
+    p.TimeUnixMs AS PromptAt
+  FROM (
+    SELECT TenantId, SessionId, EventKind, Attributes, TimeUnixMs,
+      lagInFrame(TimeUnixMs, 1, toDateTime64(0, 3)) OVER (
+        PARTITION BY TenantId, SessionId ORDER BY TimeUnixMs
+        ROWS BETWEEN 1 PRECEDING AND CURRENT ROW
+      ) AS PreviousAt
+    FROM (
+      SELECT DISTINCT TenantId, SessionId, EventKind, Attributes, TimeUnixMs
+      FROM ${table}
+      WHERE EventKind IN ('attributes_declared', 'prompt_attributes_declared')
+    )
+  ) AS d
+  ASOF LEFT JOIN (
+    SELECT TenantId, SessionId, TimeUnixMs FROM ${table} WHERE EventKind = 'user_prompt'
+  ) AS p
+  ON p.TenantId = d.TenantId AND p.SessionId = d.SessionId AND d.TimeUnixMs >= p.TimeUnixMs
+)`;
+}
+
+/**
  * Coding-agent session events: one row per per-call fact of a session (ADR-056, migration 00073 and
  * 00087) — a model call, compaction, rate limit, API error, tool run, prompt or sub-agent
  * completion.
@@ -2526,6 +2561,18 @@ const CODING_AGENT_SESSION_EVENTS: UngatedViewDefinition = {
   dedup: {
     keyColumns: ["TenantId", "SessionId", "TimeUnixMs", "RecordId"],
     versionColumn: "UpdatedAt",
+  },
+  join: {
+    table: "coding_agent_session_events",
+    alias: "declared",
+    kind: "ASOF LEFT",
+    select: attributeDeclarationsSql,
+    on:
+      `declared.\`TenantId\` = ${LWQL_SOURCE_ALIAS}.\`TenantId\` AND ` +
+      `declared.\`SessionId\` = ${LWQL_SOURCE_ALIAS}.\`SessionId\` AND ` +
+      `${LWQL_SOURCE_ALIAS}.\`TimeUnixMs\` >= declared.\`EffectiveAt\``,
+    onSourceColumns: { primary: ["TenantId", "SessionId", "TimeUnixMs"] },
+    sourceColumns: ["TenantId", "SessionId", "EventKind", "Attributes", "TimeUnixMs"],
   },
   columns: [
     {
@@ -2872,9 +2919,11 @@ const CODING_AGENT_SESSION_EVENTS: UngatedViewDefinition = {
       // one type every server version returns (plainStringMapSql).
       type: "Map(String, String)",
       description:
-        "Custom attributes of the turn the event belongs to, as a tool declared them for the session (for example Attributes['kanban.conversation'] or Attributes['laze.channel']). Keys are <namespace>.<name>; empty when nothing was declared.",
-      sourceColumns: ["Attributes"],
-      expression: (source) => plainStringMapSql(contentFilteredMapSql(source("Attributes"))),
+        "Custom attributes of the turn the event belongs to, as a tool declared them for the session (for example Attributes['kanban.conversation'] or Attributes['laze.channel']). Keys are <namespace>.<name>; empty when nothing was declared. Declarations are rows of their own, EventKind attributes_declared or prompt_attributes_declared.",
+      sourceColumns: [],
+      joinedSourceColumns: ["Attributes"],
+      expression: (_source, joined) =>
+        plainStringMapSql(contentFilteredMapSql(joined!("Attributes"))),
     },
   ],
 };
@@ -3550,6 +3599,7 @@ export const LWQL_CLICKHOUSE_CATALOGUE = defineLwqlCatalog({
       AccountUsageResetsAt: "inherit",
       AccountUsageReadAt: "inherit",
       AccountLimitedUntil: "inherit",
+      // Read off the declaration rows of the same table, through the as-of join.
       Attributes: "inherit",
     },
   }),

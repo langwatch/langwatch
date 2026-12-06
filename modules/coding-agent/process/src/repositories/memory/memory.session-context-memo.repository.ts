@@ -1,11 +1,4 @@
-import {
-  attributesInEffectAt,
-  type SessionAttributes,
-  type SessionAttributesDeclaration,
-  type SessionWorkingContext,
-  withDeclaration,
-  withPromptTime,
-} from "@langwatch/coding-agent-contract";
+import type { SessionWorkingContext } from "@langwatch/coding-agent-contract";
 
 import {
   CodingAgentSessionContextMemoRepository,
@@ -25,10 +18,6 @@ export class MemorySessionContextMemoRepository extends CodingAgentSessionContex
     string,
     { context: SessionWorkingContext; expiresAtMs: number }
   >();
-
-  private readonly declarations = new Map<string, SessionAttributesDeclaration[]>();
-
-  private readonly prompts = new Map<string, number[]>();
 
   constructor(private readonly now: () => number = Date.now) {
     super();
@@ -77,63 +66,5 @@ export class MemorySessionContextMemoRepository extends CodingAgentSessionContex
       if (oldest.done === true) break;
       this.entries.delete(oldest.value);
     }
-  }
-
-  async addAttributes({
-    tenantId,
-    sessionId,
-    declaration,
-  }: {
-    tenantId: string;
-    sessionId: string;
-    declaration: SessionAttributesDeclaration;
-  }): Promise<void> {
-    const key = CodingAgentSessionContextMemoRepository.attributesKey({ tenantId, sessionId });
-    const next = withDeclaration(this.declarations.get(key) ?? [], declaration);
-    this.declarations.delete(key);
-    this.declarations.set(key, next);
-    while (this.declarations.size > IN_MEMORY_MEMO_MAX_ENTRIES) {
-      const oldest = this.declarations.keys().next();
-      if (oldest.done === true) break;
-      this.declarations.delete(oldest.value);
-    }
-  }
-
-  async addPrompt({
-    tenantId,
-    sessionId,
-    atMs,
-  }: {
-    tenantId: string;
-    sessionId: string;
-    atMs: number;
-  }): Promise<void> {
-    const key = CodingAgentSessionContextMemoRepository.promptsKey({ tenantId, sessionId });
-    const next = withPromptTime(this.prompts.get(key) ?? [], atMs);
-    this.prompts.delete(key);
-    this.prompts.set(key, next);
-    while (this.prompts.size > IN_MEMORY_MEMO_MAX_ENTRIES) {
-      const oldest = this.prompts.keys().next();
-      if (oldest.done === true) break;
-      this.prompts.delete(oldest.value);
-    }
-  }
-
-  async attributesAt({
-    tenantId,
-    sessionId,
-    atMs,
-  }: {
-    tenantId: string;
-    sessionId: string;
-    atMs: number;
-  }): Promise<SessionAttributes> {
-    const key = CodingAgentSessionContextMemoRepository.attributesKey({ tenantId, sessionId });
-    const prompts = CodingAgentSessionContextMemoRepository.promptsKey({ tenantId, sessionId });
-    return attributesInEffectAt(
-      this.declarations.get(key) ?? [],
-      atMs,
-      this.prompts.get(prompts) ?? [],
-    );
   }
 }
