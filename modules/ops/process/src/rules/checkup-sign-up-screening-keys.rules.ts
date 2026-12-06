@@ -21,7 +21,10 @@ const KEY_STATE_WORDS: Readonly<Record<SignUpScreeningGatewayKeyState, string>> 
   unreachable: "could not be checked",
 };
 
-/** Off with no key: not checked. Otherwise any key unset, refused or without the alias fails. */
+/**
+ * Off with no key: not checked. A missing company key passes with a caveat, as the runtime only
+ * warns of it; any other key unset, refused or without the alias fails.
+ */
 export function signUpScreeningKeysVerdict({
   modelRequested,
   keys,
@@ -38,14 +41,17 @@ export function signUpScreeningKeysVerdict({
     };
   }
   const problems = named.filter(
-    ({ state }) => state === "invalid" || state === "no_model" || state === "not_set",
+    ({ name, state }) =>
+      state === "invalid" ||
+      state === "no_model" ||
+      (state === "not_set" && name !== SIGN_UP_KEY_NAMES.companies),
   );
   if (problems.length > 0) {
     return {
       outcome: "refused",
       code: "checkup_sign_up_screening_keys",
       detail: problems.map(({ name, state }) => `${name} ${KEY_STATE_WORDS[state]}.`).join(" "),
-      fix: "Follow the sign-up screening gateway keys runbook: mint each key in the screening prompt project, set the secret and restart.",
+      fix: "Mint each key in the screening prompt project with the alias sign-up-screening and traceContent structural, set the secret and restart.",
       docsPath: CHECKUP_DOCS.signUpScreening,
     };
   }
@@ -56,8 +62,10 @@ export function signUpScreeningKeysVerdict({
       detail: `The AI gateway did not answer for ${unreachable.map(({ name }) => name).join(" and ")}.`,
     };
   }
+  const caveat =
+    keys.companies === "not_set" ? " Company names get no model answer until it is set." : "";
   return {
     outcome: "verified",
-    detail: named.map(({ name, state }) => `${name} ${KEY_STATE_WORDS[state]}.`).join(" "),
+    detail: `${named.map(({ name, state }) => `${name} ${KEY_STATE_WORDS[state]}.`).join(" ")}${caveat}`,
   };
 }

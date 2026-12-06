@@ -69,15 +69,21 @@ On LangWatch Cloud the project is `project_000000DSIVAmxwH8cIecM6wy2MRk0`
 
 4. **Mint the company key** the same way, in the same project
    (`--scope project:<screening project id>`), named
-   `sign-up-company-screening`, with its own budget and limit.
-5. **Set the secrets** `SIGN_UP_SCREENING_GATEWAY_KEY` and
+   `sign-up-company-screening`, with its own budget and limit, and the same
+   `PATCH` body: `traceContent: "structural"` on this key too.
+5. **Confirm `traceContent` on both keys** before either secret leaves the
+   reveal link: `GET /api/gateway/v1/virtual-keys/<id>` for each key reads
+   `"traceContent": "structural"` in its `config`. A key used while it reads
+   `content` can keep sign-up text in its traces.
+6. **Set the secrets** `SIGN_UP_SCREENING_GATEWAY_KEY` and
    `SIGN_UP_COMPANY_SCREENING_GATEWAY_KEY` on the api and worker, from the
    reveal links, through the deployment's secret store. Never paste them in a
    chat, a ticket or a log. Restart.
-6. **Check.** On a deployment that runs the Ops checkup, run the connection
+7. **Check.** On a deployment that runs the Ops checkup, run the connection
    checks: the "Sign-up screening keys" row passes when both keys are set and allow the
-   `sign-up-screening` model; it names each key that is not set, refused, or
-   missing the alias. LangWatch Cloud runs no checkup page: ask the gateway
+   `sign-up-screening` model; it names each key that is refused or missing the
+   alias, and the sign-up key when it is not set. A missing company key passes
+   with a warning, as the app only warns of it at start. LangWatch Cloud runs no checkup page: ask the gateway
    instead, with the key read from the secret store into the shell and never
    echoed:
 
@@ -92,16 +98,19 @@ On LangWatch Cloud the project is `project_000000DSIVAmxwH8cIecM6wy2MRk0`
 
 ## What happens when something is wrong
 
-| Situation                              | Sign-ups                                              |
-| -------------------------------------- | ----------------------------------------------------- |
-| sign-up key not set                    | the decision model is off; the score decides          |
-| company key not set                    | company names get no model answer                     |
-| gateway down, slower than 2 s, 5xx     | no model answer (`model_failed` or `model_timed_out`) |
-| key past its per-minute limit (429)    | no model answer (`model_capped`)                      |
-| key over budget (402) or refused (401) | no model answer (`model_failed`), reported            |
+| Situation                                   | Sign-ups                                              |
+| ------------------------------------------- | ----------------------------------------------------- |
+| sign-up key not set                         | the decision model is off; the score decides          |
+| company key not set                         | company names get no model answer                     |
+| gateway down, slower than 2 s, 5xx          | no model answer (`model_failed` or `model_timed_out`) |
+| key past its per-minute limit (429)         | no model answer (`model_capped`), not reported        |
+| key over its budget (402 `budget_exceeded`) | no model answer (`model_capped`), not reported        |
+| key refused (401), TypeSafe's own 402       | no model answer (`model_failed`), reported            |
+| route or alias the gateway lacks (404, 400) | no model answer (`model_failed`), reported            |
 
-No answer takes the no-answer path ADR-223 sets. There is no fallback to
-`JEV_API_KEY`.
+With no answer the score's bands decide (ADR-223 v18). There is no fallback to
+`JEV_API_KEY`. A spent budget is quiet by design: watch the key's spend page,
+and raise the budget or wait for its window to reset.
 
 ## Rotate a key
 

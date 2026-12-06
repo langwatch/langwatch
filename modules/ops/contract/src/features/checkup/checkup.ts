@@ -135,7 +135,7 @@ export const CHECKUP_DOCS = {
   modelProviders: "/self-hosting/configuration/environment-variables",
   gateway: "/ai-gateway/self-hosting/helm",
   lwql: "/self-hosting/troubleshooting",
-  signUpScreening: "/self-hosting/checkup",
+  signUpScreening: "/self-hosting/configuration/environment-variables",
 } as const;
 
 /**

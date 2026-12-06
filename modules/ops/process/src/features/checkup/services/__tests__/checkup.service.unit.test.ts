@@ -941,14 +941,26 @@ describe("the sign-up screening keys row", () => {
   });
 
   /** @scenario "The sign-up screening keys row says whether both gateway keys are set and valid" */
-  it("fails on one unset key even while the model is off, once the other is set", async () => {
+  it("passes with a warning when only the company key is not set, as the runtime warns", async () => {
     const verdict = await rowFor({
-      modelRequested: false,
+      modelRequested: true,
       keys: { signUps: "valid", companies: "not_set" },
     });
 
+    expect(verdict.outcome).toBe("verified");
+    expect(verdict.detail).toContain("SIGN_UP_COMPANY_SCREENING_GATEWAY_KEY is not set");
+    expect(verdict.detail).toContain("Company names get no model answer");
+  });
+
+  /** @scenario "The sign-up screening keys row says whether both gateway keys are set and valid" */
+  it("fails on an unset sign-up key even while the model is off, once the company key is set", async () => {
+    const verdict = await rowFor({
+      modelRequested: false,
+      keys: { signUps: "not_set", companies: "valid" },
+    });
+
     expect(verdict).toMatchObject({ outcome: "refused", code: "checkup_sign_up_screening_keys" });
-    expect(verdict.detail).toContain("SIGN_UP_COMPANY_SCREENING_GATEWAY_KEY");
+    expect(verdict.detail).toContain("SIGN_UP_SCREENING_GATEWAY_KEY");
   });
 
   /** @scenario "The sign-up screening keys row says whether both gateway keys are set and valid" */
@@ -965,14 +977,17 @@ describe("the sign-up screening keys row", () => {
   it("fails naming each key that is not set, refused or missing the model, with the runbook as the fix", async () => {
     const verdict = await rowFor({
       modelRequested: true,
-      keys: { signUps: "no_model", companies: "not_set" },
+      keys: { signUps: "not_set", companies: "no_model" },
     });
 
     expect(verdict).toMatchObject({ outcome: "refused", code: "checkup_sign_up_screening_keys" });
     expect(verdict.detail).toContain("SIGN_UP_SCREENING_GATEWAY_KEY");
     expect(verdict.detail).toContain("SIGN_UP_COMPANY_SCREENING_GATEWAY_KEY");
     expect(verdict.detail).toContain("sign-up-screening");
-    expect(verdict.outcome === "refused" && verdict.fix).toContain("runbook");
+    expect(verdict.outcome === "refused" && verdict.fix).toContain("traceContent structural");
+    expect(verdict.outcome === "refused" && verdict.docsPath).toBe(
+      "/self-hosting/configuration/environment-variables",
+    );
   });
 
   /** @scenario "The sign-up screening keys row says whether both gateway keys are set and valid" */

@@ -301,8 +301,8 @@ describe("SignUpDecisionModelService", () => {
       expect(reported).toHaveLength(0);
     });
 
-    /** @scenario "Without the classifier key the decision model is unavailable" */
-    it("gives no answer, quietly, when the deployment holds no classifier key", async () => {
+    /** @scenario "A decision model that is not configured is unavailable" */
+    it("gives no answer, quietly, when the decision model is not configured", async () => {
       await expect(model().decide(QUESTION)).resolves.toEqual({
         outcome: "no_answer",
         reason: "model_unavailable",
@@ -337,8 +337,20 @@ describe("SignUpDecisionModelService", () => {
     it.each([
       ["is down or unreachable", "classifier_provider_unavailable", "model_failed", 1],
       ["answers 429, the key past its rate limit", "classifier_rate_limited", "model_capped", 0],
-      ["answers 402, the key over its budget", "classifier_key_invalid", "model_failed", 1],
+      [
+        'answers 402 "budget_exceeded", the key over its budget',
+        "classifier_rate_limited",
+        "model_capped",
+        0,
+      ],
+      [
+        "relays a 402 from TypeSafe, our account out of credit",
+        "classifier_key_invalid",
+        "model_failed",
+        1,
+      ],
       ["answers 401, the key unknown or revoked", "classifier_key_invalid", "model_failed", 1],
+      ["answers 404, a route or alias it does not serve", "classifier_failed", "model_failed", 1],
     ] as const)("gives no answer when the gateway %s", async (_fails, skip, reason, reports) => {
       channel.reply = async () => instantEvalSkipped(skip);
 

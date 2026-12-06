@@ -284,9 +284,9 @@ Feature: Every sign-up is screened once, and watch mode records the verdict with
     Then the screening records "unsure" decided by "score" with reason "model_capped"
 
   @unit
-  Scenario: Without the classifier key the decision model is unavailable
+  Scenario: A decision model that is not configured is unavailable
     Given SIGN_UP_SCREENING_MODEL is "enforce"
-    And the deployment holds no JEV_API_KEY
+    And instant-eval-judge skips the sign-up as not configured
     When "xkqzvbtw@gmail.com" signs up
     Then the screening records "unsure" decided by "score" with reason "model_unavailable"
 
@@ -309,7 +309,7 @@ Feature: Every sign-up is screened once, and watch mode records the verdict with
   # sign-ups and SIGN_UP_COMPANY_SCREENING_GATEWAY_KEY for companies, each with its own rate
   # limit, budget and pinned Jev version behind the alias "sign-up-screening". There is no
   # fallback to JEV_API_KEY. A call the gateway refuses or cannot answer is no answer, and the
-  # no-answer path falls back to the score bands.
+  # score's bands decide, as on every no-answer (ADR-223 v18).
 
   @unit
   Scenario: The decision model asks Jev through the AI gateway on the sign-up screening key
@@ -338,7 +338,7 @@ Feature: Every sign-up is screened once, and watch mode records the verdict with
     Given SIGN_UP_SCREENING_GATEWAY_KEY is set and SIGN_UP_COMPANY_SCREENING_GATEWAY_KEY is not
     When a company is screened
     Then instant-eval-judge is not called
-    And the decision model gives no answer with reason "model_unavailable", and the no-answer path falls back to the score bands
+    And the decision model gives no answer with reason "model_unavailable", so the score's bands decide
 
   @unit
   Scenario: The decision model never falls back to the direct classifier key
@@ -352,15 +352,17 @@ Feature: Every sign-up is screened once, and watch mode records the verdict with
     And the gateway <fails>, which the judge reports as "<skip>"
     When "xkqzvbtw@gmail.com" signs up
     Then the decision model gives no answer with reason "<reason>"
-    And the sign-up takes the no-answer path, which falls back to the score bands
-    And the address and the name are in no report of the failure
+    And the score's bands decide, as on every no-answer
+    And the failure is <reported>, and the address and the name are in no report of it
 
     Examples:
-      | fails                                                  | skip                            | reason        |
-      | is down or unreachable                                 | classifier_provider_unavailable | model_failed  |
-      | answers 429, the key past its rate limit               | classifier_rate_limited         | model_capped  |
-      | answers 402, the key over its budget                   | classifier_key_invalid          | model_failed  |
-      | answers 401, the key unknown or revoked                | classifier_key_invalid          | model_failed  |
+      | fails                                                  | skip                            | reason        | reported     |
+      | is down or unreachable                                 | classifier_provider_unavailable | model_failed  | reported     |
+      | answers 429, the key past its rate limit               | classifier_rate_limited         | model_capped  | not reported |
+      | answers 402 "budget_exceeded", the key over its budget | classifier_rate_limited         | model_capped  | not reported |
+      | relays a 402 from TypeSafe, our account out of credit  | classifier_key_invalid          | model_failed  | reported     |
+      | answers 401, the key unknown or revoked                | classifier_key_invalid          | model_failed  | reported     |
+      | answers 404, a route or alias it does not serve        | classifier_failed               | model_failed  | reported     |
 
   @unit
   Scenario: A gateway slower than the 2-second limit gives no model answer
@@ -368,7 +370,7 @@ Feature: Every sign-up is screened once, and watch mode records the verdict with
     And the gateway does not answer within 2 seconds
     When "xkqzvbtw@gmail.com" signs up
     Then the call is stopped and the decision model gives no answer with reason "model_timed_out"
-    And the sign-up takes the no-answer path, which falls back to the score bands
+    And the score's bands decide, as on every no-answer
 
   @unit
   Scenario: The sign-up screening reports whether both gateway keys are set and valid

@@ -488,11 +488,13 @@ userId, operatorId }` and `SignUpScreeningSwitchedOff { screeningId, userId }`, 
   `sign-up-screening` to one Jev version and each key's `models_allowed` names only that version; the
   pinned version is priced so the budget counts it.
   No fallback to `JEV_API_KEY`: a gateway that is down, slower than the 2-second limit, or answers with
-  an error gives no answer, and the score's bands decide (v18). A 429 or a 402 (the key's limit or budget
-  spent) records the quiet `model_capped`; a 401, a 404 or any other error records `model_failed` and is
-  reported, since only a broken key or route answers those. No sign-up key, no model; no company key, no
+  an error gives no answer, and the score's bands decide (v18). A 429 or the gateway's own 402
+  `budget_exceeded` (the key's limit or budget spent) records the quiet `model_capped`; a 401, a 404, a
+  402 relayed from TypeSafe or any other error records `model_failed` and is reported, since only a
+  broken key, route or provider account answers those. No sign-up key, no model; no company key, no
   answer for company names. Each key sets trace content `structural` before its secret is handed over.
   The decision model is marked metered by the gateway, so instant-eval-judge sends it once and writes no spend row of its own. The
-  Ops checkup gains a row naming each key that is not set, refused, or missing the alias; the cloud,
+  Ops checkup gains a row naming each key that is refused or missing the alias, and the sign-up key
+  when it is not set; a missing company key passes with a warning, as the app only warns of it; the cloud,
   which runs no checkup page, checks the key's model list as the runbook says. Amends decision 6, its
   rate key and the decision model constant.
