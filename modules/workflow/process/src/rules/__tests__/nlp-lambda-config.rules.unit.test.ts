@@ -20,6 +20,7 @@ import {
   studioLambdaEgress,
   studioLambdaConfigFingerprint,
   studioLambdaRolloutStanding,
+  withoutRemovedEnvironment,
   type StudioLambdaEgress,
   type StudioLambdaFleetFields,
 } from "../nlp-lambda-config.rules.ts";
@@ -243,5 +244,18 @@ describe("the outbound fence a per-project studio function carries", () => {
       expect(environment).not.toHaveProperty("ALLOWED_PROXY_HOSTS");
       expect(environment).not.toHaveProperty("ENVIRONMENT");
     });
+  });
+});
+
+describe("the variables no per-project studio function may carry", () => {
+  /** @scenario "A per-project studio function refuses to start without the fence" */
+  it("strips the NLP service's test-only staged-payload origin wherever a function carries it", () => {
+    const { kept, carriedRemoved } = withoutRemovedEnvironment({
+      NLPGO_TEST_ONLY_STAGED_PAYLOAD_ORIGIN: "http://127.0.0.1:9000",
+      KEEP: "me",
+    });
+
+    expect(kept).toEqual({ KEEP: "me" });
+    expect(carriedRemoved).toBe(true);
   });
 });

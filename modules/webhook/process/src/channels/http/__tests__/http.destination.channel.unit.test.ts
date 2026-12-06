@@ -13,6 +13,7 @@ import {
   EGRESS_DESTINATION_REFUSED_MESSAGE,
   createSsrfUrlValidator,
   fetchValidatedDestination,
+  RedirectRefusedError,
   type SsrfValidationResult,
 } from "@langwatch/egress";
 
@@ -219,6 +220,25 @@ describe("sendHttpDestination", () => {
       }).catch((err: unknown) => err)) as DispatchError;
 
       expect(error.retryable).toBe(true);
+    });
+
+    /** @scenario "A send refuses a fenced address before it opens a connection" */
+    it("keeps a refused redirect terminal whatever the host is called", async () => {
+      mockedFetch.mockRejectedValue(
+        new RedirectRefusedError(
+          "Redirects are not followed for this destination — the endpoint must answer directly.",
+        ),
+      );
+
+      const error = (await sendHttpDestination({
+        url: "https://followed/hook",
+        body: "{}",
+        contextLabel: "test",
+        validateUrl,
+        tls: { rejectUnauthorized: true },
+      }).catch((err: unknown) => err)) as DispatchError;
+
+      expect(error.retryable).toBe(false);
     });
 
     /** @scenario "A send refuses a fenced address before it opens a connection" */

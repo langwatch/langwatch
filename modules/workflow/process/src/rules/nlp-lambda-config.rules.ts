@@ -169,8 +169,14 @@ export function studioLambdaEgress(input: {
   };
 }
 
-/** Removed from a function wherever it carries them: user code there reads this environment. */
-export const STUDIO_LAMBDA_REMOVED_ENVIRONMENT: readonly string[] = [NLP_INTERNAL_SECRET_ENV];
+/**
+ * Removed from a function wherever it carries them: user code there reads the engine hop's
+ * secret, and the NLP service's test-only staged-payload origin never belongs on a function.
+ */
+export const STUDIO_LAMBDA_REMOVED_ENVIRONMENT: readonly string[] = [
+  NLP_INTERNAL_SECRET_ENV,
+  "NLPGO_TEST_ONLY_STAGED_PAYLOAD_ORIGIN",
+];
 
 /** A function's variables without the removed ones, and whether it carried any. */
 export function withoutRemovedEnvironment(

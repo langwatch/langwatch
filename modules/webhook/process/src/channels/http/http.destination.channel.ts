@@ -2,6 +2,7 @@ import {
   EgressDestinationRefusedError,
   EgressResolutionUnavailableError,
   fetchValidatedDestination,
+  RedirectRefusedError,
   type EgressTlsPolicy,
   type SsrfUrlValidator,
 } from "@langwatch/egress";
@@ -150,6 +151,7 @@ const FENCE_REFUSAL =
  */
 function isRetryableSendFailure(input: { err: unknown; message: string; url: string }): boolean {
   if (input.err instanceof EgressDestinationRefusedError) return false;
+  if (input.err instanceof RedirectRefusedError) return false;
   if (input.err instanceof EgressResolutionUnavailableError) return true;
   return !FENCE_REFUSAL.test(withoutHost({ text: input.message, url: input.url }));
 }
