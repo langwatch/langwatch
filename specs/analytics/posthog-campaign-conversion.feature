@@ -93,7 +93,7 @@ Feature: PostHog campaign conversion events
 
   @integration
   Scenario: The CLI sign-in stamps its lead source on the held first touch
-    Given onboarding lends the held first touch
+    Given onboarding lends a held first touch with no lead source yet
     When the CLI sign-in screen records its lead source
     Then onboarding holds "cli" as the lead source
 
