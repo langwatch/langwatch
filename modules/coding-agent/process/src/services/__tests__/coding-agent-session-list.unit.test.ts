@@ -25,10 +25,7 @@ import {
   sessionEventRecord,
 } from "../../__tests__/fixtures/coding-agent.fixture.ts";
 import { installMetrics } from "../../__tests__/fixtures/installed-metrics.fixture.ts";
-import {
-  SESSIONS_LIST_LIMIT,
-  SESSIONS_LIST_WINDOW_MS,
-} from "../../features/pull-requests/services/coding-agent-pull-request-read.service.ts";
+import { SESSIONS_LIST_LIMIT } from "../../features/pull-requests/services/coding-agent-pull-request-read.service.ts";
 import { MemoryCodingAgentRepositories } from "../../repositories/memory/memory.coding-agent.repositories.ts";
 import type { CodingAgentCumulativeMetrics } from "../coding-agent-session-period-usage.service.ts";
 import { CodingAgentFeatureService } from "../coding-agent.service.ts";
@@ -313,32 +310,109 @@ describe("Coding Agent sessions list for a picked period", () => {
   });
 
   /** @scenario "Without a picked period a row carries the session's lifetime totals" */
-  it("keeps the stored totals and reads no model calls without a period", async () => {
+  it("sums the lifetime from the model calls and keeps a stored total above that sum", async () => {
     const { list, sessionEvents } = await listOver({ sessions: longRunningSessions() });
     await sessionEvents.ensure(
-      [modelCall({ sessionId: "content-agent", timeUnixMs: INSIDE_MS, costUsd: 5 })],
+      [
+        modelCall({ sessionId: "content-agent", timeUnixMs: INSIDE_MS, costUsd: 5 }),
+        modelCall({
+          sessionId: "quiet-agent",
+          timeUnixMs: BEFORE_MS,
+          inputTokens: 7_000,
+          costUsd: 8,
+        }),
+        modelCall({
+          sessionId: "quiet-agent",
+          timeUnixMs: INSIDE_MS,
+          inputTokens: 1_000,
+          costUsd: 2,
+        }),
+      ],
       30,
     );
     const reads = vi.spyOn(sessionEvents, "sumTokensByModelPerSession");
 
     const rows = await list();
 
-    expect(reads).not.toHaveBeenCalled();
+    expect(reads).toHaveBeenCalledOnce();
+    // Older than its call log: the stored totals stay.
     expect(rows.get("content-agent")).toMatchObject({
       costUsd: 1_199,
       cacheReadTokens: 1_600_000_000,
     });
+    // The calls add up to more than the stored row held: the calls win.
+    expect(rows.get("quiet-agent")).toMatchObject({
+      inputTokens: 8_000,
+      outputTokens: 6_000,
+      costUsd: 10,
+    });
+  });
+
+  /** @scenario "A wider period never shows less than a narrower one" */
+  it("never shows a session cheaper with no period than for the last thirty days", async () => {
+    const thirtyDays = { fromMs: TEST_NOW_MS - 30 * 24 * HOUR_MS, toMs: TEST_NOW_MS };
+    const { list, sessionEvents } = await listOver({
+      // The stored row folded from spans priced lower than the calls the agent billed.
+      sessions: [
+        session({
+          tenantId: PROJECT,
+          sessionId: "hardening",
+          startedAtMs: TEST_NOW_MS - 60 * 24 * HOUR_MS,
+          lastEventOccurredAt: TEST_NOW_MS - HOUR_MS,
+          inputTokens: 1_000,
+          outputTokens: 2_000,
+          cacheReadTokens: 120_000_000,
+          cacheCreationTokens: 3_000_000,
+          costUsd: 89.4,
+        }),
+      ],
+    });
+    await sessionEvents.ensure(
+      [
+        modelCall({
+          sessionId: "hardening",
+          timeUnixMs: TEST_NOW_MS - 45 * 24 * HOUR_MS,
+          cacheReadTokens: 2_000_000,
+          costUsd: 3.2,
+        }),
+        modelCall({
+          sessionId: "hardening",
+          timeUnixMs: TEST_NOW_MS - 2 * HOUR_MS,
+          inputTokens: 1_100,
+          outputTokens: 2_100,
+          cacheReadTokens: 121_000_000,
+          cacheCreationTokens: 3_100_000,
+          costUsd: 109.36,
+        }),
+      ],
+      30,
+    );
+
+    const lifetime = (await list()).get("hardening");
+    const recent = (await list(thirtyDays)).get("hardening");
+
+    expect(recent?.costUsd).toBeCloseTo(109.36);
+    expect(lifetime?.costUsd).toBeCloseTo(112.56);
+    for (const field of [
+      "costUsd",
+      "inputTokens",
+      "outputTokens",
+      "cacheReadTokens",
+      "cacheCreationTokens",
+    ] as const) {
+      expect(lifetime?.[field]).toBeGreaterThanOrEqual(recent?.[field] ?? Number.NaN);
+    }
   });
 });
 
 describe("Coding Agent sessions list", () => {
   /**
-   * @scenario "The list answers with the sessions of the last ninety days"
+   * @scenario "With no period picked the list answers every retained session"
    * @scenario "A row carries what a session cost in context, not only in tokens"
    * @scenario "A row is named by the title the session generated"
    * @scenario "The session's own name is the title the list shows"
    */
-  it("reads one trailing ninety-day page and carries all public session facts", async () => {
+  it("reads one all-time page and carries all public session facts", async () => {
     const sessions = new TestSessions();
     sessions.rows = [
       session({
@@ -369,6 +443,7 @@ describe("Coding Agent sessions list", () => {
       session({
         sessionId: "session-b",
         startedAtMs: TEST_NOW_MS - 6 * HOUR_MS,
+        lastEventOccurredAt: TEST_NOW_MS - 6 * HOUR_MS,
         repositoryOwner: "",
         repositoryName: "",
         gitBranch: "",
@@ -385,7 +460,7 @@ describe("Coding Agent sessions list", () => {
     expect(sessions.fencedInputs).toEqual([
       {
         authorization: expect.anything(),
-        fromMs: TEST_NOW_MS - SESSIONS_LIST_WINDOW_MS,
+        fromMs: 0,
         toMs: TEST_NOW_MS,
         limit: SESSIONS_LIST_LIMIT,
       },
@@ -645,8 +720,8 @@ describe("Coding Agent sessions list", () => {
   });
 
   describe("given a personal workspace with coding-agent sessions", () => {
-    /** @scenario "The list answers with the sessions of the last ninety days" */
-    it("asks for the trailing ninety days, one page at most", async () => {
+    /** @scenario "With no period picked the list answers every retained session" */
+    it("asks for every session active up to now, one page at most", async () => {
       const sessions = new TestSessions();
       sessions.rows = [session()];
       const service = serviceWith({ sessions });
@@ -659,12 +734,33 @@ describe("Coding Agent sessions list", () => {
       expect(sessions.fencedInputs).toEqual([
         {
           authorization: expect.anything(),
-          fromMs: TEST_NOW_MS - SESSIONS_LIST_WINDOW_MS,
+          fromMs: 0,
           toMs: TEST_NOW_MS,
           limit: SESSIONS_LIST_LIMIT,
         },
       ]);
-      expect(SESSIONS_LIST_WINDOW_MS).toBe(90 * 24 * HOUR_MS);
+    });
+
+    /** @scenario "A picked period lists the sessions active inside it" */
+    it("asks for the sessions active inside the picked period", async () => {
+      const sessions = new TestSessions();
+      sessions.rows = [session()];
+      const service = serviceWith({ sessions });
+      const usageWindow = { fromMs: TEST_NOW_MS - 7 * 24 * HOUR_MS, toMs: TEST_NOW_MS };
+
+      await service.listForProject({
+        projectId: PROJECT,
+        usageWindow,
+        authorization: ownProof({ projectId: PROJECT }),
+      });
+
+      expect(sessions.fencedInputs).toEqual([
+        {
+          authorization: expect.anything(),
+          ...usageWindow,
+          limit: SESSIONS_LIST_LIMIT,
+        },
+      ]);
     });
 
     /** @scenario "A row carries what a session cost in context, not only in tokens" */
@@ -980,11 +1076,13 @@ describe("Coding Agent sessions list", () => {
           tenantId: "member-a",
           sessionId: "a-old",
           startedAtMs: TEST_NOW_MS - 9 * HOUR_MS,
+          lastEventOccurredAt: TEST_NOW_MS - 9 * HOUR_MS + 1_000,
         }),
         session({
           tenantId: "member-a",
           sessionId: "a-new",
           startedAtMs: TEST_NOW_MS - 1 * HOUR_MS,
+          lastEventOccurredAt: TEST_NOW_MS - 1 * HOUR_MS + 1_000,
         }),
       ]);
       sessions.recentRowsByTenant.set("member-b", [
@@ -992,11 +1090,13 @@ describe("Coding Agent sessions list", () => {
           tenantId: "member-b",
           sessionId: "b-before",
           startedAtMs: TEST_NOW_MS - 6 * HOUR_MS,
+          lastEventOccurredAt: TEST_NOW_MS - 6 * HOUR_MS + 1_000,
         }),
         session({
           tenantId: "member-b",
           sessionId: "b-after",
           startedAtMs: TEST_NOW_MS - 2 * HOUR_MS,
+          lastEventOccurredAt: TEST_NOW_MS - 2 * HOUR_MS + 1_000,
         }),
       ]);
       const service = serviceWith({ sessions });

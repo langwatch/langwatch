@@ -54,6 +54,7 @@ import {
   SessionMetricSeriesRepository,
   type SessionMetricTotal,
 } from "../../repositories/session-metric-series.repository.ts";
+import { isSessionActiveWithin } from "../../rules/coding-agent-session-activity.rules.ts";
 
 export const TEST_NOW_MS = CODING_AGENT_TEST_NOW_MS;
 
@@ -457,7 +458,9 @@ export class TestSessions extends CodingAgentSessionRepository {
       ),
     );
     return [...own, ...shared]
-      .filter((row) => row.startedAtMs >= input.fromMs && row.startedAtMs <= input.toMs)
+      .filter((row) =>
+        isSessionActiveWithin({ row, window: { fromMs: input.fromMs, toMs: input.toMs } }),
+      )
       .slice(0, input.limit);
   }
 

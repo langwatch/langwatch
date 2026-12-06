@@ -504,6 +504,40 @@ describe("the personal Sessions table", () => {
     });
   });
 
+  describe("given a period the server finds no session active in", () => {
+    /** @scenario "A picked period with no sessions keeps the toolbar to change it back" */
+    it("says no session matches and offers to clear the period, keeping the picker", async () => {
+      queryImpls["codingAgents.sessionsList"] = (input) => ({
+        data: (input as { usageWindow?: unknown }).usageWindow
+          ? []
+          : [
+              sessionRow({
+                sessionId: "cold",
+                title: "Untouched for a month",
+                lastEventOccurredAtMs: Date.now() - 40 * DAY_MS,
+                startedAtMs: Date.now() - 41 * DAY_MS,
+              }),
+            ],
+        isLoading: false,
+        isError: false,
+        isFetched: true,
+      });
+      const user = userEvent.setup();
+      renderTable();
+
+      await user.click(screen.getByRole("button", { name: /all time/i }));
+      await user.click(await screen.findByText("Last 7 days"));
+
+      expect(await screen.findByText("No sessions match")).toBeInTheDocument();
+      expect(screen.queryByText("No sessions recorded yet")).not.toBeInTheDocument();
+      expect(screen.getByRole("button", { name: /last 7 days/i })).toBeInTheDocument();
+
+      await user.click(screen.getByRole("button", { name: "Clear filters" }));
+
+      expect(await screen.findByText("Untouched for a month")).toBeInTheDocument();
+    });
+  });
+
   describe("given a session listed with its lifetime totals", () => {
     /** @scenario "Picking a period asks for that period's totals and says so" */
     it("asks for the picked period's totals and says the Total covers that period", async () => {

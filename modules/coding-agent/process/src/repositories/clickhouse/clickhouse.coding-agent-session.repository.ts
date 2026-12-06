@@ -27,6 +27,7 @@ import {
   withoutRemovedSessionsSql,
   withoutUnattributedSessionContent,
 } from "../../rules/coding-agent-removed-traces.rules.ts";
+import { byLastActivityDesc } from "../../rules/coding-agent-session-activity.rules.ts";
 import type { CodingAgentClock } from "../../services/coding-agent-clock.service.ts";
 import {
   type CodingAgentReadMetrics,
@@ -135,8 +136,11 @@ const SHOWN_SESSION: SessionReadShape = {
   }),
 };
 
-/** No trace of a listed session is older than the window the session started in. */
+/** A listed session has a trace inside the window it is listed for. */
 const LISTED_TRACE_MAP_PREDICATE = "OccurredAt >= fromUnixTimestamp64Milli({from:Int64})";
+
+/** When a session last did something: its last event, or its start before it has one. */
+const LAST_ACTIVITY_SQL = "greatest(LastEventOccurredAt, StartedAt)";
 
 /**
  * How much `findManyRecent` over-reads so its TypeScript dedup cannot shorten the page.
@@ -963,8 +967,9 @@ export class CodingAgentSessionClickHouseRepository implements SessionRepository
   }
 
   /**
-   * `findManyRecent` through a proof's fence: the fence picks the tenants, a shared
-   * grant's window cuts `StartedAt`, and the dedup group is bound to the same set.
+   * The sessions active in the window, through a proof's fence: the fence picks the tenants, a
+   * shared grant's window cuts `StartedAt`. A session is in the window when it started before the
+   * window ends and its last event falls after the window starts.
    */
   async findManyRecentFenced({
     authorization,
@@ -988,7 +993,7 @@ export class CodingAgentSessionClickHouseRepository implements SessionRepository
     let rows: Record<string, unknown>[];
     try {
       const reader = this.reader(authorization);
-      const dedup = await this.fencedDedupBound({ reader, fromMs, toMs });
+      const dedup = await this.fencedDedupBound({ reader, toMs });
       if (dedup === null) {
         observe("no_sessions");
         return [];
@@ -1002,7 +1007,8 @@ export class CodingAgentSessionClickHouseRepository implements SessionRepository
               tenantPredicate: tenantSet(),
               traceMapPredicate: LISTED_TRACE_MAP_PREDICATE,
             })}
-            AND StartedAt BETWEEN fromUnixTimestamp64Milli({from:Int64}) AND fromUnixTimestamp64Milli({to:Int64})
+            AND StartedAt <= fromUnixTimestamp64Milli({to:Int64})
+            AND ${LAST_ACTIVITY_SQL} >= fromUnixTimestamp64Milli({from:Int64})
             AND (TenantId, SessionId, UpdatedAt) IN (
               SELECT TenantId, SessionId, max(UpdatedAt)
               FROM ${TABLE_NAME}
@@ -1011,7 +1017,7 @@ export class CodingAgentSessionClickHouseRepository implements SessionRepository
               GROUP BY TenantId, SessionId
               HAVING max(toUInt8(Auxiliary)) = 0
             )
-          ORDER BY StartedAt DESC
+          ORDER BY ${LAST_ACTIVITY_SQL} DESC
           LIMIT {limit:UInt32}
         `,
         query_params: {
@@ -1033,18 +1039,20 @@ export class CodingAgentSessionClickHouseRepository implements SessionRepository
     return dedupToLatestPerSession(rows)
       .map(toShownSession)
       .filter((row) => !row.auxiliary)
-      .toSorted((a, b) => b.startedAtMs - a.startedAtMs)
+      .toSorted(byLastActivityDesc)
       .slice(0, limit);
   }
 
-  /** The fenced page's dedup bound, read from the id index under the fence's tenants. */
+  /**
+   * The fenced page's dedup bound, read from the id index under the fence's tenants: every
+   * session that started by `toMs`, since one that started long before the window can still
+   * have worked inside it.
+   */
   private async fencedDedupBound({
     reader,
-    fromMs,
     toMs,
   }: {
     reader: TenantScopedReader;
-    fromMs: number;
     toMs: number;
   }): Promise<TimeBound | null> {
     const { fence } = reader;
@@ -1054,7 +1062,7 @@ export class CodingAgentSessionClickHouseRepository implements SessionRepository
     return this.spanBound({
       read: "recent_list_fenced",
       tenants: { tenantId, tenantIds },
-      overlapping: { fromMs, toMs },
+      overlapping: { fromMs: 0, toMs },
       whenNotReady: "unbounded",
     });
   }
