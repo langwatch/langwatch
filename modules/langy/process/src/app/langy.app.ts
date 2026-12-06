@@ -172,7 +172,6 @@ import { LangyUiActionCatalogService } from "../features/ui-action/services/lang
 import { LangyUiActionDoorService } from "../features/ui-action/services/langy-ui-action-door.service.ts";
 import { LangyUiActionExperimentBackendService } from "../features/ui-action/services/langy-ui-action-experiment-backend.service.ts";
 import { LangyUiActionPageService } from "../features/ui-action/services/langy-ui-action-page.service.ts";
-import { LangyUiActionSurfaceService } from "../features/ui-action/services/langy-ui-action-surface.service.ts";
 import { LangyUiActionService } from "../features/ui-action/services/langy-ui-action.service.ts";
 import type { LangyRepositories } from "../repositories/langy-repositories.registry.ts";
 import { RedisLangyTurnRelayRepository } from "../repositories/redis/redis.langy-turn-relay.repository.ts";
@@ -626,7 +625,6 @@ export class LangyModule implements LangyApiContract {
         sessionKeys,
         // Rendering the composer's context chips is pure, and the contract package owns it.
         context: { render: renderLangyTurnContext },
-        uiActionSurface: LangyUiActionSurfaceService.create(dependencies.featureFlags),
         skillGates: LangySkillGatesService.create(dependencies.featureFlags),
         guidedKickoff: LangyGuidedKickoffService.create({ onboarding: dependencies.onboarding }),
         metrics: { count: () => undefined },

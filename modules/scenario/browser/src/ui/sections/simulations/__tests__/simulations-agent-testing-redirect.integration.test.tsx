@@ -8,30 +8,17 @@ import {
  * @vitest-environment jsdom
  * @see specs/features/agent-testing/page-structure.feature
  */
-import { cleanup, render, screen } from "@testing-library/react";
+import { cleanup, render } from "@testing-library/react";
 import type React from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { ScenarioHostApi, ScenarioHostProvider } from "../../../../model/scenario-host.ts";
+import SimulationsRoute from "../simulations.screen.tsx";
 
 const state = vi.hoisted(() => ({
-  flagEnabled: false,
-  flagLoading: false,
   params: {} as Record<string, string | string[] | undefined>,
   query: {} as Record<string, string | undefined>,
   replace: vi.fn(),
-}));
-
-vi.mock("@langwatch/feature-flag-client", () => ({
-  useFeatureFlag: ({ name: flag }: { name: string }) => ({
-    enabled: flag === "release_ui_agent_testing_v2_enabled" ? state.flagEnabled : false,
-    isLoading: state.flagLoading,
-  }),
-}));
-
-// The v1 page itself is not under test: whether it renders at all is.
-vi.mock("../../suites/simulations-page.tsx", () => ({
-  default: () => <div>v1 simulations page</div>,
 }));
 
 function TestScenarioHost({ children }: { children: React.ReactNode }) {
@@ -94,8 +81,7 @@ function TestScenarioHost({ children }: { children: React.ReactNode }) {
   );
 }
 
-async function renderRoute() {
-  const { default: SimulationsRoute } = await import("../simulations.screen.tsx");
+function renderRoute() {
   return render(
     <TestScenarioHost>
       <SimulationsRoute />
@@ -105,8 +91,6 @@ async function renderRoute() {
 
 describe("the simulations address", () => {
   beforeEach(() => {
-    state.flagEnabled = false;
-    state.flagLoading = false;
     state.replace.mockReset();
   });
 
@@ -114,82 +98,50 @@ describe("the simulations address", () => {
     cleanup();
   });
 
-  describe("given the Agent Testing release flag is on", () => {
-    beforeEach(() => {
-      state.flagEnabled = true;
-    });
+  /** @scenario "A saved simulations address opens in Agent Testing" */
+  it("sends a saved run plan address to the plan in Agent Testing, and renders nothing", () => {
+    state.params = {
+      project: "demo",
+      "*": "run-plans/checkout/batch_1",
+    };
+    state.query = { period: "7d" };
 
-    /** @scenario "A saved simulations address opens in Agent Testing when the flag is on" */
-    it("sends a saved run plan address to the plan in Agent Testing, without showing the v1 page", async () => {
-      state.params = {
-        project: "demo",
-        "*": "run-plans/checkout/batch_1",
-      };
-      state.query = { period: "7d" };
+    const { container } = renderRoute();
 
-      await renderRoute();
-
-      expect(state.replace).toHaveBeenCalledWith(
-        "/demo/agent-testing/results/checkout/batch_1?period=7d",
-      );
-      expect(screen.queryByText("v1 simulations page")).toBeNull();
-    });
-
-    it("sends the address the scenario library printed to the run in Agent Testing", async () => {
-      state.params = { project: "demo", "*": "python-examples/batch_1" };
-      state.query = {};
-
-      await renderRoute();
-
-      expect(state.replace).toHaveBeenCalledWith(
-        "/demo/agent-testing/results/external:python-examples/batch_1",
-      );
-    });
-
-    it("sends the run history to the results list", async () => {
-      state.params = { project: "demo" };
-      state.query = {};
-
-      await renderRoute();
-
-      expect(state.replace).toHaveBeenCalledWith("/demo/agent-testing/results");
-      expect(screen.queryByText("v1 simulations page")).toBeNull();
-    });
-
-    it("shows nothing while the flag is still being read", async () => {
-      state.flagEnabled = false;
-      state.flagLoading = true;
-      state.params = { project: "demo" };
-      state.query = {};
-
-      await renderRoute();
-
-      expect(state.replace).not.toHaveBeenCalled();
-      expect(screen.queryByText("v1 simulations page")).toBeNull();
-    });
+    expect(state.replace).toHaveBeenCalledWith(
+      "/demo/agent-testing/results/checkout/batch_1?period=7d",
+    );
+    expect(container).toBeEmptyDOMElement();
   });
 
-  describe("given the Agent Testing release flag is off", () => {
-    /** @scenario "A saved simulations address opens as it did when the flag is off" */
-    it("renders the v1 page and sends the reader nowhere", async () => {
-      state.params = { project: "demo", "*": "run-plans/checkout" };
-      state.query = {};
+  it("sends the address the scenario library printed to the run in Agent Testing", () => {
+    state.params = { project: "demo", "*": "python-examples/batch_1" };
+    state.query = {};
 
-      await renderRoute();
+    renderRoute();
 
-      expect(screen.getByText("v1 simulations page")).toBeInTheDocument();
-      expect(state.replace).not.toHaveBeenCalled();
-    });
+    expect(state.replace).toHaveBeenCalledWith(
+      "/demo/agent-testing/results/external:python-examples/batch_1",
+    );
+  });
 
-    it("still follows the v1 redirect for a near-miss address", async () => {
-      state.params = { project: "demo", "*": "scenarios/scenario_1" };
-      state.query = {};
+  it("sends the run history to the results list", () => {
+    state.params = { project: "demo" };
+    state.query = {};
 
-      await renderRoute();
+    renderRoute();
 
-      expect(state.replace).toHaveBeenCalledWith(
-        "/demo/simulations/scenarios?drawer.open=scenarioEditor&drawer.scenarioId=scenario_1",
-      );
-    });
+    expect(state.replace).toHaveBeenCalledWith("/demo/agent-testing/results");
+  });
+
+  it("sends a near-miss scenario address to the case editor in Agent Testing", () => {
+    state.params = { project: "demo", "*": "scenarios/scenario_1" };
+    state.query = {};
+
+    renderRoute();
+
+    expect(state.replace).toHaveBeenCalledWith(
+      "/demo/agent-testing?drawer.open=agentTestingCaseEditor&drawer.scenarioId=scenario_1",
+    );
   });
 });

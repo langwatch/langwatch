@@ -31,11 +31,6 @@ function renderMenu(readings: Partial<StubNavigationReadings> = {}) {
 const anchorHrefs = () =>
   Array.from(document.querySelectorAll("a")).map((anchor) => anchor.getAttribute("href"));
 
-async function expandSimulations(user: ReturnType<typeof userEvent.setup>) {
-  await user.click(screen.getByRole("button", { name: "Expand Simulations" }));
-  await screen.findByRole("button", { name: "Scenarios" });
-}
-
 afterEach(() => {
   cleanup();
   localStorage.clear();
@@ -67,19 +62,6 @@ describe("<MainMenuSections showExpanded />", () => {
       await user.hover(screen.getByRole("button", { name: "Analytics" }));
 
       expect(await screen.findByText("Create a project first to open Analytics.")).toBeTruthy();
-    });
-
-    /** @scenario "Grouped destinations follow the same rule" */
-    it("marks every grouped destination unavailable too", async () => {
-      const user = userEvent.setup();
-      renderMenu({ project: undefined });
-      await expandSimulations(user);
-
-      for (const label of ["Scenarios", "Runs"]) {
-        const item = screen.getByRole("button", { name: label });
-        expect(item).toHaveAttribute("aria-disabled", "true");
-        expect(item).not.toHaveAttribute("href");
-      }
     });
   });
 

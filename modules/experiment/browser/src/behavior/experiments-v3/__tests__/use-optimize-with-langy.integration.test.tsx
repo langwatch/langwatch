@@ -42,11 +42,6 @@ vi.mock("@langwatch/evaluator-client", () => ({
   },
 }));
 
-const flagEnabled = vi.hoisted(() => ({ value: true }));
-vi.mock("@langwatch/feature-flag-client", () => ({
-  useFeatureFlag: () => ({ enabled: flagEnabled.value }),
-}));
-
 import { defineSlice } from "@langwatch/browser-host/global-store";
 import {
   LANGY_ABSENT_CONTEXT_TARGET,
@@ -90,7 +85,7 @@ const promptTarget: TargetConfig = {
 
 /**
  * The header as the page builds it. The hook decides whether there is a
- * handler at all, so the menu item and the flag it hangs on are exercised
+ * handler at all, so the menu item is exercised
  * together rather than by handing the header a stub.
  */
 function LangyWiredHeader({ target }: { target: TargetConfig }) {
@@ -106,9 +101,6 @@ async function openMenu() {
   await userEvent.click(screen.getByTestId("target-header-button"));
 }
 
-beforeEach(() => {
-  flagEnabled.value = true;
-});
 afterEach(cleanup);
 
 describe("given a prompt column on the workbench", () => {
@@ -139,15 +131,6 @@ describe("given a prompt column on the workbench", () => {
 
       expect(screen.queryByTestId("target-optimize-menu-item")).toBeNull();
     });
-
-    it("offers nothing while the channel is flagged off", async () => {
-      flagEnabled.value = false;
-      renderHeader({ target: promptTarget });
-      await openMenu();
-      await screen.findByRole("menuitem", { name: /Duplicate/ });
-
-      expect(screen.queryByTestId("target-optimize-menu-item")).toBeNull();
-    });
   });
 });
 
@@ -168,7 +151,7 @@ describe("given the optimize handoff", () => {
     return (
       <button
         type="button"
-        onClick={() => optimize?.({ target: promptTarget, name: "Support draft" })}
+        onClick={() => optimize({ target: promptTarget, name: "Support draft" })}
       >
         go
       </button>
@@ -196,15 +179,6 @@ describe("given the optimize handoff", () => {
       expect(langy.getState().chosenChipIds.has("experiment:support-quality")).toBe(true);
       const picked = targets.getState().picked;
       expect(picked.some((chip) => chip.id === "prompt:prompt_1")).toBe(true);
-    });
-
-    it("stays hidden while the channel is flagged off", () => {
-      flagEnabled.value = false;
-      render(<Harness />);
-
-      expect(screen.getByText("go")).toBeDefined();
-      fireEvent.click(screen.getByText("go"));
-      expect(langy.getState().pendingPrompt).toBeNull();
     });
   });
 });

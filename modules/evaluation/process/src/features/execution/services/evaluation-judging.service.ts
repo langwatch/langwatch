@@ -9,7 +9,6 @@ import type { EvaluatorApi, SingleEvaluationResult } from "@langwatch/evaluator-
 import { instantEvalJudgeModelOf } from "@langwatch/instant-eval-contract";
 import {
   instantEvalOwnDecisionModelOf,
-  instantEvalUnavailableDecisionModelSkipOf,
   type InstantEvalJudgeApi,
   type InstantEvalJudgeRouteRequest,
 } from "@langwatch/instant-eval-judge-contract";
@@ -147,7 +146,7 @@ export class EvaluationJudgingService {
     });
     // A broken own key never falls back to LangWatch's classifier (ADR-182 decision 9).
     if (resolved.kind === "own_unavailable") {
-      return instantEvalSkipResultOf(instantEvalUnavailableDecisionModelSkipOf(resolved));
+      return instantEvalSkipResultOf("classifier_key_invalid");
     }
     // An organization LangWatch keeps on its own models never reaches the hosted judge.
     if (

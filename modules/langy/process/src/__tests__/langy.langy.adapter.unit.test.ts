@@ -143,7 +143,6 @@ describe("LangyPostgresService", () => {
         revoke: vi.fn(),
       },
       context: { render: vi.fn(() => null) },
-      uiActionSurface: { resolve: vi.fn(async () => true) },
       skillGates: { resolveDisabled: vi.fn(async () => []) },
       metrics: { count: vi.fn() },
     });
@@ -297,7 +296,6 @@ function compositionOptions() {
     perDayPrCap: 0,
     sessionKeys: { mint: vi.fn(), revoke: vi.fn() },
     context: { render: vi.fn(() => null) },
-    uiActionSurface: { resolve: vi.fn(async () => true) },
     skillGates: { resolveDisabled: vi.fn(async () => []) },
     metrics: { count: vi.fn() },
   });

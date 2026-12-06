@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { decisionModelResolutionOf, picksOwnDecisionModel } from "../decision-model.rules.ts";
+import { decisionModelResolutionOf } from "../decision-model.rules.ts";
 
 const CLEF = "cloudflare/decisions:clef";
 
@@ -166,26 +166,5 @@ describe("decisionModelResolutionOf", () => {
         }),
       ).toEqual({ kind: "own_unavailable", model: AZURE_DECISIONS, reason: "key_missing" });
     });
-  });
-});
-
-describe("picksOwnDecisionModel", () => {
-  it("is true for a newly picked own model", () => {
-    expect(picksOwnDecisionModel({ config: { INSTANT_EVALS: CLEF } })).toBe(true);
-  });
-
-  it("is false for a value kept as it was", () => {
-    expect(
-      picksOwnDecisionModel({
-        config: { INSTANT_EVALS: CLEF, FAST: "openai/gpt-5.4-mini" },
-        stored: { INSTANT_EVALS: CLEF },
-      }),
-    ).toBe(false);
-  });
-
-  it("is false for the hosted model", () => {
-    expect(picksOwnDecisionModel({ config: { INSTANT_EVALS: "langwatch/instant-preview" } })).toBe(
-      false,
-    );
   });
 });

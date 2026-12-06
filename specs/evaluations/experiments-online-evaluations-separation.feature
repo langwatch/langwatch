@@ -12,7 +12,7 @@ Feature: Separate experiments from online evaluations
   Scenario: Organize the existing destinations around the product lifecycle
     Given I open a project's primary navigation
     Then the existing "Evaluate" section is named "Test"
-    And "Test" contains "Simulations", "Experiments", and "Annotations" in that order
+    And "Test" contains "Agent Testing", "Experiments", and "Annotations" in that order
     And the existing section is named "Build"
     And "Build" contains "Prompts", "Agents", "Workflows", "Evaluators", "Datasets", and "Automations" in that order
     And "Observe" contains its existing destinations followed by the menu label "Online Evals" after "Traces"

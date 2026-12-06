@@ -2,7 +2,6 @@ import { canonicalErrorResponse } from "@langwatch/api/rest";
 import type { EntitlementApi } from "@langwatch/entitlement-contract";
 import { PlanLimitExceededError } from "@langwatch/entitlement-contract";
 import { createTenantId } from "@langwatch/eventing";
-import type { FeatureFlagApi } from "@langwatch/feature-flag-contract";
 import type * as observability from "@langwatch/observability";
 import type { PresenceApi } from "@langwatch/presence-contract";
 import { SimulationRunStatus } from "@langwatch/scenario-contract";
@@ -41,7 +40,6 @@ async function buildEventFamily(
     }) => Promise<{ rewrittenEvent: unknown; refs: readonly { id: string }[] }>;
     authenticated?: boolean;
     plans?: Partial<EntitlementApi>;
-    featureFlags?: Partial<FeatureFlagApi>;
   } = {},
 ) {
   const world = await createScenarioRestTestApp({
@@ -49,7 +47,6 @@ async function buildEventFamily(
     tabs: options.tabs,
     presence: options.presence,
     plans: options.plans,
-    featureFlags: options.featureFlags,
     traces: {
       extractInlineMediaFromEvent:
         options.extractInlineMedia ??
@@ -367,7 +364,7 @@ describe("the scenario-events REST declaration", () => {
       expect(response.status).toBe(200);
       await expect(response.json()).resolves.toEqual({
         delivered: true,
-        url: "https://app.langwatch.test/scenario-rest-project/simulations/checkout/batch-a",
+        url: "https://app.langwatch.test/scenario-rest-project/agent-testing/results/external:checkout/batch-a",
       });
       expect(setPending).toHaveBeenCalledTimes(1);
       expect(publishProjectEvent).toHaveBeenCalledTimes(1);
@@ -421,11 +418,11 @@ describe("the scenario-events REST declaration", () => {
       expect(response.status).toBe(200);
       await expect(response.json()).resolves.toEqual({
         delivered: true,
-        url: "https://app.langwatch.test/scenario-rest-project/simulations/default/batch-a",
+        url: "https://app.langwatch.test/scenario-rest-project/agent-testing/results/external:default/batch-a",
       });
       expect(setPending).toHaveBeenCalledWith(
         expect.objectContaining({
-          url: "https://app.langwatch.test/scenario-rest-project/simulations/default/batch-a",
+          url: "https://app.langwatch.test/scenario-rest-project/agent-testing/results/external:default/batch-a",
         }),
       );
       expect(publishProjectEvent).toHaveBeenCalledTimes(1);
@@ -664,12 +661,11 @@ describe("the scenario-events usage gate", () => {
 });
 
 describe("the scenario-events links", () => {
-  describe("when the project reads Agent Testing", () => {
-    /** @scenario "A reported event links to its run set in the interface the project reads" */
+  describe("when the scenario library reports an event or offers a batch", () => {
+    /** @scenario "A reported event links to its run set in Agent Testing" */
     it("answers the external run set under /agent-testing/results", async () => {
       const family = await buildEventFamily({
         simulations: { messageSnapshot: async () => {} },
-        featureFlags: { isEnabled: async () => true },
       });
 
       const response = await postJson(family, "/api/scenario-events", {
@@ -682,11 +678,10 @@ describe("the scenario-events links", () => {
       });
     });
 
-    /** @scenario "A browser-tab handoff links to its batch in the interface the project reads" */
+    /** @scenario "A browser-tab handoff links to its batch in Agent Testing" */
     it("hands the batch over under /agent-testing/results", async () => {
       const family = await buildEventFamily({
         tabs: { countAfter: async () => 0 },
-        featureFlags: { isEnabled: async () => true },
       });
 
       const response = await postJson(family, "/api/scenario-events/browser-tab", {
@@ -697,26 +692,6 @@ describe("the scenario-events links", () => {
       await expect(response.json()).resolves.toEqual({
         delivered: false,
         url: "https://app.langwatch.test/scenario-rest-project/agent-testing/results/external:checkout/batch-a",
-      });
-    });
-  });
-
-  describe("when the flag cannot be read", () => {
-    /** @scenario "A flag read that fails links to the Simulations pages" */
-    it("answers the Simulations address", async () => {
-      const family = await buildEventFamily({
-        simulations: { messageSnapshot: async () => {} },
-        featureFlags: {
-          isEnabled: async () => {
-            throw new Error("flag store unavailable");
-          },
-        },
-      });
-
-      const response = await postJson(family, "/api/scenario-events", messageSnapshotEvent());
-      await expect(response.json()).resolves.toEqual({
-        success: true,
-        url: "https://app.langwatch.test/scenario-rest-project/simulations/default",
       });
     });
   });

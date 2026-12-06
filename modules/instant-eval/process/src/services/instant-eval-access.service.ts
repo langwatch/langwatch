@@ -106,7 +106,7 @@ export class InstantEvalAccessService {
     hostedPlans: InstantEvalPlanReader | null;
     /**
      * A project on its own decision model may judge whatever the release says: its key, its bill.
-     * The resolver answers "own" only under the own-model flag with a usable key (ADR-182).
+     * The resolver answers "own" only with a usable key (ADR-182).
      */
     ownModels?: InstantEvalOwnModelReader | null;
     /** Required, so a forgotten wiring fails to compile instead of reaching the hosted model. */

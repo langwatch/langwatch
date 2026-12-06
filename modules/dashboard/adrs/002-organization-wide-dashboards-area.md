@@ -115,10 +115,10 @@ home product is a column on `DashboardsV2` (decision 8, amended 2026-11-23).
    product's chrome.
 
 6. **Flags (amended; D4, 2026-11-23).** `release_dashboards_in_every_product`
-   (needs `release_dashboards`) now defaults on and gates only the Dashboards
-   section in the Gateway and Coding agents sidebars. The organization-wide area
-   ships behind its own frontend flag, `release_dashboards_organization_area`,
-   default off, so turning the in-every-product flag on never opens the area. On
+   defaulted on and gated only the Dashboards section in the Gateway and Coding
+   agents sidebars; it has since been removed, so that section is always offered
+   (needs `release_dashboards`). The organization-wide area ships behind its own
+   frontend flag, `release_dashboards_organization_area`, default off. On
    a page with no project both flags are evaluated for the organization, and the
    area exists only when at least one of its projects has Dashboards on. While
    the area's flag is off the `/dashboards` addresses answer as before, no dialog

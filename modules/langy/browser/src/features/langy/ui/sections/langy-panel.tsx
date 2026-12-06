@@ -279,8 +279,6 @@ function LangyPanel({
   }, [projectId]);
 
   const { transport, refs } = useLangyPanelTransport({
-    projectId,
-    organizationId,
     actionHandlersRef,
   });
   const model = useLangyComposerModel({ projectId });

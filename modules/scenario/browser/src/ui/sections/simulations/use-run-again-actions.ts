@@ -7,10 +7,7 @@
 import { createLogger } from "@langwatch/observability/browser";
 import { useCallback, useState } from "react";
 
-import {
-  type RunSettledCallbacks,
-  useDrawerRunCallbacks,
-} from "../../../behavior/use-drawer-run-callbacks.ts";
+import { useDrawerRunCallbacks } from "../../../behavior/use-drawer-run-callbacks.ts";
 import type { TargetValue } from "../../../model/scenario-target.ts";
 import { useRunScenario } from "../use-run-scenario.ts";
 import { useScenarioTarget } from "../use-scenario-target.ts";
@@ -34,19 +31,15 @@ export function useRunAgainActions({
   projectId,
   projectSlug,
   runTarget,
-  runCallbacks,
 }: {
   scenarioId: string | undefined;
   projectId: string | undefined;
   projectSlug: string | undefined;
   /** The run's own target: keep data reruns it, and a connector run's modal opens on it. */
   runTarget?: TargetValue;
-  /** Where a finished run goes; the drawer's runs-list navigation when absent. */
-  runCallbacks?: RunSettledCallbacks;
 }) {
   const [runModalOpen, setRunModalOpen] = useState(false);
-  const drawerCallbacks = useDrawerRunCallbacks();
-  const { onRunComplete, onRunFailed } = runCallbacks ?? drawerCallbacks;
+  const { onRunComplete, onRunFailed } = useDrawerRunCallbacks();
 
   const { runScenario, isRunning } = useRunScenario({
     projectId,

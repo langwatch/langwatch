@@ -52,7 +52,7 @@ export type UseModelProviderFormParams = {
   canManageTeam?: boolean;
   /**
    * Optional advanced-gateway payload for the unified Save, wired by the
-   * drawer when the AI Gateway flag is on. Throwing (malformed JSON) aborts
+   * drawer. Throwing (malformed JSON) aborts
    * submit so the parent can render the inline parse error.
    */
   getAdvancedPayload?: () => AdvancedGatewayPayload | null;

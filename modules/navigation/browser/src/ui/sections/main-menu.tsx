@@ -24,7 +24,6 @@ import {
 import { useNavigationHost } from "../../model/navigation-host.ts";
 import { projectNavItems, toProjectRoutePattern } from "../../model/project-nav-items.ts";
 import { projectScopedDestination } from "../../model/project-scoped-nav.ts";
-import { CollapsibleMenuGroup } from "../blocks/collapsible-menu-group.tsx";
 import { SideMenuLink } from "../blocks/side-menu-link.tsx";
 import { SidebarSection } from "./sidebar-section.tsx";
 
@@ -181,78 +180,22 @@ function ObserveSection({
   );
 }
 
-function SimulationsMenuGroup({
-  project,
-  pathname,
-  showExpanded,
-}: {
-  project: NavigationProject | undefined;
-  pathname: string;
-  showExpanded: boolean;
-}) {
-  return (
-    <CollapsibleMenuGroup
-      icon={featureIcons.simulations.icon}
-      label={projectNavItems.simulations.title}
-      showLabel={showExpanded}
-    >
-      {[
-        {
-          icon: featureIcons.scenarios.icon,
-          label: projectNavItems.scenarios.title,
-          ...projectScopedDestination({
-            path: projectNavItems.scenarios.path,
-            label: projectNavItems.scenarios.title,
-            project,
-          }),
-          isActive: pathname.includes("/simulations/scenarios"),
-        },
-        {
-          icon: featureIcons.simulation_runs.icon,
-          label: projectNavItems.simulation_runs.title,
-          ...projectScopedDestination({
-            path: projectNavItems.simulation_runs.path,
-            label: projectNavItems.simulation_runs.title,
-            project,
-          }),
-          isActive:
-            pathname.includes("/simulations") && !pathname.includes("/simulations/scenarios"),
-        },
-      ]}
-    </CollapsibleMenuGroup>
-  );
-}
-
 function TestSection({
   showExpanded,
   project,
   pathname,
   pendingAnnotationCount,
 }: ProjectSectionProps & { pendingAnnotationCount: number | undefined }) {
-  // One destination replaces the Simulations group, and the two cannot both
-  // be offered: they address the same runs through different routes, so a menu
-  // holding both would give a person two links to the same work. Neither shows
-  // while the flag is still loading, so the group never flips on arrival.
-  const host = useNavigationHost();
-  const { enabled: agentTestingEnabled, isLoading: agentTestingFlagLoading } = host.featureFlag(
-    FrontendFlags.release_ui_agent_testing_v2_enabled,
-  );
-
   return (
     <SidebarSection id="test" label="Test" showExpanded={showExpanded}>
-      {!agentTestingFlagLoading && agentTestingEnabled && (
-        <PageMenuLink
-          path={projectNavItems.agent_testing.path}
-          icon={featureIcons.agent_testing.icon}
-          label={projectNavItems.agent_testing.title}
-          project={project}
-          isActive={pathname.includes("/agent-testing")}
-          showLabel={showExpanded}
-        />
-      )}
-      {!agentTestingFlagLoading && !agentTestingEnabled && (
-        <SimulationsMenuGroup project={project} pathname={pathname} showExpanded={showExpanded} />
-      )}
+      <PageMenuLink
+        path={projectNavItems.agent_testing.path}
+        icon={featureIcons.agent_testing.icon}
+        label={projectNavItems.agent_testing.title}
+        project={project}
+        isActive={pathname.includes("/agent-testing")}
+        showLabel={showExpanded}
+      />
 
       <PageMenuLink
         path={projectNavItems.experiments.path}

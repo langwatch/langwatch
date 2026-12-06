@@ -11,6 +11,12 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 let orgFlags: Record<string, Record<string, boolean>> = {};
 
+/** These tests do not exercise the Dashboards section; the release read stays off. */
+vi.mock("@langwatch/feature-flag-client", async (importOriginal) => ({
+  ...(await importOriginal<object>()),
+  useFeatureFlag: () => ({ enabled: false, isLoading: false }),
+}));
+
 vi.mock("../../../behavior/navigation-api.ts", () => ({
   navigationApi: {
     boards: { resolve: { useQuery: () => ({ data: undefined, isError: false }) } },
@@ -21,6 +27,7 @@ vi.mock("../../../behavior/navigation-api.ts", () => ({
         }),
       },
     },
+    authz: { effectivePermissions: { useQuery: () => ({ data: undefined }) } },
     annotation: { getPendingItemsCount: { useQuery: () => ({ data: { count: 0 } }) } },
     personalWorkspaceFeatures: { get: { useQuery: () => ({ data: {} }) } },
     limits: { getUsage: { useQuery: () => ({ data: undefined }) } },
@@ -62,7 +69,6 @@ const BASE_READINGS: StubNavigationReadings = {
   pathname: "/demo",
   permissions: ["organization:view", "virtualKeys:view", "governance:view"],
   flags: {
-    release_ui_ai_gateway_menu_enabled: { enabled: true, isLoading: false },
     release_ui_ai_governance_enabled: { enabled: true, isLoading: false },
   },
   commandBar: { shortcut: "⌘K", open: vi.fn(), trigger: null },
@@ -87,7 +93,6 @@ const railTile = (name: string) =>
 beforeEach(() => {
   orgFlags = {
     release_ui_ai_governance_enabled: { org_1: true },
-    release_ui_ai_gateway_menu_enabled: { org_1: true },
   };
   navigateMock.mockReset();
   localStorage.clear();
@@ -184,7 +189,6 @@ describe("the icon-rail shell", () => {
     it("shows no tile for it", () => {
       renderShell({
         flags: {
-          release_ui_ai_gateway_menu_enabled: { enabled: true, isLoading: false },
           release_ui_ai_governance_enabled: { enabled: false, isLoading: false },
         },
       });

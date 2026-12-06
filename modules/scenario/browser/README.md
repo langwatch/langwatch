@@ -1,6 +1,6 @@
 # @langwatch/scenario-browser
 
-The browser half of [scenario](../README.md). What a browser installs when it installs scenario: Agent Testing, the scenario library and the simulations pages, plus the drawers the address bar opens (`?drawer.open=<name>`) under the names the product already uses.
+The browser half of [scenario](../README.md). What a browser installs when it installs scenario: Agent Testing, the saved simulations addresses that send on to it, plus the drawers the address bar opens (`?drawer.open=<name>`) under the names the product already uses.
 
 <!-- readme:generated:start (tools/readmegen; edit the code, then `pnpm generate:readmes`) -->
 

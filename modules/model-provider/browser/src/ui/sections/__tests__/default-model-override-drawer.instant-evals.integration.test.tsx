@@ -5,7 +5,6 @@
  * Binds specs/model-providers/instant-evals-decision-model.feature.
  */
 import type * as actualModule from "@langwatch/design-system/scope-chip-picker";
-import { NOT_TARGETED } from "@langwatch/feature-flag-contract";
 import { cleanup, fireEvent, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -21,12 +20,10 @@ const mockListAllForProjectForFrontend = vi.fn();
 const mockListDecisionModels = vi.fn();
 const mockSave = vi.fn();
 
-// The drawer asks the judge router and own decision model flags; off unless a case turns one on.
+// The drawer asks the judge router flag; off unless a case turns it on.
 const flagsOn = new Set<string>();
-const flagReads: { flag: string; target: unknown }[] = [];
 vi.mock("@langwatch/feature-flag-client", () => ({
-  useFeatureFlag: (flag: { name: string }, target: unknown) => {
-    flagReads.push({ flag: flag.name, target });
+  useFeatureFlag: (flag: { name: string }) => {
     return { enabled: flagsOn.has(flag.name), isLoading: false };
   },
 }));
@@ -92,7 +89,6 @@ const PAYLOAD = {
   features: [],
 };
 
-const OWN_MODEL_FLAG = "release_instant_evals_own_decision_model";
 const JUDGE_ROUTER_FLAG = "release_instant_evals_judge_router";
 const HOSTED = { value: "langwatch/instant-preview", label: "LangWatch Instant (preview)" };
 const OPENAI_DECISIONS = {
@@ -150,20 +146,7 @@ describe("<DefaultModelOverrideDrawer/> Instant Evals column", () => {
     cleanup();
   });
 
-  describe("given own decision models are off for the organization", () => {
-    /** @scenario "The drawer offers only decision models for the Instant Evals column" */
-    it("offers only LangWatch Instant (preview), never a chat model, an own model or an add-a-key hint", () => {
-      renderWithModelProviderHost(<DefaultModelOverrideDrawer editingId="cfg_1" />);
-
-      const options = pickable(instantEvalsOptions());
-      expect(options).toHaveLength(1);
-      expect(options[0]).toHaveTextContent("LangWatch Instant (preview)");
-      const listbox = instantEvalsListbox();
-      expect(within(listbox).queryByText(/gpt-5\.5/)).not.toBeInTheDocument();
-      expect(within(listbox).queryByText("Inception Mercury Decide")).not.toBeInTheDocument();
-      expect(within(listbox).queryByText(/key in Model Providers/)).not.toBeInTheDocument();
-    });
-
+  describe("given only LangWatch Instant (preview) is listed", () => {
     it("reads LangWatch Instant (preview) as the value when nothing is set", () => {
       renderWithModelProviderHost(<DefaultModelOverrideDrawer editingId="cfg_1" />);
 
@@ -175,7 +158,6 @@ describe("<DefaultModelOverrideDrawer/> Instant Evals column", () => {
 
   describe("given LangWatch Instant (preview) is neither released nor one switch away", () => {
     beforeEach(() => {
-      flagsOn.add(OWN_MODEL_FLAG);
       mockInstantEvalAccess.mockReturnValue({
         data: { hostedReleased: false, offer: "contact_us" },
         isLoading: false,
@@ -221,9 +203,8 @@ describe("<DefaultModelOverrideDrawer/> Instant Evals column", () => {
     });
   });
 
-  describe("given own decision models are on and the project's OpenAI decision model would run", () => {
+  describe("given the project's OpenAI decision model would run", () => {
     beforeEach(() => {
-      flagsOn.add(OWN_MODEL_FLAG);
       mockListDecisionModels.mockReturnValue({
         data: [HOSTED, OPENAI_DECISIONS],
         isLoading: false,
@@ -274,13 +255,6 @@ describe("<DefaultModelOverrideDrawer/> Instant Evals column", () => {
       expect(within(listbox).getByText("LangWatch Instant (preview)")).toBeInTheDocument();
       expect(within(listbox).queryByText("LangWatch Judge (preview)")).not.toBeInTheDocument();
       expect(within(listbox).queryByText("LangWatch Evals (preview)")).not.toBeInTheDocument();
-    });
-
-    it("asks the own decision model flag of the organization, never the project", () => {
-      renderWithModelProviderHost(<DefaultModelOverrideDrawer editingId="cfg_1" />);
-
-      const read = flagReads.find((entry) => entry.flag === OWN_MODEL_FLAG);
-      expect(read?.target).toMatchObject({ projectId: NOT_TARGETED });
     });
 
     /** @scenario "A decision model whose provider has no key says how to enable it" */
@@ -440,7 +414,6 @@ describe("<DefaultModelOverrideDrawer/> Instant Evals column", () => {
 
   describe("given OpenAI and Azure both offer gpt-6-luna", () => {
     beforeEach(() => {
-      flagsOn.add(OWN_MODEL_FLAG);
       mockListDecisionModels.mockReturnValue({
         data: [HOSTED, OPENAI_DECISIONS, AZURE_DECISIONS],
         isLoading: false,

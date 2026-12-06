@@ -639,7 +639,7 @@ describe("given the text is an eval chip typed by hand", () => {
   });
 
   describe("given the Instant Evals flag is off for the project", () => {
-    /** @scenario "Instant Evals off for an enterprise organization open the contact-us popover" */
+    /** @scenario "Instant Evals off for an enterprise organization ask for a decision model of its own" */
     it("hands the question to the Instant Eval handler and leaves the typed query unsearched", () => {
       const { result } = renderSubmit({ isInstantEvalAvailable: false });
       act(() => result.current.submitSearch('eval:"the user is annoyed"'));
@@ -654,7 +654,7 @@ describe("given the text is an eval chip typed by hand", () => {
       expect(useFilterStore.getState().queryText).toBe("");
     });
 
-    /** @scenario "Instant Evals off for an enterprise organization open the contact-us popover" */
+    /** @scenario "Instant Evals off for an enterprise organization ask for a decision model of its own" */
     it("refuses a chip typed alongside a bare word the same way, before any request", () => {
       const { result } = renderSubmit({ isInstantEvalAvailable: false });
       act(() => result.current.submitSearch('eval:"the user is annoyed" urgent'));

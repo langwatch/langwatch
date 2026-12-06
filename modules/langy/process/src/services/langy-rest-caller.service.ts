@@ -19,7 +19,6 @@ import {
 } from "@langwatch/project-contract";
 
 import { LangyKeyIdentityService } from "../features/session-key/services/langy-key-identity.service.ts";
-import { LANGY_UI_ACTIONS_FLAG } from "../features/ui-action/services/langy-ui-action-surface.service.ts";
 import { LANGY_API_KEY_TURNS_FLAG } from "../rules/langy-rest-flags.rules.ts";
 import {
   LangyActorSessionService,
@@ -36,9 +35,10 @@ type LangyRestCallerMembers = Readonly<{
   projects: Pick<ProjectApi, "findIdentity">;
 }>;
 
+/** Only the turns surface is rolled out per project; the UI-action surface is always open. */
 const SURFACE_FLAGS = {
   turns: LANGY_API_KEY_TURNS_FLAG,
-  ui_actions: LANGY_UI_ACTIONS_FLAG,
+  ui_actions: null,
 } as const;
 
 export class LangyRestCallerService {
@@ -55,11 +55,14 @@ export class LangyRestCallerService {
    */
   async getCaller(input: LangyRestCallerInput): Promise<LangyRestCaller> {
     const project = await this.#project(input.projectId);
-    const surfaceOpen = await this.members.featureFlags.isEnabled(SURFACE_FLAGS[input.surface], {
-      kind: "project",
-      projectId: project.id,
-      organizationId: project.organizationId,
-    });
+    const flag = SURFACE_FLAGS[input.surface];
+    const surfaceOpen =
+      flag === null ||
+      (await this.members.featureFlags.isEnabled(flag, {
+        kind: "project",
+        projectId: project.id,
+        organizationId: project.organizationId,
+      }));
     if (!surfaceOpen) return { dark: true };
 
     const userId = await this.getOwner({ actor: input.actor, project });

@@ -107,23 +107,6 @@ export function instantEvalOwnDecisionModelOf(
   return { model, wire, providerModel, endpoint, ...(authHeader ? { authHeader } : {}), apiKey };
 }
 
-/** Why an own decision model cannot run; model-provider's list, as no contract imports another. */
-export type InstantEvalUnavailableDecisionModelReason =
-  | "not_enabled"
-  | "provider_missing"
-  | "provider_disabled"
-  | "key_missing"
-  | "endpoint_invalid";
-
-/** The skip an own model that cannot run answers with; never LangWatch's classifier (ADR-182). */
-export function instantEvalUnavailableDecisionModelSkipOf({
-  reason,
-}: {
-  reason: InstantEvalUnavailableDecisionModelReason;
-}): "classifier_not_configured" | "classifier_key_invalid" {
-  return reason === "not_enabled" ? "classifier_not_configured" : "classifier_key_invalid";
-}
-
 /** One text and every question about it, judged for a project. */
 export interface InstantEvalClassification {
   /** Names the share of the rate the request draws on; the classifier never sees it. */

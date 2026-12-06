@@ -1,6 +1,6 @@
 /**
- * What a browser installs when it installs scenario: Agent Testing, the
- * scenario library and the simulations pages, plus the drawers the address
+ * What a browser installs when it installs scenario: Agent Testing, the saved
+ * simulations addresses that send on to it, plus the drawers the address
  * bar opens (`?drawer.open=<name>`) under the names the product already uses.
  */
 

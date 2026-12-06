@@ -57,14 +57,14 @@ Feature: Langy opens the resource it surfaced in the browser
     @unit
     Scenario: A simulation run's address opens the run's own detail drawer
       When the platform builds the address for a scenario run
-      Then the address opens that run's detail drawer on the simulations route
+      Then the address opens that run's detail drawer over the Agent Testing results
       And it is the same address the app's own UI produces for that run
 
     @unit
     Scenario: Every run gets a precise address, even when its set is unknown
       When the platform builds the address for a run whose scenario set is not resolved
       Then the address still opens that run's own detail drawer
-      And it never degrades to the simulations index
+      And it never degrades to the results list
 
   Rule: A card's open link is the platform's link for the resource it shows
 

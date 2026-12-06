@@ -115,7 +115,7 @@ export function createScenarioRest(): Readonly<{
     typeof projectRequestContext | typeof scenarioRestSurface
   >;
 }> {
-  /** Where a scenario opens: its editor drawer, in the interface the project reads. */
+  /** Where a scenario opens: its case editor drawer in Agent Testing. */
   const withPlatformUrl = async (input: {
     app: ScenarioApi;
     scenario: Scenario;

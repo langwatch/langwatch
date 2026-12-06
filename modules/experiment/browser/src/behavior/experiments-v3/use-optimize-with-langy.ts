@@ -1,6 +1,3 @@
-import { useOrganizationTeamProject } from "@langwatch/browser-host/use-organization-team-project";
-import { useFeatureFlag } from "@langwatch/feature-flag-client";
-import { FrontendFlags } from "@langwatch/feature-flag-contract";
 import { useCallback } from "react";
 
 import type { TargetConfig } from "../../model/experiments-v3/types.ts";
@@ -15,17 +12,7 @@ import { useEvaluationsV3Store } from "./use-evaluations-v3-store.ts";
  */
 type OptimizeHandler = ({ target, name }: { target: TargetConfig; name: string }) => void;
 
-export const useOptimizeWithLangy = (): OptimizeHandler | undefined => {
-  const { project, organization } = useOrganizationTeamProject({
-    redirectToOnboarding: false,
-    redirectToProjectOnboarding: false,
-  });
-  const uiActionsEnabled = useFeatureFlag(FrontendFlags.release_langy_ui_actions, {
-    projectId: project?.id,
-    organizationId: organization?.id,
-    enabled: !!project?.id,
-  });
-
+export const useOptimizeWithLangy = (): OptimizeHandler => {
   const optimize = useCallback<OptimizeHandler>(({ target, name }) => {
     const slug = useEvaluationsV3Store.getState().experimentSlug;
     const { chooseChip, askLangy } = useLangyStore.getState();
@@ -43,5 +30,5 @@ export const useOptimizeWithLangy = (): OptimizeHandler | undefined => {
     );
   }, []);
 
-  return uiActionsEnabled.enabled ? optimize : undefined;
+  return optimize;
 };
