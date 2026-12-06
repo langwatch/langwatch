@@ -1,5 +1,7 @@
 import { PrismaRepository, type PrismaRepositoryClient } from "@langwatch/prisma-client";
 import { isRecordNotFoundError, isUniqueConstraintError } from "@langwatch/prisma-client/errors";
+import type { PrismaClient } from "@langwatch/prisma-client/generated";
+import { isSealedUnderAnotherKey } from "@langwatch/process-stores";
 import { SecretDuplicateError, SecretNotFoundError, type Secret } from "@langwatch/secret-contract";
 import { nowInstant, Temporal, toDate, type Instant } from "@langwatch/time";
 
@@ -32,11 +34,13 @@ function opened(cipher: SecretCipher, row: { name: string; encryptedValue: strin
     return { name: row.name, readable: true, value: cipher.decrypt(row.encryptedValue) } as const;
   } catch (error) {
     const reason = error instanceof Error ? error.message : String(error);
-    return { name: row.name, readable: false, reason } as const;
+    const keyMismatch = isSealedUnderAnotherKey(error);
+    return { name: row.name, readable: false, reason, keyMismatch } as const;
   }
 }
 
-export type SecretDatabase = PrismaRepositoryClient<readonly ["ProjectSecret"]>;
+export type SecretDatabase = PrismaRepositoryClient<readonly ["ProjectSecret"]> &
+  Pick<PrismaClient, "$executeRaw">;
 
 /** A write in the same millisecond as the stamp it guards must still move the stamp. */
 function laterThan({ now, previous }: { now: Instant; previous: Instant }) {
@@ -52,9 +56,11 @@ export class PrismaSecretRepository
   }
 
   readonly #cipher: SecretCipher;
+  readonly #database: SecretDatabase;
 
   private constructor(prisma: SecretDatabase, cipher: SecretCipher) {
     super(prisma);
+    this.#database = prisma;
     this.#cipher = cipher;
   }
 
@@ -140,20 +146,22 @@ export class PrismaSecretRepository
   }
 
   async updateIfUnchanged(input: UpdateStoredSecretIfUnchangedInput): Promise<boolean> {
-    const { count } = await this.prisma.projectSecret.updateMany({
-      where: {
-        id: input.id,
-        projectId: input.projectId,
-        updatedAt: toDate(input.expectedUpdatedAt),
-      },
-      data: {
-        encryptedValue: this.#cipher.encrypt(input.value),
-        updatedById: input.actorId,
-        updatedAt: toDate(laterThan({ now: nowInstant(), previous: input.expectedUpdatedAt })),
-      },
-    });
+    const stamp = toDate(laterThan({ now: nowInstant(), previous: input.expectedUpdatedAt }));
+    const expected = toDate(input.expectedUpdatedAt);
+    // Raw so the UPDATE itself evaluates the version guard; two writers cannot both pass it.
+    // Cast straight to timestamp(3): the driver sends UTC wall-clock time with no zone, so the
+    // session's TimeZone cannot shift it.
+    const updated = await this.#database.$executeRaw`
+      UPDATE "ProjectSecret"
+         SET "encryptedValue" = ${this.#cipher.encrypt(input.value)},
+             "updatedById" = ${input.actorId},
+             "updatedAt" = ${stamp}::timestamp(3)
+       WHERE "id" = ${input.id}
+         AND "projectId" = ${input.projectId}
+         AND "updatedAt" = ${expected}::timestamp(3)
+    `;
 
-    return count === 1;
+    return updated === 1;
   }
 
   async delete(input: SecretIdentity): Promise<void> {

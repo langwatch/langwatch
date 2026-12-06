@@ -15,8 +15,10 @@ import {
   SecretUnreadableError,
   type CreateReservedSecretInput,
   type ReplaceReservedSecretInput,
+  type ReservedSecretReading,
   type CreateSecretInput,
   type DeleteSecretInput,
+  type GetReservedSecretInput,
   type GetSecretInput,
   type GetSecretValuesByNameInput,
   type ListSecretsInput,
@@ -35,9 +37,7 @@ interface SecretServiceOptions {
   permissions: Pick<AuthzApi, "getScope" | "listTeamMemberBindings">;
 }
 
-type StoredValue = { stored: true; value: string } | { stored: false };
-
-const MISSING_VALUE: StoredValue = { stored: false };
+const ABSENT: ReservedSecretReading = { state: "absent" };
 
 export class SecretService {
   private readonly reservedNames: ReadonlySet<string>;
@@ -125,6 +125,12 @@ export class SecretService {
     });
   }
 
+  async getReserved(input: GetReservedSecretInput): Promise<ReservedSecretReading> {
+    this.assertReserved(input.name);
+
+    return this.inspectStoredValue(input);
+  }
+
   /** Outside the per-project limit, as on main: a reserved row is not the customer's. */
   async createReserved(input: CreateReservedSecretInput): Promise<{ value: string }> {
     this.assertReserved(input.name);
@@ -146,8 +152,9 @@ export class SecretService {
   }
 
   /**
-   * Compare-and-swap: the write lands only over the value the caller saw stop working, and
-   * only if the row is untouched since it was read. The loser learns the winner's value.
+   * Compare-and-swap: the write lands only over the value the caller saw stop working (or the
+   * unreadable row it saw), and only if the row is untouched since it was read. The loser
+   * learns the winner's value.
    */
   async replaceReserved(input: ReplaceReservedSecretInput): Promise<{ value: string }> {
     this.assertReserved(input.name);
@@ -155,9 +162,14 @@ export class SecretService {
     // Version before value: a write after this read moves the stamp, so the guard sees it.
     const rows = await this.options.repository.findAll({ projectId: input.projectId });
     const row = rows.find((candidate) => candidate.name === input.name);
-    const current = row ? await this.inspectStoredValue(input) : MISSING_VALUE;
-    if (!row || !current.stored) return this.createReserved(input);
-    if (current.value !== input.replacing) return { value: current.value };
+    const current = row ? await this.inspectStoredValue(input) : ABSENT;
+    if (!row || current.state === "absent") return this.createReserved(input);
+    if (current.state === "readable" && current.value !== input.replacing) {
+      return { value: current.value };
+    }
+    if (current.state === "unreadable" && input.replacing !== null) {
+      throw new SecretUnreadableError(input.name);
+    }
 
     const won = await this.options.repository.updateIfUnchanged({
       projectId: input.projectId,
@@ -169,8 +181,9 @@ export class SecretService {
     if (won) return { value: input.value };
 
     const winner = await this.inspectStoredValue(input);
+    if (winner.state === "absent") return this.createReserved(input);
 
-    return { value: winner.stored ? winner.value : (await this.createReserved(input)).value };
+    return { value: openedValue({ reading: winner, name: input.name }) };
   }
 
   async delete(input: DeleteSecretInput): Promise<void> {
@@ -185,24 +198,24 @@ export class SecretService {
   }
 
   private async getStoredValue(input: { projectId: string; name: string }): Promise<string> {
-    const stored = await this.inspectStoredValue(input);
-    if (!stored.stored) {
-      throw new Error(`Project secret "${input.name}" vanished after a duplicate write`);
-    }
-
-    return stored.value;
+    return openedValue({ reading: await this.inspectStoredValue(input), name: input.name });
   }
 
+  /** Reads the one name, so no other secret's cipher can fail it. */
   private async inspectStoredValue(input: {
     projectId: string;
     name: string;
-  }): Promise<StoredValue> {
-    const rows = await this.options.repository.findAllValues({ projectId: input.projectId });
-    const stored = rows.find((row) => row.name === input.name);
-    if (!stored) return MISSING_VALUE;
-    if (!stored.readable) throw new Error(stored.reason);
+  }): Promise<ReservedSecretReading> {
+    const [stored] = await this.options.repository.findValuesByName({
+      projectId: input.projectId,
+      names: [input.name],
+    });
+    if (!stored) return ABSENT;
+    // Only a wrong key may be replaced; any other refusal leaves the row for a person to see.
+    if (!stored.readable && !stored.keyMismatch) throw new SecretUnreadableError(input.name);
+    if (!stored.readable) return { state: "unreadable" };
 
-    return { stored: true, value: stored.value };
+    return { state: "readable", value: stored.value };
   }
 
   /** A key bound to nobody writes as the first member of the project's team, as main did. */
@@ -248,4 +261,13 @@ export class SecretService {
 
     return secret;
   }
+}
+
+function openedValue({ reading, name }: { reading: ReservedSecretReading; name: string }): string {
+  if (reading.state === "unreadable") throw new SecretUnreadableError(name);
+  if (reading.state === "absent") {
+    throw new Error(`Project secret "${name}" vanished after a duplicate write`);
+  }
+
+  return reading.value;
 }
