@@ -67,6 +67,7 @@ import {
 } from "@langwatch/identity-contract";
 import { isEmailUnconfigured, NotificationService } from "@langwatch/notification-contract";
 import { createLogger, type Logger } from "@langwatch/observability";
+import type { FirstTouch } from "@langwatch/onboarding-contract";
 import {
   OrganizationApi,
   type InviteLanding,
@@ -1279,6 +1280,7 @@ export class AuthModule implements AuthApiContract {
     input: Readonly<{
       email: string;
       callbackUrl?: string;
+      firstTouch?: FirstTouch;
       captchaToken?: string;
       callerCountry?: string | null;
     }>,
@@ -1455,8 +1457,8 @@ function buildSignUpVerification({
     checkSignUp,
     isWithinBudget,
     revokeAllBrowserSessions,
-    buildVerificationUrl: ({ token, callbackUrl }) =>
-      buildSignUpVerificationUrl({ baseUrl: publicBaseUrl, token, callbackUrl }),
+    buildVerificationUrl: ({ token, callbackUrl, firstTouch }) =>
+      buildSignUpVerificationUrl({ baseUrl: publicBaseUrl, token, callbackUrl, firstTouch }),
     accountExistsLinks: () => ({
       signInUrl: `${publicBaseUrl}/auth/signin`,
       resetPasswordUrl: `${publicBaseUrl}/auth/forgot-password`,

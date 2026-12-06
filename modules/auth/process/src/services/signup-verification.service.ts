@@ -15,6 +15,7 @@ import {
   normalizeIdentifierValue,
   type RoutingDecision,
 } from "@langwatch/identity-contract";
+import type { FirstTouch } from "@langwatch/onboarding-contract";
 import { signUpRefusalFor, type SignUpVerdict } from "@langwatch/organization-contract";
 import { nowInstant, type Instant } from "@langwatch/time";
 import { EmailAlreadyRegisteredError, type UserApi } from "@langwatch/user-contract";
@@ -47,7 +48,11 @@ export interface SignUpVerificationDeps {
   /** Whether the installation admits a new account for this address. */
   checkSignUp(input: Readonly<{ email: string }>): Promise<SignUpVerdict>;
   /** Builds the link the email carries, from a minted token. */
-  buildVerificationUrl(input: { token: string; callbackUrl?: string }): string;
+  buildVerificationUrl(input: {
+    token: string;
+    callbackUrl?: string;
+    firstTouch?: FirstTouch;
+  }): string;
   /** The sign-in and password-reset pages an account-exists notice links to. */
   accountExistsLinks(): Readonly<{ signInUrl: string; resetPasswordUrl: string }>;
   /** No email configured at all; a named but unusable provider is a misconfiguration, not this. */
@@ -144,12 +149,15 @@ export class SignUpVerificationService {
   async requestVerification({
     email,
     callbackUrl,
+    firstTouch,
   }: {
     email: string;
     /** Rides on the link, so a fresh tab lands where the first one was headed. */
     callbackUrl?: string;
+    /** Rides on the link too, so the tab it opens, on any device, keeps the sign-up's campaign. */
+    firstTouch?: FirstTouch;
   }): Promise<void> {
-    await this.issueLink({ email, passwordHash: null, callbackUrl });
+    await this.issueLink({ email, passwordHash: null, callbackUrl, firstTouch });
   }
 
   /**
@@ -160,11 +168,13 @@ export class SignUpVerificationService {
   async requestNewAccountVerification({
     email,
     callbackUrl,
+    firstTouch,
     captchaToken,
     callerCountry = null,
   }: {
     email: string;
     callbackUrl?: string;
+    firstTouch?: FirstTouch;
     /** The Turnstile token every request carries where a challenge is set up. */
     captchaToken?: string;
     /** Cloudflare's country for the caller, named on the card a refusal as abuse posts. */
@@ -203,7 +213,7 @@ export class SignUpVerificationService {
       });
       return { sent: true };
     }
-    await this.requestVerification({ email, callbackUrl });
+    await this.requestVerification({ email, callbackUrl, firstTouch });
     return { sent: true };
   }
 
@@ -430,10 +440,12 @@ export class SignUpVerificationService {
     email,
     passwordHash,
     callbackUrl,
+    firstTouch,
   }: {
     email: string;
     passwordHash: string | null;
     callbackUrl?: string;
+    firstTouch?: FirstTouch;
   }): Promise<void> {
     const normalized = normalizeIdentifierValue(email);
     const token = this.mintToken();
@@ -446,7 +458,7 @@ export class SignUpVerificationService {
 
     await this.deps.mailer.sendVerificationLink({
       email: normalized,
-      verificationUrl: this.deps.buildVerificationUrl({ token, callbackUrl }),
+      verificationUrl: this.deps.buildVerificationUrl({ token, callbackUrl, firstTouch }),
     });
   }
 

@@ -29,6 +29,7 @@
     "@langwatch/browser-host": "workspace:*",
     "@langwatch/design-system": "workspace:*",
     "@langwatch/handled-error": "workspace:*",
+    "@langwatch/onboarding-client": "workspace:*",
     "@langwatch/organization-client": "workspace:*",
     "@langwatch/project-client": "workspace:*",
     "@langwatch/project-contract": "workspace:*",

@@ -1,16 +1,19 @@
 /**
- * First-touch acquisition attribution, kept on this device for 30 days, so a sign-up finished in
- * another tab (the confirmation mail's link) still carries it. The field list and URL params are
- * the contract's, so the sign-up schema and this capture never drift.
+ * First-touch attribution, held in memory for one page load and never written to the device. It
+ * travels between loads in URLs: the landing URL, a sign-in's `callbackUrl`, the paths
+ * `carryFirstTouch` marks and the sign-up confirmation link (posthog-campaign-conversion.feature).
  */
-import { BrowserUiStorage } from "@langwatch/browser-host/storage";
 import {
   ATTRIBUTION_FIELDS,
   type Attribution,
   type AttributionField,
+  FIRST_TOUCH_LINK_MARKER,
+  type FirstTouch,
+  firstTouchLinkParams,
+  firstTouchSchema,
+  POSTHOG_DISTINCT_ID,
   URL_PARAM_TO_FIELD,
 } from "@langwatch/onboarding-contract";
-import { nowEpochMs } from "@langwatch/time";
 
 export {
   ATTRIBUTION_FIELDS,
@@ -22,54 +25,65 @@ export {
   URL_PARAM_TO_FIELD,
 } from "@langwatch/onboarding-contract";
 
-const STORAGE_PREFIX = "lw_attrib.";
-const CAPTURED_AT_KEY = `${STORAGE_PREFIX}capturedAt`;
+let held: Partial<Record<AttributionField, string>> = {};
 
-/** How long a first touch still names the campaign that brought the person. */
-export const ATTRIBUTION_MAX_AGE_MS = 30 * 24 * 60 * 60 * 1000;
-
-/** Device storage; every accessor swallows a refusal (private browsing) as "nothing kept". */
-const device = new BrowserUiStorage();
-
-function storageKey(field: AttributionField): string {
-  return STORAGE_PREFIX + field;
+/** Keeps the value only if the field is unset (first touch). Empty values are ignored. */
+function hold({ field, value }: { field: AttributionField; value: string }): void {
+  if (value.length === 0 || held[field] !== undefined) return;
+  held[field] = value;
 }
 
-/** An expired first touch is forgotten, so a later visit can become the first touch again. */
-function forgetIfExpired(now: number): void {
-  const capturedAt = Number(device.read(CAPTURED_AT_KEY));
-  if (!Number.isFinite(capturedAt) || capturedAt <= 0) return;
-  if (now - capturedAt <= ATTRIBUTION_MAX_AGE_MS) return;
-  device.remove(CAPTURED_AT_KEY);
-  for (const field of ATTRIBUTION_FIELDS) device.remove(storageKey(field));
+/** Forgets the held first touch, as a new page load does. */
+export function forgetFirstTouch(): void {
+  held = {};
 }
 
-/** Writes the value only if the field is unset (first touch). Empty values are ignored. */
-export function setAttributionIfAbsent({
-  field,
-  value,
-  now = nowEpochMs(),
-}: {
-  field: AttributionField;
-  value: string;
-  now?: number;
-}): void {
-  if (value.length === 0) return;
-  forgetIfExpired(now);
-  const key = storageKey(field);
-  if (device.read(key) !== undefined) return;
-  device.write(key, value);
-  if (device.read(CAPTURED_AT_KEY) === undefined) device.write(CAPTURED_AT_KEY, String(now));
+/** The lead source a screen stamps itself with when the reader arrived with none (the CLI). */
+export function rememberLeadSource({ source }: { source: string }): void {
+  hold({ field: "leadSource", value: source });
 }
 
-/** Reads every attribution field still within its 30 days. Unset fields → null. */
-export function readAttribution({ now = nowEpochMs() }: { now?: number } = {}): Attribution {
-  forgetIfExpired(now);
+/** Every attribution field this page load holds. Unset fields → null. */
+export function readAttribution(): Attribution {
   const result = {} as Attribution;
   for (const field of ATTRIBUTION_FIELDS) {
-    result[field] = device.read(storageKey(field)) ?? null;
+    result[field] = held[field] ?? null;
   }
   return result;
+}
+
+/**
+ * The held first touch as a sign-up request carries it to the server for its confirmation link;
+ * fields the contract would refuse are left out rather than failing the sign-up.
+ */
+export function readFirstTouch(): FirstTouch {
+  const firstTouch: FirstTouch = {};
+  for (const field of ATTRIBUTION_FIELDS) {
+    const value = held[field];
+    if (!value) continue;
+    const parsed = firstTouchSchema.shape[field].safeParse(value);
+    if (parsed.success && parsed.data) firstTouch[field] = parsed.data;
+  }
+  return firstTouch;
+}
+
+/** A path on this site, the only kind of address the first touch is ever added to. */
+function isSitePath(address: string): boolean {
+  return address.startsWith("/") && !address.startsWith("//") && !address.startsWith("/\\");
+}
+
+/**
+ * The address with the held first touch added to its query, so the page load it leads to holds it
+ * again. Params already on the address win. Anything but a path on this site is left untouched.
+ */
+export function carryFirstTouch({ path }: { path: string }): string {
+  const firstTouch = readFirstTouch();
+  if (!isSitePath(path) || Object.keys(firstTouch).length === 0) return path;
+  const url = new URL(path, "https://site.invalid");
+  for (const [param, value] of firstTouchLinkParams({ firstTouch })) {
+    if (!url.searchParams.has(param)) url.searchParams.set(param, value);
+  }
+  return `${url.pathname}${url.search}${url.hash}`;
 }
 
 /**
@@ -88,9 +102,6 @@ export function sanitizeReferrer(referrer: string): string | null {
   }
 }
 
-/** A PostHog distinct id as posthog-js mints it (a UUID); anything else is dropped. */
-const DISTINCT_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-
 function urlParamValue({
   field,
   value,
@@ -99,7 +110,7 @@ function urlParamValue({
   value: string;
 }): string | null {
   if (field === "referrer") return sanitizeReferrer(value);
-  if (field === "websiteDistinctId") return DISTINCT_ID.test(value) ? value : null;
+  if (field === "websiteDistinctId") return POSTHOG_DISTINCT_ID.test(value) ? value : null;
   return value;
 }
 
@@ -118,16 +129,28 @@ export function readUrlAttribution(search: string): Partial<Record<AttributionFi
   return result;
 }
 
+/** The query of the `callbackUrl` a sign-in page carries: where the visitor first landed. */
+function callbackSearch(search: string): string {
+  const callbackUrl = new URLSearchParams(search).get("callbackUrl");
+  if (!callbackUrl || !isSitePath(callbackUrl)) return "";
+  return new URL(callbackUrl, "https://site.invalid").search;
+}
+
 /**
- * Stores the first touch the current page load carries: the URL's attribution params first, then
- * the document's referrer when it is another site. Run before any navigation can drop the query.
+ * Holds the first touch the current page load carries: the URL's attribution params, then those
+ * of its `callbackUrl`, then the document's referrer when it is another site and no URL marked
+ * itself as carrying the whole first touch (a confirmation mail's link). Run before any navigation.
  */
 export function captureFirstTouch(): void {
   if (typeof window === "undefined") return;
-  const fromUrl = readUrlAttribution(window.location.search);
-  for (const [field, value] of Object.entries(fromUrl) as [AttributionField, string][]) {
-    setAttributionIfAbsent({ field, value });
+  const searches = [window.location.search, callbackSearch(window.location.search)];
+  for (const search of searches) {
+    const fromUrl = readUrlAttribution(search);
+    for (const [field, value] of Object.entries(fromUrl) as [AttributionField, string][]) {
+      hold({ field, value });
+    }
   }
+  if (searches.some((search) => new URLSearchParams(search).has(FIRST_TOUCH_LINK_MARKER))) return;
   const referrer = document.referrer ? sanitizeReferrer(document.referrer) : null;
-  if (referrer) setAttributionIfAbsent({ field: "referrer", value: referrer });
+  if (referrer) hold({ field: "referrer", value: referrer });
 }

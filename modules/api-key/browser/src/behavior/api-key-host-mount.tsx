@@ -12,7 +12,8 @@ import {
 } from "@langwatch/browser-host/capabilities";
 import type { UiDrawerToken } from "@langwatch/browser-host/declarations";
 import { useDrawer } from "@langwatch/browser-host/drawer";
-import { BrowserUiStorage } from "@langwatch/browser-host/storage";
+import { useLentHooks } from "@langwatch/browser-host/lent";
+import { FirstTouchAttributionToken } from "@langwatch/onboarding-client";
 import { useMemo, type ReactNode } from "react";
 
 import {
@@ -32,10 +33,6 @@ import {
 } from "../model/api-key-host.ts";
 import { useApiKeyOrganizationGraph } from "./api-key-organization-graph.ts";
 import { approveCliDeviceCode, denyCliDeviceCode, lookupCliDeviceCode } from "./cli-device-flow.ts";
-
-/** Onboarding's first-touch store, on the device so a sign-up in another tab still reads it. */
-const LEAD_SOURCE_STORAGE_KEY = "lw_attrib.leadSource";
-const LEAD_SOURCE_STORAGE = new BrowserUiStorage();
 
 /**
  * The one DOM ability neither port's capabilities carry: writing to the
@@ -99,6 +96,8 @@ class HostServiceApiKeyHost extends ApiKeyHostApi {
       failed: (failure: ApiKeyFailureNotice) => void;
       openDrawer: ReturnType<typeof useDrawer>["openDrawer"];
       apiEndpoint: string;
+      /** Onboarding's first touch, which a CLI sign-up stamps when it arrived with none. */
+      rememberLeadSource: (source: string) => void;
     },
   ) {
     super();
@@ -181,9 +180,7 @@ class HostServiceApiKeyHost extends ApiKeyHostApi {
   }
 
   recordLeadSourceIfAbsent(source: string): void {
-    // Attribution is a nicety: the device store swallows a refusal rather than failing the screen.
-    if (LEAD_SOURCE_STORAGE.read(LEAD_SOURCE_STORAGE_KEY) !== undefined) return;
-    LEAD_SOURCE_STORAGE.write(LEAD_SOURCE_STORAGE_KEY, source);
+    this.deps.rememberLeadSource(source);
   }
 
   openDrawerByToken<Props>(drawer: UiDrawerToken<Props>, props?: Partial<Props>): void {
@@ -215,6 +212,7 @@ export default function ApiKeyHostMount({ children }: { children?: ReactNode }) 
   });
   const sessionActor = session.currentUser();
   const reading = route.reading();
+  const firstTouch = useLentHooks(FirstTouchAttributionToken);
 
   const host = useMemo(
     () =>
@@ -237,6 +235,7 @@ export default function ApiKeyHostMount({ children }: { children?: ReactNode }) 
         failed: (failure) => feedback.failed(failure),
         openDrawer,
         apiEndpoint,
+        rememberLeadSource: (source) => firstTouch?.rememberLeadSource({ source }),
       }),
     [
       apiEndpoint,
@@ -251,6 +250,7 @@ export default function ApiKeyHostMount({ children }: { children?: ReactNode }) 
       navigation,
       feedback,
       openDrawer,
+      firstTouch,
     ],
   );
 

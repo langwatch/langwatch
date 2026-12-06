@@ -5,10 +5,12 @@ import { render, renderHook } from "@testing-library/react";
 import type { ReactNode } from "react";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
-import { ATTRIBUTION_MAX_AGE_MS, readAttribution } from "../attribution.ts";
-import { useAttributionCapture } from "../use-attribution-capture.ts";
+import { forgetFirstTouch, readAttribution } from "../attribution.ts";
+import { onboardingFirstTouchAttribution } from "../first-touch-attribution.capability.ts";
 
 const DID = "019a7c2e-1b2c-7d3e-8f40-123456789abc";
+const LANDING = `/?utm_source=linkedin&lw_referrer=${encodeURIComponent("https://langwatch.ai/pricing")}&lw_did=${DID}`;
+const attribution = onboardingFirstTouchAttribution;
 
 function setUrl(pathAndSearch: string) {
   window.history.replaceState({}, "", pathAndSearch);
@@ -18,8 +20,16 @@ function setReferrer(value: string) {
   Object.defineProperty(document, "referrer", { configurable: true, value });
 }
 
+/** A fresh page load: memory starts empty and the shell's outermost provider captures. */
+function loadPage({ url, referrer = "" }: { url: string; referrer?: string }) {
+  forgetFirstTouch();
+  setUrl(url);
+  setReferrer(referrer);
+  renderHook(() => attribution.useCapture());
+}
+
 function CaptureProvider({ children }: { children: ReactNode }) {
-  useAttributionCapture();
+  attribution.useCapture();
   return <>{children}</>;
 }
 
@@ -34,38 +44,50 @@ function RedirectsToSignIn() {
 beforeEach(() => {
   window.localStorage.clear();
   window.sessionStorage.clear();
+  forgetFirstTouch();
   setUrl("/");
   setReferrer("");
 });
 
-describe("given a visitor who landed with a campaign, the site's referrer and its visitor id", () => {
-  beforeEach(() => {
-    setUrl(
-      `/?utm_source=linkedin&lw_referrer=${encodeURIComponent("https://langwatch.ai/pricing")}&lw_did=${DID}`,
-    );
-    renderHook(() => useAttributionCapture());
+describe("given a visitor who lands with a campaign, the site's referrer and its visitor id", () => {
+  /** @scenario "Attribution is held in memory and never written to the device" */
+  it("holds the first touch and writes nothing to session or local storage", () => {
+    loadPage({ url: LANDING, referrer: "https://langwatch.ai/" });
+
+    expect(readAttribution()).toMatchObject({
+      utmSource: "linkedin",
+      referrer: "https://langwatch.ai/pricing",
+      websiteDistinctId: DID,
+    });
+    expect(window.sessionStorage.length).toBe(0);
+    expect(window.localStorage.length).toBe(0);
+  });
+});
+
+describe("given the sign-in page loads with the landing URL as its callbackUrl", () => {
+  /** @scenario "The sign-in redirect keeps the landing's first touch in its callbackUrl" */
+  it("holds the landing's first touch", () => {
+    loadPage({ url: `/auth/signin?callbackUrl=${encodeURIComponent(LANDING)}` });
+
+    expect(readAttribution()).toMatchObject({
+      utmSource: "linkedin",
+      referrer: "https://langwatch.ai/pricing",
+      websiteDistinctId: DID,
+    });
   });
 
-  describe("when they open the confirmation link in a new tab of the same browser", () => {
-    /** @scenario "A sign-up finished in the confirmation mail's tab keeps the first touch" */
-    it("reads the landing's attribution in that tab", () => {
-      window.sessionStorage.clear();
-      setUrl("/auth/signup?verify=token");
-      setReferrer("https://mail.google.com/");
-      renderHook(() => useAttributionCapture());
-
-      expect(readAttribution()).toMatchObject({
-        utmSource: "linkedin",
-        referrer: "https://langwatch.ai/pricing",
-        websiteDistinctId: DID,
-      });
+  it("ignores a callbackUrl that is not a path on this site", () => {
+    loadPage({
+      url: `/auth/signin?callbackUrl=${encodeURIComponent("https://evil.example/?utm_source=x")}`,
     });
+
+    expect(readAttribution().utmSource).toBeNull();
   });
 });
 
 describe("given the app replaces the address with the sign-in page on its first render", () => {
   /** @scenario "A redirect to the sign-in page before any effect runs keeps the landing params" */
-  it("stores the landing's campaign and website id", () => {
+  it("holds the landing's campaign and website id", () => {
     setUrl(`/?utm_source=newsletter&lw_did=${DID}`);
 
     render(
@@ -79,17 +101,87 @@ describe("given the app replaces the address with the sign-in page on its first 
   });
 });
 
-describe("given the page's referrer is the app's own sign-in page", () => {
-  beforeEach(() => setReferrer(`${window.location.origin}/auth/signin?callbackUrl=%2F`));
+describe("given a held first touch when the sign-up form asks for a confirmation link", () => {
+  /** @scenario "A sign-up request carries the held first touch to the server" */
+  it("answers the first touch the request carries, leaving out what the contract refuses", () => {
+    loadPage({
+      url: `/auth/signup?utm_source=linkedin&lw_did=${DID}&lw_referrer=${encodeURIComponent("javascript:alert(1)")}`,
+    });
 
+    expect(attribution.firstTouch()).toEqual({ utmSource: "linkedin", websiteDistinctId: DID });
+  });
+});
+
+describe("given a confirmation link opened in a new tab from a mail client", () => {
+  /** @scenario "A sign-up confirmed in a new tab keeps the first touch from its link" */
+  it("holds the link's first touch and does not take the mail client for the referrer", () => {
+    loadPage({
+      url: `/auth/signup?verify=tok_1&utm_source=linkedin&lw_did=${DID}&lw_ft=1`,
+      referrer: "https://mail.google.com/",
+    });
+
+    expect(readAttribution()).toMatchObject({
+      utmSource: "linkedin",
+      websiteDistinctId: DID,
+      referrer: null,
+    });
+  });
+});
+
+describe("given a held first touch when the sign-up navigates in full", () => {
+  beforeEach(() => loadPage({ url: LANDING }));
+
+  /** @scenario "The sign-up's full navigations carry the held first touch" */
+  it("adds the first touch and the marker to a path on this site", () => {
+    const carried = new URL(attribution.carry({ path: "/auth/join" }), "https://app.test");
+
+    expect(carried.pathname).toBe("/auth/join");
+    expect(carried.searchParams.get("utm_source")).toBe("linkedin");
+    expect(carried.searchParams.get("lw_referrer")).toBe("https://langwatch.ai/pricing");
+    expect(carried.searchParams.get("lw_did")).toBe(DID);
+    expect(carried.searchParams.get("lw_ft")).toBe("1");
+  });
+
+  /** @scenario "The sign-up's full navigations carry the held first touch" */
+  it("keeps params already on the path and leaves addresses off this site untouched", () => {
+    const carried = new URL(
+      attribution.carry({ path: "/?utm_source=newsletter&x=1" }),
+      "https://app.test",
+    );
+
+    expect(carried.searchParams.get("utm_source")).toBe("newsletter");
+    expect(carried.searchParams.get("x")).toBe("1");
+    expect(attribution.carry({ path: "https://evil.example/" })).toBe("https://evil.example/");
+    expect(attribution.carry({ path: "//evil.example/" })).toBe("//evil.example/");
+  });
+
+  it("is held again by the page load the carried path leads to", () => {
+    const next = attribution.carry({ path: "/" });
+    loadPage({ url: next, referrer: `${window.location.origin}/auth/join` });
+
+    expect(readAttribution()).toMatchObject({
+      utmSource: "linkedin",
+      referrer: "https://langwatch.ai/pricing",
+      websiteDistinctId: DID,
+    });
+  });
+});
+
+describe("given no held first touch when the sign-up navigates in full", () => {
+  /** @scenario "Without a held first touch the sign-up's navigations are unchanged" */
+  it("leaves the path as it was", () => {
+    expect(attribution.carry({ path: "/auth/join" })).toBe("/auth/join");
+  });
+});
+
+describe("given the page's referrer is the app's own sign-in page", () => {
   /** @scenario "A referrer from the app's own pages is never the first touch" */
-  it("stores no referrer, and a later landing from another site still records its own", () => {
-    renderHook(() => useAttributionCapture());
+  it("holds no referrer, and a later landing from another site still records its own", () => {
+    loadPage({ url: "/", referrer: `${window.location.origin}/auth/signin?callbackUrl=%2F` });
 
     expect(readAttribution().referrer).toBeNull();
 
-    setReferrer("https://www.google.com/");
-    renderHook(() => useAttributionCapture());
+    loadPage({ url: "/", referrer: "https://www.google.com/" });
 
     expect(readAttribution().referrer).toBe("https://www.google.com/");
   });
@@ -97,62 +189,42 @@ describe("given the page's referrer is the app's own sign-in page", () => {
 
 describe("given lw_referrer names the app's own sign-in page", () => {
   /** @scenario "A forwarded referrer naming the app itself is dropped" */
-  it("stores no referrer", () => {
-    setUrl(`/?lw_referrer=${encodeURIComponent(`${window.location.origin}/auth/signin`)}`);
-
-    renderHook(() => useAttributionCapture());
+  it("holds no referrer", () => {
+    loadPage({
+      url: `/?lw_referrer=${encodeURIComponent(`${window.location.origin}/auth/signin`)}`,
+    });
 
     expect(readAttribution().referrer).toBeNull();
   });
 });
 
-describe("given a first touch stored 31 days ago", () => {
-  /** @scenario "A first touch older than 30 days gives way to the next visit" */
-  it("replaces it with the next visit's campaign", () => {
-    window.localStorage.setItem("lw_attrib.utmSource", "old");
-    window.localStorage.setItem(
-      "lw_attrib.capturedAt",
-      String(Date.now() - ATTRIBUTION_MAX_AGE_MS - 24 * 60 * 60 * 1000),
-    );
-    setUrl("/?utm_source=new");
-
-    renderHook(() => useAttributionCapture());
-
-    expect(readAttribution().utmSource).toBe("new");
-  });
-
-  it("keeps a first touch younger than 30 days", () => {
-    window.localStorage.setItem("lw_attrib.utmSource", "recent");
-    window.localStorage.setItem("lw_attrib.capturedAt", String(Date.now() - 1000));
-    setUrl("/?utm_source=new");
-
-    renderHook(() => useAttributionCapture());
-
-    expect(readAttribution().utmSource).toBe("recent");
-  });
-});
-
-describe("given the browser refuses device storage", () => {
-  const original = Object.getOwnPropertyDescriptor(window, "localStorage");
+describe("given the browser refuses session and local storage", () => {
+  const originals = {
+    sessionStorage: Object.getOwnPropertyDescriptor(window, "sessionStorage"),
+    localStorage: Object.getOwnPropertyDescriptor(window, "localStorage"),
+  };
 
   beforeEach(() => {
-    Object.defineProperty(window, "localStorage", {
-      configurable: true,
-      get() {
-        throw new DOMException("refused", "SecurityError");
-      },
-    });
+    for (const name of ["sessionStorage", "localStorage"] as const) {
+      Object.defineProperty(window, name, {
+        configurable: true,
+        get() {
+          throw new DOMException("refused", "SecurityError");
+        },
+      });
+    }
   });
 
   afterEach(() => {
-    if (original) Object.defineProperty(window, "localStorage", original);
+    for (const name of ["sessionStorage", "localStorage"] as const) {
+      const original = originals[name];
+      if (original) Object.defineProperty(window, name, original);
+    }
   });
 
-  /** @scenario "A browser that refuses storage still renders the app and signs up without attribution" */
-  it("captures and reads without throwing, with every field empty", () => {
-    setUrl(`/?utm_source=newsletter&lw_did=${DID}`);
-
-    expect(() => renderHook(() => useAttributionCapture())).not.toThrow();
-    expect(Object.values(readAttribution()).every((value) => value === null)).toBe(true);
+  /** @scenario "A browser that refuses storage still captures and signs up with the first touch" */
+  it("captures without throwing and the onboarding form reads the landing's first touch", () => {
+    expect(() => loadPage({ url: LANDING })).not.toThrow();
+    expect(readAttribution()).toMatchObject({ utmSource: "linkedin", websiteDistinctId: DID });
   });
 });

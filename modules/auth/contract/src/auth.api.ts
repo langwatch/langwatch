@@ -4,6 +4,7 @@ import type {
   SignedInWith,
 } from "@langwatch/identity-contract";
 import { moduleApi, type Named } from "@langwatch/module";
+import type { FirstTouch } from "@langwatch/onboarding-contract";
 import type { InviteLanding } from "@langwatch/organization-contract";
 import type {
   UpdateUserEmailInput,
@@ -343,6 +344,8 @@ export interface AuthApi {
     input: Readonly<{
       email: string;
       callbackUrl?: string;
+      /** The sign-up's first touch, carried on the link so any tab or device it opens keeps it. */
+      firstTouch?: FirstTouch;
       captchaToken?: string;
       callerCountry?: string | null;
     }>,
