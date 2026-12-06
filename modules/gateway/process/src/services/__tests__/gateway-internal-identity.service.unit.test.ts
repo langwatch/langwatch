@@ -315,6 +315,27 @@ describe("GatewayInternalIdentityService", () => {
     });
   });
 
+  describe("when the nonce store never answers", () => {
+    /** @scenario "a nonce store that cannot answer admits the call" */
+    it("admits the call within the claim timeout and logs nonce_store_unavailable", async () => {
+      const { logger, lines } = createTestLogger();
+      const hanging = GatewayInternalIdentityService.create({
+        secret: SECRET,
+        nonces: new HangingNonceRepository(),
+        decisions: GatewayAuthDecisionService.create({ logger }),
+      });
+      const started = Date.now();
+
+      expect(await hanging.identify(signedRequest({ body: "{}" }))).toMatchObject({
+        internal: { type: "internalSecret" },
+      });
+      expect(Date.now() - started).toBeLessThan(2_000);
+      expect(
+        lines.findLine("warn", "gateway-internal auth: nonce_store_unavailable"),
+      ).toMatchObject({ code: "nonce_store_unavailable" });
+    });
+  });
+
   describe("when a call carries only the v1 signature", () => {
     /** @scenario "a v1-only signature is admitted while strict is off" */
     it("admits it while strict is off", async () => {
@@ -360,5 +381,12 @@ function v1Only({ request, rawBody }: { request: Request; rawBody: string }): {
 class UnreachableNonceRepository extends GatewayInternalNonceRepository {
   claimOnce(): Promise<boolean> {
     return Promise.reject(new Error("connect ECONNREFUSED"));
+  }
+}
+
+/** A store whose claim never settles, as a Redis client queueing offline commands does. */
+class HangingNonceRepository extends GatewayInternalNonceRepository {
+  claimOnce(): Promise<boolean> {
+    return new Promise<boolean>(() => {});
   }
 }

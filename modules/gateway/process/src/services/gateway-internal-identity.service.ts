@@ -27,6 +27,19 @@ type PresentedSignature = {
   v2: { signature: string; nonce: string } | null;
 };
 
+/** A Redis client queueing commands offline never settles; the claim gives up after this. */
+const NONCE_CLAIM_TIMEOUT_MS = 250;
+
+/** The claim's answer, or a rejection once the timeout passes. */
+function withinNonceClaimTimeout(claim: Promise<boolean>): Promise<boolean> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const timeout = new Promise<never>((_resolve, reject) => {
+    timer = setTimeout(() => reject(new Error("nonce claim timed out")), NONCE_CLAIM_TIMEOUT_MS);
+  });
+
+  return Promise.race([claim, timeout]).finally(() => clearTimeout(timer));
+}
+
 /** Methods Go's transport resends unchanged on a dropped connection: they claim no nonce. */
 const RESENT_UNCHANGED = new Set(["GET", "HEAD"]);
 
@@ -234,10 +247,9 @@ export class GatewayInternalIdentityService implements RestIdentity {
   async #claimNonce({ request, nonce }: { request: Request; nonce: string }): Promise<void> {
     let first: boolean;
     try {
-      first = await this.#nonces.claimOnce({
-        nonce,
-        ttlSeconds: 2 * GATEWAY_SIGNATURE_WINDOW_SECONDS,
-      });
+      first = await withinNonceClaimTimeout(
+        this.#nonces.claimOnce({ nonce, ttlSeconds: 2 * GATEWAY_SIGNATURE_WINDOW_SECONDS }),
+      );
     } catch (error) {
       this.decisions.record({
         request,

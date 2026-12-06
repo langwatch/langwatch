@@ -44,6 +44,19 @@ export class GatewayInternalSecretAnswersService {
     private readonly logger: Logger,
   ) {}
 
+  /** Keys offered but not held mean a wrong public key or a rotation half done. */
+  #decide(sealingKeys: string | undefined): "seal" | "plain" | "refuse" {
+    const decision = this.sealing.admits(sealingKeys);
+    if (decision !== "seal" && sealingKeys && this.sealing.keyId) {
+      this.logger.warn(
+        { offered: sealingKeys, held: this.sealing.keyId },
+        "gateway offered sealing keys this control plane does not hold",
+      );
+    }
+
+    return decision;
+  }
+
   async answerCodexRefresh({
     raw,
     sealingKeys,
@@ -51,7 +64,7 @@ export class GatewayInternalSecretAnswersService {
     raw: string;
     sealingKeys: string | undefined;
   }): Promise<RestDeclaredResult<typeof gatewayInternalCodexRefreshAnswers>> {
-    const sealing = this.sealing.admits(sealingKeys);
+    const sealing = this.#decide(sealingKeys);
     if (sealing === "refuse") return sealingRequired();
     const parsed = gatewayInternalCodexRefreshSchema.safeParse(readJson(raw));
     if (!parsed.success) {
@@ -110,7 +123,7 @@ export class GatewayInternalSecretAnswersService {
     ifNoneMatch: string | undefined;
     sealingKeys: string | undefined;
   }): Promise<RestDeclaredResult<typeof gatewayInternalConfigAnswers>> {
-    const sealing = this.sealing.admits(sealingKeys);
+    const sealing = this.#decide(sealingKeys);
     if (sealing === "refuse") return sealingRequired();
     const vk = await this.protocol.findVirtualKeyForConfig(vkId);
     if (!vk) {

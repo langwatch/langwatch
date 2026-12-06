@@ -94,8 +94,9 @@
    second use is refused as `replayed_nonce`. GET is exempt because Go's transport resends an
    idempotent request unchanged when a reused connection drops before the answer (an app pod
    draining a change-feed long poll), and the GETs that carry a secret are sealed by decision 7.
-   A store error admits the call with a warn line: the signature and the window still hold, and
-   Redis being down must not cut the gateway off.
+   A store error, or no answer within 250 ms, admits the call with a warn line: the signature and
+   the window still hold, and Redis being down must not cut the gateway off. The claim costs one
+   Redis round trip on each resolve-key miss and each guardrail check.
 9. **Expand, then contract** (revision 2). Every app and gateway version pair works: an older
    gateway sends v1 and no offer and gets today's answers; an older app ignores the new headers.
    Rollout: (1) deploy this release in any order; (2) give the gateways the private key and roll
