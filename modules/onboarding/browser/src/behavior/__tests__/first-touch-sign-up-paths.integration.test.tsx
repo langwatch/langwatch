@@ -155,6 +155,11 @@ describe("given a held first touch when the sign-up navigates in full", () => {
     expect(attribution.carry({ path: "//evil.example/" })).toBe("//evil.example/");
   });
 
+  /** @scenario "The sign-up's full navigations carry the held first touch" */
+  it("leaves a path whose normalised form would leave the site untouched", () => {
+    expect(attribution.carry({ path: "/a/..//evil.example/" })).toBe("/a/..//evil.example/");
+  });
+
   it("is held again by the page load the carried path leads to", () => {
     const next = attribution.carry({ path: "/" });
     loadPage({ url: next, referrer: `${window.location.origin}/auth/join` });
@@ -163,6 +168,38 @@ describe("given a held first touch when the sign-up navigates in full", () => {
       utmSource: "linkedin",
       referrer: "https://langwatch.ai/pricing",
       websiteDistinctId: DID,
+    });
+  });
+});
+
+describe("given a held campaign when the destination names a campaign of its own", () => {
+  /** @scenario "The sign-up's full navigations carry the held first touch" */
+  it("keeps the destination's campaign whole and still carries the referrer", () => {
+    loadPage({ url: `/?utm_source=linkedin&utm_campaign=launch&lw_did=${DID}` });
+    const carried = new URL(
+      attribution.carry({ path: "/?utm_source=newsletter" }),
+      "https://app.test",
+    );
+
+    expect(carried.searchParams.get("utm_source")).toBe("newsletter");
+    expect(carried.searchParams.get("utm_campaign")).toBeNull();
+    expect(carried.searchParams.get("lw_did")).toBe(DID);
+  });
+});
+
+describe("given a signed-out landing from a search engine that is sent to sign in", () => {
+  /** @scenario "The sign-in redirect keeps the landing's first touch in its callbackUrl" */
+  it("holds the search engine as the referrer on the sign-in page", () => {
+    loadPage({ url: "/?utm_source=linkedin", referrer: "https://www.google.com/search?q=x" });
+    const callbackUrl = attribution.carry({ path: "/?utm_source=linkedin" });
+    loadPage({
+      url: `/auth/signin?callbackUrl=${encodeURIComponent(callbackUrl)}`,
+      referrer: `${window.location.origin}/`,
+    });
+
+    expect(readAttribution()).toMatchObject({
+      utmSource: "linkedin",
+      referrer: "https://www.google.com/search",
     });
   });
 });

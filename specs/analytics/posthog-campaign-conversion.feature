@@ -30,9 +30,11 @@ Feature: PostHog campaign conversion events
 
   @integration
   Scenario: The sign-in redirect keeps the landing's first touch in its callbackUrl
-    Given a visitor was sent to the sign-in page with the landing URL as its callbackUrl
+    Given a signed-out visitor landed from another site, so the landing holds that referrer
+    And the app sends them to the sign-in page with the landing URL as its callbackUrl
     When the sign-in page loads
-    Then the landing's utm_source, referrer and website id are held
+    Then the callbackUrl carries the held first touch and the marker
+    And the landing's utm_source, the other site as referrer and the website id are held
 
   @integration
   Scenario: A redirect to the sign-in page before any effect runs keeps the landing params
@@ -73,7 +75,8 @@ Feature: PostHog campaign conversion events
     When the sign-up navigates in full to a path on this site, such as the join step or the app root
     Then that path carries the first touch and the marker
     And params already on the path win
-    And an address off this site is left untouched
+    And a path naming its own campaign gets none of the held campaign fields
+    And an address off this site, before or after normalising, is left untouched
 
   @integration
   Scenario: Without a held first touch the sign-up's navigations are unchanged

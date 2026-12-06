@@ -72,18 +72,30 @@ function isSitePath(address: string): boolean {
   return address.startsWith("/") && !address.startsWith("//") && !address.startsWith("/\\");
 }
 
+const CAMPAIGN_PARAMS = new Set([
+  "utm_source",
+  "utm_medium",
+  "utm_campaign",
+  "utm_term",
+  "utm_content",
+]);
+
 /**
  * The address with the held first touch added to its query, so the page load it leads to holds it
- * again. Params already on the address win. Anything but a path on this site is left untouched.
+ * again. Params already on the address win, and an address naming a campaign keeps its campaign
+ * whole. Anything but a path on this site, before and after normalising, is left untouched.
  */
 export function carryFirstTouch({ path }: { path: string }): string {
   const firstTouch = readFirstTouch();
   if (!isSitePath(path) || Object.keys(firstTouch).length === 0) return path;
   const url = new URL(path, "https://site.invalid");
+  const namesCampaign = [...url.searchParams.keys()].some((param) => CAMPAIGN_PARAMS.has(param));
   for (const [param, value] of firstTouchLinkParams({ firstTouch })) {
+    if (namesCampaign && CAMPAIGN_PARAMS.has(param)) continue;
     if (!url.searchParams.has(param)) url.searchParams.set(param, value);
   }
-  return `${url.pathname}${url.search}${url.hash}`;
+  const carried = `${url.pathname}${url.search}${url.hash}`;
+  return isSitePath(carried) ? carried : path;
 }
 
 /**

@@ -240,6 +240,7 @@ export function IdentifierFirstSignIn() {
         onContinue={dialFederated}
         callbackUrl={providerLanding}
         loginHint={submittedIdentifier?.trim() || undefined}
+        footer={<SignUpLink callbackUrl={signUpLanding} label="Or create an account instead" />}
         {...routedHandOff({ decision, submittedIdentifier, soleAutoDialAllowed })}
       />
     );
