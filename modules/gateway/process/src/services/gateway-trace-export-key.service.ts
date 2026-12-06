@@ -5,7 +5,7 @@
  */
 import { type ApiKeyApi, TRACE_EXPORT_API_KEY_NAME } from "@langwatch/api-key-contract";
 import { GatewayTraceExportKeyUnreadableError } from "@langwatch/gateway-contract";
-import { createLogger } from "@langwatch/observability";
+import { createLogger, type Logger } from "@langwatch/observability";
 
 import type {
   FoundGatewayTraceExportKey,
@@ -14,8 +14,12 @@ import type {
   UnreadableGatewayTraceExportKey,
 } from "../repositories/gateway-trace-export-key.repository.ts";
 
-const logger = createLogger("langwatch:gateway:trace-export-key");
-
+type TraceExportKeyOptions = {
+  repository: GatewayTraceExportKeyRepository;
+  apiKeys: TraceExportKeyApis;
+  /** Where the replacement warnings go; the trace-export key logger by default. */
+  logger?: Pick<Logger, "warn">;
+};
 type TraceExportKeyApis = Pick<ApiKeyApi, "create" | "revokeSystemManagedKey">;
 type TraceProject = { organizationId: string; projectId: string };
 
@@ -23,17 +27,15 @@ const TRACE_EXPORT_PERMISSIONS: readonly string[] = ["traces:create"];
 
 export class GatewayTraceExportKeyService {
   private constructor(
-    private readonly options: {
-      repository: GatewayTraceExportKeyRepository;
-      apiKeys: TraceExportKeyApis;
-    },
+    private readonly options: TraceExportKeyOptions,
+    private readonly logger: Pick<Logger, "warn">,
   ) {}
 
-  static create(options: {
-    repository: GatewayTraceExportKeyRepository;
-    apiKeys: TraceExportKeyApis;
-  }): GatewayTraceExportKeyService {
-    return new GatewayTraceExportKeyService(options);
+  static create(options: TraceExportKeyOptions): GatewayTraceExportKeyService {
+    return new GatewayTraceExportKeyService(
+      options,
+      options.logger ?? createLogger("langwatch:gateway:trace-export-key"),
+    );
   }
 
   /** The id of the project's key, or an empty list before its first bundle mints one. */
@@ -87,7 +89,7 @@ export class GatewayTraceExportKeyService {
     stale: UnreadableGatewayTraceExportKey;
     handedOff?: boolean;
   }): Promise<string> {
-    logger.warn(
+    this.logger.warn(
       { projectId: input.projectId, reason: stale.reason },
       "Our encryption key cannot open the stored trace-export token; minting a replacement",
     );
@@ -137,7 +139,7 @@ export class GatewayTraceExportKeyService {
     } catch (error) {
       const { apiKeyId } = minted;
       if (await this.wasStored({ input, apiKeyId, error })) {
-        logger.warn(
+        this.logger.warn(
           { projectId: input.projectId, apiKeyId, error },
           "A trace-export key write threw after it was stored; keeping it",
         );
@@ -161,7 +163,7 @@ export class GatewayTraceExportKeyService {
     try {
       return (await this.options.repository.findApiKeyIds(input.projectId)).includes(apiKeyId);
     } catch (rereadError) {
-      logger.warn(
+      this.logger.warn(
         { projectId: input.projectId, apiKeyId, error: rereadError },
         "Could not tell whether a trace-export key was stored; leaving it live",
       );
@@ -198,13 +200,13 @@ export class GatewayTraceExportKeyService {
         organizationId: input.organizationId,
       });
       if (!revoked) {
-        logger.warn(
+        this.logger.warn(
           { projectId: input.projectId, apiKeyId },
           "The api-key service refused to revoke a trace-export key",
         );
       }
     } catch (error) {
-      logger.warn(
+      this.logger.warn(
         { projectId: input.projectId, apiKeyId, error },
         "Could not revoke a trace-export key",
       );

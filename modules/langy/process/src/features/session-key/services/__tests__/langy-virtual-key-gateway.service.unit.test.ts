@@ -14,9 +14,10 @@ import {
  * @vitest-environment node
  * @see modules/langy/specs/langy-virtual-key.feature
  */
+import { createTestLogger } from "@langwatch/test-harness";
 import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import { Temporal } from "@langwatch/time";
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it } from "vitest";
 
 import { LangyVirtualKeyGatewayService } from "../langy-virtual-key-gateway.service.ts";
 import {
@@ -24,11 +25,6 @@ import {
   mintedLangyKey,
   storedLangyKey,
 } from "./langy-virtual-key.fixture.ts";
-
-const { warn } = vi.hoisted(() => ({ warn: vi.fn() }));
-vi.mock("@langwatch/observability", () => ({
-  createLogger: () => ({ debug: vi.fn(), info: vi.fn(), warn, error: vi.fn() }),
-}));
 
 /** A key the gateway lists for the project; unless told otherwise it fills Langy's own slot. */
 type ProjectKey = Partial<GatewayVirtualKeyOpsFacts> & { id: string; createdAt?: number };
@@ -39,6 +35,20 @@ const OWN_SLOT = {
   principalUserId: null,
   scopes: [{ scopeType: "PROJECT", scopeId: "project_1" }],
 } as const;
+
+/** The read failures a fixture can be told to raise, kept out of `setup` to bound its size. */
+function assertReadable({
+  input,
+  name,
+  wrote,
+}: {
+  input: { refused?: boolean; rereadFails?: boolean };
+  name: string;
+  wrote: boolean;
+}) {
+  if (input.refused) throw new SecretUnreadableError(name);
+  if (input.rereadFails && wrote) throw new Error("secret store unavailable");
+}
 
 function setup(input: {
   stored?: Record<string, string>;
@@ -57,6 +67,8 @@ function setup(input: {
   rereadFails?: boolean;
   /** The stored row cannot be opened under this deployment's key until it is replaced. */
   unreadable?: boolean;
+  /** Other reserved secrets of the project that cannot be opened; Langy's row is not among them. */
+  unreadableOthers?: string[];
   /** The project's keys as the gateway lists them, besides the ones this turn mints. */
   projectKeys?: ProjectKey[];
   sweepFails?: boolean;
@@ -69,16 +81,16 @@ function setup(input: {
   const writes: CreateReservedSecretInput[] = [];
   const replaces: CreateReservedSecretInput[] = [];
   const lookups: string[] = [];
+  const reads: string[] = [];
   const revokes: string[] = [];
   const listings: number[] = [];
   const mintedIds = new Map<string, string>();
   let unreadable = input.unreadable ?? false;
   const secrets = createApiFixture<SecretApi>({
     getReserved: async ({ name }) => {
-      if (input.refused) throw new SecretUnreadableError(name);
-      if (input.rereadFails && writes.length + replaces.length > 0) {
-        throw new Error("secret store unavailable");
-      }
+      reads.push(name);
+      if (input.unreadableOthers?.includes(name)) return { state: "unreadable" };
+      assertReadable({ input, name, wrote: writes.length + replaces.length > 0 });
       if (unreadable) return { state: "unreadable" };
       const value = values[name];
 
@@ -157,8 +169,12 @@ function setup(input: {
     },
   });
 
+  const { logger, lines } = createTestLogger();
+
   return {
     values,
+    reads,
+    lines,
     mints,
     writes,
     replaces,
@@ -166,7 +182,7 @@ function setup(input: {
     revokes,
     listings,
     statuses,
-    service: LangyVirtualKeyGatewayService.create({ secrets, gateway }),
+    service: LangyVirtualKeyGatewayService.create({ secrets, gateway, logger }),
   };
 }
 
@@ -421,17 +437,15 @@ describe("LangyVirtualKeyGatewayService", () => {
   describe("when the stored Langy key cannot be opened under this deployment's key", () => {
     /** @scenario "A Langy key sealed under another encryption key is replaced and its strays revoked" */
     it("mints, replaces the row by its version, warns with the project only and answers the new key", async () => {
-      warn.mockClear();
-      const { service, mints, replaces, values } = setup({ unreadable: true });
+      const { service, mints, replaces, values, lines } = setup({ unreadable: true });
 
       await expect(service.provision(PROVISION)).resolves.toBe("vk-secret-minted");
       expect(mints).toHaveLength(1);
       expect(replaces).toEqual([expect.objectContaining({ replacing: null })]);
       expect(values[LANGY_VK_SECRET_NAME]).toBe("vk-secret-minted");
-      expect(warn).toHaveBeenCalledWith(
-        { projectId: "project_1" },
-        expect.stringContaining("encryption key cannot open"),
-      );
+      const line = lines.findLine("warn", "encryption key cannot open");
+      expect(line).toMatchObject({ projectId: "project_1" });
+      expect(JSON.stringify(line)).not.toContain("vk-secret");
     });
 
     /** @scenario "A Langy key sealed under another encryption key is replaced and its strays revoked" */
@@ -596,9 +610,13 @@ describe("LangyVirtualKeyGatewayService", () => {
   describe("when an unrelated project secret is unreadable", () => {
     /** @scenario "An unreadable secret that is not Langy's key does not stop Langy" */
     it("reads only the Langy row, so the stored key is still used", async () => {
-      const { service, mints } = setup({ stored: { [LANGY_VK_SECRET_NAME]: "vk-stored" } });
+      const { service, mints, reads } = setup({
+        stored: { [LANGY_VK_SECRET_NAME]: "vk-stored" },
+        unreadableOthers: ["OTHER_SECRET"],
+      });
 
       await expect(service.provision(PROVISION)).resolves.toBe("vk-stored");
+      expect(reads).toEqual([LANGY_VK_SECRET_NAME]);
       expect(mints).toEqual([]);
     });
   });

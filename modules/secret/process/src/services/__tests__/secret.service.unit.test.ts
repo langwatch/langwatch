@@ -419,6 +419,18 @@ describe("SecretService", () => {
       });
     });
 
+    /** @scenario "A credential this deployment's key cannot open is replaced by the version it was seen at" */
+    it("refuses a duplicate write over a row it cannot open, rather than counting it present", async () => {
+      const { repository, service } = createReservedService();
+      const reserved = { projectId: "project-1", name: "LANGY_KEY" };
+      await service.createReserved({ ...reserved, value: "vk-sealed", actorId: "u" });
+      repository.makeUnreadable(reserved);
+
+      await expect(
+        service.createReserved({ ...reserved, value: "vk-second", actorId: "u" }),
+      ).rejects.toBeInstanceOf(SecretUnreadableError);
+    });
+
     /** @scenario "The feature that owns a reserved name stores its credential once" */
     it("refuses a name that is not reserved, writing nothing", async () => {
       const { repository, service } = createReservedService();
@@ -709,6 +721,23 @@ describe("SecretService", () => {
       await expect(repository.findAllValues({ projectId: "project-1" })).resolves.toEqual([
         expect.objectContaining({ readable: false }),
       ]);
+    });
+
+    /** @scenario "A credential this deployment's key cannot open is replaced by the version it was seen at" */
+    it("rejects as unreadable when the winning row cannot be opened either", async () => {
+      const { repository, replace } = replaceReservedService();
+      const reserved = { projectId: "project-1", name: "LANGY_KEY" };
+      await repository.create({ ...reserved, value: "vk-revoked", actorId: "u" });
+      const original = repository.updateIfUnchanged.bind(repository);
+      // The racer's write lands between this call's read and its guarded write, then seals.
+      vi.spyOn(repository, "updateIfUnchanged").mockImplementationOnce(async (input) => {
+        await repository.update({ ...input, value: "vk-racer" });
+        repository.makeUnreadable(reserved);
+
+        return original(input);
+      });
+
+      await expect(replace("vk-fresh")).rejects.toBeInstanceOf(SecretUnreadableError);
     });
 
     /** @scenario "The feature that owns a reserved name replaces a credential that stopped working" */

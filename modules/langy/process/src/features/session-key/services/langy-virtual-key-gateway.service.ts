@@ -3,7 +3,7 @@ import type {
   GatewayPresentedVirtualKey,
   GatewayVirtualKeyOpsFacts,
 } from "@langwatch/gateway-contract";
-import { createLogger } from "@langwatch/observability";
+import { createLogger, type Logger } from "@langwatch/observability";
 import { LANGY_VK_SECRET_NAME, type SecretApi } from "@langwatch/secret-contract";
 import { nowInstant } from "@langwatch/time";
 
@@ -11,8 +11,6 @@ import type { LangyVirtualKeyService } from "../../../services/langy-credential.
 
 const LANGY_VK_DISPLAY_NAME = "Langy";
 const LANGY_VK_DESCRIPTION = "Auto-provisioned virtual key for the Langy in-product assistant.";
-
-const logger = createLogger("langwatch:langy:virtual-key");
 
 interface LangyVirtualKeyGatewayServiceOptions {
   secrets: Pick<SecretApi, "getReserved" | "createReserved" | "replaceReserved">;
@@ -24,6 +22,8 @@ interface LangyVirtualKeyGatewayServiceOptions {
     | "findVirtualKeyOpsFacts"
     | "revokeManagedVirtualKey"
   >;
+  /** Where the replacement warnings go; the Langy virtual-key logger by default. */
+  logger?: Pick<Logger, "warn">;
 }
 
 type ProvisionInput = {
@@ -49,10 +49,16 @@ type StoredKeyCheck =
  * A key this turn minted but did not store, or a replaced key not yet revoked, is revoked.
  */
 export class LangyVirtualKeyGatewayService implements LangyVirtualKeyService {
-  private constructor(private readonly options: LangyVirtualKeyGatewayServiceOptions) {}
+  private constructor(
+    private readonly options: LangyVirtualKeyGatewayServiceOptions,
+    private readonly logger: Pick<Logger, "warn">,
+  ) {}
 
   static create(options: LangyVirtualKeyGatewayServiceOptions): LangyVirtualKeyGatewayService {
-    return new LangyVirtualKeyGatewayService(options);
+    return new LangyVirtualKeyGatewayService(
+      options,
+      options.logger ?? createLogger("langwatch:langy:virtual-key"),
+    );
   }
 
   /** Checked on every call: one indexed read, beside the session key every turn already mints. */
@@ -68,7 +74,7 @@ export class LangyVirtualKeyGatewayService implements LangyVirtualKeyService {
     const check = await this.inspectStoredKey({ projectId: input.projectId, secret: existing });
     if (check.kind !== "dead") return existing;
 
-    logger.warn(
+    this.logger.warn(
       { projectId: input.projectId, virtualKeyId: check.key?.id, status: check.key?.status },
       "Langy's stored virtual key no longer serves; minting a replacement",
     );
@@ -87,7 +93,7 @@ export class LangyVirtualKeyGatewayService implements LangyVirtualKeyService {
 
   /** The old key cannot be found from an unreadable row, so the project's strays are swept. */
   private async replaceUnreadable(input: ProvisionInput): Promise<string> {
-    logger.warn(
+    this.logger.warn(
       { projectId: input.projectId },
       "Our encryption key cannot open the stored Langy key; minting a replacement",
     );
@@ -110,7 +116,10 @@ export class LangyVirtualKeyGatewayService implements LangyVirtualKeyService {
     try {
       const kept = await gateway.findVirtualKeyBySecret(keptSecret);
       if (!kept) {
-        logger.warn({ projectId: input.projectId }, "Could not find the stored Langy key to sweep");
+        this.logger.warn(
+          { projectId: input.projectId },
+          "Could not find the stored Langy key to sweep",
+        );
         return;
       }
       const refs = await gateway.findVirtualKeysForProject({
@@ -119,7 +128,10 @@ export class LangyVirtualKeyGatewayService implements LangyVirtualKeyService {
       });
       const keptRef = refs.find((ref) => ref.id === kept.id);
       if (!keptRef) {
-        logger.warn({ projectId: input.projectId }, "Could not find the stored Langy key to sweep");
+        this.logger.warn(
+          { projectId: input.projectId },
+          "Could not find the stored Langy key to sweep",
+        );
         return;
       }
       // A key newer than the stored one may have been stored by a later turn; ties are swept.
@@ -142,7 +154,7 @@ export class LangyVirtualKeyGatewayService implements LangyVirtualKeyService {
         });
       }
     } catch (error) {
-      logger.warn(
+      this.logger.warn(
         { projectId: input.projectId, error },
         "Could not sweep the project's old Langy keys",
       );
@@ -163,7 +175,10 @@ export class LangyVirtualKeyGatewayService implements LangyVirtualKeyService {
 
       return key ? { kind: "dead", key } : { kind: "dead" };
     } catch (error) {
-      logger.warn({ projectId, error }, "Could not check Langy's stored virtual key; keeping it");
+      this.logger.warn(
+        { projectId, error },
+        "Could not check Langy's stored virtual key; keeping it",
+      );
       return { kind: "unknown" };
     }
   }
@@ -259,10 +274,10 @@ export class LangyVirtualKeyGatewayService implements LangyVirtualKeyService {
       });
       landed = reading.state === "readable" && reading.value === minted.secret;
     } catch {
-      logger.warn(fields, "Could not tell whether the Langy key was stored; leaving it live");
+      this.logger.warn(fields, "Could not tell whether the Langy key was stored; leaving it live");
       throw error;
     }
-    if (landed) logger.warn(fields, "A Langy key write threw after it was stored; keeping it");
+    if (landed) this.logger.warn(fields, "A Langy key write threw after it was stored; keeping it");
 
     return landed;
   }
@@ -283,7 +298,7 @@ export class LangyVirtualKeyGatewayService implements LangyVirtualKeyService {
         actorUserId: input.actorUserId,
       });
     } catch (error) {
-      logger.warn({ projectId: input.projectId, virtualKeyId: id, error }, because);
+      this.logger.warn({ projectId: input.projectId, virtualKeyId: id, error }, because);
     }
   }
 
