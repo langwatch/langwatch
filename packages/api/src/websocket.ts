@@ -21,7 +21,6 @@ import type { z } from "zod";
 import { SurfaceUnverifiedError } from "./errors.ts";
 import type { ApiDoor, RestIdentity } from "./hosting/api-door.ts";
 import type { MiddlewareBinding } from "./hosting/transport-hosts.ts";
-import type { RequestTargetScope } from "./policy/request-target-scope.ts";
 import { ConnectUpgradeRouter, type UpgradeHandler } from "./ports.ts";
 import { projectCredentialOf } from "./rest/credential-census.ts";
 import { projectCredentialOfRequest, recordRouteTemplate } from "./rest/credential.ts";
@@ -492,6 +491,11 @@ function requestOf(request: IncomingMessage): Request {
   return new Request(new URL(request.url ?? "/", "http://localhost"), { headers });
 }
 
+/** What the upgrade router asks of `RequestTargetScope`, typed here so it loads no policy file. */
+type UpgradeTargetScope = Readonly<{
+  refusesUpgrade(upgrade: { request: IncomingMessage; socket: Duplex }): boolean;
+}>;
+
 /**
  * The process's one upgrade listener, routed by path: every installed module's
  * protocol mounts here, and an upgrade for any other path is answered 404.
@@ -500,7 +504,7 @@ export class WebSocketHost extends ConnectUpgradeRouter {
   readonly #handlers = new Map<string, UpgradeHandler>();
   readonly #closers: (() => Promise<void>)[] = [];
   #door: RestIdentity | null = null;
-  #targetScope: RequestTargetScope | null = null;
+  #targetScope: UpgradeTargetScope | null = null;
 
   static create(): WebSocketHost {
     return new WebSocketHost();
@@ -518,7 +522,7 @@ export class WebSocketHost extends ConnectUpgradeRouter {
   }
 
   /** What a raw upgrade target may reach, asked before the path is parsed (ADR-225). */
-  withTargetScope(scope: RequestTargetScope): this {
+  withTargetScope(scope: UpgradeTargetScope): this {
     this.#targetScope = scope;
 
     return this;
