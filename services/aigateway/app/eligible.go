@@ -25,11 +25,10 @@ import (
 func routableChain(ctx context.Context, bundle *domain.Bundle, req *domain.Request) ([]domain.Credential, error) {
 	creds, err := surfaceCredentials(ctx, bundle.Credentials, req)
 	if err != nil {
-		// A raw-forward surface with no credential left can be a routing-policy
-		// or provider-access exclusion in disguise: the provider the route
-		// speaks was dropped from dispatch, so none of its credentials remain.
-		// Give that reason when the resolved provider is one the route speaks;
-		// otherwise the surface's own not-reachable message stands.
+		// A surface trim that leaves no credential can hide a routing-policy or
+		// provider-access exclusion: on a raw-forward route, of the provider it
+		// speaks; on a translated one, of the provider the model resolved to.
+		// Name it when the control plane reported one, else keep the trim's own.
 		if reason := reasonForEmptyChain(ctx, req, bundle.Config); reason != nil {
 			return nil, reason
 		}
@@ -40,7 +39,7 @@ func routableChain(ctx context.Context, bundle *domain.Bundle, req *domain.Reque
 		resolved:     req.Resolved,
 		cfg:          bundle.Config,
 		reachable:    bundle.Credentials,
-		declaredOnly: surfaceOnlyRoute(req.InboundSurface()) && !resolvedByAlias(req.Resolved),
+		declaredOnly: relayedToSurfaceOnlyProvider(req.InboundSurface()) && !resolvedByAlias(req.Resolved),
 	})
 	if err != nil {
 		// eligibleCredentials refused an explicitly named provider that has no
@@ -227,9 +226,9 @@ func resolvedByAlias(resolved *domain.ResolvedModel) bool {
 	return resolved != nil && resolved.Source == domain.ModelSourceAlias
 }
 
-// surfaceOnlyRoute reports a raw-forward route that only surface-only
+// relayedToSurfaceOnlyProvider reports a raw-forward route that only surface-only
 // providers serve (POST /v1/systemone).
-func surfaceOnlyRoute(surface domain.Surface) bool {
+func relayedToSurfaceOnlyProvider(surface domain.Surface) bool {
 	return len(surface.Providers) > 0 && !slices.ContainsFunc(surface.Providers, func(p domain.ProviderID) bool {
 		return !domain.IsSurfaceOnlyProvider(p)
 	})
