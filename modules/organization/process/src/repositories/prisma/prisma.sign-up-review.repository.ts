@@ -64,6 +64,7 @@ export class PrismaSignUpReviewRepository
     return count > 0;
   }
 
+  /** One guarded update: only a row not yet accepted changes. */
   async settle({
     userId,
     at,
@@ -72,7 +73,7 @@ export class PrismaSignUpReviewRepository
     at: SignUpReviewRow["createdAt"];
   }): Promise<boolean> {
     const { count } = await this.prisma.signUpReview.updateMany({
-      where: { userId, underReview: true },
+      where: { userId, settledAt: null },
       data: { underReview: false, settledAt: toDate(at) },
     });
     return count > 0;

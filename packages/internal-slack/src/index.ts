@@ -29,6 +29,7 @@ export type {
   NewUserNoticeProps,
   ScimSyncSummaryNoticeProps,
   SignUpRefusalDigestNoticeProps,
+  SignUpReviewDigestNoticeProps,
   SignUpScreenedNoticeProps,
 } from "./templates/index.ts";
 export {
@@ -44,6 +45,7 @@ export {
   scimSyncSummaryNotice,
   selfHostedSignalNotice,
   signUpRefusalDigestNotice,
+  signUpReviewDigestNotice,
   signUpScreenedNotice,
   slackNotices,
   subscriptionActivatedNotice,

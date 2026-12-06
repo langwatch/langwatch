@@ -354,17 +354,21 @@ export interface OrganizationApi {
     input: Readonly<{ userId: string; operatorId: string }>,
   ): Promise<{ accepted: number }>;
   /**
-   * Whether the account waits on sign-up review, so the doors that spend, mint a credential or
-   * send to a URL hold it (ADR-223 decision 3). True only with `SIGN_UP_SCREENING=enforce`; an
-   * account never screened is screened now. Never throws: a failed read is reported, answers false.
+   * Whether a gated door holds the account (ADR-223 3): in enforce, or at a `runsCode` door with
+   * the runner gate on; never while a paid seat lasts; an unscreened account is screened now. Never
+   * throws: a failed read is reported, answering `failClosed` (a mint asks it) in enforce only.
    */
-  isUnderReview(input: Readonly<{ userId: string }>): Promise<boolean>;
+  isUnderReview(
+    input: Readonly<{ userId: string; failClosed?: boolean; runsCode?: boolean }>,
+  ): Promise<boolean>;
   /**
    * Whether a key with no person behind it is held in this organization: while any member waits on
-   * sign-up review, in enforce only, never in a paying organization (ADR-223 decision 3). Never
-   * throws: a failed read is reported, answers false.
+   * sign-up review (or, at a `runsCode` door, fails the runner gate), unscreened members screened
+   * first, never in a paying organization. Never throws: a failed read answers as `isUnderReview`.
    */
-  isOrganizationUnderReview(input: Readonly<{ organizationId: string }>): Promise<boolean>;
+  isOrganizationUnderReview(
+    input: Readonly<{ organizationId: string; failClosed?: boolean; runsCode?: boolean }>,
+  ): Promise<boolean>;
   /**
    * The invitation waiting for a caller who belongs to no organization yet, on an
    * installation where accounts are created by invitation. Only addresses the account

@@ -8709,6 +8709,9 @@ model SignUpAttempt {
   companySeriesKey String?
   /// The company name folded the same way, digits kept: the same name is no look-alike of itself.
   companyFoldedName String?
+  /// `allow`, `refuse` or `unsure`: the other layers' verdict where an enforcing decision model gave
+  /// none, which the runner gate reads; null otherwise (ADR-223).
+  runnerDecision String?
   createdAt   DateTime @default(now())
 
   @@index([email, createdAt])

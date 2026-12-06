@@ -182,6 +182,29 @@ export class MemorySignUpAttemptRepository extends SignUpAttemptRepository {
     };
   }
 
+  async findCompanyScreeningsSince({
+    userId,
+    foldedName,
+    since,
+    limit,
+  }: {
+    userId: string;
+    foldedName: string;
+    since: SignUpAttemptRow["createdAt"];
+    limit: number;
+  }): Promise<SignUpAttemptRow[]> {
+    return this.rows
+      .filter(
+        (row) =>
+          row.userId === userId &&
+          row.door === "company" &&
+          row.companyFoldedName === foldedName &&
+          row.createdAt.epochMilliseconds >= since.epochMilliseconds,
+      )
+      .toSorted((a, b) => b.createdAt.epochMilliseconds - a.createdAt.epochMilliseconds)
+      .slice(0, limit);
+  }
+
   async findCompanySeriesNames({
     seriesKey,
     since,

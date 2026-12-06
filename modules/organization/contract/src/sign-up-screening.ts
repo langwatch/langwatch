@@ -45,8 +45,8 @@ export const signUpSignalIdSchema = z.enum([
 ]);
 export type SignUpSignalId = z.infer<typeof signUpSignalIdSchema>;
 
-/** What the decision model answers: refuse or allow, read from its probability of refuse. */
-export const signUpModelAnswerSchema = z.enum(["allow", "refuse"]);
+/** What the decision model answers, read from its probability of refuse by the two bands. */
+export const signUpModelAnswerSchema = z.enum(["allow", "unsure", "refuse"]);
 export type SignUpModelAnswerValue = z.infer<typeof signUpModelAnswerSchema>;
 
 /** Why the decision model gave no answer: each leaves the address `unsure`, never refused. */
@@ -55,6 +55,7 @@ export const signUpModelNoAnswerReasonSchema = z.enum([
   "model_failed",
   "model_capped",
   "model_unavailable",
+  "prompt_unavailable",
 ]);
 export type SignUpModelNoAnswerReason = z.infer<typeof signUpModelNoAnswerReasonSchema>;
 
@@ -115,6 +116,12 @@ const signUpScreenedEventDataSchemaDefinition = z
     modelRefuseProbability: z.number().min(0).max(1).optional(),
     /** Why the model gave no answer; absent when it answered or was not asked. */
     modelReason: signUpModelNoAnswerReasonSchema.optional(),
+    /** The versioned prompt the model was asked in, by handle and version: ids, never its text. */
+    promptHandle: z
+      .string()
+      .regex(/^[a-z0-9_-]+(?:\/[a-z0-9_-]+)?$/)
+      .optional(),
+    promptVersion: z.number().int().nonnegative().optional(),
   })
   .strict();
 export interface SignUpScreenedEventDataSchema extends Named<

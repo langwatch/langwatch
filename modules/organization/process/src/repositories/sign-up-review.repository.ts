@@ -32,7 +32,10 @@ export abstract class SignUpReviewRepository {
     screeningId: string;
     decision: SignUpScreeningDecision;
   }): Promise<boolean>;
-  /** Clears a waiting review; answers whether one was waiting. */
+  /**
+   * Staff's Accept: a review that waits, or never waited, settles at `at`, so a hold landing later
+   * is refused; an accepted one keeps its first time. Answers whether this call accepted it.
+   */
   abstract settle(input: { userId: string; at: Instant }): Promise<boolean>;
   abstract deleteForUser(input: { userId: string }): Promise<void>;
 }

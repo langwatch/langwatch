@@ -3,12 +3,13 @@
  * score from one signal table (ADR-223 decision 2) and the company-name series (decision 8).
  * Spec: specs/auth/sign-up-screening.feature
  */
-import type {
-  SignUpProviderFacts,
-  SignUpScreeningDecider,
-  SignUpScreeningDecision,
-  SignUpScreeningMode,
-  SignUpSignalId,
+import {
+  SIGN_UP_DECISION_CLOUD_PROMPT_PROJECT,
+  type SignUpProviderFacts,
+  type SignUpScreeningDecider,
+  type SignUpScreeningDecision,
+  type SignUpScreeningMode,
+  type SignUpSignalId,
 } from "@langwatch/organization-contract";
 
 /** The score's one table: each signal and its weight; good signs weigh negative, never bypass. */
@@ -64,6 +65,36 @@ export function screeningModeOf({
   isSaas: boolean;
 }): SignUpScreeningMode {
   return setting ?? (isSaas ? "watch" : "off");
+}
+
+/** The project holding the model's question, or that this deployment names none. */
+export type ScreeningPromptProject =
+  | Readonly<{ kind: "project"; projectId: string }>
+  | Readonly<{ kind: "none" }>;
+
+/** As set, else LangWatch Cloud's own project; a self-hosted installation has none unless set. */
+export function screeningPromptProjectOf({
+  setting,
+  isSaas,
+}: {
+  setting: string | undefined;
+  isSaas: boolean;
+}): ScreeningPromptProject {
+  const projectId = setting ?? (isSaas ? SIGN_UP_DECISION_CLOUD_PROMPT_PROJECT : undefined);
+  return projectId === undefined ? { kind: "none" } : { kind: "project", projectId };
+}
+
+/** The decision model's mode, off whatever its switch says with no prompt to ask it in. */
+export function screeningModelModeOf({
+  setting,
+  isSaas,
+  promptProject,
+}: {
+  setting: SignUpScreeningMode | undefined;
+  isSaas: boolean;
+  promptProject: ScreeningPromptProject;
+}): SignUpScreeningMode {
+  return promptProject.kind === "none" ? "off" : screeningModeOf({ setting, isSaas });
 }
 
 /** Layers 1 to 3, in order; the invitation rule is applied by {@link answerForInvitation}. */
@@ -235,21 +266,37 @@ export const COMPANY_SERIES_MIN_LETTERS = 2;
 /** A company name's series key and its whole folded name, or why it can be in no series. */
 export type CompanySeriesKey =
   | Readonly<{ kind: "key"; key: string; folded: string }>
-  | Readonly<{ kind: "none"; reason: "no_number" | "too_few_letters" }>;
+  | Readonly<{ kind: "none"; reason: "no_number" | "too_few_letters" | "placeholder" }>;
 
-/**
- * A company name as a series reads it: case, full-width and look-alike letters folded, every
- * separator dropped, each run of digits read as "#". "ACME-1001" and "ａｃｍｅ１００２" both read
- * "acme#"; "Acme 7 Systems" reads "acme#systems".
- */
-export function companySeriesKeyOf({ companyName }: { companyName: string }): CompanySeriesKey {
-  const folded = companyName
+/** Words many unrelated founders type with a number on a cloud sign-up form: never a series. */
+const COMPANY_SERIES_PLACEHOLDER_WORDS: ReadonlySet<string> = new Set([
+  "test",
+  "demo",
+  "org",
+  "team",
+  "project",
+]);
+
+/** A company name with case, full-width and look-alike letters folded and separators dropped. */
+export function foldedCompanyNameOf({ companyName }: { companyName: string }): string {
+  return companyName
     .normalize("NFKC")
     .toLowerCase()
     .replace(/./gu, (character) => LOOK_ALIKE_LETTERS[character] ?? character)
     .replace(/[^\p{L}\p{N}]+/gu, "");
+}
+
+/**
+ * A company name as a series reads it: folded (`foldedCompanyNameOf`), each run of digits read as
+ * "#". "ACME-1001" and "ａｃｍｅ１００２" both read "acme#"; "Acme 7 Systems" reads "acme#systems".
+ */
+export function companySeriesKeyOf({ companyName }: { companyName: string }): CompanySeriesKey {
+  const folded = foldedCompanyNameOf({ companyName });
   if (!/\p{Nd}/u.test(folded)) return { kind: "none", reason: "no_number" };
   const letters = folded.match(/\p{L}/gu)?.length ?? 0;
   if (letters < COMPANY_SERIES_MIN_LETTERS) return { kind: "none", reason: "too_few_letters" };
+  if (COMPANY_SERIES_PLACEHOLDER_WORDS.has(folded.replace(/\p{Nd}+/gu, ""))) {
+    return { kind: "none", reason: "placeholder" };
+  }
   return { kind: "key", key: folded.replace(/\p{Nd}+/gu, "#"), folded };
 }

@@ -3,6 +3,7 @@ import type { AccessNoticePushChannel } from "./access-notice-push.channel.ts";
 import type { HumanCheckChannel } from "./human-check.channel.ts";
 import type { OrganizationInviteMailChannel } from "./organization-invite-mail.channel.ts";
 import type { SignUpDecisionModelChannel } from "./sign-up-decision-model.channel.ts";
+import type { SignUpDecisionPromptChannel } from "./sign-up-decision-prompt.channel.ts";
 import type { SignupAnnouncementChannel } from "./signup-announcement.channel.ts";
 
 /** Every channel organization holds; sign-up announcements are absent without the Slack webhook. */
@@ -13,6 +14,8 @@ export interface OrganizationChannels {
   readonly accessNoticePush: AccessNoticePushChannel;
   /** The sign-up screening's decision model (ADR-223). */
   readonly signUpDecisionModel: SignUpDecisionModelChannel;
+  /** The versioned prompt holding the decision model's question, read through prompt's API. */
+  readonly signUpDecisionPrompt: SignUpDecisionPromptChannel;
   /** Auth's Turnstile check before an invitation is accepted or sent from the browser. */
   readonly humanCheck: HumanCheckChannel;
 }

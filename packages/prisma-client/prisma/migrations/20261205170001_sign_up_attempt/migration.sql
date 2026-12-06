@@ -1,6 +1,6 @@
 -- IRREVERSIBLE: creates "SignUpAttempt". A rollback leaves it in place: the previous release
 -- never reads it. It holds personal details (address, name), kept 90 days by organization's
--- sweep; dropping the table is an operator step confirmed in Ops. Organization module, ADR-219.
+-- sweep; dropping the table is an operator step confirmed in Ops. Organization module, ADR-223.
 CREATE TABLE IF NOT EXISTS "SignUpAttempt" (
     "screeningId" TEXT NOT NULL,
     "email" TEXT NOT NULL,

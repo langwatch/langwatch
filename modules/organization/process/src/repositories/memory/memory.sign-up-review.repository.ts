@@ -46,7 +46,7 @@ export class MemorySignUpReviewRepository extends SignUpReviewRepository {
     at: SignUpReviewRow["createdAt"];
   }): Promise<boolean> {
     const row = this.rows.get(userId);
-    if (!row?.underReview) return false;
+    if (!row || row.settledAt !== null) return false;
     this.rows.set(userId, { ...row, underReview: false, settledAt: at });
     return true;
   }

@@ -29,6 +29,8 @@ export type SignUpAttemptRow = Readonly<{
   companySeriesKey?: string | null;
   /** The whole name folded the same way, number kept: the same name is no look-alike of itself. */
   companyFoldedName?: string | null;
+  /** The other layers' verdict where an enforcing model gave none: the runner gate reads it. */
+  runnerDecision?: SignUpScreeningDecision | null;
   createdAt: Instant;
 }>;
 
@@ -51,6 +53,13 @@ export abstract class SignUpAttemptRepository {
     since: Instant;
   }): Promise<SignUpAttemptRow | null>;
   abstract findById(input: { screeningId: string }): Promise<SignUpAttemptRow | null>;
+  /** The founder's company attempts with this folded name at or after `since`, newest first. */
+  abstract findCompanyScreeningsSince(input: {
+    userId: string;
+    foldedName: string;
+    since: Instant;
+    limit: number;
+  }): Promise<SignUpAttemptRow[]>;
   /** Records the account the door wrote; an unknown screening id changes nothing. */
   abstract linkUser(input: { screeningId: string; userId: string }): Promise<void>;
   /** Deletes one attempt; an unknown screening id changes nothing. */

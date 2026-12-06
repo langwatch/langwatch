@@ -22,11 +22,16 @@ import type {
 /** Asked past the hard rules when its switch is on; it never throws, and a failure is no answer. */
 export type SignUpDecisionModel = Pick<SignUpDecisionModelService, "decide">;
 
-/** What the score or the model answered, and the model's own answer when it was asked. */
+/**
+ * What the score or the model answered, and the model's own answer when it was asked.
+ * `runnerDecision` is present exactly when an enforcing model gave no answer: the score's verdict,
+ * which the runner gate reads, so a model outage does not refuse everyone there (ADR-223).
+ */
 type Decided = Readonly<{
   decision: SignUpScreeningDecision;
   decidedBy: SignUpScreeningDecider;
   model: SignUpModelAnswer | null;
+  runnerDecision?: SignUpScreeningDecision;
 }>;
 
 /** What the layers answered, with the signals that led there. */
@@ -59,6 +64,7 @@ export class SignUpScreeningLayersService {
     userId,
     facts,
     now,
+    exempt,
   }: {
     door: SignUpDoor;
     email: string;
@@ -71,6 +77,8 @@ export class SignUpScreeningLayersService {
     userId: string | null;
     facts: SignUpScreeningFacts;
     now: Instant;
+    /** A paying organization's member or an accepted account: never sent to the model. */
+    exempt: boolean;
   }): Promise<SignUpScreeningAnswer> {
     const ruled = screenByRules({ email, facts, providerFacts, now: now.epochMilliseconds });
     if (ruled.kind === "decided") return { ...ruled, model: null };
@@ -81,6 +89,7 @@ export class SignUpScreeningLayersService {
     const decided = await this.#decide({
       scored: ruled.decision,
       question: { door, email, name, companyName },
+      exempt,
     });
     return { ...decided, signalIds: ruled.signalIds };
   }
@@ -108,24 +117,27 @@ export class SignUpScreeningLayersService {
   }
 
   /**
-   * Past the hard rules: off, the score's bands decide; watch asks the model and records its
-   * answer while the bands decide; enforce lets the answer decide, and no answer is unsure.
+   * Past the hard rules: off (or exempt), the score's bands decide; watch asks the model and
+   * records its answer while the bands decide; enforce lets the answer decide, no answer is
+   * unsure, and its allow over a score refusal is unsure: the model only makes a verdict stricter.
    */
   async #decide({
     scored,
     question,
+    exempt,
   }: {
     scored: SignUpScreeningDecision;
     question: Parameters<SignUpDecisionModel["decide"]>[0];
+    exempt: boolean;
   }): Promise<Decided> {
     const { modelMode } = this.dependencies;
-    if (modelMode === "off") return { decision: scored, decidedBy: "score", model: null };
+    if (modelMode === "off" || exempt) return { decision: scored, decidedBy: "score", model: null };
     const model = await this.dependencies.model.decide(question);
     if (modelMode === "watch") return { decision: scored, decidedBy: "score", model };
-    return {
-      decision: model.outcome === "answered" ? model.answer : "unsure",
-      decidedBy: "model",
-      model,
-    };
+    if (model.outcome !== "answered") {
+      return { decision: "unsure", decidedBy: "model", model, runnerDecision: scored };
+    }
+    const decision = model.answer === "allow" && scored === "refuse" ? "unsure" : model.answer;
+    return { decision, decidedBy: "model", model };
   }
 }

@@ -126,6 +126,8 @@ import {
   type ScopeGraphOrganization,
   organizationServerConfig,
   type OrganizationServerConfig,
+  SIGN_UP_DECISION_PROMPT_HANDLE,
+  SIGN_UP_DECISION_PROMPT_TAG,
   type PricingModel,
   type OrganizationCurrency,
   type PendingInvitationForCaller,
@@ -229,7 +231,12 @@ import { grantCallerOf } from "../rules/grant-caller.rules.ts";
 import type { TeamRoleValue } from "../rules/member-role-constraints.rules.ts";
 import { isTeamRoleAllowedForOrganizationRole } from "../rules/member-role-constraints.rules.ts";
 import type { SeatPaymentRef } from "../rules/seat-role-change.rules.ts";
-import { renamedCompanyOf, screeningModeOf } from "../rules/sign-up-screening.rules.ts";
+import {
+  renamedCompanyOf,
+  screeningModelModeOf,
+  screeningModeOf,
+  screeningPromptProjectOf,
+} from "../rules/sign-up-screening.rules.ts";
 import { BannedEmailDomainService } from "../services/banned-email-domain.service.ts";
 import { InboxClaimService } from "../services/inbox-claim.service.ts";
 import { LicenseLimitService } from "../services/license-limit.service.ts";
@@ -275,7 +282,9 @@ import { SeatPeakCorrectionService } from "../services/seat-peak-correction.serv
 import { SeatPeakService } from "../services/seat-peak.service.ts";
 import { SeatRequestService } from "../services/seat-request.service.ts";
 import { SignUpDecisionModelService } from "../services/sign-up-decision-model.service.ts";
+import { SignUpDecisionPromptService } from "../services/sign-up-decision-prompt.service.ts";
 import { SignUpPolicyService } from "../services/sign-up-policy.service.ts";
+import { SignUpReviewHoldService } from "../services/sign-up-review-hold.service.ts";
 import { SignUpReviewService } from "../services/sign-up-review.service.ts";
 import { SignUpScreeningAnnouncementService } from "../services/sign-up-screening-announcement.service.ts";
 import { SignUpScreeningService } from "../services/sign-up-screening.service.ts";
@@ -582,14 +591,20 @@ export class OrganizationModule implements OrganizationApi, TeamManagementApi {
     });
 
     application.#signUpPolicy = signUpPolicy;
-    application.#signUpScreening = SignUpScreeningService.create({
-      mode: screeningModeOf({
-        setting: setup.config.signUp.screening,
-        isSaas: setup.config.isSaas,
-      }),
-      modelMode: screeningModeOf({
+    const promptProject = screeningPromptProjectOf({
+      setting: setup.config.signUp.screeningPromptProject,
+      isSaas: setup.config.isSaas,
+    });
+    const screeningMode = screeningModeOf({
+      setting: setup.config.signUp.screening,
+      isSaas: setup.config.isSaas,
+    });
+    const signUpScreening = SignUpScreeningService.create({
+      mode: screeningMode,
+      modelMode: screeningModelModeOf({
         setting: setup.config.signUp.screeningModel,
         isSaas: setup.config.isSaas,
+        promptProject,
       }),
       facts: signUpPolicy,
       attempts: setup.repositories.signUpAttempts,
@@ -599,6 +614,19 @@ export class OrganizationModule implements OrganizationApi, TeamManagementApi {
       plans: setup.dependencies.entitlement,
       model: SignUpDecisionModelService.create({
         channel: setup.channels.signUpDecisionModel,
+        prompt: SignUpDecisionPromptService.create({
+          channel: setup.channels.signUpDecisionPrompt,
+          source:
+            promptProject.kind === "none"
+              ? undefined
+              : {
+                  projectId: promptProject.projectId,
+                  handle: SIGN_UP_DECISION_PROMPT_HANDLE,
+                  tag: SIGN_UP_DECISION_PROMPT_TAG,
+                },
+          signals: infrastructure.signals,
+          now: nowInstant,
+        }),
         signals: infrastructure.signals,
       }),
       companySeries: {
@@ -608,6 +636,17 @@ export class OrganizationModule implements OrganizationApi, TeamManagementApi {
       signals: infrastructure.signals,
       now: nowInstant,
       newId: () => generate("signupscreening").toString(),
+    });
+    application.#signUpScreening = signUpScreening;
+    application.#signUpReviewHold = SignUpReviewHoldService.create({
+      mode: screeningMode,
+      runnerGate: setup.config.signUp.runnerGate,
+      reviews: setup.repositories.signUpReviews,
+      attempts: setup.repositories.signUpAttempts,
+      memberships: membershipRepository,
+      plans: setup.dependencies.entitlement,
+      screening: signUpScreening,
+      signals: infrastructure.signals,
     });
 
     // ADR-223 slice 2: the #new-signups card and digest, and staff review.
@@ -872,6 +911,8 @@ export class OrganizationModule implements OrganizationApi, TeamManagementApi {
   #signUpPolicy: SignUpPolicyService | null = null;
   /** One screening per sign-up (ADR-223); absent only in a test's app, which screens nobody. */
   #signUpScreening: SignUpScreeningService | null = null;
+  /** The review hold the gated doors ask (ADR-223 decision 3); absent only in a test's app. */
+  #signUpReviewHold: SignUpReviewHoldService | null = null;
   /** The #new-signups card per screening and the flood digest; absent only in a test's app. */
   #signUpAnnouncements: SignUpScreeningAnnouncementService | null = null;
   /** Staff accept and switch-off of screened sign-ups; absent only in a test's app. */
@@ -948,14 +989,18 @@ export class OrganizationModule implements OrganizationApi, TeamManagementApi {
     return (await this.#signUpReviews?.accept(input)) ?? { accepted: 0 };
   }
 
-  /** Whether the gated doors hold this account; never true outside enforce. */
-  async isUnderReview(input: Readonly<{ userId: string }>): Promise<boolean> {
-    return (await this.#signUpScreening?.isUnderReview(input)) ?? false;
+  /** Whether the gated doors hold this account: in enforce, or at a runner door by the gate. */
+  async isUnderReview(
+    input: Readonly<{ userId: string; failClosed?: boolean; runsCode?: boolean }>,
+  ): Promise<boolean> {
+    return (await this.#signUpReviewHold?.isUnderReview(input)) ?? false;
   }
 
-  /** Whether the gated doors hold this organization's ownerless keys; never outside enforce. */
-  async isOrganizationUnderReview(input: Readonly<{ organizationId: string }>): Promise<boolean> {
-    return (await this.#signUpScreening?.isOrganizationUnderReview(input)) ?? false;
+  /** Whether the gated doors hold this organization's ownerless keys, as `isUnderReview` asks. */
+  async isOrganizationUnderReview(
+    input: Readonly<{ organizationId: string; failClosed?: boolean; runsCode?: boolean }>,
+  ): Promise<boolean> {
+    return (await this.#signUpReviewHold?.isOrganizationUnderReview(input)) ?? false;
   }
 
   /** Every invitation waiting on the caller's proven addresses, in any organization. */

@@ -265,6 +265,27 @@ describe.each(stores)("SignUpAttemptRepository (%s)", (store, repository) => {
         stored,
       );
     });
+
+    /** @scenario "A company renamed to a name its founder had screened within 30 minutes reuses that screening" */
+    it("finds one founder's screenings of one folded name inside the window, newest first", async () => {
+      const older = company({ companyName: "fold", minutes: 50, userId: "renamer" });
+      const newer = company({ companyName: "fold", minutes: 55, userId: "renamer" });
+      const tooOld = company({ companyName: "fold", minutes: 40, userId: "renamer" });
+      const otherFounder = company({ companyName: "fold", minutes: 56, userId: "another" });
+      const otherName = company({ companyName: "unfold", minutes: 57, userId: "renamer" });
+      for (const stored of [tooOld, older, newer, otherFounder, otherName]) {
+        await repository.create({ row: stored });
+      }
+
+      await expect(
+        repository.findCompanyScreeningsSince({
+          userId: `user_${scope}_renamer`,
+          foldedName: `fold-${scope}`,
+          since: START.add({ minutes: 10_045 }),
+          limit: 5,
+        }),
+      ).resolves.toEqual([newer, older]);
+    });
   });
 
   /** @scenario "Erasing an account deletes its attempts and every attempt for its address" */
@@ -388,6 +409,19 @@ describe.each(stores)("SignUpAttemptRepository (%s)", (store, repository) => {
     expect(
       (await repository.findOpenReviewsForUser({ userId })).map((stored) => stored.screeningId),
     ).toEqual([older.screeningId]);
+  });
+
+  /** @scenario "Where the decision model gave no answer, the other layers decide at the runner doors" */
+  it("keeps the other layers' verdict beside a model that gave none, for the runner gate", async () => {
+    const userId = `user_runner_${scope}`;
+    const outage = {
+      ...row({ email: `outage-${scope}@acme.io`, minutes: 0 }),
+      userId,
+      runnerDecision: "allow" as const,
+    };
+    await repository.create({ row: outage });
+
+    await expect(repository.findOpenReviewsForUser({ userId })).resolves.toEqual([outage]);
   });
 });
 

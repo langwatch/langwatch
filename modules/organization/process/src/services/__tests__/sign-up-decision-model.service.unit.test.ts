@@ -7,7 +7,7 @@ import {
   type InstantEvalJudgement,
 } from "@langwatch/instant-eval-judge-contract";
 import {
-  SIGN_UP_DECISION_QUESTION,
+  SIGN_UP_DECISION_QUESTION_ID,
   signUpDecisionAnswerOf,
 } from "@langwatch/organization-contract";
 import { trace } from "@opentelemetry/api";
@@ -22,6 +22,7 @@ import {
   SignUpDecisionModelService,
   type SignUpModelQuestion,
 } from "../sign-up-decision-model.service.ts";
+import { PROMPT_SOURCE, PROMPT_WORDS, screeningPrompt } from "./support/sign-up-decision-prompt.ts";
 
 const exporter = new InMemorySpanExporter();
 const provider = new NodeTracerProvider({ spanProcessors: [new SimpleSpanProcessor(exporter)] });
@@ -45,7 +46,7 @@ function judged(refuse: number): () => Promise<InstantEvalJudgement> {
   return async () => ({
     verdicts: [
       {
-        questionId: SIGN_UP_DECISION_QUESTION.id,
+        questionId: SIGN_UP_DECISION_QUESTION_ID,
         label: refuse >= 0.5 ? "refuse" : "allow",
         probabilities: { allow: 1 - refuse, refuse },
       },
@@ -55,13 +56,18 @@ function judged(refuse: number): () => Promise<InstantEvalJudgement> {
   });
 }
 
+/** The prompt every answer below was asked with: ids only. */
+const PROMPTED = { handle: PROMPT_SOURCE.handle, version: 2 };
+
 describe("SignUpDecisionModelService", () => {
   let channel: MemorySignUpDecisionModelChannel;
   let reported: unknown[];
+  let prompts: ReturnType<typeof screeningPrompt>;
 
   function model() {
     return SignUpDecisionModelService.create({
       channel,
+      prompt: prompts.service,
       signals: { reportError: (failure) => reported.push(failure) },
     });
   }
@@ -69,6 +75,7 @@ describe("SignUpDecisionModelService", () => {
   beforeEach(() => {
     channel = MemorySignUpDecisionModelChannel.create();
     reported = [];
+    prompts = screeningPrompt({ reported });
     exporter.reset();
   });
   afterEach(() => {
@@ -76,27 +83,38 @@ describe("SignUpDecisionModelService", () => {
   });
 
   describe("when the classifier answers", () => {
-    /** @scenario "The decision model answers refuse at or above the refuse threshold and allow below it" */
-    it("answers refuse at the threshold and allow below it, with the probability", async () => {
-      channel.reply = judged(0.6);
-      await expect(model().decide(QUESTION)).resolves.toEqual({
-        outcome: "answered",
-        answer: "refuse",
-        refuseProbability: 0.6,
-      });
+    /** @scenario "The decision model reads its probability of refuse through two bands" */
+    it("reads its probability of refuse through the bands, with the probability and the prompt", async () => {
+      const answers = [];
+      for (const refuse of [0.75, 0.74, 0.4, 0.39]) {
+        channel.reply = judged(refuse);
+        answers.push(await model().decide(QUESTION));
+      }
 
-      channel.reply = judged(0.59);
-      await expect(model().decide(QUESTION)).resolves.toEqual({
-        outcome: "answered",
-        answer: "allow",
-        refuseProbability: 0.59,
-      });
-      expect(signUpDecisionAnswerOf({ refuseProbability: 0.6 })).toBe("refuse");
-      expect(signUpDecisionAnswerOf({ refuseProbability: 0.5 })).toBe("allow");
+      expect(answers).toEqual([
+        { outcome: "answered", answer: "refuse", refuseProbability: 0.75, prompt: PROMPTED },
+        { outcome: "answered", answer: "unsure", refuseProbability: 0.74, prompt: PROMPTED },
+        { outcome: "answered", answer: "unsure", refuseProbability: 0.4, prompt: PROMPTED },
+        { outcome: "answered", answer: "allow", refuseProbability: 0.39, prompt: PROMPTED },
+      ]);
+      expect(signUpDecisionAnswerOf({ refuseProbability: 0.6 })).toBe("unsure");
       expect(reported).toHaveLength(0);
     });
 
-    /** @scenario "The decision model answers refuse at or above the refuse threshold and allow below it" */
+    /** @scenario "The decision model asks in the words of the tagged versioned prompt" */
+    it("asks the classifier in the prompt's words", async () => {
+      channel.reply = judged(0.1);
+
+      await model().decide(QUESTION);
+
+      expect(channel.asked[0]?.question).toEqual({
+        id: "sign_up_identity",
+        kind: "category",
+        ...PROMPT_WORDS,
+      });
+    });
+
+    /** @scenario "The decision model reads its probability of refuse through two bands" */
     it("reads a label with no probabilities as certain", () => {
       expect(refuseProbabilityOf({ questionId: "sign_up_identity", label: "refuse" })).toBe(1);
       expect(refuseProbabilityOf({ questionId: "sign_up_identity", label: "allow" })).toBe(0);
@@ -131,6 +149,7 @@ describe("SignUpDecisionModelService", () => {
       await model().decide({ ...QUESTION, door: "company", companyName: "Northwind Traders" });
 
       expect(channel.asked[0]?.text.split("\n")).toContain("company: Northwind Traders");
+      expect(channel.asked[0]?.door).toBe("company");
     });
 
     it("gives no answer when the judgement holds no verdict for the question, and reports it", async () => {
@@ -139,8 +158,23 @@ describe("SignUpDecisionModelService", () => {
       await expect(model().decide(QUESTION)).resolves.toEqual({
         outcome: "no_answer",
         reason: "model_failed",
+        prompt: PROMPTED,
       });
       expect(reported).toHaveLength(1);
+    });
+  });
+
+  describe("when no good copy of the prompt can be read", () => {
+    /** @scenario "A missing prompt leaves the sign-up unsure" */
+    it("gives no answer for that reason and never asks the classifier", async () => {
+      prompts.channel.unpublish(PROMPT_SOURCE);
+
+      await expect(model().decide(QUESTION)).resolves.toEqual({
+        outcome: "no_answer",
+        reason: "prompt_unavailable",
+        prompt: null,
+      });
+      expect(channel.asked).toHaveLength(0);
     });
   });
 
@@ -160,7 +194,11 @@ describe("SignUpDecisionModelService", () => {
       await vi.advanceTimersByTimeAsync(1);
 
       expect(SIGN_UP_MODEL_TIMEOUT_MS).toBe(2_000);
-      expect(settled).toEqual({ outcome: "no_answer", reason: "model_timed_out" });
+      expect(settled).toEqual({
+        outcome: "no_answer",
+        reason: "model_timed_out",
+        prompt: PROMPTED,
+      });
       expect(channel.asked[0]?.signal.aborted).toBe(true);
       expect(reported).toHaveLength(0);
     });
@@ -174,6 +212,7 @@ describe("SignUpDecisionModelService", () => {
       await expect(model().decide(QUESTION)).resolves.toEqual({
         outcome: "no_answer",
         reason: "model_timed_out",
+        prompt: PROMPTED,
       });
     });
 
@@ -184,6 +223,7 @@ describe("SignUpDecisionModelService", () => {
       await expect(model().decide(QUESTION)).resolves.toEqual({
         outcome: "no_answer",
         reason: "model_failed",
+        prompt: PROMPTED,
       });
       expect(reported).toHaveLength(1);
     });
@@ -197,6 +237,7 @@ describe("SignUpDecisionModelService", () => {
       await expect(model().decide(QUESTION)).resolves.toEqual({
         outcome: "no_answer",
         reason: "model_failed",
+        prompt: PROMPTED,
       });
       const report = String((reported[0] as Error | undefined)?.message);
       expect(report).toBe("sign-up decision model failed: Error 500");
@@ -211,6 +252,7 @@ describe("SignUpDecisionModelService", () => {
       await expect(model().decide(QUESTION)).resolves.toEqual({
         outcome: "no_answer",
         reason: "model_capped",
+        prompt: PROMPTED,
       });
       expect(reported).toHaveLength(0);
     });
@@ -220,6 +262,7 @@ describe("SignUpDecisionModelService", () => {
       await expect(model().decide(QUESTION)).resolves.toEqual({
         outcome: "no_answer",
         reason: "model_unavailable",
+        prompt: PROMPTED,
       });
       expect(reported).toHaveLength(0);
     });

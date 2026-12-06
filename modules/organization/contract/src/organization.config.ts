@@ -1,6 +1,7 @@
 import {
   adminEmails,
   Config,
+  environmentBooleanSchema,
   environmentOneOrTrueSchema,
   isSaas,
   publicBaseUrl,
@@ -51,6 +52,23 @@ export const organizationServerConfig = Config.define((c) => ({
         (value) => (value === "" ? undefined : value),
         signUpScreeningModeSchema.optional(),
       ),
+    ),
+    /**
+     * The project holding the model's question, the prompt `screening/account-question` tagged
+     * `production` (ADR-223 decision 6); unset, the cloud reads its own and self-hosted is off.
+     */
+    screeningPromptProject: c.env(
+      "SIGN_UP_SCREENING_PROMPT_PROJECT",
+      z.preprocess(blankIsUnset, z.string().trim().min(1).optional()),
+    ),
+    /**
+     * The runner gate (ADR-223): while screening watches or enforces, a free account the screening
+     * refused or was unsure of is refused at the doors that reach the workflow runner. On unless
+     * set to `false` or `0`.
+     */
+    runnerGate: c.env(
+      "SIGN_UP_RUNNER_GATE",
+      z.preprocess(blankIsUnset, environmentBooleanSchema.default(true)),
     ),
     /** Other founders' company names screened inside this many hours count (ADR-223 8). */
     companySeriesWindowHours: c.env(

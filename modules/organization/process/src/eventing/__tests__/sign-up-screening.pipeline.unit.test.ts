@@ -4,8 +4,7 @@
  * signup_screening over the real services and memory stores: ids-only facts (ADR-223, §9), the
  * sweep, erasure, the card, the digest and switch-off. @see specs/auth/sign-up-screening.feature
  */
-import { createTenantId, type EventSubscriberDefinition } from "@langwatch/eventing";
-import { InMemoryProcessStore } from "@langwatch/eventing/testing";
+import { createTenantId } from "@langwatch/eventing";
 import { NOTICE_COLOURS } from "@langwatch/internal-slack";
 import {
   SIGN_UP_SCREENED_EVENT_TYPE,
@@ -14,19 +13,9 @@ import {
   signUpScreenedEventDataSchema,
   signUpScreeningAcceptedEventDataSchema,
 } from "@langwatch/organization-contract";
-import { createTestLogger } from "@langwatch/test-harness";
-import { Temporal } from "@langwatch/time";
 import { USER_DEACTIVATED_EVENT_TYPE, USER_ERASED_EVENT_TYPE } from "@langwatch/user-contract";
 import { describe, expect, it } from "vitest";
 
-import { MemorySignupAnnouncementChannel } from "../../channels/memory/memory.organization.channels.ts";
-import { MemorySignUpAttemptRepository } from "../../repositories/memory/memory.sign-up-attempt.repository.ts";
-import { MemorySignUpReviewRepository } from "../../repositories/memory/memory.sign-up-review.repository.ts";
-import type { SignUpAttemptRow } from "../../repositories/sign-up-attempt.repository.ts";
-import { SignUpReviewService } from "../../services/sign-up-review.service.ts";
-import { SignUpScreeningAnnouncementService } from "../../services/sign-up-screening-announcement.service.ts";
-import { SignUpScreeningService } from "../../services/sign-up-screening.service.ts";
-import { SignupAnnouncementService } from "../../services/signup-announcement.service.ts";
 import {
   SIGN_UP_REFUSAL_DIGEST_INTERVAL_MS,
   SIGN_UP_REFUSAL_DIGEST_PROCESS_NAME,
@@ -36,100 +25,12 @@ import {
   RecordSignUpScreenedCommand,
   RecordSignUpScreeningSwitchedOffCommand,
 } from "../sign-up-screening.commands.ts";
-import type {
-  RecordSignUpScreenedCommandData,
-  RecordSignUpScreeningSwitchedOffCommandData,
-} from "../sign-up-screening.events.ts";
-import {
-  buildSignUpScreeningPipeline,
-  SIGN_UP_CARD_DELAY_MS,
-} from "../sign-up-screening.pipeline.ts";
+import { SIGN_UP_CARD_DELAY_MS } from "../sign-up-screening.pipeline.ts";
 import {
   SIGN_UP_ATTEMPT_SWEEP_INTERVAL_MS,
   SIGN_UP_ATTEMPT_SWEEP_PROCESS_NAME,
 } from "../sign-up-screening.process.ts";
-
-const NOW = Temporal.Instant.from("2026-12-04T12:00:00Z");
-
-/** The pipeline over the real services, on the memory attempt store and process store. */
-function built() {
-  const attempts = MemorySignUpAttemptRepository.create();
-  const channel = MemorySignupAnnouncementChannel.create();
-  const retention = InMemoryProcessStore.createForTesting();
-  const holds = MemorySignUpReviewRepository.create();
-  const screening = SignUpScreeningService.create({
-    mode: "watch",
-    modelMode: "watch",
-    facts: { readScreeningFacts: async () => ({}) as never },
-    attempts,
-    reviews: holds,
-    users: { findById: async () => null },
-    memberships: { findMembershipStates: async () => [], findMemberUserIds: async () => [] },
-    plans: { getActivePlan: async () => ({ free: true }) },
-    model: { decide: async () => "unsure" as never },
-    companySeries: { windowHours: 48, minMatches: 2 },
-    signals: { reportError: () => undefined },
-    now: () => NOW,
-    newId: () => "screening_unused",
-  });
-  const announcements = SignUpScreeningAnnouncementService.create({
-    attempts,
-    announcements: SignupAnnouncementService.create({
-      channel,
-      publicBaseUrl: "https://app.langwatch.example",
-      logger: createTestLogger().logger,
-    }),
-    companySeries: { windowHours: 48 },
-  });
-  const reviews = SignUpReviewService.create({ attempts, holds, now: () => NOW });
-  const switchedOff: RecordSignUpScreeningSwitchedOffCommandData[] = [];
-  reviews.connect({
-    acceptSignUpScreening: { send: async () => undefined },
-    recordSignUpScreeningSwitchedOff: { send: async (data) => void switchedOff.push(data) },
-  });
-  const definition = buildSignUpScreeningPipeline({
-    attempts: screening,
-    announcements,
-    reviews,
-    retention,
-  });
-  const subscribers = new Map<string, EventSubscriberDefinition>();
-  const registry = {
-    registerEventSubscriber: (subscriber: EventSubscriberDefinition) =>
-      void subscribers.set(subscriber.name, subscriber),
-  };
-  for (const projection of definition.globalProjections ?? [])
-    projection.register(registry as never);
-  return { attempts, channel, switchedOff, definition, subscribers };
-}
-
-/** One stored attempt, as the door's screening leaves it. */
-function attempt(overrides: Partial<SignUpAttemptRow> = {}): SignUpAttemptRow {
-  return {
-    screeningId: "screening_1",
-    email: "sam@mail.example",
-    name: "Sam Jones",
-    door: "email",
-    decision: "unsure",
-    decidedBy: "model",
-    signalIds: ["random_address"],
-    underReview: true,
-    userId: "user_sam",
-    createdAt: NOW,
-    ...overrides,
-  };
-}
-
-const SCREENED: RecordSignUpScreenedCommandData = {
-  tenantId: "platform",
-  screeningId: "screening_1",
-  door: "social",
-  decision: "unsure",
-  decidedBy: "model",
-  signalIds: ["random_address"],
-  underReview: true,
-  occurredAt: Date.UTC(2026, 11, 4, 12),
-};
+import { attempt, built, NOW, SCREENED } from "./support/sign-up-screening-pipeline-world.ts";
 
 describe("organization's signup_screening pipeline", () => {
   /** @scenario "The screened fact carries ids and enums only" */
@@ -159,21 +60,30 @@ describe("organization's signup_screening pipeline", () => {
   });
 
   /** @scenario "The screened fact carries ids and enums only" */
-  it("adds the model's answer and refuse probability, and refuses free text or a company name", () => {
+  it("adds the model's answer, refuse probability and prompt version, and refuses free text", () => {
+    const prompt = { promptHandle: "screening/account-question", promptVersion: 2 };
     const [event] = new RecordSignUpScreenedCommand().handle({
       tenantId: createTenantId("platform"),
       aggregateId: "screening_1",
       type: RecordSignUpScreenedCommand.schema.type,
-      data: { ...SCREENED, modelAnswer: "refuse", modelRefuseProbability: 0.9 },
+      data: { ...SCREENED, modelAnswer: "unsure", modelRefuseProbability: 0.6, ...prompt },
     });
 
-    expect(event?.data).toMatchObject({ modelAnswer: "refuse", modelRefuseProbability: 0.9 });
-    expect(Object.keys(event?.data ?? {})).toHaveLength(9);
+    expect(event?.data).toMatchObject({ modelAnswer: "unsure", modelRefuseProbability: 0.6 });
+    expect(event?.data).toMatchObject(prompt);
+    expect(Object.keys(event?.data ?? {})).toHaveLength(11);
     const data = event?.data ?? {};
     expect(signUpScreenedEventDataSchema.validate({ ...data, modelReason: "looks random" })).toBe(
       false,
     );
-    expect(signUpScreenedEventDataSchema.validate({ ...data, modelAnswer: "unsure" })).toBe(false);
+    expect(signUpScreenedEventDataSchema.validate({ ...data, modelAnswer: "maybe" })).toBe(false);
+    expect(
+      signUpScreenedEventDataSchema.validate({
+        ...data,
+        promptHandle: "Decide whether this is real",
+      }),
+    ).toBe(false);
+    expect(signUpScreenedEventDataSchema.validate({ ...data, promptVersion: 2.5 })).toBe(false);
     expect(signUpScreenedEventDataSchema.validate({ ...data, modelRefuseProbability: 1.5 })).toBe(
       false,
     );

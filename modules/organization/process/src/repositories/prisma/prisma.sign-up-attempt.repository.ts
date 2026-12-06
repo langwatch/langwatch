@@ -33,6 +33,7 @@ type StoredRow = Readonly<{
   companyName?: string | null;
   companySeriesKey?: string | null;
   companyFoldedName?: string | null;
+  runnerDecision?: string | null;
   announcement?: string | null;
   review?: string | null;
   createdAt: Date;
@@ -75,6 +76,7 @@ export class PrismaSignUpAttemptRepository
         companyName: row.companyName ?? null,
         companySeriesKey: row.companySeriesKey ?? null,
         companyFoldedName: row.companyFoldedName ?? null,
+        runnerDecision: row.runnerDecision ?? null,
         createdAt: toDate(row.createdAt),
       },
     });
@@ -226,6 +228,31 @@ export class PrismaSignUpAttemptRepository
     });
   }
 
+  /** The founder's own company screenings of this folded name since a moment, newest first. */
+  async findCompanyScreeningsSince({
+    userId,
+    foldedName,
+    since,
+    limit,
+  }: {
+    userId: string;
+    foldedName: string;
+    since: SignUpAttemptRow["createdAt"];
+    limit: number;
+  }): Promise<SignUpAttemptRow[]> {
+    const rows = await this.prisma.signUpAttempt.findMany({
+      where: {
+        userId,
+        door: "company",
+        companyFoldedName: foldedName,
+        createdAt: { gte: toDate(since) },
+      },
+      orderBy: { createdAt: "desc" },
+      take: limit,
+    });
+    return rows.map(rowOf);
+  }
+
   /** One read on the (companySeriesKey, createdAt) index; a row with no account is counted. */
   async findCompanySeriesNames({
     seriesKey,
@@ -283,8 +310,15 @@ function rowOf(row: StoredRow): SignUpAttemptRow {
     ...(row.companyName ? { companyName: row.companyName } : {}),
     ...(row.companySeriesKey ? { companySeriesKey: row.companySeriesKey } : {}),
     ...(row.companyFoldedName ? { companyFoldedName: row.companyFoldedName } : {}),
+    ...runnerDecisionOf(row.runnerDecision),
     createdAt: fromDate(row.createdAt),
   };
+}
+
+/** A verdict this release does not know is left out, as an unknown signal is. */
+function runnerDecisionOf(stored: string | null | undefined): Partial<SignUpAttemptRow> {
+  const known = signUpScreeningDecisionSchema.safeParse(stored);
+  return known.success ? { runnerDecision: known.data } : {};
 }
 
 function stateOf(row: StoredRow): SignUpAttemptState {

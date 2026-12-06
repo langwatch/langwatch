@@ -1,19 +1,24 @@
 /**
- * Sign-up screening through `OrganizationModule.create` over the memory registry and the real
- * signup_screening pipeline on an in-memory event log (ADR-223): a rename is screened on the
- * `company` door, and SIGN_UP_SCREENING_MODEL's defaults decide whether the model is asked.
+ * Screening through `OrganizationModule.create` over memory and the real pipeline (ADR-223): a
+ * rename is screened on the `company` door; the model switch and prompt project decide asking.
  * @see specs/auth/sign-up-screening.feature
  */
 import { PLATFORM_TENANT_ID } from "@langwatch/authz-contract";
 import type { EntitlementApi, Plan } from "@langwatch/entitlement-contract";
 import { createTenantId, EventSourcing } from "@langwatch/eventing";
 import { EventStoreMemory, InMemoryProcessStore, SteppedQueue } from "@langwatch/eventing/testing";
-import { SIGN_UP_SCREENED_EVENT_TYPE } from "@langwatch/organization-contract";
+import {
+  SIGN_UP_DECISION_CLOUD_PROMPT_PROJECT,
+  SIGN_UP_DECISION_PROMPT_HANDLE,
+  SIGN_UP_DECISION_PROMPT_TAG,
+  SIGN_UP_SCREENED_EVENT_TYPE,
+} from "@langwatch/organization-contract";
 import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import type { UserApi, UserProfile } from "@langwatch/user-contract";
 import { describe, expect, it } from "vitest";
 
 import { MemorySignUpDecisionModelChannel } from "../../channels/memory/memory.sign-up-decision-model.channel.ts";
+import { MemorySignUpDecisionPromptChannel } from "../../channels/memory/memory.sign-up-decision-prompt.channel.ts";
 import { SIGN_UP_SCREENING_AGGREGATE_TYPE } from "../../eventing/sign-up-screening.events.ts";
 import { MemoryOrganizationDatabase } from "../../repositories/memory/memory.organization.database.ts";
 import { TestAuthzApi } from "../../transport/__tests__/support/test-authz-api.ts";
@@ -22,6 +27,15 @@ import { organizationModuleSetup } from "./support/organization-module-setup.ts"
 
 const ORGANIZATION_ID = "org-1";
 const ADMIN = { id: "user-admin" };
+/** A self-hosted installation's own project holding the question's prompt. */
+const OWN_PROMPT_PROJECT = "project_own_screening";
+const PROMPT_TEXT = JSON.stringify({
+  instructions: "Decide whether this sign-up is a real person or company.",
+  options: [
+    { name: "allow", description: "An ordinary person or company." },
+    { name: "refuse", description: "Opened in bulk." },
+  ],
+});
 
 /** An organization named "Northwind Traders" and its admin, on the deployment described. */
 async function application({
@@ -30,7 +44,9 @@ async function application({
 }: {
   isSaas?: boolean;
   /** Overrides of the sign-up settings; an explicit undefined leaves a setting unset. */
-  signUp?: Partial<Record<"screening" | "screeningModel", "watch" | "off" | undefined>>;
+  signUp?: Partial<Record<"screening" | "screeningModel", "watch" | "off" | undefined>> & {
+    screeningPromptProject?: string;
+  };
 } = {}) {
   const permissions = TestAuthzApi.create({
     people: [{ id: ADMIN.id, name: "Ana", email: "ana@acme.test" }],
@@ -52,9 +68,14 @@ async function application({
     ),
   });
   const channel = MemorySignUpDecisionModelChannel.create();
+  const prompts = MemorySignUpDecisionPromptChannel.create();
+  for (const projectId of [SIGN_UP_DECISION_CLOUD_PROMPT_PROJECT, OWN_PROMPT_PROJECT]) {
+    const source = { projectId, handle: SIGN_UP_DECISION_PROMPT_HANDLE };
+    prompts.publish({ ...source, tag: SIGN_UP_DECISION_PROMPT_TAG, text: PROMPT_TEXT, version: 2 });
+  }
   const setup = {
     ...base,
-    channels: { ...base.channels, signUpDecisionModel: channel },
+    channels: { ...base.channels, signUpDecisionModel: channel, signUpDecisionPrompt: prompts },
     config: {
       ...base.config,
       isSaas,
@@ -100,7 +121,7 @@ async function application({
     });
     return { attempt: state.row, facts };
   };
-  return { app, memory, adminScreening, channel };
+  return { app, memory, adminScreening, channel, prompts };
 }
 
 describe("given an organization whose admin renames it", () => {
@@ -186,6 +207,24 @@ describe("given SIGN_UP_SCREENING_MODEL is unset", () => {
     expect(channel.asked).toHaveLength(1);
   });
 
+  /** @scenario "SIGN_UP_SCREENING_PROMPT_PROJECT names the project the question is read from" */
+  it("reads the question from the cloud's own project when the setting is unset", async () => {
+    const { app, prompts } = await application({
+      isSaas: true,
+      signUp: { screening: undefined, screeningModel: undefined },
+    });
+
+    await app.screenSignUp({ email: "kim.lee@acme.io", door: "email" });
+
+    expect(prompts.asked).toEqual([
+      {
+        projectId: "project_000000DSIVAmxwH8cIecM6wy2MRk0",
+        handle: "screening/account-question",
+        tag: "production",
+      },
+    ]);
+  });
+
   /** @scenario "SIGN_UP_SCREENING_MODEL has the screening switch's defaults" */
   it("never asks it on a self-hosted installation that screens", async () => {
     const { app, channel } = await application({ signUp: { screeningModel: undefined } });
@@ -194,5 +233,29 @@ describe("given SIGN_UP_SCREENING_MODEL is unset", () => {
 
     expect(result.outcome).toBe("screened");
     expect(channel.asked).toHaveLength(0);
+  });
+});
+
+describe("given a self-hosted installation that turns the decision model on", () => {
+  /** @scenario "SIGN_UP_SCREENING_PROMPT_PROJECT names the project the question is read from" */
+  it("keeps the model off without a project holding the question", async () => {
+    const { app, channel, prompts } = await application({ signUp: { screeningModel: "watch" } });
+
+    await app.screenSignUp({ email: "kim.lee@acme.io", door: "email" });
+
+    expect(channel.asked).toHaveLength(0);
+    expect(prompts.asked).toHaveLength(0);
+  });
+
+  /** @scenario "SIGN_UP_SCREENING_PROMPT_PROJECT names the project the question is read from" */
+  it("asks the model in the words of the prompt in the project it names", async () => {
+    const { app, channel, prompts } = await application({
+      signUp: { screeningModel: "watch", screeningPromptProject: OWN_PROMPT_PROJECT },
+    });
+
+    await app.screenSignUp({ email: "kim.lee@acme.io", door: "email" });
+
+    expect(prompts.asked.map((source) => source.projectId)).toEqual([OWN_PROMPT_PROJECT]);
+    expect(channel.asked).toHaveLength(1);
   });
 });

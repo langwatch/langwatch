@@ -73,6 +73,22 @@ describe("companySeriesKeyOf", () => {
     expect(companySeriesKeyOf({ companyName })).toEqual({ kind: "none", reason });
   });
 
+  /** @scenario "A placeholder company name with a number is not a series" */
+  it.each(["Test 1", "test-2", "TEST 3", "Demo 4", "Team 5", "Project 6", "Org 7", "ｔｅｓｔ８"])(
+    "gives the placeholder %j no series key",
+    (companyName) => {
+      expect(companySeriesKeyOf({ companyName })).toEqual({ kind: "none", reason: "placeholder" });
+    },
+  );
+
+  /** @scenario "A placeholder company name with a number is not a series" */
+  it("still reads a placeholder word inside a longer name as a series", () => {
+    expect(companySeriesKeyOf({ companyName: "Test Labs 1" })).toMatchObject({
+      kind: "key",
+      key: "testlabs#",
+    });
+  });
+
   /** @scenario "A two-letter tag with a number is still read as a series" */
   it("reads a two-letter tag and a number", () => {
     expect(companySeriesKeyOf({ companyName: "ab-1001" })).toMatchObject({

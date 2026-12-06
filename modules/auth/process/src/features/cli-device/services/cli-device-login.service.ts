@@ -426,6 +426,8 @@ export class CliDeviceLoginService {
   }): Promise<{ part: CliLoginPart; minted: CliLoginMintedKey } | null> {
     const userId = record.user_id;
     if (!(await this.plans.canGrowInto({ userId, organizationId, sessionAnchorMs }))) return null;
+    // A held account mints no key (ADR-223 decision 3); a later refresh grows it once accepted.
+    if (await this.flow.directory().isHeldForReview({ userId })) return null;
     const management = login.management
       ? await this.plans.managementHeld({ userId: record.user_id, organizationId })
       : [];

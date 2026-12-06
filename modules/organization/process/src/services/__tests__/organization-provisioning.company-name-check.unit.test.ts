@@ -30,6 +30,7 @@ import { SignUpReviewService } from "../sign-up-review.service.ts";
 import { SignUpScreeningAnnouncementService } from "../sign-up-screening-announcement.service.ts";
 import { SignUpScreeningService } from "../sign-up-screening.service.ts";
 import { SignupAnnouncementService } from "../signup-announcement.service.ts";
+import { screeningPrompt } from "./support/sign-up-decision-prompt.ts";
 import { unreachableDatabase } from "./support/unreachable-database.ts";
 
 /** Provisioning with organization's screening wired in, watching, over this attempt store. */
@@ -62,6 +63,7 @@ function founding({ store }: { store?: SignUpAttemptRepository } = {}) {
     plans: { getActivePlan: async () => ({ free: true }) },
     model: SignUpDecisionModelService.create({
       channel: MemorySignUpDecisionModelChannel.create(),
+      prompt: screeningPrompt().service,
       signals,
     }),
     companySeries: { windowHours: 48, minMatches: 2 },

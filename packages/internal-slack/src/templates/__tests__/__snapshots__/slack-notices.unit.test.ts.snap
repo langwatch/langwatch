@@ -1202,6 +1202,69 @@ exports[`given the Slack notice registry > when sign-up-refusal-digest / a flood
 }
 `;
 
+exports[`given the Slack notice registry > when sign-up-review-digest / a model outage is rendered > matches its stored rendering 1`] = `
+{
+  "blocks": [
+    {
+      "text": {
+        "emoji": true,
+        "text": "⚠️ 42 more sign-ups under review",
+        "type": "plain_text",
+      },
+      "type": "header",
+    },
+    {
+      "text": {
+        "text": "Held back from their own posts: the decision model gave no answer, past 10 unsure sign-ups within 15 minutes.",
+        "type": "mrkdwn",
+      },
+      "type": "section",
+    },
+    {
+      "fields": [
+        {
+          "text": "*No warning signs*
+30",
+          "type": "mrkdwn",
+        },
+        {
+          "text": "*Random-looking address*
+12",
+          "type": "mrkdwn",
+        },
+      ],
+      "type": "section",
+    },
+    {
+      "elements": [
+        {
+          "action_id": "sign-up-review-digest_0",
+          "style": "primary",
+          "text": {
+            "text": "Users in ops",
+            "type": "plain_text",
+          },
+          "type": "button",
+          "url": "https://app.langwatch.ai/ops/users",
+        },
+      ],
+      "type": "actions",
+    },
+    {
+      "elements": [
+        {
+          "text": "app.langwatch.ai · <!date^1790000000^{date_short_pretty} at {time}|2026-09-21T14:13Z>",
+          "type": "mrkdwn",
+        },
+      ],
+      "type": "context",
+    },
+  ],
+  "colour": "#ECB22E",
+  "text": "⚠️ 42 more sign-ups under review · Held back from their own posts: the decision model gave no answer, past 10 unsure sign-ups within 15 minutes. · No warning signs: 30 · Random-looking address: 12",
+}
+`;
+
 exports[`given the Slack notice registry > when sign-up-screened / allowed is rendered > matches its stored rendering 1`] = `
 {
   "blocks": [

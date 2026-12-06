@@ -1,14 +1,14 @@
 /**
- * The sign-up screening's decision model (ADR-223 decision 6): the hosted Jev classifier answers
- * refuse or allow with a probability, or gives no answer; it never throws or overruns its limit.
- * Spec: specs/auth/sign-up-screening.feature
+ * The sign-up screening's decision model (ADR-223 decision 6): the hosted Jev classifier, asked
+ * in the tagged prompt's words, answers allow, unsure or refuse with a probability, or gives no
+ * answer; it never throws or overruns its limit. Spec: specs/auth/sign-up-screening.feature
  */
 import type {
   InstantEvalJudgement,
   InstantEvalSkipReason,
 } from "@langwatch/instant-eval-judge-contract";
 import {
-  SIGN_UP_DECISION_QUESTION,
+  SIGN_UP_DECISION_QUESTION_ID,
   signUpDecisionAnswerOf,
   signUpDecisionTextOf,
   type SignUpDecisionSubject,
@@ -22,20 +22,29 @@ import { getLangWatchTracer } from "langwatch";
 import type { SignUpDecisionModelChannel } from "../channels/sign-up-decision-model.channel.ts";
 import { refuseProbabilityOf } from "../rules/sign-up-decision-model.rules.ts";
 import type { OrganizationSignals } from "./organization-signals.service.ts";
+import type { SignUpDecisionPromptService } from "./sign-up-decision-prompt.service.ts";
 
 /** How long a sign-up waits on the model before the address stays unsure. */
 export const SIGN_UP_MODEL_TIMEOUT_MS = 2_000;
 
 export type SignUpModelQuestion = SignUpDecisionSubject & Readonly<{ door: SignUpDoor }>;
 
-/** The model's answer and its probability of refuse; with no answer, why. */
+/** The prompt version a question was asked in: its handle and number, never its words. */
+export type SignUpModelPrompt = Readonly<{ handle: string; version: number }>;
+
+/** The model's answer and its probability of refuse; with no answer, why; and the prompt asked. */
 export type SignUpModelAnswer =
   | Readonly<{
       outcome: "answered";
       answer: SignUpModelAnswerValue;
       refuseProbability: number;
+      prompt: SignUpModelPrompt;
     }>
-  | Readonly<{ outcome: "no_answer"; reason: SignUpModelNoAnswerReason }>;
+  | Readonly<{
+      outcome: "no_answer";
+      reason: SignUpModelNoAnswerReason;
+      prompt: SignUpModelPrompt | null;
+    }>;
 
 /** Our own limit passing, told apart from a classifier failure. */
 class SignUpModelTimedOut extends Error {}
@@ -50,6 +59,7 @@ const QUIET_SKIPS: Readonly<Partial<Record<InstantEvalSkipReason, SignUpModelNoA
 export class SignUpDecisionModelService {
   static create(dependencies: {
     channel: SignUpDecisionModelChannel;
+    prompt: Pick<SignUpDecisionPromptService, "current">;
     signals: Pick<OrganizationSignals, "reportError">;
   }): SignUpDecisionModelService {
     return new SignUpDecisionModelService(dependencies);
@@ -80,6 +90,10 @@ export class SignUpDecisionModelService {
   }
 
   async #ask(question: SignUpModelQuestion): Promise<SignUpModelAnswer> {
+    const current = await this.dependencies.prompt.current();
+    if (current.kind === "unavailable")
+      return noAnswer({ reason: "prompt_unavailable", prompt: null });
+    const prompt = { handle: current.handle, version: current.version };
     const stop = new AbortController();
     let timer: ReturnType<typeof setTimeout> | undefined;
     const limit = new Promise<never>((_, reject) => {
@@ -91,23 +105,33 @@ export class SignUpDecisionModelService {
     });
     try {
       const call = this.dependencies.channel.ask({
+        door: question.door,
         text: signUpDecisionTextOf(question),
+        question: current.question,
         signal: stop.signal,
       });
-      return this.#read(await Promise.race([call, limit]));
+      return this.#read({ judgement: await Promise.race([call, limit]), prompt });
     } catch (failure) {
-      if (stop.signal.aborted || isTimeout(failure)) return noAnswer("model_timed_out");
+      if (stop.signal.aborted || isTimeout(failure)) {
+        return noAnswer({ reason: "model_timed_out", prompt });
+      }
       this.#report(summaryOf(failure));
-      return noAnswer("model_failed");
+      return noAnswer({ reason: "model_failed", prompt });
     } finally {
       clearTimeout(timer);
     }
   }
 
-  /** A skip is no answer; a verdict's probability of refuse is the answer. */
-  #read(judgement: InstantEvalJudgement): SignUpModelAnswer {
+  /** A skip is no answer; a verdict's probability of refuse, read through the bands, is. */
+  #read({
+    judgement,
+    prompt,
+  }: {
+    judgement: InstantEvalJudgement;
+    prompt: SignUpModelPrompt;
+  }): SignUpModelAnswer {
     const verdict = judgement.verdicts.find(
-      (candidate) => candidate.questionId === SIGN_UP_DECISION_QUESTION.id,
+      (candidate) => candidate.questionId === SIGN_UP_DECISION_QUESTION_ID,
     );
     if (verdict) {
       const refuseProbability = refuseProbabilityOf(verdict);
@@ -115,13 +139,14 @@ export class SignUpDecisionModelService {
         outcome: "answered",
         answer: signUpDecisionAnswerOf({ refuseProbability }),
         refuseProbability,
+        prompt,
       };
     }
     const skipped = judgement.skippedReason;
     const quiet = skipped ? QUIET_SKIPS[skipped] : undefined;
-    if (quiet) return noAnswer(quiet);
+    if (quiet) return noAnswer({ reason: quiet, prompt });
     this.#report(new Error(`sign-up decision model gave no verdict: ${skipped ?? "none"}`));
-    return noAnswer("model_failed");
+    return noAnswer({ reason: "model_failed", prompt });
   }
 
   #report(failure: Error): void {
@@ -129,8 +154,14 @@ export class SignUpDecisionModelService {
   }
 }
 
-function noAnswer(reason: SignUpModelNoAnswerReason): SignUpModelAnswer {
-  return { outcome: "no_answer", reason };
+function noAnswer({
+  reason,
+  prompt,
+}: {
+  reason: SignUpModelNoAnswerReason;
+  prompt: SignUpModelPrompt | null;
+}): SignUpModelAnswer {
+  return { outcome: "no_answer", reason, prompt };
 }
 
 function isTimeout(failure: unknown): boolean {

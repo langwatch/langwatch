@@ -80,8 +80,7 @@ export const organizationTrpcTransport: TrpcRouterDeclaration<
 > = defineTrpcRouter(OrganizationApi, organizationTrpc)
   .procedure("createAndAssign")
   .withMiddlewareContext(organizationSessionPersonContext)
-  // A new tenant: onboarding founds the first one; another waits until review settles (ADR-223).
-  .spends()
+  // No review-hold mark: a company spends nothing; its spending doors carry their own (ADR-223).
   .noPermission(BEFORE_MEMBERSHIP)
   .handle(async ({ app, input, actor }, person) => {
     const caller = callerOf(actor, person);

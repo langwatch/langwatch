@@ -62,18 +62,18 @@ acceptSignUpReview(input: Readonly<{ userId: string; operatorId: string }>): Pro
 
 #### `isUnderReview`
 
-Whether the account waits on sign-up review, so the doors that spend, mint a credential or send to a URL hold it (ADR-223 decision 3). True only with `SIGN_UP_SCREENING=enforce`; an account never screened is screened now. Never throws: a failed read is reported, answers false.
+Whether a gated door holds the account (ADR-223 3): in enforce, or at a `runsCode` door with the runner gate on; never while a paid seat lasts; an unscreened account is screened now. Never throws: a failed read is reported, answering `failClosed` (a mint asks it) in enforce only.
 
 ```typescript
-isUnderReview(input: Readonly<{ userId: string }>): Promise<boolean>;
+isUnderReview(input: Readonly<{ userId: string; failClosed?: boolean; runsCode?: boolean }>): Promise<boolean>;
 ```
 
 #### `isOrganizationUnderReview`
 
-Whether a key with no person behind it is held in this organization: while any member waits on sign-up review, in enforce only, never in a paying organization (ADR-223 decision 3). Never throws: a failed read is reported, answers false.
+Whether a key with no person behind it is held in this organization: while any member waits on sign-up review (or, at a `runsCode` door, fails the runner gate), unscreened members screened first, never in a paying organization. Never throws: a failed read answers as `isUnderReview`.
 
 ```typescript
-isOrganizationUnderReview(input: Readonly<{ organizationId: string }>): Promise<boolean>;
+isOrganizationUnderReview(input: Readonly<{ organizationId: string; failClosed?: boolean; runsCode?: boolean }>): Promise<boolean>;
 ```
 
 #### `getPendingInvitation`
@@ -2802,7 +2802,7 @@ interface Output {
 
 ### `signUpScreening`
 
-Contract `../contract/src/sign-up-screening.ts:202`, router `src/transport/sign-up-screening.trpc.ts:14`.
+Contract `../contract/src/sign-up-screening.ts:209`, router `src/transport/sign-up-screening.trpc.ts:14`.
 
 | Procedure                 | Kind     | Gate                             | Input                           | Output |
 | ------------------------- | -------- | -------------------------------- | ------------------------------- | ------ |
@@ -2811,11 +2811,11 @@ Contract `../contract/src/sign-up-screening.ts:202`, router `src/transport/sign-
 
 ```typescript
 // signUpScreening.reviews
-// Input: signUpReviewsInputSchema, ../contract/src/sign-up-screening.ts:192
+// Input: signUpReviewsInputSchema, ../contract/src/sign-up-screening.ts:199
 interface Input {
   userIds: string[];
 }
-// Output: inline, ../contract/src/sign-up-screening.ts:205
+// Output: inline, ../contract/src/sign-up-screening.ts:212
 type Output = {
   userId: string;
   screeningId: string;
@@ -2825,11 +2825,11 @@ type Output = {
 }[];
 
 // signUpScreening.accept
-// Input: acceptSignUpReviewInputSchema, ../contract/src/sign-up-screening.ts:199
+// Input: acceptSignUpReviewInputSchema, ../contract/src/sign-up-screening.ts:206
 interface Input {
   userId: string;
 }
-// Output: inline, ../contract/src/sign-up-screening.ts:208
+// Output: inline, ../contract/src/sign-up-screening.ts:215
 interface Output {
   accepted: number;
 }
@@ -3024,34 +3024,36 @@ Declared at `src/eventing/seat-peak.pipeline.ts:66`. Events: `seatChangedEventSc
 
 ### Pipeline `signup_screening` (aggregate `signup_screening`)
 
-Declared at `src/eventing/sign-up-screening.pipeline.ts:84`. Events: `signUpScreenedEventSchema`, `signUpScreeningAcceptedEventSchema`, `signUpScreeningSwitchedOffEventSchema`.
+Declared at `src/eventing/sign-up-screening.pipeline.ts:90`. Events: `signUpScreenedEventSchema`, `signUpScreeningAcceptedEventSchema`, `signUpScreeningSwitchedOffEventSchema`.
 
 | Kind            | Name                               | Handles                                                                                         | Declared at                                      |
 | --------------- | ---------------------------------- | ----------------------------------------------------------------------------------------------- | ------------------------------------------------ |
-| command         | `recordSignUpScreened`             | –                                                                                               | `src/eventing/sign-up-screening.pipeline.ts:93`  |
-| command         | `acceptSignUpScreening`            | –                                                                                               | `src/eventing/sign-up-screening.pipeline.ts:94`  |
-| command         | `recordSignUpScreeningSwitchedOff` | –                                                                                               | `src/eventing/sign-up-screening.pipeline.ts:95`  |
-| process manager | `signUpRefusalDigest`              | every 15 min (`SIGN_UP_REFUSAL_DIGEST_INTERVAL_MS = 15 * 60 * 1000`); intents `digest` (outbox) | `src/eventing/sign-up-screening.pipeline.ts:105` |
-| process manager | `signUpAttemptSweep`               | every 1 d (`SIGN_UP_ATTEMPT_SWEEP_INTERVAL_MS = 24 * 60 * 60 * 1000`); intents `sweep` (outbox) | `src/eventing/sign-up-screening.pipeline.ts:115` |
-| subscriber      | `signUpScreenedCard`               | `lw.organization.sign_up_screened` from [organization](../README.md)                            | `src/eventing/sign-up-screening.pipeline.ts:97`  |
-| peer subscriber | `signUpAttemptsUserErased`         | `lw.user.erased` from [user](../../user/README.md)                                              | `src/eventing/sign-up-screening.pipeline.ts:127` |
-| peer subscriber | `signUpReviewUserDeactivated`      | `lw.user.deactivated` from [user](../../user/README.md)                                         | `src/eventing/sign-up-screening.pipeline.ts:133` |
+| command         | `recordSignUpScreened`             | –                                                                                               | `src/eventing/sign-up-screening.pipeline.ts:99`  |
+| command         | `acceptSignUpScreening`            | –                                                                                               | `src/eventing/sign-up-screening.pipeline.ts:100` |
+| command         | `recordSignUpScreeningSwitchedOff` | –                                                                                               | `src/eventing/sign-up-screening.pipeline.ts:101` |
+| process manager | `signUpRefusalDigest`              | every 15 min (`SIGN_UP_REFUSAL_DIGEST_INTERVAL_MS = 15 * 60 * 1000`); intents `digest` (outbox) | `src/eventing/sign-up-screening.pipeline.ts:112` |
+| process manager | `signUpAttemptSweep`               | every 1 d (`SIGN_UP_ATTEMPT_SWEEP_INTERVAL_MS = 24 * 60 * 60 * 1000`); intents `sweep` (outbox) | `src/eventing/sign-up-screening.pipeline.ts:122` |
+| subscriber      | `signUpScreenedCard`               | `lw.organization.sign_up_screened` from [organization](../README.md)                            | `src/eventing/sign-up-screening.pipeline.ts:103` |
+| peer subscriber | `signUpAttemptsUserErased`         | `lw.user.erased` from [user](../../user/README.md)                                              | `src/eventing/sign-up-screening.pipeline.ts:134` |
+| peer subscriber | `signUpReviewUserDeactivated`      | `lw.user.deactivated` from [user](../../user/README.md)                                         | `src/eventing/sign-up-screening.pipeline.ts:140` |
 
 ## Configuration
 
 | Kind   | Leaf                              | Environment variable                  | Declared at                                 |
 | ------ | --------------------------------- | ------------------------------------- | ------------------------------------------- |
-| secret | `internalSlackSignupsWebhook`     | `SLACK_CHANNEL_SIGNUPS`               | `src/app/organization.app.ts:409`           |
-| config | `signUp.mode`                     | `SIGN_UP_MODE`                        | `../contract/src/organization.config.ts:25` |
-| config | `signUp.allowedDomains`           | `SIGN_UP_ALLOWED_DOMAINS`             | `../contract/src/organization.config.ts:26` |
-| config | `signUp.adminEmails`              | `ADMIN_EMAILS`                        | `../contract/src/organization.config.ts:27` |
-| config | `signUp.disposableEmails`         | `SIGN_UP_DISPOSABLE_EMAILS`           | `../contract/src/organization.config.ts:29` |
-| config | `signUp.screening`                | `SIGN_UP_SCREENING`                   | `../contract/src/organization.config.ts:37` |
-| config | `signUp.screeningModel`           | `SIGN_UP_SCREENING_MODEL`             | `../contract/src/organization.config.ts:48` |
-| config | `signUp.companySeriesWindowHours` | `SIGN_UP_COMPANY_SERIES_WINDOW_HOURS` | `../contract/src/organization.config.ts:56` |
-| config | `signUp.companySeriesMinMatches`  | `SIGN_UP_COMPANY_SERIES_MIN_MATCHES`  | `../contract/src/organization.config.ts:61` |
-| config | `signUp.restrictEmailAliases`     | `SIGN_UP_RESTRICT_EMAIL_ALIASES`      | `../contract/src/organization.config.ts:66` |
-| config | `publicBaseUrl`                   | `BASE_HOST`                           | `../contract/src/organization.config.ts:68` |
-| config | `isSaas`                          | `IS_SAAS`                             | `../contract/src/organization.config.ts:70` |
+| secret | `internalSlackSignupsWebhook`     | `SLACK_CHANNEL_SIGNUPS`               | `src/app/organization.app.ts:418`           |
+| config | `signUp.mode`                     | `SIGN_UP_MODE`                        | `../contract/src/organization.config.ts:26` |
+| config | `signUp.allowedDomains`           | `SIGN_UP_ALLOWED_DOMAINS`             | `../contract/src/organization.config.ts:27` |
+| config | `signUp.adminEmails`              | `ADMIN_EMAILS`                        | `../contract/src/organization.config.ts:28` |
+| config | `signUp.disposableEmails`         | `SIGN_UP_DISPOSABLE_EMAILS`           | `../contract/src/organization.config.ts:30` |
+| config | `signUp.screening`                | `SIGN_UP_SCREENING`                   | `../contract/src/organization.config.ts:38` |
+| config | `signUp.screeningModel`           | `SIGN_UP_SCREENING_MODEL`             | `../contract/src/organization.config.ts:49` |
+| config | `signUp.screeningPromptProject`   | `SIGN_UP_SCREENING_PROMPT_PROJECT`    | `../contract/src/organization.config.ts:60` |
+| config | `signUp.runnerGate`               | `SIGN_UP_RUNNER_GATE`                 | `../contract/src/organization.config.ts:69` |
+| config | `signUp.companySeriesWindowHours` | `SIGN_UP_COMPANY_SERIES_WINDOW_HOURS` | `../contract/src/organization.config.ts:74` |
+| config | `signUp.companySeriesMinMatches`  | `SIGN_UP_COMPANY_SERIES_MIN_MATCHES`  | `../contract/src/organization.config.ts:79` |
+| config | `signUp.restrictEmailAliases`     | `SIGN_UP_RESTRICT_EMAIL_ALIASES`      | `../contract/src/organization.config.ts:84` |
+| config | `publicBaseUrl`                   | `BASE_HOST`                           | `../contract/src/organization.config.ts:86` |
+| config | `isSaas`                          | `IS_SAAS`                             | `../contract/src/organization.config.ts:88` |
 
 <!-- readme:generated:end -->

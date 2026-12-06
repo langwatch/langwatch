@@ -33077,6 +33077,15 @@
           "documentation": "The company name folded the same way, digits kept: the same name is no look-alike of itself."
         },
         {
+          "name": "runnerDecision",
+          "columnName": "runnerDecision",
+          "type": "String",
+          "kind": "scalar",
+          "isList": false,
+          "isOptional": true,
+          "documentation": "`allow`, `refuse` or `unsure`: the other layers' verdict where an enforcing decision model gave\nnone, which the runner gate reads; null otherwise (ADR-223)."
+        },
+        {
           "name": "createdAt",
           "columnName": "createdAt",
           "type": "DateTime",

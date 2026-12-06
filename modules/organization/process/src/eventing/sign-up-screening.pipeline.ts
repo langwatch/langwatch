@@ -5,7 +5,10 @@ import {
   type EventingSetup,
   type ProcessStore,
 } from "@langwatch/eventing";
-import { SIGN_UP_SCREENED_EVENT_TYPE } from "@langwatch/organization-contract";
+import {
+  SIGN_UP_SCREENED_EVENT_TYPE,
+  type SignUpModelNoAnswerReason,
+} from "@langwatch/organization-contract";
 import {
   USER_DEACTIVATED_EVENT_TYPE,
   USER_ERASED_EVENT_TYPE,
@@ -55,7 +58,10 @@ export type SignUpAttemptKeeper = Readonly<{
 
 /** What the pipeline asks of #new-signups: one card per screened fact, and the flood digest. */
 type SignUpScreeningAnnouncer = Readonly<{
-  announce: (input: { screeningId: string }) => Promise<void>;
+  announce: (input: {
+    screeningId: string;
+    modelReason?: SignUpModelNoAnswerReason;
+  }) => Promise<void>;
   digest: () => Promise<void>;
 }>;
 
@@ -99,7 +105,8 @@ function signUpScreeningCommands({
         delay: SIGN_UP_CARD_DELAY_MS,
         handler: async (event) => {
           if (event.type !== SIGN_UP_SCREENED_EVENT_TYPE) return;
-          await announcements.announce({ screeningId: event.data.screeningId });
+          const { screeningId, modelReason } = event.data;
+          await announcements.announce({ screeningId, ...(modelReason ? { modelReason } : {}) });
         },
       })
       .withProcessManager(SIGN_UP_REFUSAL_DIGEST_PROCESS_NAME, (pm) =>

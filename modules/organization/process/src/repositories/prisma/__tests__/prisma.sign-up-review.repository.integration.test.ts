@@ -1,8 +1,8 @@
 /**
  * @vitest-environment node
  * One contract for the account review store, run against the memory and Prisma versions: the
- * first screening wins, a later hold never reopens an accepted row, settling clears only a
- * waiting row, and erasing deletes the account's.
+ * first screening wins, a later hold never reopens an accepted row, settling accepts a row that
+ * waits or never waited, and erasing deletes the account's.
  * @see specs/auth/sign-up-screening.feature
  */
 import { createLogger } from "@langwatch/observability";
@@ -79,7 +79,7 @@ describe.each(stores)("SignUpReviewRepository (%s)", (name, store) => {
   });
 
   /** @scenario "The review and attempt stores keep the hold's promises on Postgres" */
-  it("settles only a waiting review and answers whether one was waiting", async () => {
+  it("settles a waiting review or one that never waited, keeps the first time, and says so", async () => {
     const waiting = user("waiting");
     const clear = user("clear");
     await store.recordIfAbsent({ row: review({ userId: waiting }) });
@@ -87,15 +87,18 @@ describe.each(stores)("SignUpReviewRepository (%s)", (name, store) => {
     const at = START.add({ minutes: 5 });
 
     await expect(store.settle({ userId: waiting, at })).resolves.toBe(true);
-    await expect(store.settle({ userId: waiting, at })).resolves.toBe(false);
-    await expect(store.settle({ userId: clear, at })).resolves.toBe(false);
+    await expect(store.settle({ userId: waiting, at: at.add({ minutes: 1 }) })).resolves.toBe(
+      false,
+    );
+    await expect(store.settle({ userId: clear, at })).resolves.toBe(true);
     await expect(store.settle({ userId: user("none"), at })).resolves.toBe(false);
 
-    await expect(store.find({ userId: waiting })).resolves.toMatchObject({
-      underReview: false,
-      settledAt: at,
-    });
-    await expect(store.find({ userId: clear })).resolves.toMatchObject({ settledAt: null });
+    for (const userId of [waiting, clear]) {
+      await expect(store.find({ userId })).resolves.toMatchObject({
+        underReview: false,
+        settledAt: at,
+      });
+    }
   });
 
   /** @scenario "The review and attempt stores keep the hold's promises on Postgres" */

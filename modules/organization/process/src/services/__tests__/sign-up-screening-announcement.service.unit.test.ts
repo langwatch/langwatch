@@ -1,11 +1,17 @@
 /**
  * @vitest-environment node
  *
- * The #new-signups card for each screened sign-up, and the digest a flood of refusals waits for
- * (ADR-223). @see specs/auth/sign-up-screening.feature
+ * The #new-signups card for each screened sign-up, and the digest a flood of refusals, or of
+ * unsure sign-ups the decision model gave no answer for, waits for (ADR-223).
+ * @see specs/auth/sign-up-screening.feature
  */
 import { toWebhookBody, type SlackNoticeMessage } from "@langwatch/internal-slack";
-import type { SignUpScreeningDecision, SignUpSignalId } from "@langwatch/organization-contract";
+import type {
+  SignUpModelNoAnswerReason,
+  SignUpScreeningDecider,
+  SignUpScreeningDecision,
+  SignUpSignalId,
+} from "@langwatch/organization-contract";
 import { createTestLogger } from "@langwatch/test-harness";
 import { Temporal, type Instant } from "@langwatch/time";
 import { beforeEach, describe, expect, it } from "vitest";
@@ -18,6 +24,19 @@ import { SignUpScreeningAnnouncementService } from "../sign-up-screening-announc
 import { SignupAnnouncementService } from "../signup-announcement.service.ts";
 
 const START = Temporal.Instant.from("2026-12-04T12:00:00Z");
+
+/** Runs `each` for every index below `count`, one after another, answering what each answered. */
+async function inTurn<T>({
+  count,
+  each,
+}: {
+  count: number;
+  each: (index: number) => Promise<T>;
+}): Promise<T[]> {
+  const answered: T[] = [];
+  for (let index = 0; index < count; index++) answered.push(await each(index));
+  return answered;
+}
 
 describe("SignUpScreeningAnnouncementService", () => {
   let attempts: MemorySignUpAttemptRepository;
@@ -46,12 +65,14 @@ describe("SignUpScreeningAnnouncementService", () => {
     at = START,
     userId = `user_${ids + 1}`,
     email,
+    decidedBy = "score",
   }: {
     decision: SignUpScreeningDecision;
     signalIds?: SignUpSignalId[];
     at?: Instant;
     userId?: string | null;
     email?: string;
+    decidedBy?: SignUpScreeningDecider;
   }): Promise<SignUpAttemptRow> {
     ids++;
     const row: SignUpAttemptRow = {
@@ -60,7 +81,7 @@ describe("SignUpScreeningAnnouncementService", () => {
       name: ids === 1 ? "Sam Jones" : null,
       door: "email",
       decision,
-      decidedBy: "score",
+      decidedBy,
       signalIds,
       underReview: decision === "unsure",
       userId,
@@ -320,6 +341,105 @@ describe("SignUpScreeningAnnouncementService", () => {
       await service.announce({ screeningId: unsure.screeningId });
 
       expect(channel.posted.at(-1)?.text).toContain("under review");
+    });
+  });
+
+  describe("given more than 10 unsure sign-ups within 15 minutes while the model gives no answer", () => {
+    /** Stores each sign-up, then announces it as the screened fact's subscriber does. */
+    async function screened({
+      count,
+      row,
+      modelReason,
+    }: {
+      count: number;
+      row: (index: number) => Parameters<typeof stored>[0];
+      modelReason?: SignUpModelNoAnswerReason;
+    }): Promise<SignUpAttemptRow[]> {
+      const rows = await inTurn({ count, each: (index) => stored(row(index)) });
+      await inTurn({
+        count,
+        each: (index) => service.announce({ screeningId: rows[index]!.screeningId, modelReason }),
+      });
+      return rows;
+    }
+
+    const outage = (count: number) =>
+      screened({
+        count,
+        modelReason: "model_timed_out",
+        row: (index) => ({
+          decision: "unsure",
+          decidedBy: "model",
+          signalIds: index % 2 === 0 ? ["random_address"] : [],
+          at: START.add({ seconds: index * 30 }),
+        }),
+      });
+
+    /** @scenario "When the decision model gives no answer, unsure cards past 10 in 15 minutes wait for the digest" */
+    it("posts the first 10 and holds the rest for one amber digest naming how many", async () => {
+      const rows = await outage(13);
+
+      expect(channel.posted).toHaveLength(10);
+      expect((await attempts.findState(rows[10]!))?.announcement).toBe("held");
+
+      await service.digest();
+      await service.digest();
+
+      expect(channel.posted).toHaveLength(11);
+      const digest = channel.posted[10];
+      expect(colourOf(digest)).toBe("#ECB22E");
+      expect(digest?.text).toContain("3 more sign-ups under review");
+      expect(digest?.text).toContain("Random-looking address: 2");
+      expect(digest?.text).toContain("No warning signs: 1");
+      expect(digest?.text).not.toContain("@mail.example");
+      expect((await attempts.findState(rows[12]!))?.announcement).toBe("digest");
+    });
+
+    /** @scenario "When the decision model gives no answer, unsure cards past 10 in 15 minutes wait for the digest" */
+    it("still posts an unsure the model answered, or the score decided, on its own", async () => {
+      await outage(11);
+      const answered = await stored({
+        decision: "unsure",
+        decidedBy: "model",
+        at: START.add({ minutes: 6 }),
+      });
+      const scored = await stored({ decision: "unsure", at: START.add({ minutes: 6 }) });
+
+      await service.announce({ screeningId: answered.screeningId });
+      await service.announce({ screeningId: scored.screeningId, modelReason: "model_failed" });
+
+      expect(channel.posted).toHaveLength(12);
+      expect((await attempts.findState(answered))?.announcement).toBe("card");
+      expect((await attempts.findState(scored))?.announcement).toBe("card");
+    });
+
+    it("posts each unsure the model gave no answer for when they are spread wider than 15 minutes", async () => {
+      await screened({
+        count: 12,
+        modelReason: "model_capped",
+        row: (index) => ({
+          decision: "unsure",
+          decidedBy: "model",
+          at: START.add({ minutes: index * 2 }),
+        }),
+      });
+
+      expect(channel.posted).toHaveLength(12);
+    });
+
+    it("sums held refusals and held unsure sign-ups in a summary each", async () => {
+      await outage(12);
+      await screened({
+        count: 12,
+        row: (index) => ({ decision: "refuse", at: START.add({ seconds: index * 30 }) }),
+      });
+
+      await service.digest();
+
+      const digests = channel.posted.slice(20).map((message) => message.text);
+      expect(digests).toHaveLength(2);
+      expect(digests.some((text) => text.includes("2 more sign-ups would be refused"))).toBe(true);
+      expect(digests.some((text) => text.includes("2 more sign-ups under review"))).toBe(true);
     });
   });
 });

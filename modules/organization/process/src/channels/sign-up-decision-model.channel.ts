@@ -1,7 +1,17 @@
-import type { InstantEvalJudgement } from "@langwatch/instant-eval-judge-contract";
+import type {
+  InstantEvalCategoryQuestion,
+  InstantEvalJudgement,
+} from "@langwatch/instant-eval-judge-contract";
+import type { SignUpDoor } from "@langwatch/organization-contract";
 
-/** One sign-up's text for the decision model, and the stop its 2-second deadline pulls. */
-export type SignUpDecisionModelRequest = Readonly<{ text: string; signal: AbortSignal }>;
+/** One sign-up's door and text, the question in the prompt's words, and its deadline's stop. */
+export type SignUpDecisionModelRequest = Readonly<{
+  /** Picks the rate share: a company draws on its own, apart from the sign-ups'. */
+  door: SignUpDoor;
+  text: string;
+  question: InstantEvalCategoryQuestion;
+  signal: AbortSignal;
+}>;
 
 /**
  * The decision model (ADR-223 decision 6): LangWatch's hosted Jev classifier, asked the one
