@@ -184,6 +184,8 @@ async function callerFor(budgets: GatewayBudget[], debits: GatewayBudgetDebitRow
       allowLoopbackVoiceProviders: false,
       blockLocalHttpCalls: false,
       allowedProxyHosts: [],
+      configSealingPublicKey: undefined,
+      internalStrict: false,
     },
     resources: new ResourceScope(),
     secrets: noSecrets,

@@ -83,6 +83,8 @@ async function gatewayHolding({ updateAt }: { updateAt: string[] }) {
       allowLoopbackVoiceProviders: false,
       blockLocalHttpCalls: false,
       allowedProxyHosts: [],
+      configSealingPublicKey: undefined,
+      internalStrict: false,
     },
     resources: new ResourceScope(),
     secrets,

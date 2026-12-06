@@ -33,6 +33,7 @@ import { answer, readJson, refuse } from "../rules/gateway-internal-door.rules.t
 import { GatewayAuthDecisionService } from "./gateway-auth-decision.service.ts";
 import { GatewayInternalKeyResolutionService } from "./gateway-internal-key-resolution.service.ts";
 import type { LangwatchModelsKeyService } from "./langwatch-models-door-key.service.ts";
+import type { GatewayInternalSealingService } from "./gateway-internal-sealing.service.ts";
 
 const logger = createLogger("langwatch:gateway-internal");
 
@@ -45,6 +46,14 @@ const realtimeSessionsUnavailable = () =>
     type: "unavailable",
     code: "realtime_sessions_unavailable",
     message: "this deployment composes no realtime voice session store",
+  });
+
+/** Strict and no matching sealing key offered: the answer would carry secrets in the clear. */
+const sealingRequired = () =>
+  refuse(403, {
+    type: "forbidden",
+    code: "sealing_required",
+    message: "offer the control plane's sealing key in X-LangWatch-Gateway-Sealing-Keys",
   });
 
 const realtimeSessionNotFound = () =>
@@ -67,16 +76,22 @@ function credentialExpiryOf(body: { credential_expires_at?: number | undefined }
 export class GatewayInternalDoorService {
   static create(input: {
     protocol: GatewayInternalProtocol;
+    sealing: GatewayInternalSealingService;
     /** Absent, a LangWatch API key is refused as an unknown virtual key. */
     langwatchModels?: LangwatchModelsKeyService | undefined;
   }): GatewayInternalDoorService {
     const authDecisions = GatewayAuthDecisionService.create({ logger });
-    const keys = GatewayInternalKeyResolutionService.create({ ...input, authDecisions });
-    return new GatewayInternalDoorService(input.protocol, keys);
+    const keys = GatewayInternalKeyResolutionService.create({
+      protocol: input.protocol,
+      langwatchModels: input.langwatchModels,
+      authDecisions,
+    });
+    return new GatewayInternalDoorService(input.protocol, input.sealing, keys);
   }
 
   private constructor(
     private readonly protocol: GatewayInternalProtocol,
+    private readonly sealing: GatewayInternalSealingService,
     private readonly keys: GatewayInternalKeyResolutionService,
   ) {}
 
@@ -90,9 +105,13 @@ export class GatewayInternalDoorService {
 
   async answerCodexRefresh({
     raw,
+    sealingKeys,
   }: {
     raw: string;
+    sealingKeys: string | undefined;
   }): Promise<RestDeclaredResult<typeof gatewayInternalCodexRefreshAnswers>> {
+    const sealing = this.sealing.admits(sealingKeys);
+    if (sealing === "refuse") return sealingRequired();
     const parsed = gatewayInternalCodexRefreshSchema.safeParse(readJson(raw));
     if (!parsed.success) {
       return refuse(400, {
@@ -133,16 +152,25 @@ export class GatewayInternalDoorService {
       });
     }
 
-    return answer({ access_token: result.accessToken, account_id: result.accountId });
+    const refreshed = { access_token: result.accessToken, account_id: result.accountId };
+    if (sealing === "seal") {
+      return answer(this.sealing.seal({ boundTo: parsed.data.provider_row_id, answer: refreshed }));
+    }
+
+    return answer(refreshed);
   }
 
   async answerConfig({
     vkId,
     ifNoneMatch,
+    sealingKeys,
   }: {
     vkId: string;
     ifNoneMatch: string | undefined;
+    sealingKeys: string | undefined;
   }): Promise<RestDeclaredResult<typeof gatewayInternalConfigAnswers>> {
+    const sealing = this.sealing.admits(sealingKeys);
+    if (sealing === "refuse") return sealingRequired();
     const vk = await this.protocol.findVirtualKeyForConfig(vkId);
     if (!vk) {
       return refuse(404, {
@@ -165,11 +193,13 @@ export class GatewayInternalDoorService {
     // EC4: materialising stamps current-period spend (sumMerge from the rollup) onto each
     // applicable budget, so the gateway's Precheck sees fresh state after a BUDGET_UPDATED
     // eviction instead of the stale spentUsd column no writer updates.
-    const payload = await this.protocol.materialiseConfig(vk);
+    const payload = gatewayInternalConfigAnswers[200].parse(
+      await this.protocol.materialiseConfig(vk),
+    );
     return {
       status: 200 as const,
       headers,
-      body: gatewayInternalConfigAnswers[200].parse(payload),
+      body: sealing === "seal" ? this.sealing.seal({ boundTo: vkId, answer: payload }) : payload,
     };
   }
 

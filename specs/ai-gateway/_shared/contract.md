@@ -85,7 +85,7 @@ All mounted at `app.langwatch.ai/api/internal/gateway/*` (matches existing Next.
 **Canonical HMAC signature (v1, with timestamp replay protection):**
 
 ```
-canonical = method + "\n" + path_with_query + "\n" + timestamp + "\n" + hex(sha256(body))
+canonical = method + "\n" + path + "\n" + timestamp + "\n" + hex(sha256(body))
 sig       = hex(hmac_sha256(LW_GATEWAY_INTERNAL_SECRET, canonical))
 ```
 
@@ -120,6 +120,18 @@ X-LangWatch-Gateway-Node: <hostname>          # advisory, not signed
 ```
 
 Server-side verify order: (1) constant-time compare on signature first (prevents secret-length timing oracle), (2) then `|now - ts| ≤ 300s`, (3) then re-verify body sha256 in the canonical string matches the received body as a defence-in-depth check.
+
+**v2 signature (query and one-time nonce; ADR-224 decision 8).** Sent beside v1 until every control plane checks it:
+
+```
+nonce     = hex(16 random bytes)
+canonical = "v2\n" + method + "\n" + path + "\n" + raw_query + "\n" + timestamp + "\n" + nonce + "\n" + hex(sha256(body))
+X-LangWatch-Gateway-Nonce:        <nonce>
+X-LangWatch-Gateway-Signature-V2: hex(hmac_sha256(LW_GATEWAY_INTERNAL_SECRET, canonical))
+X-LangWatch-Gateway-Sealing-Keys: <key id>[,<previous key id>]   # advisory, not signed
+```
+
+The control plane checks v2 whenever it is present (current or previous secret), then ignores v1. A v2 call with any method but GET or HEAD claims its nonce once for 600s and a second use is refused as `replayed_nonce`; GET and HEAD are exempt because Go's transport resends them unchanged on a dropped connection. With `LW_GATEWAY_INTERNAL_STRICT=true` a v1-only call is refused as `missing_signature`. Shared test vector (both sides' unit tests): secret `vector-secret-0123456789abcdef0123456789`, `POST`, `/api/internal/gateway/codex/refresh`, query `organization_id=org-1&since=0`, timestamp `1765000000`, nonce `00112233445566778899aabbccddeeff`, body `{"provider_row_id":"mp_1"}`, signature `09796b17d33ff503690ee984f479afdf986fe266c957e44edd9c5248b21a9173`.
 
 Other shared env vars referenced across the contract:
 
@@ -213,6 +225,8 @@ Errors: `401 invalid_api_key`, `403 virtual_key_revoked`, `403 virtual_key_disab
 ### 4.2 `GET /api/internal/gateway/config/:vk_id`
 
 Returns the warm-cache config (fat, not on hot path). Supports conditional `If-None-Match: <revision>` → `304 Not Modified`.
+
+When the request offers the control plane's sealing key id in `X-LangWatch-Gateway-Sealing-Keys`, the whole 200 body is `{ "sealed": "lwgs1.<key id>.<ephemeral public key>.<nonce>.<ciphertext>" }` (base64url parts): X25519 with the gateway's key, HKDF-SHA256, AES-256-GCM, associated data `lwgs1\n<key id>\n<vk_id>`. The gateway opens it and reads the shape below. The ETag and the 304 are unchanged. The Codex refresh answer is sealed the same way, bound to the provider row id. Under `LW_GATEWAY_INTERNAL_STRICT=true` an ask that offers no matching key is refused 403 `sealing_required` (ADR-224 decision 7).
 
 ```json
 {
@@ -861,7 +875,7 @@ When a spec and this contract disagree, **the contract wins** and the spec is am
 
 LangWatch already stores `ModelProvider` rows (OPENAI_API_KEY etc) for evaluators/playground via litellm. We do **not** duplicate these.
 
-- VK config's `model_providers[].id = mp_...` references the `ModelProvider` row directly (no binding table). The materialiser decrypts `ModelProvider.customKeys` (per-org KMS) at bundle-emit time and embeds the cleartext as `model_providers[].credentials` JSON — gateway never sees encrypted bytes on the wire.
+- VK config's `model_providers[].id = mp_...` references the `ModelProvider` row directly (no binding table). The materialiser decrypts `ModelProvider.customKeys` (per-org KMS) at bundle-emit time and embeds them as `model_providers[].credentials` JSON; the answer is sealed to the gateway's key when it offers one (§4.2).
 - Multi-deployment scenarios (Azure regions, OpenAI base-url variants) are modelled as sibling `ModelProvider` rows — there is no `slot` enum.
 - Playground / evaluators continue to use litellm path (untouched). Gateway uses bifrost/core. Keys are shared, paths are separate. No litellm migration in this epic.
 - A VK can optionally expose itself as a provider inside the playground (`"Use this virtual key in playground"` toggle) — post-MVP nice-to-have, not blocking.
