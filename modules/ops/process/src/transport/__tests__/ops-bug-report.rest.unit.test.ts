@@ -39,6 +39,7 @@ function intake({ callerAddress }: { callerAddress: string | null }) {
           keys.push(window.key);
           return repositories.bugReportRateLimit.consumeShared(window);
         },
+        countDistinct: (input) => repositories.bugReportRateLimit.countDistinct(input),
       },
     },
     members: {

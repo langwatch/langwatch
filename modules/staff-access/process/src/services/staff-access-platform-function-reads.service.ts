@@ -40,13 +40,18 @@ import {
   utcMonthsUntil,
 } from "../rules/staff-access-platform-function.rules.ts";
 import { isoText } from "../rules/staff-access.rules.ts";
+import { StaffAccessBugReportReadsService } from "./staff-access-bug-report-reads.service.ts";
 import { StaffAccessEvaluatorProjectReadsService } from "./staff-access-evaluator-project-reads.service.ts";
 import type { StaffAccessLeaseService } from "./staff-access-lease.service.ts";
 
 type PlatformReadsDeps = Readonly<{
   ops: Pick<
     OpsApi,
-    "getUpgradeStatus" | "findServingProcesses" | "listUpgradeSteps" | "listUpgradeTenants"
+    | "getUpgradeStatus"
+    | "findServingProcesses"
+    | "listUpgradeSteps"
+    | "listUpgradeTenants"
+    | "summarizeBugReportScreening"
   >;
   langy: Pick<LangyApi, "getMirrorSettings">;
   projects: Pick<ProjectApi, "listIdsByOrganization" | "listNamesByIds">;
@@ -78,6 +83,7 @@ export class StaffAccessPlatformFunctionReadsService {
   private constructor(
     private readonly deps: PlatformReadsDeps,
     private readonly evaluatorProjects: StaffAccessEvaluatorProjectReadsService,
+    private readonly bugReportReads: StaffAccessBugReportReadsService,
   ) {
     this.reads = {
       "releases.state": (call) => this.releasesState(call),
@@ -86,6 +92,7 @@ export class StaffAccessPlatformFunctionReadsService {
       "evaluators.platform_usage": (call) => this.evaluatorUsage(call),
       "evaluators.projects_by_type": (call) => this.evaluatorProjects.projectsByType(call),
       "pii.redaction_fallbacks": (call) => this.piiFallbacks(call),
+      "platform.bug_reports": (call) => this.bugReportReads.bugReports(call),
       "signup.banned_domains": (call) => this.bannedDomains(call),
       "signup.plus_address_domains": (call) => this.plusAddressDomains(call),
       "signups.recent": (call) => this.deps.lease.recentSignups(call),
@@ -96,6 +103,7 @@ export class StaffAccessPlatformFunctionReadsService {
     return new StaffAccessPlatformFunctionReadsService(
       deps,
       StaffAccessEvaluatorProjectReadsService.create(deps),
+      StaffAccessBugReportReadsService.create(deps),
     );
   }
 

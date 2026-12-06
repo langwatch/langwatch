@@ -2716,6 +2716,10 @@ export interface LwqlPrismaRows {
     readonly cliVersion: "String?";
     readonly linkedProjectId: "String?";
     readonly metadata: "Json?";
+    readonly screeningVerdict: "String?";
+    readonly screeningReasons: "String[]";
+    readonly callerBucket: "String?";
+    readonly titleFingerprint: "String?";
   };
   readonly IdempotencyReceipt: {
     readonly id: "String";

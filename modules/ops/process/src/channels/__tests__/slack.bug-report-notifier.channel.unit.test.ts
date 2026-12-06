@@ -22,6 +22,10 @@ function report(overrides: Partial<BugReport> = {}): BugReport {
     cliVersion: null,
     linkedProjectId: null,
     metadata: null,
+    screeningVerdict: "ok",
+    screeningReasons: [],
+    callerBucket: null,
+    titleFingerprint: null,
     ...overrides,
   };
 }

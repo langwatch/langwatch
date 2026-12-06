@@ -28011,6 +28011,42 @@
           "isList": false,
           "isOptional": true,
           "documentation": ""
+        },
+        {
+          "name": "screeningVerdict",
+          "columnName": "screeningVerdict",
+          "type": "String",
+          "kind": "scalar",
+          "isList": false,
+          "isOptional": true,
+          "documentation": "Intake screening: \"ok\" or \"suspicious\"; null on reports filed before screening."
+        },
+        {
+          "name": "screeningReasons",
+          "columnName": "screeningReasons",
+          "type": "String",
+          "kind": "scalar",
+          "isList": true,
+          "isOptional": false,
+          "documentation": ""
+        },
+        {
+          "name": "callerBucket",
+          "columnName": "callerBucket",
+          "type": "String",
+          "kind": "scalar",
+          "isList": false,
+          "isOptional": true,
+          "documentation": "A hash of the caller's rate-limit bucket, never the address."
+        },
+        {
+          "name": "titleFingerprint",
+          "columnName": "titleFingerprint",
+          "type": "String",
+          "kind": "scalar",
+          "isList": false,
+          "isOptional": true,
+          "documentation": "A hash of the title's shape (case, digits, punctuation and spacing collapsed)."
         }
       ]
     },

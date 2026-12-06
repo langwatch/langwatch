@@ -1,6 +1,6 @@
 /**
  * The platform ops functions (ADR-202): releases, upgrade failures, evaluator use, PII redaction
- * fallbacks, an org's retention and the banned sign-up domains.
+ * fallbacks, public bug report screening, an org's retention and the banned sign-up domains.
  * Spec: modules/staff-access/specs/staff-access-functions-platform.feature
  */
 import { z } from "zod";
@@ -211,6 +211,49 @@ export const STAFF_ACCESS_PLATFORM_FUNCTIONS = {
               fallbacks: z.number().int(),
               fallbacksByReason: countsByCode,
               modelBatches: z.number().int(),
+            })
+            .strict(),
+        ),
+      })
+      .strict(),
+  }),
+  "platform.bug_reports": entry({
+    title: "Public bug reports screened ok or suspicious, by reason, caller and repeated title",
+    scope: "platform",
+    answers:
+      "Whether someone floods the public bug report intake: reports by screening verdict and " +
+      "reason, linked against unlinked, the busiest callers as hashes and the most repeated " +
+      "title shapes as fingerprints, most reports first. Never report text, contacts or " +
+      "addresses. Callers page with the input; title shapes answer the top 50. Reads the " +
+      "newest 50,000 reports in the range; past that it says truncated.",
+    input: z.object({ ...rangeInput, ...pageInput }).strict(),
+    output: z
+      .object({
+        reports: z.number().int(),
+        /** The range held more reports than one read takes; counts cover the newest. */
+        truncated: z.boolean(),
+        /** ok, suspicious, or unscreened for reports filed before screening. */
+        byVerdict: countsByCode,
+        byReason: countsByCode,
+        linked: z.number().int(),
+        unlinked: z.number().int(),
+        callers: staffAccessPageSchema(
+          z
+            .object({
+              /** A hash of the caller's rate-limit bucket, never the address. */
+              callerBucket: z.string(),
+              reports: z.number().int(),
+              suspicious: z.number().int(),
+            })
+            .strict(),
+        ),
+        titleShapes: staffAccessPageSchema(
+          z
+            .object({
+              titleFingerprint: z.string(),
+              reports: z.number().int(),
+              /** Distinct callers that sent this shape. */
+              callers: z.number().int(),
             })
             .strict(),
         ),

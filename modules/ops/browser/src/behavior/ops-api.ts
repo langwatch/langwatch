@@ -51,6 +51,9 @@ export type BugReportListingRow = {
   agent: string | null;
   linkedProjectId: string | null;
   contactEmail: string | null;
+  /** "ok" or "suspicious"; null on reports filed before intake screening. */
+  screeningVerdict: string | null;
+  screeningReasons: string[];
 };
 
 /** One report opened in full, transcript included. */

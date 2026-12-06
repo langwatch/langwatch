@@ -3287,7 +3287,11 @@ export const prismaModelFieldCatalogue = {
     "contactEmail",
     "cliVersion",
     "linkedProjectId",
-    "metadata"
+    "metadata",
+    "screeningVerdict",
+    "screeningReasons",
+    "callerBucket",
+    "titleFingerprint"
   ],
   "IdempotencyReceipt": [
     "id",

@@ -133,6 +133,7 @@ import type { TenantQueueCount, TenantQueueCountInput } from "./features/queue/o
 import type {
   BugReport,
   BugReportListing,
+  BugReportScreeningSummary,
   ListBugReportsInput,
   SubmitBugReport,
 } from "./ops-bug-report.ts";
@@ -635,6 +636,14 @@ export interface OpsApi {
     callerAddress: string | null;
     linkedProjectId: string | null;
   }): Promise<OpsDoorAnswer>;
+  /**
+   * The intake screening facts of the reports filed in [since, until), epoch milliseconds: counts
+   * by verdict and reason, callers as hashes and title shapes. Never any reporter text or contact.
+   */
+  summarizeBugReportScreening(input: {
+    since: number;
+    until: number;
+  }): Promise<BugReportScreeningSummary>;
   findDashboardData(): DashboardData | null;
   badgeCounts(): OpsApiGetBadgeCountsOutput;
   streamDashboard(input: StreamDashboardInput): AsyncIterable<DashboardData>;

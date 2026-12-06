@@ -1,3 +1,5 @@
+import { randomBytes } from "node:crypto";
+
 import { AnalyticsApi } from "@langwatch/analytics-contract";
 import { AnnotationApi } from "@langwatch/annotation-contract";
 import { ApiKeyApi, type ApiKeyApi as ApiKeyApiContract } from "@langwatch/api-key-contract";
@@ -87,6 +89,7 @@ import {
   type AnomalyKind,
   type BugReport,
   type BugReportListing,
+  type BugReportScreeningSummary,
   type DashboardData,
   type DeadLetterCount,
   type DeadOutboxMessageView,
@@ -318,11 +321,13 @@ import { UpgradeDiagnosticsService } from "#features/upgrades/services/upgrade-d
 import { OpsExplainClickHouseRepository } from "#repositories/clickhouse/clickhouse.ops-explain.repository";
 import type { OpsExplainClients } from "#repositories/ops-explain.repository";
 import type { OpsRepositories } from "#repositories/ops.repositories";
+import { callerBucketKeyOf } from "#rules/bug-report-screening.rules";
 import { installationOf, installationPageOf } from "#rules/installation-name.rules";
 import { toCallerKey, toDoorStatus, toExplainDoorAnswer } from "#rules/ops-door.rules";
 import { OPS_OPERATOR_DOOR } from "#rules/ops-intake-refusal.rules";
 import { BugReportInboxService } from "#services/bug-report-inbox.service";
 import { BugReportIntakeService } from "#services/bug-report-intake.service";
+import { BugReportScreeningService } from "#services/bug-report-screening.service";
 import { ClickHouseServerReadService } from "#services/clickhouse-server-read.service";
 import { OpsExplainService } from "#services/ops-clickhouse-explain.service";
 
@@ -772,6 +777,8 @@ type OpsRuntimeDependencies = Readonly<{
   systemMigrationRollbackFacts: SystemMigrationRollbackFactsService;
   inbox: BugReportInboxService;
   intake: BugReportIntakeService;
+  /** The intake screening's summary read, for the staff ops function. */
+  screening: BugReportScreeningService;
   explain: OpsExplainService;
   /** The shared ClickHouse's query log and health, for ops functions. */
   clickhouseServer: ClickHouseServerReadService;
@@ -1036,6 +1043,12 @@ export class OpsModule implements OpsApi {
       infrastructure,
       dependencies,
       repositories,
+      callerBucketKey: await setup.secrets.into(OpsModule.secrets.credentials, (credentials) =>
+        setup.secrets.into(OpsModule.secrets.credentialsFallback, (session) => {
+          const secret = (credentials ?? session)?.trim();
+          return secret ? callerBucketKeyOf({ secret }) : undefined;
+        }),
+      ),
       checkup,
       anomalies,
       storageStats,
@@ -1078,6 +1091,8 @@ export class OpsModule implements OpsApi {
     infrastructure: OpsAppInfrastructure;
     dependencies: OpsAppRuntimeDependencies;
     repositories: OpsRepositories;
+    /** Keys stored bug report caller buckets; without a deployment secret, one per process. */
+    callerBucketKey?: string;
     checkup?: OpsCheckupService;
     anomalies?: AnomalyDetectorService;
     storageStats?: StorageStatsCollectionService;
@@ -1094,6 +1109,11 @@ export class OpsModule implements OpsApi {
     const { infrastructure: members, dependencies, repositories } = setup;
 
     const inbox = BugReportInboxService.create({ reports: repositories.bugReports });
+    const screening = BugReportScreeningService.create({
+      reports: repositories.bugReports,
+      counters: repositories.bugReportRateLimit,
+      callerBucketKey: setup.callerBucketKey ?? randomBytes(32).toString("hex"),
+    });
     const systemMigrationPassRequests = SystemMigrationPassRequestsService.create();
     const systemMigrationRollbackFacts = SystemMigrationRollbackFactsService.create();
 
@@ -1105,7 +1125,9 @@ export class OpsModule implements OpsApi {
         reports: repositories.bugReports,
         rateLimiter: repositories.bugReportRateLimit,
         notifier: members.bugReportNotifier,
+        screening,
       }),
+      screening,
       apiKeys: dependencies.apiKeys,
       featureFlags: dependencies.featureFlags,
       projects: dependencies.projects,
@@ -2073,6 +2095,14 @@ export class OpsModule implements OpsApi {
         body: { error: error.message, code: error.code },
       };
     }
+  }
+
+  /** Screening counts only: callers as hashes, title shapes as fingerprints, no reporter text. */
+  summarizeBugReportScreening(input: {
+    since: number;
+    until: number;
+  }): Promise<BugReportScreeningSummary> {
+    return this.#dependencies.screening.summarize(input);
   }
 
   /**

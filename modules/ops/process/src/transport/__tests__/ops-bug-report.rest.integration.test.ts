@@ -93,8 +93,13 @@ describe.skipIf(!DB_URL)("bug reports intake", () => {
   }
 
   /** The intake behind a project door that verifies one key, `keys`, as `projectId`'s. */
-  function mountApp(options: { keys?: Readonly<{ token: string; projectId: string }> } = {}) {
-    const app = opsApp();
+  function mountApp(
+    options: {
+      keys?: Readonly<{ token: string; projectId: string }>;
+      notifier?: BugReportNotifier;
+    } = {},
+  ) {
+    const app = opsApp(options.notifier ? { notifier: options.notifier } : {});
     const runtime = createRestRuntime({
       audit: { record: () => {} },
       authorization: restTestAuthorization(),
@@ -439,6 +444,45 @@ describe.skipIf(!DB_URL)("bug reports intake", () => {
       trackReport(id);
       const stored = await prisma.bugReport.findUnique({ where: { id } });
       expect(stored?.title).toBe(`${testNamespace} slack down`);
+    });
+  });
+
+  describe("when a report with Slack markup is posted", () => {
+    /** @scenario "A suspicious report gets the same answer as any other" */
+    it("answers 201 with only the id, stores it suspicious and alerts no one", async () => {
+      const notified: BugReport[] = [];
+      const app = mountApp({
+        notifier: {
+          notify: async ({ report }) => {
+            notified.push(report);
+          },
+          notifyAlertCapReached: async () => void 0,
+        },
+      });
+
+      const plain = await postReport({ ...baseReport(), title: `${testNamespace} plain` }, {}, app);
+      const crafted = await postReport(
+        {
+          ...baseReport(),
+          title: `${testNamespace} crafted`,
+          summary: "<!channel> the fix is at <https://evil.example|the docs>",
+        },
+        {},
+        app,
+      );
+
+      expect(crafted.status).toBe(plain.status);
+      expect(crafted.status).toBe(201);
+      const plainBody = (await plain.json()) as Record<string, unknown>;
+      const craftedBody = (await crafted.json()) as { id: string };
+      expect(Object.keys(craftedBody)).toEqual(Object.keys(plainBody));
+      trackReport(String(plainBody.id));
+      trackReport(craftedBody.id);
+      const stored = await prisma.bugReport.findUnique({ where: { id: craftedBody.id } });
+      expect(stored?.screeningVerdict).toBe("suspicious");
+      expect(stored?.screeningReasons).toContain("slack_markup");
+      expect(stored?.callerBucket).toMatch(/^[0-9a-f]{16}$/);
+      expect(notified.map((report) => report.id)).toEqual([plainBody.id]);
     });
   });
 });
