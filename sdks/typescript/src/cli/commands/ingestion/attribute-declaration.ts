@@ -66,7 +66,12 @@ interface DeclarationState {
   confirmedAtMs: number[];
 }
 
-const MAX_CONFIRMATIONS = 8;
+/**
+ * Confirmations kept: a late turn is late by seconds, so ten minutes back from
+ * the newest is ample, with a count cap so the file stays small.
+ */
+const CONFIRMATION_WINDOW_MS = 10 * 60_000;
+const MAX_CONFIRMATIONS = 256;
 
 function readState(stateFile: string): DeclarationState | null {
   const raw = readFingerprint(stateFile);
@@ -184,19 +189,36 @@ export async function declareSessionAttributes({
     );
   return withSessionLock(`${stateFile}.lock`, async (held) => {
     const set = typeof attributes === "function" ? await attributes() : attributes;
-    // Without the lock another run may be mid-declaration: the record cannot
-    // be trusted to skip, so post at this turn's time and leave the record.
-    if (!held) return (await declare(set, atMs)).ok ? "posted" : "failed";
-    return declareAgainstRecord({
+    const unknownMarker = `${stateFile}.unknown`;
+    if (!held) {
+      // Another run may be mid-declaration, so the record cannot be trusted:
+      // post at this turn's time and mark the record unknown for the next run.
+      markUnknown(unknownMarker);
+      return (await declare(set, atMs)).ok ? "posted" : "failed";
+    }
+    const unknown = fs.existsSync(unknownMarker);
+    const outcome = await declareAgainstRecord({
       set,
       atMs,
       destination,
-      clearWhenUnknown,
-      last: readState(stateFile),
+      clearWhenUnknown: clearWhenUnknown || unknown,
+      last: unknown ? null : readState(stateFile),
       record: (state) => recordState({ stateFile, state, now }),
       declare,
     });
+    if (unknown && outcome === "posted") fs.rmSync(unknownMarker, { force: true });
+    return outcome;
   });
+}
+
+function markUnknown(marker: string): void {
+  try {
+    fs.mkdirSync(path.dirname(marker), { recursive: true, mode: 0o700 });
+    fs.writeFileSync(marker, "", { mode: 0o600 });
+  } catch {
+    // The next run then trusts a record that may be one declaration behind.
+    void 0;
+  }
 }
 
 function recordState({
@@ -240,7 +262,9 @@ async function declareAgainstRecord({
     // Confirmed as in effect from this turn: an older turn that posts late
     // must put this set back from here on.
     if (atMs > last.atMs && !last.confirmedAtMs.includes(atMs)) {
+      const newest = Math.max(atMs, ...last.confirmedAtMs);
       const confirmedAtMs = [...last.confirmedAtMs, atMs]
+        .filter((at) => at >= newest - CONFIRMATION_WINDOW_MS)
         .toSorted((a, b) => a - b)
         .slice(-MAX_CONFIRMATIONS);
       record({ ...last, confirmedAtMs });

@@ -150,6 +150,19 @@ describe("langwatch ingest attributes", () => {
     expect(restored).toEqual({ at: `${NOW + 20}000000`, set: '{"laze.channel":"general"}' });
   });
 
+  it("restores from the first later turn however many followed", async () => {
+    await run({ pairs: ["laze.channel=general"], now: () => NOW });
+    for (let turn = 1; turn <= 12; turn += 1) {
+      await run({ pairs: ["laze.channel=general"], now: () => NOW + 100 * turn });
+    }
+    await run({ pairs: ["laze.channel=deploys"], now: () => NOW + 50 });
+
+    const restored = posted.at(-1)!;
+    expect(restored.body.resourceLogs[0]!.scopeLogs[0]!.logRecords[0]!.timeUnixNano).toBe(
+      `${NOW + 100}000000`,
+    );
+  });
+
   describe("given another run holding the session's lock past the wait", () => {
     const holdLock = () => {
       const state = fs
@@ -180,7 +193,7 @@ describe("langwatch ingest attributes", () => {
       );
     });
 
-    it("leaves the record to the run that holds the lock", async () => {
+    it("makes the next run declare even a set the record already holds", async () => {
       await run({ pairs: ["laze.channel=general"] });
       holdLock();
 
@@ -196,7 +209,13 @@ describe("langwatch ingest attributes", () => {
       );
       await run({ pairs: ["laze.channel=general"], now: () => NOW + 30 });
 
-      expect(posted).toHaveLength(2);
+      // The record still says general, but the server last heard deploys.
+      expect(posted).toHaveLength(3);
+      expect(attributesOf(posted[2]!)["langwatch.session.attributes"]).toBe(
+        '{"laze.channel":"general"}',
+      );
+      await run({ pairs: ["laze.channel=general"], now: () => NOW + 40 });
+      expect(posted).toHaveLength(3);
     });
   });
 
