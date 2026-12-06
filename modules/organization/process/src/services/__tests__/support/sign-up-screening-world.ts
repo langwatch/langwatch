@@ -58,6 +58,8 @@ export function screeningWorld() {
     founders: 0,
     adminEmails: [] as string[],
     reviews: MemorySignUpReviewRepository.create(),
+    /** The founder took a paid seat since the screening began, whatever `paying` said. */
+    paidSince: false,
     accounts: new Map<string, { email: string; name: string | null }>([
       ["user_sam", { email: "sam.jones@acme.io", name: "Sam Jones" }],
     ]),
@@ -110,10 +112,12 @@ export function screeningWorld() {
       users: { findById: async ({ id }) => world.accounts.get(id) ?? null },
       memberships: {
         findMembershipStates: async () =>
-          paying ? [{ organizationId: "organization_paid", disabled: false }] : [],
+          paying || world.paidSince
+            ? [{ organizationId: "organization_paid", disabled: false }]
+            : [],
         findMemberUserIds: async () => [],
       },
-      plans: { getActivePlan: async () => ({ free: !paying }) },
+      plans: { getActivePlan: async () => ({ free: !(paying || world.paidSince) }) },
       model: SignUpDecisionModelService.create({
         channel: world.channel,
         prompt: prompts.service,

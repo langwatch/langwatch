@@ -184,8 +184,8 @@ export class SignUpScreeningService {
     try {
       const account = await this.dependencies.users.findById({ id: userId });
       if (!account?.email) return;
-      // Decided first, so an exempt founder is never sent to the model; an accept is read again
-      // before writing, so the attempt, the fact, the card and the hold all agree.
+      // Decided first, so an exempt founder is never sent to the model; an accept or a paid seat
+      // is read again before writing, so the attempt, the fact, the card and the hold all agree.
       const exempt =
         (await this.#wasAccepted({ userId })) || (await this.holdsPaidMembership({ userId }));
       const screened = await this.#screen({
@@ -195,7 +195,8 @@ export class SignUpScreeningService {
         companyName,
         userId,
         exempt,
-        stillExempt: () => this.#wasAccepted({ userId }),
+        stillExempt: async () =>
+          (await this.#wasAccepted({ userId })) || (await this.holdsPaidMembership({ userId })),
       });
       const { verdict, reused, exempt: atWrite } = screened;
       try {

@@ -76,6 +76,8 @@ export class SuspensionWorld {
   readonly busy = new Set<string>();
   /** Accounts whose sign-up review still waits on staff (ADR-223); staff accepting clears one. */
   readonly waitingOnReview = new Set<string>();
+  /** Accounts holding a seat in a paying organization: the sign-up gate never holds them. */
+  readonly payingMembers = new Set<string>();
   readonly repository = MemoryAccountSuspensionRepository.create();
   #clock = T0;
   #ids = 0;
@@ -277,8 +279,11 @@ export class SuspensionWorld {
     | "findProvisioningSummary"
     | "setMemberDisabled"
     | "findSignUpReviews"
+    | "isUnderReview"
   > {
     return createApiFixture<OrganizationApi>({
+      isUnderReview: async ({ userId }) =>
+        this.waitingOnReview.has(userId) && !this.payingMembers.has(userId),
       findSignUpReviews: async ({ userIds }) =>
         userIds.map((userId) => ({
           userId,

@@ -129,7 +129,7 @@ export class AccountSuspensionService {
   /**
    * The sign-up screening refused a company its founder created, in enforce (ADR-223): the
    * founder is suspended through the same operation, at most once per screening and only while
-   * the sign-up review still waits on staff. A refusal that can pass later throws, to be retried.
+   * the review still waits and no paid seat exempts it. A refusal that can pass later throws.
    */
   async suspendForRefusedCompany({
     userId,
@@ -142,6 +142,8 @@ export class AccountSuspensionService {
     if (history.some((row) => suspendedFor({ row, screeningId }))) return;
     const [review] = await this.deps.organizations.findSignUpReviews({ userIds: [userId] });
     if (!review?.underReview) return;
+    // Asked again now: a paid seat taken since the screening exempts the account (ADR-223 v20).
+    if (!(await this.deps.organizations.isUnderReview({ userId }))) return;
     const { outcomes } = await this.suspend({
       userIds: [userId],
       reason: SIGN_UP_SCREENING_SUSPENSION_REASON,

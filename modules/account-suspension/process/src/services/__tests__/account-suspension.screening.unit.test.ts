@@ -119,5 +119,16 @@ describe("AccountSuspensionService.suspendForRefusedCompany", () => {
       expect(await world.repository.findNewest({ userId: SAM })).toEqual([]);
       expect(world.users.get(SAM)?.deactivatedAt).toBeNull();
     });
+
+    /** @scenario "A company refusal never switches off a paying organization's member, an accepted account, or anybody in watch" */
+    it("suspends nobody once Sam holds a seat in a paying organization when the refusal arrives", async () => {
+      const world = samsWorld();
+      world.payingMembers.add(SAM);
+
+      await world.service().suspendForRefusedCompany({ userId: SAM, screeningId: "screening_1" });
+
+      expect(await world.repository.findNewest({ userId: SAM })).toEqual([]);
+      expect(world.users.get(SAM)?.deactivatedAt).toBeNull();
+    });
   });
 });

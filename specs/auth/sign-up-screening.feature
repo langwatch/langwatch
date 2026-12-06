@@ -1176,6 +1176,7 @@ Feature: Every sign-up is screened once, and watch mode records the verdict with
     Then no refused fact is recorded and no account is switched off
     And a refused fact arriving after staff accepted the account switches nobody off
     And when whether staff accepted the founder cannot be read, the company is not checked and nothing is recorded
+    And a paid seat taken after the screening began exempts the founder, at the write and when the switch-off runs
 
   @unit
   Scenario: A refused company switches the account off through ADR-209's suspension, as the sign-up screening

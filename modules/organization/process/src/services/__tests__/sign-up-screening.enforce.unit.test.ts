@@ -175,6 +175,24 @@ describe("SignUpScreeningService in enforce mode", () => {
     });
 
     /** @scenario "A company refusal never switches off a paying organization's member, an accepted account, or anybody in watch" */
+    it("records no refused fact when the founder took a paid seat while the model was asked", async () => {
+      await w.allowedAt();
+      const answer = w.channel.reply;
+      w.channel.reply = async (request) => {
+        w.paidSince = true;
+        return answer(request);
+      };
+
+      await w.screening({ mode: "enforce", modelMode: "enforce" }).screenCompany({
+        userId: "user_sam",
+        companyName: "Northwind Traders",
+      });
+
+      expect(w.companyAttempt()).toMatchObject({ decision: "refuse", underReview: false });
+      expect(w.refusals()).toEqual([]);
+    });
+
+    /** @scenario "A company refusal never switches off a paying organization's member, an accepted account, or anybody in watch" */
     it("checks nothing when whether staff accepted the founder cannot be read", async () => {
       await w.acceptedAt();
       w.reviews.find = async () => {
