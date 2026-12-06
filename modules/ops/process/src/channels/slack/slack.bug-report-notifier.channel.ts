@@ -140,7 +140,7 @@ export class SlackBugReportNotifierChannel implements BugReportNotifier {
     const base = (this.config.baseHost ?? DEFAULT_BASE_HOST).replace(/\/+$/, "");
     const minutes = Math.round(windowSeconds / 60);
     const text =
-      `${cap} bug reports were alerted in the last ${minutes} minutes. ` +
+      `The alert budget of ${cap} bug reports per ${minutes} minutes is used up. ` +
       `Further reports in this window are stored without an alert: ` +
       `<${base}/ops/cloud/bug-reports|see Cloud admin>`;
 
