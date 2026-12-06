@@ -103,8 +103,9 @@ export abstract class CodingAgentSessionRepository {
   }): Promise<CodingAgentSession[]>;
 
   /**
-   * The same page through a proof's fence (ADR-177): every project the proof
-   * names, a shared one cut to its grant's window on `StartedAt`.
+   * The sessions active in `[fromMs, toMs]` through a proof's fence (ADR-177), most recently
+   * active first. A session counts when it started before the window ended and its last event
+   * falls after the window began, however long ago it started.
    */
   abstract findManyRecentFenced(input: {
     authorization: Authorization;

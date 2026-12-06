@@ -8,6 +8,10 @@ import type {
 
 import { readShownSession } from "../../rules/coding-agent-removed-traces.rules.ts";
 import {
+  byLastActivityDesc,
+  isSessionActiveWithin,
+} from "../../rules/coding-agent-session-activity.rules.ts";
+import {
   CodingAgentSessionRepository,
   type OtherSessionKind,
 } from "../coding-agent-session.repository.ts";
@@ -146,9 +150,11 @@ export class MemoryCodingAgentSessionRepository extends CodingAgentSessionReposi
       .filter(({ isHidden }) => !isHidden)
       .map(({ session }) => session)
       .filter(admitted)
-      .filter((row) => withinWindow(row.startedAtMs, { fromMs: input.fromMs, toMs: input.toMs }))
+      .filter((row) =>
+        isSessionActiveWithin({ row, window: { fromMs: input.fromMs, toMs: input.toMs } }),
+      )
       .filter((row) => !row.auxiliary)
-      .toSorted((left, right) => right.startedAtMs - left.startedAtMs)
+      .toSorted(byLastActivityDesc)
       .slice(0, input.limit);
   }
 

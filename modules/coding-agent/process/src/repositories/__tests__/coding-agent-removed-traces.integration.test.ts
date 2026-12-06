@@ -138,19 +138,21 @@ async function seedSession({
   sessionId,
   traceIds,
   startedAtMs = start,
+  lastEventOccurredAt = startedAtMs + 10_000,
 }: {
   backend: Backend;
   tenantId: string;
   sessionId: string;
   traceIds: string[];
   startedAtMs?: number;
+  lastEventOccurredAt?: number;
 }): Promise<void> {
   await backend.sessions.upsert(
     session({
       tenantId,
       sessionId,
       startedAtMs,
-      lastEventOccurredAt: startedAtMs + 10_000,
+      lastEventOccurredAt,
       traceIds: traceIds.slice(0, SESSION_SET_LIMIT),
       title: "secret title",
       finalRequestId: "secret-request",
@@ -451,6 +453,23 @@ describe.each(backends)("the session pages over $name", ({ name, isReachable, cr
 
       await backend.remove({ tenantId, traceIds: traceIds.slice(-1), state: "archived" });
       await expect(read(backend, tenantId)).resolves.toEqual({ single: null, listed: [] });
+    });
+
+    it("stays listed when the trace left was mapped long before the window it worked in", async () => {
+      const backend = create();
+      const tenantId = tenantOf("long-old");
+      await seedSession({
+        backend,
+        tenantId,
+        sessionId: "session",
+        traceIds,
+        startedAtMs: now - 20 * 24 * 60 * 60 * 1000,
+        lastEventOccurredAt: now - 60_000,
+      });
+      await backend.remove({ tenantId, traceIds: traceIds.slice(0, -1), state: "archived" });
+
+      const { listed } = await read(backend, tenantId);
+      expect(listed.map((row) => row.sessionId)).toEqual(["session"]);
     });
   });
 });
