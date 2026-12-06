@@ -164,6 +164,28 @@ describe("SignUpScreeningTraceService", () => {
   });
 
   describe("when a real sign-up and its company are screened", () => {
+    /** @scenario "The gateway call joins the screening's own trace and names only the door and the prompt version" */
+    it("sends the gateway the trace of the screening id its screened fact carries", async () => {
+      const w = screeningWorld();
+      w.answers(0.55);
+      await w
+        .screening({ modelMode: "enforce" })
+        .screen({ door: "email", email: "xkqzvbtw@gmail.com" });
+      await w.screening({ modelMode: "enforce" }).screenCompany({
+        userId: "user_sam",
+        companyName: "Acme Robotics",
+      });
+
+      expect(w.channel.asked).toHaveLength(2);
+      expect(w.sent).toHaveLength(2);
+      w.channel.asked.forEach((asked, i) => {
+        const fact = w.sent[i];
+        if (!fact) throw new Error(`no screened fact for call ${i}`);
+        const { traceId, spanId } = signUpScreeningTraceOf({ screeningId: fact.screeningId });
+        expect(asked.gatewayTrace.traceparent).toBe(`00-${traceId}-${spanId}-01`);
+      });
+    });
+
     /** @scenario "The outcome on the gateway trace holds no personal data" */
     it("puts no address, name, domain, company name or text on the trace or its headers", async () => {
       const w = screeningWorld();

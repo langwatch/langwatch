@@ -381,6 +381,7 @@ Feature: Every sign-up is screened once, and watch mode records the verdict with
     Given SIGN_UP_SCREENING_GATEWAY_KEY is set
     When "Sam Jones" signs up as "sam.jones@acme.io" and the decision model is asked
     Then the gateway call carries a traceparent whose trace and parent span are derived from the screening id
+    And it is the screening id of the screened fact that screening sends, so the gateway span and the outcome span share one trace
     And its X-LangWatch-Metadata names only the door and the prompt's handle and version
     But neither header holds the address, the name, the domain or the text shown to the model
 
