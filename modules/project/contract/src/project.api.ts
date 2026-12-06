@@ -36,6 +36,12 @@ import type {
 
 export type ProjectPath = { projectId: string; fullPath: string };
 
+/** How `findIdentity` treats an archived project. */
+export interface FindIdentityOptions {
+  /** Treat an archived project as absent. Credential resolution asks this way. */
+  activeOnly?: boolean;
+}
+
 /**
  * What the install-wide usage report counts here (ADR-156, section 10): the
  * projects made, since `since` where one is given, the projects
@@ -244,9 +250,10 @@ export interface ProjectApi {
   findInternalIds(input: { kind: InternalProjectKind }): Promise<string[]>;
   /**
    * Reads only who the project is — five indexed columns, no team row,
-   * because this runs once per authenticated request. Absent when missing.
+   * because this runs once per authenticated request. Absent when missing,
+   * and with `activeOnly` absent when archived too (#10332).
    */
-  findIdentity(id: string): Promise<ProjectIdentity | null>;
+  findIdentity(id: string, options?: FindIdentityOptions): Promise<ProjectIdentity | null>;
   /** Lists active projects reached by the supplied organisation/team/project scopes. */
   listActiveByScopes(input: ActiveProjectsByScopesInput): Promise<ActiveProjectsByScopes>;
   updateMetadata(input: UpdateProjectMetadataInput): Promise<void>;
