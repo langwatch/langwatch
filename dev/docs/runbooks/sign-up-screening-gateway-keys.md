@@ -29,8 +29,8 @@ On LangWatch Cloud the project is `project_000000DSIVAmxwH8cIecM6wy2MRk0`
 ## Steps
 
 1. **Add the TypeSafe provider.** In the screening project, open Settings,
-   Model providers, add TypeSafe and paste the TypeSafe API key. Leave the
-   base URL empty unless TypeSafe gave you another host.
+   Model providers, add TypeSafe and paste the TypeSafe API key. The
+   provider takes no base URL: the gateway calls `https://api.typesafe.ai`.
 2. **Add the routing policy.** Open AI Gateway, Routing Policies, and create a
    policy scoped to the screening project. Its only provider is TypeSafe.
    Under Model name mapping add `sign-up-screening` →
