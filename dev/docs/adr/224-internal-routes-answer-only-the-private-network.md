@@ -92,7 +92,8 @@
    headers the gateway sends `X-LangWatch-Gateway-Nonce` (128 random bits) and
    `X-LangWatch-Gateway-Signature-V2`, an HMAC over `v2`, method, path, raw query, timestamp, nonce
    and the body hash. The app checks v2 whenever both the v2 signature and the nonce are present and then ignores v1;
-   a call missing either is checked as v1. A v2 call with
+   a call missing either is checked as v1 while strict is off, and refused as `missing_signature`
+   without a v1 check once strict is on. A v2 call with
    any method but GET or HEAD claims its nonce once in Redis for twice the signature window, and a
    second use is refused as `replayed_nonce`; the record lives 660 s, past every timestamp the
    window admits. GET is exempt because Go's transport resends an
