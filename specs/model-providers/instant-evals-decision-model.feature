@@ -341,6 +341,13 @@ Feature: Instant Evals decision model column in Default models
     Then the call is skipped as failed, so its caller reports it, never as not configured
 
   @unit
+  Scenario: A gateway-metered decision model sends its caller's trace context to the gateway
+    Given a classification on a decision model marked as metered by the gateway, with a traceparent and request metadata
+    When the judge sends it
+    Then the gateway call carries the traceparent and the metadata as X-LangWatch-Metadata, once
+    But a customer's own decision model never carries either header, even when the caller passed them
+
+  @unit
   Scenario: An LLM judge on an own decision model is not metered or capped
     Given a judge call carries an own decision model
     When the judge answers it

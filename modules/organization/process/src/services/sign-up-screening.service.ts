@@ -330,7 +330,9 @@ export class SignUpScreeningService {
     const name = request.name?.trim() || null;
     const keyed = companyName ? companySeriesKeyOf({ companyName }) : undefined;
     const series = keyed?.kind === "key" ? keyed : null;
+    const screeningId = this.dependencies.newId();
     const answered = await this.layers.answer({
+      screeningId,
       door: request.door,
       email,
       name,
@@ -344,7 +346,7 @@ export class SignUpScreeningService {
     });
     const exempt = request.exempt === true || (await request.stillExempt?.()) === true;
     const row = attemptOf({
-      screeningId: this.dependencies.newId(),
+      screeningId,
       door: request.door,
       email,
       name,

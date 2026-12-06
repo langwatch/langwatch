@@ -5,6 +5,7 @@ import type { OrganizationServerConfig } from "@langwatch/organization-contract"
 import type { BoundApis } from "@langwatch/process";
 import { PromptApi } from "@langwatch/prompt-contract";
 import { internalSlackSignupsWebhook, type ScopedSecrets } from "@langwatch/secrets";
+import { TraceApi } from "@langwatch/trace-contract";
 
 import { signUpScreeningGatewayUrlOf } from "../../rules/sign-up-screening-gateway.rules.ts";
 import type { OrganizationChannels } from "../organization.channels.ts";
@@ -19,11 +20,12 @@ import { HttpAccessNoticePushChannel } from "./http.access-notice-push.channel.t
 import { HttpHumanCheckChannel } from "./http.human-check.channel.ts";
 import { HttpSignUpDecisionModelChannel } from "./http.sign-up-decision-model.channel.ts";
 import { HttpSignUpDecisionPromptChannel } from "./http.sign-up-decision-prompt.channel.ts";
+import { HttpSignUpScreeningTraceChannel } from "./http.sign-up-screening-trace.channel.ts";
 
 /**
- * Sign-ups go to our Slack when the webhook is set; invites go out through notification, auth
- * answers the human check, instant-eval-judge the decision model and prompt its question (§5).
- * Bound, not peers: auth depends on organization, and a binding adds no peer edge to this hub.
+ * Sign-ups go to our Slack when the webhook is set; notification sends invites, auth the human
+ * check, instant-eval-judge the model, prompt its question, trace its outcome span (§5). Bound,
+ * not peers: auth depends on organization, and a binding adds no peer edge to this hub.
  */
 export class HttpOrganizationChannels {
   static readonly requires = [] as const;
@@ -32,6 +34,7 @@ export class HttpOrganizationChannels {
     judge: InstantEvalJudgeApi,
     auth: AuthApi,
     prompts: PromptApi,
+    traces: TraceApi,
   } as const;
 
   static async create({
@@ -63,6 +66,7 @@ export class HttpOrganizationChannels {
       signUpDecisionModel,
       humanCheck: HttpHumanCheckChannel.create({ auth: bound.auth }),
       signUpDecisionPrompt: HttpSignUpDecisionPromptChannel.create({ prompts: bound.prompts }),
+      signUpScreeningTraces: HttpSignUpScreeningTraceChannel.create({ traces: bound.traces }),
     };
   }
 }

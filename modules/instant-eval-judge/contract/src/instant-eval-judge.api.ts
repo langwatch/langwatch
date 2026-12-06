@@ -102,6 +102,14 @@ export interface InstantEvalOwnDecisionModel {
    * the call, so the judge sends it once and writes no spend row of its own (ADR-223).
    */
   readonly meteredBy?: "gateway";
+  /** The caller's trace on the gateway: sent only when `meteredBy` is `gateway`, never logged. */
+  readonly gatewayTrace?: InstantEvalGatewayTrace;
+}
+
+/** A W3C traceparent the gateway's span joins, and its `X-LangWatch-Metadata`: ids, no text. */
+export interface InstantEvalGatewayTrace {
+  readonly traceparent: string;
+  readonly metadata: Readonly<Record<string, string>>;
 }
 
 /**

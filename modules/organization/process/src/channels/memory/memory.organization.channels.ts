@@ -8,6 +8,7 @@ import { MemoryHumanCheckChannel } from "./memory.human-check.channel.ts";
 import { MemoryOrganizationInviteMailChannel } from "./memory.organization-invite-mail.channel.ts";
 import { MemorySignUpDecisionModelChannel } from "./memory.sign-up-decision-model.channel.ts";
 import { MemorySignUpDecisionPromptChannel } from "./memory.sign-up-decision-prompt.channel.ts";
+import { MemorySignUpScreeningTraceChannel } from "./memory.sign-up-screening-trace.channel.ts";
 
 /** Sign-up announcements, invites and decision model questions are recorded for a test to read;
  * the human check always passes. */
@@ -22,6 +23,7 @@ export class MemoryOrganizationChannels {
       accessNoticePush: MemoryAccessNoticePushChannel.create(),
       signUpDecisionModel: MemorySignUpDecisionModelChannel.create(),
       signUpDecisionPrompt: MemorySignUpDecisionPromptChannel.create(),
+      signUpScreeningTraces: MemorySignUpScreeningTraceChannel.create(),
       humanCheck: MemoryHumanCheckChannel.create(),
     };
   }
