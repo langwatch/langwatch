@@ -1,6 +1,11 @@
+import { IdentityResetLinkInvalidError } from "@langwatch/auth-contract";
 import { createLogger } from "@langwatch/observability";
 import { APIError } from "better-auth/api";
 import { setSessionCookie } from "better-auth/cookies";
+import { z } from "zod";
+
+import type { BetterAuthHooksRepository } from "../../repositories/better-auth-hooks.repository.ts";
+import { isUserDeactivated } from "./http.better-auth-hooks.channel.ts";
 
 const logger = createLogger("langwatch:better-auth:password-reset-session");
 
@@ -38,6 +43,57 @@ export async function replaceLiveResetLink({
     ],
   });
 }
+
+export async function beforeResetLinkCreate({
+  verification,
+  repo,
+  storage,
+}: {
+  verification: { identifier: string; value: string };
+  repo: BetterAuthHooksRepository;
+  storage: ResetLinkStorage | undefined;
+}): Promise<false | void> {
+  if (!verification.identifier.startsWith(RESET_LINK_PREFIX)) return;
+  if (await isUserDeactivated({ repo, userId: verification.value })) return false;
+  await replaceLiveResetLink({ verification, storage });
+}
+
+/** The fields of Better Auth's before-hook context {@link refuseDeactivatedAccountReset} reads. */
+type ResetRequestContext = {
+  path?: string;
+  body?: unknown;
+  query?: unknown;
+  context: {
+    internalAdapter: {
+      findVerificationValue: (identifier: string) => Promise<{ value: string } | null>;
+    };
+  };
+};
+
+/**
+ * A deactivated account's reset link spends like an invalid one, so a link mailed before the
+ * deactivation sets no password and opens no session. Runs before Better Auth reads the link.
+ */
+export async function refuseDeactivatedAccountReset({
+  ctx,
+  repo,
+}: {
+  ctx: ResetRequestContext;
+  repo: BetterAuthHooksRepository;
+}): Promise<void> {
+  if (ctx.path !== RESET_PATH) return;
+  const token =
+    resetToken.safeParse(ctx.body).data?.token || resetToken.safeParse(ctx.query).data?.token;
+  if (!token) return;
+  const link = await ctx.context.internalAdapter.findVerificationValue(
+    `${RESET_LINK_PREFIX}${token}`,
+  );
+  if (!link || !(await isUserDeactivated({ repo, userId: link.value }))) return;
+  logger.warn({ userId: link.value }, "Refused a password reset: the account is deactivated");
+  throw new IdentityResetLinkInvalidError("Invalid reset token");
+}
+
+const resetToken = z.object({ token: z.string() });
 
 /** The fields of Better Auth's after-hook context this reads. */
 export type PasswordResetEndpointContext = {
