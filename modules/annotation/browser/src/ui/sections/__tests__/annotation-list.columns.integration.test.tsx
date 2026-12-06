@@ -103,9 +103,17 @@ vi.mock("../../blocks/personal-feature-gate-dialog.tsx", () => ({
 // The range popover has its own module and its own unit tests; here it only
 // has to say which window the list is applying and offer the way back.
 vi.mock("../../elements/period-picker.tsx", () => ({
-  PeriodPicker: ({ label, clearPeriod }: { label?: string; clearPeriod?: () => void }) => (
+  PeriodPicker: ({
+    label,
+    isAllTime,
+    clearPeriod,
+  }: {
+    label?: string;
+    isAllTime?: boolean;
+    clearPeriod?: () => void;
+  }) => (
     <div data-testid="period-picker">
-      {label ?? "Last 30 days"}
+      {label ?? (isAllTime ? "All time" : "Last 30 days")}
       {clearPeriod && (
         <button type="button" onClick={clearPeriod}>
           All time

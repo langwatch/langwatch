@@ -14,8 +14,9 @@ import {
 } from "@/cli/utils/governance/claude-launch";
 import {
   defaultClaudeSessionRegistryDir,
+  GENERATED_NAME_SOURCE,
   readClaudePlaceholderName,
-  readClaudeSessionName,
+  readClaudeSessionNameEntry,
   readClaudeSessionPid,
 } from "@/cli/utils/governance/claude-session-registry";
 import { readClaudeFirstPromptTitle } from "@/cli/utils/governance/claude-transcript-title";
@@ -579,14 +580,16 @@ function readSessionIdentity({
   title: string | null;
 } {
   // The session's own name: the harness's (pi sends it, claude's registry shows a
-  // mid-session /rename), else the rush session's. A session another rush
-  // session started is linked to that one.
+  // mid-session /rename), else the rush session's, else the title claude
+  // generated on its own. A session another rush session started is linked to
+  // that one.
   const rush = readRushSession({ sessionId, env });
+  const claudeName =
+    agent === "claude_code" ? readClaudeSessionNameEntry({ sessionId, registryDir }) : null;
+  const claudeGivenName =
+    claudeName !== null && claudeName.nameSource !== GENERATED_NAME_SOURCE ? claudeName.name : null;
   const name = normalizeSessionName(
-    input.sessionTitle ??
-      (agent === "claude_code" ? readClaudeSessionName({ sessionId, registryDir }) : null) ??
-      rush?.name ??
-      null,
+    input.sessionTitle ?? claudeGivenName ?? rush?.name ?? claudeName?.name ?? null,
   );
   // Claude's telemetry says neither whether a run keeps a transcript nor which
   // session a fork continues; its command line does. A tool's own claude job

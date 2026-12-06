@@ -1028,6 +1028,132 @@ describe("CodingAgentSessionFoldProjection", () => {
       expect(state.titleSource).toBe("name");
     });
 
+    describe("given a row an older hook named with a placeholder of its folder", () => {
+      const placeholderNamed = () => {
+        const projection = makeProjection();
+        // Stored before the folder was known, as an older hook could leave it.
+        const state = projection.handleCodingAgentSessionLogFactsContributed(
+          logFactsEvent({
+            facts: {
+              "event.name": "langwatch.session_context",
+              "coding_agent.name": "claude_code",
+              "langwatch.session.name": "langwatch-1c",
+            },
+          }),
+          projection.init(),
+        );
+        const placed = projection.handleCodingAgentSessionLogFactsContributed(
+          logFactsEvent({
+            facts: {
+              "event.name": "langwatch.session_context",
+              "coding_agent.name": "claude_code",
+              "vcs.repository.host": "github.com",
+              "vcs.repository.owner": "langwatch",
+              "vcs.repository.name": "langwatch",
+            },
+            timeMs: 1_500,
+          }),
+          state,
+        );
+        return { projection, state: placed };
+      };
+
+      /** @scenario "A placeholder-shaped name gives way to any later name or title" */
+      it("takes a later name", () => {
+        const { projection, state } = placeholderNamed();
+        expect(state.title).toBe("langwatch-1c");
+
+        const renamed = projection.handleCodingAgentSessionLogFactsContributed(
+          logFactsEvent({
+            facts: {
+              "event.name": "langwatch.session_context",
+              "coding_agent.name": "claude_code",
+              "langwatch.session.name": "laze",
+            },
+            timeMs: 2_000,
+          }),
+          state,
+        );
+
+        expect(renamed.title).toBe("laze");
+        expect(renamed.titleSource).toBe("name");
+      });
+
+      /** @scenario "A placeholder-shaped name gives way to any later name or title" */
+      it("takes the first typed prompt when no name follows", () => {
+        const { projection, state } = placeholderNamed();
+
+        const prompted = projection.handleCodingAgentSessionLogFactsContributed(
+          logFactsEvent({ facts: promptFacts("Fix the flaky login test"), timeMs: 2_000 }),
+          state,
+        );
+
+        expect(prompted.title).toBe("Fix the flaky login test");
+        expect(prompted.titleSource).toBe("prompt");
+      });
+
+      /** @scenario "A placeholder-shaped name gives way to any later name or title" */
+      it("never takes a new placeholder of the same folder as a name", () => {
+        const { projection, state } = placeholderNamed();
+        const prompted = projection.handleCodingAgentSessionLogFactsContributed(
+          logFactsEvent({ facts: promptFacts("Fix the flaky login test"), timeMs: 2_000 }),
+          state,
+        );
+
+        const replaced = projection.handleCodingAgentSessionLogFactsContributed(
+          logFactsEvent({
+            facts: {
+              "event.name": "langwatch.session_context",
+              "coding_agent.name": "claude_code",
+              "langwatch.session.name": "langwatch-f9",
+            },
+            timeMs: 3_000,
+          }),
+          prompted,
+        );
+
+        expect(replaced.title).toBe("Fix the flaky login test");
+      });
+
+      it("keeps a name that only looks like one when it is not the session's folder", () => {
+        const projection = makeProjection();
+        const state = projection.handleCodingAgentSessionLogFactsContributed(
+          logFactsEvent({
+            facts: {
+              "event.name": "langwatch.session_context",
+              "coding_agent.name": "claude_code",
+              "vcs.repository.name": "langwatch",
+              "langwatch.session.name": "deploy-ab",
+            },
+          }),
+          projection.init(),
+        );
+
+        expect(state.title).toBe("deploy-ab");
+        expect(state.titleSource).toBe("name");
+      });
+
+      /** @scenario "A placeholder-shaped name gives way to any later name or title" */
+      it("keeps another agent's name of that shape, since only claude makes placeholders up", () => {
+        const projection = makeProjection();
+        const state = projection.handleCodingAgentSessionLogFactsContributed(
+          logFactsEvent({
+            agent: "codex",
+            facts: {
+              "event.name": "langwatch.session_context",
+              "coding_agent.name": "codex",
+              "vcs.repository.name": "langwatch",
+              "langwatch.session.name": "langwatch-ee",
+            },
+          }),
+          projection.init(),
+        );
+
+        expect(state.title).toBe("langwatch-ee");
+        expect(state.titleSource).toBe("name");
+      });
+    });
+
     /** @scenario "A claude run a tool started for its own job stays off the list" */
     it("marks the session auxiliary and links it to its parent from the context record", () => {
       const projection = makeProjection();
@@ -2625,13 +2751,12 @@ describe("a codex helper thread's session", () => {
   });
 
   describe("given a session whose committed row the read window misses", () => {
-    /** @scenario "A session's read-window miss widens back to 30 days, then rebuilds from the log" */
-    it("widens back to 30 days, never unbounded, and rebuilds from the log after", () => {
+    /** @scenario "A session's read-window miss reads the row by its id, however long ago it started" */
+    it("falls back to the read by id instead of a lookback that stops at 30 days", () => {
       const { options } = makeProjection();
-      const steps = options.readWindow?.fallbackLookbackStepsMs ?? [];
 
-      expect(steps.at(-1)).toBe(30 * 24 * 60 * 60 * 1000);
-      expect([...steps].toSorted((a, b) => a - b)).toEqual(steps);
+      expect(options.readWindow?.widthMs).toBe(7 * 24 * 60 * 60 * 1000);
+      expect(options.readWindow?.fallbackLookbackStepsMs).toBeUndefined();
       expect(options.refoldOnStoreMiss).toBe(true);
     });
   });
