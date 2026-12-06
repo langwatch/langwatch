@@ -492,7 +492,7 @@ Feature: Every sign-up is screened once, and watch mode records the verdict with
     And once staff accept the member, or in a paying organization, or outside enforce, the key is not held
     And tRPC answers no key at all: a call with no session is refused as unauthenticated
 
-  @unit
+  @unit @integration
   Scenario: A key with no person behind it is not held by a disabled member of its organization
     Given SIGN_UP_SCREENING is "enforce"
     And a free organization whose only member waiting on review is disabled, or waits for a seat

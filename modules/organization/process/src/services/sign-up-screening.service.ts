@@ -67,7 +67,7 @@ export type ExistingAccountScreening =
   | Readonly<{ kind: "no_address" }>;
 
 /** A verdict, and whether its account was exempt when it was written. */
-/** `reused`: an attempt from the last 30 minutes answered, perhaps written in another mode. */
+/** `reused`: a recent attempt answered, perhaps written in watch (never a hold then). */
 type Screened = Readonly<{ verdict: SignUpScreening; exempt: boolean; reused: boolean }>;
 
 type SignUpScreeningDependencies = Readonly<{
@@ -179,11 +179,7 @@ export class SignUpScreeningService {
       // before writing, so the attempt, the fact, the card and the hold all agree.
       const exempt =
         (await this.#wasAccepted({ userId })) || (await this.holdsPaidMembership({ userId }));
-      const {
-        verdict,
-        exempt: exemptAtWrite,
-        reused,
-      } = await this.#screen({
+      const screened = await this.#screen({
         email: account.email,
         name: account.name,
         door: "company",
@@ -192,13 +188,9 @@ export class SignUpScreeningService {
         exempt,
         stillExempt: () => this.#wasAccepted({ userId }),
       });
+      const { verdict, reused, exempt: atWrite } = screened;
       try {
-        const review = await this.#recordReview({
-          userId,
-          screening: verdict,
-          exempt: exemptAtWrite,
-        });
-        // A reused attempt may be a watch verdict, which never holds once enforce is on.
+        const review = await this.#recordReview({ userId, screening: verdict, exempt: atWrite });
         const holds = this.dependencies.mode === "enforce" && !reused && verdict.underReview;
         if (holds && !review.underReview) {
           await this.dependencies.reviews.holdForReview({

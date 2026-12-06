@@ -13,7 +13,6 @@ const boundary = vi.hoisted(() => {
   });
   const state = {
     warmed: [] as unknown[],
-    showErrorToast: vi.fn(),
     warm: (input: unknown): Promise<unknown> => {
       state.warmed.push(input);
       return Promise.reject(refused);
@@ -26,20 +25,11 @@ vi.mock("@langwatch/browser-host/use-organization-team-project", () => ({
   useOrganizationTeamProject: () => ({ project: { id: "project_1", slug: "proj" } }),
 }));
 
-// The client stand-in: an imperative call, and a hook mutation whose failure is reported the way
-// the application's mutation cache reports one, with a red toast.
+// The client stand-in offers only the imperative call, whose failure no mutation cache sees: a
+// hook mutation (which the cache answers with a red toast) is absent, so using one fails here.
 vi.mock("../../experiment-api.ts", () => ({
   experimentApi: {
     useUtils: () => ({ client: { evaluations: { warmupLambda: { mutate: boundary.warm } } } }),
-    evaluations: {
-      warmupLambda: {
-        useMutation: () => ({
-          mutate: (input: unknown) => {
-            boundary.warm(input).catch((error: unknown) => boundary.showErrorToast({ error }));
-          },
-        }),
-      },
-    },
   },
 }));
 
@@ -54,7 +44,6 @@ describe("useLambdaWarmup", () => {
   afterEach(() => {
     cleanup();
     vi.useRealTimers();
-    boundary.showErrorToast.mockReset();
   });
 
   describe("when the account is refused at the doors that reach the workflow runner", () => {
@@ -64,7 +53,6 @@ describe("useLambdaWarmup", () => {
       await vi.advanceTimersByTimeAsync(95_000);
 
       expect(boundary.warmed).toEqual([{ projectId: "project_1", count: 5 }]);
-      expect(boundary.showErrorToast).not.toHaveBeenCalled();
 
       page.unmount();
       renderHook(() => useLambdaWarmup());

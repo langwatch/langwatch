@@ -357,8 +357,9 @@ userId, operatorId }` and `SignUpScreeningSwitchedOff { screeningId, userId }`, 
   account is screened on a new door value `existing`; a refuse verdict there, or a refused sign-up
   that still got in, waits on review instead of being refused. (4) v4's Accept also settles the
   `SignUpReview` row, and a hold whose attempt was swept still gets its `SignUpScreeningAccepted`
-  fact. (5) A failed review read holds nobody, as a failed screening refuses nobody. (6) The tRPC door
-  gains the `spends` and `sendsToUrl` marks REST already had, spelled as PR #10242 spells them.
+  fact. (5) A failed review read holds nobody (a credential mint aside, v16), as a failed screening
+  refuses nobody. (6) The tRPC door gains the `spends` and `sendsToUrl` marks REST already had,
+  spelled as PR #10242 spells them.
   (7) An existing account in an organization on a paid plan is screened for the record but never
   held: the hold is for free accounts. (8) A settled or never-waiting review never reopens, so each
   process remembers those accounts (bounded) and stops reading their row. (9) Existing accounts are
@@ -434,5 +435,9 @@ userId, operatorId }` and `SignUpScreeningSwitchedOff { screeningId, userId }`, 
 - v15 (2026-12-05, captain: Sergio Cardenas): the cloud enforces at launch (langwatch/langwatch-saas#2000
   sets `SIGN_UP_SCREENING` and `SIGN_UP_SCREENING_MODEL` to `enforce` in prod). Watch week skipped by owner
   decision; the private eval (prompt `screening/account-question` v2, bands 0.40/0.75) clears the
-  model's gate, its counts kept in the private record. Held accounts get a staff Accept link; the runner gate holds only code
-  runs. Supersedes decision 7's watch-first start for the cloud and the watch week in Gates.
+  model's gate, its counts kept in the private record. Held accounts get a staff Accept link; the
+  runner gate holds only code runs. Supersedes decision 7's watch-first start for the cloud and the
+  watch week in Gates.
+- v16 (2026-12-06, builder, review): a review that cannot be read holds a credential mint in `enforce`
+  (a key, a CLI login), as a minted key outlives the outage; spending, sending to a URL and the
+  runner doors still let the caller through, as decision 3 (5) says. Amends (5) for mints only.
