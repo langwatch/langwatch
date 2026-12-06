@@ -6,12 +6,11 @@
 
 import { defaultCodexSessionsRoot } from "@/cli/utils/governance/codex-rollout-otlp";
 import { loadConfig } from "@/cli/utils/governance/config";
-import { defaultStateDir } from "@/cli/utils/governance/hook-state";
 import { parseAttributeArguments } from "@/cli/utils/governance/session-attributes";
 import { sessionContextAgentFor } from "@/cli/utils/governance/session-context-agents";
 import { langwatchFetch } from "@/internal/http/langwatchFetch";
 
-import { declarationDestination, declareSessionAttributes } from "./attribute-declaration";
+import { declareSessionAttributes } from "./attribute-declaration";
 import { resolveSession } from "./context-session";
 import { endProcessWhenDone } from "./end-process";
 import { type CliTelemetryConfig, postSessionContext, resolveTarget } from "./hook";
@@ -25,7 +24,6 @@ export interface AttributesCommandOptions {
   env?: NodeJS.ProcessEnv;
   fetchImpl?: typeof fetch;
   now?: () => number;
-  stateDir?: string;
   readCliConfig?: () => CliTelemetryConfig;
   writeLine?: (line: string) => void;
 }
@@ -45,7 +43,6 @@ export async function attributesCommand({
   env = process.env,
   fetchImpl = langwatchFetch,
   now = Date.now,
-  stateDir = defaultStateDir(),
   readCliConfig = loadConfig,
   writeLine = (line) => process.stdout.write(`${line}\n`),
 }: AttributesCommandOptions = {}): Promise<void> {
@@ -88,22 +85,16 @@ export async function attributesCommand({
     }
 
     const declared = clear ? {} : attributes;
-    const outcome = await declareSessionAttributes({
+    const ok = await declareSessionAttributes({
       sessionId: session.sessionId,
       agent: session.agent,
       attributes: declared,
       atMs,
-      destination: declarationDestination(target),
-      clearWhenUnknown: clear,
       env,
-      stateDir,
-      now,
       post: (payload) => postSessionContext({ target, env, payload, fetchImpl }),
     });
     const described = `${JSON.stringify(declared)} for ${session.agent} session ${session.sessionId}`;
-    if (outcome === "posted") writeLine(`Declared ${described}`);
-    else if (outcome === "unchanged") writeLine(`Already declared ${described}`);
-    else writeLine(`LangWatch did not accept ${described}`);
+    writeLine(ok ? `Declared ${described}` : `LangWatch did not accept ${described}`);
   } catch (error) {
     writeLine(`Could not declare the attributes: ${(error as Error).message}`);
   }

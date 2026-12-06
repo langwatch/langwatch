@@ -36,7 +36,6 @@ import {
 import { type HealOutcome, healRevokedIngestKey } from "@/cli/utils/governance/ingest-key-heal";
 import { TOOL_BY_SOURCE_TYPE } from "@/cli/utils/governance/otel-env-block";
 import { readRushSession } from "@/cli/utils/governance/rush-session";
-import type { SessionAttributes } from "@/cli/utils/governance/session-attributes";
 import {
   buildSessionContextLogPayload,
   normalizeSessionName,
@@ -55,7 +54,7 @@ import { LANGWATCH_SDK_VERSION } from "@/internal/constants";
 import { resolveLogsEndpoint } from "@/internal/endpoint";
 import { langwatchFetch } from "@/internal/http/langwatchFetch";
 
-import { declarationDestination, declareSessionAttributes } from "./attribute-declaration";
+import { declareSessionAttributes } from "./attribute-declaration";
 import { endProcessWhenDone } from "./end-process";
 import { type GitRunner, readSessionContext, runGitCommand } from "./git-context";
 import { parseHookInput, readStdin } from "./hook-input";
@@ -268,12 +267,9 @@ async function runHook({
       agent,
       raw,
       env,
-      stateDir,
-      now,
       atMs: startedAtMs,
       providersDir,
       runProvider,
-      destination: declarationDestination(target),
       post: (payload) => postSessionContext({ target, env, payload, fetchImpl }),
     });
     return;
@@ -591,22 +587,16 @@ async function declareTurnAttributes({
   agent,
   raw,
   env,
-  stateDir,
-  now,
   atMs,
   providersDir,
   runProvider,
-  destination,
   post,
 }: {
   sessionId: string;
   agent: string;
-  destination: string;
   /** The hook payload exactly as it arrived; each provider reads it on stdin. */
   raw: string;
   env: NodeJS.ProcessEnv;
-  stateDir: string;
-  now: () => number;
   atMs: number;
   providersDir: string;
   runProvider?: ProviderRunner;
@@ -617,27 +607,17 @@ async function declareTurnAttributes({
     debug({ message: `no attribute providers in ${providersDir}`, env });
     return;
   }
-  let attributes: SessionAttributes = {};
-  const outcome = await declareSessionAttributes({
-    sessionId,
-    agent,
-    attributes: async () => {
-      attributes = await collectProviderAttributes({
-        providers,
-        input: raw,
-        env,
-        ...(runProvider ? { run: runProvider } : {}),
-      });
-      return attributes;
-    },
-    atMs,
-    destination,
+  const attributes = await collectProviderAttributes({
+    providers,
+    input: raw,
     env,
-    stateDir,
-    now,
-    post,
+    ...(runProvider ? { run: runProvider } : {}),
   });
-  debug({ message: `turn attributes ${outcome}: ${JSON.stringify(attributes)}`, env });
+  const ok = await declareSessionAttributes({ sessionId, agent, attributes, atMs, env, post });
+  debug({
+    message: `turn attributes ${ok ? "posted" : "refused"}: ${JSON.stringify(attributes)}`,
+    env,
+  });
 }
 
 /** The claude events by which every session that keeps a transcript has written it. */

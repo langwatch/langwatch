@@ -91,8 +91,8 @@ describe("the prompt hook", () => {
       });
     });
 
-    /** @scenario "An unchanged set is declared once" */
-    it("does not post the same set twice in a row", async () => {
+    /** @scenario "Every prompt declares its set" */
+    it("posts the set on every prompt, unchanged or not", async () => {
       const options = {
         input: PROMPT,
         providersDir: providersFolder(["kanban"]),
@@ -101,7 +101,7 @@ describe("the prompt hook", () => {
       await hook.runHook(options);
       await hook.runHook(options);
 
-      expect(posted).toHaveLength(1);
+      expect(posted).toHaveLength(2);
     });
 
     /** @scenario "A prompt no provider recognises clears the set" */
@@ -122,14 +122,15 @@ describe("the prompt hook", () => {
       expect(attributesOf(posted[1]!)["langwatch.session.attributes"]).toBe("{}");
     });
 
-    it("posts nothing for a session that never had attributes", async () => {
+    it("declares an empty set for a prompt no provider recognises", async () => {
       await hook.runHook({
         input: PROMPT,
         providersDir: providersFolder(["kanban"]),
         runProvider: answering({ kanban: "" }),
       });
 
-      expect(posted).toEqual([]);
+      expect(posted).toHaveLength(1);
+      expect(attributesOf(posted[0]!)["langwatch.session.attributes"]).toBe("{}");
     });
   });
 

@@ -8,7 +8,8 @@ Feature: Custom session attributes from the coding agent hooks
   moves it). The file name is the namespace; each reads the hook payload on stdin,
   has two seconds, and prints a JSON object. Push: `langwatch ingest attributes
   key=value ...` declares a set at once, for a hand-over that is not a prompt.
-  Either way the set replaces the one before it, from that moment on.
+  Either way the set replaces the one before it, from that moment on. The CLI
+  keeps no state: every declaration is posted, timed at its turn.
 
   Keys are <namespace>.<name> in lowercase, at most 64 chars and 16 keys, outside
   the langwatch, session, vcs, gen_ai, user and other reserved namespaces. Values
@@ -28,9 +29,9 @@ Feature: Custom session attributes from the coding agent hooks
     Then only its kanban keys without secrets are declared
 
   @unit
-  Scenario: An unchanged set is declared once
+  Scenario: Every prompt declares its set
     Given two prompts in a row from the same conversation
-    Then the set is posted once
+    Then the set is posted for each, and the server keeps them by time
 
   @unit
   Scenario: A prompt no provider recognises clears the set
