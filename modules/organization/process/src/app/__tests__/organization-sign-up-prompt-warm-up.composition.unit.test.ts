@@ -15,8 +15,18 @@ import { MemorySignUpDecisionPromptChannel } from "../../channels/memory/memory.
 import { OrganizationModule } from "../organization.app.ts";
 import { organizationModuleSetup } from "./support/organization-module-setup.ts";
 
+const WARM_UP = "sign-up decision prompt warm-up";
+
 /** OrganizationModule on LangWatch Cloud with the model on, and the services it owns. */
-async function started({ role }: { role: ServerRole }) {
+async function started({
+  role,
+  screening = "enforce",
+  screeningModel = "enforce",
+}: {
+  role: ServerRole;
+  screening?: "off" | "watch" | "enforce";
+  screeningModel?: "off" | "watch" | "enforce";
+}) {
   const base = organizationModuleSetup();
   const prompts = MemorySignUpDecisionPromptChannel.create();
   prompts.publish({
@@ -35,7 +45,7 @@ async function started({ role }: { role: ServerRole }) {
     config: {
       ...base.config,
       isSaas: true,
-      signUp: { ...base.config.signUp, screening: "enforce", screeningModel: "enforce" },
+      signUp: { ...base.config.signUp, screening, screeningModel },
     },
   });
   return { prompts, services: resources.sealServices() };
@@ -46,19 +56,42 @@ describe("OrganizationModule sign-up prompt warm-up", () => {
     /** @scenario "Each api process reads the prompt once as it starts, without waiting on it" */
     it("reads the prompt once without waiting on the read", async () => {
       const { prompts, services } = await started({ role: "api" });
-      prompts.stall();
-      const warmUp = services.find((service) => service.name === "sign-up decision prompt warm-up");
+      const release = prompts.stall();
+      const warmUp = services.find((service) => service.name === WARM_UP);
 
-      expect(warmUp?.start()).toBeUndefined();
-      expect(prompts.asked).toEqual([
-        {
-          projectId: SIGN_UP_DECISION_CLOUD_PROMPT_PROJECT,
-          handle: SIGN_UP_DECISION_PROMPT_HANDLE,
-          tag: SIGN_UP_DECISION_PROMPT_TAG,
-        },
-      ]);
+      try {
+        expect(warmUp?.start()).toBeUndefined();
+        expect(prompts.asked).toEqual([
+          {
+            projectId: SIGN_UP_DECISION_CLOUD_PROMPT_PROJECT,
+            handle: SIGN_UP_DECISION_PROMPT_HANDLE,
+            tag: SIGN_UP_DECISION_PROMPT_TAG,
+          },
+        ]);
+      } finally {
+        release();
+        await new Promise((resolve) => setTimeout(resolve, 0));
+      }
     });
   });
+
+  describe.each([
+    { screening: "off", screeningModel: "enforce" },
+    { screening: "enforce", screeningModel: "off" },
+  ] as const)(
+    "when an api process starts with screening $screening and the model $screeningModel",
+    (modes) => {
+      /** @scenario "Each api process reads the prompt once as it starts, without waiting on it" */
+      it("registers no warm-up and reads nothing", async () => {
+        const { prompts, services } = await started({ role: "api", ...modes });
+
+        for (const service of services) await service.start();
+
+        expect(services.some((service) => service.name === WARM_UP)).toBe(false);
+        expect(prompts.asked).toEqual([]);
+      });
+    },
+  );
 
   describe("when a worker process starts", () => {
     /** @scenario "Each api process reads the prompt once as it starts, without waiting on it" */
