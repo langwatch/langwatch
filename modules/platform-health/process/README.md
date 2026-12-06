@@ -12,7 +12,7 @@ Installed by api, worker, tasks, from each app's generated module list (`pnpm ge
 
 ## Module API (`PlatformHealthApi`)
 
-Peers call these through the token, declared at `../contract/src/platform-health.ts:119`; nothing else in this package is public.
+Peers call these through the token, declared at `../contract/src/platform-health.ts:124`; nothing else in this package is public.
 
 #### `checkAll`
 
@@ -123,19 +123,19 @@ type Response = unknown;
 
 |             |                                                   |
 | ----------- | ------------------------------------------------- |
-| Declared at | `src/transport/platform-health-probe.rest.ts:120` |
+| Declared at | `src/transport/platform-health-probe.rest.ts:125` |
 | Base URL    | none: each route's path is its address            |
 | Addressing  | literal                                           |
 | Credential  | project                                           |
 
 #### `GET /api/health/langy` · `probeLangyHealth`
 
-Permission `langy:create`. Hidden from the OpenAPI document. Declared at `src/transport/platform-health-probe.rest.ts:126`.
+Permission `langy:create`. Hidden from the OpenAPI document. Declared at `src/transport/platform-health-probe.rest.ts:131`.
 
 Answers at `/api/health/langy`.
 
 ```typescript
-// Response: inline, src/transport/platform-health-probe.rest.ts:128
+// Response: inline, src/transport/platform-health-probe.rest.ts:133
 type Response = unknown;
 ```
 

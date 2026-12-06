@@ -22,8 +22,11 @@ function portOf(server: Server): number {
 }
 
 /** A served application whose one request holds until released, recording what it saw. */
-async function serverWithHeldRequest(events: string[]) {
-  const server = Server.create({ name: "test-server", logger, ownsProcess: false });
+async function serverWithHeldRequest(
+  events: string[],
+  options: Readonly<{ applicationDrainMs?: number }> = {},
+) {
+  const server = Server.create({ name: "test-server", logger, ownsProcess: false, ...options });
   activeServers.push(server);
   server.with({
     name: "stores",
@@ -130,6 +133,37 @@ describe("Server", () => {
         await expect(late.text()).resolves.toContain("shutting down");
         expect(probe.status).toBe(200);
       });
+    });
+  });
+
+  describe("given a server given a drain longer than the short grace", () => {
+    describe("when a request runs past the short grace but within that drain", () => {
+      /** @scenario "A request that fits the declared shutdown budget finishes before anything closes" */
+      it("answers it 200 before any component hears shutdown begin or stops", async () => {
+        const events: string[] = [];
+        const { server, release, handlerEntered } = await serverWithHeldRequest(events, {
+          applicationDrainMs: HTTP_DRAIN_GRACE_MS + 4_000,
+        });
+        const port = portOf(server);
+
+        const slow = fetch(`http://localhost:${port}/slow`);
+        await handlerEntered;
+        const closing = server.close();
+        // Past the old 7.5 s phase ceiling, so a fixed ceiling would cut it.
+        await new Promise((resolve) => setTimeout(resolve, HTTP_DRAIN_GRACE_MS + 2_500));
+        release();
+        const response = await slow;
+        await closing;
+
+        expect(response.status).toBe(200);
+        expect(events).toEqual([
+          "request finished",
+          "stores stopping",
+          "runtime stopped",
+          "stores stopped",
+        ]);
+        expect(lines.findLine("info", "outlived the drain grace")).toBeUndefined();
+      }, 25_000);
     });
   });
 
