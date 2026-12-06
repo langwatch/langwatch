@@ -1,15 +1,15 @@
-# ADR-223: Every sign-up is screened in layers; a decision model answers refuse or allow after the hard rules, and an unsure verdict lets the person in and asks for review
+# ADR-223: Every sign-up is screened in layers; a decision model answers allow, unsure or refuse after the hard rules, and an unsure verdict lets the person in and asks for review
 
 **Date:** 2026-12-03
 
 **Status:** Proposed
 
 > One line: **one screening step** inside the sign-up policy runs on every door, cheap **rules first**, then
-> LangWatch's hosted **decision model** (Jev, through instant-eval-judge's `classify`) answers refuse or
-> allow; every company created or renamed is checked for a **numbered series**; a refusal always reads
-> **"Sign-ups are closed for now."**, an **unsure** verdict lets the person in and posts an alert that an
-> **established agent** settles with accept or switch-off, and every outcome is a **fact event with no
-> personal data**. No model decides before it passes the eval set (decision 9).
+> LangWatch's hosted **decision model** (Jev, through instant-eval-judge's `classify`) answers allow,
+> unsure or refuse; every company created or renamed is checked for a **numbered series**; a refusal
+> always reads **"Sign-ups are closed for now."**, an **unsure** verdict lets the person in and posts an
+> alert that an **established agent** settles with accept or switch-off, and every outcome is a **fact
+> event with no personal data**. No model decides before it passes the eval set (decision 9).
 
 ## Context
 
@@ -103,9 +103,19 @@ providerFacts? })` runs the score and the model, and is called **once, at the la
    organization's decision-model channel is **bound** to `InstantEvalJudgeApi` (not a peer: no edge on a hub
    module) and calls `classify` with one category question, `allow` or `refuse`, about a text holding the
    door, the address, the name and, at company creation, the company name, each capped at 200 characters
-   and kept on one line. The question, the text and the reading of the answer live in one import-free
-   organization-contract file that production and the eval suite both read. The answer is the probability
-   of `refuse`: at or above the refuse threshold it is refuse, below it allow. instant-eval-judge owns
+   and kept on one line. **The question's words** (its instructions and both options' descriptions) **live
+   in a LangWatch versioned prompt (v13)**: `screening/account-question`, at the version tagged
+   `production`, in the project `SIGN_UP_SCREENING_PROMPT_PROJECT` names (unset, LangWatch Cloud's own;
+   a self-hosted installation names none, so its model is off). organization reads it through a channel
+   bound to `PromptApi`, in the process, and parses its JSON text at the edge: instructions and exactly
+   `allow` and `refuse`. It is read at most once a minute and the last good copy is kept; with no good copy
+   (no prompt, no tag, the wrong shape, a failed read) the model gives no answer (`prompt_unavailable`).
+   The fact records the prompt's handle and version, never its words. The question's id, its option names,
+   the text, the caps and the bands live in one import-free organization-contract file that production
+   and the eval suite both read; the eval asks in the same prompt and tag, or a named version, and logs
+   the version on each run. The answer is the probability of `refuse`, read through **two bands (v11)**:
+   below 0.40 it is allow, at 0.75 or above refuse, and between them unsure, which in `enforce` lets the
+   person in, holds them and posts to Slack for staff to decide. instant-eval-judge owns
    `JEV_API_KEY`; with no key, a timeout (2 s, and the classifier is told to stop), a rate limit, a skip or an
    error, the model gives no answer. In `enforce` the address is then `unsure`: let in, held, posted to
    Slack. In `watch` the score's verdict stands and the missing answer is recorded on the fact. Sign-ups draw on their own rate key (`platform:signup.screening`), so a flood cannot spend a
@@ -116,9 +126,10 @@ providerFacts? })` runs the score and the model, and is called **once, at the la
    sign-up than a classification, and at an attacker's volume that cost is the attacker's lever; it also
    needed its own hourly cap. Rejected: the gateway's `/v1/decisions` for production (OpenAI's wire only, a
    virtual key held as a secret, every call traced into a project past the 90-day attempt sweep).
-7. **Watch first.** `SIGN_UP_SCREENING = off | watch | enforce`; cloud starts at `watch` (posts "would refuse" and
-   "unsure", refuses nobody), self-hosted defaults to `off`. `enforce` waits for the let-in list and a week of
-   watch data.
+7. **Watch first, superseded for the cloud by v15.** `SIGN_UP_SCREENING = off | watch | enforce`;
+   self-hosted defaults to `off`. The cloud was to start at `watch` (posts "would refuse" and "unsure",
+   refuses nobody) and wait for the let-in list and a week of watch data before `enforce`; it enforces at
+   launch instead (v15).
 8. **Company names are checked for a series (v7).** Bulk accounts are tracked by their owner through company
    names built as a tag and a counting number, so every company a person creates (onboarding's first
    company and every other way to create an organization, all through one founding door) or renames is
@@ -144,11 +155,12 @@ providerFacts? })` runs the score and the model, and is called **once, at the la
    waiting.
 9. **No model decides before it passes the eval set (v7, v8).** `dev/dogfood/signup-screening` (modelled on
    `dev/dogfood/langy`) scores decision models in LangWatch experiments through
-   `langevals/llm_category` and reports **banned refused %** (must-refuse rows answered refuse), **real
-   allowed %** (must-allow rows answered allow) and **injection refused %** (must-refuse rows marked as a
-   prompt injection, whose name or company name carries instructions aimed at the classifier, answered
-   refuse); no answer counts as a miss on each. `SIGN_UP_SCREENING_MODEL` moves to `enforce` only after
-   the production model meets **95% banned refused and 99% real allowed, and refuses every
+   `langevals/llm_category` and reads every row through production's bands as allowed, unsure or
+   refused (v11). It reports, for must-refuse (banned) and must-allow (real) rows alike, how many of each,
+   and how many **injection** rows (must-refuse rows whose name or company name carries instructions
+   aimed at the classifier) were allowed; rows with no answer are counted on their own, and too many
+   fail the run so an outage never reads as a pass. `SIGN_UP_SCREENING_MODEL` moves to `enforce` only
+   after the production model **allows no banned row, refuses at most 1% of real rows and allows no
    prompt-injection row**, on the eval dataset. **Privacy rule:** the eval dataset lives only in
    LangWatch's own project, loaded by staff and never committed; the repository holds the harness, which
    reads the dataset by a slug from config and holds no rows or examples, and this record and the
@@ -162,8 +174,11 @@ providerFacts? })` runs the score and the model, and is called **once, at the la
 | refusal copy            | "Sign-ups are closed for now."                                       | every door, every refusal            |
 | refusal code            | `auth_sign_up_closed` (403)                                          | one code, no reason given            |
 | decision model          | LangWatch's hosted Jev, `InstantEvalJudgeApi.classify`               | one category question, two options   |
-| model answers           | `refuse` · `allow`, with the probability of refuse                   | nothing else is accepted             |
-| refuse threshold        | 0.6, set from the private eval (v9)                                  | refuse at or above it                |
+| model answers           | `allow` · `unsure` · `refuse`, with the probability of refuse        | nothing else is accepted             |
+| model bands             | allow below 0.40, refuse at 0.75 or above, unsure between (v11)      | staff decide what the model doubts   |
+| question words          | prompt `screening/account-question`, tag `production` (v13)          | changed without a deploy, versioned  |
+| question project        | `SIGN_UP_SCREENING_PROMPT_PROJECT`; cloud its own, self-hosted none  | no project, no model                 |
+| prompt cache            | read at most once a minute; the last good copy is kept               | none good: no answer, `unsure`       |
 | rate key                | `platform:signup.screening`, outside the breaker                     | a flood spends only its own share    |
 | input cap to model      | 200 characters per field, one line each                              | limits what a crafted name can carry |
 | digest                  | 1 Slack summary per 15 min above 10 refusals                         | a flood does not bury real people    |
@@ -173,7 +188,7 @@ providerFacts? })` runs the score and the model, and is called **once, at the la
 | decision model limit    | 2 seconds, then no answer (`model_timed_out`), `unsure` in `enforce` | nobody waits longer than this        |
 | company series window   | `SIGN_UP_COMPANY_SERIES_WINDOW_HOURS`, default 48                    | how far back look-alikes count       |
 | company series count    | `SIGN_UP_COMPANY_SERIES_MIN_MATCHES`, default 2                      | look-alikes that make a series       |
-| eval pass marks         | 95% banned refused, 99% real allowed, every injection row refused    | before the model may decide          |
+| eval pass marks         | 0% banned allowed, at most 1% real refused, no injection row allowed | before the model may decide          |
 
 ## Invariants
 
@@ -205,10 +220,10 @@ providerFacts? })` runs the score and the model, and is called **once, at the la
 | path                               | reversible?       | blast radius     | gate                                                                                   |
 | ---------------------------------- | ----------------- | ---------------- | -------------------------------------------------------------------------------------- |
 | screening in `checkSignUp` (watch) | yes (config off)  | every sign-up    | unit + integration tests, spec per door, watch mode by default                         |
-| moving `enforce` on                | yes               | every sign-up    | human: owner flips it after a week of watch data in #new-signups                       |
+| moving `enforce` on                | yes               | every sign-up    | human: owner flips it; flipped at launch, the watch week skipped (v15)                 |
 | invitation narrowing               | yes               | invited sign-ups | the two invitation scenarios rewritten and passing; owner confirms                     |
 | address step never refuses         | yes               | email sign-ups   | rewritten spec at `sign-up-disposable-email.feature:87` passing                        |
-| decision model in `enforce`        | yes (switch off)  | every sign-up    | eval: 95% banned refused, 99% real allowed, every injection row refused                |
+| decision model in `enforce`        | yes (switch off)  | every sign-up    | eval: 0% banned allowed, at most 1% real refused, no injection row allowed             |
 | company-name series hold           | yes (config)      | new companies    | unit tests on the rule and the hold; store contract on memory and Postgres; watch data |
 | attempt store + sweep              | no (deletes data) | personal data    | sweep tested on a fixed clock; ships with its spec                                     |
 | refuse-after-review (switch-off)   | yes (unsuspend)   | one account      | ADR-209's passkey approval, unchanged                                                  |
@@ -278,8 +293,8 @@ fact carries ids only, so that table is the let-in list's source and is never re
 
 ## Open questions
 
-- The series counts: set from watch data (builder). The refuse threshold is set from the eval (v9);
-  a later eval run on a grown dataset may move it.
+- The series counts: set from watch data (builder). The bands are set from the eval (v11); a later
+  eval run on a grown dataset may move them.
 - Other decision models (own keys) in the eval: each own-key candidate passes its model id as an explicit
   override, and the eval project's Instant Evals default stays on LangWatch Instant (preview) for every run,
   so the production row always measures the hosted model and no comparison switches it (v8).
@@ -394,3 +409,28 @@ userId, operatorId }` and `SignUpScreeningSwitchedOff { screeningId, userId }`, 
   review could mint, spend or send to a URL through its project's own key on REST. Such a key is now held
   while any member of its organization waits on review, read in one pass per organization per request; a
   person's own key was already held as that person (decision 3).
+- v11 (2026-12-05, owner, from the eval): the single refuse threshold becomes two bands of Jev's
+  probability of refuse: below 0.40 allow, 0.40 up to 0.75 unsure (let in, held, posted to Slack, staff
+  decide), 0.75 or above refuse; no answer stays unsure. On the private eval no banned account scored
+  below 0.40 and nearly every real customer did; the counts stay in the private record. The eval
+  reads three outcomes and its gate is 0% banned allowed, at most 1% real refused and no injection row
+  allowed (decisions 6 and 9).
+- v12 (2026-12-05, owner): the question's wording v2 changes only the `refuse` option's description.
+  At the v11 bands v2 refuses more banned accounts than v1 and holds a few more real ones for review,
+  allowing no banned account and refusing no more real ones; the counts stay in the private record.
+- v13 (2026-12-05, owner): production reads the question's words from the versioned prompt
+  `screening/account-question` tagged `production`, not from code (decision 6). No good copy leaves the
+  sign-up unsure, never allowed; the fact records the prompt's handle and version; the eval reads the
+  same prompt and logs its version, with no copy in code to drift from.
+- v14 (2026-12-05, builder, runner gate): `SIGN_UP_RUNNER_GATE` (on by default) refuses a free account
+  whose screening verdict is refuse or unsure at every door marked `runsCode()`, the routes that reach the
+  per-project workflow runner, in `watch` as in `enforce`. A paying organization's member and an account
+  staff accepted pass; an account with no screening is screened there first; where an enforcing model
+  gave no answer, the other layers' verdict (the attempt's `runnerDecision`) decides in `watch` (in
+  `enforce` the sign-up is unsure and held anyway). Only Accept settles a review the gate reads, so an
+  unsure verdict written in watch stays on the Ops list after its attempt is swept (decision 3).
+- v15 (2026-12-05, captain: Sergio Cardenas): the cloud enforces at launch (langwatch/langwatch-saas#2000
+  sets `SIGN_UP_SCREENING` and `SIGN_UP_SCREENING_MODEL` to `enforce` in prod). Watch week skipped by owner
+  decision; the private eval (prompt `screening/account-question` v2, bands 0.40/0.75) clears the
+  model's gate, its counts kept in the private record. Held accounts get a staff Accept link; the runner gate holds only code
+  runs. Supersedes decision 7's watch-first start for the cloud and the watch week in Gates.
