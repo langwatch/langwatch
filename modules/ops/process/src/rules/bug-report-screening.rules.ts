@@ -207,9 +207,13 @@ function linksToUnknownHost({ text }: { text: string }): boolean {
   return [...text.matchAll(LINK_PATTERN)].some(([link]) => !isKnownHost(hostOf({ link })));
 }
 
-/** The host a browser would open, parsed rather than cut out; an unparseable link has none. */
+/**
+ * The host a browser would open, parsed rather than cut out; an unparseable link has none. The
+ * punctuation that ends a sentence or a Markdown link (`[repo](https://github.com)`) is dropped.
+ */
 function hostOf({ link }: { link: string }): string {
-  const absolute = /^https?:\/\//i.test(link) ? link : `http://${link}`;
+  const trimmed = link.replace(/[).,;:!?]+$/, "");
+  const absolute = /^https?:\/\//i.test(trimmed) ? trimmed : `http://${trimmed}`;
   return URL.canParse(absolute) ? new URL(absolute).hostname.replace(/\.+$/, "") : "";
 }
 

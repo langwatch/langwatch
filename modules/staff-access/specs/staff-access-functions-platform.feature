@@ -223,6 +223,14 @@ Feature: Platform ops functions
     And no report text, contact or address
 
   @integration
+  Scenario: platform.bug_reports pages callers over the window the first page read
+    Given a redeemed "ops:read" session naming "platform.bug_reports"
+    And the agent read the first callers page without an end to the range
+    When it asks for the next page after time has moved on
+    Then the next page counts the same window as the first
+    And a cursor sent with a different range end is refused with "staff_function_bad_cursor"
+
+  @integration
   Scenario: platform.bug_reports refuses a range over 31 days
     Given a redeemed "ops:read" session naming "platform.bug_reports"
     When the agent calls it with a range of 40 days

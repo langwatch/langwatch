@@ -5,6 +5,7 @@ import {
   type SubmitBugReport,
 } from "@langwatch/ops-contract";
 import { redactReportText, redactSessionJsonl } from "@langwatch/redaction";
+import { nowEpochMs } from "@langwatch/time";
 
 import type { BugReportNotifier } from "../app/ops.app.ts";
 import type {
@@ -23,11 +24,12 @@ const logger = createLogger("langwatch:bug-reports");
 
 const RATE_LIMIT_WINDOW_SECONDS = 3600;
 const RATE_LIMIT_MAX_PER_WINDOW = 10;
-/** Slack alerts across every caller per window; past it reports are only stored. */
+/** Slack alerts across every caller per clock-hour window; past it reports are only stored. */
 const ALERT_CAP_PER_WINDOW = 30;
 const ALERT_CAP_KEY = "bug-report-alert:all";
 /** Claimed once per window by the first refused alert, so a late count never loses the notice. */
 const ALERT_CAP_NOTICE_KEY = "bug-report-alert-notice:all";
+type SharedCount = Readonly<{ allowed: boolean; count: number }>;
 /** How long the stored report's response waits on the shared alert count before skipping. */
 const ALERT_CAP_DEADLINE_MS = 500;
 
@@ -129,56 +131,68 @@ export class BugReportIntakeService {
 
   /**
    * Best-effort: the intake already succeeded, so nothing here may fail it. The cap reads only
-   * the shared counts; when one is unreadable or late nothing is sent, since a local count would
-   * let every process alert up to the cap again.
+   * the shared counts, keyed by the clock hour so the notice claim shares the alert count's window.
+   * An unreadable or late alert count sends nothing; a late notice claim still sends once it lands.
    */
   async #alert({ report }: { report: BugReport }): Promise<void> {
+    const window = Math.floor(nowEpochMs() / (RATE_LIMIT_WINDOW_SECONDS * 1000));
     try {
-      const alerts = await this.#sharedWithinDeadline({
-        key: ALERT_CAP_KEY,
-        max: ALERT_CAP_PER_WINDOW,
-      });
+      const alerts = await withinDeadline(
+        this.#shared({ key: `${ALERT_CAP_KEY}:${window}`, max: ALERT_CAP_PER_WINDOW }),
+      );
+      if (alerts === "late") {
+        logger.warn({ reportId: report.id }, "bug report alert count late, alert skipped");
+        return;
+      }
       if (alerts.allowed) {
         await this.deps.notifier.notify({ report });
         return;
       }
-      const notice = await this.#sharedWithinDeadline({ key: ALERT_CAP_NOTICE_KEY, max: 1 });
-      if (notice.allowed) {
-        await this.deps.notifier.notifyAlertCapReached({
-          cap: ALERT_CAP_PER_WINDOW,
-          windowSeconds: RATE_LIMIT_WINDOW_SECONDS,
-        });
+      const claim = this.#shared({ key: `${ALERT_CAP_NOTICE_KEY}:${window}`, max: 1 });
+      const notice = await withinDeadline(claim);
+      if (notice !== "late") {
+        await this.#noticeIfClaimed({ notice });
+        return;
       }
+      claim
+        .then((landed) => this.#noticeIfClaimed({ notice: landed }))
+        .catch((error: unknown) => {
+          logger.warn({ error, reportId: report.id }, "bug report late cap notice failed");
+        });
     } catch (error) {
       logger.warn({ error, reportId: report.id }, "bug report Slack alert skipped");
     }
   }
 
-  async #sharedWithinDeadline({
-    key,
-    max,
-  }: {
-    key: string;
-    max: number;
-  }): Promise<Readonly<{ allowed: boolean; count: number }>> {
-    let timer: ReturnType<typeof setTimeout> | undefined;
-    const deadline = new Promise<never>((_, reject) => {
-      timer = setTimeout(
-        () => reject(new Error(`the shared count ${key} did not answer in time`)),
-        ALERT_CAP_DEADLINE_MS,
-      );
+  async #noticeIfClaimed({ notice }: { notice: SharedCount }): Promise<void> {
+    if (!notice.allowed) return;
+    await this.deps.notifier.notifyAlertCapReached({
+      cap: ALERT_CAP_PER_WINDOW,
+      windowSeconds: RATE_LIMIT_WINDOW_SECONDS,
     });
+  }
+
+  #shared({ key, max }: { key: string; max: number }): Promise<SharedCount> {
     const shared = this.deps.rateLimiter.consumeShared({
       key,
       windowSeconds: RATE_LIMIT_WINDOW_SECONDS,
       max,
     });
     shared.catch(() => void 0);
-    try {
-      return await Promise.race([shared, deadline]);
-    } finally {
-      clearTimeout(timer);
-    }
+    return shared;
+  }
+}
+
+/** The answer if it lands within the deadline; a rejection before it still throws. */
+async function withinDeadline<Answer>(answer: Promise<Answer>): Promise<Answer | "late"> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const late = new Promise<"late">((resolve) => {
+    timer = setTimeout(() => resolve("late"), ALERT_CAP_DEADLINE_MS);
+  });
+  try {
+    return await Promise.race([answer, late]);
+  } finally {
+    clearTimeout(timer);
   }
 }
 

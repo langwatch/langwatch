@@ -80,7 +80,7 @@ Feature: Report intake screening by pattern
 
   @unit
   Scenario: A link's host is read the way a browser would open it
-    When a report mentions "http://[::1]:3000/api"
+    When a report mentions "http://[::1]:3000/api" or the Markdown link "[repo](https://github.com)"
     Then it carries no "foreign_link" reason
     When a report mentions "https://evil.example\@langwatch.ai/verify" or a link no browser can open
     Then it carries the reason "foreign_link"

@@ -115,6 +115,20 @@ describe("reporterTextReasons on link hosts", () => {
     expect(reporterTextReasons({ texts: ["http://[::1]:3000/api refused"] })).toEqual([]);
   });
 
+  it("reads Markdown and sentence-ending links by their host", () => {
+    expect(
+      reporterTextReasons({
+        texts: [
+          "see [repo](https://github.com) and [dev](http://localhost:3000)",
+          "it broke on http://[::1]:3000. Then www.langwatch.ai), too",
+        ],
+      }),
+    ).toEqual([]);
+    expect(reporterTextReasons({ texts: ["[fix](https://evil.example)"] })).toEqual([
+      "foreign_link",
+    ]);
+  });
+
   it.each([
     "https://evil.example\\@langwatch.ai/verify",
     "https://user@evil.example/langwatch.ai",

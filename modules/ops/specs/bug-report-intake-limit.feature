@@ -65,6 +65,19 @@ Feature: Report intake allowance per caller
     Then one notice says further reports are only in the Cloud admin
 
   @unit
+  Scenario: Each hour that reaches the alert cap sends its own notice
+    Given the alert cap was reached and noticed in one clock hour
+    When the cap is reached again in the next clock hour
+    Then a second notice is sent for that hour
+
+  @unit
+  Scenario: A notice claim that answers late still sends the notice
+    Given the alert cap is reached
+    And the shared notice claim answers only after the response
+    When the claim lands
+    Then the notice is sent once
+
+  @unit
   Scenario: A failing alert cap notice never fails the intake
     Given the hourly alert cap is reached and Slack is unavailable
     When another report arrives

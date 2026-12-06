@@ -81,6 +81,31 @@ function unreachable(): Promise<number> {
   return Promise.reject(new Error("connection refused"));
 }
 
+/** Redis counting every INCR at once, while each answer waits as `answerAfter` says. */
+function countingConnection({
+  answerAfter,
+}: {
+  answerAfter: (sent: { key: string; count: number }) => number | "never";
+}): CounterConnection {
+  const counts = new Map<string, number>();
+  return {
+    incr: (key: string) => {
+      const count = (counts.get(key) ?? 0) + 1;
+      counts.set(key, count);
+      const wait = answerAfter({ key, count });
+      if (wait === "never") return new Promise<number>(() => void 0);
+      if (wait === 0) return Promise.resolve(count);
+      return new Promise<number>((resolve) => setTimeout(() => resolve(count), wait));
+    },
+    ttl: () => Promise.resolve(3600),
+    expire: () => Promise.resolve(1),
+    eval: () => Promise.resolve(1),
+  };
+}
+
+/** The start of a clock hour, so a test that moves time never crosses into the next window. */
+const HOUR_START = Date.parse("2026-12-06T10:00:00Z");
+
 /** Distinct callers, so the per-caller allowance never refuses. */
 const caller = (n: number) => `198.51.${Math.floor(n / 250)}.${n % 250}`;
 
@@ -138,7 +163,9 @@ describe("given the bug report intake", () => {
       });
     });
   });
+});
 
+describe("given the bug report intake's Slack alert cap", () => {
   describe("when more reports than the hourly alert cap arrive", () => {
     /** @scenario "Past the hourly alert cap, reports are stored without a Slack alert" */
     it("stores every report but alerts only the first thirty", async () => {
@@ -159,26 +186,18 @@ describe("given the bug report intake", () => {
       expect(notifier.capNotices).toBe(1);
     });
   });
+});
 
+describe("given the bug report intake's Slack alert cap under a slow Redis", () => {
   describe("when the count that crosses the alert cap answers late", () => {
     /** @scenario "The cap notice is still sent when the count that crossed the cap answered late" */
     it("sends the cap notice on a later report", async () => {
-      vi.useFakeTimers();
+      vi.useFakeTimers({ now: HOUR_START });
       const notifier = MemoryBugReportNotifierChannel.create();
-      const counts = new Map<string, number>();
-      // Redis counts every INCR, but the one that crosses the alert cap answers too late.
-      const lateAtTheCap: CounterConnection = {
-        incr: (key: string) => {
-          const next = (counts.get(key) ?? 0) + 1;
-          counts.set(key, next);
-          return key.includes("bug-report-alert:all") && next === 31
-            ? new Promise<number>(() => void 0)
-            : Promise.resolve(next);
-        },
-        ttl: () => Promise.resolve(3600),
-        expire: () => Promise.resolve(1),
-        eval: () => Promise.resolve(1),
-      };
+      const lateAtTheCap = countingConnection({
+        answerAfter: ({ key, count }) =>
+          key.includes("bug-report-alert:all") && count === 31 ? "never" : 0,
+      });
       const { submit } = intake({
         notifier,
         rateLimiter: RedisBugReportRateLimitRepository.create({ connection: lateAtTheCap }),
@@ -191,6 +210,47 @@ describe("given the bug report intake", () => {
       }
 
       expect(notifier.reports).toHaveLength(30);
+      expect(notifier.capNotices).toBe(1);
+    });
+  });
+
+  describe("when the cap is reached again in the next clock hour", () => {
+    /** @scenario "Each hour that reaches the alert cap sends its own notice" */
+    it("sends one notice per hour", async () => {
+      vi.useFakeTimers({ now: HOUR_START });
+      const notifier = MemoryBugReportNotifierChannel.create();
+      const { submit } = intake({ notifier });
+      for (let n = 0; n < 35; n++) await submit(caller(n));
+      vi.setSystemTime(HOUR_START + 3_600_000);
+      for (let n = 35; n < 70; n++) await submit(caller(n));
+
+      expect(notifier.reports).toHaveLength(60);
+      expect(notifier.capNotices).toBe(2);
+    });
+  });
+
+  describe("when the notice claim answers after the deadline", () => {
+    /** @scenario "A notice claim that answers late still sends the notice" */
+    it("sends the notice once the claim lands", async () => {
+      vi.useFakeTimers({ now: HOUR_START });
+      const notifier = MemoryBugReportNotifierChannel.create();
+      // The notice claim answers 300 ms after the deadline.
+      const lateNoticeClaim = countingConnection({
+        answerAfter: ({ key }) => (key.includes("bug-report-alert-notice") ? 800 : 0),
+      });
+      const { submit } = intake({
+        notifier,
+        rateLimiter: RedisBugReportRateLimitRepository.create({ connection: lateNoticeClaim }),
+      });
+
+      for (let n = 0; n < 31; n++) {
+        const pending = submit(caller(n));
+        await vi.advanceTimersByTimeAsync(500);
+        await pending;
+      }
+      expect(notifier.capNotices).toBe(0);
+      await vi.advanceTimersByTimeAsync(500);
+
       expect(notifier.capNotices).toBe(1);
     });
   });

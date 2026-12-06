@@ -3,6 +3,7 @@
  * call. Peers are stand-ins (support/staff-access-platform-peers.ts) over the memory twins.
  * @see modules/staff-access/specs/staff-access-functions-platform.feature
  */
+import { Temporal } from "@langwatch/time";
 import { describe, expect, it } from "vitest";
 
 import { MemoryStaffAccessRepositories } from "../../repositories/memory/memory.staff-access.repositories.ts";
@@ -502,6 +503,42 @@ describe("the platform ops functions", () => {
       expect(second.output).toMatchObject({
         callers: { items: [{ callerBucket: "aaaa000011112222" }], truncated: true },
       });
+    });
+
+    /** @scenario "platform.bug_reports pages callers over the window the first page read" */
+    it("reads the next callers page over the first page's window as time moves on", async () => {
+      const w = world();
+      const call = await opsRead(w, ["platform.bug_reports"]);
+      const first = await call("platform.bug_reports", {
+        since: "2026-10-26T10:00:00Z",
+        limit: 1,
+      });
+      const { nextCursor } = (first.output as { callers: { nextCursor: string | null } }).callers;
+      w.state.at = Temporal.Instant.from("2026-11-02T10:05:00Z") as typeof w.state.at;
+
+      const second = await call("platform.bug_reports", {
+        since: "2026-10-26T10:00:00Z",
+        limit: 1,
+        cursor: nextCursor ?? "",
+      });
+
+      expect(second.output).toMatchObject({
+        callers: { items: [{ callerBucket: "aaaa000011112222" }] },
+      });
+      const windows = w.state.platform.bugReportScreeningAsks.map((ask) => ask.until);
+      expect(windows).toEqual([
+        Date.parse("2026-11-02T10:00:00Z"),
+        Date.parse("2026-11-02T10:00:00Z"),
+      ]);
+      await expect(
+        codeOf(
+          call("platform.bug_reports", {
+            since: "2026-10-26T10:00:00Z",
+            until: "2026-11-02T10:05:00Z",
+            cursor: nextCursor ?? "",
+          }),
+        ),
+      ).resolves.toBe("staff_function_bad_cursor");
     });
 
     it("answers the busiest title shapes without a cursor it could not take back", async () => {
