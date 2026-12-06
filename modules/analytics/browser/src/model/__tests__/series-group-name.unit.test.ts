@@ -1,6 +1,12 @@
 import { describe, expect, it } from "vitest";
 
-import { formatSeriesGroupName, formatSingleSeriesName } from "../series-group-name.ts";
+import {
+  formatSeriesGroupName,
+  formatSingleSeriesGroupName,
+  formatSingleSeriesName,
+  NO_TOPIC_LABEL,
+  topicNamesById,
+} from "../series-group-name.ts";
 
 const groupName = (overrides: Partial<Parameters<typeof formatSeriesGroupName>[0]> = {}) =>
   formatSeriesGroupName({
@@ -72,6 +78,73 @@ describe("formatSeriesGroupName", () => {
           groupLabel: "User ID",
         }),
       ).toBe("user id unknown");
+    });
+  });
+
+  describe("given a chart grouped by topic", () => {
+    const groupKeyNames = topicNamesById({
+      topicCounts: [{ id: "topic_abc", name: "Image Generation Requests", count: 10 }],
+      subtopicCounts: [{ id: "sub_1", name: "Logo requests", count: 3 }],
+    });
+    /** What a single-series chart renders, as the chart names it. */
+    const topicName = (overrides: Partial<Parameters<typeof formatSeriesGroupName>[0]>) =>
+      formatSingleSeriesGroupName({
+        groupBy: "topics.topics",
+        groupKey: "topic_abc",
+        groupLabel: "Topic",
+        hideGroupLabel: false,
+        groupKeyNames,
+        ...overrides,
+      });
+
+    /** @scenario "A series grouped by topic is named after the topic" */
+    it("names the series after the topic, not its id", () => {
+      expect(topicName({ groupKey: "topic_abc" })).toBe("Image Generation Requests");
+    });
+
+    /** @scenario "A series grouped by subtopic is named after the subtopic" */
+    it("names a subtopic series after the subtopic", () => {
+      expect(
+        topicName({ groupBy: "topics.subtopics", groupLabel: "Subtopic", groupKey: "sub_1" }),
+      ).toBe("Logo requests");
+    });
+
+    /** @scenario "Traces without a topic read as not yet in a topic" */
+    it.each(["", "unknown"])("names the untopicked bucket %j 'No topic yet'", (groupKey) => {
+      expect(topicName({ groupKey })).toBe(NO_TOPIC_LABEL);
+      expect(topicName({ groupKey, hideGroupLabel: true })).toBe(NO_TOPIC_LABEL);
+    });
+
+    /** @scenario "A topic whose name has not loaded keeps its id" */
+    it("keeps the id when the names have not loaded or miss the topic", () => {
+      expect(topicName({ groupKey: "topic_new" })).toBe("Topic topic_new");
+      expect(topicName({ groupKey: "topic_abc", groupKeyNames: undefined })).toBe(
+        "Topic topic_abc",
+      );
+    });
+
+    /** @scenario "A topic name is shown exactly as clustering wrote it" */
+    it.each(["Login Contains error handling", "iOS crashes", "Evaluation label questions"])(
+      "keeps %j verbatim, without the built-in label rewrites",
+      (name) => {
+        const names = new Map([["topic_x", name]]);
+        expect(topicName({ groupKey: "topic_x", groupKeyNames: names })).toBe(name);
+        expect(
+          groupName({ groupBy: "topics.topics", groupKey: "topic_x", groupKeyNames: names }),
+        ).toBe(name);
+      },
+    );
+
+    /** @scenario "Topic names never rename another group-by's buckets" */
+    it("does not rename another group-by's buckets", () => {
+      expect(
+        groupName({
+          groupBy: "metadata.user_id",
+          groupKey: "u-1",
+          groupLabel: "User ID",
+          groupKeyNames: new Map([["u-1", "Billing"]]),
+        }),
+      ).toBe("user id u-1");
     });
   });
 

@@ -59,6 +59,7 @@ import type {
 import { analyticsApi } from "../../behavior/analytics-api.ts";
 import { useAnalyticsPeriod } from "../../behavior/use-analytics-period.ts";
 import { useDashboardRefetchInterval } from "../../behavior/use-dashboard-auto-refresh.ts";
+import { useTopicNames } from "../../behavior/use-filter-options.ts";
 import { useFilterParams } from "../../behavior/use-filter-params.ts";
 import { useRetryFailedAnalytics } from "../../behavior/use-retry-failed-analytics.ts";
 import { useGetRotatingColorForCharts } from "../../behavior/use-rotating-chart-color.ts";
@@ -77,7 +78,10 @@ import {
 } from "../../model/custom-graph-drill-down.ts";
 import { describeError } from "../../model/describe-error.ts";
 import { monitorPeriodLabel, summarizeMonitor } from "../../model/monitor-summary.ts";
-import { formatSeriesGroupName, formatSingleSeriesName } from "../../model/series-group-name.ts";
+import {
+  formatSeriesGroupName,
+  formatSingleSeriesGroupName,
+} from "../../model/series-group-name.ts";
 import { resolveSeriesValueFormat } from "../../model/series-value-format.ts";
 import { ChartErrorIndicator, ChartErrorState } from "../elements/chart-error-state.tsx";
 import { ChartTooltip } from "../elements/chart-tooltip.tsx";
@@ -386,21 +390,24 @@ function useSeriesNaming({
     ]),
   );
 
-  const nameForSeries = useCallback(
-    (aggKey: string) => {
-      const { series, groupKey } = getSeries(seriesByKey, aggKey);
-      const groupName = formatSeriesGroupName({
-        groupBy: input.groupBy,
-        groupKey,
-        groupLabel: input.groupBy ? getGroup(input.groupBy)?.label : undefined,
-        hideGroupLabel,
-      });
-      const seriesName = series?.name ?? aggKey;
-      if (input.series.length > 1) return groupName ? `${seriesName} (${groupName})` : seriesName;
-      return groupName ? formatSingleSeriesName(groupName) : seriesName;
-    },
-    [seriesByKey, input.groupBy, input.series.length, hideGroupLabel],
-  );
+  const groupKeyNames = useTopicNames({
+    enabled: input.groupBy === "topics.topics" || input.groupBy === "topics.subtopics",
+  });
+
+  const nameForSeries = (aggKey: string) => {
+    const { series, groupKey } = getSeries(seriesByKey, aggKey);
+    const groupInput = {
+      groupBy: input.groupBy,
+      groupKey,
+      groupLabel: input.groupBy ? getGroup(input.groupBy)?.label : undefined,
+      hideGroupLabel,
+      groupKeyNames,
+    };
+    const groupName = formatSeriesGroupName(groupInput);
+    const seriesName = series?.name ?? aggKey;
+    if (input.series.length > 1) return groupName ? `${seriesName} (${groupName})` : seriesName;
+    return groupName ? formatSingleSeriesGroupName(groupInput) : seriesName;
+  };
 
   return { seriesByKey, nameForSeries };
 }
