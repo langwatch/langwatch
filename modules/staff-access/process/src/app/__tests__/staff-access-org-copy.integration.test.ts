@@ -250,6 +250,50 @@ function scenarios(backend: Backend): void {
         expect(report.target).toEqual({ id: GLOBEX.id, slug: GLOBEX.slug, name: GLOBEX.name });
       });
 
+      /** @scenario "A copied prompt carries its system prompt through every version" */
+      it("copies a stored system prompt conflict-free with every version field intact", async () => {
+        const w = world();
+        const project = w.copy.addProject({ organizationId: ACME.id, name: "prompts" });
+        const promptId = w.copy.addPrompt({
+          projectId: project.id,
+          organizationId: ACME.id,
+          handle: "support-reply",
+          texts: ["first", "second"],
+        });
+        w.copy.data.prompts
+          .find((prompt) => prompt.id === promptId && prompt.version === 1)
+          ?.messages.push({ role: "user", content: "{{question}}" });
+        const { source, target } = await pairedApprovals(w);
+
+        const report = await w.app.copyOrganization({
+          session: target.session,
+          body: { sourceOpsToken: source.opsToken, projects: [project.id] },
+        });
+
+        expect(report.items.find((item) => item.kind === "prompt")).toMatchObject({
+          outcome: "copied",
+        });
+        const targetProjectId = report.items.find((item) => item.kind === "project")?.targetId;
+        const fields = (prompt: {
+          prompt: string;
+          messages: unknown;
+          inputs: unknown;
+          outputs: unknown;
+          model: string;
+        }) => ({
+          prompt: prompt.prompt,
+          messages: prompt.messages,
+          inputs: prompt.inputs,
+          outputs: prompt.outputs,
+          model: prompt.model,
+        });
+        const byVersion = (rows: typeof w.copy.data.prompts) =>
+          rows.toSorted((a, b) => a.version - b.version).map(fields);
+        expect(
+          byVersion(w.copy.data.prompts.filter((prompt) => prompt.projectId === targetProjectId)),
+        ).toEqual(byVersion(w.copy.data.prompts.filter((prompt) => prompt.id === promptId)));
+      });
+
       /** @scenario "A dry run lists what a copy would make and copies nothing" */
       it("plans every item and creates nothing on a dry run", async () => {
         const w = world();
