@@ -299,25 +299,11 @@ export class CodingAgentSessionLogProjection {
     // Everything here is present tense, last write wins: the row answers
     // where a resumed session is NOW, even across branches, worktrees and
     // repositories. Per-branch history lives on the fact rows instead, so
-    // every branch the session passed through also joins the set — it
+    // every branch the session passed through also joins the set: it
     // still drove the branch it left, and the pull request opened there.
     const branch = this.stateProjection.coerceString(attrs[LANGWATCH.ATTR.BRANCH]);
-    // Two titles can ride the record. The context title is codex's
-    // prompt-derived name (codex withholds prompt text from its own
-    // events), filling an empty row only. The session NAME is what the
-    // harness itself holds — claude's --name/rename, codex's thread name —
-    // and the newest name always replaces the title, never the reverse.
-    const named = this.stateProjection.withTitle({
-      state: this.stateProjection.withTitle({
-        state: this.withoutPlaceholderName({ base, attrs }),
-        value: this.stateProjection.coerceString(attrs[LANGWATCH.ATTR.TITLE]),
-        source: "prompt",
-      }),
-      value: this.stateProjection.coerceString(attrs[LANGWATCH.ATTR.NAME]),
-      source: "name",
-    });
-    return {
-      ...named,
+    const placed: CodingAgentSessionData = {
+      ...base,
       repositoryHost:
         this.stateProjection.coerceString(attrs[LANGWATCH.ATTR.REPOSITORY_HOST]) ??
         base.repositoryHost,
@@ -335,6 +321,18 @@ export class CodingAgentSessionLogProjection {
           ? this.stateProjection.addToBoundedSet(base.gitBranches, branch)
           : base.gitBranches,
     };
+    // The context title is codex's prompt-derived name and fills an empty row only. The session
+    // NAME is what the harness holds (claude's --name, codex's thread name); the newest replaces
+    // the title. Titles go after the place, so a placeholder is told by this record's folder.
+    return this.stateProjection.withTitle({
+      state: this.stateProjection.withTitle({
+        state: this.withoutPlaceholderName({ base: placed, attrs }),
+        value: this.stateProjection.coerceString(attrs[LANGWATCH.ATTR.TITLE]),
+        source: "prompt",
+      }),
+      value: this.stateProjection.coerceString(attrs[LANGWATCH.ATTR.NAME]),
+      source: "name",
+    });
   }
 
   private foldToolResult({
