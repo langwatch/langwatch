@@ -8,6 +8,7 @@ import {
 import {
   SIGN_UP_SCREENED_EVENT_TYPE,
   type SignUpModelNoAnswerReason,
+  type SignUpScreenedEventData,
 } from "@langwatch/organization-contract";
 import {
   USER_DEACTIVATED_EVENT_TYPE,
@@ -70,10 +71,16 @@ type SignUpReviewKeeper = Readonly<{
   switchedOff: (input: { userId: string; occurredAt: number }) => Promise<void>;
 }>;
 
+/** What the pipeline asks of the screening project's traces: the outcome on the gateway's trace. */
+type SignUpScreeningTracer = Readonly<{
+  recordOutcome: (input: { fact: SignUpScreenedEventData; recordedAt: number }) => Promise<void>;
+}>;
+
 type SignUpScreeningPipelineDependencies = Readonly<{
   attempts: SignUpAttemptKeeper;
   announcements: SignUpScreeningAnnouncer;
   reviews: SignUpReviewKeeper;
+  traces: SignUpScreeningTracer;
   retention: Pick<ProcessStore, "deleteDispatchedBefore">;
 }>;
 
@@ -84,6 +91,7 @@ function signUpScreeningCommands({
   attempts,
   announcements,
   reviews,
+  traces,
   retention,
 }: SignUpScreeningPipelineDependencies) {
   return (
@@ -107,6 +115,14 @@ function signUpScreeningCommands({
           if (event.type !== SIGN_UP_SCREENED_EVENT_TYPE) return;
           const { screeningId, modelReason } = event.data;
           await announcements.announce({ screeningId, ...(modelReason ? { modelReason } : {}) });
+        },
+      })
+      // The outcome joins the gateway call's trace in the screening project, never the sign-up.
+      .withEventSubscriber("signUpScreenedTrace", {
+        events: [SIGN_UP_SCREENED_EVENT_TYPE],
+        handler: async (event) => {
+          if (event.type !== SIGN_UP_SCREENED_EVENT_TYPE) return;
+          await traces.recordOutcome({ fact: event.data, recordedAt: event.createdAt });
         },
       })
       .withProcessManager(SIGN_UP_REFUSAL_DIGEST_PROCESS_NAME, (pm) =>
@@ -149,7 +165,7 @@ export type SignUpScreeningDefinition = ReturnType<
   ReturnType<typeof signUpScreeningCommands>["build"]
 >;
 
-/** signup_screening: the screened fact, its card and digest, review, the sweep and erasure. */
+/** signup_screening: the screened fact, its card, trace and digest, review, sweep and erasure. */
 export function buildSignUpScreeningPipeline(
   dependencies: SignUpScreeningPipelineDependencies,
 ): SignUpScreeningDefinition {

@@ -18,6 +18,7 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } 
 
 import { MemorySignUpDecisionModelChannel } from "../../channels/memory/memory.sign-up-decision-model.channel.ts";
 import { refuseProbabilityOf } from "../../rules/sign-up-decision-model.rules.ts";
+import { signUpScreeningTraceOf } from "../../rules/sign-up-screening-trace.rules.ts";
 import {
   SIGN_UP_MODEL_TIMEOUT_MS,
   SignUpDecisionModelService,
@@ -41,6 +42,7 @@ afterAll(async () => {
 });
 
 const QUESTION: SignUpModelQuestion = {
+  screeningId: "signupscreening_test_1",
   email: "xkqzvbtw@gmail.com",
   name: "Sam Jones",
   door: "email",
@@ -383,6 +385,59 @@ describe("SignUpDecisionModelService", () => {
         prompt: PROMPTED,
       });
       expect(channel.asked[0]?.signal.aborted).toBe(true);
+    });
+  });
+
+  describe("when the decision model is asked through the gateway", () => {
+    /** @scenario "The gateway call joins the screening's own trace and names only the door and the prompt version" */
+    it("sends a traceparent derived from the screening id and metadata naming the door and prompt", async () => {
+      channel.reply = judged(0.2);
+
+      await model().decide(QUESTION);
+      await model().decide({ ...QUESTION, screeningId: "signupscreening_test_2" });
+
+      const trace = signUpScreeningTraceOf({ screeningId: QUESTION.screeningId });
+      expect(trace.traceId).toMatch(/^[0-9a-f]{32}$/);
+      expect(trace.spanId).toMatch(/^[0-9a-f]{16}$/);
+      expect(channel.asked[0]?.gatewayTrace).toEqual({
+        traceparent: `00-${trace.traceId}-${trace.spanId}-01`,
+        metadata: {
+          screening_door: "email",
+          screening_prompt_handle: PROMPT_SOURCE.handle,
+          screening_prompt_version: "2",
+        },
+      });
+      expect(channel.asked[1]?.gatewayTrace.traceparent).not.toBe(
+        channel.asked[0]?.gatewayTrace.traceparent,
+      );
+    });
+
+    /** @scenario "The gateway call joins the screening's own trace and names only the door and the prompt version" */
+    /** @scenario "The outcome on the gateway trace holds no personal data" */
+    it("puts no address, name, domain, company name or text in the trace headers", async () => {
+      channel.reply = judged(0.2);
+      const company = { ...QUESTION, door: "company" as const, companyName: "Acme Robotics" };
+
+      await model().decide(QUESTION);
+      await model().decide(company);
+
+      for (const asked of channel.asked) {
+        const headers = JSON.stringify(asked.gatewayTrace);
+        for (const personal of [
+          "xkqzvbtw",
+          "gmail.com",
+          "Sam Jones",
+          "Acme Robotics",
+          asked.text,
+        ]) {
+          expect(headers).not.toContain(personal);
+        }
+        expect(Object.keys(asked.gatewayTrace.metadata).toSorted()).toEqual([
+          "screening_door",
+          "screening_prompt_handle",
+          "screening_prompt_version",
+        ]);
+      }
     });
   });
 });

@@ -54,6 +54,10 @@ import {
   SessionMetricSeriesRepository,
   type SessionMetricTotal,
 } from "../../repositories/session-metric-series.repository.ts";
+import {
+  byLastActivityDesc,
+  isSessionActiveWithin,
+} from "../../rules/coding-agent-session-activity.rules.ts";
 
 export const TEST_NOW_MS = CODING_AGENT_TEST_NOW_MS;
 
@@ -349,12 +353,6 @@ export class TestSessions extends CodingAgentSessionRepository {
     toMs: number;
     limit: number;
   }[] = [];
-  fencedInputs: {
-    authorization: Authorization;
-    fromMs: number;
-    toMs: number;
-    limit: number;
-  }[] = [];
   branchInputs: {
     tenantIds: string[];
     repositoryHost: string;
@@ -443,7 +441,6 @@ export class TestSessions extends CodingAgentSessionRepository {
     toMs: number;
     limit: number;
   }): Promise<CodingAgentSession[]> {
-    this.fencedInputs.push(input);
     const fence = fenceFor({ authorization: input.authorization, reads: "traces" });
     const rowsOf = (tenantId: string) => this.recentRowsByTenant.get(tenantId) ?? this.rows;
     const own = fence.own.flatMap((tenantId) =>
@@ -458,7 +455,10 @@ export class TestSessions extends CodingAgentSessionRepository {
       ),
     );
     return [...own, ...shared]
-      .filter((row) => row.startedAtMs >= input.fromMs && row.startedAtMs <= input.toMs)
+      .filter((row) =>
+        isSessionActiveWithin({ row, window: { fromMs: input.fromMs, toMs: input.toMs } }),
+      )
+      .toSorted(byLastActivityDesc)
       .slice(0, input.limit);
   }
 

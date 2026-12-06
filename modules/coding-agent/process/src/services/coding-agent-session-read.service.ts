@@ -21,6 +21,7 @@ import type { CodingAgentSessionEventRepository } from "../repositories/coding-a
 import type { CodingAgentSessionRepository } from "../repositories/coding-agent-session.repository.ts";
 import type { CodingAgentTraceSessionRepository } from "../repositories/coding-agent-trace-session.repository.ts";
 import type { SessionMetricSeriesRepository } from "../repositories/session-metric-series.repository.ts";
+import { byLastActivityDesc } from "../rules/coding-agent-session-activity.rules.ts";
 import {
   fillUsageFromMetrics,
   rowsMissingUsage,
@@ -215,8 +216,9 @@ export class CodingAgentSessionReadService {
   }
 
   /**
-   * `listRecent` through a proof's fence (ADR-177): an aggregate's page spans its
-   * members, so the metric fill runs per tenant the rows came back under.
+   * The sessions active in the window, through a proof's fence (ADR-177), metrics filled per
+   * tenant. With a `usageWindow` the figures are what each session used inside it; without one,
+   * its whole life, summed from the same model calls so a wider window never shows less.
    */
   async listRecentFenced(input: {
     authorization: Authorization;
@@ -229,10 +231,16 @@ export class CodingAgentSessionReadService {
     const rows = await this.dependencies.sessions.findManyRecentFenced(listInput);
     const filled =
       usageWindow === undefined
-        ? await this.withMetricTotalsPerTenant({ rows, range: input })
+        ? await this.dependencies.periodUsage.withLifetimeUsage({
+            rows: await this.withMetricTotalsPerTenant({
+              rows,
+              range: CodingAgentSessionReadService.lifetimeOf({ rows, toMs: input.toMs }),
+            }),
+            toMs: input.toMs,
+          })
         : await this.dependencies.periodUsage.replaceWithPeriodUsage({ rows, period: usageWindow });
 
-    return filled.toSorted((a, b) => b.startedAtMs - a.startedAtMs);
+    return filled.toSorted(byLastActivityDesc);
   }
 
   /** The usage report's figures (ADR-156, section 10). */
@@ -310,7 +318,7 @@ export class CodingAgentSessionReadService {
     range,
   }: {
     rows: CodingAgentSession[];
-    range: { fromMs: number; toMs: number };
+    range?: { fromMs: number; toMs: number };
   }): Promise<CodingAgentSession[]> {
     const byTenant = new Map<string, CodingAgentSession[]>();
     for (const row of rows) {
@@ -359,6 +367,19 @@ export class CodingAgentSessionReadService {
       .catch(() => []);
 
     return fillUsageFromMetrics({ rows, totals });
+  }
+
+  /** From the first listed session's start to `toMs`, so a session's recent metrics count. */
+  private static lifetimeOf({
+    rows,
+    toMs,
+  }: {
+    rows: CodingAgentSession[];
+    toMs: number;
+  }): { fromMs: number; toMs: number } | undefined {
+    const startedAts = rows.map((row) => row.startedAtMs).filter((ms) => ms > 0);
+    if (startedAts.length === 0) return undefined;
+    return { fromMs: Math.min(...startedAts), toMs };
   }
 
   private static readWindowAround(anchorMs: number): { fromMs: number; toMs: number } {

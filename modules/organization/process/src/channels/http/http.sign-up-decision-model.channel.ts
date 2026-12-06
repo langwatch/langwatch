@@ -67,6 +67,7 @@ export class HttpSignUpDecisionModelChannel extends SignUpDecisionModelChannel {
     text,
     question,
     signal,
+    gatewayTrace,
   }: SignUpDecisionModelRequest): Promise<InstantEvalJudgement> {
     const subject = signUpScreeningSubjectOf({ door });
     const apiKey = this.keyOf(subject);
@@ -87,6 +88,7 @@ export class HttpSignUpDecisionModelChannel extends SignUpDecisionModelChannel {
         }),
         apiKey,
         meteredBy: "gateway",
+        gatewayTrace,
       },
     });
   }

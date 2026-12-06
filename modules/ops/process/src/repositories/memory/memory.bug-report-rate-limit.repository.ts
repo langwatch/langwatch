@@ -22,7 +22,7 @@ export class MemoryBugReportRateLimitRepository implements BugReportRateLimitRep
     key,
     windowSeconds,
     max,
-  }: BugReportRateLimitWindow): Promise<Readonly<{ allowed: boolean }>> {
+  }: BugReportRateLimitWindow): Promise<Readonly<{ allowed: boolean; count: number }>> {
     const now = nowInstant().epochMilliseconds;
     this.#sweep(now);
     const open = this.#windows.get(key);
@@ -32,7 +32,14 @@ export class MemoryBugReportRateLimitRepository implements BugReportRateLimitRep
         : { count: 0, expiresAt: now + windowSeconds * 1000 };
     window.count += 1;
     this.#windows.set(key, window);
-    return Promise.resolve({ allowed: window.count <= max });
+    return Promise.resolve({ allowed: window.count <= max, count: window.count });
+  }
+
+  /** In memory the process's own count is the shared one. */
+  consumeShared(
+    window: BugReportRateLimitWindow,
+  ): Promise<Readonly<{ allowed: boolean; count: number }>> {
+    return this.consume(window);
   }
 
   #sweep(now: number): void {

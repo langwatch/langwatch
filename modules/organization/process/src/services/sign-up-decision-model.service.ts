@@ -22,13 +22,16 @@ import { getLangWatchTracer } from "langwatch";
 
 import type { SignUpDecisionModelChannel } from "../channels/sign-up-decision-model.channel.ts";
 import { refuseProbabilityOf } from "../rules/sign-up-decision-model.rules.ts";
+import { signUpScreeningGatewayTraceOf } from "../rules/sign-up-screening-trace.rules.ts";
 import type { OrganizationSignals } from "./organization-signals.service.ts";
 import type { SignUpDecisionPromptService } from "./sign-up-decision-prompt.service.ts";
 
 /** How long a sign-up waits on the model before the address stays unsure. */
 export const SIGN_UP_MODEL_TIMEOUT_MS = 2_000;
 
-export type SignUpModelQuestion = SignUpDecisionSubject & Readonly<{ door: SignUpDoor }>;
+/** The screening id names the trace the gateway call joins; it is never shown to the model. */
+export type SignUpModelQuestion = SignUpDecisionSubject &
+  Readonly<{ door: SignUpDoor; screeningId: string }>;
 
 /** The prompt version a question was asked in: its handle and number, never its words. */
 export type SignUpModelPrompt = Readonly<{ handle: string; version: number }>;
@@ -114,6 +117,11 @@ export class SignUpDecisionModelService {
         text: signUpDecisionTextOf(question),
         question: current.question,
         signal: stop.signal,
+        gatewayTrace: signUpScreeningGatewayTraceOf({
+          screeningId: question.screeningId,
+          door: question.door,
+          prompt,
+        }),
       });
       return this.#read({ judgement: await Promise.race([call, limit]), prompt });
     } catch (failure) {

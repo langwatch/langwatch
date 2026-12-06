@@ -66,6 +66,7 @@ import {
   createBeforeAccountCreateHook,
   createBeforeSessionCreateHook,
   createBeforeUserCreateHook,
+  cannotResetPassword,
   type BetterAuthHookCollaborators,
   type FindGoverningConnections,
   linkCreatedUserScreening,
@@ -85,7 +86,9 @@ import {
 } from "./http.passkey-sign-up.channel.ts";
 import {
   PasswordResetSessionChannel,
-  replaceLiveResetLink,
+  refuseDeactivatedAccountReset,
+  beforeResetLinkCreate,
+  findResetLink,
 } from "./http.password-reset-session.channel.ts";
 import { resilientGenericOAuth } from "./http.resilient-generic-oauth.channel.ts";
 import { samlOwnOriginRepost } from "./http.saml-own-origin-repost.channel.ts";
@@ -409,13 +412,15 @@ function createBeforeRequestHook({
   shadow,
   signInLockout,
   addressRoutesToConnection,
+  repo,
 }: {
   federation: BetterAuthFederation;
   shadow: SignInRouterShadow;
   signInLockout: SignInAttemptCounter;
   addressRoutesToConnection: AddressRoutesToConnection;
+  repo: BetterAuthHooksRepository;
 }): NonNullable<BetterAuthOptions["hooks"]>["before"] {
-  return async (ctx) => {
+  return createAuthMiddleware(async (ctx) => {
     const url = ctx.request?.url ?? "";
     const pathname = normalizedRequestPathname(url);
 
@@ -425,6 +430,7 @@ function createBeforeRequestHook({
     await runSignInRouterShadow({ pathname, url, body: ctx.body, shadow });
 
     await refuseConnectionGovernedReset({ pathname, body: ctx.body, addressRoutesToConnection });
+    await refuseDeactivatedAccountReset({ ctx, repo });
 
     if (!federation.federationCapable()) return;
 
@@ -462,7 +468,7 @@ function createBeforeRequestHook({
           "SSO is not available on this deployment — sign in with your email and password instead.",
       });
     }
-  };
+  });
 }
 
 /** The row with the issuer it is stored under: its own, else the one this sign-in proved. */
@@ -863,8 +869,7 @@ export const createAuthOptions = ({
             verification: { ...verification, expiresAt: fromDate(verification.expiresAt) },
             context,
           });
-          await replaceLiveResetLink({ verification, storage: context?.context.adapter });
-          return undefined;
+          return beforeResetLinkCreate({ verification, repo, storage: context?.context.adapter });
         },
       },
     },
@@ -916,6 +921,7 @@ export const createAuthOptions = ({
       signInLockout,
       addressRoutesToConnection: async ({ email }) =>
         (await findGoverningConnections({ email })).length > 0,
+      repo,
     }),
     /** `createAuthMiddleware` is load-bearing, not ceremony: the after-hook
      *  runner reads `.headers` off whatever the hook returns, unguarded, so a
@@ -1261,6 +1267,8 @@ const transportOptions = ({
     emailAndPassword: {
       ...authOptions.emailAndPassword,
       sendResetPassword: async ({ user, token }) => {
+        // A deactivated account is sent nothing; the endpoint answers as for an unknown address.
+        if (await cannotResetPassword({ repo: database, userId: user.id })) return;
         await sendResetPassword({ email: user.email, token });
       },
       onPasswordReset: async ({ user }, request) => {
@@ -1280,7 +1288,19 @@ export const createBetterAuthTransport = (
   options: BetterAuthTransportOptions,
 ): BetterAuthTransport => {
   const callbackEvidence = SessionCallbackEvidenceChannel.create();
-  const instance = betterAuth(transportOptions({ ...options, callbackEvidence }));
+  const instance: BetterAuthTransport = betterAuth(
+    transportOptions({
+      ...options,
+      callbackEvidence,
+      sendResetPassword: async (mail) => {
+        // Better Auth calls the sender even when the verification create hook refused the write.
+        const { internalAdapter } = await instance.$context;
+        if (await findResetLink({ adapter: internalAdapter, token: mail.token })) {
+          await options.sendResetPassword(mail);
+        }
+      },
+    }),
+  );
   return {
     ...instance,
     handler: (request: Request) =>

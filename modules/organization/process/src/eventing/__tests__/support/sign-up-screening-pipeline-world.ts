@@ -8,11 +8,13 @@ import { createTestLogger } from "@langwatch/test-harness";
 import { Temporal } from "@langwatch/time";
 
 import { MemorySignupAnnouncementChannel } from "../../../channels/memory/memory.organization.channels.ts";
+import { MemorySignUpScreeningTraceChannel } from "../../../channels/memory/memory.sign-up-screening-trace.channel.ts";
 import { MemorySignUpAttemptRepository } from "../../../repositories/memory/memory.sign-up-attempt.repository.ts";
 import { MemorySignUpReviewRepository } from "../../../repositories/memory/memory.sign-up-review.repository.ts";
 import type { SignUpAttemptRow } from "../../../repositories/sign-up-attempt.repository.ts";
 import { SignUpReviewService } from "../../../services/sign-up-review.service.ts";
 import { SignUpScreeningAnnouncementService } from "../../../services/sign-up-screening-announcement.service.ts";
+import { SignUpScreeningTraceService } from "../../../services/sign-up-screening-trace.service.ts";
 import { SignUpScreeningService } from "../../../services/sign-up-screening.service.ts";
 import { SignupAnnouncementService } from "../../../services/signup-announcement.service.ts";
 import type {
@@ -59,10 +61,16 @@ export function built() {
     acceptSignUpScreening: { send: async () => undefined },
     recordSignUpScreeningSwitchedOff: { send: async (data) => void switchedOff.push(data) },
   });
+  const traceChannel = MemorySignUpScreeningTraceChannel.create();
+  const traces = SignUpScreeningTraceService.create({
+    channel: traceChannel,
+    projectId: "project_screening",
+  });
   const definition = buildSignUpScreeningPipeline({
     attempts: screening,
     announcements,
     reviews,
+    traces,
     retention,
   });
   const subscribers = new Map<string, EventSubscriberDefinition>();
@@ -72,7 +80,7 @@ export function built() {
   };
   for (const projection of definition.globalProjections ?? [])
     projection.register(registry as never);
-  return { attempts, channel, switchedOff, definition, subscribers };
+  return { attempts, channel, traceChannel, switchedOff, definition, subscribers };
 }
 
 /** One stored attempt, as the door's screening leaves it. */
