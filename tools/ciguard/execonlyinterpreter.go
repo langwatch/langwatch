@@ -224,13 +224,16 @@ func shellCommands(args []string) [][]string {
 	for _, command := range shellOperator.Split(strings.Join(args, " "), -1) {
 		var words []string
 		for _, word := range strings.Fields(command) {
-			words = append(words, strings.Trim(word, `"'`))
+			words = append(words, shellQuotes.Replace(word))
 		}
 		commands = append(commands, words)
 	}
 
 	return commands
 }
+
+// shellQuotes removes the quoting a word may carry anywhere in it.
+var shellQuotes = strings.NewReplacer(`"`, "", `'`, "", `\`, "")
 
 var shellOperator = regexp.MustCompile(`&&|\|\||;|\||&`)
 

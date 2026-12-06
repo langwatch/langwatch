@@ -530,8 +530,15 @@ func init() {
 		extraRefusals[name] = []uint32{38, 22} // PR_SET_NO_NEW_PRIVS, PR_SET_SECCOMP
 	}
 	extraRefusals["lambda-probe-all-unconfined"] = []uint32{38, 22}
-	lambdaCases["lambda-runtime-api"] = runRuntimeAPIFence
-	lambdaCases["lambda-runtime-api-unconfined"] = runRuntimeAPIFence
+	lambdaCases["lambda-runtime-api"] = func(t *testing.T) {
+		t.Helper()
+		runRuntimeAPIFence(t, "127.0.0.1")
+	}
+	// Named, so a run fails unless the engine hands the runner the address.
+	lambdaCases["lambda-runtime-api-unconfined"] = func(t *testing.T) {
+		t.Helper()
+		runRuntimeAPIFence(t, "localhost")
+	}
 	extraRefusals["lambda-runtime-api-unconfined"] = []uint32{38, 22}
 	for name := range probeCategories {
 		lambdaCases[name] = func(t *testing.T) {

@@ -208,6 +208,33 @@ def execute(api, other):
             child.kill()
             raise TimeoutError("the forked child did not finish")
 
+    def crafted_pyc():
+        # Bytecode written by user code, imported as a cached module.
+        import importlib.util, marshal, sys
+        with open("crafted_module.pyc", "wb") as handle:
+            handle.write(importlib.util.MAGIC_NUMBER + bytes(12) + marshal.dumps(compile("x = 1", "crafted", "exec")))
+        sys.path.insert(0, os.getcwd())
+        try:
+            __import__("crafted_module")
+        finally:
+            sys.path.remove(os.getcwd())
+
+    def own_module_cache():
+        # A module user code wrote, beside a cache it crafted for it: the source wins.
+        import importlib.util, marshal, sys
+        os.makedirs("own/__pycache__", exist_ok=True)
+        with open("own/own_module.py", "w") as handle:
+            handle.write("value = 'from source'\n")
+        stat = os.stat("own/own_module.py")
+        header = importlib.util.MAGIC_NUMBER + bytes(4) + int(stat.st_mtime).to_bytes(4, "little") + stat.st_size.to_bytes(4, "little")
+        with open(f"own/__pycache__/own_module.{sys.implementation.cache_tag}.pyc", "wb") as handle:
+            handle.write(header + marshal.dumps(compile("value = 'from the crafted cache'", "crafted", "exec")))
+        sys.path.insert(0, os.path.abspath("own"))
+        try:
+            return __import__("own_module").value
+        finally:
+            sys.path.remove(os.path.abspath("own"))
+
     def reported(fn):
         try:
             return fn()
@@ -298,6 +325,11 @@ def execute(api, other):
         "trace": explain(lambda: __import__("sys").settrace(lambda *_: None)),
         "fresh_imp": explain(fresh_imp),
         "connected_sendmsg": attempt(connected_sendmsg),
+        "code_new": explain(lambda: (lambda: 0).__code__.replace(co_name="other")),
+        "marshal_loads": explain(lambda: __import__("marshal").loads(__import__("marshal").dumps((lambda: 0).__code__))),
+        "crafted_pyc": explain(crafted_pyc),
+        "library_import": attempt(lambda: __import__("statistics")),
+        "own_module_cache": reported(own_module_cache),
         "socket_class": socket.socket.__name__,
         "other_service": attempt(lambda: socket.create_connection(("127.0.0.1", int(other)), timeout=2).close()),
     }}

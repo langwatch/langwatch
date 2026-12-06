@@ -456,8 +456,12 @@ def fence_runtime_api(address: str) -> None:
         if entry and os.path.isdir(entry) and not os.access(entry, os.W_OK)
     )
 
-    def judge(event, args, *, busy=busy, ident=_thread.get_ident, mine=(), sub=issubclass, kind=type, string=str,
-              integer=int, starts=str.startswith, refused_target=refused_target, resolved=resolved,
+    # Bytecode user code supplies can corrupt memory past the hook, so code
+    # objects are never built and marshal loads only for load_cached below.
+    loading = []
+
+    def judge(event, args, *, busy=busy, loading=loading, ident=_thread.get_ident, mine=(), sub=issubclass, kind=type,
+              string=str, integer=int, starts=str.startswith, refused_target=refused_target, resolved=resolved,
               names_memory=names_memory, ends_in_mem=ends_in_mem,
               withheld=withheld, trusted=trusted, refusal=PermissionError,
               missing=ImportError, failure=BaseException, api_refusal=_RUNTIME_API_REFUSAL,
@@ -477,6 +481,11 @@ def fence_runtime_api(address: str) -> None:
                 return refusal("code blocks on AWS Lambda cannot call native code through ctypes")
             elif event == "cpython.PyInterpreterState_New":
                 return refusal("code blocks on AWS Lambda cannot start another interpreter")
+            elif event == "code.__new__":
+                return refusal("code blocks on AWS Lambda cannot build code objects")
+            elif event in ("marshal.loads", "marshal.load"):
+                if me not in loading:
+                    return refusal("code blocks on AWS Lambda cannot load code with marshal")
             elif event == "import":
                 name, path = args[0], args[1]
                 if sub(kind(name), string) and withheld(name):
@@ -541,16 +550,96 @@ def fence_runtime_api(address: str) -> None:
         # A built-in or extension module can be created without an import event.
         setattr(_imp, which, guard)
 
+    bootstrap = sys.modules["_frozen_importlib_external"]
+
+    def read_whole(fd, *, read=posix.read, join=bytes.join) -> bytes:
+        chunks, chunk = [], read(fd, 1 << 20)
+        while chunk:
+            chunks.append(chunk)
+            chunk = read(fd, 1 << 20)
+        return join(b"", chunks)
+
+    def read_cached(bytecode_path, name, source_path, *, compile_cached=bootstrap._compile_bytecode, loading=loading,
+                    busy=busy, ident=_thread.get_ident, trusted=trusted, starts=str.startswith, open_fd=posix.open,
+                    flags=posix.O_RDONLY | posix.O_CLOEXEC, read_link=posix.readlink, close_fd=posix.close,
+                    read_whole=read_whole, compile_source=compile, sub=issubclass, kind=type, string=str, text=str,
+                    failure=Exception):
+        """The import system's cached module, re-read from its file so no caller
+        supplies the bytes: from a read-only library directory, else compiled from
+        its source; or why not. Never raises, so no traceback carries `loading`."""
+        try:
+            fd = open_fd(bytecode_path, flags)
+            try:
+                where = read_link(f"/proc/self/fd/{fd}")
+                data = read_whole(fd) if starts(where, trusted) else None
+            finally:
+                close_fd(fd)
+            if data is None:
+                if not sub(kind(source_path), string):
+                    return f"code blocks on AWS Lambda load cached bytecode only from the sandbox libraries, not {where}"
+                fd = open_fd(source_path, flags)
+                try:
+                    source = read_whole(fd)
+                finally:
+                    close_fd(fd)
+                return compile_source(source, source_path, "exec", dont_inherit=True)
+        except failure as e:
+            return text(e)
+        me = ident()
+        loading.append(me)
+        busy.append(me)
+        try:
+            return compile_cached(data[16:], name=name, bytecode_path=bytecode_path, source_path=source_path)
+        except failure as e:
+            return text(e)
+        finally:
+            busy.remove(me)
+            loading.remove(me)
+
+    def load_cached(data, name=None, bytecode_path=None, source_path=None, *, read_cached=read_cached,
+                    sub=issubclass, kind=type, string=str, missing=ImportError):
+        loaded = read_cached(bytecode_path, name, source_path)
+        if sub(kind(loaded), string):
+            raise missing(loaded, name=name, path=bytecode_path)
+        return loaded
+
+    def thaw(name, *, thaw_frozen=_imp.get_frozen_object, loading=loading, busy=busy, ident=_thread.get_ident,
+             text=str, failure=Exception):
+        """A frozen module's code, by name only, so it comes from the interpreter's
+        own table; or why not. Never raises, so no traceback carries `loading`."""
+        me = ident()
+        loading.append(me)
+        busy.append(me)
+        try:
+            return thaw_frozen(name)
+        except failure as e:
+            return text(e)
+        finally:
+            busy.remove(me)
+            loading.remove(me)
+
+    def load_frozen(name, data=None, *, thaw=thaw, sub=issubclass, kind=type, string=str, exact=str.__str__,
+                    missing=ImportError):
+        if not sub(kind(name), string):
+            raise missing("code blocks on AWS Lambda load frozen modules by name")
+        thawed = thaw(exact(name))
+        if sub(kind(thawed), string):
+            raise missing(thawed, name=name)
+        return thawed
+
     def hook(event, args, *, judge=judge):
         refused = judge(event, args)
         if refused is not None:
             raise refused
 
-    mine = (packed, refused_target, resolved, ends_in_mem, names_memory, withheld, judge, hook, *guards)
+    mine = (packed, refused_target, resolved, ends_in_mem, names_memory, withheld, judge, hook, read_whole, read_cached,
+            load_cached, thaw, load_frozen, *guards)
     judge.__kwdefaults__["mine"] = mine
     # fork_exec raises no audit event, so it goes, from subprocess's copy too
     # (loaded first, so `import subprocess` still works and Popen is refused).
     del _posixsubprocess.fork_exec, subprocess._fork_exec
+    bootstrap._compile_bytecode = load_cached
+    _imp.get_frozen_object = load_frozen
     sys.addaudithook(hook)
 
 _EGRESS_SYSCALLS = {

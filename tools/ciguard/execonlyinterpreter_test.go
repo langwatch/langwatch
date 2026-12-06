@@ -173,6 +173,16 @@ func TestExecOnlyInterpreter(t *testing.T) {
 			want:       "the lambda stage does not ship the interpreter execute-only",
 		},
 		{
+			name:       "a chmod of a path quoted in the middle",
+			dockerfile: sharedStages + "FROM service AS lambda\nCOPY --from=python-runtime --chmod=0711 /usr/bin/python3.11 /usr/bin/python3.11\nRUN chmod 0755 /usr/bin/\"python3.11\"\n",
+			want:       "the lambda stage does not ship the interpreter execute-only",
+		},
+		{
+			name:       "a chmod of a path with an escaped character",
+			dockerfile: sharedStages + "FROM service AS lambda\nCOPY --from=python-runtime --chmod=0711 /usr/bin/python3.11 /usr/bin/python3.11\nRUN chmod 0755 /usr/bin/python3\\.11\n",
+			want:       "the lambda stage does not ship the interpreter execute-only",
+		},
+		{
 			name:       "a chmod in the background",
 			dockerfile: sharedStages + "FROM service AS lambda\nCOPY --from=python-runtime --chmod=0711 /usr/bin/python3.11 /usr/bin/python3.11\nRUN sleep 0.1 && chmod 0755 /usr/bin/python3.11 & chmod 0711 /usr/bin/python3.11; wait\n",
 			want:       `stage "lambda" sets the interpreter's mode in a way this guard cannot resolve`,

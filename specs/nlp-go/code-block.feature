@@ -826,6 +826,14 @@ Feature: Code block — execute user Python with isolated subprocess and structu
       Then every route is refused and the listener sees no connection
       And an ordinary loopback service stays reachable
 
+    @regression @integration
+    Scenario: on AWS Lambda, user code cannot run bytecode it supplies
+      Given AWS_LAMBDA_RUNTIME_API names a listener on this machine
+      When user code builds or replaces a code object, unmarshals one, or imports a cached module file it wrote
+      Then each is refused
+      And a cached file it wrote beside its own source is ignored and the source is compiled
+      And library and frozen modules still import
+
     @unit
     Scenario: the egress proxy never dials the Lambda runtime API, whatever the allow-list admits
       Given AWS_LAMBDA_RUNTIME_API names a loopback address and the operator allows loopback destinations

@@ -6,7 +6,8 @@ import (
 	"context"
 	"net"
 	"os"
-	"sync/atomic"
+	"slices"
+	"sync"
 	"testing"
 	"time"
 
@@ -47,43 +48,68 @@ func assertExtensionRouteRefused(t *testing.T, outcome any, withheld string) {
 	assert.Contains(t, outcome, withheld, "a renamed extension module would bring fork_exec back")
 }
 
-// countingListener accepts on loopback and counts every connection made to it.
-func countingListener(t *testing.T) (string, *atomic.Int32) {
+// acceptLog is a loopback listener that records the peer of every connection.
+type acceptLog struct {
+	mu    sync.Mutex
+	peers []string
+}
+
+func (l *acceptLog) count() int {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return len(l.peers)
+}
+
+func (l *acceptLog) saw(peer string) bool {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return slices.Contains(l.peers, peer)
+}
+
+// countingListener accepts on loopback and records every connection made to it.
+func countingListener(t *testing.T) (string, *acceptLog) {
 	t.Helper()
 	ln, err := net.Listen("tcp", "127.0.0.1:0")
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = ln.Close() })
-	var accepted atomic.Int32
+	log := &acceptLog{}
 	go func() {
 		for {
 			conn, err := ln.Accept()
 			if err != nil {
 				return
 			}
-			accepted.Add(1)
+			log.mu.Lock()
+			log.peers = append(log.peers, conn.RemoteAddr().String())
+			log.mu.Unlock()
 			_ = conn.Close()
 		}
 	}()
-	return ln.Addr().String(), &accepted
+	return ln.Addr().String(), log
 }
 
 // @scenario "on AWS Lambda, the runner refuses user code the usual routes to the Lambda runtime API"
+// @scenario "on AWS Lambda, user code cannot run bytecode it supplies"
 func TestLambdaCredentials_UserCodeCannotReachTheRuntimeAPI(t *testing.T) {
 	runInLambdaSandbox(t, "lambda-runtime-api", lambdaSandbox{execOnly: true})
 }
 
 // @scenario "on AWS Lambda, the runner refuses user code the usual routes to the Lambda runtime API"
+// @scenario "on AWS Lambda, user code cannot run bytecode it supplies"
 func TestLambdaCredentials_UserCodeCannotReachTheRuntimeAPIUnconfined(t *testing.T) {
 	runInLambdaSandbox(t, "lambda-runtime-api-unconfined", lambdaSandbox{execOnly: true})
 }
 
-// runRuntimeAPIFence stands a listener in for the runtime API, names it the
-// way Lambda does, and requires that no route user code takes reaches it.
-func runRuntimeAPIFence(t *testing.T) {
+// runRuntimeAPIFence stands a listener in for the runtime API, names it by
+// apiHost ("127.0.0.1" as Lambda does, or a name the engine must resolve), and
+// requires that no route user code takes reaches it.
+func runRuntimeAPIFence(t *testing.T, apiHost string) {
 	t.Helper()
-	api, reachedAPI := countingListener(t)
+	listening, reachedAPI := countingListener(t)
 	other, _ := countingListener(t)
 	_, otherPort, _ := net.SplitHostPort(other)
+	_, apiPort, _ := net.SplitHostPort(listening)
+	api := net.JoinHostPort(apiHost, apiPort)
 	t.Setenv("AWS_LAMBDA_RUNTIME_API", api)
 
 	// Loopback is allowed, so the egress proxy, where the platform offers it,
@@ -128,14 +154,20 @@ func runRuntimeAPIFence(t *testing.T) {
 	}
 	assertGuardStateRefused(t, outcomes["guard_state"])
 	assert.Equal(t, "reached", outcomes["connected_sendmsg"], "sendmsg on a connected socket is judged at its connect: %v", outcomes)
+	assert.Equal(t, "PermissionError: code blocks on AWS Lambda cannot build code objects", outcomes["code_new"], "%v", outcomes)
+	assert.Equal(t, "PermissionError: code blocks on AWS Lambda cannot load code with marshal", outcomes["marshal_loads"], "%v", outcomes)
+	assert.Contains(t, outcomes["crafted_pyc"], "load cached bytecode only from the sandbox libraries", "bytecode user code wrote must not load: %v", outcomes)
+	assert.Equal(t, "reached", outcomes["library_import"], "a library module still imports: %v", outcomes)
+	assert.Equal(t, "from source", outcomes["own_module_cache"], "a cache user code wrote is never loaded: %v", outcomes)
 	for _, route := range []string{"forked", "forked_child"} {
 		assert.Equal(t, "PermissionError", outcomes[route], "a forked child keeps the hook: route %s: %v", route, outcomes)
 	}
 	// The listener accepts one connection at a time, so once this sentinel is
 	// counted every earlier connection is too.
-	sentinel, err := net.Dial("tcp", api)
+	sentinel, err := net.Dial("tcp", listening)
 	require.NoError(t, err)
+	peer := sentinel.LocalAddr().String()
 	_ = sentinel.Close()
-	require.Eventually(t, func() bool { return reachedAPI.Load() >= 1 }, 5*time.Second, 10*time.Millisecond, "the listener never counted the sentinel")
-	assert.Equal(t, int32(1), reachedAPI.Load(), "nothing user code ran may connect to the runtime API: %v", outcomes)
+	require.Eventually(t, func() bool { return reachedAPI.saw(peer) }, 5*time.Second, 10*time.Millisecond, "the listener never accepted the sentinel")
+	assert.Equal(t, 1, reachedAPI.count(), "nothing user code ran may connect to the runtime API: %v", outcomes)
 }
