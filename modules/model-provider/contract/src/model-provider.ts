@@ -718,6 +718,21 @@ const modelCostRateSchemaDefinition = z
     inputCostPerSecond: z.number().optional(),
     /** USD per web search tool call, billed apart from the tokens the search results add. */
     webSearchCostPerQuery: z.number().optional(),
+    /** Text and cache rates for a prompt over `abovePromptTokens`, applied in listed order. */
+    promptLengthTiers: z
+      .array(
+        z
+          .object({
+            abovePromptTokens: z.number(),
+            inputCostPerToken: z.number().optional(),
+            outputCostPerToken: z.number().optional(),
+            cacheReadCostPerToken: z.number().optional(),
+            cacheCreationCostPerToken: z.number().optional(),
+            cacheCreation1hCostPerToken: z.number().optional(),
+          })
+          .strict(),
+      )
+      .optional(),
   })
   .strict();
 export interface ModelCostRateSchema extends Named<typeof modelCostRateSchemaDefinition> {}

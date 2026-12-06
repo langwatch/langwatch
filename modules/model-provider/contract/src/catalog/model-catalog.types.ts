@@ -43,6 +43,22 @@ export type LLMModelPricing = {
   // OpenRouter sync has no per-character/per-second price data.
   inputCostPerCharacter?: number;
   inputCostPerSecond?: number;
+  /** Rates that replace the base ones for a request whose prompt is longer than a threshold. */
+  promptLengthTiers?: LLMModelPromptLengthTier[];
+};
+
+/**
+ * One prompt-length tier, applied when a request's prompt (input, cache reads and cache writes
+ * together) is over `abovePromptTokens`. It sets only the prices it states; the rest stay at the
+ * base price. OpenRouter publishes these as `pricing.overrides` with `min_prompt_tokens`.
+ */
+export type LLMModelPromptLengthTier = {
+  abovePromptTokens: number;
+  inputCostPerToken?: number;
+  outputCostPerToken?: number;
+  inputCacheReadPerToken?: number;
+  inputCacheWritePerToken?: number;
+  inputCacheWrite1hPerToken?: number;
 };
 
 // ============================================================================

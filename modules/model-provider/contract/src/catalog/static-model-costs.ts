@@ -94,6 +94,14 @@ export function getStaticModelCostRates(): readonly ModelCostRate[] {
           inputCostPerCharacter: model.pricing.inputCostPerCharacter,
           inputCostPerSecond: model.pricing.inputCostPerSecond,
           webSearchCostPerQuery: model.pricing.webSearchCostPerQuery,
+          promptLengthTiers: model.pricing.promptLengthTiers?.map((tier) => ({
+            abovePromptTokens: tier.abovePromptTokens,
+            inputCostPerToken: tier.inputCostPerToken,
+            outputCostPerToken: tier.outputCostPerToken,
+            cacheReadCostPerToken: tier.inputCacheReadPerToken,
+            cacheCreationCostPerToken: tier.inputCacheWritePerToken,
+            cacheCreation1hCostPerToken: tier.inputCacheWrite1hPerToken,
+          })),
         },
       ];
     })
