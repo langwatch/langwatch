@@ -87,6 +87,32 @@ Feature: Langy's gateway virtual key
     Then no revoke is requested for the old key
 
   @unit
+  Scenario: A stored Langy key the cipher refuses for another reason is never replaced
+    Given the stored Langy key is refused by the cipher as malformed, not as sealed under another key
+    When Langy needs its credentials for that project
+    Then the turn fails and no key is minted or revoked
+
+  @unit
+  Scenario: A Langy key sealed under another encryption key is replaced and its strays revoked
+    Given the project's stored Langy key cannot be opened under this deployment's encryption key
+    When Langy needs its credentials for that project
+    Then the gateway mints a replacement stored over that row by the version it was seen at
+    And the warning names only the project and says our encryption key cannot open the stored key
+    And only the turn whose key was stored then revokes the project's other live Langy keys created at or before the stored one
+    And a Langy key created after the stored one is left alone
+    And a key is swept only when it is this organisation's, owned by no user and scoped to exactly this project
+    And the stored key, user keys and other projects' keys are left alone
+    And two turns starting at once leave exactly one live Langy key
+    And the next turn uses the stored replacement without minting again
+    And a failed sweep or revoke is logged and does not fail the turn
+
+  @unit
+  Scenario: An unreadable secret that is not Langy's key does not stop Langy
+    Given a project stores a Langy key and another secret that cannot be read
+    When Langy needs its credentials for that project
+    Then the stored Langy key is used
+
+  @unit
   Scenario: A conversation's credentials resolve once the project's Langy key is provisioned
     Given the process composes Langy with the gateway and project secrets
     When a conversation asks for the project's Langy key

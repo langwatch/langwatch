@@ -41,7 +41,7 @@ const strict: { blockLocal: boolean; allowedHosts: string[] } = {
   allowedHosts: [],
 };
 
-/** A non-public URL, and the refusal reason the shared address policy gives it. */
+/** A non-public URL, and the refusal reason the shared address policy logs for it. */
 const REFUSED: [url: string, refusal: string][] = [
   ["http://169.254.169.254/latest/meta-data/", "metadata_endpoint"],
   ["http://[::ffff:169.254.169.254]/latest/meta-data/", "metadata_endpoint"],
@@ -80,13 +80,13 @@ describe("GatewayA2aTargetService save-time address check", () => {
     describe("when a target is created", () => {
       /** @scenario "a target URL that reaches a non-public address is refused at save time" */
       it.each(
-        REFUSED.flatMap(([url, refusal]) => [
-          ["cardUrl", url, refusal] as const,
-          ["upstreamUrl", url, refusal] as const,
+        REFUSED.flatMap(([url, reason]) => [
+          ["cardUrl", url, reason] as const,
+          ["upstreamUrl", url, reason] as const,
         ]),
       )(
         "refuses %s %s as %s and stores, announces and audits nothing",
-        async (field, url, refusal) => {
+        async (field, url, _reason) => {
           const { targets, audit, announced } = observed();
 
           await expect(
@@ -94,7 +94,7 @@ describe("GatewayA2aTargetService save-time address check", () => {
           ).rejects.toMatchObject({
             code: "gateway_a2a_target_destination_refused",
             httpStatus: 400,
-            meta: { field, refusal },
+            meta: { field },
           });
           expect(await targets.list(base.organizationId)).toEqual([]);
           expect(await announced()).toEqual([]);
@@ -102,15 +102,23 @@ describe("GatewayA2aTargetService save-time address check", () => {
         },
       );
 
-      it("names the refused URL field and the reason in the message", async () => {
+      /** @scenario "An A2A target URL refusal does not say why" */
+      it("names the refused URL field and the same message, never the reason", async () => {
         const { targets } = observed();
 
-        const error: unknown = await targets
-          .create({ ...base, projectId: null, name: "billing", cardUrl: "http://169.254.169.254/" })
-          .catch((caught: unknown) => caught);
+        const errors = await Promise.all(
+          REFUSED.map(([url]) =>
+            targets.create({ ...base, projectId: null, name: "billing", cardUrl: url }).then(
+              () => ({ message: "saved", meta: undefined as unknown }),
+              (caught: unknown) => caught as { message: string; meta: unknown },
+            ),
+          ),
+        );
 
-        expect(error).toMatchObject({ message: expect.stringMatching(/^The Agent Card URL /) });
-        expect(error).toMatchObject({ message: expect.stringContaining("metadata") });
+        expect(new Set(errors.map((error) => error.message)).size).toBe(1);
+        expect(errors[0]!.message).toMatch(/^The Agent Card URL /);
+        expect(errors[0]!.message).not.toMatch(/metadata|private|resolve|internal domain/i);
+        for (const error of errors) expect(error.meta).toEqual({ field: "cardUrl" });
       });
 
       it("saves a target whose URLs resolve only to public addresses", async () => {
@@ -125,11 +133,11 @@ describe("GatewayA2aTargetService save-time address check", () => {
     describe("when a saved target is edited", () => {
       /** @scenario "a target URL that reaches a non-public address is refused at save time" */
       it.each(
-        REFUSED.flatMap(([url, refusal]) => [
-          ["cardUrl", url, refusal] as const,
-          ["upstreamUrl", url, refusal] as const,
+        REFUSED.flatMap(([url, reason]) => [
+          ["cardUrl", url, reason] as const,
+          ["upstreamUrl", url, reason] as const,
         ]),
-      )("refuses %s %s as %s and leaves the target as it was", async (field, url, refusal) => {
+      )("refuses %s %s as %s and leaves the target as it was", async (field, url, _reason) => {
         const { targets, audit, announced } = observed();
         const saved = await targets.create({ ...base, projectId: "p1", name: "billing" });
         const auditBefore = audit.length;
@@ -144,7 +152,7 @@ describe("GatewayA2aTargetService save-time address check", () => {
           }),
         ).rejects.toMatchObject({
           code: "gateway_a2a_target_destination_refused",
-          meta: { field, refusal },
+          meta: { field },
         });
         await expect(
           targets.updateForProject({
@@ -205,7 +213,7 @@ describe("GatewayA2aTargetService save-time address check", () => {
 
       const refusedFor = (field: string) => ({
         code: "gateway_a2a_target_destination_refused",
-        meta: { field, refusal: "metadata_endpoint" },
+        meta: { field },
       });
 
       describe.each(["cardUrl", "upstreamUrl"] as const)("when its %s is the bad one", (field) => {
@@ -316,7 +324,7 @@ describe("GatewayA2aTargetService save-time address check", () => {
           targets.create({ ...base, projectId: "p1", name: "billing", upstreamUrl: url }),
         ).rejects.toMatchObject({
           code: "gateway_a2a_target_destination_refused",
-          meta: { field: "upstreamUrl", refusal: "metadata_endpoint" },
+          meta: { field: "upstreamUrl" },
         });
       },
     );

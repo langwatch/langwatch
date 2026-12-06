@@ -6,7 +6,7 @@
  */
 import type { GatewayApi } from "@langwatch/gateway-contract";
 import type { LangyServerConfig } from "@langwatch/langy-contract";
-import { LANGY_VK_SECRET_NAME, type SecretApi } from "@langwatch/secret-contract";
+import type { SecretApi } from "@langwatch/secret-contract";
 import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import { describe, expect, it } from "vitest";
 
@@ -45,7 +45,7 @@ function credentialsFor(config: Partial<LangyServerConfig>) {
     sessionKeys: createApiFixture<LangySessionKeyMintingService>(),
     virtualKeys: LangyVirtualKeyGatewayService.create({
       secrets: createApiFixture<SecretApi>({
-        getValues: async () => ({ [LANGY_VK_SECRET_NAME]: "vk-stored" }),
+        getReserved: async () => ({ state: "readable", value: "vk-stored" }),
       }),
       gateway: createApiFixture<GatewayApi>({
         findVirtualKeyBySecret: async () => storedLangyKey(),

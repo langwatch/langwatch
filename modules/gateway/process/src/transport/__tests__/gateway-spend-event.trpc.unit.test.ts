@@ -85,6 +85,7 @@ async function gatewayAppStub() {
       baseUrl: undefined,
       publicUrl: undefined,
       isSaas: false,
+      nodeEnvironment: void 0,
       allowLoopbackVoiceProviders: false,
       blockLocalHttpCalls: false,
       allowedProxyHosts: [],

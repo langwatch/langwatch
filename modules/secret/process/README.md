@@ -12,7 +12,7 @@ Installed by api, worker, tasks, from each app's generated module list (`pnpm ge
 
 ## Module API (`SecretApi`)
 
-Peers call these through the token, declared at `../contract/src/secret.api.ts:24`; nothing else in this package is public.
+Peers call these through the token, declared at `../contract/src/secret.api.ts:26`; nothing else in this package is public.
 
 #### `list`
 
@@ -62,6 +62,14 @@ With no caller, the write is attributed to the first member of the project's tea
 update(input: Omit<UpdateSecretInput, "actorId">, by?: SecretCaller): Promise<Secret>;
 ```
 
+#### `getReserved`
+
+Reads one reserved name alone: absent, its value, or unreadable. Never reads another row.
+
+```typescript
+getReserved(input: GetReservedSecretInput): Promise<ReservedSecretReading>;
+```
+
 #### `createReserved`
 
 Stores a reserved-name secret. When another writer stored it first, answers that value.
@@ -72,7 +80,7 @@ createReserved(input: CreateReservedSecretInput): Promise<{ value: string }>;
 
 #### `replaceReserved`
 
-Compare-and-swap for a dead reserved-name secret: writes only over the value the caller saw (`replacing`), stores it when absent, and answers the value now stored, which is another writer's when theirs landed first.
+Compare-and-swap for a dead reserved-name secret: writes only over the value the caller saw (`replacing`, null for an unreadable row), stores it when absent, and answers the value now stored, which is another writer's when theirs landed first.
 
 ```typescript
 replaceReserved(input: ReplaceReservedSecretInput): Promise<{ value: string }>;
@@ -248,7 +256,7 @@ interface Input {
   secretId: string;
   value: string;
 }
-// Output: secretWriteAcknowledgedSchema, ../contract/src/secret.ts:170
+// Output: secretWriteAcknowledgedSchema, ../contract/src/secret.ts:190
 interface Output {
   success: boolean;
 }
@@ -259,7 +267,7 @@ interface Input {
   projectId: string;
   secretId: string;
 }
-type Output = z.infer<typeof secretWriteAcknowledgedSchema>; // ../contract/src/secret.ts:170
+type Output = z.infer<typeof secretWriteAcknowledgedSchema>; // ../contract/src/secret.ts:190
 
 // secrets.revealOnce
 // Input: revealOnceInputSchema, ../contract/src/one-time-reveal.ts:43

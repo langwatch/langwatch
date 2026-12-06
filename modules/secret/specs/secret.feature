@@ -98,6 +98,28 @@ Feature: Canonical project-secret lifecycle
     And a write that finds the row changed in between answers the other writer's value
     And a write that finds the row deleted in between stores its own value
 
+  @unit
+  Scenario: A credential the cipher refuses for another reason is never replaced
+    Given a reserved row the cipher refuses as malformed, not as sealed under another key
+    When a feature reads it or tries to replace it
+    Then the call fails as unreadable and the row is left unchanged
+
+  @unit
+  Scenario: A feature reads its reserved credential alone, as absent, readable or unreadable
+    Given a project stores several secrets, one of them unreadable under the deployment's key
+    When the feature that owns a reserved name reads that name
+    Then it is told whether the name is absent, holds a value, or holds a row the key cannot open
+    And no other secret in the project can fail that read
+    And a name that is not reserved is refused
+
+  @unit
+  Scenario: A credential this deployment's key cannot open is replaced by the version it was seen at
+    Given a project stores a credential under a reserved name that the deployment's key cannot open
+    When the owner replaces it, saying it saw the row unreadable
+    Then the new value is stored over the unreadable row
+    And a replace that finds another writer already replaced the row answers that writer's value
+    And a replace that says it saw a value, over a row now unreadable, is refused
+
   Scenario: Product-owned secrets are hidden and immutable
     Given application composition reserves a secret name for another feature
     When a caller lists, reads, updates, deletes, or creates that name

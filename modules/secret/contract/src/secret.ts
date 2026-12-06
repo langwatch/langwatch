@@ -130,13 +130,33 @@ export const createReservedSecretInputSchema: CreateReservedSecretInputSchema =
   createReservedSecretInputSchemaDefinition;
 export type CreateReservedSecretInput = z.infer<typeof createReservedSecretInputSchema>;
 
-/** `replacing` is the value the caller saw stop working: the write lands only over that one. */
+/** Reads one reserved name; the only way a feature reads its own row without the project's. */
+const getReservedSecretInputSchemaDefinition = z
+  .object({ projectId: secretProjectIdSchema, name: storedSecretNameSchema })
+  .strict();
+export interface GetReservedSecretInputSchema extends Named<
+  typeof getReservedSecretInputSchemaDefinition
+> {}
+export const getReservedSecretInputSchema: GetReservedSecretInputSchema =
+  getReservedSecretInputSchemaDefinition;
+export type GetReservedSecretInput = z.infer<typeof getReservedSecretInputSchema>;
+
+/** What a reserved name holds: nothing, a value, or a row this deployment's key cannot open. */
+export type ReservedSecretReading =
+  | { state: "absent" }
+  | { state: "readable"; value: string }
+  | { state: "unreadable" };
+
+/**
+ * `replacing` is the value the caller saw stop working: the write lands only over that one.
+ * `null` means the caller saw the row unreadable, so the row's version guards the write.
+ */
 const replaceReservedSecretInputSchemaDefinition = z
   .object({
     projectId: secretProjectIdSchema,
     name: storedSecretNameSchema,
     value: secretValueSchema,
-    replacing: secretValueSchema,
+    replacing: secretValueSchema.nullable(),
     actorId: secretActorIdSchema,
   })
   .strict();

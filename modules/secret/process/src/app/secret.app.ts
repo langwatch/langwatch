@@ -4,6 +4,7 @@ import {
   RESERVED_PROJECT_SECRET_NAMES,
   SecretApi,
   type ReplaceReservedSecretInput,
+  type ReservedSecretReading,
   type RevealedSecret,
   type RevealOnceInput,
   type StashedReveal,
@@ -11,6 +12,7 @@ import {
   type CreateReservedSecretInput,
   type CreateSecretInput,
   type DeleteSecretInput,
+  type GetReservedSecretInput,
   type GetSecretInput,
   type GetSecretValuesByNameInput,
   type ListSecretsInput,
@@ -95,6 +97,11 @@ export class SecretModule implements SecretApiContract {
   /** Replaces a secret's value, attributed as `create` attributes. */
   update(input: Omit<UpdateSecretInput, "actorId">, by?: SecretCaller): Promise<Secret> {
     return this.#secrets.update(input, by);
+  }
+
+  /** One reserved row's state, read alone so no other secret can fail it. */
+  getReserved(input: GetReservedSecretInput): Promise<ReservedSecretReading> {
+    return this.#secrets.getReserved(input);
   }
 
   /** Stores a reserved-name secret for its feature; a concurrent writer's value wins. */
