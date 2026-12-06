@@ -11,6 +11,7 @@ import {
 } from "../rules/langwatch-ql-diagnostics-shape.rules.ts";
 import { LangWatchQLBucketDiagnosticsService } from "./langwatch-ql-bucket-diagnostics.service.ts";
 import { LangWatchQLFanoutDiagnosticsService } from "./langwatch-ql-fanout-diagnostics.service.ts";
+import { LangWatchQLSlowQueryDiagnosticsService } from "./langwatch-ql-slow-query-diagnostics.service.ts";
 
 /** The project-identifier column, matched however the caller cased it. */
 const PROJECT_ID_COLUMN = "tenantid";
@@ -156,6 +157,7 @@ export class LangWatchQLDiagnosticsService {
   private constructor(
     private readonly fanout = LangWatchQLFanoutDiagnosticsService.create(),
     private readonly buckets = LangWatchQLBucketDiagnosticsService.create(),
+    private readonly slowQuery = LangWatchQLSlowQueryDiagnosticsService.create(),
   ) {}
 
   /**
@@ -170,6 +172,7 @@ export class LangWatchQLDiagnosticsService {
       ...this.fanout.diagnose(input),
       ...unboundedTimeRangeDiagnostics(input),
       ...this.buckets.diagnose(input),
+      ...this.slowQuery.diagnose(input),
     ];
   }
 }

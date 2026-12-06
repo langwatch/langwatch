@@ -1,0 +1,145 @@
+/**
+ * The slow-query note: which runs earn it, and what it says about the heavy part and the fix.
+ * Driven through the real validator and catalogue, like the other diagnostics.
+ * @see specs/lwql/slow-queries.feature
+ */
+import type { LangWatchQLStatistics } from "@langwatch/analytics-contract";
+import { DEFAULT_LWQL_RESOURCE_LIMITS } from "@langwatch/analytics-contract/langwatch-ql-limits";
+import { Temporal } from "@langwatch/time";
+import { describe, expect, it } from "vitest";
+
+import { LWQL_VIEW_CATALOG } from "../../rules/lwql-view-catalog.rules.ts";
+import { LangWatchQLCatalogShapesService } from "../../services/langwatch-ql-catalog-shapes.service.ts";
+import { LangWatchQLDiagnosticsService } from "../../services/langwatch-ql-diagnostics.service.ts";
+import { validateLangWatchQL } from "./lwql-validate.ts";
+
+const catalogShapes = LangWatchQLCatalogShapesService.create();
+const lwqlDiagnostics = LangWatchQLDiagnosticsService.create();
+const DATABASE = "analytics";
+const LONG_AFTER = Temporal.Instant.from("2026-06-01T00:00:00Z");
+
+const QUICK: LangWatchQLStatistics = {
+  elapsedMs: 300,
+  rowsRead: 20_000,
+  bytesRead: 4_000_000,
+  rowsReturned: 10,
+};
+
+function slowQueryNote({ sql, statistics }: { sql: string; statistics?: LangWatchQLStatistics }) {
+  const validation = validateLangWatchQL({
+    sql,
+    allowedTables: catalogShapes.allowedTables({ database: DATABASE, views: LWQL_VIEW_CATALOG }),
+    gatedColumns: [],
+    defaultDatabase: DATABASE,
+  });
+  if (!validation.ok) throw new Error(`fixture SQL refused: ${validation.violations[0]?.code}`);
+  const diagnostics = lwqlDiagnostics.diagnose({
+    validation,
+    database: DATABASE,
+    views: LWQL_VIEW_CATALOG,
+    columns: [],
+    rows: [],
+    now: LONG_AFTER,
+    ...(statistics ? { statistics } : {}),
+  });
+  return diagnostics.find((diagnostic) => diagnostic.code === "SLOW_QUERY");
+}
+
+const CAPTURED_INPUT_OVER_SPANS =
+  "SELECT SpanName, count() AS n FROM spans " +
+  "WHERE StartTime >= {dashboard_context_period_start:DateTime} " +
+  "AND StartTime < {dashboard_context_period_end:DateTime} " +
+  "AND match(CapturedInput, 'refund') GROUP BY SpanName";
+
+const SPAN_NAMES_OVER_SPANS =
+  "SELECT SpanName, count() AS n FROM spans " +
+  "WHERE StartTime >= {dashboard_context_period_start:DateTime} " +
+  "AND StartTime < {dashboard_context_period_end:DateTime} GROUP BY SpanName";
+
+describe("given a LangWatchQL run that finished", () => {
+  describe("when it ran past 5 seconds and read the captured input", () => {
+    const note = slowQueryNote({
+      sql: CAPTURED_INPUT_OVER_SPANS,
+      statistics: {
+        elapsedMs: 12_400,
+        rowsRead: 310_000_000,
+        bytesRead: 4_200_000_000,
+        rowsReturned: 15,
+      },
+    });
+
+    /** @scenario "The SLOW_QUERY note says how long the query took, what it read and where LangWatch stops a query" */
+    it("says how long it took, what it read and where LangWatch stops a query", () => {
+      expect(note?.message).toContain(
+        "Slow query: it took 12.4 s and read 4.2 GB in 310,000,000 rows.",
+      );
+      expect(note?.message).toContain(
+        "LangWatch stops a query at 60 s, 30.0 GB or 1,000,000,000 rows read",
+      );
+      expect(note?.meta).toMatchObject({
+        elapsedMs: 12_400,
+        bytesRead: 4_200_000_000,
+        rowsRead: 310_000_000,
+      });
+    });
+
+    /** @scenario "The SLOW_QUERY note names captured content as the heavy part and says to leave it out" */
+    it("names spans.CapturedInput as the heavy part and leads its fixes with leaving it out", () => {
+      expect(note?.message).toContain("The heavy part: it reads spans.CapturedInput");
+      const tips = note?.meta?.tips as string[];
+      expect(tips[0]).toContain(
+        "Leave spans.CapturedInput out until other filters have narrowed the rows",
+      );
+      expect(note?.message).toContain(`To make it faster: 1) ${tips[0]}`);
+      expect(tips).toContain("Pick a shorter time range");
+    });
+  });
+
+  describe("when it was slow over spans without reading a map", () => {
+    /** @scenario "A slow read of spans that touches no attribute map is pointed at span_metrics" */
+    it("suggests span_metrics, the same rows without the attribute maps", () => {
+      const note = slowQueryNote({
+        sql: SPAN_NAMES_OVER_SPANS,
+        statistics: { ...QUICK, elapsedMs: 6_000 },
+      });
+      expect(note?.meta?.tips).toContain(
+        "Read span_metrics instead of spans: the same rows without the attribute maps",
+      );
+    });
+  });
+
+  describe("when it was quick but read over a third of the byte ceiling", () => {
+    /** @scenario "A quick query that read over a third of a ceiling still gets the SLOW_QUERY note" */
+    it("answers with the note", () => {
+      const note = slowQueryNote({
+        sql: SPAN_NAMES_OVER_SPANS,
+        statistics: { ...QUICK, bytesRead: DEFAULT_LWQL_RESOURCE_LIMITS.maxBytesToRead / 2 },
+      });
+      expect(note).toBeDefined();
+    });
+  });
+
+  describe("when it was quick and read little", () => {
+    /** @scenario "A quick, light query gets no SLOW_QUERY note" */
+    it("answers without the note", () => {
+      expect(slowQueryNote({ sql: CAPTURED_INPUT_OVER_SPANS, statistics: QUICK })).toBeUndefined();
+    });
+
+    it("answers without the note when the statement did not run", () => {
+      expect(slowQueryNote({ sql: CAPTURED_INPUT_OVER_SPANS })).toBeUndefined();
+    });
+  });
+
+  describe("when it was slow with no time range", () => {
+    it("names the unbounded view and asks for a range on its time column", () => {
+      const note = slowQueryNote({
+        sql: "SELECT Model AS model, sum(CostSum) AS cost FROM model_usage_by_minute GROUP BY model",
+        statistics: { ...QUICK, elapsedMs: 8_000 },
+      });
+      expect(note?.message).toContain("it reads model_usage_by_minute with no time range");
+      expect(note?.meta?.tips).toContain(
+        "Add a range on model_usage_by_minute.BucketStart, so the read covers a window, not the whole history",
+      );
+    });
+  });
+});

@@ -101,6 +101,18 @@ export const DEFAULT_LWQL_RESOURCE_LIMITS: LangWatchQLResourceLimits = {
   maxBytesInJoin: 200_000_000,
 };
 
+/**
+ * A run past this many milliseconds answers with a `SLOW_QUERY` note saying where its time went,
+ * and a widget still loading past it says so: the same line for every surface.
+ */
+export const LWQL_SLOW_QUERY_MS = 5_000;
+
+/**
+ * A run that read this share of the row or byte ceiling answers with a `SLOW_QUERY` note even when
+ * it was quick: the same query over a busier period is the one that gets refused.
+ */
+export const LWQL_HEAVY_READ_SHARE = 1 / 3;
+
 /** A widget holds at most this many queries, each naming its own projects. */
 export const LWQL_MAX_QUERIES_PER_WIDGET = 8;
 

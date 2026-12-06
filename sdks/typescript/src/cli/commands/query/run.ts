@@ -157,8 +157,12 @@ function machineBody({
   result: Pick<QueryRunResult, "params" | "diagnostics">;
 }): string {
   if (format === "json") return JSON.stringify(resultEnvelope({ rows, result }), null, 2);
-  // CSV and JSON lines hold rows only, so what the run was bound to rides on stderr.
+  // CSV and JSON lines hold rows only, so what the run was bound to and what the server said
+  // about it (a SLOW_QUERY note, say) ride on stderr.
   if (hasParams(result)) process.stderr.write(`${JSON.stringify({ params: result.params })}\n`);
+  if (result.diagnostics.length > 0) {
+    process.stderr.write(`${JSON.stringify({ diagnostics: result.diagnostics })}\n`);
+  }
 
   return renderRows({ format, columns, rows });
 }

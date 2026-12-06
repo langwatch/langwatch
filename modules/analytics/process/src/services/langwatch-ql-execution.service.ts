@@ -118,6 +118,7 @@ export class LangWatchQLExecutionService {
       rows: answer.rows,
       now: this.deps.now(),
       ...(answer.appFunctions ? { appFunctions: answer.appFunctions } : {}),
+      statistics: { ...execution.statistics, elapsedMs, rowsReturned: answer.rows.length },
     });
 
     const outcome = this.deps.runTelemetry.recordAnswered({

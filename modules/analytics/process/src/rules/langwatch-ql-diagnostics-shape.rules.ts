@@ -1,4 +1,4 @@
-import type { LangWatchQLColumn } from "@langwatch/analytics-contract";
+import type { LangWatchQLColumn, LangWatchQLStatistics } from "@langwatch/analytics-contract";
 /**
  * Advisory result diagnostics — what a note can say, and what the rules read.
  *
@@ -27,6 +27,8 @@ export const LWQL_DIAGNOSTIC_CODES = [
   "MISSING_TIME_BUCKETS",
   /** A time-bucketed answer compares periods of unequal or unfinished coverage. */
   "INCOMPLETE_COMPARISON_PERIOD",
+  /** A run was slow or read a large share of a ceiling: where its time went, and how to cut it. */
+  "SLOW_QUERY",
 ] as const;
 
 export type { LangWatchQLDiagnostic } from "@langwatch/analytics-contract";
@@ -55,6 +57,8 @@ export interface LangWatchQLDiagnosticsInput {
   readonly now: Instant;
   /** What hydration did, when the statement called an app function; absent otherwise. */
   readonly appFunctions?: LangWatchQLAppFunctionDiagnosticsInput;
+  /** What the run cost, hydration included; absent when the statement did not run. */
+  readonly statistics?: LangWatchQLStatistics;
 }
 
 /** The hydration stage's own report, as the app-function diagnostics read it. */

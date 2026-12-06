@@ -31869,6 +31869,7 @@ const (
 	MULTIPROJECTRESULT         PostApiV1Query200JSONResponseBodyDiagnosticsCode = "MULTI_PROJECT_RESULT"
 	POSSIBLEFANOUT             PostApiV1Query200JSONResponseBodyDiagnosticsCode = "POSSIBLE_FANOUT"
 	SHAREWINDOWLIMITED         PostApiV1Query200JSONResponseBodyDiagnosticsCode = "SHARE_WINDOW_LIMITED"
+	SLOWQUERY                  PostApiV1Query200JSONResponseBodyDiagnosticsCode = "SLOW_QUERY"
 	SOURCESIGNORED             PostApiV1Query200JSONResponseBodyDiagnosticsCode = "SOURCES_IGNORED"
 	UNBOUNDEDTIMERANGE         PostApiV1Query200JSONResponseBodyDiagnosticsCode = "UNBOUNDED_TIME_RANGE"
 )
@@ -31895,6 +31896,8 @@ func (e PostApiV1Query200JSONResponseBodyDiagnosticsCode) Valid() bool {
 	case POSSIBLEFANOUT:
 		return true
 	case SHAREWINDOWLIMITED:
+		return true
+	case SLOWQUERY:
 		return true
 	case SOURCESIGNORED:
 		return true

@@ -3,6 +3,10 @@ Feature: A slow LangWatchQL query gets a minute, spills to disk, and says it is 
   the time cap to 60 s (2026-11-11), the settings profile spills a big GROUP BY, sort or join to
   disk instead of failing at the memory cap, and a widget says when its query is slow or ran out
   of time.
+  A query that finished slow, or read a large share of a ceiling, answers with a SLOW_QUERY note
+  in its diagnostics: how long it took, what it read, the heavy part of the statement and the
+  changes that make it cheaper. The note is made where every run is answered, so the editor,
+  Langy, the REST API and the CLI read the same words.
 
   @unit
   Scenario: A LangWatchQL query may run for up to 60 seconds
@@ -26,3 +30,44 @@ Feature: A slow LangWatchQL query gets a minute, spills to disk, and says it is 
     Given a widget whose query fails with "query_timeout"
     Then the card says "Nothing is broken. This widget took longer than the 60 s LangWatch allows."
     And it adds "Pick a shorter time range or add a filter." on a widget its reader can edit, and "Pick a shorter time range." on a built-in widget or for a reader who cannot edit
+
+  @integration
+  Scenario: A query that ran past 5 seconds answers with a SLOW_QUERY note on every surface
+    Given a statement over spans that reads the captured input
+    When it runs through POST /api/v1/query and takes 12.4 seconds
+    Then the answer's diagnostics hold a "SLOW_QUERY" note
+    And the note says "Slow query: it took 12.4 s and read 4.2 GB"
+    And it names spans.CapturedInput as the heavy part
+
+  @unit
+  Scenario: The SLOW_QUERY note says how long the query took, what it read and where LangWatch stops a query
+    Given a run that took 12.4 seconds and read 4.2 GB in 310,000,000 rows
+    Then the note says "Slow query: it took 12.4 s and read 4.2 GB in 310,000,000 rows."
+    And it says LangWatch stops a query at 60 s, 30.0 GB or 1,000,000,000 rows read
+    And its meta carries the elapsed time, bytes and rows read
+
+  @unit
+  Scenario: The SLOW_QUERY note names captured content as the heavy part and says to leave it out
+    Given a slow run whose statement filters on spans.CapturedInput
+    Then the note names spans.CapturedInput as the heavy part
+    And its first fix says to leave spans.CapturedInput out until other filters have narrowed the rows
+
+  @unit
+  Scenario: A slow read of spans that touches no attribute map is pointed at span_metrics
+    Given a slow run over spans that reads no attribute map or captured text
+    Then a fix says "Read span_metrics instead of spans: the same rows without the attribute maps"
+
+  @unit
+  Scenario: A quick query that read over a third of a ceiling still gets the SLOW_QUERY note
+    Given a run that finished in under a second but read half the byte ceiling
+    Then the answer's diagnostics hold a "SLOW_QUERY" note
+
+  @unit
+  Scenario: A quick, light query gets no SLOW_QUERY note
+    Given a run that finished in 300 ms and read 4 MB
+    Then the answer's diagnostics hold no "SLOW_QUERY" note
+
+  @unit
+  Scenario: The CLI prints the SLOW_QUERY note verbatim
+    Given "langwatch query run" or "langwatch chart run" gets an answer carrying a SLOW_QUERY note
+    Then the command prints "SLOW_QUERY: " followed by the note's message, fixes included
