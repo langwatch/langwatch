@@ -76,12 +76,15 @@ export class HttpInstantEvalDecisionModelChannel implements InstantEvalDecisionM
     );
 
     let lastReason: InstantEvalSkipReason = "classifier_provider_unavailable";
-    for (let attempt = 1; attempt <= this.maxAttempts; attempt++) {
+    // The AI gateway applies its key's limits and fallback itself; a retry here only spends them.
+    const maxAttempts = decisionModel.meteredBy === "gateway" ? 1 : this.maxAttempts;
+    for (let attempt = 1; attempt <= maxAttempts; attempt++) {
       const sent = await this.send({
         endpoint: decisionModel.endpoint,
         authorization: authorizationHeaderOf(decisionModel),
         body,
         isOwnModel: !isBilledToLangWatch,
+        isGatewayMetered: decisionModel.meteredBy === "gateway",
         signal,
       });
       if (sent.kind === "answered") {
@@ -106,7 +109,7 @@ export class HttpInstantEvalDecisionModelChannel implements InstantEvalDecisionM
         });
       }
       lastReason = sent.kind === "failed" ? sent.failure.reason : "classifier_provider_unavailable";
-      if (attempt < this.maxAttempts)
+      if (attempt < maxAttempts)
         await this.sleep(waitMs({ attempt, retryAfter: sent.retryAfter }), signal);
     }
     return this.skip({ reason: lastReason, model: decisionModel.model });
@@ -117,12 +120,14 @@ export class HttpInstantEvalDecisionModelChannel implements InstantEvalDecisionM
     authorization,
     body,
     isOwnModel,
+    isGatewayMetered,
     signal,
   }: {
     endpoint: string;
     authorization: Readonly<Record<string, string>>;
     body: string;
     isOwnModel: boolean;
+    isGatewayMetered: boolean;
     signal: AbortSignal | undefined;
   }): Promise<
     | Readonly<{ kind: "answered"; body: unknown }>
@@ -148,11 +153,20 @@ export class HttpInstantEvalDecisionModelChannel implements InstantEvalDecisionM
         const parsed: unknown = await response.json().catch(() => undefined);
         return { kind: "answered", body: parsed };
       }
+      const isBudgetExceeded =
+        isGatewayMetered &&
+        response.status === 402 &&
+        isGatewayBudgetRefusal(await response.json().catch(() => undefined));
       await response.body?.cancel().catch(() => undefined);
       return {
         kind: "failed",
         status: response.status,
-        failure: decisionFailureOf({ status: response.status, isOwnModel }),
+        failure: decisionFailureOf({
+          status: response.status,
+          isOwnModel,
+          isGatewayMetered,
+          isBudgetExceeded,
+        }),
         retryAfter: response.headers.get("retry-after"),
       };
     } catch (error) {
@@ -173,6 +187,15 @@ export class HttpInstantEvalDecisionModelChannel implements InstantEvalDecisionM
     logger.warn({ model, reason, status }, "Own decision model call did not answer");
     return instantEvalSkipped(reason);
   }
+}
+
+/** Only the gateway's own error code is read off its refusal, never the message or the rest. */
+function isGatewayBudgetRefusal(body: unknown): boolean {
+  if (typeof body !== "object" || body === null || !("error" in body)) return false;
+  const { error } = body;
+  return typeof error === "object" && error !== null && "type" in error
+    ? error.type === "budget_exceeded"
+    : false;
 }
 
 /** Azure takes its key in `api-key`, Gemini in `x-goog-api-key`; the rest take a bearer token. */

@@ -11,7 +11,16 @@ export type Candidate = Readonly<{
   model: string;
   /** The model production asks: the gate reads this candidate only. */
   production: boolean;
+  /** `evaluate` asks the platform's evaluate route; `gateway` asks the AI gateway as production. */
+  via: CandidateRoute;
 }>;
+
+export const CANDIDATE_ROUTES = ["evaluate", "gateway"] as const;
+export type CandidateRoute = (typeof CANDIDATE_ROUTES)[number];
+
+function isCandidateRoute(value: unknown): value is CandidateRoute {
+  return CANDIDATE_ROUTES.some((route) => route === value);
+}
 
 export type RunPlan = Readonly<{
   experiment: string;
@@ -73,10 +82,13 @@ function candidateOf({ value, source }: { value: unknown; source: string }): Can
   const json = objectOf({ value, source });
   const production = json.production ?? false;
   if (typeof production !== "boolean") fail({ source, message: `"production" must be a boolean` });
+  const via = json.via ?? "evaluate";
+  if (!isCandidateRoute(via)) fail({ source, message: `"via" must be "evaluate" or "gateway"` });
   return {
     name: text({ json, key: "name", source }),
     model: text({ json, key: "model", source }),
     production,
+    via,
   };
 }
 

@@ -116,6 +116,8 @@ export class InstantEvalJudgeService {
         { text, questions, decisionModel },
         ...signalArgs,
       );
+      // The AI gateway already recorded this call against its key; a second row would bill twice.
+      if (decisionModel.meteredBy === "gateway") return judgement;
       await this.recordOwnModelUsage({
         projectId,
         model: decisionModel.model,

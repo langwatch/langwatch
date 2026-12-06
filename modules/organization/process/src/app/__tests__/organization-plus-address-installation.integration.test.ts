@@ -82,6 +82,7 @@ async function installed({
           runnerGate: true,
         },
         publicBaseUrl: undefined,
+        gateway: { internalUrl: undefined, publicUrl: undefined, legacyUrl: undefined },
         isSaas,
       },
       user: {

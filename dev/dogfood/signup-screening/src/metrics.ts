@@ -59,8 +59,8 @@ export function outcomeAt({ verdict, bands }: { verdict: Verdict; bands: Bands }
   const { refuseProbability } = verdict;
   if (refuseProbability === null) return verdict.label;
   const { allowBelow, refuseAt } = bands;
-  if (near({ value: refuseProbability, bound: allowBelow })) return "no_answer";
-  if (near({ value: refuseProbability, bound: refuseAt })) return "no_answer";
+  if (!verdict.exact && near({ value: refuseProbability, bound: allowBelow })) return "no_answer";
+  if (!verdict.exact && near({ value: refuseProbability, bound: refuseAt })) return "no_answer";
   return signUpDecisionAnswerOf({ refuseProbability, allowBelow, refuseAt });
 }
 

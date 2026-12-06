@@ -241,6 +241,77 @@ describe("HttpInstantEvalDecisionModelChannel", () => {
     });
   });
 
+  describe("when the AI gateway meters the model and answers 429", () => {
+    /** @scenario "A decision model the AI gateway meters is sent once and writes no spend row of its own" */
+    it("sends once and skips as classifier_rate_limited", async () => {
+      agent
+        .get(ORIGIN)
+        .intercept({ path: PATH, method: "POST" })
+        .reply(429, {}, { headers: { "retry-after": "1" } });
+
+      const judgement = await channel().classify({
+        text: "I am fed up",
+        questions: [QUESTION],
+        decisionModel: { ...MODEL, meteredBy: "gateway" },
+      });
+
+      expect(judgement.skippedReason).toBe("classifier_rate_limited");
+      expect(waits).toEqual([]);
+    });
+  });
+
+  describe("when the AI gateway meters the model and answers 402, the key's budget spent", () => {
+    /** @scenario "A gateway-metered decision model whose key budget is spent is skipped as rate limited" */
+    it("sends once and skips as classifier_rate_limited, not as a refused key", async () => {
+      agent
+        .get(ORIGIN)
+        .intercept({ path: PATH, method: "POST" })
+        .reply(402, { error: { type: "budget_exceeded", message: "budget exceeded" } });
+
+      const judgement = await channel().classify({
+        text: "I am fed up",
+        questions: [QUESTION],
+        decisionModel: { ...MODEL, meteredBy: "gateway" },
+      });
+
+      expect(judgement.skippedReason).toBe("classifier_rate_limited");
+      expect(waits).toEqual([]);
+    });
+  });
+
+  describe("when the AI gateway relays the provider's own 402", () => {
+    /** @scenario "A gateway-metered decision model whose key budget is spent is skipped as rate limited" */
+    it("skips as classifier_key_invalid, so the caller reports it", async () => {
+      agent
+        .get(ORIGIN)
+        .intercept({ path: PATH, method: "POST" })
+        .reply(402, { error: { type: "insufficient_credit", message: "top up" } });
+
+      const judgement = await channel().classify({
+        text: "I am fed up",
+        questions: [QUESTION],
+        decisionModel: { ...MODEL, meteredBy: "gateway" },
+      });
+
+      expect(judgement.skippedReason).toBe("classifier_key_invalid");
+    });
+  });
+
+  describe("when the AI gateway meters the model and answers 404", () => {
+    /** @scenario "A gateway-metered decision model's 404 is a failure, not a model the account lacks" */
+    it("skips as classifier_failed, not as classifier_not_configured", async () => {
+      agent.get(ORIGIN).intercept({ path: PATH, method: "POST" }).reply(404, {});
+
+      const judgement = await channel().classify({
+        text: "I am fed up",
+        questions: [QUESTION],
+        decisionModel: { ...MODEL, meteredBy: "gateway" },
+      });
+
+      expect(judgement.skippedReason).toBe("classifier_failed");
+    });
+  });
+
   describe("when the provider is down on every attempt", () => {
     /** @scenario "A provider outage is retried, then named as unavailable" */
     it("retries, then skips as classifier_provider_unavailable", async () => {

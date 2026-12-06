@@ -259,8 +259,8 @@ describe("SignUpScreeningService score and decision model", () => {
       expect(w.sent[0]).toMatchObject({ modelReason: "model_capped" });
     });
 
-    /** @scenario "Without the classifier key the decision model is unavailable" */
-    it("lets the score's bands decide when the deployment holds no classifier key", async () => {
+    /** @scenario "A decision model that is not configured is unavailable" */
+    it("lets the score's bands decide when the decision model is not configured", async () => {
       const verdict = await w.screen({ email: "xkqzvbtw@gmail.com" }, { modelMode: "enforce" });
 
       expect(verdict).toMatchObject({ decision: "unsure", decidedBy: "score" });

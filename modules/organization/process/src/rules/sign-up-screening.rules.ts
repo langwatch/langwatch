@@ -84,17 +84,21 @@ export function screeningPromptProjectOf({
   return projectId === undefined ? { kind: "none" } : { kind: "project", projectId };
 }
 
-/** The decision model's mode, off whatever its switch says with no prompt to ask it in. */
+/** The decision model's mode, off whatever its switch says with no prompt or no gateway key. */
 export function screeningModelModeOf({
   setting,
   isSaas,
   promptProject,
+  hasSignUpKey,
 }: {
   setting: SignUpScreeningMode | undefined;
   isSaas: boolean;
   promptProject: ScreeningPromptProject;
+  /** Whether the sign-up screening gateway key is set (ADR-223): no key, no model. */
+  hasSignUpKey: boolean;
 }): SignUpScreeningMode {
-  return promptProject.kind === "none" ? "off" : screeningModeOf({ setting, isSaas });
+  if (promptProject.kind === "none" || !hasSignUpKey) return "off";
+  return screeningModeOf({ setting, isSaas });
 }
 
 /** Layers 1 to 3, in order; the invitation rule is applied by {@link answerForInvitation}. */

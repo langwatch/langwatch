@@ -2,11 +2,24 @@ import type {
   InstantEvalCategoryQuestion,
   InstantEvalJudgement,
 } from "@langwatch/instant-eval-judge-contract";
-import type { SignUpDoor } from "@langwatch/organization-contract";
+import type { SignUpDoor, SignUpScreeningGatewayKeyState } from "@langwatch/organization-contract";
+import { Secret } from "@langwatch/secrets";
+
+import type { SignUpScreeningSubject } from "../rules/sign-up-screening-gateway.rules.ts";
+
+/** The AI gateway key sign-ups are asked on (ADR-223): minted by an operator, never in code. */
+export const signUpScreeningGatewayKey = Secret.load("SIGN_UP_SCREENING_GATEWAY_KEY", {
+  optional: true,
+});
+/** The key companies created or renamed are asked on, with its own rate limit and budget. */
+export const signUpCompanyScreeningGatewayKey = Secret.load(
+  "SIGN_UP_COMPANY_SCREENING_GATEWAY_KEY",
+  { optional: true },
+);
 
 /** One sign-up's door and text, the question in the prompt's words, and its deadline's stop. */
 export type SignUpDecisionModelRequest = Readonly<{
-  /** Picks the rate share: a company draws on its own, apart from the sign-ups'. */
+  /** Picks the key: a company is asked on its own, apart from the sign-ups'. */
   door: SignUpDoor;
   text: string;
   question: InstantEvalCategoryQuestion;
@@ -14,9 +27,13 @@ export type SignUpDecisionModelRequest = Readonly<{
 }>;
 
 /**
- * The decision model (ADR-223 decision 6): LangWatch's hosted Jev classifier, asked the one
- * sign-up question through instant-eval-judge's `classify`.
+ * The decision model (ADR-223 decision 6): Jev, asked the one sign-up question through
+ * instant-eval-judge's `classify`, sent through our own AI gateway on the screening keys.
  */
 export abstract class SignUpDecisionModelChannel {
   abstract ask(request: SignUpDecisionModelRequest): Promise<InstantEvalJudgement>;
+  /** Whether this deployment holds the gateway key that subject is asked on. */
+  abstract hasKeyFor(subject: SignUpScreeningSubject): boolean;
+  /** What the gateway says of that subject's key; never throws and never answers the key. */
+  abstract checkKey(subject: SignUpScreeningSubject): Promise<SignUpScreeningGatewayKeyState>;
 }

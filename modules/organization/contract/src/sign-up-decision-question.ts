@@ -19,6 +19,12 @@ export const SIGN_UP_DECISION_PROMPT_TAG = "production";
 /** LangWatch Cloud's project holding it, when `SIGN_UP_SCREENING_PROMPT_PROJECT` is unset. */
 export const SIGN_UP_DECISION_CLOUD_PROMPT_PROJECT = "project_000000DSIVAmxwH8cIecM6wy2MRk0";
 
+/**
+ * The model the screening names on the AI gateway: an alias each screening key maps to its
+ * pinned Jev version, so moving the pin is a key edit, not a deploy (ADR-223).
+ */
+export const SIGN_UP_DECISION_GATEWAY_MODEL = "sign-up-screening";
+
 /** The category question's id, as the classifier's verdict names it. */
 export const SIGN_UP_DECISION_QUESTION_ID = "sign_up_identity";
 /** The two options the prompt must offer, no more and no fewer. */
