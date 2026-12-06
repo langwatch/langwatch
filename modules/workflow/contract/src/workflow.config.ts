@@ -2,6 +2,7 @@ import {
   allowedProxyHosts,
   blockLocalHttpCalls,
   Config,
+  deploymentEnvironment,
   isSaas,
   langevalsStagingThresholdBytes,
   langevalsStagingTtlSeconds,
@@ -137,6 +138,7 @@ export const workflowConfig = Config.define(() => ({
   isSaas,
   blockLocalHttpCalls,
   allowedProxyHosts,
+  deploymentEnvironment,
 }));
 
 export type WorkflowServerConfig = ConfigOf<typeof workflowConfig>;

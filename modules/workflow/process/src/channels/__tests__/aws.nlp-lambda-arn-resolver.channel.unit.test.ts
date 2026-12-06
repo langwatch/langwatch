@@ -35,6 +35,7 @@ const CONFIG: StudioLambdaConfig = {
   stagingTtlSeconds: 600,
   blockLocalHttpCalls: false,
   allowedProxyHosts: [],
+  deploymentEnvironment: undefined,
 };
 
 const READY = {
@@ -142,6 +143,22 @@ describe("given a project whose studio engine needs a function", () => {
       expect(
         (created.input.Environment as { Variables: Record<string, string> }).Variables,
       ).toMatchObject({ BLOCK_LOCAL_HTTP_CALLS: "true", ALLOWED_PROXY_HOSTS: "llm.corp.test" });
+    });
+
+    /** @scenario "A per-project studio function refuses to start without the fence" */
+    it("creates a hosted one with the ENVIRONMENT the NLP service's boot check reads", async () => {
+      const { sent, subject } = resolver({
+        reads: [new NotFound(), { Configuration: READY }],
+        config: { ...CONFIG, blockLocalHttpCalls: true, deploymentEnvironment: "production" },
+      });
+
+      await subject.resolve({ projectId: "project-1" });
+
+      const created = sent.find((call) => call.name === "CreateFunctionCommand");
+      if (!created) throw new Error("expected CreateFunctionCommand");
+      expect(
+        (created.input.Environment as { Variables: Record<string, string> }).Variables,
+      ).toMatchObject({ ENVIRONMENT: "production", BLOCK_LOCAL_HTTP_CALLS: "true" });
     });
   });
 

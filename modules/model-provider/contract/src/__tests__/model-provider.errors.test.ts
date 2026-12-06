@@ -279,6 +279,16 @@ describe("ModelProviderInvalidError", () => {
     expect(error.meta).toEqual({ reason: "endpoint_not_allowed" });
   });
 
+  /** @scenario "A base URL that is not an http or https address says so" */
+  it("keeps a malformed base URL apart from a policy refusal", () => {
+    expect(new ModelProviderInvalidError("bad", "endpoint_invalid_url").meta).toEqual({
+      reason: "endpoint_invalid_url",
+    });
+    expect(
+      new ProviderEndpointRefusedError({ provider: "openai", refusal: "invalid_url" }).meta,
+    ).toEqual({ provider: "openai", refusal: "invalid_url" });
+  });
+
   /** @scenario "A refused base URL reads the same whatever the policy's reason" */
   it("names only the provider on a refused probe", () => {
     expect(new ProviderEndpointRefusedError({ provider: "openai" }).meta).toEqual({

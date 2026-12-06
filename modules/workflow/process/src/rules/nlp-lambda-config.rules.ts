@@ -55,6 +55,15 @@ export type StudioLambdaConfig = Readonly<{
   blockLocalHttpCalls: boolean;
   /** The hosts still reachable with `blockLocalHttpCalls`, as ALLOWED_PROXY_HOSTS names them. */
   allowedProxyHosts: readonly string[];
+  /** ENVIRONMENT, on the hosted product only: the NLP service's boot check then covers it. */
+  deploymentEnvironment: string | undefined;
+}>;
+
+/** The outbound fence a per-project function is created with. */
+export type StudioLambdaEgress = Readonly<{
+  blockLocal: boolean;
+  allowedHosts: readonly string[];
+  environment: string | undefined;
 }>;
 
 /** The account, image and network fields, as `LANGWATCH_NLP_LAMBDA_CONFIG` decodes to JSON. */
@@ -66,6 +75,7 @@ export type StudioLambdaFleetFields = Omit<
   | "stagingTtlSeconds"
   | "blockLocalHttpCalls"
   | "allowedProxyHosts"
+  | "deploymentEnvironment"
 >;
 
 /**
@@ -137,18 +147,26 @@ export function buildStudioLambdaEnvironment(config: StudioLambdaConfig): Record
     ...(config.allowedProxyHosts.length > 0
       ? { ALLOWED_PROXY_HOSTS: config.allowedProxyHosts.join(",") }
       : {}),
+    ...(config.deploymentEnvironment ? { ENVIRONMENT: config.deploymentEnvironment } : {}),
   };
 }
 
 /**
- * Whether a per-project function refuses local destinations: whenever the process does, and
- * always on the hosted product, so the functions never run more open than the shared engine.
+ * A per-project function refuses local destinations whenever the process does, and always on the
+ * hosted product, which also names its ENVIRONMENT so the function will not start without the
+ * fence. A self-hosted function gets none: one that allows local destinations must still start.
  */
-export function studioLambdaBlocksLocal(input: {
+export function studioLambdaEgress(input: {
   isSaas: boolean;
   blockLocalHttpCalls: boolean;
-}): boolean {
-  return input.isSaas || input.blockLocalHttpCalls;
+  allowedProxyHosts: readonly string[];
+  deploymentEnvironment: string;
+}): StudioLambdaEgress {
+  return {
+    blockLocal: input.isSaas || input.blockLocalHttpCalls,
+    allowedHosts: input.allowedProxyHosts,
+    environment: input.isSaas ? input.deploymentEnvironment : undefined,
+  };
 }
 
 /** Removed from a function wherever it carries them: user code there reads this environment. */
@@ -219,7 +237,7 @@ export function buildStudioLambdaConfig(input: {
   stagingThresholdBytesRawValue: unknown;
   stagingTtlSecondsRawValue: unknown;
   /** The outbound fence the function's workflow HTTP calls answer to. */
-  egress: Readonly<{ blockLocal: boolean; allowedHosts: readonly string[] }>;
+  egress: StudioLambdaEgress;
 }): StudioLambdaConfig {
   const { fields } = input;
 
@@ -244,5 +262,6 @@ export function buildStudioLambdaConfig(input: {
     ),
     blockLocalHttpCalls: input.egress.blockLocal,
     allowedProxyHosts: input.egress.allowedHosts,
+    deploymentEnvironment: input.egress.environment,
   };
 }

@@ -13,7 +13,7 @@ import {
 
 import {
   buildStudioLambdaConfig,
-  studioLambdaBlocksLocal,
+  studioLambdaEgress,
   studioLambdaConfigFingerprint,
 } from "../../rules/nlp-lambda-config.rules.ts";
 import { AwsNlpLambdaArnResolverChannel } from "../aws.nlp-lambda-arn-resolver.channel.ts";
@@ -104,10 +104,7 @@ export class HttpWorkflowChannels {
         codeBlockTimeoutRawValue: config.nlpCodeBlockTimeoutSeconds,
         stagingThresholdBytesRawValue: config.stagingThresholdBytes,
         stagingTtlSecondsRawValue: config.stagingTtlSeconds,
-        egress: {
-          blockLocal: studioLambdaBlocksLocal(config),
-          allowedHosts: config.allowedProxyHosts,
-        },
+        egress: studioLambdaEgress(config),
       });
       const credentials = fleetClientCredentials(lambdaConfig.credentials);
       const lambda = new LambdaClient({

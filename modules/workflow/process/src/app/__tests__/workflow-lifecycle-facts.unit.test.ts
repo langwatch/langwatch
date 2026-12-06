@@ -67,6 +67,7 @@ async function setup() {
     isSaas: false,
     blockLocalHttpCalls: false,
     allowedProxyHosts: [],
+    deploymentEnvironment: "local",
   };
   const secrets = new ScopedSecrets(async (_handle, build) => build(undefined));
   const app = await WorkflowModule.create({

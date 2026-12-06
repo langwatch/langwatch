@@ -261,9 +261,13 @@ function redirectedFailure(context: ProbeContext): RankedFailure {
  * shape goes to the same base URL and is refused the same way.
  */
 function endpointRefusedFailure(err: unknown, context: ProbeContext, egress: ModelProviderEgress) {
-  if (egress.endpointRefusal(err) === "not_refused") return undefined;
+  const reason = egress.endpointRefusal(err);
+  if (reason === "not_refused") return undefined;
   return refusal(
-    new ProviderEndpointRefusedError({ provider: context.provider }),
+    new ProviderEndpointRefusedError({
+      provider: context.provider,
+      ...(reason === "invalid_url" ? { refusal: reason } : {}),
+    }),
     FAILURE_RANK.definitive,
   );
 }

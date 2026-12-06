@@ -456,6 +456,13 @@ Feature: SSRF blocking via BLOCK_LOCAL_HTTP_CALLS toggle (TS + Go parity)
       And a function created before is brought up to it on its next reconciliation
       But a self-hosted process that allows local destinations leaves the function's environment as before
 
+    @unit
+    Scenario: A per-project studio function refuses to start without the fence
+      Given the hosted product creates and reconciles a studio function per project
+      Then each function carries the deployment's ENVIRONMENT beside BLOCK_LOCAL_HTTP_CALLS "true"
+      So the NLP service's own boot check refuses a function that ever loses the fence
+      But a self-hosted function gets no ENVIRONMENT, so one that allows local destinations still starts
+
   Rule: Every refusal reads the same to the caller
     Whether a name does not resolve, resolves to a private address or is an
     internal domain is not something the person who typed the URL learns from
@@ -465,6 +472,13 @@ Feature: SSRF blocking via BLOCK_LOCAL_HTTP_CALLS toggle (TS + Go parity)
     name that does not resolve and one that resolves privately both cost one
     lookup and no connection. Their latency still follows the resolver, so the
     policy does not promise the two answer in the same time.
+
+    @unit
+    Scenario: A resolver that fails to answer is not a refusal
+      Given BLOCK_LOCAL_HTTP_CALLS is "true"
+      When the resolver times out or fails for a name instead of saying it does not exist
+      Then the call fails with a retryable resolution error, not the address-policy refusal
+      And a webhook delivery that meets it is retried
 
     @unit
     Scenario: The address policy refuses an unresolvable name, a private address and an internal domain alike

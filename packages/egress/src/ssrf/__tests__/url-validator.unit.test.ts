@@ -2,6 +2,7 @@ import dns from "node:dns/promises";
 
 import { afterEach, describe, expect, it, vi } from "vitest";
 
+import { EgressResolutionUnavailableError, egressRefusalReason } from "../destination-refusal.ts";
 import { createSsrfUrlValidator } from "../url-validator.ts";
 
 /**
@@ -46,6 +47,32 @@ describe("the SSRF address policy", () => {
     /** @scenario "A hostname that resolves into a private range is refused" */
     it("refuses a name it cannot resolve at all rather than connecting blind", async () => {
       resolvesTo({});
+
+      await expect(strict("https://nowhere.example.com/hook")).rejects.toMatchObject({
+        reason: "unresolvable_host",
+      });
+    });
+
+    /** @scenario "A resolver that fails to answer is not a refusal" */
+    it.each(["ETIMEOUT", "ESERVFAIL", "ECONNREFUSED"])(
+      "answers a resolver failure (%s) with a retryable resolution error, not a refusal",
+      async (code) => {
+        vi.spyOn(dns, "resolve").mockRejectedValue(
+          Object.assign(new Error(`queryA ${code} flaky.example.com`), { code }),
+        );
+
+        const error = await strict("https://flaky.example.com/hook").catch((e: unknown) => e);
+
+        expect(error).toBeInstanceOf(EgressResolutionUnavailableError);
+        expect(egressRefusalReason(error)).toBeUndefined();
+      },
+    );
+
+    /** @scenario "A resolver that fails to answer is not a refusal" */
+    it("still refuses a name the resolver says does not exist", async () => {
+      vi.spyOn(dns, "resolve").mockRejectedValue(
+        Object.assign(new Error("queryA ENOTFOUND nowhere.example.com"), { code: "ENOTFOUND" }),
+      );
 
       await expect(strict("https://nowhere.example.com/hook")).rejects.toMatchObject({
         reason: "unresolvable_host",

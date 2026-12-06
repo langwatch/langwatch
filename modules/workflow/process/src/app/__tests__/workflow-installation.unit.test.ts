@@ -27,6 +27,7 @@ function process_(role: "api" | "worker") {
         isSaas: false,
         blockLocalHttpCalls: false,
         allowedProxyHosts: [],
+        deploymentEnvironment: "local",
       },
     })
     .withStores(memoryStores())

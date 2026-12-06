@@ -1259,6 +1259,33 @@ describe("given a check that never reached the provider", () => {
       expect(result.valid ? undefined : result.domainError.meta).toEqual({ provider: "openai" });
     });
 
+    /** @scenario "A base URL that is not an http or https address says so" */
+    it("reports a base URL that is not http or https as such, not as a policy refusal", async () => {
+      const result = await HttpModelProviderCredentialProbeService.validateProviderApiKey({
+        provider: "custom",
+        customKeys: { CUSTOM_API_KEY: "sk-test", CUSTOM_BASE_URL: "ftp://models.example/v1" },
+        egress: fenced(true),
+      });
+
+      expect(codeOf(result)).toBe("provider_endpoint_refused");
+      expect(result.valid ? undefined : result.domainError.meta).toEqual({
+        provider: "custom",
+        refusal: "invalid_url",
+      });
+    });
+
+    /** @scenario "A base URL that is not an http or https address says so" */
+    it("refuses saving a base URL that is not http or https with its own reason", async () => {
+      const probe = HttpModelProviderCredentialProbeService.create({ egress: fenced(true) });
+
+      await expect(
+        probe.assertEndpointAllowed({
+          provider: "custom",
+          customKeys: { CUSTOM_BASE_URL: "ftp://models.example/v1" },
+        }),
+      ).rejects.toMatchObject({ meta: { reason: "endpoint_invalid_url" } });
+    });
+
     /** @scenario "A refused base URL reads the same whatever the policy's reason" */
     /** @scenario "A provider base URL refusal does not say why" */
     it.each([

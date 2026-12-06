@@ -31,6 +31,19 @@ export class EgressDestinationRefusedError extends Error {
   }
 }
 
+/**
+ * The resolver failed to answer for a name (a timeout, a server failure) rather than saying it
+ * does not exist. Not a policy refusal: the same call may succeed later, so callers retry it.
+ */
+export class EgressResolutionUnavailableError extends Error {
+  readonly code = "EAI_AGAIN";
+
+  constructor(hostname: string) {
+    super(`Could not resolve hostname right now: ${hostname}`);
+    this.name = "EgressResolutionUnavailableError";
+  }
+}
+
 /** The refusal reason when the error is a policy refusal, else undefined. For logs, never copy. */
 export function egressRefusalReason(error: unknown): EgressRefusalReason | undefined {
   return error instanceof EgressDestinationRefusedError ? error.reason : undefined;

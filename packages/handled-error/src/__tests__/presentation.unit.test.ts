@@ -1429,6 +1429,28 @@ describe("model_provider_invalid with a policy refusal", () => {
   });
 });
 
+describe("a base URL that is not an http or https address", () => {
+  /** @scenario "A base URL that is not an http or https address says so" */
+  it("asks for a full http or https address on the probe and on save, without blaming the policy", () => {
+    const probe = explainHandledError(
+      shape({
+        code: "provider_endpoint_refused",
+        meta: { provider: "openai", refusal: "invalid_url" },
+      }),
+    );
+    const save = explainHandledError(
+      shape({ code: "model_provider_invalid", meta: { reason: "endpoint_invalid_url" } }),
+    );
+
+    expect(probe.title).toBe("That base URL can't be used");
+    for (const { description } of [probe, save]) {
+      expect(description).toContain("full http or https address");
+      expect(description).not.toContain("outbound policy");
+    }
+    expect(save.description).toContain("nothing was saved");
+  });
+});
+
 describe("gateway_a2a_target_destination_refused", () => {
   /** @scenario "An A2A target URL refusal does not say why" */
   it("says the same thing whatever reason a caller sends", () => {

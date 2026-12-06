@@ -9,7 +9,10 @@ import {
   BLOCKED_METADATA_HOSTS,
   ON_PREMISE_SUFFIXES,
 } from "./blocked-hosts.ts";
-import { EgressDestinationRefusedError } from "./destination-refusal.ts";
+import {
+  EgressDestinationRefusedError,
+  EgressResolutionUnavailableError,
+} from "./destination-refusal.ts";
 
 /**
  * Which addresses a process may open a connection to, and what it must connect to once it has
@@ -271,10 +274,20 @@ function validateResolvedAddresses(
   }
 }
 
+/** The resolver's answers that say the name has no address, as opposed to failing to answer. */
+const NAME_NOT_FOUND_CODES = new Set(["ENOTFOUND", "ENODATA", "NXDOMAIN"]);
+
+function noRecordsUnlessTransient(error: unknown): string[] {
+  const code = (error as { code?: unknown } | null)?.code;
+  if (typeof code === "string" && NAME_NOT_FOUND_CODES.has(code)) return [];
+  throw error;
+}
+
+/** Every address the name has; a resolver that fails to answer for either family throws. */
 async function resolveHostname(hostname: string): Promise<string[]> {
   const promises = [
-    dns.resolve(hostname, "A").catch(() => [] as string[]),
-    dns.resolve(hostname, "AAAA").catch(() => [] as string[]),
+    dns.resolve(hostname, "A").catch(noRecordsUnlessTransient),
+    dns.resolve(hostname, "AAAA").catch(noRecordsUnlessTransient),
   ];
 
   const [ipv4Addresses = [], ipv6Addresses = []] = await Promise.all(promises);
@@ -334,16 +347,11 @@ function handleDnsFailure(
     );
     return buildUnresolvedResult(ctx, "dns-failed");
   }
-  logger.error(
-    {
-      url,
-      hostname,
-      error: dnsError instanceof Error ? dnsError.message : String(dnsError),
-      reason: "unresolvable_host",
-    },
-    "DNS resolution failed during SSRF check - blocking request",
+  logger.warn(
+    { url, hostname, error: dnsError instanceof Error ? dnsError.message : String(dnsError) },
+    "The resolver failed to answer during the SSRF check; failing retryably",
   );
-  throw new EgressDestinationRefusedError("unresolvable_host");
+  throw new EgressResolutionUnavailableError(hostname);
 }
 
 function isAllowlisted(ctx: ValidationContext, policy: SsrfPolicy): boolean {
@@ -361,7 +369,8 @@ async function resolveAllowlisted(ctx: ValidationContext): Promise<SsrfAllowlist
   logger.info({ url: ctx.logUrl, hostname: ctx.hostname }, "Allowing request to allowlisted host");
   if (isIP(ctx.hostname) !== 0) return buildAllowlistedResult(ctx, ctx.hostname);
 
-  const addresses = await resolveHostname(ctx.hostname);
+  // A resolver outage leaves the address to the connect-time check, as before.
+  const addresses = await resolveHostname(ctx.hostname).catch(() => [] as string[]);
   validateAddressesNotMetadata(ctx, addresses);
   return buildAllowlistedResult(ctx, addresses[0]);
 }

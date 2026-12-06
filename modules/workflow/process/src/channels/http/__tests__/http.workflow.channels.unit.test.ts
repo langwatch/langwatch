@@ -59,6 +59,7 @@ const config: WorkflowServerConfig = {
   isSaas: false,
   blockLocalHttpCalls: false,
   allowedProxyHosts: [],
+  deploymentEnvironment: "local",
 };
 
 async function composeWith(fleet: object) {

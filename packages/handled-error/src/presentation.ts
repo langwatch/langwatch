@@ -243,6 +243,10 @@ const strEq = (error: HandledErrorShape, key: string, expected: string): boolean
 const OUTBOUND_REFUSAL_REMEDY =
   "This instance's outbound policy refuses that address. Use the public address the service answers on, or a DNS name of your own that points at it. On a self-hosted instance, an administrator can allow an internal host by adding it to ALLOWED_PROXY_HOSTS; cloud metadata endpoints and cloud provider internal domains are never allowed.";
 
+/** What fixes a base URL that does not parse or is not http or https: it is about what was typed. */
+const INVALID_BASE_URL_REMEDY =
+  "Use a full http or https address, such as https://inference.acme.internal/v1.";
+
 const describeMissingModel = (error: HandledErrorShape): string =>
   (missingModelDescriptions as Record<string, string>)[str(error, "request_type", "")] ??
   "Set the model where this endpoint expects it, then try again.";
@@ -1778,10 +1782,14 @@ const presentations = {
     // `endpoint_not_allowed` is the outbound policy refusing the base URL, worded as the
     // credential probe's `provider_endpoint_refused` is, and as silent about why.
     title: "That provider can't be saved",
-    describe: (error) =>
-      strEq(error, "reason", "endpoint_not_allowed")
+    describe: (error) => {
+      if (strEq(error, "reason", "endpoint_invalid_url")) {
+        return `That base URL can't be used, so nothing was saved. ${INVALID_BASE_URL_REMEDY}`;
+      }
+      return strEq(error, "reason", "endpoint_not_allowed")
         ? `This instance doesn't send requests to that base URL, so nothing was saved. ${OUTBOUND_REFUSAL_REMEDY}`
-        : "Check the provider's fields, then save again.",
+        : "Check the provider's fields, then save again.";
+    },
   },
   model_provider_ambiguous: {
     title: "More than one provider matches",
@@ -1934,9 +1942,14 @@ const presentations = {
   },
   provider_endpoint_refused: {
     // Not "we couldn't reach it": nothing was sent. The copy names what can lift the refusal, the
-    // same whatever the policy's reason, so it never says whether the name resolved.
+    // same whatever the policy's reason; only a malformed URL (`invalid_url`) is named as such.
     title: "This instance doesn't send requests to that base URL",
-    describe: () => `Nothing was sent, so this API key was not checked. ${OUTBOUND_REFUSAL_REMEDY}`,
+    titleFor: (error) =>
+      strEq(error, "refusal", "invalid_url") ? "That base URL can't be used" : undefined,
+    describe: (error) =>
+      `Nothing was sent, so this API key was not checked. ${
+        strEq(error, "refusal", "invalid_url") ? INVALID_BASE_URL_REMEDY : OUTBOUND_REFUSAL_REMEDY
+      }`,
   },
   provider_key_missing: {
     title: "No API key to check",

@@ -91,6 +91,7 @@ async function appWith({
     isSaas: false,
     blockLocalHttpCalls: false,
     allowedProxyHosts: [],
+    deploymentEnvironment: "local",
   };
   const secrets = new ScopedSecrets(async (handle, build) =>
     build(handle === WorkflowModule.secrets.nlpLambdaFleet ? fleetSecret : undefined),
@@ -140,7 +141,7 @@ function fleetFingerprint(): string {
       codeBlockTimeoutRawValue: undefined,
       stagingThresholdBytesRawValue: undefined,
       stagingTtlSecondsRawValue: 600,
-      egress: { blockLocal: false, allowedHosts: [] },
+      egress: { blockLocal: false, allowedHosts: [], environment: undefined },
     }),
   );
 }

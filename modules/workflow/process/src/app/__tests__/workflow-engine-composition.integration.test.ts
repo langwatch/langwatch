@@ -40,6 +40,7 @@ async function appAt({
     isSaas: false,
     blockLocalHttpCalls: false,
     allowedProxyHosts: [],
+    deploymentEnvironment: "local",
   };
   const secrets = new ScopedSecrets(async (handle, build) =>
     build(handle === nlpInternalSecret ? internalSecret : undefined),

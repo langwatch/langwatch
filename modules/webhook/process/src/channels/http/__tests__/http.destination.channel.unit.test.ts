@@ -1,3 +1,5 @@
+import dns from "node:dns/promises";
+
 import { DispatchError } from "@langwatch/eventing";
 import { Response as FenceResponse } from "undici";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -222,6 +224,31 @@ describe("sendHttpDestination", () => {
 });
 
 describe("the live HTTP channel over the packaged fence", () => {
+  describe("when the resolver fails to answer for the endpoint's name", () => {
+    afterEach(() => vi.restoreAllMocks());
+
+    /** @scenario "A resolver that fails to answer is not a refusal" */
+    it("fails retryably, so the delivery is tried again", async () => {
+      mockedFetch.mockClear();
+      vi.spyOn(dns, "resolve").mockRejectedValue(
+        Object.assign(new Error("queryA ETIMEOUT hooks.example.com"), { code: "ETIMEOUT" }),
+      );
+
+      const error = (await HttpDestinationChannel.create({ permitsSelfSignedOptIn: false })
+        .send({
+          url: "https://hooks.example.com/spend",
+          body: "{}",
+          contextLabel: "test",
+          validateUrl: createSsrfUrlValidator({ blockLocal: true, allowedHosts: [] }),
+        })
+        .catch((err: unknown) => err)) as DispatchError;
+
+      expect(error).toBeInstanceOf(DispatchError);
+      expect(error.retryable).toBe(true);
+      expect(mockedFetch).not.toHaveBeenCalled();
+    });
+  });
+
   describe("when asked to send to a private address", () => {
     /** @scenario "The live HTTP channel refuses a private address terminally" */
     it("refuses it permanently before any connection", async () => {

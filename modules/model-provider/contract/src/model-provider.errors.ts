@@ -346,8 +346,11 @@ export class ModelProviderCustomKeysMissingError extends HandledError {
 export class ModelProviderInvalidError extends HandledError {
   declare readonly code: "model_provider_invalid";
 
-  /** An `endpoint_not_allowed` refusal never says why: the reason is logged, not sent. */
-  constructor(message = "Invalid model provider", reason?: "endpoint_not_allowed") {
+  /** `endpoint_not_allowed` never says why (the reason is logged); a malformed URL says so. */
+  constructor(
+    message = "Invalid model provider",
+    reason?: "endpoint_not_allowed" | "endpoint_invalid_url",
+  ) {
     super("model_provider_invalid", message, {
       httpStatus: 400,
       fault: "customer",
@@ -757,19 +760,19 @@ export type ProviderEndpointRefusal =
   | "invalid_url";
 
 /**
- * The base URL was refused by the instance's outbound policy, so nothing was sent and
- * nothing was learned about the key. Not unreachable: the network was never tried. Carries
- * no reason: a name that does not resolve and one that resolves privately read the same.
+ * The base URL was refused before anything was sent, so nothing was learned about the key. A
+ * policy refusal carries no reason (an unresolvable name and a private one read the same); only
+ * `invalid_url`, which is about what was written, names itself.
  */
 export class ProviderEndpointRefusedError extends HandledError {
-  constructor({ provider }: { provider: string }) {
+  constructor({ provider, refusal }: { provider: string; refusal?: "invalid_url" }) {
     super(
       "provider_endpoint_refused",
       `The base URL configured for ${provider} is refused by this instance's outbound policy`,
       {
         fault: "customer",
         httpStatus: 400,
-        meta: { provider },
+        meta: { provider, ...(refusal ? { refusal } : {}) },
         ...remediation("provider_endpoint_refused"),
       },
     );

@@ -391,6 +391,13 @@ Feature: Credential Validation
     Then each is refused with no reason attached
     And each is told the same thing, naming ALLOWED_PROXY_HOSTS for a self-hosted administrator
 
+  @unit
+  Scenario: A base URL that is not an http or https address says so
+    Given a base URL that does not parse or is not http or https
+    When validation runs or the provider is saved
+    Then the answer says to use a full http or https address
+    And it does not blame the outbound policy, since the address is what was written
+
   @integration
   Scenario: A base URL refused by the outbound policy offers no Save anyway
     Given validation reported the base URL as refused by the outbound policy

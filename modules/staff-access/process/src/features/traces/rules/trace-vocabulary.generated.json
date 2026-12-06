@@ -327,6 +327,7 @@
     "DuplicateRouteError",
     "DuplicateTransportNamespaceError",
     "EgressDestinationRefusedError",
+    "EgressResolutionUnavailableError",
     "EmailAlreadyRegisteredError",
     "EmailProviderConfigurationError",
     "EmailProviderNotConfiguredError",

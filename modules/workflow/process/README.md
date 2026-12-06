@@ -923,14 +923,15 @@ Run by the tasks process, before serve.
 | secret | `nlpLambdaFleet`             | `LANGWATCH_NLP_LAMBDA_CONFIG`             | `src/app/workflow.app.ts:526`            |
 | secret | `nlpInternal`                | `LANGWATCH_NLP_INTERNAL_SECRET`           | `src/app/workflow.app.ts:527`            |
 | secret | `s3KeySalt`                  | `S3_KEY_SALT`                             | `src/app/workflow.app.ts:528`            |
-| config | `nlpServiceUrl`              | `LANGWATCH_NLP_SERVICE`                   | `../contract/src/workflow.config.ts:126` |
-| config | `stagingThresholdBytes`      | `LANGEVALS_STAGING_THRESHOLD_BYTES`       | `../contract/src/workflow.config.ts:128` |
-| config | `stagingTtlSeconds`          | `LANGEVALS_STAGING_TTL_SECONDS`           | `../contract/src/workflow.config.ts:129` |
-| config | `relayTurnCeilingMs`         | `NLP_FETCH_MAX_TIMEOUT_MS`                | `../contract/src/workflow.config.ts:131` |
-| config | `publicBaseUrl`              | `BASE_HOST`                               | `../contract/src/workflow.config.ts:133` |
-| config | `nlpCodeBlockTimeoutSeconds` | `NLPGO_ENGINE_CODE_BLOCK_TIMEOUT_SECONDS` | `../contract/src/workflow.config.ts:135` |
-| config | `isSaas`                     | `IS_SAAS`                                 | `../contract/src/workflow.config.ts:137` |
-| config | `blockLocalHttpCalls`        | `BLOCK_LOCAL_HTTP_CALLS`                  | `../contract/src/workflow.config.ts:138` |
-| config | `allowedProxyHosts`          | `ALLOWED_PROXY_HOSTS`                     | `../contract/src/workflow.config.ts:139` |
+| config | `nlpServiceUrl`              | `LANGWATCH_NLP_SERVICE`                   | `../contract/src/workflow.config.ts:127` |
+| config | `stagingThresholdBytes`      | `LANGEVALS_STAGING_THRESHOLD_BYTES`       | `../contract/src/workflow.config.ts:129` |
+| config | `stagingTtlSeconds`          | `LANGEVALS_STAGING_TTL_SECONDS`           | `../contract/src/workflow.config.ts:130` |
+| config | `relayTurnCeilingMs`         | `NLP_FETCH_MAX_TIMEOUT_MS`                | `../contract/src/workflow.config.ts:132` |
+| config | `publicBaseUrl`              | `BASE_HOST`                               | `../contract/src/workflow.config.ts:134` |
+| config | `nlpCodeBlockTimeoutSeconds` | `NLPGO_ENGINE_CODE_BLOCK_TIMEOUT_SECONDS` | `../contract/src/workflow.config.ts:136` |
+| config | `isSaas`                     | `IS_SAAS`                                 | `../contract/src/workflow.config.ts:138` |
+| config | `blockLocalHttpCalls`        | `BLOCK_LOCAL_HTTP_CALLS`                  | `../contract/src/workflow.config.ts:139` |
+| config | `allowedProxyHosts`          | `ALLOWED_PROXY_HOSTS`                     | `../contract/src/workflow.config.ts:140` |
+| config | `deploymentEnvironment`      | `ENVIRONMENT`                             | `../contract/src/workflow.config.ts:141` |
 
 <!-- readme:generated:end -->
