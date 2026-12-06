@@ -248,7 +248,7 @@ describe("the outbound fence a per-project studio function carries", () => {
 });
 
 describe("the variables no per-project studio function may carry", () => {
-  /** @scenario "A per-project studio function refuses to start without the fence" */
+  /** @scenario "A function never carries the NLP service's test-only staged-payload origin" */
   it("strips the NLP service's test-only staged-payload origin wherever a function carries it", () => {
     const { kept, carriedRemoved } = withoutRemovedEnvironment({
       NLPGO_TEST_ONLY_STAGED_PAYLOAD_ORIGIN: "http://127.0.0.1:9000",

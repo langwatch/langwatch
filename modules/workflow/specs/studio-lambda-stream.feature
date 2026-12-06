@@ -153,6 +153,13 @@ Feature: Optimization studio execution on a per-project Lambda
     And the run still gets the function when AWS refuses that removal
 
   @unit
+  Scenario: A function never carries the NLP service's test-only staged-payload origin
+    Given a function carrying NLPGO_TEST_ONLY_STAGED_PAYLOAD_ORIGIN
+    When it is reconciled
+    Then that variable is removed, as the engine hop's shared secret is
+    And every other variable on the function is kept
+
+  @unit
   Scenario: A resolved function is shared across every pod through Redis
     Given a deployment that composed a shared Redis-backed function cache
     When one pod resolves a project's function
