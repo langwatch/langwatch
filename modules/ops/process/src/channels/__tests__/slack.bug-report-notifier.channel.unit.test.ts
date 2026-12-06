@@ -49,51 +49,91 @@ function notifierOver({
   });
 }
 
+async function postedBody(send: ReturnType<typeof slackAnswering>) {
+  return (await new Response(send.mock.calls[0]?.[1].body).json()) as {
+    unfurl_links: boolean;
+    unfurl_media: boolean;
+    blocks: { text?: { text: string } }[];
+  };
+}
+
+const blockTexts = (posted: Awaited<ReturnType<typeof postedBody>>) =>
+  posted.blocks.map((block) => block.text?.text ?? "");
+
 describe("given Slack notification credentials are configured", () => {
   describe("when a new report is stored", () => {
-    it("escapes report text and disables link previews in the posted message", async () => {
+    it("shows reporter text as code so no link in it can be clicked", async () => {
       const send = slackAnswering({ ok: true });
 
       await notifierOver({ send }).notify({
         report: report({
-          summary: "<https://x.test|Open in Cloud admin> & <!channel> https://example.test",
+          title: "see https://webhook.site/abc and http://x.example.dnslog.cn/s",
+          summary:
+            "visit example.dnslog.cn <https://x.test|Open in Cloud admin> <!channel>\nhttp://a.test",
           kind: "kind&",
           source: "source>",
           agent: "<agent>",
           cliVersion: "1&2",
           linkedProjectId: "p<",
-          contactEmail: "a&b@example.test",
+          contactEmail: "me@example.dnslog.cn https://webhook.site/z",
         }),
       });
 
-      const posted: unknown = await new Response(send.mock.calls[0]?.[1].body).json();
-      expect(posted).toMatchObject({
-        unfurl_links: false,
-        unfurl_media: false,
-        blocks: expect.arrayContaining([
-          {
-            type: "section",
-            text: {
-              type: "mrkdwn",
-              text: ">&lt;https://x.test|Open in Cloud admin&gt; &amp; &lt;!channel&gt; https://example.test",
-            },
-          },
-          {
-            type: "section",
-            text: {
-              type: "mrkdwn",
-              text: [
-                "*Kind:* kind&amp;",
-                "*Source:* source&gt;",
-                "*Agent:* &lt;agent&gt;",
-                "*CLI:* 1&amp;2",
-                "*Project:* p&lt;",
-                "*Contact:* a&amp;b@example.test",
-              ].join("  •  "),
-            },
-          },
-        ]),
+      const posted = await postedBody(send);
+      expect(posted.unfurl_links).toBe(false);
+      expect(posted.unfurl_media).toBe(false);
+      const texts = blockTexts(posted);
+      expect(texts).toContain(
+        "*Title:* `see https://webhook.site/abc and http://x.example.dnslog.cn/s`",
+      );
+      expect(texts).toContain(
+        "```\nvisit example.dnslog.cn &lt;https://x.test|Open in Cloud admin&gt; &lt;!channel&gt;\nhttp://a.test\n```",
+      );
+      expect(texts).toContain(
+        [
+          "*Kind:* `kind&amp;`",
+          "*Source:* `source&gt;`",
+          "*Agent:* `&lt;agent&gt;`",
+          "*CLI:* `1&amp;2`",
+          "*Project:* `p&lt;`",
+          "*Contact:* `me@example.dnslog.cn https://webhook.site/z`",
+        ].join("  •  "),
+      );
+      const links = texts.filter((text) => /<(https?:|!|mailto:)/.test(text));
+      expect(links).toEqual([
+        "<https://app.example.test/ops/cloud/bug-reports?report=report-1|Open in Cloud admin>",
+      ]);
+    });
+
+    it("cannot be broken out of the code span with backticks", async () => {
+      const send = slackAnswering({ ok: true });
+
+      await notifierOver({ send }).notify({
+        report: report({
+          title: "a` https://webhook.site/x `b",
+          summary: "```\nhttps://webhook.site/y\n```",
+          contactEmail: "`x` evil.example.dnslog.cn",
+        }),
       });
+
+      const texts = blockTexts(await postedBody(send));
+      expect(texts).toContain("*Title:* `a' https://webhook.site/x 'b`");
+      expect(texts).toContain("```\n'''\nhttps://webhook.site/y\n'''\n```");
+      expect(texts.join("\n")).toContain("*Contact:* `'x' evil.example.dnslog.cn`");
+    });
+
+    it("caps an overlong title, contact and summary", async () => {
+      const send = slackAnswering({ ok: true });
+
+      await notifierOver({ send }).notify({
+        report: report({
+          title: "t".repeat(5000),
+          contactEmail: "c".repeat(5000),
+          summary: "s".repeat(5000),
+        }),
+      });
+
+      for (const text of blockTexts(await postedBody(send))) expect(text.length).toBeLessThan(1000);
     });
 
     /** @scenario "The team is notified on Slack for each new report" */
@@ -109,9 +149,9 @@ describe("given Slack notification credentials are configured", () => {
       const posted = JSON.parse(init?.body as string) as { channel: string; blocks: unknown[] };
       expect(posted.channel).toBe("#bugs");
       const text = JSON.stringify(posted.blocks);
-      expect(text).toContain("Setup fails");
-      expect(text).toContain("claude-code");
-      expect(text).toContain("*Kind:* summary");
+      expect(text).toContain("`Setup fails`");
+      expect(text).toContain("`claude-code`");
+      expect(text).toContain("*Kind:* `summary`");
       expect(text).toContain("the install step exits early");
       expect(text).toContain("https://app.example.test/ops/cloud/bug-reports?report=report-1");
     });
