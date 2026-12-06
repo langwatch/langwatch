@@ -207,6 +207,12 @@ describe("the API process's request target scope", () => {
         host: CONNECT,
         upgrade: true,
       });
+      const malformed = await send({
+        server: scoped.server,
+        target: SOCKET_PATH,
+        host: `${CONNECT}:bad`,
+        upgrade: true,
+      });
       const dotted = await send({
         server: scoped.server,
         target: "/v1/../api/ws/probe",
@@ -216,6 +222,7 @@ describe("the API process's request target scope", () => {
 
       expect(onApp.status).toBe(101);
       expect(onConnect.status).toBe(404);
+      expect(malformed.status).toBe(404);
       expect(dotted.status).toBe(400);
       expect(scoped.ran).toEqual(["socket"]);
     });
