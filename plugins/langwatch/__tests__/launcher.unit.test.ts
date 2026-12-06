@@ -369,6 +369,7 @@ describe("the launcher on a prompt", () => {
       mkdirSync(join(providers, "kanban.d"), { recursive: true });
       writeFileSync(join(providers, "README.md"), "notes\n", { mode: 0o644 });
       writeFileSync(join(providers, "laze"), "#!/bin/sh\n", { mode: 0o644 });
+      writeFileSync(join(providers, "langwatch"), "#!/bin/sh\n", { mode: 0o755 });
       writeCliConfig({ node: process.execPath, entry: fakeRecordedEntry() });
 
       const run = await runLauncher({ hook: "session-attributes", payload: prompt });

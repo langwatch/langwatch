@@ -8,7 +8,7 @@ import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
 
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { attributesCommand } from "../attributes";
 
@@ -132,10 +132,37 @@ describe("langwatch ingest attributes", () => {
     expect(posted).toHaveLength(2);
   });
 
-  it("does not let an older declaration replace a newer record", async () => {
-    await run({ pairs: ["laze.channel=general"], now: () => NOW + 10 });
-    await run({ pairs: ["laze.channel=deploys"], now: () => NOW });
+  it("puts a later turn's set back after an older turn declares late", async () => {
+    await run({ pairs: ["laze.channel=general"], now: () => NOW });
+    // A later turn finds the same set and skips it.
     await run({ pairs: ["laze.channel=general"], now: () => NOW + 20 });
+    // An older turn, started in between, declares last.
+    await run({ pairs: ["laze.channel=deploys"], now: () => NOW + 10 });
+
+    expect(posted).toHaveLength(3);
+    const [late, restored] = posted.slice(1).map((request) => ({
+      at: request.body.resourceLogs[0]!.scopeLogs[0]!.logRecords[0]!.timeUnixNano,
+      set: attributesOf(request)["langwatch.session.attributes"],
+    }));
+    expect(late).toEqual({ at: `${NOW + 10}000000`, set: '{"laze.channel":"deploys"}' });
+    expect(restored).toEqual({ at: `${NOW + 20}000000`, set: '{"laze.channel":"general"}' });
+  });
+
+  it("declares even when another run holds the session's lock too long", async () => {
+    await run({ pairs: ["laze.channel=general"] });
+    const lock = fs
+      .readdirSync(stateDir, { recursive: true })
+      .map(String)
+      .find((name) => name.endsWith(".json"))!;
+    fs.writeFileSync(path.join(stateDir, `${lock}.lock`), "");
+    vi.useFakeTimers({ toFake: ["setTimeout", "Date"], shouldAdvanceTime: true });
+    try {
+      const declared = run({ pairs: ["laze.channel=deploys"] });
+      await vi.advanceTimersByTimeAsync(6_000);
+      await declared;
+    } finally {
+      vi.useRealTimers();
+    }
 
     expect(posted).toHaveLength(2);
   });

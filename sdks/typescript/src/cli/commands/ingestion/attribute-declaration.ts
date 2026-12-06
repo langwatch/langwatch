@@ -153,39 +153,85 @@ export async function declareSessionAttributes({
   post: (payload: OtlpLogsPayload) => Promise<{ ok: boolean }>;
 }): Promise<DeclarationOutcome> {
   const stateFile = attributesStateFile({ stateDir, agent, sessionId });
+  const declare = (declared: SessionAttributes, at: number) =>
+    post(
+      buildSessionContextLogPayload({
+        sessionId,
+        agent,
+        context: {},
+        timeUnixNano: `${Math.round(at)}000000`,
+        scopeVersion: LANGWATCH_SDK_VERSION,
+        trace: parseTraceparent(env.TRACEPARENT),
+        attributes: declared,
+      }),
+    );
   return withSessionLock(`${stateFile}.lock`, async () => {
     const set = typeof attributes === "function" ? await attributes() : attributes;
-    const serialized = serializeSessionAttributes(set);
-    const last = readState(stateFile);
-    if (last !== null && last.destination === destination && last.set === serialized) {
-      return "unchanged";
-    }
-    // A session that never declared anything here has nothing to clear.
-    if (last === null && serialized === "{}" && !clearWhenUnknown) return "unchanged";
-
-    const payload = buildSessionContextLogPayload({
-      sessionId,
-      agent,
-      context: {},
-      timeUnixNano: `${Math.round(atMs)}000000`,
-      scopeVersion: LANGWATCH_SDK_VERSION,
-      trace: parseTraceparent(env.TRACEPARENT),
-      attributes: set,
+    return declareAgainstRecord({
+      set,
+      atMs,
+      destination,
+      clearWhenUnknown,
+      last: readState(stateFile),
+      record: (state) => recordState({ stateFile, state, now }),
+      declare,
     });
-    const posted = await post(payload);
-    if (!posted.ok) return "failed";
-    // The server orders declarations by time, so an older one does not replace the record.
-    if (last !== null && last.atMs > atMs) return "posted";
-    try {
-      writeFingerprint({
-        stateFile,
-        fingerprint: JSON.stringify({ atMs, destination, set: serialized }),
-        now,
-      });
-    } catch {
-      // An unrecorded set costs one repeated post next turn.
-      void 0;
-    }
-    return "posted";
   });
+}
+
+function recordState({
+  stateFile,
+  state,
+  now,
+}: {
+  stateFile: string;
+  state: DeclarationState;
+  now: () => number;
+}): void {
+  try {
+    writeFingerprint({ stateFile, fingerprint: JSON.stringify(state), now });
+  } catch {
+    // An unrecorded set costs one repeated post next turn.
+    void 0;
+  }
+}
+
+/** The declaration itself, decided against what this machine last recorded for the session. */
+async function declareAgainstRecord({
+  set,
+  atMs,
+  destination,
+  clearWhenUnknown,
+  last,
+  record,
+  declare,
+}: {
+  set: SessionAttributes;
+  atMs: number;
+  destination: string;
+  clearWhenUnknown: boolean;
+  last: DeclarationState | null;
+  record: (state: DeclarationState) => void;
+  declare: (declared: SessionAttributes, at: number) => Promise<{ ok: boolean }>;
+}): Promise<DeclarationOutcome> {
+  const serialized = serializeSessionAttributes(set);
+  const sameDestination = last !== null && last.destination === destination;
+  if (sameDestination && last.set === serialized) {
+    // Confirmed as in effect from this turn on: an older turn that posts
+    // late must put this set back after its own.
+    if (atMs > last.atMs) record({ ...last, atMs });
+    return "unchanged";
+  }
+  // A session that never declared anything here has nothing to clear.
+  if (last === null && serialized === "{}" && !clearWhenUnknown) return "unchanged";
+
+  if (!(await declare(set, atMs)).ok) return "failed";
+  if (!sameDestination || last.atMs <= atMs) {
+    record({ atMs, destination, set: serialized });
+    return "posted";
+  }
+  // A later turn already stood here with another set: the server orders by
+  // time, so declaring that set again at its own time keeps it in effect.
+  await declare(JSON.parse(last.set) as SessionAttributes, last.atMs);
+  return "posted";
 }

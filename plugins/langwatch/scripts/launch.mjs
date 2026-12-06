@@ -146,6 +146,22 @@ async function reportSessionEnd(cli, command) {
 
 // Every prompt runs this hook, so with no provider installed it ends here,
 // before the CLI is looked up or started.
+// The namespaces the CLI keeps for itself; a provider named after one is never run.
+const RESERVED_NAMESPACES = new Set([
+  "langwatch",
+  "session",
+  "vcs",
+  "gen_ai",
+  "user",
+  "claude_code",
+  "codex",
+  "otel",
+  "service",
+  "telemetry",
+  "event",
+  "prompt",
+]);
+
 function hasAttributeProviders() {
   const dir =
     (process.env[ATTRIBUTE_PROVIDERS.envVar] ?? "").trim() ||
@@ -158,7 +174,8 @@ function hasAttributeProviders() {
   }
   // The CLI's own test: an executable regular file named by a namespace.
   return names.some((name) => {
-    if (!/^[a-z][a-z0-9_]*$/.test(name.replace(/\.[^.]*$/, ""))) return false;
+    const namespace = name.replace(/\.[^.]*$/, "");
+    if (!/^[a-z][a-z0-9_]*$/.test(namespace) || RESERVED_NAMESPACES.has(namespace)) return false;
     try {
       const file = join(dir, name);
       if (!statSync(file).isFile()) return false;
