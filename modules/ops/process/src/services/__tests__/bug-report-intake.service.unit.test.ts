@@ -1,14 +1,25 @@
 /**
  * @vitest-environment node
- * The report intake's per-caller allowance and its Slack alert cap, over the memory twins.
+ * The report intake's per-caller allowance and its Slack alert cap, over the memory twins and
+ * the Redis repository on a stand-in connection.
  * @see modules/ops/specs/bug-report-intake-limit.feature
  */
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 import type { BugReportNotifier } from "../../app/ops.app.ts";
+import { MemoryBugReportNotifierChannel } from "../../channels/memory/memory.ops.channels.ts";
+import {
+  type OpsSlackAlertTransport,
+  SlackBugReportNotifierChannel,
+} from "../../channels/slack/slack.bug-report-notifier.channel.ts";
+import type { BugReportRateLimitRepository } from "../../repositories/bug-report.repository.ts";
 import { MemoryBugReportRateLimitRepository } from "../../repositories/memory/memory.bug-report-rate-limit.repository.ts";
 import { MemoryBugReportRepository } from "../../repositories/memory/memory.bug-report.repository.ts";
 import { MemoryOpsStore } from "../../repositories/memory/memory.ops.store.ts";
+import {
+  type CounterConnection,
+  RedisBugReportRateLimitRepository,
+} from "../../repositories/redis/redis.bug-report-rate-limit.repository.ts";
 import { toCallerKey } from "../../rules/ops-door.rules.ts";
 import { BugReportIntakeService } from "../bug-report-intake.service.ts";
 
@@ -21,19 +32,15 @@ const flooder = "203.0.113.7";
 const titleFor = (callerAddress: string): string =>
   `The CLI could not reach the API from ${callerAddress.replace(/\d/g, (d) => "abcdefghij"[Number(d)] ?? "")}`;
 
-function intake({ notifier }: { notifier?: BugReportNotifier } = {}): {
+function intake({
+  notifier = MemoryBugReportNotifierChannel.create(),
+  rateLimiter = MemoryBugReportRateLimitRepository.create(),
+}: { notifier?: BugReportNotifier; rateLimiter?: BugReportRateLimitRepository } = {}): {
   reports: MemoryBugReportRepository;
   submit: (callerAddress: string) => Promise<{ id: string }>;
 } {
   const reports = MemoryBugReportRepository.create({ store: MemoryOpsStore.create() });
-  const service = BugReportIntakeService.create({
-    reports,
-    rateLimiter: MemoryBugReportRateLimitRepository.create(),
-    notifier: notifier ?? {
-      notify: () => Promise.resolve(),
-      notifyAlertCapReached: () => Promise.resolve(),
-    },
-  });
+  const service = BugReportIntakeService.create({ reports, rateLimiter, notifier });
   const submit = (callerAddress: string): Promise<{ id: string }> =>
     service.submit({
       input: { source: "cli", kind: "summary", title: titleFor(callerAddress) },
@@ -43,22 +50,32 @@ function intake({ notifier }: { notifier?: BugReportNotifier } = {}): {
   return { reports, submit };
 }
 
-function countingNotifier({ failing = false }: { failing?: boolean } = {}) {
-  const sent = { alerts: 0, capNotices: 0 };
-  const notifier: BugReportNotifier = {
-    notify: async () => {
-      sent.alerts += 1;
-    },
-    notifyAlertCapReached: async () => {
-      sent.capNotices += 1;
+/** The Slack notifier over a transport that records each post's trigger, failing if asked. */
+function slackNotifier({ failing = false }: { failing?: boolean } = {}) {
+  const triggers: string[] = [];
+  const transport: OpsSlackAlertTransport = {
+    post: async ({ triggerName }) => {
+      triggers.push(triggerName);
       if (failing) throw new Error("slack unavailable");
     },
   };
-  return { sent, notifier };
+  const notifier = SlackBugReportNotifierChannel.create({
+    transport,
+    config: { botToken: "bot-token-marker", channel: "#bugs" },
+  });
+  return { triggers, notifier };
+}
+
+function unreachable(): Promise<number> {
+  return Promise.reject(new Error("connection refused"));
 }
 
 /** Distinct callers, so the per-caller allowance never refuses. */
 const caller = (n: number) => `198.51.${Math.floor(n / 250)}.${n % 250}`;
+
+afterEach(() => {
+  vi.useRealTimers();
+});
 
 describe("given the bug report intake", () => {
   describe("when a caller sends an eleventh report within the hour", () => {
@@ -114,61 +131,86 @@ describe("given the bug report intake", () => {
   describe("when more reports than the hourly alert cap arrive", () => {
     /** @scenario "Past the hourly alert cap, reports are stored without a Slack alert" */
     it("stores every report but alerts only the first thirty", async () => {
-      const { sent, notifier } = countingNotifier();
+      const notifier = MemoryBugReportNotifierChannel.create();
       const { reports, submit } = intake({ notifier });
       for (let n = 0; n < 35; n++) await submit(caller(n));
 
       expect(await reports.count()).toBe(35);
-      expect(sent.alerts).toBe(30);
+      expect(notifier.reports).toHaveLength(30);
     });
 
     /** @scenario "The team is told once when the hourly alert cap is reached" */
     it("sends one cap notice for the window", async () => {
-      const { sent, notifier } = countingNotifier();
+      const notifier = MemoryBugReportNotifierChannel.create();
       const { submit } = intake({ notifier });
       for (let n = 0; n < 40; n++) await submit(caller(n));
 
-      expect(sent.capNotices).toBe(1);
+      expect(notifier.capNotices).toBe(1);
     });
   });
 
-  describe("when the shared alert count cannot be reached", () => {
+  describe("when Redis cannot be reached for the shared alert count", () => {
     /** @scenario "The alert cap sends no alert when the shared count is unreachable" */
     it("stores the report and sends no alert", async () => {
-      const { sent, notifier } = countingNotifier();
-      const reports = MemoryBugReportRepository.create({ store: MemoryOpsStore.create() });
-      const perCaller = MemoryBugReportRateLimitRepository.create();
-      const service = BugReportIntakeService.create({
-        reports,
-        rateLimiter: {
-          consume: (window) => perCaller.consume(window),
-          consumeShared: () => Promise.reject(new Error("connection refused")),
-          countDistinct: (input) => perCaller.countDistinct(input),
-        },
+      const { triggers, notifier } = slackNotifier();
+      const { reports, submit } = intake({
         notifier,
+        rateLimiter: RedisBugReportRateLimitRepository.create({
+          connection: {
+            incr: unreachable,
+            ttl: unreachable,
+            expire: unreachable,
+            sadd: unreachable,
+            scard: unreachable,
+          },
+        }),
       });
 
-      await expect(
-        service.submit({
-          input: { source: "cli", kind: "summary", title: "Redis is down" },
-          callerKey: toCallerKey(flooder),
-          linkedProjectId: null,
-        }),
-      ).resolves.toMatchObject({ id: expect.any(String) });
+      await expect(submit(flooder)).resolves.toMatchObject({ id: expect.any(String) });
       expect(await reports.count()).toBe(1);
-      expect(sent).toEqual({ alerts: 0, capNotices: 0 });
+      expect(triggers).toEqual([]);
+    });
+  });
+
+  describe("when the shared alert count does not answer", () => {
+    /** @scenario "A stalled shared alert count never holds the response" */
+    it("answers with the stored id after the deadline and sends no alert", async () => {
+      vi.useFakeTimers();
+      const { triggers, notifier } = slackNotifier();
+      // Every count answers except the shared alert count, which never does.
+      const stalledOnAlertCount: CounterConnection = {
+        incr: (key: string) =>
+          key.includes("bug-report-alert:all")
+            ? new Promise<number>(() => void 0)
+            : Promise.resolve(1),
+        ttl: () => Promise.resolve(3600),
+        expire: () => Promise.resolve(1),
+        sadd: () => Promise.resolve(1),
+        scard: () => Promise.resolve(1),
+      };
+      const { reports, submit } = intake({
+        notifier,
+        rateLimiter: RedisBugReportRateLimitRepository.create({ connection: stalledOnAlertCount }),
+      });
+
+      const pending = submit(flooder);
+      await vi.advanceTimersByTimeAsync(500);
+
+      await expect(pending).resolves.toMatchObject({ id: expect.any(String) });
+      expect(await reports.count()).toBe(1);
+      expect(triggers).toEqual([]);
     });
   });
 
   describe("when the cap notice cannot reach Slack", () => {
     /** @scenario "A failing alert cap notice never fails the intake" */
     it("still stores the report and answers with its id", async () => {
-      const { sent, notifier } = countingNotifier({ failing: true });
+      const { triggers, notifier } = slackNotifier({ failing: true });
       const { reports, submit } = intake({ notifier });
       for (let n = 0; n < 30; n++) await submit(caller(n));
 
       await expect(submit(caller(30))).resolves.toMatchObject({ id: expect.any(String) });
-      expect(sent.capNotices).toBe(1);
+      expect(triggers.filter((trigger) => trigger === "agent-report-cap")).toHaveLength(1);
       expect(await reports.count()).toBe(31);
     });
   });
