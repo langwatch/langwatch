@@ -1,35 +1,72 @@
 /**
  * @vitest-environment node
- * The report intake's per-caller allowance, over the memory twins.
+ * The report intake's per-caller allowance and its Slack alert cap, over the memory twins and
+ * the Redis repository on a stand-in connection.
  * @see modules/ops/specs/bug-report-intake-limit.feature
  */
-import { describe, expect, it } from "vitest";
+import type { RedisConnection } from "@langwatch/redis-client";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
+import type { BugReportNotifier } from "../../app/ops.app.ts";
+import { MemoryBugReportNotifierChannel } from "../../channels/memory/memory.ops.channels.ts";
+import {
+  type OpsSlackAlertTransport,
+  SlackBugReportNotifierChannel,
+} from "../../channels/slack/slack.bug-report-notifier.channel.ts";
+import type { BugReportRateLimitRepository } from "../../repositories/bug-report.repository.ts";
 import { MemoryBugReportRateLimitRepository } from "../../repositories/memory/memory.bug-report-rate-limit.repository.ts";
 import { MemoryBugReportRepository } from "../../repositories/memory/memory.bug-report.repository.ts";
 import { MemoryOpsStore } from "../../repositories/memory/memory.ops.store.ts";
+import { RedisBugReportRateLimitRepository } from "../../repositories/redis/redis.bug-report-rate-limit.repository.ts";
+import { toCallerKey } from "../../rules/ops-door.rules.ts";
 import { BugReportIntakeService } from "../bug-report-intake.service.ts";
 
 const flooder = "203.0.113.7";
 
-function intake(): {
+function intake({
+  notifier = MemoryBugReportNotifierChannel.create(),
+  rateLimiter = MemoryBugReportRateLimitRepository.create(),
+}: { notifier?: BugReportNotifier; rateLimiter?: BugReportRateLimitRepository } = {}): {
   reports: MemoryBugReportRepository;
-  submit: (callerKey: string) => Promise<{ id: string }>;
+  submit: (callerAddress: string) => Promise<{ id: string }>;
 } {
   const reports = MemoryBugReportRepository.create({ store: MemoryOpsStore.create() });
-  const service = BugReportIntakeService.create({
-    reports,
-    rateLimiter: MemoryBugReportRateLimitRepository.create(),
-    notifier: { notify: () => Promise.resolve() },
-  });
-  const submit = (callerKey: string): Promise<{ id: string }> =>
+  const service = BugReportIntakeService.create({ reports, rateLimiter, notifier });
+  const submit = (callerAddress: string): Promise<{ id: string }> =>
     service.submit({
       input: { source: "cli", kind: "summary", title: "The CLI could not reach the API" },
-      callerKey,
+      callerKey: toCallerKey(callerAddress),
       linkedProjectId: null,
     });
   return { reports, submit };
 }
+
+/** The Slack notifier over a transport that records each post's trigger, failing if asked. */
+function slackNotifier({ failing = false }: { failing?: boolean } = {}) {
+  const triggers: string[] = [];
+  const transport: OpsSlackAlertTransport = {
+    post: async ({ triggerName }) => {
+      triggers.push(triggerName);
+      if (failing) throw new Error("slack unavailable");
+    },
+  };
+  const notifier = SlackBugReportNotifierChannel.create({
+    transport,
+    config: { botToken: "bot-token-marker", channel: "#bugs" },
+  });
+  return { triggers, notifier };
+}
+
+function unreachable(): Promise<number> {
+  return Promise.reject(new Error("connection refused"));
+}
+
+/** Distinct callers, so the per-caller allowance never refuses. */
+const caller = (n: number) => `198.51.${Math.floor(n / 250)}.${n % 250}`;
+
+afterEach(() => {
+  vi.useRealTimers();
+});
 
 describe("given the bug report intake", () => {
   describe("when a caller sends an eleventh report within the hour", () => {
@@ -53,6 +90,113 @@ describe("given the bug report intake", () => {
       await submit("198.51.100.4");
 
       expect(await reports.count()).toBe(11);
+    });
+  });
+
+  describe("when an IPv6 caller rotates addresses inside one /64", () => {
+    /** @scenario "IPv6 callers in one /64 network share one allowance" */
+    it("refuses the eleventh report from that network", async () => {
+      const { reports, submit } = intake();
+      for (let sent = 0; sent < 10; sent++) await submit(`2001:db8:1:2::${sent.toString(16)}`);
+
+      await expect(submit("2001:db8:1:2:abcd:ef01:2345:6789")).rejects.toMatchObject({
+        code: "agent_report_rate_limited",
+      });
+      await submit("2001:db8:1:3::1");
+      expect(await reports.count()).toBe(11);
+    });
+  });
+
+  describe("when an IPv4 caller comes back as an IPv4-mapped IPv6 address", () => {
+    /** @scenario "An IPv4-mapped IPv6 caller counts as its IPv4 address" */
+    it("counts it against the same allowance", async () => {
+      const { submit } = intake();
+      for (let sent = 0; sent < 10; sent++) await submit(flooder);
+
+      await expect(submit(`::ffff:${flooder}`)).rejects.toMatchObject({
+        code: "agent_report_rate_limited",
+      });
+    });
+  });
+
+  describe("when more reports than the hourly alert cap arrive", () => {
+    /** @scenario "Past the hourly alert cap, reports are stored without a Slack alert" */
+    it("stores every report but alerts only the first thirty", async () => {
+      const notifier = MemoryBugReportNotifierChannel.create();
+      const { reports, submit } = intake({ notifier });
+      for (let n = 0; n < 35; n++) await submit(caller(n));
+
+      expect(await reports.count()).toBe(35);
+      expect(notifier.reports).toHaveLength(30);
+    });
+
+    /** @scenario "The team is told once when the hourly alert cap is reached" */
+    it("sends one cap notice for the window", async () => {
+      const notifier = MemoryBugReportNotifierChannel.create();
+      const { submit } = intake({ notifier });
+      for (let n = 0; n < 40; n++) await submit(caller(n));
+
+      expect(notifier.capNotices).toBe(1);
+    });
+  });
+
+  describe("when Redis cannot be reached for the shared alert count", () => {
+    /** @scenario "The alert cap sends no alert when the shared count is unreachable" */
+    it("stores the report and sends no alert", async () => {
+      const { triggers, notifier } = slackNotifier();
+      const { reports, submit } = intake({
+        notifier,
+        rateLimiter: RedisBugReportRateLimitRepository.create({
+          connection: { incr: unreachable, ttl: unreachable, expire: unreachable },
+        }),
+      });
+
+      await expect(submit(flooder)).resolves.toMatchObject({ id: expect.any(String) });
+      expect(await reports.count()).toBe(1);
+      expect(triggers).toEqual([]);
+    });
+  });
+
+  describe("when the shared alert count does not answer", () => {
+    /** @scenario "A stalled shared alert count never holds the response" */
+    it("answers with the stored id after the deadline and sends no alert", async () => {
+      vi.useFakeTimers();
+      const { triggers, notifier } = slackNotifier();
+      const answered: Pick<RedisConnection, "incr" | "expire" | "ttl"> = {
+        incr: () => Promise.resolve(1),
+        ttl: () => Promise.resolve(3600),
+        expire: () => Promise.resolve(1),
+      };
+      let incrCalls = 0;
+      const stalledOnSecond: Pick<RedisConnection, "incr" | "expire" | "ttl"> = {
+        ...answered,
+        // The per-caller count answers; the shared alert count (the second INCR) never does.
+        incr: () => (++incrCalls === 1 ? Promise.resolve(1) : new Promise<number>(() => void 0)),
+      };
+      const { reports, submit } = intake({
+        notifier,
+        rateLimiter: RedisBugReportRateLimitRepository.create({ connection: stalledOnSecond }),
+      });
+
+      const pending = submit(flooder);
+      await vi.advanceTimersByTimeAsync(500);
+
+      await expect(pending).resolves.toMatchObject({ id: expect.any(String) });
+      expect(await reports.count()).toBe(1);
+      expect(triggers).toEqual([]);
+    });
+  });
+
+  describe("when the cap notice cannot reach Slack", () => {
+    /** @scenario "A failing alert cap notice never fails the intake" */
+    it("still stores the report and answers with its id", async () => {
+      const { triggers, notifier } = slackNotifier({ failing: true });
+      const { reports, submit } = intake({ notifier });
+      for (let n = 0; n < 30; n++) await submit(caller(n));
+
+      await expect(submit(caller(30))).resolves.toMatchObject({ id: expect.any(String) });
+      expect(triggers.filter((trigger) => trigger === "agent-report-cap")).toHaveLength(1);
+      expect(await reports.count()).toBe(31);
     });
   });
 });

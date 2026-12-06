@@ -34,7 +34,7 @@ import { opsBugReportRest } from "../ops-bug-report.rest.ts";
 const DB_URL = process.env.LANGWATCH_TEST_DATABASE_URL;
 
 function silentNotifier(): BugReportNotifier {
-  return { notify: async () => void 0 };
+  return { notify: async () => void 0, notifyAlertCapReached: async () => void 0 };
 }
 
 describe.skipIf(!DB_URL)("bug reports intake", () => {
@@ -399,6 +399,7 @@ describe.skipIf(!DB_URL)("bug reports intake", () => {
           notify: async ({ report }) => {
             notified.push(report);
           },
+          notifyAlertCapReached: async () => void 0,
         },
       }).submitBugReport({
         report: {
@@ -424,6 +425,7 @@ describe.skipIf(!DB_URL)("bug reports intake", () => {
           notify: async () => {
             throw new Error("slack unavailable");
           },
+          notifyAlertCapReached: async () => void 0,
         },
       }).submitBugReport({
         report: {

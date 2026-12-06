@@ -157,6 +157,47 @@ describe("given Slack notification credentials are configured", () => {
     });
   });
 
+  describe("when the reporter supplied a contact, an agent and a CLI version", () => {
+    /** @scenario "The Slack alert marks reporter-supplied fields as unverified" */
+    it("says those fields are as reported and not verified", async () => {
+      const send = slackAnswering({ ok: true });
+
+      await notifierOver({ send }).notify({
+        report: report({ contactEmail: "a@example.test", cliVersion: "1.2.3" }),
+      });
+
+      const text = JSON.stringify(JSON.parse(send.mock.calls[0]?.[1].body as string));
+      expect(text).toContain("Contact, agent and CLI are as reported, not verified.");
+    });
+  });
+
+  describe("when the reporter supplied no contact, agent or CLI version", () => {
+    it("adds no unverified line", async () => {
+      const send = slackAnswering({ ok: true });
+
+      await notifierOver({ send }).notify({
+        report: report({ agent: null, cliVersion: null, contactEmail: null }),
+      });
+
+      const text = JSON.stringify(JSON.parse(send.mock.calls[0]?.[1].body as string));
+      expect(text).not.toContain("as reported, not verified");
+    });
+  });
+
+  describe("when the hourly alert cap is reached", () => {
+    it("posts one plain notice pointing at the Cloud admin", async () => {
+      const send = slackAnswering({ ok: true });
+
+      await notifierOver({ send }).notifyAlertCapReached({ cap: 30, windowSeconds: 3600 });
+
+      const posted = JSON.parse(send.mock.calls[0]?.[1].body as string) as { channel: string };
+      expect(posted.channel).toBe("#bugs");
+      const text = JSON.stringify(posted);
+      expect(text).toContain("The alert budget of 30 bug reports per 60 minutes is used up");
+      expect(text).toContain("https://app.example.test/ops/cloud/bug-reports|see Cloud admin");
+    });
+  });
+
   describe("when the deployment names its own Slack Web API address", () => {
     /** @scenario "The Slack alert goes to the Slack address the deployment names" */
     it("posts to that address instead of slack.com", async () => {
