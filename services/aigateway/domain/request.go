@@ -201,6 +201,13 @@ func DecisionsSurface() Surface {
 	return Surface{Name: "/v1/decisions", Providers: []ProviderID{ProviderOpenAI}}
 }
 
+// SystemOneSurface is POST /v1/systemone: TypeSafe Jev's System One wire,
+// relayed to the provider as the caller wrote it apart from the resolved
+// model. Only a TypeSafe credential may receive the body.
+func SystemOneSurface() Surface {
+	return Surface{Name: "/v1/systemone", Providers: []ProviderID{ProviderTypeSafe}}
+}
+
 // RequestMetadata holds extracted fields for policy evaluation (guardrails, blocked patterns).
 type RequestMetadata struct {
 	ToolNames          []string

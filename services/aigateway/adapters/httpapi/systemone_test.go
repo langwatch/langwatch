@@ -1,0 +1,286 @@
+package httpapi
+
+// Binds specs/ai-gateway/systemone-endpoint.feature: POST /v1/systemone
+// through the real provider dispatch, against a local server standing in for
+// TypeSafe, so the path, the key swap, the model rewrite and the metering are
+// the ones production runs.
+
+import (
+	"context"
+	"errors"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"sync"
+	"testing"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+	"github.com/tidwall/gjson"
+	"go.uber.org/zap"
+
+	"github.com/langwatch/langwatch/services/aigateway/adapters/modelresolver"
+	"github.com/langwatch/langwatch/services/aigateway/adapters/providers"
+	"github.com/langwatch/langwatch/services/aigateway/app"
+	"github.com/langwatch/langwatch/services/aigateway/domain"
+)
+
+const systemOneRequest = `{"model":"typesafe/jev-1.14.0","state":"door: social; email: someone@example.com",` +
+	`"questions":{"sign_up_identity":{"type":"category","instructions":"Decide.",` +
+	`"options":{"allow":"a real person","refuse":"bulk abuse"}}}}`
+
+const systemOneAnswer = `{"model":"jev-1.14.0","answers":{"sign_up_identity":{"probabilities":` +
+	`{"allow":0.91,"refuse":0.09}}},"usage":{"input_tokens":321,"output_tokens":0}}`
+
+// systemOneVendor stands in for TypeSafe and records what reached it.
+type systemOneVendor struct {
+	mu     sync.Mutex
+	path   string
+	auth   string
+	body   string
+	hits   int
+	server *httptest.Server
+}
+
+func newSystemOneVendor(t *testing.T, status int, answer string) *systemOneVendor {
+	t.Helper()
+	v := &systemOneVendor{}
+	v.server = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		body, _ := io.ReadAll(r.Body)
+		v.mu.Lock()
+		v.path, v.auth, v.body = r.URL.Path, r.Header.Get("Authorization"), string(body)
+		v.hits++
+		v.mu.Unlock()
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(status)
+		_, _ = w.Write([]byte(answer))
+	}))
+	t.Cleanup(v.server.Close)
+	return v
+}
+
+func (v *systemOneVendor) snapshot() (path, auth, body string, hits int) {
+	v.mu.Lock()
+	defer v.mu.Unlock()
+	return v.path, v.auth, v.body, v.hits
+}
+
+type systemOneSetup struct {
+	creds   []domain.Credential
+	budget  app.Option
+	limiter app.Option
+	allow   []string
+	aliases map[string]domain.ModelAlias
+}
+
+func newSystemOneGateway(t *testing.T, setup systemOneSetup) *decisionsGateway {
+	t.Helper()
+	bf, err := providers.NewBifrostRouter(context.Background(), providers.BifrostOptions{Logger: zap.NewNop()})
+	require.NoError(t, err)
+	t.Cleanup(bf.Close)
+
+	gw := &decisionsGateway{spend: &spendLedger{}, spans: &spanLog{}}
+	opts := []app.Option{
+		app.WithAuth(&mockAuth{resolveFn: func(context.Context, string) (*domain.Bundle, error) {
+			b := testBundle()
+			b.Credentials = setup.creds
+			b.Config.AllowedModels = setup.allow
+			b.Config.ModelAliases = setup.aliases
+			return b, nil
+		}}),
+		app.WithProviders(bf),
+		app.WithModels(modelresolver.New()),
+		app.WithSpend(gw.spend),
+		app.WithTraces(gw.spans),
+		app.WithLogger(zap.NewNop()),
+	}
+	for _, opt := range []app.Option{setup.budget, setup.limiter} {
+		if opt != nil {
+			opts = append(opts, opt)
+		}
+	}
+	gw.router = buildRouter(opts...)
+	return gw
+}
+
+func postSystemOne(t *testing.T, gw *decisionsGateway, path, body string) *httptest.ResponseRecorder {
+	t.Helper()
+	req := httptest.NewRequest(http.MethodPost, path, strings.NewReader(body))
+	req.Header.Set("Authorization", "Bearer vk-lw-test")
+	req.Header.Set("Content-Type", "application/json")
+	rec := httptest.NewRecorder()
+	gw.router.ServeHTTP(rec, req)
+	return rec
+}
+
+func typeSafeCred(baseURL string) domain.Credential {
+	return domain.Credential{
+		ID: "cred-typesafe", ProviderID: domain.ProviderTypeSafe, APIKey: "ts-real-provider-key",
+		Extra: map[string]string{"base_url": baseURL},
+	}
+}
+
+// @scenario "A System One call is relayed and metered"
+func TestSystemOne_RelayedAndMetered(t *testing.T) {
+	vendor := newSystemOneVendor(t, http.StatusOK, systemOneAnswer)
+	gw := newSystemOneGateway(t, systemOneSetup{creds: []domain.Credential{typeSafeCred(vendor.server.URL)}})
+
+	rec := postSystemOne(t, gw, "/v1/systemone", systemOneRequest)
+
+	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+	assert.JSONEq(t, systemOneAnswer, rec.Body.String(), "the answer reaches the caller as the provider wrote it")
+
+	path, auth, body, hits := vendor.snapshot()
+	assert.Equal(t, 1, hits)
+	assert.Equal(t, "/v1/systemone", path)
+	assert.Equal(t, "Bearer ts-real-provider-key", auth, "the provider key replaces the virtual key")
+	assert.Equal(t, "jev-1.14.0", gjson.Get(body, "model").String(), "the bare model goes upstream")
+	assert.Equal(t, "door: social; email: someone@example.com", gjson.Get(body, "state").String())
+	assert.True(t, gjson.Get(body, "questions.sign_up_identity").Exists(), "the questions go upstream unchanged")
+
+	confirms, fails := gw.spend.settled(t)
+	require.Len(t, confirms, 1, "fails: %+v", fails)
+	assert.Equal(t, 321, confirms[0].Usage.PromptTokens)
+	assert.Equal(t, 0, confirms[0].Usage.CompletionTokens)
+	assert.Equal(t, "jev-1.14.0", confirms[0].Model)
+	assert.Equal(t, string(domain.RequestTypeSystemOne), confirms[0].Attribution.RequestType)
+}
+
+// @scenario "A key's alias names the pinned Jev version"
+func TestSystemOne_AliasNamesThePinnedVersion(t *testing.T) {
+	vendor := newSystemOneVendor(t, http.StatusOK, systemOneAnswer)
+	gw := newSystemOneGateway(t, systemOneSetup{
+		creds:   []domain.Credential{typeSafeCred(vendor.server.URL)},
+		allow:   []string{"typesafe/jev-1.14.0"},
+		aliases: map[string]domain.ModelAlias{"sign-up-screening": {ProviderID: domain.ProviderTypeSafe, Model: "jev-1.14.0"}},
+	})
+
+	rec := postSystemOne(t, gw, "/v1/systemone", strings.Replace(systemOneRequest, "typesafe/jev-1.14.0", "sign-up-screening", 1))
+
+	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+	_, _, body, hits := vendor.snapshot()
+	assert.Equal(t, 1, hits)
+	assert.Equal(t, "jev-1.14.0", gjson.Get(body, "model").String(), "the alias's pinned version goes upstream")
+}
+
+// @scenario "The provider's base URL decides where a System One call goes"
+func TestSystemOne_ProviderBaseURLDecidesTheEndpoint(t *testing.T) {
+	for name, suffix := range map[string]string{"bare host": "", "with /v1": "/v1", "with /v1/": "/v1/"} {
+		t.Run(name, func(t *testing.T) {
+			vendor := newSystemOneVendor(t, http.StatusOK, systemOneAnswer)
+			gw := newSystemOneGateway(t, systemOneSetup{creds: []domain.Credential{typeSafeCred(vendor.server.URL + suffix)}})
+
+			rec := postSystemOne(t, gw, "/v1/systemone", systemOneRequest)
+
+			require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+			path, _, _, hits := vendor.snapshot()
+			assert.Equal(t, 1, hits)
+			assert.Equal(t, "/v1/systemone", path)
+		})
+	}
+}
+
+// @scenario "An exhausted budget blocks a System One call before the provider"
+func TestSystemOne_BudgetBlockStopsBeforeTheProvider(t *testing.T) {
+	vendor := newSystemOneVendor(t, http.StatusOK, systemOneAnswer)
+	block := &mockBudget{precheckFn: func(context.Context, *domain.Bundle) (domain.BudgetDecision, error) {
+		return domain.BudgetDecision{Verdict: domain.BudgetBlock}, nil
+	}}
+	gw := newSystemOneGateway(t, systemOneSetup{
+		creds: []domain.Credential{typeSafeCred(vendor.server.URL)}, budget: app.WithBudget(block),
+	})
+
+	rec := postSystemOne(t, gw, "/v1/systemone", systemOneRequest)
+
+	assert.Equal(t, http.StatusPaymentRequired, rec.Code)
+	assert.Equal(t, "budget_exceeded", gjson.Get(rec.Body.String(), "error.type").String(), rec.Body.String())
+	_, _, _, hits := vendor.snapshot()
+	assert.Equal(t, 0, hits, "a blocked call must not reach the provider")
+}
+
+// @scenario "A key past its rate limit is refused before the provider"
+func TestSystemOne_RateLimitStopsBeforeTheProvider(t *testing.T) {
+	vendor := newSystemOneVendor(t, http.StatusOK, systemOneAnswer)
+	limiter := &mockRateLimiter{allowFn: func(context.Context, string, domain.RateLimits) error {
+		return errors.New("rpm exceeded")
+	}}
+	gw := newSystemOneGateway(t, systemOneSetup{
+		creds: []domain.Credential{typeSafeCred(vendor.server.URL)}, limiter: app.WithRateLimiter(limiter),
+	})
+
+	rec := postSystemOne(t, gw, "/v1/systemone", systemOneRequest)
+
+	assert.Equal(t, http.StatusTooManyRequests, rec.Code, rec.Body.String())
+	_, _, _, hits := vendor.snapshot()
+	assert.Equal(t, 0, hits, "a capped call must not reach the provider")
+}
+
+// @scenario "A provider error on a System One call keeps its status"
+func TestSystemOne_ProviderErrorKeepsItsStatus(t *testing.T) {
+	vendor := newSystemOneVendor(t, http.StatusUnauthorized, `{"error":"invalid api key"}`)
+	gw := newSystemOneGateway(t, systemOneSetup{creds: []domain.Credential{typeSafeCred(vendor.server.URL)}})
+
+	rec := postSystemOne(t, gw, "/v1/systemone", systemOneRequest)
+
+	assert.Equal(t, http.StatusUnauthorized, rec.Code, rec.Body.String())
+	confirms, _ := gw.spend.settled(t)
+	assert.Empty(t, confirms, "a refused call is not confirmed spend")
+}
+
+// @scenario "A System One call on a key without a TypeSafe provider is refused"
+func TestSystemOne_KeyWithoutTypeSafeIsRefused(t *testing.T) {
+	vendor := newSystemOneVendor(t, http.StatusOK, systemOneAnswer)
+	gw := newSystemOneGateway(t, systemOneSetup{creds: []domain.Credential{openAICred(map[string]string{"base_url": vendor.server.URL})}})
+
+	rec := postSystemOne(t, gw, "/v1/systemone", strings.Replace(systemOneRequest, "typesafe/jev-1.14.0", "jev-1.14.0", 1))
+
+	assert.GreaterOrEqual(t, rec.Code, 400, rec.Body.String())
+	assert.Less(t, rec.Code, 500, rec.Body.String())
+	assert.Equal(t, string(domain.ErrProviderNotBound), gjson.Get(rec.Body.String(), "error.type").String(), rec.Body.String())
+	assert.Contains(t, gjson.Get(rec.Body.String(), "error.message").String(), `"typesafe"`)
+	_, _, _, hits := vendor.snapshot()
+	assert.Equal(t, 0, hits)
+}
+
+// @scenario "A TypeSafe credential serves no other route"
+func TestSystemOne_TypeSafeCredentialServesNoOtherRoute(t *testing.T) {
+	vendor := newSystemOneVendor(t, http.StatusOK, systemOneAnswer)
+	gw := newSystemOneGateway(t, systemOneSetup{creds: []domain.Credential{typeSafeCred(vendor.server.URL)}})
+
+	rec := postSystemOne(t, gw, "/v1/chat/completions",
+		`{"model":"typesafe/jev-1.14.0","messages":[{"role":"user","content":"hi"}]}`)
+
+	assert.Equal(t, http.StatusBadRequest, rec.Code, rec.Body.String())
+	_, _, _, hits := vendor.snapshot()
+	assert.Equal(t, 0, hits)
+}
+
+// @scenario "A System One call naming a model the key does not allow is refused"
+func TestSystemOne_ModelOutsideTheAllowlistIsRefused(t *testing.T) {
+	vendor := newSystemOneVendor(t, http.StatusOK, systemOneAnswer)
+	gw := newSystemOneGateway(t, systemOneSetup{
+		creds: []domain.Credential{typeSafeCred(vendor.server.URL)}, allow: []string{"typesafe/jev-1.14.0"},
+	})
+
+	rec := postSystemOne(t, gw, "/v1/systemone", strings.Replace(systemOneRequest, "jev-1.14.0", "jev-latest", 1))
+
+	assert.Equal(t, http.StatusBadRequest, rec.Code, rec.Body.String())
+	assert.Equal(t, string(domain.ErrModelNotAllowed), gjson.Get(rec.Body.String(), "error.type").String())
+	_, _, _, hits := vendor.snapshot()
+	assert.Equal(t, 0, hits)
+}
+
+// @scenario "A System One call with no model is refused"
+func TestSystemOne_MissingModelIsRefused(t *testing.T) {
+	vendor := newSystemOneVendor(t, http.StatusOK, systemOneAnswer)
+	gw := newSystemOneGateway(t, systemOneSetup{creds: []domain.Credential{typeSafeCred(vendor.server.URL)}})
+
+	rec := postSystemOne(t, gw, "/v1/systemone", `{"state":"x","questions":{}}`)
+
+	assert.Equal(t, http.StatusBadRequest, rec.Code, rec.Body.String())
+	assert.Equal(t, string(domain.ErrMissingModel), gjson.Get(rec.Body.String(), "error.type").String())
+	assert.Contains(t, rec.Body.String(), "POST /v1/systemone")
+	_, _, _, hits := vendor.snapshot()
+	assert.Equal(t, 0, hits)
+}
