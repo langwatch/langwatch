@@ -180,7 +180,7 @@ The app and the gateway sign their calls to each other with `LW_GATEWAY_INTERNAL
 
 ## Seal control plane answers
 
-The config and Codex refresh answers carry provider credentials. With a sealing key the control plane encrypts them to the gateway, so the internal secret alone cannot read them. Each step keeps every app and gateway pod working while they roll.
+The config and Codex refresh answers carry provider credentials. With a sealing key the control plane encrypts them to every gateway that offers the key. Once `LW_GATEWAY_INTERNAL_STRICT=true` (step 4) the internal secret alone cannot read them; before that, a call that offers no key still gets the plain answer, so older gateways keep working. Each step keeps every app and gateway pod working while they roll.
 
 1. Generate an X25519 key pair and keep the private key out of any shared Secret:
 
@@ -194,7 +194,7 @@ The config and Codex refresh answers carry provider credentials. With a sealing 
 3. Set `LW_GATEWAY_CONFIG_SEALING_PUBLIC_KEY` to the public key on the app and workers (`app.extraEnvs`) and run `helm upgrade`. The app now seals both answers to every gateway that offers the key.
 4. Once every gateway runs this release with the key, set `LW_GATEWAY_INTERNAL_STRICT=true` on the app. The app then refuses an internal call without the v2 signature and a config or Codex refresh ask that offers no matching key. Set it back to `false` before rolling a gateway back to an older release.
 
-To rotate the key, add the new private key as `LW_GATEWAY_CONFIG_SEALING_PRIVATE_KEY` and the old one as the previous key (`configSealing.previousPrivateKeyKey`), roll the gateway, switch the app to the new public key, then clear the previous key.
+To rotate the key, add the new private key as `LW_GATEWAY_CONFIG_SEALING_PRIVATE_KEY` and the old one as the previous key (`configSealing.previousPrivateKeyKey`), roll the gateway and wait for its rollout. Switch the app and workers to the new public key and wait for both rollouts. Only then clear the previous key and roll the gateway again: a pod still on the old public key finds no matching key once the gateway stops offering it, and under strict that refuses the answer.
 
 ## Control plane dependency
 

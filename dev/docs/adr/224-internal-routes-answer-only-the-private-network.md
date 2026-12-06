@@ -80,7 +80,9 @@
    id (or provider row id) as associated data, so an answer cannot be moved to another key. The
    ETag stays the revision and provider digest, so 304 revalidation and the gateway's cache are
    untouched, and the gateway opens the answer once per fetch, never on the request path. The
-   signing secret alone no longer yields a credential: whoever holds it reads only ciphertext.
+   Once strict is on (decision 9), the signing secret alone no longer yields a credential: whoever
+   holds it reads only ciphertext. Before that, an ask that offers no key still gets the plain
+   answer, which is what keeps older gateways working during the rollout.
    Whole-body sealing rather than per-field sealing, because the secrets sit in three places and a
    new secret field must not need its own change. Not chosen: binding the fetch to the
    resolve-key token (the voice session and change-feed refreshes have no presented key, and a key
@@ -91,10 +93,13 @@
    `X-LangWatch-Gateway-Signature-V2`, an HMAC over `v2`, method, path, raw query, timestamp, nonce
    and the body hash. The app checks v2 whenever it is present and then ignores v1. A v2 call with
    any method but GET or HEAD claims its nonce once in Redis for twice the signature window, and a
-   second use is refused as `replayed_nonce`. GET is exempt because Go's transport resends an
+   second use is refused as `replayed_nonce`; the record lives 660 s, past every timestamp the
+   window admits. GET is exempt because Go's transport resends an
    idempotent request unchanged when a reused connection drops before the answer (an app pod
    draining a change-feed long poll), and the GETs that carry a secret are sealed by decision 7.
-   A store error, or no answer within 250 ms, admits the call with a warn line: the signature and
+   A store error, no answer within 250 ms, or a Redis connection that is not ready (the claim then
+   never joins the client's offline queue) admits the call with a warn line, so a replay can pass
+   while the store is down: the signature and
    the window still hold, and Redis being down must not cut the gateway off. The claim costs one
    Redis round trip on each resolve-key miss and each guardrail check.
 9. **Expand, then contract** (revision 2). Every app and gateway version pair works: an older
