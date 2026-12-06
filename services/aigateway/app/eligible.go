@@ -40,6 +40,7 @@ func routableChain(ctx context.Context, bundle *domain.Bundle, req *domain.Reque
 		cfg:          bundle.Config,
 		reachable:    reachableOnRoute(bundle.Credentials, req.InboundSurface()),
 		declaredOnly: relayedToSurfaceOnlyProvider(req.InboundSurface()) && !resolvedByAlias(req.Resolved),
+		ownRouteOnly: heldSurfaceOnlyOnTranslatedRoute(bundle.Credentials, req),
 	})
 	if err != nil {
 		// eligibleCredentials refused an explicitly named provider that has no
@@ -187,6 +188,9 @@ func eligibleCredentials(ctx context.Context, choice credentialChoice) ([]domain
 	if len(choice.creds) == 0 || choice.resolved == nil {
 		return choice.creds, nil
 	}
+	if choice.ownRouteOnly {
+		return nil, surfaceOnlyProviderNamed(ctx, choice.resolved.ProviderID, choice.options())
+	}
 	if choice.resolved.CredentialID != "" {
 		return choice.pinnedInstance(ctx)
 	}
@@ -216,6 +220,19 @@ type credentialChoice struct {
 	// a surface-only route relays the body unread, so a mistyped alias must be
 	// refused here rather than forwarded under a name the vendor never served.
 	declaredOnly bool
+	// ownRouteOnly is a translated route naming a surface-only provider the key
+	// holds (by prefix, alias or handle): it serves only its own route.
+	ownRouteOnly bool
+}
+
+// heldSurfaceOnlyOnTranslatedRoute reports a translated route whose model
+// resolved to a surface-only provider this key holds.
+func heldSurfaceOnlyOnTranslatedRoute(creds []domain.Credential, req *domain.Request) bool {
+	if req.Resolved == nil || len(req.InboundSurface().Providers) > 0 {
+		return false
+	}
+	p := req.Resolved.ProviderID
+	return domain.IsSurfaceOnlyProvider(p) && len(credentialsForProvider(creds, p)) > 0
 }
 
 // translatedRouteCredentials drops the providers that answer only their own
@@ -511,6 +528,22 @@ func providerNotReachable(ctx context.Context, kind domain.ProviderID, options r
 		"fault": "customer",
 		// The list as data, so a client can compose its own copy from it
 		// instead of re-displaying our sentence. Bounded the same way.
+		"options": options.names,
+	})
+}
+
+// surfaceOnlyProviderNamed refuses a translated route that named a provider
+// serving only its own route: the key may well hold it, so the refusal names
+// that route rather than claiming no credential is configured.
+func surfaceOnlyProviderNamed(ctx context.Context, kind domain.ProviderID, options reachable) error {
+	route := "POST " + domain.SurfaceOnlyRoute(kind).Name
+	return herr.New(ctx, domain.ErrProviderNotBound, herr.M{
+		"message": fmt.Sprintf(
+			"The %q provider serves only %s, so it cannot serve this route. This key reaches %s on this route.",
+			kind, route, options.rendered,
+		),
+		"hint":    fmt.Sprintf("send the request to %s, or prefix the model with one of %s", route, options.rendered),
+		"fault":   "customer",
 		"options": options.names,
 	})
 }
