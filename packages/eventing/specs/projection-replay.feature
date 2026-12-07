@@ -35,6 +35,7 @@ Feature: Projection replay
     Then only events of the selected projections' types are read from the event history
     And the unconsumed events do not count towards the replay's processed total
 
+  @unit
   Scenario: Live events at or before the cutoff are skipped during replay
     Given a replay of the "spanStorage" projection is in progress
     When a live event arrives that is at or before the replay cutoff
@@ -47,7 +48,7 @@ Feature: Projection replay
     Given a replay of a projection is writing an aggregate
     When a live job for that aggregate is deferred by the replay markers
     Then the job is handed back to the queue rather than failed
-    And waiting out the replay does not use up the job's retries
+    And for the queue's 30-minute hand-back window, waiting out the replay uses none of its retries
 
   Scenario: Live events after the cutoff are deferred until the replay completes
     Given a replay of the "spanStorage" projection is in progress

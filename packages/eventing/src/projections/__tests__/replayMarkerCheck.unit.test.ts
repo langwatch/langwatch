@@ -130,7 +130,8 @@ describe("RedisReplayMarkerChecker", () => {
   }
 
   describe("when no marker exists", () => {
-    it("returns 'process'", async () => {
+    /** @scenario "Live events at or before the cutoff are skipped during replay" */
+    it("returns 'process', as after a failed replay cleared its markers", async () => {
       const { checker, hget, get } = createChecker();
 
       await expect(checker.check("traceSummary", makeEvent())).resolves.toBe("process");
@@ -155,6 +156,7 @@ describe("RedisReplayMarkerChecker", () => {
   });
 
   describe("when event is at or before cutoff", () => {
+    /** @scenario "Live events at or before the cutoff are skipped during replay" */
     it("defers it until the replay has written it, so a failed replay cannot lose it", async () => {
       const { checker, setMarkers } = createChecker();
       // Cutoff: timestamp 1700000001000, eventId evt-010
@@ -211,6 +213,7 @@ describe("RedisReplayMarkerChecker", () => {
   // genuinely newer events process live.
   describe("when a done marker exists (replay finished) and no active cutoff", () => {
     describe("and the event is at or before the cutoff", () => {
+      /** @scenario "Live events at or before the cutoff are skipped during replay" */
       it("returns 'skip' so a staged late job does not double-write", async () => {
         const { checker, setMarkers } = createChecker();
         setMarkers({ cutoff: null, done: "1700000001000:evt-010" });
