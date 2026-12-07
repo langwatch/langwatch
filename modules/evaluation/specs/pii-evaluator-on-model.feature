@@ -174,6 +174,13 @@ Feature: The PII evaluator and guardrail run on the LangWatch PII model
       And a cool-down a later failure opened is not cut short
 
     @unit
+    Scenario: A probe the model answers after the caller's deadline closes the breaker
+      Given the breaker's cool-down has passed and a short check is the one call that tries the model
+      When the model answers it after the check's own deadline
+      Then the check fails as a timeout, is not billed and is not retried
+      And the breaker closes, as it does for a long check, and the next calls go to the model
+
+    @unit
     Scenario: A retry its caller's deadline ends keeps the cool-down its own timeout opened
       Given a check's call timed out, which opened the breaker, and its retry is running
       When the check's own deadline ends the retry

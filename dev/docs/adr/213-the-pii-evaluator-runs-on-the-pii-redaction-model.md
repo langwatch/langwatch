@@ -50,8 +50,9 @@ min_threshold } }`, and a result with the findings and the anonymized text.
    breaker. A call waits in the slot queue while every slot is taken, until the caller's deadline
    (the guardrail's deadline, the evaluation's signal) or at most 5 minutes, the evaluator's
    timeout; then the check fails as `timeout`. A deadline the caller set says nothing about the
-   model, so it neither opens nor closes a breaker; a probe it cuts is given back, so the next call
-   may try the model at once. The same deadline covers reading the
+   model, so a call it cuts neither opens nor closes a breaker; a probe it cuts is given back, so
+   the next call may try the model at once. An answer that arrives after the deadline still fails
+   the check as `timeout`, unbilled and not retried, but it settles the breaker as an answer does. The same deadline covers reading the
    organization's plan, so a caller who stops during it is answered at once. Every character is billed. The pieces' findings are shifted
    into the text's offsets, in code points, and merged where the overlap repeats them. A piece's
    offsets are used under the guards a redaction span has (ADR-207 decision 5). Where they fail,

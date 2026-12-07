@@ -88,6 +88,28 @@ describe("given an evaluator text checked on the PII model", () => {
       expect(await org.priced()).toEqual([]);
     });
 
+    /** @scenario "A probe the model answers after the caller's deadline closes the breaker" */
+    it("closes the breaker a timeout opened when the model answers its retry too late", async () => {
+      const cancelled = new AbortController();
+      let calls = 0;
+      const org = await dataPrivacyOverMemory({
+        failures: ["aborted"],
+        onModelCall: () => {
+          calls += 1;
+          if (calls === 2) cancelled.abort();
+        },
+      });
+
+      const late = await org.app.evaluatePiiOnModel({ ...CHECK, signal: cancelled.signal });
+      const pricedLate = await org.priced();
+      const next = await org.app.evaluatePiiOnModel(CHECK);
+
+      expect(late).toEqual({ kind: "failed", reason: "timeout" });
+      expect(pricedLate).toEqual([]);
+      expect(next.kind).toBe("answered");
+      expect(org.modelCalls()).toHaveLength(3);
+    });
+
     /** @scenario "A check whose retry the caller's deadline ends fails as a timeout" */
     it("fails as a timeout when the caller's deadline ends the retry of a refused call", async () => {
       const cancelled = new AbortController();
