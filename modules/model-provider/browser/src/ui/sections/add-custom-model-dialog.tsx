@@ -47,6 +47,7 @@ const DEFAULT_REASONING: CustomReasoningConfig = {
 };
 const LEVEL_LABELS: Record<ReasoningEffortOption, string> = {
   none: "None",
+  minimal: "Minimal",
   low: "Low",
   medium: "Medium",
   high: "High",

@@ -31,7 +31,7 @@ Feature: Model Provider Configuration
   @integration
   Scenario: Configure reasoning levels and a default on a custom chat model
     Given I edit a custom chat model that supports reasoning
-    When I enable None, disable Medium and choose None as the default
+    When I enable None and Minimal, disable Medium and choose None as the default
     Then saving and reopening the model keeps the selected levels and default
     And turning off reasoning removes the configuration
 

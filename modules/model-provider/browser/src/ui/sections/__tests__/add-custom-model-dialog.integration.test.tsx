@@ -36,12 +36,13 @@ describe("custom model reasoning", () => {
     const user = userEvent.setup({ pointerEventsCheck: 0 });
     const editor = openEditor(model);
     await user.click(await screen.findByText("None"));
+    await user.click(screen.getByRole("checkbox", { name: "Minimal" }));
     await user.click(screen.getByRole("checkbox", { name: "Medium" }));
     await user.selectOptions(screen.getByRole("combobox", { name: "Default reasoning" }), "none");
     await user.click(screen.getByRole("button", { name: "Save" }));
     const saved = editor.onSubmit.mock.calls[0]?.[0];
     expect(saved?.reasoningConfig).toEqual({
-      allowedValues: ["none", "low", "high"],
+      allowedValues: ["none", "minimal", "low", "high"],
       defaultValue: "none",
     });
     if (!saved) throw new Error("The model was not saved");
@@ -49,6 +50,7 @@ describe("custom model reasoning", () => {
     const reopened = openEditor(saved);
     expect(await screen.findByRole("combobox", { name: "Default reasoning" })).toHaveValue("none");
     expect(screen.getByRole("checkbox", { name: "None" })).toBeChecked();
+    expect(screen.getByRole("checkbox", { name: "Minimal" })).toBeChecked();
     expect(screen.getByRole("checkbox", { name: "Medium" })).not.toBeChecked();
     await user.click(screen.getByText("Reasoning"));
     expect(screen.queryByRole("combobox", { name: "Default reasoning" })).not.toBeInTheDocument();
@@ -62,10 +64,10 @@ describe("custom model reasoning", () => {
     const user = userEvent.setup({ pointerEventsCheck: 0 });
     openEditor({
       ...model,
-      reasoningConfig: { allowedValues: ["none", "high"], defaultValue: "high" },
+      reasoningConfig: { allowedValues: ["minimal", "high"], defaultValue: "high" },
     });
     await user.click(await screen.findByRole("checkbox", { name: "High" }));
-    expect(screen.getByRole("combobox", { name: "Default reasoning" })).toHaveValue("none");
-    expect(screen.getByRole("checkbox", { name: "None" })).toBeDisabled();
+    expect(screen.getByRole("combobox", { name: "Default reasoning" })).toHaveValue("minimal");
+    expect(screen.getByRole("checkbox", { name: "Minimal" })).toBeDisabled();
   });
 });

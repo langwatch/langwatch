@@ -20,7 +20,15 @@ export type SupportedParameter = (typeof supportedParameterValues)[number];
 export const multimodalInputValues = ["image", "file", "audio"] as const;
 export type MultimodalInput = (typeof multimodalInputValues)[number];
 
-export const reasoningLevelValues = ["none", "low", "medium", "high", "xhigh", "max"] as const;
+export const reasoningLevelValues = [
+  "none",
+  "minimal",
+  "low",
+  "medium",
+  "high",
+  "xhigh",
+  "max",
+] as const;
 const reasoningLevelSchema = z.enum(reasoningLevelValues);
 const customReasoningConfigSchemaDefinition = z
   .strictObject({
