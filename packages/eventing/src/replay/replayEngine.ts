@@ -1022,10 +1022,12 @@ function buildAccumulators({
   ctx,
   groups,
   selected,
+  beforeWrite,
 }: {
   ctx: ReplayContext;
   groups: BatchGroups;
   selected: SelectedProjections;
+  beforeWrite: () => Promise<void>;
 }): BatchAccumulators {
   const foldAccumulators = new Map<string, ReplayAccumulator>();
   const mapAccumulators = new Map<string, MapReplayAccumulator>();
@@ -1035,7 +1037,11 @@ function buildAccumulators({
       foldAccumulators.set(
         projName,
         foldProj.open<ReplayAccumulator>(
-          (fold) => new FoldAccumulator(fold, accumulatorOptsFor({ ctx, projection: foldProj })),
+          (fold) =>
+            new FoldAccumulator(fold, {
+              ...accumulatorOptsFor({ ctx, projection: foldProj }),
+              beforeWrite,
+            }),
         ),
       );
     }
@@ -1044,7 +1050,11 @@ function buildAccumulators({
       mapAccumulators.set(
         projName,
         mapProj.open<MapReplayAccumulator>(
-          (map) => new MapAccumulator(map, accumulatorOptsFor({ ctx, projection: mapProj })),
+          (map) =>
+            new MapAccumulator(map, {
+              ...accumulatorOptsFor({ ctx, projection: mapProj }),
+              beforeWrite,
+            }),
         ),
       );
     }
@@ -1212,7 +1222,8 @@ async function streamApplyAndWrite({
   assertLeaseHeld: () => Promise<void>;
 }): Promise<{ eventsProcessed: number }> {
   emit("replay", 0);
-  const accumulators = buildAccumulators({ ctx, groups, selected });
+  // Each store call is fenced by the run's lease: once live folds may run again, the batch stops.
+  const accumulators = buildAccumulators({ ctx, groups, selected, beforeWrite: assertLeaseHeld });
   const counter = { eventsProcessed: 0 };
   const abort = new AbortController();
   const onEvent = makeOnEvent({
@@ -1256,13 +1267,10 @@ async function streamApplyAndWrite({
   if (failure.failed) throw failure.error;
 
   emit("write", counter.eventsProcessed);
-  // Each write is fenced by the run's lease: once live folds may run again, the batch stops.
   for (const [, acc] of accumulators.foldAccumulators) {
-    await assertLeaseHeld();
     await acc.flush();
   }
   for (const [, acc] of accumulators.mapAccumulators) {
-    await assertLeaseHeld();
     if (acc.processed > 0) mapWrites.started = true;
     await acc.flush();
   }

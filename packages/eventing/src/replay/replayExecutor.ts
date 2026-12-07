@@ -44,6 +44,11 @@ function makeRetentionResolver(resolver?: RetentionPolicyResolver): ReplayRetent
   };
 }
 
+/** Runs right before each store call: a replay fences its writes with it (its lease check). */
+export type ReplayBeforeWrite = () => Promise<void>;
+
+const noFence: ReplayBeforeWrite = async () => {};
+
 /** What the replay engine drives, whatever state or record type the projection folds into. */
 export interface ReplayAccumulator {
   readonly processed: number;
@@ -84,14 +89,16 @@ export class FoldAccumulator<State, E extends Event = Event> {
   private readonly eventTypeSet: Set<string>;
   private readonly resolveRetention: ReplayRetentionResolver;
   private readonly consumes: (event: Event) => event is Event & E;
+  private readonly beforeWrite: ReplayBeforeWrite;
 
   constructor(
     private readonly projection: FoldProjectionDefinition<State, E>,
-    opts?: { retentionResolver?: RetentionPolicyResolver },
+    opts?: { retentionResolver?: RetentionPolicyResolver; beforeWrite?: ReplayBeforeWrite },
   ) {
     this.eventTypeSet = new Set(projection.eventTypes);
     this.consumes = projectionConsumes<E, Event>(projection);
     this.resolveRetention = makeRetentionResolver(opts?.retentionResolver);
+    this.beforeWrite = opts?.beforeWrite ?? noFence;
   }
 
   get processed(): number {
@@ -164,7 +171,12 @@ export class FoldAccumulator<State, E extends Event = Event> {
     }
 
     for (const entries of byTenant.values()) {
-      await storeFoldEntries({ store: this.projection.store, entries, writeBatchSize });
+      await storeFoldEntries({
+        store: this.projection.store,
+        entries,
+        writeBatchSize,
+        beforeWrite: this.beforeWrite,
+      });
     }
   }
 }
@@ -174,18 +186,22 @@ async function storeFoldEntries<State>({
   store,
   entries,
   writeBatchSize,
+  beforeWrite,
 }: {
   store: FoldProjectionDefinition<State, Event>["store"];
   entries: { state: State; context: ProjectionStoreContext }[];
   writeBatchSize: number;
+  beforeWrite: ReplayBeforeWrite;
 }): Promise<void> {
   if (store.storeBatch) {
     for (let i = 0; i < entries.length; i += writeBatchSize) {
+      await beforeWrite();
       await store.storeBatch(entries.slice(i, i + writeBatchSize));
     }
     return;
   }
   for (const entry of entries) {
+    await beforeWrite();
     await store.store(entry.state, entry.context);
   }
 }
@@ -207,18 +223,21 @@ export class MapAccumulator<MapRecord, Own extends Event> {
   private readonly writeBatchSize: number;
   private readonly resolveRetention: ReplayRetentionResolver;
   private readonly consumes: (event: Event) => event is Event & Own;
+  private readonly beforeWrite: ReplayBeforeWrite;
 
   constructor(
     private readonly projection: MapProjectionDefinition<MapRecord, Own>,
     opts?: {
       writeBatchSize?: number;
       retentionResolver?: RetentionPolicyResolver;
+      beforeWrite?: ReplayBeforeWrite;
     },
   ) {
     this.eventTypeSet = new Set(projection.eventTypes);
     this.consumes = projectionConsumes<Own, Event>(projection);
     this.writeBatchSize = opts?.writeBatchSize ?? DEFAULT_WRITE_BATCH_SIZE;
     this.resolveRetention = makeRetentionResolver(opts?.retentionResolver);
+    this.beforeWrite = opts?.beforeWrite ?? noFence;
   }
 
   get processed(): number {
@@ -296,12 +315,14 @@ export class MapAccumulator<MapRecord, Own extends Event> {
         };
         for (let i = 0; i < entries.length; i += writeBatchSize) {
           const chunk = entries.slice(i, i + writeBatchSize).map((e) => e.record);
+          await this.beforeWrite();
           await store.bulkAppend(chunk, context);
         }
       } else {
         // Sequential fallback: pass each record's original per-event context
         // so stores that key off `context.aggregateId` get the real value.
         for (const entry of entries) {
+          await this.beforeWrite();
           await store.append(entry.record, {
             ...entry.context,
             retentionPolicy,

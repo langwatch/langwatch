@@ -62,7 +62,7 @@ Feature: Projection replay
   Scenario: A replay whose lease lapsed never starts another write
     Given a running replay whose lease lapsed, even if only for a while
     When the replay reaches a write that has not started
-    Then the lease is extended right before the write and a lapsed lease is never revived
+    Then the lease is extended right before each store call and a lapsed lease is never revived
     And the batch stops before writing, its markers are cleared and later batches stop too
     And while the replay reads, its lease is renewed in the background so a long read keeps it
     And a write already under way when the lease lapses may finish, being the replay's own data

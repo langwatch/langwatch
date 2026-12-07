@@ -340,7 +340,10 @@ function setUpTwoTenants({
   return { redis, readModel, stamped, log, replayer, tenantsDone, onTenantComplete };
 }
 
-function setUp({ mapAppendFailure }: { mapAppendFailure?: () => Error } = {}) {
+function setUp({
+  mapAppendFailure,
+  retention,
+}: { mapAppendFailure?: () => Error; retention?: RetentionPolicyResolver } = {}) {
   const store = memoryRedisStore();
   const hdel = async (key: unknown, ...fields: unknown[]) => {
     const hash = store.hashes.get(String(key));
@@ -364,7 +367,7 @@ function setUp({ mapAppendFailure }: { mapAppendFailure?: () => Error } = {}) {
   );
   const projections: ReplayProjections = {
     projections: [
-      foldLane({ name: LANE, pauseKey: PAUSE_KEY, readModel, writes }),
+      foldLane({ name: LANE, pauseKey: PAUSE_KEY, readModel, writes, retention }),
       foldLane({
         name: "otherLane",
         pauseKey: "global/projection/otherLane",
@@ -540,6 +543,20 @@ describe("projectionLaneReplayer", () => {
 
       expect(readModel.size).toBe(0);
       expect(store.hashes.get(`${CUTOFF_KEY_PREFIX}${LANE}`)?.size ?? 0).toBe(0);
+    });
+
+    /** @scenario "A replay whose lease lapsed never starts another write" */
+    it("stops before the store call when the lease lapses while the write resolves retention", async () => {
+      let lapse = () => {};
+      const { store, readModel, replayer } = setUp({
+        retention: { resolve: async () => (lapse(), { days: 30 }) },
+      });
+      lapse = () => void store.strings.delete(leaseIn(store)!);
+
+      await expect(
+        replayer.replayLane({ lane: LANE, since: FROM_START, dryRun: false }),
+      ).rejects.toThrow("lease lapsed");
+      expect(readModel.size).toBe(0);
     });
 
     /** @scenario "A replay whose lease lapsed never starts another write" */
