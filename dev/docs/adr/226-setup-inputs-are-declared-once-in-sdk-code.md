@@ -5,6 +5,7 @@
 **Status:** Proposed
 
 **User flow:**
+
 1. A developer declares setup inputs in SDK code, or points the Connector at that code.
 2. A tester opens a scenario, gets a form built from it, and sets only the values that matter.
 3. The run page shows what setup filled in and created, and what teardown removed.
@@ -65,6 +66,7 @@ The hook record gains `input`; state stays capped by `STATE_MAX_BYTES` (`connect
 **Keep:** the frames, hook kinds, statuses and recording (`modules/scenario/contract/src/features/execution/scenario-hooks.ts`).
 
 **Change:**
+
 - `connected-agent.protocol.ts:74-84`, `config/connected.ts`: add `inputSchema` and hash.
 - `modules/agent/process/src/rules/connected-agent-parameter-spec.rules.ts`: keep the schema, don't flatten to scalars.
 - `run-parameters.ts`: validate, don't fill.
@@ -73,6 +75,7 @@ The hook record gains `input`; state stays capped by `STATE_MAX_BYTES` (`connect
 - `apps/scenario-child/src/services/scenario-connector.service.ts`: runs hosted SDK code.
 
 **Remove** (once nothing stored needs them):
+
 - `connector-fixture-types-editor.tsx`, `model/fixture-type-rows.ts`, `fixtureTypes` editing in `connector-form.ts`;
 - `fillFixture`, `fillDeclaredFixtures`, `assertFixtureReferencesResolve`, `assertScenarioFixturesFitDeclaredTypes`;
 - the preview fill in `scenario-parameter-draft.ts`. (`readConnectorFixtureTypes` stays for migration.)
