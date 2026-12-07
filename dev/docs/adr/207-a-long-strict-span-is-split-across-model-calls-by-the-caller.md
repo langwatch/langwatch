@@ -135,7 +135,8 @@ ModelCallRules>` (the time a batch has, and the slots), so a context without its
 12. **One usage line per span**, with a new `calls` count; fallback reasons gain `busy` and `unplaceable`.
 13. **One-off, not shared.** The planner and merge live in data-privacy rules; no shared package.
 14. **Repeated long texts are held per process (v4).** A process keeps the model's clearing of each
-    text of 2,000 characters or more for ten minutes (256 entries, oldest dropped first), keyed by
+    text of 2,000 characters or more for ten minutes (256 entries and
+    8,000,000 characters of masked text, oldest dropped first), keyed by
     organisation, level, entities in force (none given means the level's own, never an empty
     list), spared flag and the text's SHA-256. The whole span passes the
     size ranges (decision 2) first; held texts only shrink what is sent. Only an answer the text

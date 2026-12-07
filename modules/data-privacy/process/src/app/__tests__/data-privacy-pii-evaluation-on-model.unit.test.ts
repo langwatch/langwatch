@@ -173,6 +173,16 @@ describe("given an evaluator text checked on the PII model", () => {
       expect(await org.priced()).toEqual([]);
     });
 
+    /** @scenario "An organization without a plan is refused whatever the text" */
+    it.each(["", " \n\t"])("refuses the blank text %j too", async (text) => {
+      const org = await dataPrivacyOverMemory({ paid: false });
+
+      await expect(org.app.evaluatePiiOnModel({ ...CHECK, text })).rejects.toMatchObject({
+        code: "pii_model_plan_required",
+      });
+      expect(org.modelCalls()).toEqual([]);
+    });
+
     /** @scenario "A self-hosted organization without the Enterprise licence is refused with an upgrade error" */
     it("refuses an unlicensed self-hosted organization with pii_model_plan_required", async () => {
       const org = await dataPrivacyOverMemory({ paid: false, selfHosted: true });

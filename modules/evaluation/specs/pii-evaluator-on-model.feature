@@ -103,6 +103,13 @@ Feature: The PII evaluator and guardrail run on the LangWatch PII model
       When a user picks PII detection in the evaluator drawer
       Then the drawer says PII detection needs a paid plan and links to the plans page
 
+    @unit
+    Scenario: An organization without a plan is refused whatever the text
+      Given a Cloud organization on the free plan and not on the free list
+      When data-privacy is asked to check an empty text or one of only whitespace
+      Then the check is refused with the code pii_model_plan_required
+      And the model is not called
+
   Rule: A check the model does not answer ends in error, never on Presidio
 
     @unit
@@ -164,7 +171,20 @@ Feature: The PII evaluator and guardrail run on the LangWatch PII model
       Given the breaker's cool-down has passed and a check is the one call that tries the model
       When the check's own deadline ends that call
       Then the breaker stays open and the next call tries the model without a new cool-down
-      And a cool-down a later failure or the check's own timeout opened is not cut short
+      And a cool-down a later failure opened is not cut short
+
+    @unit
+    Scenario: A retry its caller's deadline ends keeps the cool-down its own timeout opened
+      Given a check's call timed out, which opened the breaker, and its retry is running
+      When the check's own deadline ends the retry
+      Then the next call is refused until the cool-down has passed
+
+    @unit
+    Scenario: A call that fails during the retry does not keep the breaker open
+      Given a call was throttled, which opened the single-call breaker, and its retry is running
+      When a call sent before the breaker opened fails too
+      And the retry is answered
+      Then the breaker closes and the next call goes to the model
 
     @unit
     Scenario: A long check never waits for an open split breaker
@@ -172,6 +192,12 @@ Feature: The PII evaluator and guardrail run on the LangWatch PII model
       When a long check meets an open split breaker, or other calls open it while the check waits
       Then the check fails as breaker_open at once, before any slot is freed, without a call
       And a check that already sent calls stops the same way before its next call
+
+    @unit
+    Scenario: A piece that failed before the breaker opened names its own failure
+      Given a piece of a long check timed out and the split breaker opens before its retry
+      When the check ends without the retry
+      Then it fails as a timeout, its first failure, as a short check does
 
     @unit
     Scenario: A long check refused by a full slot queue fails as busy
@@ -252,7 +278,8 @@ Feature: The PII evaluator and guardrail run on the LangWatch PII model
 
     @unit
     Scenario: An empty text or one of only whitespace passes without a call
-      Given a text that is empty, or holds only whitespace, of any length, over 1,000,000 characters included
+      Given a Cloud organization on a paid plan
+      And a text that is empty, or holds only whitespace, of any length, over 1,000,000 characters included
       When the PII evaluator checks it
       Then it is answered with no finding, the model is not called and nothing is recorded
 
@@ -267,6 +294,13 @@ Feature: The PII evaluator and guardrail run on the LangWatch PII model
       Given the model answers one piece of a long text without a list of findings
       When the PII evaluator checks the text
       Then data-privacy answers that the check failed and nothing is recorded
+
+    @unit
+    Scenario: Two kinds of finding on the same characters are both answered
+      Given the model finds an email address and a person on the same characters of a long text
+      When the PII evaluator checks the text
+      Then both findings are answered, and a repeat from a piece's overlap is answered once
+      And the masked text replaces those characters once
 
     @unit
     Scenario: A long text whose offsets cannot be trusted has findings and no masked text

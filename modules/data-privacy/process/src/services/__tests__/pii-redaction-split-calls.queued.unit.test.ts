@@ -160,6 +160,22 @@ describe("given a long evaluator text waiting for split slots", () => {
     expect(process.sent).toHaveLength(1);
   });
 
+  /** @scenario "A piece that failed before the breaker opened names its own failure" */
+  it("fails by the piece's own failure when the breaker then refuses its retry", async () => {
+    process = busyProcess({
+      held: false,
+      onSend: () => {
+        process.breakers.open("split");
+        throw new DOMException("Request aborted", "AbortError");
+      },
+    });
+
+    const outcome = await process.check(deadline.signal);
+
+    expect(outcome).toMatchObject({ kind: "failed", reason: "timeout", retried: false });
+    expect(process.sent).toHaveLength(1);
+  });
+
   /** @scenario "A probe its caller's deadline ends lets the next call try the model at once" */
   it("gives the probe back when the caller's deadline cuts it", async () => {
     let clock = 0;

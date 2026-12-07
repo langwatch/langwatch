@@ -96,18 +96,17 @@ export class PiiRedactionModelBreakersService {
     unavailable: boolean;
   }): void {
     const breaker = this.#breakers[kind];
-    const { failuresToOpen } = MODEL_CALL_RULES[kind];
     const isProbe = breaker.kind === "open" && isProbeOf({ admission, window: breaker.window });
     if (!unavailable) {
       if (isProbe || breaker.kind === "closed") this.#close(kind);
       return;
     }
-    if (breaker.kind === "closed" && breaker.failures + 1 < failuresToOpen) {
+    if (breaker.kind === "closed" && breaker.failures + 1 < MODEL_CALL_RULES[kind].failuresToOpen) {
       this.#breakers[kind] = { kind: "closed", failures: breaker.failures + 1 };
       return;
     }
-    // Where a round of calls opens it, the rest of that round must not push the probe back.
-    if (breaker.kind === "open" && !isProbe && failuresToOpen > 1) return;
+    // A call from before it opened must not replace the window its probe is about to close.
+    if (breaker.kind === "open" && !isProbe) return;
     this.open(kind);
   }
 

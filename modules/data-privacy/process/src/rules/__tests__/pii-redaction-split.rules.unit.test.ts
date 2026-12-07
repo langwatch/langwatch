@@ -462,6 +462,26 @@ describe("splitEvaluationOf", () => {
     end: start + 15,
   });
 
+  describe("when the model finds two entities on the same characters", () => {
+    /** @scenario "Two kinds of finding on the same characters are both answered" */
+    it("answers both, merges the overlap's repeat of one, and masks the characters once", () => {
+      const text = "Reach ana@example.com";
+      const person = { entity_type: "PERSON", score: 0.6, start: 6, end: 21 };
+      const piece = { text: 0, start: 0, end: text.length, whole: false };
+      const anonymized = "Reach <EMAIL_ADDRESS>";
+
+      const answer = splitEvaluationOf({
+        text,
+        answers: [
+          { piece, findings: [email(6), person], anonymized },
+          { piece, findings: [email(6)], anonymized },
+        ],
+      });
+
+      expect(answer).toEqual({ findings: [email(6), person], anonymized });
+    });
+  });
+
   describe("when a piece may have been unfolded as JSON before the model looked", () => {
     /** @scenario "A long text whose offsets cannot be trusted has findings and no masked text" */
     it("answers each finding over its whole piece, without a masked text", () => {
@@ -497,6 +517,7 @@ describe("splitEvaluationOf", () => {
     /** @scenario "A long text whose offsets cannot be trusted has findings and no masked text" */
     it.each([
       ["past the end of the piece", 1_000],
+      ["before the start of the piece", -1],
       ["on other characters than the model masked", 3],
     ])("keeps a finding %s, over the whole piece", (_what, start) => {
       const text = "Reach ana@example.com today";

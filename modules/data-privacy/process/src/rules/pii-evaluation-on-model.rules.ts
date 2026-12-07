@@ -4,11 +4,12 @@
  */
 import { z } from "zod";
 
+/** Offsets are any integers here: one outside the text still names a finding, placed later. */
 const findingSchema = z.object({
   entity_type: z.string().min(1),
   score: z.number(),
-  start: z.number().int().nonnegative(),
-  end: z.number().int().nonnegative(),
+  start: z.number().int(),
+  end: z.number().int(),
 });
 
 /** No list is no answer: a check never reads a missing list as a clean text. */

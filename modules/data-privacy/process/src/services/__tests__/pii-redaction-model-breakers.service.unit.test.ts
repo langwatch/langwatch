@@ -95,6 +95,23 @@ describe("given many single calls in flight when the model starts throttling", (
   });
 });
 
+describe("given a throttled single call being retried as its breaker's probe", () => {
+  describe("when a call sent before the breaker opened fails and the retry is then answered", () => {
+    /** @scenario "A call that fails during the retry does not keep the breaker open" */
+    it("closes the breaker", () => {
+      const breakers = PiiRedactionModelBreakersService.create({ now: () => 0 });
+      const failed = { kind: "single", admission: { kind: "call" }, unavailable: true } as const;
+      const retry = breakers.settleForRetry(failed);
+      if (retry === "refused") throw new Error("expected a retry");
+
+      expect(breakers.settleForRetry(failed)).toBe("refused");
+      breakers.settle({ kind: "single", admission: retry, unavailable: false });
+
+      expect(breakers.admit("single")).toEqual({ kind: "call" });
+    });
+  });
+});
+
 describe("given a closed split breaker", () => {
   let clock: number;
   let breakers: PiiRedactionModelBreakersService;
@@ -216,7 +233,7 @@ describe("given the one call that tries the model again after a cool-down", () =
   });
 
   describe("when a call that timed out is stopped by its caller on its retry", () => {
-    /** @scenario "A probe its caller's deadline ends lets the next call try the model at once" */
+    /** @scenario "A retry its caller's deadline ends keeps the cool-down its own timeout opened" */
     it("keeps the cool-down the timeout opened", async () => {
       breakers.settle({ kind: "single", admission: probeOf(), unavailable: false });
       const verdicts = ["unavailable", "unblamed"] as const;

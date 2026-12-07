@@ -149,14 +149,15 @@ describe("given an evaluator text checked on the PII model", () => {
 
     /** @scenario "A piece answered without a list of findings fails the whole check" */
     it("fails the check when a piece comes back without a list of findings, retry included", async () => {
-      const org = await dataPrivacyOverMemory({ failures: Array(10).fill("unlisted") });
+      const org = await dataPrivacyOverMemory({ unlistedText: "zed@example.com" });
+      const text = `ana@example.com ${"lorem ipsum ".repeat(1_000)}zed@example.com`;
 
-      const answer = await org.app.evaluatePiiOnModel({
-        ...CHECK,
-        text: "lorem ipsum ".repeat(1_000),
-      });
+      const answer = await org.app.evaluatePiiOnModel({ ...CHECK, text });
 
       expect(answer).toEqual({ kind: "failed", reason: "error" });
+      const pieces = org.modelCalls().flatMap((call) => call.texts);
+      expect(pieces.filter((piece) => piece.includes("zed@example.com"))).toHaveLength(2);
+      expect(pieces.filter((piece) => piece.includes("ana@example.com"))).toHaveLength(1);
       expect(await org.priced()).toEqual([]);
     });
   });

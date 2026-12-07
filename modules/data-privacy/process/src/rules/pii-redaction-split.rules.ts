@@ -322,8 +322,8 @@ type EvaluationAnswer = Readonly<{
 
 /**
  * A long evaluator text's findings from its pieces' answers (ADR-213), the overlap's repeats
- * merged. No finding is dropped: one that cannot be placed covers its piece, unmerged, so it hides
- * no other, and there is then no masked text.
+ * merged per entity. No finding is dropped: one that cannot be placed covers its piece, unmerged,
+ * so it hides no other, and there is then no masked text.
  */
 export function splitEvaluationOf({
   text,
@@ -333,15 +333,23 @@ export function splitEvaluationOf({
   answers: readonly PieceAnswer[];
 }): EvaluationAnswer {
   const pieces = answers.map((answer) => evaluationFindingsOf({ text, answer }));
-  const placed = mergeOverlapping(pieces.flatMap((piece) => piece.placed));
+  const placed = pieces.flatMap((piece) => piece.placed);
   const unplaced = pieces.flatMap((piece) => piece.unplaced);
   return {
-    findings: inCodePoints({ text, findings: [...placed, ...unplaced] }),
+    findings: inCodePoints({ text, findings: [...mergedPerEntity(placed), ...unplaced] }),
     anonymized:
       unplaced.length === 0
         ? masked({ text, findings: placed, marker: (entity) => `<${entity}>` })
         : undefined,
   };
+}
+
+/** Overlapping findings of one entity as one; two entities on the same characters stay two. */
+function mergedPerEntity(findings: readonly PresidioFinding[]): PresidioFinding[] {
+  const entities = new Set(findings.map((finding) => finding.entity_type));
+  return [...entities]
+    .flatMap((entity) => mergeOverlapping(findings.filter((f) => f.entity_type === entity)))
+    .toSorted((a, b) => a.start - b.start);
 }
 
 /** A short evaluator text's findings from its one answer, with the model's own masked text. */

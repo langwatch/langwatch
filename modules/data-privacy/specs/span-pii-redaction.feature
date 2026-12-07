@@ -560,6 +560,12 @@ Feature: Redacting personal data out of a span at ingestion
     And after ten minutes, or once 256 newer texts are held, it is sent again too
     And a text under 2,000 characters is never held
 
+  @unit
+  Scenario: A process holds at most 8,000,000 characters of masked text
+    Given a process holds the model's clearing of long texts
+    When another clearing takes the masked texts it holds over 8,000,000 characters
+    Then the oldest are dropped until the rest fit, and are sent to the model again
+
   @regression
   Scenario: The whole span passes the size limits before held texts are left out
     Given a process holds the model's clearing of some of a span's texts

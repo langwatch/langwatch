@@ -69,6 +69,8 @@ type DataPrivacyOverMemoryOrganization = {
   splits?: boolean;
   /** How the first calls fail, in order; later calls are answered by the fake model. */
   failures?: ("refused" | "aborted" | "unlisted")[];
+  /** A call holding this text is always answered without a list of findings. */
+  unlistedText?: string;
   /** Runs as each model call starts. */
   onModelCall?: () => void;
   /** Awaited inside the entitlement module's plan read, to hold routing open. */
@@ -80,6 +82,7 @@ function modelOverMemory({
   modelConfigured = true,
   splits = true,
   failures = [],
+  unlistedText,
   onModelCall = () => undefined,
 }: DataPrivacyOverMemoryOrganization) {
   const sent: PiiDetectionRequest[] = [];
@@ -93,7 +96,8 @@ function modelOverMemory({
       sent.push(request);
       onModelCall();
       const failure = pending.shift();
-      if (failure === "unlisted") {
+      const unlisted = unlistedText && request.texts.some((text) => text.includes(unlistedText));
+      if (failure === "unlisted" || unlisted) {
         return {
           kind: "detected",
           results: [{ status: "processed", raw_response: { anonymized: "x" } }],
