@@ -15,7 +15,11 @@ import {
   normalizeIdentifierValue,
   type SignInMethod,
 } from "@langwatch/identity-contract";
-import { signUpRefusalFor, type SignUpVerdict } from "@langwatch/organization-contract";
+import {
+  type OrganizationApi,
+  signUpRefusalFor,
+  type SignUpVerdict,
+} from "@langwatch/organization-contract";
 import type {
   CreatedUser,
   RegisterCredentialAccountInput,
@@ -23,11 +27,13 @@ import type {
 } from "@langwatch/user-contract";
 
 import { decideLocalSignUp, isSettledByRouting } from "../rules/local-sign-up.rules.ts";
+import { throttleAddressOf } from "../rules/throttle-address.rules.ts";
 
 type AccountWrites = Pick<UserApi, "registerCredentialAccount">;
 type SignUpPolicy = Readonly<{
   checkSignUp(input: Readonly<{ email: string }>): Promise<SignUpVerdict>;
-}>;
+}> &
+  Pick<OrganizationApi, "screenSignUp" | "linkSignUpScreening">;
 type RegistrationDoors = Pick<
   AuthApi,
   | "assertSignUpOrigin"
@@ -47,6 +53,8 @@ type RegistrationPeers = Readonly<{
   auth: RegistrationDoors;
   issuesOwnPasswords: () => boolean;
   resolveDefaultMethods: () => Promise<readonly SignInMethod[]>;
+  /** Whether a confirmed or unconfirmed sign-up proof holds for the address, unspent. */
+  addressProofHolds: (proof: Readonly<{ token: string; email: string }>) => Promise<boolean>;
 }>;
 
 export class CredentialRegistrationService {
@@ -92,7 +100,7 @@ export class CredentialRegistrationService {
     }
 
     const allowance = await this.peers.auth.isWithinBudget({
-      key: `user.register:${input.callerAddress}`,
+      key: `user.register:${throttleAddressOf(input.callerAddress)}`,
       ...SIGNUP_BUDGET,
     });
 
@@ -102,8 +110,9 @@ export class CredentialRegistrationService {
       });
     }
 
-    // Before the proof is spent: a refused address keeps its link for the day an
-    // administrator invites it.
+    // Checked, never spent, before the policy: a refusal answers only a proven address, and a
+    // refused address keeps its link for the day an administrator invites it.
+    await this.#assertProofHolds({ token: input.addressProof, email });
     const verdict = await this.peers.organizations.checkSignUp({ email });
 
     if (!verdict.allowed) throw signUpRefusalFor({ reason: verdict.reason });
@@ -111,12 +120,30 @@ export class CredentialRegistrationService {
     // The mailbox proof is the authority to enrol a credential, bound to this exact address.
     const addressConfirmed = await this.#claimProof({ token: input.addressProof, email });
 
-    return this.peers.users.registerCredentialAccount({
+    // Once per sign-up, after the proof: a refused proof leaves no screening to reuse (ADR-223).
+    const screening = await this.peers.organizations.screenSignUp({
+      email,
+      door: "email",
+      name: input.name,
+    });
+    // In enforce a refusal writes no account; only an opened link reaches here (ADR-223 4).
+    if (screening.outcome === "screened" && !screening.screening.allowed) {
+      throw signUpRefusalFor({ reason: "closed" });
+    }
+
+    const user = await this.peers.users.registerCredentialAccount({
       name: input.name,
       email,
       password: input.password,
       addressConfirmed,
     });
+    if (screening.outcome === "screened") {
+      await this.peers.organizations.linkSignUpScreening({
+        screeningId: screening.screening.screeningId,
+        userId: user.id,
+      });
+    }
+    return user;
   }
 
   /** Routing left to throw: for an address a company signs in, "could not tell" is no password. */
@@ -146,6 +173,11 @@ export class CredentialRegistrationService {
       defaultMethods: await this.peers.resolveDefaultMethods(),
       passwordIsAllowed,
     });
+  }
+
+  /** Checked without spending it; a proof that does not hold reads as expired, as on claiming. */
+  async #assertProofHolds(proof: { token: string; email: string }): Promise<void> {
+    if (!(await this.peers.addressProofHolds(proof))) throw new IdentityVerificationExpiredError();
   }
 
   /**

@@ -392,6 +392,7 @@ export function createTestSuitesRest(): Readonly<{
 
     .post("/:id/run", "runTestSuite")
     .spends()
+    .runsCode()
     .keepsRecords()
     .withParams(testSuiteIdParamsSchema)
     .withInput(testSuiteRunInputSchema)

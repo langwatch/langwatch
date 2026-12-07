@@ -421,6 +421,29 @@ func TestRoutableChain_BlockedByProviderAccess(t *testing.T) {
 	}
 }
 
+// A key whose only surviving credential is a surface-only one still names the
+// routing-policy or provider-access reason on a translated route, rather than
+// pointing the caller at the surface-only provider's route.
+func TestRoutableChain_SurfaceOnlyKeyKeepsTheBlockReason(t *testing.T) {
+	typeSafe := []domain.Credential{{ID: "typesafe_1", ProviderID: domain.ProviderTypeSafe}}
+	excluded := []domain.ExcludedModelProvider{{ID: "anthropic_1", ProviderID: domain.ProviderAnthropic}}
+	for name, cfg := range map[string]domain.BundleConfig{
+		"routing policy":  {RoutingExcludedProviders: excluded, RoutingPolicyName: "Cheap models"},
+		"provider access": {AccessExcludedProviders: excluded},
+	} {
+		t.Run(name, func(t *testing.T) {
+			bundle := &domain.Bundle{Credentials: typeSafe, Config: cfg}
+			_, err := routableChain(context.Background(), bundle, translatedChat(domain.ProviderAnthropic))
+			if !herr.IsCode(err, domain.ErrModelNotAllowed) {
+				t.Fatalf("got err %v, want code %s", err, domain.ErrModelNotAllowed)
+			}
+			if msg := herrMessage(t, err); !strings.Contains(msg, name) {
+				t.Errorf("message must name the %s: %q", name, msg)
+			}
+		})
+	}
+}
+
 func TestRoutableChain_NotReachableFromScope(t *testing.T) {
 	bundle := &domain.Bundle{
 		Credentials: []domain.Credential{{ID: "openai_1", ProviderID: domain.ProviderOpenAI}},
@@ -621,5 +644,62 @@ func TestRoutableChain_EmptyChainNoExclusionStaysUnconfigured(t *testing.T) {
 	}
 	if len(creds) != 0 {
 		t.Errorf("expected an empty chain, got %v", creds)
+	}
+}
+
+// @scenario "A key holding TypeSafe beside a chat provider lists and offers only the chat provider"
+func TestRoutableChain_ChatRefusalNeverOffersTheSurfaceOnlyProvider(t *testing.T) {
+	bundle := &domain.Bundle{Credentials: []domain.Credential{
+		{ID: "openai_1", ProviderID: domain.ProviderOpenAI},
+		{ID: "typesafe_1", ProviderID: domain.ProviderTypeSafe},
+	}}
+	_, err := routableChain(context.Background(), bundle, translatedChat(domain.ProviderAnthropic))
+	if !herr.IsCode(err, domain.ErrProviderNotBound) {
+		t.Fatalf("got err %v, want code %s", err, domain.ErrProviderNotBound)
+	}
+	if msg := herrMessage(t, err); strings.Contains(msg, "typesafe") || !strings.Contains(msg, `"openai"`) {
+		t.Errorf("a chat refusal must offer openai and never typesafe: %q", msg)
+	}
+}
+
+// @scenario "A chat call naming the TypeSafe provider is pointed at its own route"
+func TestRoutableChain_ChatNamingTheSurfaceOnlyProviderNamesItsRoute(t *testing.T) {
+	bundle := &domain.Bundle{Credentials: []domain.Credential{
+		{ID: "openai_1", ProviderID: domain.ProviderOpenAI},
+		{ID: "typesafe_1", ProviderID: domain.ProviderTypeSafe},
+	}}
+	_, err := routableChain(context.Background(), bundle, translatedChat(domain.ProviderTypeSafe))
+	if !herr.IsCode(err, domain.ErrProviderNotBound) {
+		t.Fatalf("got err %v, want code %s", err, domain.ErrProviderNotBound)
+	}
+	msg := herrMessage(t, err)
+	if !strings.Contains(msg, "POST /v1/systemone") || strings.Contains(msg, "no credential is configured") {
+		t.Errorf("a chat call naming typesafe must be pointed at its own route, not told it has none: %q", msg)
+	}
+	if !strings.Contains(msg, `"openai"`) {
+		t.Errorf("the refusal must still offer the chat provider the key holds: %q", msg)
+	}
+}
+
+// @scenario "A chat call naming the TypeSafe provider is pointed at its own route"
+func TestRoutableChain_ChatNamingTheSurfaceOnlyHandleNamesItsRoute(t *testing.T) {
+	bundle := &domain.Bundle{Credentials: []domain.Credential{
+		{ID: "openai_1", ProviderID: domain.ProviderOpenAI},
+		{ID: "typesafe_1", ProviderID: domain.ProviderTypeSafe, Handle: "ts-prod"},
+	}}
+	req := translatedChat(domain.ProviderTypeSafe)
+	req.Resolved.CredentialID = "typesafe_1"
+	_, err := routableChain(context.Background(), bundle, req)
+	if msg := herrMessage(t, err); !strings.Contains(msg, "POST /v1/systemone") {
+		t.Errorf("a chat call naming a TypeSafe handle must be pointed at its own route: %q", msg)
+	}
+}
+
+// @scenario "A chat call naming the TypeSafe provider is pointed at its own route"
+func TestRoutableChain_ChatNamingTypeSafeOnAKeyWithoutItSaysItIsNotReachable(t *testing.T) {
+	bundle := &domain.Bundle{Credentials: []domain.Credential{{ID: "openai_1", ProviderID: domain.ProviderOpenAI}}}
+	_, err := routableChain(context.Background(), bundle, translatedChat(domain.ProviderTypeSafe))
+	if msg := herrMessage(t, err); strings.Contains(msg, "/v1/systemone") || !strings.Contains(msg, "not reachable") {
+		t.Errorf("a key without TypeSafe must not be sent to /v1/systemone: %q", msg)
 	}
 }

@@ -20,6 +20,9 @@ export function showsDevelopmentIndicator(deployment: NavigationDeployment): boo
   return deployment.isDevelopment && deployment.hideDevIndicator !== true;
 }
 
+/** How the reader reached the current address: a new entry, a replaced one, or Back/Forward. */
+export type NavigationHistoryAction = "push" | "replace" | "pop";
+
 /** Command bar when app has one; null is real answer, no palette = no Quick Search entry */
 export type NavigationCommandBar = {
   shortcut: string;
@@ -163,6 +166,11 @@ export abstract class NavigationHost {
   /** Router matched pattern; project switcher reads it to drop trailing dynamic segments */
   routePattern(): string | undefined {
     return void 0;
+  }
+
+  /** How the reader reached the address: a replace tells a stored draft from Back (ADR-002). */
+  historyAction(): NavigationHistoryAction {
+    return "push";
   }
 
   /**

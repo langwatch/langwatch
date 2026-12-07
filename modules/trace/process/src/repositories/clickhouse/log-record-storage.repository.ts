@@ -1,4 +1,9 @@
-import { DEFAULT_PARTITION_WINDOW_MS, queryWindowed } from "@langwatch/clickhouse-client";
+import {
+  DEFAULT_PARTITION_WINDOW_MS,
+  queryWindowed,
+  withoutLogsOfRemovedTraces,
+  withoutRemovedTraces,
+} from "@langwatch/clickhouse-client";
 import { EventUtils } from "@langwatch/eventing";
 import { createLogger } from "@langwatch/observability";
 import { nowInstant, Temporal, toDate } from "@langwatch/time";
@@ -30,6 +35,10 @@ const TABLE_NAME = "stored_log_records" as const;
 
 /** Log's canonical log table, shared for reading with trace (clickhouse-table-ownership). */
 const LOG_RECORDS_TABLE = "log_records" as const;
+
+/** An archived or deleted trace's logs are read from neither table (ADR-217 §4). */
+const HIDES_REMOVED = withoutRemovedTraces("TenantId = {tenantId:String}");
+const HIDES_REMOVED_LOG_RECORDS = withoutLogsOfRemovedTraces("TenantId = {tenantId:String}");
 
 /** log_records is read 14 days back and 2 days forward of the hint, as log read it. */
 const LOG_RECORDS_LOOKBACK_MS = 14 * 24 * 60 * 60 * 1000;
@@ -127,6 +136,7 @@ export class LogRecordStorageClickHouseRepository implements LogRecordStorageRep
         FROM ${TABLE_NAME}
         WHERE TenantId = {tenantId:String}
           AND TraceId = {traceId:String}
+          AND ${HIDES_REMOVED}
           ${timeFilter}
           AND (TenantId, TraceId, SpanId, ProjectionId, UpdatedAt) IN (
             SELECT TenantId, TraceId, SpanId, ProjectionId, max(UpdatedAt)
@@ -199,6 +209,7 @@ export class LogRecordStorageClickHouseRepository implements LogRecordStorageRep
         FROM ${LOG_RECORDS_TABLE} FINAL
         WHERE TenantId = {tenantId:String}
           AND CorrelationTraceId = {traceId:String}
+          AND ${HIDES_REMOVED_LOG_RECORDS}
           AND ${LOG_RECORDS_TABLE}.TimeUnixMs >= {windowStart:DateTime64(3)}
           AND ${LOG_RECORDS_TABLE}.TimeUnixMs <= {windowEnd:DateTime64(3)}
         ORDER BY TimeUnixNano ASC, RecordId ASC
@@ -274,6 +285,7 @@ export class LogRecordStorageClickHouseRepository implements LogRecordStorageRep
         FROM ${TABLE_NAME}
         WHERE TenantId = {tenantId:String}
           AND TraceId IN {traceIds:Array(String)}
+          AND ${HIDES_REMOVED}
           ${timeFilter}
           ${perTrace}
           AND (TenantId, TraceId, SpanId, ProjectionId, UpdatedAt) IN (
@@ -345,6 +357,7 @@ export class LogRecordStorageClickHouseRepository implements LogRecordStorageRep
     const scope = `
           TenantId = {tenantId:String}
           AND CorrelationTraceId IN {traceIds:Array(String)}
+          AND ${HIDES_REMOVED_LOG_RECORDS}
           AND ${LOG_RECORDS_TABLE}.TimeUnixMs >= {windowStart:DateTime64(3)}
           AND ${LOG_RECORDS_TABLE}.TimeUnixMs <= {windowEnd:DateTime64(3)}
           ${perTrace}`;

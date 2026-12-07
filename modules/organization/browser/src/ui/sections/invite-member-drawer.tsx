@@ -1,6 +1,7 @@
 // biome-ignore lint/suspicious/noEmptyBlockStatements: empty blocks are deliberate.
 
 import { Drawer } from "@langwatch/design-system/drawer";
+import { TurnstileChallenge } from "@langwatch/design-system/turnstile-challenge";
 import type { UiInviteMemberDrawerProps } from "@langwatch/organization-contract";
 import type React from "react";
 import { useRef, useState } from "react";
@@ -15,6 +16,7 @@ import { usePublicEnv } from "../../behavior/use-public-env.ts";
 import { BILLING_ONLY_SEAT, type InviteSeat } from "../../model/member-invite-form.ts";
 import { useOrganizationHost } from "../../model/organization-host.ts";
 import { OrganizationUserRole } from "../../model/prisma-types.ts";
+import { sharedTeams } from "../../model/shared-teams.ts";
 import { AddMembersForm } from "./add-members-form.tsx";
 
 const INVITE_FORM_ID = "invite-members-form";
@@ -61,12 +63,12 @@ export function InviteMemberDrawer({
         }
       : undefined;
   const liteRefused = freePlan !== undefined && seat === OrganizationUserRole.EXTERNAL;
-  const teamOptions = (organization?.teams ?? []).map((team) => ({
+  const teamOptions = sharedTeams(organization?.teams ?? []).map((team) => ({
     label: team.name,
     value: team.id,
   }));
 
-  const { onSubmit, isSubmitting } = useInviteActions({
+  const { onSubmit, isSubmitting, humanCheck } = useInviteActions({
     organizationId: organization?.id ?? "",
     hasEmailProvider,
     // Created invite links stay reachable via the invites table's row actions;
@@ -123,6 +125,7 @@ export function InviteMemberDrawer({
           {...(initialSeat === BILLING_ONLY_SEAT ? { initialSeat: BILLING_ONLY_SEAT } : {})}
         />
       )}
+      {humanCheck ? <TurnstileChallenge key={humanCheck.round} {...humanCheck} /> : null}
     </Drawer>
   );
 }

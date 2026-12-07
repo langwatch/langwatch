@@ -1,5 +1,6 @@
 import type { ModelCostRate } from "../model-provider.ts";
 import { isCodexModel } from "./codex-restrictions.ts";
+import { DECISION_MODELS } from "./decision-models.ts";
 import { llmModels } from "./model-catalog.ts";
 import type { LLMModelPricing } from "./model-catalog.types.ts";
 
@@ -106,10 +107,29 @@ export function getStaticModelCostRates(): readonly ModelCostRate[] {
       );
     })
     .filter((rate) => !rate.model.includes("openrouter/"))
+    .concat(decisionModelGatewayRates())
     .toSorted(compareSpecificity);
 
   cachedRates = rates;
   return cachedRates;
+}
+
+const TOKENS_PER_MILLION = 1_000_000;
+
+/** A decision model the gateway relays, priced as `<provider>/<providerModel>`. */
+function decisionModelGatewayRates(): ModelCostRate[] {
+  return DECISION_MODELS.flatMap(({ provider, providerModel, gatewayPrice }) => {
+    if (!gatewayPrice || !providerModel) return [];
+    const model = `${provider}/${providerModel}`;
+    return [
+      {
+        model,
+        regex: modelPattern(model),
+        inputCostPerToken: gatewayPrice.usdPerMillionInputTokens / TOKENS_PER_MILLION,
+        outputCostPerToken: gatewayPrice.usdPerMillionOutputTokens / TOKENS_PER_MILLION,
+      },
+    ];
+  });
 }
 
 function hasPrice(pricing: {

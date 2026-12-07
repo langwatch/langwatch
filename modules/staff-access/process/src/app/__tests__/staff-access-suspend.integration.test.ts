@@ -16,6 +16,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { MemoryStaffAccessRepositories } from "../../repositories/memory/memory.staff-access.repositories.ts";
 import { PostgresStaffAccessRepositories } from "../../repositories/prisma/prisma.staff-access.repositories.ts";
 import type { StaffAccessRepositories } from "../../repositories/staff-access.repositories.ts";
+import { ownOrganizationOf } from "./support/staff-access-suspension-peers.ts";
 import {
   AGENT_IP,
   OLIVIA,
@@ -110,6 +111,38 @@ async function doorSession({
   return caller?.session as StaffAccessDoorSession;
 }
 
+/** Pedro suspends the person in Ops, through the account suspension module itself. */
+async function suspendInOps({ w, userId }: { w: StaffAccessWorld; userId: string }) {
+  const suspensions = await w.accountSuspensions();
+  const { outcomes } = await suspensions.suspend({
+    userIds: [userId],
+    reason: "abuse report",
+    actor: { kind: "operator", operatorUserId: PEDRO },
+  });
+  expect(outcomes).toMatchObject([{ outcome: "suspended" }]);
+}
+
+/** Pedro lifts the person's suspension in Ops; a stalled lift stays under way. */
+async function liftInOps({
+  w,
+  userId,
+  stalls = false,
+}: {
+  w: StaffAccessWorld;
+  userId: string;
+  stalls?: boolean;
+}) {
+  const suspensions = await w.accountSuspensions();
+  w.state.suspension.liftStalls = stalls;
+  const lifted = await suspensions.unsuspend({
+    userId,
+    reason: "appeal upheld",
+    operatorUserId: PEDRO,
+  });
+  w.state.suspension.liftStalls = false;
+  expect(lifted.suspension.status).toBe(stalls ? "lifting" : "lifted");
+}
+
 function scenarios(backend: Backend): void {
   const world = () => staffAccessWorld({ repositories: backend.repositories() });
 
@@ -135,7 +168,10 @@ function scenarios(backend: Backend): void {
             {
               userId: SAM,
               outcome: "previewed",
-              preview: { userId: SAM, ownOrganizations: [{ organizationId: "org_own" }] },
+              preview: {
+                userId: SAM,
+                ownOrganizations: [{ organizationId: ownOrganizationOf(SAM) }],
+              },
             },
           ],
         },
@@ -182,7 +218,14 @@ function scenarios(backend: Backend): void {
     it("refuses Ravi's request by his missing email while his preview is refused for a lift", async () => {
       const w = world();
       w.state.withoutEmail.add(RAVI);
-      w.state.previewRefusals.set(RAVI, "account_suspension_lift_unfinished");
+      await suspendInOps({ w, userId: RAVI });
+      await liftInOps({ w, userId: RAVI, stalls: true });
+      const suspensions = await w.accountSuspensions();
+      const preview = await suspensions.previewSuspension({
+        ...w.operator(OLIVIA),
+        userIds: [RAVI],
+      });
+      expect(preview.accounts).toMatchObject([{ code: "account_suspension_lift_unfinished" }]);
       const agent = await w.enrol();
 
       await expect(codeOf(pendingSuspend({ w, agent, subjects: [RAVI] }))).resolves.toBe(
@@ -248,7 +291,7 @@ function scenarios(backend: Backend): void {
       await expect(
         codeOf(w.app.suspendAccount({ session: agent.session, body: { userIds: [SAM] } })),
       ).resolves.toBe("not_found");
-      expect(w.state.suspensions).toEqual([]);
+      await expect(w.suspensions()).resolves.toEqual([]);
     });
 
     /** @scenario "A suspend approval mints only an ops token" */
@@ -302,7 +345,8 @@ function scenarios(backend: Backend): void {
       expect(result.outcomes).toMatchObject([
         { userId: SAM, outcome: "suspended", result: { suspension: { status: "active" } } },
       ]);
-      expect(w.state.suspensions).toEqual([
+      const suspended = await w.suspensions();
+      expect(suspended.map(({ userId, reason, actor }) => ({ userId, reason, actor }))).toEqual([
         {
           userId: SAM,
           reason: "suspend an abusive account",
@@ -330,7 +374,107 @@ function scenarios(backend: Backend): void {
       await expect(
         codeOf(w.app.suspendAccount({ session, body: { userIds: ["user_ravi"] } })),
       ).resolves.toBe("staff_suspend_subject_mismatch");
-      expect(w.state.suspensions).toEqual([]);
+      await expect(w.suspensions()).resolves.toEqual([]);
+    });
+
+    /** @scenario "An approval never runs after a signed person's suspension changed" */
+    it.each([
+      {
+        change: "lifted after the passkey signed it",
+        signedOver: (w: StaffAccessWorld) => suspendInOps({ w, userId: SAM }),
+        since: (w: StaffAccessWorld) => liftInOps({ w, userId: SAM }),
+      },
+      {
+        change: "a lift under way when it was signed that has since finished",
+        signedOver: async (w: StaffAccessWorld) => {
+          await suspendInOps({ w, userId: SAM });
+          await liftInOps({ w, userId: SAM, stalls: true });
+        },
+        since: (w: StaffAccessWorld) => liftInOps({ w, userId: SAM }),
+      },
+      {
+        change: "signed with a lift under way that is still under way",
+        signedOver: async (w: StaffAccessWorld) => {
+          await suspendInOps({ w, userId: SAM });
+          await liftInOps({ w, userId: SAM, stalls: true });
+        },
+        since: async () => undefined,
+      },
+      {
+        change: "suspended anew after a passkey signed over none",
+        signedOver: async () => undefined,
+        since: (w: StaffAccessWorld) => suspendInOps({ w, userId: SAM }),
+      },
+    ])(
+      "refuses the run when Sam's suspension was $change, and ends the session",
+      async ({ signedOver, since }) => {
+        const w = world();
+        await signedOver(w);
+        const { requestId, session } = await liveSuspend({ w, agent: await w.enrol() });
+        await since(w);
+        const before = await w.suspensions();
+
+        await expect(
+          codeOf(w.app.suspendAccount({ session, body: { userIds: [SAM] } })),
+        ).resolves.toBe("account_suspension_decision_changed");
+
+        await expect(w.suspensions()).resolves.toEqual(before);
+        const [row] = await w.repositories.requests.findById({ id: requestId });
+        expect(row?.revokedAt).not.toBeNull();
+        const trail = await w.repositories.events.findByRequest({ requestId });
+        expect(trail.map((event) => [event.status, event.errorCode])).toEqual([
+          [409, "account_suspension_decision_changed"],
+        ]);
+      },
+    );
+
+    /** @scenario "An approval never runs after a signed person's suspension changed" */
+    it("refuses the whole batch when one signed person's suspension changed", async () => {
+      const w = world();
+      await suspendInOps({ w, userId: TOM });
+      const { session } = await liveSuspend({ w, agent: await w.enrol(), subjects: [SAM, TOM] });
+      await liftInOps({ w, userId: TOM });
+      const before = await w.suspensions();
+
+      await expect(
+        codeOf(w.app.suspendAccount({ session, body: { userIds: [SAM, TOM] } })),
+      ).resolves.toBe("account_suspension_decision_changed");
+      await expect(w.suspensions()).resolves.toEqual(before);
+    });
+
+    /** @scenario "An unchanged approval runs over the bases it signed" */
+    it("reruns Sam's open suspension and writes Tom's first, as the passkey signed them", async () => {
+      const w = world();
+      await suspendInOps({ w, userId: SAM });
+      const [open] = await w.suspensions();
+      const { session } = await liveSuspend({ w, agent: await w.enrol(), subjects: [SAM, TOM] });
+
+      const result = await w.app.suspendAccount({ session, body: { userIds: [TOM, SAM] } });
+
+      expect(result.outcomes).toMatchObject([
+        { userId: SAM, outcome: "suspended", result: { suspension: { id: open?.id } } },
+        { userId: TOM, outcome: "suspended" },
+      ]);
+      const suspended = await w.suspensions();
+      expect(Object.fromEntries(suspended.map(({ userId, status }) => [userId, status]))).toEqual({
+        [SAM]: "active",
+        [TOM]: "active",
+      });
+    });
+
+    /** @scenario "An unchanged approval runs over the bases it signed" */
+    it("refuses Sam when he is suspended anew between the check and the write", async () => {
+      const w = world();
+      const { session } = await liveSuspend({ w, agent: await w.enrol() });
+      w.state.suspension.beforeOperatorCheck = () => suspendInOps({ w, userId: SAM });
+
+      const result = await w.app.suspendAccount({ session, body: { userIds: [SAM] } });
+
+      expect(result.outcomes).toMatchObject([
+        { userId: SAM, outcome: "refused", code: "account_suspension_decision_changed" },
+      ]);
+      const suspended = await w.suspensions();
+      expect(suspended.map(({ actor }) => actor.kind)).toEqual(["operator"]);
     });
 
     /** @scenario "An approved agent suspends every person the passkey signed in one call" */
@@ -345,7 +489,8 @@ function scenarios(backend: Backend): void {
         [SAM, "suspended"],
         [TOM, "suspended"],
       ]);
-      expect(w.state.suspensions.map((run) => run.actor)).toEqual([
+      const suspended = await w.suspensions();
+      expect(suspended.map((suspension) => suspension.actor)).toEqual([
         expect.objectContaining({ kind: "agent", operatorUserId: OLIVIA, requestId }),
         expect.objectContaining({ kind: "agent", operatorUserId: OLIVIA, requestId }),
       ]);
@@ -363,13 +508,13 @@ function scenarios(backend: Backend): void {
           "staff_suspend_subject_mismatch",
         );
       }
-      expect(w.state.suspensions).toEqual([]);
+      await expect(w.suspensions()).resolves.toEqual([]);
     });
 
     /** @scenario "One refused person does not stop the rest of an approved batch" */
     it("suspends Sam and answers Priya refused as an operator", async () => {
       const w = world();
-      w.state.refusedAsOperators.add("user_priya");
+      w.state.operators.push("user_priya");
       const { session } = await liveSuspend({
         w,
         agent: await w.enrol(),
@@ -402,7 +547,7 @@ function scenarios(backend: Backend): void {
       await expect(
         codeOf(w.app.suspendAccount({ session, body: { userIds: [SAM] } })),
       ).resolves.toBe("staff_access_revoked");
-      expect(w.state.suspensions).toHaveLength(1);
+      await expect(w.suspensions()).resolves.toHaveLength(1);
     });
 
     /** @scenario "An expired approval is never redeemed" */
@@ -428,7 +573,7 @@ function scenarios(backend: Backend): void {
           }),
         ),
       ).resolves.toBe("request_expired");
-      expect(w.state.suspensions).toEqual([]);
+      await expect(w.suspensions()).resolves.toEqual([]);
     });
 
     /** @scenario "The agent's own keys cannot approve its request" */
@@ -454,7 +599,7 @@ function scenarios(backend: Backend): void {
           }),
         ),
       ).resolves.toBe("not_found");
-      expect(w.state.suspensions).toEqual([]);
+      await expect(w.suspensions()).resolves.toEqual([]);
     });
 
     /** @scenario "The agents page lists the requests waiting for your approval" */

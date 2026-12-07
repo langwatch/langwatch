@@ -10,6 +10,7 @@ import {
 } from "@langwatch/auth-contract";
 import { STAFF_ACCESS_SCOPES } from "@langwatch/authz-contract";
 import type { Named } from "@langwatch/module";
+import { plusAddressChangeSchema } from "@langwatch/organization-contract";
 import { z } from "zod";
 
 /** The system flag that, with cloud ops, opens every staff access surface. */
@@ -34,7 +35,36 @@ export function staffAccessApprovalPath({ requestId }: { requestId: string }): s
 }
 
 export const STAFF_ACCESS_REASON_MAX_LENGTH = 500;
+
+/** What an `ops:lease` may do and for how long (ADR-219); the rationale is decision 11 there. */
+export const STAFF_ACCESS_LEASE_LIMITS = {
+  minMinutes: 60,
+  maxMinutes: 480,
+  defaultMinutes: 60,
+  targetsPerCall: 10,
+  accountsPerHour: 30,
+  domainsPerHour: 12,
+  accountAgeHours: 48,
+  /** A domain more accounts use than this is established, whatever their age. */
+  domainAccountsMax: 25,
+} as const;
 export const STAFF_ACCESS_MACHINE_MAX_LENGTH = 200;
+
+/** What one `platform:feature-flag-rule` approval may write (ADR-222). */
+export const STAFF_ACCESS_FEATURE_FLAG_RULE_LIMITS = {
+  /** Organizations one request names; one rule each. */
+  organizationsPerRequest: 50,
+  /** The feature-flag module's own cap on one flag's rules, which the merged list must fit. */
+  rulesPerFlag: 50,
+} as const;
+
+/** A lease's length in the operator's words: "1 hour", "4 hours", "1 hour 30 minutes". */
+export function leaseLengthText(minutes: number): string {
+  const hours = Math.floor(minutes / 60);
+  const rest = minutes % 60;
+  const hourText = hours === 1 ? "1 hour" : `${hours} hours`;
+  return rest === 0 ? hourText : `${hourText} ${rest} minutes`;
+}
 export const STAFF_ACCESS_REQUESTER_NAME_MAX_LENGTH = 80;
 
 export const staffAccessScopeSchema = z.enum(STAFF_ACCESS_SCOPES);
@@ -80,6 +110,25 @@ const staffAccessSessionViewSchemaDefinition = z.object({
   counterpartOrganizationName: z.string().nullable(),
   /** The people an `account:suspend` request names (ADR-209), each with their email. */
   subjects: z.array(z.object({ userId: z.string(), email: z.string().nullable() })),
+  /** The sign-up email domains a `signup:ban-domain` request names (ADR-218). */
+  bannedDomains: z.array(z.string()),
+  /** The domains a `signup:allow-plus-domain` request names (ADR-221). */
+  plusAddressDomains: z.array(z.string()),
+  /** Which way that request changes them; null for every other request. */
+  plusAddressChange: plusAddressChangeSchema.nullable(),
+  /** How long an `ops:lease` lasts from its redeem (ADR-219); null for every other request. */
+  leaseMinutes: z.number().int().nullable(),
+  /**
+   * The flag, value and organizations a `platform:feature-flag-rule` request writes (ADR-222);
+   * null for every other request. A name is null when the organization no longer exists.
+   */
+  featureFlagRule: z
+    .object({
+      flagKey: z.string(),
+      enabled: z.boolean(),
+      organizations: z.array(z.object({ id: z.string(), name: z.string().nullable() })),
+    })
+    .nullable(),
   reason: z.string(),
   machine: z.string(),
   requestIp: z.string().nullable(),

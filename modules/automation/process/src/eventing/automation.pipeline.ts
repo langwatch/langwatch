@@ -33,6 +33,7 @@ import {
 import { z } from "zod";
 
 import type { AutomationIntentRetentionRepository } from "../repositories/automation-intent-retention.repository.ts";
+import type { TriggerSentRetentionRepository } from "../repositories/trigger-sent-retention.repository.ts";
 import {
   evaluationMatchDedupeId,
   evaluationMatchGroupKey,
@@ -103,6 +104,18 @@ import {
   reportScheduleWake,
   reportScheduleStateSchema,
 } from "./report-schedule.process.ts";
+import { pruneTriggerSent } from "./trigger-sent-retention.intent.ts";
+import {
+  TRIGGER_SENT_PRUNE_INTENT,
+  TRIGGER_SENT_PRUNE_INTERVAL_MS,
+  TRIGGER_SENT_PRUNE_LEASE_MS,
+  TRIGGER_SENT_PRUNE_MAX_ATTEMPTS,
+  TRIGGER_SENT_RETENTION_INITIAL_STATE,
+  TRIGGER_SENT_RETENTION_PROCESS_NAME,
+  triggerSentPruneSchema,
+  triggerSentRetentionStateSchema,
+  triggerSentRetentionWake,
+} from "./trigger-sent-retention.process.ts";
 import type { AutomationSettlementExecutor } from "./trigger-settlement.intent.ts";
 import {
   logOverflowIntentSchema,
@@ -164,6 +177,8 @@ export interface AutomationsPipelineDeps {
   scheduledIntents: AutomationScheduledIntent;
   settlement: AutomationSettlementExecutor;
   retention: AutomationIntentRetentionRepository;
+  /** The fire rows the daily TriggerSent prune deletes once past retention. */
+  triggerSentRetention: TriggerSentRetentionRepository;
   reports: ReportDispatcher;
   reportRuns: ReportRunSettlement;
   /** Each tenant's retention, stamped on the trigger event rows. */
@@ -379,6 +394,21 @@ const buildAutomationsPipeline = (deps: AutomationsPipelineDeps) => {
         .schedule({ everyMs: AUTOMATION_AUDIT_PRUNE_INTERVAL_MS })
         .onWake(automationAuditPruneWake)
         .outbox({ maxAttempts: AUTOMATION_AUDIT_MAX_ATTEMPTS }),
+    )
+    .withProcessManager(TRIGGER_SENT_RETENTION_PROCESS_NAME, (pm) =>
+      pm
+        .state(triggerSentRetentionStateSchema, TRIGGER_SENT_RETENTION_INITIAL_STATE)
+        .intent(
+          TRIGGER_SENT_PRUNE_INTENT,
+          triggerSentPruneSchema,
+          pruneTriggerSent({ triggerSent: deps.triggerSentRetention, retention: deps.retention }),
+        )
+        .schedule({ everyMs: TRIGGER_SENT_PRUNE_INTERVAL_MS })
+        .onWake(triggerSentRetentionWake)
+        .outbox({
+          maxAttempts: TRIGGER_SENT_PRUNE_MAX_ATTEMPTS,
+          leaseDurationMs: TRIGGER_SENT_PRUNE_LEASE_MS,
+        }),
     )
     .withProcessManager("graphAlertSweep", (pm) =>
       pm

@@ -78,6 +78,14 @@ getStorageUsageByProject(input: { projectId: StoredObjectProjectId; purpose?: st
 deleteOwnedBy(input: { projectId: StoredObjectProjectId; }): Promise<DeleteProjectStoredObjectsResult>;
 ```
 
+#### `deleteOwnerObjects`
+
+Erases what these owners hold (ADR-217): ends their links, deletes each object no other owner holds. Safe to repeat; throws when an object could not be deleted, so the caller retries.
+
+```typescript
+deleteOwnerObjects(input: { projectId: StoredObjectProjectId; ownerKind: string; ownerIds: readonly string[]; }): Promise<{ deletedObjects: number }>;
+```
+
 #### `linkUnownedObjects`
 
 The owner's upgrade step: links objects stored before owner links (ADR-002 Consequences).
@@ -258,7 +266,7 @@ Answers at `/api/image-proxy`.
 interface Query {
   url?: string;
 }
-// Response: inline, src/transport/stored-object-image-proxy.rest.ts:33
+// Response: inline, src/transport/stored-object-image-proxy.rest.ts:34
 type Response = unknown;
 ```
 
@@ -375,16 +383,16 @@ type Response = z.infer<typeof storedObjectsGetOutputSchema>; // ../contract/src
 
 Delete a stored object
 
-Permission `project:manage`. Declared at `src/transport/stored-object.rest.ts:126`.
+Permission `project:manage`. Declared at `src/transport/stored-object.rest.ts:128`.
 
 Answers at `/api/stored-objects/:storedObjectId`, `/api/v1/stored-objects/:storedObjectId`; also, undocumented, `/api/stored-objects/2026-08-22/:storedObjectId`, `/api/v1/stored-objects/2026-08-22/:storedObjectId`, `/api/stored-objects/latest/:storedObjectId`, `/api/v1/stored-objects/latest/:storedObjectId`.
 
 ```typescript
-// Params: inline, src/transport/stored-object.rest.ts:129
+// Params: inline, src/transport/stored-object.rest.ts:131
 interface Params {
   storedObjectId: string;
 }
-// Body: inline, src/transport/stored-object.rest.ts:130
+// Body: inline, src/transport/stored-object.rest.ts:132
 interface Body {
   projectId: string;
   idempotencyKey: string;

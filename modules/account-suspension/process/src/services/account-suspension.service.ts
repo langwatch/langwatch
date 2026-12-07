@@ -23,6 +23,7 @@ import type { AccountSuspensionRow } from "../repositories/account-suspension.re
 import {
   NO_SUSPENSION_BASIS,
   refusalOf,
+  SIGN_UP_SCREENING_SUSPENSION_REASON,
   suspensionBasisOf,
   UNEXPECTED_CODE,
   viewOf,
@@ -39,6 +40,23 @@ import { AccountSuspensionStandingService } from "./account-suspension-standing.
 export const ACCOUNT_SUSPENSION_QUIET_MS = 2 * 60 * 1000;
 /** How many stuck suspensions one sweep reruns. */
 const SWEEP_BATCH = 20;
+
+/** Refusals a later delivery may pass: an unexpected failure, or a lift still restoring. */
+const RETRIED_REFUSALS: ReadonlySet<string> = new Set([
+  UNEXPECTED_CODE,
+  "account_suspension_lift_unfinished",
+]);
+
+/** Whether this suspension was the one the screening asked for. */
+function suspendedFor({
+  row,
+  screeningId,
+}: {
+  row: AccountSuspensionRow;
+  screeningId: string;
+}): boolean {
+  return row.actor.kind === "screening" && row.actor.screeningId === screeningId;
+}
 
 export class AccountSuspensionService {
   private readonly standing: AccountSuspensionStandingService;
@@ -88,13 +106,14 @@ export class AccountSuspensionService {
     userIds: readonly string[];
     reason: string;
     actor: AccountSuspensionActor;
-    signedBases?: readonly { userId: string; basis: string }[];
+    signedBases?: readonly { userId: string; basis: string; liftUnfinished?: boolean }[];
   }): Promise<AccountSuspensionBatchResult> {
     const outcomes: AccountSuspensionBatchResult["outcomes"] = [];
     for (const userId of new Set(userIds)) {
       try {
-        const signedBasis = signedBases?.find((signed) => signed.userId === userId)?.basis;
-        const result = await this.suspendOne({ userId, reason, actor, signedBasis });
+        const signed = signedBases?.find((basis) => basis.userId === userId);
+        if (signed?.liftUnfinished === true) throw new AccountSuspensionLiftUnfinishedError();
+        const result = await this.suspendOne({ userId, reason, actor, signedBasis: signed?.basis });
         outcomes.push({ userId, outcome: "suspended", result });
       } catch (error) {
         const refusal = refusalOf({ userId, error });
@@ -105,6 +124,37 @@ export class AccountSuspensionService {
       }
     }
     return { outcomes };
+  }
+
+  /**
+   * The sign-up screening refused a company its founder created, in enforce (ADR-223): suspended
+   * through the same operation, once per screening, while the review waits, no paid seat exempts
+   * it and every organization is theirs alone (v21). A refusal that can pass later throws.
+   */
+  async suspendForRefusedCompany({
+    userId,
+    screeningId,
+  }: {
+    userId: string;
+    screeningId: string;
+  }): Promise<void> {
+    const history = await this.deps.suspensions.findForUser({ userId });
+    if (history.some((row) => suspendedFor({ row, screeningId }))) return;
+    const [review] = await this.deps.organizations.findSignUpReviews({ userIds: [userId] });
+    if (!review?.underReview) return;
+    // Asked again now: a paid seat taken since the screening exempts the account (ADR-223 v20).
+    if (!(await this.deps.organizations.isUnderReview({ userId }))) return;
+    // Sharing an organization with other people leaves the founder under review for staff (v21).
+    if ((await this.standing.of({ userId })).shared.length > 0) return;
+    const { outcomes } = await this.suspend({
+      userIds: [userId],
+      reason: SIGN_UP_SCREENING_SUSPENSION_REASON,
+      actor: { kind: "screening", screeningId },
+    });
+    const [outcome] = outcomes;
+    if (outcome?.outcome === "refused" && RETRIED_REFUSALS.has(outcome.code)) {
+      throw new Error(`the sign-up screening's suspension is to be retried: ${outcome.code}`);
+    }
   }
 
   /**
@@ -194,7 +244,8 @@ export class AccountSuspensionService {
     actor: AccountSuspensionActor;
     signedBasis?: string;
   }): Promise<AccountSuspensionResult> {
-    const user = await this.refusalsBefore({ userId, operatorUserId: actor.operatorUserId });
+    const operatorUserId = actor.kind === "screening" ? null : actor.operatorUserId;
+    const user = await this.refusalsBefore({ userId, operatorUserId });
     const row = await this.openRow({ user, reason, actor, signedBasis });
     return this.runs.run({ user, row, actor, retries: 0 });
   }
@@ -210,7 +261,8 @@ export class AccountSuspensionService {
     operatorUserId,
   }: {
     userId: string;
-    operatorUserId: string;
+    /** Null for the sign-up screening, which has no self to refuse. */
+    operatorUserId: string | null;
   }): Promise<UserProfile> {
     const user = await this.userOf({ userId });
     if (operatorUserId === userId) throw new AccountSuspensionSelfRefusedError();

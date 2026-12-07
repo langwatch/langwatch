@@ -86,7 +86,7 @@ async function appWith({
   isSaas?: boolean;
 }) {
   const repositories = MemoryModelProviderRepositories.create();
-  if (row) await repositories.providers.create(row);
+  if (row) await repositories.providers.create(row, { userId: null, apiKeyId: null });
   const app = createModelProviderTestApp({
     repositories,
     infrastructure: {
@@ -95,6 +95,7 @@ async function appWith({
     dependencies: {
       permissions: createApiFixture<AuthzApi>({
         getDecision: async () => ({ permitted: true, organizationRole: null }),
+        getStanding: async () => ({ person: true, organization: true }),
       }),
     },
   });

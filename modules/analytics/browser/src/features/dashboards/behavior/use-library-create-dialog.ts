@@ -23,7 +23,7 @@ export function useLibraryCreateDialog({ mayCreate }: { mayCreate: boolean }): {
     if (!isAsked || !mayCreate) return;
     setIsOpen(true);
     const rest = Object.fromEntries(
-      Object.entries(host.route().query).filter(([key]) => key !== NEW_DASHBOARD_QUERY_KEY),
+      Object.entries(host.addressNow().query).filter(([key]) => key !== NEW_DASHBOARD_QUERY_KEY),
     );
     host.setQuery(rest, { replace: true });
   }, [host, isAsked, mayCreate]);

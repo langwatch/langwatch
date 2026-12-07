@@ -8,6 +8,8 @@ import {
   LangWatchQLParameterMissingError,
   LangWatchQLUnavailableError,
   langWatchQLPassSchema,
+  LWQL_DEFAULT_TIME_ZONE,
+  LWQL_TIME_ZONE_PARAMETER,
   type LangWatchQLEvalGate,
   type LangWatchQLExecuteInput,
   type LangWatchQLMemberScope,
@@ -19,27 +21,30 @@ import {
   type LangWatchQLTimeWindow,
   type TraceSource,
 } from "@langwatch/analytics-contract";
+import type { LangWatchQLSlowQueryThresholds } from "@langwatch/analytics-contract/langwatch-ql-limits";
 import type { InstantEvalApi } from "@langwatch/instant-eval-contract";
 import { createLogger } from "@langwatch/observability";
 import { nowInstant, type Instant } from "@langwatch/time";
 
 import type { LangWatchQLHydrationService } from "../features/hydration/services/langwatch-ql-hydration.service.ts";
-import type {
-  LangWatchQLExecutorRepository,
-  LangWatchQLResultLimits,
-  LangWatchQLRoute,
-  LangWatchQLRouter,
+import {
+  type LangWatchQLCapabilityDomain,
+  type LangWatchQLExecutorRepository,
+  type LangWatchQLResultLimits,
+  type LangWatchQLRoute,
+  type LangWatchQLRouter,
+  PLAIN_CAPABILITY_DOMAIN,
 } from "../repositories/langwatch-ql-executor.repository.ts";
+import { assertNoPostgresResidentDataset } from "../rules/langwatch-ql-dataset-residency.rules.ts";
 import {
   assertNoUnsupportedTableModifiers,
   readableMemberWindows,
 } from "../rules/langwatch-ql-query-scope.rules.ts";
 import { assertNoReservedNameAssigned } from "../rules/langwatch-ql-reserved-names.rules.ts";
 import { DEFAULT_LWQL_RESULT_LIMITS } from "../rules/langwatch-ql-result-limits.rules.ts";
-import { runNotes } from "../rules/langwatch-ql-run-notes.rules.ts";
-import { buildRunParams, resolveRunSources } from "../rules/langwatch-ql-run-params.rules.ts";
+import { resolveRunSources } from "../rules/langwatch-ql-run-params.rules.ts";
+import { withRunNotes } from "../rules/langwatch-ql-run-result.rules.ts";
 import {
-  langWatchQLExecutionParameters,
   langWatchQLMissingParameters,
   type ValidatedLangWatchQL,
 } from "../rules/langwatch-ql-validation-shape.rules.ts";
@@ -94,6 +99,8 @@ export interface LangWatchQLServiceDependencies {
   readonly judging?: Pick<InstantEvalApi, "judgeQuery" | "getJudgeLimits">;
   /** Milliseconds on a monotonic clock, for the elapsed time hydration and judging add. */
   readonly stopwatch?: () => number;
+  /** When a run earns the `SLOW_QUERY` note; the shipped thresholds unless a test lowers them. */
+  readonly slowQueryThresholds?: LangWatchQLSlowQueryThresholds;
   /** Counts each answered run: the instance the app's doors count refused runs on. */
   readonly runTelemetry: Pick<LangWatchQLRunTelemetryService, "recordAnswered" | "fieldsFor">;
 }
@@ -126,6 +133,7 @@ export class LangWatchQLService {
         judging: deps.judging,
       }),
       runTelemetry: deps.runTelemetry,
+      ...(deps.slowQueryThresholds ? { slowQueryThresholds: deps.slowQueryThresholds } : {}),
     });
   }
 
@@ -172,6 +180,7 @@ export class LangWatchQLService {
     parameters,
     timeWindow,
     lists,
+    timeZone,
     isInstantEvalsEnabled,
     database = this.deps.database,
   }: {
@@ -187,6 +196,8 @@ export class LangWatchQLService {
      * that declares them is checked against the default sources and no project (nothing runs).
      */
     readonly lists?: Readonly<{ sources: readonly TraceSource[]; projects: readonly string[] }>;
+    /** The reader's IANA zone, for a statement that declares the time zone; UTC when absent. */
+    readonly timeZone?: string | undefined;
     /**
      * Whether this caller may call an eval function. The surface answers it —
      * the flag for this project, in this caller's scope. Absent means no.
@@ -220,6 +231,7 @@ export class LangWatchQLService {
       ...(parameters ? { parameters } : {}),
       ...(timeWindow ? { timeWindow } : {}),
       lists: lists ?? { sources: resolveRunSources(undefined), projects: [] },
+      timeZone,
     });
 
     const missing = langWatchQLMissingParameters({ declared: validation.parameters, window });
@@ -243,42 +255,12 @@ export class LangWatchQLService {
   async validateForRun(
     input: Omit<Parameters<LangWatchQLService["validate"]>[0], "database">,
   ): Promise<ValidatedLangWatchQL> {
-    const { database } = await this.admittedRoute({ tenantIds: [input.projectId] });
-    return this.validate({ ...input, database });
-  }
-
-  /** The result with what the run was bound to, and the notes on what limited or ignored it. */
-  private withRunNotes({
-    result,
-    validation,
-    granularity,
-    followedWindow,
-    memberWindows,
-    sources,
-  }: {
-    result: LangWatchQLQueryResult;
-    validation: ValidatedLangWatchQL;
-    granularity: Parameters<typeof langWatchQLExecutionParameters>[0]["granularity"];
-    followedWindow: LangWatchQLTimeWindow | undefined;
-    memberWindows: Parameters<typeof runNotes>[0]["memberWindows"];
-    sources: Parameters<typeof runNotes>[0]["sources"];
-  }): LangWatchQLQueryResult {
-    return {
-      ...result,
-      params: buildRunParams({
-        bound: langWatchQLExecutionParameters({ validation, granularity }),
-        followedWindow,
-      }),
-      diagnostics: [
-        ...result.diagnostics,
-        ...runNotes({
-          memberWindows,
-          sources,
-          followsSources: validation.followsSources,
-          granularity,
-        }),
-      ],
-    };
+    const { database, capabilityDomain } = await this.admittedRoute({
+      tenantIds: [input.projectId],
+    });
+    const validation = this.validate({ ...input, database });
+    assertNoPostgresResidentDataset({ validation, views: this.views, database, capabilityDomain });
+    return validation;
   }
 
   /**
@@ -297,17 +279,22 @@ export class LangWatchQLService {
    * run resolves no route and builds no routed executor. With no executor there is no route: the
    * run is judged on the shared database, then refused by `requireExecutor`: policy refusal first.
    */
-  private async admittedRoute({
-    tenantIds,
-  }: {
-    readonly tenantIds: readonly string[];
-  }): Promise<{ readonly executor?: LangWatchQLExecutorRepository; readonly database: string }> {
+  private async admittedRoute({ tenantIds }: { readonly tenantIds: readonly string[] }): Promise<{
+    readonly executor?: LangWatchQLExecutorRepository;
+    readonly database: string;
+    readonly capabilityDomain: LangWatchQLCapabilityDomain;
+  }> {
     const { executor } = this.deps;
-    if (!executor) return { database: this.deps.database };
+    if (!executor)
+      return { database: this.deps.database, capabilityDomain: PLAIN_CAPABILITY_DOMAIN };
 
     await this.deps.placement.admit({ projectIds: tenantIds });
     const route: LangWatchQLRoute = await executor.resolveRoute({ tenantIds });
-    return { executor: route.executor, database: route.database ?? this.deps.database };
+    return {
+      executor: route.executor,
+      database: route.database ?? this.deps.database,
+      capabilityDomain: route.capabilityDomain ?? PLAIN_CAPABILITY_DOMAIN,
+    };
   }
 
   /**
@@ -347,7 +334,11 @@ export class LangWatchQLService {
     isInstantEvalsEnabled,
   }: LangWatchQLPassInput & LangWatchQLEvalGate): Promise<LangWatchQLQueryResult> {
     const wrapper = langWatchQLPassSchema.parse(pass);
-    const { executor: routed, database } = await this.admittedRoute({ tenantIds: [project.id] });
+    const {
+      executor: routed,
+      database,
+      capabilityDomain,
+    } = await this.admittedRoute({ tenantIds: [project.id] });
     const validation = this.validate({
       projectId: project.id,
       database,
@@ -357,6 +348,7 @@ export class LangWatchQLService {
       lists: { sources: resolveRunSources(undefined), projects: [project.id] },
       isInstantEvalsEnabled: isInstantEvalsEnabled === true,
     });
+    assertNoPostgresResidentDataset({ validation, views: this.views, database, capabilityDomain });
     timeWindows.resolveRunGranularityOrRefuseUnfilled({
       declared: validation.parameters,
       ...(parameters ? { parameters } : {}),
@@ -376,7 +368,10 @@ export class LangWatchQLService {
       database,
       views: this.views,
       bound: validation.boundParameters,
-      tenantCapability: lwqlCapability.tenantCapability({ secret: project.lwqlKey }),
+      tenantCapability: lwqlCapability.tenantCapabilitySet({
+        secrets: [project.lwqlKey],
+        domain: capabilityDomain,
+      }),
       projectIds: [project.id],
     });
   }
@@ -391,6 +386,7 @@ export class LangWatchQLService {
     granularitySeconds,
     onBudgetOverflow,
     sources,
+    timeZone,
     memberWindows: requestedWindows,
     isInstantEvalsEnabled,
     signal,
@@ -403,7 +399,8 @@ export class LangWatchQLService {
     const memberWindows =
       requestedWindows && readableMemberWindows({ projects, memberWindows: requestedWindows });
     const boundSources = resolveRunSources(sources);
-    const { executor: routed, database } = await this.admittedRoute({ tenantIds: projectIds });
+    const route = await this.admittedRoute({ tenantIds: projectIds });
+    const { database, capabilityDomain } = route;
     const validation = this.validate({
       projectId: projectIds.join(",") || "(none)",
       database,
@@ -412,8 +409,10 @@ export class LangWatchQLService {
       ...(parameters ? { parameters } : {}),
       ...(timeWindow ? { timeWindow } : {}),
       lists: { sources: boundSources, projects: projectIds },
+      timeZone,
       isInstantEvalsEnabled: isInstantEvalsEnabled === true,
     });
+    assertNoPostgresResidentDataset({ validation, views: this.views, database, capabilityDomain });
     const granularity = timeWindows.resolveRunGranularityOrRefuseUnfilled({
       declared: validation.parameters,
       ...(parameters ? { parameters } : {}),
@@ -423,13 +422,13 @@ export class LangWatchQLService {
       awaitingTimeWindow: validation.awaitingTimeWindow,
     });
     const executor = this.requireExecutor({
-      executor: routed,
+      executor: route.executor,
       tenantIds: projectIds,
       kind: "query",
     });
-
     const tenantCapability = lwqlCapability.tenantCapabilitySet({
       secrets: projects.map((project) => project.lwqlKey),
+      domain: capabilityDomain,
     });
     // Only a statement that follows the window reads within it; one with its own range, such
     // as month to date, would lose Langy traces older than the window from the origin lookup.
@@ -459,9 +458,9 @@ export class LangWatchQLService {
       ...(memberWindows ? { memberWindows } : {}),
       timeWindow: followedWindow,
       granularitySeconds: granularity.followsGranularity ? granularity.granularitySeconds : void 0,
+      timeZone: getBucketTimeZone(validation),
     });
-
-    const limited = this.withRunNotes({
+    const limited = withRunNotes({
       result,
       validation,
       granularity,
@@ -472,6 +471,12 @@ export class LangWatchQLService {
     if (completeness.kind !== "reported") return limited;
     return { ...limited, completeness: completeness.completeness };
   }
+}
+
+/** The zone the statement's buckets follow: the one it was bound to, else UTC. */
+function getBucketTimeZone(validation: ValidatedLangWatchQL): string {
+  const bound = validation.boundParameters?.[LWQL_TIME_ZONE_PARAMETER];
+  return typeof bound === "string" ? bound : LWQL_DEFAULT_TIME_ZONE;
 }
 
 /**

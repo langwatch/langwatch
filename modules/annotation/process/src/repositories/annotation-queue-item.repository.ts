@@ -7,6 +7,8 @@ import type {
 } from "@langwatch/annotation-contract";
 import type { Instant } from "@langwatch/time";
 
+import type { EraseTracesInput } from "./annotation.repository.ts";
+
 export type CreateAnnotationQueueItemsInput = Readonly<{
   projectId: string;
   traceIds: readonly string[];
@@ -87,4 +89,6 @@ export interface AnnotationQueueItemRepository {
   findQueueWalkTraceIds(
     input: AnnotationQueueWalkScope & Readonly<{ take: number }>,
   ): Promise<readonly string[]>;
+  /** Deletes the project's queue items of these traces, done or not; a repeat deletes nothing. */
+  eraseTraces(input: EraseTracesInput): Promise<number>;
 }

@@ -41,6 +41,8 @@ export type OrganizationTeamReading = {
   id: string;
   name: string;
   slug: string;
+  /** A member's personal workspace; an administrator's graph holds everybody's. */
+  isPersonal?: boolean;
   projects: OrganizationProjectReading[];
 };
 
@@ -131,6 +133,9 @@ export abstract class OrganizationHostApi {
    * Fail-safe is FALSE: a false positive costs a click, a false negative loses the invitation.
    */
   abstract hasEmailProvider(): boolean;
+
+  /** Auth's Turnstile site key where invitations ask a human check (ADR-211); else null. */
+  abstract turnstileSiteKey(): string | null;
 
   /** Whether a feature flag is on. Fail-closed while it is still arriving. */
   abstract isFeatureEnabled(flag: ReleaseFlagToken): boolean;

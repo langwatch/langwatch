@@ -1,3 +1,4 @@
+import type { AuthzApi } from "@langwatch/authz-contract";
 import {
   attributedUserBucketScopeId,
   computeBucketPeriodFloorMs,
@@ -25,6 +26,9 @@ import {
   type GatewayProviderUsageResult,
   type GatewayPricedSpendResult,
   type GatewayInternalSpendSubmission,
+  type GatewayKeyDispatchChain,
+  type GatewayProjectKeyRef,
+  type GatewayVirtualKeyOpsFacts,
   type VirtualKeyWithScopes,
   type GatewayPresentedVirtualKey,
 } from "@langwatch/gateway-contract";
@@ -48,6 +52,7 @@ import type { GatewayConfigMaterialiserService } from "./gateway-config-material
 import type { GatewayGovernanceEventsService } from "./gateway-governance-events.service.ts";
 import type { GatewayGuardrailEvaluationService } from "./gateway-guardrail-evaluation.service.ts";
 import type { GatewayJwtService } from "./gateway-jwt.service.ts";
+import { GatewayKeyChainReadService } from "./gateway-key-chain-read.service.ts";
 
 const realtimeSessionService = GatewayRealtimeSessionService.create();
 const realtimeSessionMetering = GatewayRealtimeSessionMeteringService.create();
@@ -70,6 +75,8 @@ export type GatewayInternalProtocolMembers = Readonly<{
   virtualKeys: VirtualKeyService;
   /** The project directory a key's trace destination is resolved through. */
   projects: ProjectApi;
+  /** The one standing record a key's person is held to (ADR-210). */
+  standing: Pick<AuthzApi, "getStanding">;
   /** Mints the short-lived credential the data plane presents onward. */
   jwt: GatewayJwtService | undefined;
   /** The row reads no service on this package owns. */
@@ -99,10 +106,19 @@ export class GatewayInternalProtocolService implements GatewayInternalProtocol {
   #members: GatewayInternalProtocolMembers;
   #spendCommands: GatewaySpendCommandIngestService;
   #changeWatch: GatewayChangeFeedWatchService | undefined;
+  #keyChains: GatewayKeyChainReadService | undefined;
 
   private constructor(members: GatewayInternalProtocolMembers) {
     this.#members = members;
     this.#spendCommands = GatewaySpendCommandIngestService.create(members);
+  }
+
+  get #chains(): GatewayKeyChainReadService {
+    this.#keyChains ??= GatewayKeyChainReadService.create({
+      virtualKeys: this.#members.virtualKeys,
+      dispatch: this.#members.config,
+    });
+    return this.#keyChains;
   }
 
   static create(members: GatewayInternalProtocolMembers): GatewayInternalProtocolService {
@@ -111,6 +127,10 @@ export class GatewayInternalProtocolService implements GatewayInternalProtocol {
 
   findVirtualKeyBySecret(secret: string): Promise<GatewayPresentedVirtualKey | null> {
     return this.#members.virtualKeys.findBySecretInternal(secret);
+  }
+
+  async getPersonStanding(input: { organizationId: string; userId: string }): Promise<boolean> {
+    return (await this.#members.standing.getStanding(input)).person;
   }
 
   /**
@@ -181,6 +201,27 @@ export class GatewayInternalProtocolService implements GatewayInternalProtocol {
     input: Parameters<GatewayConfigMaterialiserService["versionToken"]>[0],
   ): Promise<string> {
     return this.#members.config.versionToken(input);
+  }
+
+  /** Each named key's dispatch chain, product-managed ones included, inside the organization. */
+  findKeyDispatchChains(input: {
+    organizationId: string;
+    virtualKeyIds: readonly string[];
+  }): Promise<GatewayKeyDispatchChain[]> {
+    return this.#chains.findKeyDispatchChains(input);
+  }
+
+  /** Every key of the organization scoped to, or tracing into, the project, oldest first. */
+  findVirtualKeysForProject(input: {
+    organizationId: string;
+    projectId: string;
+  }): Promise<GatewayProjectKeyRef[]> {
+    return this.#chains.findVirtualKeysForProject(input);
+  }
+
+  /** Each named key's owner and lifecycle, in any organization, with no key material. */
+  findVirtualKeyOpsFacts(input: { ids: readonly string[] }): Promise<GatewayVirtualKeyOpsFacts[]> {
+    return this.#chains.findVirtualKeyOpsFacts(input);
   }
 
   materialiseConfig(

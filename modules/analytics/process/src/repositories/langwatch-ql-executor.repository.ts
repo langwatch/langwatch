@@ -16,7 +16,20 @@ export interface LangWatchQLExecutionRequest {
   readonly tenantCapability: string;
   /** The projects the capability scopes the run to, named in the query log's comment. */
   readonly projectIds: readonly string[];
+  /** Present only on a pushed placement: the projects its key-map check must find covered. */
+  readonly keyMapGuard?: { readonly projectIds: readonly string[] };
 }
+
+/**
+ * Which hashes a run's capability carries: `sha256(lwqlKey)`, or the hash bound to the
+ * organisation whose own server holds a pushed key map (ADR-200, plan §2.4).
+ */
+export type LangWatchQLCapabilityDomain =
+  | { readonly kind: "plain" }
+  | { readonly kind: "organisation"; readonly organizationId: string };
+
+/** The shared server's, and a postgres-mode private server's, capability domain. */
+export const PLAIN_CAPABILITY_DOMAIN: LangWatchQLCapabilityDomain = { kind: "plain" };
 
 /** The two bounds the service applies to a result; neither is enforced by the executor. */
 export interface LangWatchQLResultLimits {
@@ -55,6 +68,8 @@ export type LangWatchQLTenantRouting = (input: {
 export interface LangWatchQLRoute {
   readonly executor: LangWatchQLExecutorRepository;
   readonly database?: string;
+  /** The placement's capability domain; absent is plain. */
+  readonly capabilityDomain?: LangWatchQLCapabilityDomain;
 }
 
 /** The narrow seam the LangWatchQL service depends on: where a run goes, then what runs it. */

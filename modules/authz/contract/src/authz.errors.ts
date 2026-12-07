@@ -319,14 +319,26 @@ export class AuthzLedgerUnavailableError extends HandledError {
 export class AuthzGrantNotConfirmedError extends HandledError {
   declare readonly code: "authz_grant_not_confirmed";
 
+  /** How long a retrying caller (the outbox honours it) should wait for the fold to land. */
+  readonly retryAfterMs: number | undefined;
+
   /** `retryable` only where a retry waits on the same write, never where it would write again. */
-  constructor({ retryable = false }: { retryable?: boolean } = {}) {
+  constructor({
+    retryable = false,
+    retryAfterMs,
+  }: { retryable?: boolean; retryAfterMs?: number } = {}) {
     super(
       "authz_grant_not_confirmed",
       "Your access change is still processing. Refresh to check its status before trying again.",
-      { httpStatus: 503, fault: "platform", retryable },
+      {
+        httpStatus: 503,
+        fault: "platform",
+        retryable,
+        ...(retryAfterMs === undefined ? {} : { meta: { retryAfterMs } }),
+      },
     );
     this.name = "AuthzGrantNotConfirmedError";
+    this.retryAfterMs = retryAfterMs;
   }
 }
 
@@ -680,5 +692,23 @@ export class AuthzEpochBumpFailedError extends HandledError {
       { httpStatus: 503, meta },
     );
     this.name = "AuthzEpochBumpFailedError";
+  }
+}
+
+/** A credential create in an organisation where nobody is in standing (ADR-210). */
+export class OrganizationSuspendedError extends HandledError {
+  declare readonly code: "organization_suspended";
+
+  constructor() {
+    super(
+      "organization_suspended",
+      "This organisation is suspended and cannot create credentials",
+      {
+        httpStatus: 403,
+        fault: "customer",
+        ...remediation("organization_suspended"),
+      },
+    );
+    this.name = "OrganizationSuspendedError";
   }
 }

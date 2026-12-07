@@ -3,10 +3,10 @@
 Holds a dependency as a tarball only when the workspace needs a build that is
 not on npm yet.
 
-Vendored now: `langwatch-scenario-1.8.2-dev.otel3.tgz`
-(sha256 `f4c19138904e588db45b2d3715b222ce23a510dec3e674c31039ea9a877647f9`),
-scenario 1.8.1 moved to OpenTelemetry JS 3.x (langwatch/scenario#1059 at
-`ea55a83e`). Published 1.8.1 still runs OpenTelemetry JS 2.x, which cannot
+Vendored now: `langwatch-scenario-1.8.3-dev.otel3.tgz`
+(sha256 `d2559425b022100142a507ca9397947efb451d89fc8bb86d60538e25eae6ce5e`),
+scenario 1.8.2 moved to OpenTelemetry JS 3.x (langwatch/scenario#1059 at
+`2308c266`). Published 1.8.2 still runs OpenTelemetry JS 2.x, which cannot
 share a process with this repository's SDK. Point back at npm once that PR
 ships.
 

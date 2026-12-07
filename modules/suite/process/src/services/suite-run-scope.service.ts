@@ -295,6 +295,7 @@ export class SuiteRunScopeService {
         active.push(target);
         targetDeclarations.set(agent.id, {
           targetDefinitions: agent.parameters ?? [],
+          targetFixtureTypes: agent.fixtureTypes ?? [],
           targetLabel: targetLabelOf({
             name: agent.name ?? agent.id,
             environment: agent.environment,

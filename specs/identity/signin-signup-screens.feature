@@ -575,9 +575,14 @@ Feature: The first-party sign-in and sign-up screens - the auth screen is ours
 
   # ── No dead ends: the two doors converge ───────────────────────────────
 
+  # Since 2026-12-04 the server names an existing account only where it cannot mail one
+  # (specs/identity/signin-router.feature): an installation that sends email answers it as
+  # "check your email" and mails a sign-in notice. Where the server does name it, the screen
+  # converts as below.
   @integration
   Scenario: Sign-up with an address that already has an account becomes a log-in
     Given I start signing up with an address that already has an account
+    And the server answers that the address is already registered
     When the address step resolves
     Then the page becomes the log-in step with my address already in it
     And no notice, banner or refusal about an existing account is shown

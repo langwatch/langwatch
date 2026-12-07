@@ -17,6 +17,7 @@ import {
 import { EvaluationRunClickHouseReadRepository } from "../evaluation-run-read.repository.ts";
 import { EvaluationRunClickHouseWriteRepository } from "../evaluation-run-write.repository.ts";
 import { authorizedClickHouseFor } from "./support/authorized-clickhouse.support.ts";
+import { createTraceRemovalsTable } from "./support/trace-removals-table.fixture.ts";
 
 const TENANT = "tenant_by_trace";
 const TRACE_ID = "trace_by_trace_1";
@@ -40,6 +41,7 @@ const CREATE_TABLE = `
     LastAttemptError Nullable(String), NextAttemptAt Nullable(DateTime64(3)),
     LastProcessedEventId String, LastEventOccurredAt Nullable(DateTime64(3)),
     IdLayout LowCardinality(Nullable(String)) DEFAULT NULL,
+    EvaluatorVersion Nullable(UInt32) DEFAULT NULL,
     _retention_days UInt16 DEFAULT 49
   ) ENGINE = ReplacingMergeTree(UpdatedAt)
   PARTITION BY toYearWeek(ScheduledAt)
@@ -95,6 +97,7 @@ describe("given a trace whose evaluation runs are stored", () => {
     // The endpoint is reused across runs, so start from an empty table.
     await client.command({ query: "DROP TABLE IF EXISTS evaluation_runs SYNC" });
     await client.command({ query: CREATE_TABLE });
+    await createTraceRemovalsTable(client);
 
     const resolveClient = async () => client as never;
     const writes = EvaluationRunClickHouseWriteRepository.create({ resolveClient });

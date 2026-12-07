@@ -1,5 +1,6 @@
 import {
   ApiKeyAlreadyRevokedError,
+  ApiKeyNotFoundError,
   CLI_LOGIN_KEY_NAME_PREFIX,
   isSystemApiKey,
   type ApiKeyRevocationCause,
@@ -57,11 +58,12 @@ export class MemoryApiKeyRepository implements ApiKeyRepository {
     return structuredClone(key);
   }
 
-  async activate(input: { id: string }): Promise<ApiKeyRow> {
+  async activate(input: { id: string; organizationId: string }): Promise<ApiKeyRow> {
     return this.#write(input.id, (key) => {
       const expired =
         key.revokedAt !== null &&
         key.revokedAt.getTime() <= nowEpochMs() - API_KEY_PENDING_WINDOW_MS;
+      if (key.organizationId !== input.organizationId) throw new ApiKeyNotFoundError(input.id);
       if (key.revocationCause != null || expired) throw new ApiKeyAlreadyRevokedError(input.id);
       return { ...key, revokedAt: null };
     });
@@ -154,7 +156,9 @@ export class MemoryApiKeyRepository implements ApiKeyRepository {
       .filter(
         (key) =>
           key.revokedAt === null &&
-          (key.userId === input.userId || input.organizationIds.includes(key.organizationId)),
+          (key.userId === input.userId ||
+            key.lineageUserId === input.userId ||
+            input.organizationIds.includes(key.organizationId)),
       );
     for (const key of live) {
       this.#database.replaceKey({ ...key, revokedAt: now, revocationCause: input.cause });
@@ -166,7 +170,9 @@ export class MemoryApiKeyRepository implements ApiKeyRepository {
           key.revokedAt !== null &&
           key.revokedAt.getTime() > now.getTime() - API_KEY_SUSPENSION_PENDING_WINDOW_MS &&
           key.revocationCause == null &&
-          (key.userId === input.userId || input.organizationIds.includes(key.organizationId)),
+          (key.userId === input.userId ||
+            key.lineageUserId === input.userId ||
+            input.organizationIds.includes(key.organizationId)),
       );
     for (const key of pending) this.#database.replaceKey({ ...key, revocationCause: input.cause });
 
@@ -289,7 +295,9 @@ export class MemoryApiKeyRepository implements ApiKeyRepository {
           key.expiresAt.getTime() <= now.getTime(),
       );
 
-    for (const key of elapsed) this.#database.replaceKey({ ...key, revokedAt: now });
+    for (const key of elapsed) {
+      this.#database.replaceKey({ ...key, revokedAt: now, revocationCause: "expired" });
+    }
 
     return elapsed.length;
   }

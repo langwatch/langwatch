@@ -13,6 +13,7 @@ import type {
   CreateUserInput,
   CreatedUser,
   CredentialAccountInput,
+  InboxHolder,
   PasswordHolder,
   RemoveUserAvatarInput,
   RotateUserPasswordInput,
@@ -30,6 +31,7 @@ import type {
   UpdateUserEmailInput,
   UpdateUserProfileInput,
   UserAccountInfo,
+  UserAccountOnDomain,
   UserAvatarResult,
   UserAvatarUrl,
   UserIdInput,
@@ -87,6 +89,11 @@ export interface UserApi {
   searchForOperators(input: { query: string; limit: number }): Promise<UserProfile[]>;
   /** The account holding an address, matched on its stored lower-cased form, however typed. */
   findByEmail(input: UserEmailInput): Promise<UserProfile | null>;
+  /**
+   * The accounts stored under any spelling of one inbox (`inboxOf` in
+   * organization-contract), oldest first.
+   */
+  findInboxHolders(input: Readonly<{ inbox: string }>): Promise<InboxHolder[]>;
   /**
    * The accounts behind one address, matched the way sign-in matches it, as ids, method codes,
    * flags and times only (ADR-202). Empty when there is none or the text is no address.
@@ -187,6 +194,18 @@ export interface UserApi {
   }): Promise<readonly string[]>;
   /** Whether anybody with an address on this domain has an account; no address leaves. */
   hasAccountOnDomain(input: { domain: string }): Promise<boolean>;
+  /**
+   * Accounts created at or after `since` (epoch ms), newest first, install-wide for an
+   * operator's read.
+   * `limit` is clamped to 1..500.
+   */
+  findCreatedSince(input: { since: number; limit: number }): Promise<UserProfile[]>;
+  /**
+   * Accounts whose address is on `domain` or a subdomain of it, oldest first, install-wide; only
+   * ids and creation times leave. Callers pass the lower-case ASCII form; the Unicode form
+   * matches too. `limit` is clamped to 1..500.
+   */
+  findAccountsOnDomain(input: { domain: string; limit: number }): Promise<UserAccountOnDomain[]>;
   /** Whether the installation holds any account at all; false only on a fresh install. */
   hasAnyAccount(): Promise<boolean>;
   /**

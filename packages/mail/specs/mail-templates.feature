@@ -150,6 +150,23 @@ Feature: The transactional messages LangWatch sends
     And it says to open the link in the browser the address was added from
 
   @unit
+  Scenario: A sign-up for an address with an account mails a way in, not a link
+    Given somebody started a sign-up with an address that already has a confirmed account
+    When the account-exists email is sent
+    Then it goes to that address, with a sign-in link and a reset-password link
+    And it says no new account was made
+    And it carries no confirmation link
+
+  @unit
+  Scenario: An approved device sign-in tells the person where it came from and how to undo it
+    Given a person approved a CLI or app sign-in request on the device approval page
+    When the notice is sent
+    Then it goes to that person with the subject "A device was signed in to your LangWatch account"
+    And it names the app the request said it was, the address and country it came from and when it was approved
+    And it says what the sign-in can reach, including organizations joined later when it reaches all of them
+    And it links to the signed-in devices page to sign the device out
+
+  @unit
   Scenario: A changed two-step requirement tells each member who changed it and what it means
     Given an administrator turned an organization's two-step verification requirement on or off
     When a member is told

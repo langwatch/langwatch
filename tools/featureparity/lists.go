@@ -58,7 +58,9 @@ var (
 		"tools/thuishaven",
 		"tools/herrgen",
 		"tools/ciguard",
+		"cmd/lambdaextension",
 		"tools/waitcontainers",
+		"tools/apipostgres",
 		"tools/deployimpact",
 		"tools/operatornotes",
 		"tools/cachesweep",
@@ -227,7 +229,6 @@ var (
 		"specs/features/devtools/worktree-creation.feature",
 		"specs/features/evaluation-cli.feature",
 		"specs/features/graph-cli.feature",
-		"specs/features/model-provider-cli.feature",
 		"specs/features/onboarding/primary-use-setting.feature",
 		"specs/features/prompt-versions-cli.feature",
 		"specs/features/secret-cli.feature",
@@ -341,7 +342,6 @@ var (
 		"specs/trace-drawer/attribute-table.feature",
 		"specs/trace-drawer/eval-chips-in-header.feature",
 		"specs/trace-drawer/playground-affordance.feature",
-		"specs/trace-processing/oversized-trace-lighter-processing.feature",
 		"specs/traces-v2/accessibility.feature",
 		"specs/traces-v2/attribute-value-readability.feature",
 		"specs/traces-v2/column-configuration.feature",
@@ -394,6 +394,10 @@ var (
 		"specs/workflows/studio-usage-limits.feature",
 	}
 	legacyPartial = []string{
+		// Reason: left legacyInert when the list gained the Updated column and the
+		// organization scope, and the organization write scenarios were bound. The
+		// older list and set scenarios stay untagged.
+		"specs/features/model-provider-cli.feature",
 		// Reason: left legacyInert when the not-found scenarios were bound: a tool
 		// that cannot start exits 127 with a docs link and no setup written. The
 		// login, env and routing scenarios stay untagged.

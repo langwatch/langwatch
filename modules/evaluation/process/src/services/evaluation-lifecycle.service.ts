@@ -5,8 +5,15 @@ import type {
 import type { EventingCommands, RetentionPolicyResolver } from "@langwatch/eventing";
 import { createLogger } from "@langwatch/observability";
 import { nowInstant } from "@langwatch/time";
+import type {
+  TraceRowsErasedEventData,
+  TraceRowsEraseFailedEventData,
+} from "@langwatch/trace-contract";
 
-import type { EvaluationLifecyclePipeline } from "../eventing/evaluation-lifecycle.pipeline.ts";
+import type {
+  EvaluationLifecyclePipeline,
+  EvaluationTraceErasureHandler,
+} from "../eventing/evaluation-lifecycle.pipeline.ts";
 import { buildEvaluationLifecyclePipeline } from "../eventing/evaluation-lifecycle.pipeline.ts";
 
 const logger = createLogger("langwatch:evaluation:lifecycle");
@@ -19,12 +26,31 @@ export class EvaluationLifecycleService {
   readonly pipeline: EvaluationLifecyclePipeline;
   #commands: EventingCommands<EvaluationLifecyclePipeline> | undefined;
 
-  static create(input: { retention?: RetentionPolicyResolver } = {}): EvaluationLifecycleService {
-    return new EvaluationLifecycleService(input.retention);
+  static create(
+    input: {
+      retention?: RetentionPolicyResolver;
+      /** Evaluation's part of a GDPR erasure, run on trace's marked chunks (ADR-217). */
+      eraseMarkedTraces?: EvaluationTraceErasureHandler;
+    } = {},
+  ): EvaluationLifecycleService {
+    return new EvaluationLifecycleService(input.retention, input.eraseMarkedTraces);
   }
 
-  private constructor(retention: RetentionPolicyResolver | undefined) {
-    this.pipeline = buildEvaluationLifecyclePipeline(retention);
+  private constructor(
+    retention: RetentionPolicyResolver | undefined,
+    eraseMarkedTraces: EvaluationTraceErasureHandler | undefined,
+  ) {
+    this.pipeline = buildEvaluationLifecyclePipeline(retention, eraseMarkedTraces);
+  }
+
+  /** Throws to be retried: the erasure records it only after its rows are gone. */
+  async traceRowsErased(fact: TraceRowsErasedEventData): Promise<void> {
+    await this.#senders().recordTraceRowsErased.send({ ...fact, tenantId: fact.projectId });
+  }
+
+  /** Throws to be retried: the erasure's retries ran out, and trace folds this as failed. */
+  async traceRowsEraseFailed(fact: TraceRowsEraseFailedEventData): Promise<void> {
+    await this.#senders().recordTraceRowsEraseFailed.send({ ...fact, tenantId: fact.projectId });
   }
 
   /** Binds the lifecycle pipeline's own senders. */
