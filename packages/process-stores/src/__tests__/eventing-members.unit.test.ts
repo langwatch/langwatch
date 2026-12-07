@@ -121,7 +121,7 @@ describe("buildEventing", () => {
   describe("given the consuming role over this process's Redis", () => {
     /** @scenario "A live fold waits while a replay rebuilds its aggregate" */
     it("holds a live fold back while a replay records its aggregate's cutoff", async () => {
-      const redis = memoryRedisDouble();
+      const redis = memoryRedisDouble({ script: { isCluster: false } });
       const built = consumingEventingOver({ inserts: [], redis });
       const event = eventOf({ aggregateType: "user", type: "lw.user.created" });
       await redis.hset(
@@ -134,6 +134,19 @@ describe("buildEventing", () => {
         await expect(built.value.replayMarkerChecker?.check("userSummary", event)).rejects.toThrow(
           ReplayDeferralError,
         );
+      } finally {
+        await built.close?.();
+      }
+    });
+  });
+
+  describe("given the consuming role over a Redis Cluster", () => {
+    it("installs no replay marker check, as a Cluster runs no replay", async () => {
+      const redis = memoryRedisDouble({ script: { isCluster: true } });
+      const built = consumingEventingOver({ inserts: [], redis });
+
+      try {
+        expect(built.value.replayMarkerChecker).toBeUndefined();
       } finally {
         await built.close?.();
       }

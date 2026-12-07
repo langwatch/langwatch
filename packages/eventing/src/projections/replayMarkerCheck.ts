@@ -72,14 +72,14 @@ export class RedisReplayMarkerChecker implements ReplayMarkerChecker {
         );
       }
 
-      if (isAtOrBeforeCutoffMarker(event.createdAt, event.id, cutoff)) {
-        return "skip";
-      }
-
+      // Deferred even at or before the cutoff: a skip acks the job, and a replay that then
+      // fails clears its markers without the event. Skipped only once the done marker says so.
       throw new ReplayDeferralError(
         projectionName,
         aggregateKey,
-        "replay in progress, deferring event past cutoff",
+        isAtOrBeforeCutoffMarker(event.createdAt, event.id, cutoff)
+          ? "replay in progress, deferring event covered by the cutoff until it is written"
+          : "replay in progress, deferring event past cutoff",
       );
     }
 

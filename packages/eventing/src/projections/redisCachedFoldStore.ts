@@ -331,7 +331,8 @@ export class RedisCachedFoldStore<State> implements FoldProjectionStore<State> {
   ): Promise<void> {
     try {
       // One SET per key: a cluster refuses a multi-key write whose keys span slots.
-      await Promise.all(
+      // Every write settles before a failure is raised: the replay clears its markers next.
+      const results = await Promise.allSettled(
         entries.map(({ state, context }) =>
           this.redis.set(
             this.redisKey(context.key ?? context.aggregateId, context),
@@ -341,6 +342,8 @@ export class RedisCachedFoldStore<State> implements FoldProjectionStore<State> {
           ),
         ),
       );
+      const failure = results.find((result) => result.status === "rejected");
+      if (failure) throw failure.reason;
     } catch (error) {
       incrementEsFoldCacheRedisError(this.keyPrefix, "set");
       throw new Error(

@@ -155,7 +155,7 @@ describe("RedisReplayMarkerChecker", () => {
   });
 
   describe("when event is at or before cutoff", () => {
-    it("returns 'skip' (replay handles it)", async () => {
+    it("defers it until the replay has written it, so a failed replay cannot lose it", async () => {
       const { checker, setMarkers } = createChecker();
       // Cutoff: timestamp 1700000001000, eventId evt-010
       // Event:  timestamp 1700000000000, eventId evt-001 → before cutoff
@@ -163,7 +163,7 @@ describe("RedisReplayMarkerChecker", () => {
 
       await expect(
         checker.check("traceSummary", makeEvent({ createdAt: 1700000000000, id: "evt-001" })),
-      ).resolves.toBe("skip");
+      ).rejects.toThrow("deferring event covered by the cutoff");
     });
   });
 
@@ -195,13 +195,13 @@ describe("RedisReplayMarkerChecker", () => {
   });
 
   describe("when event has same timestamp and same eventId", () => {
-    it("returns 'skip' (at cutoff boundary)", async () => {
+    it("defers it as covered by the cutoff (at the boundary)", async () => {
       const { checker, setMarkers } = createChecker();
       setMarkers({ cutoff: "1700000000000:evt-001" });
 
       await expect(
         checker.check("traceSummary", makeEvent({ createdAt: 1700000000000, id: "evt-001" })),
-      ).resolves.toBe("skip");
+      ).rejects.toThrow("deferring event covered by the cutoff");
     });
   });
 
