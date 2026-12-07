@@ -4,6 +4,8 @@ import {
   DONE_MARKER_TTL_SECONDS,
   doneMarkerKey,
   MARKER_TTL_SECONDS,
+  REPLAY_LEASE_TTL_SECONDS,
+  replayLeaseKey,
 } from "./replayConstants.ts";
 import type { ReplayLogWriter } from "./replayLog.ts";
 import type { ReplayRedis } from "./replayRedis.ts";
@@ -224,6 +226,22 @@ export async function removeStaleMarker({
   aggKey: string;
 }): Promise<void> {
   await redis.hdel(cutoffKey(projectionName), aggKey);
+}
+
+/** Sets or renews the run's lease on each projection, so its markers keep holding live folds. */
+export async function renewReplayLease({
+  redis,
+  projectionNames,
+}: {
+  redis: ReplayRedis;
+  projectionNames: readonly string[];
+}): Promise<void> {
+  if (projectionNames.length === 0) return;
+  const pipeline = redis.pipeline();
+  for (const name of projectionNames) {
+    pipeline.set(replayLeaseKey(name), "1", "EX", REPLAY_LEASE_TTL_SECONDS);
+  }
+  checkPipelineErrors(await pipeline.exec(), "renewReplayLease");
 }
 
 /** Final cleanup: remove both redis keys after full completion. */

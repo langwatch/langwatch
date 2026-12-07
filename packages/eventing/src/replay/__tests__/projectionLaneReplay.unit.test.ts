@@ -14,7 +14,11 @@ import {
   unionReplayTenants,
 } from "../projectionLaneReplay.ts";
 import { IDLE_REPLAY_CLAIMS_INDEX } from "../replayClaimsIndex.ts";
-import { CUTOFF_KEY_PREFIX, REPLAY_CURSOR_SKEW_MARGIN_MS } from "../replayConstants.ts";
+import {
+  CUTOFF_KEY_PREFIX,
+  REPLAY_CURSOR_SKEW_MARGIN_MS,
+  replayLeaseKey,
+} from "../replayConstants.ts";
 import {
   AGGREGATE_PAGE,
   MAX_UNFINISHED_PAGED_ATTEMPTS,
@@ -488,6 +492,18 @@ describe("projectionLaneReplayer", () => {
         totalEvents: 3,
       });
       expect(Date.parse(result.replayedThrough)).toBeGreaterThan(BASE_MS);
+    });
+  });
+
+  describe("given a replay of the lane runs", () => {
+    /** @scenario "A killed replay stops holding live folds back once its lease lapses" */
+    it("holds a short-lived lease on the lane, so live folds defer only while it runs", async () => {
+      const { store, replayer } = setUp();
+
+      await replayer.replayLane({ lane: LANE, since: FROM_START, dryRun: false });
+
+      expect(store.strings.has(replayLeaseKey(LANE))).toBe(true);
+      expect(store.expiries.has(replayLeaseKey(LANE))).toBe(true);
     });
   });
 

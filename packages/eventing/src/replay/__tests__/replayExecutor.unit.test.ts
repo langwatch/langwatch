@@ -1,6 +1,11 @@
 import { describe, expect, it, vi } from "vitest";
 
-import type { FoldProjectionDefinition } from "../../projections/foldProjection.types.ts";
+import { createTenantId } from "../../domain/tenantId.ts";
+import { MemoryFoldStore } from "../../projections/__tests__/memoryFoldStore.fixture.ts";
+import type {
+  FoldProjectionDefinition,
+  FoldProjectionStore,
+} from "../../projections/foldProjection.types.ts";
 import type { MapProjectionDefinition } from "../../projections/mapProjection.types.ts";
 import type { RetentionPolicy, RetentionPolicyResolver } from "../../runtime.types.ts";
 import type { ReplayEvent } from "../replayEventSource.ts";
@@ -8,11 +13,16 @@ import { FoldAccumulator, MapAccumulator, replayEvents } from "../replayExecutor
 
 const TEST_SPAN_RECEIVED_EVENT_TYPE = "test.trace.span_received";
 
+type Totals = { total: number; count: number };
+
 /**
  * Helper: create a simple test fold projection with a spy store.
  * The store has `storeBatch` so replayEvents will use batch writes.
  */
-function createTestProjection(opts?: { keyFn?: (event: any) => string }) {
+function createTestProjection(opts?: {
+  keyFn?: (event: any) => string;
+  store?: FoldProjectionStore<Totals>;
+}) {
   const storeBatchSpy = vi.fn().mockResolvedValue(undefined);
 
   const projection: FoldProjectionDefinition<{ total: number; count: number }, any> = {
@@ -25,7 +35,7 @@ function createTestProjection(opts?: { keyFn?: (event: any) => string }) {
       total: state.total + (event.data?.value ?? 0),
       count: state.count + 1,
     }),
-    store: {
+    store: opts?.store ?? {
       store: vi.fn().mockResolvedValue(undefined),
       get: vi.fn().mockResolvedValue({ kind: "empty" }),
       storeBatch: storeBatchSpy,
@@ -263,52 +273,61 @@ describe("FoldAccumulator", () => {
     expect(batch[0]!.state).toEqual({ total: 60, count: 3 });
   });
 
-  it("marks every write it flushes as a replay write", async () => {
-    const { projection, storeBatchSpy } = createTestProjection();
-    const accumulator = new FoldAccumulator(projection);
+  describe("when it flushes into a fold store", () => {
+    const rowOf = ({
+      store,
+      aggregateId,
+    }: {
+      store: MemoryFoldStore<Totals>;
+      aggregateId: string;
+    }) => store.versionsOf({ tenantId: createTenantId("tenant-1"), aggregateId });
 
-    accumulator.apply(makeEvent({ aggregateId: "agg-A" }));
-    accumulator.apply(makeEvent({ aggregateId: "agg-B" }));
-    await accumulator.flush();
+    it("stores every row it writes as a replay write", async () => {
+      const store = new MemoryFoldStore<Totals>();
+      const accumulator = new FoldAccumulator(createTestProjection({ store }).projection);
 
-    const batch = storeBatchSpy.mock.calls[0]![0] as { context: { isReplay?: boolean } }[];
-    expect(batch.map(({ context }) => context.isReplay)).toEqual([true, true]);
-  });
+      accumulator.apply(makeEvent({ aggregateId: "agg-A", id: "a", idempotencyKey: "k-a" }));
+      accumulator.apply(makeEvent({ aggregateId: "agg-B", id: "b", idempotencyKey: "k-b" }));
+      await accumulator.flush();
 
-  describe("when a key folded events", () => {
+      expect(rowOf({ store, aggregateId: "agg-A" })).toEqual([
+        { state: { total: 10, count: 1 }, appliedEventIds: ["k-a"], isReplay: true },
+      ]);
+      expect(rowOf({ store, aggregateId: "agg-B" })).toEqual([
+        { state: { total: 10, count: 1 }, appliedEventIds: ["k-b"], isReplay: true },
+      ]);
+    });
+
     it("stores each key's folded events as its applied set, newest arrival last", async () => {
-      const { projection, storeBatchSpy } = createTestProjection();
-      const accumulator = new FoldAccumulator(projection);
+      const store = new MemoryFoldStore<Totals>();
+      const accumulator = new FoldAccumulator(createTestProjection({ store }).projection);
 
       accumulator.apply(makeEvent({ id: "late", idempotencyKey: "k-late", createdAt: 3 }));
       accumulator.apply(makeEvent({ id: "early", idempotencyKey: "", createdAt: 1 }));
       accumulator.apply(makeEvent({ aggregateId: "agg-B", id: "other", idempotencyKey: "k-b" }));
       await accumulator.flush();
 
-      const batch = storeBatchSpy.mock.calls[0]![0] as {
-        context: { aggregateId: string; appliedEventIds?: string[] };
-      }[];
-      expect(batch.map(({ context }) => [context.aggregateId, context.appliedEventIds])).toEqual([
-        ["agg-1", ["early", "k-late"]],
-        ["agg-B", ["k-b"]],
+      expect(rowOf({ store, aggregateId: "agg-1" })).toEqual([
+        { state: { total: 20, count: 2 }, appliedEventIds: ["early", "k-late"], isReplay: true },
+      ]);
+      expect(rowOf({ store, aggregateId: "agg-B" })).toEqual([
+        { state: { total: 10, count: 1 }, appliedEventIds: ["k-b"], isReplay: true },
       ]);
     });
 
-    it("keeps only the newest 1,000 of a long history", async () => {
-      const { projection, storeBatchSpy } = createTestProjection();
-      const accumulator = new FoldAccumulator(projection);
+    it("stores only the newest 1,000 of a long history as the applied set", async () => {
+      const store = new MemoryFoldStore<Totals>();
+      const accumulator = new FoldAccumulator(createTestProjection({ store }).projection);
 
       for (let i = 0; i < 2_500; i++) {
         accumulator.apply(makeEvent({ id: `e${i}`, idempotencyKey: `k${i}`, createdAt: i }));
       }
       await accumulator.flush();
 
-      const batch = storeBatchSpy.mock.calls[0]![0] as {
-        context: { appliedEventIds?: string[] };
-      }[];
-      const applied = batch[0]!.context.appliedEventIds ?? [];
-      expect(applied).toHaveLength(1_000);
-      expect([applied[0], applied.at(-1)]).toEqual(["k1500", "k2499"]);
+      const newest = Array.from({ length: 1_000 }, (_, i) => `k${1_500 + i}`);
+      expect(rowOf({ store, aggregateId: "agg-1" })).toEqual([
+        { state: { total: 25_000, count: 2_500 }, appliedEventIds: newest, isReplay: true },
+      ]);
     });
   });
 

@@ -44,6 +44,13 @@ Feature: Projection replay
     And if the replay fails instead, the event is processed live
 
   @unit
+  Scenario: A killed replay stops holding live folds back once its lease lapses
+    Given a replay recorded cutoff markers for a batch and was then killed
+    When its lease on the projection lapses
+    Then live events of the batch's aggregates are processed live, not deferred
+    And the step's next run replays those aggregates again
+
+  @unit
   Scenario: A replay deferral goes back to the queue without spending an attempt
     Given a replay of a projection is writing an aggregate
     When a live job for that aggregate is deferred by the replay markers

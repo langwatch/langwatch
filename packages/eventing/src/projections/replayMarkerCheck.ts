@@ -3,6 +3,7 @@ import {
   CUTOFF_KEY_PREFIX,
   doneMarkerKey,
   isAtOrBeforeCutoffMarker,
+  replayLeaseKey,
 } from "../replay/replayConstants.ts";
 import { RecoverableError } from "../services/errorHandling.ts";
 
@@ -57,10 +58,13 @@ export class RedisReplayMarkerChecker implements ReplayMarkerChecker {
       .pipeline()
       .hget(`${CUTOFF_KEY_PREFIX}${projectionName}`, aggregateKey)
       .get(doneMarkerKey(projectionName, aggregateKey))
+      .get(replayLeaseKey(projectionName))
       .exec();
 
-    const cutoff = (results?.[0]?.[1] ?? null) as string | null;
+    const marked = (results?.[0]?.[1] ?? null) as string | null;
     const done = (results?.[1]?.[1] ?? null) as string | null;
+    // A cutoff counts only while its run holds the lease: a killed replay stops deferring.
+    const cutoff = marked !== null && results?.[2]?.[1] != null ? marked : null;
 
     // Active replay for this aggregate takes precedence over a stale done marker.
     if (cutoff) {

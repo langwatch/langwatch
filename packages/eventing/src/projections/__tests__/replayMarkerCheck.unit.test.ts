@@ -102,12 +102,14 @@ describe("RedisReplayMarkerChecker", () => {
     const markers = {
       cutoff: null as string | null,
       done: null as string | null,
+      lease: "1" as string | null,
     };
     const hget = vi.fn<(key: string, field: string) => void>();
     const get = vi.fn<(key: string) => void>();
     const exec = vi.fn(async () => [
       [null, markers.cutoff] as [Error | null, unknown],
       [null, markers.done] as [Error | null, unknown],
+      [null, markers.lease] as [Error | null, unknown],
     ]);
     const pipelineObj = {
       hget: (key: string, field: string) => {
@@ -122,9 +124,14 @@ describe("RedisReplayMarkerChecker", () => {
     };
     const redis = { pipeline: () => pipelineObj };
     const checker = new RedisReplayMarkerChecker(redis);
-    const setMarkers = (opts: { cutoff?: string | null; done?: string | null }) => {
+    const setMarkers = (opts: {
+      cutoff?: string | null;
+      done?: string | null;
+      lease?: string | null;
+    }) => {
       markers.cutoff = opts.cutoff ?? null;
       markers.done = opts.done ?? null;
+      markers.lease = opts.lease === undefined ? "1" : opts.lease;
     };
     return { checker, hget, get, setMarkers };
   }
@@ -140,6 +147,7 @@ describe("RedisReplayMarkerChecker", () => {
         "tenant-1:trace:agg-1",
       );
       expect(get).toHaveBeenCalledWith("projection-replay:done:traceSummary:tenant-1:trace:agg-1");
+      expect(get).toHaveBeenCalledWith("projection-replay:live:traceSummary");
     });
   });
 
@@ -233,6 +241,25 @@ describe("RedisReplayMarkerChecker", () => {
           checker.check("traceSummary", makeEvent({ createdAt: 1700000002000, id: "evt-999" })),
         ).resolves.toBe("process");
       });
+    });
+  });
+
+  describe("when the replay that wrote the cutoff no longer holds its lease", () => {
+    /** @scenario "A killed replay stops holding live folds back once its lease lapses" */
+    it("processes the event live instead of deferring it", async () => {
+      const { checker, setMarkers } = createChecker();
+      setMarkers({ cutoff: "1700000001000:evt-010", lease: null });
+
+      await expect(
+        checker.check("traceSummary", makeEvent({ createdAt: 1700000000000, id: "evt-001" })),
+      ).resolves.toBe("process");
+    });
+
+    it("processes a pending marker's event live too", async () => {
+      const { checker, setMarkers } = createChecker();
+      setMarkers({ cutoff: "pending", lease: null });
+
+      await expect(checker.check("traceSummary", makeEvent())).resolves.toBe("process");
     });
   });
 

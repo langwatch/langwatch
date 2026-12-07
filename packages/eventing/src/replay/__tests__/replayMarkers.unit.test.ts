@@ -1,6 +1,11 @@
 import { describe, expect, it } from "vitest";
 
-import { DONE_MARKER_TTL_SECONDS, doneMarkerKey } from "../replayConstants.ts";
+import {
+  DONE_MARKER_TTL_SECONDS,
+  doneMarkerKey,
+  REPLAY_LEASE_TTL_SECONDS,
+  replayLeaseKey,
+} from "../replayConstants.ts";
 import {
   aggregateKey,
   cleanupAll,
@@ -12,6 +17,7 @@ import {
   markCutoffBatch,
   markPendingBatch,
   removeInFlightMarkers,
+  renewReplayLease,
   unmarkBatch,
 } from "../replayMarkers.ts";
 
@@ -224,6 +230,20 @@ describe("replayMarkers", () => {
         });
         expect(await redis.hlen("projection-replay:cutoff:x")).toBe(0);
       });
+    });
+  });
+
+  describe("renewReplayLease()", () => {
+    /** @scenario "A killed replay stops holding live folds back once its lease lapses" */
+    it("sets a short-lived lease on each projection the run replays", async () => {
+      const redis = createRedisMock();
+
+      await renewReplayLease({ redis, projectionNames: ["traceSummary", "spanStorage"] });
+
+      for (const name of ["traceSummary", "spanStorage"]) {
+        expect(await redis.get(replayLeaseKey(name))).toBe("1");
+        expect(redis._ttls.get(replayLeaseKey(name))).toBe(REPLAY_LEASE_TTL_SECONDS);
+      }
     });
   });
 

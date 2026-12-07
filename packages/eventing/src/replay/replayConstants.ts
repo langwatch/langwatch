@@ -29,6 +29,17 @@ export const DONE_KEY_PREFIX = "projection-replay:done:";
 export const DONE_MARKER_TTL_SECONDS = 15 * 60;
 
 /** Per-aggregate done-marker key: `projection-replay:done:{projectionName}:{aggregateKey}`. */
+/** A running replay's lease on its projection: `projection-replay:live:{projectionName}`. */
+export function replayLeaseKey(projectionName: string): string {
+  return `projection-replay:live:${projectionName}`;
+}
+
+/** A killed replay's markers stop holding live folds back once its lease lapses. */
+export const REPLAY_LEASE_TTL_SECONDS = 120;
+
+/** A running replay renews its lease well inside the TTL. */
+export const REPLAY_LEASE_RENEW_MS = 30_000;
+
 export function doneMarkerKey(projectionName: string, aggregateKey: string): string {
   return `${DONE_KEY_PREFIX}${projectionName}:${aggregateKey}`;
 }

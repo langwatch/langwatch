@@ -7,6 +7,8 @@ import { createTenantId } from "../../domain/tenantId.ts";
 import type { Event } from "../../domain/types.ts";
 import { sealPipelineDefinition } from "../../pipeline/sealedPipeline.ts";
 import { definePipeline } from "../../pipeline/staticBuilder.ts";
+import { MemoryFoldStore } from "../../projections/__tests__/memoryFoldStore.fixture.ts";
+import { decodeFoldCacheEntry } from "../../projections/foldCache/foldCacheEntry.ts";
 import type {
   FoldProjectionDefinition,
   FoldProjectionStore,
@@ -16,6 +18,7 @@ import { RedisCachedFoldStore } from "../../projections/redisCachedFoldStore.ts"
 import type { RetentionPolicyResolver } from "../../runtime.types.ts";
 import { testEventSchema } from "../../services/__tests__/testHelpers.ts";
 import type { ReplayEvent } from "../replayEventSource.ts";
+import { FoldAccumulator } from "../replayExecutor.ts";
 import { replayLeanOf, replayProjectionsOf } from "../replayProjections.ts";
 
 const COUNTED = "test.counted";
@@ -26,8 +29,8 @@ const eventSchemas = [
 ] as const;
 type PipelineEvent = z.infer<(typeof eventSchemas)[number]>;
 
-function durableStore(): FoldProjectionStore<{ count: number }> {
-  return { get: vi.fn(), store: vi.fn() };
+function durableStore(): MemoryFoldStore<{ count: number }> {
+  return new MemoryFoldStore<{ count: number }>();
 }
 
 function countFold(
@@ -106,17 +109,22 @@ describe("replayProjectionsOf()", () => {
       const { projections } = replayProjectionsOf([
         pipelineOver({ fold: countFold(cached), map: notesMap() }),
       ]);
-      const context = {
-        aggregateId: "aggregate-1",
-        tenantId: createTenantId("tenant-1"),
-        isReplay: true,
-      };
+      const accumulator = projections[0]?.open((fold) => new FoldAccumulator(fold));
+      const replayed = ({ note, createdAt }: { note: string; createdAt: number }): ReplayEvent => ({
+        ...eventOf(COUNTED, note),
+        createdAt,
+        timestamp: createdAt,
+        idempotencyKey: `key-${note}`,
+      });
 
-      await projections[0]?.open((fold) => fold.store.store(fold.init(), context));
+      accumulator?.apply(replayed({ note: "late", createdAt: 2000 }));
+      accumulator?.apply(replayed({ note: "early", createdAt: 1000 }));
+      await accumulator?.flush();
 
-      expect(durable.store).toHaveBeenCalledWith({ count: 0 }, context);
-      expect(keyspace.strings.get(cacheKey)).not.toBe("stale");
-      expect((await cached.get("aggregate-1", context)).kind).toBe("folded");
+      const address = { tenantId: createTenantId("tenant-1"), aggregateId: "aggregate-1" };
+      const rebuilt = { state: { count: 2 }, appliedEventIds: ["key-early", "key-late"] };
+      expect(durable.versionsOf(address)).toEqual([{ ...rebuilt, isReplay: true }]);
+      expect(decodeFoldCacheEntry(keyspace.strings.get(cacheKey) ?? "")).toMatchObject(rebuilt);
     });
   });
 

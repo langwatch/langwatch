@@ -2,6 +2,7 @@ import { nowEpochMs, toEpochMs } from "@langwatch/time";
 
 import { isQueryMemoryLimitExceeded } from "../services/errorHandling.ts";
 import { pMapLimited } from "./pMapLimited.ts";
+import { REPLAY_LEASE_RENEW_MS } from "./replayConstants.ts";
 import { pauseProjection, unpauseProjection, waitForAllActiveJobs } from "./replayDrain.ts";
 import {
   type CutoffInfo,
@@ -27,6 +28,7 @@ import {
   markCompletedForProjections,
   markCutoffForProjections,
   markPendingForProjections,
+  renewReplayLease,
   unmarkForProjections,
 } from "./replayMarkers.ts";
 import { applyAggregatePages } from "./replayPages.ts";
@@ -343,6 +345,19 @@ class FoldMapReplayRun {
       config.projections.length === 0 && (config.mapProjections ?? []).length > 0 ? "map" : "fold";
   }
 
+  /** Takes the run's lease on its projections and renews it until the returned stop is called. */
+  private async holdLease(): Promise<() => void> {
+    const projectionNames = this.selected.allProjectionNames;
+    await renewReplayLease({ redis: this.ctx.redis, projectionNames });
+    const timer = setInterval(() => {
+      renewReplayLease({ redis: this.ctx.redis, projectionNames }).catch((error: unknown) =>
+        this.log.write({ step: "lease-renew-failed", error: String(error) }),
+      );
+    }, REPLAY_LEASE_RENEW_MS);
+    timer.unref?.();
+    return () => clearInterval(timer);
+  }
+
   async run(): Promise<ReplayResult> {
     this.aggregateProjectionMap = await discoverAggregateProjections({
       ctx: this.ctx,
@@ -377,11 +392,16 @@ class FoldMapReplayRun {
       remaining.map((key) => this.aggregateProjectionMap.get(key)!.tenantId),
     ).size;
 
-    for (const [index, batch] of batches.entries()) {
-      // A stop between batches keeps the completed sets, so the next run skips what finished.
-      this.callbacks?.signal?.throwIfAborted();
-      const completed = await this.runOneBatch({ ...batch, batchNum: index + 1 });
-      if (!completed) return this.result();
+    const stopLease = await this.holdLease();
+    try {
+      for (const [index, batch] of batches.entries()) {
+        // A stop between batches keeps the completed sets, so the next run skips what finished.
+        this.callbacks?.signal?.throwIfAborted();
+        const completed = await this.runOneBatch({ ...batch, batchNum: index + 1 });
+        if (!completed) return this.result();
+      }
+    } finally {
+      stopLease();
     }
 
     for (const name of this.selected.allProjectionNames) {
