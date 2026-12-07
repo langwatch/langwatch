@@ -12,7 +12,9 @@ name: backport-sdk-2x
 #
 # pull_request_target is safe here: the job only checks out the 2.x branch and
 # cherry-picks a commit that is already on main. It never runs the pull
-# request's own code.
+# request's own code. It still only runs for pull requests from this repository
+# (the same-repo gate workflow-security-guard asks for whenever a
+# pull_request_target job uses a secret); a fix from a fork is copied by hand.
 
 on:
   pull_request_target:
@@ -30,6 +32,7 @@ jobs:
     if: >-
       github.event.pull_request.merged == true &&
       github.event.pull_request.base.ref == 'main' &&
+      github.event.pull_request.head.repo.full_name == github.repository &&
       contains(github.event.pull_request.labels.*.name, 'backport-sdk-2.x') &&
       (github.event.action == 'closed' || github.event.label.name == 'backport-sdk-2.x')
     runs-on: ubuntu-latest

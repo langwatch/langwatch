@@ -129,10 +129,12 @@ before or after it merges. `backport-sdk-2x.yml` cherry-picks the merged
 squash commit onto the 2.x branch and opens a pull request there with the same
 title. If it does not apply cleanly, the workflow comments on the original pull
 request, and the copy is made by hand: branch from `release/typescript-sdk-2.x`,
-cherry-pick, resolve, open a pull request into it.
+cherry-pick, resolve, open a pull request into it. The label only works on pull
+requests from this repository; a fix from a fork is copied by hand the same way.
 
 On the 2.x branch, `release-please-sdk-2x.yml` turns merged fixes into a
 release PR for the next 2.x version. Merging it tags `typescript-sdk@v2.x.y`,
-and `sdk-javascript-cd.yml` publishes it under the npm `v2` tag, so `latest`
-stays on 3.x: `npm install langwatch` gets 3.x and `npm install langwatch@v2`
-gets the newest 2.x.
+and `sdk-javascript-cd.yml` publishes it under the npm `v2-latest` tag, so
+`latest` stays on 3.x: `npm install langwatch` gets 3.x and
+`npm install langwatch@v2-latest` gets the newest 2.x. (npm rejects a bare `v2`
+as a tag, because it reads as a version range.)
