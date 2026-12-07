@@ -1,0 +1,47 @@
+{
+  "separate-pull-requests": true,
+  "draft-pull-request": true,
+  "pull-request-title-pattern": "chore(sdk-2.x): release${component} ${version}",
+  "packages": {
+    "sdks/typescript": {
+      "release-type": "node",
+      "package-name": "langwatch",
+      "prerelease": false,
+      "component": "typescript-sdk",
+      "include-component-in-tag": true,
+      "tag-separator": "@",
+      "changelog-sections": [
+        {
+          "type": "feat",
+          "section": "Features"
+        },
+        {
+          "type": "fix",
+          "section": "Bug Fixes"
+        },
+        {
+          "type": "chore",
+          "section": "Miscellaneous",
+          "hidden": false
+        },
+        {
+          "type": "docs",
+          "section": "Documentation",
+          "hidden": false
+        },
+        {
+          "type": "refactor",
+          "section": "Code Refactoring",
+          "hidden": false
+        }
+      ],
+      "extra-files": [
+        {
+          "type": "json",
+          "path": "package.json",
+          "jsonpath": "$.version"
+        }
+      ]
+    }
+  }
+}
