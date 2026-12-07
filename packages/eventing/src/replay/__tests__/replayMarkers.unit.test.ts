@@ -1,8 +1,11 @@
+import { memoryRedisDouble, memoryRedisStore } from "@langwatch/test-harness/client-doubles/redis";
 import { describe, expect, it } from "vitest";
 
 import {
   DONE_MARKER_TTL_SECONDS,
   doneMarkerKey,
+  isReplayLeaseStale,
+  REPLAY_LEASE_FENCE_MS,
   REPLAY_LEASE_TTL_SECONDS,
   replayLeaseKey,
 } from "../replayConstants.ts";
@@ -18,6 +21,7 @@ import {
   markPendingBatch,
   removeInFlightMarkers,
   renewReplayLease,
+  takeReplayLease,
   unmarkBatch,
 } from "../replayMarkers.ts";
 
@@ -244,6 +248,44 @@ describe("replayMarkers", () => {
         expect(await redis.get(replayLeaseKey(name))).toBe("1");
         expect(redis._ttls.get(replayLeaseKey(name))).toBe(REPLAY_LEASE_TTL_SECONDS);
       }
+    });
+  });
+
+  describe("takeReplayLease()", () => {
+    const CUTOFFS = "projection-replay:cutoff:traceSummary";
+
+    /** @scenario "A new replay drops a dead run's cutoffs only when no run holds the lease" */
+    it("drops a dead run's cutoffs when no run holds the lease, then takes it", async () => {
+      const store = memoryRedisStore();
+      const redis = memoryRedisDouble({ store });
+      await redis.hset(CUTOFFS, "tenant-a:trace:a1", "1700000001000:evt-010");
+
+      await takeReplayLease({ redis, projectionNames: ["traceSummary"] });
+
+      expect(await redis.hgetall(CUTOFFS)).toEqual({});
+      expect(await redis.get(replayLeaseKey("traceSummary"))).toBe("1");
+    });
+
+    /** @scenario "A new replay drops a dead run's cutoffs only when no run holds the lease" */
+    it("keeps a running run's cutoffs and shares its lease", async () => {
+      const redis = memoryRedisDouble({ store: memoryRedisStore() });
+      await redis.hset(CUTOFFS, "tenant-a:trace:a1", "1700000001000:evt-010");
+      await redis.set(replayLeaseKey("traceSummary"), "1", "EX", REPLAY_LEASE_TTL_SECONDS);
+
+      await takeReplayLease({ redis, projectionNames: ["traceSummary"] });
+
+      expect(await redis.hgetall(CUTOFFS)).toEqual({
+        "tenant-a:trace:a1": "1700000001000:evt-010",
+      });
+    });
+  });
+
+  describe("isReplayLeaseStale()", () => {
+    /** @scenario "A replay whose lease went unrenewed stops before it writes" */
+    it("fences a write once the lease went half its lifetime unrenewed", () => {
+      expect(isReplayLeaseStale({ renewedAtMs: 0, nowMs: REPLAY_LEASE_FENCE_MS })).toBe(false);
+      expect(isReplayLeaseStale({ renewedAtMs: 0, nowMs: REPLAY_LEASE_FENCE_MS + 1 })).toBe(true);
+      expect(REPLAY_LEASE_FENCE_MS).toBeLessThan(REPLAY_LEASE_TTL_SECONDS * 1000);
     });
   });
 

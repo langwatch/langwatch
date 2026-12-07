@@ -2,7 +2,7 @@ import { nowEpochMs, toEpochMs } from "@langwatch/time";
 
 import { isQueryMemoryLimitExceeded } from "../services/errorHandling.ts";
 import { pMapLimited } from "./pMapLimited.ts";
-import { REPLAY_LEASE_RENEW_MS } from "./replayConstants.ts";
+import { isReplayLeaseStale, REPLAY_LEASE_RENEW_MS } from "./replayConstants.ts";
 import { pauseProjection, unpauseProjection, waitForAllActiveJobs } from "./replayDrain.ts";
 import {
   type CutoffInfo,
@@ -29,6 +29,7 @@ import {
   markCutoffForProjections,
   markPendingForProjections,
   renewReplayLease,
+  takeReplayLease,
   unmarkForProjections,
 } from "./replayMarkers.ts";
 import { applyAggregatePages } from "./replayPages.ts";
@@ -321,6 +322,7 @@ class FoldMapReplayRun {
   private skippedCount = 0;
   private aggregatesCompleted = 0;
   private totalBatches = 0;
+  private leaseRenewedAt = 0;
   private runTenantCount = 0;
 
   constructor({
@@ -345,17 +347,31 @@ class FoldMapReplayRun {
       config.projections.length === 0 && (config.mapProjections ?? []).length > 0 ? "map" : "fold";
   }
 
-  /** Takes the run's lease on its projections and renews it until the returned stop is called. */
+  /**
+   * Takes the run's lease on its projections (clearing a dead run's markers where none was held)
+   * and renews it until the returned stop is called; a renewal that fails is fenced at the write.
+   */
   private async holdLease(): Promise<() => void> {
     const projectionNames = this.selected.allProjectionNames;
-    await renewReplayLease({ redis: this.ctx.redis, projectionNames });
+    await takeReplayLease({ redis: this.ctx.redis, projectionNames });
+    this.leaseRenewedAt = nowEpochMs();
     const timer = setInterval(() => {
-      renewReplayLease({ redis: this.ctx.redis, projectionNames }).catch((error: unknown) =>
-        this.log.write({ step: "lease-renew-failed", error: String(error) }),
-      );
+      renewReplayLease({ redis: this.ctx.redis, projectionNames })
+        .then(() => {
+          this.leaseRenewedAt = nowEpochMs();
+        })
+        .catch((error: unknown) =>
+          this.log.write({ step: "lease-renew-failed", error: String(error) }),
+        );
     }, REPLAY_LEASE_RENEW_MS);
     timer.unref?.();
     return () => clearInterval(timer);
+  }
+
+  /** Refuses a write once the lease may have lapsed: by then live folds may already run again. */
+  private assertLeaseHeld(): void {
+    if (!isReplayLeaseStale({ renewedAtMs: this.leaseRenewedAt, nowMs: nowEpochMs() })) return;
+    throw new Error("The replay's lease was not renewed in time; the batch stops before writing.");
   }
 
   async run(): Promise<ReplayResult> {
@@ -507,6 +523,7 @@ class FoldMapReplayRun {
         emit,
         mapWrites,
         readEvents,
+        assertLeaseHeld: () => this.assertLeaseHeld(),
       });
     } catch (error) {
       if (!paged && isQueryMemoryLimitExceeded(error) && !mapWrites.started) {
@@ -1164,6 +1181,7 @@ async function streamApplyAndWrite({
   emit,
   mapWrites,
   readEvents,
+  assertLeaseHeld,
 }: {
   ctx: ReplayContext;
   groups: BatchGroups;
@@ -1175,6 +1193,7 @@ async function streamApplyAndWrite({
   emit: EmitFn;
   mapWrites: MapWrites;
   readEvents: ReadEvents;
+  assertLeaseHeld: () => void;
 }): Promise<{ eventsProcessed: number }> {
   emit("replay", 0);
   const accumulators = buildAccumulators({ ctx, groups, selected });
@@ -1221,10 +1240,13 @@ async function streamApplyAndWrite({
   if (failure.failed) throw failure.error;
 
   emit("write", counter.eventsProcessed);
+  // Each write is fenced by the run's lease: once live folds may run again, the batch stops.
   for (const [, acc] of accumulators.foldAccumulators) {
+    assertLeaseHeld();
     await acc.flush();
   }
   for (const [, acc] of accumulators.mapAccumulators) {
+    assertLeaseHeld();
     if (acc.processed > 0) mapWrites.started = true;
     await acc.flush();
   }
@@ -1288,6 +1310,7 @@ async function replayBatch({
   emit,
   mapWrites,
   readEvents,
+  assertLeaseHeld,
 }: {
   ctx: ReplayContext;
   batchKeys: string[];
@@ -1299,6 +1322,7 @@ async function replayBatch({
   emit: EmitFn;
   mapWrites: MapWrites;
   readEvents: ReadEvents;
+  assertLeaseHeld: () => void;
 }): Promise<{ eventsReplayed: number }> {
   const groups = groupBatch({ batchKeys, aggregateProjectionMap });
 
@@ -1329,6 +1353,7 @@ async function replayBatch({
     emit,
     mapWrites,
     readEvents,
+    assertLeaseHeld,
   });
 
   log.write({

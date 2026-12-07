@@ -40,6 +40,20 @@ export const REPLAY_LEASE_TTL_SECONDS = 120;
 /** A running replay renews its lease well inside the TTL. */
 export const REPLAY_LEASE_RENEW_MS = 30_000;
 
+/** A replay stops writing once its lease went this long unrenewed, half the TTL. */
+export const REPLAY_LEASE_FENCE_MS = (REPLAY_LEASE_TTL_SECONDS * 1000) / 2;
+
+/** Whether a lease last renewed at `renewedAtMs` may no longer fence a replay write at `nowMs`. */
+export function isReplayLeaseStale({
+  renewedAtMs,
+  nowMs,
+}: {
+  renewedAtMs: number;
+  nowMs: number;
+}): boolean {
+  return nowMs - renewedAtMs > REPLAY_LEASE_FENCE_MS;
+}
+
 export function doneMarkerKey(projectionName: string, aggregateKey: string): string {
   return `${DONE_KEY_PREFIX}${projectionName}:${aggregateKey}`;
 }

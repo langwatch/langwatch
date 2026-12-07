@@ -244,6 +244,29 @@ export async function renewReplayLease({
   checkPipelineErrors(await pipeline.exec(), "renewReplayLease");
 }
 
+/**
+ * Takes the run's lease on each projection. Where no run held it, any cutoffs left are a dead
+ * run's: they are dropped so its aggregates fold live, and the run's own batches mark them again.
+ */
+export async function takeReplayLease({
+  redis,
+  projectionNames,
+}: {
+  redis: ReplayRedis;
+  projectionNames: readonly string[];
+}): Promise<void> {
+  if (projectionNames.length === 0) return;
+  const taking = redis.pipeline();
+  for (const name of projectionNames) {
+    taking.set(replayLeaseKey(name), "1", "EX", REPLAY_LEASE_TTL_SECONDS, "NX");
+  }
+  const taken = await taking.exec();
+  checkPipelineErrors(taken, "takeReplayLease");
+  const unheld = projectionNames.filter((_, index) => taken?.[index]?.[1] === "OK");
+  if (unheld.length > 0) await redis.del(...unheld.map(cutoffKey));
+  await renewReplayLease({ redis, projectionNames });
+}
+
 /** Final cleanup: remove both redis keys after full completion. */
 export async function cleanupAll({
   redis,

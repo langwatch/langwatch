@@ -51,6 +51,19 @@ Feature: Projection replay
     And the step's next run replays those aggregates again
 
   @unit
+  Scenario: A new replay drops a dead run's cutoffs only when no run holds the lease
+    Given a replay of one tenant was killed, leaving cutoff markers on the projection
+    When a replay of another tenant starts on the same projection after the lease lapsed
+    Then the dead run's cutoffs are dropped before the new run takes the lease
+    And a replay that starts while another run holds the lease keeps that run's cutoffs
+
+  @unit
+  Scenario: A replay whose lease went unrenewed stops before it writes
+    Given a running replay could not renew its lease
+    When half the lease's lifetime has passed without a renewal
+    Then the batch stops before writing, so no replay write lands after live folds resumed
+
+  @unit
   Scenario: A replay deferral goes back to the queue without spending an attempt
     Given a replay of a projection is writing an aggregate
     When a live job for that aggregate is deferred by the replay markers
