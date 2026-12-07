@@ -19,9 +19,12 @@ import {
   errorDetailOf,
   failureName,
   narrowedToPending,
+  PII_REDACTION_MODEL_SPAN_DEADLINE_MS,
   PII_REDACTION_MODEL_SPLIT_FLAG,
   PII_REDACTION_MODEL_USAGE_MESSAGE,
   retryFieldsOf,
+  SPLIT_RUN_RULES,
+  splitRetryFieldsOf,
 } from "../rules/pii-redaction-model.rules.ts";
 import {
   clearSplitSpan,
@@ -106,7 +109,7 @@ export class PiiRedactionModelService {
   /** Evaluator and guardrail checks on the same model (ADR-213). */
   private readonly evaluation: PiiEvaluationModelService;
   private readonly model: PresidioRedactionService;
-  /** One more try of a failed model call, under the breakers (ADR-207 v6). */
+  /** One more try of a failed single call, under its breaker (ADR-207 v6). */
   private readonly retry: PiiRedactionModelRetryService;
   /** The model's split calls over the process's split slots (ADR-207). */
   private readonly splitCalls: PiiRedactionSplitCallsService;
@@ -135,8 +138,11 @@ export class PiiRedactionModelService {
     now: () => number;
   }) {
     this.model = input.model;
+    this.breakers = PiiRedactionModelBreakersService.create({ now: input.now });
     this.splitCalls = PiiRedactionSplitCallsService.create({
       model: input.model,
+      breakers: this.breakers,
+      metrics: input.metrics,
       slots: input.splitSlots,
     });
     this.routing = PiiRedactionModelRoutingService.create(input);
@@ -145,7 +151,6 @@ export class PiiRedactionModelService {
     this.spend = input.spend;
     this.metrics = input.metrics;
     this.log = input.log;
-    this.breakers = PiiRedactionModelBreakersService.create({ now: input.now });
     this.retry = PiiRedactionModelRetryService.create({
       breakers: this.breakers,
       metrics: input.metrics,
@@ -358,8 +363,8 @@ export class PiiRedactionModelService {
   }
 
   /**
-   * A long batch through split calls to the model (ADR-207): its slots waited for and every call
-   * within one 50 s budget, tried once more on any failure; then the span goes to Presidio.
+   * A long batch through split calls to the model (ADR-207): its waits and calls within one 15
+   * minute deadline, a failed piece tried again on its own; else the whole span goes to Presidio.
    */
   async #clearSplit({
     input,
@@ -391,27 +396,22 @@ export class PiiRedactionModelService {
       .map((p) => piecePlacementOf(pieceTextOf({ texts: input.texts, piece: p })))
       .find((placement): placement is "pre_json" | "pre_space" => placement !== "placeable");
     if (refused) return fallBack("unplaceable", { detail: refused });
-    const admission = this.breakers.admit("split");
-    if (admission === "refused") return fallBack("breaker_open");
+    // Only whitespace, which the model would trim away: nothing to find, send or price.
+    if (calls.length === 0) {
+      this.#logUnsent({ ...spanCall, outcome: "ok" });
+      return input.texts.map(() => null);
+    }
 
     const startedAt = performance.now();
-    const tried = await this.retry.once({
-      kind: "split",
-      admission,
-      attempt: (current) =>
-        this.splitCalls.attempt({
-          input,
-          calls,
-          onWait: () => this.metrics.modelPressure("slot_wait"),
-          onLateUnavailable: () => this.breakers.open("split"),
-          mayCall: () => this.breakers.stillAdmits({ kind: "split", admission: current }),
-        }),
+    const result = await withDeadline({
+      ms: PII_REDACTION_MODEL_SPAN_DEADLINE_MS,
+      run: (deadline) =>
+        this.splitCalls.run({ input, calls, deadline, rules: SPLIT_RUN_RULES.redaction }),
     });
-    const { result } = tried;
     const durationMs = elapsedSince(startedAt);
-    const line = { ...spanCall, ...retryFieldsOf(tried) };
+    const line = { ...spanCall, ...splitRetryFieldsOf(result) };
     if (result.kind === "failed") {
-      const { reason, error } = tried.retried ? tried.first : result;
+      const { reason, error } = result;
       const detail = reason === "error" ? errorDetailOf(error) : undefined;
       return fallBack(reason, { line, durationMs, detail, error });
     }
@@ -475,4 +475,21 @@ export class PiiRedactionModelService {
 
 function elapsedSince(startedAt: number): number {
   return Math.round(performance.now() - startedAt);
+}
+
+/** `run` under a deadline of `ms` from now, its timer gone once it settles. */
+async function withDeadline<T>({
+  ms,
+  run,
+}: {
+  ms: number;
+  run: (deadline: AbortSignal) => Promise<T>;
+}): Promise<T> {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), ms);
+  try {
+    return await run(controller.signal);
+  } finally {
+    clearTimeout(timer);
+  }
 }

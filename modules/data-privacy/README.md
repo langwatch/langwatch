@@ -75,9 +75,10 @@ organization.
   be loaded stay on Presidio exactly as today, without reading the flag. The request's own level
   is not enough on its own: both of those send `STRICT` batches too.
 
-- **Time cap.** A model call is aborted after 50 s (`PII_REDACTION_MODEL_TIMEOUT_MS`) and the batch
-  goes to Presidio. Presidio then gets its own 60 s timeout: the two timers are separate, so a
-  batch can wait up to 110 s (50 + 60) before it reaches Google DLP.
+- **Time cap.** A model call is aborted after 50 s (`PII_REDACTION_MODEL_TIMEOUT_MS`) and tried
+  once more, then the batch goes to Presidio, which gets its own 60 s timeout. So a batch of 8,000
+  characters or less can wait up to 160 s before it reaches Google DLP; a longer one that splits
+  has its own deadline (below).
   The abort cancels the invoke request; the function itself may run on until its own timeout.
 - **Usage log.** Each batch routed to the model leaves one `PII redaction model call` log line
   with `organizationId`, `projectId`, `texts`, `characters`, `findings`, `outcome` (`ok`, or the
@@ -113,23 +114,26 @@ organization.
   with every character in it, so many short texts are as slow as one long one. Unless it is
   split, it skips the model and goes to Presidio, logged and counted as `too_long`.
 - **Split batches.** Where the model is a Lambda function (`PII_REDACTION_MODEL_ENDPOINT` an ARN)
-  and the organization has `release_pii_redaction_model_split_enabled`, a batch of 8,001 to
-  32,000 characters (`PII_REDACTION_MODEL_MAX_SPLIT_CHARACTERS`) is cut into pieces of about
-  4,000 that overlap by 200, sent on up to six calls at once per process, and merged by widest
-  range (ADR-207). Split calls go to the same endpoint as single calls, each naming its context;
-  what differs by context sits in one table, `MODEL_CALL_RULES`. A piece that holds a backslash
-  and would read as JSON on its own, a piece with a trimmed edge, or one whose findings do not
-  rebuild the model's own masked text, sends the whole
-  batch to Presidio as `unplaceable`; so do a busy process (`busy`), a call that fails and a
-  span over its 50 s budget (the usual reasons). Split calls have their own cool-down, and the
-  batch is billed once on its characters. Over 32,000 characters, a model reached over HTTP, or
-  the flag off, stays `too_long`; a split flag that cannot be read is `routing_error`.
+  and the organization has `release_pii_redaction_model_split_enabled`, a batch over 8,000
+  characters is cut, whatever its length, into pieces of about 4,000 that overlap by 200, and the
+  answers are merged by widest range (ADR-207). Split calls go to the same endpoint as single calls,
+  each naming its context; what differs by context sits in one table, `MODEL_CALL_RULES`. A process
+  runs eight split calls at once. Every call waits for a slot of its own, so long batches take turns
+  and a short one is not held back by a long one. A piece that times out, is throttled or is
+  refused is sent again by itself, three tries in all. A batch has 15 minutes
+  (`PII_REDACTION_MODEL_SPAN_DEADLINE_MS`) for its waits and calls. It goes to Presidio whole when a
+  piece uses up its tries, or at the deadline: `timeout`, `busy` when no slot came free, or
+  `breaker_open`. A piece that holds a backslash and would read as JSON on its own, a piece with a
+  trimmed edge, or one whose findings do not rebuild the model's own masked text, sends the whole
+  batch to Presidio as `unplaceable`. The batch is billed once on its characters. With a model
+  reached over HTTP, or the flag off, it stays `too_long`; a split flag that cannot be read is
+  `routing_error`.
 - **Repeated long texts.** A process keeps the model's clearing of each text of 2,000 characters
   or more for ten minutes, so a system prompt sent on every call is analysed once per process
   (ADR-207 decision 14). The span is still billed on all its characters, its usage line counts the
   held texts (outcome `held` when nothing was sent), and `pii_redaction_model_repeats_held`
   counts them.
-- **Cool-down after a timeout.** When a model call times out, or Lambda throttles it
+- **Cool-down after a timeout.** When a batch's single model call times out, or Lambda throttles it
   (`TooManyRequestsException`), the process skips the model for 2 minutes
   (`PII_REDACTION_MODEL_BREAKER_COOLDOWN_MS`): every routed batch goes straight to Presidio,
   logged and counted as `breaker_open`. Then one batch tries the model while the others still
@@ -140,3 +144,6 @@ organization.
   per organization. Batches already in flight when it opens still run to their own time cap.
   Over HTTP (`PII_REDACTION_MODEL_ENDPOINT`) a throttle cannot be told from other refusals, so
   only a timeout opens it there.
+  Split calls have a breaker of their own, opened only by eight timeouts or throttles in a row. A
+  long batch that meets it open waits for the next probe within its 15 minutes; an evaluator check
+  fails as `breaker_open`.

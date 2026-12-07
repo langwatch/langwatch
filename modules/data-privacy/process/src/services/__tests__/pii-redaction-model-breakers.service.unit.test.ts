@@ -95,84 +95,60 @@ describe("given many single calls in flight when the model starts throttling", (
   });
 });
 
-describe("given a split try that found no slots and sent nothing", () => {
+describe("given a closed split breaker", () => {
   let clock: number;
   let breakers: PiiRedactionModelBreakersService;
-  let retry: PiiRedactionModelRetryService;
-  let sentUnder: BreakerAdmission[];
+
+  const fail = (times: number) => {
+    for (let call = 0; call < times; call++) {
+      breakers.settle({ kind: "split", admission: { kind: "call" }, unavailable: true });
+    }
+  };
 
   beforeEach(() => {
     clock = 0;
     breakers = PiiRedactionModelBreakersService.create({ now: () => clock });
-    retry = PiiRedactionModelRetryService.create({ breakers, metrics: { modelPressure: () => 0 } });
-    sentUnder = [];
   });
 
-  const untriedThenAnswered = (whileWaiting: () => void) => {
-    let tries = 0;
-    return async (admission: BreakerAdmission) => {
-      tries++;
-      if (tries > 1) {
-        sentUnder.push(admission);
-        return { kind: "answered" as const };
-      }
-      whileWaiting();
-      return { kind: "failed" as const, verdict: "untried" as const };
-    };
-  };
+  describe("when seven calls in a row fail and the next one answers", () => {
+    /** @scenario "The split breaker opens after eight failed calls in a row, not after one slow call" */
+    it("stays closed and counts from zero again", () => {
+      fail(7);
+      breakers.settle({ kind: "split", admission: { kind: "call" }, unavailable: false });
+      fail(7);
 
-  const probeOfNextWindow = (): BreakerAdmission => {
-    breakers.open("split");
-    clock += PII_REDACTION_MODEL_BREAKER_COOLDOWN_MS;
-    const probe = breakers.admit("split");
-    if (probe === "refused") throw new Error("expected a probe");
-    return probe;
-  };
-
-  describe("when another call opened the breaker while it waited", () => {
-    /** @scenario "A call never sends while the breaker that admitted it has since opened" */
-    it("does not retry during the cool-down", async () => {
-      const tried = await retry.once({
-        kind: "split",
-        admission: { kind: "call" },
-        attempt: untriedThenAnswered(() => breakers.open("split")),
-      });
-
-      expect(tried.retried).toBe(false);
-      expect(sentUnder).toEqual([]);
-    });
-  });
-
-  describe("when it was the probe and still owns the cool-down", () => {
-    /** @scenario "A call never sends while the breaker that admitted it has since opened" */
-    it("retries as that same probe, whose answer closes the breaker", async () => {
-      const probe = probeOfNextWindow();
-
-      const tried = await retry.once({
-        kind: "split",
-        admission: probe,
-        attempt: untriedThenAnswered(() => undefined),
-      });
-
-      expect(tried.retried).toBe(true);
-      expect(sentUnder).toEqual([probe]);
       expect(breakers.admit("split")).toEqual({ kind: "call" });
     });
   });
 
-  describe("when the probe's cool-down was replaced by a newer one", () => {
-    /** @scenario "A call never sends while the breaker that admitted it has since opened" */
-    it("does not retry during the newer cool-down", async () => {
-      const probe = probeOfNextWindow();
+  describe("when eight calls in a row fail", () => {
+    /** @scenario "The split breaker opens after eight failed calls in a row, not after one slow call" */
+    it("opens for two minutes, which calls already in flight do not prolong", () => {
+      fail(8);
+      expect(breakers.admit("split")).toBe("refused");
 
-      const tried = await retry.once({
-        kind: "split",
-        admission: probe,
-        attempt: untriedThenAnswered(() => breakers.open("split")),
-      });
+      clock += PII_REDACTION_MODEL_BREAKER_COOLDOWN_MS - 1;
+      fail(1);
+      expect(breakers.admit("split")).toBe("refused");
+      clock += 1;
 
-      expect(tried.retried).toBe(false);
-      expect(sentUnder).toEqual([]);
+      expect(breakers.admit("split")).toMatchObject({ kind: "probe" });
+    });
+
+    /** @scenario "The split breaker opens after eight failed calls in a row, not after one slow call" */
+    it("stays open for two more minutes when its probe fails", () => {
+      fail(8);
+      clock += PII_REDACTION_MODEL_BREAKER_COOLDOWN_MS;
+      const probe = breakers.admit("split");
+      if (probe === "refused") throw new Error("expected a probe");
+
+      clock += 50_000;
+      breakers.settle({ kind: "split", admission: probe, unavailable: true });
+
+      clock += PII_REDACTION_MODEL_BREAKER_COOLDOWN_MS - 1;
+      expect(breakers.admit("split")).toBe("refused");
+      clock += 1;
+      expect(breakers.admit("split")).toMatchObject({ kind: "probe" });
     });
   });
 });

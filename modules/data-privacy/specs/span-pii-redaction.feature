@@ -418,7 +418,7 @@ Feature: Redacting personal data out of a span at ingestion
     When the model has not answered after 50 seconds
     Then the model invoke is aborted, not just left running in the background
     And the batch is sent to Presidio, which gets its own full 60 second timeout
-    And with its one retry, a batch that neither answers reaches Google DLP after 160 seconds at most
+    And with its one retry, a batch of 8,000 characters or less that neither answers reaches Google DLP after 160 seconds at most
 
   @unit
   Scenario: Presidio gets one 60 second cap for all the requests of a batch
@@ -430,7 +430,7 @@ Feature: Redacting personal data out of a span at ingestion
   @unit
   Scenario: A model call that fails is tried once more before the batch goes to Presidio
     Given an organization allowlisted for the PII redaction model
-    When a model call times out, is throttled, is refused, or a split span cannot get its slots in time
+    When the one call of a batch of 8,000 characters or less times out, is throttled or is refused
     Then the model is tried once more with a fresh 50 second budget
     And a batch the retry answers is priced once and its usage line records retried
     And the retry is the breaker's probe when the failure opened it, so its answer closes the breaker again
@@ -439,7 +439,7 @@ Feature: Redacting personal data out of a span at ingestion
 
   @unit
   Scenario: Calls that fail together while the breaker is open are not retried
-    Given many model calls of one kind in flight in this process
+    Given many single calls of short batches in flight in this process
     When they all time out or are throttled
     Then only the call whose failure opened the breaker is tried once more, as its probe
     And every other call goes to Presidio with its own failure's reason, without a retry
@@ -447,7 +447,7 @@ Feature: Redacting personal data out of a span at ingestion
   @unit
   Scenario: A batch that is too long, unplaceable or met by an open breaker is not retried
     Given an organization allowlisted for the PII redaction model
-    When a batch goes to Presidio as too_long, unplaceable or breaker_open
+    When a batch goes to Presidio as too_long or unplaceable, or a short one as breaker_open
     Then the model is not tried again for it
     And the try after a two minute cool-down is not retried either
 
@@ -455,7 +455,7 @@ Feature: Redacting personal data out of a span at ingestion
   Scenario: A model that times out is skipped for two minutes
     Given an organization allowlisted for the PII redaction model
     When a model call in this process times out or is throttled, and so does its retry
-    Then for the next two minutes every routed batch goes straight to Presidio without calling the model
+    Then for the next two minutes every routed batch of 8,000 characters or less goes straight to Presidio without calling the model
     And each such batch logs its usage line and is counted with the reason breaker_open
     And after two minutes one batch tries the model while the others still go to Presidio
     And when that try answers, every batch goes to the model again
@@ -492,7 +492,7 @@ Feature: Redacting personal data out of a span at ingestion
   @unit
   Scenario: With splitting on, a long batch is split across model calls and masked where the model found it
     Given an organization allowlisted for the PII redaction model, with splitting on
-    When a strict batch holds between 8,001 and 32,000 characters in all its texts
+    When a strict batch holds more than 8,000 characters in all its texts
     Then every split call to the model carries at most 4,000 characters
     And a text over 4,000 characters is cut at whitespace into pieces, each repeating at least the last 200 characters of the one before it
     And a piece that would be under 2,000 characters is cut inside a word instead, the overlap covering that cut
@@ -502,10 +502,10 @@ Feature: Redacting personal data out of a span at ingestion
     And Presidio is not called
 
   @unit
-  Scenario: The 8,000 and 32,000 character limits route a batch to one call, split calls or Presidio
+  Scenario: With splitting on, only the 8,000 character limit routes a batch, to one call or to split calls
     Given an organization allowlisted for the PII redaction model, with splitting on
-    When a strict batch holds 8,000, 8,001, 32,000 or 32,001 characters, counted after Essential masking as today
-    Then 8,000 goes to the model in one call, 8,001 and 32,000 are split, and 32,001 goes to Presidio
+    When a strict batch holds 8,000, 8,001, 32,001 or 1,000,000 characters, counted after Essential masking as today
+    Then 8,000 goes to the model in one call and every longer one is split
 
   @unit
   Scenario: A whole text in a split call keeps the model's own masked text
@@ -521,11 +521,16 @@ Feature: Redacting personal data out of a span at ingestion
     And a name found short in one piece and whole in the next is masked over the widest range, labelled by the higher-scoring finding
 
   @unit
-  Scenario: A batch over 32,000 characters skips the model even with splitting on
+  Scenario: No length sends a batch to Presidio where splitting is on
     Given an organization allowlisted for the PII redaction model, with splitting on
-    When a strict batch holds more than 32,000 characters in all its texts
-    Then Presidio answers it and no model is called
-    And its usage line records the outcome too_long
+    When a strict batch holds the 1,000,000 characters a record may send at most
+    Then every character of it reaches the model and every planted value is masked
+    And Presidio is not called
+
+  @unit
+  Scenario: A long batch of only whitespace is cleared without a call
+    Given a split batch whose one text is 9,000 spaces
+    Then it is cleared as it was, with no call, no Presidio and no spend
 
   @regression
   Scenario: A piece the model could reshape sends the whole span to Presidio
@@ -556,7 +561,7 @@ Feature: Redacting personal data out of a span at ingestion
   @regression
   Scenario: The whole span passes the size limits before held texts are left out
     Given a process holds the model's clearing of some of a span's texts
-    When the whole span is over 8,000 characters with splitting off, or over 32,000 with it on
+    When the whole span is over 8,000 characters with splitting off
     Then the span goes to Presidio and is priced for nobody, as it would with nothing held
     And a span whose every text is held is priced on all its characters with no model call
 
@@ -580,53 +585,85 @@ Feature: Redacting personal data out of a span at ingestion
     And a piece with an emoji before a name still places the name's mask on the name
 
   @unit
-  Scenario: One failed split call sends the whole span to Presidio and nothing is stored unmasked
-    Given a split batch with two calls in flight
-    When one call fails, times out or is throttled while the other is still running
-    Then Presidio's answer for the whole batch is returned without waiting for the other call
-    And no answer of the other call is used
+  Scenario: A failed piece is tried again on its own and the answered pieces are kept
+    Given a split batch
+    When one piece's call times out, is throttled or is refused, up to twice
+    Then only that piece is sent again, a throttled one after a short wait, and no answered piece is sent twice
+    And the batch is answered by the model and priced once
+    And its usage line records retried, and each retry is counted
+
+  @unit
+  Scenario: A piece that fails three times sends the whole span to Presidio and nothing is stored unmasked
+    Given a split batch with other calls in flight
+    When one piece fails its third try
+    Then Presidio's answer for the whole batch is returned without waiting for the other calls
+    And no answer of the other calls is used
+    And its usage line records the piece's first failure as the outcome and its last as retryOutcome
     And a call the model refuses (not configured, a result missing or failed) counts as failed
 
   @unit
-  Scenario: A long batch waits for a split slot freed within its budget and reaches the model
+  Scenario: A long batch waits for a split slot and reaches the model
     Given a process whose split slots are all taken by other spans
-    When a split batch arrives and a slot is freed while its calls still fit the 50 second budget
+    When a split batch arrives and a slot is freed ten minutes later
     Then the batch takes that slot and the model answers it
-    And its usage line records the outcome ok
+    And its usage line records the outcome ok and the wait is counted once
 
   @unit
-  Scenario: A long batch that cannot get its split slots within its budget goes to Presidio as busy
+  Scenario: A long batch that gets no split slot within 15 minutes goes to Presidio as busy
     Given a process whose split slots are all taken by other spans
-    When a split batch arrives and no slot is freed before its calls would no longer fit the 50 second budget
+    When a split batch arrives and no slot is freed within 15 minutes
     Then Presidio answers it and the model is sent nothing
     And its usage line records the outcome busy
-    And it is retried once with a fresh 50 second budget before it goes to Presidio
+    And it no longer waits for a slot
 
   @unit
-  Scenario: A split span runs up to eight calls at once and its later pieces on the slots it holds
-    Given a split batch of five pieces and two free split slots
-    Then at most two of its calls are in flight at once and all five pieces are sent
-    And with one free slot its pieces are sent one after another
-    And a batch whose pieces cannot fit the 50 second budget goes to Presidio before any call
+  Scenario: A split span runs up to eight calls at once and waits for a slot again after each one
+    Given a process with eight split slots
+    Then a span has at most eight calls in flight or waiting, however many pieces it has
+    And with two slots at most two of its calls are in flight at once and every piece is sent once
 
   @unit
-  Scenario: A split span gets 50 seconds for all its calls, then goes to Presidio
-    Given a split batch whose calls do not all answer within 50 seconds of the first one starting
-    When the 50 seconds pass
-    Then Presidio answers the whole batch
+  Scenario: Split spans share the slots in turn, so a long one does not hold a short one back
+    Given a split batch of 1,000,000 characters is running on every split slot
+    When a split batch of 9,000 characters arrives
+    Then its calls go out as soon as the calls running and waiting before it are answered
+    And it is answered long before the first batch is
+
+  @unit
+  Scenario: A split span gets 15 minutes for its waits and calls, then goes to Presidio
+    Given a split batch whose calls do not all answer within 15 minutes of its arrival
+    When the 15 minutes pass
+    Then its calls still in flight are aborted and Presidio answers the whole batch
     And its usage line records the outcome timeout
 
   @unit
   Scenario: A split call's timeout or throttle never stops short batches reaching the model
-    Given a split call that timed out or was throttled
+    Given split calls that timed out or were throttled often enough to open the split breaker
     When a batch of 8,000 characters or less arrives next
     Then the model is called for it
-    And the next split batch goes to Presidio as breaker_open until two minutes have passed, then tries split calls again
+
+  @unit
+  Scenario: The split breaker opens after eight failed calls in a row, not after one slow call
+    Given split calls that time out or are throttled
+    When seven fail in a row and the eighth is answered
+    Then the split breaker stays closed and the count starts again
+    And eight failures in a row open it for two minutes
+    And a call already in flight when it opened does not make the two minutes longer
+
+  @unit
+  Scenario: A long batch that meets an open split breaker waits for the next probe
+    Given the split breaker is open
+    When a split batch arrives
+    Then it sends nothing and holds no slot until the two minutes have passed
+    And then one of its calls goes out as the probe, and once it is answered the others follow at once
+    And the model answers the batch, so Presidio is not called
+    And a batch still waiting for the breaker at its 15 minutes goes to Presidio as breaker_open
 
   @unit
   Scenario: An aborted split call holds its slot until the model's own deadline has passed
-    Given a split call aborted at its time cap
-    Then the split slots count that call as in flight until 60 seconds after it started
+    Given a split call aborted at its 50 second time cap
+    Then its piece is sent again without waiting for that slot
+    And the split slots count that call as in flight until 60 seconds after it started
     And free it at 60 seconds
 
   @unit

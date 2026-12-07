@@ -16,6 +16,7 @@ import {
   failureName,
   PII_REDACTION_MODEL_USAGE_MESSAGE,
   retryFieldsOf,
+  splitRetryFieldsOf,
 } from "../rules/pii-redaction-model.rules.ts";
 import { planEvaluationText, type SplitCall } from "../rules/pii-redaction-split.rules.ts";
 import type { PiiAnalysisMetricsOtelService } from "./pii-analysis-metrics-otel.service.ts";
@@ -226,8 +227,7 @@ export class PiiEvaluationModelService {
 
   /**
    * One evaluator text over 8,000 characters, cut as a span text is (ADR-207), its calls queued
-   * for the process's split slots until the caller's deadline, under the split breaker, and
-   * retried once on a model failure or a full queue (v6).
+   * for the process's split slots until the caller's deadline, under the split breaker.
    */
   async #evaluateSplit({
     input,
@@ -240,25 +240,13 @@ export class PiiEvaluationModelService {
     calls: readonly SplitCall[];
     deadline: AbortSignal;
   }): Promise<EvaluationAnswer> {
-    const spanCall = { ...call, calls: calls.length };
-    const admission = this.breakers.admit("split");
-    if (admission === "refused") {
-      return this.#evaluationFailed({ call: spanCall, reason: "breaker_open" });
-    }
     const startedAt = performance.now();
-    const tried = await this.retry.once({
-      kind: "split",
-      admission,
-      attempt: (current) => this.attempts.split({ input, calls, deadline, admission: current }),
-      mayRetry: () => !deadline.aborted,
-    });
-    const { result } = tried;
+    const result = await this.attempts.split({ input, calls, deadline });
     const durationMs = elapsedSince(startedAt);
-    const line = { ...spanCall, ...retryFieldsOf(tried) };
+    const line = { ...call, calls: calls.length, ...splitRetryFieldsOf(result) };
     if (result.kind === "failed") {
-      const failure = tried.retried ? tried.first : result;
-      const errorName = failure.error === undefined ? undefined : failureName(failure.error);
-      return this.#evaluationFailed({ call: line, reason: failure.reason, durationMs, errorName });
+      const errorName = result.error === undefined ? undefined : failureName(result.error);
+      return this.#evaluationFailed({ call: line, reason: result.reason, durationMs, errorName });
     }
     const findings = result.findings.length;
     this.log.info(

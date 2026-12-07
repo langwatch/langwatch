@@ -80,9 +80,12 @@ and a guardrail already has a policy for an evaluator that errors.
 
 Splitting shares the process's split slots with trace redaction. A long check waits for a slot
 instead of failing, because failing a long text is not an answer a customer can act on; the
-caller's deadline bounds the wait. Trace redaction spans never wait: they take free slots or go to
-Presidio, so a check queued behind them is served as slots free. Only a full slot queue (1,000
-waiting calls) fails a check as `busy`.
+caller's deadline bounds the wait. Every call, a check's or a trace redaction span's, waits for a
+slot of its own and spans queue at most 8 calls each (ADR-207 v7), so a check is served in turn
+beside them. Trace redaction runs in the worker and a guardrail in the api process, so a guardrail
+never queues behind a redaction span; an online evaluation, which runs in the worker, can. A check
+does not wait for an open breaker. Only a full slot queue (10,000 waiting calls) fails a check as
+`busy`.
 
 Rate-limiting the error line keeps Loki usable while the levels that run Presidio by design still
 exist; the counter keeps the exact number.

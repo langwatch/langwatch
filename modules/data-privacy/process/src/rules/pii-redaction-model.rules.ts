@@ -1,7 +1,4 @@
-import {
-  PII_REDACTION_MODEL_MAX_BATCH_CHARACTERS,
-  PII_REDACTION_MODEL_MAX_SPLIT_CHARACTERS,
-} from "@langwatch/data-privacy-contract/pii-redaction-spend";
+import { PII_REDACTION_MODEL_MAX_BATCH_CHARACTERS } from "@langwatch/data-privacy-contract/pii-redaction-spend";
 import { LangevalsPiiDetectionError } from "@langwatch/evaluation-contract";
 
 /** The per-organization switch that routes strict PII analysis to the model. */
@@ -14,32 +11,55 @@ export const PII_REDACTION_MODEL_FREE_FLAG = "release_pii_redaction_model_free";
 export const PII_REDACTION_MODEL_SPLIT_FLAG = "release_pii_redaction_model_split_enabled";
 
 /**
- * When a model call is aborted and its batch goes to Presidio. The two calls share no budget:
- * Presidio then gets its own 60 s timer, so a batch can wait up to 110 s before Google DLP.
- * A cold start falls back.
+ * When a model call is aborted. The batch, or the split piece, is tried again (ADR-207 decision
+ * 15) before it goes to Presidio, which then gets its own 60 s timer.
  */
 export const PII_REDACTION_MODEL_TIMEOUT_MS = 50_000;
 
 /**
- * After a model call times out or is throttled, this process sends every routed batch straight
- * to Presidio for this long; then one batch tries the model again. Without it a slow model costs
- * every batch the full time cap, one after another.
+ * How long an open breaker keeps its context's calls off the model; then one call tries it again.
+ * Short batches go straight to Presidio meanwhile and long spans wait. Without it a slow model
+ * costs every batch the full time cap, one after another.
  */
 export const PII_REDACTION_MODEL_BREAKER_COOLDOWN_MS = 2 * 60_000;
 
 /** Which call to the one model endpoint this is: a whole batch, or a piece of a split span. */
 export type ModelCallContext = "single" | "split";
 
-/** What differs by context: the time a batch has, and the calls a process runs at once. */
-type ModelCallRules = Readonly<{ budgetMs: number; slots: number | null }>;
+/**
+ * What differs by context: the calls a process runs at once, and how many of them must time out
+ * or be throttled in a row to open the context's breaker.
+ */
+type ModelCallRules = Readonly<{ slots: number | null; failuresToOpen: number }>;
 
 /**
- * Every per-context rule (ADR-207 decision 9); each context also has its own breaker. A split
- * span has 50 s for its wait for slots and all its calls; a single call is unlimited.
+ * Every per-context rule (ADR-207 decisions 9 and 11). Split calls take one of eight slots each,
+ * and a whole round of them must fail to open their breaker; a single call is unlimited.
  */
 export const MODEL_CALL_RULES: Readonly<Record<ModelCallContext, ModelCallRules>> = {
-  single: { budgetMs: PII_REDACTION_MODEL_TIMEOUT_MS, slots: null },
-  split: { budgetMs: PII_REDACTION_MODEL_TIMEOUT_MS, slots: 8 },
+  single: { slots: null, failuresToOpen: 1 },
+  split: { slots: 8, failuresToOpen: 8 },
+};
+
+/** How long a redaction span may wait for slots and run its split calls (ADR-207 decision 9). */
+export const PII_REDACTION_MODEL_SPAN_DEADLINE_MS = 15 * 60_000;
+
+/** How one caller's split calls meet a failure (ADR-207 decisions 11 and 15). */
+export type SplitRunRules = Readonly<{
+  triesPerPiece: number;
+  /** Before a throttled piece is sent again, doubling each time; a jitter of up to once more. */
+  throttleWaitMs: number;
+  /** Whether a piece waits for an open breaker's next probe, or ends its run as `breaker_open`. */
+  waitsForBreaker: boolean;
+}>;
+
+/**
+ * A redaction span has minutes, so it waits out a bad patch; an evaluator check has a caller
+ * waiting, so it gets the one retry a short check gets and no waits of ours.
+ */
+export const SPLIT_RUN_RULES: Readonly<Record<"redaction" | "evaluation", SplitRunRules>> = {
+  redaction: { triesPerPiece: 3, throttleWaitMs: 1_000, waitsForBreaker: true },
+  evaluation: { triesPerPiece: 2, throttleWaitMs: 0, waitsForBreaker: false },
 };
 
 /** A function ARN, optionally qualified by an alias or version; the region is the fourth field. */
@@ -147,10 +167,8 @@ export function invokeFailureDetailOf(error: unknown): ModelErrorDetail {
   return typeof status === "number" ? httpStatusDetailOf(status) : "network";
 }
 
-/**
- * Characters past which a batch counts as the largest size on the fallback counter. Not a
- * routing limit: a line well above the 32,000 split limit, so outsized batches stand apart.
- */
+/** Where the fallback counter's longer sizes part. Labels only: no routing limit is read here. */
+const MEDIUM_BATCH_CHARACTERS = 32_000;
 const LARGEST_BATCH_CHARACTERS = 110_000;
 
 /** A batch's size as the fallback counter labels it: four values, so the series stay few. */
@@ -158,7 +176,7 @@ export type ModelBatchSize = "8k_or_less" | "8k_to_32k" | "32k_to_110k" | "over_
 
 export function batchSizeOf(characters: number): ModelBatchSize {
   if (characters <= PII_REDACTION_MODEL_MAX_BATCH_CHARACTERS) return "8k_or_less";
-  if (characters <= PII_REDACTION_MODEL_MAX_SPLIT_CHARACTERS) return "8k_to_32k";
+  if (characters <= MEDIUM_BATCH_CHARACTERS) return "8k_to_32k";
   return characters <= LARGEST_BATCH_CHARACTERS ? "32k_to_110k" : "over_110k";
 }
 
@@ -212,4 +230,15 @@ export function retryFieldsOf<Reason extends string>(tried: {
   const { result } = tried;
   if (result.kind !== "failed" || result.reason === undefined) return { retried: true };
   return { retried: true, retryOutcome: result.reason };
+}
+
+/** The same fields for a split run, whose pieces are tried again one by one. */
+export function splitRetryFieldsOf<Reason extends string>(run: {
+  retried: boolean;
+  retryOutcome?: Reason;
+}): { retried?: true; retryOutcome?: Reason } {
+  if (!run.retried) return {};
+  return run.retryOutcome === undefined
+    ? { retried: true }
+    : { retried: true, retryOutcome: run.retryOutcome };
 }

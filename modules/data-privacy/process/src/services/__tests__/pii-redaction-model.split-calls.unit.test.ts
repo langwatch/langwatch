@@ -1,27 +1,34 @@
+/**
+ * @vitest-environment node
+ * How a split span's calls share the slots, are retried, and meet the breaker and the deadline.
+ * Spec: modules/data-privacy/specs/span-pii-redaction.feature
+ */
 import { ConcurrencyLimiter } from "@langwatch/limiter";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { MemoryPresidioChannel } from "../../channels/memory/memory.presidio.channel.ts";
-import { PII_REDACTION_MODEL_BREAKER_COOLDOWN_MS } from "../../rules/pii-redaction-model.rules.ts";
-import { PiiRedactionSplitCallsService } from "../pii-redaction-split-calls.service.ts";
-import { PresidioRedactionService } from "../presidio-redaction.service.ts";
 import {
-  metrics,
+  MODEL_CALL_RULES,
+  PII_REDACTION_MODEL_BREAKER_COOLDOWN_MS,
+  PII_REDACTION_MODEL_SPAN_DEADLINE_MS,
+} from "../../rules/pii-redaction-model.rules.ts";
+import {
+  flush,
+  planSpanCalls,
   PRESIDIO_MASK,
   presidioAnswer,
-  planSpanCalls,
   setup,
-  flush,
 } from "./pii-redaction-model.split-setup.fixture.ts";
 import { type FakeTurn, filler } from "./pii-redaction-split.fixture.ts";
 
-afterEach(() => {
-  vi.useRealTimers();
-});
+/** Past any wait before a throttled piece's second and third tries. */
+const THROTTLE_WAITS_MS = 6_000;
+const CALL_CAP_MS = 50_000;
 
-/** Two split slots, both held by other work until `free` lets one go; others may queue. */
+const turnsOf = (turn: FakeTurn, count: number) => Array.from({ length: count }, () => turn);
+
+/** Two split slots, both held by other work until `free` lets one go. */
 function takenSlots() {
-  const slots = new ConcurrencyLimiter({ maxConcurrent: 2, maxQueued: 10 });
+  const slots = new ConcurrencyLimiter({ maxConcurrent: 2, maxQueued: 100 });
   const holders: (() => void)[] = [];
   for (let slot = 0; slot < 2; slot++) {
     void slots.run({ task: () => new Promise<void>((done) => holders.push(done)) });
@@ -29,117 +36,122 @@ function takenSlots() {
   return { slots, free: () => holders.shift()?.() };
 }
 
-describe("PiiRedactionModelService, running a split span's calls (ADR-207)", () => {
-  /** @scenario "One failed split call sends the whole span to Presidio and nothing is stored unmasked" */
-  it("answers from Presidio at once when one call fails while the other is still running", async () => {
-    const { clear, presidio, splitModel } = setup({ turns: ["hold", "fail"] });
-    presidio.answerWith(presidioAnswer(1));
+beforeEach(() => {
+  vi.useFakeTimers();
+});
 
-    const cleared = await clear([filler(12_000)]);
+afterEach(() => {
+  vi.useRealTimers();
+});
 
-    expect(cleared).toEqual([PRESIDIO_MASK]);
-    expect(splitModel.inFlight()).toBe(1);
-    splitModel.held[0]?.release();
-  });
+describe("given a split span whose piece fails", () => {
+  describe("when a later try is answered", () => {
+    /** @scenario "A failed piece is tried again on its own and the answered pieces are kept" */
+    it.each(["fail", "refuse", "throttle"] as const)(
+      "sends only the piece that met %s again, twice if it must, and prices the span once",
+      async (turn) => {
+        const text = filler(9_000);
+        const planned = planSpanCalls([text]).length;
+        const { clear, presidioCalls, usage, priced, pressure, splitModel } = setup({
+          slots: new ConcurrencyLimiter({ maxConcurrent: 1, maxQueued: 100 }),
+          turns: ["answer", turn, turn],
+        });
 
-  /** @scenario "A long batch that cannot get its split slots within its budget goes to Presidio as busy" */
-  it("sends a long batch to Presidio without waiting when both slots are taken and none may queue", async () => {
-    vi.useFakeTimers();
-    const { clear, presidio, splitModel, usage } = setup({ turns: ["hold", "hold"] });
-    const holding = clear([filler(12_000)]);
-    holding.catch(() => void 0);
-    await flush();
-    presidio.answerWith(presidioAnswer(1));
+        const clearing = clear([text]);
+        await vi.advanceTimersByTimeAsync(THROTTLE_WAITS_MS);
+        await clearing;
 
-    const cleared = await clear([filler(9_000)]);
+        expect(splitModel.calls).toHaveLength(planned + 2);
+        const sent = splitModel.calls.map((call) => call.join());
+        expect(new Set(sent).size).toBe(planned);
+        expect(sent.filter((piece) => piece === sent[1])).toHaveLength(3);
+        expect(presidioCalls()).toHaveLength(0);
+        expect(usage.map((line) => [line.outcome, line.retried])).toEqual([["ok", true]]);
+        expect(priced.map((fact) => fact.characters)).toEqual([9_000]);
+        expect(pressure).toEqual(["retry", "retry", "retry_succeeded"]);
+      },
+    );
 
-    expect(cleared).toEqual([PRESIDIO_MASK]);
-    expect(usage.map((line) => line.outcome)).toEqual(["busy"]);
-    expect(splitModel.inFlight()).toBe(2);
-    while (splitModel.held.length > 0) splitModel.held.shift()?.release();
-    await flush();
-    await holding;
-  });
+    /** @scenario "A failed piece is tried again on its own and the answered pieces are kept" */
+    it("waits a second or more before it sends a throttled piece again", async () => {
+      const { clear, splitModel } = setup({ turns: ["throttle"] });
+      const planned = planSpanCalls([filler(9_000)]).length;
 
-  /** @scenario "A long batch waits for a split slot freed within its budget and reaches the model" */
-  it("waits for a slot another span frees and answers from the model", async () => {
-    vi.useFakeTimers();
-    const { slots, free } = takenSlots();
-    const { clear, presidioCalls, usage, splitModel } = setup({ slots });
-    const clearing = clear([filler(9_000)]);
-    await vi.advanceTimersByTimeAsync(10_000);
-    expect(splitModel.calls).toHaveLength(0);
+      const clearing = clear([filler(9_000)]);
+      await vi.advanceTimersByTimeAsync(999);
+      expect(splitModel.calls).toHaveLength(planned);
+      await vi.advanceTimersByTimeAsync(1_001);
+      await clearing;
 
-    free();
-    await vi.advanceTimersByTimeAsync(0);
-    await clearing;
-
-    expect(presidioCalls()).toHaveLength(0);
-    expect(usage.map((line) => line.outcome)).toEqual(["ok"]);
-    expect(splitModel.calls.length).toBeGreaterThan(1);
-    expect(splitModel.maxInFlight()).toBe(1);
-  });
-
-  /** @scenario "A long batch that cannot get its split slots within its budget goes to Presidio as busy" */
-  it("falls back as busy, calling nothing, once its calls could no longer fit the budget", async () => {
-    vi.useFakeTimers();
-    const { slots, free } = takenSlots();
-    const { clear, presidio, usage, splitModel, pressure } = setup({ slots });
-    presidio.answerWith(presidioAnswer(1));
-    const clearing = clear([filler(9_000)]);
-    // 9,400 characters on one slot take about 23.5 s, so each wait ends near 26.5 s.
-    await vi.advanceTimersByTimeAsync(27_000);
-    expect(pressure).toEqual(["slot_wait", "retry", "slot_wait"]);
-    await vi.advanceTimersByTimeAsync(25_000);
-    expect(usage).toHaveLength(0);
-    await vi.advanceTimersByTimeAsync(1_000);
-
-    expect(await clearing).toEqual([PRESIDIO_MASK]);
-    expect(usage.map((line) => [line.outcome, line.retried])).toEqual([["busy", true]]);
-    expect(splitModel.calls).toHaveLength(0);
-    expect(slots.stats()).toEqual({ inFlight: 2, queued: 0 });
-    free();
-  });
-
-  /** @scenario "A long batch that cannot get its split slots within its budget goes to Presidio as busy" */
-  /** @scenario "A batch that is too long, unplaceable or met by an open breaker is not retried" */
-  it("goes to Presidio as breaker_open without taking a slot or retrying", async () => {
-    const slots = new ConcurrencyLimiter({ maxConcurrent: 2, maxQueued: 0 });
-    const { clear, presidio, splitModel, fallbacks } = setup({
-      slots,
-      turns: ["throttle", "answer", "throttle", "throttle"],
-    });
-    presidio.answerWith(presidioAnswer(1));
-    await clear([filler(9_000)]);
-    const callsBefore = splitModel.calls.length;
-
-    presidio.answerWith(presidioAnswer(1));
-    expect(await clear([filler(9_000)])).toEqual([PRESIDIO_MASK]);
-    await new Promise<void>((done) => setTimeout(done, 0));
-
-    expect(fallbacks.at(-1)).toBe("breaker_open");
-    expect(splitModel.calls).toHaveLength(callsBefore);
-    expect(slots.stats()).toEqual({ inFlight: 0, queued: 0 });
-  });
-
-  /** @scenario "A split span runs up to eight calls at once and its later pieces on the slots it holds" */
-  it("gives a process eight split slots by default", () => {
-    const splitCalls = PiiRedactionSplitCallsService.create({
-      model: PresidioRedactionService.create({
-        presidio: MemoryPresidioChannel.create({ endpoint: "http://pii-redaction-model:8080" }),
-        metrics,
-        timeoutMs: 60_000,
-      }),
+      expect(splitModel.calls).toHaveLength(planned + 1);
     });
 
-    expect(splitCalls.freeSlots()).toBe(8);
+    /** @scenario "An aborted split call holds its slot until the model's own deadline has passed" */
+    it("sends a timed-out piece again at once while its first slot stays taken to 60 seconds", async () => {
+      const slots = new ConcurrencyLimiter({ maxConcurrent: 4, maxQueued: 100 });
+      const { clear, splitModel, usage } = setup({ slots, turns: ["hold"] });
+
+      const clearing = clear([filler(9_000)]);
+      await vi.advanceTimersByTimeAsync(CALL_CAP_MS);
+      await clearing;
+
+      expect(splitModel.calls).toHaveLength(planSpanCalls([filler(9_000)]).length + 1);
+      expect(usage.map((line) => [line.outcome, line.retried])).toEqual([["ok", true]]);
+      expect(slots.stats().inFlight).toBe(1);
+      await vi.advanceTimersByTimeAsync(9_999);
+      expect(slots.stats().inFlight).toBe(1);
+      await vi.advanceTimersByTimeAsync(1);
+      expect(slots.stats().inFlight).toBe(0);
+    });
   });
 
-  /** @scenario "A split span runs up to eight calls at once and its later pieces on the slots it holds" */
-  it("runs two calls at once and sends each planned piece exactly once", async () => {
-    vi.useFakeTimers();
+  describe("when its third try fails too", () => {
+    /** @scenario "A piece that fails three times sends the whole span to Presidio and nothing is stored unmasked" */
+    it("answers from Presidio at once while another call is still running", async () => {
+      const { clear, presidio, splitModel, usage, priced } = setup({
+        turns: ["hold", "refuse", "fail", "throttle"],
+      });
+      presidio.answerWith(presidioAnswer(1));
+
+      expect(await clear([filler(12_000)])).toEqual([PRESIDIO_MASK]);
+
+      expect(splitModel.inFlight()).toBe(1);
+      expect(splitModel.calls).toHaveLength(4);
+      expect(usage.map((line) => [line.outcome, line.detail, line.retryOutcome])).toEqual([
+        ["error", "result_error", "throttled"],
+      ]);
+      splitModel.held[0]?.release();
+      await flush();
+      expect(splitModel.calls).toHaveLength(4);
+      expect(priced).toHaveLength(0);
+    });
+  });
+});
+
+describe("given split slots shared by long spans", () => {
+  /** @scenario "A split span runs up to eight calls at once and waits for a slot again after each one" */
+  it("gives a process eight slots, and a span eight calls in flight or waiting", async () => {
+    const slots = new ConcurrencyLimiter({
+      maxConcurrent: MODEL_CALL_RULES.split.slots ?? 0,
+      maxQueued: 100,
+    });
+    const { clear, splitModel } = setup({ slots, turns: turnsOf({ slowMs: 10_000 }, 40) });
+
+    const first = clear([filler(100_000)]);
+    const second = clear([filler(100_000, 90_000)]);
+    await flush();
+
+    expect(slots.stats()).toEqual({ inFlight: 8, queued: 8 });
+    expect(splitModel.inFlight()).toBe(8);
+    await vi.advanceTimersByTimeAsync(120_000);
+    await Promise.all([first, second]);
+    expect(splitModel.maxInFlight()).toBe(8);
+  });
+
+  /** @scenario "A split span runs up to eight calls at once and waits for a slot again after each one" */
+  it("runs two calls at once on two slots and sends each planned piece exactly once", async () => {
     const text = filler(18_000);
-    const { clear, splitModel } = setup({ turns: Array<FakeTurn>(8).fill("hold") });
+    const { clear, splitModel } = setup({ turns: turnsOf("hold", 8) });
     const clearing = clear([text]);
     await flush();
 
@@ -156,161 +168,143 @@ describe("PiiRedactionModelService, running a split span's calls (ADR-207)", () 
     );
   });
 
-  /** @scenario "A split span runs up to eight calls at once and its later pieces on the slots it holds" */
-  it("runs its pieces one after another on one free slot, and makes no call when they cannot fit", async () => {
-    vi.useFakeTimers();
-    const slots = new ConcurrencyLimiter({ maxConcurrent: 2, maxQueued: 0 });
-    let freeTheSlot: () => void = () => undefined;
-    const taken = slots.run({ task: () => new Promise<void>((done) => (freeTheSlot = done)) });
-    const { clear, presidio, splitModel, usage } = setup({
-      slots,
-      turns: Array<FakeTurn>(4).fill("hold"),
-    });
-    const long = filler(8_001);
-    const clearing = clear([long]);
-    await flush();
+  /** @scenario "Split spans share the slots in turn, so a long one does not hold a short one back" */
+  it("answers a 9,000-character span two rounds after it arrives beside a 1,000,000-character one", async () => {
+    const slots = new ConcurrencyLimiter({ maxConcurrent: 8, maxQueued: 100 });
+    const { clear, usage } = setup({ slots, turns: turnsOf({ slowMs: 10_000 }, 400) });
+    const long = clear([filler(1_000_000)]);
+    await vi.advanceTimersByTimeAsync(5_000);
 
-    while (splitModel.held.length > 0) {
-      expect(splitModel.inFlight()).toBe(1);
-      splitModel.held.shift()?.release();
-      await flush();
-    }
-    await clearing;
-    expect(splitModel.maxInFlight()).toBe(1);
-    expect(splitModel.calls).toEqual(
-      planSpanCalls([long]).map((call) => call.pieces.map((p) => long.slice(p.start, p.end))),
-    );
+    const short = clear([filler(9_000)]);
+    await vi.advanceTimersByTimeAsync(15_000);
+    await short;
 
-    const callsBefore = splitModel.calls.length;
-    presidio.answerWith(presidioAnswer(1));
-    expect(await clear([filler(32_000)])).toEqual([PRESIDIO_MASK]);
-    expect(splitModel.calls).toHaveLength(callsBefore);
-    expect(usage.at(-1)?.outcome).toBe("busy");
-    freeTheSlot();
-    await taken;
-  });
-
-  /** @scenario "An aborted split call holds its slot until the model's own deadline has passed" */
-  it("counts an aborted call's slot as taken until 60 seconds after it started", async () => {
-    vi.useFakeTimers();
-    const slots = new ConcurrencyLimiter({ maxConcurrent: 2, maxQueued: 0 });
-    const { clear, presidio } = setup({ slots, turns: ["hold", { slowMs: 30_000 }, "hold"] });
-    presidio.answerWith(presidioAnswer(1));
-    const clearing = clear([filler(8_001)]);
-
-    await vi.advanceTimersByTimeAsync(50_000);
-    expect(await clearing).toEqual([PRESIDIO_MASK]);
-    expect(slots.stats().inFlight).toBe(2);
-    await vi.advanceTimersByTimeAsync(10_000);
-    expect(slots.stats().inFlight).toBe(1);
-    await vi.advanceTimersByTimeAsync(29_999);
-    expect(slots.stats().inFlight).toBe(1);
-    await vi.advanceTimersByTimeAsync(1);
-    expect(slots.stats().inFlight).toBe(0);
-  });
-
-  /** @scenario "A split span gets 50 seconds for all its calls, then goes to Presidio" */
-  it("falls back as timeout 50 seconds after the span's first call, its second wave included", async () => {
-    vi.useFakeTimers();
-    const { clear, presidio, presidioCalls, usage, splitModel, pressure } = setup({
-      slots: new ConcurrencyLimiter({ maxConcurrent: 2, maxQueued: 10 }),
-      turns: [{ slowMs: 30_000 }, { slowMs: 30_000 }, "hold", "hold"],
-    });
-    presidio.answerWith(presidioAnswer(1));
-    const clearing = clear([filler(12_000)]);
-
-    await vi.advanceTimersByTimeAsync(30_000);
-    expect(splitModel.held).toHaveLength(2);
-    await vi.advanceTimersByTimeAsync(19_999);
-    expect(pressure).toEqual([]);
-    await vi.advanceTimersByTimeAsync(1);
-    expect(pressure).toContain("retry");
-    expect(presidioCalls()).toHaveLength(0);
-
-    // The aborted calls hold both slots to 90 s, so the retry cannot get one in time; the span
-    // still counts as the timeout it was.
-    await vi.advanceTimersByTimeAsync(20_000);
-    expect(await clearing).toEqual([PRESIDIO_MASK]);
-    expect(usage.map((line) => [line.outcome, line.retried, line.retryOutcome])).toEqual([
-      ["timeout", true, "busy"],
+    expect(usage.map((line) => line.characters)).toEqual([9_000]);
+    await vi.advanceTimersByTimeAsync(6 * 60_000);
+    await long;
+    expect(usage.map((line) => [line.characters, line.outcome])).toEqual([
+      [9_000, "ok"],
+      [1_000_000, "ok"],
     ]);
   });
 
-  /** @scenario "A model call that fails is tried once more before the batch goes to Presidio" */
-  it("answers a span from its retry after one call failed, priced once", async () => {
-    const { clear, presidioCalls, usage, priced, pressure, splitModel } = setup({
-      slots: new ConcurrencyLimiter({ maxConcurrent: 2, maxQueued: 10 }),
-      turns: ["fail"],
-    });
+  /** @scenario "A long batch waits for a split slot and reaches the model" */
+  it("waits ten minutes for a slot another span frees and answers from the model", async () => {
+    const { slots, free } = takenSlots();
+    const { clear, presidioCalls, usage, splitModel, pressure } = setup({ slots });
+    const clearing = clear([filler(9_000)]);
+    await vi.advanceTimersByTimeAsync(10 * 60_000);
+    expect(splitModel.calls).toHaveLength(0);
 
-    await clear([filler(9_000)]);
+    free();
+    await flush();
+    await clearing;
 
     expect(presidioCalls()).toHaveLength(0);
-    expect(usage.map((line) => [line.outcome, line.retried])).toEqual([["ok", true]]);
-    expect(priced).toHaveLength(1);
-    // The failed try's slots are freed a tick after it ends, so the retry queues for one.
-    expect(pressure).toEqual(["retry", "slot_wait", "retry_succeeded"]);
-    expect(splitModel.calls.length).toBeGreaterThan(planSpanCalls([filler(9_000)]).length);
+    expect(usage.map((line) => line.outcome)).toEqual(["ok"]);
+    expect(pressure).toEqual(["slot_wait"]);
+    expect(splitModel.maxInFlight()).toBe(1);
+  });
+});
+
+describe("given a split span that reaches its 15 minutes", () => {
+  /** @scenario "A long batch that gets no split slot within 15 minutes goes to Presidio as busy" */
+  it("falls back as busy, calling nothing, when no slot was freed", async () => {
+    const { slots } = takenSlots();
+    const { clear, presidio, usage, splitModel } = setup({ slots });
+    presidio.answerWith(presidioAnswer(1));
+    const clearing = clear([filler(9_000)]);
+
+    await vi.advanceTimersByTimeAsync(PII_REDACTION_MODEL_SPAN_DEADLINE_MS - 1);
+    expect(usage).toHaveLength(0);
+    await vi.advanceTimersByTimeAsync(1);
+
+    expect(await clearing).toEqual([PRESIDIO_MASK]);
+    expect(usage.map((line) => line.outcome)).toEqual(["busy"]);
+    expect(splitModel.calls).toHaveLength(0);
+    expect(slots.stats()).toEqual({ inFlight: 2, queued: 0 });
   });
 
+  /** @scenario "A split span gets 15 minutes for its waits and calls, then goes to Presidio" */
+  it("aborts the calls in flight and falls back as timeout", async () => {
+    // 64 calls of 30 s on two slots need 16 minutes.
+    const { clear, presidio, usage, splitModel } = setup({
+      turns: turnsOf({ slowMs: 30_000 }, 100),
+    });
+    presidio.answerWith(presidioAnswer(1));
+    const clearing = clear([filler(240_000)]);
+
+    await vi.advanceTimersByTimeAsync(PII_REDACTION_MODEL_SPAN_DEADLINE_MS - 1);
+    expect(splitModel.inFlight()).toBe(2);
+    await vi.advanceTimersByTimeAsync(1);
+
+    expect(await clearing).toEqual([PRESIDIO_MASK]);
+    expect(splitModel.inFlight()).toBe(0);
+    expect(usage.map((line) => line.outcome)).toEqual(["timeout"]);
+  });
+});
+
+describe("given the split breaker", () => {
+  /** Opens it: three spans' first calls throttled, eight in a row. */
+  const openBreaker = async (process: ReturnType<typeof setup>) => {
+    const spans = [0, 1, 2].map((n) => process.clear([filler(9_000, n * 50_000)]));
+    await vi.advanceTimersByTimeAsync(0);
+    expect(process.splitModel.calls).toHaveLength(8);
+    return spans;
+  };
+  const throttling = () =>
+    setup({
+      slots: new ConcurrencyLimiter({ maxConcurrent: 8, maxQueued: 100 }),
+      turns: turnsOf("throttle", 8),
+    });
+
   /** @scenario "A split call's timeout or throttle never stops short batches reaching the model" */
-  it.each([
-    { cause: "throttle", turns: ["throttle", "answer"] as FakeTurn[], opensAtMs: 0 },
-    { cause: "timeout", turns: ["hold", "hold"] as FakeTurn[], opensAtMs: 50_000 },
-  ])(
-    "keeps short batches on the model for two minutes after a split $cause",
-    async ({ turns, opensAtMs }) => {
-      vi.useFakeTimers();
-      const { clear, presidio, single, splitModel, fallbacks } = setup({ turns });
-      presidio.answerWith(presidioAnswer(1));
-      const first = clear([filler(9_000)]);
-      await vi.advanceTimersByTimeAsync(opensAtMs);
-      await first;
-      const splitCalls = splitModel.calls.length;
+  it("keeps short batches on the model while it is open", async () => {
+    const process = throttling();
+    const spans = await openBreaker(process);
 
-      await clear([filler(2_000)]);
-      expect(single.calls).toHaveLength(1);
+    await process.clear([filler(2_000)]);
 
-      await vi.advanceTimersByTimeAsync(PII_REDACTION_MODEL_BREAKER_COOLDOWN_MS - 1);
-      presidio.answerWith(presidioAnswer(1));
-      await clear([filler(9_000)]);
-      expect(splitModel.calls).toHaveLength(splitCalls);
-      expect(fallbacks.at(-1)).toBe("breaker_open");
-
-      await vi.advanceTimersByTimeAsync(1);
-      await clear([filler(9_000)]);
-      expect(splitModel.calls.length).toBeGreaterThan(splitCalls);
-    },
-  );
-
-  /** @scenario "A split call's timeout or throttle never stops short batches reaching the model" */
-  it("opens the split breaker on a throttle that lands after the span already went to Presidio", async () => {
-    const { clear, presidio, splitModel, fallbacks } = setup({ turns: ["hold", "fail"] });
-    const texts = [filler(3_000), filler(3_000, 50_000), filler(3_000, 90_000)];
-    presidio.answerWith(presidioAnswer(3));
-    expect(await clear(texts)).toEqual([PRESIDIO_MASK, PRESIDIO_MASK, PRESIDIO_MASK]);
-
-    splitModel.held[0]?.throttle();
-    await Promise.resolve();
-    presidio.answerWith(presidioAnswer(3));
-    await clear(texts);
-
-    expect(splitModel.calls).toHaveLength(2);
-    expect(fallbacks.at(-1)).toBe("breaker_open");
+    expect(process.single.calls).toHaveLength(1);
+    expect(process.fallbacks).toEqual([]);
+    await vi.advanceTimersByTimeAsync(PII_REDACTION_MODEL_BREAKER_COOLDOWN_MS);
+    await Promise.all(spans);
   });
 
-  /** @scenario "A split call's timeout or throttle never stops short batches reaching the model" */
-  it("opens the split breaker on a throttle that lands after a sibling call already failed", async () => {
-    const { clear, presidio, splitModel, fallbacks } = setup({ turns: ["fail", "throttle"] });
-    const texts = [filler(3_000), filler(3_000, 50_000), filler(3_000, 90_000)];
-    presidio.answerWith(presidioAnswer(3));
-    await clear(texts);
-    expect(splitModel.calls).toHaveLength(2);
+  /** @scenario "A long batch that meets an open split breaker waits for the next probe" */
+  it("holds a long batch back without a slot, then sends one probe and the rest once it answers", async () => {
+    const slots = new ConcurrencyLimiter({ maxConcurrent: 8, maxQueued: 100 });
+    const process = setup({ slots, turns: [...turnsOf("throttle", 8), "hold"] });
+    const spans = await openBreaker(process);
+    await vi.advanceTimersByTimeAsync(60_000);
+    const met = process.clear([filler(9_000, 200_000)]);
+    await vi.advanceTimersByTimeAsync(59_999);
+    expect(process.splitModel.calls).toHaveLength(8);
+    expect(slots.stats()).toEqual({ inFlight: 0, queued: 0 });
 
-    presidio.answerWith(presidioAnswer(3));
-    await clear(texts);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(process.splitModel.calls).toHaveLength(9);
+    process.splitModel.held[0]?.release();
+    await vi.advanceTimersByTimeAsync(0);
+    await Promise.all([...spans, met]);
 
-    expect(splitModel.calls).toHaveLength(2);
-    expect(fallbacks.at(-1)).toBe("breaker_open");
+    expect(process.presidioCalls()).toHaveLength(0);
+    expect(process.usage.map((line) => line.outcome)).toEqual(["ok", "ok", "ok", "ok"]);
+  });
+
+  /** @scenario "A long batch that meets an open split breaker waits for the next probe" */
+  it("falls back as breaker_open when the breaker still holds the span at its deadline", async () => {
+    const process = setup({
+      slots: new ConcurrencyLimiter({ maxConcurrent: 8, maxQueued: 100 }),
+      turns: turnsOf("throttle", 200),
+    });
+    for (let batch = 0; batch < 40; batch++) process.presidio.answerWith(presidioAnswer(1));
+    // Enough spans that a fresh one takes each probe, so the last one only ever waits.
+    const spans = Array.from({ length: 20 }, (_, n) => process.clear([filler(9_000, n * 50_000)]));
+    await vi.advanceTimersByTimeAsync(PII_REDACTION_MODEL_SPAN_DEADLINE_MS);
+
+    expect(await Promise.all(spans)).toEqual(spans.map(() => [PRESIDIO_MASK]));
+    expect(process.fallbacks).toContain("breaker_open");
+    expect(process.splitModel.calls.length).toBeLessThan(20);
   });
 });

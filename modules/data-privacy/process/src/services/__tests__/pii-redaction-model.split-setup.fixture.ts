@@ -211,7 +211,7 @@ export function setup({
   const seen = observations();
   const channel = modelChannel({ single, splitModel, split, seen });
   // Two slots keep the slot mechanics small to drive; the default count is the rules table's.
-  const twoSlots = new ConcurrencyLimiter({ maxConcurrent: 2, maxQueued: 0 });
+  const twoSlots = new ConcurrencyLimiter({ maxConcurrent: 2, maxQueued: 100 });
   const analysis = analysisOver({ presidio, channel, slots: slots ?? twoSlots, splitFlag, seen });
 
   const clear = (

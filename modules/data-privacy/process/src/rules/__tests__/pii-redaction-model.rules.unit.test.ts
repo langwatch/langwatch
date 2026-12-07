@@ -1,7 +1,4 @@
-import {
-  PII_REDACTION_MODEL_MAX_BATCH_CHARACTERS,
-  PII_REDACTION_MODEL_MAX_SPLIT_CHARACTERS,
-} from "@langwatch/data-privacy-contract/pii-redaction-spend";
+import { PII_REDACTION_MODEL_MAX_BATCH_CHARACTERS } from "@langwatch/data-privacy-contract/pii-redaction-spend";
 import { describe, expect, it } from "vitest";
 
 import {
@@ -68,26 +65,26 @@ describe("planSpan with splitting off", () => {
 });
 
 describe("MODEL_CALL_RULES", () => {
-  /** @scenario "A split span runs up to eight calls at once and its later pieces on the slots it holds" */
-  it("holds every per-context rule: a single call unlimited, a split span eight slots, 50 s each", () => {
+  /** @scenario "A split span runs up to eight calls at once and waits for a slot again after each one" */
+  /** @scenario "The split breaker opens after eight failed calls in a row, not after one slow call" */
+  it("holds every per-context rule: a single call unlimited, split calls eight slots and eight failures", () => {
     expect(MODEL_CALL_RULES).toEqual({
-      single: { budgetMs: 50_000, slots: null },
-      split: { budgetMs: 50_000, slots: 8 },
+      single: { slots: null, failuresToOpen: 1 },
+      split: { slots: 8, failuresToOpen: 8 },
     });
   });
 });
 
 describe("batchSizeOf", () => {
   /** @scenario "A fallback says which refusal it was and how large its batch was" */
-  it("draws its 8k and 32k edges at the model's batch and split limits", () => {
-    // The labels name the limits: a change to either constant must rename the labels too.
+  it("draws its first edge at the model's batch limit and the others at 32,000 and 110,000", () => {
+    // The label names the limit: a change to the constant must rename it too.
     expect(PII_REDACTION_MODEL_MAX_BATCH_CHARACTERS).toBe(8_000);
-    expect(PII_REDACTION_MODEL_MAX_SPLIT_CHARACTERS).toBe(32_000);
     const edges = [
       PII_REDACTION_MODEL_MAX_BATCH_CHARACTERS,
       PII_REDACTION_MODEL_MAX_BATCH_CHARACTERS + 1,
-      PII_REDACTION_MODEL_MAX_SPLIT_CHARACTERS,
-      PII_REDACTION_MODEL_MAX_SPLIT_CHARACTERS + 1,
+      32_000,
+      32_001,
       110_000,
       110_001,
     ];

@@ -47,7 +47,7 @@ import {
   type PiiRedactionSpendPipeline,
 } from "../eventing/pii-redaction-spend.pipeline.ts";
 import type { DataPrivacyRepositories } from "../repositories/data-privacy.repositories.ts";
-import { MODEL_CALL_RULES } from "../rules/pii-redaction-model.rules.ts";
+import { PII_REDACTION_MODEL_TIMEOUT_MS } from "../rules/pii-redaction-model.rules.ts";
 import { piiRedactionRequestIdKey } from "../rules/pii-redaction-spend.rules.ts";
 import { ContentDropPolicyService } from "../services/content-drop-policy.service.ts";
 import { DataPrivacyPermissionsService } from "../services/data-privacy-permissions.service.ts";
@@ -247,7 +247,7 @@ export class DataPrivacyModule implements DataPrivacyApi {
     const piiModelCalls = PresidioRedactionService.create({
       presidio: channels.piiRedactionModel,
       metrics,
-      timeoutMs: MODEL_CALL_RULES.single.budgetMs,
+      timeoutMs: PII_REDACTION_MODEL_TIMEOUT_MS,
       method: "pii_redaction_model",
     });
     const piiModel = PiiRedactionModelService.create({

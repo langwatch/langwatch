@@ -1,7 +1,4 @@
-import {
-  PII_REDACTION_MODEL_MAX_BATCH_CHARACTERS,
-  PII_REDACTION_MODEL_MAX_SPLIT_CHARACTERS,
-} from "@langwatch/data-privacy-contract/pii-redaction-spend";
+import { PII_REDACTION_MODEL_MAX_BATCH_CHARACTERS } from "@langwatch/data-privacy-contract/pii-redaction-spend";
 import { formatPiiMarker } from "@langwatch/redaction";
 
 import {
@@ -13,7 +10,7 @@ import {
   type PresidioFinding,
   presidioFindingsSchema,
 } from "./pii-analysis.rules.ts";
-import { batchCharactersOf, MODEL_CALL_RULES } from "./pii-redaction-model.rules.ts";
+import { batchCharactersOf } from "./pii-redaction-model.rules.ts";
 import { isPythonSpace } from "./python-whitespace.rules.ts";
 
 /** Most characters one split call carries (ADR-207 decision 3). */
@@ -25,16 +22,13 @@ const PII_REDACTION_MODEL_PIECE_OVERLAP = 200;
 /** A call our own abort rejects holds its slot this long from its start: the model's 55 s + 5 s. */
 export const PII_REDACTION_MODEL_ABORTED_SLOT_HOLD_MS = 60_000;
 
-/** A warm call's time per character: 10 s for 4,000, from 4.4 s at 2,000 and 63 s at 20,000. */
-const PII_REDACTION_MODEL_ESTIMATED_MS_PER_CHARACTER = 2.5;
-
 /** A slice of one text, `[start, end)` in UTF-16; `whole` when it is the entire text. */
 type SplitPiece = Readonly<{ text: number; start: number; end: number; whole: boolean }>;
 
 /** One split call to the model: one or more pieces, at most 4,000 characters in all. */
 export type SplitCall = Readonly<{ pieces: readonly SplitPiece[] }>;
 
-/** How a span batch reaches the model: one call as today, split, or Presidio for its length. */
+/** How a span batch reaches the model: one call, split, or not at all where it may not split. */
 type SpanPlan =
   | Readonly<{ kind: "single" }>
   | Readonly<{ kind: "split"; calls: readonly SplitCall[] }>
@@ -67,7 +61,7 @@ export function isAnsweredAsAlone({
   );
 }
 
-/** Whether a batch of `characters` goes to Presidio for its length (decision 2). */
+/** Whether a batch goes to Presidio for its length: only where it may not split (decision 2). */
 export function isTooLongForModel({
   characters,
   splitting,
@@ -75,8 +69,7 @@ export function isTooLongForModel({
   characters: number;
   splitting: boolean;
 }): boolean {
-  if (characters <= PII_REDACTION_MODEL_MAX_BATCH_CHARACTERS) return false;
-  return !splitting || characters > PII_REDACTION_MODEL_MAX_SPLIT_CHARACTERS;
+  return !splitting && characters > PII_REDACTION_MODEL_MAX_BATCH_CHARACTERS;
 }
 
 /** The plan for a span batch; `splitting` says whether this batch may split (decisions 8, 9). */
@@ -195,49 +188,6 @@ function packCalls(pieces: readonly SplitPiece[]): SplitCall[] {
     }
   }
   return [...calls, ...wholes.map((call) => call.pieces)].map((call) => ({ pieces: call }));
-}
-
-/** Whether a split span's calls can finish inside the span budget on `slots` slots, warm. */
-export function fitsSpanBudget({
-  calls,
-  slots,
-}: {
-  calls: readonly SplitCall[];
-  slots: number;
-}): boolean {
-  return slots >= 1 && estimatedSpanMs({ calls, slots }) <= MODEL_CALL_RULES.split.budgetMs;
-}
-
-/** How long a split span's calls take warm on `slots` slots, each slot taking the next call. */
-export function estimatedSpanMs({
-  calls,
-  slots,
-}: {
-  calls: readonly SplitCall[];
-  slots: number;
-}): number {
-  const busyUntil = Array.from({ length: Math.max(slots, 1) }, () => 0);
-  for (const call of calls) {
-    const characters = call.pieces.reduce((total, piece) => total + piece.end - piece.start, 0);
-    const soonest = busyUntil.indexOf(Math.min(...busyUntil));
-    busyUntil[soonest] =
-      (busyUntil[soonest] ?? 0) + characters * PII_REDACTION_MODEL_ESTIMATED_MS_PER_CHARACTER;
-  }
-  return Math.max(...busyUntil);
-}
-
-/** The fewest slots, up to `maxSlots`, on which the span fits its budget; 0 when none does. */
-export function fewestFittingSlots({
-  calls,
-  maxSlots,
-}: {
-  calls: readonly SplitCall[];
-  maxSlots: number;
-}): number {
-  for (let slots = 1; slots <= Math.min(maxSlots, calls.length); slots++) {
-    if (fitsSpanBudget({ calls, slots })) return slots;
-  }
-  return 0;
 }
 
 /** The text one piece sends: its slice of its batch text. */
@@ -379,8 +329,8 @@ export function splitEvaluationOf({
     start: toCodePoint(finding.start),
     end: toCodePoint(finding.end),
   }));
-  const placeable = answers.every(({ piece }) =>
-    isPlaceablePiece(pieceTextOf({ texts: [text], piece })),
+  const placeable = answers.every(
+    ({ piece }) => piecePlacementOf(pieceTextOf({ texts: [text], piece })) === "placeable",
   );
   return { findings, anonymized: placeable ? maskedEvaluationText({ text, findings }) : undefined };
 }

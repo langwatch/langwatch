@@ -99,7 +99,7 @@ function anonymize(content: string, findings: readonly Finding[]): string {
   return out + chars.slice(cursor).join("");
 }
 
-/** How the fake meets one call: answers, fails, refuses in its result, holds until released, or answers after `slowMs`. */
+/** How the fake meets one call: `refuse` answers an error result, `hold` waits to be released. */
 export type FakeTurn =
   | "answer"
   | "fail"

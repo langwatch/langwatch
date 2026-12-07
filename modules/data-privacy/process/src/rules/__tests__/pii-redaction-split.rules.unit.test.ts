@@ -4,7 +4,6 @@ import { describe, expect, it } from "vitest";
 import { filler, isPythonSpace } from "../../services/__tests__/pii-redaction-split.fixture.ts";
 import {
   clearSplitSpan,
-  fitsSpanBudget,
   isAnsweredAsAlone,
   PII_REDACTION_MODEL_PIECE_CHARACTERS,
   type PieceAnswer,
@@ -26,15 +25,15 @@ function splitCalls(texts: readonly string[]): readonly SplitCall[] {
 }
 
 describe("planSpan", () => {
-  /** @scenario "The 8,000 and 32,000 character limits route a batch to one call, split calls or Presidio" */
-  it("sends 8,000 in one call, splits 8,001 and 32,000, and sends 32,001 to Presidio", () => {
+  /** @scenario "With splitting on, only the 8,000 character limit routes a batch, to one call or to split calls" */
+  it("sends 8,000 in one call and splits every longer batch", () => {
     const kindOf = (length: number) => planSpan({ texts: [filler(length)], splitting: true }).kind;
 
-    expect([8_000, 8_001, 32_000, 32_001].map(kindOf)).toEqual([
+    expect([8_000, 8_001, 32_001, 1_000_000].map(kindOf)).toEqual([
       "single",
       "split",
       "split",
-      "too_long",
+      "split",
     ]);
     expect(planSpan({ texts: [filler(4_000), filler(4_001)], splitting: true }).kind).toBe("split");
     const cut = splitCalls([filler(4_000), filler(4_001)]).flatMap((call) =>
@@ -195,16 +194,6 @@ describe("planSpan", () => {
       const slice = text.slice(piece.start, piece.end);
       expect([isPythonSpace(slice[0]), isPythonSpace(slice.at(-1))]).toEqual([false, false]);
     }
-  });
-});
-
-describe("fitsSpanBudget", () => {
-  /** @scenario "A split span runs up to eight calls at once and its later pieces on the slots it holds" */
-  it("fits 32,000 characters on two slots and not on one", () => {
-    const calls = splitCalls([filler(32_000)]);
-
-    expect(fitsSpanBudget({ calls, slots: 2 })).toBe(true);
-    expect(fitsSpanBudget({ calls, slots: 1 })).toBe(false);
   });
 });
 
