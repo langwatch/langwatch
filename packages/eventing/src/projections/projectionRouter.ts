@@ -910,10 +910,9 @@ export class ProjectionRouter<
     openMap: SealedMapProjection<EventType>["open"];
     events: EventType[];
   }): Promise<void> {
-    const toApply: EventType[] = [];
-    for (const event of events) {
-      if (!(await this.skippedForReplay(name, event))) toApply.push(event);
-    }
+    // Sent together, so a batch's marker reads share round trips instead of queueing.
+    const skipped = await Promise.all(events.map((event) => this.skippedForReplay(name, event)));
+    const toApply = events.filter((_, index) => !skipped[index]);
     if (toApply.length === 0) return;
 
     const firstContext = await this.buildStoreContext({ projectionName: name, event: toApply[0]! });
@@ -1863,13 +1862,12 @@ export class ProjectionRouter<
     projectionName: string;
     events: EventType[];
   }): Promise<EventType[]> {
-    if (!this.replayMarkerChecker) return events;
-    const kept: EventType[] = [];
-    for (const event of events) {
-      const decision = await this.replayMarkerChecker.check(projectionName, event);
-      if (decision !== "skip") kept.push(event);
-    }
-    return kept;
+    const checker = this.replayMarkerChecker;
+    if (!checker) return events;
+    const decisions = await Promise.all(
+      events.map((event) => checker.check(projectionName, event)),
+    );
+    return events.filter((_, index) => decisions[index] !== "skip");
   }
 
   private async processStateProjectionEvents<State>({

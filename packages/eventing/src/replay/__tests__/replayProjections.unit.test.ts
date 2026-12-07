@@ -96,7 +96,7 @@ function eventOf(type: string, note: string): Event {
 describe("replayProjectionsOf()", () => {
   describe("when a fold's store is Redis-cached", () => {
     /** @scenario "A replay rebuilds a Redis-cached fold through its durable store" */
-    it("rebuilds through the durable tier behind the cache and evicts the cached entry", async () => {
+    it("rebuilds through the durable tier behind the cache and replaces the cached entry", async () => {
       const durable = durableStore();
       const keyspace = memoryRedisStore();
       const cacheKey = "fold:test:tenant-1:aggregate-1";
@@ -115,7 +115,8 @@ describe("replayProjectionsOf()", () => {
       await projections[0]?.open((fold) => fold.store.store(fold.init(), context));
 
       expect(durable.store).toHaveBeenCalledWith({ count: 0 }, context);
-      expect(keyspace.strings.has(cacheKey)).toBe(false);
+      expect(keyspace.strings.get(cacheKey)).not.toBe("stale");
+      expect((await cached.get("aggregate-1", context)).kind).toBe("folded");
     });
   });
 

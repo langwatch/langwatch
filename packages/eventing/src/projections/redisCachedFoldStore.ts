@@ -98,9 +98,9 @@ export class RedisCachedFoldStore<State> implements FoldProjectionStore<State> {
   }
 
   /**
-   * The durable store behind the cache, which a replay writes directly (ARCHITECTURE §9). Each
-   * write drops its entry, or fails so the replay retries: a live event in the TTL must fold onto
-   * the rebuilt row, not a stale cached one. Never overwritten, as a live write may be newer.
+   * The durable store a replay writes directly (§9); each write then caches the rebuilt row and
+   * applied set, or fails so the replay retries. Safe while replay markers hold the aggregate's
+   * live folds back, so each cache key must name one aggregate (none today spans several).
    */
   replayTier(): FoldProjectionStore<State> {
     const inner = this.inner;
@@ -109,15 +109,15 @@ export class RedisCachedFoldStore<State> implements FoldProjectionStore<State> {
       get: (aggregateId, context) => inner.get(aggregateId, context),
       ...(inner.getWithApplied ? { getWithApplied: inner.getWithApplied.bind(inner) } : {}),
       store: async (state, context) => {
-        const persisted = await inner.store(state, context);
-        await this.evict([context]);
+        const persisted = (await inner.store(state, context)) ?? state;
+        await this.refill([{ state: persisted, context }]);
         return persisted;
       },
       ...(storeBatch
         ? {
             storeBatch: async (entries) => {
               await storeBatch.call(inner, entries);
-              await this.evict(entries.map(({ context }) => context));
+              await this.refill(entries);
             },
           }
         : {}),
@@ -315,16 +315,7 @@ export class RedisCachedFoldStore<State> implements FoldProjectionStore<State> {
     const key = this.redisKey(aggregateId, context);
 
     try {
-      // Applied-event-id set is stamped on context by upstream executor (unions
-      // on retry, resets on fresh). Cache persists it verbatim (dumb tier).
-      const payload = encodeFoldCacheEntry({
-        state,
-        updatedAt: this.updatedAtOf(state),
-        appliedEventIds: context.appliedEventIds ?? [],
-      });
-
-      observeEsFoldCacheEntryBytes(this.keyPrefix, Buffer.byteLength(payload));
-      await this.redis.set(key, payload, "EX", this.ttlSeconds);
+      await this.redis.set(key, this.entryOf(state, context), "EX", this.ttlSeconds);
     } catch (error) {
       incrementEsFoldCacheRedisError(this.keyPrefix, "set");
       logger.warn(
@@ -334,21 +325,39 @@ export class RedisCachedFoldStore<State> implements FoldProjectionStore<State> {
     }
   }
 
-  /** Drops each replayed aggregate's entry; one it cannot drop fails the replay write. */
-  private async evict(contexts: readonly ProjectionStoreContext[]): Promise<void> {
-    if (contexts.length === 0) return;
-    const keys = contexts.map((context) =>
-      this.redisKey(context.key ?? context.aggregateId, context),
-    );
+  /** Caches each replayed aggregate's rebuilt row; one it cannot write fails the replay write. */
+  private async refill(
+    entries: readonly { state: State; context: ProjectionStoreContext }[],
+  ): Promise<void> {
     try {
-      // One DEL per key: a cluster refuses a multi-key DEL whose keys span slots.
-      await Promise.all(keys.map((key) => this.redis.del(key)));
+      // One SET per key: a cluster refuses a multi-key write whose keys span slots.
+      await Promise.all(
+        entries.map(({ state, context }) =>
+          this.redis.set(
+            this.redisKey(context.key ?? context.aggregateId, context),
+            this.entryOf(state, context),
+            "EX",
+            this.ttlSeconds,
+          ),
+        ),
+      );
     } catch (error) {
-      incrementEsFoldCacheRedisError(this.keyPrefix, "del");
+      incrementEsFoldCacheRedisError(this.keyPrefix, "set");
       throw new Error(
-        `Fold cache entries could not be dropped after a replay write (${keys.length}): ${String(error)}`,
+        `Fold cache entries could not be written after a replay write (${entries.length}): ${String(error)}`,
       );
     }
+  }
+
+  /** The cached entry: the state with the applied set the executor stamped on the context. */
+  private entryOf(state: State, context: ProjectionStoreContext): string {
+    const payload = encodeFoldCacheEntry({
+      state,
+      updatedAt: this.updatedAtOf(state),
+      appliedEventIds: context.appliedEventIds ?? [],
+    });
+    observeEsFoldCacheEntryBytes(this.keyPrefix, Buffer.byteLength(payload));
+    return payload;
   }
 
   private redisKey(aggregateId: string, context: ProjectionStoreContext): string {

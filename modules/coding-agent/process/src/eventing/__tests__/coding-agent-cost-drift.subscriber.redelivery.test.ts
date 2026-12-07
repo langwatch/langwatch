@@ -12,6 +12,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { TestModelProviderService } from "../../__tests__/fixtures/coding-agent-processing.fixture.ts";
 import { ClaudeAnswersTraceCanonicalisation } from "../../__tests__/fixtures/trace-canonicalisation.fixture.ts";
 import { OtelCodingAgentCostMetricsService } from "../../services/coding-agent-cost-metrics.service.ts";
+import { ModelCatalogCostEstimatorService } from "../../services/model-catalog-cost-estimator.service.ts";
 import { createCodingAgentCostDriftSubscriber } from "../coding-agent-cost-drift.subscriber.ts";
 
 describe("codingAgentCostDrift subscriber redelivery", () => {
@@ -124,7 +125,7 @@ describe("codingAgentCostDrift subscriber redelivery", () => {
     it("records both figures under the served model's label", async () => {
       const subscriber = createCodingAgentCostDriftSubscriber({
         metrics: OtelCodingAgentCostMetricsService.create(),
-        modelProviders: new TestModelProviderService(() => 0.25),
+        modelProviders: ModelCatalogCostEstimatorService.create(),
         traceCanonicalisation: ClaudeAnswersTraceCanonicalisation.create(),
       });
       const context = { tenantId: "project-1", aggregateId: "cc-session-1" };
@@ -162,7 +163,7 @@ describe("codingAgentCostDrift subscriber redelivery", () => {
           severityNumber: 9,
           providerKind: "claude_code",
           scopeName: "com.anthropic.claude_code.events",
-          facts: { "event.name": "api_request", cost_usd: 0.2525, model: "claude-opus-4-8" },
+          facts: { "event.name": "api_request", cost_usd: 0.03, model: "claude-opus-4-8" },
         },
       });
 
@@ -170,8 +171,12 @@ describe("codingAgentCostDrift subscriber redelivery", () => {
       await subscriber.handle(log, context);
 
       const labels = { agent: "claude_code", model: "claude-opus-4-8" };
-      expect(metricsHarness.valueOf("coding_agent_cost_computed_usd_total", labels)).toBe(0.25);
-      expect(metricsHarness.valueOf("coding_agent_cost_reported_usd_total", labels)).toBe(0.2525);
+      // Opus 4.8 at $5/$25 per MTok: 500 in and 800 out cost $0.0225.
+      expect(metricsHarness.valueOf("coding_agent_cost_computed_usd_total", labels)).toBeCloseTo(
+        0.0225,
+        8,
+      );
+      expect(metricsHarness.valueOf("coding_agent_cost_reported_usd_total", labels)).toBe(0.03);
     });
   });
 });

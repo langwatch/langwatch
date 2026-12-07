@@ -495,34 +495,34 @@ describe("RedisCachedFoldStore", () => {
     const REPLAY_CONTEXT: ProjectionStoreContext = { ...CONTEXT, isReplay: true };
 
     describe("when the aggregate holds a cached entry", () => {
-      it("writes the durable store, then evicts the entry so the next read is durable", async () => {
+      it("writes the durable store, then caches the rebuilt row so the next read serves it", async () => {
         const redis = createRedis();
         const { store, inner } = createStore(redis);
         await store.store({ count: 5, UpdatedAt: 200 }, CONTEXT);
+        const liveTtl = redis.values.get(CACHE_KEY)?.ttlSeconds;
 
-        await store.replayTier().store({ count: 9, UpdatedAt: 300 }, REPLAY_CONTEXT);
+        await store
+          .replayTier()
+          .store(
+            { count: 9, UpdatedAt: 300 },
+            { ...REPLAY_CONTEXT, appliedEventIds: ["e1", "e2"] },
+          );
 
         expect(inner.calls.store).toEqual([
           { count: 5, UpdatedAt: 200 },
           { count: 9, UpdatedAt: 300 },
         ]);
-        expect(redis.values.has(CACHE_KEY)).toBe(false);
-        await store.get("agg-1", CONTEXT);
-        expect(inner.calls.get).toEqual(["agg-1"]);
-      });
-
-      it("never writes the cache itself", async () => {
-        const redis = createRedis();
-        const { store } = createStore(redis);
-
-        await store.replayTier().store({ count: 9, UpdatedAt: 300 }, REPLAY_CONTEXT);
-
-        expect(redis.set).not.toHaveBeenCalled();
+        expect(await store.getWithApplied("agg-1", CONTEXT)).toEqual({
+          state: { count: 9, UpdatedAt: 300 },
+          appliedEventIds: ["e1", "e2"],
+        });
+        expect(inner.calls.get).toEqual([]);
+        expect(redis.values.get(CACHE_KEY)?.ttlSeconds).toBe(liveTtl);
       });
     });
 
     describe("when the durable store writes in batches", () => {
-      it("evicts every written aggregate's entry, keyed as the live path keys it", async () => {
+      it("caches every written aggregate's row, keyed as the live path keys it", async () => {
         const redis = createRedis();
         const batches: TestState[][] = [];
         const batching: FoldProjectionStore<TestState> = {
@@ -545,7 +545,14 @@ describe("RedisCachedFoldStore", () => {
             { count: 3, UpdatedAt: 3 },
           ],
         ]);
-        expect([...redis.values.keys()]).toEqual([]);
+        expect((await store.getWithApplied("agg-1", CONTEXT)).state).toEqual({
+          count: 2,
+          UpdatedAt: 2,
+        });
+        expect((await store.getWithApplied("custom-key", CONTEXT)).state).toEqual({
+          count: 3,
+          UpdatedAt: 3,
+        });
       });
 
       it("offers a batch write only where the durable store has one", () => {
@@ -555,22 +562,20 @@ describe("RedisCachedFoldStore", () => {
       });
     });
 
-    describe("when the eviction fails", () => {
-      it("fails the write so the replay retries, and never overwrites the live entry", async () => {
+    describe("when the cache write fails", () => {
+      it("fails the write so the replay retries, after the durable write landed", async () => {
         const redis = createRedis();
         const { store, inner } = createStore(redis);
         await store.store({ count: 5, UpdatedAt: 200 }, CONTEXT);
-        redis.set.mockClear();
-        redis.del.mockRejectedValueOnce(new Error("READONLY"));
-        const errorsBefore = redisErrorCount("del");
+        redis.set.mockRejectedValueOnce(new Error("READONLY"));
+        const errorsBefore = redisErrorCount("set");
 
         await expect(
           store.replayTier().store({ count: 9, UpdatedAt: 300 }, REPLAY_CONTEXT),
-        ).rejects.toThrow("could not be dropped after a replay write");
+        ).rejects.toThrow("could not be written after a replay write");
 
         expect(inner.calls.store.at(-1)).toEqual({ count: 9, UpdatedAt: 300 });
-        expect(redisErrorCount("del")).toBe(errorsBefore + 1);
-        expect(redis.set).not.toHaveBeenCalled();
+        expect(redisErrorCount("set")).toBe(errorsBefore + 1);
       });
     });
 
@@ -590,8 +595,7 @@ describe("RedisCachedFoldStore", () => {
           store.replayTier().store({ count: 9, UpdatedAt: 300 }, REPLAY_CONTEXT),
         ).rejects.toThrow("clickhouse down");
 
-        expect(redis.del).not.toHaveBeenCalled();
-        expect(redis.values.has(CACHE_KEY)).toBe(true);
+        expect(redis.values.get(CACHE_KEY)?.value).toContain('"count":5');
       });
     });
   });

@@ -22,6 +22,22 @@ Feature: Stored coding agent session costs are corrected for long-context rates 
       Then the session's cost is the long-context cost of 0.0185 USD
 
     @unit
+    Scenario: The upgrade's refold stores a long Haiku call's session at its long-context cost
+      Given a worker installing the coding agent module over memory stores
+      And its event log holds a Claude Code Haiku 5.5 call that read 150,000 prompt tokens in a main-thread interaction
+      When the upgrade runs the session repricing step through the replay engine
+      Then the stored session's cost is the long-context cost of 0.0185 USD
+      And running the step again leaves that cost
+
+    @unit
+    Scenario: The upgrade's refold stores a long call's per-call row at its long-context cost
+      Given a worker installing the coding agent module over memory stores
+      And its event log holds a pi Haiku 5.5 call that read 150,000 prompt tokens with five-minute cache writes
+      When the upgrade runs the call repricing step through the replay engine
+      Then the call's one stored row costs the long-context 0.0155 USD
+      And running the step again leaves that one row
+
+    @unit
     Scenario: Running the refold twice leaves the same cost
       Given a session the refold has already corrected
       When the refold runs again
@@ -50,7 +66,7 @@ Feature: Stored coding agent session costs are corrected for long-context rates 
       When a replay writes its corrected cost
       And a live event for the session is folded inside the cache's lifetime
       Then the live event folds onto the corrected cost
-      # An entry the replay cannot drop fails the replay write, so the step retries.
+      # The replay caches the corrected row; a cache write that fails fails the replay write.
 
     @unit
     Scenario: A call redelivered after the refold is not counted twice
