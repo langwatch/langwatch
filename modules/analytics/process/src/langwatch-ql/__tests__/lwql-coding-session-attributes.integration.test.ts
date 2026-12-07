@@ -22,6 +22,8 @@ import {
 const viewProvisioning = LangWatchQLViewProvisioningService.create();
 
 const SESSION_ID = "session-og";
+/** A session whose rows were stamped when written and that has no declaration rows. */
+const STAMPED_SESSION_ID = "session-stamped";
 const NOW = Date.now();
 
 const at = (time: number) => new Date(time).toISOString().slice(0, 23).replace("T", " ");
@@ -88,10 +90,10 @@ describe("given one session that talks in a Kanban conversation and a Laze chann
       record: string,
       atMs: number,
       kind: string,
-      fields: { cost?: number; attributes?: Record<string, string> },
+      fields: { cost?: number; attributes?: Record<string, string>; sessionId?: string },
     ) => ({
       TenantId: tenantId,
-      SessionId: SESSION_ID,
+      SessionId: fields.sessionId ?? SESSION_ID,
       TimeUnixMs: at(atMs),
       RecordId: `${tenantId}-${record}`.padEnd(64, "0"),
       EventKind: kind,
@@ -117,6 +119,11 @@ describe("given one session that talks in a Kanban conversation and a Laze chann
       ),
       row(harness.tenantB.tenantId, "declare-other", T0 - 1_000, "attributes_declared", {
         attributes: { "kanban.conversation": "other-tenant" },
+      }),
+      row(a, "stamped-call", T0, "model_call", {
+        cost: 0.5,
+        attributes: OTTER,
+        sessionId: STAMPED_SESSION_ID,
       }),
     ]);
 
@@ -158,6 +165,17 @@ describe("given one session that talks in a Kanban conversation and a Laze chann
       { RecordId: `${a}-call-c2`, Attributes: {} },
       { RecordId: `${a}-call-d1`, Attributes: { "laze.channel": "late" } },
     ]);
+  });
+
+  /** @scenario A row no declaration governs keeps the set stored on it */
+  it("keeps the set stored on a row no declaration governs", async () => {
+    const rows = await selectRows<{ Attributes: Record<string, string> }>(
+      tenantA,
+      `SELECT Attributes FROM ${database}.coding_session_events ` +
+        `WHERE SessionId = '${STAMPED_SESSION_ID}'`,
+    );
+
+    expect(rows).toEqual([{ Attributes: OTTER }]);
   });
 
   /** @scenario "A dashboard groups a session's cost by an attribute" */

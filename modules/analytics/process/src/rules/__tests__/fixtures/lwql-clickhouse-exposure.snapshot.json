@@ -406,7 +406,7 @@
     "AccountUsageResetsAt <- AccountUsageResetsAt",
     "AccountUsageReadAt <- AccountUsageReadAt",
     "AccountLimitedUntil <- AccountLimitedUntil",
-    "Attributes <-  + Attributes"
+    "Attributes <- Attributes + Attributes,TimeUnixMs"
   ],
   "coding_tool_results <- stored_spans": [
     "TenantId <- TenantId",

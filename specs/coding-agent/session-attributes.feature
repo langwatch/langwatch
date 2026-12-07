@@ -10,8 +10,10 @@ Feature: Custom session attributes on coding agent cost
   prompt hook made it. LangWatch keeps each declaration as a row of its own in
   coding_agent_session_events. The coding_session_events LangWatchQL view works
   out, when it is read, which declaration each row falls under and exposes its
-  set as the Attributes map, so the order rows arrive in does not matter and a
-  dashboard widget can group cost by it.
+  set as the Attributes map, so a row written before its turn's declaration
+  still gets the set, and a dashboard widget can group cost by it. A prompt
+  hook's declaration starts at its turn's prompt when it arrives within 30
+  seconds of it; a later one starts at its own time.
 
   Background:
     Given a coding agent session reporting telemetry to LangWatch
@@ -30,6 +32,12 @@ Feature: Custom session attributes on coding agent cost
     When coding_session_events is read
     Then both rows carry the set the hook declared for their turn
     And a declaration never reaches back to a prompt an earlier declaration already followed
+
+  @integration
+  Scenario: A row no declaration governs keeps the set stored on it
+    Given a model call written with a set stamped on it and no declaration in its session
+    When coding_session_events is read
+    Then the model call carries the stamped set
 
   @integration
   Scenario: A dashboard groups a session's cost by an attribute

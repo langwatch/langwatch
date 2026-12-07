@@ -2516,7 +2516,7 @@ const CODING_AGENT_SESSIONS: UngatedViewDefinition = {
  * declaration already followed. Spec: specs/coding-agent/session-attributes.feature
  */
 function attributeDeclarationsSql(table: string): string {
-  return `SELECT TenantId, SessionId, Attributes,
+  return `SELECT TenantId, SessionId, Attributes, DeclaredAt AS TimeUnixMs,
   if(EventKind = 'prompt_attributes_declared'
        AND PromptAt >= DeclaredAt - toIntervalSecond(30)
        AND PromptAt > PreviousAt,
@@ -2920,10 +2920,16 @@ const CODING_AGENT_SESSION_EVENTS: UngatedViewDefinition = {
       type: "Map(String, String)",
       description:
         "Custom attributes of the turn the event belongs to, as a tool declared them for the session (for example Attributes['kanban.conversation'] or Attributes['laze.channel']). Keys are <namespace>.<name>; empty when nothing was declared. Declarations are rows of their own, EventKind attributes_declared or prompt_attributes_declared.",
-      sourceColumns: [],
-      joinedSourceColumns: ["Attributes"],
-      expression: (_source, joined) =>
-        plainStringMapSql(contentFilteredMapSql(joined!("Attributes"))),
+      sourceColumns: ["Attributes"],
+      joinedSourceColumns: ["Attributes", "TimeUnixMs"],
+      // A row no declaration governs keeps the set stored on it, so rows stamped
+      // when they were written still read back with their set.
+      expression: (source, joined) =>
+        plainStringMapSql(
+          contentFilteredMapSql(
+            `if(${joined!("TimeUnixMs")} = toDateTime64(0, 3), ${source("Attributes")}, ${joined!("Attributes")})`,
+          ),
+        ),
     },
   ],
 };
