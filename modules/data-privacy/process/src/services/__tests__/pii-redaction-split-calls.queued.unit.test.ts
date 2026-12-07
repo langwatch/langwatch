@@ -6,10 +6,10 @@
  */
 import type { PiiDetectionOutcome, PiiDetectionRequest } from "@langwatch/evaluation-contract";
 import { ConcurrencyLimiter } from "@langwatch/limiter";
-import { beforeEach, describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { SplittingPresidioChannel } from "../../channels/presidio.channel.ts";
-import { PII_REDACTION_MODEL_BREAKER_COOLDOWN_MS } from "../../rules/pii-redaction-model.rules.ts";
+import { MODEL_CALL_RULES } from "../../rules/pii-redaction-model.rules.ts";
 import { planEvaluationText } from "../../rules/pii-redaction-split.rules.ts";
 import { PiiEvaluationAttemptsService } from "../pii-evaluation-attempts.service.ts";
 import { PiiRedactionModelBreakersService } from "../pii-redaction-model-breakers.service.ts";
@@ -176,6 +176,35 @@ describe("given a long evaluator text waiting for split slots", () => {
     expect(process.sent).toHaveLength(1);
   });
 
+  /** @scenario "A throttled piece of a long check is tried once more at once" */
+  it("sends a throttled piece twice with no wait, then fails as throttled", async () => {
+    process = busyProcess({
+      held: false,
+      onSend: () => {
+        const throttled = new Error("Rate exceeded");
+        throttled.name = "TooManyRequestsException";
+        throw throttled;
+      },
+    });
+    const timers = vi.spyOn(globalThis, "setTimeout");
+
+    const outcome = await process.check(deadline.signal);
+    // Only each call's own 60 s cap: no wait of ours.
+    const waits = timers.mock.calls.map(([, ms]) => ms).filter((ms) => ms !== 60_000);
+    timers.mockRestore();
+
+    expect(outcome).toMatchObject({
+      kind: "failed",
+      reason: "throttled",
+      retryOutcome: "throttled",
+    });
+    expect(process.sent.map(({ texts }) => texts)).toEqual([
+      process.sent[0]?.texts,
+      process.sent[0]?.texts,
+    ]);
+    expect(waits).toEqual([]);
+  });
+
   /** @scenario "A probe its caller's deadline ends lets the next call try the model at once" */
   it("gives the probe back when the caller's deadline cuts it", async () => {
     let clock = 0;
@@ -186,7 +215,7 @@ describe("given a long evaluator text waiting for split slots", () => {
       });
     process = busyProcess({ held: false, now: () => clock, onSend: cutByDeadline });
     process.breakers.open("split");
-    clock += PII_REDACTION_MODEL_BREAKER_COOLDOWN_MS;
+    clock += MODEL_CALL_RULES.split.coolDownMs;
     const running = process.check(deadline.signal);
     await flush();
     expect(process.sent).toHaveLength(1);

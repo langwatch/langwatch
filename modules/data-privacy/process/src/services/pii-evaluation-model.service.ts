@@ -16,6 +16,7 @@ import {
   failureName,
   PII_REDACTION_MODEL_USAGE_MESSAGE,
   retryFieldsOf,
+  SINGLE_CALL_RULES,
   splitRetryFieldsOf,
 } from "../rules/pii-redaction-model.rules.ts";
 import {
@@ -208,9 +209,10 @@ export class PiiEvaluationModelService {
     const admission = this.breakers.admit("single");
     if (admission === "refused") return this.#evaluationFailed({ call, reason: "breaker_open" });
     const startedAt = performance.now();
-    const tried = await this.retry.once({
+    const tried = await this.retry.run({
       kind: "single",
       admission,
+      rules: SINGLE_CALL_RULES.evaluation,
       attempt: () => this.attempts.single({ input, deadline }),
       mayRetry: () => !deadline.aborted,
     });

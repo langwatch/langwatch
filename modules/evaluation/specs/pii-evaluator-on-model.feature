@@ -131,6 +131,22 @@ Feature: The PII evaluator and guardrail run on the LangWatch PII model
       And a check stopped by the caller's deadline or met by an open breaker is not retried
 
     @unit
+    Scenario: A throttled check is tried once more at once and leaves the breaker alone
+      Given a Cloud organization on a paid plan
+      And the model throttles every call
+      When the PII evaluator checks a short text
+      Then the model is called twice, with no wait between the calls
+      And data-privacy answers that the check failed as throttled
+      And the next check still calls the model
+
+    @unit
+    Scenario: A throttled piece of a long check is tried once more at once
+      Given the model throttles every call
+      When the PII evaluator checks a long text
+      Then the throttled piece is sent twice, with no wait between the calls
+      And data-privacy answers that the check failed as throttled
+
+    @unit
     Scenario: A timeout opens the breaker, so the next check fails without a call
       Given a Cloud organization on a paid plan
       And the model timed out on the last check and on its retry
@@ -188,7 +204,7 @@ Feature: The PII evaluator and guardrail run on the LangWatch PII model
 
     @unit
     Scenario: A call that fails during the retry does not keep the breaker open
-      Given a call was throttled, which opened the single-call breaker, and its retry is running
+      Given a call timed out, which opened the single-call breaker, and its retry is running
       When a call sent before the breaker opened fails too
       And the retry is answered
       Then the breaker closes and the next call goes to the model

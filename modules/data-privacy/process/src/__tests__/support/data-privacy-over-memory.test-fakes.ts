@@ -68,7 +68,7 @@ type DataPrivacyOverMemoryOrganization = {
   /** Whether the model's channel splits; an HTTP endpoint answers one request at a time. */
   splits?: boolean;
   /** How the first calls fail, in order; later calls are answered by the fake model. */
-  failures?: ("refused" | "aborted" | "unlisted")[];
+  failures?: ("refused" | "aborted" | "throttled" | "unlisted")[];
   /** A call holding this text is always answered without a list of findings. */
   unlistedText?: string;
   /** Runs as each model call starts. */
@@ -76,6 +76,13 @@ type DataPrivacyOverMemoryOrganization = {
   /** Awaited inside the entitlement module's plan read, to hold routing open. */
   planRead?: () => Promise<void>;
 };
+
+/** Each failure as the Lambda channel names it. */
+const FAILURE_NAMES = {
+  refused: "Error",
+  aborted: "AbortError",
+  throttled: "TooManyRequestsException",
+} as const;
 
 /** The model's channel: its scripted failures first, then the fake model's answers. */
 function modelOverMemory({
@@ -105,7 +112,7 @@ function modelOverMemory({
       }
       if (failure !== undefined) {
         const error = new Error("the model call failed");
-        error.name = failure === "aborted" ? "AbortError" : "Error";
+        error.name = FAILURE_NAMES[failure];
         throw error;
       }
       running.now += 1;

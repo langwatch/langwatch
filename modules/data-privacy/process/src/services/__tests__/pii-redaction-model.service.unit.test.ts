@@ -30,7 +30,7 @@ import type { PresidioChannel } from "../../channels/presidio.channel.ts";
 import type { DataPrivacyProjectScopeRepository } from "../../repositories/data-privacy-project-scope.repository.ts";
 import { MemoryDataPrivacyProjectScopeRepository } from "../../repositories/memory/memory.data-privacy-project-scope.repository.ts";
 import {
-  PII_REDACTION_MODEL_BREAKER_COOLDOWN_MS,
+  MODEL_CALL_RULES,
   PII_REDACTION_MODEL_FREE_FLAG,
   PII_REDACTION_MODEL_TIMEOUT_MS,
 } from "../../rules/pii-redaction-model.rules.ts";
@@ -1715,7 +1715,7 @@ describe("PiiRedactionModelService", () => {
 
     /** @scenario "A model that times out is skipped for two minutes" */
     it("keeps skipping the model until the cool-down has passed", async () => {
-      expect(PII_REDACTION_MODEL_BREAKER_COOLDOWN_MS).toBe(120_000);
+      expect(MODEL_CALL_RULES.single.coolDownMs).toBe(120_000);
       const { analysis, model } = setupWith([
         { kind: "hang" },
         { kind: "hang" },
@@ -1723,7 +1723,7 @@ describe("PiiRedactionModelService", () => {
       ]);
 
       await timeOut(analysis);
-      await vi.advanceTimersByTimeAsync(PII_REDACTION_MODEL_BREAKER_COOLDOWN_MS - 1);
+      await vi.advanceTimersByTimeAsync(MODEL_CALL_RULES.single.coolDownMs - 1);
       await analysis.clearPresidio(strictBatch());
       expect(model.batches).toHaveLength(2);
 
@@ -1741,7 +1741,7 @@ describe("PiiRedactionModelService", () => {
       ]);
 
       await timeOut(analysis);
-      await vi.advanceTimersByTimeAsync(PII_REDACTION_MODEL_BREAKER_COOLDOWN_MS);
+      await vi.advanceTimersByTimeAsync(MODEL_CALL_RULES.single.coolDownMs);
       const batches = [
         analysis.clearPresidio(strictBatch()),
         analysis.clearPresidio(strictBatch()),
@@ -1763,7 +1763,7 @@ describe("PiiRedactionModelService", () => {
       const { analysis, model, fallbacks } = setupWith([{ kind: "hang" }, { kind: "hang" }]);
 
       await timeOut(analysis);
-      await vi.advanceTimersByTimeAsync(PII_REDACTION_MODEL_BREAKER_COOLDOWN_MS);
+      await vi.advanceTimersByTimeAsync(MODEL_CALL_RULES.single.coolDownMs);
       await analysis.clearPresidio(strictBatch());
       await analysis.clearPresidio(strictBatch());
       await analysis.clearPresidio(strictBatch());
@@ -1782,10 +1782,10 @@ describe("PiiRedactionModelService", () => {
       ]);
 
       await timeOut(analysis);
-      await vi.advanceTimersByTimeAsync(PII_REDACTION_MODEL_BREAKER_COOLDOWN_MS);
+      await vi.advanceTimersByTimeAsync(MODEL_CALL_RULES.single.coolDownMs);
       // The try after a cool-down is a probe: it is never retried.
       await timeOut(analysis, 1);
-      await vi.advanceTimersByTimeAsync(PII_REDACTION_MODEL_BREAKER_COOLDOWN_MS - 1);
+      await vi.advanceTimersByTimeAsync(MODEL_CALL_RULES.single.coolDownMs - 1);
       await analysis.clearPresidio(strictBatch());
       expect(model.batches).toHaveLength(3);
 
@@ -1803,9 +1803,9 @@ describe("PiiRedactionModelService", () => {
       ]);
 
       await timeOut(analysis);
-      await vi.advanceTimersByTimeAsync(PII_REDACTION_MODEL_BREAKER_COOLDOWN_MS);
+      await vi.advanceTimersByTimeAsync(MODEL_CALL_RULES.single.coolDownMs);
       void analysis.clearPresidio(strictBatch());
-      await vi.advanceTimersByTimeAsync(PII_REDACTION_MODEL_BREAKER_COOLDOWN_MS - 1);
+      await vi.advanceTimersByTimeAsync(MODEL_CALL_RULES.single.coolDownMs - 1);
       await analysis.clearPresidio(strictBatch());
       expect(model.batches).toHaveLength(3);
 
@@ -1836,22 +1836,16 @@ describe("PiiRedactionModelService", () => {
     });
 
     /** @scenario "A model that times out is skipped for two minutes" */
-    it("skips the model after it is throttled, counting the throttle", async () => {
-      const { analysis, model, fallbacks, usage } = setupWith([
-        { kind: "throttle" },
-        { kind: "throttle" },
-      ]);
+    it("still calls the model after a throttle, which is not a timeout", async () => {
+      const { analysis, model, fallbacks } = setupWith([{ kind: "throttle" }]);
 
+      const throttled = analysis.clearPresidio(strictBatch());
       await analysis.clearPresidio(strictBatch());
-      await analysis.clearPresidio(strictBatch());
+      await vi.advanceTimersByTimeAsync(2_000);
+      await throttled;
 
-      expect(model.batches).toHaveLength(2);
-      expect(fallbacks).toEqual(["throttled", "breaker_open"]);
-      expect(usage[0]!.fields).toMatchObject({
-        outcome: "throttled",
-        errorName: "TooManyRequestsException",
-        retried: true,
-      });
+      expect(model.batches).toHaveLength(3);
+      expect(fallbacks).toEqual([]);
     });
 
     /** @scenario "A model that times out is skipped for two minutes" */
@@ -1874,7 +1868,7 @@ describe("PiiRedactionModelService", () => {
       ]);
 
       await timeOut(analysis);
-      await vi.advanceTimersByTimeAsync(PII_REDACTION_MODEL_BREAKER_COOLDOWN_MS);
+      await vi.advanceTimersByTimeAsync(MODEL_CALL_RULES.single.coolDownMs);
       await analysis.clearPresidio(strictBatch());
       await analysis.clearPresidio(strictBatch());
 
@@ -1889,7 +1883,6 @@ describe("PiiRedactionModelService", () => {
         first: { kind: "hang" } as ModelTurn,
         waitMs: PII_REDACTION_MODEL_TIMEOUT_MS,
       },
-      { cause: "throttle", first: { kind: "throttle" } as ModelTurn, waitMs: 0 },
       { cause: "refusal", first: { kind: "refuse" } as ModelTurn, waitMs: 0 },
     ])(
       "answers from the retry after a $cause, priced once and logged as retried",
@@ -1912,14 +1905,14 @@ describe("PiiRedactionModelService", () => {
 
     /** @scenario "A model call that fails is tried once more before the batch goes to Presidio" */
     it("counts a batch whose retry fails too by its first failure, logging the retry's apart", async () => {
-      const { analysis, fallbacks, usage } = setupWith([{ kind: "throttle" }, { kind: "refuse" }]);
+      const { analysis, fallbacks, usage } = setupWith([{ kind: "hang" }, { kind: "refuse" }]);
 
-      await analysis.clearPresidio(strictBatch());
+      await timeOut(analysis, 1);
 
-      expect(fallbacks).toEqual(["throttled"]);
+      expect(fallbacks).toEqual(["timeout"]);
       expect(usage[0]!.fields).toMatchObject({
-        outcome: "throttled",
-        errorName: "TooManyRequestsException",
+        outcome: "timeout",
+        errorName: "AbortError",
         retried: true,
         retryOutcome: "error",
       });

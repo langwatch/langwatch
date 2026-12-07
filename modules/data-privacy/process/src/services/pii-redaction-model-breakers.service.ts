@@ -1,12 +1,8 @@
-import {
-  MODEL_CALL_RULES,
-  type ModelCallContext,
-  PII_REDACTION_MODEL_BREAKER_COOLDOWN_MS,
-} from "../rules/pii-redaction-model.rules.ts";
+import { MODEL_CALL_RULES, type ModelCallContext } from "../rules/pii-redaction-model.rules.ts";
 
 /**
- * Whether calls of one context go to the model. Closed: all do; `failures` counts timeouts and
- * throttles since the last answer. Open: none until `until`; then one tries alone, `probing`, and
+ * Whether calls of one context go to the model. Closed: all do; `failures` counts `unavailable`
+ * calls since the last answer. Open: none until `until`; then one tries alone, `probing`, and
  * pushes `until` one cool-down on, so a try that never settles cannot skip the model for good.
  */
 type ModelBreaker =
@@ -70,8 +66,9 @@ export class PiiRedactionModelBreakersService {
   }
 
   /**
-   * A call its own caller stopped, which says nothing about the model. The try after a cool-down
-   * gives its window back, so another call may try at once; a cool-down a failure opened stays.
+   * A call that did not show whether the model answers in time: stopped by its caller, or a single
+   * call's throttle. The try after a cool-down gives its window back, so another call may try at
+   * once; a cool-down a failure opened stays as it was.
    */
   release({ kind, admission }: { kind: ModelCallContext; admission: BreakerAdmission }): void {
     const breaker = this.#breakers[kind];
@@ -82,7 +79,7 @@ export class PiiRedactionModelBreakersService {
   }
 
   /**
-   * A timeout or a throttle opens the breaker once its context's count is reached. Only the probe
+   * An `unavailable` call opens the breaker once its context's count is reached. Only the probe
    * of the current window closes it: a call or probe from before it opened says nothing about
    * now. Any other answer to that probe, even a refusal, shows the model is reachable in time.
    */
@@ -130,8 +127,8 @@ export class PiiRedactionModelBreakersService {
 
   /**
    * Settles a failed attempt and says how its one retry goes (ADR-207 v6): never after a probe;
-   * as the probe of the window a timeout or throttle opened; never when it found the breaker
-   * already open, so calls failing together send one retry. Else as a fresh admission.
+   * as the probe of the window a timeout opened; never when it found the breaker already open, so
+   * calls failing together send one retry. Else as a fresh admission.
    */
   settleForRetry({
     kind,
@@ -152,6 +149,25 @@ export class PiiRedactionModelBreakersService {
     return "refused";
   }
 
+  /**
+   * How a call goes again after a throttle, which settled nothing. The retry of the timeout that
+   * opened the current cool-down is still its one try; any other call asks as a new one.
+   */
+  admitAgain({
+    kind,
+    admission,
+  }: {
+    kind: ModelCallContext;
+    admission: BreakerAdmission;
+  }): BreakerAdmission | "refused" {
+    const breaker = this.#breakers[kind];
+    const isStillItsTry =
+      this.isRefusing(kind) &&
+      breaker.kind === "open" &&
+      isProbeOf({ admission, window: breaker.window });
+    return isStillItsTry ? admission : this.admit(kind);
+  }
+
   #close(kind: ModelCallContext): void {
     this.#breakers[kind] = { kind: "closed", failures: 0 };
     this.#wake(kind);
@@ -170,7 +186,7 @@ export class PiiRedactionModelBreakersService {
     const window = ++this.#windows;
     this.#breakers[kind] = {
       kind: "open",
-      until: this.now() + PII_REDACTION_MODEL_BREAKER_COOLDOWN_MS,
+      until: this.now() + MODEL_CALL_RULES[kind].coolDownMs,
       window,
       probing,
     };
