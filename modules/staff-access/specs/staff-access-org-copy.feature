@@ -211,6 +211,23 @@ Feature: Copying an organization's setup into another organization
     Then both are reported as skipped with their reason
 
   @integration
+  Scenario: A copied monitor's check names the target's copy of its evaluator, never the source's
+    Given ACME has a code evaluator and a monitor whose check runs it
+    And a monitor moved to a built-in evaluator that still holds its old code check
+    When the agent copies ACME into Globex
+    Then the copied code monitor's check names Globex's copy of the evaluator
+    And the moved monitor's copy holds the built-in check it runs
+
+  @integration
+  Scenario: A check that names something the copy cannot carry is skipped with a reason
+    Given ACME has evaluators whose check names a workflow or another evaluator
+    And monitors whose check names a workflow or an evaluator the copy leaves behind
+    When the agent copies ACME into Globex
+    Then the evaluators are skipped as "evaluator_names_another_check"
+    And the workflow monitor is skipped as "workflow_not_copied"
+    And the other monitor is skipped as "evaluator_not_copied"
+
+  @integration
   Scenario: A copy writes both trails and both organizations' audit logs before it copies
     When the agent copies ACME into Globex
     Then each approval has a trail row for the copy
