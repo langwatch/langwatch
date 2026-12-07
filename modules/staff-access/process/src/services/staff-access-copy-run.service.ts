@@ -58,7 +58,7 @@ type RunDeps = Readonly<{
 type Step = Readonly<{ item: StaffAccessCopyItem; work: Work | null }>;
 type Organization = OrganizationProvisioningSummary;
 
-/** Why a run stopped early, or null while both approvals are still live. */
+/** Why a run stopped early, or null while it may still go on (approvals, switch, operator). */
 export type CopyLiveness = () => Promise<string | null>;
 
 export type StaffAccessCopyPlan = Readonly<{
@@ -147,7 +147,7 @@ export class StaffAccessCopyRunService {
 
   /**
    * Makes every planned item in order, each on its own: one failure never stops the rest. Before
-   * each item it asks whether both approvals are still live; once one is not, every remaining
+   * each item it asks whether it may still go on; once it may not, every remaining
    * planned item is reported `stopped` and nothing more is made.
    */
   async execute({

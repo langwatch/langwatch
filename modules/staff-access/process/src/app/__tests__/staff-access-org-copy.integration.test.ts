@@ -370,6 +370,137 @@ function scenarios(backend: Backend): void {
         ]);
       });
 
+      /** Runs a copy that `change` interrupts after the evaluator is made; nothing else changes. */
+      async function copyInterrupted({ change }: { change: (w: StaffAccessWorld) => unknown }) {
+        const w = world();
+        const seeded = seedAcme(w);
+        const { source, target } = await pairedApprovals(w);
+        w.copy.hooks.beforeEvaluatorCreate = async () => {
+          await change(w);
+        };
+
+        const report = await w.app.copyOrganization({
+          session: target.session,
+          body: { sourceOpsToken: source.opsToken, projects: [seeded.project.id] },
+        });
+        const stopped = w.state.audit.filter((row) => row.action === "staffAccess.orgCopyStopped");
+        const madeInGlobex = w.copy.data.datasets.filter(
+          (dataset) => dataset.projectId !== seeded.project.id,
+        );
+        return { report, stopped, madeInGlobex };
+      }
+
+      /** @scenario "Turning ops agent access off stops a running copy" */
+      it.each([
+        ["the system flag", (w: StaffAccessWorld) => (w.state.flag = false)],
+        ["cloud ops", (w: StaffAccessWorld) => (w.state.cloudOps = false)],
+      ])("stops at the next item once %s goes off", async (_, change) => {
+        const { report, stopped, madeInGlobex } = await copyInterrupted({ change });
+
+        expect(report.stoppedBecause).toBe("access_unavailable");
+        expect(report.items.map((item) => [item.kind, item.outcome])).toEqual([
+          ["project", "copied"],
+          ["evaluator", "copied"],
+          ["monitor", "stopped"],
+          ["prompt", "stopped"],
+          ["dataset", "stopped"],
+        ]);
+        expect(madeInGlobex).toEqual([]);
+        expect(stopped.map((row) => row.organizationId)).toEqual([ACME.id, GLOBEX.id]);
+        expect(stopped.map((row) => row.metadata)).toMatchObject([
+          { stoppedBecause: "access_unavailable" },
+          { stoppedBecause: "access_unavailable" },
+        ]);
+      });
+
+      /** @scenario "Turning ops agent access off stops a running copy" */
+      it("writes no later prompt version once the switch goes off between versions", async () => {
+        const w = world();
+        const seeded = seedAcme(w);
+        const { source, target } = await pairedApprovals(w);
+        w.copy.hooks.afterPromptCreate = async () => {
+          w.state.flag = false;
+        };
+
+        const report = await w.app.copyOrganization({
+          session: target.session,
+          body: { sourceOpsToken: source.opsToken, projects: [seeded.project.id] },
+        });
+
+        const prompt = report.items.find((item) => item.kind === "prompt");
+        expect(prompt).toMatchObject({ outcome: "failed", reason: "prompt_versions_incomplete" });
+        expect(w.copy.data.prompts.filter((row) => row.id === prompt?.targetId)).toHaveLength(1);
+        expect(report.stoppedBecause).toBe("access_unavailable");
+        expect(report.items.find((item) => item.kind === "dataset")?.outcome).toBe("stopped");
+      });
+
+      /** @scenario "A revoked approval stops a running copy" */
+      it("stops at the next item when an approval lapses while the other checks are read", async () => {
+        const { report } = await copyInterrupted({
+          change: (w) => {
+            w.state.operatorReads.onRead = () => {
+              w.state.operatorReads.onRead = null;
+              w.advance({ minutes: 61 });
+            };
+          },
+        });
+
+        expect(report.stoppedBecause).toBe("source_approval_ended");
+        expect(report.items.map((item) => item.outcome)).toEqual([
+          "copied",
+          "copied",
+          "stopped",
+          "stopped",
+          "stopped",
+        ]);
+      });
+
+      /** @scenario "An operator who loses the platform-operator grant stops their running copy" */
+      it("stops at the next item once the approving operator loses the grant", async () => {
+        const { report, stopped, madeInGlobex } = await copyInterrupted({
+          change: async (w) => {
+            await w.revokeOperator(OLIVIA);
+          },
+        });
+
+        expect(report.stoppedBecause).toBe("operator_lost");
+        expect(report.items.map((item) => item.outcome)).toEqual([
+          "copied",
+          "copied",
+          "stopped",
+          "stopped",
+          "stopped",
+        ]);
+        expect(madeInGlobex).toEqual([]);
+        expect(stopped.map((row) => row.metadata)).toMatchObject([
+          { stoppedBecause: "operator_lost" },
+          { stoppedBecause: "operator_lost" },
+        ]);
+      });
+
+      /** @scenario "A copy that cannot check whether it may go on stops and says so" */
+      it("stops and says so when the operator grants cannot be read", async () => {
+        const { report, stopped, madeInGlobex } = await copyInterrupted({
+          change: (w) => {
+            w.state.operatorReads.unreadable = true;
+          },
+        });
+
+        expect(report.stoppedBecause).toBe("liveness_unreadable");
+        expect(report.items.map((item) => item.outcome)).toEqual([
+          "copied",
+          "copied",
+          "stopped",
+          "stopped",
+          "stopped",
+        ]);
+        expect(madeInGlobex).toEqual([]);
+        expect(stopped.map((row) => row.metadata)).toMatchObject([
+          { stoppedBecause: "liveness_unreadable" },
+          { stoppedBecause: "liveness_unreadable" },
+        ]);
+      });
+
       /** @scenario "A trail row that cannot be closed does not fail the copy" */
       it("answers the report when closing the trail rows fails", async () => {
         const w = world();
@@ -1058,7 +1189,7 @@ function scenarios(backend: Backend): void {
         const w = world();
         const seeded = seedAcme(w);
         const { source, target } = await pairedApprovals(w);
-        w.state.operators = [PEDRO];
+        await w.revokeOperator(OLIVIA);
 
         await expect(
           codeOf(
