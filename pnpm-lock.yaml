@@ -564,11 +564,11 @@ catalogs:
       specifier: 1.63.0
       version: 1.63.0
     posthog-js:
-      specifier: ^1.396.9
-      version: 1.415.6
+      specifier: ^1.455.4
+      version: 1.455.4
     posthog-node:
-      specifier: ^5.39.4
-      version: 5.48.1
+      specifier: ^6.2.0
+      version: 6.2.0
     preact:
       specifier: 11.0.1
       version: 11.0.1
@@ -2183,7 +2183,7 @@ importers:
         version: 0.2.0
       posthog-js:
         specifier: 'catalog:'
-        version: 1.415.6
+        version: 1.455.4(@types/react@19.2.18)(react@19.2.8)
       react:
         specifier: ^19.2.7
         version: 19.2.8
@@ -2235,7 +2235,7 @@ importers:
         version: link:../../packages/prisma-client
       '@langwatch/scenario':
         specifier: file:../../vendor/langwatch-scenario-1.8.3-dev.otel3.tgz
-        version: file:vendor/langwatch-scenario-1.8.3-dev.otel3.tgz(@aws-sdk/credential-provider-node@3.972.81)(@elevenlabs/elevenlabs-js@2.58.0(bufferutil@4.1.0)(encoding@0.1.13))(@smithy/signature-v4@5.7.0)(ai@6.0.217(zod@4.6.7))(bufferutil@4.1.0)(google-auth-library@10.6.2(supports-color@10.2.2))(supports-color@10.2.2)(undici@8.14.1)(vitest@5.0.5)
+        version: file:vendor/langwatch-scenario-1.8.3-dev.otel3.tgz(@aws-sdk/credential-provider-node@3.972.81)(@elevenlabs/elevenlabs-js@2.58.0(bufferutil@4.1.0)(encoding@0.1.13))(@smithy/signature-v4@5.7.0)(ai@6.0.217(zod@4.6.7))(bufferutil@4.1.0)(google-auth-library@10.6.2(supports-color@10.2.2))(supports-color@10.2.2)(undici@6.29.1)(vitest@5.0.5)
       '@langwatch/vitest-config':
         specifier: workspace:*
         version: link:../../packages/vitest-config
@@ -4251,7 +4251,7 @@ importers:
         version: link:../../../../modules/workflow/contract
       posthog-node:
         specifier: 'catalog:'
-        version: 5.48.1(rxjs@7.8.2)
+        version: 6.2.0(@opentelemetry/api@1.10.0)(rxjs@7.8.2)
       zod:
         specifier: 'catalog:'
         version: 4.6.7
@@ -14917,7 +14917,7 @@ importers:
         version: 6.0.0
       posthog-js:
         specifier: 'catalog:'
-        version: 1.415.6
+        version: 1.455.4(@types/react@19.2.18)(react@19.2.8)
       react:
         specifier: ^19.2.7
         version: 19.2.8
@@ -18235,7 +18235,7 @@ importers:
         version: 0.2.0
       posthog-js:
         specifier: 'catalog:'
-        version: 1.415.6
+        version: 1.455.4(@types/react@19.2.18)(react@19.2.8)
       react-error-boundary:
         specifier: 'catalog:'
         version: 6.1.2(react@19.2.8)
@@ -18344,7 +18344,7 @@ importers:
         version: 1.22.0(react@19.2.8)
       posthog-js:
         specifier: 'catalog:'
-        version: 1.415.6
+        version: 1.455.4(@types/react@19.2.18)(react@19.2.8)
       qs:
         specifier: 'catalog:'
         version: 6.17.0
@@ -23861,14 +23861,14 @@ packages:
   '@polka/url@1.0.0-next.29':
     resolution: {integrity: sha512-wwQAWhWSuHaag8c4q/KN/vCoeOJYshAIvMQwD4GpSb3OiZklFfvAgmj0VCBBImRpuF/aFgIRzllXlVX93Jevww==}
 
-  '@posthog/browser-common@0.5.0':
-    resolution: {integrity: sha512-8DaxVZS1bQPbA514RePurLNbYjei3P4jhnC206DwVv5XThmZM3QdlsXenI2ujE3pLbgQ79hYn9o1Kda8I3WK/Q==}
+  '@posthog/browser-common@0.14.2':
+    resolution: {integrity: sha512-oqDCqFYG9R4ydOwA8qaC8yGERxXCW7Ar5U1WjGZ+wFbI6pHFVty67h0Jq7+3Svd3XfH8zGQh1Ib8eDcXSYo9mw==}
 
-  '@posthog/core@1.47.0':
-    resolution: {integrity: sha512-LW62V+9yx7G7mLd+EYpwW0PiaPZI8XRJ1tLuhw+9fXHpugLp8XQD5JuCQ2kIXvoUfyx1DpKfGQY3dUnzMOIn7Q==}
+  '@posthog/core@1.69.2':
+    resolution: {integrity: sha512-toMfPKklwLW+a4ZY3/EzM3GNMVXmk2ylGb8NPJXRH4igXMoI8wgNL2jqXOiglWAXqFBLZGYFN1oQx6LVmUTxTg==}
 
-  '@posthog/types@1.402.3':
-    resolution: {integrity: sha512-nnqKIGUqggeNbCZg6of/hYN+4shYZUoPFkILIIpYq0p9HDX8PgOrnrtBAUH8kr1MOmDh2nm+fY5Ceks7A5y6BQ==}
+  '@posthog/types@1.427.2':
+    resolution: {integrity: sha512-86GJtdFt7zkk6tDpCFKfxyTtuXyLpiWPmTn5nlLDGlxGeky4s4l2fiWSRvYi6Lfn5MRrjiHE24RgKR4A75K+xA==}
 
   '@prisma/adapter-pg@7.10.0':
     resolution: {integrity: sha512-N7nwSor0HO1Kz6xBv0TPAjAPysKK0fac6p4fVN3ensLOuzc/83Fgmln5k92eK/cvzqdkSR/2kkAqlbcdwVrwpw==}
@@ -29582,15 +29582,29 @@ packages:
     resolution: {integrity: sha512-Jtc2612XINuBjIl/QTWsV5UvE8UHuNblcO3vVADSrKsrc6RqGX6lOW1cEo3CM2v0XG4Nat8nI+YM7/f26VxXLw==}
     engines: {node: '>=12'}
 
-  posthog-js@1.415.6:
-    resolution: {integrity: sha512-zOvUooIDyQEz+uS8zwmS229cMdGSqJVeC+1C1PEozUulxPcCR41EWpHtffWpv8t/yRzoR4tk43i6Xa5N9QnOtQ==}
+  posthog-js@1.455.4:
+    resolution: {integrity: sha512-CTuF1QH/Xa2hBjrfH7YABVE+vrB5u9WaFR1hicJ5bPJvRZZFSgyyNoQULGY+8cSVNqcDQIE6O31+b1Iwyd9++w==}
+    peerDependencies:
+      '@types/react': '>=16.8.0'
+      react: ^19.2.7
+    peerDependenciesMeta:
+      '@types/react':
+        optional: true
+      react:
+        optional: true
 
-  posthog-node@5.48.1:
-    resolution: {integrity: sha512-BxLX2SqGEQhPqCPTalpyo0RRv1NMbf7UaN7q9d/ED77ksD6XOmE7ko2vIKO8F0zPL1NtKxIi+DYXap9lvR0RaA==}
+  posthog-node@6.2.0:
+    resolution: {integrity: sha512-JCmtC5Uejbn47gNQqbyNx2YDueLMnsAQ/CIvUaHqghkmOSXGdy4OaQSSUv1Yx7hRZvKDmTKjGwAM+rdMLQ4qjw==}
     engines: {node: ^20.20.0 || >=22.22.0}
     peerDependencies:
+      '@opentelemetry/api': ~1.10.0
+      '@react-email/render': ^2.1.0
       rxjs: ^7.0.0
     peerDependenciesMeta:
+      '@opentelemetry/api':
+        optional: true
+      '@react-email/render':
+        optional: true
       rxjs:
         optional: true
 
@@ -31331,11 +31345,11 @@ packages:
     resolution: {integrity: sha512-d2JWLCivmZYTSIoge9MsgFCZrt571BikcWGYkjC1khllbTeDlGqZ2D8vD8E/lJa8WGWbb7Plm8/XJYV7IJHZZw==}
     engines: {node: '>= 8'}
 
-  web-vitals@5.3.0:
-    resolution: {integrity: sha512-q6LWsLatGYZp5VGBIOvbTj6JBV2nOmC8KvWztXBmwJcfFAzhwKwbOxhUH306XY3CcaZDUlSmSuNPBsCn0bFu+g==}
+  web-vitals@6.2.1:
+    resolution: {integrity: sha512-rLcLXA2sx6+9dE88NHFubwTtGxpK4yYBLj6qHPdFoCaLr0cXGb4efOqtKLlm4loGA4OEKHIQKMKzZkKyOh5ctw==}
 
-  web-vitals@6.0.0:
-    resolution: {integrity: sha512-Guaibvy/+uNtL6Bsu4jmMJGzuSl91oeRH5iO9pPRbYftnFUr3yqT1TUNX/OE4o9HexuEMU3Kb/Wg7iKhlffZUA==}
+  web-vitals@6.2.3:
+    resolution: {integrity: sha512-Dmy+vdO1UPMqXiAtZSNayhl4f794Bxfd94W4HIj2HlYtczEQfEOon969memlcpcHrTuOKLa5baFjX7WbgmOq+A==}
 
   webdriver-bidi-protocol@1.0.2:
     resolution: {integrity: sha512-nghazPI+J5RrLZ+qb6vMjC6l1/tnwqr2muVEax4Ufd6eIdcjeqNnhLsAxTG9s+7Zf4umgf0DrEwDC8CoU91nAA==}
@@ -34227,6 +34241,38 @@ snapshots:
       '@langchain/core': 1.5.1(@opentelemetry/api@1.10.0)(@opentelemetry/exporter-trace-otlp-proto@0.301.1(@opentelemetry/api@1.10.0))(openai@7.4.0(@aws-sdk/credential-provider-node@3.972.81)(@smithy/signature-v4@5.7.0)(ws@8.23.0(bufferutil@4.1.0))(zod@4.6.7))(ws@8.23.0(bufferutil@4.1.0))
       js-tiktoken: 1.0.21
 
+  '@langwatch/scenario@file:vendor/langwatch-scenario-1.8.3-dev.otel3.tgz(@aws-sdk/credential-provider-node@3.972.81)(@elevenlabs/elevenlabs-js@2.58.0(bufferutil@4.1.0)(encoding@0.1.13))(@smithy/signature-v4@5.7.0)(ai@6.0.217(zod@4.6.7))(bufferutil@4.1.0)(google-auth-library@10.6.2(supports-color@10.2.2))(supports-color@10.2.2)(undici@6.29.1)(vitest@5.0.5)':
+    dependencies:
+      '@ag-ui/core': 1.0.5(zod@4.6.7)
+      '@ai-sdk/openai': 3.0.79(zod@4.6.7)
+      '@openai/agents': 0.16.1(@aws-sdk/credential-provider-node@3.972.81)(@smithy/signature-v4@5.7.0)(bufferutil@4.1.0)(google-auth-library@10.6.2(supports-color@10.2.2))(supports-color@10.2.2)(undici@6.29.1)(ws@8.23.0(bufferutil@4.1.0))(zod@4.6.7)
+      '@opentelemetry/api': 1.10.0
+      '@opentelemetry/context-async-hooks': 3.1.1(@opentelemetry/api@1.10.0)
+      '@opentelemetry/sdk-trace': 3.1.1(@opentelemetry/api@1.10.0)
+      ai: 6.0.217(zod@4.6.7)
+      chalk: 5.6.2
+      ffmpeg-static: 5.3.0(supports-color@10.2.2)
+      fft.js: 4.0.4
+      langwatch: link:sdks/typescript
+      open: 11.0.1
+      openai: 6.49.0(@aws-sdk/credential-provider-node@3.972.81)(@smithy/signature-v4@5.7.0)(ws@8.23.0(bufferutil@4.1.0))(zod@4.6.7)
+      rxjs: 7.8.2
+      vitest: 5.0.5(patch_hash=e9a704efeaeab1f2439439e962408f8ebff29586ed2d21bb27cb45ec1757737a)(@opentelemetry/api@1.10.0)(@types/node@26.2.0)(@vitest/browser-playwright@5.0.5)(@vitest/coverage-v8@5.0.5)(@vitest/ui@5.0.5)(jsdom@30.0.1(@noble/hashes@2.2.0))(msw@2.15.0(@types/node@26.2.0)(typescript@7.0.2(patch_hash=3d59b42edf9ca773087e214683a851a88d7f0a6bcdda81663de148b9878822c2)))(vite@8.3.4(@types/node@26.2.0)(esbuild@0.28.2)(jiti@2.7.0)(sass@1.101.0)(tsx@4.22.4)(yaml@2.9.0))
+      ws: 8.23.0(bufferutil@4.1.0)
+      xksuid: 0.0.4
+      zod: 4.6.7
+    optionalDependencies:
+      '@elevenlabs/elevenlabs-js': 2.58.0(bufferutil@4.1.0)(encoding@0.1.13)
+    transitivePeerDependencies:
+      - '@aws-sdk/credential-provider-node'
+      - '@smithy/hash-node'
+      - '@smithy/signature-v4'
+      - bufferutil
+      - google-auth-library
+      - supports-color
+      - undici
+      - utf-8-validate
+
   '@langwatch/scenario@file:vendor/langwatch-scenario-1.8.3-dev.otel3.tgz(@aws-sdk/credential-provider-node@3.972.81)(@elevenlabs/elevenlabs-js@2.58.0(bufferutil@4.1.0)(encoding@0.1.13))(@smithy/signature-v4@5.7.0)(ai@6.0.217(zod@4.6.7))(bufferutil@4.1.0)(google-auth-library@10.6.2(supports-color@10.2.2))(supports-color@10.2.2)(undici@8.14.1)(vitest@5.0.5)':
     dependencies:
       '@ag-ui/core': 1.0.5(zod@4.6.7)
@@ -34624,6 +34670,23 @@ snapshots:
 
   '@open-draft/until@2.1.0': {}
 
+  '@openai/agents-core@0.16.1(@aws-sdk/credential-provider-node@3.972.81)(@smithy/signature-v4@5.7.0)(google-auth-library@10.6.2(supports-color@10.2.2))(supports-color@10.2.2)(undici@6.29.1)(ws@8.23.0(bufferutil@4.1.0))(zod@4.6.7)':
+    dependencies:
+      '@standard-schema/spec': 1.1.0
+      debug: 4.4.3(supports-color@10.2.2)
+      openai: 7.65.0(@aws-sdk/credential-provider-node@3.972.81)(@smithy/signature-v4@5.7.0)(google-auth-library@10.6.2(supports-color@10.2.2))(undici@6.29.1)(ws@8.23.0(bufferutil@4.1.0))(zod@4.6.7)
+    optionalDependencies:
+      '@modelcontextprotocol/client': 2.3.1
+      zod: 4.6.7
+    transitivePeerDependencies:
+      - '@aws-sdk/credential-provider-node'
+      - '@smithy/hash-node'
+      - '@smithy/signature-v4'
+      - google-auth-library
+      - supports-color
+      - undici
+      - ws
+
   '@openai/agents-core@0.16.1(@aws-sdk/credential-provider-node@3.972.81)(@smithy/signature-v4@5.7.0)(google-auth-library@10.6.2(supports-color@10.2.2))(supports-color@10.2.2)(undici@8.14.1)(ws@8.23.0(bufferutil@4.1.0))(zod@4.6.7)':
     dependencies:
       '@standard-schema/spec': 1.1.0
@@ -34631,6 +34694,21 @@ snapshots:
       openai: 7.65.0(@aws-sdk/credential-provider-node@3.972.81)(@smithy/signature-v4@5.7.0)(google-auth-library@10.6.2(supports-color@10.2.2))(undici@8.14.1)(ws@8.23.0(bufferutil@4.1.0))(zod@4.6.7)
     optionalDependencies:
       '@modelcontextprotocol/client': 2.3.1
+      zod: 4.6.7
+    transitivePeerDependencies:
+      - '@aws-sdk/credential-provider-node'
+      - '@smithy/hash-node'
+      - '@smithy/signature-v4'
+      - google-auth-library
+      - supports-color
+      - undici
+      - ws
+
+  '@openai/agents-openai@0.16.1(@aws-sdk/credential-provider-node@3.972.81)(@smithy/signature-v4@5.7.0)(google-auth-library@10.6.2(supports-color@10.2.2))(supports-color@10.2.2)(undici@6.29.1)(ws@8.23.0(bufferutil@4.1.0))(zod@4.6.7)':
+    dependencies:
+      '@openai/agents-core': 0.16.1(@aws-sdk/credential-provider-node@3.972.81)(@smithy/signature-v4@5.7.0)(google-auth-library@10.6.2(supports-color@10.2.2))(supports-color@10.2.2)(undici@6.29.1)(ws@8.23.0(bufferutil@4.1.0))(zod@4.6.7)
+      debug: 4.4.3(supports-color@10.2.2)
+      openai: 7.65.0(@aws-sdk/credential-provider-node@3.972.81)(@smithy/signature-v4@5.7.0)(google-auth-library@10.6.2(supports-color@10.2.2))(undici@6.29.1)(ws@8.23.0(bufferutil@4.1.0))(zod@4.6.7)
       zod: 4.6.7
     transitivePeerDependencies:
       - '@aws-sdk/credential-provider-node'
@@ -34656,6 +34734,23 @@ snapshots:
       - undici
       - ws
 
+  '@openai/agents-realtime@0.16.1(@aws-sdk/credential-provider-node@3.972.81)(@smithy/signature-v4@5.7.0)(bufferutil@4.1.0)(google-auth-library@10.6.2(supports-color@10.2.2))(supports-color@10.2.2)(undici@6.29.1)(zod@4.6.7)':
+    dependencies:
+      '@openai/agents-core': 0.16.1(@aws-sdk/credential-provider-node@3.972.81)(@smithy/signature-v4@5.7.0)(google-auth-library@10.6.2(supports-color@10.2.2))(supports-color@10.2.2)(undici@6.29.1)(ws@8.23.0(bufferutil@4.1.0))(zod@4.6.7)
+      '@types/ws': 8.18.1
+      debug: 4.4.3(supports-color@10.2.2)
+      ws: 8.23.0(bufferutil@4.1.0)
+      zod: 4.6.7
+    transitivePeerDependencies:
+      - '@aws-sdk/credential-provider-node'
+      - '@smithy/hash-node'
+      - '@smithy/signature-v4'
+      - bufferutil
+      - google-auth-library
+      - supports-color
+      - undici
+      - utf-8-validate
+
   '@openai/agents-realtime@0.16.1(@aws-sdk/credential-provider-node@3.972.81)(@smithy/signature-v4@5.7.0)(bufferutil@4.1.0)(google-auth-library@10.6.2(supports-color@10.2.2))(supports-color@10.2.2)(undici@8.14.1)(zod@4.6.7)':
     dependencies:
       '@openai/agents-core': 0.16.1(@aws-sdk/credential-provider-node@3.972.81)(@smithy/signature-v4@5.7.0)(google-auth-library@10.6.2(supports-color@10.2.2))(supports-color@10.2.2)(undici@8.14.1)(ws@8.23.0(bufferutil@4.1.0))(zod@4.6.7)
@@ -34672,6 +34767,25 @@ snapshots:
       - supports-color
       - undici
       - utf-8-validate
+
+  '@openai/agents@0.16.1(@aws-sdk/credential-provider-node@3.972.81)(@smithy/signature-v4@5.7.0)(bufferutil@4.1.0)(google-auth-library@10.6.2(supports-color@10.2.2))(supports-color@10.2.2)(undici@6.29.1)(ws@8.23.0(bufferutil@4.1.0))(zod@4.6.7)':
+    dependencies:
+      '@openai/agents-core': 0.16.1(@aws-sdk/credential-provider-node@3.972.81)(@smithy/signature-v4@5.7.0)(google-auth-library@10.6.2(supports-color@10.2.2))(supports-color@10.2.2)(undici@6.29.1)(ws@8.23.0(bufferutil@4.1.0))(zod@4.6.7)
+      '@openai/agents-openai': 0.16.1(@aws-sdk/credential-provider-node@3.972.81)(@smithy/signature-v4@5.7.0)(google-auth-library@10.6.2(supports-color@10.2.2))(supports-color@10.2.2)(undici@6.29.1)(ws@8.23.0(bufferutil@4.1.0))(zod@4.6.7)
+      '@openai/agents-realtime': 0.16.1(@aws-sdk/credential-provider-node@3.972.81)(@smithy/signature-v4@5.7.0)(bufferutil@4.1.0)(google-auth-library@10.6.2(supports-color@10.2.2))(supports-color@10.2.2)(undici@6.29.1)(zod@4.6.7)
+      debug: 4.4.3(supports-color@10.2.2)
+      openai: 7.65.0(@aws-sdk/credential-provider-node@3.972.81)(@smithy/signature-v4@5.7.0)(google-auth-library@10.6.2(supports-color@10.2.2))(undici@6.29.1)(ws@8.23.0(bufferutil@4.1.0))(zod@4.6.7)
+      zod: 4.6.7
+    transitivePeerDependencies:
+      - '@aws-sdk/credential-provider-node'
+      - '@smithy/hash-node'
+      - '@smithy/signature-v4'
+      - bufferutil
+      - google-auth-library
+      - supports-color
+      - undici
+      - utf-8-validate
+      - ws
 
   '@openai/agents@0.16.1(@aws-sdk/credential-provider-node@3.972.81)(@smithy/signature-v4@5.7.0)(bufferutil@4.1.0)(google-auth-library@10.6.2(supports-color@10.2.2))(supports-color@10.2.2)(undici@8.14.1)(ws@8.23.0(bufferutil@4.1.0))(zod@4.6.7)':
     dependencies:
@@ -35677,16 +35791,20 @@ snapshots:
 
   '@polka/url@1.0.0-next.29': {}
 
-  '@posthog/browser-common@0.5.0':
+  '@posthog/browser-common@0.14.2':
     dependencies:
-      '@posthog/core': 1.47.0
-      '@posthog/types': 1.402.3
+      '@posthog/core': 1.69.2
+      '@posthog/types': 1.427.2
+      dompurify: 3.5.0
+      preact: 10.29.8
+    transitivePeerDependencies:
+      - preact-render-to-string
 
-  '@posthog/core@1.47.0':
+  '@posthog/core@1.69.2':
     dependencies:
-      '@posthog/types': 1.402.3
+      '@posthog/types': 1.427.2
 
-  '@posthog/types@1.402.3': {}
+  '@posthog/types@1.427.2': {}
 
   '@prisma/adapter-pg@7.10.0':
     dependencies:
@@ -42566,25 +42684,29 @@ snapshots:
 
   postgres@3.4.7: {}
 
-  posthog-js@1.415.6:
+  posthog-js@1.455.4(@types/react@19.2.18)(react@19.2.8):
     dependencies:
-      '@posthog/browser-common': 0.5.0
-      '@posthog/core': 1.47.0
-      '@posthog/types': 1.402.3
+      '@posthog/browser-common': 0.14.2
+      '@posthog/core': 1.69.2
+      '@posthog/types': 1.427.2
       core-js: 3.50.0
       dompurify: 3.5.0
       fflate: 0.4.9
       preact: 10.29.8
       query-selector-shadow-dom: 1.0.1
-      web-vitals: 5.3.0
-      web-vitals-soft-navs: web-vitals@6.0.0
+      web-vitals: 6.2.3
+      web-vitals-soft-navs: web-vitals@6.2.1
+    optionalDependencies:
+      '@types/react': 19.2.18
+      react: 19.2.8
     transitivePeerDependencies:
       - preact-render-to-string
 
-  posthog-node@5.48.1(rxjs@7.8.2):
+  posthog-node@6.2.0(@opentelemetry/api@1.10.0)(rxjs@7.8.2):
     dependencies:
-      '@posthog/core': 1.47.0
+      '@posthog/core': 1.69.2
     optionalDependencies:
+      '@opentelemetry/api': 1.10.0
       rxjs: 7.8.2
 
   powershell-utils@0.1.0: {}
@@ -44838,9 +44960,9 @@ snapshots:
 
   web-streams-polyfill@3.3.3: {}
 
-  web-vitals@5.3.0: {}
+  web-vitals@6.2.1: {}
 
-  web-vitals@6.0.0: {}
+  web-vitals@6.2.3: {}
 
   webdriver-bidi-protocol@1.0.2: {}
 
