@@ -1,0 +1,90 @@
+name: backport-sdk-2x
+
+# Copies a merged fix onto the TypeScript SDK's 2.x line
+# (release/typescript-sdk-2.x, for apps on OpenTelemetry JS 2.x).
+#
+# Add the `backport-sdk-2.x` label to a pull request, before or after it
+# merges. Once it is merged, this cherry-picks its squash commit onto the 2.x
+# branch and opens a pull request there with the same title, so release-please
+# on that branch picks it up as the next 2.x release. If the commit does not
+# apply cleanly (it leans on 3.x-only code, say), it comments on the original
+# pull request instead, and the copy is made by hand.
+#
+# pull_request_target is safe here: the job only checks out the 2.x branch and
+# cherry-picks a commit that is already on main. It never runs the pull
+# request's own code.
+
+on:
+  pull_request_target:
+    types: [closed, labeled]
+
+concurrency:
+  group: backport-sdk-2x-${{ github.event.pull_request.number }}
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  backport:
+    if: >-
+      github.event.pull_request.merged == true &&
+      github.event.pull_request.base.ref == 'main' &&
+      contains(github.event.pull_request.labels.*.name, 'backport-sdk-2.x') &&
+      (github.event.action == 'closed' || github.event.label.name == 'backport-sdk-2.x')
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      TARGET: release/typescript-sdk-2.x
+      PR_NUMBER: ${{ github.event.pull_request.number }}
+      PR_TITLE: ${{ github.event.pull_request.title }}
+      MERGE_SHA: ${{ github.event.pull_request.merge_commit_sha }}
+      # A PAT, so the copied pull request runs CI (GITHUB_TOKEN events start no workflows).
+      GH_TOKEN: ${{ secrets.RELEASE_PLEASE_TOKEN }}
+    steps:
+      - name: Checkout the 2.x branch
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v6
+        with:
+          ref: release/typescript-sdk-2.x
+          fetch-depth: 0
+          token: ${{ secrets.RELEASE_PLEASE_TOKEN }}
+          persist-credentials: true
+
+      - name: Copy the fix onto the 2.x branch
+        id: copy
+        run: |
+          set -euo pipefail
+          branch="backport/sdk-2.x/pr-${PR_NUMBER}"
+          if git ls-remote --exit-code --heads origin "${branch}" >/dev/null; then
+            echo "Copy branch ${branch} already exists; nothing to do."
+            echo "result=exists" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898+github-actions[bot]@users.noreply.github.com"
+          git fetch -q origin "${MERGE_SHA}"
+          git switch -c "${branch}"
+          if git cherry-pick -x "${MERGE_SHA}"; then
+            git push -q origin "${branch}"
+            echo "result=copied" >> "$GITHUB_OUTPUT"
+            echo "branch=${branch}" >> "$GITHUB_OUTPUT"
+          else
+            git cherry-pick --abort
+            echo "result=conflict" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Open the pull request on the 2.x branch
+        if: steps.copy.outputs.result == 'copied'
+        env:
+          BRANCH: ${{ steps.copy.outputs.branch }}
+        run: |
+          set -euo pipefail
+          body="Copy of #${PR_NUMBER} for the TypeScript SDK's 2.x line (apps on OpenTelemetry JS 2.x). Opened by the backport-sdk-2.x label."
+          gh pr create --repo "${GITHUB_REPOSITORY}" --base "${TARGET}" --head "${BRANCH}" \
+            --title "${PR_TITLE}" --body "${body}"
+
+      - name: Say so when the fix does not apply
+        if: steps.copy.outputs.result == 'conflict'
+        run: |
+          gh pr comment "${PR_NUMBER}" --repo "${GITHUB_REPOSITORY}" --body \
+            "The backport-sdk-2.x label could not copy this onto ${TARGET}: the commit does not apply cleanly there. Copy it by hand: branch from ${TARGET}, cherry-pick ${MERGE_SHA}, resolve, and open a pull request into ${TARGET}."
