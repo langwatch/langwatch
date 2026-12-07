@@ -1,5 +1,19 @@
 # Changelog
 
+## [3.33.0](https://github.com/langwatch/langwatch/compare/langwatch@v3.32.0...langwatch@v3.33.0) (2026-12-07)
+
+
+### Features
+
+* **staff-access:** org.topic_health ops function for topic clustering health ([#10381](https://github.com/langwatch/langwatch/issues/10381)) ([55a242d](https://github.com/langwatch/langwatch/commit/55a242d0cfbd91ec7c2e49a2f6322772bcec9419))
+
+
+### Bug Fixes
+
+* **dashboards:** pop Langy up beside the widget editor as beside trace details ([#10235](https://github.com/langwatch/langwatch/issues/10235)) ([0f24fdd](https://github.com/langwatch/langwatch/commit/0f24fdd4d3fe319a264b66e1056f95c07bfd2a60))
+* **security:** fix 46 advisories (undici, domutils, sanitize-html, glob, litellm, sqlalchemy, filelock) ([#10380](https://github.com/langwatch/langwatch/issues/10380)) ([2e8a3f1](https://github.com/langwatch/langwatch/commit/2e8a3f1d5d9ec504f214904cfc62ec2742cf1c4c))
+* **staff-access:** a copied monitor's check names the target's copy, never a source object ([#10241](https://github.com/langwatch/langwatch/issues/10241)) ([a6b3cb4](https://github.com/langwatch/langwatch/commit/a6b3cb42a033b33175aadecfb2a4d4fac74204f4))
+
 ## [3.32.0](https://github.com/langwatch/langwatch/compare/langwatch@v3.31.0...langwatch@v3.32.0) (2026-12-07)
 
 
