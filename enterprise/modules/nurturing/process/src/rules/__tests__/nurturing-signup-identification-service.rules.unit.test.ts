@@ -6,7 +6,9 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 
 import {
   fireOrganizationCreated,
+  firstNameTraitOf,
   fireSignup,
+  websiteVisitAlias,
 } from "../nurturing-signup-identification-service.rules.ts";
 
 const SIGNUP = {
@@ -21,6 +23,18 @@ const SIGNUP = {
 afterEach(() => vi.useRealTimers());
 
 describe("fireSignup", () => {
+  describe("given a sign-up whose name is an email address", () => {
+    describe("when the sign-up is identified", () => {
+      /** @scenario "A sign-up with an email-like or one-letter name sends no first name" */
+      it("sends no first_name", () => {
+        const calls = fireSignup({ ...SIGNUP, name: "jane@acme.com", signUpData: {} });
+
+        const { traits } = calls[0] as { traits: Record<string, unknown> };
+        expect(traits).not.toHaveProperty("first_name");
+      });
+    });
+  });
+
   describe("given a sign-up at a moment with milliseconds", () => {
     describe("when the sign-up is identified", () => {
       /** @scenario "Customer.io date attributes are sent as Unix seconds" */
@@ -38,6 +52,7 @@ describe("fireSignup", () => {
   describe("given a person completing onboarding with their role and company size", () => {
     describe("when the onboarding flow completes", () => {
       /** @scenario "New signup identifies user with traits in Customer.io" */
+      /** @scenario "A sign-up is identified with the first name when the name looks like one" */
       it("decides to identify them with email, name, role and company size", () => {
         const calls = fireSignup({
           ...SIGNUP,
@@ -50,6 +65,7 @@ describe("fireSignup", () => {
           traits: {
             email: "jane@example.com",
             name: "Jane Doe",
+            first_name: "Jane",
             role: "engineer",
             company_size: "11-50",
             has_traces: false,
@@ -196,6 +212,56 @@ describe("fireSignup", () => {
           expect(traits).not.toHaveProperty(key);
         }
       });
+    });
+  });
+});
+
+describe("firstNameTraitOf", () => {
+  describe("given a name", () => {
+    describe("when its first word is read", () => {
+      /** @scenario "A sign-up with an email-like or one-letter name sends no first name" */
+      it.each([
+        ["Jane Doe", { first_name: "Jane" }],
+        ["Cher", { first_name: "Cher" }],
+        ["  Ana  Maria Lopez ", { first_name: "Ana" }],
+        ["jane doe", { first_name: "jane" }],
+        ["jane@acme.com", {}],
+        ["", {}],
+        ["   ", {}],
+        [null, {}],
+        ["J", {}],
+        ["J Doe", {}],
+        ["jdoe42", {}],
+        ["j_doe", {}],
+        ["jane.doe", {}],
+      ])("decides %j yields %j", (name, expected) => {
+        expect(firstNameTraitOf(name)).toEqual(expected);
+      });
+    });
+  });
+});
+
+describe("websiteVisitAlias", () => {
+  const VISITOR = "019a7c2e-1b2c-7d3e-8f40-123456789abc";
+
+  describe("given a sign-up that carries the website visitor's PostHog id", () => {
+    /** @scenario A sign-up from langwatch.ai joins the visitor's website journey in PostHog */
+    it("aliases the visitor id to the user id", () => {
+      expect(
+        websiteVisitAlias({ userId: "user-1", signUpData: { websiteDistinctId: VISITOR } }),
+      ).toEqual([{ userId: "user-1", alias: VISITOR }]);
+    });
+  });
+
+  describe("given a sign-up with no usable website id", () => {
+    /** @scenario A sign-up without a website PostHog id sends no alias */
+    it.each([
+      ["no sign-up data", null],
+      ["no website id", { utmSource: "linkedin" }],
+      ["the cookieless placeholder", { websiteDistinctId: "$posthog_cookieless" }],
+      ["the user id itself", { websiteDistinctId: "user-1" }],
+    ])("sends none for %s", (_case, signUpData) => {
+      expect(websiteVisitAlias({ userId: "user-1", signUpData })).toEqual([]);
     });
   });
 });

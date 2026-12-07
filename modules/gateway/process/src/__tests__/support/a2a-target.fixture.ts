@@ -38,11 +38,13 @@ export function a2aTargetService({
   auditLog = noAudit,
   repository = MemoryGatewayA2aTargetRepository.create(),
   projects = a2aTargetProjects(),
+  destinationPolicy = { blockLocal: false, allowedHosts: [] },
 }: {
   changeEvents?: MemoryGatewayChangeEventsRepository;
   auditLog?: GatewayAuditRepository;
   repository?: MemoryGatewayA2aTargetRepository;
   projects?: ProjectApi;
+  destinationPolicy?: { blockLocal: boolean; allowedHosts: string[] };
 } = {}): GatewayA2aTargetService {
   return GatewayA2aTargetService.create({
     repository,
@@ -50,6 +52,7 @@ export function a2aTargetService({
     auditLog,
     projects,
     transactions: { run: (work) => work({}) },
+    destinationPolicy,
   });
 }
 

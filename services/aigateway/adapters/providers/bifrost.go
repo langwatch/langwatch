@@ -33,6 +33,8 @@ import (
 	"go.uber.org/zap"
 
 	"github.com/langwatch/langwatch/pkg/herr"
+	"github.com/langwatch/langwatch/pkg/ssrf"
+	"github.com/langwatch/langwatch/services/aigateway/adapters/egress"
 	"github.com/langwatch/langwatch/services/aigateway/app/pipeline"
 	"github.com/langwatch/langwatch/services/aigateway/domain"
 )
@@ -42,6 +44,8 @@ import (
 type BifrostRouter struct {
 	bf     *bifrost.Bifrost
 	logger *zap.Logger
+	// egressProxy carries Bifrost's provider connections (see account).
+	egressProxy *egress.ConnectProxy
 	// voyageClient is the single HTTP client reused for every direct
 	// Voyage request so connection pooling actually works. Building a
 	// new http.Client per request would defeat keep-alive and risk
@@ -75,6 +79,9 @@ type BifrostRouter struct {
 	// connected self-hosted install (no overall timeout, same reason as the
 	// codex client: a streamed completion runs for minutes).
 	langWatchClient *http.Client
+	// typeSafeClient carries POST /v1/systemone to TypeSafe. See
+	// typesafe_systemone.go.
+	typeSafeClient *http.Client
 	// realtimeClient makes the one bounded REST call a voice session mint
 	// needs. Its own client because the mint must not follow redirects and
 	// re-checks every dialed address against the endpoint policy: it carries
@@ -89,6 +96,8 @@ type BifrostRouter struct {
 	// openAIBaseURL overrides OpenAI's host for the direct audio lanes
 	// (tests only), the same override the Bifrost account carries.
 	openAIBaseURL string
+	// ambientAWS is BifrostOptions.AllowAmbientBedrockCredentials.
+	ambientAWS bool
 }
 
 // BifrostOptions configures the bifrost router.
@@ -109,15 +118,17 @@ type BifrostOptions struct {
 	// provider, so tests can drive the real Responses stream pipeline against
 	// a local server.
 	OpenAIBackendURL string
+	// AllowAmbientBedrockCredentials lets a Bedrock credential with no access key
+	// pair sign with this process's own AWS identity (instance role, IRSA, env).
+	// Only for an install that serves one organization.
+	AllowAmbientBedrockCredentials bool
+	// lookup replaces the system resolver for the endpoint check and the
+	// egress proxy alike (tests only).
+	lookup ssrf.Lookup
 }
 
-// allowsPrivateNetwork reports whether bifrost may dial private addresses:
-// only with the guard off. Bifrost's setting is per provider, and every
-// custom endpoint shares one, so ALLOWED_PROXY_HOSTS cannot be applied here
-// without lifting the refusal for hosts outside it too.
-func (o BifrostOptions) allowsPrivateNetwork() bool {
-	return !o.BlockLocalHTTPCalls
-}
+// egressProxyDialTimeout bounds one provider connection through the proxy.
+const egressProxyDialTimeout = 30 * time.Second
 
 // NewBifrostRouter creates a provider router backed by bifrost.
 func NewBifrostRouter(ctx context.Context, opts BifrostOptions) (*BifrostRouter, error) {
@@ -126,17 +137,30 @@ func NewBifrostRouter(ctx context.Context, opts BifrostOptions) (*BifrostRouter,
 		pool = 1000
 	}
 	compatEndpoints := newAnthropicCompatRegistry(anthropicCompatMaxEndpoints)
+	endpointPolicy := newCustomerEndpointPolicy(
+		opts.BlockLocalHTTPCalls,
+		opts.RequireHTTPSCustomerEndpoints,
+		opts.AllowedEndpointHosts,
+	)
+	if opts.lookup != nil {
+		endpointPolicy = endpointPolicy.withLookup(opts.lookup)
+	}
+	egressProxy, err := egress.StartConnectProxy(endpointPolicy.egress.Dialer(egressProxyDialTimeout), opts.Logger)
+	if err != nil {
+		return nil, fmt.Errorf("egress proxy: %w", err)
+	}
 	bf, err := bifrost.Init(ctx, bfschemas.BifrostConfig{
 		Account: &account{
-			anthropicCompat:     compatEndpoints,
-			openAIBaseURL:       opts.OpenAIBackendURL,
-			logger:              opts.Logger,
-			allowPrivateNetwork: opts.allowsPrivateNetwork(),
+			anthropicCompat: compatEndpoints,
+			openAIBaseURL:   opts.OpenAIBackendURL,
+			logger:          opts.Logger,
+			egressProxy:     egressProxy,
 		},
 		InitialPoolSize: pool,
 		Logger:          &bifrostLogger{logger: opts.Logger},
 	})
 	if err != nil {
+		egressProxy.Close()
 		return nil, fmt.Errorf("bifrost init: %w", err)
 	}
 	// Assigned after Init because the callback needs the bifrost instance;
@@ -159,13 +183,9 @@ func NewBifrostRouter(ctx context.Context, opts BifrostOptions) (*BifrostRouter,
 	if codexURL == "" {
 		codexURL = codexBackendDefaultURL
 	}
-	endpointPolicy := newCustomerEndpointPolicy(
-		opts.BlockLocalHTTPCalls,
-		opts.RequireHTTPSCustomerEndpoints,
-		opts.AllowedEndpointHosts,
-	)
 	return &BifrostRouter{
 		bf:              bf,
+		egressProxy:     egressProxy,
 		logger:          opts.Logger,
 		voyageClient:    newVoyageClient(),
 		endpointPolicy:  endpointPolicy,
@@ -174,10 +194,12 @@ func NewBifrostRouter(ctx context.Context, opts BifrostOptions) (*BifrostRouter,
 		codexRefresher:  opts.CodexRefresher,
 		codexBackendURL: codexURL,
 		langWatchClient: newLangWatchClient(endpointPolicy),
+		typeSafeClient:  newTypeSafeClient(endpointPolicy),
 		realtimeClient:  newRealtimeClient(endpointPolicy),
 
 		elevenLabsClient: newElevenLabsAudioClient(endpointPolicy),
 		openAIBaseURL:    opts.OpenAIBackendURL,
+		ambientAWS:       opts.AllowAmbientBedrockCredentials,
 	}, nil
 }
 
@@ -196,14 +218,22 @@ func (r *BifrostRouter) Close() {
 		return
 	}
 	r.bf.Shutdown()
+	r.egressProxy.Close()
 }
 
 func (r *BifrostRouter) validateCredentialEndpoints(ctx context.Context, cred domain.Credential) error {
 	err := validateCredentialEndpoints(ctx, cred, r.endpointPolicy)
+	if err == nil && cred.ProviderID == domain.ProviderVertex {
+		err = validateVertexCredential(cred)
+	}
 	if err != nil {
 		code := domain.ErrBadRequest
 		if isRetryableEndpointResolutionError(err) {
 			code = domain.ErrProviderError
+		}
+		if refused := egress.RefusalReason(err); refused != "" && r.logger != nil {
+			r.logger.Warn("customer_endpoint_refused",
+				zap.String("provider", string(cred.ProviderID)), zap.String("reason", refused))
 		}
 		return herr.NewLight(ctx, code, herr.M{"reason": err.Error()})
 	}
@@ -275,6 +305,12 @@ func (r *BifrostRouter) Dispatch(ctx context.Context, req *domain.Request, cred 
 		return r.dispatchLangWatch(ctx, langWatchDispatch{req: req, model: model, cred: cred})
 	}
 
+	// TypeSafe serves Jev's System One wire only, relayed directly: Bifrost
+	// has no provider for it. See typesafe_systemone.go.
+	if cred.ProviderID == domain.ProviderTypeSafe {
+		return r.dispatchTypeSafe(ctx, typeSafeDispatch{req: req, model: model, cred: cred})
+	}
+
 	// Codex streams upstream always (the backend is SSE-only); the
 	// non-streaming path aggregates to the completed Response. See codex.go.
 	// The backend speaks the Responses dialect only, so /v1/messages is
@@ -294,7 +330,7 @@ func (r *BifrostRouter) Dispatch(ctx context.Context, req *domain.Request, cred 
 	}
 
 	provider := r.mapProviderForDispatch(cred)
-	if err := credentialGap(ctx, credentialTarget{cred: cred, provider: provider, model: model}); err != nil {
+	if err := credentialGap(ctx, credentialTarget{cred: cred, provider: provider, model: model, ambientAWS: r.ambientAWS}); err != nil {
 		return nil, err
 	}
 
@@ -708,8 +744,16 @@ func (r *BifrostRouter) DispatchStream(ctx context.Context, req *domain.Request,
 		return r.dispatchLangWatchStream(ctx, langWatchDispatch{req: req, model: model, cred: cred})
 	}
 
+	// System One never streams, and a TypeSafe credential serves nothing else.
+	if cred.ProviderID == domain.ProviderTypeSafe || req.Type == domain.RequestTypeSystemOne {
+		return nil, herr.New(ctx, domain.ErrBadRequest, herr.M{
+			"message": "POST /v1/systemone does not stream, and a TypeSafe credential serves no other route",
+			"fault":   "customer",
+		})
+	}
+
 	provider := r.mapProviderForDispatch(cred)
-	if err := credentialGap(ctx, credentialTarget{cred: cred, provider: provider, model: model}); err != nil {
+	if err := credentialGap(ctx, credentialTarget{cred: cred, provider: provider, model: model, ambientAWS: r.ambientAWS}); err != nil {
 		return nil, err
 	}
 
@@ -1345,9 +1389,10 @@ type account struct {
 	// number of distinct Azure credential IDs seen over this process's
 	// lifetime, not by request volume.
 	warnedAzureAPIVersionIDs sync.Map
-	// allowPrivateNetwork lifts bifrost's own dial-time private-IP refusal
-	// (see BifrostOptions.allowsPrivateNetwork); link-local stays refused.
-	allowPrivateNetwork bool
+	// egressProxy carries every provider connection. Bifrost's own dialer
+	// resolves the host again and always admits loopback; a proxy dial
+	// replaces it, so the egress policy is the only rule (allowlist included).
+	egressProxy *egress.ConnectProxy
 }
 
 func (a *account) GetConfiguredProviders() ([]bfschemas.ModelProvider, error) {
@@ -1443,10 +1488,10 @@ func (a *account) GetConfigForProvider(provider bfschemas.ModelProvider) (*bfsch
 	// anything.
 	cfg.NetworkConfig.DefaultRequestTimeoutInSeconds = ProviderRequestTimeoutSeconds
 	cfg.NetworkConfig.StreamIdleTimeoutInSeconds = ProviderRequestTimeoutSeconds
-	cfg.NetworkConfig.AllowPrivateNetwork = a.allowPrivateNetwork
 	if provider == bfschemas.OpenAI && a.openAIBaseURL != "" {
 		cfg.NetworkConfig.BaseURL = a.openAIBaseURL
 	}
+	cfg.ProxyConfig = a.egressProxyConfig()
 	if proxyURL := os.Getenv("LW_GATEWAY_OUTBOUND_PROXY"); proxyURL != "" {
 		// Debug-only: route outbound provider traffic through an HTTP proxy
 		// (e.g. `http://localhost:8888` for mitmproxy). Lets operators
@@ -1463,6 +1508,16 @@ func (a *account) GetConfigForProvider(provider bfschemas.ModelProvider) (*bfsch
 	}
 	cfg.CheckAndSetDefaults()
 	return cfg, nil
+}
+
+// egressProxyConfig points Bifrost at the in-process egress proxy; nil (bare
+// test accounts) leaves Bifrost's own dialer.
+func (a *account) egressProxyConfig() *bfschemas.ProxyConfig {
+	if a.egressProxy == nil {
+		return nil
+	}
+	proxyURL, user, password := envVar(a.egressProxy.URL()), envVar(a.egressProxy.Username()), envVar(a.egressProxy.Password())
+	return &bfschemas.ProxyConfig{Type: bfschemas.HTTPProxy, URL: &proxyURL, Username: &user, Password: &password}
 }
 
 // warnIgnoredAzureAPIVersion logs when a caller supplied an Azure api_version
@@ -1535,11 +1590,12 @@ func credentialToBifrostKey(cred domain.Credential, provider bfschemas.ModelProv
 		k.BedrockKeyConfig = cfg
 
 	case bfschemas.Vertex:
+		fields := vertexKeyFieldsOf(cred)
 		k.VertexKeyConfig = &bfschemas.VertexKeyConfig{
-			ProjectID:       envVar(cred.Extra["project_id"]),
-			ProjectNumber:   envVar(cred.Extra["project_number"]),
-			Region:          envVar(cred.Extra["region"]),
-			AuthCredentials: envVar(cred.Extra["auth_credentials"]),
+			ProjectID:       envVar(fields.ProjectID),
+			ProjectNumber:   envVar(fields.ProjectNumber),
+			Region:          envVar(fields.Region),
+			AuthCredentials: envVar(fields.AuthCredentials),
 		}
 
 	case bfschemas.VLLM:
@@ -1622,7 +1678,7 @@ func (r *BifrostRouter) responsesProvider(cred domain.Credential, provider bfsch
 // its key selection): a keyless endpoint and the providers that authenticate
 // without an API key are left alone.
 func credentialGap(ctx context.Context, target credentialTarget) error {
-	problem := credentialProblem(target.cred, target.provider)
+	problem := credentialProblem(target.cred, target.provider, target.ambientAWS)
 	if problem == "" {
 		return nil
 	}
@@ -1641,9 +1697,14 @@ type credentialTarget struct {
 	cred     domain.Credential
 	provider bfschemas.ModelProvider
 	model    string
+	// ambientAWS lets a Bedrock credential with no key pair sign as this process.
+	ambientAWS bool
 }
 
-func credentialProblem(cred domain.Credential, provider bfschemas.ModelProvider) domain.ConfigProblem {
+// credentialProblem names what a credential is missing. A Bedrock credential with
+// no key pair is refused unless ambientAWS is set: bifrost would sign it with the
+// AWS identity this process runs as.
+func credentialProblem(cred domain.Credential, provider bfschemas.ModelProvider, ambientAWS bool) domain.ConfigProblem {
 	base := provider
 	if isURLDerivedProvider(provider) {
 		endpoint, _ := compatEndpointForCred(cred)
@@ -1656,10 +1717,21 @@ func credentialProblem(cred domain.Credential, provider bfschemas.ModelProvider)
 	if endpointRequiredAndMissing(base, key) {
 		return domain.ConfigProblemEndpointMissing
 	}
+	if base == bfschemas.Bedrock && !ambientAWS && !bedrockKeyPairSet(key) {
+		return domain.ConfigProblemAPIKeyMissing
+	}
 	if strings.TrimSpace(key.Value.GetValue()) == "" && !bifrost.CanProviderKeyValueBeEmpty(base) {
 		return domain.ConfigProblemAPIKeyMissing
 	}
 	return ""
+}
+
+// bedrockKeyPairSet reports whether a Bedrock key carries its own access key pair.
+func bedrockKeyPairSet(key bfschemas.Key) bool {
+	cfg := key.BedrockKeyConfig
+	return cfg != nil &&
+		strings.TrimSpace(cfg.AccessKey.GetValue()) != "" &&
+		strings.TrimSpace(cfg.SecretKey.GetValue()) != ""
 }
 
 // endpointRequiredAndMissing covers the two providers reached at a URL the

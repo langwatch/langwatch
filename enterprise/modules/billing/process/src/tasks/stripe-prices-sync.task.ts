@@ -2,6 +2,8 @@ import fs from "node:fs";
 import { fileURLToPath } from "node:url";
 
 import {
+  euroUsagePriceErrors,
+  usagePriceIntervalErrors,
   OPTIONAL_STRIPE_METER_NAMES,
   OPTIONAL_STRIPE_PRICE_NAMES,
   STRIPE_METER_NAMES,
@@ -313,7 +315,11 @@ export const validateMappings = (
     }
   }
 
-  return errors;
+  return [
+    ...errors,
+    ...euroUsagePriceErrors({ file, environment }),
+    ...usagePriceIntervalErrors({ file, environment }),
+  ];
 };
 
 export const mergeWithExisting = (params: {

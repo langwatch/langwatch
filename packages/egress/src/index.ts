@@ -5,6 +5,13 @@ export {
   isCloudMetadataHost,
   isPrivateOrLocalhostIP,
 } from "./ssrf/url-validator.ts";
+export {
+  EGRESS_DESTINATION_REFUSED_MESSAGE,
+  EgressDestinationRefusedError,
+  EgressResolutionUnavailableError,
+  egressRefusalReason,
+  type EgressRefusalReason,
+} from "./ssrf/destination-refusal.ts";
 export type {
   SsrfAllowlistedResult,
   SsrfPolicy,

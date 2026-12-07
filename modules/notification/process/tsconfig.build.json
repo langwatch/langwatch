@@ -8,7 +8,11 @@
       "@langwatch/notification-process": ["./src/index.ts"]
     }
   },
-  "files": ["./src/index.ts"],
+  "files": [
+    "./src/index.ts",
+    "./src/__tests__/testing.ts",
+    "./src/__tests__/support/notifications-over-resend.test-fakes.ts"
+  ],
   "include": ["src/**/*.ts", "src/**/*.tsx", "src/**/*.json"],
   "exclude": [
     "**/__tests__/**",
@@ -25,9 +29,6 @@
   "references": [
     {
       "path": "../../user/contract/tsconfig.build.json"
-    },
-    {
-      "path": "../../../enterprise/modules/nurturing/contract/tsconfig.build.json"
     },
     {
       "path": "../../../packages/time/tsconfig.build.json"
@@ -70,7 +71,6 @@
   "nx": {
     "sync": {
       "ignoredDependencies": [
-        "@langwatch/mail",
         "@langwatch/module",
         "@langwatch/process-stores",
         "@langwatch/test-harness",

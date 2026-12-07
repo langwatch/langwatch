@@ -14,7 +14,7 @@ import {
 import { EntitlementApi } from "@langwatch/entitlement-contract";
 import { EvaluationApi } from "@langwatch/evaluation-contract";
 import { EvaluatorApi } from "@langwatch/evaluator-contract";
-import type { EventingCommands } from "@langwatch/eventing";
+import type { EventingCommands, OwnEventStore } from "@langwatch/eventing";
 import {
   ExperimentApi,
   ExperimentNotFoundError,
@@ -78,6 +78,9 @@ import {
   type SaveWorkbenchStateBySlugRequest,
   type WorkbenchVersionsPage,
   type ExperimentUsageCount,
+  type ExperimentKind,
+  type ExperimentRunSizes,
+  type ExperimentRunTotalsRead,
   type ExperimentCopied,
   type ExperimentCopyInput,
   experimentConfig,
@@ -111,8 +114,10 @@ import {
   type ExperimentLifecyclePipeline,
 } from "../eventing/experiment-lifecycle.pipeline.ts";
 import type { ExperimentRunProcessingPipeline } from "../eventing/experiment-run-processing.pipeline.ts";
+import type { ExperimentTraceErasurePipeline } from "../eventing/experiment-trace-erasure.pipeline.ts";
 import { ExperimentRunCommandDispatcherService } from "../features/run/services/experiment-run-command-dispatcher.service.ts";
 import type { ExperimentRunModelCostService } from "../features/run/services/experiment-run-model-cost.service.ts";
+import { ExperimentRunSizeService } from "../features/run/services/experiment-run-size.service.ts";
 import {
   ExperimentRunService,
   type ExperimentRunProcessing,
@@ -146,6 +151,7 @@ import { ExperimentDspyRetentionService } from "../services/experiment-dspy-rete
 import { ExperimentFindOrCreateService } from "../services/experiment-find-or-create.service.ts";
 import { ExperimentListingService } from "../services/experiment-listing.service.ts";
 import { ExperimentTargetEntityNamesService } from "../services/experiment-target-entity-names.service.ts";
+import { ExperimentTraceErasureService } from "../services/experiment-trace-erasure.service.ts";
 import {
   ExperimentUpdateStreamService,
   type ExperimentUpdateEmitters,
@@ -154,6 +160,8 @@ import { ExperimentService } from "../services/experiment.service.ts";
 
 /** What the process composes this feature's application from. */
 export interface ExperimentAppDependencies {
+  /** Experiment's part of a GDPR erasure (ADR-217): its own pipeline and subscriber. */
+  traceErasure?: ExperimentTraceErasureService;
   experiments: ExperimentService;
   /** The ONE find-or-create rule this deployment resolves an SDK slug through. */
   runLookup: ExperimentFindOrCreateService;
@@ -190,6 +198,8 @@ export interface ExperimentAppDependencies {
   runProcessing?: ExperimentRunProcessing;
   /** The SDK's batch result log; absent where a suite builds none. */
   batchLog?: Pick<ExperimentBatchLogService, "assertWithinLimit" | "log">;
+  /** How big experiments' runs are; absent where a suite builds none. */
+  runSizes?: Pick<ExperimentRunSizeService, "findKinds" | "readRunTotals" | "findRunSizes">;
   /** The SDK's dataset evaluation; absent where a suite builds none. */
   datasetEvaluation?: Pick<ExperimentDatasetEvaluationService, "evaluate">;
 }
@@ -269,6 +279,7 @@ export class ExperimentModule implements ExperimentApi {
     const runLookup = ExperimentFindOrCreateService.create(experiments);
 
     return new ExperimentModule({
+      traceErasure: ExperimentTraceErasureService.create({ rows: repositories.runHistory }),
       experiments,
       runLookup,
       slugify: slugifyExperimentName,
@@ -290,6 +301,10 @@ export class ExperimentModule implements ExperimentApi {
         runs: experiments,
         report: dependencies.evaluation,
         limits: dataset,
+      }),
+      runSizes: ExperimentRunSizeService.create({
+        experiments: repositories.experiments,
+        sizes: repositories.runSizes,
       }),
       datasetEvaluation: ExperimentDatasetEvaluationService.create({
         experiments,
@@ -363,6 +378,53 @@ export class ExperimentModule implements ExperimentApi {
     since?: number;
   }): Promise<ExperimentUsageCount> {
     return this.#dependencies.experiments.countUsage(input);
+  }
+
+  findKinds(input: { projectId: string; slug?: string }): Promise<ExperimentKind[]> {
+    return this.#runSizes().findKinds(input);
+  }
+
+  readRunTotals(input: {
+    projectId: string;
+    experimentIds: readonly string[];
+    asOfMs: number;
+    deadlineAtMs: number;
+  }): Promise<ExperimentRunTotalsRead> {
+    return this.#runSizes().readRunTotals(input);
+  }
+
+  findRunSizes(input: {
+    projectId: string;
+    experimentIds: readonly string[];
+    deadlineAtMs: number;
+  }): Promise<ExperimentRunSizes[]> {
+    return this.#runSizes().findRunSizes(input);
+  }
+
+  /** experiment_trace_erasure: this owner's part of a GDPR erasure (ADR-217). */
+  traceErasurePipeline({
+    eventStore,
+  }: { eventStore?: OwnEventStore } = {}): ExperimentTraceErasurePipeline {
+    const traceErasure = this.#traceErasure();
+    traceErasure.bindErasureEvents(eventStore);
+    return traceErasure.pipeline;
+  }
+
+  connectTraceErasure(commands: EventingCommands<ExperimentTraceErasurePipeline>): void {
+    this.#traceErasure().connect(commands);
+  }
+
+  #traceErasure(): ExperimentTraceErasureService {
+    const traceErasure = this.#dependencies.traceErasure;
+    if (!traceErasure) throw new Error("this experiment process composes no trace erasure");
+    return traceErasure;
+  }
+
+  #runSizes(): NonNullable<ExperimentAppDependencies["runSizes"]> {
+    const runSizes = this.#dependencies.runSizes;
+    if (!runSizes) throw new Error("this experiment process composes no run sizes");
+
+    return runSizes;
   }
 
   list(input: Readonly<{ projectId: string }>): Promise<Experiment[]> {
@@ -580,8 +642,11 @@ export class ExperimentModule implements ExperimentApi {
     return batchLog;
   }
 
-  /** The pipeline `experiment_run_processing` registers, built once by {@link create}. */
-  eventingPipeline(): ExperimentRunProcessingPipeline {
+  /** The run pipeline, built once by {@link create}; its event store goes to the trace erasure. */
+  eventingPipeline({
+    eventStore,
+  }: { eventStore?: OwnEventStore } = {}): ExperimentRunProcessingPipeline {
+    this.#dependencies.traceErasure?.bindRunEvents(eventStore);
     return this.#runProcessing().pipeline;
   }
 

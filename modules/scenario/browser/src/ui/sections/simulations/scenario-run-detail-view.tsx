@@ -17,7 +17,7 @@ import {
   Text,
   VStack,
 } from "@langwatch/design-system/primitives";
-import { isAgentTestScenarioId } from "@langwatch/scenario-contract";
+import { isAgentTestScenarioId, parameterValueText } from "@langwatch/scenario-contract";
 import { ChevronsDownUp, ChevronsUpDown, CircleSlash, Inbox } from "lucide-react";
 import { type ReactNode, useState } from "react";
 
@@ -348,7 +348,7 @@ export function RunDetailView({
           >
             <VStack align="stretch" gap={1.5} data-testid="run-parameters">
               {parameters.map(([name, value]) => (
-                <ParameterRow key={name} name={name} value={String(value)} />
+                <ParameterRow key={name} name={name} value={parameterValueText(value)} />
               ))}
               {secretParameterNames.map((name) => (
                 <ParameterRow key={name} name={name} value={SECRET_VALUE_MASK} muted={true} />
@@ -367,7 +367,7 @@ export function RunDetailDialogs({ detail }: { detail: ScenarioRunDetail }) {
     runModalOpen,
     setRunModalOpen,
     handleRunAgain,
-    persistedTarget,
+    runAgainTarget,
     isRunning,
     scenarioEditorOpen,
     setScenarioEditorOpen,
@@ -375,11 +375,13 @@ export function RunDetailDialogs({ detail }: { detail: ScenarioRunDetail }) {
   } = detail;
   return (
     <>
+      {/* Keyed so the pick follows the run's target once the stream has read it. */}
       <RunScenarioModal
+        key={runAgainTarget ? `${runAgainTarget.type}:${runAgainTarget.id}` : "none"}
         open={runModalOpen}
         onClose={() => setRunModalOpen(false)}
         onRun={handleRunAgain}
-        initialTarget={persistedTarget}
+        initialTarget={runAgainTarget}
         isLoading={isRunning}
       />
 

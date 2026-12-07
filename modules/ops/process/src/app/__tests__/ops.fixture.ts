@@ -9,11 +9,13 @@ import type { AuthApi } from "@langwatch/auth-contract";
 import type { AuthzApi } from "@langwatch/authz-contract";
 import type { AutomationApi } from "@langwatch/automation-contract";
 import type { DataRetentionApi } from "@langwatch/data-retention-contract";
+import type { BillingApi } from "@langwatch/enterprise-billing-contract";
 import { InMemoryProcessStore } from "@langwatch/eventing";
 import type { FeatureFlagApi } from "@langwatch/feature-flag-contract";
 import type { IdentityApi } from "@langwatch/identity-contract";
 import type { InsightApi } from "@langwatch/insight-contract";
 import type { OpsOperatorPermission } from "@langwatch/ops-contract";
+import type { OrganizationApi } from "@langwatch/organization-contract";
 import type { ProjectApi } from "@langwatch/project-contract";
 import type { ShareApi } from "@langwatch/share-contract";
 import { createApiFixture } from "@langwatch/test-harness/api-fixture";
@@ -120,7 +122,7 @@ export function createOpsTestInfrastructure(
         withdraw: async () => {},
         startPass: async () => {},
       }),
-    bugReportNotifier: { notify: async () => {} },
+    bugReportNotifier: { notify: async () => {}, notifyAlertCapReached: async () => {} },
     explainClients: { findClient: () => null },
     findOpsApiKey: () => null,
     findProductAnalyticsTargets: () => [],
@@ -156,6 +158,8 @@ export function createOpsTestApp(options: OpsTestAppOptions = {}): OpsTestApp {
       shares: createApiFixture<ShareApi>(),
       automations: createApiFixture<AutomationApi>(),
       insights: createApiFixture<InsightApi>(),
+      organizations: createApiFixture<OrganizationApi>(),
+      billing: createApiFixture<BillingApi>(),
     },
     repositories,
     ...(options.checkup === undefined ? {} : { checkup: options.checkup }),

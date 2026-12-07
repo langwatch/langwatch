@@ -1,12 +1,15 @@
 import { moduleApi } from "@langwatch/module";
 import type { OtlpResource, OtlpSpan } from "@langwatch/otlp/trace-request";
 
+import type { PiiCallInput, PiiDetection, PiiRedaction } from "./data-privacy.pii-calls.ts";
 import type { DataPrivacySnapshot } from "./data-privacy.snapshot.ts";
 import type {
   DataPrivacyConfig,
   DataPrivacyPiiRedactionLevel,
   DataPrivacyPolicy,
   DataPrivacyScope,
+  PiiRedactionOutcomeCount,
+  PiiRedactionOutcomeQuery,
   PrivacyPolicyRequestMemo,
   ResolvedDataPrivacy,
 } from "./data-privacy.ts";
@@ -109,6 +112,22 @@ export interface DataPrivacyApi {
     input: DataPrivacyScopeTarget & { config: DataPrivacyConfig } & DataPrivacyCallerInput,
   ): Promise<DataPrivacyPolicy>;
   removeScopeRule(input: DataPrivacyScopeTarget & DataPrivacyCallerInput): Promise<void>;
+  /**
+   * Records an organization admin's acceptance of the PII Redaction Model's price, which a
+   * priced Cloud organization needs before Strict runs on the model (ADR-201 decision 15). The
+   * door authorizes the organization; a second acceptance keeps the first.
+   */
+  acceptPiiRedactionModel(
+    input: { organizationId: string } & DataPrivacyCallerInput,
+  ): Promise<void>;
+
+  /**
+   * A public PII call on PII Redaction 1: refused with `pii_price_not_accepted` until an admin
+   * accepted the price, then priced per character once per `requestKey`.
+   */
+  detectPii(input: PiiCallInput): Promise<PiiDetection>;
+  /** As `detectPii`, answering the text with each entity replaced by its type marker. */
+  redactPii(input: PiiCallInput): Promise<PiiRedaction>;
 
   /**
    * True when this project's resolved policy drops any span content at
@@ -116,6 +135,8 @@ export interface DataPrivacyApi {
    * media, so bytes are never stored for content the policy will discard.
    */
   dropsAnyContent(input: { projectId: string }): Promise<boolean>;
+  /** Every organization's tallied PII redaction model outcomes per UTC day over the range. */
+  countPiiRedactionOutcomes(input: PiiRedactionOutcomeQuery): Promise<PiiRedactionOutcomeCount[]>;
 
   redactLog(
     input: DataPrivacyLogRecord,

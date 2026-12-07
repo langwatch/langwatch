@@ -316,6 +316,20 @@ export class ModelProviderNotFoundError extends HandledError {
   }
 }
 
+/** A write naming a provider by string where the organization holds several rows of it. */
+export class ModelProviderAmbiguousError extends HandledError {
+  declare readonly code: "model_provider_ambiguous";
+
+  constructor(input: { provider: string; ids: string[] }) {
+    super(
+      "model_provider_ambiguous",
+      "This organization has more than one model provider of this kind. Name the one to update by its id.",
+      { meta: input, httpStatus: 409, fault: "customer" },
+    );
+    this.name = "ModelProviderAmbiguousError";
+  }
+}
+
 /** A provider row that stores no custom keys, asked for them by a peer that needs one. */
 export class ModelProviderCustomKeysMissingError extends HandledError {
   declare readonly code: "model_provider_custom_keys_missing";
@@ -332,7 +346,11 @@ export class ModelProviderCustomKeysMissingError extends HandledError {
 export class ModelProviderInvalidError extends HandledError {
   declare readonly code: "model_provider_invalid";
 
-  constructor(message = "Invalid model provider", reason?: "endpoint_not_allowed") {
+  /** `endpoint_not_allowed` never says why (the reason is logged); a malformed URL says so. */
+  constructor(
+    message = "Invalid model provider",
+    reason?: "endpoint_not_allowed" | "endpoint_invalid_url",
+  ) {
     super("model_provider_invalid", message, {
       httpStatus: 400,
       fault: "customer",
@@ -447,6 +465,25 @@ export class ModelProviderCredentialsWouldBeDroppedError extends HandledError {
       { meta: { provider }, httpStatus: 400, fault: "customer" },
     );
     this.name = "ModelProviderCredentialsWouldBeDroppedError";
+  }
+}
+
+/** A provider switched on with no credential it could reach: every call it serves would fail. */
+export class ModelProviderCredentialsRequiredError extends HandledError {
+  declare readonly code: "model_provider_credentials_required";
+
+  constructor({ provider }: { provider: string }) {
+    super(
+      "model_provider_credentials_required",
+      "This provider can't be switched on without credentials. Add them and save again.",
+      {
+        meta: { provider },
+        httpStatus: 400,
+        fault: "customer",
+        ...remediation("model_provider_credentials_required"),
+      },
+    );
+    this.name = "ModelProviderCredentialsRequiredError";
   }
 }
 
@@ -707,6 +744,39 @@ export class ProviderEndpointRedirectedError extends HandledError {
       },
     );
     this.name = "ProviderEndpointRedirectedError";
+  }
+}
+
+/**
+ * Why the instance's outbound policy refused a base URL: read by the server to tell a refusal from
+ * a network failure, and logged. Never put on an error, so a caller cannot learn which it was.
+ */
+export type ProviderEndpointRefusal =
+  | "metadata_endpoint"
+  | "cloud_internal_domain"
+  | "on_premise_domain"
+  | "private_address"
+  | "unresolvable_host"
+  | "invalid_url";
+
+/**
+ * The base URL was refused before anything was sent, so nothing was learned about the key. A
+ * policy refusal carries no reason (an unresolvable name and a private one read the same); only
+ * `invalid_url`, which is about what was written, names itself.
+ */
+export class ProviderEndpointRefusedError extends HandledError {
+  constructor({ provider, refusal }: { provider: string; refusal?: "invalid_url" }) {
+    super(
+      "provider_endpoint_refused",
+      `The base URL configured for ${provider} is refused by this instance's outbound policy`,
+      {
+        fault: "customer",
+        httpStatus: 400,
+        meta: { provider, ...(refusal ? { refusal } : {}) },
+        ...remediation("provider_endpoint_refused"),
+      },
+    );
+    this.name = "ProviderEndpointRefusedError";
   }
 }
 

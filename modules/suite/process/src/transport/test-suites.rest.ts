@@ -391,6 +391,8 @@ export function createTestSuitesRest(): Readonly<{
     .handle(({ app, input, scope }) => archiveTestSuite({ app, id: input.id, projectId: scope.id }))
 
     .post("/:id/run", "runTestSuite")
+    .spends()
+    .runsCode()
     .keepsRecords()
     .withParams(testSuiteIdParamsSchema)
     .withInput(testSuiteRunInputSchema)

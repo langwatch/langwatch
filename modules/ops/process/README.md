@@ -6,13 +6,13 @@ The server half of [ops](../README.md). Platform administration for every deploy
 
 ## Installation
 
-`defineProcessModule("ops").withRepositories(opsRepositories).withChannels(opsChannels).withApi(OpsModule).withTransports(adminRest, opsBugReportRest, opsClickHouseExplainRest, opsTrpcTransport, opsUpgradeTrpcTransport, opsBugReportTrpcTransport, checkupTrpcTransport, checkupRest).provideMiddlewareBindings(…).provideMiddlewareContext(…).withEventing(usageReportEventing).withEventing(anomalyDetectionEventing).withEventing(storageStatsEventing).withEventing(seatSharingEventing).withEventing(groupQueueReaperEventing).withEventing(upgradeAlertsEventing).withEventing(projectionReplayEventing).withEventing(systemMigrationsEventing).withEventing(platformOperatorSeedEventing).withTasks(…).withMigrations(…).withIdIndexes(…, …)`, `src/ops.module.ts:46`.
+`defineProcessModule("ops").withRepositories(opsRepositories).withChannels(opsChannels).withApi(OpsModule).withTransports(adminRest, opsBugReportRest, opsClickHouseExplainRest, opsTrpcTransport, opsUpgradeTrpcTransport, opsBugReportTrpcTransport, opsPlusAddressDomainsTrpcTransport, checkupTrpcTransport, checkupRest).provideMiddlewareBindings(…).provideMiddlewareContext(…).withEventing(usageReportEventing).withEventing(anomalyDetectionEventing).withEventing(storageStatsEventing).withEventing(seatSharingEventing).withEventing(groupQueueReaperEventing).withEventing(upgradeAlertsEventing).withEventing(projectionReplayEventing).withEventing(systemMigrationsEventing).withEventing(platformOperatorSeedEventing).withTasks(…).withMigrations(…).withIdIndexes(…, …)`, `src/ops.module.ts:51`.
 
 Installed by api, worker, tasks, from each app's generated module list (`pnpm generate:modules`).
 
 ## Module API (`OpsApi`)
 
-Peers call these through the token, declared at `../contract/src/ops.api.ts:446`; nothing else in this package is public.
+Peers call these through the token, declared at `../contract/src/ops.api.ts:463`; nothing else in this package is public.
 
 #### `startAdminImpersonation`
 
@@ -342,6 +342,30 @@ readQueuePendingDrift(input: ReadQueuePendingDriftInput): Promise<number>;
 listParkedQueueTenants(input: ListParkedQueueTenantsInput): Promise<OpsParkedTenantsPage>;
 ```
 
+#### `countQueueGroupsForTenants`
+
+Per queue, how many groups of these tenants wait, are blocked, active, parked or dead lettered (ADR-202 ops functions): counts and one time, never a key, payload or error text.
+
+```typescript
+countQueueGroupsForTenants(input: TenantQueueCountInput): Promise<TenantQueueCount[]>;
+```
+
+#### `findClickHouseQueryErrors`
+
+The shared ClickHouse's failed statements in a window, by shape, source and code (ADR-202).
+
+```typescript
+findClickHouseQueryErrors(input: ClickHouseQueryErrorsInput): Promise<ClickHouseQueryErrorGroup[]>;
+```
+
+#### `getClickHouseHealth`
+
+The shared ClickHouse's replica, part, merge, disk and memory health (ADR-202).
+
+```typescript
+getClickHouseHealth(): Promise<ClickHouseServerHealth>;
+```
+
 #### `isAdmin`
 
 Whether this identity holds `ops:view` at the platform: the platform-operator grant.
@@ -534,6 +558,14 @@ One report as the intake door received it, answered in the bodies released build
 receiveBugReport(input: { report: SubmitBugReport; /** The address the door resolved for the caller; null shares the one unknown bucket. */ callerAddress: string | null; linkedProjectId: string | null; }): Promise<OpsDoorAnswer>;
 ```
 
+#### `summarizeBugReportScreening`
+
+The intake screening facts of the reports filed in [since, until), epoch milliseconds: counts by verdict and reason, callers as hashes and title shapes. Never any reporter text or contact.
+
+```typescript
+summarizeBugReportScreening(input: { since: number; until: number; }): Promise<BugReportScreeningSummary>;
+```
+
 #### `findDashboardData`
 
 ```typescript
@@ -600,6 +632,22 @@ Revokes one holder; authz refuses the last holder.
 
 ```typescript
 revokePlatformOperator(input: { grantId: string; operator: OpsOperator | null }): Promise<void>;
+```
+
+#### `plusAddressDomainOptions`
+
+The passkey challenge over one allowlist change, its issued moment and a one-use nonce.
+
+```typescript
+plusAddressDomainOptions(input: OpsPlusAddressDomainCaller & PlusAddressDomainDecision): Promise<OpsPlusAddressDomainCeremony>;
+```
+
+#### `decidePlusAddressDomains`
+
+Verifies the signature over exactly the change, then hands it to organization with its nonce.
+
+```typescript
+decidePlusAddressDomains(input: OpsPlusAddressDomainCaller & OpsPlusAddressDomainSignedDecision): Promise<PlusAddressDomainsChanged>;
 ```
 
 #### `featureFlagCatalogue`
@@ -948,6 +996,14 @@ getUpgradeRun(input: OpsUpgradeIdInput): Promise<OpsUpgradeRun>;
 listUpgradeTargets(): Promise<OpsUpgradeTargetSummary[]>;
 ```
 
+#### `findServingProcesses`
+
+The processes serving now, by role, image and release; never a process id or host.
+
+```typescript
+findServingProcesses(): Promise<OpsServingProcess[]>;
+```
+
 #### `retryUpgradeStep`
 
 Reopens a failed step for the worker; refuses a step not failed or not in the ledger.
@@ -996,12 +1052,12 @@ Platform permission `ops:manage`. Credential `browser`. Declared at `src/transpo
 Answers at `/api/admin/impersonate`, `/api/v1/admin/impersonate`.
 
 ```typescript
-// Body: adminImpersonationRequestSchema, ../contract/src/features/admin/admin-operation.ts:99
+// Body: adminImpersonationRequestSchema, ../contract/src/features/admin/admin-operation.ts:113
 interface Body {
   userIdToImpersonate: string;
   reason: string;
 }
-// Response: adminImpersonationStartedSchema, ../contract/src/features/admin/admin-operation.ts:130
+// Response: adminImpersonationStartedSchema, ../contract/src/features/admin/admin-operation.ts:144
 interface Response {
   message: "Impersonation started";
 }
@@ -1014,9 +1070,9 @@ Platform permission `ops:view`. Credential `browser`. Declared at `src/transport
 Answers at `/api/admin/impersonate`, `/api/v1/admin/impersonate`.
 
 ```typescript
-// Body: adminEmptyRequestSchema, ../contract/src/features/admin/admin-operation.ts:103
+// Body: adminEmptyRequestSchema, ../contract/src/features/admin/admin-operation.ts:117
 type Body = Record<string, unknown>;
-// Response: adminImpersonationStoppedSchema, ../contract/src/features/admin/admin-operation.ts:138
+// Response: adminImpersonationStoppedSchema, ../contract/src/features/admin/admin-operation.ts:152
 interface Response {
   message: "Impersonation ended";
 }
@@ -1029,12 +1085,12 @@ Platform permission `ops:view`. Credential `browser`. Declared at `src/transport
 Answers at `/api/admin/:resource`, `/api/v1/admin/:resource`.
 
 ```typescript
-// Params: adminResourceParamsSchema, ../contract/src/features/admin/admin-operation.ts:112
+// Params: adminResourceParamsSchema, ../contract/src/features/admin/admin-operation.ts:126
 interface Params {
   resource: string;
 }
-type Body = z.infer<typeof adminOperationBodySchema>; // ../contract/src/features/admin/admin-operation.ts:121
-// Response: adminOperationResponseSchema, ../contract/src/features/admin/admin-operation.ts:171
+type Body = z.infer<typeof adminOperationBodySchema>; // ../contract/src/features/admin/admin-operation.ts:135
+// Response: adminOperationResponseSchema, ../contract/src/features/admin/admin-operation.ts:185
 interface Response {
   data: unknown;
   total?: number;
@@ -1059,7 +1115,7 @@ Permission `organization:view`. Declared at `src/transport/checkup.rest.ts:19`.
 Answers at `/api/checkup`, `/api/v1/checkup`.
 
 ```typescript
-type Response = z.infer<typeof projectCheckupReportSchema>; // ../contract/src/features/checkup/checkup.ts:201
+type Response = z.infer<typeof projectCheckupReportSchema>; // ../contract/src/features/checkup/checkup.ts:209
 ```
 
 #### `POST /api/checkup/run` · `runCheckup`
@@ -1071,8 +1127,8 @@ Permission `organization:manage`. Declared at `src/transport/checkup.rest.ts:30`
 Answers at `/api/checkup/run`, `/api/v1/checkup/run`.
 
 ```typescript
-type Body = z.infer<typeof explicitCheckInputSchema>; // ../contract/src/features/checkup/checkup.ts:189
-type Response = z.infer<typeof checkupResultSchema>; // ../contract/src/features/checkup/checkup.ts:177
+type Body = z.infer<typeof explicitCheckInputSchema>; // ../contract/src/features/checkup/checkup.ts:197
+type Response = z.infer<typeof checkupResultSchema>; // ../contract/src/features/checkup/checkup.ts:185
 ```
 
 ### `opsBugReportRest`
@@ -1093,7 +1149,7 @@ Optional credential: the reporter may be struggling precisely because setup fail
 Answers at `/api/bug-reports`, `/api/v1/bug-reports`.
 
 ```typescript
-// Body: submitBugReportSchema, ../contract/src/ops-bug-report.ts:142
+// Body: submitBugReportSchema, ../contract/src/ops-bug-report.ts:191
 interface Body {
   source: "cli" | "mcp";
   kind: "summary" | "full_session";
@@ -1209,20 +1265,20 @@ Contract `../contract/src/ops-bug-report.trpc.ts:15`, router `src/transport/ops-
 
 ```typescript
 // bugReports.getAll
-// Input: listBugReportsInputSchema, ../contract/src/ops-bug-report.ts:109
+// Input: listBugReportsInputSchema, ../contract/src/ops-bug-report.ts:158
 interface Input {
   page?: number;
   pageSize?: number;
   search?: string;
 }
-type Output = z.infer<typeof bugReportListingSchema>; // ../contract/src/ops-bug-report.ts:96
+type Output = z.infer<typeof bugReportListingSchema>; // ../contract/src/ops-bug-report.ts:145
 
 // bugReports.getById
-// Input: bugReportIdInputSchema, ../contract/src/ops-bug-report.ts:114
+// Input: bugReportIdInputSchema, ../contract/src/ops-bug-report.ts:163
 interface Input {
   id: string;
 }
-type Output = z.infer<typeof bugReportSchema>; // ../contract/src/ops-bug-report.ts:88
+type Output = z.infer<typeof bugReportSchema>; // ../contract/src/ops-bug-report.ts:137
 ```
 
 ### `ops`
@@ -1790,6 +1846,35 @@ type Output = {
     flagged: boolean;
   }[];
 }[];
+```
+
+### `opsPlusAddressDomains`
+
+Contract `../contract/src/ops-plus-address-domains.trpc.ts:16`, router `src/transport/ops-plus-address-domains.trpc.ts:14`.
+
+| Procedure                       | Kind     | Gate                             | Input                                      | Output                               |
+| ------------------------------- | -------- | -------------------------------- | ------------------------------------------ | ------------------------------------ |
+| `opsPlusAddressDomains.options` | mutation | Platform permission `ops:manage` | `plusAddressDomainDecisionSchema`          | `opsPlusAddressDomainCeremonySchema` |
+| `opsPlusAddressDomains.decide`  | mutation | Platform permission `ops:manage` | `opsPlusAddressDomainSignedDecisionSchema` | `plusAddressDomainsChangedSchema`    |
+
+```typescript
+// opsPlusAddressDomains.options
+// Input: plusAddressDomainDecisionSchema, ../../organization/contract/src/plus-address-domains.ts:89
+interface Input {
+  change: "allow" | "remove";
+  domains: string[];
+  reason?: string;
+}
+type Output = z.infer<typeof opsPlusAddressDomainCeremonySchema>; // ../contract/src/ops-plus-address-domains.ts:35
+
+// opsPlusAddressDomains.decide
+type Input = z.infer<typeof opsPlusAddressDomainSignedDecisionSchema>; // ../contract/src/ops-plus-address-domains.ts:51
+// Output: plusAddressDomainsChangedSchema, ../../organization/contract/src/plus-address-domains.ts:107
+interface Output {
+  change: "allow" | "remove";
+  changed: string[];
+  unchanged: string[];
+}
 ```
 
 ### `ops`
@@ -2705,11 +2790,12 @@ Run by the tasks process, before serve.
 
 | Kind   | Leaf                                 | Environment variable                    | Declared at                        |
 | ------ | ------------------------------------ | --------------------------------------- | ---------------------------------- |
-| secret | `licensePrivateKey`                  | `LANGWATCH_LICENSE_PRIVATE_KEY`         | `src/app/ops.app.ts:839`           |
-| secret | `slackBugReportsBotToken`            | `SLACK_BUG_REPORTS_BOT_TOKEN`           | `src/app/ops.app.ts:840`           |
-| secret | `credentials`                        | `CREDENTIALS_SECRET`                    | `src/app/ops.app.ts:842`           |
-| secret | `credentialsFallback`                | `NEXTAUTH_SECRET`                       | `src/app/ops.app.ts:843`           |
-| secret | `credentialsPrevious`                | `CREDENTIALS_SECRET_PREVIOUS`           | `src/app/ops.app.ts:844`           |
+| secret | `licensePrivateKey`                  | `LANGWATCH_LICENSE_PRIVATE_KEY`         | `src/app/ops.app.ts:885`           |
+| secret | `slackBugReportsBotToken`            | `SLACK_BUG_REPORTS_BOT_TOKEN`           | `src/app/ops.app.ts:886`           |
+| secret | `credentials`                        | `CREDENTIALS_SECRET`                    | `src/app/ops.app.ts:888`           |
+| secret | `credentialsFallback`                | `NEXTAUTH_SECRET`                       | `src/app/ops.app.ts:889`           |
+| secret | `credentialsPrevious`                | `CREDENTIALS_SECRET_PREVIOUS`           | `src/app/ops.app.ts:890`           |
+| secret | `gatewayInternal`                    | `LW_GATEWAY_INTERNAL_SECRET`            | `src/app/ops.app.ts:892`           |
 | config | `apiKey`                             | `LANGWATCH_OPS_API_KEY`                 | `../contract/src/ops.config.ts:32` |
 | config | `clickhouseOpsUrl`                   | `CLICKHOUSE_OPS_URL`                    | `../contract/src/ops.config.ts:34` |
 | config | `clickhouseOpsPasswordFile`          | `CLICKHOUSE_OPS_PASSWORD_FILE`          | `../contract/src/ops.config.ts:36` |

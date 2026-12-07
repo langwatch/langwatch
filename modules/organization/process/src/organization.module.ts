@@ -5,15 +5,18 @@ import { defineMigrationStep } from "@langwatch/upgrade/step";
 
 import { OrganizationModule } from "./app/organization.app.ts";
 import { organizationChannels } from "./channels/organization-channels.registry.ts";
+import { inboxClaimEventing } from "./eventing/inbox-claim.pipeline.ts";
 import { organizationAuditEventing } from "./eventing/organization-audit.pipeline.ts";
 import { organizationLifecycleEventing } from "./eventing/organization-lifecycle.pipeline.ts";
 import { privateDataplaneRecorderEventing } from "./eventing/organization-private-dataplane.pipeline.ts";
 import { seatHoldCheckEventing } from "./eventing/seat-hold-check.pipeline.ts";
 import { seatLimitEventing } from "./eventing/seat-limit.pipeline.ts";
 import { seatPeakEventing } from "./eventing/seat-peak.pipeline.ts";
+import { signUpScreeningEventing } from "./eventing/sign-up-screening.pipeline.ts";
 import { organizationRepositories } from "./repositories/organization-repositories.registry.ts";
 import { OrganizationPageBackfillService } from "./services/organization-page-backfill.service.ts";
 import { OrganizationPresenceSettingBackfillService } from "./services/organization-presence-setting-backfill.service.ts";
+import { bannedEmailDomainsTrpcTransport } from "./transport/banned-email-domains.trpc.ts";
 import { groupsRest } from "./transport/group.rest.ts";
 import { groupTrpcTransport } from "./transport/group.trpc.ts";
 import { inviteTrpcTransport } from "./transport/invite.trpc.ts";
@@ -22,8 +25,10 @@ import { organizationManagementRest } from "./transport/organization-management.
 import { organizationTrpcTransport } from "./transport/organization.trpc.ts";
 import { organizationsProvisioningRest } from "./transport/organizations.rest.ts";
 import { personalWorkspaceFeaturesTrpcTransport } from "./transport/personal-workspace-features.trpc.ts";
+import { plusAddressDomainsTrpcTransport } from "./transport/plus-address-domains.trpc.ts";
 import { seatPeakTrpcTransport } from "./transport/seat-peak.trpc.ts";
 import { seatRequestTrpcTransport } from "./transport/seat-request.trpc.ts";
+import { signUpScreeningTrpcTransport } from "./transport/sign-up-screening.trpc.ts";
 import { teamsRest } from "./transport/team.rest.ts";
 import { teamTrpcTransport } from "./transport/team.trpc.ts";
 
@@ -44,6 +49,9 @@ export const organizationProcessModule: PublishedProcessModule<
     personalWorkspaceFeaturesTrpcTransport,
     seatRequestTrpcTransport,
     seatPeakTrpcTransport,
+    bannedEmailDomainsTrpcTransport,
+    signUpScreeningTrpcTransport,
+    plusAddressDomainsTrpcTransport,
     organizationManagementRest,
     organizationsProvisioningRest,
     groupsRest,
@@ -61,6 +69,8 @@ export const organizationProcessModule: PublishedProcessModule<
   .withEventing(organizationAuditEventing)
   .withEventing(privateDataplaneRecorderEventing)
   .withEventing(seatHoldCheckEventing)
+  .withEventing(signUpScreeningEventing)
+  .withEventing(inboxClaimEventing)
   // Old images record no presence fact: run once none serves (ADR-173 §3).
   .withMigrations(({ app }) => [
     defineMigrationStep({

@@ -155,6 +155,17 @@ DEFAULT 'llm-ops'`, added by migration
    a board. This departs from the prototype, which widens other people's moves to
    Organization.
 
+   **Amended 2026-12-02.** A draft opened from `/dashboards` that is stored on its
+   first edit keeps drawing the Dashboards chrome at `/dashboards/<id>`, with its
+   widget editor open, instead of switching to the board's home product at once.
+   The home product applies from the next time the board is opened. Only the
+   store's own replace of `/dashboards/new` does this: Back, a reload or a link to
+   another board opens it in its own product as before. The board's own read still
+   runs, so its scope and project apply at once. The shell tells the store's
+   replace by its shape (a replace from `/dashboards/new` to a board), since it is
+   the only such replace today; a new flow that replaces the draft with another
+   board must mark its own, or it keeps the Dashboards chrome too.
+
 9. **"All projects" at the organization level (new; D1).** On an org-level page
    a widget whose query stores no projects reads `projects: "all"`, at most 100
    projects; the card says so above that. A project view still reads its own

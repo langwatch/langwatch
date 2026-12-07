@@ -176,6 +176,70 @@ describe("explainHandledError", () => {
       expect(description).toContain("`sources` and `projects` fields");
     });
 
+    /** @scenario "TZ17 The wrong-type refusal says how to declare each mistyped name" */
+    it("points a supplied time zone at the request's timeZone field", () => {
+      const { description } = explainHandledError(
+        shape({
+          code: "lwql_reserved_parameter_supplied",
+          meta: { parameters: ["dashboard_context_timezone"] },
+        }),
+      );
+
+      expect(description).toContain("dashboard_context_timezone comes from");
+      expect(description).toContain("Send the `timeZone` field of the request instead.");
+    });
+
+    /** @scenario "TZ17 The wrong-type refusal says how to declare each mistyped name" */
+    it("tells a mistyped time zone alone to be a String, and nothing else", () => {
+      const { description } = explainHandledError(
+        shape({
+          code: "lwql_reserved_parameter_type",
+          meta: { parameters: ["dashboard_context_timezone"] },
+        }),
+      );
+
+      expect(description).toBe(
+        "Declare the time zone as String: {dashboard_context_timezone:String}, and run the query again.",
+      );
+    });
+
+    /** @scenario "TZ17 The wrong-type refusal says how to declare each mistyped name" */
+    it("gives a rule for each kind when a list, the time zone and a period name are mistyped", () => {
+      const { description } = explainHandledError(
+        shape({
+          code: "lwql_reserved_parameter_type",
+          meta: {
+            parameters: [
+              "dashboard_context_period_start",
+              "dashboard_context_sources",
+              "dashboard_context_timezone",
+            ],
+          },
+        }),
+      );
+
+      expect(description).toBe(
+        "Declare dashboard_context_sources as Array(String), for example " +
+          "{dashboard_context_sources:Array(String)}. Declare the time zone as String: " +
+          "{dashboard_context_timezone:String}. Declare period_start and period_end as DateTime, " +
+          "for example {period_start:DateTime}. Then run the query again.",
+      );
+    });
+
+    /** @scenario "TZ17 The wrong-type refusal says how to declare each mistyped name" */
+    it("leaves the period rule out when only a list and the time zone are mistyped", () => {
+      const { description } = explainHandledError(
+        shape({
+          code: "lwql_reserved_parameter_type",
+          meta: { parameters: ["dashboard_context_projects", "dashboard_context_timezone"] },
+        }),
+      );
+
+      expect(description).toContain("{dashboard_context_timezone:String}");
+      expect(description).toContain("Array(String)");
+      expect(description).not.toContain("period_start");
+    });
+
     it("does not promise that a reload brings a missing project back", () => {
       const { description } = explainHandledError(shape({ code: "project_not_found" }));
 
@@ -190,6 +254,19 @@ describe("explainHandledError", () => {
 
       expect(title.length).toBeGreaterThan(0);
       expect(description).toContain("Remove them from your parameters");
+    });
+
+    /** @scenario "meta is read only where the client knows its shape" */
+    it("names a retention plan's numeric maximum, and falls back without it", () => {
+      const named = explainHandledError(
+        shape({ code: "data_retention_length_above_plan_maximum", meta: { maximumDays: 371 } }),
+      );
+      const bare = explainHandledError(
+        shape({ code: "data_retention_length_above_plan_maximum", meta: {} }),
+      );
+
+      expect(named.description).toContain("371 days");
+      expect(bare.description).toContain("Pick a shorter retention length");
     });
 
     /** @scenario "meta is read only where the client knows its shape" */
@@ -277,16 +354,18 @@ describe("explainHandledError", () => {
       );
     });
 
-    it("names simulations for a scenario set refusal", () => {
+    /** @scenario "The run refusal tells the caller how to upgrade" */
+    it("names the monthly run allowance and the upgrade for a scenario run refusal", () => {
       const { description } = explainHandledError(
         shape({
           code: "resource_limit_exceeded",
           httpStatus: 403,
-          meta: { limitType: "scenarioSets", current: 3, max: 3 },
+          meta: { limitType: "scenarioRuns", current: 100, max: 100 },
         }),
       );
 
-      expect(description).toContain("3 simulations");
+      expect(description).toContain("100 scenario runs a month");
+      expect(description).toContain("Upgrade your plan");
     });
 
     /** @scenario The suite cap refusal names suites */
@@ -647,6 +726,36 @@ describe("explainHandledError", () => {
       );
     });
 
+    it("says a model the provider retired was retired, not that the key lacks it", () => {
+      const { title, description } = explainHandledError(
+        shape({
+          code: "llm_upstream_error",
+          reasons: [
+            reason("provider_error"),
+            reason("upstream_not_found"),
+            reason("llm_provider_model_retired"),
+          ],
+        }),
+      );
+
+      expect(title).toBe("The model provider retired this model");
+      expect(description).toBe(
+        "The model provider has retired this model and no longer serves it. Pick another model.",
+      );
+    });
+
+    it("gives a refused key one diagnosis, title and body alike, whatever else the chain holds", () => {
+      const { title, description } = explainHandledError(
+        shape({
+          code: "llm_upstream_error",
+          reasons: [reason("upstream_unauthorized"), reason("llm_provider_model_retired")],
+        }),
+      );
+
+      expect(title).toBe("This provider rejected the API key");
+      expect(description).toMatch(/^The model provider refused this key/);
+    });
+
     /** @scenario "A provider rate limit gets its own remediation copy" */
     it("explains an upstream_rate_limited reason as a wait-and-retry", () => {
       const { description } = explainHandledError(
@@ -985,6 +1094,9 @@ describe("explainHandledError", () => {
         // ("Custom secret pattern ".*" also matches ordinary text"). Ours,
         // and the pattern inside it is the reader's own input.
         data_privacy_config_invalid: new Set(["reason"]),
+        // `reason` is the fixture validator's own line ("must be a list of objects", "is required
+        // and has no default"), authored in the agent contract's `fillFixture`, never relayed.
+        scenario_parameter_fixture_schema_invalid: new Set(["reason"]),
       };
 
       /**
@@ -1253,6 +1365,109 @@ describe("model_provider_invalid", () => {
     const { title } = explainHandledError(shape({ code: "model_provider_invalid" }));
 
     expect(title).toBe("That provider can't be saved");
+  });
+});
+
+describe("model_provider_credentials_required", () => {
+  /** @scenario "A save refused for a missing key asks for it in the form" */
+  it("asks a key-based provider for its API key", () => {
+    const { description } = explainHandledError(
+      shape({ code: "model_provider_credentials_required", meta: { provider: "openai" } }),
+    );
+
+    expect(description).toContain("Add the API key");
+  });
+
+  /** @scenario "A save refused for a missing key asks for it in the form" */
+  it("asks Codex to sign in, since it takes no key", () => {
+    const { description } = explainHandledError(
+      shape({ code: "model_provider_credentials_required", meta: { provider: "openai_codex" } }),
+    );
+
+    expect(description).toContain("Sign in");
+    expect(description).not.toContain("API key");
+  });
+});
+
+describe("provider_endpoint_refused", () => {
+  const explain = (meta: Record<string, string>) =>
+    explainHandledError(
+      shape({ code: "provider_endpoint_refused", meta: { provider: "openai", ...meta } }),
+    );
+
+  /** @scenario "A base URL refused by the outbound policy is reported as refused, not as unreachable" */
+  it("says the outbound policy refused it and that a DNS name of your own works", () => {
+    const { title, description } = explain({});
+
+    expect(title).toBe("This instance doesn't send requests to that base URL");
+    expect(description).toContain("outbound policy");
+    expect(description).toContain("DNS name of your own");
+    expect(`${title} ${description}`).not.toMatch(
+      /couldn't reach|network connection|nothing answered/i,
+    );
+  });
+
+  /** @scenario "A refused base URL reads the same whatever the policy's reason" */
+  /** @scenario "A provider base URL refusal does not say why" */
+  it("names ALLOWED_PROXY_HOSTS and says the same thing whatever reason a caller sends", () => {
+    const copies = ["private_address", "unresolvable_host", "cloud_internal_domain"].map(
+      (refusal) => explain({ refusal }),
+    );
+
+    expect(copies[0]!.description).toContain("ALLOWED_PROXY_HOSTS");
+    expect(new Set(copies.map((copy) => `${copy.title} ${copy.description}`)).size).toBe(1);
+    expect(copies[0]!.description).not.toMatch(/resolve|spelled/i);
+  });
+});
+
+describe("model_provider_invalid with a policy refusal", () => {
+  /** @scenario "A save refused for its base URL says why in the form" */
+  it("explains the refusal the same way the probe does, and that nothing was saved", () => {
+    const { description } = explainHandledError(
+      shape({ code: "model_provider_invalid", meta: { reason: "endpoint_not_allowed" } }),
+    );
+
+    expect(description).toContain("nothing was saved");
+    expect(description).toContain("DNS name of your own");
+  });
+});
+
+describe("a base URL that is not an http or https address", () => {
+  /** @scenario "A base URL that is not an http or https address says so" */
+  it("asks for a full http or https address on the probe and on save, without blaming the policy", () => {
+    const probe = explainHandledError(
+      shape({
+        code: "provider_endpoint_refused",
+        meta: { provider: "openai", refusal: "invalid_url" },
+      }),
+    );
+    const save = explainHandledError(
+      shape({ code: "model_provider_invalid", meta: { reason: "endpoint_invalid_url" } }),
+    );
+
+    expect(probe.title).toBe("That base URL can't be used");
+    for (const { description } of [probe, save]) {
+      expect(description).toContain("full http or https address");
+      expect(description).not.toContain("outbound policy");
+    }
+    expect(save.description).toContain("nothing was saved");
+  });
+});
+
+describe("gateway_a2a_target_destination_refused", () => {
+  /** @scenario "An A2A target URL refusal does not say why" */
+  it("says the same thing whatever reason a caller sends", () => {
+    const copies = ["private_address", "unresolvable_host", "metadata_endpoint"].map((refusal) =>
+      explainHandledError(
+        shape({
+          code: "gateway_a2a_target_destination_refused",
+          meta: { field: "upstreamUrl", refusal },
+        }),
+      ),
+    );
+
+    expect(new Set(copies.map((copy) => copy.description)).size).toBe(1);
+    expect(copies[0]!.description).toContain("ALLOWED_PROXY_HOSTS");
   });
 });
 

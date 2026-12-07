@@ -216,6 +216,21 @@ describe("LicenseService", () => {
     expect(repository.stored.size).toBe(0);
   });
 
+  /** @scenario "Two syncs that race to store a delivered license leave the newer one" */
+  it("stores a delivered license only while the organization holds the key the sync read", async () => {
+    const newer = mintLicenseKey({ organizationId: ORGANIZATION_ID });
+    await service.validateAndStoreLicense({ organizationId: ORGANIZATION_ID, licenseKey: newer });
+
+    const result = await service.storeDeliveredLicense({
+      organizationId: ORGANIZATION_ID,
+      licenseKey: VALID_LICENSE_KEY,
+      replacing: null,
+    });
+
+    expect(result).toEqual({ success: false, superseded: true });
+    expect(repository.stored.get(ORGANIZATION_ID)?.licenseKey).toBe(newer);
+  });
+
   describe("when platform single sign-on is asked about", () => {
     /** @scenario "One organization's genuine license enables SSO for the whole deployment" */
     it("answers licensed when any organization holds a genuine license, and scans once per process", async () => {
@@ -296,8 +311,38 @@ describe("LicenseService", () => {
       expect(repository.listCalls).toBe(1);
     });
 
+    it("throws while the store does not answer, where a rule must not read a deny", async () => {
+      let release: () => void = () => {};
+      const answered = new Promise<void>((resolve) => {
+        release = resolve;
+      });
+      const listed = repository.findOrganizationsWithLicense.bind(repository);
+      repository.findOrganizationsWithLicense = async () => {
+        await answered;
+        return listed();
+      };
+      repository.stored.set(ORGANIZATION_ID, {
+        licenseKey: VALID_LICENSE_KEY,
+        expiresAt: Temporal.Instant.from("2030-01-01T00:00:00.000Z"),
+        validatedAt: Temporal.Instant.from("2026-01-01T00:00:00.000Z"),
+      });
+      const stuck = LicenseService.create({
+        repository,
+        cryptography: NodeLicenseCryptographyService.create({ publicKey: TEST_PUBLIC_KEY }),
+        logger,
+        configuration: LicenseServiceConfiguration.create({ ssoGateTimeoutMs: 20 }),
+      });
+
+      await expect(stuck.getPlatformSsoLicence({ isSaas: false })).rejects.toThrow("exceeded 20ms");
+
+      release();
+      await expect(stuck.getPlatformSsoLicence({ isSaas: false })).resolves.toBe("licensed");
+      await expect(service.getPlatformSsoLicence({ isSaas: true })).resolves.toBe("licensed");
+    });
+
     it("reads a license this process stored at once, and keeps an allow", async () => {
       await expect(service.isPlatformSsoLicensed({ isSaas: false })).resolves.toBe(false);
+      await expect(service.getPlatformSsoLicence({ isSaas: false })).resolves.toBe("unlicensed");
 
       await service.validateAndStoreLicense({
         organizationId: ORGANIZATION_ID,

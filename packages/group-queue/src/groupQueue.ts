@@ -676,9 +676,14 @@ export class GroupQueueProcessor<Payload extends Record<string, unknown>, Destin
     );
     this.adaptiveSlots = new AdaptiveSlots({
       floor: this.globalConcurrency,
-      busy: () => this.processingQueue.running() + this.processingQueue.length(),
+      // During a backlog a slot waiting on its next claim still has work queued for it.
+      busy: () =>
+        this.dispatcher?.hasBacklog()
+          ? this.adaptiveSlots.current()
+          : this.processingQueue.running() + this.processingQueue.length(),
       onChange: (slots) => {
         this.processingQueue.concurrency = slots;
+        this.dispatcher?.slotsChanged();
       },
     });
     this.processingQueue.saturated = () => {
@@ -2071,6 +2076,8 @@ export class GroupQueueProcessor<Payload extends Record<string, unknown>, Destin
       );
       return;
     }
+
+    this.adaptiveSlots.jobCompleted();
 
     // PAST THE POINT OF NO RETURN: the slot is completed, so this needs its own
     // catch — the outer one treats a throw as a FAILED job and would re-stage the
@@ -3633,6 +3640,14 @@ export class GroupQueueProcessor<Payload extends Record<string, unknown>, Destin
     timeoutMs: number;
     work: (list?: ListedRun) => Promise<Result>;
   }): Promise<Result> {
+    // The list's key travels in the context: without one no job joins it and the wait sees nothing.
+    if (!this.contextPort) {
+      throw new GroupQueueError({
+        queueName: this.queueName,
+        operation: "runListedWork",
+        message: `Queue ${this.queueName} carries no context, so it cannot tell which jobs ${name} sent and wait for them`,
+      });
+    }
     const listKey = `${this.queueName}:gq:listed:${name}`;
     await this.scripts.openGroupList({ listKey, nowMs: nowEpochMs() });
     try {

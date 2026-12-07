@@ -13,6 +13,34 @@ export const LANGWATCH_DECISION_MODEL_ID = "langwatch/instant-preview";
 export const LANGWATCH_EVALS_MODEL_ID = "langwatch/evals-preview";
 
 /**
+ * LangWatch's hosted scenario judge. Not a decision model: it sits in LANGWATCH_DECISION_PREVIEWS
+ * only for its label and the column it fills. Only the Judge column and a scenario's or suite's
+ * judge may hold it.
+ */
+export const LANGWATCH_JUDGE_MODEL_ID = "langwatch/judge-preview";
+
+export function isLangWatchJudgeModelId(id: string): boolean {
+  return id === LANGWATCH_JUDGE_MODEL_ID;
+}
+
+/** The one feature the model serves: the scenario judge, and so the Judge column that feeds it. */
+export const LANGWATCH_JUDGE_FEATURE_KEY = "scenarios.judge";
+
+/** Whether a config about to be stored newly picks LangWatch Judge (preview) under any key. */
+export function picksLangWatchJudgeModel({
+  config,
+  stored = {},
+}: {
+  config: Readonly<Record<string, string>>;
+  /** What the config held before; a value kept as it was is not a new pick. */
+  stored?: Readonly<Record<string, string>>;
+}): boolean {
+  return Object.entries(config).some(
+    ([key, model]) => isLangWatchJudgeModelId(model) && stored[key] !== model,
+  );
+}
+
+/**
  * The id every LangWatch hosted pick is written as, in Default models and judge settings: the one
  * the previous release reads (expand then contract, ADR-182 amendment 2026-11-23). Where the
  * router flag is on, a judge on it is routed. Writing the -preview ids is a planned follow-up.
@@ -67,6 +95,11 @@ export function isLangWatchModelFillingRole(id: string, role: ModelRole): boolea
   );
 }
 
+/** The LangWatch hosted models that fill a Default models column, in catalogue order. */
+export function langWatchModelsFillingRole(role: ModelRole): LangWatchDecisionPreview[] {
+  return LANGWATCH_DECISION_PREVIEWS.filter((preview) => preview.fills.includes(role));
+}
+
 const INSTANT_PREVIEW = {
   label: "LangWatch Instant (preview)",
   description: "Optimized for search and quick classification",
@@ -74,6 +107,10 @@ const INSTANT_PREVIEW = {
 const EVALS_PREVIEW = {
   label: "LangWatch Evals (preview)",
   description: "Optimized for evals",
+} as const;
+const JUDGE_PREVIEW = {
+  label: "LangWatch Judge (preview)",
+  description: "Optimized for scenario judge",
 } as const;
 
 /** One of LangWatch's own decision models, named for what it is optimized for. */
@@ -88,20 +125,109 @@ export type LangWatchDecisionPreview = Readonly<{
 }>;
 
 /**
- * LangWatch's decision models, first in the Instant Evals picker. LangWatch Instant (preview) is
- * hosted for every column; LangWatch Evals (preview) only for LLM judges; the others are listed as
- * coming soon. Making one pickable is adding its column here.
+ * LangWatch's own hosted models and the Default models column each fills: Instant (preview) fills
+ * Instant Evals, Evals (preview) is for LLM judges only, Judge (preview) fills Judge. The Instant
+ * Evals and Judge pickers list what fills their column, so a new pick is a column added here.
  */
 export const LANGWATCH_DECISION_PREVIEWS: readonly LangWatchDecisionPreview[] = [
   { id: LANGWATCH_DECISION_MODEL_ID, ...INSTANT_PREVIEW, fills: ["INSTANT_EVALS"] },
   { id: LANGWATCH_EVALS_MODEL_ID, ...EVALS_PREVIEW, fills: [], isJudgeRouter: true },
   {
-    id: "langwatch/judge-preview",
-    label: "LangWatch Judge (preview)",
-    description: "Optimized for scenario judge",
-    fills: [],
+    id: LANGWATCH_JUDGE_MODEL_ID,
+    ...JUDGE_PREVIEW,
+    // The Judge pickers list it from this, where the judge preview flag is on.
+    fills: ["JUDGE"],
   },
 ];
+
+/** LangWatch's own PII model, sold per character on the gateway (ADR-201 prices it). */
+export const LANGWATCH_PII_MODEL_ID = "langwatch/pii-redaction-1";
+
+/** A listed price: per 1M tokens, or per 1M characters for the PII model. */
+export type LangWatchHostedListedPrice =
+  | Readonly<{
+      unit: "tokens";
+      inputUsdPer1M: number;
+      outputUsdPer1M: number;
+      /** An average of the per-call charge, which is what a call is billed. */
+      isAverage: boolean;
+      /** The judge route pricing version an average was taken from. */
+      routePricingVersion?: string;
+    }>
+  | Readonly<{ unit: "characters"; usdPer1M: number }>;
+
+/** One of the four models LangWatch hosts, as the model list, the docs and the pickers read it. */
+export type LangWatchHostedModel = Readonly<{
+  id: string;
+  label: string;
+  description: string;
+  aliases: readonly string[];
+  job: "instant" | "evals" | "judge" | "pii";
+  /** Reachable by a public gateway call. */
+  offeredOnGateway: boolean;
+  listedPrice: LangWatchHostedListedPrice;
+}>;
+
+/**
+ * The judge route pricing the Evals and Judge averages were taken from. The live route pricing
+ * is deployment config (INSTANT_EVAL_JUDGE_PRICING); re-take the averages when its version moves.
+ */
+export const LANGWATCH_JUDGE_LISTED_ROUTE_PRICING_VERSION = "2026-12-02";
+
+/** Evals and Judge: averages of the per-call charge (cost x 1.3, ADR-190), not a rate. */
+const JUDGE_AVERAGE_PRICE = {
+  unit: "tokens",
+  inputUsdPer1M: 0.13,
+  outputUsdPer1M: 0.65,
+  isAverage: true,
+  routePricingVersion: LANGWATCH_JUDGE_LISTED_ROUTE_PRICING_VERSION,
+} as const;
+
+/**
+ * The four LangWatch models, in catalogue order, with their reviewed listed prices. Instant and
+ * PII equal the charge; tests in instant-eval-judge and data-privacy pin them to it.
+ */
+export const LANGWATCH_HOSTED_MODELS: readonly LangWatchHostedModel[] = [
+  {
+    id: LANGWATCH_DECISION_MODEL_ID,
+    ...INSTANT_PREVIEW,
+    aliases: [LANGWATCH_WRITTEN_MODEL_ID],
+    job: "instant",
+    offeredOnGateway: true,
+    listedPrice: { unit: "tokens", inputUsdPer1M: 0.055, outputUsdPer1M: 0, isAverage: false },
+  },
+  {
+    id: LANGWATCH_EVALS_MODEL_ID,
+    ...EVALS_PREVIEW,
+    aliases: [],
+    job: "evals",
+    offeredOnGateway: true,
+    listedPrice: JUDGE_AVERAGE_PRICE,
+  },
+  {
+    id: LANGWATCH_JUDGE_MODEL_ID,
+    ...JUDGE_PREVIEW,
+    aliases: [],
+    job: "judge",
+    // Not until a public call can reach the scenario judge.
+    offeredOnGateway: false,
+    listedPrice: JUDGE_AVERAGE_PRICE,
+  },
+  {
+    id: LANGWATCH_PII_MODEL_ID,
+    label: "PII Redaction 1",
+    description: "Finds and masks personal data",
+    aliases: [],
+    job: "pii",
+    offeredOnGateway: true,
+    listedPrice: { unit: "characters", usdPer1M: 0.5 },
+  },
+];
+
+/** The hosted model an id or one of its aliases names. */
+export function findLangWatchHostedModel(id: string): LangWatchHostedModel | undefined {
+  return LANGWATCH_HOSTED_MODELS.find((model) => model.id === id || model.aliases.includes(id));
+}
 
 /** The one feature the `INSTANT_EVALS` role carries. */
 export const INSTANT_EVAL_DECISION_FEATURE_KEY = "instant_eval.judge";
@@ -153,6 +279,11 @@ export type DecisionModelEntry = Readonly<{
   endpointParams?: Readonly<Record<string, DecisionEndpointParam>>;
   /** Bearer when absent. */
   authHeader?: DecisionModelAuthHeader;
+  /**
+   * What the provider bills per million tokens, for spend rating where the AI gateway relays the
+   * call (ADR-223 v19): the registry has no decision models, so it would rate them at zero.
+   */
+  gatewayPrice?: Readonly<{ usdPerMillionInputTokens: number; usdPerMillionOutputTokens: number }>;
 }>;
 
 const CLOUDFLARE_ACCOUNT = {
@@ -242,6 +373,7 @@ export const DECISION_MODELS: readonly DecisionModelEntry[] = [
     wire: "jev",
     providerModel: "jev-1.14.0",
     endpoint: "https://api.typesafe.ai/v1/systemone",
+    gatewayPrice: { usdPerMillionInputTokens: 0.042, usdPerMillionOutputTokens: 0 },
   },
   {
     id: "azure/decisions:gpt-6-luna",

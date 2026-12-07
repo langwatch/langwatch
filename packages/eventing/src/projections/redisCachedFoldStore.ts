@@ -12,6 +12,7 @@ import {
   observeEsFoldCacheGetDuration,
   observeEsFoldCacheStoreDuration,
 } from "../metrics.ts";
+import { ConfigurationError } from "../services/errorHandling.ts";
 import { decodeFoldCacheEntry, encodeFoldCacheEntry } from "./foldCache/foldCacheEntry.ts";
 import type { FoldProjectionStore, FoldStateRead } from "./foldProjection.types.ts";
 import type { ProjectionStoreContext } from "./projectionStoreContext.ts";
@@ -262,6 +263,21 @@ export class RedisCachedFoldStore<State> implements FoldProjectionStore<State> {
 
     observeEsFoldCacheStoreDuration(this.keyPrefix, performance.now() - startedAt);
     return persisted;
+  }
+
+  /**
+   * Deletes the durable row, then the cached entry, so no later fold reads the deleted state back;
+   * a store whose durable tier cannot delete refuses by name. A cache eviction failure throws.
+   */
+  async delete(aggregateId: string, context: ProjectionStoreContext): Promise<void> {
+    if (!this.inner.delete) {
+      throw new ConfigurationError(
+        "RedisCachedFoldStore.delete",
+        `The durable store behind fold cache "${this.keyPrefix}" cannot delete a folded state.`,
+      );
+    }
+    await this.inner.delete(aggregateId, context);
+    await this.redis.del(this.redisKey(context.key ?? aggregateId, context));
   }
 
   /**

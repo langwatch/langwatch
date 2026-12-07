@@ -1,9 +1,8 @@
 package nlpgo
 
 import (
+	"strings"
 	"testing"
-
-	"github.com/langwatch/langwatch/services/nlpgo/app/engine/blocks/codeblock"
 )
 
 // TestEngineDefaults pins the engine-level SSE timeouts at the
@@ -127,18 +126,44 @@ func TestBlockTimeoutDefaultsMatchTodaysHardcodedValues(t *testing.T) {
 	}
 }
 
-// Setting the operator variable by the name the executor quotes in its error
-// must reach the config, so renaming the tag or the prefix turns this red.
-func TestCodeBlockAllowVisibleProcessHydrates(t *testing.T) {
-	for value, want := range map[string]bool{"true": true, "1": true, "false": false} {
-		t.Run(value, func(t *testing.T) {
-			t.Setenv(codeblock.AllowVisibleProcessSetting, value)
+// @scenario "The NLP service refuses to start on a deployed environment without BLOCK_LOCAL_HTTP_CALLS"
+func TestLoadConfigRefusesADeployedEnvironmentWithoutTheEgressFence(t *testing.T) {
+	for _, block := range []string{"", "false"} {
+		t.Run("BLOCK_LOCAL_HTTP_CALLS="+block, func(t *testing.T) {
+			t.Setenv("ENVIRONMENT", "production")
+			t.Setenv("BLOCK_LOCAL_HTTP_CALLS", block)
+
+			_, err := LoadConfig(t.Context())
+			if err == nil || !strings.Contains(err.Error(), "BLOCK_LOCAL_HTTP_CALLS=true") {
+				t.Fatalf("LoadConfig error = %v, want a refusal naming BLOCK_LOCAL_HTTP_CALLS=true", err)
+			}
+		})
+	}
+}
+
+// @scenario "The NLP service refuses to start on a deployed environment without BLOCK_LOCAL_HTTP_CALLS"
+func TestLoadConfigStartsADeployedEnvironmentWithTheEgressFence(t *testing.T) {
+	t.Setenv("ENVIRONMENT", "production")
+	t.Setenv("BLOCK_LOCAL_HTTP_CALLS", "true")
+
+	if _, err := LoadConfig(t.Context()); err != nil {
+		t.Fatalf("LoadConfig: %v", err)
+	}
+}
+
+// @scenario "The NLP service refuses to start on a deployed environment without BLOCK_LOCAL_HTTP_CALLS"
+func TestLoadConfigKeepsTheLocalDefaultWithTheEgressFenceUnset(t *testing.T) {
+	for _, environment := range []string{"", "local", "development", "test"} {
+		t.Run("ENVIRONMENT="+environment, func(t *testing.T) {
+			t.Setenv("ENVIRONMENT", environment)
+			t.Setenv("BLOCK_LOCAL_HTTP_CALLS", "")
+
 			cfg, err := LoadConfig(t.Context())
 			if err != nil {
 				t.Fatalf("LoadConfig: %v", err)
 			}
-			if cfg.Engine.CodeBlockAllowVisibleProcess != want {
-				t.Errorf("hydrated %q to %v; want %v", value, cfg.Engine.CodeBlockAllowVisibleProcess, want)
+			if cfg.BlockLocalHTTPCalls {
+				t.Error("BlockLocalHTTPCalls = true, want the permissive local default")
 			}
 		})
 	}

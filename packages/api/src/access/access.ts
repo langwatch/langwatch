@@ -164,10 +164,19 @@ export type Credential =
   | "cli_token"
   | "otlp_ingest"
   | "licence_token"
+  | "staff_access"
   | "public";
 
 /** An authenticated caller, normalized with a stable identifier for every kind. */
 export type AccessActor = Actor & Readonly<{ id: string }>;
+
+/**
+ * Whose review a gated call waits on: a person's, or a keyholding organization's members'.
+ * `failClosed` marks a declaration that mints a credential: a review that cannot be read holds it.
+ * `runsCode` marks one that reaches the workflow runner, where the runner gate asks too.
+ */
+export type ReviewSubject = (Readonly<{ userId: string }> | Readonly<{ organizationId: string }>) &
+  Readonly<{ failClosed?: true; runsCode?: true }>;
 
 export type Caller = Readonly<{
   actor: AccessActor | null;
@@ -204,7 +213,17 @@ export interface Authorize {
     organizationId: string;
     scope: AuthzDeclaredScopeId;
   }): Promise<void>;
+  /**
+   * Refuses a gated declaration while the account behind it waits on sign-up review (ADR-223): a
+   * person by id, or a key with no person behind it by the organization it acts in.
+   */
+  assertReviewSettled(input: ReviewSubject): Promise<void>;
 }
+
+/** When a declaration points a delivery at a URL the caller names, read from its parsed input. */
+export type SendsToUrlMark = Readonly<{
+  when: (input: Readonly<Record<string, unknown>>) => boolean;
+}>;
 
 /** The platform question's answer: a platform grant carries no organization role. */
 export type PlatformDecision = Readonly<{ permitted: boolean }>;
@@ -351,6 +370,37 @@ export async function decidePlatform({
   });
 }
 
+/**
+ * A platform question a door answers for its own caller, who is no person: the `staff_access`
+ * door's ops token (ADR-202), answered from its approved session. Same refusals as a person's.
+ */
+export async function decideDoorPlatform({
+  declaration,
+  ask,
+}: {
+  declaration: PlatformPermissionDeclaration;
+  ask: (input: { permission: PlatformTierPermission }) => Promise<PlatformDecision>;
+}): Promise<void> {
+  const holds = async (permission: PlatformTierPermission) => (await ask({ permission })).permitted;
+  const staff = declaration.hiddenWithout;
+
+  if (staff !== void 0 && !(await holds(staff))) {
+    throw refusedPlatform({
+      actor: null,
+      permission: staff,
+      refusal: new PlatformSurfaceHiddenError(),
+    });
+  }
+
+  if (staff === declaration.permission || (await holds(declaration.permission))) return;
+
+  throw refusedPlatform({
+    actor: null,
+    permission: declaration.permission,
+    refusal: platformRefusal(declaration),
+  });
+}
+
 function refusedPlatform({
   actor,
   permission,
@@ -375,8 +425,8 @@ function refusedPlatform({
 export interface AccessDenial {
   /** The membership exists but an admin disabled it, so it grants nothing. */
   membershipDisabled(): Error;
-  /** The organization role does not reach this feature at all. */
-  liteMemberRestricted(resource: string): Error;
+  /** The organization role does not reach this feature at all; `permission` is the one asked. */
+  liteMemberRestricted(resource: string, permission?: string): Error;
   /** A Developer seat (ADR-171) reached outside its personal project. */
   developerSeatRestricted?(resource: string): Error;
 }
@@ -669,6 +719,43 @@ export async function assertSecondFactor({
 }
 
 /**
+ * ADR-223 decision 3: asked by both runtimes for a declaration that spends, mints a credential,
+ * sends to a caller's URL or runs code. A person is asked by id, a key with no person behind it by
+ * its organization; system and internal actors pass. A mint fails closed; runsCode asks the gate.
+ */
+export async function assertReviewSettled({
+  actor,
+  scope,
+  authorize,
+  mintsCredential,
+  runsCode,
+}: {
+  actor: Actor | null;
+  scope: AuthzDeclaredScopeId | null;
+  authorize: Authorize;
+  mintsCredential: boolean;
+  runsCode: boolean;
+}): Promise<void> {
+  const closed = {
+    ...(mintsCredential ? { failClosed: true as const } : {}),
+    ...(runsCode ? { runsCode: true as const } : {}),
+  };
+  if (actor?.type === "user") {
+    return authorize.assertReviewSettled({ userId: actor.id, ...closed });
+  }
+  if (actor !== null && actor.type !== "api_key") return;
+  if (scope === null) return;
+
+  const organizationId =
+    scope.tier === "organization"
+      ? scope.id
+      : await authorize.organizationOf({ tier: scope.tier, id: scope.id });
+  if (organizationId === null) return;
+
+  await authorize.assertReviewSettled({ organizationId, ...closed });
+}
+
+/**
  * The scope a handler is handed: the one the door asked at, with the organization holding it
  * (Alex, 2026-10-06, lineage D1). An organization holds itself; nothing is asked for it.
  */
@@ -717,6 +804,7 @@ export function securityRequirement(credential: Credential): readonly Record<str
     case "public":
       return [];
     case "licence_token":
+    case "staff_access":
     case "browser":
       throw new Error(
         `a "${credential}" route has no security scheme an API client can satisfy, ` +
@@ -1235,17 +1323,20 @@ function denied({
   // would put the generated Prisma client on this module's graph for one
   // constant.
   if (denials && decision.organizationRole === "EXTERNAL") {
-    return denials.liteMemberRestricted(permission.split(":")[0] ?? "unknown");
+    return denials.liteMemberRestricted(permission.split(":")[0] ?? "unknown", permission);
   }
 
   if (denials?.developerSeatRestricted && decision.organizationRole === "DEVELOPER") {
     return denials.developerSeatRestricted(permission.split(":")[0] ?? "unknown");
   }
 
+  const denialReason = denialReasonOf(decision);
   return new PermissionDeniedError({
     permission,
     scope: { type: scope.tier, id: scope.id },
-    denialReason: denialReasonOf(decision),
+    denialReason,
+    // A member learns their own role; a non-member learns nothing new about the scope.
+    role: denialReason === "no-membership" ? null : decision.organizationRole,
   });
 }
 

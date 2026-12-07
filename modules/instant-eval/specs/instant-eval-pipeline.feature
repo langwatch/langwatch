@@ -32,11 +32,11 @@ Feature: The Instant Eval run on the queue, plan, judge page by page, finish
     And the run finishes with its progress equal to its total
 
   @unit
-  Scenario: The worker mounts one run projection, six commands and the process manager
+  Scenario: The worker mounts one run projection, seven commands and the process manager
     Given the Instant Eval pipeline
     When the worker builds it
     Then the run's counters are projected on a row keyed by the run
-    And the six commands and the run's process manager are mounted
+    And the seven commands and the run's process manager are mounted
     And no map projection or subscriber is mounted, because a page writes its own rows
 
   @unit
@@ -298,11 +298,60 @@ Feature: The Instant Eval run on the queue, plan, judge page by page, finish
     Then the page is recorded with those rows as skips
 
   @unit
-  Scenario: A step failing with a refusal the outbox will not retry fails the run on that attempt
+  Scenario: A step failing with a refusal the outbox will not retry records the page's failure on that attempt
     Given a page step that throws a handled refusal the outbox will not retry, such as "connect_unreachable"
     When it fails on its first attempt
-    Then the run is recorded as failed with that refusal's code
+    Then the page's failure is recorded with that refusal's code
+    And the step writes no finish itself, so the run's process manager finishes the run
     And the step does not throw, so the run never waits on a delivery that will not come
+
+  @unit
+  Scenario: A step whose run row is not visible yet is retried rather than failed
+    Given a plan or judge-page step whose run lookup finds no row on an attempt before the last
+    When the step runs
+    Then it throws "instant_eval_not_found" as a platform fault the outbox will retry
+    And the step rethrows and records no finish and no page failure on that attempt
+
+  @unit
+  Scenario: A plan whose run row appears on a retry plans the run
+    Given a plan step that finds no run row on its first attempt
+    When the row is visible on the second attempt
+    Then the plan is recorded once
+    And the run is not failed
+
+  @unit
+  Scenario: A judged page whose run row appears on a retry is judged
+    Given a judge-page step that finds no run row on its first attempt
+    When the row is visible on the second attempt
+    Then the page is judged and recorded
+    And no page failure is recorded
+
+  @unit
+  Scenario: A plan whose run row never appears fails the run on the last attempt
+    Given a plan step that finds no run row on its last attempt
+    When it fails
+    Then the run is finished failed with "instant_eval_not_found"
+    And the step does not throw, so the outbox does not redeliver
+
+  @unit
+  Scenario: A judged page whose run row never appears fails the page on the last attempt
+    Given a judge-page step that finds no run row on its last attempt
+    When it fails
+    Then the page's failure is recorded with "instant_eval_not_found"
+    And the step does not throw, so the outbox does not redeliver
+
+  @unit
+  Scenario: A customer-fault refusal is still not retried
+    Given a plan step that throws a customer-fault "instant_eval_not_found"
+    When it fails on its first attempt
+    Then the run is finished failed on that attempt
+
+  @unit
+  Scenario: A read of a run the project does not hold stays a customer's not-found
+    Given a project that holds no run with the id asked for
+    When the run is read over REST
+    Then the read refuses with the customer's not-found error (404 instant_eval_not_found)
+    And it is not the retryable not-visible one
 
   @unit
   Scenario: A page the judge could not answer for mixed reasons fails as the judge being unavailable

@@ -30,6 +30,8 @@ import { MemoryTraceAnnotationsRepository } from "./memory.trace-annotations.rep
 import { MemoryTraceAttributeSpendRepository } from "./memory.trace-attribute-spend.repository.ts";
 import { MemoryTraceDerivationSpanRepository } from "./memory.trace-derivation-span.repository.ts";
 import { MemoryTraceEditOverlayRepository } from "./memory.trace-edit-overlay.repository.ts";
+import { MemoryTraceErasureRequestRepository } from "./memory.trace-erasure-request.repository.ts";
+import { MemoryTraceErasureStorageRepository } from "./memory.trace-erasure-storage.repository.ts";
 import { MemoryTraceEvaluationAnalyticsRepository } from "./memory.trace-evaluation-analytics.repository.ts";
 import { MemoryTraceEvaluationRunsRepository } from "./memory.trace-evaluation-runs.repository.ts";
 import { MemoryTraceExistenceRepository } from "./memory.trace-existence.repository.ts";
@@ -38,7 +40,9 @@ import { MemoryTraceIndexMaterialisationRepository } from "./memory.trace-index-
 import { MemoryTraceIngestSourceBillingRepository } from "./memory.trace-ingest-source-billing.repository.ts";
 import { MemoryTraceInstantEvalRunsRepository } from "./memory.trace-instant-eval-runs.repository.ts";
 import { MemoryTraceModelSpendRepository } from "./memory.trace-model-spend.repository.ts";
+import { MemoryTracePlanLimitRefusalsRepository } from "./memory.trace-plan-limit-refusals.repository.ts";
 import { MemoryTraceRateLimitRepository } from "./memory.trace-rate-limit.repository.ts";
+import { MemoryTraceRemovalRepository } from "./memory.trace-removal.repository.ts";
 import { MemoryTraceSpanDedupRepository } from "./memory.trace-span-dedup.repository.ts";
 import { MemoryTraceSpanStore } from "./memory.trace-span.store.ts";
 import { MemoryTraceSummaryProjectionRepository } from "./memory.trace-summary-projection.repository.ts";
@@ -145,10 +149,15 @@ export class MemoryTraceRepositories {
     // connection serves them: a span written through `spanStorage` is what
     // `existence` and `derivationSpans` answer from.
     const spans = MemoryTraceSpanStore.create();
+    const removals = MemoryTraceRemovalRepository.create();
 
     return {
       editOverlay: MemoryTraceEditOverlayRepository.create(),
+      removals,
+      erasureStorage: MemoryTraceErasureStorageRepository.create(),
+      erasureRequests: MemoryTraceErasureRequestRepository.create(),
       ingestSourceBilling: MemoryTraceIngestSourceBillingRepository.create(),
+      planLimitRefusals: MemoryTracePlanLimitRefusalsRepository.create(),
       summaryProjection: MemoryTraceSummaryProjectionRepository.create(),
       analyticsProjection: MemoryTraceAnalyticsRepository.create(),
       analyticsRollup: MemoryTraceAnalyticsRollupRepository.create(),
@@ -160,7 +169,7 @@ export class MemoryTraceRepositories {
       analyticsFoldCache: MemoryTraceAnalyticsFoldCacheRepository.create(),
       spanStorage: MemorySpanStorageRepository.create(spans),
       spanTree: MemoryTraceProjectedReadRepository.create(),
-      existence: MemoryTraceExistenceRepository.create(spans),
+      existence: MemoryTraceExistenceRepository.create({ spans, removals }),
       derivationSpans: MemoryTraceDerivationSpanRepository.create(spans),
       summary: MemoryTraceSummaryRepository.create(),
       // Read-only over rows another module writes: with no writer in this

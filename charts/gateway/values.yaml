@@ -96,6 +96,11 @@ controlPlane:
 #   3. Rolling restart of gateway pods picks up both keys.
 #   4. After the longest pre-rotation bundle TTL (~15m by default),
 #      remove jwtSecretPreviousKey from the Secret and roll again.
+#
+# Internal secret rotation (zero-downtime): the gateway and the app both
+# accept LW_GATEWAY_INTERNAL_SECRET_PREVIOUS beside the current value and
+# both sign with the current one. Roll three times: new value as previous,
+# then swap current and previous, then clear internalSecretPreviousKey.
 secrets:
   # Key names in the Secret — override if operator uses different names.
   existingSecretName: gateway-runtime-secrets
@@ -103,7 +108,18 @@ secrets:
   jwtSecretKey: LW_GATEWAY_JWT_SECRET
   # Opt-in previous-key accept for the rotation window. Leave empty to
   # disable (strict single-key mode; production steady state).
+  internalSecretPreviousKey: ""
   jwtSecretPreviousKey: ""
+
+# Sealed control plane answers: the X25519 private key the gateway opens the
+# config and Codex refresh answers with. Kept in its own Secret, never the one
+# holding LW_GATEWAY_INTERNAL_SECRET. Empty existingSecretName holds no key and
+# reads plain answers. The app gets only the public key.
+configSealing:
+  existingSecretName: ""
+  privateKeyKey: LW_GATEWAY_CONFIG_SEALING_PRIVATE_KEY
+  # Set only while the key rotates.
+  previousPrivateKeyKey: ""
 
 cache:
   lruSize: 50000
@@ -269,6 +285,12 @@ shutdown:
 # slow load-balancer propagation can raise it further, along with
 # preDrainWaitSeconds.
 terminationGracePeriodSeconds: 75
+
+# Let a Bedrock provider with no saved access key pair sign with the gateway's
+# own AWS identity: instance role, IRSA or environment keys
+# (BEDROCK_UNSAFE_ALLOW_AMBIENT_CREDENTIALS). Off, such a provider is refused.
+# Under the langwatch chart, global.bedrockAmbientCredentials also turns it on.
+bedrockAmbientCredentials: false
 
 # Edge protection. Caps request body size so a misconfigured (or
 # hostile) caller can't OOM the pod with a multi-GB body. 10 MiB fits

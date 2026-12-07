@@ -1,17 +1,31 @@
+import { createUiQueryClient } from "@langwatch/browser/query-client";
+import "@testing-library/jest-dom/vitest";
+import { answeringUiTransport } from "@langwatch/browser/testing-transport";
 /**
  * @vitest-environment jsdom
- * @see modules/ops/specs/back-office-user-sort.feature
+ * @see modules/ops/specs/admin-user-sort.feature
  */
 import { screen, within } from "@testing-library/react";
-import "@testing-library/jest-dom/vitest";
 import userEvent from "@testing-library/user-event";
+import type { ReactElement } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
+import { opsApi } from "../../../behavior/ops-api.ts";
 import { fakeOpsHost, renderWithOpsHost } from "../../../testing.tsx";
 import type { ListParams } from "../behavior/admin-client.ts";
 import UsersView from "../ui/sections/users-view.tsx";
 
 const { asked } = vi.hoisted(() => ({ asked: [] as ListParams[] }));
+
+/** The users list reads each row's sign-up verdict; no account here was screened. */
+const withNoScreenings = (element: ReactElement) => (
+  <opsApi.Provider
+    client={answeringUiTransport(async () => [])}
+    queryClient={createUiQueryClient({ onMutationError: () => void 0 })}
+  >
+    {element}
+  </opsApi.Provider>
+);
 
 vi.mock("../behavior/admin-client.ts", () => ({ impersonateUser: vi.fn() }));
 vi.mock("../behavior/use-admin-resource.ts", () => ({
@@ -26,7 +40,7 @@ const lastSort = () => asked.at(-1)?.sort;
 const columnHeader = (name: string) =>
   screen.getAllByRole("columnheader").find((cell) => within(cell).queryByRole("button", { name }))!;
 
-describe("Feature: Sorting the Back office users list", () => {
+describe("Feature: Sorting the Admin users list", () => {
   beforeEach(() => {
     asked.length = 0;
   });
@@ -35,7 +49,7 @@ describe("Feature: Sorting the Back office users list", () => {
   it("cycles a header through ascending, descending and the default order, in the address", async () => {
     const host = fakeOpsHost({ isOpsAdmin: true });
     const testingUser = userEvent.setup();
-    renderWithOpsHost(<UsersView />, { host });
+    renderWithOpsHost(withNoScreenings(<UsersView />), { host });
 
     expect(lastSort()).toEqual({ field: "createdAt", order: "DESC" });
     for (const name of [
@@ -67,7 +81,7 @@ describe("Feature: Sorting the Back office users list", () => {
   });
 
   it("opens on the order the address states, so a reload keeps it", () => {
-    renderWithOpsHost(<UsersView />, {
+    renderWithOpsHost(withNoScreenings(<UsersView />), {
       host: fakeOpsHost({ isOpsAdmin: true, query: { sort: "lastLoginAt", order: "desc" } }),
     });
 
@@ -76,7 +90,7 @@ describe("Feature: Sorting the Back office users list", () => {
   });
 
   it("ignores a sort the address names that is not a column", () => {
-    renderWithOpsHost(<UsersView />, {
+    renderWithOpsHost(withNoScreenings(<UsersView />), {
       host: fakeOpsHost({ isOpsAdmin: true, query: { sort: "passwordHash", order: "asc" } }),
     });
 

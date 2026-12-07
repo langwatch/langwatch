@@ -1,5 +1,11 @@
 import {
   AI_UNITS_SESSION_FACT,
+  ATTRIBUTES_DECLARED_EVENT_KIND,
+  extractSessionAttributes,
+  isPromptDeclaration,
+  PROMPT_ATTRIBUTES_DECLARED_EVENT_KIND,
+  type CodingAgentAccountColumns,
+  NO_ACCOUNT_COLUMNS,
   CODING_AGENT_MAP_COALESCE_MAX_BATCH,
   contributionFactsSchema,
   type ContributionFacts,
@@ -16,6 +22,7 @@ import {
 } from "@langwatch/eventing";
 import { z } from "zod";
 
+import { accountColumnsOf } from "../rules/coding-agent-account.rules.ts";
 import {
   genAiModelCallFacts,
   modelCallCostInput,
@@ -32,7 +39,7 @@ const spanIdentitySchema = z.object({ agent: z.string(), name: z.string() });
  * Per-call facts table. Each call is written from one signal only: log events, except for an
  * agent whose calls ride spans alone (`isSpanFedModelCall`), whose model-call spans write it.
  */
-export interface CodingAgentSessionEventRecord {
+export interface CodingAgentSessionEventRecord extends CodingAgentAccountColumns {
   tenantId: string;
   sessionId: string;
   timeUnixMs: number;
@@ -85,6 +92,8 @@ export interface CodingAgentSessionEventRecord {
   repositoryOwner: string;
   repositoryName: string;
   branch: string;
+  /** The set a declaration row declares; `{}` on every other row. */
+  attributes: Record<string, string>;
 }
 
 /** Wire event names that become rows; single declaration powers both row and gate. */
@@ -103,6 +112,9 @@ export const EVENT_KIND_BY_RAW_NAME: Record<string, string> = {
   user_prompt: "user_prompt",
   subagent_completed: "subagent_completed",
 };
+
+/** The row kinds that carry the account they ran on. */
+const ACCOUNT_STAMPED_KINDS: ReadonlySet<string> = new Set(["model_call", "rate_limit"]);
 
 /** Enqueue-time gate (ADR-069 invariant 4); gates on resolveEventKind, mirrors map(). */
 const events = [logFactsContributedEventSchema, spanFactsContributedEventSchema] as const;
@@ -142,7 +154,9 @@ export class CodingAgentSessionEventsMapProjection
   static readonly accepts = (event: { data?: unknown }): boolean =>
     CodingAgentSessionEventsMapProjection.resolveEventKind(
       CodingAgentSessionEventsMapProjection.rawEventName(event),
-    ) !== null || CodingAgentSessionEventsMapProjection.isSpanFedCall(event);
+    ) !== null ||
+    CodingAgentSessionEventsMapProjection.declaration(event) !== null ||
+    CodingAgentSessionEventsMapProjection.isSpanFedCall(event);
 
   /**
    * A model-call span of an agent whose calls ride spans alone, as a `model_call` row priced the
@@ -177,6 +191,8 @@ export class CodingAgentSessionEventsMapProjection
       repositoryOwner: span.repositoryOwner ?? "",
       repositoryName: span.repositoryName ?? "",
       branch: span.branch ?? "",
+      attributes: {},
+      ...accountColumnsOf(span.facts),
     };
   }
 
@@ -184,9 +200,12 @@ export class CodingAgentSessionEventsMapProjection
     event: LogFactsContributedEvent,
   ): CodingAgentSessionEventRecord | null {
     const facts = event.data.facts;
-    const eventKind = CodingAgentSessionEventsMapProjection.resolveEventKind(
-      CodingAgentSessionEventsMapProjection.rawEventName(event),
-    );
+    const declared = CodingAgentSessionEventsMapProjection.declaration(event);
+    const eventKind =
+      declared?.kind ??
+      CodingAgentSessionEventsMapProjection.resolveEventKind(
+        CodingAgentSessionEventsMapProjection.rawEventName(event),
+      );
     if (eventKind === null) return null;
 
     const querySource = CodingAgentSessionEventsMapProjection.str(facts.query_source);
@@ -248,6 +267,9 @@ export class CodingAgentSessionEventsMapProjection
       repositoryOwner: event.data.repositoryOwner ?? "",
       repositoryName: event.data.repositoryName ?? "",
       branch: event.data.branch ?? "",
+      attributes: declared?.attributes ?? {},
+      // The account a call or rate limit ran on, and the usage it reported with it.
+      ...(ACCOUNT_STAMPED_KINDS.has(eventKind) ? accountColumnsOf(facts) : NO_ACCOUNT_COLUMNS),
     };
   }
 
@@ -303,6 +325,30 @@ export class CodingAgentSessionEventsMapProjection
       repositoryOwner: "",
       repositoryName: "",
       branch: "",
+      attributes: {},
+      ...NO_ACCOUNT_COLUMNS,
+    };
+  }
+
+  /**
+   * A `session_context` record that declares custom attributes, as the row that
+   * keeps them; null for any other record. The view reads every row's set off
+   * these rows by time, so arrival order does not matter.
+   */
+  private static declaration(event: {
+    data?: unknown;
+  }): { kind: string; attributes: Record<string, string> } | null {
+    const rawName = CodingAgentSessionEventsMapProjection.rawEventName(event);
+    if (CodingAgentSessionEventsMapProjection.bare(rawName) !== "session_context") return null;
+    const parsed = contributionEventDataSchema.safeParse(event.data);
+    if (!parsed.success) return null;
+    const attributes = extractSessionAttributes(parsed.data.facts);
+    if (attributes === null) return null;
+    return {
+      kind: isPromptDeclaration(parsed.data.facts)
+        ? PROMPT_ATTRIBUTES_DECLARED_EVENT_KIND
+        : ATTRIBUTES_DECLARED_EVENT_KIND,
+      attributes,
     };
   }
 

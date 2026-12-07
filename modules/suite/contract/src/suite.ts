@@ -10,6 +10,7 @@ import {
   runActorSchema,
   runNoteSchema,
   runParameterValuesSchema,
+  scenarioParameterValueSchema,
   traceQuietPeriodMsSchema,
   traceWaitTimeoutMsSchema,
 } from "@langwatch/scenario-contract";
@@ -55,6 +56,9 @@ export const suiteTargetTypeSchema = z.enum([
   // judge, so the target resolves to a call destination rather than an
   // endpoint.
   "voice",
+  // A Scenario Connector agent (ADR-194): the app runs its call, setup and
+  // teardown blocks. The scenario run itself refuses it while the release is off.
+  "connector",
 ]);
 export type SuiteTargetType = z.infer<typeof suiteTargetTypeSchema>;
 
@@ -148,7 +152,7 @@ export type Suite = z.infer<typeof suiteSchema>;
  * `z.string().min(1)` on the key.
  */
 const suiteRunParametersSchemaDefinition = z
-  .record(z.string(), z.union([z.string(), z.number(), z.boolean()]))
+  .record(z.string(), scenarioParameterValueSchema)
   .superRefine((parameters, ctx) => {
     for (const name of Object.keys(parameters)) {
       if (name.length === 0) {

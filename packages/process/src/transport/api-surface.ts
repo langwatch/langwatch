@@ -25,7 +25,12 @@ import {
   SessionReader,
   type TransportSelection,
 } from "@langwatch/api/hosting";
-import { ClientAddress, SecurityHeaders, servesPlainHttp } from "@langwatch/api/policy";
+import {
+  ClientAddress,
+  InternalNetworkGate,
+  SecurityHeaders,
+  servesPlainHttp,
+} from "@langwatch/api/policy";
 import {
   BrowserSessionIdentity,
   canonicalErrorAnswer,
@@ -33,10 +38,12 @@ import {
   type IdempotentRunner,
   loggerMiddleware,
   openConfirmationGate,
+  openStaffAccessGate,
   recordAnsweredCause,
   recordRequestPrincipal,
   RestHost,
   type RestConfirmationGate,
+  type RestStaffAccessGate,
 } from "@langwatch/api/rest";
 import {
   bindTrpcMiddlewareContext,
@@ -45,7 +52,7 @@ import {
   TrpcHost,
   type TrpcRequestContext,
 } from "@langwatch/api/trpc";
-import type { Logger } from "@langwatch/observability";
+import { createLogger, type Logger } from "@langwatch/observability";
 import { noteRouteTemplate } from "@langwatch/observability/metrics";
 import type { ProcessMemberSource } from "@langwatch/process-stores";
 import { TRPCError } from "@trpc/server";
@@ -68,6 +75,9 @@ export type ApiSurfaceComposition = Readonly<{
   trustedProxies: readonly string[] | undefined;
   /** TRUST_CLOUDFLARE_CLIENT_IP: honour CF-Connecting-IP from a peer inside `trustedProxies`. */
   trustCloudflare: boolean;
+  /** Whether `/api/internal/*` refuses proxied or public peers (ADR-224). */
+  internalRoutesPrivateNetworkOnly: boolean;
+  internalRoutesExtraNetworks: readonly string[];
   executionProxyBaseUrl: string | undefined;
   /** The deployment's public address, which a proxy in front of the API may hide from it. */
   publicBaseUrl: string | undefined;
@@ -108,6 +118,8 @@ class ApiSurface {
 
     // The module that shows confirmation cards binds the gate; none bound refuses Langy deletes.
     const confirmations = openConfirmationGate(peers);
+    // The staff-access module binds the gate; none bound refuses every staff key.
+    const staffAccess = openStaffAccessGate(peers);
 
     return new ApiSurface({
       composition,
@@ -116,6 +128,7 @@ class ApiSurface {
       idempotency,
       rateLimiter,
       confirmations,
+      staffAccess,
     });
   }
 
@@ -133,6 +146,7 @@ class ApiSurface {
     idempotency,
     rateLimiter,
     confirmations,
+    staffAccess,
   }: {
     composition: ApiSurfaceComposition;
     door: ApiDoor;
@@ -140,12 +154,13 @@ class ApiSurface {
     idempotency: IdempotentRunner | undefined;
     rateLimiter: RateLimiter | undefined;
     confirmations: RestConfirmationGate | undefined;
+    staffAccess: RestStaffAccessGate | undefined;
   }) {
     this.composition = composition;
     this.door = door;
     this.sessions = sessions;
     if (composition.selection.selected.rest) {
-      this.#rest = this.#restHost({ idempotency, rateLimiter, confirmations });
+      this.#rest = this.#restHost({ idempotency, rateLimiter, confirmations, staffAccess });
     }
     if (composition.selection.selected.trpc) this.#trpc = this.#trpcHost(rateLimiter);
   }
@@ -154,10 +169,12 @@ class ApiSurface {
     idempotency,
     rateLimiter,
     confirmations,
+    staffAccess,
   }: {
     idempotency: IdempotentRunner | undefined;
     rateLimiter: RateLimiter | undefined;
     confirmations: RestConfirmationGate | undefined;
+    staffAccess: RestStaffAccessGate | undefined;
   }): RestHost {
     return RestHost.create({
       identities: {
@@ -171,6 +188,7 @@ class ApiSurface {
       entitlements: this.door.entitlements,
       authz: this.door.authz,
       confirmations,
+      staffAccess,
     });
   }
 
@@ -228,6 +246,13 @@ class ApiSurface {
     });
     const mux = HttpMux.create({ reporter: composition.logger })
       .use(clientAddress)
+      .use(
+        InternalNetworkGate.create({
+          enabled: composition.internalRoutesPrivateNetworkOnly,
+          extraNetworks: composition.internalRoutesExtraNetworks,
+          logger: createLogger("langwatch:internal-network"),
+        }),
+      )
       .use(
         SecurityHeaders.strict({
           production: composition.production,
