@@ -59,7 +59,7 @@ export class SimulationRunViewService {
         shouldIncludeMessages: include === "messages",
       });
       return {
-        runs: await this.#withPlatformUrls({ runs: result.runs, projectId, projectSlug }),
+        runs: this.#withPlatformUrls({ runs: result.runs, projectSlug }),
         hasMore: result.hasMore,
         nextCursor: result.nextCursor ?? undefined,
       };
@@ -74,7 +74,7 @@ export class SimulationRunViewService {
     if (!result.changed) return { runs: [], hasMore: false };
 
     return {
-      runs: await this.#withPlatformUrls({ runs: result.runs, projectId, projectSlug }),
+      runs: this.#withPlatformUrls({ runs: result.runs, projectSlug }),
       hasMore: result.hasMore,
       nextCursor: result.nextCursor,
     };
@@ -87,11 +87,7 @@ export class SimulationRunViewService {
     });
     if (!run) throw new SimulationRunNotFoundError(input.scenarioRunId);
 
-    return this.#withPlatformUrl({
-      run,
-      projectId: input.projectId,
-      projectSlug: input.projectSlug,
-    });
+    return this.#withPlatformUrl({ run, projectSlug: input.projectSlug });
   }
 
   async getBatchSummary(input: {
@@ -124,27 +120,27 @@ export class SimulationRunViewService {
     }
 
     const runs = "runs" in result ? result.runs : [];
-    return { runs: await this.#withPlatformUrls({ ...input, runs }), hasMore: false };
+    return {
+      runs: this.#withPlatformUrls({ runs, projectSlug: input.projectSlug }),
+      hasMore: false,
+    };
   }
 
   #withPlatformUrls(input: {
     runs: readonly ScenarioRunData[];
-    projectId: string;
     projectSlug: string;
-  }): Promise<SimulationRunRestResponse[]> {
-    return Promise.all(input.runs.map((run) => this.#withPlatformUrl({ ...input, run })));
+  }): SimulationRunRestResponse[] {
+    return input.runs.map((run) => this.#withPlatformUrl({ run, projectSlug: input.projectSlug }));
   }
 
-  /** Main's `scenarioRunPlatformUrl`: the run detail drawer, in the interface the project reads. */
-  async #withPlatformUrl(input: {
+  /** Main's `scenarioRunPlatformUrl`: the run detail drawer over the Agent Testing results. */
+  #withPlatformUrl(input: {
     run: ScenarioRunData;
-    projectId: string;
     projectSlug: string;
-  }): Promise<SimulationRunRestResponse> {
+  }): SimulationRunRestResponse {
     return {
       ...toRunResponse(input.run),
-      platformUrl: await this.#platformLinks.resourceUrl({
-        projectId: input.projectId,
+      platformUrl: this.#platformLinks.resourceUrl({
         projectSlug: input.projectSlug,
         resource: { scenarioRunId: input.run.scenarioRunId },
       }),

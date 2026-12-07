@@ -10,8 +10,6 @@ import {
 } from "@langwatch/design-system/primitives";
 import { SmallLabel } from "@langwatch/design-system/small-label";
 import { Switch } from "@langwatch/design-system/switch";
-import { useFeatureFlag } from "@langwatch/feature-flag-client";
-import { FrontendFlags, NOT_TARGETED } from "@langwatch/feature-flag-contract";
 import { readHandledError } from "@langwatch/handled-error/read-handled-error";
 import {
   type EditModelProviderFormProps,
@@ -126,19 +124,13 @@ function readsCredentialsFromEnvironment(provider: ModelProviderEditorValue): bo
   return !stored || Object.keys(stored).length === 0;
 }
 
-/**
- * The draft the drawer opens with. Skip-permissions is always seeded,
- * since it doesn't belong to the gateway; gateway knobs seed only when
- * their section renders, so toggling the flag has no payload-shape effects.
- */
+/** The draft the drawer opens with, seeded from the provider's stored values. */
 function initialDraftFor({
-  gatewayMenuEnabled,
   provider,
 }: {
-  gatewayMenuEnabled: boolean;
   provider: ModelProviderEditorValue;
 }): ModelProviderAdvancedDraft {
-  const seeded = draftFromProvider({
+  return draftFromProvider({
     rateLimitRpm: provider.rateLimitRpm ?? null,
     rateLimitTpm: provider.rateLimitTpm ?? null,
     rateLimitRpd: provider.rateLimitRpd ?? null,
@@ -146,9 +138,6 @@ function initialDraftFor({
     providerConfig: provider.providerConfig,
     langySkipPermissionsModels: provider.langySkipPermissionsModels ?? null,
   });
-  if (gatewayMenuEnabled) return seeded;
-
-  return { ...EMPTY_ADVANCED_DRAFT, skipPermissionsModels: seeded.skipPermissionsModels };
 }
 
 /**
@@ -157,13 +146,11 @@ function initialDraftFor({
  */
 function buildAdvancedPayload({
   advancedDraft,
-  gatewayMenuEnabled,
   onJsonError,
   onJsonParsed,
   showSkipPermissionsField,
 }: {
   advancedDraft: ModelProviderAdvancedDraft;
-  gatewayMenuEnabled: boolean;
   onJsonError: (error: unknown) => void;
   onJsonParsed: () => void;
   showSkipPermissionsField: boolean;
@@ -171,12 +158,6 @@ function buildAdvancedPayload({
   const langySkipPermissionsModels = showSkipPermissionsField
     ? parseSkipPermissionsDraft(advancedDraft)
     : undefined;
-  if (!gatewayMenuEnabled) {
-    if (langySkipPermissionsModels === undefined) return null;
-
-    return { gateway: null, langySkipPermissionsModels };
-  }
-
   try {
     const gateway = parseAdvancedDraft(advancedDraft);
     onJsonParsed();
@@ -455,7 +436,6 @@ function ApiGatewaySwitch({
   );
 }
 
-/** Neither half renders when the organization has no gateway and no Langy models. */
 function ProviderAdvancedArea({
   accordionValue,
   draft,
@@ -463,7 +443,6 @@ function ProviderAdvancedArea({
   onAccordionValueChange,
   onDraftChange,
   provider,
-  showGatewayFields,
   showSkipPermissionsField,
   skipPermissionsError,
   skipPermissionsPlaceholder,
@@ -474,13 +453,10 @@ function ProviderAdvancedArea({
   onAccordionValueChange: (value: string[]) => void;
   onDraftChange: (next: ModelProviderAdvancedDraft) => void;
   provider: ModelProviderEditorValue;
-  showGatewayFields: boolean;
   showSkipPermissionsField: boolean;
   skipPermissionsError: string | null;
   skipPermissionsPlaceholder: string;
 }) {
-  if (!showGatewayFields && !showSkipPermissionsField) return null;
-
   const row = provider as {
     id?: string;
     healthStatus?: string | null;
@@ -497,7 +473,6 @@ function ProviderAdvancedArea({
       jsonError={jsonError}
       skipPermissionsError={skipPermissionsError}
       skipPermissionsPlaceholder={skipPermissionsPlaceholder}
-      showGatewayFields={showGatewayFields}
       showSkipPermissionsField={showSkipPermissionsField}
       accordionValue={accordionValue}
       onAccordionValueChange={onAccordionValueChange}
@@ -662,18 +637,7 @@ export const EditModelProviderForm = ({
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
 
   // Advanced (Gateway) draft lives at the form root so the single Save
-  // sends basic + advanced in one update mutation. Gated on the AI
-  // Gateway feature flag — orgs without the gateway never see the
-  // accordion AND the form never spreads advanced fields into the
-  // payload, so toggling the flag has no payload-shape side effects.
-  const { enabled: gatewayMenuEnabled } = useFeatureFlag(
-    FrontendFlags.release_ui_ai_gateway_menu_enabled,
-    {
-      projectId: project?.id ?? NOT_TARGETED,
-      organizationId: organization?.id,
-      enabled: !!organization?.id,
-    },
-  );
+  // sends basic + advanced in one update mutation.
   const [advancedDraft, setAdvancedDraft] =
     useState<ModelProviderAdvancedDraft>(EMPTY_ADVANCED_DRAFT);
   const [advancedJsonError, setAdvancedJsonError] = useState<string | null>(null);
@@ -758,8 +722,8 @@ export const EditModelProviderForm = ({
   );
 
   const initialAdvancedDraft = useMemo<ModelProviderAdvancedDraft>(
-    () => initialDraftFor({ gatewayMenuEnabled, provider }),
-    [gatewayMenuEnabled, provider],
+    () => initialDraftFor({ provider }),
+    [provider],
   );
 
   useEffect(() => {
@@ -768,7 +732,7 @@ export const EditModelProviderForm = ({
     setSkipPermissionsError(null);
     setAdvancedAccordionValue([]);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [gatewayMenuEnabled, providerId]);
+  }, [providerId]);
 
   // Controlled accordion state: collapsed by default, but expands
   // automatically when the user clicks Save with malformed JSON so the
@@ -787,12 +751,11 @@ export const EditModelProviderForm = ({
     (): AdvancedGatewayPayload | null =>
       buildAdvancedPayload({
         advancedDraft,
-        gatewayMenuEnabled,
         onJsonError: reportAdvancedJsonError,
         onJsonParsed: () => setAdvancedJsonError(null),
         showSkipPermissionsField,
       }),
-    [gatewayMenuEnabled, showSkipPermissionsField, advancedDraft, reportAdvancedJsonError],
+    [showSkipPermissionsField, advancedDraft, reportAdvancedJsonError],
   );
 
   // The server refuses a pattern that does not compile and names the field it
@@ -1065,7 +1028,6 @@ export const EditModelProviderForm = ({
             setSkipPermissionsError(null);
           }}
           provider={provider}
-          showGatewayFields={gatewayMenuEnabled}
           showSkipPermissionsField={showSkipPermissionsField}
           skipPermissionsError={skipPermissionsError}
           skipPermissionsPlaceholder={skipPermissionsPlaceholder}

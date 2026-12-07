@@ -102,7 +102,6 @@ describe("given the Instant Evals flag is off for the project", () => {
         onSkip={onSkip}
         onEnable={vi.fn()}
         isEnabling={false}
-        offersOwnModel
         canPickDecisionModel
         decisionModels={[]}
         onPickDecisionModel={vi.fn()}
@@ -134,7 +133,6 @@ describe("given the Instant Evals flag is off for the project", () => {
         onSkip={vi.fn()}
         onEnable={vi.fn()}
         isEnabling={false}
-        offersOwnModel
         canPickDecisionModel
         decisionModels={[
           { value: "langwatch/instant-preview", label: "LangWatch Instant (preview)" },
@@ -175,7 +173,6 @@ describe("given the Instant Evals flag is off for the project", () => {
         onSkip={vi.fn()}
         onEnable={vi.fn()}
         isEnabling={false}
-        offersOwnModel
         decisionModels={[]}
         onPickDecisionModel={vi.fn()}
       >
@@ -192,39 +189,6 @@ describe("given the Instant Evals flag is off for the project", () => {
     expect(link.getAttribute("target")).toBe("_blank");
     expect(screen.queryByRole("link", { name: "Contact us" })).toBeNull();
     expect(screen.queryByText(/LangWatch Instant \(preview\)/)).toBeNull();
-  });
-
-  /** @scenario "Instant Evals off for an enterprise organization open the contact-us popover" */
-  it("offers Contact us, never the own model, and only closes when the switch is off", () => {
-    const copy = instantEvalRefusalCopy({ kind: "unreleased" });
-
-    expect(copy).toMatchObject({
-      title: "Instant Evals aren't enabled for this project yet",
-      body: "Instant Evals are a powerful new tool that turns plain language questions into native filters. Contact us so we can activate LangWatch Instant (preview), our hosted model, for you.",
-      action: { label: "Contact us", href: CONTACT_US_HREF },
-    });
-    expect(copy.ownModel).toBeUndefined();
-
-    const onClose = vi.fn();
-    const onSkip = vi.fn();
-    render(
-      <InstantEvalRefusalPopover
-        refusal={{ kind: "unreleased" }}
-        onClose={onClose}
-        onSkip={onSkip}
-        onEnable={vi.fn()}
-        isEnabling={false}
-      >
-        <span>anchor</span>
-      </InstantEvalRefusalPopover>,
-      { wrapper },
-    );
-    expect(screen.queryByTestId("instant-eval-own-model-link")).toBeNull();
-
-    fireEvent.click(screen.getByRole("button", { name: "Not now" }));
-
-    expect(onClose).toHaveBeenCalledTimes(1);
-    expect(onSkip).not.toHaveBeenCalled();
   });
 
   it("renders nothing while there is no refusal", () => {
@@ -456,35 +420,8 @@ describe("given an eval chip refused by a gate on LangWatch's own model", () => 
   it.each(linked)(
     "links $kind to Default models for the project's own decision model",
     (refusal) => {
-      expect(instantEvalRefusalCopy(refusal, { offersOwnModel: true }).ownModel).toEqual(
-        OWN_MODEL_LINK,
-      );
+      expect(instantEvalRefusalCopy(refusal).ownModel).toEqual(OWN_MODEL_LINK);
 
-      render(
-        <InstantEvalRefusalPopover
-          refusal={refusal}
-          onClose={vi.fn()}
-          onSkip={vi.fn()}
-          onEnable={vi.fn()}
-          isEnabling={false}
-          offersOwnModel
-        >
-          <span>anchor</span>
-        </InstantEvalRefusalPopover>,
-        { wrapper },
-      );
-
-      const link = screen.getByTestId("instant-eval-own-model-link");
-      expect(link.getAttribute("href")).toBe(MODEL_PROVIDERS_HREF);
-      // A new tab, so the typed query the popover keeps survives the detour.
-      expect(link.getAttribute("target")).toBe("_blank");
-    },
-  );
-
-  /** @scenario "Every refusal of LangWatch's own model offers the project's own decision model" */
-  it.each(gated)(
-    "offers no own-model link for $kind when the own-model switch is off",
-    (refusal) => {
       render(
         <InstantEvalRefusalPopover
           refusal={refusal}
@@ -498,7 +435,10 @@ describe("given an eval chip refused by a gate on LangWatch's own model", () => 
         { wrapper },
       );
 
-      expect(screen.queryByTestId("instant-eval-own-model-link")).toBeNull();
+      const link = screen.getByTestId("instant-eval-own-model-link");
+      expect(link.getAttribute("href")).toBe(MODEL_PROVIDERS_HREF);
+      // A new tab, so the typed query the popover keeps survives the detour.
+      expect(link.getAttribute("target")).toBe("_blank");
     },
   );
 

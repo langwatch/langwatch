@@ -143,7 +143,7 @@ export class LangyNavigateResourceLocatorService {
     return this.#scenarioAddress({ projectId, resource: { scenarioRunId: resourceId } });
   }
 
-  /** Scenarios and runs open where the scenario module says, in the interface the project reads. */
+  /** Scenarios and runs open where the scenario module says. */
   #scenarioAddress({
     projectId,
     resource,

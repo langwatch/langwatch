@@ -40,7 +40,7 @@ describe("guardProjectId — FeatureFlagExperimentSetting", () => {
         action: "findMany",
         args: {
           where: {
-            flagKey: { in: ["release_ui_ai_gateway_menu_enabled"] },
+            flagKey: { in: ["release_ui_ai_governance_enabled"] },
             OR: [
               { subjectType: "USER", subjectId: "user_01" },
               { subjectType: "ORGANIZATION", subjectId: "org_01" },
@@ -59,7 +59,7 @@ describe("guardProjectId — FeatureFlagExperimentSetting", () => {
         action: "findMany",
         args: {
           where: {
-            flagKey: "release_ui_ai_gateway_menu_enabled",
+            flagKey: "release_ui_ai_governance_enabled",
             OR: [{ subjectType: "USER", subjectId: "user_01" }, { subjectType: "ORGANIZATION" }],
           },
         },
@@ -75,13 +75,13 @@ describe("guardProjectId — FeatureFlagExperimentSetting", () => {
         args: {
           where: {
             flagKey_subjectType_subjectId: {
-              flagKey: "release_ui_ai_gateway_menu_enabled",
+              flagKey: "release_ui_ai_governance_enabled",
               subjectType: "PROJECT",
               subjectId: "project_01",
             },
           },
           create: {
-            flagKey: "release_ui_ai_gateway_menu_enabled",
+            flagKey: "release_ui_ai_governance_enabled",
             subjectType: "PROJECT",
             subjectId: "project_01",
             enabled: true,
@@ -99,7 +99,7 @@ describe("guardProjectId — FeatureFlagExperimentSetting", () => {
         action: "deleteMany",
         args: {
           where: {
-            flagKey: "release_ui_ai_gateway_menu_enabled",
+            flagKey: "release_ui_ai_governance_enabled",
             subjectType: "PROJECT",
             subjectId: "project_01",
           },
@@ -114,7 +114,7 @@ describe("guardProjectId — FeatureFlagExperimentSetting", () => {
         model: "FeatureFlagExperimentSetting",
         action: "create",
         args: {
-          data: { flagKey: "release_ui_ai_gateway_menu_enabled", enabled: true },
+          data: { flagKey: "release_ui_ai_governance_enabled", enabled: true },
         },
       }),
     ).rejects.toThrow(/flagKey, subjectType, and subjectId/);

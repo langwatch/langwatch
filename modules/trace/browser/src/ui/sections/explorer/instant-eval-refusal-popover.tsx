@@ -83,8 +83,6 @@ interface InstantEvalRefusalPopoverProps {
   viaConnect?: boolean;
   /** The reader may manage the organization, so the license lock offers the License page. */
   canActivateLicense?: boolean;
-  /** The own-decision-model kill switch is on, so Default models can pick one: offer it. */
-  offersOwnModel?: boolean;
   /** The reader may set the project's default models, so the decision model is picked in place. */
   canPickDecisionModel?: boolean;
   /** The project's runnable decision models, for the in-place picker; undefined while loading. */
@@ -168,28 +166,24 @@ export function isSelfHostedRefusal(
 
 type RefusalCopyOptions = {
   viaConnect?: boolean;
-  offersOwnModel?: boolean;
   canPickDecisionModel?: boolean;
 };
 
 /**
  * The popover's words, exported so the copy is pinned by a test. An action with an `href` is a
- * link; one without is the organization's switch; no action leaves only the quieter link. The
- * own-model link is left out while the own-model switch is off.
+ * link; one without is the organization's switch; no action leaves only the quieter link.
  */
 export function instantEvalRefusalCopy(
   refusal: InstantEvalRefusal,
   options: RefusalCopyOptions = {},
 ): InstantEvalRefusalCopy | InstantEvalLicenseLockCopy {
-  const copy = refusalCopyFor(refusal, options);
-  if (options.offersOwnModel || !copy.ownModel) return copy;
-  const { ownModel: _hidden, ...withoutOwnModel } = copy;
-  return withoutOwnModel;
+  const { viaConnect = false, canPickDecisionModel = false } = options;
+  return refusalCopyFor(refusal, { viaConnect, canPickDecisionModel });
 }
 
 function refusalCopyFor(
   refusal: InstantEvalRefusal,
-  { viaConnect = false, offersOwnModel = false, canPickDecisionModel = false }: RefusalCopyOptions,
+  { viaConnect, canPickDecisionModel }: Required<RefusalCopyOptions>,
 ): InstantEvalRefusalCopy | InstantEvalLicenseLockCopy {
   const what =
     "An Instant Eval reads every result in this view and keeps the ones that answer your question, which no filter can do.";
@@ -240,10 +234,8 @@ function refusalCopyFor(
       dismiss: "Not now",
     };
   }
-  const powerful =
-    "Instant Evals are a powerful new tool that turns plain language questions into native filters.";
   // Without LangWatch's own model, the project's own decision model is the way in: no word with us.
-  if (offersOwnModel && canPickDecisionModel) {
+  if (canPickDecisionModel) {
     return {
       title: "Pick a decision model",
       body: "Instant Evals run on a decision model of your own.",
@@ -252,18 +244,9 @@ function refusalCopyFor(
     };
   }
   // Picking one writes the project's default models, which only a project admin may do.
-  if (offersOwnModel) {
-    return {
-      title: "Instant Evals need a decision model",
-      body: "Instant Evals run on a decision model of your own. Ask a project admin to pick one in Default models.",
-      ownModel: OWN_MODEL_LINK,
-      dismiss: "Not now",
-    };
-  }
   return {
-    title: "Instant Evals aren't enabled for this project yet",
-    body: `${powerful} Contact us so we can activate LangWatch Instant (preview), our hosted model, for you.`,
-    action: { label: "Contact us", href: CONTACT_US_HREF },
+    title: "Instant Evals need a decision model",
+    body: "Instant Evals run on a decision model of your own. Ask a project admin to pick one in Default models.",
     ownModel: OWN_MODEL_LINK,
     dismiss: "Not now",
   };
@@ -277,7 +260,6 @@ export function InstantEvalRefusalPopover({
   isEnabling,
   viaConnect,
   canActivateLicense = false,
-  offersOwnModel = false,
   canPickDecisionModel = false,
   decisionModels,
   onPickDecisionModel,
@@ -285,7 +267,7 @@ export function InstantEvalRefusalPopover({
   children,
 }: InstantEvalRefusalPopoverProps) {
   const refusalCopy = refusal
-    ? instantEvalRefusalCopy(refusal, { viaConnect, offersOwnModel, canPickDecisionModel })
+    ? instantEvalRefusalCopy(refusal, { viaConnect, canPickDecisionModel })
     : null;
   const lockCopy = refusalCopy && "lock" in refusalCopy ? refusalCopy : null;
   const copy = refusalCopy && !("lock" in refusalCopy) ? refusalCopy : null;

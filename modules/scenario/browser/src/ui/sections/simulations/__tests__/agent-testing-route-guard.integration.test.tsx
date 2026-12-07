@@ -1,32 +1,16 @@
 /**
- * The Agent Testing address is behind the release flag, and the flag alone grants nothing.
+ * The Agent Testing address opens on the grant to read scenarios.
  * @vitest-environment jsdom
  * @see specs/features/agent-testing/page-structure.feature
  */
 import { renderWithDesignSystem } from "@langwatch/design-system/testing";
 import { cleanup, screen } from "@testing-library/react";
+import type React from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-const state = vi.hoisted(() => ({ flagEnabled: true, flagLoading: false, permitted: true }));
+import { ScenarioHostApi, ScenarioHostProvider } from "../../../../model/scenario-host.ts";
 
-vi.mock("@langwatch/feature-flag-client", () => ({
-  useFeatureFlag: ({ name: flag }: { name: string }) => ({
-    enabled: flag === "release_ui_agent_testing_v2_enabled" && state.flagEnabled,
-    isLoading: state.flagLoading,
-  }),
-}));
-
-vi.mock("@langwatch/browser-host/use-organization-team-project", () => ({
-  useOrganizationTeamProject: () => ({
-    project: { id: "project_1", slug: "acme" },
-    organization: { id: "organization_1" },
-    isLoading: false,
-  }),
-}));
-
-vi.mock("../../../../model/scenario-host.ts", () => ({
-  useScenarioHost: () => ({ hasPermission: () => state.permitted, isLoading: () => false }),
-}));
+const state = vi.hoisted(() => ({ hostLoading: false, permitted: true }));
 
 vi.mock("../../agent-testing/agent-testing-page.tsx", () => ({
   AgentTestingPage: () => <div data-testid="agent-testing-page" />,
@@ -34,51 +18,90 @@ vi.mock("../../agent-testing/agent-testing-page.tsx", () => ({
 
 import AgentTestingRoute from "../agent-testing.screen.tsx";
 
+function TestScenarioHost({ children }: { children: React.ReactNode }) {
+  const host = new (class extends ScenarioHostApi {
+    project() {
+      return { id: "project-1", slug: "demo", name: "Demo" };
+    }
+    organization() {
+      return { id: "organization-1" };
+    }
+    team() {
+      return void 0;
+    }
+    organizationRole() {
+      return void 0;
+    }
+    currentUser() {
+      return void 0;
+    }
+    hasPermission() {
+      return state.permitted;
+    }
+    isLoading() {
+      return state.hostLoading;
+    }
+    route() {
+      return { params: {}, query: {}, pathname: "/demo/agent-testing" };
+    }
+    setQuery() {
+      // Not exercised here.
+    }
+    navigate() {
+      // Not exercised here.
+    }
+    succeeded() {
+      // Nothing here reports a success.
+    }
+    failed() {
+      // Nothing here reports a failure.
+    }
+  })();
+
+  return <ScenarioHostProvider value={host}>{children}</ScenarioHostProvider>;
+}
+
+function renderRoute() {
+  return renderWithDesignSystem(
+    <TestScenarioHost>
+      <AgentTestingRoute />
+    </TestScenarioHost>,
+  );
+}
+
 afterEach(() => {
   cleanup();
-  state.flagEnabled = true;
-  state.flagLoading = false;
+  state.hostLoading = false;
   state.permitted = true;
 });
 
 describe("the Agent Testing route", () => {
-  describe("given the release flag is still being read", () => {
-    /** @scenario "While the flag is still being read the page shows it is loading" */
+  describe("given the person's access is still being read", () => {
+    /** @scenario "While access is still being read the page shows it is loading" */
     it("shows the loading screen rather than an empty page", () => {
-      state.flagEnabled = false;
-      state.flagLoading = true;
-      renderWithDesignSystem(<AgentTestingRoute />);
+      state.hostLoading = true;
+      renderRoute();
 
       expect(screen.getByTestId("loading-screen")).toBeInTheDocument();
-      expect(screen.queryByText(/this page does not exist/)).toBeNull();
-    });
-  });
-
-  describe("given the release flag is off", () => {
-    /** @scenario "With the flag off the Agent Testing route is not reachable" */
-    it("does not show the page, and shows a page a person can read", () => {
-      state.flagEnabled = false;
-      renderWithDesignSystem(<AgentTestingRoute />);
-
       expect(screen.queryByTestId("agent-testing-page")).toBeNull();
-      expect(screen.getByText(/this page does not exist/)).toBeInTheDocument();
     });
   });
 
-  describe("given the release flag is on and the person may not read scenarios", () => {
+  describe("given the person may not read scenarios", () => {
     /** @scenario "A person without permission to read scenarios cannot open the page" */
-    it("refuses the page, so the flag alone grants nothing", () => {
+    it("refuses the page", () => {
       state.permitted = false;
-      renderWithDesignSystem(<AgentTestingRoute />);
+      renderRoute();
 
       expect(screen.queryByTestId("agent-testing-page")).toBeNull();
       expect(screen.getByText(/You don't have access to/)).toBeInTheDocument();
     });
   });
 
-  describe("given the release flag is on and the person may read scenarios", () => {
+  describe("given the person may read scenarios", () => {
+    /** @scenario "The Agent Testing page opens" */
     it("opens the page", () => {
-      renderWithDesignSystem(<AgentTestingRoute />);
+      renderRoute();
 
       expect(screen.getByTestId("agent-testing-page")).toBeInTheDocument();
     });

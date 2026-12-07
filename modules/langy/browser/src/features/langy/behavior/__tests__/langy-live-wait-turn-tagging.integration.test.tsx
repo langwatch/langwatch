@@ -40,7 +40,7 @@ describe("a question entry on the live stream", () => {
 
   /** @scenario A question card the stream raises is tied to the turn the tab is streaming */
   it("is stored with the turn the tab is streaming", () => {
-    renderHook(() => useLangyPanelTransport({ projectId: "proj-1", organizationId: "org-1" }));
+    renderHook(() => useLangyPanelTransport({}));
 
     captured.deps?.onLocalWait({
       type: "question",

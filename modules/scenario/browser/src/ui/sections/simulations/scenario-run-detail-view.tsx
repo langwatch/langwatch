@@ -1,6 +1,6 @@
 /**
  * One run's detail: the identity band, the chip strip and the accordion
- * sections. The run detail drawer and the standalone run page both render it.
+ * sections, as the run detail drawer renders it.
  */
 
 import { Chip } from "@langwatch/design-system/chip";

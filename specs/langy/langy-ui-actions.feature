@@ -72,26 +72,6 @@ Feature: Langy drives the open page through typed UI actions
     When the hold runs out
     Then the action completes as failed with the code "langy_ui_page_not_ready"
 
-  @integration
-  Scenario: With page control rolled back, the open page ignores dispatched actions
-    Given agent-driven page control is switched off for my project
-    When a dispatched action reaches my open page
-    Then the page does not claim it, and nothing on the page changes
-
-  @unit
-  Scenario: With page control rolled back, the agent is never offered the ui commands
-    Given agent-driven page control is switched off for my project
-    When I send a turn from a page that accepts UI actions
-    Then the turn does not tell the agent about the ui commands
-    And the agent is still told what I am looking at
-
-  @unit
-  Scenario: A flag-store blip must not stop the turn, and must not advertise a surface it could not confirm
-    Given the feature-flag store throws while resolving whether ui actions are offered
-    When a turn starts, or the ui-action surface is resolved directly
-    Then the surface resolves to false rather than throwing
-    And the turn starts with the ui-action channel closed
-
   @unit
   Scenario: An action outside a running turn is refused
     Given the conversation has no turn in flight

@@ -118,11 +118,3 @@ Feature: Running one scenario keeps the person in place
     Then the run dialog stays open and reads what is missing
     And it offers to open the model provider settings
     And no drawer opens
-
-  # --- v1 is unchanged ---
-
-  @integration
-  Scenario: The v1 page still sends the person to the run after a single run
-    Given the Agent Testing release flag is off
-    When a single scenario is run from the v1 page
-    Then the person is sent to the run, as they are today

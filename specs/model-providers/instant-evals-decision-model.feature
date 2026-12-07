@@ -4,18 +4,10 @@ Feature: Instant Evals decision model column in Default models
   So that Instant Evals run on LangWatch's hosted model by default, or on our own provider key
 
   # ADR-182. LangWatch Instant (preview) is the hosted, metered default. An own decision model
-  # runs on the organization's key, unmetered and uncapped, behind the
-  # release_instant_evals_own_decision_model flag, on by default. A broken own key never falls back.
+  # runs on the organization's key, unmetered and uncapped. A broken own key never falls back.
 
   Background:
     Given an organization with a project
-
-  # --- The flag ---
-
-  @unit
-  Scenario: Own decision models are on by default
-    When the flag registry is read
-    Then the own decision model flag is a product flag, on unless switched off
 
   # --- Resolving the column ---
 
@@ -27,32 +19,28 @@ Feature: Instant Evals decision model column in Default models
 
   @unit
   Scenario: An own decision model with a key resolves with its endpoint and key
-    Given the flag is on for the organization
-    And the Instant Evals column is "Cloudflare Clef"
+    Given the Instant Evals column is "Cloudflare Clef"
     And the project has an enabled Cloudflare row with an account id and a token
     When the project's decision model is resolved
     Then it resolves to the own model with the account id filled into the endpoint
 
   @unit
   Scenario: An own decision model with no provider row cannot run
-    Given the flag is on for the organization
-    And the Instant Evals column is "Inception Mercury Decide"
+    Given the Instant Evals column is "Inception Mercury Decide"
     And the project has no Inception row
     When the project's decision model is resolved
     Then it resolves as unavailable because the provider is missing
 
   @unit
   Scenario: An own decision model whose row is switched off cannot run
-    Given the flag is on for the organization
-    And the Instant Evals column is "Perplexity Decider v1.2"
+    Given the Instant Evals column is "Perplexity Decider v1.2"
     And the project's Perplexity row is switched off
     When the project's decision model is resolved
     Then it resolves as unavailable because the provider is switched off
 
   @unit
   Scenario: An own decision model with no key cannot run
-    Given the flag is on for the organization
-    And the Instant Evals column is "Cloudflare Clef"
+    Given the Instant Evals column is "Cloudflare Clef"
     And the project's Cloudflare row has a token but no account id
     When the project's decision model is resolved
     Then it resolves as unavailable because the key is missing
@@ -74,8 +62,7 @@ Feature: Instant Evals decision model column in Default models
 
   @unit
   Scenario: An Azure decision model is sent to the project's own Azure resource
-    Given the flag is on for the organization
-    And the Instant Evals column is "Azure OpenAI Decisions API"
+    Given the Instant Evals column is "Azure OpenAI Decisions API"
     And the project's Azure row has a key and the endpoint "https://acme.openai.azure.com/"
     When the project's decision model is resolved
     Then it resolves to "https://acme.openai.azure.com/openai/v1/decisions"
@@ -90,8 +77,7 @@ Feature: Instant Evals decision model column in Default models
 
   @unit
   Scenario: An Azure key is never sent to a host outside Azure
-    Given the flag is on for the organization
-    And the Instant Evals column is "Azure OpenAI Decisions API"
+    Given the Instant Evals column is "Azure OpenAI Decisions API"
     And the project's Azure row points at a gateway, a lookalike domain, plain http or a custom port
     When the project's decision model is resolved
     Then it resolves as unavailable because the endpoint is not allowed
@@ -99,8 +85,7 @@ Feature: Instant Evals decision model column in Default models
 
   @unit
   Scenario: A Gemini decision model is sent to Gemini with the key in Google's own header
-    Given the flag is on for the organization
-    And the Instant Evals column is "Gemini Decision 1"
+    Given the Instant Evals column is "Gemini Decision 1"
     And the project's Gemini row has a key
     When the project's decision model is resolved
     Then it resolves to "https://generativelanguage.googleapis.com/v1beta/decisions"
@@ -113,23 +98,14 @@ Feature: Instant Evals decision model column in Default models
     And every placeholder in an endpoint is filled from a field of that provider's row
     And no two entries share an id
 
-  @unit
-  Scenario: With the flag off an own decision model is not run and not moved onto the billed model
-    Given the flag is off for the organization
-    And the Instant Evals column is "OpenAI Decisions API"
-    When the project's decision model is resolved
-    Then it resolves as unavailable because it is not enabled
-    And the call is skipped as not configured
-
   # --- A caller's own pick ---
 
   # One judge may ask for a decision model of its own. The pick travels through the resolver as
-  # an override, so the flag guard, the key guard and the skip handling all apply unchanged.
+  # an override, so the key guard and the skip handling apply unchanged.
 
   @unit
   Scenario: A caller's own decision model pick is resolved instead of the column
-    Given the flag is on for the organization
-    And the Instant Evals column is not set at any scope
+    Given the Instant Evals column is not set at any scope
     And the project has an enabled OpenAI row with a key
     When the decision model is resolved for a caller picking "OpenAI Decisions API"
     Then it resolves to the own model with its endpoint and key
@@ -137,37 +113,27 @@ Feature: Instant Evals decision model column in Default models
 
   @unit
   Scenario: A caller's pick with no key cannot run and is not moved onto the billed model
-    Given the flag is on for the organization
-    And the project has no Inception row
+    Given the project has no Inception row
     When the decision model is resolved for a caller picking "Inception Mercury Decide"
     Then it resolves as unavailable because the provider is missing
 
   @unit
-  Scenario: A caller's pick is refused without the flag
-    Given the flag is off for the organization
-    When the decision model is resolved for a caller picking "OpenAI Decisions API"
-    Then it resolves as unavailable because it is not enabled
-
-  @unit
   Scenario: A caller picking LangWatch Instant (preview) runs on the hosted model
-    Given the flag is on for the organization
-    And the Instant Evals column is "Cloudflare Clef"
+    Given the Instant Evals column is "Cloudflare Clef"
     When the decision model is resolved for a caller picking "LangWatch Instant (preview)"
     Then it resolves to LangWatch Instant (preview)
     And no provider row is read
 
   @unit
   Scenario: A caller's pick that is not a decision model is ignored
-    Given the flag is on for the organization
-    And the Instant Evals column is "OpenAI Decisions API"
+    Given the Instant Evals column is "OpenAI Decisions API"
     And the project has an enabled OpenAI row with a key
     When the decision model is resolved for a caller picking a chat model
     Then the project's column is resolved instead
 
   @unit
   Scenario: One caller's pick never answers for another caller
-    Given the flag is on for the organization
-    And the Instant Evals column is not set at any scope
+    Given the Instant Evals column is not set at any scope
     And the project has an enabled OpenAI row with a key
     When one caller resolves with a pick and another resolves with none
     Then the second answers LangWatch Instant (preview), not the first caller's pick
@@ -175,15 +141,8 @@ Feature: Instant Evals decision model column in Default models
   # --- Offering the models ---
 
   @unit
-  Scenario: With the flag off only LangWatch Instant (preview) is offered
-    Given the flag is off for the organization
-    When the project's pickable decision models are listed
-    Then only "LangWatch Instant (preview)" is offered
-
-  @unit
-  Scenario: With the flag on the models that would run are offered
-    Given the flag is on for the organization
-    And the project has an enabled OpenAI row with a key
+  Scenario: The models that would run are offered
+    Given the project has an enabled OpenAI row with a key
     And the project has no Inception row
     When the project's pickable decision models are listed
     Then "LangWatch Instant (preview)" is offered first
@@ -192,31 +151,27 @@ Feature: Instant Evals decision model column in Default models
 
   @unit
   Scenario: A provider is asked for once however many of its models the catalogue holds
-    Given the flag is on for the organization
-    And the project has an enabled Perplexity row with a key
+    Given the project has an enabled Perplexity row with a key
     When the project's pickable decision models are listed
     Then both Perplexity models are offered
     And the Perplexity row is read once
 
   @unit
   Scenario: A config row offers the models its own scope runs, not the page's project
-    Given the flag is on for the organization
-    And project "A" has an enabled OpenAI row with a key
+    Given project "A" has an enabled OpenAI row with a key
     And the page is on project "C", which has no OpenAI row
     When the pickable decision models are listed for a config on project "A"
     Then "OpenAI Decisions API" is offered
 
   @unit
   Scenario: An organization row is not offered a key only one project holds
-    Given the flag is on for the organization
-    And only project "A" has an enabled OpenAI row with a key
+    Given only project "A" has an enabled OpenAI row with a key
     When the pickable decision models are listed for a config on the organization
     Then only "LangWatch Instant (preview)" is offered
 
   @unit
   Scenario: A config on several scopes is offered only what every scope runs
-    Given the flag is on for the organization
-    And project "A" has an enabled OpenAI row with a key
+    Given project "A" has an enabled OpenAI row with a key
     And project "B" has none
     When the pickable decision models are listed for a config on projects "A" and "B"
     Then "OpenAI Decisions API" is not offered
@@ -229,29 +184,20 @@ Feature: Instant Evals decision model column in Default models
   # --- Writing the column ---
 
   @unit
-  Scenario: Picking an own decision model is refused without the flag
-    Given the flag is off for the organization
-    When an admin sets the Instant Evals column to "Inception Mercury Decide"
-    Then the write is refused saying own decision models are not enabled
-
-  @unit
   Scenario: Keeping an already stored own decision model is not refused
-    Given the flag is off for the organization
-    And a config already stores "Inception Mercury Decide" in the Instant Evals column
+    Given a config already stores "Inception Mercury Decide" in the Instant Evals column
     When an admin changes another column of the same config
     Then the write is accepted
 
   @unit
   Scenario: Picking an own decision model for a scope with no key for it is refused
-    Given the flag is on for the organization
-    And only project "A" has an enabled Inception row with a key
+    Given only project "A" has an enabled Inception row with a key
     When an admin sets the Instant Evals column of an organization config to "Inception Mercury Decide"
     Then the write is refused saying a scope has no key for it
 
   @unit
   Scenario: A kept own decision model is checked only on the scopes it gains
-    Given the flag is on for the organization
-    And a config on project "A" stores "Inception Mercury Decide" in the Instant Evals column
+    Given a config on project "A" stores "Inception Mercury Decide" in the Instant Evals column
     And project "B" has no Inception row
     When an admin adds project "B" to the config
     Then the write is refused saying a scope has no key for it
@@ -452,23 +398,14 @@ Feature: Instant Evals decision model column in Default models
     And LangWatch's hosted model reads "LangWatch Instant (preview)", described as "Optimized for search and quick classification"
 
   @integration
-  Scenario: The drawer offers only decision models for the Instant Evals column
-    Given the flag is off for my organization
-    When I edit the Instant Evals column
-    Then I can pick only "LangWatch Instant (preview)"
-    And no other decision model is listed, not even with a hint to add a key
-
-  @integration
   Scenario: The drawer offers only the decision models that would run
-    Given the flag is on for my organization
-    And my project has an OpenAI key and no Inception key
+    Given my project has an OpenAI key and no Inception key
     When I edit the Instant Evals column
     Then I can pick "LangWatch Instant (preview)" and OpenAI's "Decisions API"
     And "Inception Mercury Decide" is listed but cannot be picked, so every pick I can make runs
 
   @integration
   Scenario: The decision model picker is one flat list with LangWatch's models first
-    Given the flag is on for my organization
     When I edit the Instant Evals column
     Then "LangWatch Instant (preview)" is the first row, checked while the column is unset
     And with the judge router flag on, "LangWatch Judge (preview)" follows it, listed but not pickable yet
@@ -493,15 +430,13 @@ Feature: Instant Evals decision model column in Default models
 
   @integration
   Scenario: A model two providers offer is told apart by its provider
-    Given the flag is on for my organization
-    And my project has an OpenAI key and an Azure OpenAI key
+    Given my project has an OpenAI key and an Azure OpenAI key
     When I edit the Instant Evals column
     Then two rows read "Decisions API", one with the OpenAI icon and one with the Azure icon
 
   @integration
   Scenario: A decision model whose provider has no key says how to enable it
-    Given the flag is on for my organization
-    And my project has no Inception key
+    Given my project has no Inception key
     When I edit the Instant Evals column
     Then "Inception Mercury Decide" reads "Add an Inception key in Model Providers to use it."
     And it cannot be picked

@@ -101,7 +101,6 @@ import {
   applyFeatureFlagOverridesFromSearch,
   clearAllFeatureFlagOverrides,
 } from "@langwatch/feature-flag-client";
-import { pickFlagDefinition } from "@langwatch/feature-flag-contract";
 import type {
   NavigationOrganization,
   NavigationProject,
@@ -173,10 +172,6 @@ const analyticsLends = uiDeclarations([
   },
 ]);
 
-/** What `release_dashboards_in_every_product` reads when nothing sets it. */
-const EVERY_PRODUCT_DEFAULT =
-  pickFlagDefinition("release_dashboards_in_every_product")?.defaultValue === true;
-
 function renderSidebar({
   surface,
   pathname,
@@ -185,7 +180,6 @@ function renderSidebar({
   dashboardsLoading = false,
   organizationLoading = false,
   kind,
-  everyProductFlag = EVERY_PRODUCT_DEFAULT,
   project = kind ? { ...PROJECT, kind } : PROJECT,
   openableTeams,
   rememberedProjectSlug,
@@ -206,8 +200,6 @@ function renderSidebar({
   dashboardsLoading?: boolean;
   organizationLoading?: boolean;
   kind?: string;
-  /** `release_dashboards_in_every_product`; unset, it holds the registry default. */
-  everyProductFlag?: boolean;
   project?: NavigationProject;
   openableTeams?: readonly NavigationTeam[];
   rememberedProjectSlug?: string;
@@ -231,7 +223,6 @@ function renderSidebar({
         ...(rememberedProjectSlug ? { rememberedProjectSlug } : {}),
         flags: {
           release_dashboards: { enabled: dashboardsFlag, isLoading: dashboardsLoading },
-          release_dashboards_in_every_product: { enabled: everyProductFlag, isLoading: false },
         },
         commandBar: { shortcut: "⌘K", open: vi.fn(), trigger: null },
       }}
@@ -292,7 +283,7 @@ describe("the Dashboards sidebar in the organization's library", () => {
      */
     it("lists All dashboards as current, with no Templates and no starred group", async () => {
       organizationLibrary.open = true;
-      renderSidebar({ surface: "dashboards", pathname: "/dashboards", everyProductFlag: true });
+      renderSidebar({ surface: "dashboards", pathname: "/dashboards" });
 
       expect(screen.getByRole("button", { name: "Quick Search" })).toBeInTheDocument();
       expect(screen.getByRole("link", { name: "All dashboards" })).toHaveAttribute(
@@ -457,7 +448,6 @@ describe("the other products' sidebars once the organization's Dashboards area i
         surface: "gateway",
         pathname: "/gateway/virtual-keys",
         project: SHOP,
-        everyProductFlag: true,
         ...shopRemembered,
       });
 
@@ -474,7 +464,6 @@ describe("the other products' sidebars once the organization's Dashboards area i
         surface: "governance",
         pathname: "/governance",
         project: SHOP,
-        everyProductFlag: true,
         ...shopRemembered,
       });
 
@@ -491,7 +480,7 @@ describe("the other products' sidebars once the organization's Dashboards area i
       "lists $surface's own boards, with no starred group and no project's section",
       async ({ surface, pathname, project }) => {
         organizationLibrary.open = true;
-        renderSidebar({ surface, pathname, project, everyProductFlag: true, ...shopRemembered });
+        renderSidebar({ surface, pathname, project, ...shopRemembered });
 
         expect(await screen.findByTestId("product-dashboards")).toHaveTextContent(
           `Dashboards of ${surface}`,
@@ -516,28 +505,6 @@ describe("the other products' sidebars once the organization's Dashboards area i
       await expectNoSection();
     });
   });
-
-  describe("given the area is on but every product's flag is off", () => {
-    /** @scenario "No sidebar has a Starred dashboards group" */
-    it.each(otherProducts)(
-      "draws no Dashboards section in $surface",
-      async ({ surface, pathname, project }) => {
-        organizationLibrary.open = true;
-        renderSidebar({
-          surface,
-          pathname,
-          project,
-          everyProductFlag: false,
-          ...shopRemembered,
-        });
-
-        await expect(
-          screen.findByTestId("product-dashboards", {}, { timeout: 300 }),
-        ).rejects.toThrow("Unable to find an element");
-        await expectNoSection();
-      },
-    );
-  });
 });
 
 /** The lent section loads asynchronously, so its absence is only proven after a wait. */
@@ -558,27 +525,10 @@ describe("the Dashboards section analytics lends", () => {
     });
   });
 
-  describe("given the same member, in Gateway, Governance or Me", () => {
-    /** @scenario "Only the LLM Ops sidebar shows the Dashboards section" */
-    it.each([
-      { surface: "gateway", pathname: "/gateway/virtual-keys" },
-      { surface: "governance", pathname: "/governance" },
-      { surface: "me", pathname: "/coding-agents" },
-    ] as const)("draws no section in $surface", async ({ surface, pathname }) => {
-      renderSidebar({ surface, pathname, everyProductFlag: false });
-
-      await expectNoSection();
-    });
-  });
-
   describe("given the same member, in Dashboards", () => {
-    /** @scenario "Only the LLM Ops sidebar shows the Dashboards section" */
+    /** @scenario "The Dashboards sidebar keeps its own lists" */
     it("leaves the boards to the saved-dashboards list", async () => {
-      renderSidebar({
-        surface: "dashboards",
-        pathname: "/demo/dashboards",
-        everyProductFlag: false,
-      });
+      renderSidebar({ surface: "dashboards", pathname: "/demo/dashboards" });
 
       expect(await screen.findByTestId("saved-dashboards")).toBeInTheDocument();
       await expectNoSection();
@@ -595,7 +545,7 @@ describe("the Dashboards section analytics lends", () => {
   });
 });
 
-describe("the Dashboards section with Dashboards in every product on", () => {
+describe("the Dashboards section outside LLM Ops", () => {
   /** Gateway stands on the remembered project; Coding agents on the member's own workspace. */
   const outsideLlmOps = [
     { surface: "gateway", pathname: "/gateway/virtual-keys", project: SHOP },
@@ -603,12 +553,10 @@ describe("the Dashboards section with Dashboards in every product on", () => {
   ] as const;
 
   describe("given a member who can reach Dashboards, in Gateway or Coding agents", () => {
-    /** @scenario "With no setting for the flag, Gateway and Coding agents show the Dashboards section" */
+    /** @scenario "Gateway and Coding agents show the Dashboards section of the project LLM Ops opens" */
     it.each(outsideLlmOps)(
-      "draws the section from the registry default, in $surface",
+      "draws the project's section, in $surface",
       async ({ surface, pathname, project }) => {
-        // Nothing passes the flag, so the section shows only if the contract default is on.
-        expect(EVERY_PRODUCT_DEFAULT, "the registry default must be on").toBe(true);
         renderSidebar({
           surface,
           pathname,
@@ -627,7 +575,7 @@ describe("the Dashboards section with Dashboards in every product on", () => {
   describe("given the same member, in Governance", () => {
     /** @scenario "Gateway and Coding agents show the Dashboards section of the project LLM Ops opens" */
     it("draws no section", async () => {
-      renderSidebar({ surface: "governance", pathname: "/governance", everyProductFlag: true });
+      renderSidebar({ surface: "governance", pathname: "/governance" });
 
       await expectNoSection();
     });
@@ -636,7 +584,7 @@ describe("the Dashboards section with Dashboards in every product on", () => {
   describe("given a member who cannot reach Dashboards, in Gateway or Coding agents", () => {
     /** @scenario "Gateway and Coding agents show the Dashboards section of the project LLM Ops opens" */
     it.each(outsideLlmOps)("draws no section in $surface", async ({ surface, pathname }) => {
-      renderSidebar({ surface, pathname, permissions: [], everyProductFlag: true });
+      renderSidebar({ surface, pathname, permissions: [] });
 
       await expectNoSection();
     });
@@ -649,7 +597,6 @@ describe("the Dashboards section with Dashboards in every product on", () => {
         surface: "me",
         pathname: "/coding-agents",
         project: PERSONAL,
-        everyProductFlag: true,
         openableTeams: [PERSONAL_TEAM],
       });
 
@@ -662,7 +609,6 @@ describe("the Dashboards section with Dashboards in every product on", () => {
       surface: "me",
       pathname: "/coding-agents",
       project: PERSONAL,
-      everyProductFlag: true,
       openableTeams: [PERSONAL_TEAM, SHOP_TEAM],
       rememberedProjectSlug: "shop",
     } as const;
@@ -762,7 +708,7 @@ describe("the Dashboards section with Dashboards in every product on", () => {
   describe("given the same member, in LLM Ops", () => {
     /** @scenario "The LLM Ops sidebar's Dashboards section names no project" */
     it("hands the section no project, so it works in the one in scope", async () => {
-      renderSidebar({ surface: "llm-ops", pathname: "/demo", everyProductFlag: true });
+      renderSidebar({ surface: "llm-ops", pathname: "/demo" });
 
       expect(await screen.findByTestId("starred-dashboards")).toHaveTextContent(
         /^Pinned dashboards$/,

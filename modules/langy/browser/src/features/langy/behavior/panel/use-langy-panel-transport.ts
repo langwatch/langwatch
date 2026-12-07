@@ -1,7 +1,5 @@
 import { showErrorToast } from "@langwatch/browser-host/errors";
 import { useRouter } from "@langwatch/browser-host/use-router";
-import { useFeatureFlag } from "@langwatch/feature-flag-client";
-import { FrontendFlags } from "@langwatch/feature-flag-contract";
 import type { LangyResourceContext } from "@langwatch/langy-contract";
 import { nowInstant } from "@langwatch/time";
 import { type RefObject, useMemo, useRef } from "react";
@@ -254,12 +252,8 @@ export interface LangyPanelTurnRefs {
  * the `onTurnStream` subscription into the UIMessageChunk stream useChat consumes.
  */
 export function useLangyPanelTransport({
-  projectId,
-  organizationId,
   actionHandlersRef,
 }: {
-  projectId: string | undefined;
-  organizationId: string | undefined;
   actionHandlersRef?: RefObject<LangyUiActionHandlers>;
 }) {
   const utils = api.useUtils();
@@ -275,16 +269,6 @@ export function useLangyPanelTransport({
   const dispatchedTurnIdRef = useRef<string | null>(null);
   const resumedTurnIdRef = useRef<string | null>(null);
   const kickoffNamedRef = useRef<((conversationId: string) => void) | null>(null);
-
-  // The rollback lever for agent-driven page control: with the flag off this page
-  // ignores `ui` stream entries, so switching it off during a live turn stops the page
-  // changing under the user.
-  const uiActionsFlag = useFeatureFlag(FrontendFlags.release_langy_ui_actions, {
-    projectId,
-    organizationId,
-  });
-  const isUiActionChannelClosedRef = useRef(false);
-  isUiActionChannelClosedRef.current = !uiActionsFlag.isLoading && !uiActionsFlag.enabled;
 
   // `router` gets a new identity on every route change; the transport is
   // memoised once, so it reads through a ref the render keeps fresh.
@@ -339,7 +323,6 @@ export function useLangyPanelTransport({
             router: routerRef.current,
           }),
         onUiAction: (entry) => {
-          if (isUiActionChannelClosedRef.current) return;
           dispatchUiActionToPage({
             client: utils.client,
             entry,

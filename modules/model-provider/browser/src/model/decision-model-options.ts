@@ -65,37 +65,23 @@ function langwatchDecisionOptions({
   });
 }
 
-/** The own-key catalogue in order, while own models are on and the server has answered. */
-function ownDecisionOptions({
-  pickable,
-  isOwnModelEnabled,
-}: {
-  pickable: readonly BuiltInModel[] | undefined;
-  isOwnModelEnabled: boolean;
-}): ModelPickerOption[] {
-  if (!isOwnModelEnabled || pickable === undefined) return [];
-  return ownDecisionModelPickerOptions(pickable);
-}
-
 /**
  * The decision model picker: LangWatch's models (when offered) first, then the own-key catalogue.
- * Only what the server says would run can be picked; with own models on, the rest say which key
- * to add. `pickable` undefined means not loaded (or no scope picked), so no own models yet.
+ * Only what the server says would run can be picked; the rest say which key to add. `pickable`
+ * undefined means not loaded (or no scope picked), so no own models yet.
  */
 export function decisionModelPickerOptions({
   pickable,
   isJudgeRouted,
-  isOwnModelEnabled,
   isHostedOffered = true,
 }: {
   pickable: readonly BuiltInModel[] | undefined;
   isJudgeRouted: boolean;
-  isOwnModelEnabled: boolean;
   isHostedOffered?: boolean;
 }): ModelPickerOption[] {
   return [
     ...(isHostedOffered ? langwatchDecisionOptions({ isJudgeRouted }) : []),
-    ...ownDecisionOptions({ pickable, isOwnModelEnabled }),
+    ...(pickable === undefined ? [] : ownDecisionModelPickerOptions(pickable)),
   ];
 }
 

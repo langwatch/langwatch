@@ -41,8 +41,8 @@ test.describe("Scenario Library", () => {
   });
 
   /**
-   * Scenario: A saved simulations address opens in Agent Testing when the
-   * flag is on (page-structure.feature, default-on).
+   * Scenario: A saved simulations address opens in Agent Testing
+   * (page-structure.feature).
    */
   test("redirects a saved simulations address to Agent Testing", async ({ page }) => {
     await whenIOpenTheSimulationsScenariosAddress(page);

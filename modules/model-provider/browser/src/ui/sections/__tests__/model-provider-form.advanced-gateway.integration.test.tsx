@@ -1,13 +1,12 @@
 /**
  * @vitest-environment jsdom
- * The "Advanced (Gateway)" accordion on EditModelProviderForm, gated on
- * release_ui_ai_gateway_menu_enabled, with one Save for basic and advanced fields.
+ * The "Advanced (Gateway)" accordion on EditModelProviderForm, with one Save for basic and
+ * advanced fields.
  */
 import { cleanup, fireEvent, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-const { mockUseFeatureFlag, EXISTING_PROVIDER } = vi.hoisted(() => ({
-  mockUseFeatureFlag: vi.fn(),
+const { EXISTING_PROVIDER } = vi.hoisted(() => ({
   EXISTING_PROVIDER: {
     id: "mp_existing",
     provider: "openai",
@@ -35,7 +34,7 @@ vi.mock("@langwatch/browser-host/drawer", () => ({
 }));
 
 vi.mock("@langwatch/feature-flag-client", () => ({
-  useFeatureFlag: (...args: unknown[]) => mockUseFeatureFlag(...args),
+  useFeatureFlag: () => ({ enabled: false, isLoading: false }),
 }));
 
 vi.mock("@langwatch/model-provider-client", async (importOriginal) => ({
@@ -90,14 +89,6 @@ function renderForm() {
   );
 }
 
-function primeFlag({ gatewayEnabled }: { gatewayEnabled: boolean }) {
-  mockUseFeatureFlag.mockImplementation(({ name: flag }: { name: string }) =>
-    flag === "release_ui_ai_gateway_menu_enabled"
-      ? { enabled: gatewayEnabled, isLoading: false }
-      : { enabled: false, isLoading: false },
-  );
-}
-
 describe("Feature: Advanced (Gateway) accordion on ModelProvider drawer", () => {
   beforeEach(() => {
     vi.clearAllMocks();
@@ -107,41 +98,13 @@ describe("Feature: Advanced (Gateway) accordion on ModelProvider drawer", () => 
     cleanup();
   });
 
-  describe("given the AI gateway feature flag is OFF for the org", () => {
+  describe("given an existing openai ModelProvider", () => {
     describe("when the drawer renders for openai", () => {
       beforeEach(() => {
-        primeFlag({ gatewayEnabled: false });
         renderForm();
       });
 
-      /** @scenario Advanced (Gateway) is hidden when the AI gateway feature flag is off */
-      it("renders no gateway field under the Advanced accordion", () => {
-        // The accordion itself stays, because it also holds the models
-        // allowed to skip Langy permission checks. What the flag gates is
-        // the gateway's own fields, so those are what this asserts on.
-        expect(screen.queryByPlaceholderText(/no cap/i)).toBeNull();
-        expect(screen.queryByText(/fallback priority/i)).toBeNull();
-        expect(screen.queryByText(/provider config \(json\)/i)).toBeNull();
-      });
-
-      it("does not render any rate-limit input", () => {
-        expect(screen.queryByPlaceholderText(/no cap/i)).toBeNull();
-      });
-
-      it("still renders the main Save button", async () => {
-        expect(await screen.findByRole("button", { name: /^save$/i })).toBeTruthy();
-      });
-    });
-  });
-
-  describe("given the AI gateway feature flag is ON for the org", () => {
-    describe("when the drawer renders for openai", () => {
-      beforeEach(() => {
-        primeFlag({ gatewayEnabled: true });
-        renderForm();
-      });
-
-      /** @scenario Advanced (Gateway) renders as a collapsed accordion when the flag is on */
+      /** @scenario Advanced (Gateway) renders as a collapsed accordion */
       it("renders the Advanced accordion trigger", async () => {
         expect(await screen.findByText("Advanced")).toBeTruthy();
       });

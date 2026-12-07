@@ -594,9 +594,9 @@ Feature: Instant Evals answers an LLM-as-a-judge evaluator as its model
       When a member opens its settings
       Then the score range fields are shown
 
-  Rule: A judge may pick its own decision model when the organization has the flag
+  Rule: A judge may pick its own decision model
 
-    # ADR-182. The server weighs the own-model flag and the provider keys and answers with the
+    # ADR-182. The server weighs the provider keys and answers with the
     # models the project may pick, so nothing offered would fail to run. The browser reads only
     # the judge router flag, to name LangWatch's hosted model.
 
@@ -679,14 +679,6 @@ Feature: Instant Evals answers an LLM-as-a-judge evaluator as its model
       Given an LLM judge whose model is an own decision model with no key
       When the evaluation runs
       Then it answers an error naming "classifier_key_invalid"
-      And LangWatch's classifier is not called
-
-    @unit
-    Scenario: A judge holding an own pick with the flag off is an error
-      Given an LLM judge whose model is an own decision model
-      And the flag is off for the organization
-      When the evaluation runs
-      Then it answers an error naming "classifier_not_configured"
       And LangWatch's classifier is not called
 
     @unit

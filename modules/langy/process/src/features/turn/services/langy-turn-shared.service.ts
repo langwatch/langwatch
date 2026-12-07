@@ -27,7 +27,6 @@ import type { LangyPrompt } from "../../../services/langy-prompt-registry.servic
 import type { LangySkillGates } from "../../../services/langy-skill-gates.service.ts";
 import type { LangyConversationService } from "../../conversation/services/langy-conversation.service.ts";
 import type { LangySessionKey } from "../../session-key/services/langy-session-key.service.ts";
-import type { LangyUiActionSurface } from "../../ui-action/services/langy-ui-action-surface.service.ts";
 import type { LangyAttachmentService } from "./langy-attachment.service.ts";
 
 /** Supplies feature-flag-derived worker-harness selection. */
@@ -128,7 +127,6 @@ export interface LangyTurnServiceDeps {
   perDayPrCap: number;
   sessionKeys: LangySessionKey;
   context: LangyTurnContextRenderer;
-  uiActionSurface: LangyUiActionSurface;
   skillGates: LangySkillGates;
   metrics: LangyTurnMetrics;
   admission: LangyTurnAdmissionRepository;
@@ -161,7 +159,6 @@ export type LangyTurnTechnicalMembers = {
   perDayPrCap: number;
   sessionKeys: LangySessionKey;
   context: LangyTurnContextRenderer;
-  uiActionSurface: LangyUiActionSurface;
   skillGates: LangySkillGates;
   metrics: LangyTurnMetrics;
   accessStore: LangyTurnAccessRepository;

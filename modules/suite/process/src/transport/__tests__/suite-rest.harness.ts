@@ -434,8 +434,6 @@ export type RestFamilyCaller = {
 export function mountSuiteFamilies(
   options: {
     caller?: RestFamilyCaller | undefined;
-    /** The project reads the Agent Testing interface (`release_ui_agent_testing_v2_enabled`). */
-    agentTesting?: boolean;
   } = {},
 ) {
   const caller = options.caller ?? {};
@@ -461,9 +459,7 @@ export function mountSuiteFamilies(
         getOrganizationId: async () => TEST_PROJECT.organizationId,
       }),
       evaluators: createApiFixture<EvaluatorApi>({}),
-      featureFlags: createApiFixture<FeatureFlagApi>({
-        isEnabled: async () => options.agentTesting ?? false,
-      }),
+      featureFlags: createApiFixture<FeatureFlagApi>({ isEnabled: async () => false }),
     },
     infrastructure: {
       execution: SuiteExecutionService.create({ commands, scenarios }),

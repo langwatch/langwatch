@@ -100,8 +100,8 @@ Feature: End-to-end validation after `npx @langwatch/server` boots
     And clicking an entry opens its config drawer
 
   @browser-qa
-  Scenario: AI Gateway menu is visible (FF-forced) and lists the local provider
-    Given the CLI sets FEATURE_FLAG_FORCE_ENABLE=release_ui_ai_gateway_menu_enabled
+  Scenario: AI Gateway menu is visible and lists the local provider
+    Given the CLI has started the local stack
     When I navigate to /ai-gateway
     Then the page renders without 500
     And I can see the "Virtual Keys" section

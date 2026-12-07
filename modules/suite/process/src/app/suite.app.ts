@@ -187,7 +187,6 @@ export class SuiteModule implements SuiteApi {
       runItems,
       runPlans: SuiteModule.buildRunPlans({
         repositories,
-        dependencies,
         publicBaseUrl: infrastructure.publicBaseUrl,
       }),
       publicBaseUrl: infrastructure.publicBaseUrl,
@@ -215,16 +214,11 @@ export class SuiteModule implements SuiteApi {
 
   private static buildRunPlans(input: {
     repositories: SuiteRepositories;
-    dependencies: Pick<SuiteAppDependencies, "featureFlags" | "projects">;
     publicBaseUrl: string | undefined;
   }): RunPlanReadService {
     return RunPlanReadService.create({
       repository: input.repositories.suites,
-      links: SuitePlatformLinkService.create({
-        featureFlags: input.dependencies.featureFlags,
-        projects: input.dependencies.projects,
-        publicBaseUrl: input.publicBaseUrl,
-      }),
+      links: SuitePlatformLinkService.create({ publicBaseUrl: input.publicBaseUrl }),
     });
   }
 
@@ -292,7 +286,6 @@ export class SuiteModule implements SuiteApi {
       runItems,
       runPlans: SuiteModule.buildRunPlans({
         repositories: setup.repositories,
-        dependencies: setup.dependencies,
         publicBaseUrl: infrastructure.publicBaseUrl,
       }),
       publicBaseUrl: infrastructure.publicBaseUrl,
