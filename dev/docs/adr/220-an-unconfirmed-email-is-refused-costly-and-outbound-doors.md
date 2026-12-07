@@ -176,6 +176,8 @@ None. `User.emailVerified` already exists.
 ## Open questions
 
 - Hosted counts of unconfirmed accounts by origin, to size the banner's reach (owner: auth).
+- A retry after an interrupted first retirement has no removed account ids and reads `Account` rows,
+  which a later fold can re-create; durable record of the removed ids (owner: identity).
 
 ## Revisions
 
