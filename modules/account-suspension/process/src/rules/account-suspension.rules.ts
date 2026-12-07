@@ -39,6 +39,28 @@ export function ledgerActorOf(actor: AccountSuspensionActor): {
   return { type: "user", id: actor.operatorUserId };
 }
 
+/** The sign-up screening's suspension: it never reaches an organization others share (v21). */
+export function soleOnly({ row }: { row: Pick<AccountSuspensionRow, "actor"> }): boolean {
+  return row.actor.kind === "screening";
+}
+
+/** A screening's run stops once its person shares an organization; unread, the rest failed. */
+export function screeningStops({
+  row,
+  standing,
+  failedSteps,
+  rest,
+}: {
+  row: Pick<AccountSuspensionRow, "actor">;
+  standing: Readonly<{ unknown: boolean; shared: readonly unknown[] }>;
+  failedSteps: AccountSuspensionStep[];
+  rest: readonly AccountSuspensionStep[];
+}): boolean {
+  if (!soleOnly({ row })) return false;
+  if (standing.unknown) failedSteps.push(...rest);
+  return standing.unknown || standing.shared.length > 0;
+}
+
 /** The newest suspension id stands for "none" when the person was never suspended. */
 export const NO_SUSPENSION_BASIS = "none";
 

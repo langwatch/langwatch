@@ -31,6 +31,8 @@ import type {
 } from "../repositories/account-suspension.repository.ts";
 import {
   ledgerActorOf,
+  screeningStops,
+  soleOnly,
   statusAfterRun,
   sumCounts,
   viewOf,
@@ -89,28 +91,6 @@ const ORGANIZATION_STEPS: ReadonlySet<AccountSuspensionStep> = new Set([
 
 type Run = { counts: AccountSuspensionCounts; failedSteps: AccountSuspensionStep[] };
 
-/** The sign-up screening's suspension: it never reaches an organization others share (v21). */
-function soleOnly({ row }: { row: AccountSuspensionRow }): boolean {
-  return row.actor.kind === "screening";
-}
-
-/** A screening's run stops once its person shares an organization; unread, the rest failed. */
-function screeningStops({
-  row,
-  standing,
-  run,
-  rest,
-}: {
-  row: AccountSuspensionRow;
-  standing: Standing & { unknown: boolean };
-  run: Run;
-  rest: readonly AccountSuspensionStep[];
-}): boolean {
-  if (!soleOnly({ row })) return false;
-  if (standing.unknown) run.failedSteps.push(...rest);
-  return standing.unknown || standing.shared.length > 0;
-}
-
 export class AccountSuspensionRunService {
   private readonly standing: AccountSuspensionStandingService;
   private readonly lifts: AccountSuspensionLiftService;
@@ -142,9 +122,11 @@ export class AccountSuspensionRunService {
     const steps = this.stepsOf({ user, row, standing, actor, run });
     for (const [index, [step, perform]] of steps.entries()) {
       if (!(await this.stillOpen({ id: row.id }))) return this.yieldToLift({ user, row, run });
-      standing = await this.standingBefore({ row, userId: user.id, standing, index });
+      // A screening's run reads the standing again before every step (ADR-223 v21).
+      if (index > 0 && soleOnly({ row }))
+        standing = await this.standingOf({ row, userId: user.id });
       const rest = steps.slice(index).map(([name]) => name);
-      if (screeningStops({ row, standing, run, rest })) break;
+      if (screeningStops({ row, standing, failedSteps: run.failedSteps, rest })) break;
       await this.attempt({ step, row, run, perform });
       const unscoped = standing.unknown && ORGANIZATION_STEPS.has(step);
       if (unscoped && !run.failedSteps.includes(step)) run.failedSteps.push(step);
@@ -378,22 +360,6 @@ export class AccountSuspensionRunService {
       run.failedSteps.push(step);
       this.deps.logger?.error({ error, suspensionId: row.id, step }, "a suspension step failed");
     }
-  }
-
-  /** A screening's run reads the standing again before every step after the first (ADR-223 v21). */
-  private async standingBefore({
-    row,
-    userId,
-    standing,
-    index,
-  }: {
-    row: AccountSuspensionRow;
-    userId: string;
-    standing: Standing & { unknown: boolean };
-    index: number;
-  }): Promise<Standing & { unknown: boolean }> {
-    if (index === 0 || !soleOnly({ row })) return standing;
-    return this.standingOf({ row, userId });
   }
 
   /**
