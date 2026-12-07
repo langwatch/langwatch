@@ -55,6 +55,7 @@ export const STAFF_ACCESS_PEOPLE_FUNCTIONS = {
     title: "The account behind one exact email, and the organizations it belongs to",
     scope: "lookup",
     personal: true,
+    lease: true,
     answers: "Whether an invitee already has an account, and which organizations it is in.",
     input: z.object({ email: z.email().max(320) }).strict(),
     output: staffAccessPageSchema(

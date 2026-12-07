@@ -1,3 +1,4 @@
+import type { LedgerActor } from "@langwatch/authorization";
 import {
   isUniqueConstraintError,
   PrismaRepository,
@@ -11,6 +12,7 @@ import {
   UserSuspendedError,
   userAccountInfoSchema,
   userFullProfileSchema,
+  userAccountOnDomainSchema,
   userProfileSchema,
   userTourPreferenceSchema,
   userTourPreferenceRowSchema,
@@ -20,6 +22,7 @@ import {
   userCredentialAccountSchema,
   userPasskeyNudgeStatusSchema,
   userNotificationChoiceSchema,
+  inboxHolderSchema,
   type AdoptUnconfirmedAccountOutcome,
   type CreateUserInput,
   type EmailConfirmationOutcome,
@@ -34,9 +37,12 @@ import {
   type UserNotificationTopic,
   type CreatedUser,
   type SetFirstUserPasswordResult,
+  type UserAccountOnDomain,
   type UserUsageCount,
+  type InboxHolder,
 } from "@langwatch/user-contract";
 
+import { createdByOf } from "../../rules/user-created-by.rules.ts";
 import type {
   CreateCredentialUserRow,
   CreatedCredentialUser,
@@ -52,6 +58,11 @@ import type {
   FederatedProof,
 } from "../user.repository.ts";
 import { PrismaUserLifecycleOutboxStore } from "./prisma.user-lifecycle-outbox.store.ts";
+
+/** Text a LIKE pattern matches literally: `\`, `%` and `_` escaped with `\`. */
+function likeLiteral(text: string): string {
+  return text.replace(/[\\%_]/g, (character) => `\\${character}`);
+}
 
 /**
  * The stored map, read leniently: a choice this release does not know (one a
@@ -134,14 +145,16 @@ export class PrismaUserRepository
     userId,
     createdAt,
     registration,
+    actor,
   }: {
     transaction: object;
     userId: string;
     createdAt: Date;
     registration?: { accountId: string; createdAtMs: number; email: string };
+    actor?: LedgerActor;
   }): Promise<void> {
     const occurredAt = createdAt.getTime();
-    const fact = { tenantId: userId, userId, occurredAt };
+    const fact = { tenantId: userId, userId, occurredAt, ...(actor ? { actor } : {}) };
     await this.#facts.append({
       userId,
       transaction,
@@ -213,6 +226,46 @@ export class PrismaUserRepository
       select: { id: true },
     });
     return row !== null;
+  }
+
+  /** Install-wide on purpose: an operator's read, newest first. */
+  async findCreatedSince({
+    since,
+    limit,
+  }: {
+    since: number;
+    limit: number;
+  }): Promise<UserProfile[]> {
+    const rows = await this.prisma.user.findMany({
+      where: { createdAt: { gte: new Date(since) } },
+      select: userProfileSelect,
+      orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+      take: limit,
+    });
+    return rows.map((row) => userProfileSchema.parse(row));
+  }
+
+  /** Install-wide on purpose: `@d` is the domain itself, `.d` any subdomain of it. */
+  async findAccountsOnDomain({
+    domains,
+    limit,
+  }: {
+    domains: readonly string[];
+    limit: number;
+  }): Promise<UserAccountOnDomain[]> {
+    const rows = await this.prisma.user.findMany({
+      where: {
+        OR: domains.flatMap((domain) =>
+          [`@${domain}`, `.${domain}`].map((suffix) => ({
+            email: { endsWith: literalSubstring(suffix), mode: "insensitive" as const },
+          })),
+        ),
+      },
+      select: { id: true, createdAt: true },
+      orderBy: [{ createdAt: "asc" }, { id: "asc" }],
+      take: limit,
+    });
+    return rows.map((row) => userAccountOnDomainSchema.parse(row));
   }
 
   async hasAnyAccount(): Promise<boolean> {
@@ -340,6 +393,39 @@ export class PrismaUserRepository
     return rows.map((row) => userProfileSchema.parse(row));
   }
 
+  /** The inbox itself, or its name with any `+` tag; on Gmail any dots too (ADR-221). */
+  async findInboxHolders(input: Readonly<{ inbox: string }>): Promise<InboxHolder[]> {
+    const at = input.inbox.lastIndexOf("@");
+    const name = input.inbox.slice(0, at);
+    const domain = input.inbox.slice(at + 1);
+    const rows =
+      domain === "gmail.com"
+        ? await this.#database.$queryRaw<unknown[]>`
+      ${skipTenantCheck({
+        // Platform-wide: an account's address belongs to no organization.
+        SKIP_TENANT_CHECK: true,
+      })}
+      SELECT "id" AS "userId", "email", "createdBy" FROM "User"
+      WHERE split_part(lower(btrim("email")), '@', 2) IN ('gmail.com', 'googlemail.com')
+        AND replace(split_part(split_part(lower(btrim("email")), '@', 1), '+', 1), '.', '') = ${name}
+      ORDER BY "createdAt", "id"
+    `
+        : await this.#database.$queryRaw<unknown[]>`
+      ${skipTenantCheck({
+        // Platform-wide: an account's address belongs to no organization.
+        SKIP_TENANT_CHECK: true,
+      })}
+      SELECT "id" AS "userId", "email", "createdBy" FROM "User"
+      WHERE lower(btrim("email")) = ${input.inbox}
+        OR (lower(btrim("email")) ~>=~ ${`${name}+`}
+          AND lower(btrim("email")) ~<~ ${`${name},`}
+          AND lower(btrim("email")) LIKE ${`${likeLiteral(name)}+%@${likeLiteral(domain)}`} ESCAPE '\\')
+      ORDER BY "createdAt", "id"
+    `;
+
+    return rows.map((row) => inboxHolderSchema.parse(row));
+  }
+
   async findByEmail(email: string): Promise<UserProfile[]> {
     const rows = await this.prisma.user.findMany({
       where: { email },
@@ -350,7 +436,7 @@ export class PrismaUserRepository
   }
 
   /** A racing mint of the same address loses on the store's unique email and reads as taken. */
-  async create(input: CreateUserInput): Promise<UserProfile> {
+  async create({ actor, ...input }: CreateUserInput): Promise<UserProfile> {
     try {
       return await this.transaction(async (transaction) => {
         const user = userProfileSchema.parse(
@@ -359,11 +445,17 @@ export class PrismaUserRepository
               name: input.name,
               email: input.email,
               emailVerified: input.addressConfirmed === true,
+              createdBy: actor ? createdByOf({ actor }) : null,
             },
             select: userProfileSelect,
           }),
         );
-        await this.#appendMintFacts({ transaction, userId: user.id, createdAt: user.createdAt });
+        await this.#appendMintFacts({
+          transaction,
+          userId: user.id,
+          createdAt: user.createdAt,
+          actor,
+        });
         return user;
       });
     } catch (error) {

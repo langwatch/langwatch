@@ -51,6 +51,19 @@ func TestSelectLeavesTheLiveSuites(t *testing.T) {
 	assert.Empty(t, picked)
 }
 
+// @scenario "A live api suite admitted by name is run by the package suites job"
+func TestSelectPicksAnAdmittedLiveSuite(t *testing.T) {
+	dir := writeSuites(t, map[string]string{
+		LiveAdmitted[0]:            `import { liveStoresConfigured } from "./api-live.fixture.ts";`,
+		"live.integration.test.ts": `import { liveStoresConfigured } from "./api-live.fixture.ts";`,
+	})
+
+	picked, err := Select(dir)
+
+	require.NoError(t, err)
+	assert.Equal(t, []string{LiveAdmitted[0]}, picked)
+}
+
 func TestSelectOnTheRepositoryPicksTheCredentialStandingSuite(t *testing.T) {
 	root, err := ciscan.RepoRoot(".")
 	require.NoError(t, err)
@@ -59,6 +72,9 @@ func TestSelectOnTheRepositoryPicksTheCredentialStandingSuite(t *testing.T) {
 
 	require.NoError(t, err)
 	assert.Contains(t, picked, "credential-standing-removal.integration.test.ts")
+	for _, name := range LiveAdmitted {
+		assert.Contains(t, picked, name, "an admitted live suite that no longer exists")
+	}
 }
 
 func TestTallyCountsThePassedTestsOfEachFile(t *testing.T) {

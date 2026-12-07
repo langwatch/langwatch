@@ -595,6 +595,22 @@ describe("given a judge call on an own decision model", () => {
       ]);
     });
 
+    describe("and the AI gateway already metered the call", () => {
+      /** @scenario "A decision model the AI gateway meters is sent once and writes no spend row of its own" */
+      it("writes nothing to the spend ledger", async () => {
+        const ledger = MemoryInstantEvalProviderSpendChannel.create();
+        const { service } = harness({ decisionAnswer, spend: ledger });
+
+        const judgement = await service.classifyOnce({
+          ...call,
+          decisionModel: { ...decisionModel, meteredBy: "gateway" },
+        });
+
+        expect(judgement.verdicts).toHaveLength(1);
+        expect(ledger.recorded).toEqual([]);
+      });
+    });
+
     it("logs a ledger refusal and keeps the verdict", async () => {
       const { service, lines } = harness({
         decisionAnswer,

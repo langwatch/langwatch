@@ -153,6 +153,11 @@ type BundleConfig struct {
 	// mirror project at the tier's fidelity (see pkg/customertracebridge).
 	MirrorTier string
 
+	// TraceContent is the key's trace content setting ("content" |
+	// "structural" | ""), materialized from its config by the control plane.
+	// Structural leaves the message bodies off its spans; empty reads as content.
+	TraceContent string
+
 	// VKDisplayPrefix is the VK's public display prefix (e.g. "vk-lw-…").
 	// Carried so rule matchers can target VKs by prefix without leaking the
 	// secret. Sourced from the control-plane config payload.

@@ -10,7 +10,7 @@ type EmailCheckInput = Parameters<ApiDoor["authz"]["assertEmailConfirmed"]>[0];
 
 /**
  * The door's email check (ADR-220): a person passes on their own confirmed address, an ownerless
- * key on its project's organization (else its own organization) holding a confirmed member. A
+ * key on the organization the door resolved (else its project's) holding a confirmed member. A
  * caller known by nothing is refused. An installation that sends no email refuses nobody.
  */
 export class ApiDoorEmailConfirmationService {
@@ -48,10 +48,11 @@ export class ApiDoorEmailConfirmationService {
       return (await this.peers.users.findById({ id: userId }))?.emailVerified === true;
     }
     const vouching =
-      projectId === null
-        ? organizationId
+      organizationId ??
+      (projectId === null
+        ? null
         : ((await this.peers.audit.findOrganizationIds({ tier: "project", id: projectId }))[0] ??
-          null);
+          null));
 
     return (
       vouching !== null &&

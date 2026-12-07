@@ -16,6 +16,7 @@ import type { GatewayKeyBudgetRepository } from "../../../repositories/gateway-k
 import type { GatewayTransactionRepository } from "../../../repositories/gateway-transaction.repository.ts";
 import type {
   GatewayLicensedKey,
+  GatewayVirtualKeyOpsRow,
   GatewayVirtualKeyRepository,
 } from "../../../repositories/gateway-virtual-key.repository.ts";
 import type { GatewayGovernanceSignals } from "../../../services/gateway-governance-events.service.ts";
@@ -76,11 +77,14 @@ export class VirtualKeyService {
     standing: Pick<AuthzApi, "getStanding">;
     /** The requesting key a new key's person is read from (ADR-210). */
     apiKeys: Pick<ApiKeyApi, "findById">;
+    /** The outbound address policy a credential's endpoint is checked against at write. */
+    destinationPolicy?: Readonly<{ blockLocal: boolean; allowedHosts: readonly string[] }>;
   }): VirtualKeyService {
     const validation = VirtualKeyValidationService.create({
       repository: input.repository,
       scopeResolution: input.scopeResolution,
       projects: input.projects,
+      ...(input.destinationPolicy ? { destinationPolicy: input.destinationPolicy } : {}),
     });
     const budgets = VirtualKeyBudgetService.create({
       keyBudgets: input.keyBudgets,
@@ -172,6 +176,27 @@ export class VirtualKeyService {
     }
 
     return vk;
+  }
+
+  /** The organization's keys among these ids, product-managed ones too: staff reads only. */
+  findByIdsInternal(input: {
+    organizationId: string;
+    ids: readonly string[];
+  }): Promise<VirtualKeyWithScopes[]> {
+    return this.repository.findByIdsInOrganization(input);
+  }
+
+  /** Every key a project reaches, product-managed ones too, oldest first: staff reads only. */
+  findRefsForProjectInternal(input: {
+    organizationId: string;
+    projectId: string;
+  }): Promise<{ id: string; createdAt: Instant }[]> {
+    return this.repository.findRefsForProject(input);
+  }
+
+  /** The keys among these ids in any organization, no key material: staff reads only. */
+  findOpsRowsByIdsInternal(input: { ids: readonly string[] }): Promise<GatewayVirtualKeyOpsRow[]> {
+    return this.repository.findOpsRowsByIds(input);
   }
 
   /** Used by the `/resolve-key` hot path — do not expose on public tRPC. */

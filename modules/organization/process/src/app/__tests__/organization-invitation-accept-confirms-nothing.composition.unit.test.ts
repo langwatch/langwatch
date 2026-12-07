@@ -92,7 +92,10 @@ describe("given a person signed in to an account whose address is unconfirmed", 
         ADMIN,
       )) as [Awaited<ReturnType<typeof app.createInvitations>>[number]];
 
-      const accepted = await app.acceptInvitation({ inviteCode: invite.inviteCode }, SAM);
+      const accepted = await app.acceptInvitation(
+        { inviteCode: invite.inviteCode, humanCheck: { token: undefined, callerAddress: null } },
+        SAM,
+      );
 
       expect({
         accepted: accepted.success,

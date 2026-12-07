@@ -53,10 +53,12 @@ import type {
   SetUserNotificationPreferenceInput,
   UpdateUserEmailInput,
   UpdateUserProfileInput,
+  UserAccountOnDomain,
   UserUsageCount,
   UserAvatarRestParams,
   UserAvatarUrl,
   UserServerConfig,
+  InboxHolder,
 } from "@langwatch/user-contract";
 import {
   EmailAlreadyRegisteredError,
@@ -93,6 +95,7 @@ import { UserOrganizationDirectoryService } from "../services/user-organization-
 import { type UserPasswordHasher, UserPasswordService } from "../services/user-password.service.ts";
 import { UserSignInAccountService } from "../services/user-sign-in-account.service.ts";
 import { UserCredentialService } from "../services/user-signin-credential.service.ts";
+import { UserSignupReadsService } from "../services/user-signup-reads.service.ts";
 import { UserSuspensionHoldService } from "../services/user-suspension-hold.service.ts";
 import { UserService } from "../services/user.service.ts";
 
@@ -215,6 +218,7 @@ export class UserModule implements UserApi {
       emailConfirmation: UserEmailConfirmationService.create({ repository: repositories.users }),
       lifecycle,
       holds: UserSuspensionHoldService.create({ repository: repositories.users }),
+      signupReads: UserSignupReadsService.create({ repository: repositories.users }),
       createdFactBackfill: UserCreatedFactBackfillService.create({
         users: repositories.users,
         standings: repositories.standings,
@@ -243,6 +247,7 @@ export class UserModule implements UserApi {
   }
 
   readonly #users: UserService;
+  readonly #signupReads: UserSignupReadsService;
   readonly #lifecycle: UserLifecycleNoticeService;
   readonly #holds: UserSuspensionHoldService;
   readonly #createdFactBackfill: UserCreatedFactBackfillService;
@@ -265,6 +270,7 @@ export class UserModule implements UserApi {
     emailConfirmation: UserEmailConfirmationService;
     lifecycle: UserLifecycleNoticeService;
     holds: UserSuspensionHoldService;
+    signupReads: UserSignupReadsService;
     createdFactBackfill: UserCreatedFactBackfillService;
     credentials: UserCredentialService;
     signInAccounts: UserSignInAccountService;
@@ -279,6 +285,7 @@ export class UserModule implements UserApi {
     facts: UserFacts;
   }) {
     this.#users = input.users;
+    this.#signupReads = input.signupReads;
     this.#lifecycle = input.lifecycle;
     this.#holds = input.holds;
     this.#createdFactBackfill = input.createdFactBackfill;
@@ -329,6 +336,10 @@ export class UserModule implements UserApi {
 
   findByEmail(input: UserEmailInput): Promise<UserProfile | null> {
     return this.#users.findByEmail(input);
+  }
+
+  findInboxHolders(input: Readonly<{ inbox: string }>): Promise<InboxHolder[]> {
+    return this.#signInAccounts.findInboxHolders(input);
   }
 
   findSignInAccounts(input: Readonly<{ email: string }>): Promise<UserSignInAccount[]> {
@@ -745,6 +756,14 @@ export class UserModule implements UserApi {
 
   hasAccountOnDomain(input: { domain: string }): Promise<boolean> {
     return this.#users.hasAccountOnDomain(input);
+  }
+
+  findCreatedSince(input: { since: number; limit: number }): Promise<UserProfile[]> {
+    return this.#signupReads.findCreatedSince(input);
+  }
+
+  findAccountsOnDomain(input: { domain: string; limit: number }): Promise<UserAccountOnDomain[]> {
+    return this.#signupReads.findAccountsOnDomain(input);
   }
 
   hasAnyAccount(): Promise<boolean> {

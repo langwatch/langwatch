@@ -60,7 +60,8 @@ jobs:
       # - name: Run e2e tests
       #   working-directory: ./sdks/typescript
       #   env:
-      #     OPENAI_API_KEY: ${{ secrets.TYPESCRIPT_SDK_OPENAI_API_KEY }}
+      #     OPENAI_API_KEY: ${{ secrets.TYPESCRIPT_SDK_GATEWAY_VIRTUAL_KEY }}
+      #     OPENAI_BASE_URL: https://gateway.langwatch.ai/v1
       #     LANGWATCH_API_KEY: ${{ secrets.TYPESCRIPT_SDK_LANGWATCH_API_KEY }}
       #   run: pnpm test:e2e
 

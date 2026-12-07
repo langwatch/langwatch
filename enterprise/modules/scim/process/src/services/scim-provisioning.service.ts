@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: LicenseRef-LangWatch-Enterprise
+import { toLedgerActor } from "@langwatch/authorization";
 import type { AuthzGrantsService } from "@langwatch/authz-contract";
 import {
   type ScimCreateUserRequest,
@@ -39,6 +40,9 @@ import { ScimUserPatchService } from "./scim-user-patch.service.ts";
  * sign in with.
  */
 export type ScimUserProvisioning = Pick<UserApi, "findById" | "findByEmail" | "create">;
+
+/** Who a directory push mints an account as: SCIM's system principal. */
+const SCIM_MINT_ACTOR = toLedgerActor({ type: "system", name: "scim" });
 import type { ScimMembers } from "../channels/scim-channels.registry.ts";
 import { assertScimOrganizationId } from "../rules/scim-organization-scope.rules.ts";
 import { scimErrorDocument } from "../rules/scim-refusal.rules.ts";
@@ -230,6 +234,7 @@ export class ScimProvisioningService {
   /**
    * A concurrent push that loses the mint answers as the sequential duplicate does. On a verified
    * domain the directory is the proof, so the account is born confirmed (ADR-220 decision 6).
+   * Minted under SCIM's actor, so the created fact names a directory push (ADR-221 v11).
    */
   private async mintUser({
     organizationId,
@@ -245,7 +250,12 @@ export class ScimProvisioningService {
       email,
     });
     try {
-      return await this.userService.create({ name, email, addressConfirmed });
+      return await this.userService.create({
+        name,
+        email,
+        addressConfirmed,
+        actor: SCIM_MINT_ACTOR,
+      });
     } catch (error) {
       if (!(error instanceof EmailAlreadyRegisteredError)) throw error;
 

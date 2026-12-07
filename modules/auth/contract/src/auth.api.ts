@@ -4,6 +4,7 @@ import type {
   SignedInWith,
 } from "@langwatch/identity-contract";
 import { moduleApi, type Named } from "@langwatch/module";
+import type { FirstTouch } from "@langwatch/onboarding-contract";
 import type { InviteLanding } from "@langwatch/organization-contract";
 import type {
   UpdateUserEmailInput,
@@ -109,6 +110,24 @@ export interface AuthUsageCount {
   readonly signedInUsers: number;
 }
 
+/** Why a sign-up was refused as abuse, which the blocked sign-up card names. */
+export const BLOCKED_SIGN_UP_REASONS = [
+  "throwaway_email",
+  "caller_rate_limited",
+  "all_callers_rate_limited",
+  "address_rate_limited",
+  "challenge_failed",
+] as const;
+
+export type BlockedSignUpReason = (typeof BLOCKED_SIGN_UP_REASONS)[number];
+
+/** One refused sign-up: the address as typed and the caller's country, when Cloudflare named it. */
+export type BlockedSignUp = Readonly<{
+  email: string;
+  reason: BlockedSignUpReason;
+  country: string | null;
+}>;
+
 /**
  * Everything the auth module does for a caller: the signed-in browser session,
  * and the signed-out front door that stands before they have one — one
@@ -130,6 +149,16 @@ export interface AuthApi {
    * handed the site key only when it does, so the widget never shows with nothing checking it.
    */
   offersSignUpChallenge(): boolean;
+  /**
+   * Refuses with `auth_human_check_failed` unless the Turnstile token passes, and with
+   * `auth_human_check_unavailable` when Cloudflare cannot answer; a deployment without both keys
+   * asks nothing. Organization asks it before an invitation is accepted or sent (ADR-211 v5).
+   */
+  assertHumanCheckPassed(input: {
+    token: string | undefined;
+    callerAddress: string | null;
+    purpose: "invite_acceptance" | "invite_sending";
+  }): Promise<void>;
   /**
    * How this person signed in on this session, read off the factors it recorded.
    * `unknown` where the session recorded none or is not theirs: never a guess.
@@ -307,13 +336,25 @@ export interface AuthApi {
   /** Mails a fresh confirmation link. Asking twice sends twice. */
   requestSignUpVerification(input: Readonly<{ email: string }>): Promise<void>;
   /**
-   * Mails a sign-up confirmation link, refusing an address that already has an account. Where
-   * the installation has no email at all, it mails nothing and answers an unconfirmed proof.
-   * Where a Turnstile challenge is configured, every request passes it first (ADR-211).
+   * Mails a sign-up confirmation link; a confirmed account gets the same answer and a sign-in mail.
+   * With no email at all it mails nothing: an unconfirmed proof, or the account named. A Turnstile
+   * challenge, where configured, comes first (ADR-211); abuse is announced with `callerCountry`.
    */
   requestNewAccountVerification(
-    input: Readonly<{ email: string; callbackUrl?: string; captchaToken?: string }>,
+    input: Readonly<{
+      email: string;
+      callbackUrl?: string;
+      /** The sign-up's first touch, carried on the link so any tab or device it opens keeps it. */
+      firstTouch?: FirstTouch;
+      captchaToken?: string;
+      callerCountry?: string | null;
+    }>,
   ): Promise<SignUpVerificationRequest>;
+  /**
+   * Posts a refused sign-up to LangWatch's own signups channel, without waiting and never
+   * throwing; a minute's flood becomes one card and one summary. Spec: slack-notices.feature
+   */
+  announceBlockedSignUp(input: BlockedSignUp): void;
   /**
    * Starts identity's PKCE ceremony for the signed-in caller's own address, metered per caller;
    * refuses an account with no address, and an installation that cannot send email.

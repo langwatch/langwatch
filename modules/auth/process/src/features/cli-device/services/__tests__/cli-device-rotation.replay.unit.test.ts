@@ -61,6 +61,7 @@ function rotationWorld() {
     getLiveProject: () => Promise.reject(new ProjectNotFoundError()),
     listActiveOrganizationIds: () => Promise.resolve([]),
     findLiveProjectAnywhere: () => Promise.resolve(null),
+    isHeldForReview: () => Promise.resolve(false),
     getLiveProjectByRef: () =>
       state.otherProjectReachable
         ? Promise.resolve(OTHER_PROJECT)
@@ -81,6 +82,7 @@ function rotationWorld() {
       createApiFixture<FeatureFlagApi>({ isEnabled: () => Promise.resolve(true) }),
     audit: () => Promise.resolve(),
     publicBaseUrl: () => "https://app.test",
+    noticeSignIn: () => Promise.resolve(),
   };
   const logins = CliDeviceLoginService.create({
     flow,

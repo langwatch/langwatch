@@ -45,6 +45,7 @@
     "@langwatch/ksuid": "workspace:*",
     "@langwatch/langy-contract": "workspace:*",
     "@langwatch/mail": "workspace:*",
+    "@langwatch/model-provider-contract": "workspace:*",
     "@langwatch/monitor-contract": "workspace:*",
     "@langwatch/notification-contract": "workspace:*",
     "@langwatch/observability": "workspace:*",
@@ -57,6 +58,7 @@
     "@langwatch/scenario-contract": "workspace:*",
     "@langwatch/staff-access-contract": "workspace:*",
     "@langwatch/time": "workspace:*",
+    "@langwatch/topic-contract": "workspace:*",
     "@langwatch/trace-contract": "workspace:*",
     "@langwatch/user-contract": "workspace:*",
     "zod": "catalog:"

@@ -10,7 +10,8 @@ export const FRONTEND_FEATURE_FLAGS = [
   "release_ui_ai_gateway_menu_enabled",
   "release_ui_beta_annotations_trained_enabled",
   "release_voice_agents_enabled",
-  // The Scenario Connector agent card and editor; runs check the same flag (ADR-194).
+  // The Scenario Connector agent card and editor; runs check the same flag (ADR-194). On by
+  // default, kept as a kill switch.
   "release_scenario_connector_steps",
   // Governance: gates personal-keys / admin oversight / RoutingPolicy /
   // IngestionSource UI. On by default (ADR-038 Decision 7); SaaS rollout
@@ -50,7 +51,7 @@ export const FRONTEND_FEATURE_FLAGS = [
   "release_dashboards_in_every_product",
   // With release_dashboards, the organization-wide area: the /dashboards library and its pages.
   "release_dashboards_organization_area",
-  // The Insights inbox, its sidebar entry, the topbar bell and "Save as insight" on Langy answers.
+  // The Insights inbox, its sidebar entry and the topbar bell.
   "release_insights",
   // The Braids pages and their settings entry; braids already made still apply.
   "release_braids",

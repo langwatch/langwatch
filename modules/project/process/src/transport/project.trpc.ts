@@ -100,7 +100,8 @@ export const projectTrpcTransport: TrpcRouterDeclaration<ProjectBrowserApi, type
      */
     .procedure("create")
     // Onboarding creates the first project through the app, never through this door (ADR-220).
-    .spends()
+    // No review-hold mark: a project spends nothing; its own key is held where used (ADR-223).
+    .createsTenant()
     .serviceAuthorized({
       reason: CREATE_RESOLVES_ITS_OWN_TIER,
       permissions: ["project:create", "organization:manage"],

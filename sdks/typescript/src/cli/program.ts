@@ -18,6 +18,8 @@ import {
 import { withQuotedNameHint } from "./commands/agents/quoted-name-hint.js";
 import { TRACE_SOURCES } from "./commands/dashboards/definitionInput";
 import type { QuestionDraft } from "./commands/instant-evals/questionFlags";
+import type { ListModelProvidersOptions } from "./commands/model-providers/list";
+import type { SetModelProviderOptions } from "./commands/model-providers/set";
 import { parsePromptSpec } from "./types";
 import { parseDatasetVersionFlag } from "./utils/datasetVersionFlag";
 import { SOURCE_TYPE_BY_TOOL } from "./utils/governance/otel-env-block";
@@ -2509,12 +2511,16 @@ function registerModelProviderCommands(program: Command): void {
   emitsResult(
     modelProviderCmd
       .command("list")
-      .description("List all configured model providers")
+      .description("List all configured model providers and when each was last updated")
+      .option(
+        "--scope <scope>",
+        "project (default): what the key's project runs on; organization: the organization-level rows",
+      )
       .option("-f, --format <format>", "Output format: table (default) or json", "table"),
-    async () => {
+    async (options: ListModelProvidersOptions) => {
       const { listModelProvidersCommand: impl } =
         await import("./commands/model-providers/list.js");
-      return impl();
+      return impl(options);
     },
   );
 
@@ -2525,11 +2531,26 @@ function registerModelProviderCommands(program: Command): void {
       .option("--enabled <boolean>", "Enable or disable the provider", (v) => v === "true")
       .option("--api-key <key>", "API key for the provider")
       .option("--default-model <model>", "Default model to use (e.g. gpt-6-luna)")
+      .option(
+        "--scope <scope>",
+        "project (default): the key's project; organization: the organization-level row",
+      )
+      .option(
+        "--id <id>",
+        "With --scope organization, the row to update when the organization has several of this provider",
+      )
+      .option(
+        "--custom-key <NAME=VALUE>",
+        "A credential field, repeatable (e.g. AWS_REGION_NAME=eu-central-1)",
+        (value: string, previous: string[] | undefined) => [...(previous ?? []), value],
+      )
+      .option(
+        "--custom-keys-from-env <names>",
+        "Comma-separated variable names whose values are read from the environment",
+      )
+      .option("--custom-keys-stdin", "Read KEY=value lines from standard input")
       .option("-f, --format <format>", "Output format: table (default) or json", "table"),
-    async (
-      provider: string,
-      options: { enabled?: boolean; apiKey?: string; defaultModel?: string },
-    ) => {
+    async (provider: string, options: SetModelProviderOptions) => {
       const { setModelProviderCommand: impl } = await import("./commands/model-providers/set.js");
       return impl(provider, options);
     },
@@ -6376,7 +6397,7 @@ function registerOpsCommands(program: Command): void {
       )
       .option(
         "--scope <scope>",
-        "ops:read, org:metadata, org:content or org:support; repeat for more (copies use `ops copy`)",
+        "ops:read, ops:lease, org:metadata, org:content or org:support; repeat for more (copies use `ops copy`)",
         collectScope,
         [],
       )
@@ -6393,6 +6414,10 @@ function registerOpsCommands(program: Command): void {
         "Default project for commands run with --ops-session while the session lives",
       )
       .option(
+        "--duration <time>",
+        "How long a time-boxed operator lease lasts: 1h to 8h (4h, 90m, 1h30m); only with --scope ops:lease. One approval then covers repeated suspend and ban-domain calls",
+      )
+      .option(
         "--wait",
         "Poll until the request is decided and redeem it, instead of answering at once",
       ),
@@ -6405,6 +6430,7 @@ function registerOpsCommands(program: Command): void {
         reason?: string;
         project?: string;
         wait?: boolean;
+        duration?: string;
       }) => opsAccessRequestCommand({ ...options, fn: options.function ?? [] });
     }),
   );
@@ -6539,7 +6565,7 @@ function registerOpsCommands(program: Command): void {
     opsCmd
       .command("suspend <userIds...>")
       .description(
-        "Suspend up to 25 abusive accounts in one step after your passkey approval; asks one approval naming them",
+        "Suspend up to 25 accounts in one step after your passkey approval; asks one approval naming them. Under a live time-boxed operator lease it posts at once, up to 10 per call, with no new approval",
       )
       .option("--reason <text>", "Why; shown to the approver and written to the audit log")
       .option("-f, --format <format>", "Output format: table (default) or json", "table"),
@@ -6554,7 +6580,7 @@ function registerOpsCommands(program: Command): void {
     opsCmd
       .command("ban-domain <domains...>")
       .description(
-        "Ban up to 25 sign-up email domains, and their subdomains, after your passkey approval; asks one approval naming them",
+        "Ban up to 25 sign-up email domains, and their subdomains, after your passkey approval; asks one approval naming them. Under a live time-boxed operator lease it posts at once, up to 10 per call, with no new approval",
       )
       .option("--reason <text>", "Why; shown to the approver and recorded with each ban")
       .option("-f, --format <format>", "Output format: table (default) or json", "table"),
@@ -6562,6 +6588,33 @@ function registerOpsCommands(program: Command): void {
       const { opsBanDomainCommand } = await import("./commands/ops/ban-domain.js");
       return (domains: string[], options: { reason?: string }) =>
         opsBanDomainCommand({ domains, reason: options.reason });
+    }),
+  );
+
+  emitsResult(
+    opsCmd
+      .command("feature-flag-rule <flag>")
+      .description(
+        "Turn one product feature flag on or off for up to 50 organizations after your passkey approval; asks one approval naming the flag, the value and the organizations, keeps the flag's other rules",
+      )
+      .option("--on", "Turn the flag on for the organizations")
+      .option("--off", "Turn the flag off for the organizations")
+      .option("--org <ids...>", "The organization ids the rule applies to")
+      .option("--reason <text>", "Why; shown to the approver and recorded on the trail")
+      .option("-f, --format <format>", "Output format: table (default) or json", "table"),
+    run(async () => {
+      const { opsFeatureFlagRuleCommand } = await import("./commands/ops/feature-flag-rule.js");
+      return (
+        flagKey: string,
+        options: { on?: boolean; off?: boolean; org?: string[]; reason?: string },
+      ) =>
+        opsFeatureFlagRuleCommand({
+          flagKey,
+          on: options.on,
+          off: options.off,
+          organizationIds: options.org,
+          reason: options.reason,
+        });
     }),
   );
 
@@ -6720,6 +6773,19 @@ function registerPromptSyncCommands(promptCmd: Command): void {
     });
 }
 
+/** `langwatch ingest attributes`, which never breaks the session or the tool that runs it. */
+async function runIngestAttributes(
+  pairs: string[],
+  options: { clear?: boolean; sessionId?: string; agent?: string },
+): Promise<void> {
+  try {
+    const { runAttributesProcess } = await import("./commands/ingestion/attributes.js");
+    await runAttributesProcess({ pairs, ...options });
+  } catch {
+    void 0;
+  }
+}
+
 function registerIngestCaptureCommands(ingestCmd: Command): void {
   // `langwatch ingest codex` — recover codex conversation content. Codex
   // itself runs this after every completed turn (via its `notify` setting,
@@ -6834,6 +6900,23 @@ function registerIngestCaptureCommands(ingestCmd: Command): void {
       void 0;
     }
   });
+
+  // `langwatch ingest attributes`: a tool declares the custom attributes of the
+  // turns that follow (the conversation or channel a message came from), for a
+  // hand-over that is not a prompt. Prompts get theirs from attribute providers.
+  rendersOwnResult(
+    ingestCmd
+      .command("attributes [pairs...]")
+      .description(
+        "Declare custom attributes (key=value, keys as <namespace>.<name>) for the turns that follow in this coding-agent session. Each declaration replaces the one before it.",
+      )
+      .option("--clear", "declare an empty set")
+      .option("--session-id <id>", "declare for this session instead of resolving the live one")
+      .option(
+        "--agent <tool>",
+        `the agent the session belongs to: ${sessionContextHookArguments().join(", ")}`,
+      ),
+  ).action(runIngestAttributes);
 
   // `langwatch ingest guidance <tool>` prints declare-your-context guidance
   // as SessionStart JSON. Hidden: only session-hooks install and the Claude

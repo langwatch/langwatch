@@ -23,9 +23,9 @@
 # code inside a session, and all three hand that slot the same session id the
 # tool reports in its own telemetry, which is what lets the event join:
 #
-#   - Claude Code: settings hooks. SessionStart and Stop, session id and working
+#   - Claude Code: settings hooks. SessionStart, Stop and SessionEnd, session id and working
 #     directory on stdin, and on Stop the live trace context in the environment.
-#     A `claude` new enough to take a plugin gets the same two hooks from the
+#     A `claude` new enough to take a plugin gets the same hooks from the
 #     LangWatch plugin instead, which carries its own copy of the command and so
 #     never depends on the version of the CLI that happens to be on PATH. The
 #     entries written straight into the settings file are what a `claude` without
@@ -52,7 +52,7 @@ Feature: Coding agent session context hook
 Rule: Installing wires each tool's seam without touching the user's own
 
   @unit
-  Scenario: Installing claude_code merges the SessionStart and Stop hooks idempotently
+  Scenario: Installing claude_code merges the SessionStart, Stop and SessionEnd hooks idempotently
     Given a settings file without the LangWatch hooks
     When the claude_code ingestion install runs twice
     Then the settings carry exactly one LangWatch entry per hook event
@@ -232,6 +232,14 @@ Rule: The session's own name travels with its context
     And on a platform that loses argument boundaries (macOS ps) the command line never sets the mark
     And a Stop hook whose transcript_path does not exist sets it on any platform
 
+  # A failed model call ends the run with SessionEnd and no Stop.
+  @unit
+  Scenario: A claude run whose model call failed is still marked auxiliary
+    Given a SessionEnd hook whose transcript_path does not exist
+    When the hook runs
+    Then the record carries langwatch.session.auxiliary "true"
+    And a SessionEnd hook whose transcript_path exists posts nothing
+
   @unit
   Scenario: A forked claude run is linked to the session it continues
     Given the session's process was started with --resume <id> and --fork-session
@@ -250,6 +258,7 @@ Rule: The session's own name travels with its context
     And the person gave the session no name in claude
     When the hook runs
     Then the record carries the rush session's name as the session name
+    And the rush name wins over the title claude generated on its own (name source "auto")
     And a claude started inside that rush session under another session id gets neither its name nor a parent
 
   @unit

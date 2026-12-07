@@ -429,6 +429,9 @@ export abstract class OrganizationMembershipRepository {
   /** Every member of the organization, disabled ones included. */
   abstract findMemberUserIds(params: { organizationId: string }): Promise<string[]>;
 
+  /** Every member who can act in the organization: disabled and seat-waiting ones left out. */
+  abstract findEnabledMemberUserIds(params: { organizationId: string }): Promise<string[]>;
+
   /** Which of these people arrived on an invitation this organization sent and they accepted. */
   abstract findInvitedMemberIds(params: {
     organizationId: string;

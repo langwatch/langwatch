@@ -398,6 +398,16 @@ export class MemoryOrganizationMembershipRepository implements OrganizationMembe
       .map((row) => row.userId);
   }
 
+  async findEnabledMemberUserIds({
+    organizationId,
+  }: {
+    organizationId: string;
+  }): Promise<string[]> {
+    return this.memory.organizationUsers
+      .filter((row) => row.organizationId === organizationId && row.disabledAt === null)
+      .map((row) => row.userId);
+  }
+
   /** The memory tier keeps no invitation table, so nobody here arrived on one. */
   async findInvitedMemberIds(_params: {
     organizationId: string;

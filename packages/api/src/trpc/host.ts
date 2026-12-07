@@ -480,6 +480,7 @@ function decidingOnce(authz: Authorize): Required<Authorize> {
   const organizations = new Map<string, Promise<string | null>>();
   const secondFactors = new Map<string, Promise<void>>();
   const emailConfirmations = new Map<string, Promise<void>>();
+  const reviews = new Map<string, Promise<void>>();
   const kinds = new Map<string, Promise<string | null>>();
 
   return {
@@ -510,6 +511,15 @@ function decidingOnce(authz: Authorize): Required<Authorize> {
         emailConfirmations,
         JSON.stringify([input.userId, input.projectId, input.organizationId]),
         () => authz.assertEmailConfirmed(input),
+      ),
+    // A batch asks about one person, or one organization's members, once per way a failed read
+    // answers (a credential mint holds) and per gate (the runner's), refusal included.
+    assertReviewSettled: (input) =>
+      askOnce(
+        reviews,
+        `${"userId" in input ? `user:${input.userId}` : `organization:${input.organizationId}`}` +
+          `:${input.failClosed ? "closed" : "open"}:${input.runsCode ? "runner" : "any"}`,
+        () => authz.assertReviewSettled(input),
       ),
     // Each proof names its route, so one is minted per procedure, never shared.
     authorization: (input) => authz.authorization(input),

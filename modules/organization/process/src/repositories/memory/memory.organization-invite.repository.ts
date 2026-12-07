@@ -8,6 +8,7 @@ import {
   type OrganizationInvite,
   type OrganizationJsonValue,
   type OrganizationUser,
+  type OrganizationOpenInviteRefs,
   type PendingInvitationsByEmail,
 } from "@langwatch/organization-contract";
 import { NEVER_LANDED_ON_PROJECT_KINDS } from "@langwatch/project-contract";
@@ -35,6 +36,12 @@ import { MemoryPersonalTeamScopeRepository } from "./memory.personal-team-scope.
 function isUnexpired(invite: MemoryOrganizationInviteRow, now: Instant): boolean {
   return invite.expiration === null || invite.expiration.epochMilliseconds > now.epochMilliseconds;
 }
+
+const OPEN_INVITE_STATUSES: ReadonlySet<string> = new Set([
+  "PENDING",
+  "WAITING_APPROVAL",
+  "PAYMENT_PENDING",
+]);
 
 function sameAddress(left: string | null, right: string): boolean {
   return left !== null && left.toLowerCase() === right.toLowerCase();
@@ -315,6 +322,19 @@ export class MemoryOrganizationInviteRepository extends OrganizationInviteReposi
           (invite.requestedBy && this.memory.users.get(invite.requestedBy)?.name) || null,
         expiresAtMs: invite.expiration?.epochMilliseconds ?? null,
       }));
+  }
+
+  async findOpenInvitesForAddress(input: { address: string }): Promise<OrganizationOpenInviteRefs> {
+    const now = nowInstant();
+    return [...this.memory.invites.values()]
+      .filter(
+        (candidate) =>
+          sameAddress(candidate.email, input.address) &&
+          OPEN_INVITE_STATUSES.has(candidate.status) &&
+          isUnexpired(candidate, now),
+      )
+      .toSorted((a, b) => b.createdAt.epochMilliseconds - a.createdAt.epochMilliseconds)
+      .map((invite) => ({ organizationId: invite.organizationId, inviteId: invite.id }));
   }
 
   async findOldestPendingInviteForAddress(input: { address: string }): Promise<{

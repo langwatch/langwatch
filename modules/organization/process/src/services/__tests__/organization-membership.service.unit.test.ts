@@ -49,6 +49,7 @@ describe("OrganizationMembershipService", () => {
     getOrganizationIntent: vi.fn(),
     findActiveAdministratorIds: vi.fn(),
     findMemberUserIds: vi.fn(),
+    findEnabledMemberUserIds: vi.fn(),
     findInvitedMemberIds: vi.fn(),
     createAndAssign: mockCreateAndAssign,
     createForProvisioning: vi.fn(),

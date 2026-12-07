@@ -101,6 +101,8 @@ describe("ShareService", () => {
       isNewViewing: vi.fn().mockResolvedValue(true),
       findPayload: vi.fn().mockResolvedValue(null),
       setPayload: vi.fn().mockResolvedValue(void 0),
+      holdPayloads: vi.fn().mockResolvedValue(void 0),
+      isPayloadHeld: vi.fn().mockResolvedValue(false),
     };
     pictures = createShareTestStoredObjects();
     service = ShareService.create({

@@ -61,11 +61,15 @@ import {
   createBeforeAccountCreateHook,
   createBeforeSessionCreateHook,
   createBeforeUserCreateHook,
+  cannotResetPassword,
   type BetterAuthHookCollaborators,
   type FindGoverningConnections,
+  linkCreatedUserScreening,
+  NO_SIGN_UP_REQUEST_SCOPE,
   PASSWORD_RESET_REQUIRED_CODE,
   type SessionMintClaims,
   type SignUpPolicy,
+  type SignUpRequestScope,
   toConcretePath,
 } from "./http.better-auth-hooks.channel.ts";
 import type { CredentialSessionGuard } from "./http.credential-session-guard.channel.ts";
@@ -77,7 +81,9 @@ import {
 } from "./http.passkey-sign-up.channel.ts";
 import {
   PasswordResetSessionChannel,
-  replaceLiveResetLink,
+  refuseDeactivatedAccountReset,
+  beforeResetLinkCreate,
+  findResetLink,
 } from "./http.password-reset-session.channel.ts";
 import { resilientGenericOAuth } from "./http.resilient-generic-oauth.channel.ts";
 import { samlOwnOriginRepost } from "./http.saml-own-origin-repost.channel.ts";
@@ -401,13 +407,15 @@ function createBeforeRequestHook({
   shadow,
   signInLockout,
   addressRoutesToConnection,
+  repo,
 }: {
   federation: BetterAuthFederation;
   shadow: SignInRouterShadow;
   signInLockout: SignInAttemptCounter;
   addressRoutesToConnection: AddressRoutesToConnection;
+  repo: BetterAuthHooksRepository;
 }): NonNullable<BetterAuthOptions["hooks"]>["before"] {
-  return async (ctx) => {
+  return createAuthMiddleware(async (ctx) => {
     const url = ctx.request?.url ?? "";
     const pathname = normalizedRequestPathname(url);
 
@@ -417,6 +425,7 @@ function createBeforeRequestHook({
     await runSignInRouterShadow({ pathname, url, body: ctx.body, shadow });
 
     await refuseConnectionGovernedReset({ pathname, body: ctx.body, addressRoutesToConnection });
+    await refuseDeactivatedAccountReset({ ctx, repo });
 
     if (!federation.federationCapable()) return;
 
@@ -454,7 +463,7 @@ function createBeforeRequestHook({
           "SSO is not available on this deployment — sign in with your email and password instead.",
       });
     }
-  };
+  });
 }
 
 /** The row with the issuer it is stored under: its own, else the one this sign-in proved. */
@@ -521,6 +530,7 @@ export const createAuthOptions = ({
   signInLockout,
   findGoverningConnections,
   signUpPolicy,
+  signUpRequest = NO_SIGN_UP_REQUEST_SCOPE,
   passwordResetSession,
   idTokenIssuerRefusals,
   sessionClaims,
@@ -538,6 +548,8 @@ export const createAuthOptions = ({
   findGoverningConnections: FindGoverningConnections;
   /** Who the installation lets create an account; asked before every user row is written. */
   signUpPolicy: SignUpPolicy;
+  /** This request's provider facts and screening, for the sign-up screening. */
+  signUpRequest?: SignUpRequestScope;
   /** Opens the session a completed password reset earned. */
   passwordResetSession?: PasswordResetSessionChannel;
   /** Keeps the issuer of an ID token the engine refused, so the redirect can name it. */
@@ -744,7 +756,11 @@ export const createAuthOptions = ({
   databaseHooks: {
     user: {
       create: {
-        before: createBeforeUserCreateHook({ policy: signUpPolicy, findGoverningConnections }),
+        before: createBeforeUserCreateHook({
+          policy: signUpPolicy,
+          findGoverningConnections,
+          request: signUpRequest,
+        }),
         after: async (user) => {
           await afterUserCreate({
             user: {
@@ -754,6 +770,11 @@ export const createAuthOptions = ({
               emailVerified: user.emailVerified,
             },
             collaborators: hooks,
+          });
+          await linkCreatedUserScreening({
+            policy: signUpPolicy,
+            user,
+            request: signUpRequest,
           });
         },
       },
@@ -843,8 +864,7 @@ export const createAuthOptions = ({
             verification: { ...verification, expiresAt: fromDate(verification.expiresAt) },
             context,
           });
-          await replaceLiveResetLink({ verification, storage: context?.context.adapter });
-          return undefined;
+          return beforeResetLinkCreate({ verification, repo, storage: context?.context.adapter });
         },
       },
     },
@@ -897,6 +917,7 @@ export const createAuthOptions = ({
       signInLockout,
       addressRoutesToConnection: async ({ email }) =>
         (await findGoverningConnections({ email })).length > 0,
+      repo,
     }),
     /** `createAuthMiddleware` is load-bearing, not ceremony: the after-hook
      *  runner reads `.headers` off whatever the hook returns, unguarded, so a
@@ -1158,6 +1179,8 @@ type BetterAuthTransportOptions = Readonly<{
   findGoverningConnections: FindGoverningConnections;
   /** Who the installation lets create an account. */
   signUpPolicy: SignUpPolicy;
+  /** This request's provider facts and screening, for the sign-up screening. */
+  signUpRequest?: SignUpRequestScope;
   /** Whether a proven address still enrols a passkey here, asked at both ends of the ceremony. */
   passkeySignUpEligibility: PasskeySignUpEligibility;
   /** Identity's answer to what a session records at mint (D06). */
@@ -1197,6 +1220,7 @@ const transportOptions = ({
   signInLockout,
   findGoverningConnections,
   signUpPolicy,
+  signUpRequest,
   passkeySignUpEligibility,
   ssoMigration,
   linkProposals,
@@ -1221,6 +1245,7 @@ const transportOptions = ({
     signInLockout,
     findGoverningConnections,
     signUpPolicy,
+    signUpRequest,
     passwordResetSession,
     idTokenIssuerRefusals,
     sessionClaims: { identity: mintClaims, evidence: callbackEvidence },
@@ -1268,6 +1293,8 @@ const transportOptions = ({
     emailAndPassword: {
       ...authOptions.emailAndPassword,
       sendResetPassword: async ({ user, token }) => {
+        // A deactivated account is sent nothing; the endpoint answers as for an unknown address.
+        if (await cannotResetPassword({ repo: database, userId: user.id })) return;
         await sendResetPassword({ email: user.email, token });
       },
       onPasswordReset: async ({ user }, request) => {
@@ -1306,7 +1333,19 @@ export const createBetterAuthTransport = (
   options: BetterAuthTransportOptions,
 ): BetterAuthTransport => {
   const callbackEvidence = SessionCallbackEvidenceChannel.create();
-  const instance = betterAuth(transportOptions({ ...options, callbackEvidence }));
+  const instance: BetterAuthTransport = betterAuth(
+    transportOptions({
+      ...options,
+      callbackEvidence,
+      sendResetPassword: async (mail) => {
+        // Better Auth calls the sender even when the verification create hook refused the write.
+        const { internalAdapter } = await instance.$context;
+        if (await findResetLink({ adapter: internalAdapter, token: mail.token })) {
+          await options.sendResetPassword(mail);
+        }
+      },
+    }),
+  );
   return {
     ...instance,
     handler: (request: Request) =>

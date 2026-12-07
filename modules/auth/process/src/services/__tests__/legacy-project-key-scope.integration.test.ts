@@ -125,6 +125,8 @@ function world({ enabled }: { enabled: readonly string[] }) {
       getOrganizationIdByTeamId: refuseEverything,
       findPersonalTeamOwners: refuseEverything,
       holdsConfirmedMember: refuseEverything,
+      isUnderReview: refuseEverything,
+      isOrganizationUnderReview: refuseEverything,
     },
     users: { findById: refuseEverything },
     mail: { getMailDelivery: refuseEverything },

@@ -1,3 +1,4 @@
+import { isFailedResponse } from "@/client-sdk/services/_shared/failed-response";
 import {
   extractStatusFromResponse,
   formatApiErrorForOperation,
@@ -72,7 +73,8 @@ export class DashboardsApiService {
 
   async list(): Promise<{ data: DashboardListItem[] }> {
     const { data, error, response } = await this.apiClient.GET("/api/v1/dashboards");
-    if (error) this.handleApiError({ operation: "list dashboards", error, response });
+    if (isFailedResponse({ error, response }))
+      this.handleApiError({ operation: "list dashboards", error, response });
     return data as { data: DashboardListItem[] };
   }
 
@@ -81,7 +83,7 @@ export class DashboardsApiService {
     const { data, error, response } = await this.apiClient.GET("/api/v1/dashboards/{dashboardId}", {
       params: { path: { dashboardId } },
     });
-    if (error) this.handleApiError({ operation, error, response });
+    if (isFailedResponse({ error, response })) this.handleApiError({ operation, error, response });
     return data as Dashboard;
   }
 
@@ -89,7 +91,8 @@ export class DashboardsApiService {
     const { data, error, response } = await this.apiClient.POST("/api/v1/dashboards", {
       body: { name },
     });
-    if (error) this.handleApiError({ operation: "create dashboard", error, response });
+    if (isFailedResponse({ error, response }))
+      this.handleApiError({ operation: "create dashboard", error, response });
     return data as Dashboard;
   }
 
@@ -114,7 +117,7 @@ export class DashboardsApiService {
         },
       },
     );
-    if (error) this.handleApiError({ operation, error, response });
+    if (isFailedResponse({ error, response })) this.handleApiError({ operation, error, response });
     return data as Dashboard;
   }
 
@@ -127,7 +130,7 @@ export class DashboardsApiService {
         params: { path: { dashboardId } },
       },
     );
-    if (error) this.handleApiError({ operation, error, response });
+    if (isFailedResponse({ error, response })) this.handleApiError({ operation, error, response });
     return data as { id: string; name: string };
   }
 
@@ -139,7 +142,7 @@ export class DashboardsApiService {
         params: { path: { dashboardId } },
       },
     );
-    if (error) this.handleApiError({ operation, error, response });
+    if (isFailedResponse({ error, response })) this.handleApiError({ operation, error, response });
     return data as { data: DashboardWidget[] };
   }
 
@@ -156,7 +159,7 @@ export class DashboardsApiService {
       "/api/v1/dashboards/{dashboardId}/widgets",
       { params: { path: { dashboardId } }, body: widget },
     );
-    if (error) this.handleApiError({ operation, error, response });
+    if (isFailedResponse({ error, response })) this.handleApiError({ operation, error, response });
     return data as DashboardWidget;
   }
 
@@ -172,7 +175,7 @@ export class DashboardsApiService {
       "/api/v1/dashboards/{dashboardId}/widgets/{widgetId}",
       { params: { path: { dashboardId, widgetId } } },
     );
-    if (error) this.handleApiError({ operation, error, response });
+    if (isFailedResponse({ error, response })) this.handleApiError({ operation, error, response });
     return data as DashboardWidget;
   }
 
@@ -190,7 +193,7 @@ export class DashboardsApiService {
       "/api/v1/dashboards/{dashboardId}/widgets/{widgetId}",
       { params: { path: { dashboardId, widgetId } }, body: changes },
     );
-    if (error) this.handleApiError({ operation, error, response });
+    if (isFailedResponse({ error, response })) this.handleApiError({ operation, error, response });
     return data as DashboardWidget;
   }
 
@@ -207,6 +210,6 @@ export class DashboardsApiService {
       "/api/v1/dashboards/{dashboardId}/widgets/{widgetId}",
       { params: { path: { dashboardId, widgetId } } },
     );
-    if (error) this.handleApiError({ operation, error, response });
+    if (isFailedResponse({ error, response })) this.handleApiError({ operation, error, response });
   }
 }

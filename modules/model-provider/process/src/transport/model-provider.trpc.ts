@@ -90,7 +90,7 @@ export const modelProviderTrpcTransport: TrpcRouterDeclaration<
   )
 
   .procedure("update")
-  // Every save asks the stored provider's model list, at its saved address too (ADR-220).
+  // Every save asks the stored provider's model list, at its saved address too (ADR-220, 223).
   .sendsToUrl({ when: () => true })
   .serviceAuthorized({
     reason: TENANT_IS_DATA,

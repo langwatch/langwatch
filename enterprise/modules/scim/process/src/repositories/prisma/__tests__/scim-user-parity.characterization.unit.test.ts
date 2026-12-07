@@ -168,6 +168,7 @@ describe("SCIM user parity", () => {
       name: "Alice Smith",
       email: "alice@acme.com",
       addressConfirmed: true,
+      actor: { type: "system", id: "system:scim" },
     });
     expect(repo.addMembership).toHaveBeenCalledWith({
       userId: "user-1",

@@ -183,6 +183,7 @@ import {
   IDENTITY_NEWBORN_ABANDONED_AFTER_MS,
   IdentityNewbornReconciliationService,
 } from "../services/identity-newborn-reconciliation.service.ts";
+import { IdentityOAuthTokenClearService } from "../services/identity-oauth-token-clear.service.ts";
 import { IdentityRequestedAdoptionService } from "../services/identity-requested-adoption.service.ts";
 import { IdentitySecretCarryService } from "../services/identity-secret-carry.service.ts";
 import { IdentityService } from "../services/identity.service.ts";
@@ -228,6 +229,8 @@ type IdentityAppParts = {
   backfillMaxQueuedJobs: number;
   secrets: IdentitySecretCarryService;
   ssoDomainOwnershipBackfill: SsoDomainOwnershipBackfillService;
+  /** Clears the OAuth tokens older releases stored, for `identity:clear-stored-oauth-tokens`. */
+  oauthTokenClear: IdentityOAuthTokenClearService;
   ssoConnectionGrandfather: SsoConnectionGrandfatherService | null;
   joinRequestGuards: JoinRequestGuardsService;
   ssoConnections: SsoConnectionService | null;
@@ -921,6 +924,9 @@ export class IdentityModule
       ssoDomainOwnershipBackfill: SsoDomainOwnershipBackfillService.create(
         setup.repositories.ssoDomainOwnership,
       ),
+      oauthTokenClear: IdentityOAuthTokenClearService.create({
+        migration: setup.repositories.migration,
+      }),
       ssoConnectionGrandfather,
       joinRequestGuards,
       ssoConnections,
@@ -1254,6 +1260,11 @@ export class IdentityModule
     return ssoConnectionGrandfather
       ? [IdentityConnectionGrandfatherMigrationService.create(ssoConnectionGrandfather)]
       : [];
+  }
+
+  /** Declared as the `identity:clear-stored-oauth-tokens` background step. */
+  oauthTokenClear(): IdentityOAuthTokenClearService {
+    return this.#parts.oauthTokenClear;
   }
 
   /** Declared as the `identity:sso-domain-ownership-backfill` tenant step. */

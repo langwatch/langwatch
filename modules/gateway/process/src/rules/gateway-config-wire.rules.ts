@@ -6,6 +6,7 @@ import {
   type ModelProvider,
   type VirtualKey,
   type VirtualKeyWithScopes,
+  type VirtualKeyTraceContent,
   type GatewayCacheRuleResource,
   type GatewayConfigGuardrailAttachment,
   type GatewayGuardrailBundleEntry,
@@ -213,6 +214,8 @@ export type GatewayConfigPayload = {
    * whether to duplicate the span into the mirror project.
    */
   langy_mirror_tier: LangyMirrorTier;
+  /** The key's trace content; `structural` leaves message bodies off its spans. */
+  trace_content: VirtualKeyTraceContent;
   metadata: Record<string, unknown>;
   // The VK's operator-assigned tags, lifted from config.metadata.tags.
   // The gateway stamps them on customer spans as langwatch.labels (Trace

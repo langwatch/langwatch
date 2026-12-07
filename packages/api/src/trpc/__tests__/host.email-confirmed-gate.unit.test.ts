@@ -129,6 +129,7 @@ function served({
     assertEmailConfirmed: async () => {
       if (!confirmed) throw new EmailConfirmationRequired();
     },
+    assertReviewSettled: async () => undefined,
   });
   const emailCheck = vi.spyOn(
     authz as Pick<Authorize, "assertEmailConfirmed">,

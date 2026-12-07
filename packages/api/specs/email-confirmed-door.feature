@@ -224,3 +224,40 @@ Feature: The door refuses costly and outbound declarations to an unconfirmed own
       Given the model provider update door on tRPC and the provider write route on REST
       When a save names a custom address, names only a key, or leaves its keys out
       Then the door marks each as sending to a URL, since the save asks the stored provider's model list
+
+  Rule: The address is asked before the sign-up review, each at its own marks (ADR-220 decision 10)
+
+    # ECD-24
+    @unit
+    Scenario: An account both unconfirmed and under review is told to confirm its address first
+      Given a person in a browser session whose address is unconfirmed and whose account waits on sign-up review
+      When the person calls a procedure marked as spending
+      Then the call is refused with email_confirmation_required and HTTP 403
+      And the review is not asked
+      When the person has confirmed their address and calls it again
+      Then the call is refused with account_under_review
+
+    # ECD-25
+    @unit
+    Scenario: Creating a tenant asks the address and never the review
+      Given a person whose account waits on sign-up review
+      When the person calls a procedure marked as creating a tenant, first unconfirmed and then confirmed
+      Then the unconfirmed call is refused with email_confirmation_required
+      And the confirmed call runs
+      And the review is never asked
+
+    # ECD-26
+    @unit
+    Scenario: A procedure that reaches the workflow runner asks the review and not the address
+      Given a person whose address is unconfirmed and whose account does not wait on review
+      When the person calls a procedure marked only as reaching the workflow runner
+      Then the call runs
+      And only the review is asked
+
+    # ECD-27
+    @unit
+    Scenario: An ownerless key is judged by one organization for both gates
+      Given a project key with no person behind it, on a project of one organization
+      When the key calls a route marked as spending
+      Then the door resolves the organization holding the project
+      And hands it to the address check and then to the review, so neither reads it again

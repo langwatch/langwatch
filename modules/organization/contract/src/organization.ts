@@ -305,11 +305,16 @@ export type SignUpMode = "open" | "invite_only";
 export const signUpDisposableEmailsSchema = z.enum(["refuse", "allow"]);
 export type SignUpDisposableEmails = z.infer<typeof signUpDisposableEmailsSchema>;
 
-/** Why the sign-up policy refused an address; `disposable_email` has its own handled error. */
+/**
+ * Why a sign-up was refused; `disposable_email` and `inbox_taken` have their own refusal, and
+ * `closed` is the screening's, which gives no reason (ADR-223 decision 4).
+ */
 export const signUpRefusalReasonSchema = z.enum([
   "invite_only",
   "domain_not_allowed",
   "disposable_email",
+  "inbox_taken",
+  "closed",
 ]);
 export type SignUpRefusalReason = z.infer<typeof signUpRefusalReasonSchema>;
 
@@ -318,7 +323,9 @@ export type SignUpVerdict =
       allowed: true;
       via: "open" | "instance_admin" | "invitation" | "first_account";
     }
-  | { allowed: false; reason: SignUpRefusalReason };
+  | { allowed: false; reason: Exclude<SignUpRefusalReason, "inbox_taken" | "closed"> }
+  /** `holderEmail` is the holding account's stored address, never put in an error. */
+  | { allowed: false; reason: "inbox_taken"; holderEmail: string };
 
 export type OrganizationCreationVerdict =
   | { allowed: true; via: "open" | "instance_admin" | "first_organization" }

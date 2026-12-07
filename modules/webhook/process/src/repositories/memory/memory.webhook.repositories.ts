@@ -23,6 +23,25 @@ class MemoryWebhookRetentionRepository implements WebhookRetentionRepository {
   async pruneExpiredIdempotencyReceipts(): Promise<number> {
     return 0;
   }
+
+  async clearAnswersNaming({
+    organizationId,
+    projectId,
+    ids,
+    firedAtFromMs,
+  }: {
+    organizationId: string;
+    projectId: string;
+    ids: readonly string[];
+    firedAtFromMs: number;
+  }): Promise<number> {
+    return this.database.clearDeliveryAnswers({
+      organizationId,
+      projectId,
+      firedAtFromMs,
+      names: (text) => ids.some((id) => text.includes(id)),
+    });
+  }
 }
 
 class MemoryWebhookIds implements WebhookId {

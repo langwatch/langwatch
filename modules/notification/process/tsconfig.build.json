@@ -11,7 +11,8 @@
   "files": [
     "./src/index.ts",
     "./src/__tests__/testing.ts",
-    "./src/__tests__/support/notifications-over-memory.test-fakes.ts"
+    "./src/__tests__/support/notifications-over-memory.test-fakes.ts",
+    "./src/__tests__/support/notifications-over-resend.test-fakes.ts"
   ],
   "include": ["src/**/*.ts", "src/**/*.tsx", "src/**/*.json"],
   "exclude": [

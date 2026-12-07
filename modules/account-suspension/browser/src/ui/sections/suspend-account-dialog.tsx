@@ -11,7 +11,7 @@ import { Dialog } from "@langwatch/design-system/dialog";
 import { Button, Field, Text, Textarea, VStack } from "@langwatch/design-system/primitives";
 import { SkeletonRows } from "@langwatch/design-system/skeletons";
 import { HandledErrorAlert } from "@langwatch/error-views";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 
 import { useSuspensionPreview } from "../../behavior/use-suspensions.ts";
 import { suspendResultTitle, userIdsIn } from "../../model/suspension-copy.ts";
@@ -21,17 +21,25 @@ import { SuspensionPasskeyFailure } from "../elements/suspension-passkey-failure
 
 export function SuspendAccountDialog({
   open,
+  initialUserId,
   onClose,
   signing,
   signDecision,
 }: {
   open: boolean;
+  /** The account a link named: filled in and looked up as the dialog opens. */
+  initialUserId?: string;
   onClose: () => void;
   signing: boolean;
   signDecision: (decision: AccountSuspensionDecision) => Promise<AccountSuspensionDecided>;
 }) {
   const [typedIds, setTypedIds] = useState("");
   const [userIds, setUserIds] = useState<string[]>([]);
+  useEffect(() => {
+    if (!open || !initialUserId) return;
+    setTypedIds(initialUserId);
+    setUserIds([initialUserId]);
+  }, [open, initialUserId]);
   const [tooMany, setTooMany] = useState(false);
   const [reason, setReason] = useState("");
   const [reasonMissing, setReasonMissing] = useState(false);

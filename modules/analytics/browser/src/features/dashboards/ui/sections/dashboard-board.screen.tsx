@@ -178,7 +178,14 @@ function boardPointer({
 }) {
   if (unsaved) return {};
   const widgetCount = status === "success" ? widgets.length : void 0;
-  return { pointer: { boardKind: "dashboard" as const, boardId: board.id, widgetCount } };
+  return {
+    pointer: {
+      boardKind: "dashboard" as const,
+      boardId: board.id,
+      boardPointerId: board.id,
+      widgetCount,
+    },
+  };
 }
 
 /** On a new board, Langy's asks store it first and then name the stored board. */

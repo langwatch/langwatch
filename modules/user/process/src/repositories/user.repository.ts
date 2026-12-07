@@ -20,7 +20,9 @@ import type {
   UserNotificationTopic,
   UserTourPreference,
   UserCodeAccessPreference,
+  UserAccountOnDomain,
   UserUsageCount,
+  InboxHolder,
 } from "@langwatch/user-contract";
 
 /** The link a single sign-on vouched through, which its adoption keeps. */
@@ -93,6 +95,8 @@ export interface UserRepository {
   findByEmail(email: string): Promise<UserProfile[]>;
   /** Every account on this address, case aside, oldest first: rows stored before lower-casing. */
   findByEmailAnyCase(email: string): Promise<UserProfile[]>;
+  /** Accounts stored under any spelling of one inbox (`inboxOf`), oldest first. */
+  findInboxHolders(input: Readonly<{ inbox: string }>): Promise<InboxHolder[]>;
   create(input: CreateUserInput): Promise<UserProfile>;
   /** The created fact for a row written outside these mints, stamped with its stored creation. */
   appendCreatedFact(id: string): Promise<void>;
@@ -188,6 +192,16 @@ export interface UserRepository {
   findSignedInSince(input: { userIds: readonly string[]; since: number }): Promise<string[]>;
   /** Whether any account's address is on this domain, install-wide, case aside. */
   hasAccountOnDomain(domain: string): Promise<boolean>;
+  /** Accounts created at or after `since` (epoch ms), newest first; `limit` already clamped. */
+  findCreatedSince(input: { since: number; limit: number }): Promise<UserProfile[]>;
+  /**
+   * Accounts whose address is on any of `domains` or a subdomain of one, oldest first,
+   * case aside; the service passes both spellings of the domain.
+   */
+  findAccountsOnDomain(input: {
+    domains: readonly string[];
+    limit: number;
+  }): Promise<UserAccountOnDomain[]>;
   /** Whether any account exists, install-wide. */
   hasAnyAccount(): Promise<boolean>;
   /**

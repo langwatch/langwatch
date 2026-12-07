@@ -11,6 +11,7 @@ import type {
   CheckupFacts,
   ProviderTestOutcome,
 } from "../../../rules/checkup-facts.rules.ts";
+import { signUpScreeningKeysVerdict } from "../../../rules/checkup-sign-up-screening-keys.rules.ts";
 import {
   NOT_ASKED_FOR,
   bodyText,
@@ -54,6 +55,9 @@ export class CheckupPaidService {
         return this.reachLangWatch("gatewayHost");
       case "gateway_control_plane":
         return this.gatewayControlPlane();
+      case "sign_up_screening_keys":
+        // Asks the gateway once per key that is set (ADR-223); a key never reaches the verdict.
+        return signUpScreeningKeysVerdict(await this.facts.signUpScreeningKeys());
       case "storage_probe":
         return this.storageProbe();
       case "smtp_verify":

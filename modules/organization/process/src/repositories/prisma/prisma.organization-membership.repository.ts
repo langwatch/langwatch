@@ -1711,6 +1711,18 @@ export class PrismaOrganizationMembershipRepository implements OrganizationMembe
     return rows.map((row) => row.userId);
   }
 
+  async findEnabledMemberUserIds({
+    organizationId,
+  }: {
+    organizationId: string;
+  }): Promise<string[]> {
+    const rows = await this.prisma.organizationUser.findMany({
+      where: { organizationId, disabledAt: null },
+      select: { userId: true },
+    });
+    return rows.map((row) => row.userId);
+  }
+
   /** Matched on who accepted, not the address: an address can change afterwards. */
   async findInvitedMemberIds({
     organizationId,

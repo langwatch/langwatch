@@ -38,6 +38,7 @@ import type { WorkflowApi } from "@langwatch/workflow-contract";
 import { onTestFinished, vi } from "vitest";
 
 import { ownProof } from "../../__tests__/support/authorization-proofs.fixture.ts";
+import { ErasedTraces } from "../../__tests__/support/erased-traces.fixture.ts";
 import {
   EVALUATION_TEST_CONFIG,
   installableEvaluation,
@@ -114,7 +115,7 @@ export function resultLogRecord({
 }
 
 /** The modules evaluation calls. None of them plays a part in a reported result. */
-function peers() {
+function peers({ erasedTraces }: { erasedTraces: ErasedTraces }) {
   return {
     authz: createApiFixture<AuthzApi>({
       authorizeInternal: async ({ projectId }) => ownProof({ projectId }),
@@ -122,6 +123,7 @@ function peers() {
     workflow: createApiFixture<WorkflowApi>(),
     trace: createApiFixture<TraceApi>({
       findSummary: async () => createFoldState({ traceId: RESULT_TRACE_ID }),
+      findErasedTraceIds: erasedTraces.findErasedTraceIds,
     }),
     "model-provider": createApiFixture<ModelProviderApi>(),
     "feature-flag": createApiFixture<FeatureFlagApi>({ isEnabled: async () => false }),
@@ -154,8 +156,10 @@ export async function installedEvaluation() {
   onTestFinished(() => {
     vi.useRealTimers();
   });
+  const erasedTraces = new ErasedTraces();
+  const eventStore = EventStoreMemory.createForTesting();
   const eventing = new EventSourcing({
-    eventStore: EventStoreMemory.createForTesting(),
+    eventStore,
     processStore: InMemoryProcessStore.createForTesting(),
     executionTarget: "worker",
     consumersEnabled: true,
@@ -175,7 +179,7 @@ export async function installedEvaluation() {
     .withConfig({ evaluation: EVALUATION_TEST_CONFIG })
     .withStores(memoryStores())
     .withEventing(eventing)
-    .provide(peers())
+    .provide(peers({ erasedTraces }))
     .boot();
   onTestFinished(() => runtime.stop());
 
@@ -224,6 +228,8 @@ export async function installedEvaluation() {
         ),
       );
     },
+    deleteTraceForever: () =>
+      erasedTraces.deleteForever({ projectId: TENANT_ID, traceId: RESULT_TRACE_ID }),
     /** The evaluations stored on the trace, by evaluator name. */
     async runs(): Promise<EvaluationRunData[]> {
       const runs = await runtime

@@ -131,6 +131,20 @@ describe("given an installation that sends email", () => {
 
       expect(answers).toEqual(["email_confirmation_required", "email_confirmation_required"]);
     });
+
+    /** @scenario "An ownerless key is judged by one organization for both gates" */
+    it("follows the organization the door resolved, never reading the project's again", async () => {
+      const holding = await door({ members: [CONFIRMED_MEMBER] });
+      const unconfirmedOnly = await door({ members: [UNCONFIRMED_MEMBER] });
+      const resolved = { userId: null, projectId: "project_unplaced", organizationId: ACME };
+
+      const answers = {
+        holding: await refusalOf(holding.check(resolved)),
+        unconfirmedOnly: await refusalOf(unconfirmedOnly.check(resolved)),
+      };
+
+      expect(answers).toEqual({ holding: null, unconfirmedOnly: "email_confirmation_required" });
+    });
   });
 
   describe("when an ownerless key that names no project is checked at its organization", () => {

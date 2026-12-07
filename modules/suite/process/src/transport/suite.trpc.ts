@@ -65,6 +65,7 @@ export const suiteTrpcTransport: TrpcRouterDeclaration<SuiteApi, typeof suiteTrp
     // the `cause` the middleware maps, turning a 422 the UI can act on into a 500.
     .procedure("run")
     .spends()
+    .runsCode()
     .withPermission("scenarios:manage")
     .handle(async ({ app, input, actor }) => {
       const result = await app.run({
@@ -84,6 +85,7 @@ export const suiteTrpcTransport: TrpcRouterDeclaration<SuiteApi, typeof suiteTrp
 
     .procedure("runPlan")
     .spends()
+    .runsCode()
     .withPermission("scenarios:manage")
     .handle(async ({ app, input, actor }) => {
       const result = await app.runPlan({
@@ -102,6 +104,7 @@ export const suiteTrpcTransport: TrpcRouterDeclaration<SuiteApi, typeof suiteTrp
 
     .procedure("runAll")
     .spends()
+    .runsCode()
     .withPermission("scenarios:manage")
     .handle(async ({ app, input, actor }) => {
       const result = await app.runAll({

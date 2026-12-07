@@ -65,6 +65,19 @@ Feature: Using ops agent access
     Then it is refused 403 with "staff_content_not_approved"
 
   @integration
+  Scenario: A key without org:content cannot run LangWatchQL, sample an instant eval run or resolve a stored object
+    Given a redeemed "org:support" key on ACME approved without "org:content"
+    When the agent runs a LangWatchQL query, samples an instant eval run or resolves a stored object capability
+    Then each is refused 403 with "staff_content_not_approved" before its handler runs
+    And each refusal wrote a trail row with its status and error code
+
+  @unit
+  Scenario: Every read a metadata key reaches is classed as content or metadata
+    Given every installed REST read a staff key holding only the metadata bag is admitted to
+    Then the reads that declare servesContent are exactly the reviewed content reads
+    And every other read is in the reviewed metadata list, so a new read fails the check until it is classed
+
+  @integration
   Scenario: A support key creates an evaluator and a dataset as LangWatch Support
     Given a redeemed "org:support" key on ACME approved with the spend tick
     When the agent creates an evaluator and a dataset

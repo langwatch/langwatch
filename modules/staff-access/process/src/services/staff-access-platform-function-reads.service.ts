@@ -40,16 +40,25 @@ import {
   utcMonthsUntil,
 } from "../rules/staff-access-platform-function.rules.ts";
 import { isoText } from "../rules/staff-access.rules.ts";
+import { StaffAccessBugReportReadsService } from "./staff-access-bug-report-reads.service.ts";
 import { StaffAccessEvaluatorProjectReadsService } from "./staff-access-evaluator-project-reads.service.ts";
+import type { StaffAccessLeaseService } from "./staff-access-lease.service.ts";
 
 type PlatformReadsDeps = Readonly<{
   ops: Pick<
     OpsApi,
-    "getUpgradeStatus" | "findServingProcesses" | "listUpgradeSteps" | "listUpgradeTenants"
+    | "getUpgradeStatus"
+    | "findServingProcesses"
+    | "listUpgradeSteps"
+    | "listUpgradeTenants"
+    | "summarizeBugReportScreening"
   >;
   langy: Pick<LangyApi, "getMirrorSettings">;
   projects: Pick<ProjectApi, "listIdsByOrganization" | "listNamesByIds">;
-  organizations: Pick<OrganizationApi, "findBannedEmailDomains" | "getAllMembers">;
+  organizations: Pick<
+    OrganizationApi,
+    "findBannedEmailDomains" | "findPlusAddressDomains" | "getAllMembers"
+  >;
   monitors: Pick<MonitorApi, "list">;
   entitlements: Pick<EntitlementApi, "getActivePlan">;
   auth: Pick<AuthApi, "findSessionUsersSince">;
@@ -57,6 +66,8 @@ type PlatformReadsDeps = Readonly<{
   traces: Pick<TraceApi, "countIngestionByProject">;
   evaluations: Pick<EvaluationApi, "countEvaluatorUsageByType" | "countEvaluatorRunsByProject">;
   dataPrivacy: Pick<DataPrivacyApi, "countPiiRedactionOutcomes">;
+  /** `signups.recent` answers with the lease's own guard (ADR-219, decision 9). */
+  lease: Pick<StaffAccessLeaseService, "recentSignups">;
 }>;
 
 /** Tenant rows one step failure read walks at most, 200 a page. */
@@ -72,6 +83,7 @@ export class StaffAccessPlatformFunctionReadsService {
   private constructor(
     private readonly deps: PlatformReadsDeps,
     private readonly evaluatorProjects: StaffAccessEvaluatorProjectReadsService,
+    private readonly bugReportReads: StaffAccessBugReportReadsService,
   ) {
     this.reads = {
       "releases.state": (call) => this.releasesState(call),
@@ -80,7 +92,10 @@ export class StaffAccessPlatformFunctionReadsService {
       "evaluators.platform_usage": (call) => this.evaluatorUsage(call),
       "evaluators.projects_by_type": (call) => this.evaluatorProjects.projectsByType(call),
       "pii.redaction_fallbacks": (call) => this.piiFallbacks(call),
+      "platform.bug_reports": (call) => this.bugReportReads.bugReports(call),
       "signup.banned_domains": (call) => this.bannedDomains(call),
+      "signup.plus_address_domains": (call) => this.plusAddressDomains(call),
+      "signups.recent": (call) => this.deps.lease.recentSignups(call),
     };
   }
 
@@ -88,6 +103,7 @@ export class StaffAccessPlatformFunctionReadsService {
     return new StaffAccessPlatformFunctionReadsService(
       deps,
       StaffAccessEvaluatorProjectReadsService.create(deps),
+      StaffAccessBugReportReadsService.create(deps),
     );
   }
 
@@ -366,6 +382,27 @@ export class StaffAccessPlatformFunctionReadsService {
       })),
       keyOf: (row) => row.domain,
       name: "signup.banned_domains",
+      ...pageInputOf(input),
+    });
+  }
+
+  /** The allowlist with who allowed each domain and how, as user ids, never emails (ADR-221). */
+  private async plusAddressDomains({
+    input,
+  }: {
+    input: StaffAccessFunctionInput<"signup.plus_address_domains">;
+  }): Promise<StaffAccessFunctionOutput<"signup.plus_address_domains">> {
+    const { domains } = await this.deps.organizations.findPlusAddressDomains();
+    return pageOf({
+      rows: domains.map((row) => ({
+        domain: row.domain,
+        reason: row.reason,
+        allowedByUserId: row.allowedBy?.userId ?? null,
+        via: row.via,
+        allowedAt: isoOfMs(row.createdAt),
+      })),
+      keyOf: (row) => row.domain,
+      name: "signup.plus_address_domains",
       ...pageInputOf(input),
     });
   }

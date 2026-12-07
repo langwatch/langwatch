@@ -52,6 +52,19 @@ function doors({
       allowed: true,
       via: "open",
     })),
+    screenSignUp: vi.fn<OrganizationApi["screenSignUp"]>(async ({ door }) => ({
+      outcome: "screened",
+      screening: {
+        screeningId: "screening-1",
+        door,
+        decision: "allow",
+        decidedBy: "score",
+        signalIds: [],
+        underReview: false,
+        allowed: true,
+      },
+    })),
+    linkSignUpScreening: vi.fn<OrganizationApi["linkSignUpScreening"]>(async () => undefined),
   };
   const auth = {
     assertSignUpOrigin: vi.fn<AuthApi["assertSignUpOrigin"]>(async () => undefined),
@@ -68,6 +81,7 @@ function doors({
     auth,
     issuesOwnPasswords: () => localPasswords,
     resolveDefaultMethods: vi.fn(async () => defaultMethods),
+    addressProofHolds: vi.fn(async () => proof !== "refused"),
   });
 
   return { users, organizations, auth, service };
@@ -101,6 +115,61 @@ describe("registering through auth's door", () => {
         password: "supersecret",
         addressConfirmed: true,
       });
+    });
+  });
+
+  describe("when the address may sign up", () => {
+    /** @scenario "The email door screens once, at credential registration" */
+    it("screens the address once on the email door after the proof is spent, then links the account", async () => {
+      const { users, organizations, auth, service } = doors();
+
+      await service.register(signUp({ email: "Sam@Acme.com", name: "Sam Jones" }));
+
+      expect(organizations.screenSignUp).toHaveBeenCalledTimes(1);
+      expect(organizations.screenSignUp).toHaveBeenCalledWith({
+        email: "sam@acme.com",
+        door: "email",
+        name: "Sam Jones",
+      });
+      // The proof is spent, then the screening runs, then the account is written and linked.
+      const order = [
+        auth.claimSignUpAddressProof,
+        organizations.screenSignUp,
+        users.registerCredentialAccount,
+        organizations.linkSignUpScreening,
+      ].map((step) => step.mock.invocationCallOrder[0] ?? Number.NaN);
+      expect(order).toEqual(order.toSorted((a, b) => a - b));
+      expect(order.every(Number.isFinite)).toBe(true);
+      expect(organizations.linkSignUpScreening).toHaveBeenCalledWith({
+        screeningId: "screening-1",
+        userId: "user-1",
+      });
+      expect(users.registerCredentialAccount).toHaveBeenCalledTimes(1);
+    });
+  });
+
+  describe("when the screening refuses the address", () => {
+    /** @scenario "The email door writes no account for a refused sign-up and answers that sign-ups are closed" */
+    it("refuses with the closed code after the link was opened, writing and linking no account", async () => {
+      const { users, organizations, service } = doors();
+      organizations.screenSignUp.mockResolvedValueOnce({
+        outcome: "screened",
+        screening: {
+          screeningId: "screening-1",
+          door: "email",
+          decision: "refuse",
+          decidedBy: "model",
+          signalIds: [],
+          underReview: false,
+          allowed: false,
+        },
+      });
+
+      await expect(service.register(signUp({ email: "xkqzvbtw@gmail.com" }))).rejects.toMatchObject(
+        { code: "auth_sign_up_closed" },
+      );
+      expect(users.registerCredentialAccount).not.toHaveBeenCalled();
+      expect(organizations.linkSignUpScreening).not.toHaveBeenCalled();
     });
   });
 
@@ -138,6 +207,27 @@ describe("registering through auth's door", () => {
       expect(auth.claimSignUpAddressProof).not.toHaveBeenCalled();
       expect(auth.claimUnconfirmedSignUpAddressProof).not.toHaveBeenCalled();
       expect(users.registerCredentialAccount).not.toHaveBeenCalled();
+    });
+  });
+
+  describe("when the sign-up policy refuses the address as a taken inbox", () => {
+    /** @scenario "The sign-up form refuses a taken inbox after the address is proven" */
+    /** @scenario "A sign-up refused for a taken inbox is never screened" */
+    it("refuses with the taken-inbox code before the proof is spent or the account written", async () => {
+      const { users, organizations, auth, service } = doors();
+      organizations.checkSignUp.mockResolvedValueOnce({
+        allowed: false,
+        reason: "inbox_taken",
+        holderEmail: "sam@mailbox.example",
+      });
+
+      await expect(
+        service.register(signUp({ email: "sam+trial@mailbox.example" })),
+      ).rejects.toMatchObject({ code: "auth_sign_up_inbox_taken" });
+      expect(auth.claimSignUpAddressProof).not.toHaveBeenCalled();
+      expect(auth.claimUnconfirmedSignUpAddressProof).not.toHaveBeenCalled();
+      expect(users.registerCredentialAccount).not.toHaveBeenCalled();
+      expect(organizations.screenSignUp).not.toHaveBeenCalled();
     });
   });
 
@@ -208,6 +298,33 @@ describe("registering through auth's door", () => {
       await expect(service.register(signUp())).rejects.toMatchObject({
         code: "identity_verification_expired",
       });
+      expect(users.registerCredentialAccount).not.toHaveBeenCalled();
+    });
+
+    /** @scenario "The email door screens once, at credential registration" */
+    it("screens nothing, so a refused proof leaves no screening for a later sign-up to reuse", async () => {
+      const { organizations, service } = doors({ proof: "refused" });
+
+      await expect(service.register(signUp())).rejects.toMatchObject({
+        code: "identity_verification_expired",
+      });
+      expect(organizations.screenSignUp).not.toHaveBeenCalled();
+    });
+  });
+
+  describe("when a spelling of a held inbox brings a proof that does not hold", () => {
+    it("refuses as an expired verification, as a free address is, before asking the policy", async () => {
+      const { users, organizations, service } = doors({ proof: "refused" });
+      organizations.checkSignUp.mockResolvedValue({
+        allowed: false,
+        reason: "inbox_taken",
+        holderEmail: "john@gmail.com",
+      });
+
+      await expect(service.register(signUp({ email: "j.ohn@gmail.com" }))).rejects.toMatchObject({
+        code: "identity_verification_expired",
+      });
+      expect(organizations.checkSignUp).not.toHaveBeenCalled();
       expect(users.registerCredentialAccount).not.toHaveBeenCalled();
     });
   });

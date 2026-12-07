@@ -33,7 +33,8 @@ const (
 type ConnectedAgent struct {
 	config        ConnectedAgentData
 	projectAPIKey string
-	parameters    *jsjson.Object
+	params        *jsjson.Object
+	fixtures      *jsjson.Object
 	logger        *zap.Logger
 	client        *http.Client
 	sleep         func(context.Context, time.Duration)
@@ -61,10 +62,28 @@ func NewConnectedAgent(config ConnectedAgentData, opts ConnectedAgentOptions) *C
 	if logger == nil {
 		logger = zap.NewNop()
 	}
+	params, fixtures := splitParameters(opts.Parameters)
 	return &ConnectedAgent{
-		config: config, projectAPIKey: opts.ProjectAPIKey, parameters: opts.Parameters,
+		config: config, projectAPIKey: opts.ProjectAPIKey, params: params, fixtures: fixtures,
 		logger: logger, client: client, sleep: sleepContext,
 	}
+}
+
+// splitParameters keeps scalars in params and moves fixture values (an entity
+// object or a list of them) to run.fixtures, as the Node child does: the
+// relay's params accept JSON scalars only.
+func splitParameters(p *jsjson.Object) (params, fixtures *jsjson.Object) {
+	params, fixtures = jsjson.NewObject(), jsjson.NewObject()
+	for _, name := range p.Keys() {
+		v, _ := p.Get(name)
+		switch v.(type) {
+		case *jsjson.Object, []any:
+			fixtures.Set(name, v)
+		default:
+			params.Set(name, v)
+		}
+	}
+	return params, fixtures
 }
 
 // errRedirectRefused stops a redirect that would carry X-Auth-Token elsewhere.
@@ -131,9 +150,12 @@ func (a *ConnectedAgent) requestBody(turn Turn, traceparent string) string {
 		Set("messages", MessagesJSON(turn.Messages)).
 		Set("newMessages", MessagesJSON(turn.NewMessages)).
 		Set("threadId", turn.ThreadID).
-		Set("params", paramsOrEmpty(a.parameters))
+		Set("params", a.params)
 	if has {
 		obj.Set("session", held)
+	}
+	if a.fixtures.Len() > 0 {
+		obj.Set("run", jsjson.NewObject().Set("fixtures", a.fixtures))
 	}
 	if traceparent != "" {
 		obj.Set("traceparent", traceparent)
@@ -141,13 +163,6 @@ func (a *ConnectedAgent) requestBody(turn Turn, traceparent string) string {
 		obj.Set("traceparent", nil)
 	}
 	return jsjson.Stringify(obj)
-}
-
-func paramsOrEmpty(p *jsjson.Object) *jsjson.Object {
-	if p == nil {
-		return jsjson.NewObject()
-	}
-	return p
 }
 
 func (a *ConnectedAgent) postUntilNotBusy(ctx context.Context, req relayRequest) (relayResponse, error) {

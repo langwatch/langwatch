@@ -4,7 +4,7 @@
  * Spec: modules/staff-access/specs/staff-access-ban-domain.feature
  */
 import { StaffAccessAuditUnavailableError, StaffAccessRevokedError } from "@langwatch/api";
-import { STAFF_ACCESS_BAN_DOMAIN_SCOPE } from "@langwatch/authz-contract";
+import { STAFF_ACCESS_BAN_DOMAIN_SCOPE, STAFF_ACCESS_LEASE_SCOPE } from "@langwatch/authz-contract";
 import { HandledError } from "@langwatch/handled-error";
 import { generate } from "@langwatch/ksuid";
 import { createLogger } from "@langwatch/observability";
@@ -27,6 +27,7 @@ import type {
   StaffAccessEventRepository,
   StaffAccessRequestRepository,
 } from "../repositories/staff-access.repository.ts";
+import type { StaffAccessLeaseService } from "./staff-access-lease.service.ts";
 import type { StaffAccessRefusalTrailService } from "./staff-access-refusal-trail.service.ts";
 import type { StaffAccessSessionService } from "./staff-access-session.service.ts";
 
@@ -41,6 +42,8 @@ type BanDomainDeps = Readonly<{
   sessions: Pick<StaffAccessSessionService, "endSession">;
   organizations: Pick<OrganizationApi, "banEmailDomains" | "findListedBannedEmailDomains">;
   refusals: Pick<StaffAccessRefusalTrailService, "markWritten">;
+  /** A lease's bans, many on one approval (ADR-219). */
+  lease: Pick<StaffAccessLeaseService, "banDomains">;
   now: () => Instant;
 }>;
 
@@ -83,6 +86,9 @@ export class StaffAccessBanDomainService {
   }): Promise<StaffAccessBanDomainAnswer> {
     if (session.kind !== "ops") throw new StaffAccessNotFoundError();
     const [row] = await this.deps.requests.findById({ id: session.requestId });
+    if (row?.scopes.includes(STAFF_ACCESS_LEASE_SCOPE)) {
+      return this.deps.lease.banDomains({ session, row, domains: body.domains });
+    }
     if (
       !row ||
       !row.scopes.includes(STAFF_ACCESS_BAN_DOMAIN_SCOPE) ||
@@ -137,7 +143,11 @@ export class StaffAccessBanDomainService {
       const banned = await this.banUnlisted({ row });
       await finish({ status: 200, errorCode: null });
       const written = new Set(banned.map(({ domain }) => domain));
-      return { banned, alreadyBanned: row.bannedDomains.filter((domain) => !written.has(domain)) };
+      return {
+        banned,
+        alreadyBanned: row.bannedDomains.filter((domain) => !written.has(domain)),
+        refused: [],
+      };
     } catch (error) {
       const handled = HandledError.isHandled(error) ? error : null;
       await finish({ status: handled?.httpStatus ?? 500, errorCode: handled?.code ?? null });

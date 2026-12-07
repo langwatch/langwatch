@@ -1,7 +1,7 @@
 /**
  * @vitest-environment node
  * @see packages/api/specs/email-confirmed-door.feature
- * Creating an organization or a project spends (ADR-220): organization and project, installed
+ * Creating an organization or a project creates a tenant (ADR-220): both installed
  * over memory behind auth's real door, with real authz (an administrator) and notification
  * (SMTP), so the email check alone stands between the person and the create.
  */
@@ -11,6 +11,7 @@ import type { AuditLogApi } from "@langwatch/audit-log-contract";
 import { authzOverMemory } from "@langwatch/authz-process/testing";
 import type { DataPrivacyApi } from "@langwatch/data-privacy-contract";
 import type { BillingApi } from "@langwatch/enterprise-billing-contract";
+import type { LicensingApi } from "@langwatch/enterprise-licensing-contract";
 import type { EntitlementApi } from "@langwatch/entitlement-contract";
 import { EventSourcing, InMemoryProcessStore } from "@langwatch/eventing";
 import { EventStoreMemory } from "@langwatch/eventing/testing";
@@ -62,8 +63,21 @@ async function installed({ addressConfirmed }: { addressConfirmed: boolean }) {
     .withObservability((observability) => observability.withLogging(createTestLogger().logger))
     .withConfig({
       organization: {
-        signUp: { mode: "open", allowedDomains: [], adminEmails: [], disposableEmails: undefined },
+        signUp: {
+          mode: "open",
+          allowedDomains: [],
+          adminEmails: [],
+          disposableEmails: undefined,
+          screening: undefined,
+          screeningModel: undefined,
+          screeningPromptProject: undefined,
+          companySeriesWindowHours: 48,
+          companySeriesMinMatches: 2,
+          runnerGate: true,
+          restrictEmailAliases: false,
+        },
         publicBaseUrl: undefined,
+        gateway: { internalUrl: undefined, publicUrl: undefined, legacyUrl: undefined },
         isSaas: false,
       },
       project: undefined,
@@ -83,6 +97,7 @@ async function installed({ addressConfirmed }: { addressConfirmed: boolean }) {
       billing: createApiFixture<BillingApi>({}, "BillingApi"),
       "audit-log": createApiFixture<AuditLogApi>({}, "AuditLogApi"),
       "data-privacy": createApiFixture<DataPrivacyApi>({}, "DataPrivacyApi"),
+      licensing: createApiFixture<LicensingApi>({}, "LicensingApi"),
       user: users,
     })
     .expose(() => {

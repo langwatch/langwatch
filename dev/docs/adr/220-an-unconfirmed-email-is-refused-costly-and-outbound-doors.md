@@ -5,9 +5,9 @@
 **Status:** Proposed
 
 > One line: the **door** asks `assertEmailConfirmed` for every declaration marked **`spends`,
-> `sendsToUrl` or `mintsCredential`** (and for creating a second organization or project), so an
-> account whose address is not confirmed can read but cannot cost us money, mint a credential or
-> reach outside, until a mailed link confirms it.
+> `sendsToUrl` or `mintsCredential`** (and **`createsTenant`**: a second organization or project),
+> so an account whose address is not confirmed can read but cannot cost us money, mint a credential
+> or reach outside, until a mailed link confirms it. It is asked before ADR-223's review hold.
 
 ## Context
 
@@ -36,8 +36,8 @@
 4. **An ownerless key is judged by its project's organization**, or by its own organization when
    it names no project: refused unless that organization holds at least one confirmed member. A
    caller known by no person, project or organization is refused.
-5. **Creating a second organization or project is gated; onboarding's first organization and
-   project are not.** The first project's key spends only once its organization holds a confirmed
+5. **Creating a second organization or project is gated (`createsTenant`, v10); onboarding's
+   first organization and project are not.** The first project's key spends only once its organization holds a confirmed
    member (decision 4), or on an installation with no email configured (decision 8).
 6. **Confirmed by construction:** a password reset completed, an SSO sign-in on a domain the
    organization proved, SCIM creation of a person on a domain the organization proved (a SCIM
@@ -67,13 +67,21 @@
    today's unconfirmed accounts ungated; they unlock through decision 7.
 9. **One refusal:** `email_confirmation_required` (403), declared in auth's contract with a
    presentation, so the UI says what to do and offers the resend.
+10. **Asked with ADR-223's review hold, address first (v10).** Both runtimes make one door call
+    (`assertAccountGates`) after the second-factor step: this check, then the review, each with
+    its own refusal. The address goes first: it is a plain read its owner clears alone, while the
+    review may screen an unscreened account (a model call, a Slack card) that an unconfirmed
+    throwaway should not trigger. Both judge one subject: the person, or for an ownerless key the
+    organization it acts in, resolved once from the scope access resolved (else the caller's own)
+    and handed to both. `runsCode` asks only the review; `createsTenant` asks only this check, as
+    ADR-223 leaves creating an organization or project open to an account under review.
 
 ## Constants
 
 | Name                  | Value                                     | Purpose                                                      |
 | --------------------- | ----------------------------------------- | ------------------------------------------------------------ |
 | refusal code          | `email_confirmation_required`             | the one error, HTTP 403                                      |
-| gating marks          | `spends`, `sendsToUrl`, `mintsCredential` | what the door reads                                          |
+| gating marks          | `spends`, `sendsToUrl`, `mintsCredential` | what the door reads, with tRPC's `createsTenant`             |
 | confirm link lifetime | 15 minutes                                | identity's ceremony, reused (`IDENTITY_VERIFICATION_TTL_MS`) |
 
 ## Invariants
@@ -137,7 +145,7 @@ None. `User.emailVerified` already exists.
   arrival finds the account confirmed with nothing to drop and does not end it.
 - Neutral: read-only product use stays open to an unconfirmed account.
 - Staff access and impersonation (ADR-202), read from `packages/api` runtimes: on tRPC the new
-  `spends`/`sendsToUrl` marks reach only the email check (no staff key uses tRPC; impersonation
+  `spends`/`sendsToUrl` marks reach only the account gates (no staff key uses tRPC; impersonation
   still refuses only `mintsCredential`), so an operator impersonating an unconfirmed person is
   refused marked procedures. On REST the marks also reach the staff gate, but no newly marked
   route is reachable by a staff key (its bags hold no project create, API key, webhook or provider
@@ -152,6 +160,11 @@ None. `User.emailVerified` already exists.
 
 ## Revisions
 
+- v10 (2026-12-07): composed with ADR-223's review hold when main merged in: one door call asks
+  the address first, then the review (decision 10), and an ownerless key is judged by one
+  organization for both. Creating an organization or project moves from `spends` to its own tRPC
+  mark, `createsTenant`, read by this check alone (decision 5), since ADR-223 holds no creation.
+  Proposed in the merge, for the captain's ruling.
 - v9 (2026-12-04): decision 6: a session minted from a password a reset replaced after the
   sign-in checked it is deleted at insert, through a second factor too (its challenge records the
   credential row's last write, not a digest of the password hash). Captain: Sergio Esteban.

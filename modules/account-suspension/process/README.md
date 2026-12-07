@@ -6,7 +6,7 @@ The server half of [account-suspension](../README.md). It records one suspension
 
 ## Installation
 
-`defineProcessModule("account-suspension").withRepositories(accountSuspensionRepositories).withApi(AccountSuspensionModule).withTransports(accountSuspensionTrpcTransport).withEventing(accountSuspensionSweepEventing)`, `src/account-suspension.module.ts:12`.
+`defineProcessModule("account-suspension").withRepositories(accountSuspensionRepositories).withApi(AccountSuspensionModule).withTransports(accountSuspensionTrpcTransport).withEventing(accountSuspensionSweepEventing).withEventing(accountSuspensionSignUpRefusalEventing)`, `src/account-suspension.module.ts:13`.
 
 Installed by api, worker, tasks, from each app's generated module list (`pnpm generate:modules`).
 
@@ -93,27 +93,27 @@ Contract `../contract/src/account-suspension.trpc.ts:18`, router `src/transport/
 // accountSuspension.overview
 // Input: inline, ../contract/src/account-suspension.trpc.ts:20
 type Input = unknown;
-type Output = z.infer<typeof accountSuspensionListSchema>; // ../contract/src/account-suspension.ts:403
+type Output = z.infer<typeof accountSuspensionListSchema>; // ../contract/src/account-suspension.ts:413
 
 // accountSuspension.preview
-// Input: accountSuspensionUserInputSchema, ../contract/src/account-suspension.ts:322
+// Input: accountSuspensionUserInputSchema, ../contract/src/account-suspension.ts:332
 interface Input {
   userIds: string[];
 }
-type Output = z.infer<typeof accountSuspensionPreviewListSchema>; // ../contract/src/account-suspension.ts:243
+type Output = z.infer<typeof accountSuspensionPreviewListSchema>; // ../contract/src/account-suspension.ts:253
 
 // accountSuspension.decisionOptions
-// Input: accountSuspensionDecisionSchema, ../contract/src/account-suspension.ts:336
+// Input: accountSuspensionDecisionSchema, ../contract/src/account-suspension.ts:346
 interface Input {
   action: "suspend" | "unsuspend";
   userIds: string[];
   reason: string;
 }
-type Output = z.infer<typeof accountSuspensionCeremonySchema>; // ../contract/src/account-suspension.ts:365
+type Output = z.infer<typeof accountSuspensionCeremonySchema>; // ../contract/src/account-suspension.ts:375
 
 // accountSuspension.decide
-type Input = z.infer<typeof accountSuspensionSignedDecisionSchema>; // ../contract/src/account-suspension.ts:351
-type Output = z.infer<typeof accountSuspensionDecidedSchema>; // ../contract/src/account-suspension.ts:393
+type Input = z.infer<typeof accountSuspensionSignedDecisionSchema>; // ../contract/src/account-suspension.ts:361
+type Output = z.infer<typeof accountSuspensionDecidedSchema>; // ../contract/src/account-suspension.ts:403
 ```
 
 ## Sockets
@@ -121,6 +121,14 @@ type Output = z.infer<typeof accountSuspensionDecidedSchema>; // ../contract/src
 None: this module declares no websocket, rawsocket or rawhttp door.
 
 ## Workers
+
+### Pipeline `account_suspension_sign_up_refusal` (aggregate `global`)
+
+Declared at `src/eventing/account-suspension-sign-up-refusal.pipeline.ts:31`.
+
+| Kind            | Name                                      | Handles                                                                                       | Declared at                                                      |
+| --------------- | ----------------------------------------- | --------------------------------------------------------------------------------------------- | ---------------------------------------------------------------- |
+| peer subscriber | `accountSuspensionSignUpScreeningRefused` | `lw.organization.sign_up_screening_refused` from [organization](../../organization/README.md) | `src/eventing/account-suspension-sign-up-refusal.pipeline.ts:38` |
 
 ### Pipeline `account_suspension_sweep` (aggregate `global`)
 

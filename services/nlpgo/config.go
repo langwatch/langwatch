@@ -7,6 +7,7 @@ package nlpgo
 
 import (
 	"context"
+	"fmt"
 	"os"
 	"strings"
 
@@ -25,6 +26,9 @@ type Config struct {
 	BlockLocalHTTPCalls           bool   `env:"BLOCK_LOCAL_HTTP_CALLS"`
 	RequireHTTPSCustomerEndpoints bool   `env:"REQUIRE_HTTPS_CUSTOM_ENDPOINTS"`
 	AllowedProxyHosts             string `env:"ALLOWED_PROXY_HOSTS"`
+	// AllowAmbientBedrockCredentials lets a Bedrock provider with no access key
+	// pair sign with this process's own AWS identity. Single-organization installs only.
+	AllowAmbientBedrockCredentials bool `env:"BEDROCK_UNSAFE_ALLOW_AMBIENT_CREDENTIALS"`
 	// InternalSecret is the secret shared with the LangWatch app. When set,
 	// every /go/* route requires it in the X-LangWatch-NLP-Secret header, so
 	// nothing but the app can reach the engine. When empty those routes stay
@@ -181,8 +185,26 @@ func LoadConfig(ctx context.Context) (Config, error) {
 	if err := cfg.OTel.Resolve(); err != nil {
 		return Config{}, err
 	}
+	if err := validateHostedEgress(cfg); err != nil {
+		return Config{}, err
+	}
 	if err := config.Validate(ctx, cfg); err != nil {
 		return Config{}, err
 	}
 	return cfg, nil
+}
+
+// validateHostedEgress refuses a deployed environment that leaves the outbound
+// address fence open, as the AI gateway's validateHostedEgressSecurity does: a
+// missing BLOCK_LOCAL_HTTP_CALLS must not open the private network to workflow
+// HTTP calls. Local and test runs, the set staged_payload.go reads, keep the default.
+func validateHostedEgress(cfg Config) error {
+	switch strings.ToLower(strings.TrimSpace(cfg.Environment)) {
+	case "", "local", "development", "test":
+		return nil
+	}
+	if !cfg.BlockLocalHTTPCalls {
+		return fmt.Errorf("a deployed NLP service (ENVIRONMENT=%q) requires BLOCK_LOCAL_HTTP_CALLS=true", cfg.Environment)
+	}
+	return nil
 }

@@ -14,7 +14,7 @@ Installed by api, worker, tasks, from each app's generated module list (`pnpm ge
 
 Portable User use cases exposed to process peers and transports.
 
-Peers call these through the token, declared at `../contract/src/user.api.ts:63`; nothing else in this package is public.
+Peers call these through the token, declared at `../contract/src/user.api.ts:65`; nothing else in this package is public.
 
 #### `findById`
 
@@ -136,6 +136,14 @@ The account holding an address, matched on its stored lower-cased form, however 
 
 ```typescript
 findByEmail(input: UserEmailInput): Promise<UserProfile | null>;
+```
+
+#### `findInboxHolders`
+
+The accounts stored under any spelling of one inbox (`inboxOf` in organization-contract), oldest first.
+
+```typescript
+findInboxHolders(input: Readonly<{ inbox: string }>): Promise<InboxHolder[]>;
 ```
 
 #### `findSignInAccounts`
@@ -444,6 +452,22 @@ Whether anybody with an address on this domain has an account; no address leaves
 hasAccountOnDomain(input: { domain: string }): Promise<boolean>;
 ```
 
+#### `findCreatedSince`
+
+Accounts created at or after `since` (epoch ms), newest first, install-wide for an operator's read. `limit` is clamped to 1..500.
+
+```typescript
+findCreatedSince(input: { since: number; limit: number }): Promise<UserProfile[]>;
+```
+
+#### `findAccountsOnDomain`
+
+Accounts whose address is on `domain` or a subdomain of it, oldest first, install-wide; only ids and creation times leave. Callers pass the lower-case ASCII form; the Unicode form matches too. `limit` is clamped to 1..500.
+
+```typescript
+findAccountsOnDomain(input: { domain: string; limit: number }): Promise<UserAccountOnDomain[]>;
+```
+
 #### `hasAnyAccount`
 
 Whether the installation holds any account at all; false only on a fresh install.
@@ -547,7 +571,7 @@ Contract `../contract/src/user.trpc.ts:40`, router `src/transport/user.trpc.ts:3
 ```typescript
 // user.getAvatarUrl
 type Input = z.infer<typeof userAvatarRestParamsSchema>; // ../contract/src/user-rest.schemas.ts:32
-// Output: userAvatarUrlSchema, ../contract/src/user.ts:458
+// Output: userAvatarUrlSchema, ../contract/src/user.ts:487
 interface Output {
   url: string;
 }
@@ -555,7 +579,7 @@ interface Output {
 // user.getTraceExplorerTourPreference
 // Input: userApiEmptyInputSchema, ../contract/src/user.schemas.ts:18
 type Input = Record<string, unknown>;
-// Output: userTourPreferenceSchema, ../contract/src/user.ts:331
+// Output: userTourPreferenceSchema, ../contract/src/user.ts:360
 interface Output {
   dismissed: boolean;
   dismissedAt: unknown | null;
@@ -563,14 +587,14 @@ interface Output {
 
 // user.dismissTraceExplorerTour
 type Input = z.infer<typeof userApiEmptyInputSchema>; // ../contract/src/user.schemas.ts:18
-type Output = z.infer<typeof userTourPreferenceSchema>; // ../contract/src/user.ts:331
+type Output = z.infer<typeof userTourPreferenceSchema>; // ../contract/src/user.ts:360
 
 // user.getNotificationPreference
 // Input: userApiNotificationTopicInputSchema, ../contract/src/user.schemas.ts:28
 interface Input {
   topic: "langy" | "staff-access";
 }
-// Output: userNotificationPreferenceSchema, ../contract/src/user.ts:356
+// Output: userNotificationPreferenceSchema, ../contract/src/user.ts:385
 interface Output {
   topic: "langy" | "staff-access";
   choice: "enabled" | "declined" | null;
@@ -582,7 +606,7 @@ interface Input {
   topic: "langy" | "staff-access";
   choice: "enabled" | "declined";
 }
-// Output: userNotificationPreferenceSavedSchema, ../contract/src/user.ts:374
+// Output: userNotificationPreferenceSavedSchema, ../contract/src/user.ts:403
 interface Output {
   topic: "langy" | "staff-access";
   choice: "enabled" | "declined";
@@ -601,14 +625,14 @@ type Input = z.infer<typeof userApiEmptyInputSchema>; // ../contract/src/user.sc
 
 // user.getSsoStatus
 type Input = z.infer<typeof userApiEmptyInputSchema>; // ../contract/src/user.schemas.ts:18
-// Output: userSsoStatusSchema, ../contract/src/user.ts:318
+// Output: userSsoStatusSchema, ../contract/src/user.ts:347
 interface Output {
   pendingSsoSetup: boolean;
 }
 
 // user.getAccountInfo
 type Input = z.infer<typeof userApiEmptyInputSchema>; // ../contract/src/user.schemas.ts:18
-// Output: userAccountInfoSchema, ../contract/src/user.ts:313
+// Output: userAccountInfoSchema, ../contract/src/user.ts:332
 interface Output {
   createdAt: unknown;
 }
@@ -624,7 +648,7 @@ type Output = {
 
 // user.secureAccountNudge
 type Input = z.infer<typeof userApiEmptyInputSchema>; // ../contract/src/user.schemas.ts:18
-// Output: userSecureAccountOfferSchema, ../contract/src/user.ts:586
+// Output: userSecureAccountOfferSchema, ../contract/src/user.ts:615
 interface Output {
   offer: boolean;
   passkey: boolean;
@@ -669,7 +693,7 @@ interface Input {
   organizationId: string;
   imageDataUrl: string;
 }
-// Output: userAvatarResultSchema, ../contract/src/user.ts:452
+// Output: userAvatarResultSchema, ../contract/src/user.ts:481
 interface Output {
   image: string;
 }

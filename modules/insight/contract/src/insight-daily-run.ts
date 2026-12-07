@@ -51,9 +51,9 @@ export const insightRunOutcomeSchema = z.enum(INSIGHT_RUN_OUTCOMES);
 export type InsightRunOutcome = z.infer<typeof insightRunOutcomeSchema>;
 
 /**
- * Why a run never reached Langy. `template_board`: no server can read a template's widgets
- * yet. `board_unreadable`: dashboards or custom charts are off for the project.
- * `organization_unconfirmed`: nobody in the organisation has confirmed an address (ADR-220).
+ * Why a run never reached Langy. `board_unreadable`: dashboards or custom charts are off, or
+ * the catalogue no longer offers the From LangWatch board. `organization_unconfirmed`: nobody in
+ * the organisation has confirmed an address (ADR-220).
  */
 export const INSIGHT_RUN_SKIP_REASONS = [
   "flag_off",
@@ -65,7 +65,6 @@ export const INSIGHT_RUN_SKIP_REASONS = [
   "board_deleted",
   "board_unreadable",
   "board_empty",
-  "template_board",
 ] as const;
 export type InsightRunSkipReason = (typeof INSIGHT_RUN_SKIP_REASONS)[number];
 
@@ -93,8 +92,18 @@ export type InsightRunFailureReason = (typeof INSIGHT_RUN_FAILURE_REASONS)[numbe
 export const INSIGHT_RUN_QUIET_REASONS = ["no_new_traces"] as const;
 export type InsightRunQuietReason = (typeof INSIGHT_RUN_QUIET_REASONS)[number];
 
-export const insightRunReasonSchema = z.enum([
+/** Reasons no run records any more, still read from runs recorded before they retired. */
+export const INSIGHT_RUN_RETIRED_REASONS = ["template_board"] as const;
+export type InsightRunRetiredReason = (typeof INSIGHT_RUN_RETIRED_REASONS)[number];
+
+/** Every reason a recorded `skipped` run can carry: the live ones and the retired. */
+export const INSIGHT_RUN_RECORDED_SKIP_REASONS = [
   ...INSIGHT_RUN_SKIP_REASONS,
+  ...INSIGHT_RUN_RETIRED_REASONS,
+] as const;
+
+export const insightRunReasonSchema = z.enum([
+  ...INSIGHT_RUN_RECORDED_SKIP_REASONS,
   ...INSIGHT_RUN_FAILURE_REASONS,
   ...INSIGHT_RUN_QUIET_REASONS,
 ]);
@@ -103,11 +112,18 @@ export type InsightRunReason = z.infer<typeof insightRunReasonSchema>;
 /** A schedule whose runs ended `skipped` on this many scheduled days in a row turns itself off. */
 export const INSIGHT_SCHEDULE_SKIPPED_DAYS_BEFORE_OFF = 7;
 
-/** A model call that fails for good is not worth a fourth try. */
-export const INSIGHT_DAILY_RUN_MAX_ATTEMPTS = 3;
+/**
+ * Four tries: the held session key spans them, and an unlanded grant fails with `retryAfterMs`,
+ * which the outbox honours. Folds have no fixed lag; three 40 s waits give at least 120 s, which
+ * covered a proof run's 114 s (langwatch/langwatch#9506). A model call failing for good: no fifth.
+ */
+export const INSIGHT_DAILY_RUN_MAX_ATTEMPTS = 4;
 
 /** Longer than a run may wait for Langy, so a slow run is never handed to a second pod. */
 export const INSIGHT_DAILY_RUN_LEASE_MS = 20 * 60_000;
+
+/** A run's held Langy key must outlive the run's lease, with five minutes to settle. */
+export const INSIGHT_DAILY_RUN_HELD_KEY_MIN_REMAINING_MS = INSIGHT_DAILY_RUN_LEASE_MS + 5 * 60_000;
 
 /** A run that recorded no outcome within every attempt's lease is lost, and blocks no more. */
 export const INSIGHT_DAILY_RUN_EXPIRY_MS =

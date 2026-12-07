@@ -22,6 +22,7 @@ export const monitorTrpcTransport: TrpcRouterDeclaration<MonitorApi, typeof moni
 
     .procedure("create")
     .spends()
+    .runsCode()
     .withPermission("evaluations:create")
     .handle(async ({ app, input, actor }) => {
       const { settings: parameters, ...rest } = input;
@@ -32,6 +33,7 @@ export const monitorTrpcTransport: TrpcRouterDeclaration<MonitorApi, typeof moni
 
     .procedure("update")
     .spends()
+    .runsCode()
     .withPermission("evaluations:update")
     .handle(async ({ app, input, actor }) => {
       const { settings: parameters, ...rest } = input;
@@ -42,6 +44,7 @@ export const monitorTrpcTransport: TrpcRouterDeclaration<MonitorApi, typeof moni
 
     .procedure("toggle")
     .spends()
+    .runsCode()
     .withPermission("evaluations:update")
     .handle(({ app, input }) => app.toggle(input))
 
@@ -53,6 +56,7 @@ export const monitorTrpcTransport: TrpcRouterDeclaration<MonitorApi, typeof moni
     // project copied FROM is the application's second question.
     .procedure("copy")
     .spends()
+    .runsCode()
     .withPermission("evaluations:manage")
     .handle(({ app, input, actor }) =>
       app.copy({

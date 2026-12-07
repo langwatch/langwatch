@@ -72,6 +72,7 @@ import type { LimitCheckResult, LimitType } from "./license-limit-type.ts";
 import type { OrganizationInviteFact, OrganizationOpsSnapshot } from "./organization-ops.ts";
 import type {
   PendingInvitationForCaller,
+  OrganizationOpenInviteRefs,
   PendingInvitationsByEmail,
   PendingInvitationsForCaller,
   InviteLanding,
@@ -131,6 +132,12 @@ import type {
   PersonalWorkspace,
   PersonalWorkspaceFeaturesInput,
 } from "./personal-workspace.ts";
+import type {
+  PlusAddressChange,
+  PlusAddressDomainsActor,
+  PlusAddressDomainsChanged,
+  PlusAddressDomainsOverview,
+} from "./plus-address-domains.ts";
 import type { ScopeGraphOrganization } from "./scope-graph.ts";
 import type { OrganizationSeatPeak } from "./seat-peak.ts";
 import type {
@@ -139,6 +146,12 @@ import type {
   PendingSeatRoleChange,
   SeatRoleChangeOutcome,
 } from "./seat-role-change.ts";
+import type {
+  SignUpReview,
+  SignUpScreeningGatewayKeysCheck,
+  SignUpScreeningRequest,
+  SignUpScreeningResult,
+} from "./sign-up-screening.ts";
 
 export interface OrganizationCaller {
   readonly id: string;
@@ -234,8 +247,18 @@ export type OrganizationSeatOccupants = Readonly<{
 }>;
 
 /** One invitation batch as a transport asks for it, with the mode it chose. */
+/**
+ * The Turnstile token a browser door carried and the caller's resolved address: auth checks it
+ * before an invitation is accepted or sent from the browser (ADR-211 v5).
+ */
+export type OrganizationHumanCheck = Readonly<{
+  token: string | undefined;
+  callerAddress: string | null;
+}>;
+
+/** `humanCheck` is the browser door's; a management-API key and server-side callers carry none. */
 export type OrganizationApiCreateInvitationsInput = OrganizationApiCreateInvitesInput &
-  Readonly<{ validation: OrganizationInviteValidation }>;
+  Readonly<{ validation: OrganizationInviteValidation; humanCheck?: OrganizationHumanCheck }>;
 
 /** One administrator, as a peer that must name them reads them. */
 export interface OrganizationAdministrator {
@@ -312,6 +335,47 @@ export interface OrganizationApi {
    */
   checkSignUp(input: Readonly<{ email: string; hasAnyAccount: boolean }>): Promise<SignUpVerdict>;
   /**
+   * Screens one sign-up at the last check before its door writes the account (ADR-223); a repeat
+   * within 30 minutes returns the same verdict. `off` with `SIGN_UP_SCREENING=off`; `failed`
+   * when it could not run, which never refuses.
+   */
+  screenSignUp(input: SignUpScreeningRequest): Promise<SignUpScreeningResult>;
+  /**
+   * Records the account a door wrote after its screening (ADR-223 decision 5), in the same step
+   * as the write. Never throws: a link that fails is reported and the sign-up goes on.
+   */
+  linkSignUpScreening(input: Readonly<{ screeningId: string; userId: string }>): Promise<void>;
+  /** Each named account's latest screening, for the Ops users list; unscreened ones are absent. */
+  findSignUpReviews(input: Readonly<{ userIds: readonly string[] }>): Promise<SignUpReview[]>;
+  /**
+   * Staff accepted the account's sign-up: every open review on it is cleared and recorded as an
+   * accepted fact (ADR-223 decision 3). Answers how many reviews it cleared.
+   */
+  acceptSignUpReview(
+    input: Readonly<{ userId: string; operatorId: string }>,
+  ): Promise<{ accepted: number }>;
+  /**
+   * Whether a gated door holds the account (ADR-223 3): in enforce, or at a `runsCode` door with
+   * the runner gate on; never while a paid seat lasts; an unscreened account is screened now. Never
+   * throws: a failed read is reported, answering `failClosed` (a mint asks it) in enforce only.
+   */
+  isUnderReview(
+    input: Readonly<{ userId: string; failClosed?: boolean; runsCode?: boolean }>,
+  ): Promise<boolean>;
+  /**
+   * Whether a key with no person behind it is held in this organization: while any member waits on
+   * sign-up review (or, at a `runsCode` door, fails the runner gate), unscreened members screened
+   * first, never in a paying organization. Never throws: a failed read answers as `isUnderReview`.
+   */
+  isOrganizationUnderReview(
+    input: Readonly<{ organizationId: string; failClosed?: boolean; runsCode?: boolean }>,
+  ): Promise<boolean>;
+  /**
+   * Whether the sign-up screening's two AI gateway keys are set and accepted by the gateway, for
+   * the Ops checkup (ADR-223). Answers states only, never a key.
+   */
+  checkSignUpScreeningGatewayKeys(): Promise<SignUpScreeningGatewayKeysCheck>;
+  /**
    * The invitation waiting for a caller who belongs to no organization yet, on an
    * installation where accounts are created by invitation. Only addresses the account
    * has proven count.
@@ -329,6 +393,13 @@ export interface OrganizationApi {
   findPendingInvitationsByEmail(
     input: Readonly<{ email: string }>,
   ): Promise<PendingInvitationsByEmail>;
+  /**
+   * Every invitation on one address, in any organization, still open (pending, waiting for
+   * approval or payment pending, and not expired); no code leaves. An operator-scope read.
+   */
+  findPendingInvitesForEmail(
+    input: Readonly<{ email: string }>,
+  ): Promise<OrganizationOpenInviteRefs>;
   deleteMember(
     input: Readonly<{ organizationId: string; userId: string }>,
     by: OrganizationCaller | null,
@@ -877,7 +948,7 @@ export interface OrganizationApi {
     input: Readonly<{ organizationId: string }>,
   ): Promise<OrganizationListedInvite[]>;
   acceptInvitation(
-    input: Readonly<{ inviteCode: string }>,
+    input: Readonly<{ inviteCode: string; humanCheck: OrganizationHumanCheck }>,
     by: OrganizationCaller,
   ): Promise<OrganizationInviteAccepted>;
   /**
@@ -971,6 +1042,25 @@ export interface OrganizationApi {
    * @throws {BannedEmailDomainNotFoundError} when the domain is not banned
    */
   unbanEmailDomain(input: Readonly<{ domain: string }>): Promise<void>;
+  /** The domains that allow plus-addressed sign-ups, newest first, and whether the rule applies. */
+  findPlusAddressDomains(): Promise<PlusAddressDomainsOverview>;
+  /** Which of these stored domain names are on the allowlist now: one indexed read. */
+  findListedPlusAddressDomains(input: Readonly<{ domains: readonly string[] }>): Promise<string[]>;
+  /**
+   * Allows or removes 1 to 25 domains (ADR-221). An operator's signed change claims its nonce
+   * once, then is all or none; an agent's skips a domain already in that state and names it.
+   * @throws {PlusAddressDomainDecisionUsedError} when the operator's nonce was already claimed
+   * @throws {PlusAddressDomainInvalidError} and the other name refusals, before anything is written
+   * @throws {PlusAddressDomainDuplicateError} or {PlusAddressDomainNotFoundError} for an operator
+   */
+  changePlusAddressDomains(
+    input: Readonly<{
+      change: PlusAddressChange;
+      domains: readonly string[];
+      reason: string | null;
+      by: PlusAddressDomainsActor;
+    }>,
+  ): Promise<PlusAddressDomainsChanged>;
   /** Whether one more of a limited resource fits the organization's plan, for this caller. */
   checkLimit(
     input: Readonly<{ organizationId: string; limitType: LimitType }>,

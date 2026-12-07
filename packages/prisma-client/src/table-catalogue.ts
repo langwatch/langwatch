@@ -106,6 +106,7 @@ export const prismaTableCatalogue = {
   "ShareLink": "ShareLink",
   "PinnedTrace": "PinnedTrace",
   "TraceEditOverlay": "TraceEditOverlay",
+  "TraceErasureRequest": "TraceErasureRequest",
   "TraceIngestSourceBilling": "TraceIngestSourceBilling",
   "TracePlanLimitRefusal": "TracePlanLimitRefusal",
   "RetentionPolicy": "RetentionPolicy",
@@ -246,6 +247,9 @@ export const prismaTableCatalogue = {
   "StaffAccessCopyLedger": "StaffAccessCopyLedger",
   "AccountSuspension": "AccountSuspension",
   "BannedEmailDomain": "BannedEmailDomain",
+  "SignUpAttempt": "SignUpAttempt",
+  "SignUpReview": "SignUpReview",
+  "PlusAddressDomain": "PlusAddressDomain",
   "PiiRedactionDailyOutcome": "PiiRedactionDailyOutcome"
 } as const;
 
@@ -333,6 +337,7 @@ export const prismaModelFieldCatalogue = {
     "updatedAt",
     "lastLoginAt",
     "deactivatedAt",
+    "createdBy",
     "suspensionHeldAt",
     "suspensionHeldBy",
     "lastHomePath",
@@ -1018,6 +1023,7 @@ export const prismaModelFieldCatalogue = {
     "slug",
     "apiKey",
     "legacyApiKeyLastUsedAt",
+    "apiKeyHash",
     "lwqlKey",
     "teamId",
     "team",
@@ -1975,6 +1981,30 @@ export const prismaModelFieldCatalogue = {
     "createdAt",
     "updatedAt"
   ],
+  "TraceErasureRequest": [
+    "id",
+    "organizationId",
+    "requestedByUserId",
+    "reference",
+    "subjectKind",
+    "subjectUserId",
+    "source",
+    "projectIds",
+    "traceCount",
+    "erasedTraceCount",
+    "status",
+    "progress",
+    "timeline",
+    "requestedAt",
+    "erasingStartedAt",
+    "finishedAt",
+    "lastAppliedEventId",
+    "lastAcceptedAt",
+    "lastOccurredAt",
+    "projectionVersion",
+    "createdAt",
+    "updatedAt"
+  ],
   "TraceIngestSourceBilling": [
     "organizationId",
     "sourceType",
@@ -2777,7 +2807,8 @@ export const prismaModelFieldCatalogue = {
     "licenseExpiresAt",
     "licenseId",
     "lineageUserId",
-    "lineageApiKeyId"
+    "lineageApiKeyId",
+    "providerCredential"
   ],
   "VirtualKeyScope": [
     "id",
@@ -3257,7 +3288,11 @@ export const prismaModelFieldCatalogue = {
     "contactEmail",
     "cliVersion",
     "linkedProjectId",
-    "metadata"
+    "metadata",
+    "screeningVerdict",
+    "screeningReasons",
+    "callerBucket",
+    "titleFingerprint"
   ],
   "IdempotencyReceipt": [
     "id",
@@ -3296,6 +3331,7 @@ export const prismaModelFieldCatalogue = {
     "lastReportAt",
     "reportedCostNanoUsd",
     "reportCount",
+    "erasurePending",
     "createdAt",
     "updatedAt"
   ],
@@ -3705,6 +3741,12 @@ export const prismaModelFieldCatalogue = {
     "copyGrant",
     "subjectUserIds",
     "bannedDomains",
+    "plusAddressDomains",
+    "plusAddressChange",
+    "leaseMinutes",
+    "featureFlagKey",
+    "featureFlagEnabled",
+    "featureFlagOrganizationIds",
     "reason",
     "codeChallenge",
     "machine",
@@ -3838,6 +3880,41 @@ export const prismaModelFieldCatalogue = {
     "domain",
     "reason",
     "bannedById",
+    "via",
+    "staffAccessRequestId",
+    "createdAt"
+  ],
+  "SignUpAttempt": [
+    "screeningId",
+    "email",
+    "name",
+    "door",
+    "decision",
+    "decidedBy",
+    "signalIds",
+    "underReview",
+    "userId",
+    "announcement",
+    "review",
+    "companyName",
+    "companySeriesKey",
+    "companyFoldedName",
+    "runnerDecision",
+    "createdAt"
+  ],
+  "SignUpReview": [
+    "userId",
+    "screeningId",
+    "decision",
+    "underReview",
+    "settledAt",
+    "createdAt"
+  ],
+  "PlusAddressDomain": [
+    "id",
+    "domain",
+    "reason",
+    "allowedById",
     "via",
     "staffAccessRequestId",
     "createdAt"
@@ -4218,6 +4295,7 @@ export const prismaRelationCatalogue = {
     "createdBy": "User",
     "updatedBy": "User"
   },
+  "TraceErasureRequest": {},
   "TraceIngestSourceBilling": {},
   "TracePlanLimitRefusal": {},
   "RetentionPolicy": {},
@@ -4512,6 +4590,9 @@ export const prismaRelationCatalogue = {
   "StaffAccessCopyLedger": {},
   "AccountSuspension": {},
   "BannedEmailDomain": {},
+  "SignUpAttempt": {},
+  "SignUpReview": {},
+  "PlusAddressDomain": {},
   "PiiRedactionDailyOutcome": {}
 } as const;
 
