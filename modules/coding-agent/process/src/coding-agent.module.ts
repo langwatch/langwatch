@@ -5,16 +5,55 @@ import {
 } from "@langwatch/api/rest";
 import type { CodingAgentApi, CodingAgentServerConfig } from "@langwatch/coding-agent-contract";
 import { defineProcessModule, type PublishedProcessModule } from "@langwatch/process";
+import {
+  defineProjectionReplayStep,
+  type LaneReplayer,
+  type MigrationStep,
+} from "@langwatch/upgrade/step";
 
 import { CodingAgentModule } from "./app/coding-agent.app.ts";
 import { codingAgentEventing } from "./eventing/coding-agent-processing.pipeline.ts";
 import { codingAgentProjectMilestonesEventing } from "./eventing/coding-agent-project-milestones.pipeline.ts";
+import { CODING_AGENT_SESSION_EVENTS_PROJECTION_NAME } from "./eventing/coding-agent-session-events.projection.ts";
+import { CODING_AGENT_SESSION_PROJECTION_NAME } from "./eventing/coding-agent-session.projection.ts";
 import { codingAgentTraceErasureEventing } from "./eventing/coding-agent-trace-erasure.pipeline.ts";
 import { CODING_AGENT_ID_INDEXES } from "./repositories/clickhouse/clickhouse.coding-agent-id-indexes.database.ts";
 import { codingAgentRepositories } from "./repositories/coding-agent-repositories.registry.ts";
 import { codingAgentV1Rest } from "./transport/coding-agent-v1.rest.ts";
 import { codingAgentRest, codingAgentRollupRest } from "./transport/coding-agent.rest.ts";
 import { codingAgentTrpcTransport } from "./transport/coding-agent.trpc.ts";
+
+/**
+ * Refolds every retained session and its call rows at the current prices, so sessions folded
+ * at flat rates carry the long-context rates their calls passed. Retention bounds the log, and
+ * tiers reach models older than the one that brought them, so both replay from its start.
+ */
+export function longContextCostReplaySteps({
+  replayer,
+}: {
+  replayer: LaneReplayer;
+}): MigrationStep[] {
+  return [
+    defineProjectionReplayStep({
+      id: "coding-agent:reprice-long-context-session-costs",
+      description:
+        "Recomputes the cost of stored coding agent sessions so calls with long prompts are priced at their long-context rates.",
+      lane: CODING_AGENT_SESSION_PROJECTION_NAME,
+      trailingPass: true,
+      needsOldWritersGone: true,
+      replayer,
+    }),
+    defineProjectionReplayStep({
+      id: "coding-agent:reprice-long-context-call-costs",
+      description:
+        "Recomputes the cost of each stored coding agent model call so calls with long prompts are priced at their long-context rates.",
+      lane: CODING_AGENT_SESSION_EVENTS_PROJECTION_NAME,
+      trailingPass: true,
+      needsOldWritersGone: true,
+      replayer,
+    }),
+  ];
+}
 
 export const codingAgentProcessModule: PublishedProcessModule<
   "coding-agent",
@@ -57,6 +96,7 @@ export const codingAgentProcessModule: PublishedProcessModule<
       };
     },
   })
+  .withMigrations(({ replayer }) => longContextCostReplaySteps({ replayer }))
   .withIdIndexes(CODING_AGENT_ID_INDEXES, {
     after: ["suite:fill-id-indexes"],
     description:
