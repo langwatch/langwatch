@@ -67,6 +67,18 @@ describe("assertStorableInputSchema", () => {
     });
   });
 
+  describe("given a property that refers to an entity by its plain-name anchor", () => {
+    it("accepts it, since an anchor is not a JSON Pointer to the root", () => {
+      const schema = {
+        type: "object",
+        properties: { home: { $ref: "#addr" } },
+        $defs: { Address: { $anchor: "addr", type: "string" } },
+      };
+
+      expect(() => assertStorableInputSchema(schema)).not.toThrow();
+    });
+  });
+
   describe("given no input schema", () => {
     it("accepts it", () => {
       expect(() => assertStorableInputSchema(undefined)).not.toThrow();

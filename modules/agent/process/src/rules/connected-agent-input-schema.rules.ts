@@ -95,7 +95,10 @@ function following({
   );
 }
 
-/** Every in-document reference of a schema; one to another document or a value is not one. */
+/**
+ * Every in-document JSON Pointer reference of a schema. One to another document, a value link or
+ * a plain-name anchor (`#addr`) is skipped: the platform cannot resolve it, so cannot follow it.
+ */
 function schemaReferences(schema: unknown): SchemaReference[] {
   const references: SchemaReference[] = [];
   const pending: { node: unknown; at: string[] }[] = [{ node: schema, at: [] }];
@@ -103,7 +106,7 @@ function schemaReferences(schema: unknown): SchemaReference[] {
     const { node, at } = next;
     if (typeof node !== "object" || node === null) continue;
     for (const [key, child] of Object.entries(node)) {
-      if (REFERENCE_KEYWORDS.has(key) && typeof child === "string" && child.startsWith("#")) {
+      if (REFERENCE_KEYWORDS.has(key) && typeof child === "string" && isLocalPointer(child)) {
         references.push({ at, target: pointerSegments(child.slice(1)) });
       } else if (!VALUE_KEYWORDS.has(key)) {
         pending.push({ node: child, at: [...at, key] });
@@ -111,6 +114,11 @@ function schemaReferences(schema: unknown): SchemaReference[] {
     }
   }
   return references;
+}
+
+/** Only an empty fragment or one starting with `/` is a JSON Pointer (RFC 6901, section 6). */
+function isLocalPointer(reference: string): boolean {
+  return reference === "#" || reference.startsWith("#/");
 }
 
 /** A URI fragment's JSON Pointer as its unescaped segments (RFC 6901). */
