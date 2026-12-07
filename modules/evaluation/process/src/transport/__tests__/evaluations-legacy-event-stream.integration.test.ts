@@ -15,6 +15,10 @@ import { InstantEvalJudgeApi } from "@langwatch/instant-eval-judge-contract";
 import { ModelProviderApi } from "@langwatch/model-provider-contract";
 import { MonitorApi } from "@langwatch/monitor-contract";
 import { NotificationService } from "@langwatch/notification-contract";
+import {
+  installTestTracing,
+  type InstalledTestTracing,
+} from "@langwatch/observability/trace/testing";
 import { OrganizationApi } from "@langwatch/organization-contract";
 import { bootInstalledProcess } from "@langwatch/process";
 import { memoryStores } from "@langwatch/process-stores";
@@ -24,9 +28,7 @@ import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import { restTestAuthorization } from "@langwatch/test-harness/trpc-members";
 import { TraceApi } from "@langwatch/trace-contract";
 import { WorkflowApi } from "@langwatch/workflow-contract";
-import { trace } from "@opentelemetry/api";
-import type { Span, SpanProcessor } from "@opentelemetry/sdk-trace-base";
-import { NodeTracerProvider } from "@opentelemetry/sdk-trace-node";
+import { type Span, type SpanProcessor, TracerProvider } from "@opentelemetry/sdk-trace";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { ownProof } from "../../__tests__/support/authorization-proofs.fixture.ts";
@@ -47,19 +49,19 @@ const recordStarts: SpanProcessor = {
   forceFlush: async () => undefined,
   shutdown: async () => undefined,
 };
-let provider: NodeTracerProvider;
+let tracing: InstalledTestTracing;
 
 /** A real tracer provider, so the request span the api opens is the one the envelope names. */
 beforeEach(() => {
   started.length = 0;
-  provider = new NodeTracerProvider({ spanProcessors: [recordStarts] });
-  provider.register();
+  tracing = installTestTracing({
+    provider: new TracerProvider({ spanProcessors: [recordStarts] }),
+  });
 });
 
 afterEach(async () => {
   vi.restoreAllMocks();
-  await provider.shutdown();
-  trace.disable();
+  await tracing.uninstall();
 });
 
 /** The ids of the request span the api opened for the call. */

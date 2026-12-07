@@ -211,6 +211,8 @@ export async function mounted() {
       allowLoopbackVoiceProviders: false,
       blockLocalHttpCalls: false,
       allowedProxyHosts: [],
+      configSealingPublicKey: void 0,
+      internalStrict: false,
     },
     resources: new ResourceScope(),
     secrets,

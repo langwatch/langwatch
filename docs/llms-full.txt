@@ -14646,6 +14646,7 @@ Time spans are a plain count of seconds on a `_SECONDS` or `_S` variable: `300`,
 | `LW_GATEWAY_BASE_URL`        | Base URL of the LangWatch control plane. Default `http://localhost:5560`. When neither this nor its legacy alias is set, the gateway starts on the default and logs `aigateway_control_plane_base_url_not_explicit` |
 | `LW_GATEWAY_INTERNAL_SECRET` | HMAC secret that signs every `/api/internal/gateway/*` call and the spend ingest. The same value must be set on the control plane                                                                                   |
 | `LW_GATEWAY_JWT_SECRET`      | HS256 secret that verifies the JWT the control plane issues for a resolved virtual key. The same value must be set on the control plane                                                                             |
+| `LW_GATEWAY_CONFIG_SEALING_PRIVATE_KEY` | Optional. Base64 of a raw 32-byte X25519 private key. The gateway offers its id on every control plane call and opens the config and Codex refresh answers the control plane seals to it. Empty: the gateway reads plain answers, which the control plane refuses once `LW_GATEWAY_INTERNAL_STRICT` is on. `LW_GATEWAY_CONFIG_SEALING_PRIVATE_KEY_PREVIOUS` is also held while the key rotates. See [Helm chart](/ai-gateway/self-hosting/helm#seal-control-plane-answers) |
 
 ## Server
 
@@ -15353,6 +15354,8 @@ The chart passes these environment variables to the container. Every other key i
 | `LW_GATEWAY_JWT_SECRET`                                | Secret `secrets.existingSecretName`, key `secrets.jwtSecretKey`      | JWT verification secret                        |
 | `LW_GATEWAY_INTERNAL_SECRET_PREVIOUS`                  | Secret, key `secrets.internalSecretPreviousKey`, only when set       | Previous internal secret during rotation       |
 | `LW_GATEWAY_JWT_SECRET_PREVIOUS`                       | Secret, key `secrets.jwtSecretPreviousKey`, only when set            | Previous JWT secret during rotation            |
+| `LW_GATEWAY_CONFIG_SEALING_PRIVATE_KEY`                | Secret `configSealing.existingSecretName`, key `configSealing.privateKeyKey`, only when the Secret name is set | Key that opens sealed control plane answers |
+| `LW_GATEWAY_CONFIG_SEALING_PRIVATE_KEY_PREVIOUS`       | Same Secret, key `configSealing.previousPrivateKeyKey`, only when set | Previous sealing key during rotation          |
 
 The chart renders no authentication header for the OTLP export. Point `otel.endpoint` at a collector that accepts unauthenticated OTLP/HTTP, or leave it empty. The full variable reference is on [Config](/ai-gateway/self-hosting/config).
 
@@ -15373,6 +15376,33 @@ The app and the gateway sign their calls to each other with `LW_GATEWAY_INTERNAL
 1. Add a key `LW_GATEWAY_INTERNAL_SECRET_PREVIOUS` holding the new value to the Secret, set `gateway.secrets.internalSecretPreviousKey: LW_GATEWAY_INTERNAL_SECRET_PREVIOUS` and run `helm upgrade`. Wait for the app, workers and gateway rollouts.
 2. Swap the two values in one Secret update (`kubectl apply` or `kubectl patch` with both keys): `LW_GATEWAY_INTERNAL_SECRET` gets the new value and `LW_GATEWAY_INTERNAL_SECRET_PREVIOUS` the old one. Two separate writes leave both keys on the new value in between, and a pod that starts then refuses calls signed with the old value. Restart the app, workers and gateway Deployments and wait for the rollouts.
 3. Clear `internalSecretPreviousKey`, run `helm upgrade` and wait for the app, workers and gateway rollouts. Then delete the `LW_GATEWAY_INTERNAL_SECRET_PREVIOUS` key from the Secret. The pods reference that key without `optional: true`, so deleting it first breaks any pod that starts before the upgrade.
+
+## Seal control plane answers
+
+The config and Codex refresh answers carry provider credentials. With a sealing key the control plane encrypts them to every gateway that offers the key. Once `LW_GATEWAY_INTERNAL_STRICT=true` (step 4) the internal secret alone cannot read them; before that, a call that offers no key still gets the plain answer, so older gateways keep working. Each step keeps every app and gateway pod working while they roll.
+
+1. Generate an X25519 key pair and keep the private key out of any shared Secret:
+
+   ```bash
+   openssl genpkey -algorithm X25519 -out sealing.pem
+   openssl pkey -in sealing.pem -outform DER | tail -c 32 | base64   # private key
+   openssl pkey -in sealing.pem -pubout -outform DER | tail -c 32 | base64   # public key
+   ```
+
+2. Put the private key in its own Secret under `LW_GATEWAY_CONFIG_SEALING_PRIVATE_KEY`, set `gateway.configSealing.existingSecretName` to that Secret and run `helm upgrade`. Wait for the gateway rollout. Gateways now offer the key; the app still answers in plain.
+3. Set `LW_GATEWAY_CONFIG_SEALING_PUBLIC_KEY` to the public key on the app and workers (`app.extraEnvs`) and run `helm upgrade`. The app now seals both answers to every gateway that offers the key.
+4. Once every gateway runs this release with the key, set `LW_GATEWAY_INTERNAL_STRICT=true` on the app and workers (`app.extraEnvs`), run `helm upgrade` and wait for both rollouts. The app then refuses an internal call without the v2 signature, and a config or Codex refresh ask that offers no matching key. Set it back to `false` before rolling a gateway back to an older release.
+
+   Until this step a call can drop its v2 signature and be admitted on v1, so the query binding and the one-time nonce only protect calls from here on.
+
+   Even then, a GET or HEAD carries no one-time check, because Go resends those unchanged on a dropped connection. A call is also admitted, with a `nonce_store_unavailable` warning, when the nonce claim in Redis fails, does not answer within 250 ms, or finds the connection not ready.
+
+To rotate the key, keep every gateway offering the key each app pod seals to at every step:
+
+1. Add a key `LW_GATEWAY_CONFIG_SEALING_PRIVATE_KEY_PREVIOUS` holding the new private key to the sealing Secret, set `gateway.configSealing.previousPrivateKeyKey: LW_GATEWAY_CONFIG_SEALING_PRIVATE_KEY_PREVIOUS` and run `helm upgrade`. Wait for the gateway rollout. Gateways now offer both keys.
+2. Switch `LW_GATEWAY_CONFIG_SEALING_PUBLIC_KEY` on the app and workers to the new public key, run `helm upgrade` and wait for both rollouts.
+3. Swap the two values in one Secret update: `LW_GATEWAY_CONFIG_SEALING_PRIVATE_KEY` gets the new key and `LW_GATEWAY_CONFIG_SEALING_PRIVATE_KEY_PREVIOUS` the old one. Restart the gateway Deployment and wait for the rollout.
+4. Clear `configSealing.previousPrivateKeyKey`, run `helm upgrade` and wait for the gateway rollout. Then delete the `LW_GATEWAY_CONFIG_SEALING_PRIVATE_KEY_PREVIOUS` key from the Secret. The pods reference that key without `optional: true`, so deleting it first breaks any pod that starts before the upgrade.
 
 ## Control plane dependency
 
@@ -54156,19 +54186,23 @@ def chat(user_message: str):
 ## TypeScript
 
 ```bash
-npm install langwatch @opentelemetry/sdk-trace-node
+npm install langwatch @opentelemetry/sdk-trace
 ```
 
-Pass a dedicated `NodeTracerProvider` via the `tracerProvider` option.
+<Note>
+langwatch 3.x needs OpenTelemetry JS 3.x (`@opentelemetry/api` 1.10). If your app is still on OpenTelemetry JS 2.x, stay on langwatch 2.x.
+</Note>
+
+Pass a dedicated `TracerProvider` via the `tracerProvider` option.
 LangWatch attaches its exporter to it and skips global provider detection:
 
 ```typescript
-import { NodeTracerProvider } from "@opentelemetry/sdk-trace-node";
+import { TracerProvider } from "@opentelemetry/sdk-trace";
 import { setupObservability } from "langwatch/observability/node";
 
 // The other OTel SDK initializes first and owns the global provider.
 // Create a dedicated provider for LangWatch:
-const lwProvider = new NodeTracerProvider();
+const lwProvider = new TracerProvider();
 
 setupObservability({
   tracerProvider: lwProvider,
@@ -62511,7 +62545,7 @@ uv add langwatch
 ```
 
 ```bash JavaScript
-npm install langwatch @vercel/otel @opentelemetry/api-logs @opentelemetry/instrumentation @opentelemetry/sdk-logs
+npm install langwatch
 ```
 ```bash Go
 go get github.com/langwatch/langwatch/sdks/go
@@ -62549,18 +62583,16 @@ const nextConfig = {
 
 module.exports = nextConfig;
 
-// ./src/instrumentation.ts - Configure LangWatch export
-import { registerOTel } from "@vercel/otel";
-import { LangWatchExporter } from "langwatch";
+// ./src/instrumentation.node.ts - Configure LangWatch export (reads LANGWATCH_API_KEY)
+import { setupObservability } from "langwatch/observability/node";
 
-export function register() {
-  registerOTel({
-    serviceName: "your-app-name", // Give your service a clear name
-    traceExporter: new LangWatchExporter({
-      apiKey: process.env.LANGWATCH_API_KEY, // Your LangWatch API key
-      projectId: process.env.LANGWATCH_PROJECT_ID, // Required for service API keys
-    }),
-  });
+setupObservability({ serviceName: "your-app-name" }); // Give your service a clear name
+
+// ./src/instrumentation.ts - Load it on the Node.js runtime only
+export async function register() {
+  if (process.env.NEXT_RUNTIME === "nodejs") {
+    await import("./instrumentation.node");
+  }
 }
 
 // ./src/index.ts - Enable telemetry where needed
@@ -62896,6 +62928,11 @@ langwatch.setup(
 
 ### TypeScript Setup
 
+<Note>
+  langwatch 3.x needs OpenTelemetry JS 3.x (`@opentelemetry/api` 1.10, `@opentelemetry/sdk-trace`
+  3.x). If your app is still on OpenTelemetry JS 2.x, stay on langwatch 2.x.
+</Note>
+
 <CodeGroup>
 
 ```typescript Basic TypeScript Setup
@@ -62917,8 +62954,7 @@ process.on("SIGTERM", async () => {
 
 ```typescript TypeScript with Custom Configuration
 import { setupObservability } from "langwatch/observability/node";
-import { BatchSpanProcessor } from "@opentelemetry/sdk-trace-base";
-import { ConsoleSpanExporter } from "@opentelemetry/sdk-trace-base";
+import { BatchSpanProcessor, ConsoleSpanExporter } from "@opentelemetry/sdk-trace";
 
 const handle = setupObservability({
   langwatch: {
@@ -62926,7 +62962,7 @@ const handle = setupObservability({
     processorType: "batch",
   },
   serviceName: "my-service",
-  spanProcessors: [new BatchSpanProcessor(new ConsoleSpanExporter())],
+  spanProcessors: [new BatchSpanProcessor({ exporter: new ConsoleSpanExporter() })],
 });
 ```
 
@@ -63148,8 +63184,8 @@ langwatch.setup(
 
 ```typescript TypeScript with Multiple Exporters
 import { setupObservability } from "langwatch/observability/node";
-import { BatchSpanProcessor } from "@opentelemetry/sdk-trace-base";
-import { JaegerExporter } from "@opentelemetry/exporter-jaeger";
+import { BatchSpanProcessor } from "@opentelemetry/sdk-trace";
+import { OTLPTraceExporter } from "@opentelemetry/exporter-trace-otlp-proto";
 import { LangWatchExporter } from "langwatch";
 
 const handle = setupObservability({
@@ -63157,17 +63193,17 @@ const handle = setupObservability({
   serviceName: "my-service",
   spanProcessors: [
     // Send to Jaeger for debugging
-    new BatchSpanProcessor(
-      new JaegerExporter({
-        endpoint: "http://localhost:14268/api/v1/traces",
+    new BatchSpanProcessor({
+      exporter: new OTLPTraceExporter({
+        url: "http://localhost:4318/v1/traces", // Jaeger's OTLP receiver
       }),
-    ),
+    }),
     // Send to LangWatch for production monitoring
-    new BatchSpanProcessor(
-      new LangWatchExporter({
+    new BatchSpanProcessor({
+      exporter: new LangWatchExporter({
         apiKey: process.env.LANGWATCH_API_KEY,
       }),
-    ),
+    }),
   ],
 });
 ```
@@ -63251,7 +63287,7 @@ langwatch.setup(
 
 ```typescript TypeScript Sampling Configuration
 import { setupObservability } from "langwatch/observability/node";
-import { TraceIdRatioBasedSampler, ParentBasedSampler } from "@opentelemetry/sdk-trace-base";
+import { TraceIdRatioBasedSampler, ParentBasedSampler } from "@opentelemetry/sdk-trace";
 
 const handle = setupObservability({
   langwatch: {
@@ -63264,13 +63300,12 @@ const handle = setupObservability({
 
 ```typescript TypeScript Performance Tuning
 import { setupObservability } from "langwatch/observability/node";
-import { TraceIdRatioBasedSampler } from "@opentelemetry/sdk-trace-base";
+import { BatchSpanProcessor, TraceIdRatioBasedSampler } from "@opentelemetry/sdk-trace";
+import { LangWatchExporter } from "langwatch";
 
 const handle = setupObservability({
-  langwatch: {
-    apiKey: process.env.LANGWATCH_API_KEY,
-    processorType: "batch",
-  },
+  // The tuned processor below is the only LangWatch export path
+  langwatch: "disabled",
   serviceName: "my-service",
 
   // Performance tuning
@@ -63285,17 +63320,15 @@ const handle = setupObservability({
 
   // Batch processing configuration
   spanProcessors: [
-    new BatchSpanProcessor(
-      new LangWatchExporter({
+    new BatchSpanProcessor({
+      exporter: new LangWatchExporter({
         apiKey: process.env.LANGWATCH_API_KEY,
       }),
-      {
-        maxQueueSize: 4096,
-        maxExportBatchSize: 1024,
-        scheduledDelayMillis: 1000,
-        exportTimeoutMillis: 30000,
-      },
-    ),
+      maxQueueSize: 4096,
+      maxExportBatchSize: 1024,
+      scheduledDelayMillis: 1000,
+      exportTimeoutMillis: 30000,
+    }),
   ],
 });
 ```
@@ -63603,14 +63636,14 @@ with langwatch.span(name="MyInitialSpanName") as span:
 
 ```typescript TypeScript Console Exporter for Debugging
 import { setupObservability } from "langwatch/observability/node";
-import { ConsoleSpanExporter } from "@opentelemetry/sdk-trace-base";
+import { ConsoleSpanExporter, SimpleSpanProcessor } from "@opentelemetry/sdk-trace";
 
 const handle = setupObservability({
   langwatch: {
     apiKey: process.env.LANGWATCH_API_KEY,
   },
   serviceName: "my-service",
-  spanProcessors: [new ConsoleSpanExporter()],
+  spanProcessors: [new SimpleSpanProcessor({ exporter: new ConsoleSpanExporter() })],
   debug: {
     consoleTracing: true,
     consoleLogging: true,
@@ -65297,6 +65330,12 @@ icon: terminal
 
 Initializes the LangWatch observability system for Node.js environments, enabling data collection and tracing for your LLM application. This is typically the first function you'll call when integrating LangWatch.
 
+<Note>
+langwatch 3.x needs OpenTelemetry JS 3.x (`@opentelemetry/api` 1.10, `@opentelemetry/sdk-trace` 3.x). If your app is still on OpenTelemetry JS 2.x, stay on langwatch 2.x.
+
+On an older `@opentelemetry/api`, a CommonJS app gets an error naming that range, but an ESM app fails at import with `SyntaxError: The requested module '@opentelemetry/api' does not provide an export named 'SeverityNumber'` (or `'createNoopLogger'`): Node links every module before any LangWatch code runs. Both mean the same fix: install `@opentelemetry/api@~1.10.0`.
+</Note>
+
 <CodeGroup>
 ```typescript Basic Setup
 import { setupObservability } from "langwatch/observability/node";
@@ -65312,7 +65351,6 @@ setupObservability({
 
 ```typescript Advanced Setup
 import { setupObservability } from "langwatch/observability/node";
-import { BatchSpanProcessor } from "@opentelemetry/sdk-trace-base";
 
 setupObservability({
   langwatch: {
@@ -65335,7 +65373,7 @@ setupObservability({
 
 ```typescript Custom Configuration
 import { setupObservability } from "langwatch/observability/node";
-import { SpanProcessor } from "@opentelemetry/sdk-trace-base";
+import { type SpanProcessor } from "@opentelemetry/sdk-trace";
 
 const customSpanProcessor: SpanProcessor = /* your custom processor */;
 
@@ -68068,7 +68106,7 @@ setupObservability({
 
 ```typescript Via BatchSpanProcessor
 import { setupObservability } from "langwatch/observability/node";
-import { BatchSpanProcessor } from "@opentelemetry/sdk-trace-base";
+import { BatchSpanProcessor } from "@opentelemetry/sdk-trace";
 import { LangWatchTraceExporter } from "langwatch";
 
 setupObservability({
@@ -68076,7 +68114,7 @@ setupObservability({
   // integration to prevent double exporting
   langwatch: "disabled",
   spanProcessors: [
-    new BatchSpanProcessor(new LangWatchTraceExporter({ filters: [{ preset: "vercelAIOnly" }] })),
+    new BatchSpanProcessor({ exporter: new LangWatchTraceExporter({ filters: [{ preset: "vercelAIOnly" }] }) }),
   ],
 });
 ```
@@ -68420,17 +68458,17 @@ Configure custom exporters alongside LangWatch:
 
 ```typescript
 import { setupObservability } from "langwatch/observability/node";
-import { BatchSpanProcessor } from "@opentelemetry/sdk-trace-base";
+import { BatchSpanProcessor } from "@opentelemetry/sdk-trace";
 import { OTLPTraceExporter } from "@opentelemetry/exporter-trace-otlp-http";
 
 const handle = setupObservability({
   // Use custom span processors
   spanProcessors: [
-    new BatchSpanProcessor(
-      new OTLPTraceExporter({
+    new BatchSpanProcessor({
+      exporter: new OTLPTraceExporter({
         url: "https://custom-collector.com/v1/traces",
       }),
-    ),
+    }),
   ],
 
   // Or use a single trace exporter
@@ -68446,6 +68484,7 @@ Implement span filtering to control which spans are processed:
 
 ```typescript
 import { FilterableBatchSpanProcessor, LangWatchExporter } from "langwatch";
+import { setupObservability } from "langwatch/observability/node";
 
 const processor = new FilterableBatchSpanProcessor(
   new LangWatchExporter({
@@ -68470,25 +68509,27 @@ const handle = setupObservability({
 Configure multiple exporters for different destinations:
 
 ```typescript
-import { BatchSpanProcessor } from "@opentelemetry/sdk-trace-base";
-import { JaegerExporter } from "@opentelemetry/exporter-jaeger";
+import { BatchSpanProcessor } from "@opentelemetry/sdk-trace";
+import { OTLPTraceExporter } from "@opentelemetry/exporter-trace-otlp-proto";
 import { LangWatchExporter } from "langwatch";
+import { setupObservability } from "langwatch/observability/node";
 
 const handle = setupObservability({
+  langwatch: "disabled", // the LangWatchExporter below is the only LangWatch path
   serviceName: "my-service",
   spanProcessors: [
     // Send to Jaeger for debugging
-    new BatchSpanProcessor(
-      new JaegerExporter({
-        endpoint: "http://localhost:14268/api/v1/traces",
+    new BatchSpanProcessor({
+      exporter: new OTLPTraceExporter({
+        url: "http://localhost:4318/v1/traces", // Jaeger's OTLP receiver
       }),
-    ),
+    }),
     // Send to LangWatch for production monitoring
-    new BatchSpanProcessor(
-      new LangWatchExporter({
+    new BatchSpanProcessor({
+      exporter: new LangWatchExporter({
         apiKey: process.env.LANGWATCH_API_KEY,
       }),
-    ),
+    }),
   ],
 });
 ```
@@ -68498,20 +68539,18 @@ const handle = setupObservability({
 Optimize batch processing for high-volume applications:
 
 ```typescript
-import { BatchSpanProcessor } from "@opentelemetry/sdk-trace-base";
+import { BatchSpanProcessor } from "@opentelemetry/sdk-trace";
 import { LangWatchExporter } from "langwatch";
 
-const batchProcessor = new BatchSpanProcessor(
-  new LangWatchExporter({
+const batchProcessor = new BatchSpanProcessor({
+  exporter: new LangWatchExporter({
     apiKey: process.env.LANGWATCH_API_KEY,
   }),
-  {
-    maxQueueSize: 2048, // Maximum number of spans in queue
-    maxExportBatchSize: 512, // Maximum spans per batch
-    scheduledDelayMillis: 5000, // Export interval
-    exportTimeoutMillis: 30000, // Export timeout
-  },
-);
+  maxQueueSize: 2048, // Maximum number of spans in queue
+  maxExportBatchSize: 512, // Maximum spans per batch
+  scheduledDelayMillis: 5000, // Export interval
+  exportTimeoutMillis: 30000, // Export timeout
+});
 
 const handle = setupObservability({
   langwatch: "disabled", // Disabled we report to LangWatch via the `batchProcessor`
@@ -68686,6 +68725,13 @@ The LangWatch observability SDK is built on OpenTelemetry and passes through all
 </Info>
 
 <Note>
+  langwatch 3.x needs OpenTelemetry JS 3.x (`@opentelemetry/api` 1.10, `@opentelemetry/sdk-trace`
+  3.x). If your app is still on OpenTelemetry JS 2.x, stay on langwatch 2.x.
+
+  On an older `@opentelemetry/api`, a CommonJS app gets an error naming that range, but an ESM app fails at import with `SyntaxError: The requested module '@opentelemetry/api' does not provide an export named 'SeverityNumber'` (or `'createNoopLogger'`): Node links every module before any LangWatch code runs. Both mean the same fix: install `@opentelemetry/api@~1.10.0`.
+</Note>
+
+<Note>
   For consistent attribute naming and semantic conventions, see our [Semantic
   Conventions](/integration/typescript/tutorials/semantic-conventions) guide which covers both
   OpenTelemetry standards and LangWatch's custom attributes.
@@ -68697,7 +68743,7 @@ LangWatch supports all OpenTelemetry NodeSDK configuration options:
 
 ```typescript
 import { setupObservability } from "langwatch/observability/node";
-import { TraceIdRatioBasedSampler } from "@opentelemetry/sdk-trace-base";
+import { TraceIdRatioBasedSampler } from "@opentelemetry/sdk-trace";
 import { HttpInstrumentation } from "@opentelemetry/instrumentation-http";
 import { W3CTraceContextPropagator } from "@opentelemetry/core";
 import { envDetector, processDetector, hostDetector } from "@opentelemetry/resources";
@@ -68746,13 +68792,14 @@ const handle = setupObservability({
 <Step title="Before: Direct NodeSDK Usage">
   ```typescript
   import { NodeSDK } from "@opentelemetry/sdk-node";
-  import { BatchSpanProcessor } from "@opentelemetry/sdk-trace-base";
-  import { JaegerExporter } from "@opentelemetry/exporter-jaeger";
+  import { BatchSpanProcessor, TraceIdRatioBasedSampler } from "@opentelemetry/sdk-trace";
+  import { OTLPTraceExporter } from "@opentelemetry/exporter-trace-otlp-proto";
+  import { HttpInstrumentation } from "@opentelemetry/instrumentation-http";
 
   const sdk = new NodeSDK({
     serviceName: "my-service",
     spanProcessors: [
-      new BatchSpanProcessor(new JaegerExporter())
+      new BatchSpanProcessor({ exporter: new OTLPTraceExporter() })
     ],
     instrumentations: [new HttpInstrumentation()],
     sampler: new TraceIdRatioBasedSampler(0.1),
@@ -68766,8 +68813,9 @@ const handle = setupObservability({
 <Step title="After: Using LangWatch with Same Configuration">
   ```typescript
   import { setupObservability } from "langwatch/observability/node";
-  import { BatchSpanProcessor } from "@opentelemetry/sdk-trace-base";
-  import { JaegerExporter } from "@opentelemetry/exporter-jaeger";
+  import { BatchSpanProcessor, TraceIdRatioBasedSampler } from "@opentelemetry/sdk-trace";
+  import { OTLPTraceExporter } from "@opentelemetry/exporter-trace-otlp-proto";
+  import { HttpInstrumentation } from "@opentelemetry/instrumentation-http";
 
   const handle = setupObservability({
     langwatch: {
@@ -68775,7 +68823,7 @@ const handle = setupObservability({
     },
     serviceName: "my-service",
     spanProcessors: [
-      new BatchSpanProcessor(new JaegerExporter())
+      new BatchSpanProcessor({ exporter: new OTLPTraceExporter() })
     ],
     instrumentations: [new HttpInstrumentation()],
     sampler: new TraceIdRatioBasedSampler(0.1),
@@ -68799,7 +68847,12 @@ Implement sophisticated sampling strategies for different use cases:
 ```typescript
 import { setupObservability } from "langwatch/observability/node";
 
-import { TraceIdRatioBasedSampler, ParentBasedSampler } from "@opentelemetry/sdk-trace-base";
+import {
+  AlwaysOffSampler,
+  AlwaysOnSampler,
+  ParentBasedSampler,
+  TraceIdRatioBasedSampler,
+} from "@opentelemetry/sdk-trace";
 
 // Sample based on trace ID ratio
 const ratioSampler = new TraceIdRatioBasedSampler(0.1); // 10% sampling
@@ -68976,13 +69029,11 @@ Optimize performance for high-volume applications:
 
 ```typescript
 import { setupObservability } from "langwatch/observability/node";
-import { LangWatch } from "langwatch";
+import { LangWatchExporter } from "langwatch";
+import { BatchSpanProcessor, TraceIdRatioBasedSampler } from "@opentelemetry/sdk-trace";
 
 const handle = setupObservability({
-  langwatch: {
-    apiKey: process.env.LANGWATCH_API_KEY,
-    processorType: "batch",
-  },
+  langwatch: "disabled", // the tuned LangWatchExporter below is the only LangWatch path
   serviceName: "my-service",
 
   // Performance tuning
@@ -68997,17 +69048,15 @@ const handle = setupObservability({
 
   // Batch processing configuration
   spanProcessors: [
-    new BatchSpanProcessor(
-      new LangWatchExporter({
+    new BatchSpanProcessor({
+      exporter: new LangWatchExporter({
         apiKey: process.env.LANGWATCH_API_KEY,
       }),
-      {
-        maxQueueSize: 4096,
-        maxExportBatchSize: 1024,
-        scheduledDelayMillis: 1000,
-        exportTimeoutMillis: 30000,
-      },
-    ),
+      maxQueueSize: 4096,
+      maxExportBatchSize: 1024,
+      scheduledDelayMillis: 1000,
+      exportTimeoutMillis: 30000,
+    }),
   ],
 });
 ```
@@ -79199,6 +79248,8 @@ Signing in to an existing account, sign-in through Google, another social provid
 | `TRUST_CLOUDFLARE_CLIENT_IP` | `true` reads the caller from `CF-Connecting-IP`, only from a peer inside `TRUSTED_PROXY_ADDRESSES` (set it to Cloudflare's published ranges). The header must hold a single valid IP; otherwise the caller comes from `X-Forwarded-For`. The app refuses to start with this on and no trusted proxy addresses | `false` |
 | `INTERNAL_ROUTES_PRIVATE_NETWORK_ONLY` | `true` answers `/api/internal/*` (the AI gateway's and the Langy agent's calls to the app) only from a socket address in `127.0.0.0/8`, `10.0.0.0/8`, `172.16.0.0/12`, `192.168.0.0/16`, `100.64.0.0/10`, `::1` or `fc00::/7`. It answers 403 with reason `internal_route_via_proxy` to a call carrying a proxy header (`CF-Ray`, `CF-Connecting-IP`, `True-Client-IP`, `X-Forwarded-For`, `Forwarded`, `X-Real-IP`), `internal_route_public_peer` to a call from any other address, and `internal_route_unknown_peer` when the socket address is unknown. The Helm chart's ingress already blocks `/api/internal`; if you publish the app another way, block `/api/internal` and every path beneath it at your own edge too. Set `false` when your gateway or Langy agent reaches the app through a proxy or load balancer, or runs outside your install. `false` turns off every one of these checks for all callers; the shared secrets still apply. It does not lift the chart ingress block: a caller that goes through the chart's ingress also needs `/api/internal` removed from `ingress.blockedPaths` | `true` |
 | `INTERNAL_ROUTES_EXTRA_NETWORKS` | Comma-separated IPv4/IPv6 addresses or CIDR ranges added to the set `/api/internal/*` answers. Set it to your pod range when pods use addresses outside it, such as EKS IPv6 or GKE dual-stack (global IPv6) or a privately used public IPv4 range; otherwise the gateway and Langy agent get a 403 with reason `internal_route_public_peer`. An entry that is not an address or range stops the app from starting | - |
+| `LW_GATEWAY_CONFIG_SEALING_PUBLIC_KEY` | Base64 of the AI gateway's raw 32-byte X25519 public key. The app seals the gateway's config and Codex refresh answers to it whenever the gateway offers that key, so they never cross the network in plain. Empty answers in plain; `LW_GATEWAY_INTERNAL_STRICT` needs it set. Steps on [Helm chart](/ai-gateway/self-hosting/helm#seal-control-plane-answers) | |
+| `LW_GATEWAY_INTERNAL_STRICT` | `true` refuses an AI gateway internal call that carries no v2 signature, and a config or Codex refresh ask that offers no matching sealing key. The query binding and the one-time nonce of the v2 signature only protect calls once it is on, since a v1-only call carries neither. Even then GET and HEAD calls skip the one-time check, and a call is admitted with a `nonce_store_unavailable` warning when the nonce claim in Redis fails, does not answer within 250 ms, or finds the connection not ready. Needs `LW_GATEWAY_CONFIG_SEALING_PUBLIC_KEY`. Set it only once every gateway runs a release that signs v2 and holds the sealing key, and turn it off before rolling a gateway back | `false` |
 | `SSO_TRUSTED_IDP_ORIGINS` | Comma or whitespace separated origins of identity providers inside a private network. Without an entry here, sign-in refuses a provider whose address is not publicly routable                                                   | -       |
 
 ### Outbound proxy and the address policy

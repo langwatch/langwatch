@@ -10,6 +10,7 @@ import (
 
 	"github.com/langwatch/langwatch/pkg/clog"
 	"github.com/langwatch/langwatch/pkg/config"
+	"github.com/langwatch/langwatch/services/aigateway/adapters/controlplane"
 	"github.com/langwatch/langwatch/services/aigateway/adapters/httpapi"
 )
 
@@ -119,6 +120,11 @@ type ControlPlaneConfig struct {
 	InternalSecretPrev string `env:"INTERNAL_SECRET_PREVIOUS"`
 	JWTSecret          string `env:"JWT_SECRET"               validate:"required"`
 	JWTSecretPrev      string `env:"JWT_SECRET_PREVIOUS"`
+	// ConfigSealingKey opens the config and Codex refresh answers the control
+	// plane seals to this gateway (ADR-224 decision 7); the previous key is
+	// also held while it rotates. Base64 of a raw X25519 private key.
+	ConfigSealingKey     string `env:"CONFIG_SEALING_PRIVATE_KEY"`
+	ConfigSealingKeyPrev string `env:"CONFIG_SEALING_PRIVATE_KEY_PREVIOUS"`
 	// BaseURLExplicit distinguishes an operator-provided BaseURL from the
 	// compatibility default (see defaultConfig). Not populated by Hydrate
 	// (no env tag): LoadConfig sets it directly from the same env vars
@@ -284,6 +290,9 @@ func LoadConfig(ctx context.Context) (Config, error) {
 		return Config{}, err
 	}
 	if err := validatePreviousSecrets(cfg.ControlPlane); err != nil {
+		return Config{}, err
+	}
+	if _, err := controlplane.ParseSealingKeys(cfg.ControlPlane.ConfigSealingKey, cfg.ControlPlane.ConfigSealingKeyPrev); err != nil {
 		return Config{}, err
 	}
 	if err := validateCodexAPIBase(cfg.CodexAPIBase); err != nil {

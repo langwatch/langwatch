@@ -228,7 +228,12 @@ export const gatewayInternalResolveKeyAnswers = {
 } as const;
 export const gatewayInternalCodexRefreshAnswers = {
   ...internalRefusals,
-  200: z.object({ access_token: z.string(), account_id: z.string().nullable() }),
+  /** Plain (`access_token`, `account_id`) or, to a gateway that offered its key, only `sealed`. */
+  200: z.object({
+    access_token: z.string().optional(),
+    account_id: z.string().nullable().optional(),
+    sealed: z.string().optional(),
+  }),
 } as const;
 const gatewayInternalModelsParamsSchemaDefinition = z.object({ operation: z.string().min(1) });
 export interface GatewayInternalModelsParamsSchema extends Named<
@@ -345,6 +350,7 @@ export const gatewayInternalBootstrapAnswers = {
 const gatewayInternalHeadersSchemaDefinition = z.object({
   "if-none-match": z.string().optional(),
   "x-langwatch-gateway-node": z.string().optional(),
+  "x-langwatch-gateway-sealing-keys": z.string().optional(),
 });
 export interface GatewayInternalHeadersSchema extends Named<
   typeof gatewayInternalHeadersSchemaDefinition

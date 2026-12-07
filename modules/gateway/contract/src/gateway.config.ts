@@ -48,6 +48,10 @@ export const gatewayConfig = Config.define((c) => ({
   /** The outbound address fence an A2A target URL is checked against at save time. */
   blockLocalHttpCalls,
   allowedProxyHosts,
+  /** The gateway's X25519 public key (base64) secret-bearing answers are sealed to. */
+  configSealingPublicKey: c.env("LW_GATEWAY_CONFIG_SEALING_PUBLIC_KEY", z.string().optional()),
+  /** Refuse v1-only signatures and unsealed secret-bearing asks (ADR-224 decision 9). */
+  internalStrict: c.env("LW_GATEWAY_INTERNAL_STRICT", z.stringbool().default(false)),
 }));
 
 export type GatewayServerConfig = ConfigOf<typeof gatewayConfig>;

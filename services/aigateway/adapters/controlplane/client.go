@@ -9,6 +9,7 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"strings"
 	"time"
 
 	"go.uber.org/zap"
@@ -26,6 +27,8 @@ type ClientOptions struct {
 	HTTPClient        *http.Client
 	Logger            *zap.Logger
 	GuardrailTimeouts GuardrailTimeouts
+	// SealingKeys opens sealed answers; nil holds none.
+	SealingKeys *SealingKeys
 	// UserAgent is the value sent in the User-Agent header on every outbound
 	// request to the control plane. Typically "langwatch-aigateway/<version>".
 	UserAgent string
@@ -49,6 +52,8 @@ type Client struct {
 	pollClient        *http.Client
 	logger            *zap.Logger
 	guardrailTimeouts GuardrailTimeouts
+	sealingKeys       *SealingKeys
+	sealingOffer      string
 }
 
 // NewClient creates a control plane client with the given options.
@@ -96,6 +101,8 @@ func NewClient(opts ClientOptions) *Client {
 		pollClient:        pollClient,
 		logger:            opts.Logger,
 		guardrailTimeouts: opts.GuardrailTimeouts,
+		sealingKeys:       opts.SealingKeys,
+		sealingOffer:      strings.Join(opts.SealingKeys.IDs(), ","),
 	}
 }
 
@@ -385,6 +392,10 @@ func (c *Client) FetchConfig(ctx context.Context, vkID, ifNoneMatch string) (dom
 		return domain.ConfigFetchResult{}, fmt.Errorf("config fetch body: %w", readErr)
 	}
 
+	body, err = c.sealingKeys.unsealAnswer(body, vkID)
+	if err != nil {
+		return domain.ConfigFetchResult{}, fmt.Errorf("config fetch: %w", err)
+	}
 	var wire configWire
 	if err := json.Unmarshal(body, &wire); err != nil {
 		return domain.ConfigFetchResult{}, err
@@ -574,6 +585,9 @@ func (c *Client) setCommonHeaders(req *http.Request) {
 	if c.userAgent != "" {
 		req.Header.Set("User-Agent", c.userAgent)
 	}
+	if c.sealingOffer != "" {
+		req.Header.Set(sealingKeysHdr, c.sealingOffer)
+	}
 }
 
 // RefreshCodexToken asks the control plane — the codex OAuth session's owner —
@@ -610,6 +624,12 @@ func (c *Client) RefreshCodexToken(ctx context.Context, providerRowID string) (s
 			"http_status": resp.StatusCode,
 			"body":        string(snippet),
 		})
+	}
+	body, err = c.sealingKeys.unsealAnswer(body, providerRowID)
+	if err != nil {
+		return "", "", herr.New(ctx, domain.ErrAuthUpstream, herr.M{
+			"reason": "codex refresh: sealed answer did not open",
+		}, err)
 	}
 	var parsed struct {
 		AccessToken string `json:"access_token"`
