@@ -116,8 +116,8 @@ const LOOP_CANDIDATES = `SELECT sipHash128(TraceId, SpanId)
         )`;
 
 // Loops compare CapturedInput on the gated spans view: no analytics view holds input (#6856).
-// The candidate calls are gathered, input hashed, before any is grouped: grouped while the spans
-// view was still being read, the grouping spilled every block and ran out of memory.
+// The candidate calls are gathered, input hashed, before any is grouped, so the grouping never
+// runs while the spans view is read (ADR-004 decision 8).
 const LOOP_CALLS = unfoldedRows({
   gather: `SELECT groupArray(tuple(TraceId, SpanName, sipHash128(CapturedInput), StartTime,
         ifNull(Cost, 0), Cost IS NULL))
@@ -163,34 +163,37 @@ const RETRIES = `SELECT trace AS TraceId, at, step, 0 AS looped, cost, uncosted
     HAVING countIf(StatusCode = 2) > 0 AND max(StartTime) > minIf(StartTime, StatusCode = 2)
   )`;
 
-const REPEAT_COLUMNS = ["TraceId", "at", "step", "looped", "cost", "uncosted"];
-
-const gatheredRepeats = (sql: string) =>
-  unfoldedRows({
-    gather: `SELECT groupArray(tuple(${REPEAT_COLUMNS.join(", ")})) FROM (${sql})`,
-    columns: REPEAT_COLUMNS,
-  });
-
-// Loops and retries are each gathered whole in turn, so their memory never adds up.
-const REPEATS = `${gatheredRepeats(LOOPS)}
+// Loops and retries stream into the union, never gathered: no level holds every repeat (ADR-009).
+const REPEATS = `${LOOPS}
   UNION ALL
-  ${gatheredRepeats(RETRIES)}`;
+  ${RETRIES}`;
 
-/** Looped and retried traces per bucket, and what the repeated calls cost. */
-export const REPEATS_BY_BUCKET_SQL = `SELECT ${bucketOf("at")} AS bucket,
-  uniqExactIf(TraceId, looped = 1) AS looped_traces,
-  uniqExactIf(TraceId, looped = 0) AS retried_traces,
+/**
+ * Looped and retried traces per bucket, and what the repeated calls cost. Each trace is counted
+ * by grouping it once per bucket and kind, which can spill, where a distinct-count set cannot.
+ */
+export const REPEATS_BY_BUCKET_SQL = `SELECT bucket,
+  countIf(looped = 1) AS looped_traces,
+  countIf(looped = 0) AS retried_traces,
   sum(cost) AS cost,
   sum(uncosted) AS uncosted_spans
-FROM (${REPEATS})
+FROM (
+  SELECT ${bucketOf("at")} AS bucket, looped, sum(cost) AS cost, sum(uncosted) AS uncosted
+  FROM (${REPEATS})
+  GROUP BY bucket, looped, sipHash128(TraceId)
+)
 GROUP BY bucket
 ORDER BY bucket`;
 
-/** The steps that loop or retry in the most traces. */
-export const REPEATED_STEPS_SQL = `SELECT step, uniqExact(TraceId) AS traces
-FROM (${REPEATS})
+/** The steps that loop or retry in the most traces, a tie broken by name so the third is stable. */
+export const REPEATED_STEPS_SQL = `SELECT repeated_step AS step, count() AS traces
+FROM (
+  SELECT any(step) AS repeated_step
+  FROM (${REPEATS})
+  GROUP BY sipHash128(step, TraceId)
+)
 GROUP BY step
-ORDER BY traces DESC
+ORDER BY traces DESC, step ASC
 LIMIT 3`;
 
 export const TRAFFIC_AND_SPEND_SQL = `SELECT uniqExact(TraceId) AS traces, sum(TotalCost) AS cost

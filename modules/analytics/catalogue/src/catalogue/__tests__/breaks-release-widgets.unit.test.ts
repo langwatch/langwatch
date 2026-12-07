@@ -15,6 +15,13 @@ function buildOf(id: string) {
   return { code: build.code.tsx, sql: build.queries };
 }
 
+/** A query's SQL with its whitespace collapsed, so a match does not depend on line breaks. */
+function flatSqlOf({ id, query }: { id: string; query: string }): string {
+  const sql = buildOf(id).sql[query];
+  if (sql === undefined) throw new Error(`no ${query} SQL for ${id}`);
+  return sql.replace(/\s+/g, " ");
+}
+
 describe("given the Where my agent breaks widgets", () => {
   /** @scenario "AC60 Where my agent breaks: errors per day are split by what failed first, with changes marked" */
   it("splits errored traces by type or first failing step, with the rate and changes", () => {
@@ -90,7 +97,18 @@ describe("given the Where my agent breaks widgets", () => {
     expect(sql.daily).toContain("HAVING countIf(StatusCode = 2) > 0");
     // Main's LIMIT 10000 per kind kept an arbitrary 10000 repeats; every repeat now counts.
     expect(sql.daily).not.toContain("LIMIT 10000");
-    expect(sql.daily).toContain("sum(uncosted) AS uncosted_spans");
+    // Each trace is counted by a grouping that can spill, never a distinct-count set; the one
+    // gather left is the loop calls' (ADR-004 decision 8), not the repeats' (ADR-009).
+    const daily = flatSqlOf({ id: "up-loops", query: "daily" });
+    const steps = flatSqlOf({ id: "up-loops", query: "steps" });
+    for (const query of [daily, steps]) {
+      expect(query).not.toMatch(/uniq\w*\(/);
+      expect(query.match(/groupArray\w*\(/g)).toEqual(["groupArray("]);
+    }
+    expect(daily).toContain("sum(uncosted) AS uncosted_spans");
+    expect(daily).toContain("GROUP BY bucket, looped, sipHash128(TraceId)");
+    expect(steps).toContain("GROUP BY sipHash128(step, TraceId)");
+    expect(steps).toContain("ORDER BY traces DESC, step ASC LIMIT 3");
   });
 
   /** @scenario "AC215c Partial cost: the loops card cannot count priced spans" */
