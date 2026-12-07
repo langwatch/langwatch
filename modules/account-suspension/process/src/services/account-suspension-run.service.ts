@@ -131,6 +131,7 @@ export class AccountSuspensionRunService {
       const unscoped = standing.unknown && ORGANIZATION_STEPS.has(step);
       if (unscoped && !run.failedSteps.includes(step)) run.failedSteps.push(step);
     }
+    standing = await this.standingAfter({ row, userId: user.id, standing });
     if (!(await this.stillOpen({ id: row.id }))) return this.yieldToLift({ user, row, run });
     await this.attempt({
       step: "audit",
@@ -360,6 +361,21 @@ export class AccountSuspensionRunService {
       run.failedSteps.push(step);
       this.deps.logger?.error({ error, suspensionId: row.id, step }, "a suspension step failed");
     }
+  }
+
+  /** A screening's run reads the standing once more, so a join in its last step reaches staff. */
+  private async standingAfter({
+    row,
+    userId,
+    standing,
+  }: {
+    row: AccountSuspensionRow;
+    userId: string;
+    standing: Standing & { unknown: boolean };
+  }): Promise<Standing & { unknown: boolean }> {
+    if (!soleOnly({ row })) return standing;
+    const after = await this.standingOf({ row, userId });
+    return after.unknown ? standing : after;
   }
 
   /**
