@@ -5,7 +5,7 @@ name: release-please-sdk-2x
 # (see dev/docs/RELEASES.md on main). On every merge, release-please opens or
 # updates a release PR for the next 2.x version; merging that PR tags
 # typescript-sdk@v2.x.y here, and sdk-javascript-cd.yml publishes it under the
-# npm `v2` tag so `latest` stays on 3.x.
+# npm `v2-latest` tag so `latest` stays on 3.x.
 #
 # Only this branch's SDK is released from here: the config lists one package.
 # The main workflow (release-please-sdks.yml) only runs for main.
