@@ -40,25 +40,28 @@ export interface SeriesGroupNameInput {
   topicNames?: ReadonlyMap<string, string> | undefined;
 }
 
+/** The stored topic name or "No topic" for a topic bucket; display copy, shown verbatim. */
+const topicGroupName = ({
+  groupBy,
+  groupKey,
+  topicNames,
+}: SeriesGroupNameInput): string | undefined => {
+  if (groupBy !== GROUP_BY_TOPIC || groupKey === undefined) return undefined;
+  if (groupKey === "" || groupKey === "unknown") return NO_TOPIC_LABEL;
+  return topicNames?.get(groupKey) || undefined;
+};
+
 /**
  * The group fragment for a series, or `""` when not grouped. A single
  * series renders this as the whole series name; several render it
  * parenthesised after the series name.
  */
-export const formatSeriesGroupName = ({
-  groupBy,
-  groupKey,
-  groupLabel,
-  hideGroupLabel,
-  topicNames,
-}: SeriesGroupNameInput): string => {
+export const formatSeriesGroupName = (input: SeriesGroupNameInput): string => {
+  const { groupBy, groupKey, groupLabel, hideGroupLabel } = input;
   if (groupKey === undefined) return "";
 
-  if (groupBy === GROUP_BY_TOPIC) {
-    if (groupKey === "" || groupKey === "unknown") return NO_TOPIC_LABEL;
-    const topicName = topicNames?.get(groupKey);
-    if (topicName) return topicName;
-  }
+  const topicName = topicGroupName(input);
+  if (topicName) return topicName;
 
   if (groupBy === GROUP_BY_WITH_VERDICT_LABELS) {
     // A row with no verdict at all belongs in the same bucket as one the
@@ -87,4 +90,20 @@ export const formatSingleSeriesName = (groupName: string): string => {
     .replace("Contains error", "Traces")
     .replace(/^Evaluation label /i, "")
     .replace(/^Thumbs up\/down /i, "");
+};
+
+/**
+ * The legend name of a series: several series carry the group in brackets
+ * after their own name; a single one is named by its group alone. A topic's
+ * stored name is never reworded, so the chart reads as Top Topics does.
+ */
+export const formatSeriesName = ({
+  seriesName,
+  seriesCount,
+  ...group
+}: SeriesGroupNameInput & { seriesName: string; seriesCount: number }): string => {
+  const groupName = formatSeriesGroupName(group);
+  if (!groupName) return seriesName;
+  if (seriesCount > 1) return `${seriesName} (${groupName})`;
+  return topicGroupName(group) ?? formatSingleSeriesName(groupName);
 };
