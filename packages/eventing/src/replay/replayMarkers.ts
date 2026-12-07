@@ -6,6 +6,7 @@ import {
   MARKER_TTL_SECONDS,
   REPLAY_LEASE_TTL_SECONDS,
   replayLeaseKey,
+  runCutoffMarker,
 } from "./replayConstants.ts";
 import type { ReplayLogWriter } from "./replayLog.ts";
 import type { ReplayRedis } from "./replayRedis.ts";
@@ -228,43 +229,61 @@ export async function removeStaleMarker({
   await redis.hdel(cutoffKey(projectionName), aggKey);
 }
 
-/** Sets or renews the run's lease on each projection, so its markers keep holding live folds. */
-export async function renewReplayLease({
-  redis,
-  projectionNames,
-}: {
-  redis: ReplayRedis;
-  projectionNames: readonly string[];
-}): Promise<void> {
-  if (projectionNames.length === 0) return;
-  const pipeline = redis.pipeline();
-  for (const name of projectionNames) {
-    pipeline.set(replayLeaseKey(name), "1", "EX", REPLAY_LEASE_TTL_SECONDS);
-  }
-  checkPipelineErrors(await pipeline.exec(), "renewReplayLease");
-}
-
-/**
- * Takes the run's lease on each projection. Where no run held it, any cutoffs left are a dead
- * run's: they are dropped so its aggregates fold live, and the run's own batches mark them again.
- */
+/** Takes the run's own lease on each projection; its cutoffs defer live folds while it holds. */
 export async function takeReplayLease({
   redis,
   projectionNames,
+  runId,
 }: {
   redis: ReplayRedis;
   projectionNames: readonly string[];
+  runId: string;
 }): Promise<void> {
   if (projectionNames.length === 0) return;
-  const taking = redis.pipeline();
-  for (const name of projectionNames) {
-    taking.set(replayLeaseKey(name), "1", "EX", REPLAY_LEASE_TTL_SECONDS, "NX");
+  const pipeline = redis.pipeline();
+  for (const projectionName of projectionNames) {
+    pipeline.set(replayLeaseKey({ projectionName, runId }), "1", "EX", REPLAY_LEASE_TTL_SECONDS);
   }
-  const taken = await taking.exec();
-  checkPipelineErrors(taken, "takeReplayLease");
-  const unheld = projectionNames.filter((_, index) => taken?.[index]?.[1] === "OK");
-  if (unheld.length > 0) await redis.del(...unheld.map(cutoffKey));
-  await renewReplayLease({ redis, projectionNames });
+  checkPipelineErrors(await pipeline.exec(), "takeReplayLease");
+}
+
+/**
+ * Extends the run's lease on each projection, never reviving one: a lease that lapsed is gone,
+ * as live folds may already have run past its cutoffs. Answers whether every lease still held.
+ */
+export async function renewReplayLease({
+  redis,
+  projectionNames,
+  runId,
+}: {
+  redis: ReplayRedis;
+  projectionNames: readonly string[];
+  runId: string;
+}): Promise<boolean> {
+  if (projectionNames.length === 0) return true;
+  const pipeline = redis.pipeline();
+  for (const projectionName of projectionNames) {
+    pipeline.expire(replayLeaseKey({ projectionName, runId }), REPLAY_LEASE_TTL_SECONDS);
+  }
+  const results = await pipeline.exec();
+  checkPipelineErrors(results, "renewReplayLease");
+  return projectionNames.every((_, index) => Number(results?.[index]?.[1]) === 1);
+}
+
+/** Drops the run's leases once it ends. */
+export async function releaseReplayLease({
+  redis,
+  projectionNames,
+  runId,
+}: {
+  redis: ReplayRedis;
+  projectionNames: readonly string[];
+  runId: string;
+}): Promise<void> {
+  if (projectionNames.length === 0) return;
+  await redis.del(
+    ...projectionNames.map((projectionName) => replayLeaseKey({ projectionName, runId })),
+  );
 }
 
 /** Final cleanup: remove both redis keys after full completion. */
@@ -302,8 +321,10 @@ export async function hasPreviousRun({
 export async function markPendingForProjections({
   redis,
   aggKeysByProjection,
+  runId,
 }: {
   redis: ReplayRedis;
+  runId: string;
   aggKeysByProjection: Map<string, string[]>;
 }): Promise<void> {
   const pipeline = redis.pipeline();
@@ -312,7 +333,7 @@ export async function markPendingForProjections({
     if (aggKeys.length === 0) continue;
     const key = cutoffKey(projName);
     for (const aggKey of aggKeys) {
-      pipeline.hset(key, aggKey, "pending");
+      pipeline.hset(key, aggKey, runCutoffMarker({ runId, value: "pending" }));
     }
     pipeline.expire(key, MARKER_TTL_SECONDS);
     commands++;
@@ -326,8 +347,10 @@ export async function markPendingForProjections({
 export async function markCutoffForProjections({
   redis,
   cutoffsByProjection,
+  runId,
 }: {
   redis: ReplayRedis;
+  runId: string;
   cutoffsByProjection: Map<string, Map<string, { timestamp: number; eventId: string }>>;
 }): Promise<void> {
   const pipeline = redis.pipeline();
@@ -336,7 +359,8 @@ export async function markCutoffForProjections({
     if (cutoffs.size === 0) continue;
     const key = cutoffKey(projName);
     for (const [aggKey, cutoff] of cutoffs) {
-      pipeline.hset(key, aggKey, `${cutoff.timestamp}:${cutoff.eventId}`);
+      const value = `${cutoff.timestamp}:${cutoff.eventId}`;
+      pipeline.hset(key, aggKey, runCutoffMarker({ runId, value }));
     }
     pipeline.expire(key, MARKER_TTL_SECONDS);
     commands++;

@@ -3,6 +3,7 @@ import {
   CUTOFF_KEY_PREFIX,
   doneMarkerKey,
   isAtOrBeforeCutoffMarker,
+  parseCutoffMarker,
   replayLeaseKey,
 } from "../replay/replayConstants.ts";
 import { RecoverableError } from "../services/errorHandling.ts";
@@ -43,6 +44,7 @@ interface ReplayMarkerPipeline {
 }
 interface ReplayMarkerRedis {
   pipeline(): ReplayMarkerPipeline;
+  get(key: string): Promise<string | null>;
 }
 
 export class RedisReplayMarkerChecker implements ReplayMarkerChecker {
@@ -58,13 +60,11 @@ export class RedisReplayMarkerChecker implements ReplayMarkerChecker {
       .pipeline()
       .hget(`${CUTOFF_KEY_PREFIX}${projectionName}`, aggregateKey)
       .get(doneMarkerKey(projectionName, aggregateKey))
-      .get(replayLeaseKey(projectionName))
       .exec();
 
     const marked = (results?.[0]?.[1] ?? null) as string | null;
     const done = (results?.[1]?.[1] ?? null) as string | null;
-    // A cutoff counts only while its run holds the lease: a killed replay stops deferring.
-    const cutoff = marked !== null && results?.[2]?.[1] != null ? marked : null;
+    const cutoff = marked === null ? null : await this.heldCutoff({ projectionName, marked });
 
     // Active replay for this aggregate takes precedence over a stale done marker.
     if (cutoff) {
@@ -96,6 +96,20 @@ export class RedisReplayMarkerChecker implements ReplayMarkerChecker {
     }
 
     return "process";
+  }
+
+  /** A cutoff counts only while the run that wrote it holds its lease. */
+  private async heldCutoff({
+    projectionName,
+    marked,
+  }: {
+    projectionName: string;
+    marked: string;
+  }): Promise<string | null> {
+    const { runId, value } = parseCutoffMarker(marked);
+    if (runId === undefined) return value;
+    const lease = await this.redis.get(replayLeaseKey({ projectionName, runId }));
+    return lease === null ? null : value;
   }
 }
 

@@ -7,7 +7,6 @@ export interface ReplayRedisPipeline {
   get(key: string): ReplayRedisPipeline;
   hget(key: string, field: string): ReplayRedisPipeline;
   set(key: string, value: string, expiry: "EX", seconds: number): ReplayRedisPipeline;
-  set(key: string, value: string, expiry: "EX", seconds: number, mode: "NX"): ReplayRedisPipeline;
   expire(key: string, seconds: number): ReplayRedisPipeline;
   exec(): Promise<readonly [Error | null, unknown][] | null>;
 }

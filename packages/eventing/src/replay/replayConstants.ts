@@ -28,10 +28,15 @@ export const DONE_KEY_PREFIX = "projection-replay:done:";
  */
 export const DONE_MARKER_TTL_SECONDS = 15 * 60;
 
-/** Per-aggregate done-marker key: `projection-replay:done:{projectionName}:{aggregateKey}`. */
-/** A running replay's lease on its projection: `projection-replay:live:{projectionName}`. */
-export function replayLeaseKey(projectionName: string): string {
-  return `projection-replay:live:${projectionName}`;
+/** One replay run's lease on a projection: `projection-replay:live:{projectionName}:{runId}`. */
+export function replayLeaseKey({
+  projectionName,
+  runId,
+}: {
+  projectionName: string;
+  runId: string;
+}): string {
+  return `projection-replay:live:${projectionName}:${runId}`;
 }
 
 /** A killed replay's markers stop holding live folds back once its lease lapses. */
@@ -40,20 +45,20 @@ export const REPLAY_LEASE_TTL_SECONDS = 120;
 /** A running replay renews its lease well inside the TTL. */
 export const REPLAY_LEASE_RENEW_MS = 30_000;
 
-/** A replay stops writing once its lease went this long unrenewed, half the TTL. */
-export const REPLAY_LEASE_FENCE_MS = (REPLAY_LEASE_TTL_SECONDS * 1000) / 2;
-
-/** Whether a lease last renewed at `renewedAtMs` may no longer fence a replay write at `nowMs`. */
-export function isReplayLeaseStale({
-  renewedAtMs,
-  nowMs,
-}: {
-  renewedAtMs: number;
-  nowMs: number;
-}): boolean {
-  return nowMs - renewedAtMs > REPLAY_LEASE_FENCE_MS;
+/** A cutoff marker names the run that wrote it, so its lease can be checked: `{runId}|{value}`. */
+export function runCutoffMarker({ runId, value }: { runId: string; value: string }): string {
+  return `${runId}|${value}`;
 }
 
+/** Splits a cutoff marker into its run and value; a marker without a run predates leases. */
+export function parseCutoffMarker(raw: string): { runId: string | undefined; value: string } {
+  const bar = raw.indexOf("|");
+  return bar === -1
+    ? { runId: undefined, value: raw }
+    : { runId: raw.slice(0, bar), value: raw.slice(bar + 1) };
+}
+
+/** Per-aggregate done-marker key: `projection-replay:done:{projectionName}:{aggregateKey}`. */
 export function doneMarkerKey(projectionName: string, aggregateKey: string): string {
   return `${DONE_KEY_PREFIX}${projectionName}:${aggregateKey}`;
 }

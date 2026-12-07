@@ -109,7 +109,6 @@ describe("RedisReplayMarkerChecker", () => {
     const exec = vi.fn(async () => [
       [null, markers.cutoff] as [Error | null, unknown],
       [null, markers.done] as [Error | null, unknown],
-      [null, markers.lease] as [Error | null, unknown],
     ]);
     const pipelineObj = {
       hget: (key: string, field: string) => {
@@ -122,7 +121,14 @@ describe("RedisReplayMarkerChecker", () => {
       },
       exec,
     };
-    const redis = { pipeline: () => pipelineObj };
+    const leaseReads: string[] = [];
+    const redis = {
+      pipeline: () => pipelineObj,
+      get: async (key: string) => {
+        leaseReads.push(key);
+        return markers.lease;
+      },
+    };
     const checker = new RedisReplayMarkerChecker(redis);
     const setMarkers = (opts: {
       cutoff?: string | null;
@@ -133,7 +139,7 @@ describe("RedisReplayMarkerChecker", () => {
       markers.done = opts.done ?? null;
       markers.lease = opts.lease === undefined ? "1" : opts.lease;
     };
-    return { checker, hget, get, setMarkers };
+    return { checker, hget, get, setMarkers, leaseReads };
   }
 
   describe("when no marker exists", () => {
@@ -147,7 +153,6 @@ describe("RedisReplayMarkerChecker", () => {
         "tenant-1:trace:agg-1",
       );
       expect(get).toHaveBeenCalledWith("projection-replay:done:traceSummary:tenant-1:trace:agg-1");
-      expect(get).toHaveBeenCalledWith("projection-replay:live:traceSummary");
     });
   });
 
@@ -244,22 +249,36 @@ describe("RedisReplayMarkerChecker", () => {
     });
   });
 
-  describe("when the replay that wrote the cutoff no longer holds its lease", () => {
-    /** @scenario "A killed replay stops holding live folds back once its lease lapses" */
-    it("processes the event live instead of deferring it", async () => {
-      const { checker, setMarkers } = createChecker();
-      setMarkers({ cutoff: "1700000001000:evt-010", lease: null });
+  describe("when the cutoff names the run that wrote it", () => {
+    describe("and that run still holds its lease", () => {
+      it("defers the event, reading that run's lease", async () => {
+        const { checker, setMarkers, leaseReads } = createChecker();
+        setMarkers({ cutoff: "run-1|1700000001000:evt-010", lease: "1" });
 
-      await expect(
-        checker.check("traceSummary", makeEvent({ createdAt: 1700000000000, id: "evt-001" })),
-      ).resolves.toBe("process");
+        await expect(
+          checker.check("traceSummary", makeEvent({ createdAt: 1700000000000, id: "evt-001" })),
+        ).rejects.toThrow(ReplayDeferralError);
+        expect(leaseReads).toEqual(["projection-replay:live:traceSummary:run-1"]);
+      });
     });
 
-    it("processes a pending marker's event live too", async () => {
-      const { checker, setMarkers } = createChecker();
-      setMarkers({ cutoff: "pending", lease: null });
+    describe("and that run's lease lapsed", () => {
+      /** @scenario "A killed replay stops holding live folds back once its lease lapses" */
+      it("processes the event live instead of deferring it", async () => {
+        const { checker, setMarkers } = createChecker();
+        setMarkers({ cutoff: "run-1|1700000001000:evt-010", lease: null });
 
-      await expect(checker.check("traceSummary", makeEvent())).resolves.toBe("process");
+        await expect(
+          checker.check("traceSummary", makeEvent({ createdAt: 1700000000000, id: "evt-001" })),
+        ).resolves.toBe("process");
+      });
+
+      it("processes a pending marker's event live too", async () => {
+        const { checker, setMarkers } = createChecker();
+        setMarkers({ cutoff: "run-1|pending", lease: null });
+
+        await expect(checker.check("traceSummary", makeEvent())).resolves.toBe("process");
+      });
     });
   });
 
