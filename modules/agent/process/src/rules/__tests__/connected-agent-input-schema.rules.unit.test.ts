@@ -1,0 +1,75 @@
+/**
+ * @see modules/agent/specs/agent-input-schema.feature
+ */
+import { AgentParameterInvalidError } from "@langwatch/agent-contract";
+import { describe, expect, it } from "vitest";
+
+import { assertStorableInputSchema } from "../connected-agent-input-schema.rules.ts";
+
+describe("assertStorableInputSchema", () => {
+  describe("given an input schema whose entity refers back to itself", () => {
+    /** @scenario "Register refuses an input schema that refers to itself" */
+    it.each([
+      {
+        how: "directly",
+        schema: {
+          type: "object",
+          properties: { tree: { $ref: "#/$defs/Node" } },
+          $defs: {
+            Node: {
+              type: "object",
+              properties: { children: { type: "array", items: { $ref: "#/$defs/Node" } } },
+            },
+          },
+        },
+        closes: "#/$defs/Node",
+      },
+      {
+        how: "through another entity",
+        schema: {
+          type: "object",
+          properties: { user: { $ref: "#/$defs/User" } },
+          $defs: {
+            User: { type: "object", properties: { team: { $ref: "#/$defs/Team" } } },
+            Team: { type: "object", properties: { lead: { $ref: "#/$defs/User" } } },
+          },
+        },
+        closes: "#/$defs/",
+      },
+      {
+        how: "through the root",
+        schema: { type: "object", properties: { again: { $ref: "#" } } },
+        closes: "#",
+      },
+    ])("refuses one that recurses $how, naming where the cycle closes", ({ schema, closes }) => {
+      expect(() => assertStorableInputSchema(schema)).toThrow(AgentParameterInvalidError);
+      expect(() => assertStorableInputSchema(schema)).toThrow(`refers to itself at ${closes}`);
+    });
+  });
+
+  describe("given two properties sharing one entity and a default holding a value link", () => {
+    /** @scenario "Register accepts shared entities and value links" */
+    it("accepts it", () => {
+      const schema = {
+        type: "object",
+        properties: {
+          owner: { $ref: "#/$defs/User" },
+          members: {
+            type: "array",
+            items: { $ref: "#/$defs/User" },
+            default: [{ $ref: "users[0]" }, { $ref: "#" }],
+          },
+        },
+        $defs: { User: { type: "object", properties: { role: { type: "string" } } } },
+      };
+
+      expect(() => assertStorableInputSchema(schema)).not.toThrow();
+    });
+  });
+
+  describe("given no input schema", () => {
+    it("accepts it", () => {
+      expect(() => assertStorableInputSchema(undefined)).not.toThrow();
+    });
+  });
+});

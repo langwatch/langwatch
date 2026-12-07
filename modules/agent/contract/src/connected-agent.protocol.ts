@@ -81,6 +81,10 @@ const registerAgentSchemaDefinition = z.object({
   sticky: z.boolean().optional(),
   /** Absent from an SDK that predates hooks: the agent has none. */
   hooks: agentHooksSchema.optional(),
+  /** The agent's setup inputs as one JSON Schema object, stored as sent (ADR-226). */
+  inputSchema: z.record(z.string(), z.unknown()).optional(),
+  /** The SDK's hash of `inputSchema`: only a hint that it changed, never checked. */
+  inputSchemaHash: z.string().min(1).max(128).optional(),
 });
 export interface RegisterAgentSchema extends Named<typeof registerAgentSchemaDefinition> {}
 export const registerAgentSchema: RegisterAgentSchema = registerAgentSchemaDefinition;
