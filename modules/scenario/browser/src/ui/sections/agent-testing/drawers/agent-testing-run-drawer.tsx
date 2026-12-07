@@ -108,6 +108,8 @@ export function AgentTestingRunDrawer({ open }: { open?: boolean }) {
       // the run that opened it would land on a bare page.
       onClose={closeDrawer}
       size="wide"
+      resizable
+      widthKey="agent-testing-run"
       title="Run details"
       chrome="content"
       headerContent={<RunDrawerHeader state={state} stop={stop} />}

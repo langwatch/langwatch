@@ -1,0 +1,177 @@
+// @vitest-environment jsdom
+/** @see packages/design-system/specs/drawer-resize.feature */
+import { cleanup, fireEvent, screen } from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+import { Drawer, setDrawerWidthStorage } from "../src/components/overlays/drawer.tsx";
+import { Text } from "../src/primitives.ts";
+import { renderWithDesignSystem } from "../src/testing/index.tsx";
+
+const DEFAULT_WIDTH = 672;
+
+const remembered = (widthKey: string) => window.localStorage.getItem(`drawer-width:${widthKey}`);
+
+const edge = () => screen.getByRole("separator", { name: "Resize drawer" });
+
+function renderResizable({ widthKey = "run" }: { widthKey?: string } = {}) {
+  renderWithDesignSystem(
+    <Drawer title="Run details" onClose={() => undefined} size="lg" resizable widthKey={widthKey}>
+      <Text>Transcript</Text>
+    </Drawer>,
+  );
+  return edge();
+}
+
+function drag(handle: HTMLElement, { from, to }: { from: number; to: number }) {
+  fireEvent.pointerDown(handle, { button: 0, clientX: from, pointerId: 1 });
+  fireEvent.pointerMove(handle, { clientX: to, pointerId: 1 });
+  fireEvent.pointerUp(handle, { clientX: to, pointerId: 1 });
+}
+
+beforeEach(() => {
+  setDrawerWidthStorage(window.localStorage);
+  // A 1000px window: the maximum is 900px, 90% of it.
+  Object.defineProperty(window, "innerWidth", { configurable: true, value: 1000 });
+  vi.spyOn(Element.prototype, "getBoundingClientRect").mockReturnValue({
+    width: DEFAULT_WIDTH,
+    height: 800,
+    top: 0,
+    left: 0,
+    right: DEFAULT_WIDTH,
+    bottom: 800,
+    x: 0,
+    y: 0,
+    toJSON: () => ({}),
+  });
+});
+
+afterEach(() => {
+  cleanup();
+  vi.restoreAllMocks();
+  setDrawerWidthStorage(undefined);
+  window.localStorage.clear();
+});
+
+describe("Drawer resizable", () => {
+  describe("when a resizable drawer is open", () => {
+    /** @scenario "A resizable drawer has a labelled edge the keyboard can reach" */
+    it("reads as a separator with its width, minimum and maximum, and takes focus", () => {
+      const handle = renderResizable();
+
+      expect(handle.getAttribute("aria-valuenow")).toBe(String(DEFAULT_WIDTH));
+      expect(handle.getAttribute("aria-valuemin")).toBe("360");
+      expect(handle.getAttribute("aria-valuemax")).toBe("900");
+      handle.focus();
+      expect(document.activeElement).toBe(handle);
+    });
+  });
+
+  describe("when the reader drags the left edge", () => {
+    /** @scenario "Dragging the left edge resizes the drawer between its minimum and maximum" */
+    it("widens to the left and stops at the maximum and the minimum", () => {
+      const handle = renderResizable();
+
+      fireEvent.pointerDown(handle, { button: 0, clientX: 500, pointerId: 1 });
+      fireEvent.pointerMove(handle, { clientX: 400, pointerId: 1 });
+      expect(handle.getAttribute("aria-valuenow")).toBe("772");
+
+      fireEvent.pointerMove(handle, { clientX: -500, pointerId: 1 });
+      expect(handle.getAttribute("aria-valuenow")).toBe("900");
+
+      fireEvent.pointerMove(handle, { clientX: 1500, pointerId: 1 });
+      fireEvent.pointerUp(handle, { clientX: 1500, pointerId: 1 });
+      expect(handle.getAttribute("aria-valuenow")).toBe("360");
+      expect(remembered("run")).toBe("360");
+    });
+  });
+
+  describe("when the reader presses the arrow keys on the edge", () => {
+    /** @scenario "Arrow keys on the edge resize the drawer" */
+    it("widens with the left arrow and narrows with the right arrow, by one step", () => {
+      const handle = renderResizable();
+
+      fireEvent.keyDown(handle, { key: "ArrowLeft" });
+      expect(handle.getAttribute("aria-valuenow")).toBe(String(DEFAULT_WIDTH + 16));
+      expect(remembered("run")).toBe(String(DEFAULT_WIDTH + 16));
+
+      fireEvent.keyDown(handle, { key: "ArrowRight" });
+      expect(handle.getAttribute("aria-valuenow")).toBe(String(DEFAULT_WIDTH));
+    });
+  });
+
+  describe("given the reader resized a drawer remembered under a key", () => {
+    /** @scenario "The width is remembered per key and restored when the drawer opens" */
+    it("opens a drawer with the same key at that width, and another key at its default", () => {
+      drag(renderResizable(), { from: 500, to: 300 });
+      cleanup();
+
+      expect(renderResizable().getAttribute("aria-valuenow")).toBe("872");
+      cleanup();
+
+      const other = renderResizable({ widthKey: "editor" });
+      expect(other.getAttribute("aria-valuenow")).toBe(String(DEFAULT_WIDTH));
+    });
+
+    /** @scenario "Double-clicking the edge returns the drawer to its default width" */
+    it("returns to the default width and forgets it on a double-click", () => {
+      window.localStorage.setItem("drawer-width:run", "640");
+      const handle = renderResizable();
+      expect(handle.getAttribute("aria-valuenow")).toBe("640");
+
+      fireEvent.doubleClick(handle);
+
+      expect(handle.getAttribute("aria-valuenow")).toBe(String(DEFAULT_WIDTH));
+      expect(remembered("run")).toBeNull();
+    });
+  });
+
+  describe("given a drawer without resizable", () => {
+    /** @scenario "A drawer that does not opt in keeps its fixed width" */
+    it("shows no resize edge", () => {
+      renderWithDesignSystem(
+        <Drawer title="Settings" onClose={() => undefined}>
+          <Text>Body</Text>
+        </Drawer>,
+      );
+
+      expect(screen.getByText("Body")).toBeTruthy();
+      expect(screen.queryByRole("separator", { name: "Resize drawer" })).toBeNull();
+    });
+  });
+
+  describe("given a browser that refuses to remember", () => {
+    /** @scenario "A browser that refuses to remember still resizes the drawer" */
+    it("resizes for this tab when every storage call throws", () => {
+      const refuse = () => {
+        throw new Error("QuotaExceededError");
+      };
+      setDrawerWidthStorage({ getItem: refuse, setItem: refuse, removeItem: refuse });
+      const handle = renderResizable();
+      expect(handle.getAttribute("aria-valuenow")).toBe(String(DEFAULT_WIDTH));
+
+      fireEvent.keyDown(handle, { key: "ArrowLeft" });
+
+      expect(handle.getAttribute("aria-valuenow")).toBe(String(DEFAULT_WIDTH + 16));
+    });
+  });
+
+  describe("given a drawer built from parts", () => {
+    /** @scenario "A drawer built from parts opts in on its content" */
+    it("resizes from the content part and remembers the width under its key", () => {
+      renderWithDesignSystem(
+        <Drawer.Root open>
+          <Drawer.Content resizable widthKey="classic-run">
+            <Drawer.Body>
+              <Text>Transcript</Text>
+            </Drawer.Body>
+          </Drawer.Content>
+        </Drawer.Root>,
+      );
+
+      drag(edge(), { from: 500, to: 400 });
+
+      expect(edge().getAttribute("aria-valuenow")).toBe("772");
+      expect(remembered("classic-run")).toBe("772");
+    });
+  });
+});

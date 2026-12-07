@@ -1,6 +1,7 @@
 /**
  * @vitest-environment jsdom
  * @see modules/scenario/specs/scenario-run-hooks.feature
+ * @see modules/scenario/specs/run-drawer-width.feature
  */
 import { renderWithDesignSystem } from "@langwatch/design-system/testing";
 import { ScenarioRunStatus, SimulationVerdict } from "@langwatch/scenario-contract";
@@ -9,7 +10,7 @@ import type {
   ScenarioRunData,
   ScenarioRunHooks,
 } from "@langwatch/scenario-contract";
-import { cleanup, screen, within } from "@testing-library/react";
+import { cleanup, fireEvent, screen, within } from "@testing-library/react";
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 
 const mocks = vi.hoisted(() => ({ runState: null as ScenarioRunData | null }));
@@ -225,6 +226,37 @@ describe("<AgentTestingRunDrawer/> setup and teardown", () => {
       arrange();
 
       expect(screen.getByTestId("hook-band-none")).toHaveTextContent("No hooks");
+    });
+  });
+});
+
+describe("<AgentTestingRunDrawer/> width", () => {
+  beforeAll(() => {
+    Element.prototype.scrollIntoView = vi.fn();
+  });
+
+  afterEach(() => {
+    cleanup();
+    mocks.runState = null;
+  });
+
+  describe("when the reader widens the drawer from its left edge", () => {
+    /** @scenario "The run drawer opened from Agent testing can be resized and remembers its width" */
+    it("widens, and the next Agent testing run drawer opens at that width", () => {
+      mocks.runState = buildRunState({});
+      renderDrawer();
+      const edge = screen.getByRole("separator", { name: "Resize drawer" });
+      const wider = Number(edge.getAttribute("aria-valuenow")) + 16;
+
+      fireEvent.keyDown(edge, { key: "ArrowLeft" });
+
+      expect(edge).toHaveAttribute("aria-valuenow", String(wider));
+      cleanup();
+      renderDrawer();
+      expect(screen.getByRole("separator", { name: "Resize drawer" })).toHaveAttribute(
+        "aria-valuenow",
+        String(wider),
+      );
     });
   });
 });
