@@ -1195,7 +1195,8 @@ Feature: Every sign-up is screened once, and watch mode records the verdict with
     When account-suspension receives the refusal
     Then Sam is not suspended: the account, the team membership and the key attributed there are left alone
     And Sam stays under review, held at the gated doors with the refused company, for staff to decide
-    And a suspension the screening started never disables a shared membership or revokes a key attributed there, even when rerun after Sam joined one
+    And a suspension the screening started stops at the first step that finds Sam sharing an organization, before it ran, while it ran or before a rerun
+    And so it never retires an account that shares one, disables a shared membership or revokes a key attributed there
 
   @unit
   Scenario: The #new-signups card says a sign-up was refused in enforce and would be refused in watch

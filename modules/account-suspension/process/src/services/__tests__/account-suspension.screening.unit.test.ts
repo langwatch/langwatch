@@ -3,7 +3,7 @@
  * founder through the one operation, with the screening as the actor.
  * Spec: modules/account-suspension/specs/account-suspension.feature
  */
-import { describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it } from "vitest";
 
 import { SuspensionWorld } from "./support/suspension-world.ts";
 
@@ -159,20 +159,68 @@ describe("AccountSuspensionService.suspendForRefusedCompany", () => {
   });
 
   describe("given the screening's suspension of Sam failed part way and Sam joined a team since", () => {
-    /** @scenario "A company refusal leaves a founder who shares an organization with other people under review, not switched off" */
-    it("reruns it without disabling the team membership or revoking the key attributed there", async () => {
-      const world = samsWorld();
-      const service = world.service();
+    let world: SuspensionWorld;
+    let service: ReturnType<SuspensionWorld["service"]>;
+    beforeEach(async () => {
+      world = samsWorld();
+      service = world.service();
       world.failing.add("attributedVirtualKeys");
       await service.suspendForRefusedCompany({ userId: SAM, screeningId: "screening_1" });
       world.failing.delete("attributedVirtualKeys");
       joinKimsTeam(world);
+    });
+
+    /** @scenario "A company refusal leaves a founder who shares an organization with other people under review, not switched off" */
+    it("reruns it without disabling the team membership or revoking the key attributed there", async () => {
       world.tick(THREE_MINUTES);
 
       expect(await service.retryStuck()).toEqual({ retried: 1, failed: 0 });
 
       expect(world.membershipOf("org_team", SAM).disabledAt).toBeNull();
       expect(world.virtualKeys.every((key) => !key.revoked)).toBe(true);
+    });
+
+    /** @scenario "A company refusal leaves a founder who shares an organization with other people under review, not switched off" */
+    it("keeps the screening's scope when an operator's suspend finishes the open row", async () => {
+      const asOlivia = { kind: "operator", operatorUserId: OLIVIA } as const;
+      await service.suspend({ userIds: [SAM], reason: "abuse report", actor: asOlivia });
+
+      expect(world.membershipOf("org_team", SAM).disabledAt).toBeNull();
+      expect(world.virtualKeys.every((key) => !key.revoked)).toBe(true);
+    });
+  });
+
+  describe("given a suspension the screening started finds Sam already sharing a team", () => {
+    /** @scenario "A company refusal leaves a founder who shares an organization with other people under review, not switched off" */
+    it("stops before any step, so the account stays active and the team is left for staff", async () => {
+      const world = joinKimsTeam(samsWorld());
+      const asScreening = { kind: "screening", screeningId: "screening_1" } as const;
+
+      await world.service().suspend({ userIds: [SAM], reason: "refused", actor: asScreening });
+
+      const [row] = await world.repository.findNewest({ userId: SAM });
+      expect(world.users.get(SAM)?.deactivatedAt).toBeNull();
+      expect(world.membershipOf("org_team", SAM).disabledAt).toBeNull();
+      expect(world.virtualKeys.every((key) => !key.revoked)).toBe(true);
+      expect(row?.needsHuman.map((org) => org.organizationId)).toEqual(["org_team"]);
+    });
+  });
+
+  describe("given Kim joins Sam's organization while the screening's suspension runs", () => {
+    /** @scenario "A company refusal leaves a founder who shares an organization with other people under review, not switched off" */
+    it("stops at the next step, leaving Sam's membership and the keys there alone", async () => {
+      const world = samsWorld();
+      world.virtualKeys.push({ organizationId: "org_sam", revoked: false, principalUserId: SAM });
+      world.before.set("deactivate", async () => {
+        world.addUser(KIM);
+        world.memberships.push({ organizationId: "org_sam", userId: KIM, disabledAt: null });
+      });
+
+      await world.service().suspendForRefusedCompany({ userId: SAM, screeningId: "screening_1" });
+
+      expect(world.membershipOf("org_sam", SAM).disabledAt).toBeNull();
+      expect(world.virtualKeys.every((key) => !key.revoked)).toBe(true);
+      expect(world.runners.get("project_sam")).toBe("running");
     });
   });
 });

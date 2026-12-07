@@ -526,5 +526,6 @@ userId, operatorId }` and `SignUpScreeningSwitchedOff { screeningId, userId }`, 
   organization the founder belongs to is theirs alone (ADR-209's own standing). A founder who
   shares an organization with other people is not suspended: that membership, the keys attributed
   to them there and the account are left alone, and the founder stays under review, held at the
-  gated doors with the refused company, for staff to decide. A screening's suspension, rerun or
-  not, never disables a shared membership nor revokes a key attributed in one. Amends v20.
+  gated doors with the refused company, for staff to decide. A screening's suspension reads the
+  standing again before every step and stops at the first that finds a shared organization, run
+  or rerun, leaving it in `needsHuman`. Amends v20.
