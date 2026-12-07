@@ -4894,6 +4894,16 @@ const presentations = {
     describe: () =>
       "An organization admin must accept its price in the Data privacy settings before PII calls run. Nothing was charged.",
   },
+  pii_model_plan_required: {
+    title: "PII detection needs a paid plan",
+    describe: () =>
+      "PII detection runs on the LangWatch PII model, which needs a paid plan, or an Enterprise licence on a self-hosted deployment. Upgrade the organization to use it.",
+  },
+  pii_text_too_long: {
+    title: "That text is too long for PII detection",
+    describe: () =>
+      "PII detection takes at most 1,000,000 characters per text. Split it into shorter parts and check each one.",
+  },
 
   // ---- data retention ----
   data_retention_not_on_plan: {

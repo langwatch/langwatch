@@ -1,18 +1,16 @@
-import {
-  PII_REDACTION_MODEL_MAX_BATCH_CHARACTERS,
-  PII_REDACTION_MODEL_MAX_SPLIT_CHARACTERS,
-} from "@langwatch/data-privacy-contract/pii-redaction-spend";
+import { PII_REDACTION_MODEL_MAX_BATCH_CHARACTERS } from "@langwatch/data-privacy-contract/pii-redaction-spend";
 import { formatPiiMarker } from "@langwatch/redaction";
 
 import {
   clearingOfAnswer,
   codepointToCodeUnitConverter,
+  codeUnitToCodepointConverter,
   mergeOverlapping,
   NAME_AND_PLACE_ENTITIES,
   type PresidioFinding,
   presidioFindingsSchema,
 } from "./pii-analysis.rules.ts";
-import { batchCharactersOf, MODEL_CALL_RULES } from "./pii-redaction-model.rules.ts";
+import { batchCharactersOf } from "./pii-redaction-model.rules.ts";
 import { isPythonSpace } from "./python-whitespace.rules.ts";
 
 /** Most characters one split call carries (ADR-207 decision 3). */
@@ -24,20 +22,22 @@ const PII_REDACTION_MODEL_PIECE_OVERLAP = 200;
 /** A call our own abort rejects holds its slot this long from its start: the model's 55 s + 5 s. */
 export const PII_REDACTION_MODEL_ABORTED_SLOT_HOLD_MS = 60_000;
 
-/** A warm call's time per character: 10 s for 4,000, from 4.4 s at 2,000 and 63 s at 20,000. */
-const PII_REDACTION_MODEL_ESTIMATED_MS_PER_CHARACTER = 2.5;
-
 /** A slice of one text, `[start, end)` in UTF-16; `whole` when it is the entire text. */
 type SplitPiece = Readonly<{ text: number; start: number; end: number; whole: boolean }>;
 
 /** One split call to the model: one or more pieces, at most 4,000 characters in all. */
 export type SplitCall = Readonly<{ pieces: readonly SplitPiece[] }>;
 
-/** How a span batch reaches the model: one call as today, split, or Presidio for its length. */
+/** How a span batch reaches the model: one call, split, or not at all where it may not split. */
 type SpanPlan =
   | Readonly<{ kind: "single" }>
   | Readonly<{ kind: "split"; calls: readonly SplitCall[] }>
   | Readonly<{ kind: "too_long" }>;
+
+/** How an evaluator text reaches the model. */
+type EvaluationPlan =
+  | Readonly<{ kind: "single" }>
+  | Readonly<{ kind: "split"; calls: readonly SplitCall[] }>;
 
 /** The model's answer for one piece, as its Presidio route returns it. */
 export type PieceAnswer = Readonly<{ piece: SplitPiece; findings: unknown; anonymized: unknown }>;
@@ -61,7 +61,7 @@ export function isAnsweredAsAlone({
   );
 }
 
-/** Whether a batch of `characters` goes to Presidio for its length (decision 2). */
+/** Whether a batch goes to Presidio for its length: only where it may not split (decision 2). */
 export function isTooLongForModel({
   characters,
   splitting,
@@ -69,8 +69,7 @@ export function isTooLongForModel({
   characters: number;
   splitting: boolean;
 }): boolean {
-  if (characters <= PII_REDACTION_MODEL_MAX_BATCH_CHARACTERS) return false;
-  return !splitting || characters > PII_REDACTION_MODEL_MAX_SPLIT_CHARACTERS;
+  return !splitting && characters > PII_REDACTION_MODEL_MAX_BATCH_CHARACTERS;
 }
 
 /** The plan for a span batch; `splitting` says whether this batch may split (decisions 8, 9). */
@@ -90,6 +89,17 @@ export function planSpan({
       : cutText({ text, index }),
   );
   return { kind: "split", calls: packCalls(pieces) };
+}
+
+/**
+ * The plan for one evaluator text (ADR-213): one call up to 8,000 characters, else cut as a span
+ * text is, whatever its length: a check waits for slots rather than refusing a long text.
+ */
+export function planEvaluationText({ text }: { text: string }): EvaluationPlan {
+  if (batchCharactersOf([text]) <= PII_REDACTION_MODEL_MAX_BATCH_CHARACTERS) {
+    return { kind: "single" };
+  }
+  return { kind: "split", calls: packCalls(cutText({ text, index: 0 })) };
 }
 
 /**
@@ -156,6 +166,11 @@ function offLowSurrogate({ text, at }: { text: string; at: number }): number {
   return code >= 0xdc00 && code <= 0xdfff ? at - 1 : at;
 }
 
+/** Whether the model would trim the whole text away, so there is nothing to send it. */
+export function isBlankText(text: string): boolean {
+  return skipSpaces({ text, from: 0 }) === text.length;
+}
+
 function skipSpaces({ text, from }: { text: string; from: number }): number {
   let at = from;
   while (at < text.length && isPythonSpace(text[at])) at++;
@@ -179,25 +194,6 @@ function packCalls(pieces: readonly SplitPiece[]): SplitCall[] {
   return [...calls, ...wholes.map((call) => call.pieces)].map((call) => ({ pieces: call }));
 }
 
-/** Whether a split span's calls can finish inside the span budget on `slots` slots, warm. */
-export function fitsSpanBudget({
-  calls,
-  slots,
-}: {
-  calls: readonly SplitCall[];
-  slots: number;
-}): boolean {
-  if (slots < 1) return false;
-  const busyUntil = Array.from({ length: slots }, () => 0);
-  for (const call of calls) {
-    const characters = call.pieces.reduce((total, piece) => total + piece.end - piece.start, 0);
-    const soonest = busyUntil.indexOf(Math.min(...busyUntil));
-    busyUntil[soonest] =
-      (busyUntil[soonest] ?? 0) + characters * PII_REDACTION_MODEL_ESTIMATED_MS_PER_CHARACTER;
-  }
-  return Math.max(...busyUntil) <= MODEL_CALL_RULES.split.budgetMs;
-}
-
 /** The text one piece sends: its slice of its batch text. */
 export function pieceTextOf({
   texts,
@@ -211,16 +207,13 @@ export function pieceTextOf({
 
 /**
  * Whether the model's offsets for this cut piece index its raw characters (decision 5): no
- * backslash it could unfold, as it only does for a piece that reads as JSON, nothing at either
- * end it would trim.
+ * backslash it could unfold, as it only does for a piece that reads as JSON (`pre_json`),
+ * nothing at either end it would trim (`pre_space`).
  */
-export function isPlaceablePiece(piece: string): boolean {
-  return (
-    piece.length > 0 &&
-    !(piece.includes("\\") && mayReadAsJson(piece)) &&
-    !isPythonSpace(piece[0]) &&
-    !isPythonSpace(piece.at(-1))
-  );
+export function piecePlacementOf(piece: string): "placeable" | "pre_json" | "pre_space" {
+  if (piece.includes("\\") && mayReadAsJson(piece)) return "pre_json";
+  const trimmed = piece.length === 0 || isPythonSpace(piece[0]) || isPythonSpace(piece.at(-1));
+  return trimmed ? "pre_space" : "placeable";
 }
 
 /**
@@ -236,7 +229,22 @@ function mayReadAsJson(piece: string): boolean {
   }
 }
 
-/** Each text cleared from every piece's answer, or `unplaceable` when any piece cannot be. */
+/**
+ * Why a split span went to Presidio: a piece refused before the call (`pre_*`), findings that do
+ * not parse, fall outside the piece or do not rebuild its masked text, or no masked text at all.
+ */
+export type UnplaceableDetail =
+  | "pre_json"
+  | "pre_space"
+  | "schema"
+  | "offsets"
+  | "rebuild"
+  | "no_masked";
+
+/** A split span the answers cannot place, and why. */
+export type Unplaceable = Readonly<{ unplaceable: UnplaceableDetail }>;
+
+/** Each text cleared from every piece's answer, or why a piece cannot be placed. */
 export function clearSplitSpan({
   texts,
   answers,
@@ -245,7 +253,7 @@ export function clearSplitSpan({
   texts: readonly string[];
   answers: readonly PieceAnswer[];
   spareNamesAndPlaces?: readonly boolean[] | undefined;
-}): (string | null)[] | "unplaceable" {
+}): (string | null)[] | Unplaceable {
   const found = texts.map((): PresidioFinding[] => []);
   const whole = new Map<number, PieceAnswer>();
   for (const answer of answers) {
@@ -255,10 +263,10 @@ export function clearSplitSpan({
       continue;
     }
     const placed = placedFindings({ text: texts[piece.text] ?? "", answer });
-    if (placed === "unplaceable") return placed;
+    if (!Array.isArray(placed)) return placed;
     found[piece.text]?.push(...placed);
   }
-  if (lacksMaskedText({ texts, whole })) return "unplaceable";
+  if (lacksMaskedText({ texts, whole })) return { unplaceable: "no_masked" };
   return texts.map((text, index) => {
     const spared = spareNamesAndPlaces?.[index] ?? false;
     const wholeAnswer = whole.get(index);
@@ -288,7 +296,7 @@ function lacksMaskedText({
   return [...whole].some(
     ([index, answer]) =>
       (typeof answer.anonymized !== "string" || answer.anonymized === "") &&
-      !Array.from(texts[index] ?? "").every((char) => isPythonSpace(char)),
+      !isBlankText(texts[index] ?? ""),
   );
 }
 
@@ -300,6 +308,104 @@ export function splitFindingsCount({
   texts: readonly string[];
   answers: readonly PieceAnswer[];
 }): number {
+  return shiftedFindings({ texts, answers }).reduce(
+    (total, findings) => total + mergeOverlapping(findings).length,
+    0,
+  );
+}
+
+/** An evaluator text's findings in its code points, and its masked text where there is one. */
+type EvaluationAnswer = Readonly<{
+  findings: PresidioFinding[];
+  anonymized: string | undefined;
+}>;
+
+/**
+ * A long evaluator text's findings from its pieces' answers (ADR-213), the overlap's repeats
+ * merged per entity. No finding is dropped: one that cannot be placed covers its piece, unmerged,
+ * so it hides no other, and there is then no masked text.
+ */
+export function splitEvaluationOf({
+  text,
+  answers,
+}: {
+  text: string;
+  answers: readonly PieceAnswer[];
+}): EvaluationAnswer {
+  const pieces = answers.map((answer) => evaluationFindingsOf({ text, answer }));
+  const placed = pieces.flatMap((piece) => piece.placed);
+  const unplaced = pieces.flatMap((piece) => piece.unplaced);
+  return {
+    findings: inCodePoints({ text, findings: [...mergedPerEntity(placed), ...unplaced] }),
+    anonymized:
+      unplaced.length === 0
+        ? masked({ text, findings: placed, marker: (entity) => `<${entity}>` })
+        : undefined,
+  };
+}
+
+/** Overlapping findings of one entity as one; two entities on the same characters stay two. */
+function mergedPerEntity(findings: readonly PresidioFinding[]): PresidioFinding[] {
+  const entities = new Set(findings.map((finding) => finding.entity_type));
+  return [...entities]
+    .flatMap((entity) => mergeOverlapping(findings.filter((f) => f.entity_type === entity)))
+    .toSorted((a, b) => a.start - b.start);
+}
+
+/** A short evaluator text's findings from its one answer, with the model's own masked text. */
+export function singleEvaluationOf({
+  text,
+  answer,
+}: {
+  text: string;
+  answer: Readonly<{ findings: unknown; anonymized: unknown }>;
+}): EvaluationAnswer {
+  const piece = { text: 0, start: 0, end: text.length, whole: true };
+  const { placed, unplaced } = evaluationFindingsOf({ text, answer: { ...answer, piece } });
+  return {
+    findings: inCodePoints({ text, findings: [...placed, ...unplaced] }),
+    anonymized: typeof answer.anonymized === "string" ? answer.anonymized : undefined,
+  };
+}
+
+/**
+ * One piece's findings in the text's UTF-16 offsets: placed under the guards a redaction span
+ * has, else each over the whole piece, where the model did find it.
+ */
+function evaluationFindingsOf({ text, answer }: { text: string; answer: PieceAnswer }): {
+  placed: PresidioFinding[];
+  unplaced: PresidioFinding[];
+} {
+  const placed = placedFindings({ text, answer });
+  if (Array.isArray(placed)) return { placed, unplaced: [] };
+  const { start, end } = answer.piece;
+  const found = presidioFindingsSchema.parse(answer.findings);
+  return { placed: [], unplaced: found.map((finding) => ({ ...finding, start, end })) };
+}
+
+function inCodePoints({
+  text,
+  findings,
+}: {
+  text: string;
+  findings: readonly PresidioFinding[];
+}): PresidioFinding[] {
+  const toCodePoint = codeUnitToCodepointConverter(text);
+  return findings.map((finding) => ({
+    ...finding,
+    start: toCodePoint(finding.start),
+    end: toCodePoint(finding.end),
+  }));
+}
+
+/** Each text's findings from its pieces' answers, shifted into the text's UTF-16 offsets. */
+function shiftedFindings({
+  texts,
+  answers,
+}: {
+  texts: readonly string[];
+  answers: readonly PieceAnswer[];
+}): PresidioFinding[][] {
   const found = texts.map((): PresidioFinding[] => []);
   for (const answer of answers) {
     const parsed = presidioFindingsSchema.safeParse(answer.findings);
@@ -318,7 +424,7 @@ export function splitFindingsCount({
       })),
     );
   }
-  return found.reduce((total, findings) => total + mergeOverlapping(findings).length, 0);
+  return found;
 }
 
 /**
@@ -331,14 +437,16 @@ function placedFindings({
 }: {
   text: string;
   answer: PieceAnswer;
-}): PresidioFinding[] | "unplaceable" {
+}): PresidioFinding[] | Unplaceable {
   const pieceText = text.slice(answer.piece.start, answer.piece.end);
+  const placement = piecePlacementOf(pieceText);
+  if (placement !== "placeable") return { unplaceable: placement };
   const parsed = presidioFindingsSchema.safeParse(answer.findings);
-  if (!isPlaceablePiece(pieceText) || !parsed.success) return "unplaceable";
+  if (!parsed.success) return { unplaceable: "schema" };
   // Checked in code points first: the converter clamps an offset past the piece's end.
   const codePoints = Array.from(pieceText).length;
   if (parsed.data.some((f) => f.start < 0 || f.end > codePoints || f.start >= f.end)) {
-    return "unplaceable";
+    return { unplaceable: "offsets" };
   }
   const toCodeUnit = codepointToCodeUnitConverter(pieceText);
   const findings = parsed.data.map((finding) => ({
@@ -347,7 +455,7 @@ function placedFindings({
     end: toCodeUnit(finding.end),
   }));
   const rebuilt = masked({ text: pieceText, findings, marker: (entity) => `<${entity}>` });
-  if (rebuilt !== answer.anonymized) return "unplaceable";
+  if (rebuilt !== answer.anonymized) return { unplaceable: "rebuild" };
   return findings.map((finding) => ({
     ...finding,
     start: finding.start + answer.piece.start,

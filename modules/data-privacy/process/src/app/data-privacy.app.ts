@@ -18,6 +18,9 @@ import {
   type PiiCallInput,
   type PiiDetection,
   type PiiRedaction,
+  type PiiEvaluationOnModel,
+  type PiiEvaluationAccess,
+  type PiiEvaluationOnModelInput,
   type PrivacyPolicyRequestMemo,
   type ResolvedDataPrivacy,
   type SpanContentDropResult,
@@ -44,7 +47,7 @@ import {
   type PiiRedactionSpendPipeline,
 } from "../eventing/pii-redaction-spend.pipeline.ts";
 import type { DataPrivacyRepositories } from "../repositories/data-privacy.repositories.ts";
-import { MODEL_CALL_RULES } from "../rules/pii-redaction-model.rules.ts";
+import { PII_REDACTION_MODEL_TIMEOUT_MS } from "../rules/pii-redaction-model.rules.ts";
 import { piiRedactionRequestIdKey } from "../rules/pii-redaction-spend.rules.ts";
 import { ContentDropPolicyService } from "../services/content-drop-policy.service.ts";
 import { DataPrivacyPermissionsService } from "../services/data-privacy-permissions.service.ts";
@@ -165,6 +168,7 @@ export class DataPrivacyModule implements DataPrivacyApi {
   #spanContentDrop: OtlpSpanContentDropService;
   #acceptance: PiiRedactionModelAcceptanceService;
   #gatewayCalls: PiiGatewayCallService;
+  #piiModel: PiiRedactionModelService;
   #googleCredentials: GoogleCredentialsUse;
   readonly #spendCommands: { current: EventingCommands<PiiRedactionSpendPipeline> | undefined };
   readonly #outcomes: PiiRedactionOutcomeTallyService;
@@ -179,6 +183,7 @@ export class DataPrivacyModule implements DataPrivacyApi {
     spanContentDrop: OtlpSpanContentDropService;
     acceptance: PiiRedactionModelAcceptanceService;
     gatewayCalls: PiiGatewayCallService;
+    piiModel: PiiRedactionModelService;
     googleCredentials: GoogleCredentialsUse;
     spendCommands: { current: EventingCommands<PiiRedactionSpendPipeline> | undefined };
     outcomes: PiiRedactionOutcomeTallyService;
@@ -192,6 +197,7 @@ export class DataPrivacyModule implements DataPrivacyApi {
     this.#spanContentDrop = services.spanContentDrop;
     this.#acceptance = services.acceptance;
     this.#gatewayCalls = services.gatewayCalls;
+    this.#piiModel = services.piiModel;
     this.#googleCredentials = services.googleCredentials;
     this.#spendCommands = services.spendCommands;
     this.#outcomes = services.outcomes;
@@ -203,6 +209,7 @@ export class DataPrivacyModule implements DataPrivacyApi {
     dependencies,
     config,
     secrets,
+    resources,
   }: DataPrivacySetup): Promise<DataPrivacyModule> {
     const googleCredentials = await secrets.into(
       DataPrivacyModule.secrets.googleApplicationCredentials,
@@ -211,6 +218,7 @@ export class DataPrivacyModule implements DataPrivacyApi {
           build(credential),
     );
     const outcomes = PiiRedactionOutcomeTallyService.create({ repository: repositories.outcomes });
+    resources.own("PII redaction outcome tally", () => outcomes.close());
     const metrics = PiiAnalysisMetricsOtelService.create({ outcomes });
     const presidio = PresidioRedactionService.create({
       presidio: channels.presidio,
@@ -234,26 +242,28 @@ export class DataPrivacyModule implements DataPrivacyApi {
         await spendCommands.current.recordSpendPriced.send(fact);
       },
     });
-    const piiModel = PresidioRedactionService.create({
+    // Its calls, durations and outcomes carry its own method and evaluator labels, so
+    // Presidio's series stay Presidio's.
+    const piiModelCalls = PresidioRedactionService.create({
       presidio: channels.piiRedactionModel,
-      // Its calls, durations and outcomes carry its own method and evaluator labels, so
-      // Presidio's series stay Presidio's.
       metrics,
-      timeoutMs: MODEL_CALL_RULES.single.budgetMs,
+      timeoutMs: PII_REDACTION_MODEL_TIMEOUT_MS,
       method: "pii_redaction_model",
+    });
+    const piiModel = PiiRedactionModelService.create({
+      model: piiModelCalls,
+      featureFlags: dependencies.featureFlags,
+      organizations: dependencies.organizations,
+      scopes: projectScopes,
+      selfHosted: !config.isSaas,
+      entitlements: dependencies.entitlements,
+      spend,
+      metrics,
     });
     const analysis = PiiAnalysisService.create({
       presidio,
-      model: PiiRedactionModelService.create({
-        model: piiModel,
-        featureFlags: dependencies.featureFlags,
-        organizations: dependencies.organizations,
-        scopes: projectScopes,
-        selfHosted: !config.isSaas,
-        entitlements: dependencies.entitlements,
-        spend,
-        metrics,
-      }),
+      model: piiModel,
+      metrics,
       dlp: GoogleDlpRedactionService.create({
         dlp: channels.dlp,
         disabled: isGoogleDlpDisabled({ config }),
@@ -302,13 +312,14 @@ export class DataPrivacyModule implements DataPrivacyApi {
       }),
       acceptance,
       gatewayCalls: PiiGatewayCallService.create({
-        model: piiModel,
+        model: piiModelCalls,
         acceptance,
         featureFlags: dependencies.featureFlags,
         selfHosted: !config.isSaas,
         spend,
         now: () => nowInstant().epochMilliseconds,
       }),
+      piiModel,
       googleCredentials,
       spendCommands,
       outcomes,
@@ -462,6 +473,14 @@ export class DataPrivacyModule implements DataPrivacyApi {
       piiRedactionLevel: input.piiRedactionLevel,
       tenantId: createTenantId(input.tenantId),
     });
+  }
+
+  evaluatePiiOnModel(input: PiiEvaluationOnModelInput): Promise<PiiEvaluationOnModel> {
+    return this.#piiModel.evaluate(input);
+  }
+
+  getPiiEvaluationAccess(input: { projectId: string }): Promise<PiiEvaluationAccess> {
+    return this.#piiModel.evaluationAccessOf(input);
   }
 
   dropSpanContent(input: { span: OtlpSpan; projectId: string }): Promise<SpanContentDropResult> {

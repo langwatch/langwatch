@@ -11,7 +11,7 @@ Data privacy: per-scope rules and the PII redaction level a project runs at.
 | Classification | core (`modules/catalogue.json`)                                                                                          |
 | Subjects       | data-privacy                                                                                                             |
 | Halves         | [contract](contract) · [process](process/README.md) · [browser](browser)                                                 |
-| Api token      | `DataPrivacyApi` = `moduleApi<DataPrivacyApi>()("data-privacy")`, `contract/src/data-privacy.api.ts:163` (20 operations) |
+| Api token      | `DataPrivacyApi` = `moduleApi<DataPrivacyApi>()("data-privacy")`, `contract/src/data-privacy.api.ts:175` (22 operations) |
 | Installed by   | api, worker, tasks (process); ui (browser)                                                                               |
 
 ## What data-privacy owns
@@ -21,7 +21,7 @@ Data privacy: per-scope rules and the PII redaction level a project runs at.
 | Postgres table                 | `DataPrivacyPolicy`                                                                                                                                                                                                                                            | `process/src/repositories/prisma/prisma.data-privacy.repository.ts:15`           |
 | Postgres, accessed not claimed | `Department`, `Group`, `Organization`, `OrganizationUser`, `Project`, `Team`                                                                                                                                                                                   | `process/src/repositories/prisma/prisma.data-privacy-directory.repository.ts:17` |
 | Stores required                |                                                                                                                                                                                                                                                                | `process/src/channels/http/http.data-privacy.channels.ts:20`                     |
-| Secrets                        | `googleApplicationCredentials` (GOOGLE_APPLICATION_CREDENTIALS), `requestIdKey` (API_KEY_PEPPER), `requestIdKeyFallback` (CREDENTIALS_SECRET), `requestIdKeyLastFallback` (NEXTAUTH_SECRET)                                                                    | `process/src/app/data-privacy.app.ts:152`                                        |
+| Secrets                        | `googleApplicationCredentials` (GOOGLE_APPLICATION_CREDENTIALS), `requestIdKey` (API_KEY_PEPPER), `requestIdKeyFallback` (CREDENTIALS_SECRET), `requestIdKeyLastFallback` (NEXTAUTH_SECRET)                                                                    | `process/src/app/data-privacy.app.ts:155`                                        |
 | Config                         | `googleDlpDisabled` (LANGWATCH_DISABLE_GOOGLE_DLP), `enforcement` (LANGWATCH_DATA_PRIVACY_ENFORCEMENT), `nodeEnvironment` (NODE_ENV), `langevalsEndpoint` (LANGEVALS_ENDPOINT), `piiRedactionModelEndpoint` (PII_REDACTION_MODEL_ENDPOINT), `isSaas` (IS_SAAS) | `contract/src/data-privacy.config.ts:11`                                         |
 
 Anything else data-privacy needs belongs to another module and is reached through its `*Api`.
@@ -37,7 +37,7 @@ Anything else data-privacy needs belongs to another module and is reached throug
 
 ## Who depends on data-privacy
 
-[analytics](../analytics/README.md), [gateway](../gateway/README.md), [log](../log/README.md), [metric](../metric/README.md), [model-provider](../model-provider/README.md), [project](../project/README.md), [staff-access](../staff-access/README.md), [trace](../trace/README.md) (as a peer).
+[analytics](../analytics/README.md), [evaluation](../evaluation/README.md), [gateway](../gateway/README.md), [log](../log/README.md), [metric](../metric/README.md), [model-provider](../model-provider/README.md), [project](../project/README.md), [staff-access](../staff-access/README.md), [trace](../trace/README.md) (as a peer).
 
 <!-- readme:generated:end -->
 
@@ -75,17 +75,33 @@ organization.
   be loaded stay on Presidio exactly as today, without reading the flag. The request's own level
   is not enough on its own: both of those send `STRICT` batches too.
 
-- **Time cap.** A model call is aborted after 50 s (`PII_REDACTION_MODEL_TIMEOUT_MS`) and the batch
-  goes to Presidio. Presidio then gets its own 60 s timeout: the two timers are separate, so a
-  batch can wait up to 110 s (50 + 60) before it reaches Google DLP.
+- **Time cap.** A model call is aborted after 50 s (`PII_REDACTION_MODEL_TIMEOUT_MS`) and tried
+  once more, then the batch goes to Presidio, where each request gets its own 60 s. So a batch of
+  8,000 characters or less can wait up to 160 s before it reaches Google DLP; a longer one that splits
+  has its own deadline (below).
   The abort cancels the invoke request; the function itself may run on until its own timeout.
 - **Usage log.** Each batch routed to the model leaves one `PII redaction model call` log line
   with `organizationId`, `projectId`, `texts`, `characters`, `findings`, `outcome` (`ok`, or the
   fallback reason) and `durationMs`; an error adds its class name only. It never holds a text, a
   finding's value or an error message. Fallbacks are also counted by `reason` on
   `pii_redaction_model_fallbacks` (`too_long`, `timeout`, `throttled`, `error`, `breaker_open`,
-  `busy`, `unplaceable`,
-  and `routing_error` when the flag or the project could not be read). A model call counts on
+  `busy`, `unplaceable`, `not_licensed`, `not_accepted`; `routing_error` when a routing flag,
+  the split flag, the plan, the free list, the acceptance or the project could not be read;
+  `level_unresolved` when a project with the model flag on had a policy
+  that could not be resolved, so its batch stayed on Presidio; that count is made on the side
+  and never delays the batch). Each fallback also carries
+  `size` (`8k_or_less`, `8k_to_32k`, `32k_to_110k`, `over_110k`, from the characters on its
+  usage line) and, for `error` and `unplaceable`, a `detail`, also on the usage line:
+  `function_error`, `http_4xx`, `http_5xx`, `result_error` (the model's own result said error),
+  `malformed` (an answer the exchange could not read), `network` (the invoke or request never
+  reached the service; an AWS service exception such as access denied counts by its status as
+  `http_4xx` or `http_5xx`) or `other`; and `pre_json`, `pre_space` (a cut piece refused before any call),
+  `schema`, `offsets`, `rebuild` (an answer that cannot be placed) or `no_masked`. The per-day
+  tally (`PiiRedactionDailyOutcome`, read by the staff function `pii.redaction_fallbacks`)
+  stores the detail joined to the reason, as `unplaceable-rebuild`, for every fallback whose
+  organization is known, `routing_error` included; the size stays on the counter. The tally
+  flushes once a minute and when data-privacy closes, waiting at most 5 s for that last write.
+  A model call counts on
   `pii_checks` under `method="pii_redaction_model"`, and its duration and outcome go on
   `evaluation_duration_milliseconds` and `evaluation_status_counter` under
   `evaluator_type="pii_redaction_model"`, never under Presidio's `presidio/pii_detection`.
@@ -98,23 +114,26 @@ organization.
   with every character in it, so many short texts are as slow as one long one. Unless it is
   split, it skips the model and goes to Presidio, logged and counted as `too_long`.
 - **Split batches.** Where the model is a Lambda function (`PII_REDACTION_MODEL_ENDPOINT` an ARN)
-  and the organization has `release_pii_redaction_model_split_enabled`, a batch of 8,001 to
-  32,000 characters (`PII_REDACTION_MODEL_MAX_SPLIT_CHARACTERS`) is cut into pieces of about
-  4,000 that overlap by 200, sent on up to six calls at once per process, and merged by widest
-  range (ADR-207). Split calls go to the same endpoint as single calls, each naming its context;
-  what differs by context sits in one table, `MODEL_CALL_RULES`. A piece that holds a backslash
-  and would read as JSON on its own, a piece with a trimmed edge, or one whose findings do not
-  rebuild the model's own masked text, sends the whole
-  batch to Presidio as `unplaceable`; so do a busy process (`busy`), a call that fails and a
-  span over its 50 s budget (the usual reasons). Split calls have their own cool-down, and the
-  batch is billed once on its characters. Over 32,000 characters, a model reached over HTTP, or
-  the flag off, stays `too_long`.
+  and the organization has `release_pii_redaction_model_split_enabled`, a batch over 8,000
+  characters is cut, whatever its length, into pieces of about 4,000 that overlap by 200, and the
+  answers are merged by widest range (ADR-207). Split calls go to the same endpoint as single calls,
+  each naming its context; what differs by context sits in one table, `MODEL_CALL_RULES`. A process
+  runs eight split calls at once. Every call waits for a slot of its own, so long batches take turns
+  and a short one is not held back by a long one. A piece that times out, is throttled or is
+  refused is sent again by itself, three tries in all. A batch has 15 minutes
+  (`PII_REDACTION_MODEL_SPAN_DEADLINE_MS`) for its waits and calls. It goes to Presidio whole when a
+  piece uses up its tries, or at the deadline: `timeout`, `busy` when no slot came free, or
+  `breaker_open`. A piece that holds a backslash and would read as JSON on its own, a piece with a
+  trimmed edge, or one whose findings do not rebuild the model's own masked text, sends the whole
+  batch to Presidio as `unplaceable`. The batch is billed once on its characters. With a model
+  reached over HTTP, or the flag off, it stays `too_long`; a split flag that cannot be read is
+  `routing_error`.
 - **Repeated long texts.** A process keeps the model's clearing of each text of 2,000 characters
   or more for ten minutes, so a system prompt sent on every call is analysed once per process
   (ADR-207 decision 14). The span is still billed on all its characters, its usage line counts the
   held texts (outcome `held` when nothing was sent), and `pii_redaction_model_repeats_held`
   counts them.
-- **Cool-down after a timeout.** When a model call times out, or Lambda throttles it
+- **Cool-down after a timeout.** When a batch's single model call times out, or Lambda throttles it
   (`TooManyRequestsException`), the process skips the model for 2 minutes
   (`PII_REDACTION_MODEL_BREAKER_COOLDOWN_MS`): every routed batch goes straight to Presidio,
   logged and counted as `breaker_open`. Then one batch tries the model while the others still
@@ -125,3 +144,6 @@ organization.
   per organization. Batches already in flight when it opens still run to their own time cap.
   Over HTTP (`PII_REDACTION_MODEL_ENDPOINT`) a throttle cannot be told from other refusals, so
   only a timeout opens it there.
+  Split calls have a breaker of their own, opened only by eight timeouts or throttles in a row. A
+  long batch that meets it open waits for the next probe within its 15 minutes; an evaluator check
+  fails as `breaker_open`.

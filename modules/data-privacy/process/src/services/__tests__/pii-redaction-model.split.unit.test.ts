@@ -103,20 +103,47 @@ describe("PiiRedactionModelService, a long batch with splitting on (ADR-207)", (
     expect(cutInsideAName.length).toBeGreaterThan(0);
   });
 
-  /** @scenario "A batch over 32,000 characters skips the model even with splitting on" */
-  it("splits 32,000 characters and sends 32,001 to Presidio, calling no model", async () => {
-    const { clear, presidio, single, splitModel, usage } = setup();
-    await clear([filler(32_000)]);
-    const splitCalls = splitModel.calls.length;
-    presidio.answerWith(presidioAnswer(1));
+  /** @scenario "No length sends a batch to Presidio where splitting is on" */
+  it("masks every planted value of a 1,000,000-character batch without calling Presidio", async () => {
+    const names = Array.from({ length: 100 }, (_, n) => `Maria${n} Lopez${n}`);
+    const { text, expected, planted } = plantedText(
+      names.flatMap((pii, n) => [filler(9_980, n * 10_000), { pii, entity: "PERSON" }]),
+    );
+    const long = text + filler(1_000_000 - text.length);
+    const { clear, presidioCalls, usage, splitModel } = setup({ planted });
 
-    const cleared = await clear([filler(32_001)]);
+    expect(await clear([long])).toEqual([expected + filler(1_000_000 - text.length)]);
 
-    expect(splitCalls).toBeGreaterThan(0);
-    expect(cleared).toEqual([PRESIDIO_MASK]);
-    expect(single.calls).toHaveLength(0);
-    expect(splitModel.calls).toHaveLength(splitCalls);
-    expect(usage.map((line) => line.outcome)).toEqual(["ok", "too_long"]);
+    expect(presidioCalls()).toHaveLength(0);
+    expect(splitModel.calls.flat().every((piece) => piece.length <= 4_000)).toBe(true);
+    expect(usage.map((line) => [line.outcome, line.characters])).toEqual([["ok", 1_000_000]]);
+  });
+
+  /** @scenario "A long batch of only whitespace is cleared without a call" */
+  it("clears 9,000 spaces as they were, with no call and no spend, however often they come", async () => {
+    const { clear, presidioCalls, priced, splitModel, fallbacks, usage } = setup();
+    const spaces = " ".repeat(9_000);
+
+    expect(await clear([spaces], { recordKey: "trace:first" })).toEqual([null]);
+    expect(await clear([spaces], { recordKey: "trace:second" })).toEqual([null]);
+
+    expect(splitModel.calls).toHaveLength(0);
+    expect([presidioCalls(), priced, fallbacks]).toEqual([[], [], []]);
+    expect(usage.map((line) => line.outcome)).toEqual(["ok", "ok"]);
+  });
+
+  /** @scenario "The whole span passes the size limits before held texts are left out" */
+  it("prices a held text beside new whitespace on the whole span, calling no model", async () => {
+    const { clear, priced, splitModel } = setup();
+    const held = filler(9_000);
+    await clear([held], { recordKey: "trace:first" });
+    const sent = splitModel.calls.length;
+
+    const cleared = await clear([held, " ".repeat(9_000)], { recordKey: "trace:second" });
+
+    expect(cleared).toEqual([null, null]);
+    expect(splitModel.calls).toHaveLength(sent);
+    expect(priced.map((fact) => fact.characters)).toEqual([9_000, 18_000]);
   });
 
   /** @scenario "The whole span passes the size limits before held texts are left out" */
@@ -131,20 +158,6 @@ describe("PiiRedactionModelService, a long batch with splitting on (ADR-207)", (
     expect(cleared).toEqual([PRESIDIO_MASK, PRESIDIO_MASK]);
     expect(single.calls).toHaveLength(1);
     expect(priced.map((fact) => fact.characters)).toEqual([6_000]);
-  });
-
-  /** @scenario "The whole span passes the size limits before held texts are left out" */
-  it("sends a span of 32,001 held characters to Presidio, priced for nobody", async () => {
-    const { clear, presidio, priced } = setup();
-    const [first, second] = [filler(16_000), filler(16_001, 9_000)];
-    await clear([first]);
-    await clear([second]);
-    presidio.answerWith(presidioAnswer(2));
-
-    const cleared = await clear([first, second]);
-
-    expect(cleared).toEqual([PRESIDIO_MASK, PRESIDIO_MASK]);
-    expect(priced.map((fact) => fact.characters)).toEqual([16_000, 16_001]);
   });
 
   /** @scenario "The whole span passes the size limits before held texts are left out" */
@@ -196,6 +209,7 @@ describe("PiiRedactionModelService, a long batch with splitting on (ADR-207)", (
     expect(fallbacks).toEqual(["unplaceable"]);
     expect(usage.at(-1)).toMatchObject({
       outcome: "unplaceable",
+      detail: "pre_json",
       durationMs: 0,
       calls: planSpanCalls([text]).length,
     });
@@ -223,6 +237,7 @@ describe("PiiRedactionModelService, a long batch with splitting on (ADR-207)", (
     expect(usage).toEqual([
       expect.objectContaining({
         outcome: "unplaceable",
+        detail: "rebuild",
         calls: planSpanCalls([text]).length,
         durationMs: expect.any(Number),
       }),
@@ -326,8 +341,8 @@ describe("PiiRedactionModelService, where splitting is on (ADR-207 v3)", () => {
   });
 
   /** @scenario "Splitting is on only where the model is a Lambda function and the organization's split flag is on" */
-  it("sends 8,001 characters to Presidio as too_long, with one warning, when the flag cannot be read", async () => {
-    const { clear, presidio, single, splitModel, usage, priced, warnings } = setup({
+  it("sends 8,001 characters to Presidio as routing_error, with one warning, when the flag cannot be read", async () => {
+    const { clear, presidio, single, splitModel, usage, priced, warnings, fallbacks } = setup({
       splitFlag: "unreadable",
     });
     presidio.answerWith(presidioAnswer(1));
@@ -336,7 +351,8 @@ describe("PiiRedactionModelService, where splitting is on (ADR-207 v3)", () => {
     expect(single.calls).toHaveLength(0);
     expect(splitModel.calls).toHaveLength(0);
     expect(priced).toEqual([]);
-    expect(usage.map((line) => line.outcome)).toEqual(["too_long"]);
+    expect(fallbacks).toEqual(["routing_error"]);
+    expect(usage.map((line) => line.outcome)).toEqual(["routing_error"]);
     expect(warnings).toEqual(["PII redaction model split flag could not be read; not splitting"]);
   });
 
@@ -422,29 +438,42 @@ describe("PiiRedactionModelService, pricing a split span (ADR-201 rev, ADR-207)"
     expect(priced.map((fact) => fact.requestId)).toEqual([expectedId, expectedId]);
   });
 
-  /** @scenario "A split span with a failed call is priced for nobody" */
-  it("records nothing when one call fails, and answers with Presidio's clearing", async () => {
-    const { clear, presidio, priced, splitModel } = setup({ turns: ["answer", "fail"] });
+  /** @scenario "A fallback says which refusal it was and how large its batch was" */
+  it("names a split call the model refused in its result on the counter and the usage line", async () => {
+    const { clear, presidio, fallbacks, fallbackDetails, usage } = setup({
+      turns: Array.from({ length: 12 }, () => "refuse" as const),
+    });
     presidio.answerWith(presidioAnswer(1));
 
     expect(await clear([filler(12_000)])).toEqual([PRESIDIO_MASK]);
 
-    expect(splitModel.calls.length).toBeGreaterThanOrEqual(2);
+    expect(fallbacks).toEqual(["error"]);
+    expect(fallbackDetails).toEqual(["result_error"]);
+    expect(usage.at(-1)).toMatchObject({ outcome: "error", detail: "result_error" });
+  });
+
+  /** @scenario "A split span with a failed call is priced for nobody" */
+  it("records nothing when one call fails, and answers with Presidio's clearing", async () => {
+    const { clear, presidio, priced, splitModel } = setup({
+      turns: ["answer", ...Array.from({ length: 11 }, () => "fail" as const)],
+    });
+    presidio.answerWith(presidioAnswer(1));
+
+    expect(await clear([filler(12_000)])).toEqual([PRESIDIO_MASK]);
+
+    expect(splitModel.calls.length).toBeGreaterThanOrEqual(4);
     expect(priced).toHaveLength(0);
   });
 
-  /** @scenario "A span over 32,000 characters is redacted by Presidio and priced for nobody" */
-  it("records nothing for 40,000 characters and calls no model", async () => {
-    const { clear, presidio, priced, splitModel, single } = setup();
-    await clear([filler(32_000)]);
-    const splitCalls = splitModel.calls.length;
-    presidio.answerWith(presidioAnswer(1));
+  /** @scenario "A span over 32,000 characters is split and priced once on its characters" */
+  it("records one priced fact for 40,000 characters", async () => {
+    const { clear, priced, presidioCalls } = setup();
 
-    expect(await clear([filler(40_000)])).toEqual([PRESIDIO_MASK]);
+    await clear([filler(40_000)]);
 
-    expect(priced).toHaveLength(1); // the unescaped run only
-    expect(priced[0]?.characters).toBe(32_000);
-    expect(splitModel.calls).toHaveLength(splitCalls);
-    expect(single.calls).toHaveLength(0);
+    expect(priced.map((fact) => [fact.characters, fact.priceNanoUsd])).toEqual([
+      [40_000, 20_000_000],
+    ]);
+    expect(presidioCalls()).toHaveLength(0);
   });
 });
