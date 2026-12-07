@@ -2,7 +2,7 @@
   "charts/clickhouse-serverless": "0.5.1",
   "infra/clickhouse-serverless": "0.5.1",
   "sdks/go": "1.1.0",
-  "sdks/typescript": "2.6.0",
+  "sdks/typescript": "3.0.0",
   "sdks/python": "2.1.0",
   "mcp/typescript": "3.3.0",
   "packages/ksuid": "2.0.3",
