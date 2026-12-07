@@ -1,0 +1,41 @@
+name: release-please-sdk-2x
+
+# The 2.x line of the TypeScript SDK, for apps on OpenTelemetry JS 2.x that
+# cannot move to langwatch 3.x. Fixes reach this branch as pull requests
+# (see dev/docs/RELEASES.md on main). On every merge, release-please opens or
+# updates a release PR for the next 2.x version; merging that PR tags
+# typescript-sdk@v2.x.y here, and sdk-javascript-cd.yml publishes it under the
+# npm `v2` tag so `latest` stays on 3.x.
+#
+# Only this branch's SDK is released from here: the config lists one package.
+# The main workflow (release-please-sdks.yml) only runs for main.
+
+on:
+  push:
+    branches:
+      - release/typescript-sdk-2.x
+  workflow_dispatch:
+
+concurrency:
+  group: release-please-sdk-2x
+  # Queue, never cancel, for the same reason as release-please-sdks.yml.
+  cancel-in-progress: false
+
+permissions:
+  contents: write
+  pull-requests: write
+
+jobs:
+  release-please:
+    if: github.ref == 'refs/heads/release/typescript-sdk-2.x'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Release Please
+        uses: googleapis/release-please-action@45996ed1f6d02564a971a2fa1b5860e934307cf7 # v5.0.0
+        with:
+          # A PAT, so the release PR runs CI and the release it creates
+          # triggers sdk-javascript-cd.yml (GITHUB_TOKEN events do neither).
+          token: ${{ secrets.RELEASE_PLEASE_TOKEN }}
+          target-branch: release/typescript-sdk-2.x
+          config-file: .github/release-please-config-2x.json
+          manifest-file: .github/.release-please-manifest.json
