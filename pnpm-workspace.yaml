@@ -235,35 +235,7 @@ verifyDepsBeforeRun: false
 minimumReleaseAge: 10080
 
 minimumReleaseAgeExclude:
-  - 'tsrs@0.18.0-ts7.1.0-dev.20260929'
-  - '@tsrs/darwin-arm64@0.18.0-ts7.1.0-dev.20260929'
-  - '@tsrs/linux-x64-gnu@0.18.0-ts7.1.0-dev.20260929'
-  - '@tsrs/linux-x64-musl@0.18.0-ts7.1.0-dev.20260929'
-  - '@tsrs/linux-arm64-gnu@0.18.0-ts7.1.0-dev.20260929'
-  - '@tsrs/linux-arm64-musl@0.18.0-ts7.1.0-dev.20260929'
   - '@langwatch/scenario'
-  - langwatch@1.0.0
-  - ws@8.21.1
-  - '@browserbasehq/sdk@2.16.0'
-  - postcss@8.5.19
-  - deepmerge-ts@8.0.0
-  - dayjs@1.11.23
-  - qs@6.17.0
-  - es-toolkit@1.51.0
-  - '@earendil-works/pi-coding-agent@0.84.2'
-  - '@earendil-works/pi-ai@0.84.2'
-  # hono 4.13.23 fixes GHSA-656w-x92q-369m, GHSA-mhwf-w6q6-q58w, GHSA-586x-c76g-h528;
-  # published 2026-11-26. Remove after 2026-12-03, once it clears the 7-day gate.
-  - hono@4.13.23
-  # cross-spawn 7.1.1 fixes CVE-2026-137197, CVE-2026-137198, CVE-2026-137199;
-  # published 2026-11-28. Remove after 2026-12-05, once it clears the 7-day gate.
-  - cross-spawn@7.1.1
-  # mysql2 3.26.0 fixes CVE-2026-139877, GHSA-cc6q-ch5m-cffx, GHSA-f763-mv98-7rv9, GHSA-mccj-fxgw-vqw2;
-  # published 2026-11-30. Remove after 2026-12-07, once it clears the 7-day gate.
-  - mysql2@3.26.0
-  # sql-escaper 1.10.0 is required by mysql2 3.26.0; published 2026-11-29.
-  # Remove after 2026-12-06, once it clears the 7-day gate.
-  - sql-escaper@1.10.0
   # tar 8.0.5 fixes 24 tar advisories (CVE-2026-140118 and others, GHSA-8282-h5g3-523j,
   # GHSA-844h-fxvq-x544, GHSA-p4w4-63wp-74wq); published 2026-12-02. Remove after 2026-12-09.
   - tar@8.0.5
