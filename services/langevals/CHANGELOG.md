@@ -1,5 +1,22 @@
 # Changelog
 
+## [3.2.0](https://github.com/langwatch/langwatch/compare/langevals@v3.1.1...langevals@v3.2.0) (2026-12-07)
+
+
+### Features
+
+* **evaluation:** run the PII evaluator and guardrail on the LangWatch PII model (re-land [#10239](https://github.com/langwatch/langwatch/issues/10239)) ([#10326](https://github.com/langwatch/langwatch/issues/10326)) ([d3a8b71](https://github.com/langwatch/langwatch/commit/d3a8b71a8480e48e0f98b6f8251a00252744c324))
+
+
+### Bug Fixes
+
+* **security:** fix 46 advisories (undici, domutils, sanitize-html, glob, litellm, sqlalchemy, filelock) ([#10380](https://github.com/langwatch/langwatch/issues/10380)) ([2e8a3f1](https://github.com/langwatch/langwatch/commit/2e8a3f1d5d9ec504f214904cfc62ec2742cf1c4c))
+
+
+### Miscellaneous
+
+* **deps:** drop expired release-age exceptions ([#10384](https://github.com/langwatch/langwatch/issues/10384)) ([68e5d91](https://github.com/langwatch/langwatch/commit/68e5d91b7877ae0898cd6fc4674cee6b44c4dd20))
+
 ## [3.1.1](https://github.com/langwatch/langwatch/compare/langevals@v3.1.0...langevals@v3.1.1) (2026-12-06)
 
 
