@@ -41,6 +41,10 @@ not apply.
      `traces DESC, step ASC`. One row per step and trace, so a trace that repeats a step in several
      retry groups, or both loops and retries it, counts once; the hash keeps the key 16 bytes, not two
      strings. The name breaks a tie at rank 3, which the gathered form left to chance.
+   - `repeated` groups by `sipHash128(TraceId)` and counts the groups: the card's share, each trace
+     once over the period. Summing `daily` counted a trace once per kind and bucket, so a trace that
+     both loops and retries counted twice. It streams the same repeats as `daily`, so its peak is of
+     the same order; the headroom test does not measure it, as it has no gathered form to compare.
 3. **The candidate loop calls stay gathered, on purpose** (ADR-004 decision 8): the grouping that finds
    loops then never runs while `spans` is read. Measured below, it fits; streaming it, or gathering
    128-bit keys in place of strings, is the next step only if production shows it dominates.

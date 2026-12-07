@@ -157,6 +157,13 @@ Feature: The stock widgets that ran out of memory read no map and no FINAL
     And neither counts the call under another parent as a retry, nor shows the other tenant's loops
 
   @integration
+  Scenario: up-loops counts a trace that both loops and retries once in the share
+    Given the same seed, where some traces both loop and retry and one loops on two days
+    When up-loops repeated runs over the seeded week under each source list
+    Then it counts each trace that looped or retried once, fewer than daily's looped and retried summed
+    And never more than the period's traces
+
+  @integration
   Scenario: up-loops peaks well below the gathered form (before ADR-009) at a scaled cap
     Given 100,000 traces of 20 retries and a loop each, 30% from another source, under a 512 MiB cap
     When the gathered form of up-loops daily and steps runs 3 times and the shipped form 5 times

@@ -196,6 +196,17 @@ GROUP BY step
 ORDER BY traces DESC, step ASC
 LIMIT 3`;
 
+/**
+ * The period's traces that looped or retried, each once: summing daily counts a trace once per
+ * kind and bucket. One group a trace, then a count, so the grouping can spill (ADR-009).
+ */
+export const REPEATED_TRACES_SQL = `SELECT count() AS traces
+FROM (
+  SELECT 1 AS repeated
+  FROM (${REPEATS})
+  GROUP BY sipHash128(TraceId)
+)`;
+
 export const TRAFFIC_AND_SPEND_SQL = `SELECT uniqExact(TraceId) AS traces, sum(TotalCost) AS cost
 FROM trace_metrics
 WHERE ${inPeriod("OccurredAt")}

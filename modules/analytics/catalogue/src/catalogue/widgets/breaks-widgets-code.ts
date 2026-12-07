@@ -275,7 +275,7 @@ export const LOOPS_AND_RETRIES_CODE = widgetCode({
   source: "spans",
   recharts: SERIES_CHART_IMPORTS,
   parts: [NUMBERS, DATES, CHART_STYLE, STAT, BUCKETS, GAP_BRIDGE, SERIES_CHART],
-  queries: ["daily", "steps", "totals"],
+  queries: ["daily", "steps", "repeated", "totals"],
   body: `  const traffic = num(totals.data[0]?.traces);
   if (!traffic) return <Panel><CallToAction /></Panel>;
   signalProblem(daily.data.length > 0);
@@ -288,7 +288,8 @@ export const LOOPS_AND_RETRIES_CODE = widgetCode({
     looped: num(row.looped_traces),
     retried: num(row.retried_traces),
   }));
-  const repeated = points.reduce((sum, point) => sum + point.looped + point.retried, 0);
+  // Each trace once over the period: the bars count a trace per kind and bucket it repeats in.
+  const repeatedTraces = num(repeated.data[0]?.traces);
   const repeatCost = daily.data.reduce((sum, row) => sum + num(row.cost), 0);
   // A repeat with no cost on its spans leaves the sum short of the real cost. The rows cannot
   // tell none priced from priced at 0, so a sum of 0 names the gap instead of "Not priced".
@@ -303,8 +304,8 @@ export const LOOPS_AND_RETRIES_CODE = widgetCode({
     <Panel>
       <div style={{ display: "grid", gridTemplateColumns: "repeat(3, 1fr)", gap: 8,
         marginBottom: 8 }}>
-        <Stat label={"Went in circles or retried: " + pct(repeated / traffic) + " of requests"}
-          value={count(repeated)} />
+        <Stat label={"Went in circles or retried: " + pct(repeatedTraces / traffic) +
+          " of requests"} value={count(repeatedTraces)} />
         <Stat label={"Cost of the repeats: " + pct(ratio(repeatCost, spend)) +
           " of spend"} value={costText({ sum: repeatCost, priced: true, unpriced })} />
         <div style={{ minWidth: 0, fontSize: 11 }}>

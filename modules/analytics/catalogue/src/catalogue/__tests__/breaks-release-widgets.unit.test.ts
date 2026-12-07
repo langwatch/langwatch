@@ -111,6 +111,33 @@ describe("given the Where my agent breaks widgets", () => {
     expect(steps).toContain("ORDER BY traces DESC, step ASC LIMIT 3");
   });
 
+  /** @scenario "AC62a Where my agent breaks: a trace that both loops and retries counts once in the share" */
+  it("counts each repeated trace once in the share, by a grouping, not the bars summed", () => {
+    const { code } = buildOf("up-loops");
+    const repeated = flatSqlOf({ id: "up-loops", query: "repeated" });
+    const daily = flatSqlOf({ id: "up-loops", query: "daily" });
+    // The same loops and retries as the bars, each trace one group, then counted (ADR-009).
+    expect(repeated).toMatch(/^SELECT count\(\) AS traces FROM \( SELECT 1 AS repeated FROM \(/);
+    expect(repeated).toMatch(/\) GROUP BY sipHash128\(TraceId\) \)$/);
+    expect(repeated).toContain("HAVING count() >= 3");
+    expect(repeated).toContain("max(StartTime) > minIf(StartTime, StatusCode = 2)");
+    expect(repeated).not.toMatch(/uniq\w*\(/);
+    expect(repeated.match(/groupArray\w*\(/g)).toEqual(["groupArray("]);
+    expect(repeated).not.toContain("bucket");
+    const streamed = repeated.slice(
+      repeated.indexOf("FROM (SELECT TraceId"),
+      repeated.lastIndexOf(" GROUP BY"),
+    );
+    expect(streamed).toContain("UNION ALL");
+    expect(daily).toContain(streamed);
+    expect(code).toContain('LW.useChartQuery("repeated", {})');
+    expect(code).toContain("const repeatedTraces = num(repeated.data[0]?.traces);");
+    expect(code).toContain("pct(repeatedTraces / traffic)");
+    expect(code).toContain("value={count(repeatedTraces)}");
+    expect(code).not.toContain("point.looped + point.retried");
+    expect(code).toContain("Your agent did not go in circles in this period.");
+  });
+
   /** @scenario "AC215c Partial cost: the loops card cannot count priced spans" */
   it("names the unpriced repeats when their cost sums to 0", () => {
     const { code } = buildOf("up-loops");

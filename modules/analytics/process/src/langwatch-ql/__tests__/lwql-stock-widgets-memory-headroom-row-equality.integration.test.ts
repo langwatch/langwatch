@@ -26,12 +26,26 @@ const LISTS = [{ list: ["application"] }, { list: ["langy"] }, { list: ["applica
 const LABELS = ["up-loops/daily", "up-loops/steps"] as const;
 type Label = (typeof LABELS)[number];
 const STEPS = "up-loops/steps";
+const REPEATED = "up-loops/repeated";
+const TOTALS = "up-loops/totals";
 
 /** The gathered form's SQL, frozen before ADR-009; never the fixture the catalogue regenerates. */
 const sqlOf = stockQueryForms({
   baseline: "stock-widget-queries.memory-headroom-baseline.json",
   labels: LABELS,
+  catalogueOnly: [REPEATED, TOTALS],
 });
+
+/**
+ * The week's repeated traces once each, and daily summed. Application: app1-5, 7, 8 (not app6): 7;
+ * daily counts app1-4 and app8 as a loop and a retry, app7 on days 2 and 5: 8 + 5 = 13. Langy:
+ * langy1 loops and retries, langy2 retries: 2 traces, 3 summed. Both lists: 9 and 16.
+ */
+const REPEATED_IN_WEEK = [
+  { list: ["application"], traces: 7, summed: 13 },
+  { list: ["langy"], traces: 2, summed: 3 },
+  { list: ["application", "langy"], traces: 9, summed: 16 },
+];
 
 /** Main left a tie at rank 3 to chance; both forms are compared with it broken by name. */
 const MAIN_ORDER = "ORDER BY traces DESC\nLIMIT 3";
@@ -484,6 +498,39 @@ describe("given loops, retries and edge cases of both sources, and the gathered 
       const steps = stepNames(rows.get(STEPS));
       expect(steps).toEqual(["chat", "lookup", "search"]);
       expect(rows.get("up-loops/daily")?.length, "daily rows").toBeGreaterThan(0);
+    },
+  );
+
+  /** The catalogue form's rows of `label` over the seeded week, parsed; fails on an error. */
+  async function catalogueRows({
+    label,
+    list,
+  }: {
+    label: Label | typeof REPEATED | typeof TOTALS;
+    list: readonly string[];
+  }): Promise<Record<string, unknown>[]> {
+    const sql = sqlOf({ label, form: "catalogue" });
+    const result = await run({ sql, list, week: SEEDED_WEEK, ordered: false });
+    expect(result.error, `${label} under ${list.join()}`).toBeUndefined();
+    return (JSON.parse(result.rows ?? "[]") as string[]).map(
+      (row) => JSON.parse(row) as Record<string, unknown>,
+    );
+  }
+
+  /** @scenario "up-loops counts a trace that both loops and retries once in the share" */
+  it.each(REPEATED_IN_WEEK)(
+    "counts each repeated trace once under $list, where daily's kinds sum to $summed",
+    async ({ list, traces, summed }) => {
+      const [repeated] = await catalogueRows({ label: REPEATED, list });
+      const daily = await catalogueRows({ label: "up-loops/daily", list });
+      const [totals] = await catalogueRows({ label: TOTALS, list });
+      const dailySum = daily.reduce(
+        (sum, row) => sum + Number(row.looped_traces) + Number(row.retried_traces),
+        0,
+      );
+      expect(Number(repeated?.traces), "distinct repeated traces").toBe(traces);
+      expect(dailySum, "daily's looped and retried, summed").toBe(summed);
+      expect(Number(repeated?.traces)).toBeLessThanOrEqual(Number(totals?.traces));
     },
   );
 

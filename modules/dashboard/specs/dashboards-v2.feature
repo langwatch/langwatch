@@ -633,6 +633,13 @@ Feature: Dashboards v2 polish and bring-your-own-AI
     And that cost reads as a lower bound, marked "+", when its sum is above 0 and a repeated span carries no cost
 
   @unit
+  Scenario: AC62a Where my agent breaks: a trace that both loops and retries counts once in the share
+    Given the "up-loops" widget
+    When a trace both loops and retries, or repeats in two buckets
+    Then the share of requests counts it once over the period, never above all requests
+    And the bars still count it once for each kind and bucket it repeats in
+
+  @unit
   Scenario: AC63 Where my agent breaks: tool error rate says how many tool errors the agent recovered
     Given the "tools-error-rate" widget
     Then it reads only tool spans

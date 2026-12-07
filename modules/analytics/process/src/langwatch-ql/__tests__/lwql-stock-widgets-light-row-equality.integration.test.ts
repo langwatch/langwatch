@@ -53,6 +53,12 @@ const MAIN_CAP = "\n  LIMIT 10000";
 const mainForm = ({ label, sql }: StockQuery): string =>
   UNCAPPED.has(label) ? sql.replaceAll(MAIN_CAP, "") : sql;
 
+/**
+ * Stock queries main never had, so none has a form to compare: up-loops/repeated's rows are
+ * proved in lwql-stock-widgets-memory-headroom-row-equality.integration.test.ts.
+ */
+const NEW_SINCE_MAIN = ["up-loops/repeated"];
+
 /** The 39 labels that ran out of memory: main's SQL for each differs from the rewrite. */
 const REWRITTEN = fixture("stock-widget-queries.light-baseline.json").map((q) => q.label);
 /**
@@ -841,7 +847,10 @@ describe("given traces, spans and evaluations of each source that the stock quer
 
   /** @scenario "Each of the 39 rewritten stock queries returns the rows main's form returned" */
   it.each(LISTS)("returns main's rows for every query under $list", async ({ list }) => {
-    expect(MAIN.map(({ label }) => label).toSorted()).toEqual([...STOCK.keys()].toSorted());
+    expect(MAIN.map(({ label }) => label).toSorted()).toEqual(
+      [...STOCK.keys()].filter((label) => !NEW_SINCE_MAIN.includes(label)).toSorted(),
+    );
+    expect(NEW_SINCE_MAIN.filter((label) => !STOCK.has(label))).toEqual([]);
     expect(REWRITTEN).toHaveLength(39);
     expect(await differing(list)).toEqual([]);
   });
