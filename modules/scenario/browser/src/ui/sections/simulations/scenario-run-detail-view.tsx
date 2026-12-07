@@ -26,6 +26,7 @@ import type { ScenarioRunState } from "../../../behavior/simulations/use-run-sta
 import { redTeamReportOf } from "../../../model/red-team-report.ts";
 import { type RunHooksView, runHooksViewOf } from "../../../model/run-hooks.ts";
 import { hasNoResults } from "../../../model/scenario-run-status.utils.ts";
+import { CONSOLE_COLORS } from "../../../model/simulation-console/constants.ts";
 import { RedTeamReportPanel } from "../../blocks/red-team-report-panel.tsx";
 import { CopyIdChip } from "../../elements/copy-id-chip.tsx";
 import { CutAtLimitBadge, isCutAtLimitOf } from "../../elements/cut-at-limit-badge.tsx";
@@ -325,7 +326,7 @@ export function RunDetailView({
                 borderRadius="xl"
                 overflow="hidden"
                 borderWidth="1px"
-                borderColor="border.muted"
+                borderColor={CONSOLE_COLORS.border}
                 boxShadow="sm"
               >
                 <SimulationConsole
@@ -339,8 +340,8 @@ export function RunDetailView({
                         value={formatResultsForCopy(scenarioState.results)}
                         label="Results"
                         size="2xs"
-                        color="fg.subtle"
-                        _hover={{ color: "fg.subtle", bg: "bg.panel" }}
+                        color={CONSOLE_COLORS.keyText}
+                        _hover={{ color: CONSOLE_COLORS.consoleText, bg: CONSOLE_COLORS.border }}
                       />
                     ) : undefined
                   }
