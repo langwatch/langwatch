@@ -157,21 +157,21 @@ images:
   ## @param images.app.pullPolicy [string] App image pull policy.
   app:
     repository: langwatch/langwatch
-    tag: 3.31.0 # x-release-please-version
+    tag: 3.34.0 # x-release-please-version
     pullPolicy: IfNotPresent
   ## @param images.langwatch_nlp.repository [string] NLP image repository (Go nlpgo binary, published as langwatch_nlp).
   ## @param images.langwatch_nlp.tag [string] NLP image tag.
   ## @param images.langwatch_nlp.pullPolicy [string] NLP image pull policy.
   langwatch_nlp:
     repository: langwatch/langwatch_nlp
-    tag: 3.31.0 # x-release-please-version
+    tag: 3.34.0 # x-release-please-version
     pullPolicy: IfNotPresent
   ## @param images.langevals.repository [string] Langevals image repository.
   ## @param images.langevals.tag [string] Langevals image tag.
   ## @param images.langevals.pullPolicy [string] Langevals image pull policy.
   langevals:
     repository: langwatch/langevals
-    tag: 3.31.0 # x-release-please-version
+    tag: 3.34.0 # x-release-please-version
     pullPolicy: IfNotPresent
   # The PII redaction model's public image (piiRedactionModel below), used
   # only when piiRedactionModel.enabled.
@@ -180,7 +180,7 @@ images:
   ## @param images.pii_redaction_model.pullPolicy [string] PII redaction model image pull policy.
   pii_redaction_model:
     repository: langwatch/pii-redaction-model
-    tag: 3.31.0 # x-release-please-version
+    tag: 3.34.0 # x-release-please-version
     pullPolicy: IfNotPresent
 
 # =============================================================================
@@ -274,6 +274,14 @@ app:
   # trusted proxy addresses.
   ## @param app.trustCloudflareClientIp [boolean] Honour CF-Connecting-IP from a trusted proxy peer (TRUST_CLOUDFLARE_CLIENT_IP).
   trustCloudflareClientIp: false
+
+  # /api/internal/* answers only a private or loopback socket peer with no proxy
+  # headers. Set false only when the gateway or Langy agent reaches the app
+  # through a proxy of your own (gateway.controlPlane.baseUrl outside this install).
+  ## @param app.internalRoutesPrivateNetworkOnly [boolean] Refuse /api/internal/* calls from a proxy or a public address (INTERNAL_ROUTES_PRIVATE_NETWORK_ONLY).
+  internalRoutesPrivateNetworkOnly: true
+  ## @param app.internalRoutesExtraNetworks [string] Comma-separated CIDR ranges added to the private set /api/internal/* answers (INTERNAL_ROUTES_EXTRA_NETWORKS). Set it to the pod range when pods use IPv6 global or non-RFC 1918 addresses (EKS IPv6, GKE dual-stack, privately used public IPv4).
+  internalRoutesExtraNetworks: ""
 
   # Encryption key for securing sensitive credentials
   # This key is used to encrypt/decrypt stored API keys and secrets
@@ -2301,7 +2309,7 @@ clickhouse:
   # ClickHouse; rotate a live secret with `kubectl rollout restart statefulset`.
   ## @param clickhouse.podAnnotations [object] Annotations on the ClickHouse pod template (carries the LWQL catalog version so upgrades re-mount the access Secret).
   podAnnotations:
-    langwatch.com/lwql-access-catalog: "3.31.0" # x-release-please-version
+    langwatch.com/lwql-access-catalog: "3.34.0" # x-release-please-version
 
 # =============================================================================
 # LangWatchQL (LWQL) Configuration

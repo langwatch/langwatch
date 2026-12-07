@@ -6,12 +6,15 @@ export function SeatStepper({
   value,
   minimum,
   onChange,
+  disabled = false,
   label,
   testId,
 }: {
   value: number;
   minimum: number;
   onChange: (value: number) => void;
+  /** Holds the count as it is, as while a step that reads it is still running. */
+  disabled?: boolean;
   /** Names the count for assistive technology: "Full seats", "Developer seats". */
   label: string;
   testId: string;
@@ -22,7 +25,7 @@ export function SeatStepper({
         aria-label={`Fewer ${label.toLowerCase()}`}
         size="sm"
         variant="outline"
-        disabled={value <= minimum}
+        disabled={disabled || value <= minimum}
         onClick={() => onChange(Math.max(minimum, value - 1))}
         data-testid={`${testId}-minus`}
       >
@@ -49,6 +52,7 @@ export function SeatStepper({
         aria-label={`More ${label.toLowerCase()}`}
         size="sm"
         variant="outline"
+        disabled={disabled}
         onClick={() => onChange(value + 1)}
         data-testid={`${testId}-plus`}
       >

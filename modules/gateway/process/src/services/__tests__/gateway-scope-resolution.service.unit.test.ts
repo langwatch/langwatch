@@ -18,11 +18,11 @@ import { GatewayScopeResolutionService } from "../gateway-scope-resolution.servi
 
 const AT = Temporal.Instant.from("2026-09-01T00:00:00.000Z");
 
-function customerProvider(id: string): ModelProvider {
+function customerProvider(id: string, provider = "openai"): ModelProvider {
   return {
     id,
     name: id,
-    provider: "openai",
+    provider,
     routingHandle: null,
     enabled: true,
     customKeys: { OPENAI_API_KEY: "sk-customer-own" },
@@ -158,6 +158,38 @@ describe("the providers a license's managed key dispatches to", () => {
       const reached = await service.eligibleModelProvidersForVk(keyWithPurpose("USER"));
 
       expect(reached.map((mp) => mp.id)).toEqual(["mp-customer-openai"]);
+    });
+  });
+});
+
+/** The organization holds an LLM provider and two decision providers, all reachable. */
+class DecisionProviderScopes extends CustomerOrganizationScopes {
+  constructor() {
+    super([]);
+  }
+
+  override async findProvidersReachableFromScopes(): Promise<ModelProvider[]> {
+    return [
+      customerProvider("mp-openai"),
+      customerProvider("mp-typesafe", "typesafe"),
+      customerProvider("mp-inception", "inception"),
+    ];
+  }
+}
+
+describe("the providers an ordinary key dispatches to", () => {
+  describe("when the organization holds decision providers", () => {
+    /** @scenario "A TypeSafe provider reaches the gateway's config for a key that can reach it" */
+    it("carries the TypeSafe provider the gateway relays on /v1/systemone, and no other decision provider", async () => {
+      const service = GatewayScopeResolutionService.create({
+        repository: new DecisionProviderScopes(),
+        platformProviders,
+        projects: createApiFixture<ProjectApi>({ listNamesByIds: async () => [] }),
+      });
+
+      const reached = await service.eligibleModelProvidersForVk(keyWithPurpose("USER"));
+
+      expect(reached.map((mp) => mp.id)).toEqual(["mp-openai", "mp-typesafe"]);
     });
   });
 });

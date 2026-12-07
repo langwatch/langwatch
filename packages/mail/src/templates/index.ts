@@ -35,6 +35,7 @@ import {
   ssoDomainProofWaveringTemplate,
 } from "./sso-domain-proof-emails.tsx";
 import { staffAccessNoticeEmailTemplate } from "./staff-access-notice-email.tsx";
+import { traceErasureCompletedEmailTemplate } from "./trace-erasure-completed-email.tsx";
 import { triggerDigestEmailTemplate } from "./trigger-digest-email.tsx";
 import { upgradeAlertEmailTemplate } from "./upgrade-alert-email.tsx";
 import { usageLimitEmailTemplate } from "./usage-limit-email.tsx";
@@ -74,6 +75,7 @@ export const mailTemplates: readonly MailTemplate[] = [
   usageLimitEmailTemplate,
   automationLimitEmailTemplate,
   monitorAutoPausedEmailTemplate,
+  traceErasureCompletedEmailTemplate,
   triggerDigestEmailTemplate,
   digestWeekTemplate,
   digestTracesWeekTemplate,

@@ -103,6 +103,7 @@ export class CodingAgentPullRequestMappingBackfillService {
         fromMs: input.fromMs,
         toMs: input.toMs,
         limit: PULL_REQUEST_MAPPING_BACKFILL_SESSIONS_PER_PROJECT,
+        shouldIncludeRemoved: true,
       });
     } catch (error) {
       logger.warn(

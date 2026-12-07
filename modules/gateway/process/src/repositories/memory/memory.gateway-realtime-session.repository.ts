@@ -5,7 +5,9 @@ import type {
 } from "@langwatch/gateway-contract";
 import { nowInstant, type Instant } from "@langwatch/time";
 
+import { realtimeReportSpendRecordId } from "../../rules/gateway-realtime-session-metering.rules.ts";
 import {
+  type ErasedSessionSpendRecords,
   GatewayRealtimeSessionRepository,
   type NewGatewayRealtimeSession,
   type NewGatewayRealtimeSessionReport,
@@ -23,8 +25,31 @@ export class MemoryGatewayRealtimeSessionRepository extends GatewayRealtimeSessi
   readonly rows = new Map<string, GatewayRealtimeSession>();
   readonly reports: GatewayRealtimeSessionReport[] = [];
 
-  private constructor(private readonly maxOpenSessions: Readonly<Record<string, number>>) {
+  protected constructor(private readonly maxOpenSessions: Readonly<Record<string, number>>) {
     super();
+  }
+
+  async eraseTraces({
+    projectId,
+    traceIds,
+  }: {
+    projectId: string;
+    traceIds: readonly string[];
+  }): Promise<number> {
+    let erased = 0;
+    for (const [id, row] of this.rows) {
+      if (row.projectId !== projectId || row.traceId === null) continue;
+      if (!traceIds.includes(row.traceId)) continue;
+      this.rows.set(id, {
+        ...row,
+        traceId: null,
+        vendorCostRaw: null,
+        endUserId: row.status === "OPEN" ? row.endUserId : null,
+        erasurePending: true,
+      });
+      erased += 1;
+    }
+    return erased;
   }
 
   async reserve({
@@ -61,6 +86,7 @@ export class MemoryGatewayRealtimeSessionRepository extends GatewayRealtimeSessi
       lastReportAt: null,
       reportedCostNanoUsd: 0,
       reportCount: 0,
+      erasurePending: false,
       createdAt: now,
       updatedAt: now,
     });
@@ -99,6 +125,7 @@ export class MemoryGatewayRealtimeSessionRepository extends GatewayRealtimeSessi
       status: input.status,
       closedAt: now,
       closeReason: input.closeReason,
+      endUserId: row.erasurePending ? null : row.endUserId,
       updatedAt: now,
     });
 
@@ -192,10 +219,56 @@ export class MemoryGatewayRealtimeSessionRepository extends GatewayRealtimeSessi
       closeReason: input.closeReason,
       vendorCostRaw:
         input.vendorCostRaw === undefined ? row.vendorCostRaw : toJson(input.vendorCostRaw),
+      endUserId: row.erasurePending ? null : row.endUserId,
       updatedAt: nowInstant(),
     });
 
     return 1;
+  }
+
+  async deleteErasedEndedBefore(input: { endedBefore: Instant; limit: number }): Promise<number> {
+    const due = this.all()
+      .filter((row) => row.erasurePending)
+      .filter(
+        (row) =>
+          (row.closedAt ?? row.mintedAt).epochMilliseconds < input.endedBefore.epochMilliseconds,
+      )
+      .slice(0, input.limit);
+    for (const row of due) {
+      this.rows.delete(row.id);
+    }
+    return due.length;
+  }
+
+  async findErasedSpendRecords(input: {
+    closedFrom: Instant;
+    closedBefore: Instant;
+    afterId?: string | undefined;
+    limit: number;
+  }): Promise<ErasedSessionSpendRecords[]> {
+    return this.all()
+      .filter((row) => {
+        const closedAt = row.closedAt?.epochMilliseconds;
+        return (
+          row.erasurePending &&
+          closedAt !== undefined &&
+          closedAt >= input.closedFrom.epochMilliseconds &&
+          closedAt < input.closedBefore.epochMilliseconds &&
+          row.id > (input.afterId ?? "")
+        );
+      })
+      .toSorted((left, right) => (left.id < right.id ? -1 : 1))
+      .slice(0, input.limit)
+      .map((row) => ({
+        sessionId: row.id,
+        projectId: row.projectId,
+        gatewayRequestIds: [
+          row.id,
+          ...this.reportsOf({ sessionId: row.id, projectId: row.projectId }).map(({ reportKey }) =>
+            realtimeReportSpendRecordId({ sessionId: row.id, reportKey }),
+          ),
+        ],
+      }));
   }
 
   async findReport(input: {
@@ -309,6 +382,7 @@ export class MemoryGatewayRealtimeSessionRepository extends GatewayRealtimeSessi
         status: "EXPIRED",
         closedAt: input.now,
         closeReason: input.closeReason,
+        endUserId: row.erasurePending ? null : row.endUserId,
         updatedAt: nowInstant(),
       });
     }

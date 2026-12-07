@@ -50,6 +50,8 @@ export async function processSurface({
     instanceAdmin,
     trustedProxies: config.trustedProxies,
     trustCloudflare: cloudflareTrustOf(config),
+    internalRoutesPrivateNetworkOnly: config.internalRoutesPrivateNetworkOnly,
+    internalRoutesExtraNetworks: config.internalRoutesExtraNetworks,
     executionProxyBaseUrl,
     publicBaseUrl,
     docsOrigins: registeredDocsOrigins({ configured: config.docsOrigins, isSaas, publicBaseUrl }),

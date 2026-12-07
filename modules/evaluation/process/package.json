@@ -32,7 +32,6 @@
     "@langwatch/authz-contract": "workspace:*",
     "@langwatch/clickhouse-client": "workspace:*",
     "@langwatch/config": "workspace:*",
-    "@langwatch/data-privacy-contract": "workspace:*",
     "@langwatch/data-retention-contract": "workspace:*",
     "@langwatch/dataset-contract": "workspace:*",
     "@langwatch/evaluation-contract": "workspace:*",
@@ -72,13 +71,11 @@
   },
   "devDependencies": {
     "@langwatch/clickhouse-migrations": "workspace:*",
-    "@langwatch/data-privacy-process": "workspace:*",
     "@langwatch/evaluator-process": "workspace:*",
     "@langwatch/monitor-process": "workspace:*",
     "@langwatch/test-harness": "workspace:*",
     "@opentelemetry/api": "catalog:",
-    "@opentelemetry/sdk-trace-base": "catalog:",
-    "@opentelemetry/sdk-trace-node": "catalog:",
+    "@opentelemetry/sdk-trace": "catalog:",
     "typescript": "catalog:",
     "vitest": "catalog:"
   }

@@ -1,6 +1,6 @@
 {
   "name": "@langwatch/platform-api",
-  "version": "3.31.0",
+  "version": "3.34.0",
   "private": true,
   "description": "LangWatch interactive API process composition.",
   "files": [
@@ -140,6 +140,7 @@
     "@langwatch/secrets": "workspace:*",
     "@langwatch/share-contract": "workspace:*",
     "@langwatch/test-harness": "workspace:*",
+    "@langwatch/trace-contract": "workspace:*",
     "@langwatch/user-contract": "workspace:*",
     "@langwatch/vitest-config": "workspace:*",
     "@types/node": "catalog:",

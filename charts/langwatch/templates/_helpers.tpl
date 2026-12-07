@@ -803,7 +803,7 @@ app.kubernetes.io/instance: {{ .Release.Name }}
 {{/* SKIP_ENV_VALIDATION is no longer emitted: no process reads it, since config
      parses at each owner (ADR-132). app.features.skipEnvValidation is inert. */}}
 {{- if .Values.app.features.disableStrictPiiRedaction }}
-- name: OPS_PII_STRICT_REDACTION_DISABLED
+- name: OPS_PII_STRICT_PRESIDIO_REDACTION_DISABLED
   value: "1"
 {{- end }}
 
@@ -2083,6 +2083,14 @@ here, once, by name, so both consuming templates agree.
 {{- if .Values.app.trustCloudflareClientIp }}
 - name: TRUST_CLOUDFLARE_CLIENT_IP
   value: "true"
+{{- end }}
+{{- if eq (toString .Values.app.internalRoutesPrivateNetworkOnly) "false" }}
+- name: INTERNAL_ROUTES_PRIVATE_NETWORK_ONLY
+  value: "false"
+{{- end }}
+{{- with .Values.app.internalRoutesExtraNetworks }}
+- name: INTERNAL_ROUTES_EXTRA_NETWORKS
+  value: {{ . | quote }}
 {{- end }}
 
 # Content-hashed asset base (ADR-086). Empty by default → assets are

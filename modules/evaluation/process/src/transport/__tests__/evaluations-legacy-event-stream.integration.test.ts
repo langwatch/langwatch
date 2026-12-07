@@ -6,7 +6,6 @@
 import { AnalyticsApi } from "@langwatch/analytics-contract";
 import { createRestRuntime } from "@langwatch/api/rest";
 import { AuthzApi } from "@langwatch/authz-contract";
-import { DataPrivacyApi } from "@langwatch/data-privacy-contract";
 import { DataRetentionApi } from "@langwatch/data-retention-contract";
 import { DatasetApi } from "@langwatch/dataset-contract";
 import { EvaluationApi } from "@langwatch/evaluation-contract";
@@ -15,6 +14,10 @@ import { FeatureFlagApi } from "@langwatch/feature-flag-contract";
 import { InstantEvalJudgeApi } from "@langwatch/instant-eval-judge-contract";
 import { ModelProviderApi } from "@langwatch/model-provider-contract";
 import { MonitorApi } from "@langwatch/monitor-contract";
+import {
+  installTestTracing,
+  type InstalledTestTracing,
+} from "@langwatch/observability/trace/testing";
 import { bootInstalledProcess } from "@langwatch/process";
 import { memoryStores } from "@langwatch/process-stores";
 import { testPeer } from "@langwatch/process/testing";
@@ -23,9 +26,7 @@ import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import { restTestAuthorization } from "@langwatch/test-harness/trpc-members";
 import { TraceApi } from "@langwatch/trace-contract";
 import { WorkflowApi } from "@langwatch/workflow-contract";
-import { trace } from "@opentelemetry/api";
-import type { Span, SpanProcessor } from "@opentelemetry/sdk-trace-base";
-import { NodeTracerProvider } from "@opentelemetry/sdk-trace-node";
+import { type Span, type SpanProcessor, TracerProvider } from "@opentelemetry/sdk-trace";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { ownProof } from "../../__tests__/support/authorization-proofs.fixture.ts";
@@ -46,19 +47,19 @@ const recordStarts: SpanProcessor = {
   forceFlush: async () => undefined,
   shutdown: async () => undefined,
 };
-let provider: NodeTracerProvider;
+let tracing: InstalledTestTracing;
 
 /** A real tracer provider, so the request span the api opens is the one the envelope names. */
 beforeEach(() => {
   started.length = 0;
-  provider = new NodeTracerProvider({ spanProcessors: [recordStarts] });
-  provider.register();
+  tracing = installTestTracing({
+    provider: new TracerProvider({ spanProcessors: [recordStarts] }),
+  });
 });
 
 afterEach(async () => {
   vi.restoreAllMocks();
-  await provider.shutdown();
-  trace.disable();
+  await tracing.uninstall();
 });
 
 /** The ids of the request span the api opened for the call. */
@@ -94,7 +95,6 @@ async function bootEvaluation({
         instance: createApiFixture<WorkflowApi>({ findEvaluatorWorkflows: async () => [] }),
       }),
       testPeer({ token: TraceApi, instance: createApiFixture<TraceApi>() }),
-      testPeer({ token: DataPrivacyApi, instance: createApiFixture<DataPrivacyApi>() }),
       testPeer({
         token: ModelProviderApi,
         instance: createApiFixture<ModelProviderApi>({

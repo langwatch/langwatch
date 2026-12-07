@@ -139,7 +139,7 @@ export interface paths {
          *
          *     A project API key, or any key that can read exactly one project, reads that project and needs none. A key that reaches several must name the projects to read in `projects`, each one it can read `analytics:view` on; without them the run is refused with `projects_required` (422). A key that reads no project is refused with `projects_unreadable` (422) when it names no project or sends "all"; a project it names and cannot read is `project_not_found` (404). Rows from more than one project come back flagged with the `MULTI_PROJECT_RESULT` diagnostic.
          *
-         *     Send `projects`, a list of project ids, to name the projects to read; `projectId` (one id) still works, and sending both is a 422. A project the key cannot read `analytics:view` on, a project of another organization and a project that does not exist are all refused with `project_not_found` (404), with one body that names no id. Send `sources` to bind `{dashboard_context_sources:Array(String)}` (application when absent); only a statement that reads that placeholder is kept to those origins. `{dashboard_context_projects:Array(String)}` is bound to the projects read. The answer's `params` lists every placeholder the statement declares by its SQL name with the value it ran with, plus the `period` it followed. A `SOURCES_IGNORED` diagnostic says `sources` changed nothing; `GRANULARITY_COARSENED` says the step ran coarser than asked.
+         *     Send `projects`, a list of project ids, to name the projects to read; `projectId` (one id) still works, and sending both is a 422. A project the key cannot read `analytics:view` on, a project of another organization and a project that does not exist are all refused with `project_not_found` (404), with one body that names no id. Send `sources` to bind `{dashboard_context_sources:Array(String)}` (application when absent); only a statement that reads that placeholder is kept to those origins. `{dashboard_context_projects:Array(String)}` is bound to the projects read. The answer's `params` lists every placeholder the statement declares by its SQL name with the value it ran with, plus the `period` it followed. A `SOURCES_IGNORED` diagnostic says `sources` changed nothing; `GRANULARITY_COARSENED` says the step ran coarser than asked. A `SLOW_QUERY` diagnostic says the database spent 5 s or more on the run, or it read a third of a row or byte limit; its message names what it read, the likely heavy part of the statement and the fixes, and its `meta` carries the numbers and the `tips`.
          *
          *     A statement that names no `LIMIT` is capped at 10,000 rows: that `LIMIT` is appended before the query runs. A statement whose own `LIMIT` asks for more is refused with `LIMIT_TOO_HIGH` — lower it and page the rest with `LIMIT`/`OFFSET` and an `ORDER BY`. When using `UNION`, every top-level branch must carry its own `LIMIT` clause of 10,000 rows or fewer, or the query is refused with `LIMIT_REQUIRED_PER_BRANCH`. A result whose body exceeds about 8,000,000 bytes is refused outright with `lwql_result_too_large`, never cut — select fewer columns or a smaller `LIMIT`.
          *
@@ -438,7 +438,7 @@ export interface paths {
         };
         /**
          * Get a widget on a dashboard
-         * @description Returns one widget on this dashboard with its React source and named queries.
+         * @description Returns one widget on this dashboard with its React source and named queries. A From LangWatch board's read-only widgets (`template:<templateId>:<key>`) are answered under the board whose id is their template id, and as not found under any other board.
          */
         get: operations["getApiDashboardsByDashboardIdWidgetsByWidgetId"];
         put?: never;
@@ -1664,6 +1664,19 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        __hoisted0: {
+            /** @enum {string} */
+            type?: "object" | "array" | "string" | "number" | "integer" | "boolean" | "null";
+            description?: string;
+            default?: components["schemas"]["JsonValue"];
+            enum?: (string | number | boolean | null)[];
+            properties?: {
+                [key: string]: components["schemas"]["__hoisted0"];
+            };
+            required?: string[];
+            items?: components["schemas"]["__hoisted0"];
+        };
+        JsonValue: RecursiveJsonValue;
         Annotation: {
             id: string;
             projectId: string;
@@ -1686,7 +1699,6 @@ export interface components {
         } & {
             [key: string]: unknown;
         };
-        JsonValue: RecursiveJsonValue;
     };
     responses: never;
     parameters: never;
@@ -1744,6 +1756,13 @@ export interface operations {
                                 type?: "string" | "number" | "boolean";
                                 options?: (string | number | boolean)[];
                                 required?: boolean;
+                            }[];
+                            /** @description The fixture entity types a Scenario Connector declares, each with a JSON Schema whose defaults fill the fields a scenario leaves out. Empty for every other kind. */
+                            fixtureTypes?: {
+                                name: string;
+                                list: boolean;
+                                description?: string;
+                                schema: components["schemas"]["__hoisted0"];
                             }[];
                             /** @description The person a personal development agent belongs to. Null when the agent is shared or host-scoped. */
                             owner: {
@@ -2355,7 +2374,15 @@ export interface operations {
                         };
                         /** @default [] */
                         secretNames?: string[];
+                        /** @description Deprecated and ignored. Kept so stored configs read and save unchanged. */
                         fixturesDatasetId?: string;
+                        /** @description The fixture entity types this connector's setup creates, up to 20: name, list, description and a JSON Schema whose defaults fill the fields a scenario leaves out. */
+                        fixtureTypes?: {
+                            name: string;
+                            list: boolean;
+                            description?: string;
+                            schema: components["schemas"]["__hoisted0"];
+                        }[];
                         timeoutMs?: number;
                     };
                 };
@@ -2397,6 +2424,13 @@ export interface operations {
                             type?: "string" | "number" | "boolean";
                             options?: (string | number | boolean)[];
                             required?: boolean;
+                        }[];
+                        /** @description The fixture entity types a Scenario Connector declares, each with a JSON Schema whose defaults fill the fields a scenario leaves out. Empty for every other kind. */
+                        fixtureTypes?: {
+                            name: string;
+                            list: boolean;
+                            description?: string;
+                            schema: components["schemas"]["__hoisted0"];
                         }[];
                         /** @description The person a personal development agent belongs to. Null when the agent is shared or host-scoped. */
                         owner: {
@@ -2509,6 +2543,13 @@ export interface operations {
                             type?: "string" | "number" | "boolean";
                             options?: (string | number | boolean)[];
                             required?: boolean;
+                        }[];
+                        /** @description The fixture entity types a Scenario Connector declares, each with a JSON Schema whose defaults fill the fields a scenario leaves out. Empty for every other kind. */
+                        fixtureTypes?: {
+                            name: string;
+                            list: boolean;
+                            description?: string;
+                            schema: components["schemas"]["__hoisted0"];
                         }[];
                         /** @description The person a personal development agent belongs to. Null when the agent is shared or host-scoped. */
                         owner: {
@@ -2630,6 +2671,13 @@ export interface operations {
                             type?: "string" | "number" | "boolean";
                             options?: (string | number | boolean)[];
                             required?: boolean;
+                        }[];
+                        /** @description The fixture entity types a Scenario Connector declares, each with a JSON Schema whose defaults fill the fields a scenario leaves out. Empty for every other kind. */
+                        fixtureTypes?: {
+                            name: string;
+                            list: boolean;
+                            description?: string;
+                            schema: components["schemas"]["__hoisted0"];
                         }[];
                         /** @description The person a personal development agent belongs to. Null when the agent is shared or host-scoped. */
                         owner: {
@@ -2780,6 +2828,13 @@ export interface operations {
                             type?: "string" | "number" | "boolean";
                             options?: (string | number | boolean)[];
                             required?: boolean;
+                        }[];
+                        /** @description The fixture entity types a Scenario Connector declares, each with a JSON Schema whose defaults fill the fields a scenario leaves out. Empty for every other kind. */
+                        fixtureTypes?: {
+                            name: string;
+                            list: boolean;
+                            description?: string;
+                            schema: components["schemas"]["__hoisted0"];
                         }[];
                         /** @description The person a personal development agent belongs to. Null when the agent is shared or host-scoped. */
                         owner: {
@@ -2997,6 +3052,13 @@ export interface operations {
                         scenarioRunId?: string;
                         scenarioName?: string;
                         batchRunId?: string;
+                        fixtures?: {
+                            [key: string]: {
+                                [key: string]: components["schemas"]["JsonValue"];
+                            } | {
+                                [key: string]: components["schemas"]["JsonValue"];
+                            }[];
+                        };
                     };
                     /**
                      * @description A turn, or a scenario run's setup or teardown hook. Defaults to a turn.
@@ -3619,7 +3681,7 @@ export interface operations {
                         };
                         readonly diagnostics: {
                             /** @enum {string} */
-                            code: "MULTI_PROJECT_RESULT" | "POSSIBLE_FANOUT" | "UNBOUNDED_TIME_RANGE" | "MISSING_TIME_BUCKETS" | "INCOMPLETE_COMPARISON_PERIOD" | "APP_FUNCTION_VALUE_TRUNCATED" | "APP_FUNCTION_UNRESOLVED_KEYS" | "APP_FUNCTION_RESULT_TRUNCATED" | "INSTANT_EVAL_SKIPPED" | "SHARE_WINDOW_LIMITED" | "SOURCES_IGNORED" | "GRANULARITY_COARSENED";
+                            code: "MULTI_PROJECT_RESULT" | "POSSIBLE_FANOUT" | "UNBOUNDED_TIME_RANGE" | "MISSING_TIME_BUCKETS" | "INCOMPLETE_COMPARISON_PERIOD" | "APP_FUNCTION_VALUE_TRUNCATED" | "APP_FUNCTION_UNRESOLVED_KEYS" | "APP_FUNCTION_RESULT_TRUNCATED" | "INSTANT_EVAL_SKIPPED" | "SHARE_WINDOW_LIMITED" | "SOURCES_IGNORED" | "GRANULARITY_COARSENED" | "SLOW_QUERY";
                             message: string;
                             meta?: {
                                 [key: string]: unknown;
@@ -3866,7 +3928,7 @@ export interface operations {
                                 type: string;
                                 description: string;
                                 unit: string | null;
-                                readonly gates: (("input" | "output" | "costs") | ("organization:view" | "organization:manage" | "organization:delete" | "project:view" | "project:create" | "project:update" | "project:delete" | "project:manage" | "team:view" | "team:manage" | "analytics:view" | "analytics:create" | "analytics:update" | "analytics:delete" | "analytics:manage" | "cost:view" | "traces:view" | "traces:create" | "traces:update" | "traces:share" | "scenarios:view" | "scenarios:create" | "scenarios:update" | "scenarios:delete" | "scenarios:manage" | "annotations:view" | "annotations:create" | "annotations:update" | "annotations:delete" | "annotations:manage" | "evaluations:view" | "evaluations:create" | "evaluations:update" | "evaluations:delete" | "evaluations:manage" | "datasets:view" | "datasets:create" | "datasets:update" | "datasets:delete" | "datasets:manage" | "triggers:view" | "triggers:create" | "triggers:update" | "triggers:delete" | "triggers:manage" | "workflows:view" | "workflows:create" | "workflows:update" | "workflows:delete" | "workflows:manage" | "experiments:view" | "experiments:create" | "experiments:update" | "experiments:delete" | "experiments:manage" | "prompts:view" | "prompts:create" | "prompts:update" | "prompts:delete" | "prompts:manage" | "secrets:view" | "secrets:create" | "secrets:update" | "secrets:delete" | "secrets:manage" | "playground:view" | "playground:create" | "playground:update" | "playground:delete" | "playground:manage" | "ops:view" | "ops:manage" | "auditLog:view" | "virtualKeys:view" | "virtualKeys:create" | "virtualKeys:update" | "virtualKeys:delete" | "virtualKeys:rotate" | "virtualKeys:manage" | "virtualKeys:viewOtherPersonal" | "gatewayBudgets:view" | "gatewayBudgets:create" | "gatewayBudgets:update" | "gatewayBudgets:delete" | "gatewayBudgets:manage" | "gatewayProviders:view" | "gatewayProviders:update" | "gatewayProviders:manage" | "routingPolicies:view" | "routingPolicies:manage" | "gatewayGuardrails:view" | "gatewayGuardrails:attach" | "gatewayGuardrails:detach" | "gatewayGuardrails:manage" | "gatewayLogs:view" | "gatewayUsage:view" | "gatewayCacheRules:view" | "gatewayCacheRules:create" | "gatewayCacheRules:update" | "gatewayCacheRules:delete" | "gatewayCacheRules:manage" | "governance:view" | "governance:manage" | "ingestionSources:view" | "ingestionSources:create" | "ingestionSources:update" | "ingestionSources:delete" | "ingestionSources:manage" | "anomalyRules:view" | "anomalyRules:create" | "anomalyRules:update" | "anomalyRules:delete" | "anomalyRules:manage" | "complianceExport:view" | "activityMonitor:view" | "aiTools:view" | "aiTools:manage" | "webhookEndpoints:view" | "webhookEndpoints:manage" | "gatewaySpend:view" | "gatewaySpend:manage" | "langy:view" | "langy:create" | "langy:update" | "langy:delete" | "langy:manage" | "agentCache:view" | "agentCache:manage" | "featureFlags:manageExperiments" | "governanceCost:view" | "sso:view" | "sso:manage" | "agents:deploy" | "evaluators:deploy" | "subscription:upgrade" | "subscription:manage" | "seatRequests:view" | "seatRequests:manage" | "members:view" | "braids:manage" | "spans:braided" | "gatewayA2aTargets:view" | "gatewayA2aTargets:manage" | "opsRead:view" | "opsCopy:create" | "opsSuspend:create" | "opsBanDomain:create"))[];
+                                readonly gates: (("input" | "output" | "costs") | ("organization:view" | "organization:manage" | "organization:delete" | "project:view" | "project:create" | "project:update" | "project:delete" | "project:manage" | "team:view" | "team:manage" | "analytics:view" | "analytics:create" | "analytics:update" | "analytics:delete" | "analytics:manage" | "cost:view" | "traces:view" | "traces:create" | "traces:update" | "traces:share" | "scenarios:view" | "scenarios:create" | "scenarios:update" | "scenarios:delete" | "scenarios:manage" | "annotations:view" | "annotations:create" | "annotations:update" | "annotations:delete" | "annotations:manage" | "evaluations:view" | "evaluations:create" | "evaluations:update" | "evaluations:delete" | "evaluations:manage" | "datasets:view" | "datasets:create" | "datasets:update" | "datasets:delete" | "datasets:manage" | "triggers:view" | "triggers:create" | "triggers:update" | "triggers:delete" | "triggers:manage" | "workflows:view" | "workflows:create" | "workflows:update" | "workflows:delete" | "workflows:manage" | "experiments:view" | "experiments:create" | "experiments:update" | "experiments:delete" | "experiments:manage" | "prompts:view" | "prompts:create" | "prompts:update" | "prompts:delete" | "prompts:manage" | "secrets:view" | "secrets:create" | "secrets:update" | "secrets:delete" | "secrets:manage" | "playground:view" | "playground:create" | "playground:update" | "playground:delete" | "playground:manage" | "ops:view" | "ops:manage" | "auditLog:view" | "virtualKeys:view" | "virtualKeys:create" | "virtualKeys:update" | "virtualKeys:delete" | "virtualKeys:rotate" | "virtualKeys:manage" | "virtualKeys:viewOtherPersonal" | "gatewayBudgets:view" | "gatewayBudgets:create" | "gatewayBudgets:update" | "gatewayBudgets:delete" | "gatewayBudgets:manage" | "gatewayProviders:view" | "gatewayProviders:update" | "gatewayProviders:manage" | "routingPolicies:view" | "routingPolicies:manage" | "gatewayGuardrails:view" | "gatewayGuardrails:attach" | "gatewayGuardrails:detach" | "gatewayGuardrails:manage" | "gatewayLogs:view" | "gatewayUsage:view" | "gatewayCacheRules:view" | "gatewayCacheRules:create" | "gatewayCacheRules:update" | "gatewayCacheRules:delete" | "gatewayCacheRules:manage" | "governance:view" | "governance:manage" | "ingestionSources:view" | "ingestionSources:create" | "ingestionSources:update" | "ingestionSources:delete" | "ingestionSources:manage" | "anomalyRules:view" | "anomalyRules:create" | "anomalyRules:update" | "anomalyRules:delete" | "anomalyRules:manage" | "complianceExport:view" | "activityMonitor:view" | "aiTools:view" | "aiTools:manage" | "webhookEndpoints:view" | "webhookEndpoints:manage" | "gatewaySpend:view" | "gatewaySpend:manage" | "langy:view" | "langy:create" | "langy:update" | "langy:delete" | "langy:manage" | "agentCache:view" | "agentCache:manage" | "featureFlags:manageExperiments" | "governanceCost:view" | "sso:view" | "sso:manage" | "agents:deploy" | "evaluators:deploy" | "subscription:upgrade" | "subscription:manage" | "seatRequests:view" | "seatRequests:manage" | "members:view" | "braids:manage" | "spans:braided" | "gatewayA2aTargets:view" | "gatewayA2aTargets:manage" | "opsRead:view" | "opsCopy:create" | "opsSuspend:create" | "opsBanDomain:create" | "opsFeatureFlag:update" | "traces:delete" | "opsPlusDomain:manage" | "models:call"))[];
                                 available: boolean;
                             }[];
                             exampleSql: string;
@@ -3881,7 +3943,7 @@ export interface operations {
                             /** @enum {string} */
                             kind: "extraction" | "eval";
                             cap: number;
-                            readonly gates: (("input" | "output" | "costs") | ("organization:view" | "organization:manage" | "organization:delete" | "project:view" | "project:create" | "project:update" | "project:delete" | "project:manage" | "team:view" | "team:manage" | "analytics:view" | "analytics:create" | "analytics:update" | "analytics:delete" | "analytics:manage" | "cost:view" | "traces:view" | "traces:create" | "traces:update" | "traces:share" | "scenarios:view" | "scenarios:create" | "scenarios:update" | "scenarios:delete" | "scenarios:manage" | "annotations:view" | "annotations:create" | "annotations:update" | "annotations:delete" | "annotations:manage" | "evaluations:view" | "evaluations:create" | "evaluations:update" | "evaluations:delete" | "evaluations:manage" | "datasets:view" | "datasets:create" | "datasets:update" | "datasets:delete" | "datasets:manage" | "triggers:view" | "triggers:create" | "triggers:update" | "triggers:delete" | "triggers:manage" | "workflows:view" | "workflows:create" | "workflows:update" | "workflows:delete" | "workflows:manage" | "experiments:view" | "experiments:create" | "experiments:update" | "experiments:delete" | "experiments:manage" | "prompts:view" | "prompts:create" | "prompts:update" | "prompts:delete" | "prompts:manage" | "secrets:view" | "secrets:create" | "secrets:update" | "secrets:delete" | "secrets:manage" | "playground:view" | "playground:create" | "playground:update" | "playground:delete" | "playground:manage" | "ops:view" | "ops:manage" | "auditLog:view" | "virtualKeys:view" | "virtualKeys:create" | "virtualKeys:update" | "virtualKeys:delete" | "virtualKeys:rotate" | "virtualKeys:manage" | "virtualKeys:viewOtherPersonal" | "gatewayBudgets:view" | "gatewayBudgets:create" | "gatewayBudgets:update" | "gatewayBudgets:delete" | "gatewayBudgets:manage" | "gatewayProviders:view" | "gatewayProviders:update" | "gatewayProviders:manage" | "routingPolicies:view" | "routingPolicies:manage" | "gatewayGuardrails:view" | "gatewayGuardrails:attach" | "gatewayGuardrails:detach" | "gatewayGuardrails:manage" | "gatewayLogs:view" | "gatewayUsage:view" | "gatewayCacheRules:view" | "gatewayCacheRules:create" | "gatewayCacheRules:update" | "gatewayCacheRules:delete" | "gatewayCacheRules:manage" | "governance:view" | "governance:manage" | "ingestionSources:view" | "ingestionSources:create" | "ingestionSources:update" | "ingestionSources:delete" | "ingestionSources:manage" | "anomalyRules:view" | "anomalyRules:create" | "anomalyRules:update" | "anomalyRules:delete" | "anomalyRules:manage" | "complianceExport:view" | "activityMonitor:view" | "aiTools:view" | "aiTools:manage" | "webhookEndpoints:view" | "webhookEndpoints:manage" | "gatewaySpend:view" | "gatewaySpend:manage" | "langy:view" | "langy:create" | "langy:update" | "langy:delete" | "langy:manage" | "agentCache:view" | "agentCache:manage" | "featureFlags:manageExperiments" | "governanceCost:view" | "sso:view" | "sso:manage" | "agents:deploy" | "evaluators:deploy" | "subscription:upgrade" | "subscription:manage" | "seatRequests:view" | "seatRequests:manage" | "members:view" | "braids:manage" | "spans:braided" | "gatewayA2aTargets:view" | "gatewayA2aTargets:manage" | "opsRead:view" | "opsCopy:create" | "opsSuspend:create" | "opsBanDomain:create"))[];
+                            readonly gates: (("input" | "output" | "costs") | ("organization:view" | "organization:manage" | "organization:delete" | "project:view" | "project:create" | "project:update" | "project:delete" | "project:manage" | "team:view" | "team:manage" | "analytics:view" | "analytics:create" | "analytics:update" | "analytics:delete" | "analytics:manage" | "cost:view" | "traces:view" | "traces:create" | "traces:update" | "traces:share" | "scenarios:view" | "scenarios:create" | "scenarios:update" | "scenarios:delete" | "scenarios:manage" | "annotations:view" | "annotations:create" | "annotations:update" | "annotations:delete" | "annotations:manage" | "evaluations:view" | "evaluations:create" | "evaluations:update" | "evaluations:delete" | "evaluations:manage" | "datasets:view" | "datasets:create" | "datasets:update" | "datasets:delete" | "datasets:manage" | "triggers:view" | "triggers:create" | "triggers:update" | "triggers:delete" | "triggers:manage" | "workflows:view" | "workflows:create" | "workflows:update" | "workflows:delete" | "workflows:manage" | "experiments:view" | "experiments:create" | "experiments:update" | "experiments:delete" | "experiments:manage" | "prompts:view" | "prompts:create" | "prompts:update" | "prompts:delete" | "prompts:manage" | "secrets:view" | "secrets:create" | "secrets:update" | "secrets:delete" | "secrets:manage" | "playground:view" | "playground:create" | "playground:update" | "playground:delete" | "playground:manage" | "ops:view" | "ops:manage" | "auditLog:view" | "virtualKeys:view" | "virtualKeys:create" | "virtualKeys:update" | "virtualKeys:delete" | "virtualKeys:rotate" | "virtualKeys:manage" | "virtualKeys:viewOtherPersonal" | "gatewayBudgets:view" | "gatewayBudgets:create" | "gatewayBudgets:update" | "gatewayBudgets:delete" | "gatewayBudgets:manage" | "gatewayProviders:view" | "gatewayProviders:update" | "gatewayProviders:manage" | "routingPolicies:view" | "routingPolicies:manage" | "gatewayGuardrails:view" | "gatewayGuardrails:attach" | "gatewayGuardrails:detach" | "gatewayGuardrails:manage" | "gatewayLogs:view" | "gatewayUsage:view" | "gatewayCacheRules:view" | "gatewayCacheRules:create" | "gatewayCacheRules:update" | "gatewayCacheRules:delete" | "gatewayCacheRules:manage" | "governance:view" | "governance:manage" | "ingestionSources:view" | "ingestionSources:create" | "ingestionSources:update" | "ingestionSources:delete" | "ingestionSources:manage" | "anomalyRules:view" | "anomalyRules:create" | "anomalyRules:update" | "anomalyRules:delete" | "anomalyRules:manage" | "complianceExport:view" | "activityMonitor:view" | "aiTools:view" | "aiTools:manage" | "webhookEndpoints:view" | "webhookEndpoints:manage" | "gatewaySpend:view" | "gatewaySpend:manage" | "langy:view" | "langy:create" | "langy:update" | "langy:delete" | "langy:manage" | "agentCache:view" | "agentCache:manage" | "featureFlags:manageExperiments" | "governanceCost:view" | "sso:view" | "sso:manage" | "agents:deploy" | "evaluators:deploy" | "subscription:upgrade" | "subscription:manage" | "seatRequests:view" | "seatRequests:manage" | "members:view" | "braids:manage" | "spans:braided" | "gatewayA2aTargets:view" | "gatewayA2aTargets:manage" | "opsRead:view" | "opsCopy:create" | "opsSuspend:create" | "opsBanDomain:create" | "opsFeatureFlag:update" | "traces:delete" | "opsPlusDomain:manage" | "models:call"))[];
                             available: boolean;
                             exampleSql: string;
                         }[];
@@ -4044,7 +4106,7 @@ export interface operations {
                                         type: string;
                                         description: string;
                                         unit: string | null;
-                                        readonly gates: (("input" | "output" | "costs") | ("organization:view" | "organization:manage" | "organization:delete" | "project:view" | "project:create" | "project:update" | "project:delete" | "project:manage" | "team:view" | "team:manage" | "analytics:view" | "analytics:create" | "analytics:update" | "analytics:delete" | "analytics:manage" | "cost:view" | "traces:view" | "traces:create" | "traces:update" | "traces:share" | "scenarios:view" | "scenarios:create" | "scenarios:update" | "scenarios:delete" | "scenarios:manage" | "annotations:view" | "annotations:create" | "annotations:update" | "annotations:delete" | "annotations:manage" | "evaluations:view" | "evaluations:create" | "evaluations:update" | "evaluations:delete" | "evaluations:manage" | "datasets:view" | "datasets:create" | "datasets:update" | "datasets:delete" | "datasets:manage" | "triggers:view" | "triggers:create" | "triggers:update" | "triggers:delete" | "triggers:manage" | "workflows:view" | "workflows:create" | "workflows:update" | "workflows:delete" | "workflows:manage" | "experiments:view" | "experiments:create" | "experiments:update" | "experiments:delete" | "experiments:manage" | "prompts:view" | "prompts:create" | "prompts:update" | "prompts:delete" | "prompts:manage" | "secrets:view" | "secrets:create" | "secrets:update" | "secrets:delete" | "secrets:manage" | "playground:view" | "playground:create" | "playground:update" | "playground:delete" | "playground:manage" | "ops:view" | "ops:manage" | "auditLog:view" | "virtualKeys:view" | "virtualKeys:create" | "virtualKeys:update" | "virtualKeys:delete" | "virtualKeys:rotate" | "virtualKeys:manage" | "virtualKeys:viewOtherPersonal" | "gatewayBudgets:view" | "gatewayBudgets:create" | "gatewayBudgets:update" | "gatewayBudgets:delete" | "gatewayBudgets:manage" | "gatewayProviders:view" | "gatewayProviders:update" | "gatewayProviders:manage" | "routingPolicies:view" | "routingPolicies:manage" | "gatewayGuardrails:view" | "gatewayGuardrails:attach" | "gatewayGuardrails:detach" | "gatewayGuardrails:manage" | "gatewayLogs:view" | "gatewayUsage:view" | "gatewayCacheRules:view" | "gatewayCacheRules:create" | "gatewayCacheRules:update" | "gatewayCacheRules:delete" | "gatewayCacheRules:manage" | "governance:view" | "governance:manage" | "ingestionSources:view" | "ingestionSources:create" | "ingestionSources:update" | "ingestionSources:delete" | "ingestionSources:manage" | "anomalyRules:view" | "anomalyRules:create" | "anomalyRules:update" | "anomalyRules:delete" | "anomalyRules:manage" | "complianceExport:view" | "activityMonitor:view" | "aiTools:view" | "aiTools:manage" | "webhookEndpoints:view" | "webhookEndpoints:manage" | "gatewaySpend:view" | "gatewaySpend:manage" | "langy:view" | "langy:create" | "langy:update" | "langy:delete" | "langy:manage" | "agentCache:view" | "agentCache:manage" | "featureFlags:manageExperiments" | "governanceCost:view" | "sso:view" | "sso:manage" | "agents:deploy" | "evaluators:deploy" | "subscription:upgrade" | "subscription:manage" | "seatRequests:view" | "seatRequests:manage" | "members:view" | "braids:manage" | "spans:braided" | "gatewayA2aTargets:view" | "gatewayA2aTargets:manage" | "opsRead:view" | "opsCopy:create" | "opsSuspend:create" | "opsBanDomain:create"))[];
+                                        readonly gates: (("input" | "output" | "costs") | ("organization:view" | "organization:manage" | "organization:delete" | "project:view" | "project:create" | "project:update" | "project:delete" | "project:manage" | "team:view" | "team:manage" | "analytics:view" | "analytics:create" | "analytics:update" | "analytics:delete" | "analytics:manage" | "cost:view" | "traces:view" | "traces:create" | "traces:update" | "traces:share" | "scenarios:view" | "scenarios:create" | "scenarios:update" | "scenarios:delete" | "scenarios:manage" | "annotations:view" | "annotations:create" | "annotations:update" | "annotations:delete" | "annotations:manage" | "evaluations:view" | "evaluations:create" | "evaluations:update" | "evaluations:delete" | "evaluations:manage" | "datasets:view" | "datasets:create" | "datasets:update" | "datasets:delete" | "datasets:manage" | "triggers:view" | "triggers:create" | "triggers:update" | "triggers:delete" | "triggers:manage" | "workflows:view" | "workflows:create" | "workflows:update" | "workflows:delete" | "workflows:manage" | "experiments:view" | "experiments:create" | "experiments:update" | "experiments:delete" | "experiments:manage" | "prompts:view" | "prompts:create" | "prompts:update" | "prompts:delete" | "prompts:manage" | "secrets:view" | "secrets:create" | "secrets:update" | "secrets:delete" | "secrets:manage" | "playground:view" | "playground:create" | "playground:update" | "playground:delete" | "playground:manage" | "ops:view" | "ops:manage" | "auditLog:view" | "virtualKeys:view" | "virtualKeys:create" | "virtualKeys:update" | "virtualKeys:delete" | "virtualKeys:rotate" | "virtualKeys:manage" | "virtualKeys:viewOtherPersonal" | "gatewayBudgets:view" | "gatewayBudgets:create" | "gatewayBudgets:update" | "gatewayBudgets:delete" | "gatewayBudgets:manage" | "gatewayProviders:view" | "gatewayProviders:update" | "gatewayProviders:manage" | "routingPolicies:view" | "routingPolicies:manage" | "gatewayGuardrails:view" | "gatewayGuardrails:attach" | "gatewayGuardrails:detach" | "gatewayGuardrails:manage" | "gatewayLogs:view" | "gatewayUsage:view" | "gatewayCacheRules:view" | "gatewayCacheRules:create" | "gatewayCacheRules:update" | "gatewayCacheRules:delete" | "gatewayCacheRules:manage" | "governance:view" | "governance:manage" | "ingestionSources:view" | "ingestionSources:create" | "ingestionSources:update" | "ingestionSources:delete" | "ingestionSources:manage" | "anomalyRules:view" | "anomalyRules:create" | "anomalyRules:update" | "anomalyRules:delete" | "anomalyRules:manage" | "complianceExport:view" | "activityMonitor:view" | "aiTools:view" | "aiTools:manage" | "webhookEndpoints:view" | "webhookEndpoints:manage" | "gatewaySpend:view" | "gatewaySpend:manage" | "langy:view" | "langy:create" | "langy:update" | "langy:delete" | "langy:manage" | "agentCache:view" | "agentCache:manage" | "featureFlags:manageExperiments" | "governanceCost:view" | "sso:view" | "sso:manage" | "agents:deploy" | "evaluators:deploy" | "subscription:upgrade" | "subscription:manage" | "seatRequests:view" | "seatRequests:manage" | "members:view" | "braids:manage" | "spans:braided" | "gatewayA2aTargets:view" | "gatewayA2aTargets:manage" | "opsRead:view" | "opsCopy:create" | "opsSuspend:create" | "opsBanDomain:create" | "opsFeatureFlag:update" | "traces:delete" | "opsPlusDomain:manage" | "models:call"))[];
                                         available: boolean;
                                     }[];
                                     exampleSql: string;
@@ -4059,7 +4121,7 @@ export interface operations {
                                     /** @enum {string} */
                                     kind: "extraction" | "eval";
                                     cap: number;
-                                    readonly gates: (("input" | "output" | "costs") | ("organization:view" | "organization:manage" | "organization:delete" | "project:view" | "project:create" | "project:update" | "project:delete" | "project:manage" | "team:view" | "team:manage" | "analytics:view" | "analytics:create" | "analytics:update" | "analytics:delete" | "analytics:manage" | "cost:view" | "traces:view" | "traces:create" | "traces:update" | "traces:share" | "scenarios:view" | "scenarios:create" | "scenarios:update" | "scenarios:delete" | "scenarios:manage" | "annotations:view" | "annotations:create" | "annotations:update" | "annotations:delete" | "annotations:manage" | "evaluations:view" | "evaluations:create" | "evaluations:update" | "evaluations:delete" | "evaluations:manage" | "datasets:view" | "datasets:create" | "datasets:update" | "datasets:delete" | "datasets:manage" | "triggers:view" | "triggers:create" | "triggers:update" | "triggers:delete" | "triggers:manage" | "workflows:view" | "workflows:create" | "workflows:update" | "workflows:delete" | "workflows:manage" | "experiments:view" | "experiments:create" | "experiments:update" | "experiments:delete" | "experiments:manage" | "prompts:view" | "prompts:create" | "prompts:update" | "prompts:delete" | "prompts:manage" | "secrets:view" | "secrets:create" | "secrets:update" | "secrets:delete" | "secrets:manage" | "playground:view" | "playground:create" | "playground:update" | "playground:delete" | "playground:manage" | "ops:view" | "ops:manage" | "auditLog:view" | "virtualKeys:view" | "virtualKeys:create" | "virtualKeys:update" | "virtualKeys:delete" | "virtualKeys:rotate" | "virtualKeys:manage" | "virtualKeys:viewOtherPersonal" | "gatewayBudgets:view" | "gatewayBudgets:create" | "gatewayBudgets:update" | "gatewayBudgets:delete" | "gatewayBudgets:manage" | "gatewayProviders:view" | "gatewayProviders:update" | "gatewayProviders:manage" | "routingPolicies:view" | "routingPolicies:manage" | "gatewayGuardrails:view" | "gatewayGuardrails:attach" | "gatewayGuardrails:detach" | "gatewayGuardrails:manage" | "gatewayLogs:view" | "gatewayUsage:view" | "gatewayCacheRules:view" | "gatewayCacheRules:create" | "gatewayCacheRules:update" | "gatewayCacheRules:delete" | "gatewayCacheRules:manage" | "governance:view" | "governance:manage" | "ingestionSources:view" | "ingestionSources:create" | "ingestionSources:update" | "ingestionSources:delete" | "ingestionSources:manage" | "anomalyRules:view" | "anomalyRules:create" | "anomalyRules:update" | "anomalyRules:delete" | "anomalyRules:manage" | "complianceExport:view" | "activityMonitor:view" | "aiTools:view" | "aiTools:manage" | "webhookEndpoints:view" | "webhookEndpoints:manage" | "gatewaySpend:view" | "gatewaySpend:manage" | "langy:view" | "langy:create" | "langy:update" | "langy:delete" | "langy:manage" | "agentCache:view" | "agentCache:manage" | "featureFlags:manageExperiments" | "governanceCost:view" | "sso:view" | "sso:manage" | "agents:deploy" | "evaluators:deploy" | "subscription:upgrade" | "subscription:manage" | "seatRequests:view" | "seatRequests:manage" | "members:view" | "braids:manage" | "spans:braided" | "gatewayA2aTargets:view" | "gatewayA2aTargets:manage" | "opsRead:view" | "opsCopy:create" | "opsSuspend:create" | "opsBanDomain:create"))[];
+                                    readonly gates: (("input" | "output" | "costs") | ("organization:view" | "organization:manage" | "organization:delete" | "project:view" | "project:create" | "project:update" | "project:delete" | "project:manage" | "team:view" | "team:manage" | "analytics:view" | "analytics:create" | "analytics:update" | "analytics:delete" | "analytics:manage" | "cost:view" | "traces:view" | "traces:create" | "traces:update" | "traces:share" | "scenarios:view" | "scenarios:create" | "scenarios:update" | "scenarios:delete" | "scenarios:manage" | "annotations:view" | "annotations:create" | "annotations:update" | "annotations:delete" | "annotations:manage" | "evaluations:view" | "evaluations:create" | "evaluations:update" | "evaluations:delete" | "evaluations:manage" | "datasets:view" | "datasets:create" | "datasets:update" | "datasets:delete" | "datasets:manage" | "triggers:view" | "triggers:create" | "triggers:update" | "triggers:delete" | "triggers:manage" | "workflows:view" | "workflows:create" | "workflows:update" | "workflows:delete" | "workflows:manage" | "experiments:view" | "experiments:create" | "experiments:update" | "experiments:delete" | "experiments:manage" | "prompts:view" | "prompts:create" | "prompts:update" | "prompts:delete" | "prompts:manage" | "secrets:view" | "secrets:create" | "secrets:update" | "secrets:delete" | "secrets:manage" | "playground:view" | "playground:create" | "playground:update" | "playground:delete" | "playground:manage" | "ops:view" | "ops:manage" | "auditLog:view" | "virtualKeys:view" | "virtualKeys:create" | "virtualKeys:update" | "virtualKeys:delete" | "virtualKeys:rotate" | "virtualKeys:manage" | "virtualKeys:viewOtherPersonal" | "gatewayBudgets:view" | "gatewayBudgets:create" | "gatewayBudgets:update" | "gatewayBudgets:delete" | "gatewayBudgets:manage" | "gatewayProviders:view" | "gatewayProviders:update" | "gatewayProviders:manage" | "routingPolicies:view" | "routingPolicies:manage" | "gatewayGuardrails:view" | "gatewayGuardrails:attach" | "gatewayGuardrails:detach" | "gatewayGuardrails:manage" | "gatewayLogs:view" | "gatewayUsage:view" | "gatewayCacheRules:view" | "gatewayCacheRules:create" | "gatewayCacheRules:update" | "gatewayCacheRules:delete" | "gatewayCacheRules:manage" | "governance:view" | "governance:manage" | "ingestionSources:view" | "ingestionSources:create" | "ingestionSources:update" | "ingestionSources:delete" | "ingestionSources:manage" | "anomalyRules:view" | "anomalyRules:create" | "anomalyRules:update" | "anomalyRules:delete" | "anomalyRules:manage" | "complianceExport:view" | "activityMonitor:view" | "aiTools:view" | "aiTools:manage" | "webhookEndpoints:view" | "webhookEndpoints:manage" | "gatewaySpend:view" | "gatewaySpend:manage" | "langy:view" | "langy:create" | "langy:update" | "langy:delete" | "langy:manage" | "agentCache:view" | "agentCache:manage" | "featureFlags:manageExperiments" | "governanceCost:view" | "sso:view" | "sso:manage" | "agents:deploy" | "evaluators:deploy" | "subscription:upgrade" | "subscription:manage" | "seatRequests:view" | "seatRequests:manage" | "members:view" | "braids:manage" | "spans:braided" | "gatewayA2aTargets:view" | "gatewayA2aTargets:manage" | "opsRead:view" | "opsCopy:create" | "opsSuspend:create" | "opsBanDomain:create" | "opsFeatureFlag:update" | "traces:delete" | "opsPlusDomain:manage" | "models:call"))[];
                                     available: boolean;
                                     exampleSql: string;
                                 }[];
@@ -4117,7 +4179,7 @@ export interface operations {
                                 description: string;
                             }[];
                             requires: {
-                                readonly gates: (("input" | "output" | "costs") | ("organization:view" | "organization:manage" | "organization:delete" | "project:view" | "project:create" | "project:update" | "project:delete" | "project:manage" | "team:view" | "team:manage" | "analytics:view" | "analytics:create" | "analytics:update" | "analytics:delete" | "analytics:manage" | "cost:view" | "traces:view" | "traces:create" | "traces:update" | "traces:share" | "scenarios:view" | "scenarios:create" | "scenarios:update" | "scenarios:delete" | "scenarios:manage" | "annotations:view" | "annotations:create" | "annotations:update" | "annotations:delete" | "annotations:manage" | "evaluations:view" | "evaluations:create" | "evaluations:update" | "evaluations:delete" | "evaluations:manage" | "datasets:view" | "datasets:create" | "datasets:update" | "datasets:delete" | "datasets:manage" | "triggers:view" | "triggers:create" | "triggers:update" | "triggers:delete" | "triggers:manage" | "workflows:view" | "workflows:create" | "workflows:update" | "workflows:delete" | "workflows:manage" | "experiments:view" | "experiments:create" | "experiments:update" | "experiments:delete" | "experiments:manage" | "prompts:view" | "prompts:create" | "prompts:update" | "prompts:delete" | "prompts:manage" | "secrets:view" | "secrets:create" | "secrets:update" | "secrets:delete" | "secrets:manage" | "playground:view" | "playground:create" | "playground:update" | "playground:delete" | "playground:manage" | "ops:view" | "ops:manage" | "auditLog:view" | "virtualKeys:view" | "virtualKeys:create" | "virtualKeys:update" | "virtualKeys:delete" | "virtualKeys:rotate" | "virtualKeys:manage" | "virtualKeys:viewOtherPersonal" | "gatewayBudgets:view" | "gatewayBudgets:create" | "gatewayBudgets:update" | "gatewayBudgets:delete" | "gatewayBudgets:manage" | "gatewayProviders:view" | "gatewayProviders:update" | "gatewayProviders:manage" | "routingPolicies:view" | "routingPolicies:manage" | "gatewayGuardrails:view" | "gatewayGuardrails:attach" | "gatewayGuardrails:detach" | "gatewayGuardrails:manage" | "gatewayLogs:view" | "gatewayUsage:view" | "gatewayCacheRules:view" | "gatewayCacheRules:create" | "gatewayCacheRules:update" | "gatewayCacheRules:delete" | "gatewayCacheRules:manage" | "governance:view" | "governance:manage" | "ingestionSources:view" | "ingestionSources:create" | "ingestionSources:update" | "ingestionSources:delete" | "ingestionSources:manage" | "anomalyRules:view" | "anomalyRules:create" | "anomalyRules:update" | "anomalyRules:delete" | "anomalyRules:manage" | "complianceExport:view" | "activityMonitor:view" | "aiTools:view" | "aiTools:manage" | "webhookEndpoints:view" | "webhookEndpoints:manage" | "gatewaySpend:view" | "gatewaySpend:manage" | "langy:view" | "langy:create" | "langy:update" | "langy:delete" | "langy:manage" | "agentCache:view" | "agentCache:manage" | "featureFlags:manageExperiments" | "governanceCost:view" | "sso:view" | "sso:manage" | "agents:deploy" | "evaluators:deploy" | "subscription:upgrade" | "subscription:manage" | "seatRequests:view" | "seatRequests:manage" | "members:view" | "braids:manage" | "spans:braided" | "gatewayA2aTargets:view" | "gatewayA2aTargets:manage" | "opsRead:view" | "opsCopy:create" | "opsSuspend:create" | "opsBanDomain:create"))[];
+                                readonly gates: (("input" | "output" | "costs") | ("organization:view" | "organization:manage" | "organization:delete" | "project:view" | "project:create" | "project:update" | "project:delete" | "project:manage" | "team:view" | "team:manage" | "analytics:view" | "analytics:create" | "analytics:update" | "analytics:delete" | "analytics:manage" | "cost:view" | "traces:view" | "traces:create" | "traces:update" | "traces:share" | "scenarios:view" | "scenarios:create" | "scenarios:update" | "scenarios:delete" | "scenarios:manage" | "annotations:view" | "annotations:create" | "annotations:update" | "annotations:delete" | "annotations:manage" | "evaluations:view" | "evaluations:create" | "evaluations:update" | "evaluations:delete" | "evaluations:manage" | "datasets:view" | "datasets:create" | "datasets:update" | "datasets:delete" | "datasets:manage" | "triggers:view" | "triggers:create" | "triggers:update" | "triggers:delete" | "triggers:manage" | "workflows:view" | "workflows:create" | "workflows:update" | "workflows:delete" | "workflows:manage" | "experiments:view" | "experiments:create" | "experiments:update" | "experiments:delete" | "experiments:manage" | "prompts:view" | "prompts:create" | "prompts:update" | "prompts:delete" | "prompts:manage" | "secrets:view" | "secrets:create" | "secrets:update" | "secrets:delete" | "secrets:manage" | "playground:view" | "playground:create" | "playground:update" | "playground:delete" | "playground:manage" | "ops:view" | "ops:manage" | "auditLog:view" | "virtualKeys:view" | "virtualKeys:create" | "virtualKeys:update" | "virtualKeys:delete" | "virtualKeys:rotate" | "virtualKeys:manage" | "virtualKeys:viewOtherPersonal" | "gatewayBudgets:view" | "gatewayBudgets:create" | "gatewayBudgets:update" | "gatewayBudgets:delete" | "gatewayBudgets:manage" | "gatewayProviders:view" | "gatewayProviders:update" | "gatewayProviders:manage" | "routingPolicies:view" | "routingPolicies:manage" | "gatewayGuardrails:view" | "gatewayGuardrails:attach" | "gatewayGuardrails:detach" | "gatewayGuardrails:manage" | "gatewayLogs:view" | "gatewayUsage:view" | "gatewayCacheRules:view" | "gatewayCacheRules:create" | "gatewayCacheRules:update" | "gatewayCacheRules:delete" | "gatewayCacheRules:manage" | "governance:view" | "governance:manage" | "ingestionSources:view" | "ingestionSources:create" | "ingestionSources:update" | "ingestionSources:delete" | "ingestionSources:manage" | "anomalyRules:view" | "anomalyRules:create" | "anomalyRules:update" | "anomalyRules:delete" | "anomalyRules:manage" | "complianceExport:view" | "activityMonitor:view" | "aiTools:view" | "aiTools:manage" | "webhookEndpoints:view" | "webhookEndpoints:manage" | "gatewaySpend:view" | "gatewaySpend:manage" | "langy:view" | "langy:create" | "langy:update" | "langy:delete" | "langy:manage" | "agentCache:view" | "agentCache:manage" | "featureFlags:manageExperiments" | "governanceCost:view" | "sso:view" | "sso:manage" | "agents:deploy" | "evaluators:deploy" | "subscription:upgrade" | "subscription:manage" | "seatRequests:view" | "seatRequests:manage" | "members:view" | "braids:manage" | "spans:braided" | "gatewayA2aTargets:view" | "gatewayA2aTargets:manage" | "opsRead:view" | "opsCopy:create" | "opsSuspend:create" | "opsBanDomain:create" | "opsFeatureFlag:update" | "traces:delete" | "opsPlusDomain:manage" | "models:call"))[];
                                 readonly functions: string[];
                             };
                             available: boolean;
@@ -11289,6 +11351,8 @@ export interface operations {
                                 key: string;
                                 value: string;
                             }[] | null;
+                            /** Format: date-time */
+                            updatedAt?: string;
                         };
                     };
                 };
@@ -11426,6 +11490,8 @@ export interface operations {
                                 key: string;
                                 value: string;
                             }[] | null;
+                            /** Format: date-time */
+                            updatedAt?: string;
                         };
                     };
                 };
@@ -11541,6 +11607,8 @@ export interface operations {
                                 key: string;
                                 value: string;
                             }[] | null;
+                            /** Format: date-time */
+                            updatedAt: string;
                             name: string;
                         }[];
                     };
@@ -11679,6 +11747,8 @@ export interface operations {
                             key: string;
                             value: string;
                         }[] | null;
+                        /** Format: date-time */
+                        updatedAt: string;
                         name: string;
                     };
                 };
@@ -13585,7 +13655,11 @@ export interface operations {
                         parameters: {
                             name: string;
                             description?: string;
-                            defaultValue?: string | number | boolean;
+                            defaultValue?: (string | number | boolean) | ({
+                                [key: string]: components["schemas"]["JsonValue"];
+                            } | {
+                                [key: string]: components["schemas"]["JsonValue"];
+                            }[]);
                             secret?: boolean;
                             /** @enum {string} */
                             type?: "string" | "number" | "boolean";
@@ -13637,7 +13711,11 @@ export interface operations {
                     parameters?: {
                         name: string;
                         description?: string;
-                        defaultValue?: string | number | boolean;
+                        defaultValue?: (string | number | boolean) | ({
+                            [key: string]: components["schemas"]["JsonValue"];
+                        } | {
+                            [key: string]: components["schemas"]["JsonValue"];
+                        }[]);
                         secret?: boolean;
                         /** @enum {string} */
                         type?: "string" | "number" | "boolean";
@@ -13700,7 +13778,11 @@ export interface operations {
                         parameters: {
                             name: string;
                             description?: string;
-                            defaultValue?: string | number | boolean;
+                            defaultValue?: (string | number | boolean) | ({
+                                [key: string]: components["schemas"]["JsonValue"];
+                            } | {
+                                [key: string]: components["schemas"]["JsonValue"];
+                            }[]);
                             secret?: boolean;
                             /** @enum {string} */
                             type?: "string" | "number" | "boolean";
@@ -13758,7 +13840,11 @@ export interface operations {
                         parameters: {
                             name: string;
                             description?: string;
-                            defaultValue?: string | number | boolean;
+                            defaultValue?: (string | number | boolean) | ({
+                                [key: string]: components["schemas"]["JsonValue"];
+                            } | {
+                                [key: string]: components["schemas"]["JsonValue"];
+                            }[]);
                             secret?: boolean;
                             /** @enum {string} */
                             type?: "string" | "number" | "boolean";
@@ -13821,7 +13907,11 @@ export interface operations {
                     parameters?: {
                         name: string;
                         description?: string;
-                        defaultValue?: string | number | boolean;
+                        defaultValue?: (string | number | boolean) | ({
+                            [key: string]: components["schemas"]["JsonValue"];
+                        } | {
+                            [key: string]: components["schemas"]["JsonValue"];
+                        }[]);
                         secret?: boolean;
                         /** @enum {string} */
                         type?: "string" | "number" | "boolean";
@@ -13865,7 +13955,11 @@ export interface operations {
                         parameters: {
                             name: string;
                             description?: string;
-                            defaultValue?: string | number | boolean;
+                            defaultValue?: (string | number | boolean) | ({
+                                [key: string]: components["schemas"]["JsonValue"];
+                            } | {
+                                [key: string]: components["schemas"]["JsonValue"];
+                            }[]);
                             secret?: boolean;
                             /** @enum {string} */
                             type?: "string" | "number" | "boolean";
@@ -13964,7 +14058,11 @@ export interface operations {
                     parameters?: {
                         name: string;
                         description?: string;
-                        defaultValue?: string | number | boolean;
+                        defaultValue?: (string | number | boolean) | ({
+                            [key: string]: components["schemas"]["JsonValue"];
+                        } | {
+                            [key: string]: components["schemas"]["JsonValue"];
+                        }[]);
                         secret?: boolean;
                         /** @enum {string} */
                         type?: "string" | "number" | "boolean";
@@ -14008,7 +14106,11 @@ export interface operations {
                         parameters: {
                             name: string;
                             description?: string;
-                            defaultValue?: string | number | boolean;
+                            defaultValue?: (string | number | boolean) | ({
+                                [key: string]: components["schemas"]["JsonValue"];
+                            } | {
+                                [key: string]: components["schemas"]["JsonValue"];
+                            }[]);
                             secret?: boolean;
                             /** @enum {string} */
                             type?: "string" | "number" | "boolean";
@@ -14149,7 +14251,11 @@ export interface operations {
                             parameters: {
                                 name: string;
                                 description?: string;
-                                defaultValue?: string | number | boolean;
+                                defaultValue?: (string | number | boolean) | ({
+                                    [key: string]: components["schemas"]["JsonValue"];
+                                } | {
+                                    [key: string]: components["schemas"]["JsonValue"];
+                                }[]);
                                 secret?: boolean;
                                 /** @enum {string} */
                                 type?: "string" | "number" | "boolean";
@@ -14588,7 +14694,11 @@ export interface operations {
                                 };
                             };
                             runParameters?: {
-                                [key: string]: string | number | boolean;
+                                [key: string]: (string | number | boolean) | ({
+                                    [key: string]: components["schemas"]["JsonValue"];
+                                } | {
+                                    [key: string]: components["schemas"]["JsonValue"];
+                                }[]);
                             };
                             runSecretParameterNames?: string[];
                         }[];
@@ -14691,7 +14801,11 @@ export interface operations {
                                 };
                             };
                             runParameters?: {
-                                [key: string]: string | number | boolean;
+                                [key: string]: (string | number | boolean) | ({
+                                    [key: string]: components["schemas"]["JsonValue"];
+                                } | {
+                                    [key: string]: components["schemas"]["JsonValue"];
+                                }[]);
                             };
                             runSecretParameterNames?: string[];
                         }[];
@@ -14735,7 +14849,11 @@ export interface operations {
                     idempotencyKey?: string;
                     /** @description Constant values applied to every scenario in the run, e.g. a fixture id or a tenant. A value supplied here overrides the scenario's own default for that name, and a target that names the same parameter in its runParameters overrides it for that target. */
                     parameters?: {
-                        [key: string]: string | number | boolean;
+                        [key: string]: (string | number | boolean) | ({
+                            [key: string]: components["schemas"]["JsonValue"];
+                        } | {
+                            [key: string]: components["schemas"]["JsonValue"];
+                        }[]);
                     };
                     /** @description One short line describing why this batch was run, e.g. a commit hash or what you changed. It is stored on every run of the batch and shown beside the run in the platform. Up to 200 characters. */
                     note?: string;
@@ -14789,7 +14907,11 @@ export interface operations {
                                     };
                                 };
                                 runParameters?: {
-                                    [key: string]: string | number | boolean;
+                                    [key: string]: (string | number | boolean) | ({
+                                        [key: string]: components["schemas"]["JsonValue"];
+                                    } | {
+                                        [key: string]: components["schemas"]["JsonValue"];
+                                    }[]);
                                 };
                                 runSecretParameterNames?: string[];
                             };
@@ -14873,7 +14995,11 @@ export interface operations {
                                 };
                             };
                             runParameters?: {
-                                [key: string]: string | number | boolean;
+                                [key: string]: (string | number | boolean) | ({
+                                    [key: string]: components["schemas"]["JsonValue"];
+                                } | {
+                                    [key: string]: components["schemas"]["JsonValue"];
+                                }[]);
                             };
                             runSecretParameterNames?: string[];
                         }[];
@@ -15000,7 +15126,11 @@ export interface operations {
                     idempotencyKey?: string;
                     /** @description Constant values applied to every scenario in the run, e.g. a fixture id or a tenant. A value supplied here overrides the scenario's own default for that name, and a target that names the same parameter in its runParameters overrides it for that target. */
                     parameters?: {
-                        [key: string]: string | number | boolean;
+                        [key: string]: (string | number | boolean) | ({
+                            [key: string]: components["schemas"]["JsonValue"];
+                        } | {
+                            [key: string]: components["schemas"]["JsonValue"];
+                        }[]);
                     };
                     /** @description One short line describing why this batch was run, e.g. a commit hash or what you changed. It is stored on every run of the batch and shown beside the run in the platform. Up to 200 characters. */
                     note?: string;
@@ -15054,7 +15184,11 @@ export interface operations {
                                     };
                                 };
                                 runParameters?: {
-                                    [key: string]: string | number | boolean;
+                                    [key: string]: (string | number | boolean) | ({
+                                        [key: string]: components["schemas"]["JsonValue"];
+                                    } | {
+                                        [key: string]: components["schemas"]["JsonValue"];
+                                    }[]);
                                 };
                                 runSecretParameterNames?: string[];
                             };
@@ -15684,7 +15818,11 @@ export interface operations {
                             };
                         };
                         runParameters?: {
-                            [key: string]: string | number | boolean;
+                            [key: string]: (string | number | boolean) | ({
+                                [key: string]: components["schemas"]["JsonValue"];
+                            } | {
+                                [key: string]: components["schemas"]["JsonValue"];
+                            }[]);
                         };
                         runSecretParameterNames?: string[];
                     }[];
@@ -15704,7 +15842,11 @@ export interface operations {
                     idempotencyKey?: string;
                     /** @description Constant values applied to every scenario in the run, e.g. a fixture id or a tenant. A value supplied here overrides the scenario's own default for that name, and a target that names the same parameter in its runParameters overrides it for that target. */
                     parameters?: {
-                        [key: string]: string | number | boolean;
+                        [key: string]: (string | number | boolean) | ({
+                            [key: string]: components["schemas"]["JsonValue"];
+                        } | {
+                            [key: string]: components["schemas"]["JsonValue"];
+                        }[]);
                     };
                     /** @description One short line describing why this batch was run, e.g. a commit hash or what you changed. It is stored on every run of the batch and shown beside the run in the platform. Up to 200 characters. */
                     note?: string;
@@ -15758,7 +15900,11 @@ export interface operations {
                                     };
                                 };
                                 runParameters?: {
-                                    [key: string]: string | number | boolean;
+                                    [key: string]: (string | number | boolean) | ({
+                                        [key: string]: components["schemas"]["JsonValue"];
+                                    } | {
+                                        [key: string]: components["schemas"]["JsonValue"];
+                                    }[]);
                                 };
                                 runSecretParameterNames?: string[];
                             };
@@ -15855,7 +16001,11 @@ export interface operations {
                                 };
                             };
                             runParameters?: {
-                                [key: string]: string | number | boolean;
+                                [key: string]: (string | number | boolean) | ({
+                                    [key: string]: components["schemas"]["JsonValue"];
+                                } | {
+                                    [key: string]: components["schemas"]["JsonValue"];
+                                }[]);
                             };
                             runSecretParameterNames?: string[];
                         }[];
@@ -15923,7 +16073,11 @@ export interface operations {
                             };
                         };
                         runParameters?: {
-                            [key: string]: string | number | boolean;
+                            [key: string]: (string | number | boolean) | ({
+                                [key: string]: components["schemas"]["JsonValue"];
+                            } | {
+                                [key: string]: components["schemas"]["JsonValue"];
+                            }[]);
                         };
                         runSecretParameterNames?: string[];
                     }[];
@@ -15984,7 +16138,11 @@ export interface operations {
                                 };
                             };
                             runParameters?: {
-                                [key: string]: string | number | boolean;
+                                [key: string]: (string | number | boolean) | ({
+                                    [key: string]: components["schemas"]["JsonValue"];
+                                } | {
+                                    [key: string]: components["schemas"]["JsonValue"];
+                                }[]);
                             };
                             runSecretParameterNames?: string[];
                         }[];
@@ -16059,7 +16217,11 @@ export interface operations {
                                 };
                             };
                             runParameters?: {
-                                [key: string]: string | number | boolean;
+                                [key: string]: (string | number | boolean) | ({
+                                    [key: string]: components["schemas"]["JsonValue"];
+                                } | {
+                                    [key: string]: components["schemas"]["JsonValue"];
+                                }[]);
                             };
                             runSecretParameterNames?: string[];
                         }[];
@@ -16171,7 +16333,11 @@ export interface operations {
                             };
                         };
                         runParameters?: {
-                            [key: string]: string | number | boolean;
+                            [key: string]: (string | number | boolean) | ({
+                                [key: string]: components["schemas"]["JsonValue"];
+                            } | {
+                                [key: string]: components["schemas"]["JsonValue"];
+                            }[]);
                         };
                         runSecretParameterNames?: string[];
                     }[];
@@ -16230,7 +16396,11 @@ export interface operations {
                                 };
                             };
                             runParameters?: {
-                                [key: string]: string | number | boolean;
+                                [key: string]: (string | number | boolean) | ({
+                                    [key: string]: components["schemas"]["JsonValue"];
+                                } | {
+                                    [key: string]: components["schemas"]["JsonValue"];
+                                }[]);
                             };
                             runSecretParameterNames?: string[];
                         }[];
@@ -16317,7 +16487,11 @@ export interface operations {
                                 };
                             };
                             runParameters?: {
-                                [key: string]: string | number | boolean;
+                                [key: string]: (string | number | boolean) | ({
+                                    [key: string]: components["schemas"]["JsonValue"];
+                                } | {
+                                    [key: string]: components["schemas"]["JsonValue"];
+                                }[]);
                             };
                             runSecretParameterNames?: string[];
                         }[];
@@ -16377,7 +16551,11 @@ export interface operations {
                             };
                         };
                         runParameters?: {
-                            [key: string]: string | number | boolean;
+                            [key: string]: (string | number | boolean) | ({
+                                [key: string]: components["schemas"]["JsonValue"];
+                            } | {
+                                [key: string]: components["schemas"]["JsonValue"];
+                            }[]);
                         };
                         runSecretParameterNames?: string[];
                     }[];
@@ -16393,7 +16571,11 @@ export interface operations {
                     traceWaitTimeoutMs?: number | null;
                     /** @description Constant values applied to every scenario in the run, e.g. a fixture id or a tenant. A value supplied here overrides the scenario's own default for that name. */
                     parameters?: {
-                        [key: string]: string | number | boolean;
+                        [key: string]: (string | number | boolean) | ({
+                            [key: string]: components["schemas"]["JsonValue"];
+                        } | {
+                            [key: string]: components["schemas"]["JsonValue"];
+                        }[]);
                     };
                     /** @description One short line describing why this batch was run, e.g. a commit hash or what you changed. It is stored on every run of the batch and shown beside the run in the platform. Up to 200 characters. */
                     note?: string;
@@ -16436,7 +16618,11 @@ export interface operations {
                                     };
                                 };
                                 runParameters?: {
-                                    [key: string]: string | number | boolean;
+                                    [key: string]: (string | number | boolean) | ({
+                                        [key: string]: components["schemas"]["JsonValue"];
+                                    } | {
+                                        [key: string]: components["schemas"]["JsonValue"];
+                                    }[]);
                                 };
                                 runSecretParameterNames?: string[];
                             };

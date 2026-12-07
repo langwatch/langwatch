@@ -4,7 +4,6 @@
  */
 import type { AnalyticsApi } from "@langwatch/analytics-contract";
 import type { AuthzApi } from "@langwatch/authz-contract";
-import type { DataPrivacyApi } from "@langwatch/data-privacy-contract";
 import type { DataRetentionApi } from "@langwatch/data-retention-contract";
 import type { DatasetApi } from "@langwatch/dataset-contract";
 import { EvaluationApi, type EvaluationRunData } from "@langwatch/evaluation-contract";
@@ -37,6 +36,7 @@ import type { WorkflowApi } from "@langwatch/workflow-contract";
 import { onTestFinished, vi } from "vitest";
 
 import { ownProof } from "../../__tests__/support/authorization-proofs.fixture.ts";
+import { ErasedTraces } from "../../__tests__/support/erased-traces.fixture.ts";
 import {
   EVALUATION_TEST_CONFIG,
   installableEvaluation,
@@ -113,7 +113,7 @@ export function resultLogRecord({
 }
 
 /** The modules evaluation calls. None of them plays a part in a reported result. */
-function peers() {
+function peers({ erasedTraces }: { erasedTraces: ErasedTraces }) {
   return {
     authz: createApiFixture<AuthzApi>({
       authorizeInternal: async ({ projectId }) => ownProof({ projectId }),
@@ -121,6 +121,7 @@ function peers() {
     workflow: createApiFixture<WorkflowApi>(),
     trace: createApiFixture<TraceApi>({
       findSummary: async () => createFoldState({ traceId: RESULT_TRACE_ID }),
+      findErasedTraceIds: erasedTraces.findErasedTraceIds,
     }),
     "model-provider": createApiFixture<ModelProviderApi>(),
     "feature-flag": createApiFixture<FeatureFlagApi>({ isEnabled: async () => false }),
@@ -135,7 +136,6 @@ function peers() {
       appendEvaluationAnalyticsRollup: async () => undefined,
     }),
     project: createApiFixture<ProjectApi>(),
-    "data-privacy": createApiFixture<DataPrivacyApi>(),
     "data-retention": createApiFixture<DataRetentionApi>({
       getPlatformDefaultRetentionDays: () => 30,
       getResolvedForProject: async () => ({ traces: 30, scenarios: 30, experiments: 30 }),
@@ -152,8 +152,10 @@ export async function installedEvaluation() {
   onTestFinished(() => {
     vi.useRealTimers();
   });
+  const erasedTraces = new ErasedTraces();
+  const eventStore = EventStoreMemory.createForTesting();
   const eventing = new EventSourcing({
-    eventStore: EventStoreMemory.createForTesting(),
+    eventStore,
     processStore: InMemoryProcessStore.createForTesting(),
     executionTarget: "worker",
     consumersEnabled: true,
@@ -173,7 +175,7 @@ export async function installedEvaluation() {
     .withConfig({ evaluation: EVALUATION_TEST_CONFIG })
     .withStores(memoryStores())
     .withEventing(eventing)
-    .provide(peers())
+    .provide(peers({ erasedTraces }))
     .boot();
   onTestFinished(() => runtime.stop());
 
@@ -222,6 +224,8 @@ export async function installedEvaluation() {
         ),
       );
     },
+    deleteTraceForever: () =>
+      erasedTraces.deleteForever({ projectId: TENANT_ID, traceId: RESULT_TRACE_ID }),
     /** The evaluations stored on the trace, by evaluator name. */
     async runs(): Promise<EvaluationRunData[]> {
       const runs = await runtime

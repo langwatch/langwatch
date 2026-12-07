@@ -165,6 +165,14 @@ export class EventingCodingAgentSessionStoreService implements FoldProjectionSto
     };
   }
 
+  /** Deletes the session's row, for a rebuild after an erasure that left no events (ADR-217). */
+  async delete(aggregateId: string, context: ProjectionStoreContext): Promise<void> {
+    await this.persistence.deleteSession({
+      tenantId: String(context.tenantId),
+      sessionId: aggregateId,
+    });
+  }
+
   /** State only; delegates to `getWithApplied` so the two paths cannot diverge. */
   async get(
     aggregateId: string,

@@ -1,6 +1,5 @@
 import type { AnalyticsApi } from "@langwatch/analytics-contract";
 import type { AuthzApi } from "@langwatch/authz-contract";
-import type { DataPrivacyApi } from "@langwatch/data-privacy-contract";
 import type { DataRetentionApi } from "@langwatch/data-retention-contract";
 import type { DatasetApi } from "@langwatch/dataset-contract";
 import type {
@@ -29,6 +28,7 @@ import {
   ownProof,
   ownProofAuthorizer,
 } from "../../__tests__/support/authorization-proofs.fixture.ts";
+import { ErasedTraces } from "../../__tests__/support/erased-traces.fixture.ts";
 import { MemoryLangevalsChannel } from "../../channels/memory/memory.langevals.channel.ts";
 import { evaluationProcessModule } from "../../evaluation.module.ts";
 import { EvaluationProcessingStoresAdapter } from "../../eventing/evaluation-processing-stores.pipeline.ts";
@@ -41,6 +41,7 @@ import type { EvaluationRepositories } from "../../repositories/evaluation.repos
 import type { EvaluationRetentionLookup } from "../../repositories/evaluation.repository.ts";
 import { MemoryEvaluationRepositories } from "../../repositories/memory/memory.evaluation.repositories.ts";
 import type { EvaluationCommandDispatcherService } from "../../services/evaluation-command-dispatcher.service.ts";
+import { EvaluationErasedTraceService } from "../../services/evaluation-erased-trace.service.ts";
 import { EvaluationRunProjectionService } from "../../services/evaluation-run-projection.service.ts";
 import {
   EvaluationModule,
@@ -207,7 +208,6 @@ export function createEvaluationTestApp(
       judges: InstantEvalJudgeApi;
       authz: AuthzApi;
       projects: ProjectApi;
-      privacy: DataPrivacyApi;
     }>;
     clustering?: LangevalsClusteringService;
   }> = {},
@@ -236,11 +236,6 @@ export function createEvaluationTestApp(
           authorizeInternal: async ({ projectId }) => ownProof({ projectId }),
         }),
       projects: input.dependencies?.projects ?? createApiFixture<ProjectApi>(),
-      privacy:
-        input.dependencies?.privacy ??
-        createApiFixture<DataPrivacyApi>({
-          getPiiEvaluationAccess: async () => ({ kind: "available" }),
-        }),
     },
     clustering:
       input.clustering ??
@@ -267,6 +262,8 @@ export function createEvaluationTestApp(
       defaultRetentionDays: () => 30,
       tenantRetention: { resolve: async () => null },
       authorizeFoldRead: ownProofAuthorizer,
+      erasedTraces: EvaluationErasedTraceService.create({ traces: new ErasedTraces().api }),
+      eraseTraces: async () => {},
     }),
   });
 }
